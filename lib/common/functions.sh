@@ -4833,6 +4833,60 @@ resolveDHCPEngine() {
 _dnsmasqServesDhcp6() {
     [[ -n ${DHCP6_range_start} && -n ${DHCP6_range_end} && ${DHCP_enabled} == yes && ${DHCP_engine} == dnsmasq ]]
 }
+# --dnsmasq-dns: fog-dnsmasq also serves DNS. It runs only while FOG runs DHCP
+# on the dnsmasq engine, because the DNS lives in that one service.
+_dnsmasqServesDns() {
+    [[ ${DHCP_dnsmasq_dns} == yes && ${DHCP_enabled} == yes && ${DHCP_engine} == dnsmasq ]]
+}
+# Prints each port 53 listener that collides with fog-dnsmasq's DNS.
+# It collides when it binds a wildcard address, ${NET_fog_server_ip},
+# or any address on ${NET_interface} (read from `ip -o addr`).
+# A loopback-only listener, such as systemd-resolved, does not collide:
+# fog-dnsmasq never listens on lo (except-interface=lo).
+# fog-dnsmasq's own sockets are skipped, so a re-run does not refuse itself.
+# The input is `ss -Hlnup` and `ss -Hlntp` output. The process name shows only as root.
+_port53Holders() {
+    local line addr host canon iface own="" pid skip a
+    local -a mine=()
+    # Every address on the FOG interface, plus _serverIp6List. IPv6 in canonical form.
+    while read -r _ _ _ a _; do
+        a=${a%/*}
+        [[ $a == *:* ]] && a=$(_ipv6Canonical "$a")
+        mine+=("$a")
+    done < <(ip -o addr show dev "${NET_interface}" 2>/dev/null)
+    for a in $(_serverIp6List); do
+        mine+=("$(_ipv6Canonical "$a")")
+    done
+    [[ -r /run/fog-dnsmasq.pid ]] && own=$(< /run/fog-dnsmasq.pid)
+    [[ $systemctl == yes ]] && own="$own $(systemctl show -p MainPID --value "$dnsmasqservice" 2>/dev/null)"
+    while read -r line; do
+        [[ -n $line ]] || continue
+        # Field 4 is the local address: 0.0.0.0:53, *:53, [::]:53, 127.0.0.53%lo:53.
+        addr=$(awk '{print $4}' <<<"$line")
+        addr=${addr%:53}
+        iface=""
+        [[ $addr == *%* ]] && { iface=${addr#*%}; addr=${addr%%%*}; }
+        host=${addr#[}
+        host=${host%]}
+        skip=0
+        # systemctl prints MainPID 0 for a stopped service. 0 is no process.
+        for pid in $own; do
+            [[ $pid != 0 && $line == *"pid=${pid},"* ]] && skip=1
+        done
+        [[ $skip -eq 1 ]] && continue
+        case $host in
+            0.0.0.0|'*'|::) echo "$line"; continue ;;
+        esac
+        [[ $host == "${NET_fog_server_ip}" || $iface == "${NET_interface}" ]] && { echo "$line"; continue; }
+        # bind-interfaces binds every address on the interface, secondary and
+        # temporary ones too. A holder on any of them stops fog-dnsmasq starting.
+        canon=$host
+        [[ $host == *:* ]] && canon=$(_ipv6Canonical "$host")
+        for a in "${mine[@]}"; do
+            [[ $canon == "$a" ]] && { echo "$line"; break; }
+        done
+    done < <(ss -Hlnup 'sport = :53' 2>/dev/null; ss -Hlntp 'sport = :53' 2>/dev/null)
+}
 # DHCPv6 is opt-in (--dhcp6-range): only then does the Kea DHCPv6 package join
 # the install set. It is separate from resolveDHCPEngine because DHCPv6 does
 # not depend on FOG hosting IPv4 DHCP, or on which engine does.
@@ -5746,6 +5800,10 @@ _firewallPortList() {
     # DHCPv6 servers listen on 547, and only with --dhcp6-range.
     # "; ipv6)" marks IPv6 traffic for _reportIptables.
     [[ -n ${DHCP6_range_start} ]] && echo "547/udp DHCPv6 (FOG is your DHCPv6 server; ipv6)"
+    if _dnsmasqServesDns; then
+        echo "53/udp DNS (fog-dnsmasq)"
+        echo "53/tcp DNS (fog-dnsmasq)"
+    fi
     # udpcast multicast. UDPCAST_STARTINGPORT is the base and each concurrent
     # session consumes two ports, so the window is base .. base + 2*sessions.
     echo "${mcastportmin}-${mcastportmax}/udp Multicast (udpcast)"
@@ -5759,11 +5817,12 @@ _configureFirewalld() {
     # of the actual transfer. Modern kernels no longer auto-assign helpers,
     # so this is not something the box does for us.
     local svc
-    for svc in http tftp ftp nfs mountd rpc-bind dhcp dhcpv6; do
+    for svc in http tftp ftp nfs mountd rpc-bind dhcp dhcpv6 dns; do
         case $svc in
             tftp)     [[ ${BOOT_external_tftp_server} == yes ]] && continue ;;
             dhcp)     [[ ${DHCP_enabled} != yes ]] && continue ;;
             dhcpv6)   [[ -z ${DHCP6_range_start} ]] && continue ;;
+            dns)      _dnsmasqServesDns || continue ;;
         esac
         firewall-cmd --permanent --add-service=$svc >>$error_log 2>&1 || failed=1
     done
@@ -9033,6 +9092,9 @@ writeUpdateFile() {
         # FOG then answers PXE clients (proxyDHCP) and hands out no addresses.
         # Persisted so an upgrade keeps proxy mode (--no-dhcp-proxy turns it off).
         DHCP_proxy
+        # DHCP_dnsmasq_dns is "yes" or empty (--dnsmasq-dns): fog-dnsmasq also
+        # serves DNS. Persisted so an upgrade does not drop it.
+        DHCP_dnsmasq_dns
 
         # --- DB_: the database connection and its dump path
         #
@@ -18471,7 +18533,9 @@ _writeDnsmasqService() {
 # bind-interfaces lets this instance share the machine with the distro one.
 # FOG's own TFTP server stays the TFTP server.
 # The TFTP server in dnsmasq is never enabled.
-# DNS is off (port=0).
+# DNS is off (port=0) unless --dnsmasq-dns (_dnsmasqServesDns).
+# Then it listens on ${NET_interface} only, never on lo.
+# It is refused while another server holds port 53 there (_port53Holders).
 # With --dhcp6-range this instance also serves DHCPv6 (_dnsmasqServesDhcp6).
 # The DHCPv6 boot file mapping mirrors _writeKea6Config. Keep the two in sync.
 #
@@ -18499,14 +18563,54 @@ configureDnsmasqDHCP() {
             return 1
         fi
     fi
+    # Two DNS servers on one address answer the same clients differently.
+    # Checked before the old file is moved aside, so a refusal keeps it.
+    local dns=0 holders name ip6dns fwd=""
+    if _dnsmasqServesDns; then
+        dns=1
+        holders=$(_port53Holders)
+        if [[ -n $holders ]]; then
+            echo "Failed"
+            echo " * --dnsmasq-dns: another DNS server holds port 53 on ${NET_interface}:"
+            echo "$holders" | sed 's/^/     /'
+            echo "   Stop it, bind it to other addresses, or run with --no-dnsmasq-dns."
+            return 1
+        fi
+        name=$(_certLeafName)
+        ip6dns=$(_bootServerIp6)
+        # Forwarders: the client DNS servers, minus any address of this server.
+        # A server= pointing at fog-dnsmasq itself would loop.
+        local f own
+        own=" ${ip} $(ip -o addr show dev "${NET_interface}" 2>/dev/null | awk '{sub(/\/.*/, "", $4); print $4}' | tr '\n' ' ')"
+        for f in $([[ $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && echo "${DHCP_dns_server_ip}") ${DHCP6_dns//,/ }; do
+            [[ $own == *" ${f} "* ]] || fwd="$fwd $f"
+        done
+    fi
     [[ -d $(dirname "$target") ]] || mkdir -p "$(dirname "$target")" >>$error_log 2>&1
     [[ -f $target ]] && mv -fv "$target" "${target}.${timestamp}" >>$error_log 2>&1
     {
         echo "# Generated by FOG. Every install and upgrade regenerates this file."
         echo "# An edit here does not survive the next one."
-        echo "# DNS is off: this dnsmasq serves DHCP only."
         echo "# TFTP is FOG's own server."
-        echo "port=0"
+        if [[ $dns -eq 1 ]]; then
+            echo "# DNS is on (--dnsmasq-dns), on ${NET_interface} only."
+            echo "# dnsmasq adds lo by itself. lo stays free for the system resolver."
+            echo "except-interface=lo"
+            echo "# /etc/hosts can map this server's name to 127.0.1.1. Clients must not get that."
+            echo "no-hosts"
+            echo "host-record=${name},${ip}${ip6dns:+,${ip6dns}}"
+            # Clients now ask this server, so every other name goes to the DNS servers
+            # saved for them (IPv4 and --dhcp6-dns). They still reach their own DNS.
+            # Every name is forwarded: plain names and private reverse lookups too.
+            # With none saved (proxy mode), the FOG server's own resolvers answer.
+            if [[ -n $fwd ]]; then
+                echo "no-resolv"
+                for f in $fwd; do echo "server=${f}"; done
+            fi
+        else
+            echo "# DNS is off: this dnsmasq serves DHCP only."
+            echo "port=0"
+        fi
         echo "interface=${NET_interface}"
         echo "bind-interfaces"
         echo "log-dhcp"
@@ -18551,7 +18655,8 @@ configureDnsmasqDHCP() {
         else
             echo "dhcp-range=${DHCP_range_start},${DHCP_range_end},${NET_subnet_mask},6h"
             [[ $(validip ${DHCP_router}) -eq 0 ]] && echo "dhcp-option=option:router,${DHCP_router}"
-            [[ $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && echo "dhcp-option=option:dns-server,${DHCP_dns_server_ip}"
+            # With --dnsmasq-dns there is no line: dnsmasq then sends its own address.
+            [[ $dns -ne 1 && $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && echo "dhcp-option=option:dns-server,${DHCP_dns_server_ip}"
         fi
         echo "dhcp-boot=tag:fog-bios,${bios},,${ip}"
         echo "dhcp-boot=tag:fog-uefi32,${uefi32},,${ip}"
@@ -18575,7 +18680,9 @@ configureDnsmasqDHCP() {
             echo "dhcp-option=tag:fog6-x64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[${ip6}]/${x64}"
             echo "dhcp-option=tag:fog6-arm64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[${ip6}]/${arm64}"
             # dnsmasq wants each IPv6 address in brackets: [a],[b].
-            [[ -n ${DHCP6_dns} ]] && echo "dhcp-option=option6:dns-server,[${DHCP6_dns//,/],[}]"
+            # With --dnsmasq-dns these servers are forwarders instead, and dnsmasq
+            # sends its own address, as for IPv4.
+            [[ $dns -ne 1 && -n ${DHCP6_dns} ]] && echo "dhcp-option=option6:dns-server,[${DHCP6_dns//,/],[}]"
         fi
     } > "$target" 2>>$error_log
     chmod 0644 "$target" >>$error_log 2>&1
@@ -18900,6 +19007,8 @@ configureDHCP() {
                 _stopDhcpService "$dnsmasqservice"
             fi
             echo "Skipped"
+            # The DNS lives in fog-dnsmasq, so it stops with it. Say so.
+            [[ ${DHCP_dnsmasq_dns} == yes ]] && echo " * --dnsmasq-dns has no effect while FOG DHCP is off."
             writeKeaSample
             ;;
     esac

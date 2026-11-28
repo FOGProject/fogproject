@@ -528,6 +528,151 @@ DHCP6_range_start=""; DHCP6_range_end=""
 configureDnsmasqDHCP >/dev/null
 hasnt "$(cfg)" "option6" "no --dhcp6-range: fog-dnsmasq has no DHCPv6 lines"
 
+echo "== --dnsmasq-dns: options =="
+parsed=$(getopt -o "" -l "$longopts" -n test -- --dnsmasq-dns --no-dnsmasq-dns 2>&1)
+is "$parsed" " --dnsmasq-dns --no-dnsmasq-dns --" "getopt accepts both options"
+for opt in dnsmasq-dns no-dnsmasq-dns; do
+    has "$usagetext" -- "--${opt}" "--${opt} is in the help text"
+done
+applydns() {   # applydns <engine> <flag: yes|no|""> [saved] -> dns=..., or the error
+    ( DHCP_engine="$1"; sDHCP_engine=""; sDHCP_proxy=""; DHCP_proxy=""
+      sDHCP_dnsmasq_dns="$2"; DHCP_dnsmasq_dns="${3:-}"
+      eval "$block"
+      echo "dns=${DHCP_dnsmasq_dns}" ) 2>&1
+}
+is "$(applydns dnsmasq yes)" "dns=yes" "--dnsmasq-dns with dnsmasq is accepted"
+is "$(applydns kea yes)" "--dnsmasq-dns requires --dhcp-engine dnsmasq" "--dnsmasq-dns with kea is a usage error"
+is "$(applydns dnsmasq "" yes)" "dns=yes" "a saved setting is kept"
+is "$(applydns dnsmasq no yes)" "dns=" "--no-dnsmasq-dns turns it off"
+is "$(applydns kea "" yes)" " * Note: FOG's DNS is dnsmasq only; clearing the saved --dnsmasq-dns setting.
+dns=" "switching away from dnsmasq clears a saved setting"
+persist=$(sed -n '/^        DHCP_proxy$/,+4p' "$FUNCS")
+has "$persist" "DHCP_dnsmasq_dns" "the setting is persisted across upgrades"
+
+echo "== --dnsmasq-dns: the config =="
+eval "$(declare -f real_configureDnsmasqDHCP | sed '1s/^real_//')"
+DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""
+DHCP6_range_start=""; DHCP6_range_end=""; DHCP6_dns=""
+DHCP_range_start=192.168.56.101; DHCP_range_end=192.168.56.200; DHCP_dns_server_ip=192.168.56.2
+NET_hostname=fogmobile.test
+_serverIp6List() { echo "fd00:f06:0:1::1"; }
+_globalAddresses6() { echo "fd00:f06:0:1::1"; }
+# Port 53 listeners, in the shape `ss -Hlnup`/`-Hlntp` print them as root.
+SSOUT=""
+ss() { [[ -n $SSOUT ]] && printf '%s\n' "$SSOUT"; return 0; }
+# The FOG interface's addresses, in the shape `ip -o addr show dev eth0` prints them.
+# It holds a secondary IPv4 and a temporary IPv6 address besides the main ones.
+ip() {
+    printf '%s\n' '2: eth0    inet 192.168.56.1/24 brd 192.168.56.255 scope global eth0\       valid_lft forever preferred_lft forever' \
+        '2: eth0    inet 192.168.56.5/24 scope global secondary eth0\       valid_lft forever preferred_lft forever' \
+        '2: eth0    inet6 fd00:f06:0:1:aaaa:bbbb:cccc:dddd/64 scope global temporary dynamic \       valid_lft 86000sec preferred_lft 14000sec' \
+        '2: eth0    inet6 fd00:f06:0:1::1/64 scope global \       valid_lft forever preferred_lft forever'
+}
+resolved='UNCONN 0      0                         127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=645,fd=19))
+UNCONN 0      0                            127.0.0.54:53 0.0.0.0:* users:(("systemd-resolve",pid=645,fd=21))
+UNCONN 0      0                             127.0.0.1:53 0.0.0.0:* users:(("dnsmasq",pid=777,fd=8))'
+
+DHCP_dnsmasq_dns=""
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+has "$out" $'\nport=0\n' "without --dnsmasq-dns: DNS stays off"
+hasnt "$out" "host-record" "without --dnsmasq-dns: no DNS record"
+has "$out" $'\ndhcp-option=option:dns-server,192.168.56.2\n' "without --dnsmasq-dns: the saved DNS server goes to clients"
+is "$(_firewallPortList | grep -c '^53/')" "0" "without --dnsmasq-dns: port 53 is not opened"
+
+DHCP_dnsmasq_dns=yes
+SSOUT="$resolved"
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "loopback-only listeners (systemd-resolved, a lo-bound dnsmasq) do not block"
+out=$(cfg)
+hasnt "$out" "port=0" "DNS is on"
+has "$out" $'\nexcept-interface=lo\n' "never listens on lo"
+has "$out" $'\ninterface=eth0\n' "listens on the FOG interface"
+has "$out" $'\nbind-interfaces\n' "binds only its own addresses"
+has "$out" $'\nno-hosts\n' "/etc/hosts is not served to clients"
+has "$out" $'\nhost-record=fogmobile.test,192.168.56.1,fd00:f06:0:1::1\n' "A and AAAA record for the FOG server"
+hasnt "$out" "dhcp-option=option:dns-server" "clients get this server as DNS"
+has "$out" $'\nno-resolv\nserver=192.168.56.2\n' "other names go to the DNS server saved for clients"
+DHCP_dns_server_ip=""
+configureDnsmasqDHCP >/dev/null
+hasnt "$(cfg)" "server=" "no saved DNS server: the FOG server's own resolvers answer"
+hasnt "$(cfg)" "no-resolv" "...so resolv.conf is still read"
+DHCP_dns_server_ip=192.168.56.1
+configureDnsmasqDHCP >/dev/null
+hasnt "$(cfg)" "server=" "a saved DNS server that is FOG itself is not a forwarder (no loop)"
+DHCP_dns_server_ip=192.168.56.5
+configureDnsmasqDHCP >/dev/null
+hasnt "$(cfg)" "server=" "...nor a secondary address on the FOG interface"
+DHCP_dns_server_ip=192.168.56.2
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+hasnt "$out" "bogus-priv" "private reverse lookups are forwarded, not answered NXDOMAIN"
+hasnt "$out" "domain-needed" "single-label names are forwarded"
+DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"; DHCP6_dns="fd00::53,fd00::54"
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+has "$out" $'\nno-resolv\nserver=192.168.56.2\nserver=fd00::53\nserver=fd00::54\n' "--dhcp6-dns servers become forwarders too"
+hasnt "$out" "option6:dns-server" "IPv6 clients get this server as DNS, as IPv4 clients do"
+if have_dnsmasq; then
+    dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1 && ok "dnsmasq --test accepts the forwarders" \
+        || bad "dnsmasq --test rejects the forwarders: $(dnsmasq --test --conf-file="$dnsmasqconfig" 2>&1)"
+fi
+DHCP_dnsmasq_dns=""
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\ndhcp-option=option6:dns-server,[fd00::53],[fd00::54]\n' "without --dnsmasq-dns, --dhcp6-dns still goes to IPv6 clients"
+DHCP_dnsmasq_dns=yes
+DHCP6_range_start=""; DHCP6_range_end=""; DHCP6_dns=""
+configureDnsmasqDHCP >/dev/null
+is "$(_firewallPortList | grep -c '^53/')" "2" "53/udp and 53/tcp are opened"
+if have_dnsmasq; then
+    dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1 && ok "dnsmasq --test accepts the DNS config" \
+        || bad "dnsmasq --test rejects the DNS config: $(dnsmasq --test --conf-file="$dnsmasqconfig" 2>&1)"
+fi
+_globalAddresses6() { :; }
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\nhost-record=fogmobile.test,192.168.56.1\n' "no IPv6 address: an A record only"
+_globalAddresses6() { echo "fd00:f06:0:1::1"; }
+
+echo "== --dnsmasq-dns: a port 53 holder is refused =="
+good=$(cat "$dnsmasqconfig")
+refuse() {   # refuse <ss line> <label>
+    SSOUT="$resolved"$'\n'"$1"
+    msg=$(configureDnsmasqDHCP 2>&1)
+    is "$?" "1" "$2: refused"
+    has "$msg" "another DNS server holds port 53" "$2: says why"
+    has "$msg" "$1" "$2: names the listener"
+    is "$(cat "$dnsmasqconfig")" "$good" "$2: the working config is kept"
+}
+refuse 'UNCONN 0      0                               0.0.0.0:53 0.0.0.0:* users:(("dnsmasq",pid=900,fd=4))' "an IPv4 wildcard"
+refuse 'UNCONN 0      0                                     *:53       *:* users:(("named",pid=901,fd=4))' "a dual-stack wildcard"
+refuse 'UNCONN 0      0                                  [::]:53    [::]:* users:(("dnsmasq",pid=900,fd=5))' "an IPv6 wildcard"
+refuse 'UNCONN 0      0                          192.168.56.1:53 0.0.0.0:* users:(("dnsmasq",pid=900,fd=6))' "the FOG address"
+refuse 'LISTEN 0      32                         192.168.56.1:53 0.0.0.0:* users:(("dnsmasq",pid=900,fd=7))' "the FOG address over TCP"
+refuse 'UNCONN 0      0                   [fd00:f06:0:1::1]:53    [::]:* users:(("dnsmasq",pid=900,fd=8))' "the server IPv6 address"
+refuse 'UNCONN 0      0           [fe80::5054:ff:fe00:1]%eth0:53    [::]:* users:(("dnsmasq",pid=900,fd=9))' "a link-local on the FOG interface"
+refuse 'UNCONN 0      0                          192.168.56.5:53 0.0.0.0:* users:(("named",pid=9,fd=4))' "a secondary IPv4 on the FOG interface"
+refuse 'UNCONN 0      0     [fd00:f06:0:1:aaaa:bbbb:cccc:dddd]:53    [::]:* users:(("named",pid=9,fd=5))' "a temporary IPv6 on the FOG interface"
+SSOUT="$resolved"$'\n''UNCONN 0      0                          192.168.99.1:53 0.0.0.0:* users:(("dnsmasq",pid=900,fd=6))'
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "a listener on another network's address does not block"
+
+echo "== --dnsmasq-dns: fog-dnsmasq's own sockets do not block a re-run =="
+own='UNCONN 0      0                          192.168.56.1:53 0.0.0.0:* users:(("dnsmasq",pid=4242,fd=6))'
+SSOUT="$resolved"$'\n'"$own"
+systemctl() { [[ $1 == show ]] && echo 4242; return 0; }
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "the running fog-dnsmasq (systemd MainPID) is skipped"
+systemctl() { [[ $1 == show ]] && echo 0; return 0; }
+configureDnsmasqDHCP >/dev/null 2>&1
+is "$?" "1" "the same socket from another process is refused"
+
+echo "== --dnsmasq-dns needs FOG DHCP =="
+DHCP_enabled=no
+is "$(_firewallPortList | grep -c '^53/')" "0" "DHCP off: port 53 is not opened"
+has "$(configureDHCP 2>&1)" "--dnsmasq-dns has no effect while FOG DHCP is off" "DHCP off: the installer says DNS is off too"
+DHCP_enabled=yes; DHCP_dnsmasq_dns=""; SSOUT=""
+unset -f ss ip
+
 echo
 echo "dhcp-dnsmasq: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
