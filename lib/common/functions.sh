@@ -4826,9 +4826,6 @@ resolveDHCPEngine() {
         [[ -n $dnsmasqpackage ]] && FOG_packages="${FOG_packages//$dnsmasqpackage/$iscpkg}"
     fi
 }
-# DHCPv6 is opt-in (--dhcp6-range): only then does the Kea DHCPv6 package join
-# the install set. It is separate from resolveDHCPEngine because DHCPv6 does
-# not depend on FOG hosting IPv4 DHCP, or on which engine does.
 # With --dhcp6-range and FOG running DHCP on the dnsmasq engine,
 # fog-dnsmasq serves DHCPv6 too. Kea DHCPv6 then stays off.
 # Two servers on port 547 would answer the same clients.
@@ -4836,6 +4833,9 @@ resolveDHCPEngine() {
 _dnsmasqServesDhcp6() {
     [[ -n ${DHCP6_range_start} && -n ${DHCP6_range_end} && ${DHCP_enabled} == yes && ${DHCP_engine} == dnsmasq ]]
 }
+# DHCPv6 is opt-in (--dhcp6-range): only then does the Kea DHCPv6 package join
+# the install set. It is separate from resolveDHCPEngine because DHCPv6 does
+# not depend on FOG hosting IPv4 DHCP, or on which engine does.
 resolveDHCP6() {
     [[ -n ${DHCP6_range_start} && -n ${kea6package} ]] || return 0
     # fog-dnsmasq serves DHCPv6 on a dnsmasq install, so Kea is not needed.
@@ -18564,7 +18564,8 @@ configureDnsmasqDHCP() {
             echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},64,6h"
             echo "# Option 61 is the client architecture. Option 59 is the boot file URL."
             # dnsmasq has no type for option 61, so a bare 7 matches any byte.
-            # The hex form compares both bytes, as Kea's test does.
+            # The hex form compares the first two bytes. Kea compares the whole
+            # option, so a multi-arch list differs: here its first arch wins.
             echo "dhcp-match=set:fog6-x64,option6:61,00:07"
             echo "dhcp-match=set:fog6-arm64,option6:61,00:0b"
             echo "# iPXE sends user class iPXE and option 61 too."

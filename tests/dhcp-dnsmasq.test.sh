@@ -431,7 +431,7 @@ has "$(cat "$SYSLOG")" "stop fog-dnsmasq" "DHCP off: fog-dnsmasq is stopped"
 has "$(cat "$SYSLOG")" "disable fog-dnsmasq" "DHCP off: fog-dnsmasq is disabled"
 [[ -z $(grep -E ' dnsmasq$' "$SYSLOG") ]] && ok "DHCP off: the distro dnsmasq is never named" || bad "DHCP off: the distro dnsmasq was touched"
 
-echo "== DHCPv6 in fog-dnsmasq (#2195 phase 2) =="
+echo "== DHCPv6 in fog-dnsmasq (#2195) =="
 eval "$(declare -f real_configureDnsmasqDHCP | sed '1s/^real_//')"
 # The server owns fd00:f06:0:1::1 and 2001:db8:0:1::5. The pool's /64 picks the first.
 _serverIp6List() { echo "2001:db8:0:1::5"; echo "fd00:f06:0:1::1"; }
