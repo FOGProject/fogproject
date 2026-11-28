@@ -192,6 +192,12 @@ usage() {
     echo -e "\t\t\t\t\taddresses. Your existing DHCP server keeps"
     echo -e "\t\t\t\t\tdoing that. Kept across upgrades"
     echo -e "\t      --no-dhcp-proxy\t\tTurn proxyDHCP off again"
+    echo -e "\t      --dnsmasq-dns\t\tWith --dhcp-engine dnsmasq: fog-dnsmasq"
+    echo -e "\t\t\t\t\talso serves DNS on FOG's interface, with"
+    echo -e "\t\t\t\t\ta record for this server. Refused while"
+    echo -e "\t\t\t\t\tanother DNS server holds port 53 there."
+    echo -e "\t\t\t\t\tKept across upgrades"
+    echo -e "\t      --no-dnsmasq-dns\t\tTurn FOG's DNS off again"
     echo -e "\t      --reissue-web-ca\t\tRe-issue the FOG Web CA so it covers this"
     echo -e "\t\t\t\t\tserver's IPv6 addresses. Needed only"
     echo -e "\t\t\t\t\tfor clients that reach this server by"
@@ -320,7 +326,7 @@ usage() {
 sextraServerNames=()
 
 shortopts="h?odEUHSCKYyXTFf:c:W:D:B:s:e:N:l"
-longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,kernel-backup-count:,restore-kernel-backup,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
+longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,kernel-backup-count:,restore-kernel-backup,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
 
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && usage
@@ -762,6 +768,15 @@ while :; do
             sDHCP_proxy="no"
             shift
             ;;
+        --dnsmasq-dns)
+            # The engine check runs after .fogsettings is read, as for --dhcp-proxy.
+            sDHCP_dnsmasq_dns="yes"
+            shift
+            ;;
+        --no-dnsmasq-dns)
+            sDHCP_dnsmasq_dns="no"
+            shift
+            ;;
         --internal-domain)
             if [[ $(validhostname "${2}") -ne 0 ]]; then
                 echo "$1 requires a valid domain name after"
@@ -1133,6 +1148,19 @@ if [[ -n ${DHCP_proxy} && ${DHCP_engine,,} != dnsmasq ]]; then
         DHCP_enabled="no"
         echo " * FOG DHCP is turned off. Add -s and -e to serve addresses with ${DHCP_engine}."
     fi
+fi
+[[ ${sDHCP_dnsmasq_dns} == yes ]] && DHCP_dnsmasq_dns=yes
+[[ ${sDHCP_dnsmasq_dns} == no ]] && DHCP_dnsmasq_dns=""
+# FOG's DNS runs inside fog-dnsmasq, so it needs the dnsmasq engine.
+# The flag given now is a usage error. A saved setting is dropped with a note.
+if [[ -n ${DHCP_dnsmasq_dns} && ${DHCP_engine,,} != dnsmasq ]]; then
+    if [[ ${sDHCP_dnsmasq_dns} == yes ]]; then
+        echo "--dnsmasq-dns requires --dhcp-engine dnsmasq"
+        usage
+        exit 3
+    fi
+    echo " * Note: FOG's DNS is dnsmasq only; clearing the saved --dnsmasq-dns setting."
+    DHCP_dnsmasq_dns=""
 fi
 [[ -n ${sPKI_client_cert_dir} ]] && PKI_client_cert_dir=${sPKI_client_cert_dir}
 [[ -n ${sPKI_client_encrypt_cert} ]] && PKI_client_encrypt_cert=${sPKI_client_encrypt_cert}

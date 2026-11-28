@@ -207,11 +207,12 @@ hasnt "$(grep -c 'DNS\.1 = \${NET_hostname}' "$FUNCS")" "1" \
       "functions.sh does not hardcode DNS.1 to a raw \${NET_hostname}"
 hasnt "$(grep 'subjectAltName' "$FUNCS")" 'DNS:${NET_hostname' \
       "functions.sh does not build a subjectAltName from a raw \${NET_hostname}"
-# ...and that the guaranteed-non-empty helper is what the three name sites use.
+# ...and that the guaranteed-non-empty helper is what the name sites use: the
+# three OpenSSL sites, plus the fog-dnsmasq host-record (--dnsmasq-dns).
 # Counting CALLS, not mentions: the definition and the comments explaining it
 # also match a bare name grep, so that count would drift on any edit to either.
-check "$(grep -c '\$(_certLeafName)' "$FUNCS")" "3" \
-      "all three OpenSSL name sites go through _certLeafName"
+check "$(grep -c '\$(_certLeafName)' "$FUNCS")" "4" \
+      "all four name sites (three OpenSSL, one DNS) go through _certLeafName"
 
 echo
 echo "$PASS passed, $FAIL failed"
