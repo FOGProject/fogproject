@@ -423,7 +423,7 @@ modelKeys="
     BOOT_dhcp_delay_seconds BOOT_external_tftp_server BOOT_kernel_backups_kept BOOT_rebuild_ipxe_with_my_ca
     BOOT_tftp_options BOOT_uefi_bootfile BOOT_url_proto BOOT_url_proto_forced DB_backup_path
     DB_external DB_host DB_name DB_password
-    DB_user DHCP_dns_server_ip DHCP_enabled DHCP_engine
+    DB_user DHCP_dns_server_ip DHCP_dnsmasq_dns DHCP_enabled DHCP_engine
     DHCP_proxy DHCP_range_end DHCP_range_start DHCP_router DHCP_service_name
     DHCP6_dns DHCP6_range_end DHCP6_range_start
     FOG_copy_back_old FOG_git_path FOG_install_lang FOG_install_mode
