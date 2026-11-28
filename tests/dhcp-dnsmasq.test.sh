@@ -613,6 +613,13 @@ configureDnsmasqDHCP >/dev/null
 out=$(cfg)
 has "$out" $'\nno-resolv\nserver=192.168.56.2\nserver=fd00::53\nserver=fd00::54\n' "--dhcp6-dns servers become forwarders too"
 hasnt "$out" "option6:dns-server" "IPv6 clients get this server as DNS, as IPv4 clients do"
+# Neither the interface's spelling nor the canonical one (FD00:F06:0:1:0:0:0:1).
+DHCP6_dns="fd00:0f06:0:1::0001,fd00::53"
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+hasnt "$out" "server=fd00:0f06" "an IPv6 forwarder that is this server in another spelling is skipped (no loop)"
+has "$out" $'\nserver=fd00::53\n' "...and the real forwarder stays"
+DHCP6_dns="fd00::53,fd00::54"
 if have_dnsmasq; then
     dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1 && ok "dnsmasq --test accepts the forwarders" \
         || bad "dnsmasq --test rejects the forwarders: $(dnsmasq --test --conf-file="$dnsmasqconfig" 2>&1)"

@@ -4838,6 +4838,16 @@ _dnsmasqServesDhcp6() {
 _dnsmasqServesDns() {
     [[ ${DHCP_dnsmasq_dns} == yes && ${DHCP_enabled} == yes && ${DHCP_engine} == dnsmasq ]]
 }
+# Prints every address on ${NET_interface}, one per line, from `ip -o addr`.
+# IPv6 is in canonical form, so two spellings of one address compare equal.
+_ifaceAddrList() {
+    local a
+    while read -r _ _ _ a _; do
+        a=${a%/*}
+        [[ $a == *:* ]] && a=$(_ipv6Canonical "$a")
+        echo "$a"
+    done < <(ip -o addr show dev "${NET_interface}" 2>/dev/null)
+}
 # Prints each port 53 listener that collides with fog-dnsmasq's DNS.
 # It collides when it binds a wildcard address, ${NET_fog_server_ip},
 # or any address on ${NET_interface} (read from `ip -o addr`).
@@ -4849,11 +4859,7 @@ _port53Holders() {
     local line addr host canon iface own="" pid skip a
     local -a mine=()
     # Every address on the FOG interface, plus _serverIp6List. IPv6 in canonical form.
-    while read -r _ _ _ a _; do
-        a=${a%/*}
-        [[ $a == *:* ]] && a=$(_ipv6Canonical "$a")
-        mine+=("$a")
-    done < <(ip -o addr show dev "${NET_interface}" 2>/dev/null)
+    mapfile -t mine < <(_ifaceAddrList)
     for a in $(_serverIp6List); do
         mine+=("$(_ipv6Canonical "$a")")
     done
@@ -18565,7 +18571,7 @@ configureDnsmasqDHCP() {
     fi
     # Two DNS servers on one address answer the same clients differently.
     # Checked before the old file is moved aside, so a refusal keeps it.
-    local dns=0 holders name ip6dns fwd=""
+    local dns=0 holders name ip6dns fwd="" f fc ownaddrs
     if _dnsmasqServesDns; then
         dns=1
         holders=$(_port53Holders)
@@ -18580,10 +18586,11 @@ configureDnsmasqDHCP() {
         ip6dns=$(_bootServerIp6)
         # Forwarders: the client DNS servers, minus any address of this server.
         # A server= pointing at fog-dnsmasq itself would loop.
-        local f own
-        own=" ${ip} $(ip -o addr show dev "${NET_interface}" 2>/dev/null | awk '{sub(/\/.*/, "", $4); print $4}' | tr '\n' ' ')"
+        ownaddrs=" ${ip} $(_ifaceAddrList | tr '\n' ' ')"
         for f in $([[ $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && echo "${DHCP_dns_server_ip}") ${DHCP6_dns//,/ }; do
-            [[ $own == *" ${f} "* ]] || fwd="$fwd $f"
+            fc=$f
+            [[ $f == *:* ]] && fc=$(_ipv6Canonical "$f")
+            [[ $ownaddrs == *" ${fc} "* ]] || fwd="$fwd $f"
         done
     fi
     [[ -d $(dirname "$target") ]] || mkdir -p "$(dirname "$target")" >>$error_log 2>&1
@@ -18594,13 +18601,14 @@ configureDnsmasqDHCP() {
         echo "# TFTP is FOG's own server."
         if [[ $dns -eq 1 ]]; then
             echo "# DNS is on (--dnsmasq-dns), on ${NET_interface} only."
-            echo "# dnsmasq adds lo by itself. lo stays free for the system resolver."
+            echo "# dnsmasq adds lo by itself. This line removes it."
+            echo "# The system resolver keeps lo."
             echo "except-interface=lo"
             echo "# /etc/hosts can map this server's name to 127.0.1.1. Clients must not get that."
             echo "no-hosts"
             echo "host-record=${name},${ip}${ip6dns:+,${ip6dns}}"
-            # Clients now ask this server, so every other name goes to the DNS servers
-            # saved for them (IPv4 and --dhcp6-dns). They still reach their own DNS.
+            # Clients now ask this server. It forwards every other name to the
+            # client DNS servers (IPv4 and --dhcp6-dns).
             # Every name is forwarded: plain names and private reverse lookups too.
             # With none saved (proxy mode), the FOG server's own resolvers answer.
             if [[ -n $fwd ]]; then
