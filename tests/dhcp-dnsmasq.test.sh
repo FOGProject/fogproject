@@ -64,6 +64,8 @@ error_log="$WORK/error.log"
 dots() { :; }
 errorStat() { :; }
 exitFail=1
+# A later section stubs configureDnsmasqDHCP. The DHCPv6 section puts this copy back.
+eval "real_$(declare -f configureDnsmasqDHCP)"
 
 # Staged signed chain, so the UEFI names are the shim ones; "bare" has none and
 # gets the unsigned fallback. The expected names are always read back from
@@ -428,6 +430,103 @@ configureDHCP >/dev/null 2>&1
 has "$(cat "$SYSLOG")" "stop fog-dnsmasq" "DHCP off: fog-dnsmasq is stopped"
 has "$(cat "$SYSLOG")" "disable fog-dnsmasq" "DHCP off: fog-dnsmasq is disabled"
 [[ -z $(grep -E ' dnsmasq$' "$SYSLOG") ]] && ok "DHCP off: the distro dnsmasq is never named" || bad "DHCP off: the distro dnsmasq was touched"
+
+echo "== DHCPv6 in fog-dnsmasq (#2195 phase 2) =="
+eval "$(declare -f real_configureDnsmasqDHCP | sed '1s/^real_//')"
+# The server owns fd00:f06:0:1::1 and 2001:db8:0:1::5. The pool's /64 picks the first.
+_serverIp6List() { echo "2001:db8:0:1::5"; echo "fd00:f06:0:1::1"; }
+kea6service=kea-dhcp6; kea6package=kea-dhcp6-server
+DHCP_engine=dnsmasq; DHCP_service_name=$dnsmasqservice; DHCP_enabled=yes; DHCP_proxy=""
+DHCP_range_start=192.168.56.101; DHCP_range_end=192.168.56.200
+DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"; DHCP6_dns=""
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "with --dhcp6-range configureDnsmasqDHCP succeeds"
+out=$(cfg)
+x64=$(_uefiBootFile x64); a64=$(_uefiBootFile arm64)
+has "$out" $'\ndhcp-range=fd00:f06:0:1::100,fd00:f06:0:1::1ff,64,6h\n' "the IPv6 pool, /64, lease time"
+has "$out" $'\ndhcp-match=set:fog6-x64,option6:61,00:07\n' "option 61 exactly 0x0007 -> x64, as Kea"
+has "$out" $'\ndhcp-match=set:fog6-arm64,option6:61,00:0b\n' "option 61 exactly 0x000b -> arm64, as Kea"
+has "$out" $'\ndhcp-userclass=set:fog6-ipxe,iPXE\n' "iPXE is detected by its user class"
+has "$out" $'\ndhcp-option=tag:fog6-ipxe,option6:bootfile-url,tftp://[fd00:f06:0:1::1]/default.ipxe\n' \
+    "iPXE gets default.ipxe from the server address in the pool's /64"
+has "$out" $'\ndhcp-option=tag:fog6-x64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[fd00:f06:0:1::1]/'"${x64}"$'\n' \
+    "x64 firmware gets _uefiBootFile x64, and iPXE is excluded"
+has "$out" $'\ndhcp-option=tag:fog6-arm64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[fd00:f06:0:1::1]/'"${a64}"$'\n' \
+    "arm64 firmware gets _uefiBootFile arm64, and iPXE is excluded"
+# The two DHCPv6 engines must hand out the same boot URLs.
+_writeKea6Config "$WORK/k6.conf" "fd00:f06:0:1::1"
+kurls=$(grep -oE 'tftp://\[[^"]+' "$WORK/k6.conf" | sort -u)
+durls=$(grep -oE 'tftp://\[.+$' "$dnsmasqconfig" | sort -u)
+[[ -n $kurls ]] && ok "the Kea DHCPv6 config names boot URLs" || bad "no boot URL found in the Kea DHCPv6 config"
+is "$durls" "$kurls" "fog-dnsmasq and Kea DHCPv6 name the same boot URLs"
+hasnt "$out" "option6:dns-server" "no --dhcp6-dns: no DHCPv6 DNS option"
+hasnt "$out" "enable-ra" "no router advertisement"
+has "$out" $'\ndhcp-range=192.168.56.101,192.168.56.200,255.255.255.0,6h\n' "the IPv4 pool is still there"
+if have_dnsmasq; then
+    dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1 && ok "dnsmasq --test accepts the DHCPv6 config" \
+        || bad "dnsmasq --test rejects the DHCPv6 config: $(dnsmasq --test --conf-file="$dnsmasqconfig" 2>&1)"
+fi
+
+DHCP6_dns="fd00::53,fd00::54"
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\ndhcp-option=option6:dns-server,[fd00::53],[fd00::54]\n' "--dhcp6-dns: each address in brackets"
+if have_dnsmasq; then
+    dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1 && ok "dnsmasq --test accepts the DHCPv6 DNS option" \
+        || bad "dnsmasq --test rejects the DHCPv6 DNS option: $(dnsmasq --test --conf-file="$dnsmasqconfig" 2>&1)"
+fi
+DHCP6_dns=""
+
+DHCP_proxy=yes
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+has "$out" $'\ndhcp-range=fd00:f06:0:1::100,fd00:f06:0:1::1ff,64,6h\n' "proxy: the IPv6 pool is still served"
+if have_dnsmasq; then
+    dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1 && ok "dnsmasq --test accepts proxy plus DHCPv6" \
+        || bad "dnsmasq --test rejects proxy plus DHCPv6: $(dnsmasq --test --conf-file="$dnsmasqconfig" 2>&1)"
+fi
+DHCP_proxy=""
+
+echo "== DHCPv6: a pool outside every server /64 is refused =="
+good=$(cat "$dnsmasqconfig")
+DHCP6_range_start="fd00:dead:0:9::100"; DHCP6_range_end="fd00:dead:0:9::1ff"
+msg=$(configureDnsmasqDHCP 2>&1)
+is "$?" "1" "configureDnsmasqDHCP fails"
+has "$msg" "no IPv6 address in the /64" "...with the reason"
+is "$(cat "$dnsmasqconfig")" "$good" "...and the working config is left in place"
+DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"
+
+echo "== DHCPv6: Kea DHCPv6 steps aside on a dnsmasq install =="
+FOG_packages="dnsmasq"
+resolveDHCP6
+is "$FOG_packages" "dnsmasq" "dnsmasq engine: the Kea DHCPv6 package is not added"
+: > "$SYSLOG"
+configureDHCP >/dev/null 2>&1
+has "$(cat "$SYSLOG")" "stop kea-dhcp6" "a running Kea DHCPv6 is stopped"
+has "$(cat "$SYSLOG")" "disable kea-dhcp6" "...and disabled"
+stopline=$(grep -n "stop kea-dhcp6" "$SYSLOG" | head -n1 | cut -d: -f1)
+startline=$(grep -nE "(re)?start fog-dnsmasq" "$SYSLOG" | head -n1 | cut -d: -f1)
+[[ -n $stopline && -n $startline && $stopline -lt $startline ]] && ok "...before fog-dnsmasq starts" \
+    || bad "Kea DHCPv6 is not stopped before fog-dnsmasq starts (stop line '$stopline', start line '$startline')"
+kea6config="$WORK/kea-dhcp6.conf"
+: > "$SYSLOG"
+out=$(configureDHCP6 2>&1)
+is "$out" "" "configureDHCP6 does nothing and says nothing"
+[[ ! -e $kea6config ]] && ok "...and writes no Kea DHCPv6 config" || bad "a Kea DHCPv6 config was written"
+is "$(cat "$SYSLOG")" "" "...and touches no service"
+
+echo "== DHCPv6: other engines keep Kea DHCPv6 =="
+for engine in kea isc; do
+    DHCP_engine=$engine; FOG_packages=""
+    resolveDHCP6
+    has "$FOG_packages" "kea-dhcp6-server" "$engine engine: Kea DHCPv6 is still installed"
+done
+DHCP_engine=dnsmasq; DHCP_enabled=no; FOG_packages=""
+resolveDHCP6
+has "$FOG_packages" "kea-dhcp6-server" "dnsmasq engine with DHCP off: Kea DHCPv6 still serves the pool"
+DHCP_enabled=yes
+DHCP6_range_start=""; DHCP6_range_end=""
+configureDnsmasqDHCP >/dev/null
+hasnt "$(cfg)" "option6" "no --dhcp6-range: fog-dnsmasq has no DHCPv6 lines"
 
 echo
 echo "dhcp-dnsmasq: $PASS passed, $FAIL failed"

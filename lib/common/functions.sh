@@ -4829,8 +4829,17 @@ resolveDHCPEngine() {
 # DHCPv6 is opt-in (--dhcp6-range): only then does the Kea DHCPv6 package join
 # the install set. It is separate from resolveDHCPEngine because DHCPv6 does
 # not depend on FOG hosting IPv4 DHCP, or on which engine does.
+# With --dhcp6-range and FOG running DHCP on the dnsmasq engine,
+# fog-dnsmasq serves DHCPv6 too. Kea DHCPv6 then stays off.
+# Two servers on port 547 would answer the same clients.
+# Otherwise Kea serves DHCPv6 as before.
+_dnsmasqServesDhcp6() {
+    [[ -n ${DHCP6_range_start} && -n ${DHCP6_range_end} && ${DHCP_enabled} == yes && ${DHCP_engine} == dnsmasq ]]
+}
 resolveDHCP6() {
     [[ -n ${DHCP6_range_start} && -n ${kea6package} ]] || return 0
+    # fog-dnsmasq serves DHCPv6 on a dnsmasq install, so Kea is not needed.
+    _dnsmasqServesDhcp6 && return 0
     FOG_packages="${FOG_packages} ${kea6package}"
 }
 # Bulk package-state helpers.
@@ -9016,7 +9025,7 @@ writeUpdateFile() {
         DHCP_range_start DHCP_range_end
         # DHCPv6 (--dhcp6-range) is opt-in. The pool and the optional DNS list
         # (--dhcp6-dns) are its only settings.
-        # configureDHCP6 rewrites the whole Kea DHCPv6 config on every run.
+        # configureDHCP6 (Kea) or configureDnsmasqDHCP rewrites it every run.
         # Without these keys an upgrade drops the pool and the DNS list, and
         # stops serving IPv6 clients.
         DHCP6_range_start DHCP6_range_end DHCP6_dns
@@ -18462,9 +18471,9 @@ _writeDnsmasqService() {
 # bind-interfaces lets this instance share the machine with the distro one.
 # FOG's own TFTP server stays the TFTP server.
 # The TFTP server in dnsmasq is never enabled.
-# DNS is off (port=0). Phase 1 serves DHCPv4 only.
-# --dhcp6-range works unchanged. Kea still serves DHCPv6 (configureDHCP6).
-# dnsmasq gets no IPv6 range.
+# DNS is off (port=0).
+# With --dhcp6-range this instance also serves DHCPv6 (_dnsmasqServesDhcp6).
+# The DHCPv6 boot file mapping mirrors _writeKea6Config. Keep the two in sync.
 #
 # DHCP_proxy=yes is proxyDHCP.
 # The network's own DHCP server keeps handing out addresses.
@@ -18478,7 +18487,18 @@ configureDnsmasqDHCP() {
     local network=$(mask2network ${NET_fog_server_ip} ${NET_subnet_mask})
     local bios=$(_biosBootFile) uefi32=$(_uefiBootFile i386)
     local x64=$(_uefiBootFile x64) arm64=$(_uefiBootFile arm64)
-    local ip="${NET_fog_server_ip}"
+    local ip="${NET_fog_server_ip}" ip6=""
+    # The DHCPv6 boot URL names this server's address in the pool's /64.
+    # Checked before the old file is moved aside, so a refusal keeps it.
+    if _dnsmasqServesDhcp6; then
+        ip6=$(_bootServerIp6)
+        if [[ -z $ip6 ]]; then
+            echo "Failed"
+            echo " * ${NET_interface} has no IPv6 address in the /64 of ${DHCP6_range_start}."
+            echo "   DHCPv6 needs this server's own address there to name it as the boot server."
+            return 1
+        fi
+    fi
     [[ -d $(dirname "$target") ]] || mkdir -p "$(dirname "$target")" >>$error_log 2>&1
     [[ -f $target ]] && mv -fv "$target" "${target}.${timestamp}" >>$error_log 2>&1
     {
@@ -18537,6 +18557,25 @@ configureDnsmasqDHCP() {
         echo "dhcp-boot=tag:fog-uefi32,${uefi32},,${ip}"
         echo "dhcp-boot=tag:fog-x64,${x64},,${ip}"
         echo "dhcp-boot=tag:fog-arm64,${arm64},,${ip}"
+        if [[ -n $ip6 ]]; then
+            echo "# DHCPv6 pool (--dhcp6-range). It is served in proxy mode too."
+            echo "# This instance sends no router advertisement."
+            echo "# The network's router must send one with the managed (M) flag."
+            echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},64,6h"
+            echo "# Option 61 is the client architecture. Option 59 is the boot file URL."
+            # dnsmasq has no type for option 61, so a bare 7 matches any byte.
+            # The hex form compares both bytes, as Kea's test does.
+            echo "dhcp-match=set:fog6-x64,option6:61,00:07"
+            echo "dhcp-match=set:fog6-arm64,option6:61,00:0b"
+            echo "# iPXE sends user class iPXE and option 61 too."
+            echo "# It gets the iPXE script, and the firmware lines exclude it."
+            echo "dhcp-userclass=set:fog6-ipxe,iPXE"
+            echo "dhcp-option=tag:fog6-ipxe,option6:bootfile-url,tftp://[${ip6}]/default.ipxe"
+            echo "dhcp-option=tag:fog6-x64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[${ip6}]/${x64}"
+            echo "dhcp-option=tag:fog6-arm64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[${ip6}]/${arm64}"
+            # dnsmasq wants each IPv6 address in brackets: [a],[b].
+            [[ -n ${DHCP6_dns} ]] && echo "dhcp-option=option6:dns-server,[${DHCP6_dns//,/],[}]"
+        fi
     } > "$target" 2>>$error_log
     chmod 0644 "$target" >>$error_log 2>&1
     if [[ ! -s $target ]]; then
@@ -18645,6 +18684,10 @@ configureDHCP() {
                     [[ -z $exitFail ]] && exit 1
                     return
                 fi
+                # A Kea DHCPv6 left from an earlier engine holds port 547.
+                # fog-dnsmasq then cannot bind it and does not start at all.
+                # So Kea stops before fog-dnsmasq starts below.
+                _dnsmasqServesDhcp6 && _stopDhcpService "$kea6service"
             else
             [[ -f $dhcpconfig ]] && dhcptouse=$dhcpconfig
             [[ -f $dhcpconfigother ]] && dhcptouse=$dhcpconfigother
@@ -18930,6 +18973,8 @@ EOFKEA6
 }
 configureDHCP6() {
     [[ -n ${DHCP6_range_start} && -n ${DHCP6_range_end} ]] || return 0
+    # configureDHCP already put DHCPv6 in fog-dnsmasq and stopped Kea DHCPv6.
+    _dnsmasqServesDhcp6 && return 0
     dots "Setting up and starting DHCP Server (Kea, IPv6)"
     local target="${kea6config:-/etc/kea/kea-dhcp6.conf}" addr=""
     addr=$(_bootServerIp6)
