@@ -943,8 +943,22 @@ DHCP_dnsmasq_domain=lab.test
 DHCP_dnsmasq_dns=""
 configureDnsmasqDHCP >/dev/null
 hasnt "$(cfg)" "domain=" "DNS off: no domain lines"
-unset -f ss
+hasnt "$(cfg)" "option6:domain-search" "DNS off: no DHCPv6 search list"
+# DHCPv6 on: the domain also goes out as option 24, the DNS search list.
+DHCP_dnsmasq_dns=yes
+DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\ndhcp-option=option6:domain-search,lab.test\n' "DHCPv6 + --dnsmasq-domain: option 24 carries the domain"
+if have_dnsmasq; then
+    dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1 && ok "dnsmasq --test accepts the DHCPv6 search list" \
+        || bad "dnsmasq --test rejects the DHCPv6 search list: $(dnsmasq --test --conf-file="$dnsmasqconfig" 2>&1)"
+fi
 DHCP_dnsmasq_domain=""
+configureDnsmasqDHCP >/dev/null
+hasnt "$(cfg)" "option6:domain-search" "DHCPv6 without a domain: no search list"
+DHCP6_range_start=""; DHCP6_range_end=""
+DHCP_dnsmasq_dns=""
+unset -f ss
 
 echo "== the administrator's include directory =="
 includedir="$WORK/fog/dnsmasq.d"
