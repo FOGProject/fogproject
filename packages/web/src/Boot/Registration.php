@@ -82,6 +82,15 @@ class Registration extends FOGBase
      */
     private static $_loginValid = null;
     /**
+     * Lowest number the fallback path of _claimSysNumber() may hand out next.
+     *
+     * Request-local and never stored: it only keeps the fallback's numbers
+     * rising within one registration, so the name loop ends.
+     *
+     * @var int
+     */
+    private static $_sysNumberFloor = 0;
+    /**
      * Initialize the registration class.
      *
      * @param bool $check to check if exists.
@@ -706,6 +715,84 @@ class Registration extends FOGBase
         throw new \Exception(_('Done, with imaging'));
     }
     /**
+     * Claim the next quick registration number, atomically.
+     *
+     * Reading the counter, then saving the host, then writing the counter
+     * back let two machines that register together read the same number and
+     * create two hosts with one name (hostName has no unique index). The
+     * single-row UPDATE takes the row lock, and LAST_INSERT_ID(expr) hands
+     * the new value back on this connection only, so no two requests get the
+     * same number. The stored value is the next free number, so the claimed
+     * number is the new value minus one.
+     *
+     * @return int
+     */
+    private static function _claimSysNumber()
+    {
+        $key = 'FOG_QUICKREG_SYS_NUMBER';
+        // The settings page checks this value is numeric, but a direct DB edit
+        // can store anything. CAST('abc' AS UNSIGNED) raises 1292 under strict
+        // sql_mode (GH-1245), which would fail every claim, so only an
+        // all-digit value is used and anything else counts as 0 (the old code
+        // stored 1 for an empty value too). Plain REGEXP on a VARCHAR works on
+        // MySQL 5.7/8 and MariaDB 10.x.
+        $res = self::$DB->query(
+            'UPDATE `globalSettings` SET `settingValue`='
+            . "LAST_INSERT_ID(IF(`settingValue` REGEXP '^[0-9]+\$', "
+            . '`settingValue`, 0) + 1) '
+            . 'WHERE `settingKey`=:key',
+            [],
+            [':key' => $key]
+        );
+        // The raw UPDATE bypassed setSetting(), so drop the cached value or
+        // later readers (the settings page, the fallback below) see a stale one.
+        self::forgetSetting($key);
+        if (false === $res->error && $res->affectedRows() > 0) {
+            $rows = self::$DB->query('SELECT LAST_INSERT_ID() AS `claimed`')
+                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            if (is_array($rows) && isset($rows[0]['claimed'])) {
+                // The stored value is the next free number, so the number
+                // just claimed is one below it.
+                $nextFree = (int) $rows[0]['claimed'];
+                return $nextFree - 1;
+            }
+        }
+        // A log line, not a UI string, so it is not translated.
+        self::logFault(
+            'Quick registration could not claim FOG_QUICKREG_SYS_NUMBER '
+            . 'atomically; host names may collide'
+        );
+        // The setting is missing or the write failed. Hand out the stored
+        // value, and one more each call so a collision cannot loop forever.
+        $number = max((int) self::getSetting($key), self::$_sysNumberFloor);
+        self::$_sysNumberFloor = $number + 1;
+        return $number;
+    }
+    /**
+     * Build a quick registration name from the `*` mask with a free number.
+     *
+     * @param string $mask       the FOG_QUICKREG_SYS_NAME value
+     * @param int    $paddingLen how many `*` the mask holds
+     *
+     * @return string
+     */
+    private static function _quickRegMaskName($mask, $paddingLen)
+    {
+        $paddingString = str_repeat('*', $paddingLen);
+        do {
+            $paddedInsert = str_pad(
+                (string) self::_claimSysNumber(),
+                $paddingLen,
+                '0',
+                STR_PAD_LEFT
+            );
+            $hostname = str_replace($paddingString, $paddedInsert, $mask);
+            // Each pass claims a fresh number, so a taken name is never
+            // reused and never retried by a second request.
+        } while ((new HostManager())->exists($hostname));
+        return $hostname;
+    }
+    /**
      * Quick registration handler.
      *
      * @return void
@@ -722,16 +809,14 @@ class Registration extends FOGBase
                 'FOG_QUICKREG_IMG_ID',
                 'FOG_QUICKREG_IMG_WHEN_REG',
                 'FOG_QUICKREG_PROD_KEY_BIOS',
-                'FOG_QUICKREG_SYS_NAME',
-                'FOG_QUICKREG_SYS_NUMBER'
+                'FOG_QUICKREG_SYS_NAME'
             ];
             list(
                 $groupsToJoin,
                 $imageid,
                 $performimg,
                 $prodkeyget,
-                $autoRegSysName,
-                $autoRegSysNumber
+                $autoRegSysName
             ) = self::getSetting($serviceNames);
             $autoRegSysName = trim($autoRegSysName);
             if (strtoupper($autoRegSysName) == 'MAC') {
@@ -750,49 +835,14 @@ class Registration extends FOGBase
                 $autoRegSysName,
                 '*'
             );
-            $paddingString = null;
             if ($paddingLen > 0) {
-                $paddingString = str_repeat(
-                    '*',
-                    $paddingLen
-                );
-                $paddedInsert = str_pad(
-                    $autoRegSysNumber,
-                    $paddingLen,
-                    0,
-                    STR_PAD_LEFT
-                );
                 if (strtoupper($autoRegSysName) == 'MAC') {
                     $hostname = $this->macsimple;
                 } else {
-                    $hostname = str_replace(
-                        $paddingString,
-                        $paddedInsert,
-                        $autoRegSysName
+                    $hostname = self::_quickRegMaskName(
+                        $autoRegSysName,
+                        $paddingLen
                     );
-                    while ((new HostManager())->exists($hostname)) {
-                        $paddingString = str_repeat(
-                            '*',
-                            $paddingLen
-                        );
-                        $paddedInsert = str_pad(
-                            ++$autoRegSysNumber,
-                            $paddingLen,
-                            0,
-                            STR_PAD_LEFT
-                        );
-                        // Was $autuRegSysName -- a typo, so this passed null
-                        // and the loop produced an empty hostname on the first
-                        // collision. isHostnameSafe() then rejected it and
-                        // quick registration fell back to the MAC-derived name
-                        // instead of incrementing to the next free number.
-                        $hostname = str_replace(
-                            $paddingString,
-                            $paddedInsert,
-                            $autoRegSysName
-                        );
-                    }
-                    self::setSetting('FOG_QUICKREG_SYS_NUMBER', ++$autoRegSysNumber);
                 }
             }
             if (!(new Host())->isHostnameSafe($hostname)) {
