@@ -16,6 +16,9 @@ namespace FOG\Pages;
 use FOG\Base\FOGPage;
 use FOG\Items\PXEMenuOptions;
 use FOG\Managers\PXEMenuOptionsManager;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
+use FOG\Util\PxeMenuOrder;
 
 /**
  * The Bootmenu Management Page
@@ -181,8 +184,45 @@ class IpxeManagement extends FOGPage
                 'text',
                 'keysequence',
                 $keysequence
+            ),
+            self::makeLabel(
+                $labelClass,
+                'displayorder',
+                _('Display Order')
+            ) => self::_orderInput(
+                (string)filter_input(INPUT_POST, 'displayorder')
             )
         ];
+    }
+    /**
+     * The Display Order input and its help text (add and edit forms).
+     *
+     * @param string $order The order to show, '' for none.
+     *
+     * @return string
+     */
+    private static function _orderInput($order)
+    {
+        return self::makeInput(
+            'form-control ipxeorder-input',
+            'displayorder',
+            '',
+            'number',
+            'displayorder',
+            $order,
+            false,
+            false,
+            -1,
+            -1,
+            'min="0" step="1"'
+        )
+        . '<small class="form-text text-muted">'
+        . \Initiator::e(
+            _('Lower numbers show first. Items with the same number show '
+            . 'in the order they were created. A blank number shows after '
+            . 'every numbered item.')
+        )
+        . '</small>';
     }
     /**
      * Presents for creating a new menu item.
@@ -264,6 +304,7 @@ class IpxeManagement extends FOGPage
                 $keysequence = trim(
                     (string)filter_input(INPUT_POST, 'keysequence')
                 );
+                $order = self::_postedOrder();
                 $exists = (new PXEMenuOptionsManager())
                     ->exists($ipxe);
                 if ($exists) {
@@ -279,7 +320,8 @@ class IpxeManagement extends FOGPage
                     ->set('regMenu', $regmenu)
                     ->set('default', intval($default))
                     ->set('hotkey', intval($hotkey))
-                    ->set('keysequence', $keysequence);
+                    ->set('keysequence', $keysequence)
+                    ->set('order', $order);
                 if (!$iPXE->save()) {
                     $serverFault = true;
                     throw new \Exception(_('Add menu failed!'));
@@ -329,6 +371,13 @@ class IpxeManagement extends FOGPage
         $keysequence = (
             filter_input(INPUT_POST, 'keysequence') ?:
             ($this->obj->get('keysequence') ?: '')
+        );
+        // 0 is a real order, so it cannot go through ?: like the rest.
+        $posted = filter_input(INPUT_POST, 'displayorder');
+        $order = (
+            null !== $posted && false !== $posted ?
+            $posted :
+            (string)($this->obj->get('order') ?? '')
         );
 
         $labelClass = 'col-sm-3 col-form-label';
@@ -434,7 +483,12 @@ class IpxeManagement extends FOGPage
                 'text',
                 'keysequence',
                 $keysequence
-            )
+            ),
+            self::makeLabel(
+                $labelClass,
+                'displayorder',
+                _('Display Order')
+            ) => self::_orderInput($order)
         ];
 
         $buttons = self::makeButton(
@@ -489,6 +543,7 @@ class IpxeManagement extends FOGPage
         $keysequence = trim(
             (string)filter_input(INPUT_POST, 'keysequence')
         );
+        $order = self::_postedOrder();
         $exists = (new PXEMenuOptionsManager())
             ->exists($ipxe);
         if ($this->obj->get('name') != $ipxe && $exists) {
@@ -504,7 +559,8 @@ class IpxeManagement extends FOGPage
             ->set('regMenu', $regmenu)
             ->set('default', intval($default))
             ->set('hotkey', intval($hotkey))
-            ->set('keysequence', $keysequence);
+            ->set('keysequence', $keysequence)
+            ->set('order', $order);
     }
     /**
      * Make this menu item the only default one.
@@ -521,6 +577,175 @@ class IpxeManagement extends FOGPage
         $manager = $item->getManager();
         $manager->update(['default' => 1], '', ['default' => 0]);
         $manager->update(['id' => $item->get('id')], '', ['default' => 1]);
+    }
+    /**
+     * The Display Order the add and edit forms posted.
+     *
+     * Blank is no order (NULL). Anything but a whole number from 0 up
+     * throws, so the add and edit handlers answer 400 with the message.
+     * PXEMenuOptions::save() holds the same rule for the REST routes. The
+     * forms check here as well so a bad value is refused before the name
+     * checks run, and the form reports it first.
+     *
+     * @throws \InvalidArgumentException When the value is not valid.
+     *
+     * @return int|null
+     */
+    private static function _postedOrder()
+    {
+        return PxeMenuOrder::parseOrder(
+            filter_input(INPUT_POST, 'displayorder')
+        );
+    }
+    /**
+     * Every menu item, in display order.
+     *
+     * @return array
+     */
+    private static function _orderedMenus()
+    {
+        return PxeMenuOrder::sort(
+            (array)Route::getList('pxemenuoptions', false, 'AND', 'id')
+        );
+    }
+    /**
+     * The page that sets the display order of the boot menu items.
+     *
+     * Gated on ipxe.edit for the view as well as the save
+     * (Authorization::SUB_OVERRIDES): the page exists only to change the
+     * order, so a role that cannot edit has nothing to do here.
+     *
+     * @return void
+     */
+    public function order()
+    {
+        $this->title = _('Boot Menu Order');
+        $data = [];
+        foreach (self::_orderedMenus() as $i => $Menu) {
+            $order = PxeMenuOrder::orderOf($Menu);
+            $data[] = [
+                'id' => (int)$Menu->id,
+                'pos' => $i + 1,
+                'name' => (string)$Menu->name,
+                'description' => (string)$Menu->description,
+                // '' for none: the grid reads a null cell as a missing field.
+                'order' => $order ?? ''
+            ];
+        }
+        // Text for the script, so it is translated here and not in JS.
+        $i18n = [
+            'dragTitle' => _('Drag to reorder'),
+            'moveUp' => _('Move up'),
+            'moveDown' => _('Move down'),
+            'empty' => _('There are no boot menu items.'),
+            'saved' => _('Boot menu order saved!')
+        ];
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header"><h4 class="card-title">';
+        echo \Initiator::e(_('Boot Menu Order'));
+        echo '</h4><br/>';
+        echo \Initiator::e(
+            _('Drag a row, or use the arrows, then save. Saving numbers '
+            . 'the items 1, 2, 3 in the order shown, so items that shared '
+            . 'a number no longer do.')
+        );
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<table id="ipxe-order-grid" class="table table-hover" '
+            . 'data-rows="'
+            . \Initiator::e((string)json_encode($data))
+            . '" data-i18n="'
+            . \Initiator::e((string)json_encode($i18n))
+            . '"><thead><tr>';
+        echo '<th>' . \Initiator::e(_('Move')) . '</th>';
+        echo '<th>' . \Initiator::e(_('Position')) . '</th>';
+        echo '<th>' . \Initiator::e(_('Name')) . '</th>';
+        echo '<th>' . \Initiator::e(_('Description')) . '</th>';
+        echo '<th>' . \Initiator::e(_('Display Order')) . '</th>';
+        echo '</tr></thead><tbody></tbody></table>';
+        echo self::makeButton(
+            'ipxe-order-save',
+            _('Save order'),
+            'btn btn-primary float-end'
+        );
+        echo '</div></div>';
+    }
+    /**
+     * Saves the display order the order page posts.
+     *
+     * The page posts the item ids in the order shown. The items take the
+     * orders 1 to N in that order, all in one transaction, so a failure
+     * leaves the old order whole.
+     *
+     * @return void
+     */
+    public function orderPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $serverFault = false;
+        try {
+            $posted = filter_input(
+                INPUT_POST,
+                'ids',
+                FILTER_DEFAULT,
+                FILTER_REQUIRE_ARRAY
+            );
+            $current = array_map(
+                function ($Menu) {
+                    return (int)$Menu->id;
+                },
+                self::_orderedMenus()
+            );
+            $ids = PxeMenuOrder::parseIds($posted, $current);
+            $manager = new PXEMenuOptionsManager();
+            $db = self::$DB->link();
+            $db->beginTransaction();
+            try {
+                foreach ($ids as $i => $id) {
+                    if (!$manager->update(['id' => $id], '', ['order' => $i + 1])) {
+                        $serverFault = true;
+                        throw new \Exception(_('Saving the order failed!'));
+                    }
+                }
+                $db->commit();
+            } catch (\Throwable $e) {
+                // rollBack() throws when the server already ended the
+                // transaction, which is the same end state.
+                try {
+                    $db->rollBack();
+                } catch (\PDOException $ignored) {
+                    // No transaction left to roll back.
+                }
+                // A driver message names tables and columns: the page gets
+                // the plain one.
+                if ($e instanceof \PDOException) {
+                    $serverFault = true;
+                    throw new \Exception(_('Saving the order failed!'));
+                }
+                throw $e;
+            }
+            $code = HTTPResponseCodes::HTTP_ACCEPTED;
+            $msg = json_encode(
+                [
+                    'msg' => _('Boot menu order saved!'),
+                    'title' => _('Boot Menu Order Success')
+                ]
+            );
+        } catch (\Exception $e) {
+            $code = (
+                $serverFault ?
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Boot Menu Order Fail')
+                ]
+            );
+        }
+        self::jsonSend($code, $msg);
     }
     /**
      * Edit this menu item.

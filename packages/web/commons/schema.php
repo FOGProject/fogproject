@@ -12682,6 +12682,16 @@ $this->schema[] = [
 ];
 // 476
 $this->schema[] = [
+    // The display order of a boot menu item (#2200). NULL means no order:
+    // the item shows after every numbered one, by id. Every existing item
+    // takes its own id, so the menu an upgrade shows is the menu it showed
+    // before. A later row inserted with no order (a built-in item, an API
+    // create) is NULL and so lands last.
+    "ALTER TABLE `pxeMenu` ADD `pxeOrder` INT NULL DEFAULT NULL",
+    "UPDATE `pxeMenu` SET `pxeOrder` = `pxeID`",
+];
+// 477
+$this->schema[] = [
     // Quick Registration Profiles (#2201). A profile is a named set of the
     // FOG_QUICKREG_* values: the hostname mask, the image, the groups, the
     // product key flag and the deploy flag. The boot option `regprofile=<slug>`
