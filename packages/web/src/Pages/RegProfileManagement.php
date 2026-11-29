@@ -18,7 +18,7 @@ namespace FOG\Pages;
 
 use FOG\Base\FOGPage;
 use FOG\Items\RegProfile;
-use FOG\Router\Route;
+use FOG\Managers\ImageManager;
 
 /**
  * Quick Registration Profile management page.
@@ -37,6 +37,35 @@ class RegProfileManagement extends FOGPage
      * @var string
      */
     public $node = 'regprofile';
+    /**
+     * Profile key => form field name, for the text fields.
+     *
+     * The one map _values() (what the form shows) and _fill() (what a POST
+     * sets) both read, so the two cannot drift apart.
+     */
+    const TEXT_FIELDS = [
+        'name' => 'regprofile',
+        'slug' => 'slug',
+        'description' => 'description',
+        'mask' => 'mask',
+        'nextNumber' => 'nextnumber',
+        'imageID' => 'imageID'
+    ];
+    /**
+     * Profile key => form field name, for the checkboxes.
+     */
+    const FLAG_FIELDS = [
+        'productKey' => 'productKey',
+        'deploy' => 'deploy',
+        'enabled' => 'enabled'
+    ];
+    /**
+     * What the create form shows before anything is posted.
+     */
+    const NEW_DEFAULTS = [
+        'nextNumber' => '1',
+        'enabled' => true
+    ];
     /**
      * Initializes the profile page
      *
@@ -72,30 +101,27 @@ class RegProfileManagement extends FOGPage
     private function _values($isNew)
     {
         $posted = 'POST' === ($_SERVER['REQUEST_METHOD'] ?? '');
-        $text = function ($field, $key, $default = '') use ($isNew, $posted) {
+        $values = [];
+        foreach (self::TEXT_FIELDS as $key => $field) {
             $value = filter_input(INPUT_POST, $field);
             if (null !== $value && $posted) {
-                return $value;
+                $values[$key] = $value;
+            } else {
+                $values[$key] = $isNew
+                    ? (self::NEW_DEFAULTS[$key] ?? '')
+                    : (string) $this->obj->get($key);
             }
-            return $isNew ? $default : (string) $this->obj->get($key);
-        };
-        $flag = function ($field, $key, $default) use ($isNew, $posted) {
+        }
+        foreach (self::FLAG_FIELDS as $key => $field) {
             if ($posted) {
-                return null !== filter_input(INPUT_POST, $field);
+                $values[$key] = null !== filter_input(INPUT_POST, $field);
+            } else {
+                $values[$key] = $isNew
+                    ? (bool) (self::NEW_DEFAULTS[$key] ?? false)
+                    : (bool) $this->obj->get($key);
             }
-            return $isNew ? $default : (bool) $this->obj->get($key);
-        };
-        return [
-            'name' => $text('regprofile', 'name'),
-            'slug' => $text('slug', 'slug'),
-            'description' => $text('description', 'description'),
-            'mask' => $text('mask', 'mask'),
-            'nextNumber' => $text('nextnumber', 'nextNumber', '1'),
-            'imageID' => $text('imageID', 'imageID'),
-            'productKey' => $flag('productKey', 'productKey', false),
-            'deploy' => $flag('deploy', 'deploy', false),
-            'enabled' => $flag('enabled', 'enabled', true)
-        ];
+        }
+        return $values;
     }
     /**
      * Builds the form fields, shared by create and the General tab.
@@ -108,12 +134,8 @@ class RegProfileManagement extends FOGPage
     {
         $v = $this->_values($isNew);
         $labelClass = 'col-sm-3 col-form-label';
-        // Both lists come from the same query shape, so they line up.
-        $imageIDs = (array) Route::getIds('image', false);
-        $imageNames = (array) Route::getIds('image', false, 'name');
-        $images = count($imageIDs) === count($imageNames)
-            ? array_combine($imageIDs, $imageNames)
-            : [];
+        $imageSelector = (new ImageManager())
+            ->buildSelectBox($v['imageID'], 'imageID');
         $checkbox = function ($id, $on) {
             return self::makeInput(
                 'regprofile' . strtolower($id) . '-input',
@@ -211,17 +233,23 @@ class RegProfileManagement extends FOGPage
                 -1,
                 -1,
                 'min="0" step="1"'
-            ),
+            )
+            // The value this page showed. The save moves the counter only if
+            // the box differs from it, and only while the counter still
+            // holds it (RegProfile::changeNextNumber()).
+            . ($isNew ? '' : self::makeInput(
+                '',
+                'nextnumbershown',
+                '',
+                'hidden',
+                'nextnumbershown',
+                (string) $this->obj->get('nextNumber')
+            )),
             self::makeLabel(
                 $labelClass,
                 'imageID',
                 _('Image')
-            ) => self::selectForm(
-                'imageID',
-                $images,
-                $v['imageID'],
-                true
-            ),
+            ) => $imageSelector,
             self::makeLabel(
                 $labelClass,
                 'productKey',
@@ -291,28 +319,26 @@ class RegProfileManagement extends FOGPage
     /**
      * Sets the posted values on a profile.
      *
+     * The next number is set only on a new profile. A stored profile's
+     * counter moves through RegProfile::changeNextNumber() alone.
+     *
      * @param RegProfile $profile the profile to fill
+     * @param bool       $isNew   whether the profile is being created
      *
      * @return RegProfile
      */
-    private function _fill(RegProfile $profile)
+    private function _fill(RegProfile $profile, $isNew)
     {
-        $text = function ($field) {
-            return trim((string) filter_input(INPUT_POST, $field));
-        };
-        $flag = function ($field) {
-            return (int) (null !== filter_input(INPUT_POST, $field));
-        };
-        return $profile
-            ->set('name', $text('regprofile'))
-            ->set('slug', $text('slug'))
-            ->set('description', $text('description'))
-            ->set('mask', $text('mask'))
-            ->set('nextNumber', $text('nextnumber'))
-            ->set('imageID', $text('imageID'))
-            ->set('productKey', $flag('productKey'))
-            ->set('deploy', $flag('deploy'))
-            ->set('enabled', $flag('enabled'));
+        foreach (self::TEXT_FIELDS as $key => $field) {
+            if ('nextNumber' === $key && !$isNew) {
+                continue;
+            }
+            $profile->set($key, trim((string) filter_input(INPUT_POST, $field)));
+        }
+        foreach (self::FLAG_FIELDS as $key => $field) {
+            $profile->set($key, (int) (null !== filter_input(INPUT_POST, $field)));
+        }
+        return $profile;
     }
     /**
      * When submitted to add post this is what's run
@@ -331,7 +357,7 @@ class RegProfileManagement extends FOGPage
                 // save() refuses a bad slug, mask, image or group with an
                 // InvalidArgumentException, which handleAddPost() turns into
                 // a 400 carrying the message.
-                $Profile = $this->_fill(new RegProfile());
+                $Profile = $this->_fill(new RegProfile(), true);
                 if (!$Profile->save()) {
                     $serverFault = true;
                     throw new \Exception(_('Add registration profile failed!'));
@@ -381,7 +407,12 @@ class RegProfileManagement extends FOGPage
     public function regprofileGeneralPost()
     {
         self::checkAuthAndCSRF();
-        $this->_fill($this->obj);
+        $this->_fill($this->obj, false);
+        $new = trim((string) filter_input(INPUT_POST, 'nextnumber'));
+        $shown = trim((string) filter_input(INPUT_POST, 'nextnumbershown'));
+        if ('' !== $shown && $new !== $shown) {
+            $this->obj->changeNextNumber($new, $shown);
+        }
     }
     /**
      * Presents the groups list.

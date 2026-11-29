@@ -372,7 +372,7 @@ $expected = [
     'hostNetwork.hnHostID',
     // One agent seat per OS on a host (schema 466). A satellite: CASCADE.
     'hostAgents.haHostID',
-    // Group 15 -- Quick Registration Profiles (schema 476, #2201). A
+    // Group 15 -- Quick Registration Profiles (schema 477, #2201). A
     // membership row goes with either end (CASCADE); the profile's image
     // is `config` and SET NULL, so a deleted image leaves the profile.
     'regProfileGroups.rpgProfileID',

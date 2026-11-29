@@ -377,7 +377,7 @@ return [
     // machine relayed a wake it has never heard of.
     ['child' => 'agentWake', 'column' => 'awTargetID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
     ['child' => 'agentWake', 'column' => 'awSenderID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
-    // Quick Registration Profiles (schema 476, #2201). Group 15, created
+    // Quick Registration Profiles (schema 477, #2201). Group 15, created
     // empty by the step that adds the tables, so there is nothing to sweep.
     //
     // A membership row means nothing once either end is gone: CASCADE, the

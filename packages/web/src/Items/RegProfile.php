@@ -224,6 +224,61 @@ class RegProfile extends FOGController
         }
     }
     /**
+     * Moves the counter, if it still holds the value the caller saw.
+     *
+     * A compare-and-set: the UPDATE matches only while rpNextNumber equals
+     * $shown. Registrations that claimed numbers since then have moved it,
+     * and overwriting would hand their numbers out again.
+     *
+     * @param mixed $new   the number the administrator wants next
+     * @param mixed $shown the number the page showed when it loaded
+     *
+     * @throws \InvalidArgumentException when the value is bad or the counter
+     *                                   moved since the page loaded
+     *
+     * @return object
+     */
+    public function changeNextNumber($new, $shown)
+    {
+        $options = ['options' => ['min_range' => 0]];
+        $newInt = filter_var($new, FILTER_VALIDATE_INT, $options);
+        $shownInt = filter_var($shown, FILTER_VALIDATE_INT, $options);
+        if (false === $newInt || false === $shownInt) {
+            throw new \InvalidArgumentException(
+                _('The next number must be a whole number, zero or more.')
+            );
+        }
+        $res = self::$DB->query(
+            'UPDATE `regProfiles` SET `rpNextNumber`=:new '
+            . 'WHERE `rpID`=:id AND `rpNextNumber`=:shown',
+            [],
+            [
+                ':new' => $newInt,
+                ':id' => (int) $this->get('id'),
+                ':shown' => $shownInt
+            ]
+        );
+        if ($res->error || $res->affectedRows() < 1) {
+            $rows = self::$DB->query(
+                'SELECT `rpNextNumber` AS `current` FROM `regProfiles` '
+                . 'WHERE `rpID`=:id',
+                [],
+                [':id' => (int) $this->get('id')]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _(
+                        'The next number changed after this page loaded. '
+                        . 'It is now %s. Reload the page and try again.'
+                    ),
+                    (string) ($rows[0]['current'] ?? '?')
+                )
+            );
+        }
+        $this->data['nextNumber'] = $newInt;
+        return $this;
+    }
+    /**
      * Stores the profile and writes its group links.
      *
      * @throws \InvalidArgumentException when the profile is not usable
@@ -233,8 +288,23 @@ class RegProfile extends FOGController
     public function save()
     {
         $this->_assertUsable();
+        // The main write never carries rpNextNumber for a stored profile.
+        // Registrations claim numbers with their own atomic UPDATE, and
+        // FOGController::save() writes every field it holds, so a save made
+        // from a stale copy (any tab of the edit page) would set the counter
+        // back and let two machines get one name. changeNextNumber() is the
+        // only way to move it. A new profile has no claims yet and writes it.
+        $fields = $this->databaseFields;
+        if ($this->get('id')) {
+            unset($this->databaseFields['nextNumber']);
+        }
+        try {
+            $saved = parent::save();
+        } finally {
+            $this->databaseFields = $fields;
+        }
         // Propagated, not discarded, as Software::save() does.
-        if (!parent::save()) {
+        if (!$saved) {
             return false;
         }
         return $this

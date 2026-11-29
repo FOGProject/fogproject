@@ -5,8 +5,9 @@
         ],
         columns: [
             {data: 'mainlink'},
-            {data: 'slug'},
-            {data: 'mask'},
+            // Plain text an administrator typed, so it is escaped here.
+            $.escapedColumn('slug'),
+            $.escapedColumn('mask'),
             {data: 'enabled'}
         ],
         rowId: 'id',
