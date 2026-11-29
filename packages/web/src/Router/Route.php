@@ -8529,8 +8529,10 @@ class Route extends FOGBase
     /**
      * Returns only the ids of the class.
      *
-     * @param string $class      The class to get list of.
-     * @param array  $whereItems The items to filter.
+     * @param string      $class      The class to get list of.
+     * @param array|false $whereItems The items to filter. An empty array
+     *                                reads the filter from the request body;
+     *                                false means no filter and no body read.
      * @param string $getField   The field to get.
      * @param string $operator   The operator for the SQL. AND is default.
      * @param string $orderby       How to order the returned values.
@@ -9331,8 +9333,8 @@ class Route extends FOGBase
      * That is the failure getRows() below was written to end, and it has now
      * shipped four times.
      *
-     * @param string $class      The class to get list of.
-     * @param array  $whereItems The items to filter.
+     * @param string      $class      The class to get list of.
+     * @param array|false $whereItems The items to filter. false: see ids().
      * @param mixed  $getField   The field to get, or an array of fields, in
      *                           which case each element is a map of field
      *                           name => value rather than a bare value.

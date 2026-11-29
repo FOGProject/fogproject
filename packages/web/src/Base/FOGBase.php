@@ -5851,12 +5851,18 @@ abstract class FOGBase
             }
         }
         // Exact match against every registered storage node IP + loopback.
-        $storageNodeIPs = Route::getIds('storagenode', [], 'ip') ?: [];
-        $trustedIPs = array_merge(
-            (array)$storageNodeIPs,
-            ['127.0.0.1', '::1']
+        // Both sides go through canonicalIP(): REMOTE_ADDR is canonical, and a
+        // node row can hold the same IPv6 address bracketed or zero-padded.
+        // false, not []: an empty filter makes Route::ids() read the filter
+        // from the request body, and the caller being judged sends that body.
+        $storageNodeIPs = Route::getIds('storagenode', false, 'ip') ?: [];
+        $trustedIPs = array_map(
+            function ($ip) {
+                return strtolower(self::canonicalIP($ip));
+            },
+            array_merge((array)$storageNodeIPs, ['127.0.0.1', '::1'])
         );
-        if (in_array($remoteIP, $trustedIPs, true)) {
+        if (in_array(strtolower(self::canonicalIP($remoteIP)), $trustedIPs, true)) {
             return true;
         }
         // CIDR/IP ranges configured on this node's own storage group(s).
@@ -5879,20 +5885,30 @@ abstract class FOGBase
      */
     protected static function getLocalGroupTrustedCIDRs()
     {
-        // IPv4 entries and names only: matching an IPv6 node row here would
-        // newly enable a group's trusted CIDRs, which is an access change.
-        $localIPs = array_values(
-            array_filter(
-                (array)self::getIPAddress(),
-                function ($ip) {
-                    return !self::isIPv6($ip);
-                }
-            )
-        );
-        if (count($localIPs ?: []) < 1) {
+        // IPv4, IPv6 and names: an IPv6-only node finds its own row too, so
+        // its group's trusted CIDRs apply to it (#2152). getIPAddress() lists
+        // global IPv6 addresses only, in canonicalIP() form.
+        $localIPs = array_map('strtolower', self::getIPAddress());
+        if (count($localIPs) < 1) {
             return [];
         }
-        $groupIDs = Route::getIds('storagenode', ['ip' => $localIPs], 'storagegroupID') ?: [];
+        // Matched in PHP, not by SQL IN alone: a node row can hold an IPv6
+        // literal bracketed or zero-padded, and only canonicalIP() makes it
+        // match. The stored values that match then select the groups.
+        // strtolower keeps the case-insensitive match the column collation
+        // gave before.
+        $matched = [];
+        // false, not []: see isTrustedNodeIp().
+        foreach ((array)(Route::getIds('storagenode', false, 'ip') ?: []) as $stored) {
+            if (in_array(strtolower(self::canonicalIP($stored)), $localIPs, true)) {
+                $matched[] = $stored;
+            }
+        }
+        if (count($matched) < 1) {
+            return [];
+        }
+        $matched = array_values(array_unique($matched));
+        $groupIDs = Route::getIds('storagenode', ['ip' => $matched], 'storagegroupID') ?: [];
         $groupIDs = array_values(array_unique(array_filter((array)$groupIDs)));
         if (count($groupIDs) < 1) {
             return [];
