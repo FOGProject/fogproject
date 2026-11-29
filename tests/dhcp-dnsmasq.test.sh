@@ -135,10 +135,14 @@ has "$out" $'\ndhcp-range=192.168.56.101,192.168.56.200,255.255.255.0,6h\n' "add
 has "$out" $'\ndhcp-option=option:router,192.168.56.254\n' "router option when valid"
 has "$out" $'\ndhcp-option=option:dns-server,192.168.56.2\n' "DNS option when valid"
 bios=$(_biosBootFile); u32=$(_uefiBootFile i386); x64=$(_uefiBootFile x64); a64=$(_uefiBootFile arm64)
-has "$out" $'\ndhcp-boot=tag:fog-bios,'"${bios},,192.168.56.1"$'\n' "BIOS boot file from _biosBootFile"
-has "$out" $'\ndhcp-boot=tag:fog-uefi32,'"${u32},,192.168.56.1"$'\n' "UEFI 32 boot file from _uefiBootFile"
-has "$out" $'\ndhcp-boot=tag:fog-x64,'"${x64},,192.168.56.1"$'\n' "UEFI x64 boot file from _uefiBootFile"
-has "$out" $'\ndhcp-boot=tag:fog-arm64,'"${a64},,192.168.56.1"$'\n' "arm64 boot file from _uefiBootFile"
+has "$out" $'\ndhcp-boot=tag:fog-bios,tag:!fog-ipxe,'"${bios},,192.168.56.1"$'\n' "BIOS boot file from _biosBootFile, not for iPXE"
+has "$out" $'\ndhcp-boot=tag:fog-uefi32,tag:!fog-ipxe,'"${u32},,192.168.56.1"$'\n' "UEFI 32 boot file from _uefiBootFile, not for iPXE"
+has "$out" $'\ndhcp-boot=tag:fog-x64,tag:!fog-ipxe,'"${x64},,192.168.56.1"$'\n' "UEFI x64 boot file from _uefiBootFile, not for iPXE"
+has "$out" $'\ndhcp-boot=tag:fog-arm64,tag:!fog-ipxe,'"${a64},,192.168.56.1"$'\n' "arm64 boot file from _uefiBootFile, not for iPXE"
+# iPXE sends option 60 PXEClient:Arch:00007 too, so only user class iPXE tells
+# it apart. It gets the script, not a binary (#2174).
+has "$out" $'\ndhcp-userclass=set:fog-ipxe,iPXE\n' "user class iPXE sets the fog-ipxe tag"
+has "$out" $'\ndhcp-boot=tag:fog-ipxe,default.ipxe,,192.168.56.1\n' "iPXE gets default.ipxe"
 has "$x64" "secureboot/snponly-shimx64.efi" "staged tree: x64 is the signed shim"
 for n in 7 8 9; do
     has "$out" $'\ndhcp-match=set:fog-x64,option:client-arch,'"$n"$'\n' "arch $n -> x64"
@@ -169,8 +173,8 @@ echo "== unsigned fallback =="
 tftpdirsrc="$WORK/bare"
 configureDnsmasqDHCP >/dev/null
 out=$(cfg)
-has "$out" $'\ndhcp-boot=tag:fog-x64,snponly.efi,,192.168.56.1\n' "no staged chain: x64 falls back to snponly.efi"
-has "$out" $'\ndhcp-boot=tag:fog-arm64,arm64-efi/snponly.efi,,192.168.56.1\n' "no staged chain: arm64 falls back"
+has "$out" $'\ndhcp-boot=tag:fog-x64,tag:!fog-ipxe,snponly.efi,,192.168.56.1\n' "no staged chain: x64 falls back to snponly.efi"
+has "$out" $'\ndhcp-boot=tag:fog-arm64,tag:!fog-ipxe,arm64-efi/snponly.efi,,192.168.56.1\n' "no staged chain: arm64 falls back"
 tftpdirsrc="$WORK/staged"
 
 echo "== proxy mode =="
@@ -183,12 +187,17 @@ has "$out" $'\ndhcp-range=192.168.56.0,proxy,255.255.255.0\n' "proxy range on th
 hasnt "$out" ",6h" "no address pool"
 hasnt "$out" "dhcp-option" "no router or DNS option"
 hasnt "$out" "enable-tftp" "dnsmasq's own TFTP stays off"
-has "$out" $'\ndhcp-boot=tag:fog-x64,'"${x64},,192.168.56.1"$'\n' "dhcp-boot names the FOG server"
-has "$out" $'\npxe-service=0,"Boot to FOG",'"${bios},192.168.56.1"$'\n' "pxe-service for BIOS"
+has "$out" $'\ndhcp-boot=tag:fog-x64,tag:!fog-ipxe,'"${x64},,192.168.56.1"$'\n' "dhcp-boot names the FOG server"
+# iPXE reads the PXE menu before the file name, so proxy mode has to split too (#2174).
+has "$out" $'\ndhcp-userclass=set:fog-ipxe,iPXE\n' "proxy mode: user class iPXE sets the fog-ipxe tag"
+has "$out" $'\ndhcp-boot=tag:fog-ipxe,default.ipxe,,192.168.56.1\n' "proxy mode: iPXE gets default.ipxe in dhcp-boot"
+has "$out" $'\npxe-service=tag:!fog-ipxe,0,"Boot to FOG",'"${bios},192.168.56.1"$'\n' "pxe-service for BIOS, not for iPXE"
 for n in 7 8 9; do
-    has "$out" $'\npxe-service='"$n"$',"Boot to FOG UEFI",'"${x64},192.168.56.1"$'\n' "pxe-service for arch $n"
+    has "$out" $'\npxe-service=tag:!fog-ipxe,'"$n"$',"Boot to FOG UEFI",'"${x64},192.168.56.1"$'\n' "pxe-service for arch $n, not for iPXE"
 done
-has "$out" $'\npxe-service=11,"Boot to FOG ARM64",'"${a64},192.168.56.1"$'\n' "pxe-service for arm64"
+has "$out" $'\npxe-service=tag:!fog-ipxe,11,"Boot to FOG ARM64",'"${a64},192.168.56.1"$'\n' "pxe-service for arm64, not for iPXE"
+# No menu entry matches iPXE, so it boots the dhcp-boot file name above.
+hasnt "$out" 'pxe-service=tag:fog-ipxe' "proxy mode: no pxe-service entry matches iPXE"
 if have_dnsmasq; then
     dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1
     is "$?" "0" "dnsmasq --test accepts the proxy config"

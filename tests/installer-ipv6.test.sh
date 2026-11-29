@@ -591,6 +591,7 @@ d6=$(cat "$tftpdirdst/default.ipxe" 2>/dev/null)
 has "$d6" ':bootme
 isset ${netX.dhcpv6/filename} && goto bootv6 ||
 isset ${netX.dhcpv6/ip6} && goto bootv6 ||
+isset ${netX.ndp/ip6} && goto bootv6 ||
 isset ${ip} && chain http://10.0.0.1/fog/service/ipxe/boot.php##params || chain http://[2001:db8:0:1::5]/fog/service/ipxe/boot.php##params
 exit
 :bootv6
@@ -601,6 +602,7 @@ configureDefaultiPXEfile >/dev/null 2>&1
 has "$(cat "$tftpdirdst/default.ipxe" 2>/dev/null)" ':bootme
 isset ${netX.dhcpv6/filename} && goto bootv6 ||
 isset ${netX.dhcpv6/ip6} && goto bootv6 ||
+isset ${netX.ndp/ip6} && goto bootv6 ||
 isset ${ip} && chain http://10.0.0.1/fog/service/ipxe/boot.php##params || chain http://[fd00:f06:0:1::1]/fog/service/ipxe/boot.php##params
 exit
 :bootv6

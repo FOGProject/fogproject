@@ -75,7 +75,7 @@ isc_classes() {
     local out="$WORK/dhcpd.conf"
     : > "$out"
     local block
-    block=$(sed -n '/echo "class \\"Legacy\\" {"/,/^            diffconfig/p' "$FUNCS" \
+    block=$(sed -n '/echo "class \\"iPXE\\" {"/,/^            diffconfig/p' "$FUNCS" \
         | sed '/^            diffconfig/d')
     [[ -n $block ]] || { echo "ERROR: could not extract the ISC class block" >&2; exit 1; }
     local dhcptouse="$out"
@@ -253,6 +253,36 @@ SURFACE-PRO-4 FOG-Surface-Pro-4
 PAIRS
 done
 done
+
+echo
+echo "iPXE gets default.ipxe, firmware keeps its binary (#2174)"
+# After a firmware PXEv6 boot iPXE autoboots the DHCPv4 file name. It sends
+# option 60 PXEClient:Arch:... as well as user class iPXE, so without an
+# exclusion on every arch class it is given a binary again and loops.
+tftpdirsrc="$WORK/staged"
+is "$(isc_file_for iPXE)" "default.ipxe" "ISC iPXE class -> default.ipxe"
+is "$(kea_file_for ipxe)" "default.ipxe" "Kea ipxe class -> default.ipxe"
+# Each arch class must carry the exclusion. 8 = Legacy, UEFI-32-1/2, UEFI-64-1/2/3, ARM64, SURFACE-PRO-4.
+is "$(isc_classes | grep -c '^ *match if substring.* and (not exists user-class or option user-class != "iPXE");')" "8" "ISC: every arch class excludes user class iPXE"
+# The commented examples ship too. Uncommenting one must not hand iPXE a binary again.
+is "$(isc_classes | grep '^#.*match if substring' | grep -vc 'and (not exists user-class or option user-class != "iPXE");')" "0" "ISC: every commented example class excludes user class iPXE"
+[[ $(isc_classes | grep -c '^#.*match if substring') -ge 1 ]] && ok "ISC: the commented examples are found" || bad "ISC: the commented examples are found"
+is "$(_keaBootFileFallbackComment | grep '"test"' | grep -vc "not member('ipxe') and")" "0" "Kea: every commented example class excludes the ipxe class"
+[[ $(_keaBootFileFallbackComment | grep -c '"test"') -ge 1 ]] && ok "Kea: the commented examples are found" || bad "Kea: the commented examples are found"
+is "$(_keaBaseClasses | grep -c '"test": "not member(.ipxe.) and substring(option\[60\]')" "8" "Kea: every arch class excludes the ipxe class"
+# Kea needs the ipxe class defined before the classes that name it.
+is "$(_keaBaseClasses | grep -m1 '"name"')" '            "name": "ipxe",' "Kea: the ipxe class comes first"
+# DHCPv4 option 77 is the raw string iPXE, with no length prefix (v6 option 15 has one).
+has_line() { grep -qF -- "$2" <<<"$1" && ok "$3" || bad "$3"; }
+has_line "$(_keaBaseClasses)" "\"test\": \"substring(option[77].hex,0,4) == 'iPXE'\"" "Kea: the ipxe class tests option 77 as a raw string"
+# The classes must parse in dhcpd when it is installed.
+if command -v dhcpd >/dev/null 2>&1; then
+    { echo 'subnet 192.0.2.0 netmask 255.255.255.0 { range dynamic-bootp 192.0.2.10 192.0.2.20; }'; isc_classes; } > "$WORK/dhcpd-t.conf"
+    dhcpd -t -cf "$WORK/dhcpd-t.conf" >/dev/null 2>&1
+    is "$?" "0" "dhcpd -t accepts the generated classes"
+else
+    echo "  skip  dhcpd is not installed: no dhcpd -t"
+fi
 
 echo
 echo "  passed: $PASS  failed: $FAIL"
