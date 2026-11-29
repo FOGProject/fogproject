@@ -43,6 +43,17 @@ foreach (['edit', 'index', 'list', 'membership'] as $name) {
     $t->check("$name is not a suffixed handler", false === $suffixed($name));
 }
 
+// delete and deletemulti have no suffix, but they destroy objects, so they
+// are checked too. Bulk delete ran with no CSRF check on every page.
+$destr = new \ReflectionMethod(\FOG\Base\FOGPageManager::class, '_isDestructiveHandler');
+$destr->setAccessible(true);
+foreach (['delete', 'deletemulti', 'DELETEMULTI', 'DeleteMulti'] as $name) {
+    $t->check("$name is CSRF-checked as destructive", true === $destr->invoke(null, $name));
+}
+foreach (['edit', 'index', 'deleteHosts', 'membership'] as $name) {
+    $t->check("$name is not a destructive handler", false === $destr->invoke(null, $name));
+}
+
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Base/FOGPageManager.php');
 $start = strpos($src, 'public function render()');
 $call = strpos($src, 'self::_isSuffixedHandler($method)', (int)$start);
@@ -50,6 +61,18 @@ $gate = strpos($src, 'Authorization::requirePagePermission(', (int)$start);
 $t->check(
     'render() calls the helper before the permission gate',
     false !== $start && false !== $call && false !== $gate && $call < $gate
+);
+// Two uses before the permission gate: the POST-only refusal, then the
+// CSRF condition. A GET skips the CSRF check by design, so both are needed.
+$body = substr($src, (int)$start, max(0, (int)$gate - (int)$start));
+$t->check(
+    'render() uses the destructive helper twice before the permission gate',
+    false !== $gate
+        && 2 === preg_match_all('/^\s*(&&|\|\|)\s*self::_isDestructiveHandler\(\$method\)/m', $body)
+);
+$t->check(
+    'render() refuses a non-POST destructive request',
+    1 === preg_match('/_isDestructiveHandler\(\$method\)\s*&&\s*\'POST\' !== strtoupper/', $body)
 );
 
 $t->finish();

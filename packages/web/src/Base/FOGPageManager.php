@@ -14,6 +14,7 @@
 namespace FOG\Base;
 
 use FOG\Auth\Authorization;
+use FOG\Router\HTTPResponseCodes;
 
 /**
  * Manages and presents the page items
@@ -109,6 +110,22 @@ class FOGPageManager extends FOGBase
         return 1 === preg_match('/(ajax|post)$/i', $method);
     }
     /**
+     * Whether a resolved method name is a destructive handler with no
+     * Ajax or Post suffix. delete and deletemulti destroy objects, but the
+     * suffix test misses them, so bulk delete ran with no CSRF check on
+     * every page. Overrides (roles, user groups, plugins) run their own
+     * guards before the parent method, so the check belongs here, ahead of
+     * all of them. Case insensitive, because method_exists() is.
+     *
+     * @param string $method the resolved method name
+     *
+     * @return bool
+     */
+    private static function _isDestructiveHandler(string $method): bool
+    {
+        return in_array(strtolower($method), ['delete', 'deletemulti'], true);
+    }
+    /**
      * Gets the name of the page
      *
      * @return string
@@ -193,15 +210,37 @@ class FOGPageManager extends FOGBase
             if (self::$post && method_exists($class, $method.'Post')) {
                 $method .= 'Post';
             }
-            // One CSRF gate for every suffixed handler, after both suffix
-            // blocks. Two bypasses came from checking only where the suffix
-            // was appended. A request that names the suffixed method itself
+            // The destructive handlers must arrive by POST. The CSRF check
+            // returns early on a GET by design, so without this a plain
+            // cross-site GET to sub=deletemulti would reach the handler
+            // unchecked. Every shipped caller POSTs.
+            if (!$schemaBootstrap
+                && self::_isDestructiveHandler($method)
+                && 'POST' !== strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET')
+            ) {
+                header('Content-type: application/json');
+                http_response_code(HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED);
+                echo json_encode(
+                    [
+                        'error' => _('Method Not Allowed'),
+                        'title' => _('Delete Fail')
+                    ]
+                );
+                exit;
+            }
+            // One CSRF gate for every suffixed handler and for the two
+            // unsuffixed destructive handlers (delete, deletemulti), after
+            // both suffix blocks. Two bypasses came from checking only where
+            // the suffix was appended. A request that names the suffixed method itself
             // (sub=pendingAgentsAjax) passes method_exists(), so no suffix
             // is appended and no check ran. And method_exists() ignores
             // case, so sub=removeagentseatajax reaches the handler while a
             // case-sensitive suffix test misses it. The handler then ran
             // behind only the role permission, which lowercases the sub.
-            if (!$schemaBootstrap && self::_isSuffixedHandler($method)) {
+            if (!$schemaBootstrap
+                && (self::_isSuffixedHandler($method)
+                || self::_isDestructiveHandler($method))
+            ) {
                 self::checkAuthAndCSRF();
             }
             // Role-based permission gate: every page load, AJAX fragment,
