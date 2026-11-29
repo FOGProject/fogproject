@@ -776,6 +776,7 @@ class Route extends FOGBase
         'printer',
         'printerassociation',
         'pxemenuoptions',
+        'regprofile',
         'role',
         'rolepermission',
         'roleuserassociation',

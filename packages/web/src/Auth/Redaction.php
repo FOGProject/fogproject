@@ -146,6 +146,12 @@ class Redaction extends FOGBase
         'userpref' => [
             'key',
         ],
+        // "Collect the BIOS product key at registration" is a 0/1 flag. It
+        // matches only because it is named for what it asks the machine for.
+        // The key itself is host.productKey, which Route's tier 2 holds.
+        'regprofile' => [
+            'productkey',
+        ],
     ];
     /**
      * Cached per-class union of both Route tiers.

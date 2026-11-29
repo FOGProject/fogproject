@@ -176,6 +176,7 @@ abstract class FOGPage extends FOGBase
         'storagegroup',
         'snapin',
         'software',
+        'regprofile',
         'plugin',
         'printer',
         'task',
@@ -587,6 +588,11 @@ abstract class FOGPage extends FOGBase
             'software' => [
                 self::$foglang['Software'],
                 'fas fa-box-open'
+            ],
+            // Beside Hosts and Groups, which it names and registers.
+            'regprofile' => [
+                _('Registration Profiles'),
+                'fas fa-clipboard-check'
             ],
             'storagegroup' => [
                 self::$foglang['Storagegroups'],
@@ -1127,6 +1133,9 @@ abstract class FOGPage extends FOGBase
             case 'printer':
                 return ['list' => _('List All Printers'),
                         'add' => _('Create New Printer')];
+            case 'regprofile':
+                return ['list' => _('List All Registration Profiles'),
+                        'add' => _('Create New Registration Profile')];
             case 'role':
                 return ['list' => _('List All Roles'),
                         'add' => _('Create New Role')];

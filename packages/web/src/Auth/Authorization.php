@@ -445,6 +445,8 @@ class Authorization extends FOGBase
         'printer' => 'printer',
         'printerassociation' => 'printer',
         'pxemenuoptions' => 'ipxe',
+        'regprofile' => 'regprofile',
+        'regprofilegroup' => 'regprofile',
         'role' => 'role',
         'rolepermission' => 'role',
         'roleuserassociation' => 'role',
@@ -612,6 +614,11 @@ class Authorization extends FOGBase
             'image' => ['view', 'create', 'edit', 'delete', 'task'],
             'snapin' => ['view', 'create', 'edit', 'delete'],
             'software' => ['view', 'create', 'edit', 'delete'],
+            // Quick Registration Profiles (#2201). A profile decides how a
+            // machine that boots with `regprofile=<slug>` is named, imaged
+            // and grouped. No schema step seeds it, as for `software`: only a
+            // holder of '*' has it until an administrator grants it.
+            'regprofile' => ['view', 'create', 'edit', 'delete'],
             'printer' => ['view', 'create', 'edit', 'delete'],
             'module' => ['view', 'create', 'edit', 'delete'],
             // `export` is the password-hash column of the user export

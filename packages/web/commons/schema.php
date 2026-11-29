@@ -12680,3 +12680,46 @@ $this->schema[] = [
     . "never install them. Only public keys are accepted. Leave empty to "
     . "turn this off, which is the default.','','Security')",
 ];
+// 476
+$this->schema[] = [
+    // Quick Registration Profiles (#2201). A profile is a named set of the
+    // FOG_QUICKREG_* values: the hostname mask, the image, the groups, the
+    // product key flag and the deploy flag. The boot option `regprofile=<slug>`
+    // picks one, so one server can register different machines differently.
+    // The global FOG_QUICKREG_* settings stay the default for a registration
+    // that names no profile.
+    //
+    // rpNextNumber is the profile's own counter, claimed atomically with
+    // LAST_INSERT_ID(rpNextNumber + 1), as the global counter is. It is
+    // an INT, so the claim needs no regular expression guard.
+    //
+    // rpImageID is NULL when the profile sets no image. The foreign keys are
+    // declared in commons/schema-constraints.php (group 15), as for every
+    // other table.
+    "CREATE TABLE IF NOT EXISTS `regProfiles` ( "
+    . "`rpID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`rpName` varchar(250) NOT NULL, "
+    . "`rpSlug` varchar(64) NOT NULL, "
+    . "`rpDesc` longtext NOT NULL DEFAULT '', "
+    . "`rpMask` varchar(250) NOT NULL, "
+    . "`rpNextNumber` int(10) unsigned NOT NULL DEFAULT 0, "
+    . "`rpImageID` int(11) DEFAULT NULL, "
+    . "`rpProductKey` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`rpDeploy` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`rpEnabled` tinyint(1) NOT NULL DEFAULT 1, "
+    . "`rpCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), "
+    . "`rpCreatedBy` varchar(50) NOT NULL DEFAULT '', "
+    . "PRIMARY KEY (`rpID`), "
+    . "UNIQUE KEY `rpSlug` (`rpSlug`), "
+    . "KEY `rpImageID` (`rpImageID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The groups a host registered through a profile joins.
+    "CREATE TABLE IF NOT EXISTS `regProfileGroups` ( "
+    . "`rpgID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`rpgProfileID` int(10) unsigned NOT NULL, "
+    . "`rpgGroupID` int(11) NOT NULL, "
+    . "PRIMARY KEY (`rpgID`), "
+    . "UNIQUE KEY `rpgProfileGroup` (`rpgProfileID`,`rpgGroupID`), "
+    . "KEY `rpgGroupID` (`rpgGroupID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
