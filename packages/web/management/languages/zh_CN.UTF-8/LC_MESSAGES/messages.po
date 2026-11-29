@@ -538,6 +538,13 @@ msgstr "图像已经存在具有此名称！"
 msgid "A menu entry already exists with this name!"
 msgstr "图像已经存在具有此名称！"
 
+msgid "A menu item appears more than once in the list."
+msgstr ""
+
+#, fuzzy
+msgid "A menu item in the list does not exist."
+msgstr "方法不存在"
+
 msgid "A migration step failed. The plugin is left activated and not marked installed."
 msgstr ""
 
@@ -1718,6 +1725,18 @@ msgid "Boot Files"
 msgstr "启动选项："
 
 #, fuzzy
+msgid "Boot Menu Order"
+msgstr "组"
+
+#, fuzzy
+msgid "Boot Menu Order Fail"
+msgstr "集团创建失败"
+
+#, fuzzy
+msgid "Boot Menu Order Success"
+msgstr "用户创建"
+
+#, fuzzy
 msgid "Boot Options"
 msgstr "启动选项："
 
@@ -1725,6 +1744,9 @@ msgid "Boot Payload"
 msgstr ""
 
 msgid "Boot files from"
+msgstr ""
+
+msgid "Boot menu order saved!"
 msgstr ""
 
 #, fuzzy
@@ -3176,6 +3198,14 @@ msgid "Display Name Enabled"
 msgstr "用户名"
 
 #, fuzzy
+msgid "Display Order"
+msgstr "显示"
+
+#, php-format
+msgid "Display Order must be a whole number from 0 to %d, or blank."
+msgstr ""
+
+#, fuzzy
 msgid "Display With"
 msgstr "显示"
 
@@ -3321,6 +3351,9 @@ msgid "Downloaded"
 msgstr "下载失败"
 
 msgid "Downloaded file is not a bootable kernel image"
+msgstr ""
+
+msgid "Drag a row, or use the arrows, then save. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
 msgstr ""
 
 msgid "Drag to reorder"
@@ -3581,6 +3614,10 @@ msgstr ""
 
 msgid "Every host in this group runs these schedules, including hosts added later. Nothing is written onto a host; a host keeps its own schedules as well."
 msgstr ""
+
+#, fuzzy
+msgid "Every menu item id must be a whole number."
+msgstr "事件必须是字符串"
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
 msgstr ""
@@ -6461,6 +6498,9 @@ msgstr "登出"
 msgid "Logs"
 msgstr ""
 
+msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
+msgstr ""
+
 msgid "Lowest first. When a host is in more than one group, this decides which group is applied first -- groups sharing a number fall back to name order. It only matters where two groups disagree, such as granting different default printers."
 msgstr ""
 
@@ -6873,6 +6913,9 @@ msgstr "主板序列号"
 msgid "Motherboard Version"
 msgstr "主板版本"
 
+msgid "Move"
+msgstr ""
+
 msgid "Move down"
 msgstr ""
 
@@ -7231,6 +7274,9 @@ msgid "No master nodes available"
 msgstr "没有可用的散列"
 
 msgid "No matching computer account was found."
+msgstr ""
+
+msgid "No menu items were sent."
 msgstr ""
 
 msgid "No need to sync"
@@ -7806,6 +7852,9 @@ msgstr ""
 msgid "Order"
 msgstr ""
 
+msgid "Order Boot Menu"
+msgstr ""
+
 #, fuzzy
 msgid "Organization (O)"
 msgstr "组织单位"
@@ -8317,6 +8366,10 @@ msgstr "端口是无效的LDAP / LDAPS端口"
 
 msgid "Port must be a whole number from 1 to 65535"
 msgstr ""
+
+#, fuzzy
+msgid "Position"
+msgstr "描述"
 
 msgid "Post-Logout Redirect URI"
 msgstr ""
@@ -9258,6 +9311,10 @@ msgstr "保存数据%s对象"
 
 msgid "Saving over a name you already used replaces that filter rather than adding a second one, which is what a Save button is expected to do. A private save never touches a global of the same name and the other way round. global:true requires savedfilter.create and answers 403 without it; everything else needs only a session. Values are capped at 64KB and refused rather than truncated."
 msgstr ""
+
+#, fuzzy
+msgid "Saving the order failed!"
+msgstr "打印机更新失败！"
 
 msgid "Schedule"
 msgstr "时间表"
@@ -11530,6 +11587,10 @@ msgstr ""
 
 #, fuzzy, php-format
 msgid "There are no %s on this server"
+msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "There are no boot menu items."
 msgstr "有此服务器上没有组。"
 
 #, fuzzy
