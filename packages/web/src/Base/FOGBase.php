@@ -3969,6 +3969,23 @@ abstract class FOGBase
         return $result;
     }
     /**
+     * Forget one cached setting after it changed outside setSetting().
+     *
+     * Does exactly what a successful setSetting() invalidates for other
+     * requests (the shared cache file) and drops this request's entry so the
+     * next read hits the database. It raises no flush signal, so a caller
+     * that changes a setting often does not make every process re-read.
+     *
+     * @param string $key the setting that changed
+     *
+     * @return void
+     */
+    protected static function forgetSetting($key)
+    {
+        unset(self::$_settingsCache[$key]);
+        self::_deleteSettingsCacheFile();
+    }
+    /**
      * Clear the per-process settings cache and raise the cross-process flush
      * signal so other processes re-read on their next access.
      *
