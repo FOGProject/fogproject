@@ -109,6 +109,22 @@ class FOGPageManager extends FOGBase
         return 1 === preg_match('/(ajax|post)$/i', $method);
     }
     /**
+     * Whether a resolved method name is a destructive handler with no
+     * Ajax or Post suffix. delete and deletemulti destroy objects, but the
+     * suffix test misses them, so bulk delete ran with no CSRF check on
+     * every page. Overrides (roles, user groups, plugins) run their own
+     * guards before the parent method, so the check belongs here, ahead of
+     * all of them. Case insensitive, because method_exists() is.
+     *
+     * @param string $method the resolved method name
+     *
+     * @return bool
+     */
+    private static function _isDestructiveHandler(string $method): bool
+    {
+        return in_array(strtolower($method), ['delete', 'deletemulti'], true);
+    }
+    /**
      * Gets the name of the page
      *
      * @return string
@@ -201,7 +217,10 @@ class FOGPageManager extends FOGBase
             // case, so sub=removeagentseatajax reaches the handler while a
             // case-sensitive suffix test misses it. The handler then ran
             // behind only the role permission, which lowercases the sub.
-            if (!$schemaBootstrap && self::_isSuffixedHandler($method)) {
+            if (!$schemaBootstrap
+                && (self::_isSuffixedHandler($method)
+                || self::_isDestructiveHandler($method))
+            ) {
                 self::checkAuthAndCSRF();
             }
             // Role-based permission gate: every page load, AJAX fragment,
