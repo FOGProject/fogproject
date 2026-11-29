@@ -496,8 +496,14 @@ msgstr "その名前のホストは既に存在します"
 msgid "A host with this mac already exists with name"
 msgstr "この MAC アドレスを持つホストは既に存在します"
 
+msgid "A link-local address cannot be a storage node address"
+msgstr ""
+
 msgid "A location already exists with this name!"
 msgstr "この名前のロケーションは既に存在します！"
+
+msgid "A loopback address cannot be a storage node address"
+msgstr ""
 
 msgid "A menu entry already exists with this name!"
 msgstr "この名前のメニュー項目は既に存在します！"
@@ -521,6 +527,9 @@ msgstr "この名前のモジュールは既に存在します！"
 
 msgid "A module granted here is on for every host in this group, including hosts added later -- unless the host itself says otherwise. A host set to Off on its own Modules tab stays off, and no grant can override that."
 msgstr "ここで許可したモジュールは、後から追加されたホストを含め、このグループ内のすべてのホストで有効になります。ただし、ホスト側で別の設定がある場合はそちらが優先されます。ホスト自身の「モジュール」タブでオフに設定したモジュールは無効のままとなり、グループからの許可では上書きできません。"
+
+msgid "A multicast address cannot be a storage node address"
+msgstr ""
 
 msgid "A name must be defined if using the \"name\" property"
 msgstr "\"name\" プロパティを使用する場合は、名前を定義する必要があります"
@@ -584,6 +593,9 @@ msgstr "このページからアップロードされたルート CA 証明書�
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
 msgstr "証明書とともにルート証明書（%s）が提供されました。FOG は、証明書に同梱されているというだけではルート証明書を信頼しません。「外部ルート CA」タブで明示的にインポートしてから、採用処理を行ってください。"
 
+msgid "A scheduled task can only use the Auto multicast IP family"
+msgstr ""
+
 msgid "A scheduled time is required"
 msgstr "スケジュール時刻は必須です"
 
@@ -623,6 +635,10 @@ msgstr "この名前のストレージノードは既に存在します！"
 
 msgid "A storage node always belongs to exactly one storage group. Adding a node here MOVES it into this group from wherever it is now; a group with no nodes left is fine. To take a node out of this group, add it to the group it should be in instead."
 msgstr "ストレージノードは必ず 1 つのストレージグループに所属します。ここでノードを追加すると、現在所属しているグループからこのグループへ移動します。移動元のグループにノードがなくなっても問題ありません。このグループからノードを外すには、移動先のグループにそのノードを追加してください。"
+
+#, fuzzy
+msgid "A storage node is required"
+msgstr "ストレージグループは必須です！"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "ストレージノードは必ずストレージグループに所属する必要があります。移動先のグループにノードを追加してください。ノードがなくなったグループがあっても問題ありません。"
@@ -986,6 +1002,10 @@ msgstr "追加のアイコン要素"
 msgid "Address"
 msgstr "アドレス"
 
+#, fuzzy
+msgid "Addresses"
+msgstr "アドレス"
+
 msgid "Addresses or CIDR ranges, separated by commas, spaces or new lines. Leave empty for no restriction. Members can sign in to the web UI and use the API only from these networks. iPXE menu logins are not affected. Uses the connecting address. Behind a reverse proxy every request carries the proxy's address, so this cannot tell users apart there."
 msgstr ""
 
@@ -1216,6 +1236,10 @@ msgstr "OpenAPI ドキュメント。"
 msgid "An SQL error occurred"
 msgstr "SQL エラーが発生しました"
 
+#, fuzzy
+msgid "An address is required"
+msgstr "MAC アドレスは必須です！"
+
 msgid "An enrollment token, if the installer was given one."
 msgstr "インストーラーに登録トークンが渡されている場合は、そのトークン。"
 
@@ -1248,6 +1272,9 @@ msgstr "ページ分割されていない値の一覧。"
 
 msgid "An unpaged list."
 msgstr "ページ分割されていない一覧。"
+
+msgid "An unspecified address cannot be a storage node address"
+msgstr ""
 
 msgid "Annually"
 msgstr "毎年"
@@ -1454,6 +1481,9 @@ msgstr "自動ログアウト設定"
 
 msgid "Auto Logout Time"
 msgstr "自動ログアウト時間"
+
+msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
+msgstr ""
 
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "自動登録（セットアップ/カスタムモード）"
@@ -3099,6 +3129,9 @@ msgstr "名前を手動で入力"
 msgid "Enter a valid %s name"
 msgstr "有効な %s 名を入力してください"
 
+msgid "Enter an IPv4-mapped address as plain IPv4"
+msgstr ""
+
 msgid "Enter an address to send the test email to."
 msgstr ""
 
@@ -3458,6 +3491,10 @@ msgstr "ページの追加に失敗しました: ノード: %s、ページクラ
 msgid "Failed to add snapin"
 msgstr "スナップインの追加に失敗しました"
 
+#, fuzzy
+msgid "Failed to add the address"
+msgstr "タスクの作成に失敗しました"
+
 msgid "Failed to connect"
 msgstr "接続に失敗しました"
 
@@ -3578,6 +3615,9 @@ msgstr "失敗しました"
 
 msgid "Failures by snapin"
 msgstr "スナップイン別の失敗件数"
+
+msgid "Family"
+msgstr ""
 
 msgid "Fields and types must have equal count"
 msgstr "フィールドとタイプの数は一致している必要があります"
@@ -4409,6 +4449,12 @@ msgstr "IP アドレス"
 
 msgid "IP Passed is incorrect"
 msgstr "指定された IP アドレスが正しくありません"
+
+msgid "IPv4"
+msgstr ""
+
+msgid "IPv6"
+msgstr ""
 
 msgid "Icon"
 msgstr "アイコン"
@@ -6000,6 +6046,9 @@ msgstr "月の値が無効です"
 msgid "Monthly"
 msgstr "毎月"
 
+msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
+msgstr ""
+
 msgid "More install examples"
 msgstr "その他のインストール例"
 
@@ -6048,6 +6097,10 @@ msgstr "マルチキャスト"
 
 msgid "Multicast Bitrate"
 msgstr "マルチキャストビットレート"
+
+#, fuzzy
+msgid "Multicast IP family"
+msgstr "マルチキャストイメージ"
 
 msgid "Multicast Image"
 msgstr "マルチキャストイメージ"
@@ -6163,6 +6216,10 @@ msgstr "API から返されることはありません。"
 msgid "New"
 msgstr "新規"
 
+#, fuzzy
+msgid "New Address"
+msgstr "アドレス"
+
 msgid "New Search"
 msgstr "新しい検索"
 
@@ -6235,6 +6292,10 @@ msgstr "このグループにはキャンセルできる実行中のタスクが
 
 msgid "No activity information available for this group"
 msgstr "このグループで利用可能なアクティビティ情報はありません"
+
+#, fuzzy
+msgid "No addresses are selected"
+msgstr "ホストが選択されていません"
 
 #, fuzzy
 msgid "No agent"
@@ -6364,6 +6425,10 @@ msgstr ""
 
 msgid "No menu items were sent."
 msgstr ""
+
+#, fuzzy
+msgid "No more addresses"
+msgstr "自宅住所"
 
 msgid "No need to sync"
 msgstr "同期は不要です"
@@ -6854,6 +6919,10 @@ msgstr "%1$s に対する操作（%2$s テーブルに保存）。"
 #, php-format
 msgid "Operations on %s."
 msgstr "%s に対する操作。"
+
+#, fuzzy
+msgid "Optional"
+msgstr "任意"
 
 msgid "Optional read-only Windows observation sent in response to directory_check. It carries no credentials."
 msgstr ""
@@ -8448,6 +8517,10 @@ msgstr "サービス設定"
 msgid "Service Start"
 msgstr "サービス開始"
 
+#, php-format
+msgid "Session %s not started: storage node %s has no IPv%d address"
+msgstr ""
+
 msgid "Session Cancel Fail"
 msgstr "セッションのキャンセルに失敗しました"
 
@@ -9677,6 +9750,9 @@ msgstr "ホストへ Ping を実行するには PHP の sockets 拡張機能が�
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "FOG がストレージノード自体にログインするためのアカウントです。SSH ではノードへの到達性を確認し、FTP ではイメージやスナップインを転送します。通常はインストーラーが「fogproject」という名前で作成します。FOG Web UI のユーザーアカウントではありません。"
 
+msgid "The address must be an IPv4 or IPv6 address, not a hostname"
+msgstr ""
+
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
 msgstr ""
 
@@ -10146,6 +10222,10 @@ msgstr "準備されたプラグインの内容がマニフェストと一致し
 msgid "The storage groups associated storage node is not valid"
 msgstr "ストレージグループに関連付けられたストレージノードが無効です"
 
+#, php-format
+msgid "The storage node has no IPv%d address for this multicast session"
+msgstr ""
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "端末の前に操作する人がいなくても、タスクはクライアント側で完了します"
 
@@ -10493,6 +10573,10 @@ msgstr "この設定では、FOG で割り当てたプリンターだけをホ�
 msgid "This should ease migration or mass import new items."
 msgstr "これにより、移行や新しい項目の一括インポートが容易になります。"
 
+#, fuzzy
+msgid "This storage node already has that address"
+msgstr "この名前のストレージノードは既に存在します！"
+
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "この設定により、ホスト名の変更や AD への参加時に、クライアントへ強制再起動を指示します。"
 
@@ -10784,6 +10868,10 @@ msgstr "不明なデータベースエラー"
 msgid "Unknown action"
 msgstr "不明な操作"
 
+#, fuzzy
+msgid "Unknown address action"
+msgstr "不明な操作"
+
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr ""
 
@@ -10800,6 +10888,9 @@ msgstr "不明な ID プロバイダー"
 
 msgid "Unknown module state"
 msgstr "不明なモジュール状態"
+
+msgid "Unknown multicast IP family"
+msgstr ""
 
 msgid "Unknown permission"
 msgstr "不明な権限"
@@ -12642,9 +12733,6 @@ msgstr "{node}"
 #~ msgid "A location with that name already exists."
 #~ msgstr "この名前のロケーションは既に存在します。"
 
-#~ msgid "A mac address is required!"
-#~ msgstr "MAC アドレスは必須です！"
-
 #~ msgid "A password is required!"
 #~ msgstr "パスワードは必須です！"
 
@@ -12653,9 +12741,6 @@ msgstr "{node}"
 
 #~ msgid "A snapin name is required!"
 #~ msgstr "スナップイン名は必須です！"
-
-#~ msgid "A storage group is required!"
-#~ msgstr "ストレージグループは必須です！"
 
 #~ msgid "A subnetgroup already exists with this name!"
 #~ msgstr "この名前のサブネットグループは既に存在します！"

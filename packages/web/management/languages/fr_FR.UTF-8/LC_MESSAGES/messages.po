@@ -508,8 +508,14 @@ msgstr "Un hôte portant ce nom existe déjà."
 msgid "A host with this mac already exists with name"
 msgstr "Un hôte avec cette adresse MAC existe déjà sous le nom"
 
+msgid "A link-local address cannot be a storage node address"
+msgstr ""
+
 msgid "A location already exists with this name!"
 msgstr "Un lieu porte déjà ce nom !"
+
+msgid "A loopback address cannot be a storage node address"
+msgstr ""
 
 msgid "A menu entry already exists with this name!"
 msgstr "Une entrée de menu existe déjà sous ce nom !"
@@ -533,6 +539,9 @@ msgstr "Un module portant ce nom existe déjà !"
 
 msgid "A module granted here is on for every host in this group, including hosts added later -- unless the host itself says otherwise. A host set to Off on its own Modules tab stays off, and no grant can override that."
 msgstr "Un module autorisé ici est activé pour tous les hôtes de ce groupe, y compris ceux ajoutés ultérieurement, sauf indication contraire de l'hôte lui-même. Un hôte dont le module est désactivé dans son onglet Modules reste désactivé, et aucune autorisation ne peut modifier ce paramètre."
+
+msgid "A multicast address cannot be a storage node address"
+msgstr ""
 
 msgid "A name must be defined if using the \"name\" property"
 msgstr "Un nom doit être défini si l'on utilise la propriété « name »."
@@ -596,6 +605,9 @@ msgstr "Une autorité de certification racine téléversée sur cette page. Abse
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
 msgstr "Une autorité de certification racine a été fournie en même temps (%s). FOG ne fait pas confiance à une autorité de certification racine simplement parce qu'elle est fournie avec un certificat ; importez-la manuellement dans l'onglet « Autorité de certification racine externe », puis adoptez-la."
 
+msgid "A scheduled task can only use the Auto multicast IP family"
+msgstr ""
+
 msgid "A scheduled time is required"
 msgstr "Un horaire précis est requis."
 
@@ -635,6 +647,10 @@ msgstr "Un nœud de stockage existe déjà sous ce nom !"
 
 msgid "A storage node always belongs to exactly one storage group. Adding a node here MOVES it into this group from wherever it is now; a group with no nodes left is fine. To take a node out of this group, add it to the group it should be in instead."
 msgstr "Un nœud de stockage appartient toujours à un seul groupe de stockage. Ajouter un nœud ici le déplace vers ce groupe depuis son emplacement actuel ; un groupe vide convient. Pour retirer un nœud de ce groupe, ajoutez-le au groupe auquel il devrait appartenir."
+
+#, fuzzy
+msgid "A storage node is required"
+msgstr "L'ajout du nœud de stockage a échoué !"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "Un nœud de stockage doit appartenir à un groupe de stockage. Ajoutez-le plutôt au groupe souhaité ; cela le déplacera, et un groupe sans nœuds restants convient parfaitement."
@@ -998,6 +1014,10 @@ msgstr "Éléments d'icônes supplémentaires"
 msgid "Address"
 msgstr "Adresse"
 
+#, fuzzy
+msgid "Addresses"
+msgstr "Adresse"
+
 msgid "Addresses or CIDR ranges, separated by commas, spaces or new lines. Leave empty for no restriction. Members can sign in to the web UI and use the API only from these networks. iPXE menu logins are not affected. Uses the connecting address. Behind a reverse proxy every request carries the proxy's address, so this cannot tell users apart there."
 msgstr "Adresses ou plages CIDR, séparées par des virgules, des espaces ou des sauts de ligne. Laisser vide pour aucune restriction. Les membres peuvent se connecter à l'interface web et utiliser l'API uniquement depuis ces réseaux. La connexion via le menu iPXE n'est pas concernée. Utilise l'adresse de connexion. Derrière un proxy inverse, chaque requête transporte l'adresse du proxy ; il est donc impossible de distinguer les utilisateurs."
 
@@ -1225,6 +1245,10 @@ msgstr "Un document OpenAPI."
 msgid "An SQL error occurred"
 msgstr "Une erreur SQL s'est produite."
 
+#, fuzzy
+msgid "An address is required"
+msgstr "Une URL d'émetteur est requise."
+
 msgid "An enrollment token, if the installer was given one."
 msgstr "Un jeton d'inscription, si l'installateur en a reçu un."
 
@@ -1257,6 +1281,9 @@ msgstr "Liste de valeurs non paginée."
 
 msgid "An unpaged list."
 msgstr "Une liste non paginée."
+
+msgid "An unspecified address cannot be a storage node address"
+msgstr ""
 
 msgid "Annually"
 msgstr "Annuellement"
@@ -1460,6 +1487,9 @@ msgstr "Paramètres de déconnexion automatique"
 
 msgid "Auto Logout Time"
 msgstr "Délai de déconnexion automatique"
+
+msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
+msgstr ""
 
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "Inscription automatique (Configuration/Mode personnalisé)"
@@ -3099,6 +3129,9 @@ msgstr "Saisissez un nom manuellement"
 msgid "Enter a valid %s name"
 msgstr "Saisissez un nom %s valide"
 
+msgid "Enter an IPv4-mapped address as plain IPv4"
+msgstr ""
+
 msgid "Enter an address to send the test email to."
 msgstr ""
 
@@ -3455,6 +3488,10 @@ msgstr "Échec de l'ajout de la page : Nœud : %s, Classe de la page : %s, Er
 msgid "Failed to add snapin"
 msgstr "Échec de l'ajout du snapin"
 
+#, fuzzy
+msgid "Failed to add the address"
+msgstr "Impossible de créer la tâche"
+
 msgid "Failed to connect"
 msgstr "Échec de connexion"
 
@@ -3574,6 +3611,9 @@ msgstr "Échecs"
 
 msgid "Failures by snapin"
 msgstr "Échecs par snapin"
+
+msgid "Family"
+msgstr ""
 
 msgid "Fields and types must have equal count"
 msgstr "Les champs et les types doivent avoir un nombre égal."
@@ -4402,6 +4442,12 @@ msgstr "Adresse IP"
 
 msgid "IP Passed is incorrect"
 msgstr "Adresse IP fournie incorrecte"
+
+msgid "IPv4"
+msgstr ""
+
+msgid "IPv6"
+msgstr ""
 
 msgid "Icon"
 msgstr "Icône"
@@ -5989,6 +6035,9 @@ msgstr "La valeur du mois est invalide"
 msgid "Monthly"
 msgstr "Mensuel"
 
+msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
+msgstr ""
+
 msgid "More install examples"
 msgstr "Plus d'exemples d'installation"
 
@@ -6037,6 +6086,10 @@ msgstr "Multicast"
 
 msgid "Multicast Bitrate"
 msgstr "Débit binaire multicast"
+
+#, fuzzy
+msgid "Multicast IP family"
+msgstr "Image multicast"
 
 msgid "Multicast Image"
 msgstr "Image multicast"
@@ -6152,6 +6205,10 @@ msgstr "Jamais renvoyé par l'API."
 msgid "New"
 msgstr "Nouveau"
 
+#, fuzzy
+msgid "New Address"
+msgstr "Adresse"
+
 msgid "New Search"
 msgstr "Nouvelle recherche"
 
@@ -6224,6 +6281,10 @@ msgstr "Aucune tâche active à annuler pour ce groupe"
 
 msgid "No activity information available for this group"
 msgstr "Aucune information d'activité n'est disponible pour ce groupe."
+
+#, fuzzy
+msgid "No addresses are selected"
+msgstr "Aucun hôte n'est sélectionné"
 
 #, fuzzy
 msgid "No agent"
@@ -6352,6 +6413,10 @@ msgstr "Aucun compte d'ordinateur correspondant n'a été trouvé."
 
 msgid "No menu items were sent."
 msgstr ""
+
+#, fuzzy
+msgid "No more addresses"
+msgstr "Adresse de départ"
 
 msgid "No need to sync"
 msgstr "Pas besoin de synchroniser"
@@ -6835,6 +6900,10 @@ msgstr "Opérations sur %1$s, stockées dans la table %2$s."
 #, php-format
 msgid "Operations on %s."
 msgstr "Opérations sur %s."
+
+#, fuzzy
+msgid "Optional"
+msgstr "facultatif"
 
 msgid "Optional read-only Windows observation sent in response to directory_check. It carries no credentials."
 msgstr "Observation Windows facultative en lecture seule envoyée en réponse à directory_check. Elle ne contient aucune information d'identification."
@@ -8423,6 +8492,10 @@ msgstr "Paramètres de service"
 msgid "Service Start"
 msgstr "Démarrage du service"
 
+#, php-format
+msgid "Session %s not started: storage node %s has no IPv%d address"
+msgstr ""
+
 msgid "Session Cancel Fail"
 msgstr "Échec de l'annulation de la session"
 
@@ -9644,6 +9717,9 @@ msgstr "L'extension PHP ssh2 n'est pas chargée."
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Le compte sur le nœud lui-même, utilisé par FOG pour se connecter via SSH afin de vérifier l'accessibilité du nœud et via FTP pour transférer les images et les snapins. Ce compte est créé par l'installateur et s'appelle généralement « fogproject ». Il ne s'agit pas d'un utilisateur web de FOG."
 
+msgid "The address must be an IPv4 or IPv6 address, not a hostname"
+msgstr ""
+
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
 msgstr ""
 
@@ -10111,6 +10187,10 @@ msgstr "Le plugin préparé ne correspond plus à son manifeste."
 msgid "The storage groups associated storage node is not valid"
 msgstr "Le nœud de stockage associé au groupe de stockage n’est pas valide."
 
+#, php-format
+msgid "The storage node has no IPv%d address for this multicast session"
+msgstr ""
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "La tâche se termine sur le client sans que personne ne soit au clavier."
 
@@ -10456,6 +10536,10 @@ msgstr "Ce paramètre ne permettra imprimantes FOG Assigné à être ajoutés à
 msgid "This should ease migration or mass import new items."
 msgstr "Cela devrait faciliter la migration ou l'importation massive de nouveaux éléments."
 
+#, fuzzy
+msgid "This storage node already has that address"
+msgstr "Un nœud de stockage existe déjà sous ce nom !"
+
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Cela indique au client de forcer les redémarrages pour le changement de nom d'hôte et l'intégration à Active Directory."
 
@@ -10746,6 +10830,10 @@ msgstr "Erreur de base de données inconnue"
 msgid "Unknown action"
 msgstr "Action inconnue"
 
+#, fuzzy
+msgid "Unknown address action"
+msgstr "Action inconnue"
+
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr "Capacité ou statut inconnu, ou élément relatif à une capacité sans rapport d'élément. Dans le cas d'un résultat de réintégration d'annuaire (l'élément contient attempt_id), un statut d'élément autre que awaiting_reboot, verified, failed ou unknown."
 
@@ -10762,6 +10850,9 @@ msgstr "Fournisseur d'identité inconnu"
 
 msgid "Unknown module state"
 msgstr "État du module inconnu"
+
+msgid "Unknown multicast IP family"
+msgstr ""
 
 msgid "Unknown permission"
 msgstr "Autorisation inconnue"

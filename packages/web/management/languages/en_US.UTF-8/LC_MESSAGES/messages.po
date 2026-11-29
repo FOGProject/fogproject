@@ -534,9 +534,15 @@ msgstr "A hostname with that name already exists."
 msgid "A host with this mac already exists with name"
 msgstr "A host with this MAC already exists with Hostname: %s"
 
+msgid "A link-local address cannot be a storage node address"
+msgstr ""
+
 #, fuzzy
 msgid "A location already exists with this name!"
 msgstr "An image already exists with this name!"
+
+msgid "A loopback address cannot be a storage node address"
+msgstr ""
 
 #, fuzzy
 msgid "A menu entry already exists with this name!"
@@ -560,6 +566,9 @@ msgid "A module already exists with this name!"
 msgstr "An image already exists with this name!"
 
 msgid "A module granted here is on for every host in this group, including hosts added later -- unless the host itself says otherwise. A host set to Off on its own Modules tab stays off, and no grant can override that."
+msgstr ""
+
+msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
 msgid "A name must be defined if using the \"name\" property"
@@ -631,6 +640,9 @@ msgstr ""
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
 msgstr ""
 
+msgid "A scheduled task can only use the Auto multicast IP family"
+msgstr ""
+
 #, fuzzy
 msgid "A scheduled time is required"
 msgstr "An image name is required!"
@@ -679,6 +691,10 @@ msgstr "An image already exists with this name!"
 
 msgid "A storage node always belongs to exactly one storage group. Adding a node here MOVES it into this group from wherever it is now; a group with no nodes left is fine. To take a node out of this group, add it to the group it should be in instead."
 msgstr ""
+
+#, fuzzy
+msgid "A storage node is required"
+msgstr "Add snapin failed!"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr ""
@@ -1112,6 +1128,10 @@ msgstr "Additional MACs"
 msgid "Address"
 msgstr "IP Address"
 
+#, fuzzy
+msgid "Addresses"
+msgstr "IP Address"
+
 msgid "Addresses or CIDR ranges, separated by commas, spaces or new lines. Leave empty for no restriction. Members can sign in to the web UI and use the API only from these networks. iPXE menu logins are not affected. Uses the connecting address. Behind a reverse proxy every request carries the proxy's address, so this cannot tell users apart there."
 msgstr ""
 
@@ -1372,6 +1392,10 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr "Unknown upload error occurred.  Return code: "
 
+#, fuzzy
+msgid "An address is required"
+msgstr "%s is required"
+
 msgid "An enrollment token, if the installer was given one."
 msgstr ""
 
@@ -1407,6 +1431,9 @@ msgid "An unpaged list of values."
 msgstr ""
 
 msgid "An unpaged list."
+msgstr ""
+
+msgid "An unspecified address cannot be a storage node address"
 msgstr ""
 
 msgid "Annually"
@@ -1643,6 +1670,9 @@ msgstr "Settings"
 #, fuzzy
 msgid "Auto Logout Time"
 msgstr "Default log out time (in minutes)"
+
+msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
+msgstr ""
 
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
@@ -3534,6 +3564,9 @@ msgstr ""
 msgid "Enter a valid %s name"
 msgstr "Please enter a valid hostname"
 
+msgid "Enter an IPv4-mapped address as plain IPv4"
+msgstr ""
+
 msgid "Enter an address to send the test email to."
 msgstr ""
 
@@ -3935,6 +3968,10 @@ msgstr "Failed to Render Page: Node: %s, Error: %s"
 msgid "Failed to add snapin"
 msgstr "Failed to add/update snapin file"
 
+#, fuzzy
+msgid "Failed to add the address"
+msgstr "Failed to create task"
+
 msgid "Failed to connect"
 msgstr "Failed to connect"
 
@@ -4076,6 +4113,9 @@ msgstr "Failed"
 #, fuzzy
 msgid "Failures by snapin"
 msgstr "Failed to add/update snapin file"
+
+msgid "Family"
+msgstr ""
 
 #, fuzzy
 msgid "Fields and types must have equal count"
@@ -5052,6 +5092,12 @@ msgstr "IP Address"
 
 msgid "IP Passed is incorrect"
 msgstr "IP Passed is incorrect"
+
+msgid "IPv4"
+msgstr ""
+
+msgid "IPv6"
+msgstr ""
 
 msgid "Icon"
 msgstr "Icon"
@@ -6931,6 +6977,9 @@ msgstr "Month value is not valid"
 msgid "Monthly"
 msgstr "Monthly"
 
+msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
+msgstr ""
+
 #, fuzzy
 msgid "More install examples"
 msgstr "Failed to connect"
@@ -6982,6 +7031,10 @@ msgstr "Multicast"
 
 #, fuzzy
 msgid "Multicast Bitrate"
+msgstr "Multicast"
+
+#, fuzzy
+msgid "Multicast IP family"
 msgstr "Multicast"
 
 #, fuzzy
@@ -7114,6 +7167,10 @@ msgstr ""
 msgid "New"
 msgstr "New"
 
+#, fuzzy
+msgid "New Address"
+msgstr "IP Address"
+
 msgid "New Search"
 msgstr "New Search"
 
@@ -7193,6 +7250,10 @@ msgstr "No Active Task found for Host"
 
 msgid "No activity information available for this group"
 msgstr ""
+
+#, fuzzy
+msgid "No addresses are selected"
+msgstr "Hosts in Task"
 
 msgid "No agent"
 msgstr ""
@@ -7337,6 +7398,10 @@ msgstr ""
 
 msgid "No menu items were sent."
 msgstr ""
+
+#, fuzzy
+msgid "No more addresses"
+msgstr "IP Address"
 
 msgid "No need to sync"
 msgstr ""
@@ -7886,6 +7951,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Operations on %s."
 msgstr "Operation Field not set: %s"
+
+#, fuzzy
+msgid "Optional"
+msgstr "Location"
 
 msgid "Optional read-only Windows observation sent in response to directory_check. It carries no credentials."
 msgstr ""
@@ -9700,6 +9769,10 @@ msgstr "Service Status"
 msgid "Service Start"
 msgstr "Service Status"
 
+#, php-format
+msgid "Session %s not started: storage node %s has no IPv%d address"
+msgstr ""
+
 #, fuzzy
 msgid "Session Cancel Fail"
 msgstr "User created"
@@ -11160,6 +11233,9 @@ msgstr ""
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
 
+msgid "The address must be an IPv4 or IPv6 address, not a hostname"
+msgstr ""
+
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
 msgstr ""
 
@@ -11655,6 +11731,10 @@ msgstr ""
 msgid "The storage groups associated storage node is not valid"
 msgstr "The storage groups associated storage node is not valid"
 
+#, php-format
+msgid "The storage node has no IPv%d address for this multicast session"
+msgstr ""
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
@@ -12018,6 +12098,10 @@ msgstr "This setting will only allow FOG Assigned printers to be added to the ho
 msgid "This should ease migration or mass import new items."
 msgstr ""
 
+#, fuzzy
+msgid "This storage node already has that address"
+msgstr "An image already exists with this name!"
+
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
 
@@ -12354,6 +12438,10 @@ msgstr "Unknown upload error occurred.  Return code: "
 msgid "Unknown action"
 msgstr "Unknown upload error occurred.  Return code: "
 
+#, fuzzy
+msgid "Unknown address action"
+msgstr "Unknown upload error occurred.  Return code: "
+
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr ""
 
@@ -12369,6 +12457,9 @@ msgid "Unknown identity provider"
 msgstr ""
 
 msgid "Unknown module state"
+msgstr ""
+
+msgid "Unknown multicast IP family"
 msgstr ""
 
 #, fuzzy
