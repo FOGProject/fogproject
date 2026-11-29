@@ -2406,8 +2406,9 @@ class GroupManagement extends FOGPage
                     $memberImages[(int)$host->imageID] = true;
                 }
                 $defaultID = '';
-                if (1 === count($memberImages) && key($memberImages) > 0) {
-                    $defaultID = (int)key($memberImages);
+                $onlyImageID = (int)key($memberImages);
+                if (1 === count($memberImages) && $onlyImageID > 0) {
+                    $defaultID = $onlyImageID;
                 }
                 $imageSelect = (new ImageManager())->buildSelectBox(
                     $defaultID,
@@ -2662,8 +2663,9 @@ class GroupManagement extends FOGPage
                     ->set('other2', $enableSnapins)
                     ->set('type', $scheduleType == 'single' ? 'S' : 'C')
                     ->set('isGroupTask', 1)
-                    // The image every host receives (#2213); 0 for a task
-                    // type that does not pick one.
+                    // The image every host receives (#2213); NULL for a task
+                    // type that does not pick one: stImageID has a foreign
+                    // key to images, and 0 is no image.
                     ->set('imageID', $imageID > 0 ? $imageID : null)
                     ->set('other3', self::$FOGUser->get('name'))
                     ->set('isActive', 1)

@@ -105,6 +105,24 @@ if (!preg_match(
     $fails[] = 'the scheduled branch does not store the picked image';
 }
 
+// The form preselects an image only when every member has that one image.
+// A member with no image must count as a different image: its NULL is kept
+// as key 0. doMembersHaveUniformImages() asks SQL COUNT(DISTINCT), which
+// skips NULL, so it must not decide this.
+if (!preg_match(
+    // The assignment is the whole loop body: no condition may skip a host.
+    '#foreach \(Route::getList\(\'host\', \[\'id\' => \$hosts\]\) as \$host\) \{'
+    . '\s*\$memberImages\[\(int\)\$host->imageID\] = true;\s*\}.*?'
+    . '\$onlyImageID = \(int\)key\(\$memberImages\);\s*'
+    . 'if \(1 === count\(\$memberImages\) && \$onlyImageID > 0\)#s',
+    $page
+) || preg_match(
+    '#if \(\$this->obj->doMembersHaveUniformImages\(\)\)#',
+    $page
+)) {
+    $fails[] = 'the form can preselect an image when a member has no image';
+}
+
 // The scheduler passes the stored pick on.
 if (!preg_match(
     '#NodeAddress::FAMILY_AUTO,[^;]*?\(int\)\$Task->get\(\'imageID\'\)\s*\);#s',
