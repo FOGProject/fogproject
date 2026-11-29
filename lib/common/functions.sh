@@ -18329,7 +18329,7 @@ _keaBootFileFallbackComment() {
 #        drivers instead (arm64: arm64-efi/ipxe.efi):
 #        {
 #            "name": "FOG-UEFI-64-IpxeDrivers",
-#            "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00007'",
+#            "test": "not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00007'",
 #            "boot-file-name": "ipxe.efi"
 #        }
 EOFSBC
@@ -18350,7 +18350,7 @@ EOFSBC
 #           (arm64: secureboot/arm64-efi/ipxe-shimaa64.efi):
 #        {
 #            "name": "FOG-UEFI-64-IpxeDrivers",
-#            "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00007'",
+#            "test": "not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00007'",
 #            "boot-file-name": "secureboot/ipxe-shimx64.efi"
 #        }
 #
@@ -18360,7 +18360,7 @@ EOFSBC
 #           certificate is enrolled on it:
 #        {
 #            "name": "FOG-UEFI-64-FogBuild",
-#            "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00007'",
+#            "test": "not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00007'",
 #            "boot-file-name": "snponly.efi"
 #        }
 EOFSBC
@@ -18780,6 +18780,17 @@ configureDnsmasqDHCP() {
         echo "dhcp-match=set:fog-x64,option:client-arch,8"
         echo "dhcp-match=set:fog-x64,option:client-arch,9"
         echo "dhcp-match=set:fog-arm64,option:client-arch,11"
+        # iPXE's own DHCPv4 request gets default.ipxe, as its DHCPv6 request
+        # does below. After a firmware PXEv6 boot, iPXE has no cached IPv4
+        # packet and so no working URI. It skips autoexec.ipxe and autoboots.
+        # It reads the PXE menu first (proxy mode), then the DHCPv4 file name.
+        # The old answer gave it a binary. That starts a new iPXE with no IPv6
+        # state, and it boots the same binary again: a loop. A FOG script
+        # ignores ${filename}, so other boots do not change.
+        # (FOGProject/fogproject#2174)
+        local notipxe="tag:!fog-ipxe,"
+        echo "# iPXE sends user class iPXE. It gets the iPXE script, and the firmware lines exclude it."
+        echo "dhcp-userclass=set:fog-ipxe,iPXE"
         if [[ ${DHCP_proxy} == yes ]]; then
             # The network's DHCP server owns addresses, routers and DNS.
             # None of those options are set here.
@@ -18796,34 +18807,26 @@ configureDnsmasqDHCP() {
             echo "# The PXE menu waits one second, then boots the first entry."
             echo "# That boots a client without a keypress."
             echo "pxe-prompt=\"Booting to FOG\", 1"
-            echo "pxe-service=0,\"Boot to FOG\",${bios},${ip}"
-            echo "pxe-service=2,\"Boot to FOG UEFI 32\",${uefi32},${ip}"
-            echo "pxe-service=6,\"Boot to FOG UEFI 32\",${uefi32},${ip}"
-            echo "pxe-service=7,\"Boot to FOG UEFI\",${x64},${ip}"
-            echo "pxe-service=8,\"Boot to FOG UEFI\",${x64},${ip}"
-            echo "pxe-service=9,\"Boot to FOG UEFI\",${x64},${ip}"
-            echo "pxe-service=11,\"Boot to FOG ARM64\",${arm64},${ip}"
+            echo "# iPXE reads this menu before it reads the DHCP file name."
+            echo "# It gets default.ipxe, and the firmware entries exclude it."
+            echo "pxe-service=${notipxe}0,\"Boot to FOG\",${bios},${ip}"
+            echo "pxe-service=${notipxe}2,\"Boot to FOG UEFI 32\",${uefi32},${ip}"
+            echo "pxe-service=${notipxe}6,\"Boot to FOG UEFI 32\",${uefi32},${ip}"
+            echo "pxe-service=${notipxe}7,\"Boot to FOG UEFI\",${x64},${ip}"
+            echo "pxe-service=${notipxe}8,\"Boot to FOG UEFI\",${x64},${ip}"
+            echo "pxe-service=${notipxe}9,\"Boot to FOG UEFI\",${x64},${ip}"
+            echo "pxe-service=${notipxe}11,\"Boot to FOG ARM64\",${arm64},${ip}"
+            local pxearch
+            for pxearch in 0 2 6 7 8 9 11; do
+                echo "pxe-service=tag:fog-ipxe,${pxearch},\"Boot to FOG iPXE\",default.ipxe,${ip}"
+            done
         else
             echo "dhcp-range=${DHCP_range_start},${DHCP_range_end},${NET_subnet_mask},6h"
             [[ $(validip ${DHCP_router}) -eq 0 ]] && echo "dhcp-option=option:router,${DHCP_router}"
             # With --dnsmasq-dns there is no line: dnsmasq then sends its own address.
             [[ $dns -ne 1 && $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && echo "dhcp-option=option:dns-server,${DHCP_dns_server_ip}"
         fi
-        # iPXE's own DHCPv4 request gets default.ipxe, as its DHCPv6 request
-        # does below. After a firmware PXEv6 boot, iPXE has no cached IPv4
-        # packet and so no working URI. It skips autoexec.ipxe and autoboots
-        # the DHCPv4 file name. The old answer gave it a binary. That starts a
-        # new iPXE with no IPv6 state, and it boots the same binary again: a
-        # loop. A FOG script ignores ${filename}, so other boots do not change.
-        # (brief 2026-11-29-ipv6-autoexec-family, FOGProject/fogproject#2174)
-        # Proxy mode boots from the pxe-service lines and stays as it was.
-        local notipxe=""
-        if [[ ${DHCP_proxy} != yes ]]; then
-            notipxe="tag:!fog-ipxe,"
-            echo "# iPXE sends user class iPXE. It gets the iPXE script, and the firmware lines exclude it."
-            echo "dhcp-userclass=set:fog-ipxe,iPXE"
-            echo "dhcp-boot=tag:fog-ipxe,default.ipxe,,${ip}"
-        fi
+        echo "dhcp-boot=tag:fog-ipxe,default.ipxe,,${ip}"
         echo "dhcp-boot=tag:fog-bios,${notipxe}${bios},,${ip}"
         echo "dhcp-boot=tag:fog-uefi32,${notipxe}${uefi32},,${ip}"
         echo "dhcp-boot=tag:fog-x64,${notipxe}${x64},,${ip}"
@@ -19179,7 +19182,7 @@ configureDHCP() {
                 echo "# that is the firmware's own UEFI SNP driver, so use iPXE's built-in" >> "$dhcptouse"
                 echo "# drivers instead. On arm64, arm64-efi/ipxe.efi." >> "$dhcptouse"
                 echo "#class \"FOG-UEFI-64-IpxeDrivers\" {" >> "$dhcptouse"
-                echo "#    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00007\";" >> "$dhcptouse"
+                echo "#    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00007\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
                 echo "#    filename \"ipxe.efi\";" >> "$dhcptouse"
                 echo "#}" >> "$dhcptouse"
             else
@@ -19196,7 +19199,7 @@ configureDHCP() {
                 echo "#    so use iPXE's built-in drivers instead." >> "$dhcptouse"
                 echo "#    On arm64, secureboot/arm64-efi/ipxe-shimaa64.efi." >> "$dhcptouse"
                 echo "#class \"FOG-UEFI-64-IpxeDrivers\" {" >> "$dhcptouse"
-                echo "#    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00007\";" >> "$dhcptouse"
+                echo "#    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00007\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
                 echo "#    filename \"secureboot/ipxe-shimx64.efi\";" >> "$dhcptouse"
                 echo "#}" >> "$dhcptouse"
                 echo "#" >> "$dhcptouse"
@@ -19205,7 +19208,7 @@ configureDHCP() {
                 echo "#    this server's own signature, so a Secure Boot client refuses them" >> "$dhcptouse"
                 echo "#    until that certificate is enrolled on it." >> "$dhcptouse"
                 echo "#class \"FOG-UEFI-64-FogBuild\" {" >> "$dhcptouse"
-                echo "#    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00007\";" >> "$dhcptouse"
+                echo "#    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00007\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
                 echo "#    filename \"snponly.efi\";" >> "$dhcptouse"
                 echo "#}" >> "$dhcptouse"
             fi

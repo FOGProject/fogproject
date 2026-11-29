@@ -187,13 +187,18 @@ has "$out" $'\ndhcp-range=192.168.56.0,proxy,255.255.255.0\n' "proxy range on th
 hasnt "$out" ",6h" "no address pool"
 hasnt "$out" "dhcp-option" "no router or DNS option"
 hasnt "$out" "enable-tftp" "dnsmasq's own TFTP stays off"
-has "$out" $'\ndhcp-boot=tag:fog-x64,'"${x64},,192.168.56.1"$'\n' "dhcp-boot names the FOG server"
-hasnt "$out" "fog-ipxe" "proxy mode has no iPXE split: the pxe-service lines decide"
-has "$out" $'\npxe-service=0,"Boot to FOG",'"${bios},192.168.56.1"$'\n' "pxe-service for BIOS"
+has "$out" $'\ndhcp-boot=tag:fog-x64,tag:!fog-ipxe,'"${x64},,192.168.56.1"$'\n' "dhcp-boot names the FOG server"
+# iPXE reads the PXE menu before the file name, so proxy mode has to split too (#2174).
+has "$out" $'\ndhcp-userclass=set:fog-ipxe,iPXE\n' "proxy mode: user class iPXE sets the fog-ipxe tag"
+has "$out" $'\ndhcp-boot=tag:fog-ipxe,default.ipxe,,192.168.56.1\n' "proxy mode: iPXE gets default.ipxe in dhcp-boot"
+has "$out" $'\npxe-service=tag:!fog-ipxe,0,"Boot to FOG",'"${bios},192.168.56.1"$'\n' "pxe-service for BIOS, not for iPXE"
 for n in 7 8 9; do
-    has "$out" $'\npxe-service='"$n"$',"Boot to FOG UEFI",'"${x64},192.168.56.1"$'\n' "pxe-service for arch $n"
+    has "$out" $'\npxe-service=tag:!fog-ipxe,'"$n"$',"Boot to FOG UEFI",'"${x64},192.168.56.1"$'\n' "pxe-service for arch $n, not for iPXE"
 done
-has "$out" $'\npxe-service=11,"Boot to FOG ARM64",'"${a64},192.168.56.1"$'\n' "pxe-service for arm64"
+has "$out" $'\npxe-service=tag:!fog-ipxe,11,"Boot to FOG ARM64",'"${a64},192.168.56.1"$'\n' "pxe-service for arm64, not for iPXE"
+for n in 0 2 6 7 8 9 11; do
+    has "$out" $'\npxe-service=tag:fog-ipxe,'"$n"$',"Boot to FOG iPXE",default.ipxe,192.168.56.1\n' "pxe-service for arch $n gives iPXE default.ipxe"
+done
 if have_dnsmasq; then
     dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1
     is "$?" "0" "dnsmasq --test accepts the proxy config"

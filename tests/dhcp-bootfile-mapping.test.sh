@@ -263,7 +263,12 @@ tftpdirsrc="$WORK/staged"
 is "$(isc_file_for iPXE)" "default.ipxe" "ISC iPXE class -> default.ipxe"
 is "$(kea_file_for ipxe)" "default.ipxe" "Kea ipxe class -> default.ipxe"
 # Each arch class must carry the exclusion. 8 = Legacy, UEFI-32-1/2, UEFI-64-1/2/3, ARM64, SURFACE-PRO-4.
-is "$(isc_classes | grep -c 'match if substring.* and (not exists user-class or option user-class != "iPXE");')" "8" "ISC: every arch class excludes user class iPXE"
+is "$(isc_classes | grep -c '^ *match if substring.* and (not exists user-class or option user-class != "iPXE");')" "8" "ISC: every arch class excludes user class iPXE"
+# The commented examples ship too. Uncommenting one must not hand iPXE a binary again.
+is "$(isc_classes | grep '^#.*match if substring' | grep -vc 'and (not exists user-class or option user-class != "iPXE");')" "0" "ISC: every commented example class excludes user class iPXE"
+[[ $(isc_classes | grep -c '^#.*match if substring') -ge 1 ]] && ok "ISC: the commented examples are found" || bad "ISC: the commented examples are found"
+is "$(_keaBootFileFallbackComment | grep '"test"' | grep -vc "not member('ipxe') and")" "0" "Kea: every commented example class excludes the ipxe class"
+[[ $(_keaBootFileFallbackComment | grep -c '"test"') -ge 1 ]] && ok "Kea: the commented examples are found" || bad "Kea: the commented examples are found"
 is "$(_keaBaseClasses | grep -c '"test": "not member(.ipxe.) and substring(option\[60\]')" "8" "Kea: every arch class excludes the ipxe class"
 # Kea needs the ipxe class defined before the classes that name it.
 is "$(_keaBaseClasses | grep -m1 '"name"')" '            "name": "ipxe",' "Kea: the ipxe class comes first"
