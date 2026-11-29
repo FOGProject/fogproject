@@ -1676,11 +1676,43 @@ $.registerAssociationTab = function(opts) {
     }
   }
 
+  // The association column is ALWAYS the first sort key (#2213). It used to be
+  // only the default: a click on any other heading replaced the whole order,
+  // associated and dissociated rows mixed, and a row just removed stayed where
+  // it was with its box unticked. orderFixed.pre puts it ahead of whatever the
+  // user sorts by, so a click on Name sorts within each block instead.
+  //
+  // DataTables would let a click on this heading add it to the user's order
+  // as well, behind the fixed copy, where it does nothing. So the heading is
+  // not orderable to DataTables, and a click flips the fixed direction itself
+  // (assocHeaderClick below). Ascending puts 'associated' first.
+  var assocDir = 'asc',
+    firstOther = (assocIdx === 0 && columns.length > 1) ? 1 : 0;
+
+  // By data name, not by the index above: ColReorder can move the column.
+  function currentAssocIdx() {
+    var idx = -1;
+    table.columns().every(function(i) {
+      if (this.dataSrc() === 'association') {
+        idx = i;
+      }
+    });
+    return idx;
+  }
+  function applyAssocFixed() {
+    var idx = currentAssocIdx();
+    if (idx < 0) {
+      return;
+    }
+    table.order.fixed({pre: [[idx, assocDir]]});
+  }
+
   var table = $(tableSel).registerTable(onSelect, {
-    order: opts.order || [[assocIdx, 'asc'], [0, 'asc']],
+    order: opts.order || [[firstOther, 'asc']],
+    orderFixed: {pre: [[assocIdx, assocDir]]},
     columns: columns,
     rowId: 'id',
-    columnDefs: columnDefs,
+    columnDefs: columnDefs.concat([{orderable: false, targets: assocIdx}]),
     processing: true,
     serverSide: true,
     ajax: {
@@ -1689,6 +1721,79 @@ $.registerAssociationTab = function(opts) {
           + '&sub=' + opts.sub + '&id=' + Common.id),
       type: 'post'
     }
+  });
+
+  // FOGManagerController::order() skips every column the request marks as
+  // not orderable, so without this the server would drop the fixed sort.
+  table.on('preXhr.dt', function(e, settings, data) {
+    for (var i = 0; i < (data.columns || []).length; i++) {
+      if (data.columns[i].data === 'association') {
+        data.columns[i].orderable = true;
+      }
+    }
+  });
+
+  // The direction persists with the rest of the layout (stateSaveCallback in
+  // registerTable keeps any key it is not told to strip).
+  table.on('stateSaveParams.dt', function(e, settings, data) {
+    data.fogAssocDir = assocDir;
+  });
+  table.on('init.dt', function() {
+    var loaded = table.state.loaded(),
+      idx = currentAssocIdx(),
+      before = JSON.stringify(table.order()),
+      rest;
+    if (loaded && (loaded.fogAssocDir === 'asc' || loaded.fogAssocDir === 'desc')) {
+      assocDir = loaded.fogAssocDir;
+    }
+    // A layout saved before this change carries the association column in
+    // the user's order. Drop it: the fixed copy already sorts by it.
+    rest = table.order().filter(function(o) {
+      return o[0] !== idx;
+    });
+    applyAssocFixed();
+    if (assocDir !== 'asc' || JSON.stringify(rest) !== before) {
+      table.order(rest).draw(false);
+    }
+  });
+  // A dragged column keeps its sort.
+  table.on('columns-reordered.dt', function() {
+    applyAssocFixed();
+  });
+
+  // The heading cell is found by DataTables' own data-dt-column attribute,
+  // not by column().header(): that throws once the column-search row has
+  // been added to the header, because it looks the cell up in a header row
+  // DataTables does not know the layout of. The search row's cells carry no
+  // such attribute, so a click in a search box is not mistaken for this.
+  function assocHeading(idx) {
+    return $(table.table().header()).find('th[data-dt-column="' + idx + '"]');
+  }
+  function assocHeaderClick(e) {
+    var idx = currentAssocIdx();
+    if (idx < 0 || !assocHeading(idx).is(this)) {
+      return;
+    }
+    if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') {
+      return;
+    }
+    e.preventDefault();
+    assocDir = (assocDir === 'asc') ? 'desc' : 'asc';
+    applyAssocFixed();
+    table.draw(false);
+  }
+  // Bound at init, on the wrapper. Before init, neither table().header() nor
+  // table().container() is the element the user ends up clicking -- the
+  // layout is still being built -- and a handler bound to either never fires.
+  table.on('init.dt', function() {
+    $(table.table().container())
+      .off('.fogassoc')
+      .on('click.fogassoc keydown.fogassoc', 'thead th', assocHeaderClick);
+  });
+  // Not orderable means DataTables gives the heading no tab stop. Set on
+  // every draw: a set made once at init is gone by the next visit's draw.
+  table.on('draw.dt', function() {
+    assocHeading(currentAssocIdx()).attr('tabindex', 0);
   });
 
   updateBtn.on('click', function(e) {
