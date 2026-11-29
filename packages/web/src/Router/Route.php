@@ -397,6 +397,20 @@ class Route extends FOGBase
      */
     private static $_rethrowDepth = 0;
     /**
+     * Nesting depth of getIds() and getNames().
+     *
+     * Non-zero means ids() or names() serves an internal caller, so it reads
+     * neither the filter nor the column from the request body. Only the /ids
+     * and /names routes take them from the body. Without this, a body sent
+     * to any endpoint steered every such call made while serving it, such
+     * as the storage node path and address lists on the status endpoints
+     * and the client printer and group listings (GH-2203). A counter for the
+     * same re-entry reason as $_rethrowDepth.
+     *
+     * @var int
+     */
+    private static $_internalReadDepth = 0;
+    /**
      * Fields stripped from list payloads only. A direct single-entity GET
      * still carries them.
      *
@@ -5562,7 +5576,9 @@ class Route extends FOGBase
      *
      * @param string $class         The class to work with.
      * @param mixed  $whereItems    Any special things to search for.
-     * @param bool   $inputoverride Override php://input to blank.
+     * @param bool   $inputoverride Ignored. An internal count never reads
+     *                              php://input (GH-2203); kept so existing
+     *                              callers keep working.
      * @param string $operator      The operator for the SQL. AND is default.
      * @param string $orderby       How to order the returned values.
      *
@@ -5575,7 +5591,9 @@ class Route extends FOGBase
         $operator = 'AND',
         $orderby = 'name'
     ) {
-        self::count($class, $whereItems, $inputoverride, $operator, $orderby);
+        // true, as getList() does: an internal count gets exactly the
+        // filter it asked for, never one from the request body. GH-2203.
+        self::count($class, $whereItems, true, $operator, $orderby);
         $result = json_decode(self::getData());
         return (int)($result->total ?? 0);
     }
@@ -8531,9 +8549,11 @@ class Route extends FOGBase
      * Returns only the ids of the class.
      *
      * @param string      $class      The class to get list of.
-     * @param array|false $whereItems The items to filter. An empty array
-     *                                reads the filter from the request body;
-     *                                false means no filter and no body read.
+     * @param array|false $whereItems The items to filter. On the /ids route
+     *                                an empty array reads the filter from
+     *                                the request body. Under getIds() it
+     *                                means no filter. false always means no
+     *                                filter and no body read.
      * @param string $getField   The field to get.
      * @param string $operator   The operator for the SQL. AND is default.
      * @param string $orderby       How to order the returned values.
@@ -8554,7 +8574,10 @@ class Route extends FOGBase
             $data = [];
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
-            $vars = self::_requestBody();
+            // An internal getIds() call gets exactly the filter and column it
+            // asked for. Only the /ids route reads them from the body. GH-2203.
+            $fromRequest = 0 === self::$_internalReadDepth;
+            $vars = $fromRequest ? self::_requestBody() : null;
 
             if (empty($orderby)) {
                 $orderby = 'name';
@@ -8596,7 +8619,10 @@ class Route extends FOGBase
                     )
                 );
             }
-            if (false !== $whereItems && count($whereItems ?: []) < 1) {
+            if ($fromRequest
+                && false !== $whereItems
+                && count($whereItems ?: []) < 1
+            ) {
                 $whereItems = self::getsearchbody($classname);
             }
             if (isset($vars->getField) && $vars->getField) {
@@ -9335,7 +9361,9 @@ class Route extends FOGBase
      * shipped four times.
      *
      * @param string      $class      The class to get list of.
-     * @param array|false $whereItems The items to filter. false: see ids().
+     * @param array|false $whereItems The items to filter. Never read from
+     *                                the request body: an empty array and
+     *                                false both mean no filter. GH-2203.
      * @param mixed  $getField   The field to get, or an array of fields, in
      *                           which case each element is a map of field
      *                           name => value rather than a bare value.
@@ -9351,7 +9379,12 @@ class Route extends FOGBase
         $operator = 'AND',
         $orderby = 'name'
     ) {
-        self::ids($class, $whereItems, $getField, $operator, $orderby);
+        self::$_internalReadDepth++;
+        try {
+            self::ids($class, $whereItems, $getField, $operator, $orderby);
+        } finally {
+            self::$_internalReadDepth--;
+        }
         $data = self::$data;
         self::$data = '';
         return self::unwrapData($data);
@@ -9384,11 +9417,16 @@ class Route extends FOGBase
         $operator = 'AND',
         $orderby = 'name'
     ) {
-        $data = self::asValue(
-            function () use ($class, $whereItems, $operator, $orderby) {
-                self::names($class, $whereItems, $operator, $orderby);
-            }
-        );
+        self::$_internalReadDepth++;
+        try {
+            $data = self::asValue(
+                function () use ($class, $whereItems, $operator, $orderby) {
+                    self::names($class, $whereItems, $operator, $orderby);
+                }
+            );
+        } finally {
+            self::$_internalReadDepth--;
+        }
         if (is_object($data) && isset($data->data)) {
             $data = $data->data;
         }
@@ -10770,7 +10808,10 @@ class Route extends FOGBase
                 . '`';
             
             $whereItems = self::handleWhereItems($whereItems, $classname);
-            if (count($whereItems ?: []) < 1) {
+            // Only the /names route reads a filter from the body. GH-2203.
+            if (0 === self::$_internalReadDepth
+                && count($whereItems ?: []) < 1
+            ) {
                 $whereItems = self::getsearchbody($classname);
             }
 
