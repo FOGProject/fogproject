@@ -446,7 +446,7 @@ class RegProfileManagement extends FOGPage
         $shownInt = filter_var($shown, FILTER_VALIDATE_INT, $options);
         if (false === $newInt || false === $shownInt) {
             throw new \InvalidArgumentException(
-                _('The next number must be a whole number, zero or more.')
+                RegProfile::nextNumberMessage()
             );
         }
         if ($newInt !== $shownInt) {

@@ -137,6 +137,17 @@ class RegProfile extends FOGController
         return $this->addRemItem('groups', (array) $removeArray, 'diff');
     }
     /**
+     * The refusal for a next number that is not a whole number from 0 up.
+     *
+     * One text for the model and the page, so the two cannot drift apart.
+     *
+     * @return string
+     */
+    public static function nextNumberMessage()
+    {
+        return _('The next number must be a whole number, zero or more.');
+    }
+    /**
      * How many of these ids name a row of the table.
      *
      * A direct count, not Route::getCount(): the question is whether the
@@ -214,7 +225,7 @@ class RegProfile extends FOGController
             )
         ) {
             throw new \InvalidArgumentException(
-                _('The next number must be a whole number, zero or more.')
+                self::nextNumberMessage()
             );
         }
         $imageID = $this->get('imageID');
@@ -287,7 +298,7 @@ class RegProfile extends FOGController
         $shownInt = filter_var($shown, FILTER_VALIDATE_INT, $options);
         if (false === $newInt || false === $shownInt) {
             throw new \InvalidArgumentException(
-                _('The next number must be a whole number, zero or more.')
+                self::nextNumberMessage()
             );
         }
         $res = self::$DB->query(
@@ -347,7 +358,8 @@ class RegProfile extends FOGController
      * The stored row, not the object: the object can carry a value a REST
      * call set, and only the stored menuID says which entry the profile owns.
      *
-     * @return array|null [enabled, menuID], null for a profile not stored
+     * @return array|null [name, enabled, menuID], null for a profile not
+     *                    stored
      */
     private function _storedState()
     {
@@ -356,7 +368,7 @@ class RegProfile extends FOGController
             return null;
         }
         $rows = self::$DB->query(
-            'SELECT `rpEnabled`,`rpMenuID` FROM `regProfiles` '
+            'SELECT `rpName`,`rpEnabled`,`rpMenuID` FROM `regProfiles` '
             . 'WHERE `rpID`=:id',
             [],
             [':id' => $id]
@@ -365,6 +377,7 @@ class RegProfile extends FOGController
             return null;
         }
         return [
+            'name' => (string) $rows[0]['rpName'],
             'enabled' => (int) $rows[0]['rpEnabled'],
             'menuID' => (int) ($rows[0]['rpMenuID'] ?? 0)
         ];
@@ -445,7 +458,8 @@ class RegProfile extends FOGController
      *
      *  - The box is off: the owned entry is deleted and rpMenuID cleared.
      *  - There is no entry: one is created after Quick Registration.
-     *  - There is an entry: its name, description and params are updated.
+     *  - There is an entry: its name and params are updated. Its description
+     *    is updated only when the profile's name changed in this save.
      *    Its visibility changes only when `enabled` changed in this save, so
      *    a visibility an administrator set by hand survives. Its order, and
      *    everything else about it, is never written after the create.
@@ -471,12 +485,17 @@ class RegProfile extends FOGController
         }
         $enabled = (int) (bool) $this->get('enabled');
         $failure = _('The profile was saved. Its menu entry was not.');
+        $name = $this->_menuName();
+        $description = 'Register: ' . $this->get('name');
+        $params = 'mode=autoreg regprofile=' . $this->get('slug');
         if ($row) {
-            $set = [
-                'name' => $this->_menuName(),
-                'description' => 'Register: ' . $this->get('name'),
-                'params' => 'mode=autoreg regprofile=' . $this->get('slug')
-            ];
+            // The name and params follow the profile on every save. The
+            // description follows it only when the profile's name changes,
+            // so a description edited by hand on the menu page survives.
+            $set = ['name' => $name, 'params' => $params];
+            if ((string) $stored['name'] !== (string) $this->get('name')) {
+                $set['description'] = $description;
+            }
             if ((int) $stored['enabled'] !== $enabled) {
                 $set['regMenu'] = self::_menuVisibility($enabled);
             }
@@ -492,9 +511,9 @@ class RegProfile extends FOGController
             return;
         }
         $item = (new PXEMenuOptions())
-            ->set('name', $this->_menuName())
-            ->set('description', 'Register: ' . $this->get('name'))
-            ->set('params', 'mode=autoreg regprofile=' . $this->get('slug'))
+            ->set('name', $name)
+            ->set('description', $description)
+            ->set('params', $params)
             ->set('regMenu', self::_menuVisibility($enabled))
             ->set('order', self::_orderAfterQuickReg());
         if (!$item->save()) {

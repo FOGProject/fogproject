@@ -97,9 +97,13 @@ $db->responder = function ($sql, $params) use ($db, $world) {
         }
         return $n ? [['total' => $n]] : [];
     }
-    if (false !== strpos($sql, 'SELECT `rpEnabled`,`rpMenuID`')) {
+    if (false !== strpos($sql, 'SELECT `rpName`,`rpEnabled`,`rpMenuID`')) {
         $p = $world->profiles[(int) $params[':id']] ?? null;
-        return $p ? [['rpEnabled' => $p['rpEnabled'], 'rpMenuID' => $p['rpMenuID']]] : [];
+        return $p ? [[
+            'rpName' => $p['rpName'],
+            'rpEnabled' => $p['rpEnabled'],
+            'rpMenuID' => $p['rpMenuID']
+        ]] : [];
     }
     // The REST cascade: Route::getIds('regprofile', ..., 'menuID').
     if (0 === strpos($sql, 'SELECT `rpMenuID` FROM `regProfiles` WHERE `rpID` IN')) {
@@ -271,6 +275,25 @@ $t->check('the visibility values are the menu select\'s own',
 );
 $t->check('the hand-made row is untouched by a create', 'my entry' === $world->menu[8]['pxeName']);
 
+// --- a description edited by hand survives, until the profile is renamed ---
+$world->menu[20]['pxeDesc'] = 'my words';
+$world->menuUpdates = [];
+$p = $loaded($id);
+$p->set('mask', 'LAB-A-****')->save();
+$t->check('a save that changes no name keeps a hand-edited description', 'my words' === $now()->menu[20]['pxeDesc']);
+$t->check(
+    'that save writes the name and params, not the description',
+    [['name', 'params']] === $now()->menuUpdates
+);
+$p = $loaded($id);
+$p->set('slug', 'lab-s')->save();
+$t->check('a slug change keeps a hand-edited description', 'my words' === $now()->menu[20]['pxeDesc']);
+$t->check(
+    'a slug change still updates the name and params',
+    'fog.reg.lab-s' === $now()->menu[20]['pxeName']
+    && 'mode=autoreg regprofile=lab-s' === $now()->menu[20]['pxeParams']
+);
+
 // --- a rename or slug change updates that row and never its order ----------
 // An administrator reorders the entry and sets its visibility by hand.
 $world->menu[20]['pxeOrder'] = 99;
@@ -283,12 +306,12 @@ $p->save();
 $row = $world->menu[20];
 $t->check('a rename updates the same row, not a new one', ['UPDATE 20'] === $now()->menuWrites);
 $t->check('the row takes the new name', 'fog.reg.lab-b' === $row['pxeName']);
-$t->check('the row takes the new description', 'Register: Lab B' === $row['pxeDesc']);
+$t->check('a profile rename replaces a hand-edited description', 'Register: Lab B' === $row['pxeDesc']);
 $t->check('the row takes the new params', 'mode=autoreg regprofile=lab-b' === $row['pxeParams']);
 $t->check('a rename leaves the order alone', 99 === (int) $row['pxeOrder']);
 $t->check(
-    'the UPDATE names only name, description and params',
-    [['name', 'description', 'params']] === $now()->menuUpdates
+    'the UPDATE names only name, params and description',
+    [['name', 'params', 'description']] === $now()->menuUpdates
 );
 $t->check('a rename leaves a hand-set visibility alone', 2 === (int) $row['pxeRegOnly']);
 
@@ -463,6 +486,67 @@ $t->check('the menu page refuses to delete a managed row', null !== $del([$owned
 $t->check('a selection that holds a managed row is refused whole', null !== $del([8, $ownedID]));
 $t->check('a hand-made row may be deleted', null === $del([8]));
 $t->check('an empty selection is not refused', null === $del([]));
+
+// --- the rendered edit form ------------------------------------------------
+// A profile name is user data, so the note must carry it escaped.
+$reset();
+$p = $profile(['name' => 'Lab <b>"A"</b>'] + $base);
+$p->save();
+$formID = (int) $world->profiles[(int) $p->get('id')]['rpMenuID'];
+$render = function ($menuID) {
+    $page = (new \ReflectionClass('FOG\Pages\IpxeManagement'))
+        ->newInstanceWithoutConstructor();
+    $objProp = new \ReflectionProperty('FOG\Pages\IpxeManagement', 'obj');
+    $objProp->setAccessible(true);
+    $objProp->setValue($page, new FOG\Items\PXEMenuOptions($menuID));
+    ob_start();
+    try {
+        $page->ipxeGeneral();
+    } finally {
+        $html = (string) ob_get_clean();
+    }
+    return $html;
+};
+/** The opening tag of the input or textarea with this name. */
+$tagOf = function ($html, $name) {
+    preg_match('/<(?:input|textarea)\b[^>]*\bname="' . $name . '"[^>]*>/', $html, $m);
+    return $m[0] ?? '';
+};
+$html = $render($formID);
+$t->check('the managed form rendered', false !== strpos($html, 'name="ipxe"'));
+$t->check('the name input is readonly', false !== strpos($tagOf($html, 'ipxe'), 'readonly'));
+$t->check('the params input is readonly', false !== strpos($tagOf($html, 'params'), 'readonly'));
+$t->check(
+    'the description input stays editable',
+    '' !== $tagOf($html, 'description') && false === strpos($tagOf($html, 'description'), 'readonly')
+);
+$t->check(
+    'the note names the profile, escaped',
+    false !== strpos($html, 'Managed by registration profile Lab &lt;b&gt;&quot;A&quot;&lt;/b&gt;')
+);
+$t->check('the profile name is never output raw', false === strpos($html, '<b>"A"</b>'));
+$html = $render(8);
+$t->check('a hand-made row renders the name input editable', '' !== $tagOf($html, 'ipxe') && false === strpos($tagOf($html, 'ipxe'), 'readonly'));
+$t->check('a hand-made row renders the params input editable', '' !== $tagOf($html, 'params') && false === strpos($tagOf($html, 'params'), 'readonly'));
+$t->check('a hand-made row has no managed note', false === strpos($html, 'Managed by registration profile'));
+
+// --- deletemulti checks the caller before it says which profile owns a row -
+// Not driven: the failing check ends the request with exit(), and under the
+// CLI filter_input() reads no POST, so a run could not tell the orders apart.
+// The order is pinned in the source instead.
+$method = new \ReflectionMethod('FOG\Pages\IpxeManagement', 'deletemulti');
+$lines = array_slice(
+    (array) file($method->getFileName()),
+    $method->getStartLine() - 1,
+    $method->getEndLine() - $method->getStartLine() + 1
+);
+$body = implode('', $lines);
+$authAt = strpos($body, 'self::checkAuthAndCSRF()');
+$refuseAt = strpos($body, '_refuseManagedDelete');
+$t->check(
+    'deletemulti runs checkAuthAndCSRF() before the managed-row refusal',
+    false !== $authAt && false !== $refuseAt && $authAt < $refuseAt
+);
 
 // --- the REST delete cascade -----------------------------------------------
 $reset();

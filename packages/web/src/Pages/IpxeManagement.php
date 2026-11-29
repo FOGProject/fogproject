@@ -348,7 +348,8 @@ class IpxeManagement extends FOGPage
     {
         $params = [];
         $marks = [];
-        foreach (array_values(array_filter(array_map('intval', $ids))) as $i => $id) {
+        $ids = array_values(array_filter(array_map('intval', $ids)));
+        foreach ($ids as $i => $id) {
             $marks[] = ':id' . $i;
             $params[':id' . $i] = $id;
         }
@@ -432,7 +433,10 @@ class IpxeManagement extends FOGPage
             throw new \Exception(
                 self::_managedNote(reset($owners))
                 . '. '
-                . _('Delete the profile, or clear its "Manage iPXE menu entry" box, instead.')
+                . _(
+                    'Delete the profile, or clear its '
+                    . '"Manage iPXE menu entry" box, instead.'
+                )
             );
         }
     }
@@ -471,6 +475,9 @@ class IpxeManagement extends FOGPage
      */
     public function deletemulti()
     {
+        // First, as delete() does: the refusal names the owning profile, so
+        // it must not reach a caller who has not passed the check.
+        self::checkAuthAndCSRF();
         $posted = filter_input_array(
             INPUT_POST,
             ['remitems' => ['flags' => FILTER_REQUIRE_ARRAY]]
