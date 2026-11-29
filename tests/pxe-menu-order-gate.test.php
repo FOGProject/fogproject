@@ -53,7 +53,7 @@ $refused = function ($value) {
     $item->set('name', 'fog.test')->set('order', $value);
     try {
         $item->save();
-    } catch (InvalidArgumentException $e) {
+    } catch (\InvalidArgumentException $e) {
         return true;
     }
     return false;

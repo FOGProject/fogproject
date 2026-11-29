@@ -91,7 +91,7 @@ $t->check(
 
 // PxeMenuOrder::sort() on rows shaped as Route::getList() returns them.
 $row = function ($id, $order) {
-    $r = new stdClass();
+    $r = new \stdClass();
     $r->id = $id;
     if (false !== $order) {
         $r->order = $order;
@@ -117,7 +117,7 @@ $t->check(
 $bad = function ($raw) {
     try {
         PxeMenuOrder::parseOrder($raw);
-    } catch (InvalidArgumentException $e) {
+    } catch (\InvalidArgumentException $e) {
         return true;
     }
     return false;
@@ -142,7 +142,7 @@ $t->check('parseOrder: an array is refused', $bad(['1']));
 $badIds = function ($posted, array $existing) {
     try {
         PxeMenuOrder::parseIds($posted, $existing);
-    } catch (InvalidArgumentException $e) {
+    } catch (\InvalidArgumentException $e) {
         return true;
     }
     return false;
