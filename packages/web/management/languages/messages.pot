@@ -487,7 +487,13 @@ msgstr ""
 msgid "A host with this mac already exists with name"
 msgstr ""
 
+msgid "A link-local address cannot be a storage node address"
+msgstr ""
+
 msgid "A location already exists with this name!"
+msgstr ""
+
+msgid "A loopback address cannot be a storage node address"
 msgstr ""
 
 msgid "A menu entry already exists with this name!"
@@ -509,6 +515,9 @@ msgid "A module already exists with this name!"
 msgstr ""
 
 msgid "A module granted here is on for every host in this group, including hosts added later -- unless the host itself says otherwise. A host set to Off on its own Modules tab stays off, and no grant can override that."
+msgstr ""
+
+msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
 msgid "A name must be defined if using the \"name\" property"
@@ -572,6 +581,9 @@ msgstr ""
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
 msgstr ""
 
+msgid "A scheduled task can only use the Auto multicast IP family"
+msgstr ""
+
 msgid "A scheduled time is required"
 msgstr ""
 
@@ -610,6 +622,9 @@ msgid "A storage node already exists with this name!"
 msgstr ""
 
 msgid "A storage node always belongs to exactly one storage group. Adding a node here MOVES it into this group from wherever it is now; a group with no nodes left is fine. To take a node out of this group, add it to the group it should be in instead."
+msgstr ""
+
+msgid "A storage node is required"
 msgstr ""
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
@@ -972,6 +987,9 @@ msgstr ""
 msgid "Address"
 msgstr ""
 
+msgid "Addresses"
+msgstr ""
+
 msgid "Addresses or CIDR ranges, separated by commas, spaces or new lines. Leave empty for no restriction. Members can sign in to the web UI and use the API only from these networks. iPXE menu logins are not affected. Uses the connecting address. Behind a reverse proxy every request carries the proxy's address, so this cannot tell users apart there."
 msgstr ""
 
@@ -1195,6 +1213,9 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr ""
 
+msgid "An address is required"
+msgstr ""
+
 msgid "An enrollment token, if the installer was given one."
 msgstr ""
 
@@ -1226,6 +1247,9 @@ msgid "An unpaged list of values."
 msgstr ""
 
 msgid "An unpaged list."
+msgstr ""
+
+msgid "An unspecified address cannot be a storage node address"
 msgstr ""
 
 msgid "Annually"
@@ -1428,6 +1452,9 @@ msgid "Auto Logout Settings"
 msgstr ""
 
 msgid "Auto Logout Time"
+msgstr ""
+
+msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
 msgstr ""
 
 msgid "Automatic enrollment (Setup/Custom Mode)"
@@ -3057,6 +3084,9 @@ msgstr ""
 msgid "Enter a valid %s name"
 msgstr ""
 
+msgid "Enter an IPv4-mapped address as plain IPv4"
+msgstr ""
+
 msgid "Enter an address to send the test email to."
 msgstr ""
 
@@ -3410,6 +3440,9 @@ msgstr ""
 msgid "Failed to add snapin"
 msgstr ""
 
+msgid "Failed to add the address"
+msgstr ""
+
 msgid "Failed to connect"
 msgstr ""
 
@@ -3526,6 +3559,9 @@ msgid "Failures"
 msgstr ""
 
 msgid "Failures by snapin"
+msgstr ""
+
+msgid "Family"
 msgstr ""
 
 msgid "Fields and types must have equal count"
@@ -4352,6 +4388,12 @@ msgid "IP Address"
 msgstr ""
 
 msgid "IP Passed is incorrect"
+msgstr ""
+
+msgid "IPv4"
+msgstr ""
+
+msgid "IPv6"
 msgstr ""
 
 msgid "Icon"
@@ -5931,6 +5973,9 @@ msgstr ""
 msgid "Monthly"
 msgstr ""
 
+msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
+msgstr ""
+
 msgid "More install examples"
 msgstr ""
 
@@ -5978,6 +6023,9 @@ msgid "Multicast"
 msgstr ""
 
 msgid "Multicast Bitrate"
+msgstr ""
+
+msgid "Multicast IP family"
 msgstr ""
 
 msgid "Multicast Image"
@@ -6094,6 +6142,9 @@ msgstr ""
 msgid "New"
 msgstr ""
 
+msgid "New Address"
+msgstr ""
+
 msgid "New Search"
 msgstr ""
 
@@ -6163,6 +6214,9 @@ msgid "No active tasks to cancel for this group"
 msgstr ""
 
 msgid "No activity information available for this group"
+msgstr ""
+
+msgid "No addresses are selected"
 msgstr ""
 
 msgid "No agent"
@@ -6290,6 +6344,9 @@ msgid "No matching computer account was found."
 msgstr ""
 
 msgid "No menu items were sent."
+msgstr ""
+
+msgid "No more addresses"
 msgstr ""
 
 msgid "No need to sync"
@@ -6771,6 +6828,9 @@ msgstr ""
 
 #, php-format
 msgid "Operations on %s."
+msgstr ""
+
+msgid "Optional"
 msgstr ""
 
 msgid "Optional read-only Windows observation sent in response to directory_check. It carries no credentials."
@@ -8341,6 +8401,10 @@ msgstr ""
 msgid "Service Start"
 msgstr ""
 
+#, php-format
+msgid "Session %s not started: storage node %s has no IPv%d address"
+msgstr ""
+
 msgid "Session Cancel Fail"
 msgstr ""
 
@@ -9558,6 +9622,9 @@ msgstr ""
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
 
+msgid "The address must be an IPv4 or IPv6 address, not a hostname"
+msgstr ""
+
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
 msgstr ""
 
@@ -10020,6 +10087,10 @@ msgstr ""
 msgid "The storage groups associated storage node is not valid"
 msgstr ""
 
+#, php-format
+msgid "The storage node has no IPv%d address for this multicast session"
+msgstr ""
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
@@ -10364,6 +10435,9 @@ msgstr ""
 msgid "This should ease migration or mass import new items."
 msgstr ""
 
+msgid "This storage node already has that address"
+msgstr ""
+
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
 
@@ -10653,6 +10727,9 @@ msgstr ""
 msgid "Unknown action"
 msgstr ""
 
+msgid "Unknown address action"
+msgstr ""
+
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr ""
 
@@ -10668,6 +10745,9 @@ msgid "Unknown identity provider"
 msgstr ""
 
 msgid "Unknown module state"
+msgstr ""
+
+msgid "Unknown multicast IP family"
 msgstr ""
 
 msgid "Unknown permission"

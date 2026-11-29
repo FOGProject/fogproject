@@ -355,6 +355,12 @@ FOGBase::$requestMacs = (array)($scenario['requestMacs'] ?? []);
 FOGBase::$remoteaddr = $scenario['remoteaddr'] ?? null;
 
 /*
+ * The node's literal per IP family, for a multicast session sent in one
+ * family (#2152): family => literal. Empty unless a scenario names them.
+ */
+\FOG\StorageGroup::$familyAddresses = (array)($scenario['familyAddresses'] ?? []);
+
+/*
  * There is no autoloader here -- the harness requires the class file by path
  * -- so the abstract half of the menu has to be loaded first. Sourced from
  * the same directory as the class under test rather than hardcoded, so a
@@ -522,7 +528,19 @@ if ($falseTasking) {
     if (isset($scenario['falseTaskingUser'])) {
         $_GET['username'] = $scenario['falseTaskingUser'];
     }
-    $menu->falseTasking('', $falseImage);
+    // A session join of an unregistered host passes the session instead
+    // (multijoin()). The session streams the scenario's image.
+    if (isset($scenario['falseTaskingSession'])) {
+        $menu->falseTasking(
+            new \FOG\MulticastSession(
+                (array)$scenario['falseTaskingSession']
+                + ['imageRow' => $falseTasking]
+            ),
+            false
+        );
+    } else {
+        $menu->falseTasking('', $falseImage);
+    }
     // What falseTasking() handed BootToken::issue(). The stub is
     // FOG\BootToken; stub-buckets.php publishes it as
     // FOG\TaskHandling\BootToken.

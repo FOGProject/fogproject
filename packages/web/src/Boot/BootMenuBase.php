@@ -339,6 +339,19 @@ abstract class BootMenuBase extends FOGBase
                 ) {
                     throw new \Exception(_('No valid storage nodes found'));
                 }
+                // A multicast session sent in one IP family (#2152): FOS
+                // reaches the node at its literal of that family, for NFS,
+                // FTP and the rendezvous check alike. Auto (0) keeps the
+                // node's primary address. No address in the family throws,
+                // as a missing node does above.
+                $ip = self::sessionNodeAddress(
+                    $StorageNode->get('id'),
+                    trim($StorageNode->get('ip')),
+                    (
+                        $MulticastSession && $MulticastSession->isValid()
+                    ) ? $MulticastSession->get('family') : null
+                );
+                $ftp = $ip;
                 // The host is bracketed after escapeshellcmd(), which would
                 // put a backslash before each bracket.
                 $storage = self::urlHost(escapeshellcmd($ip))

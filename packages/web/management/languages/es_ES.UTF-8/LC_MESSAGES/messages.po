@@ -532,9 +532,15 @@ msgstr "Sesión con ese nombre ya existe"
 msgid "A host with this mac already exists with name"
 msgstr "Una imagen ya existe con este nombre!"
 
+msgid "A link-local address cannot be a storage node address"
+msgstr ""
+
 #, fuzzy
 msgid "A location already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
+
+msgid "A loopback address cannot be a storage node address"
+msgstr ""
 
 #, fuzzy
 msgid "A menu entry already exists with this name!"
@@ -558,6 +564,9 @@ msgid "A module already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
 msgid "A module granted here is on for every host in this group, including hosts added later -- unless the host itself says otherwise. A host set to Off on its own Modules tab stays off, and no grant can override that."
+msgstr ""
+
+msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
 msgid "A name must be defined if using the \"name\" property"
@@ -629,6 +638,9 @@ msgstr ""
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
 msgstr ""
 
+msgid "A scheduled task can only use the Auto multicast IP family"
+msgstr ""
+
 #, fuzzy
 msgid "A scheduled time is required"
 msgstr "Se requiere un nombre de imagen!"
@@ -676,6 +688,10 @@ msgstr "Una imagen ya existe con este nombre!"
 
 msgid "A storage node always belongs to exactly one storage group. Adding a node here MOVES it into this group from wherever it is now; a group with no nodes left is fine. To take a node out of this group, add it to the group it should be in instead."
 msgstr ""
+
+#, fuzzy
+msgid "A storage node is required"
+msgstr "Añadir fallidos SNAPin!"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr ""
@@ -1122,6 +1138,10 @@ msgstr ""
 msgid "Address"
 msgstr "Dirección IP ha cambiado"
 
+#, fuzzy
+msgid "Addresses"
+msgstr "Dirección IP ha cambiado"
+
 msgid "Addresses or CIDR ranges, separated by commas, spaces or new lines. Leave empty for no restriction. Members can sign in to the web UI and use the API only from these networks. iPXE menu logins are not affected. Uses the connecting address. Behind a reverse proxy every request carries the proxy's address, so this cannot tell users apart there."
 msgstr ""
 
@@ -1386,6 +1406,10 @@ msgstr ""
 msgid "An SQL error occurred"
 msgstr "Se produjo un error de carga desconocida. Código de retorno: "
 
+#, fuzzy
+msgid "An address is required"
+msgstr "%s se requiere"
+
 msgid "An enrollment token, if the installer was given one."
 msgstr ""
 
@@ -1421,6 +1445,9 @@ msgid "An unpaged list of values."
 msgstr ""
 
 msgid "An unpaged list."
+msgstr ""
+
+msgid "An unspecified address cannot be a storage node address"
 msgstr ""
 
 msgid "Annually"
@@ -1657,6 +1684,9 @@ msgstr "Configuración Tecla"
 #, fuzzy
 msgid "Auto Logout Time"
 msgstr "Por defecto cerrar sesión en el tiempo (en minutos)"
+
+msgid "Auto uses the address of the storage node. IPv4 or IPv6 needs the node to have an address in that family. A scheduled task always uses Auto."
+msgstr ""
 
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
@@ -3564,6 +3594,9 @@ msgstr ""
 msgid "Enter a valid %s name"
 msgstr "Por favor introduce un nombre de sesión"
 
+msgid "Enter an IPv4-mapped address as plain IPv4"
+msgstr ""
+
 msgid "Enter an address to send the test email to."
 msgstr ""
 
@@ -3974,6 +4007,10 @@ msgid "Failed to add snapin"
 msgstr "No se pudo crear Complemento de empleo"
 
 #, fuzzy
+msgid "Failed to add the address"
+msgstr "No se pudo crear la tarea"
+
+#, fuzzy
 msgid "Failed to connect"
 msgstr "No se ha podido destruir"
 
@@ -4123,6 +4160,9 @@ msgstr "Ha fallado"
 #, fuzzy
 msgid "Failures by snapin"
 msgstr "No se pudo crear Complemento de empleo"
+
+msgid "Family"
+msgstr ""
 
 #, fuzzy
 msgid "Fields and types must have equal count"
@@ -5116,6 +5156,12 @@ msgstr "Dirección IP ha cambiado"
 
 msgid "IP Passed is incorrect"
 msgstr "Pasado IP es incorrecta"
+
+msgid "IPv4"
+msgstr ""
+
+msgid "IPv6"
+msgstr ""
 
 #, fuzzy
 msgid "Icon"
@@ -7027,6 +7073,9 @@ msgstr "tipo de tarea no es válida"
 msgid "Monthly"
 msgstr "Mensual"
 
+msgid "More IP addresses of this node. The address on the General tab stays the primary address. A multicast task sent in IPv4 or IPv6 uses an address of that family from here when the primary address is of the other family."
+msgstr ""
+
 #, fuzzy
 msgid "More install examples"
 msgstr "No se ha podido destruir"
@@ -7080,6 +7129,10 @@ msgstr "multidifusión"
 
 #, fuzzy
 msgid "Multicast Bitrate"
+msgstr "multidifusión"
+
+#, fuzzy
+msgid "Multicast IP family"
 msgstr "multidifusión"
 
 #, fuzzy
@@ -7214,6 +7267,10 @@ msgid "New"
 msgstr ""
 
 #, fuzzy
+msgid "New Address"
+msgstr "Dirección IP ha cambiado"
+
+#, fuzzy
 msgid "New Search"
 msgstr "Buscar"
 
@@ -7293,6 +7350,10 @@ msgstr "No se encontró Clase FOGPage para este nodo"
 
 msgid "No activity information available for this group"
 msgstr ""
+
+#, fuzzy
+msgid "No addresses are selected"
+msgstr "Anfitriones en tareas"
 
 msgid "No agent"
 msgstr ""
@@ -7440,6 +7501,10 @@ msgstr ""
 
 msgid "No menu items were sent."
 msgstr ""
+
+#, fuzzy
+msgid "No more addresses"
+msgstr "Dirección IP ha cambiado"
 
 msgid "No need to sync"
 msgstr ""
@@ -7991,6 +8056,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Operations on %s."
 msgstr "Operación de no activado: %s"
+
+#, fuzzy
+msgid "Optional"
+msgstr "Acción"
 
 msgid "Optional read-only Windows observation sent in response to directory_check. It carries no credentials."
 msgstr ""
@@ -9823,6 +9892,10 @@ msgstr "Estado del servicio"
 msgid "Service Start"
 msgstr "Estado del servicio"
 
+#, php-format
+msgid "Session %s not started: storage node %s has no IPv%d address"
+msgstr ""
+
 #, fuzzy
 msgid "Session Cancel Fail"
 msgstr "creado por el usuario"
@@ -11316,6 +11389,9 @@ msgstr ""
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
 
+msgid "The address must be an IPv4 or IPv6 address, not a hostname"
+msgstr ""
+
 msgid "The agent has not reported its backend packages yet. That needs a fog-agent with Exclusive support."
 msgstr ""
 
@@ -11811,6 +11887,10 @@ msgstr ""
 msgid "The storage groups associated storage node is not valid"
 msgstr ""
 
+#, php-format
+msgid "The storage node has no IPv%d address for this multicast session"
+msgstr ""
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
@@ -12172,6 +12252,10 @@ msgstr ""
 msgid "This should ease migration or mass import new items."
 msgstr ""
 
+#, fuzzy
+msgid "This storage node already has that address"
+msgstr "Una imagen ya existe con este nombre!"
+
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
 
@@ -12507,6 +12591,10 @@ msgstr "Se produjo un error de carga desconocida. Código de retorno: "
 msgid "Unknown action"
 msgstr "Se produjo un error de carga desconocida. Código de retorno: "
 
+#, fuzzy
+msgid "Unknown address action"
+msgstr "Se produjo un error de carga desconocida. Código de retorno: "
+
 msgid "Unknown capability or status, or an item for a capability with no item reports. For a directory rejoin result (the item carries attempt_id), also an item status other than awaiting_reboot, verified, failed or unknown."
 msgstr ""
 
@@ -12524,6 +12612,9 @@ msgstr ""
 #, fuzzy
 msgid "Unknown module state"
 msgstr "Descripción del Grupo"
+
+msgid "Unknown multicast IP family"
+msgstr ""
 
 #, fuzzy
 msgid "Unknown permission"

@@ -731,7 +731,9 @@ class MulticastManager extends FOGService
                                 if ($runningTask->startIfAllConnected(
                                     $curTask->getClientCount(),
                                     $taskIDs,
-                                    self::resolveHostname($StorageNode->ip)
+                                    // The sender's address in the session's
+                                    // IP family, not the primary's (#2152).
+                                    $runningTask->senderIP($StorageNode->ip)
                                 )) {
                                     self::outall(
                                         sprintf(

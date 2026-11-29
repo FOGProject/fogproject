@@ -1336,6 +1336,33 @@ class Host extends FOGController
         return $this;
     }
     /**
+     * The filter for the queued session a multicast deploy joins instead of
+     * creating its own.
+     *
+     * A deploy asked for in one IP family (#2152) joins only a session of
+     * that family. With none, it creates a session in that family. Auto
+     * joins any queued session for the image, as before.
+     *
+     * @param int   $imageID the image the deploy sends
+     * @param array $states  the states a joinable session can be in
+     * @param int   $groupID the storage group the host is served from
+     * @param mixed $family  the family the deploy asked for
+     *
+     * @return array
+     */
+    public static function reuseSessionFilter($imageID, $states, $groupID, $family)
+    {
+        $filter = [
+            'image' => $imageID,
+            'stateID' => $states,
+            'storagegroupID' => $groupID
+        ];
+        if (NodeAddress::isFamily($family)) {
+            $filter['family'] = (int)$family;
+        }
+        return $filter;
+    }
+    /**
      * Creates tasking for the host based on the type
      *
      * @param int    $TaskType        the task type
@@ -1356,6 +1383,9 @@ class Host extends FOGController
      *                                snapins instead of being refused over
      *                                them (forum 18325). A Deploy always
      *                                cancels them.
+     * @param int    $family          the IP family a new multicast session
+     *                                is sent in: 0 Auto, 4 or 6 (#2152). A
+     *                                session that already exists keeps its own.
      *
      * @return string
      */
@@ -1374,7 +1404,8 @@ class Host extends FOGController
         $snapinAbortOnFailure = false,
         $sessExpected = 0,
         $sessMaxwait = 0,
-        $cancelSnapins = false
+        $cancelSnapins = false,
+        $family = NodeAddress::FAMILY_AUTO
     ) {
         if (!$sessionjoin) {
             $taskName .= ' - '
@@ -1701,11 +1732,12 @@ class Host extends FOGController
                 } else {
                     $MCSessions = Route::getList(
                         'multicastsession',
-                        [
-                            'image' => $Image->get('id'),
-                            'stateID' => $showStates,
-                            'storagegroupID' => $mcGroupID
-                        ]
+                        self::reuseSessionFilter(
+                            $Image->get('id'),
+                            $showStates,
+                            $mcGroupID,
+                            $family
+                        )
                     );
                 }
                 $MultiSessJoin = array_values(
@@ -1842,7 +1874,8 @@ class Host extends FOGController
                             ? (int)$sessMaxwait
                             : self::getSetting('FOG_UDPCAST_MAXWAIT') * 60
                         )
-                        ->set('shutdown', (int)$shutdown);
+                        ->set('shutdown', (int)$shutdown)
+                        ->set('family', (int)$family);
                     if (!$MulticastSession->save()) {
                         $serverFault = true;
                         throw new \Exception(_('Failed to create multicast task'));

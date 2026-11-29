@@ -27,6 +27,7 @@ namespace FOG\Base;
 use FOG\Agent\SoftwareSet;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
+use FOG\Items\NodeAddress;
 use FOG\Items\Site;
 use FOG\Items\TaskType;
 use FOG\Managers\SiteManager;
@@ -1637,8 +1638,65 @@ trait FOGPageRender
                 ]
             );
         }
+        // The IP family the multicast session is sent in (#2152). Auto keeps
+        // the storage node's primary address, as before.
+        if (TaskType::MULTICAST == $type) {
+            $fields[
+                self::makeLabel(
+                    $labelClass,
+                    'mcastFamily',
+                    _('Multicast IP family')
+                )
+            ] = '<select class="form-control" name="mcastFamily" id="mcastFamily">'
+                . '<option value="' . NodeAddress::FAMILY_AUTO . '" selected>'
+                . _('Auto') . '</option>'
+                . '<option value="' . NodeAddress::FAMILY_IPV4 . '">'
+                . _('IPv4') . '</option>'
+                . '<option value="' . NodeAddress::FAMILY_IPV6 . '">'
+                . _('IPv6') . '</option>'
+                . '</select>'
+                . '<p class="form-text">'
+                . _(
+                    'Auto uses the address of the storage node. IPv4 or '
+                    . 'IPv6 needs the node to have an address in that family. '
+                    . 'A scheduled task always uses Auto.'
+                )
+                . '</p>';
+        }
 
         return $fields;
+    }
+
+    /**
+     * The multicast IP family a create-task form asked for (#2152).
+     *
+     * 0 is Auto, 4 is IPv4, 6 is IPv6. Only a multicast task has a family;
+     * any other task gets 0. A scheduled task has no place to store one, so
+     * a non-Auto family on a scheduled task is refused rather than dropped.
+     *
+     * @param mixed  $posted       the posted mcastFamily value
+     * @param bool   $isMulticast  whether the task is a multicast task
+     * @param string $scheduleType instant, single or cron
+     *
+     * @return int
+     */
+    protected static function multicastFamilyFor($posted, $isMulticast, $scheduleType)
+    {
+        if (!$isMulticast) {
+            return NodeAddress::FAMILY_AUTO;
+        }
+        $family = (int)$posted;
+        if (NodeAddress::FAMILY_AUTO !== $family
+            && !NodeAddress::isFamily($family)
+        ) {
+            throw new \Exception(_('Unknown multicast IP family'));
+        }
+        if (NodeAddress::isFamily($family) && 'instant' !== $scheduleType) {
+            throw new \Exception(
+                _('A scheduled task can only use the Auto multicast IP family')
+            );
+        }
+        return $family;
     }
 
     /**

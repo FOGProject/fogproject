@@ -15,6 +15,7 @@ namespace FOG\Service;
 
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
+use FOG\Items\NodeAddress;
 use FOG\Items\Task;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Router\Route;
@@ -123,6 +124,8 @@ class MulticastTask extends FOGService
             $Interface = $configuredInterface;
         }
         $myStorageGroupID = $StorageNode->storagegroupID;
+        $primaryIP = $StorageNode->ip;
+        $nodeName = $StorageNode->name ?? $primaryIP;
         unset($StorageNode);
         // Scope sessions to the group this node actually serves. This used
         // to be an unscoped Route::active('multicastsession'), so every
@@ -203,21 +206,129 @@ class MulticastTask extends FOGService
                 self::outall(_(' | Unable to find image path'));
                 continue;
             }
+            // Decoded once: it picks the interface and goes to the sender.
+            $family = (int)($Task->family ?? NodeAddress::FAMILY_AUTO);
+            $sessionInterface = self::sessionInterface(
+                $Task,
+                $family,
+                $myStorageNodeID,
+                $nodeName,
+                $primaryIP,
+                $Interface,
+                $configuredInterface
+            );
+            if (null === $sessionInterface) {
+                continue;
+            }
             $NewTasks[] = new self(
                 $Task->id,
                 $Task->name,
                 $Task->port,
                 $fullPath,
-                $Interface,
+                $sessionInterface,
                 $count,
                 $Task->isDD,
                 $Image->osID,
                 ($Task->clients == -2 ? 1 : 0),
                 $taskIDs,
-                $myStorageNodeID
+                $myStorageNodeID,
+                $family
             );
         }
         return array_filter($NewTasks);
+    }
+    /**
+     * The interface udp-sender sends one session from (#2152).
+     *
+     * The session's IP family decides, per session. Auto (0) keeps the
+     * node's interface, chosen once per pass as before. IPv6 sends from the
+     * node's IPv6 literal itself, as an IPv6 node does. IPv4 looks the
+     * device up by the IPv4 literal, with the node's Interface field as the
+     * fallback, as an IPv4 node does. When the node has no address in the
+     * family the session does not start: null, and one log line per session
+     * and family, not one every pass.
+     *
+     * @param object $Task                the multicast session row
+     * @param int    $family              the session's decoded msFamily
+     * @param int    $nodeID             this storage node's id
+     * @param string $nodeName            this storage node's name
+     * @param string $primaryIP           this storage node's primary address
+     * @param string $autoInterface       the interface for an Auto session
+     * @param string $configuredInterface the node's Interface field
+     *
+     * @return string|null
+     */
+    protected static function sessionInterface(
+        $Task,
+        $family,
+        $nodeID,
+        $nodeName,
+        $primaryIP,
+        $autoInterface,
+        $configuredInterface
+    ) {
+        static $familyNoted = [];
+        if (!NodeAddress::isFamily($family)) {
+            return $autoInterface;
+        }
+        $familyIP = self::nodeAddressForFamily($nodeID, $primaryIP, $family);
+        if ('' === $familyIP) {
+            if (($familyNoted[$Task->id] ?? null) !== $family) {
+                $familyNoted[$Task->id] = $family;
+                self::outall(
+                    sprintf(
+                        ' | ' . _('Session %s not started: storage node %s has no IPv%d address'),
+                        $Task->name,
+                        $nodeName,
+                        $family
+                    )
+                );
+            }
+            return null;
+        }
+        if (NodeAddress::FAMILY_IPV6 === $family) {
+            return $familyIP;
+        }
+        $device = self::getMasterInterface($familyIP);
+        if ($device) {
+            return $device;
+        }
+        // The nodeAddresses row the literal came from may name its device.
+        // A literal that is the primary address, or a resolved name, has no
+        // row, so this reads nothing for it.
+        foreach ((array)Route::getIds(
+            'nodeaddress',
+            ['storagenodeID' => (int)$nodeID, 'address' => $familyIP],
+            'interface'
+        ) as $rowInterface) {
+            if ('' !== trim((string)$rowInterface)) {
+                return trim((string)$rowInterface);
+            }
+        }
+        return $configuredInterface;
+    }
+    /**
+     * The address of this session's sender, for the early-start probe.
+     *
+     * The same literal sessionInterface() chose the interface by (#2152):
+     * the node's address in the session's family. An Auto session keeps the
+     * primary address, resolved as before. '' when the node has no address
+     * in the family, which startIfAllConnected() treats as "do not probe".
+     *
+     * @param string $primary the node's primary address (ngmHostname)
+     *
+     * @return string
+     */
+    public function senderIP($primary)
+    {
+        if (!NodeAddress::isFamily($this->_intFamily)) {
+            return self::resolveHostname($primary);
+        }
+        return self::nodeAddressForFamily(
+            $this->_intNodeID,
+            $primary,
+            $this->_intFamily
+        );
     }
     /**
      * Shell printf format for the identity header that prefixes every
@@ -356,6 +467,16 @@ class MulticastTask extends FOGService
      */
     private $_intNodeID = 0;
     /**
+     * The session's IP family (msFamily, #2152)
+     *
+     * NodeAddress::FAMILY_AUTO, written as its value: a constant default
+     * would load NodeAddress for every task, which the harness tests of
+     * getCMD() build without a model layer.
+     *
+     * @var int
+     */
+    private $_intFamily = 0;
+    /**
      * This tasks process reference
      *
      * @var resource
@@ -381,6 +502,8 @@ class MulticastTask extends FOGService
      * @param bool   $nameSess  the named session
      * @param array  $taskIDs   the task ids
      * @param int    $nodeID    the storage node owning this sender
+     * @param int    $family    the session's IP family (#2152);
+     *                          0 is NodeAddress::FAMILY_AUTO
      *
      * @return void
      */
@@ -395,7 +518,8 @@ class MulticastTask extends FOGService
         $osid = '',
         $nameSess = '',
         $taskIDs = '',
-        $nodeID = 0
+        $nodeID = 0,
+        $family = 0
     ) {
         parent::__construct();
         $this->_intID = $id;
@@ -414,6 +538,7 @@ class MulticastTask extends FOGService
         $this->_isNameSess = $nameSess;
         $this->_taskIDs = $taskIDs;
         $this->_intNodeID = (int)$nodeID;
+        $this->_intFamily = (int)$family;
         $this->_MultiSess = new MulticastSession($this->getID());
     }
     /**

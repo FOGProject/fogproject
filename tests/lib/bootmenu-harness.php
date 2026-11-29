@@ -524,6 +524,14 @@ class StorageGroup extends StubModel
      */
     public static $overflowAsked = [];
     /**
+     * The node's literal per IP family (#2152), as a scenario sets it:
+     * family => literal. A family with no entry has no address (''). Read
+     * by the FOGBase::nodeAddressForFamily() fixture below.
+     *
+     * @var array
+     */
+    public static $familyAddresses = [];
+    /**
      * The node to move an over-capacity deploy to.
      *
      * @param StorageNode $StorageNode the node the host would use
@@ -559,6 +567,7 @@ class MulticastSession extends StubModel
                         'image' => $assoc->image ?? '',
                         'port' => $assoc->port ?? '',
                         'maxwait' => $assoc->maxwait ?? '',
+                        'family' => $assoc->family ?? 0,
                     ];
                     break;
                 }
@@ -574,6 +583,16 @@ class MulticastSession extends StubModel
     public function maxwaitMinutes()
     {
         return (int)$this->get('maxwait');
+    }
+    /**
+     * The image the session streams, from the scenario's image fields.
+     *
+     * @return Image
+     */
+    public function getImage()
+    {
+        return (new StubTask(['image' => $this->data['imageRow'] ?? []]))
+            ->getImage();
     }
 }
 
@@ -611,6 +630,7 @@ class MulticastSessionAssociation extends StubModel
                 'image' => $this->get('image'),
                 'port' => $this->get('port'),
                 'maxwait' => $this->get('maxwait'),
+                'family' => $this->get('family') ?: 0,
             ]
         );
     }
@@ -1099,6 +1119,35 @@ class FOGBase
         $nodeIsV6 = self::isIPv6(self::canonicalIP($nodeIP));
 
         return self::isIPv6($rdv) === $nodeIsV6 ? $rdv : '';
+    }
+    /**
+     * A fixture, not the real FOGBase::sessionNodeAddress():
+     * tests/node-address-family.test.php covers the real lookup. Auto
+     * returns the primary unchanged, as the real one does; 4 or 6 answer
+     * from StorageGroup::$familyAddresses, and throw the real message when
+     * there is no entry.
+     *
+     * @param int    $nodeID  the storage node id
+     * @param string $primary the node's primary address
+     * @param mixed  $family  the session's msFamily
+     *
+     * @return string
+     */
+    public static function sessionNodeAddress($nodeID, $primary, $family)
+    {
+        if (4 !== (int)$family && 6 !== (int)$family) {
+            return (string)$primary;
+        }
+        $address = (string)(StorageGroup::$familyAddresses[(int)$family] ?? '');
+        if ('' === $address) {
+            throw new \Exception(
+                sprintf(
+                    'The storage node has no IPv%d address for this multicast session',
+                    (int)$family
+                )
+            );
+        }
+        return $address;
     }
     /**
      * The chkdsk value FOS reads. Same as the real FOGBase::chkdskFlag().

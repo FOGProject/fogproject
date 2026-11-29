@@ -61,7 +61,9 @@ class MulticastSession extends FOGController
         'sendernode' => 'msSenderNode',
         'senderstart' => 'msSenderStart',
         'anon5' => 'msAnon5',
-        'transferstart' => 'msTransferStart'
+        'transferstart' => 'msTransferStart',
+        // 0 Auto, 4 IPv4, 6 IPv6 (#2152).
+        'family' => 'msFamily'
     ];
     /**
      * Additional Fields

@@ -303,7 +303,8 @@ foreach (['HostManagement', 'GroupManagement'] as $page) {
     check("$page stores it on the scheduled row",
         (bool)preg_match("/->set\\('cancelSnapins', \\(int\\)\\\$cancelSnapins\\)/", $src), $fails, $checks);
     check("$page passes it on the instant path (15th argument)",
-        (bool)preg_match('/\$snapinAbortOnFailure,\s*0,\s*0,\s*\$cancelSnapins\s*\)/', $src), $fails, $checks);
+        // The multicast IP family (#2152) may follow it as the 16th.
+        (bool)preg_match('/\$snapinAbortOnFailure,\s*0,\s*0,\s*\$cancelSnapins\s*(,\s*\$family\s*)?\)/', $src), $fails, $checks);
 }
 
 $schema = (string)file_get_contents("$web/commons/schema.php");

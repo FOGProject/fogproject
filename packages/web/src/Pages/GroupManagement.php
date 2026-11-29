@@ -2569,6 +2569,14 @@ class GroupManagement extends FOGPage
                 'dow' => $dow
             ] = $this->validateScheduleType();
 
+            // The multicast IP family (#2152). A scheduled task cannot hold
+            // one, so a non-Auto family is refused there.
+            $family = self::multicastFamilyFor(
+                filter_input(INPUT_POST, 'mcastFamily'),
+                $TaskType->isMulticast(),
+                $scheduleType
+            );
+
             // Task Type Imaging Checks
             if ($TaskType->isImagingTask()) {
                 if ($TaskType->isCapture()) {
@@ -2604,7 +2612,8 @@ class GroupManagement extends FOGPage
                     $snapinAbortOnFailure,
                     0,
                     0,
-                    $cancelSnapins
+                    $cancelSnapins,
+                    $family
                 );
             } else {
                 $ScheduledTask = (new ScheduledTask())

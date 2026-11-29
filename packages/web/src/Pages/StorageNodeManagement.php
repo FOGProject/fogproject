@@ -14,6 +14,7 @@
 namespace FOG\Pages;
 
 use FOG\Base\FOGPage;
+use FOG\Items\NodeAddress;
 use FOG\Items\StorageNode;
 use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
@@ -1482,6 +1483,162 @@ class StorageNodeManagement extends FOGPage
         echo '</div>';
     }
     /**
+     * The node's extra addresses (#2152).
+     *
+     * The node's own address (General tab) stays its primary address. An
+     * address here lets a multicast session be sent in the other IP family.
+     *
+     * @return void
+     */
+    public function storagenodeAddresses()
+    {
+        $rows = Route::getIds(
+            'nodeaddress',
+            ['storagenodeID' => (int)$this->obj->get('id')],
+            ['id', 'address', 'family', 'interface'],
+            'AND',
+            'id'
+        ) ?: [];
+        echo self::makeFormTag(
+            '',
+            'storagenode-addresses-form',
+            self::makeTabUpdateURL(
+                'storagenode-addresses',
+                $this->obj->get('id')
+            ),
+            'post',
+            'application/x-www-form-urlencoded',
+            true
+        );
+        echo '<input type="hidden" name="addressaction" '
+            . 'id="addressaction" value="add"/>';
+        echo '<div class="card">';
+        echo '<div class="card-body">';
+        echo '<p class="form-text">';
+        echo _(
+            'More IP addresses of this node. The address on the General '
+            . 'tab stays the primary address. A multicast task sent in '
+            . 'IPv4 or IPv6 uses an address of that family from here when '
+            . 'the primary address is of the other family.'
+        );
+        echo '</p>';
+        echo '<table class="table table-striped">';
+        echo '<thead><tr>';
+        echo '<th></th>';
+        echo '<th>' . _('Address') . '</th>';
+        echo '<th>' . _('Family') . '</th>';
+        echo '<th>' . _('Interface') . '</th>';
+        echo '</tr></thead>';
+        echo '<tbody>';
+        if (count((array)$rows) < 1) {
+            echo '<tr><td colspan="4">'
+                . _('No more addresses')
+                . '</td></tr>';
+        }
+        foreach ((array)$rows as $row) {
+            $row = (array)$row;
+            echo '<tr>';
+            echo '<td><input type="checkbox" name="removeaddresses[]" value="'
+                . (int)($row['id'] ?? 0)
+                . '"/></td>';
+            echo '<td>' . \Initiator::e($row['address'] ?? '') . '</td>';
+            echo '<td>IPv' . (int)($row['family'] ?? 0) . '</td>';
+            echo '<td>' . \Initiator::e($row['interface'] ?? '') . '</td>';
+            echo '</tr>';
+        }
+        echo '</tbody>';
+        echo '</table>';
+        $labelClass = 'col-sm-3 col-form-label';
+        echo self::formFields(
+            [
+                self::makeLabel(
+                    $labelClass,
+                    'nodeaddress',
+                    _('New Address')
+                ) => self::makeInput(
+                    'form-control',
+                    'address',
+                    '2001:db8::10',
+                    'text',
+                    'nodeaddress'
+                ),
+                self::makeLabel(
+                    $labelClass,
+                    'nodeaddressinterface',
+                    _('Interface')
+                ) => self::makeInput(
+                    'form-control',
+                    'interface',
+                    _('Optional'),
+                    'text',
+                    'nodeaddressinterface'
+                ),
+            ]
+        );
+        echo '</div>';
+        echo '<div class="card-footer">';
+        echo self::makeButton(
+            'storagenode-addresses-add',
+            _('Add'),
+            'btn btn-primary float-end'
+        );
+        echo self::makeButton(
+            'storagenode-addresses-remove',
+            _('Remove selected'),
+            'btn btn-danger float-start'
+        );
+        echo '</div>';
+        echo '</div>';
+        echo '</form>';
+    }
+    /**
+     * Adds or removes the node's extra addresses (#2152).
+     *
+     * NodeAddress::save() refuses a hostname and an address the node
+     * already has. A remove only reaches rows of this node.
+     *
+     * @return void
+     */
+    public function storagenodeAddressesPost()
+    {
+        $nodeID = (int)$this->obj->get('id');
+        $action = filter_input(INPUT_POST, 'addressaction');
+        if ('add' !== $action && 'remove' !== $action) {
+            throw new \Exception(_('Unknown address action'));
+        }
+        if ('remove' === $action) {
+            $ids = filter_input(
+                INPUT_POST,
+                'removeaddresses',
+                FILTER_VALIDATE_INT,
+                FILTER_REQUIRE_ARRAY
+            );
+            $ids = array_values(array_filter((array)$ids));
+            if (count($ids) < 1) {
+                throw new \Exception(_('No addresses are selected'));
+            }
+            Route::deletemass(
+                'nodeaddress',
+                [
+                    'id' => $ids,
+                    'storagenodeID' => $nodeID
+                ]
+            );
+            return;
+        }
+        $address = trim((string)filter_input(INPUT_POST, 'address'));
+        if ('' === $address) {
+            throw new \Exception(_('An address is required'));
+        }
+        $NodeAddress = (new NodeAddress())
+            ->set('storagenodeID', $nodeID)
+            ->set('address', $address)
+            ->set('interface', trim((string)filter_input(INPUT_POST, 'interface')));
+        if (!$NodeAddress->save()) {
+            throw new \Exception(_('Failed to add the address'));
+        }
+    }
+    /**
      * Edit existing nodes.
      *
      * @return void
@@ -1524,6 +1681,15 @@ class StorageNodeManagement extends FOGPage
             }
         ];
 
+        // Addresses (#2152)
+        $tabData[] = [
+            'name' => _('Addresses'),
+            'id' => 'storagenode-addresses',
+            'generator' => function () {
+                $this->storagenodeAddresses();
+            }
+        ];
+
         // Info
         $tabData[] = [
             'name' => _('Information'),
@@ -1560,9 +1726,14 @@ class StorageNodeManagement extends FOGPage
         $serverFault = false;
         try {
             global $tab;
+            // Only the General tab returns a warning.
+            $warning = '';
             switch ($tab) {
                 case 'storagenode-general':
                     $warning = $this->storagenodeGeneralPost();
+                    break;
+                case 'storagenode-addresses':
+                    $this->storagenodeAddressesPost();
             }
             if (!$this->obj->save()) {
                 $serverFault = true;

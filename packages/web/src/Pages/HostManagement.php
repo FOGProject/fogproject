@@ -8506,6 +8506,13 @@ class HostManagement extends FOGPage
 
             $wol = (TaskType::WAKE_UP == $type) || isset($_POST['wol']);
 
+            // The multicast IP family (#2152). This list is instant only.
+            $family = self::multicastFamilyFor(
+                filter_input(INPUT_POST, 'mcastFamily'),
+                $TaskType->isMulticast(),
+                'instant'
+            );
+
             // The carrier for the selection. Never saved -- nothing reads it
             // back and a groups row would outlive the tasking it exists for.
             // Group::loadHosts() short circuits on an unsaved group, so the
@@ -8554,7 +8561,8 @@ class HostManagement extends FOGPage
                 $snapinAbortOnFailure,
                 0,
                 0,
-                isset($_POST['cancelSnapins'])
+                isset($_POST['cancelSnapins']),
+                $family
             );
 
             $code = HTTPResponseCodes::HTTP_CREATED;
@@ -8840,6 +8848,14 @@ class HostManagement extends FOGPage
                 'dow' => $dow
             ] = $this->validateScheduleType();
 
+            // The multicast IP family (#2152). A scheduled task cannot hold
+            // one, so a non-Auto family is refused there.
+            $family = self::multicastFamilyFor(
+                filter_input(INPUT_POST, 'mcastFamily'),
+                (bool)$TaskType->isMulticast,
+                $scheduleType
+            );
+
             // Task Type Imaging Checks.
             if ($TaskType->isImagingTask) {
                 $Image = $this->obj->getImage();
@@ -8873,7 +8889,8 @@ class HostManagement extends FOGPage
                     $snapinAbortOnFailure,
                     0,
                     0,
-                    $cancelSnapins
+                    $cancelSnapins,
+                    $family
                 );
             } else {
                 $ScheduledTask = (new ScheduledTask())
