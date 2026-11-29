@@ -3986,12 +3986,13 @@ abstract class FOGPage extends FOGBase
      */
     public function delete()
     {
-        // FOGPageManager::render() now requires POST and runs the CSRF
-        // check for delete and deletemulti itself. These two checks stay as
+        // FOGPageManager::render() requires POST and runs the CSRF check
+        // for delete and deletemulti itself. These two checks stay as
         // defense for any path that reaches this handler without the
-        // dispatcher. Before that gate, this handler was reachable by plain
-        // cross-site GET navigation -- which the SameSite=Lax session cookie
-        // still rides along on. The method assertion is the load-bearing half: on a GET,
+        // dispatcher. Without them, this handler was reachable by plain
+        // cross-site GET navigation -- which the SameSite=Lax session
+        // cookie still rides along on. The method assertion is the
+        // load-bearing half: on a GET,
         // CSRF::requireForStateChanging() returns early by design and would
         // never have fired. Every shipped caller already POSTs with a token
         // ($.registerGeneralTab in fog.common.js), so this is transparent to

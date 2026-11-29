@@ -230,8 +230,8 @@ class FOGPageManager extends FOGBase
             }
             // One CSRF gate for every suffixed handler and for the two
             // unsuffixed destructive handlers (delete, deletemulti), after
-            // both suffix blocks. Two bypasses came from checking only where the suffix
-            // was appended. A request that names the suffixed method itself
+            // both suffix blocks. Two bypasses came from checking only where
+            // the suffix was appended. A request that names the suffixed method itself
             // (sub=pendingAgentsAjax) passes method_exists(), so no suffix
             // is appended and no check ran. And method_exists() ignores
             // case, so sub=removeagentseatajax reaches the handler while a
