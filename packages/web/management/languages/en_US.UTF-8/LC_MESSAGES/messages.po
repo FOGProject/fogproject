@@ -502,6 +502,10 @@ msgid "A group already exists with this name!"
 msgstr "An image already exists with this name!"
 
 #, fuzzy
+msgid "A group in the list does not exist."
+msgstr "Method does not exist"
+
+#, fuzzy
 msgid "A group must be selected."
 msgstr "Storage Group deleted"
 
@@ -588,6 +592,10 @@ msgstr "An image already exists with this name!"
 
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr ""
+
+#, fuzzy
+msgid "A profile already uses this slug."
+msgstr "An image already exists with this name!"
 
 #, fuzzy
 msgid "A provider already exists with this name!"
@@ -1021,6 +1029,10 @@ msgstr "Add snapin failed!"
 #, fuzzy
 msgid "Add pushbullet account failed!"
 msgstr "Link Pushbullet Account"
+
+#, fuzzy
+msgid "Add registration profile failed!"
+msgstr "Add snapin failed!"
 
 #, fuzzy
 msgid "Add role failed!"
@@ -1750,6 +1762,10 @@ msgid "Boot menu order saved!"
 msgstr ""
 
 #, fuzzy
+msgid "Boot options"
+msgstr "Boot Options:"
+
+#, fuzzy
 msgid "Broadcast Address"
 msgstr "Broadcast Name"
 
@@ -2306,6 +2322,10 @@ msgid "Code"
 msgstr ""
 
 #, fuzzy
+msgid "Collect BIOS Product Key"
+msgstr "Host Product Key"
+
+#, fuzzy
 msgid "Column type lookup failed"
 msgstr "User update failed"
 
@@ -2677,6 +2697,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Create New Provider Group"
+msgstr "Create New %s"
+
+#, fuzzy
+msgid "Create New Registration Profile"
 msgstr "Create New %s"
 
 msgid "Create New Role"
@@ -3060,6 +3084,10 @@ msgstr "Download Failed"
 msgid "Deploy Method"
 msgstr "Deploy Method"
 
+#, fuzzy
+msgid "Deploy after registration"
+msgstr "Host Registration"
+
 msgid "Depth"
 msgstr ""
 
@@ -3374,6 +3402,9 @@ msgstr ""
 
 msgid "Duration"
 msgstr "Duration"
+
+msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
+msgstr ""
 
 msgid "Each address must be a valid email address. Separate addresses with commas."
 msgstr ""
@@ -4926,6 +4957,10 @@ msgstr "Hostname"
 msgid "Hostname Changer"
 msgstr "Hostname Changer"
 
+#, fuzzy
+msgid "Hostname Mask"
+msgstr "Hostname"
+
 msgid "Hostname already used, please try again"
 msgstr ""
 
@@ -6317,6 +6352,10 @@ msgid "List All Printers"
 msgstr "Printers"
 
 #, fuzzy
+msgid "List All Registration Profiles"
+msgstr "Host Registration"
+
+#, fuzzy
 msgid "List All Roles"
 msgstr "List All %s"
 
@@ -6509,6 +6548,9 @@ msgid "Logout"
 msgstr "Logout"
 
 msgid "Logs"
+msgstr ""
+
+msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
 msgstr ""
 
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
@@ -7081,6 +7123,10 @@ msgstr "Event must be a string"
 
 msgid "News"
 msgstr ""
+
+#, fuzzy
+msgid "Next Number"
+msgstr "Not a number"
 
 msgid "Next Run"
 msgstr ""
@@ -8822,6 +8868,49 @@ msgstr "Registered"
 msgid "Registered Hosts"
 msgstr "Registered Hosts"
 
+#, fuzzy
+msgid "Registration Profile Create Fail"
+msgstr "Printer update failed!"
+
+#, fuzzy
+msgid "Registration Profile Create Success"
+msgstr "Printer already exists"
+
+#, fuzzy
+msgid "Registration Profile Group Associations"
+msgstr "Image Association"
+
+#, fuzzy
+msgid "Registration Profile Management"
+msgstr "No Printer Management"
+
+#, fuzzy
+msgid "Registration Profile Update Fail"
+msgstr "Group create failed"
+
+#, fuzzy
+msgid "Registration Profile Update Success"
+msgstr "Install / Update Successful!"
+
+#, fuzzy
+msgid "Registration Profiles"
+msgstr "Host Registration"
+
+#, php-format
+msgid "Registration profile \"%s\" does not exist or is disabled."
+msgstr ""
+
+msgid "Registration profile added!"
+msgstr ""
+
+#, fuzzy
+msgid "Registration profile update failed!"
+msgstr "Printer update failed!"
+
+#, fuzzy
+msgid "Registration profile updated!"
+msgstr "All Access Controls"
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr ""
@@ -9963,6 +10052,9 @@ msgstr "Slack Accounts"
 #, fuzzy
 msgid "Slack User/Slack Channel"
 msgstr "User/Channel Name"
+
+msgid "Slug"
+msgstr ""
 
 #, fuzzy
 msgid "Smart Installer"
@@ -11226,6 +11318,9 @@ msgstr ""
 msgid "The host's complete installed-program list, sent on the same terms as inventory. Complete by contract: anything installed and absent from it is marked removed."
 msgstr ""
 
+msgid "The hostname mask needs at least one * for the host number."
+msgstr ""
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
@@ -11266,6 +11361,10 @@ msgstr ""
 #, fuzzy
 msgid "The image associated does not have a valid OS!"
 msgstr "The storage groups associated storage node is not valid"
+
+#, fuzzy
+msgid "The image does not exist."
+msgstr "Method does not exist"
 
 msgid "The image id in a list. A single GET replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
@@ -11332,6 +11431,14 @@ msgstr ""
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, php-format
+msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
+msgstr ""
+
+#, fuzzy
+msgid "The next number must be a whole number, zero or more."
+msgstr "Event must be a string"
+
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr ""
 
@@ -11364,6 +11471,9 @@ msgid "The order this group's snapins run in. A host runs its own snapins first,
 msgstr ""
 
 msgid "The os key is missing or is not a string."
+msgstr ""
+
+msgid "The other fields were saved. The next number was not."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
@@ -11535,6 +11645,9 @@ msgstr "There are no groups on this server."
 #, fuzzy
 msgid "The signing request could not be generated"
 msgstr "Could not read temp file"
+
+msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
+msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
@@ -14287,10 +14400,6 @@ msgstr ""
 #~ msgstr "An image already exists with this name!"
 
 #, fuzzy
-#~ msgid "A rule already exists with this value!"
-#~ msgstr "An image already exists with this name!"
-
-#, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "An image already exists with this name!"
 
@@ -14367,10 +14476,6 @@ msgstr ""
 #~ msgstr "Printer update failed!"
 
 #, fuzzy
-#~ msgid "Accesscontrol updated!"
-#~ msgstr "All Access Controls"
-
-#, fuzzy
 #~ msgid "Active Multi-cast Tasks"
 #~ msgstr "Active Multicast Tasks"
 
@@ -14440,10 +14545,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Could not read snapin file"
 #~ msgstr "Could not read tmp file."
-
-#, fuzzy
-#~ msgid "Create New Accesscontrol"
-#~ msgstr "Create New %s"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -15164,14 +15265,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "User Role"
 #~ msgstr "User Cleanup"
-
-#, fuzzy
-#~ msgid "User Role Update Fail"
-#~ msgstr "Group create failed"
-
-#, fuzzy
-#~ msgid "User Role Update Success"
-#~ msgstr "Install / Update Successful!"
 
 #, fuzzy
 #~ msgid "User Site"

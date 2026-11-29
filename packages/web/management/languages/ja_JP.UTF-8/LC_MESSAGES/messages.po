@@ -468,6 +468,10 @@ msgstr "フィルターには名前が必要です"
 msgid "A group already exists with this name!"
 msgstr "この名前のグループは既に存在します！"
 
+#, fuzzy
+msgid "A group in the list does not exist."
+msgstr "ファイルまたはパスが存在しません"
+
 msgid "A group must be selected."
 msgstr "グループを選択してください。"
 
@@ -544,6 +548,10 @@ msgstr "この名前のプリンターは既に存在します！"
 
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr "ここで割り当てたプリンターは、後から追加されたホストも含め、このグループ内のすべてのホストに適用されます。ホストをグループから削除すると、そのプリンターの割り当ても解除されます。ただし、ホストに直接割り当てたプリンターは、グループへの追加や削除の影響を受けません。"
+
+#, fuzzy
+msgid "A profile already uses this slug."
+msgstr "この名前のロールは既に存在します！"
 
 msgid "A provider already exists with this name!"
 msgstr "この名前のプロバイダーは既に存在します！"
@@ -911,6 +919,10 @@ msgstr "プロバイダーグループの追加に失敗しました！"
 
 msgid "Add pushbullet account failed!"
 msgstr "Pushbullet アカウントの追加に失敗しました！"
+
+#, fuzzy
+msgid "Add registration profile failed!"
+msgstr "ストレージノードの追加に失敗しました！"
 
 msgid "Add role failed!"
 msgstr "ロールの追加に失敗しました！"
@@ -1552,6 +1564,10 @@ msgstr "ブートファイルの取得元"
 msgid "Boot menu order saved!"
 msgstr ""
 
+#, fuzzy
+msgid "Boot options"
+msgstr "ブートオプション"
+
 msgid "Broadcast Address"
 msgstr "ブロードキャストアドレス"
 
@@ -2036,6 +2052,10 @@ msgstr "閉じる"
 msgid "Code"
 msgstr "コード"
 
+#, fuzzy
+msgid "Collect BIOS Product Key"
+msgstr "ホストプロダクトキー"
+
 msgid "Column type lookup failed"
 msgstr "列の型の取得に失敗しました"
 
@@ -2351,6 +2371,10 @@ msgstr "新しいプリンターを作成"
 
 msgid "Create New Provider Group"
 msgstr "新しいプロバイダーグループを作成"
+
+#, fuzzy
+msgid "Create New Registration Profile"
+msgstr "新しいアクセス制御ロールを作成"
 
 msgid "Create New Role"
 msgstr "新しいロールを作成"
@@ -2677,6 +2701,10 @@ msgstr "展開が完了しました"
 msgid "Deploy Method"
 msgstr "展開方法"
 
+#, fuzzy
+msgid "Deploy after registration"
+msgstr "ホスト登録"
+
 msgid "Depth"
 msgstr "階層の深さ"
 
@@ -2950,6 +2978,9 @@ msgstr "プラグイン名が重複しています。後から読み込まれた
 
 msgid "Duration"
 msgstr "所要時間"
+
+msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
+msgstr ""
 
 msgid "Each address must be a valid email address. Separate addresses with commas."
 msgstr ""
@@ -4294,6 +4325,10 @@ msgstr "ホスト名"
 msgid "Hostname Changer"
 msgstr "ホスト名変更"
 
+#, fuzzy
+msgid "Hostname Mask"
+msgstr "ホスト名"
+
 msgid "Hostname already used, please try again"
 msgstr "このホスト名は既に使用されています。別の名前で再試行してください"
 
@@ -5477,6 +5512,10 @@ msgstr "すべてのプラグインを一覧表示"
 msgid "List All Printers"
 msgstr "すべてのプリンターを一覧表示"
 
+#, fuzzy
+msgid "List All Registration Profiles"
+msgstr "ホスト登録"
+
 msgid "List All Roles"
 msgstr "すべてのロールを一覧表示"
 
@@ -5638,6 +5677,9 @@ msgstr "ログアウト"
 
 msgid "Logs"
 msgstr "ログ"
+
+msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
+msgstr ""
 
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
 msgstr ""
@@ -6129,6 +6171,10 @@ msgstr "新しいキーは文字列である必要があります"
 
 msgid "News"
 msgstr "ニュース"
+
+#, fuzzy
+msgid "Next Number"
+msgstr "数値ではありません"
 
 msgid "Next Run"
 msgstr ""
@@ -7659,6 +7705,49 @@ msgstr "登録済み"
 msgid "Registered Hosts"
 msgstr "登録済みホスト"
 
+#, fuzzy
+msgid "Registration Profile Create Fail"
+msgstr "ロールの作成に失敗しました"
+
+#, fuzzy
+msgid "Registration Profile Create Success"
+msgstr "ロールを作成しました"
+
+#, fuzzy
+msgid "Registration Profile Group Associations"
+msgstr "プロバイダーグループの関連付けを解除"
+
+#, fuzzy
+msgid "Registration Profile Management"
+msgstr "サイト制御管理"
+
+#, fuzzy
+msgid "Registration Profile Update Fail"
+msgstr "ロールの更新に失敗しました"
+
+#, fuzzy
+msgid "Registration Profile Update Success"
+msgstr "ロールを更新しました"
+
+#, fuzzy
+msgid "Registration Profiles"
+msgstr "ホスト登録"
+
+#, php-format
+msgid "Registration profile \"%s\" does not exist or is disabled."
+msgstr ""
+
+msgid "Registration profile added!"
+msgstr ""
+
+#, fuzzy
+msgid "Registration profile update failed!"
+msgstr "ロールの更新に失敗しました！"
+
+#, fuzzy
+msgid "Registration profile updated!"
+msgstr "ロールを更新しました！"
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr "%d 件の設定をキャッシュに再読み込みしました"
@@ -8651,6 +8740,9 @@ msgstr "Slack トークン"
 
 msgid "Slack User/Slack Channel"
 msgstr "Slack ユーザー/Slack チャンネル"
+
+msgid "Slug"
+msgstr ""
 
 msgid "Smart Installer"
 msgstr "スマートインストーラー"
@@ -9734,6 +9826,9 @@ msgstr "この証明書が識別するホスト、目標状態のリビジョン
 msgid "The host's complete installed-program list, sent on the same terms as inventory. Complete by contract: anything installed and absent from it is marked removed."
 msgstr "ホストにインストールされているプログラムの完全な一覧です。インベントリと同じ条件で送信されます。仕様上、この一覧は完全なものとして扱われるため、以前インストール済みで今回の一覧に含まれないプログラムは削除済みと判定されます。"
 
+msgid "The hostname mask needs at least one * for the host number."
+msgstr ""
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
@@ -9772,6 +9867,10 @@ msgstr "ID プロバイダーから認可コードが返されませんでした
 
 msgid "The image associated does not have a valid OS!"
 msgstr "関連付けられたイメージに有効な OS が設定されていません！"
+
+#, fuzzy
+msgid "The image does not exist."
+msgstr "ファイルが存在しません"
 
 msgid "The image id in a list. A single GET replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
@@ -9836,6 +9935,14 @@ msgstr "マニフェストではプラグイン名が「%s」ですが、ディ�
 msgid "The manual enrollment steps below are unaffected."
 msgstr "以下の手動登録手順には影響しません。"
 
+#, php-format
+msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
+msgstr ""
+
+#, fuzzy
+msgid "The next number must be a whole number, zero or more."
+msgstr "タイムアウトは 0 以上の整数秒で指定してください。"
+
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr ""
 
@@ -9867,6 +9974,9 @@ msgid "The order this group's snapins run in. A host runs its own snapins first,
 msgstr "このグループのスナップインの実行順序です。ホスト自身のスナップインを先に実行し、その後にグループから割り当てられたスナップインをこの順序で実行します。ただし、この順序が実際の実行順序に影響するのは、タスクで「スナップインが失敗した場合に後続の実行を中止する」が有効な場合だけです。"
 
 msgid "The os key is missing or is not a string."
+msgstr ""
+
+msgid "The other fields were saved. The next number was not."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
@@ -10026,6 +10136,9 @@ msgstr "このサーバーでは署名ヘルパーを利用できません。"
 
 msgid "The signing request could not be generated"
 msgstr "証明書署名要求を生成できませんでした"
+
+msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
+msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."
 msgstr "準備されたプラグインの内容がマニフェストと一致しなくなりました。"
@@ -12807,9 +12920,6 @@ msgstr "{node}"
 #~ msgid "Could not read snapin file"
 #~ msgstr "スナップインファイルを読み取れませんでした"
 
-#~ msgid "Create New Access Control Role"
-#~ msgstr "新しいアクセス制御ロールを作成"
-
 #~ msgid "Create New iPXE Menu Entry"
 #~ msgstr "新しい iPXE メニューエントリを作成"
 
@@ -14276,9 +14386,6 @@ msgstr "{node}"
 
 #~ msgid "Site Association"
 #~ msgstr "サイトの関連付け"
-
-#~ msgid "Site Control Management"
-#~ msgstr "サイト制御管理"
 
 #~ msgid "Snapin Created"
 #~ msgstr "スナップインを作成しました"

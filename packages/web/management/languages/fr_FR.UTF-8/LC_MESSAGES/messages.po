@@ -480,6 +480,10 @@ msgstr "Un filtre doit comporter un nom."
 msgid "A group already exists with this name!"
 msgstr "Un groupe porte déjà ce nom !"
 
+#, fuzzy
+msgid "A group in the list does not exist."
+msgstr "Le fichier ou le chemin d'accès est introuvable."
+
 msgid "A group must be selected."
 msgstr "Un groupe doit être sélectionné."
 
@@ -556,6 +560,10 @@ msgstr "Une imprimante porte déjà ce nom !"
 
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr "Une imprimante attribuée ici l’est à tous les hôtes du groupe, y compris ceux ajoutés ultérieurement. Si un hôte quitte le groupe, cette attribution est retirée. Les imprimantes attribuées directement à l’hôte restent inchangées."
+
+#, fuzzy
+msgid "A profile already uses this slug."
+msgstr "Une image existe déjà avec ce nom!"
 
 msgid "A provider already exists with this name!"
 msgstr "Un fournisseur porte déjà ce nom !"
@@ -923,6 +931,10 @@ msgstr "L'ajout du groupe de fournisseurs a échoué !"
 
 msgid "Add pushbullet account failed!"
 msgstr "L'ajout du compte Pushbullet a échoué !"
+
+#, fuzzy
+msgid "Add registration profile failed!"
+msgstr "L'ajout du nœud de stockage a échoué !"
 
 msgid "Add role failed!"
 msgstr "L'ajout du rôle a échoué !"
@@ -1558,6 +1570,10 @@ msgstr "Fichiers de démarrage à partir de"
 msgid "Boot menu order saved!"
 msgstr ""
 
+#, fuzzy
+msgid "Boot options"
+msgstr "Options de démarrage"
+
 msgid "Broadcast Address"
 msgstr "Adresse de diffusion"
 
@@ -2043,6 +2059,10 @@ msgstr "Fermer"
 msgid "Code"
 msgstr "Code"
 
+#, fuzzy
+msgid "Collect BIOS Product Key"
+msgstr "Clé de produit de l'hôte"
+
 msgid "Column type lookup failed"
 msgstr "La recherche du type de colonne a échoué"
 
@@ -2355,6 +2375,10 @@ msgstr "Créer une nouvelle imprimante"
 
 msgid "Create New Provider Group"
 msgstr "Créer un nouveau groupe de fournisseurs"
+
+#, fuzzy
+msgid "Create New Registration Profile"
+msgstr "Créer un nouveau %s"
 
 msgid "Create New Role"
 msgstr "Créer un nouveau rôle"
@@ -2681,6 +2705,10 @@ msgstr "Déploiement terminé"
 msgid "Deploy Method"
 msgstr "Méthode de déploiement"
 
+#, fuzzy
+msgid "Deploy after registration"
+msgstr "Enregistrement de l'hôte"
+
 msgid "Depth"
 msgstr "Profondeur"
 
@@ -2950,6 +2978,9 @@ msgstr "Nom de plugin en double ; le dernier est ignoré."
 
 msgid "Duration"
 msgstr "Durée"
+
+msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
+msgstr ""
 
 msgid "Each address must be a valid email address. Separate addresses with commas."
 msgstr ""
@@ -4287,6 +4318,10 @@ msgstr "Nom d’hôte"
 msgid "Hostname Changer"
 msgstr "Modification du nom d'hôte"
 
+#, fuzzy
+msgid "Hostname Mask"
+msgstr "Nom d’hôte"
+
 msgid "Hostname already used, please try again"
 msgstr "Nom d'hôte déjà utilisé, veuillez réessayer"
 
@@ -5468,6 +5503,10 @@ msgstr "Liste de tous les plugins"
 msgid "List All Printers"
 msgstr "Lister toutes les imprimantes"
 
+#, fuzzy
+msgid "List All Registration Profiles"
+msgstr "Enregistrement de l'hôte"
+
 msgid "List All Roles"
 msgstr "Lister tous les rôles"
 
@@ -5629,6 +5668,9 @@ msgstr "Se déconnecter"
 
 msgid "Logs"
 msgstr "Journaux"
+
+msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
+msgstr ""
 
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
 msgstr ""
@@ -6118,6 +6160,10 @@ msgstr "La nouvelle clé doit être une chaîne de caractères."
 
 msgid "News"
 msgstr "Actualités"
+
+#, fuzzy
+msgid "Next Number"
+msgstr "Ce n'est pas un nombre"
 
 msgid "Next Run"
 msgstr ""
@@ -7637,6 +7683,49 @@ msgstr "Inscrit"
 msgid "Registered Hosts"
 msgstr "hôtes inscrits"
 
+#, fuzzy
+msgid "Registration Profile Create Fail"
+msgstr "Échec de la création du rôle"
+
+#, fuzzy
+msgid "Registration Profile Create Success"
+msgstr "Création du rôle réussie"
+
+#, fuzzy
+msgid "Registration Profile Group Associations"
+msgstr "Supprimer les associations de groupes de fournisseurs"
+
+#, fuzzy
+msgid "Registration Profile Management"
+msgstr "Aucune gestion des imprimantes"
+
+#, fuzzy
+msgid "Registration Profile Update Fail"
+msgstr "Groupe create a échoué"
+
+#, fuzzy
+msgid "Registration Profile Update Success"
+msgstr "Installation / Mise à jour réussie!"
+
+#, fuzzy
+msgid "Registration Profiles"
+msgstr "Enregistrement de l'hôte"
+
+#, php-format
+msgid "Registration profile \"%s\" does not exist or is disabled."
+msgstr ""
+
+msgid "Registration profile added!"
+msgstr ""
+
+#, fuzzy
+msgid "Registration profile update failed!"
+msgstr "La mise à jour du rôle a échoué !"
+
+#, fuzzy
+msgid "Registration profile updated!"
+msgstr "Tous les contrôles d'accès"
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr "%d paramètres rechargés dans le cache"
@@ -8623,6 +8712,9 @@ msgstr "Jeton Slack"
 
 msgid "Slack User/Slack Channel"
 msgstr "Utilisateur Slack/Canal Slack"
+
+msgid "Slug"
+msgstr ""
 
 msgid "Smart Installer"
 msgstr "Installateur intelligent"
@@ -9700,6 +9792,9 @@ msgstr "L’hôte associé à ce certificat, la révision de son état souhaité
 msgid "The host's complete installed-program list, sent on the same terms as inventory. Complete by contract: anything installed and absent from it is marked removed."
 msgstr "Liste complète des programmes installés sur l'hôte, transmise selon les mêmes conditions qu'un inventaire. Cette liste est contractuellement exhaustive : tout programme installé et absent est considéré comme supprimé."
 
+msgid "The hostname mask needs at least one * for the host number."
+msgstr ""
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr "L'identifiant est de type « row_<id> » pour DataTables."
 
@@ -9738,6 +9833,10 @@ msgstr "Le fournisseur d'identité n'a envoyé aucun code"
 
 msgid "The image associated does not have a valid OS!"
 msgstr "L'image associée ne possède pas de système d'exploitation valide !"
+
+#, fuzzy
+msgid "The image does not exist."
+msgstr "Le fichier n'existe pas."
 
 msgid "The image id in a list. A single GET replaces it with the embedded image object; the id is then in imageID."
 msgstr "L'identifiant de l'image figure dans une liste. Une simple requête GET le remplace par l'objet image intégré ; l'identifiant se trouve alors dans imageID."
@@ -9802,6 +9901,14 @@ msgstr "Le fichier manifeste désigne ce plugin par « %s », mais le répertoir
 msgid "The manual enrollment steps below are unaffected."
 msgstr "Les étapes d'inscription manuelle ci-dessous restent inchangées."
 
+#, fuzzy, php-format
+msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
+
+#, fuzzy
+msgid "The next number must be a whole number, zero or more."
+msgstr "Le délai d'attente doit être un nombre entier de secondes, zéro ou plus."
+
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr "Le nœud a accepté le mot de passe mais pas la clé SSH FOG."
 
@@ -9833,6 +9940,9 @@ msgid "The order this group's snapins run in. A host runs its own snapins first,
 msgstr "Ordre d'exécution des snapins de ce groupe. L'hôte exécute d'abord ses propres composants, puis ceux autorisés ici, dans cet ordre. L'ordre d'exécution ne change que si l'option « Interrompre la séquence des snapins en cas d'échec » est activée pour la tâche."
 
 msgid "The os key is missing or is not a string."
+msgstr ""
+
+msgid "The other fields were saved. The next number was not."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
@@ -9991,6 +10101,9 @@ msgstr "L'assistant de signature n'est pas disponible sur ce serveur."
 
 msgid "The signing request could not be generated"
 msgstr "La demande de signature n'a pas pu être générée."
+
+msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
+msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."
 msgstr "Le plugin préparé ne correspond plus à son manifeste."
@@ -12468,10 +12581,6 @@ msgstr "{node}"
 #~ msgstr "Une image existe déjà avec ce nom!"
 
 #, fuzzy
-#~ msgid "A rule already exists with this value!"
-#~ msgstr "Une image existe déjà avec ce nom!"
-
-#, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "Une image existe déjà avec ce nom!"
 
@@ -12548,10 +12657,6 @@ msgstr "{node}"
 #~ msgstr "mise à jour de l'imprimante a échoué!"
 
 #, fuzzy
-#~ msgid "Accesscontrol updated!"
-#~ msgstr "Tous les contrôles d'accès"
-
-#, fuzzy
 #~ msgid "Active Multi-cast Tasks"
 #~ msgstr "Tâches Multicast actifs"
 
@@ -12621,10 +12726,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Could not read snapin file"
 #~ msgstr "Impossible de lire le fichier tmp."
-
-#, fuzzy
-#~ msgid "Create New Accesscontrol"
-#~ msgstr "Créer un nouveau %s"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -13347,14 +13448,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "User Role"
 #~ msgstr "Nettoyage de l'utilisateur"
-
-#, fuzzy
-#~ msgid "User Role Update Fail"
-#~ msgstr "Groupe create a échoué"
-
-#, fuzzy
-#~ msgid "User Role Update Success"
-#~ msgstr "Installation / Mise à jour réussie!"
 
 #, fuzzy
 #~ msgid "User Site"

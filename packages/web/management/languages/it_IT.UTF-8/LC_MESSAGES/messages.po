@@ -497,6 +497,10 @@ msgid "A group already exists with this name!"
 msgstr "Esiste già un gruppo con questo nome!"
 
 #, fuzzy
+msgid "A group in the list does not exist."
+msgstr "Metodo non esiste"
+
+#, fuzzy
 msgid "A group must be selected."
 msgstr "Storage Group cancellato"
 
@@ -579,6 +583,10 @@ msgstr "Nome stampante già esistente on questo nome!"
 
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr ""
+
+#, fuzzy
+msgid "A profile already uses this slug."
+msgstr "Esiste già un ruolo con questo nome!"
 
 #, fuzzy
 msgid "A provider already exists with this name!"
@@ -999,6 +1007,10 @@ msgstr "Aggiunta gruppo non riuscito!"
 #, fuzzy
 msgid "Add pushbullet account failed!"
 msgstr "Connessione Pushbullet Account fallita"
+
+#, fuzzy
+msgid "Add registration profile failed!"
+msgstr "Aggiunta nodo di archiviazione fallita!"
 
 #, fuzzy
 msgid "Add role failed!"
@@ -1719,6 +1731,10 @@ msgid "Boot menu order saved!"
 msgstr ""
 
 #, fuzzy
+msgid "Boot options"
+msgstr "Opzioni di avvio:"
+
+#, fuzzy
 msgid "Broadcast Address"
 msgstr "Broadcast aggiunto!"
 
@@ -2261,6 +2277,10 @@ msgid "Code"
 msgstr ""
 
 #, fuzzy
+msgid "Collect BIOS Product Key"
+msgstr "Host Product Key"
+
+#, fuzzy
 msgid "Column type lookup failed"
 msgstr "Aggiornamento tipo attività fallita"
 
@@ -2621,6 +2641,10 @@ msgstr "Crea nuovo Stampante"
 
 #, fuzzy
 msgid "Create New Provider Group"
+msgstr "Crea nuovo %s"
+
+#, fuzzy
+msgid "Create New Registration Profile"
 msgstr "Crea nuovo %s"
 
 msgid "Create New Role"
@@ -2998,6 +3022,10 @@ msgstr "Scaricamento fallito"
 msgid "Deploy Method"
 msgstr "Metodo Deploy"
 
+#, fuzzy
+msgid "Deploy after registration"
+msgstr "registrazione Host"
+
 msgid "Depth"
 msgstr ""
 
@@ -3310,6 +3338,9 @@ msgstr ""
 
 msgid "Duration"
 msgstr "Durata"
+
+msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
+msgstr ""
 
 msgid "Each address must be a valid email address. Separate addresses with commas."
 msgstr ""
@@ -4825,6 +4856,10 @@ msgstr "Nome host"
 msgid "Hostname Changer"
 msgstr "Nome host Changer"
 
+#, fuzzy
+msgid "Hostname Mask"
+msgstr "Nome host"
+
 msgid "Hostname already used, please try again"
 msgstr ""
 
@@ -6156,6 +6191,10 @@ msgstr "installare plugin"
 msgid "List All Printers"
 msgstr "Elencare tutti Stampantes"
 
+#, fuzzy
+msgid "List All Registration Profiles"
+msgstr "registrazione Host"
+
 msgid "List All Roles"
 msgstr "Elencare tutti Nome regolas"
 
@@ -6334,6 +6373,9 @@ msgid "Logout"
 msgstr "Disconnettersi"
 
 msgid "Logs"
+msgstr ""
+
+msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
 msgstr ""
 
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
@@ -6899,6 +6941,10 @@ msgstr "Nuova chiave deve essere una stringa"
 
 msgid "News"
 msgstr ""
+
+#, fuzzy
+msgid "Next Number"
+msgstr "Non è un numero"
 
 msgid "Next Run"
 msgstr ""
@@ -8605,6 +8651,49 @@ msgstr "Registrato"
 msgid "Registered Hosts"
 msgstr "host registrati"
 
+#, fuzzy
+msgid "Registration Profile Create Fail"
+msgstr "Creazione stampante fallita"
+
+#, fuzzy
+msgid "Registration Profile Create Success"
+msgstr "Creazione stampante riuscita"
+
+#, fuzzy
+msgid "Registration Profile Group Associations"
+msgstr "Regole di associazione"
+
+#, fuzzy
+msgid "Registration Profile Management"
+msgstr "No Printer Management"
+
+#, fuzzy
+msgid "Registration Profile Update Fail"
+msgstr "Aggiornamento modulo non riuscito"
+
+#, fuzzy
+msgid "Registration Profile Update Success"
+msgstr "Utente aggiornato con successo"
+
+#, fuzzy
+msgid "Registration Profiles"
+msgstr "registrazione Host"
+
+#, php-format
+msgid "Registration profile \"%s\" does not exist or is disabled."
+msgstr ""
+
+msgid "Registration profile added!"
+msgstr ""
+
+#, fuzzy
+msgid "Registration profile update failed!"
+msgstr "Aggiornamento della stampante non è riuscito!"
+
+#, fuzzy
+msgid "Registration profile updated!"
+msgstr "Controllo accessi"
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr ""
@@ -9721,6 +9810,9 @@ msgstr "Slack Accounts"
 #, fuzzy
 msgid "Slack User/Slack Channel"
 msgstr "Utente / Nome canale"
+
+msgid "Slug"
+msgstr ""
 
 msgid "Smart Installer"
 msgstr "Smart Installer"
@@ -10936,6 +11028,9 @@ msgstr ""
 msgid "The host's complete installed-program list, sent on the same terms as inventory. Complete by contract: anything installed and absent from it is marked removed."
 msgstr ""
 
+msgid "The hostname mask needs at least one * for the host number."
+msgstr ""
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
@@ -10976,6 +11071,10 @@ msgstr ""
 #, fuzzy
 msgid "The image associated does not have a valid OS!"
 msgstr "Il nodo di archiviazione gruppi di archiviazione associato non è valido"
+
+#, fuzzy
+msgid "The image does not exist."
+msgstr "Metodo non esiste"
 
 msgid "The image id in a list. A single GET replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
@@ -11041,6 +11140,14 @@ msgstr ""
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, php-format
+msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
+msgstr ""
+
+#, fuzzy
+msgid "The next number must be a whole number, zero or more."
+msgstr "Nuova chiave deve essere una stringa"
+
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr ""
 
@@ -11073,6 +11180,9 @@ msgid "The order this group's snapins run in. A host runs its own snapins first,
 msgstr ""
 
 msgid "The os key is missing or is not a string."
+msgstr ""
+
+msgid "The other fields were saved. The next number was not."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
@@ -11244,6 +11354,9 @@ msgstr "Non ci sono gruppi su questo server"
 #, fuzzy
 msgid "The signing request could not be generated"
 msgstr "Impossibile leggere il file temporaneo"
+
+msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
+msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
@@ -13918,10 +14031,6 @@ msgstr ""
 #~ msgstr "Esiste già un ruolo con questo nome!"
 
 #, fuzzy
-#~ msgid "A rule already exists with this value!"
-#~ msgstr "Esiste già un ruolo con questo nome!"
-
-#, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "Esiste già un ruolo con questo nome!"
 
@@ -13998,10 +14107,6 @@ msgstr ""
 #~ msgid "Accesscontrol update failed!"
 #~ msgstr "Aggiornamento della stampante non è riuscito!"
 
-#, fuzzy
-#~ msgid "Accesscontrol updated!"
-#~ msgstr "Controllo accessi"
-
 #~ msgid "Active Multi-cast Tasks"
 #~ msgstr "Attività multi-cast attive"
 
@@ -14072,10 +14177,6 @@ msgstr ""
 
 #~ msgid "Could not read snapin file"
 #~ msgstr "Impossibile leggere il file snapin"
-
-#, fuzzy
-#~ msgid "Create New Accesscontrol"
-#~ msgstr "Crea nuovo %s"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -14807,14 +14908,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "User Role"
 #~ msgstr "Cleanup utente"
-
-#, fuzzy
-#~ msgid "User Role Update Fail"
-#~ msgstr "Aggiornamento modulo non riuscito"
-
-#, fuzzy
-#~ msgid "User Role Update Success"
-#~ msgstr "Utente aggiornato con successo"
 
 #, fuzzy
 #~ msgid "User Site"
