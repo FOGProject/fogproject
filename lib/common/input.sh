@@ -189,6 +189,39 @@ case ${FOG_install_type} in
                     ;;
             esac
         done
+        # Which DHCP server, unless --dhcp-engine already said. The default is
+        # the automatic choice (resolveDHCPEngine), so dnsmasq is only ever an
+        # explicit answer. With -y nothing is asked and the default stands.
+        if [[ ${DHCP_enabled} == yes && -z ${DHCP_engine} && -n ${dnsmasqpackage} && -z $autoaccept ]]; then
+            answer=""
+            while [[ -z $answer ]]; do
+                echo
+                echo "  Which DHCP server should FOG run?"
+                echo "    1) Kea, or ISC DHCP where Kea is not available (default)"
+                echo "    2) dnsmasq, as FOG's own fog-dnsmasq service"
+                echo -n "  Choice [1]: "
+                read answer
+                case $answer in
+                    ""|1) answer=1 ;;
+                    2) DHCP_engine=dnsmasq ;;
+                    *) answer=""; echo "  Invalid input, please try again." ;;
+                esac
+            done
+            if [[ ${DHCP_engine} == dnsmasq && -z ${DHCP_dnsmasq_dns} ]]; then
+                answer=""
+                while [[ -z $answer ]]; do
+                    echo
+                    echo "  fog-dnsmasq can also serve DNS on ${NET_interface}, with a record for"
+                    echo -n "  this server. Other names go to your DNS server. Serve DNS? [y/N] "
+                    read answer
+                    case $answer in
+                        [Nn]|[Nn][Oo]|"") answer=no ;;
+                        [Yy]|[Yy][Ee][Ss]) DHCP_dnsmasq_dns=yes ;;
+                        *) answer=""; echo "  Invalid input, please try again." ;;
+                    esac
+                done
+            fi
+        fi
         if [[ ${DHCP_enabled} == yes && ${DHCP_proxy} != yes ]]; then
             # In lib/common/functions.sh, so checkServerAddress can ask them
             # again when an upgrade finds the server on a new subnet.

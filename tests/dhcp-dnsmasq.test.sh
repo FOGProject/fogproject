@@ -680,6 +680,274 @@ has "$(configureDHCP 2>&1)" "--dnsmasq-dns has no effect while FOG DHCP is off" 
 DHCP_enabled=yes; DHCP_dnsmasq_dns=""; SSOUT=""
 unset -f ss ip
 
+echo "== --dhcp6-stateless / --dhcp6-ra: options =="
+parsed=$(getopt -o "" -l "$longopts" -n test -- --dhcp6-stateless --no-dhcp6-stateless --dhcp6-ra prefix --no-dhcp6-ra 2>&1)
+is "$parsed" " --dhcp6-stateless --no-dhcp6-stateless --dhcp6-ra 'prefix' --no-dhcp6-ra --" "getopt accepts the four options"
+for opt in dhcp6-stateless no-dhcp6-stateless dhcp6-ra no-dhcp6-ra; do
+    has "$usagetext" -- "--${opt}" "--${opt} is in the help text"
+done
+has "$(sed -n '/^        --dhcp6-ra)/,/shift 2/p' "$INSTALLER")" "must be prefix or router" "--dhcp6-ra takes prefix or router only"
+# apply6 <engine> <flag stateless> <flag ra> <flag range> [saved stateless] [saved ra] [saved range]
+# -> "sl=... ra=... range=...", or the error. The block runs as the installer runs it.
+apply6() {
+    ( DHCP_engine="$1"; sDHCP_engine=""; sDHCP_proxy=""; DHCP_proxy=""; sDHCP_dnsmasq_dns=""; DHCP_dnsmasq_dns=""
+      sDHCP6_stateless="$2"; sDHCP6_ra="$3"; sDHCP6_range_start="$4"
+      DHCP6_stateless="${5:-}"; DHCP6_ra="${6:-}"; DHCP6_range_start="${7:-}"
+      [[ -n $sDHCP6_range_start ]] && DHCP6_range_start=$sDHCP6_range_start
+      DHCP6_range_end=""; [[ -n $DHCP6_range_start ]] && DHCP6_range_end=end
+      eval "$block"
+      echo "sl=${DHCP6_stateless} ra=${DHCP6_ra} range=${DHCP6_range_start}" ) 2>&1
+}
+is "$(apply6 dnsmasq yes "" "")" "sl=yes ra= range=" "--dhcp6-stateless with dnsmasq is accepted"
+is "$(apply6 kea yes "" "")" "--dhcp6-stateless requires --dhcp-engine dnsmasq" "--dhcp6-stateless with kea is a usage error"
+has "$(apply6 kea "" "" "" yes)" "clearing the saved --dhcp6-stateless setting" "switching away from dnsmasq clears a saved stateless"
+is "$(apply6 dnsmasq yes "" fd00::100)" "--dhcp6-stateless and --dhcp6-range cannot be used together" "stateless and a pool at once is a usage error"
+out=$(apply6 dnsmasq yes "" "" "" "" fd00::100)
+has "$out" "replaces the saved DHCPv6 pool" "--dhcp6-stateless replaces a saved pool, and says so"
+has "$out" "sl=yes ra= range=" "...and the pool is gone"
+out=$(apply6 dnsmasq "" "" fd00::100 yes)
+has "$out" "replaces the saved --dhcp6-stateless" "--dhcp6-range replaces a saved stateless, and says so"
+has "$out" "sl= ra= range=fd00::100" "...and stateless is off"
+is "$(apply6 dnsmasq no "" "" yes)" "sl= ra= range=" "--no-dhcp6-stateless turns it off"
+is "$(apply6 dnsmasq "" prefix fd00::100)" "sl= ra=prefix range=fd00::100" "--dhcp6-ra prefix with a pool is accepted"
+is "$(apply6 dnsmasq yes router "")" "sl=yes ra=router range=" "--dhcp6-ra router with stateless is accepted"
+is "$(apply6 dnsmasq "" prefix "")" "--dhcp6-ra requires --dhcp6-range or --dhcp6-stateless" "--dhcp6-ra without DHCPv6 is a usage error"
+is "$(apply6 kea "" prefix fd00::100)" "--dhcp6-ra requires --dhcp-engine dnsmasq" "--dhcp6-ra with kea is a usage error"
+has "$(apply6 kea "" "" fd00::100 "" prefix)" "clearing the saved setting" "switching away from dnsmasq clears a saved RA"
+has "$(apply6 dnsmasq no "" "" yes router)" "sl= ra= range=" "turning stateless off with no pool clears a saved RA too"
+is "$(apply6 dnsmasq "" no fd00::100 "" prefix)" "sl= ra= range=fd00::100" "--no-dhcp6-ra turns it off"
+is "$(apply6 dnsmasq "" "" fd00::100 "" router)" "sl= ra=router range=fd00::100" "a saved RA is kept"
+persist=$(sed -n '/local -a managedKeys=(/,/^    )/p' "$FUNCS")
+has "$persist" "DHCP6_stateless DHCP6_ra" "both settings are persisted across upgrades"
+
+echo "== --dhcp6-ra / --dhcp6-stateless: the config =="
+DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""; DHCP_dnsmasq_dns=""
+DHCP_dns_server_ip=192.168.56.2; DHCP6_dns=""
+x64=$(_uefiBootFile x64)
+ROUTES=""
+# eth0 has a static address and a SLAAC (dynamic) one, as `ip -6 -o addr` prints them.
+# `ip -6 route show default dev eth0` prints $ROUTES.
+ip() {
+    if [[ "$*" == *route* ]]; then
+        [[ -n $ROUTES ]] && printf '%s\n' "$ROUTES"
+        return 0
+    fi
+    printf '%s\n' '2: eth0    inet6 fd00:f06:0:1:5054:ff:fe12:3456/64 scope global dynamic mngtmpaddr \       valid_lft 86000sec preferred_lft 14000sec' \
+        '2: eth0    inet6 fd00:f06:0:1::1/64 scope global \       valid_lft forever preferred_lft forever'
+}
+dnstest() {   # dnstest <label>: the generated file passes dnsmasq --test
+    have_dnsmasq || return 0
+    dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1 && ok "dnsmasq --test accepts $1" \
+        || bad "dnsmasq --test rejects $1: $(dnsmasq --test --conf-file="$dnsmasqconfig" 2>&1)"
+}
+is "$(_staticAddresses6 eth0)" "fd00:f06:0:1::1" "_staticAddresses6 skips the SLAAC address"
+
+DHCP6_stateless=""; DHCP6_ra=prefix
+DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "pool + RA prefix: configureDnsmasqDHCP succeeds"
+out=$(cfg)
+has "$out" $'\ndhcp-range=fd00:f06:0:1::100,fd00:f06:0:1::1ff,64,6h\n' "pool + RA: the pool is unchanged"
+has "$out" $'\nenable-ra\n' "pool + RA: router advertisements are on"
+has "$out" $'\nra-param=eth0,0,0\n' "prefix: router lifetime 0, no route through FOG"
+hasnt "$out" "ra-stateless" "pool + RA: managed, not stateless"
+dnstest "a pool with RA prefix"
+DHCP6_ra=router
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+has "$out" $'\nenable-ra\n' "router: router advertisements are on"
+hasnt "$out" "ra-param" "router: the default router lifetime is kept"
+dnstest "a pool with RA router"
+
+DHCP6_range_start=""; DHCP6_range_end=""; DHCP6_stateless=yes; DHCP6_ra=""
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "stateless: configureDnsmasqDHCP succeeds"
+out=$(cfg)
+has "$out" $'\ndhcp-range=::,constructor:eth0\n' "stateless: a range from the static addresses, with no pool"
+hasnt "$out" "enable-ra" "stateless without --dhcp6-ra: no router advertisement"
+hasnt "$out" "ra-stateless" "...and no RA mode on the range"
+has "$out" $'\ndhcp-option=tag:fog6-x64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[fd00:f06:0:1::1]/'"${x64}"$'\n' \
+    "stateless: the boot URL names the static address, not the SLAAC one"
+has "$out" $'\ndhcp-option=tag:fog6-ipxe,option6:bootfile-url,tftp://[fd00:f06:0:1::1]/default.ipxe\n' "stateless: iPXE still gets default.ipxe"
+has "$(_firewallPortList)" "547/udp DHCPv6" "stateless: 547/udp is opened"
+dnstest "stateless DHCPv6"
+DHCP6_dns="fd00::53"
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\ndhcp-option=option6:dns-server,[fd00::53]\n' "stateless: --dhcp6-dns goes to clients"
+DHCP6_dns=""
+DHCP6_ra=prefix
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+has "$out" $'\ndhcp-range=::,constructor:eth0,ra-stateless\n' "stateless + RA: the A and O flags (ra-stateless)"
+has "$out" $'\nenable-ra\n' "stateless + RA: router advertisements are on"
+has "$out" $'\nra-param=eth0,0,0\n' "stateless + RA prefix: router lifetime 0"
+dnstest "stateless DHCPv6 with RA"
+DHCP_proxy=yes
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\ndhcp-range=::,constructor:eth0,ra-stateless\n' "proxy: stateless DHCPv6 and RA are still served"
+dnstest "proxy with stateless DHCPv6 and RA"
+DHCP_proxy=""
+
+echo "== --dhcp6-ra: another router on the link is refused =="
+configureDnsmasqDHCP >/dev/null
+good=$(cat "$dnsmasqconfig")
+ROUTES='default via fe80::1 proto ra metric 1024 expires 1790sec hoplimit 64 pref medium'
+msg=$(configureDnsmasqDHCP 2>&1)
+is "$?" "1" "a default route learned by RA: refused"
+has "$msg" "another router already advertises on eth0" "...says why"
+has "$msg" "$ROUTES" "...names the router"
+is "$(cat "$dnsmasqconfig")" "$good" "...and the working config is kept"
+DHCP6_ra=""
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "without --dhcp6-ra the other router does not matter"
+DHCP6_ra=prefix
+ROUTES='default via fd00:f06:0:1::fe dev eth0 proto static metric 1024 pref medium'
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "a static default route is not a router advertisement"
+ROUTES=""
+
+echo "== --dhcp6-stateless: no static IPv6 address is refused =="
+good=$(cat "$dnsmasqconfig")
+ip() { [[ "$*" == *route* ]] && return 0
+       echo '2: eth0    inet6 fd00:f06:0:1:5054:ff:fe12:3456/64 scope global dynamic mngtmpaddr \       valid_lft 86000sec preferred_lft 14000sec'; }
+msg=$(configureDnsmasqDHCP 2>&1)
+is "$?" "1" "only a SLAAC address: refused"
+has "$msg" "has no static IPv6 address" "...says why"
+is "$(cat "$dnsmasqconfig")" "$good" "...and the working config is kept"
+DHCP6_stateless=""; DHCP6_ra=""
+unset -f ip
+
+echo "== --dhcp6-ra: a radvd on this server is refused =="
+# The kernel ignores this server's own RAs, so a local radvd never shows as a route.
+DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"; DHCP6_ra=prefix
+ip() { [[ "$*" == *route* ]] && return 0
+       echo '2: eth0    inet6 fd00:f06:0:1::1/64 scope global \       valid_lft forever preferred_lft forever'; }
+radvdconf="$WORK/radvd.conf"
+RADVD=1
+pgrep() { [[ $RADVD -eq 1 && "$*" == *radvd* ]]; }
+printf 'interface eth1 {\n    AdvSendAdvert on;\n};\n' > "$radvdconf"
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "radvd for another interface does not block"
+good=$(cat "$dnsmasqconfig")
+printf 'interface eth1 {\n};\ninterface eth0\n{\n    AdvSendAdvert on;\n};\n' > "$radvdconf"
+msg=$(configureDnsmasqDHCP 2>&1)
+is "$?" "1" "radvd for the FOG interface: refused"
+has "$msg" "radvd on this server" "...names radvd"
+is "$(cat "$dnsmasqconfig")" "$good" "...and the working config is kept"
+chmod 000 "$radvdconf"
+[[ -r $radvdconf ]] || { configureDnsmasqDHCP >/dev/null 2>&1; is "$?" "1" "radvd with an unreadable config: refused, to be safe"; }
+chmod 644 "$radvdconf"
+RADVD=0
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "radvd not running: not refused"
+DHCP6_ra=""
+configureDnsmasqDHCP >/dev/null
+RADVD=1
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "without --dhcp6-ra a running radvd does not matter"
+unset -f ip pgrep
+DHCP6_range_start=""; DHCP6_range_end=""
+
+echo "== a failed switch is rolled back =="
+configureDnsmasqDHCP() { return 0; }
+systemctl=yes; FOG_os_id=1; DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""
+DHCP_service_name=$dnsmasqservice
+# Kea runs until it is stopped. fog-dnsmasq never comes up: status says 3.
+STOPPED=""
+systemctl() {
+    echo "$*" >> "$SYSLOG"
+    case $1 in
+        is-active) [[ ${@: -1} != "$DHCP_service_name" && " $STOPPED " != *" ${@: -1} "* ]] ;;
+        is-enabled) return 0 ;;
+        stop) STOPPED="$STOPPED $2" ;;
+        start) STOPPED="${STOPPED// $2/}" ;;
+        status) [[ ${@: -1} != "$DHCP_service_name" || $UP -eq 1 ]] ;;
+        show) echo 0 ;;
+        *) return 0 ;;
+    esac
+}
+UP=0; : > "$SYSLOG"
+msg=$(configureDHCP 2>&1)
+log=$(cat "$SYSLOG")
+stopline=$(grep -n "^stop $keaservice" "$SYSLOG" | head -n1 | cut -d: -f1)
+backline=$(grep -n "^start $keaservice" "$SYSLOG" | head -n1 | cut -d: -f1)
+[[ -n $stopline && -n $backline && $stopline -lt $backline ]] && ok "Kea is stopped, then started again" \
+    || bad "Kea was not started again after the failed switch (stop '$stopline', start '$backline')"
+has "$log" "enable $keaservice" "...and enabled again"
+has "$log" "disable $dnsmasqservice" "the failed fog-dnsmasq is disabled"
+has "$msg" "$dnsmasqservice did not start, so the switch was undone" "the installer says so"
+has "$msg" "$iscservice $keaservice: running again" "...and names what runs again"
+UP=1; STOPPED=""; : > "$SYSLOG"
+msg=$(configureDHCP 2>&1)
+hasnt "$(cat "$SYSLOG")" "start $keaservice" "a working switch starts nothing old again"
+hasnt "$msg" "undone" "...and says nothing about undoing"
+
+echo "== another DHCP server on this server is reported =="
+SSOUT='UNCONN 0      0                               0.0.0.0:67 0.0.0.0:* users:(("dnsmasq",pid=900,fd=4))'
+ss() { [[ "$*" == *":67"* && -n $SSOUT ]] && printf '%s\n' "$SSOUT"; return 0; }
+STOPPED=""
+msg=$(configureDHCP 2>&1)
+has "$msg" "another DHCP server runs on this server, and FOG does not own it" "a listener FOG does not own: warned"
+has "$msg" 'pid=900' "...naming it"
+systemctl() { case $1 in show) echo 900 ;; status) return 0 ;; is-active) [[ ${@: -1} != "$DHCP_service_name" ]] ;; *) return 0 ;; esac; }
+msg=$(configureDHCP 2>&1)
+hasnt "$msg" "another DHCP server" "fog-dnsmasq's own socket is not reported"
+unset -f ss
+
+echo "== --dnsmasq-domain =="
+parsed=$(getopt -o "" -l "$longopts" -n test -- --dnsmasq-domain Lab.Test --no-dnsmasq-domain 2>&1)
+is "$parsed" " --dnsmasq-domain 'Lab.Test' --no-dnsmasq-domain --" "getopt accepts both options"
+for opt in dnsmasq-domain no-dnsmasq-domain; do
+    has "$usagetext" -- "--${opt}" "--${opt} is in the help text"
+done
+applydom() {   # applydom <dns: yes|""> <flag domain> [saved domain] -> dom=..., or the error
+    ( DHCP_engine=dnsmasq; sDHCP_engine=""; sDHCP_proxy=""; DHCP_proxy=""
+      sDHCP_dnsmasq_dns=""; DHCP_dnsmasq_dns="$1"
+      sDHCP_dnsmasq_domain="$2"; DHCP_dnsmasq_domain="${3:-}"
+      eval "$block"
+      echo "dom=${DHCP_dnsmasq_domain}" ) 2>&1
+}
+is "$(applydom yes lab.test)" "dom=lab.test" "--dnsmasq-domain with DNS on is accepted"
+is "$(applydom "" lab.test)" "--dnsmasq-domain requires --dnsmasq-dns" "--dnsmasq-domain without DNS is a usage error"
+has "$(applydom "" "" lab.test)" "clearing the saved --dnsmasq-domain" "DNS turned off clears a saved domain"
+is "$(applydom yes "" lab.test)" "dom=lab.test" "a saved domain is kept"
+is "$(applydom yes no lab.test)" "dom=" "--no-dnsmasq-domain drops it"
+has "$(sed -n '/local -a managedKeys=(/,/^    )/p' "$FUNCS")" "DHCP_dnsmasq_domain" "the domain is persisted across upgrades"
+eval "$(declare -f real_configureDnsmasqDHCP | sed '1s/^real_//')"
+DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""; DHCP6_range_start=""; DHCP6_range_end=""
+DHCP6_stateless=""; DHCP6_ra=""; DHCP_dnsmasq_dns=yes; DHCP_dns_server_ip=192.168.56.2
+NET_hostname=fogmobile; DHCP_dnsmasq_domain=lab.test
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "the domain config is written"
+out=$(cfg)
+has "$out" $'\ndomain=lab.test\n' "clients get the domain"
+has "$out" $'\nlocal=/lab.test/\n' "the domain is answered here, never forwarded"
+has "$out" $'\nhost-record=fogmobile,fogmobile.lab.test,192.168.56.1' "a short server name also gets its full name"
+dnstest "the local domain"
+NET_hostname=fogmobile.test
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\nhost-record=fogmobile.test,192.168.56.1' "a full server name is left as it is"
+DHCP_dnsmasq_dns=""
+configureDnsmasqDHCP >/dev/null
+hasnt "$(cfg)" "domain=" "DNS off: no domain lines"
+DHCP_dnsmasq_domain=""
+
+echo "== the interactive engine question =="
+prompt=$(sed -n '/# Which DHCP server, unless --dhcp-engine/,/^        if \[\[ \${DHCP_enabled} == yes && \${DHCP_proxy} != yes \]\]; then/p' "$REPO/lib/common/input.sh" | sed '$d')
+[[ -n $prompt ]] || bad "could not extract the engine question from input.sh"
+ask() {   # ask <answers, one per line> [engine] [autoaccept] -> engine=... dns=...
+    ( DHCP_enabled=yes; DHCP_engine="${2:-}"; DHCP_dnsmasq_dns=""; autoaccept="${3:-}"; dnsmasqpackage=dnsmasq
+      eval "$prompt" <<<"$1" >/dev/null
+      echo "engine=${DHCP_engine} dns=${DHCP_dnsmasq_dns}" )
+}
+is "$(ask "")" "engine= dns=" "Enter keeps the automatic choice: dnsmasq is never the default"
+is "$(ask "1")" "engine= dns=" "1 keeps the automatic choice"
+is "$(ask $'2\n')" "engine=dnsmasq dns=" "2 picks dnsmasq, and DNS stays off by default"
+is "$(ask $'2\ny')" "engine=dnsmasq dns=yes" "2 then y turns fog-dnsmasq's DNS on"
+is "$(ask $'x\n2\nmaybe\nn')" "engine=dnsmasq dns=" "bad answers are asked again"
+is "$(ask "2" kea)" "engine=kea dns=" "--dhcp-engine given: not asked"
+is "$(ask "2" "" 1)" "engine= dns=" "-y: not asked"
+
 echo
 echo "dhcp-dnsmasq: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
