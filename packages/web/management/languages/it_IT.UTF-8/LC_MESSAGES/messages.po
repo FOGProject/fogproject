@@ -530,6 +530,13 @@ msgstr "Esiste già un snapin con questo nome!"
 msgid "A menu entry already exists with this name!"
 msgstr "Esiste già un utente con questo nome!"
 
+msgid "A menu item appears more than once in the list."
+msgstr ""
+
+#, fuzzy
+msgid "A menu item in the list does not exist."
+msgstr "Metodo non esiste"
+
 msgid "A migration step failed. The plugin is left activated and not marked installed."
 msgstr ""
 
@@ -1687,6 +1694,18 @@ msgid "Boot Files"
 msgstr "Opzioni di avvio:"
 
 #, fuzzy
+msgid "Boot Menu Order"
+msgstr "Gruppo"
+
+#, fuzzy
+msgid "Boot Menu Order Fail"
+msgstr "Aggiornamento modulo non riuscito"
+
+#, fuzzy
+msgid "Boot Menu Order Success"
+msgstr "Aggiornamento del modulo completato"
+
+#, fuzzy
 msgid "Boot Options"
 msgstr "Opzioni di avvio:"
 
@@ -1694,6 +1713,9 @@ msgid "Boot Payload"
 msgstr ""
 
 msgid "Boot files from"
+msgstr ""
+
+msgid "Boot menu order saved!"
 msgstr ""
 
 #, fuzzy
@@ -3112,6 +3134,14 @@ msgid "Display Name Enabled"
 msgstr "Attributo nome utente"
 
 #, fuzzy
+msgid "Display Order"
+msgstr "Display"
+
+#, php-format
+msgid "Display Order must be a whole number from 0 to %d, or blank."
+msgstr ""
+
+#, fuzzy
 msgid "Display With"
 msgstr "Display"
 
@@ -3257,6 +3287,9 @@ msgid "Downloaded"
 msgstr "Scaricamento fallito"
 
 msgid "Downloaded file is not a bootable kernel image"
+msgstr ""
+
+msgid "Drag a row, or use the arrows, then save. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
 msgstr ""
 
 msgid "Drag to reorder"
@@ -3516,6 +3549,10 @@ msgstr ""
 
 msgid "Every host in this group runs these schedules, including hosts added later. Nothing is written onto a host; a host keeps its own schedules as well."
 msgstr ""
+
+#, fuzzy
+msgid "Every menu item id must be a whole number."
+msgstr "Nuova chiave deve essere una stringa"
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
 msgstr ""
@@ -6299,6 +6336,9 @@ msgstr "Disconnettersi"
 msgid "Logs"
 msgstr ""
 
+msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
+msgstr ""
+
 msgid "Lowest first. When a host is in more than one group, this decides which group is applied first -- groups sharing a number fall back to name order. It only matters where two groups disagree, such as granting different default printers."
 msgstr ""
 
@@ -6706,6 +6746,9 @@ msgstr "Numero di serie della scheda madre"
 msgid "Motherboard Version"
 msgstr "Scheda madre Version"
 
+msgid "Move"
+msgstr ""
+
 msgid "Move down"
 msgstr ""
 
@@ -7056,6 +7099,9 @@ msgid "No master nodes available"
 msgstr "Percorso non disponibile"
 
 msgid "No matching computer account was found."
+msgstr ""
+
+msgid "No menu items were sent."
 msgstr ""
 
 msgid "No need to sync"
@@ -7621,6 +7667,9 @@ msgstr "Oppure non è stato definito alcun numero per l'accesso alla sessione"
 msgid "Order"
 msgstr ""
 
+msgid "Order Boot Menu"
+msgstr ""
+
 #, fuzzy
 msgid "Organization (O)"
 msgstr "Unità organizzativa"
@@ -8122,6 +8171,10 @@ msgstr "La porta non è la porta ldap / ldaps valida"
 
 msgid "Port must be a whole number from 1 to 65535"
 msgstr ""
+
+#, fuzzy
+msgid "Position"
+msgstr "Descrizione"
 
 msgid "Post-Logout Redirect URI"
 msgstr ""
@@ -9043,6 +9096,10 @@ msgstr "Salvataggio dei dati per"
 
 msgid "Saving over a name you already used replaces that filter rather than adding a second one, which is what a Save button is expected to do. A private save never touches a global of the same name and the other way round. global:true requires savedfilter.create and answers 403 without it; everything else needs only a session. Values are capped at 64KB and refused rather than truncated."
 msgstr ""
+
+#, fuzzy
+msgid "Saving the order failed!"
+msgstr "Aggiornamento della stampante non è riuscito!"
 
 msgid "Schedule"
 msgstr "Programmazione"
@@ -11251,6 +11308,10 @@ msgstr "Ci sono molte ragioni per cui questo potrebbe essere il caso"
 #, fuzzy, php-format
 msgid "There are no %s on this server"
 msgstr "Non ci sono gruppi su questo server"
+
+#, fuzzy
+msgid "There are no boot menu items."
+msgstr "Non ci sono host a cui affidare compiti in questo gruppo"
 
 msgid "There are no groups on this server"
 msgstr "Non ci sono gruppi su questo server"

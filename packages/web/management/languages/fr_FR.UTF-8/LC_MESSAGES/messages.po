@@ -510,6 +510,14 @@ msgstr "Un lieu porte déjà ce nom !"
 msgid "A menu entry already exists with this name!"
 msgstr "Une entrée de menu existe déjà sous ce nom !"
 
+#, fuzzy
+msgid "A menu item appears more than once in the list."
+msgstr "%s nécessite plus d'un hôte"
+
+#, fuzzy
+msgid "A menu item in the list does not exist."
+msgstr "Le fichier ou le chemin d'accès est introuvable."
+
 msgid "A migration step failed. The plugin is left activated and not marked installed."
 msgstr "Une étape de migration a échoué. Le plugin reste activé et n'est pas marqué comme installé."
 
@@ -1526,6 +1534,18 @@ msgstr "Fichier de démarrage mis à jour"
 msgid "Boot Files"
 msgstr "Fichiers de démarrage"
 
+#, fuzzy
+msgid "Boot Menu Order"
+msgstr "Tous les éléments du menu de démarrage"
+
+#, fuzzy
+msgid "Boot Menu Order Fail"
+msgstr "Échec de la mise à jour du menu"
+
+#, fuzzy
+msgid "Boot Menu Order Success"
+msgstr "Mise à jour du menu réussie"
+
 msgid "Boot Options"
 msgstr "Options de démarrage"
 
@@ -1534,6 +1554,9 @@ msgstr "Charge utile de démarrage"
 
 msgid "Boot files from"
 msgstr "Fichiers de démarrage à partir de"
+
+msgid "Boot menu order saved!"
+msgstr ""
 
 msgid "Broadcast Address"
 msgstr "Adresse de diffusion"
@@ -2778,6 +2801,14 @@ msgstr "Attribut Nom d'affichage"
 msgid "Display Name Enabled"
 msgstr "Nom d'affichage activé"
 
+#, fuzzy
+msgid "Display Order"
+msgstr "Afficher"
+
+#, fuzzy, php-format
+msgid "Display Order must be a whole number from 0 to %d, or blank."
+msgstr "doit être un nombre entier compris entre 0 et 100"
+
 msgid "Display With"
 msgstr "Afficher avec"
 
@@ -2897,6 +2928,9 @@ msgstr "Téléchargé"
 
 msgid "Downloaded file is not a bootable kernel image"
 msgstr "Le fichier téléchargé n'est pas une image de noyau amorçable."
+
+msgid "Drag a row, or use the arrows, then save. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
+msgstr ""
 
 msgid "Drag to reorder"
 msgstr ""
@@ -3135,6 +3169,10 @@ msgstr "Tous les filtres que l'utilisateur appelant peut voir sur cette grille 
 
 msgid "Every host in this group runs these schedules, including hosts added later. Nothing is written onto a host; a host keeps its own schedules as well."
 msgstr "Chaque hôte de ce groupe exécute ces plannings, y compris ceux ajoutés ultérieurement. Aucune configuration n'est imposée aux hôtes ; chacun gère également ses propres plannings."
+
+#, fuzzy
+msgid "Every menu item id must be a whole number."
+msgstr "La profondeur d'imbrication doit être un nombre."
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
 msgstr "Chaque préférence de l'utilisateur appelant est représentée sous forme de paire clé/valeur. Aucun utilisateur n'est spécifié dans le chemin d'accès et il est impossible d'en nommer un : l'identifiant provient de la session, ce qui empêche toute autre interaction. Les valeurs sont des chaînes de caractères opaques que le serveur n'interprète pas."
@@ -5592,6 +5630,9 @@ msgstr "Se déconnecter"
 msgid "Logs"
 msgstr "Journaux"
 
+msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
+msgstr ""
+
 msgid "Lowest first. When a host is in more than one group, this decides which group is applied first -- groups sharing a number fall back to name order. It only matters where two groups disagree, such as granting different default printers."
 msgstr "Le groupe le plus petit en premier. Lorsqu'un hôte appartient à plusieurs groupes, ce critère détermine l'ordre d'application : les groupes partageant le même numéro sont classés par ordre alphabétique. Ce critère n'est pertinent que lorsque deux groupes divergent, par exemple pour l'attribution d'imprimantes par défaut différentes."
 
@@ -5940,6 +5981,9 @@ msgstr "Numéro de série de la carte mère"
 msgid "Motherboard Version"
 msgstr "Version de la carte mère"
 
+msgid "Move"
+msgstr ""
+
 msgid "Move down"
 msgstr ""
 
@@ -6259,6 +6303,9 @@ msgstr "Aucun nœud maître disponible"
 
 msgid "No matching computer account was found."
 msgstr "Aucun compte d'ordinateur correspondant n'a été trouvé."
+
+msgid "No menu items were sent."
+msgstr ""
 
 msgid "No need to sync"
 msgstr "Pas besoin de synchroniser"
@@ -6768,6 +6815,9 @@ msgstr "Ou bien aucun numéro n'a été défini pour rejoindre la session"
 msgid "Order"
 msgstr "Ordre"
 
+msgid "Order Boot Menu"
+msgstr ""
+
 msgid "Organization (O)"
 msgstr "Organisation (O)"
 
@@ -7198,6 +7248,10 @@ msgstr "Le port n'est pas un port LDAP/LDAPS valide"
 
 msgid "Port must be a whole number from 1 to 65535"
 msgstr "Le port doit être un nombre entier compris entre 1 et 65535."
+
+#, fuzzy
+msgid "Position"
+msgstr "Description"
 
 msgid "Post-Logout Redirect URI"
 msgstr "URI de redirection après déconnexion"
@@ -8027,6 +8081,10 @@ msgstr "Sauvegarde des données pour"
 
 msgid "Saving over a name you already used replaces that filter rather than adding a second one, which is what a Save button is expected to do. A private save never touches a global of the same name and the other way round. global:true requires savedfilter.create and answers 403 without it; everything else needs only a session. Values are capped at 64KB and refused rather than truncated."
 msgstr "Enregistrer un filtre sous un nom déjà utilisé remplace ce filtre, au lieu d’en créer un second, conformément au fonctionnement attendu d’un bouton « Enregistrer ». Un filtre privé ne remplace jamais un filtre global portant le même nom, et inversement. L’option global:true nécessite l’autorisation savedfilter.create ; sans elle, le serveur renvoie HTTP 403. Les autres opérations nécessitent seulement une session. Les valeurs sont limitées à 64 Ko : celles qui dépassent cette taille sont refusées, et non tronquées."
+
+#, fuzzy
+msgid "Saving the order failed!"
+msgstr "La mise à jour du site a échoué !"
 
 msgid "Schedule"
 msgstr "Planification"
@@ -9996,6 +10054,10 @@ msgstr "Il existe de nombreuses raisons pour lesquelles cela pourrait être le c
 #, php-format
 msgid "There are no %s on this server"
 msgstr "Il n'y a pas de %s sur ce serveur"
+
+#, fuzzy
+msgid "There are no boot menu items."
+msgstr "Aucun hôte disponible pour exécuter une tâche"
 
 msgid "There are no groups on this server"
 msgstr "Il n'y a pas de groupes sur ce serveur."
