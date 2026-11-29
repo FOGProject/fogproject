@@ -541,8 +541,11 @@ $lines = array_slice(
     $method->getEndLine() - $method->getStartLine() + 1
 );
 $body = implode('', $lines);
-$authAt = strpos($body, 'self::checkAuthAndCSRF()');
-$refuseAt = strpos($body, '_refuseManagedDelete');
+// Match real call lines only, so a commented-out copy does not count.
+$authAt = preg_match('/^\s*self::checkAuthAndCSRF\(\);/m', $body, $m, PREG_OFFSET_CAPTURE)
+    ? $m[0][1] : false;
+$refuseAt = preg_match('/^\s*[^\/\s*#].*_refuseManagedDelete\(/m', $body, $m, PREG_OFFSET_CAPTURE)
+    ? $m[0][1] : false;
 $t->check(
     'deletemulti runs checkAuthAndCSRF() before the managed-row refusal',
     false !== $authAt && false !== $refuseAt && $authAt < $refuseAt
