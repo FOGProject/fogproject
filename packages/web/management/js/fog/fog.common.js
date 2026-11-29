@@ -1079,6 +1079,137 @@ $.taskFormFailed = function(jqXHR, taskName) {
   );
   $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
 };
+// A group task skips member hosts that already hold an active task. The
+// server answers such a post with 409 and the list of those hosts (#2213);
+// this shows the list and lets the admin choose.
+//
+// jqXHR     the error $.apiCall passed to its callback.
+// resubmit  called with 'replace' or 'exclude' when the admin chooses. The
+//           caller posts the same request again with `conflicts` set to it.
+// onDismiss optional, called when the modal closes with no choice made.
+//
+// Returns false when jqXHR is not that 409, so the caller handles it as any
+// other error. Returns true once the modal is shown.
+//
+// The modal is appended to body, so it sits in the root stacking context,
+// but it can open above the task modal. Bootstrap stacks the second
+// backdrop under the first modal, so both get a higher z-index.
+// Host and task names are admin data: they only ever go in with .text().
+$.groupTaskConflicts = function(jqXHR, resubmit, onDismiss) {
+  if (!jqXHR || jqXHR.status !== 409 || !jqXHR.responseJSON
+    || !Array.isArray(jqXHR.responseJSON.conflicts)) {
+    return false;
+  }
+  var res = jqXHR.responseJSON,
+    labels = res.labels || {},
+    modal = $('#task-conflict-modal'),
+    choice = null,
+    cancelable = res.conflicts.some(function(c) {
+      return c.cancelable;
+    });
+  if (!modal.length) {
+    modal = $(
+      '<div class="modal fade" id="task-conflict-modal" tabindex="-1" '
+      + 'role="dialog" aria-hidden="true">'
+      + '<div class="modal-dialog modal-lg"><div class="modal-content">'
+      + '<div class="modal-header"><h4 class="modal-title"></h4></div>'
+      + '<div class="modal-body"><p class="task-conflict-heading"></p>'
+      + '<table class="table table-sm mb-0"><thead><tr><th></th><th></th>'
+      + '<th></th></tr></thead><tbody></tbody></table></div>'
+      + '<div class="modal-footer">'
+      + '<button type="button" id="task-conflict-stop" '
+      + 'class="btn btn-outline-secondary float-start"></button>'
+      + '<button type="button" id="task-conflict-exclude" '
+      + 'class="btn btn-secondary"></button>'
+      + '<button type="button" id="task-conflict-replace" '
+      + 'class="btn btn-primary"></button>'
+      + '</div></div></div></div>'
+    ).appendTo('body');
+  }
+  modal.find('.modal-title').text(res.title || '');
+  modal.find('.task-conflict-heading').text(labels.heading || '');
+  modal.find('thead th').eq(0).text(labels.host || '');
+  modal.find('thead th').eq(1).text(labels.task || '');
+  modal.find('thead th').eq(2).text(labels.state || '');
+  var tbody = modal.find('tbody').empty();
+  res.conflicts.forEach(function(c) {
+    var state = $('<td>').text(c.stateName || '');
+    if (!c.cancelable) {
+      state.append(
+        $('<br>'),
+        $('<small class="text-muted">').text(labels.runningNote || '')
+      );
+    }
+    tbody.append(
+      $('<tr>').append(
+        $('<td>').text(c.hostName || ''),
+        $('<td>').text(c.typeName || ''),
+        state
+      )
+    );
+  });
+  $('#task-conflict-stop').text(labels.stop || '');
+  $('#task-conflict-exclude').text(labels.exclude || '');
+  $('#task-conflict-replace')
+    .text(labels.replace || '')
+    .toggleClass('d-none', !(res.canReplace && cancelable));
+  // Namespaced .off().on(): a repeat open must not stack handlers, or one
+  // click would resubmit once per earlier open.
+  modal
+    .off('.fogTaskConflict')
+    .on('show.bs.modal.fogTaskConflict', function() {
+      modal.css('z-index', 1065);
+    })
+    .on('shown.bs.modal.fogTaskConflict', function() {
+      $('.modal-backdrop').last().css('z-index', 1060);
+    })
+    .on('hidden.bs.modal.fogTaskConflict', function() {
+      // Closing this modal makes Bootstrap 5.3.3 undo what the modal under
+      // it still needs (_hideModal): the body's modal-open class and the
+      // focus trap. Put them back. The guards keep a renamed private member
+      // from throwing.
+      //
+      // The scroll lock needs nothing: this modal saved the body's overflow
+      // when it opened, which was already the lock from the modal below,
+      // and its close restores exactly that. Calling _scrollBar.hide() here
+      // saved the lock as the "original" value, so the lock outlived both
+      // modals (seen live on the lab).
+      var below = $('.modal.show').not(modal).first();
+      if (below.length) {
+        $('body').addClass('modal-open');
+        var inst = window.bootstrap && bootstrap.Modal
+          && bootstrap.Modal.getInstance(below[0]);
+        // deactivate() first: the trap below still thinks it is active
+        // (this modal's trap took the document listeners without telling
+        // it), and activate() does nothing while _isActive is set.
+        if (inst && inst._focustrap
+          && typeof inst._focustrap.activate === 'function'
+          && typeof inst._focustrap.deactivate === 'function') {
+          inst._focustrap.deactivate();
+          inst._focustrap.activate();
+        }
+      }
+      if (null === choice && typeof onDismiss === 'function') {
+        onDismiss();
+      }
+    });
+  modal.find('.modal-footer').off('.fogTaskConflict')
+    .on('click.fogTaskConflict', '#task-conflict-exclude', function() {
+      choice = 'exclude';
+      resubmit(choice);
+      modal.modal('hide');
+    })
+    .on('click.fogTaskConflict', '#task-conflict-replace', function() {
+      choice = 'replace';
+      resubmit(choice);
+      modal.modal('hide');
+    })
+    .on('click.fogTaskConflict', '#task-conflict-stop', function() {
+      modal.modal('hide');
+    });
+  modal.modal('show');
+  return true;
+};
 // A DataTables column definition for a field that is PLAIN TEXT.
 //
 // Route's list formatters return text, not markup, and DataTables writes cell
@@ -6430,20 +6561,32 @@ function setupInfoCardActions() {
       return;
     }
     running[key] = true;
-    $.apiCall(
-        'post',
-        '../management/index.php?node=' + encodeURIComponent(node)
-          + '&sub=deploy&id=' + encodeURIComponent(id)
-          + '&type=' + encodeURIComponent(type),
-        {scheduleType: 'instant'},
-        function() {
-          // Both outcomes land here and both only need the lock released.
-          // apiCall has already drawn the toast, and there is nothing on
-          // this page to repaint: the card's Last Deployed is the date the
-          // last task FINISHED, which a task just queued has not.
+    var url = '../management/index.php?node=' + encodeURIComponent(node)
+      + '&sub=deploy&id=' + encodeURIComponent(id)
+      + '&type=' + encodeURIComponent(type);
+    // `choice` is set on the post that follows a 409 from a group whose
+    // members already hold tasks (#2213).
+    function post(choice) {
+      var body = {scheduleType: 'instant'};
+      if (choice) {
+        body.conflicts = choice;
+      }
+      $.apiCall('post', url, body, function(err) {
+        // The conflict modal holds the lock until the admin answers: the
+        // re-post releases it, and so does closing the modal with no choice.
+        if (err && !choice && $.groupTaskConflicts(err, post, function() {
           running[key] = false;
+        })) {
+          return;
         }
-    );
+        // Every other outcome only needs the lock released. apiCall has
+        // already drawn the toast, and there is nothing on this page to
+        // repaint: the card's Last Deployed is the date the last task
+        // FINISHED, which a task just queued has not.
+        running[key] = false;
+      });
+    }
+    post();
   }
 
   // Delegated and namespaced: the card and its modal are torn down and

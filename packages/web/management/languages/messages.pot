@@ -110,6 +110,10 @@ msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
 
 #, php-format
+msgid "%d hosts in this group already have a task"
+msgstr ""
+
+#, php-format
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
@@ -1530,7 +1534,7 @@ msgstr ""
 msgid "Blocked"
 msgstr ""
 
-msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol and imageID (group only). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr ""
 
 msgid "Boot File Deleted"
@@ -1713,6 +1717,9 @@ msgid "Cancel queued snapins first"
 msgstr ""
 
 msgid "Cancel the selected tasks."
+msgstr ""
+
+msgid "Cancel their queued tasks and include them"
 msgstr ""
 
 msgid "Canceled"
@@ -3996,6 +4003,9 @@ msgstr ""
 msgid "Group membership search failed"
 msgstr ""
 
+msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never canceled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
+msgstr ""
+
 msgid "Group update failed!"
 msgstr ""
 
@@ -4973,6 +4983,9 @@ msgstr ""
 msgid "Invalid certificate verification level: %s"
 msgstr ""
 
+msgid "Invalid choice for hosts that already have a task"
+msgstr ""
+
 #, php-format
 msgid "Invalid cron %s field \"%s\": \"%s\""
 msgstr ""
@@ -5408,7 +5421,14 @@ msgstr ""
 msgid "Leave it out when the web UI uses a public or corporate certificate the host already trusts."
 msgstr ""
 
+msgid "Leave them out"
+msgstr ""
+
 msgid "Left as it is, FOG asks for the names it would put in its own certificate, under its own organization. Fill any of these in and the request carries yours instead. A field left empty is left out of the request rather than filled in with FOG's."
+msgstr ""
+
+#, php-format
+msgid "Left out %d hosts that already have a task: %s"
 msgstr ""
 
 msgid "Legacy BIOS (no Secure Boot)"
@@ -8098,6 +8118,9 @@ msgstr ""
 msgid "Running Windows"
 msgstr ""
 
+msgid "Running: this task will not be canceled"
+msgstr ""
+
 msgid "Runs"
 msgstr ""
 
@@ -8931,6 +8954,9 @@ msgstr ""
 msgid "Software updated!"
 msgstr ""
 
+msgid "Some hosts already have a task"
+msgstr ""
+
 msgid "Some nice description, should be short."
 msgstr ""
 
@@ -9001,6 +9027,9 @@ msgid "State or province (ST)"
 msgstr ""
 
 msgid "Status"
+msgstr ""
+
+msgid "Stop"
 msgstr ""
 
 msgid "Stop keeping"
@@ -10226,6 +10255,9 @@ msgid "These binaries are staged on every install, HTTPS included. An HTTPS web 
 msgstr ""
 
 msgid "These decide what the NEXT installer run does. Nothing here takes effect until the installer runs again -- this page records the preference, it does not rewrite the web server configuration or reissue a certificate."
+msgstr ""
+
+msgid "These hosts already have a task and are not included. Choose what to do with them."
 msgstr ""
 
 #, php-format
@@ -11464,6 +11496,9 @@ msgid "You do not have permission to view API tokens."
 msgstr ""
 
 msgid "You do not have permission to view Windows keys."
+msgstr ""
+
+msgid "You may not cancel tasks"
 msgstr ""
 
 msgid "You may not change a filter shared with everyone"

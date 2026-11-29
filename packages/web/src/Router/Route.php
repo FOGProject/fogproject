@@ -6457,6 +6457,33 @@ class Route extends FOGBase
             self::_sendCaught($e);
             return;
         }
+        // Group only (#2213): `conflicts` is absent, "exclude" or "replace".
+        // Both refusals sit out here with the check above, so no result
+        // wrapper (ADR 0011) can turn them into a 500.
+        if ($class instanceof Group && isset($task->conflicts)) {
+            if (!in_array($task->conflicts, ['exclude', 'replace'], true)) {
+                self::_sendCaught(
+                    new \Exception(
+                        _('Invalid choice for hosts that already have a task'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    )
+                );
+                return;
+            }
+            // Replacing cancels tasks: the permission Task Management's
+            // cancel needs.
+            if ('replace' === $task->conflicts
+                && !Authorization::can('task.task')
+            ) {
+                self::_sendCaught(
+                    new \Exception(
+                        _('You may not cancel tasks'),
+                        HTTPResponseCodes::HTTP_FORBIDDEN
+                    )
+                );
+                return;
+            }
+        }
         Route::indiv('tasktype', $task->taskTypeID);
         $TaskType = json_decode(Route::getData());
         try {
@@ -6481,6 +6508,20 @@ class Route extends FOGBase
             // queued snapins once the task is certain, instead of refusing
             // the capture over them (forum 18325).
             $cancelSnapins = !empty($task->cancelSnapins);
+            // Group only (#2213): `conflicts: "replace"` cancels the QUEUED
+            // tasks of member hosts that already hold one, so those hosts
+            // are tasked too. Absent or "exclude" keeps the old behavior:
+            // such hosts are skipped. The API never answers 409 for this.
+            // createImagePackage() cancels them itself, past its checks, and
+            // only while they are still queued.
+            $replaceTaskIDs = [];
+            if ($class instanceof Group
+                && 'replace' === ($task->conflicts ?? '')
+            ) {
+                $replaceTaskIDs = Group::replaceableTaskIDs(
+                    $class->getTaskConflicts((array)$TaskType->initIDs)
+                );
+            }
             $class->createImagePackage(
                 $TaskType,
                 ($task->taskName ?? ''),
@@ -6500,7 +6541,8 @@ class Route extends FOGBase
                 NodeAddress::FAMILY_AUTO,
                 // Group only: the image every host receives (#2213). 0 keeps
                 // the old choice. A host ignores it.
-                (int)($task->imageID ?? 0)
+                (int)($task->imageID ?? 0),
+                $replaceTaskIDs
             );
         } catch (\Exception $e) {
             self::setErrorMessage(

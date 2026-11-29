@@ -620,6 +620,58 @@ check('group capture on two hosts is refused (got: ' . $error . ')', false !== s
 check('the refused two-host capture cancels nothing', 0 === updateCount(), $fails, $checks);
 check('the refused two-host capture writes no task row', 0 === count(taskRows($inserts)), $fails, $checks);
 
+// 18. Replacing queued tasks (#2213). A host whose only active task is one
+//     to replace is tasked; the task is canceled past every check, and only
+//     while it is still queued.
+$GLOBALS['leftoverOn'] = false;
+function taskReplacing(array $hosts, $tasktype, array $replace, &$leftOut)
+{
+    global $inserts, $updates;
+    $inserts = [];
+    $updates = [];
+    $leftOut = null;
+    $error = '';
+    $Group = (new Group())->set('name', 'selection')->set('hosts', $hosts);
+    try {
+        $Group->createImagePackage(
+            $tasktype, 'Task', false, false, false, true, 'tester', '',
+            false, false, false, false, 0, 0, false, 0, 0, $replace, $leftOut
+        );
+    } catch (\Exception $e) {
+        $error = $e->getMessage();
+    }
+    return $error;
+}
+$taskOnHost2 = function ($state) use ($fixture) {
+    return [array_merge($fixture['taskTypes'][0], row('Task', ['taskID' => 90,
+        'taskHostID' => 2, 'taskTypeID' => 1, 'taskStateID' => $state]))];
+};
+$GLOBALS['activeTasks'] = $taskOnHost2(1);
+$error = taskReplacing([1, 2], $deploy, [], $leftOut);
+check('without a replace list the host with a task is skipped (got: ' . $error . ')', '' === $error && 1 === count(taskRows($inserts)) && 0 === count(updatesTo('tasks')), $fails, $checks);
+$error = taskReplacing([1, 2], $deploy, [90], $leftOut);
+check('replacing a queued task tasks both hosts (got: ' . $error . ')', '' === $error && 2 === count(taskRows($inserts)), $fails, $checks);
+$taskUpdate = updatesTo('tasks')[0] ?? ['params' => []];
+check('replacing cancels task 90', 1 === count(updatesTo('tasks')) && in_array(90, array_map('intval', array_values($taskUpdate['params'])), true), $fails, $checks);
+check('nothing is left out when the replace went through', [] === $leftOut, $fails, $checks);
+// The task checked in after the conflict list was read: it is never
+// canceled, and its host is left out.
+$GLOBALS['activeTasks'] = $taskOnHost2(2);
+$error = taskReplacing([1, 2], $deploy, [90], $leftOut);
+check('a task that is no longer queued is not canceled (got: ' . $error . ')', '' === $error && 0 === count(updatesTo('tasks')), $fails, $checks);
+$taskedRows = taskRows($inserts);
+check('its host is not tasked, the other is', 1 === count($taskedRows) && 1 === (int)($taskedRows[0]['hostID'] ?? 0), $fails, $checks);
+check('its host is reported left out', [2] === $leftOut, $fails, $checks);
+$error = taskReplacing([2], $deploy, [90], $leftOut);
+check('no host left refuses the task (got: ' . $error . ')', 'No hosts available to task' === $error && 0 === count(updatesTo('tasks')) && 0 === count(taskRows($inserts)), $fails, $checks);
+// A refusal after the skip computation cancels nothing.
+$GLOBALS['activeTasks'] = $taskOnHost2(1);
+$GLOBALS['imageOff'] = true;
+$error = taskReplacing([1, 2], $deploy, [90], $leftOut);
+check('a refused task cancels nothing to replace (got: ' . $error . ')', 'Image is not enabled' === $error && 0 === count(updatesTo('tasks')), $fails, $checks);
+$GLOBALS['imageOff'] = false;
+$GLOBALS['activeTasks'] = [];
+
 $GLOBALS['reported'] = true;
 if (count($fails)) {
     foreach ($fails as $f) {

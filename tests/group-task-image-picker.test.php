@@ -36,7 +36,9 @@ $fails = [];
 
 // The trailing parameter, after $family, defaulting to "no pick".
 if (!preg_match(
-    '#\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0\s*\) \{#',
+    // The replace parameters (#2213) may follow it.
+    '#\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0\s*'
+    . '(,\s*array \$replaceTaskIDs = \[\],\s*&\$leftOutHostIDs = null\s*)?\) \{#',
     $group
 )) {
     $fails[] = 'Group::createImagePackage() has no trailing $imageID = 0 '
@@ -101,7 +103,8 @@ if (!preg_match(
 
 // The instant call hands the pick over after $family.
 if (!preg_match(
-    '#\$cancelSnapins,\s*\$family,\s*\$imageID\s*\);#',
+    '#\$cancelSnapins,\s*\$family,\s*\$imageID\s*'
+    . '(,\s*\$replaceTaskIDs,\s*\$leftOutIDs\s*)?\);#',
     $page
 )) {
     $fails[] = 'deployPost() does not pass $imageID to createImagePackage()';
@@ -146,7 +149,7 @@ if (!preg_match(
 // The API route passes the body's imageID on.
 if (!preg_match(
     '#\$cancelSnapins,\s*NodeAddress::FAMILY_AUTO,[^;]*?'
-    . '\(int\)\(\$task->imageID \?\? 0\)\s*\);#s',
+    . '\(int\)\(\$task->imageID \?\? 0\)\s*(,\s*\$replaceTaskIDs\s*)?\);#s',
     $route
 ) || false === strpos($route, 'use FOG\Items\NodeAddress;')) {
     $fails[] = 'Route::task() does not pass the request imageID';
