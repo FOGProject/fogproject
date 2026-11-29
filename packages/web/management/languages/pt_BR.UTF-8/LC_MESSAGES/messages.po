@@ -548,6 +548,10 @@ msgstr ""
 msgid "A menu entry already exists with this name!"
 msgstr "Uma imagem já existe com este nome!"
 
+#, php-format
+msgid "A menu entry named %s already exists and this profile does not own it. Rename or delete that entry, or change the slug."
+msgstr ""
+
 msgid "A menu item appears more than once in the list."
 msgstr ""
 
@@ -2160,6 +2164,9 @@ msgstr ""
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
+msgid "Change the name and params on the profile."
+msgstr ""
+
 msgid "Change what the request asks for (optional)"
 msgstr ""
 
@@ -3067,6 +3074,9 @@ msgstr "Delete Selected"
 #, fuzzy
 msgid "Delete selected"
 msgstr "Delete Selected"
+
+msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
+msgstr ""
 
 msgid "Deleted"
 msgstr "excluídos"
@@ -5993,6 +6003,9 @@ msgstr ""
 msgid "Keep"
 msgstr ""
 
+msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to delete that entry."
+msgstr ""
+
 msgid "Kept"
 msgstr ""
 
@@ -6679,6 +6692,14 @@ msgstr "Atualizar impressora"
 #, fuzzy
 msgid "Make primary"
 msgstr "MAC primária"
+
+#, fuzzy
+msgid "Manage iPXE menu entry"
+msgstr "gpxe nova opção no menu"
+
+#, fuzzy, php-format
+msgid "Managed by registration profile %s"
+msgstr "Adicionar snap-in falhou!"
 
 msgid "Management"
 msgstr "Gestão"
@@ -11585,6 +11606,9 @@ msgid "The previous operation may have changed this computer or its directory ac
 msgstr ""
 
 msgid "The primary mac associated is"
+msgstr ""
+
+msgid "The profile was saved. Its menu entry was not."
 msgstr ""
 
 #, php-format

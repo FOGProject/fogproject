@@ -546,6 +546,10 @@ msgstr ""
 msgid "A menu entry already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
+#, php-format
+msgid "A menu entry named %s already exists and this profile does not own it. Rename or delete that entry, or change the slug."
+msgstr ""
+
 msgid "A menu item appears more than once in the list."
 msgstr ""
 
@@ -2177,6 +2181,9 @@ msgstr ""
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
+msgid "Change the name and params on the profile."
+msgstr ""
+
 msgid "Change what the request asks for (optional)"
 msgstr ""
 
@@ -3091,6 +3098,9 @@ msgstr "Eliminar seleccionado"
 #, fuzzy
 msgid "Delete selected"
 msgstr "Eliminar seleccionado"
+
+msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
+msgstr ""
 
 #, fuzzy
 msgid "Deleted"
@@ -6077,6 +6087,9 @@ msgstr ""
 msgid "Keep"
 msgstr ""
 
+msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to delete that entry."
+msgstr ""
+
 msgid "Kept"
 msgstr ""
 
@@ -6780,6 +6793,14 @@ msgstr "Actualizar impresora"
 #, fuzzy
 msgid "Make primary"
 msgstr "usuario principal"
+
+#, fuzzy
+msgid "Manage iPXE menu entry"
+msgstr "Crear nueva entrada de menú gpxe"
+
+#, fuzzy, php-format
+msgid "Managed by registration profile %s"
+msgstr "Añadir fallidos SNAPin!"
 
 #, fuzzy
 msgid "Management"
@@ -11756,6 +11777,9 @@ msgstr ""
 #, fuzzy
 msgid "The primary mac associated is"
 msgstr "Error, es una imagen asociada con este anfitrión"
+
+msgid "The profile was saved. Its menu entry was not."
+msgstr ""
 
 #, php-format
 msgid "The provider published no https %s"

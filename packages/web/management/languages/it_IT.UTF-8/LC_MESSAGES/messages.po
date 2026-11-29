@@ -540,6 +540,10 @@ msgstr ""
 msgid "A menu entry already exists with this name!"
 msgstr "Esiste già un utente con questo nome!"
 
+#, php-format
+msgid "A menu entry named %s already exists and this profile does not own it. Rename or delete that entry, or change the slug."
+msgstr ""
+
 msgid "A menu item appears more than once in the list."
 msgstr ""
 
@@ -2119,6 +2123,9 @@ msgstr ""
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
+msgid "Change the name and params on the profile."
+msgstr ""
+
 msgid "Change what the request asks for (optional)"
 msgstr ""
 
@@ -3006,6 +3013,9 @@ msgstr "Cancella selezionato"
 
 msgid "Delete selected"
 msgstr "Cancella selezionato"
+
+msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
+msgstr ""
 
 msgid "Deleted"
 msgstr "eliminata"
@@ -5856,6 +5866,9 @@ msgstr ""
 msgid "Keep"
 msgstr ""
 
+msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to delete that entry."
+msgstr ""
+
 msgid "Kept"
 msgstr ""
 
@@ -6515,6 +6528,14 @@ msgstr "Aggiorna la stampante predefinita"
 #, fuzzy
 msgid "Make primary"
 msgstr "MAC primaria"
+
+#, fuzzy
+msgid "Manage iPXE menu entry"
+msgstr "iPXE nuova voce di menu"
+
+#, fuzzy, php-format
+msgid "Managed by registration profile %s"
+msgstr "Aggiunta nodo di archiviazione fallita!"
 
 msgid "Management"
 msgstr "Gestione"
@@ -11308,6 +11329,9 @@ msgstr ""
 
 msgid "The primary mac associated is"
 msgstr "Il MAC primario associato è"
+
+msgid "The profile was saved. Its menu entry was not."
+msgstr ""
 
 #, php-format
 msgid "The provider published no https %s"
