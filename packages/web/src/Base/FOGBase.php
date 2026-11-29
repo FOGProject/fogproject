@@ -5853,8 +5853,8 @@ abstract class FOGBase
         // Exact match against every registered storage node IP + loopback.
         // Both sides go through canonicalIP(): REMOTE_ADDR is canonical, and a
         // node row can hold the same IPv6 address bracketed or zero-padded.
-        // false, not []: an empty filter makes Route::ids() read the filter
-        // from the request body, and the caller being judged sends that body.
+        // false: no filter. getIds() never reads the request body (GH-2203),
+        // so [] would do the same; false says it outright.
         $storageNodeIPs = Route::getIds('storagenode', false, 'ip') ?: [];
         $trustedIPs = array_map(
             function ($ip) {
@@ -5898,7 +5898,7 @@ abstract class FOGBase
         // strtolower keeps the case-insensitive match the column collation
         // gave before.
         $matched = [];
-        // false, not []: see isTrustedNodeIp().
+        // false: no filter; see isTrustedNodeIp().
         foreach ((array)(Route::getIds('storagenode', false, 'ip') ?: []) as $stored) {
             if (in_array(strtolower(self::canonicalIP($stored)), $localIPs, true)) {
                 $matched[] = $stored;
