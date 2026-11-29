@@ -31,6 +31,7 @@ use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Router\Route;
 use FOG\TaskHandling\BootToken;
+use FOG\Util\PxeMenuOrder;
 
 /**
  * iPXE boot menu for the FOG PXE system
@@ -2932,6 +2933,10 @@ class IpxeBootMenu extends BootMenuBase
             'AND',
             'id'
         );
+        // The admin's display order (#2200), not the id order the query
+        // returns: order ascending, no order last, ties by id. Sorted before
+        // the filter, which keeps the relative order of what it leaves.
+        $Menus = PxeMenuOrder::sort($Menus);
         $Menus = $this->_filterMenus($Menus);
         array_map(
             function ($Menu) use (&$Send) {
