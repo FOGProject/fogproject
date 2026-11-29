@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Util\PxeMenuOrder;
 
 /**
  * Pxe menu items class.
@@ -46,7 +47,8 @@ class PXEMenuOptions extends FOGController
         'regMenu' => 'pxeRegOnly',
         'args' => 'pxeArgs',
         'hotkey' => 'pxeHotKeyEnable',
-        'keysequence' => 'pxeKeySequence'
+        'keysequence' => 'pxeKeySequence',
+        'order' => 'pxeOrder'
     ];
     /**
      * The required fields.
@@ -56,4 +58,27 @@ class PXEMenuOptions extends FOGController
     protected $databaseFieldsRequired = [
         'name'
     ];
+    /**
+     * Saves the item, after the display order passes its check.
+     *
+     * The check lives here and not on the page, so every write path takes
+     * it: the add and edit forms, and the REST create and update routes,
+     * which set fields without going through the forms (#2200). Blank or
+     * null becomes NULL, a whole number from 0 up stays, and anything else
+     * throws before a row is written.
+     *
+     * @throws \InvalidArgumentException When the display order is not blank
+     *                                   and not a whole number from 0 up.
+     *
+     * @return object
+     */
+    public function save()
+    {
+        // Only a field the caller set: an update that leaves the order alone
+        // must not write it back.
+        if (isset($this->dirty['order'])) {
+            $this->set('order', PxeMenuOrder::parseOrder($this->get('order')));
+        }
+        return parent::save();
+    }
 }

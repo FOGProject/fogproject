@@ -12680,3 +12680,13 @@ $this->schema[] = [
     . "never install them. Only public keys are accepted. Leave empty to "
     . "turn this off, which is the default.','','Security')",
 ];
+// 476
+$this->schema[] = [
+    // The display order of a boot menu item (#2200). NULL means no order:
+    // the item shows after every numbered one, by id. Every existing item
+    // takes its own id, so the menu an upgrade shows is the menu it showed
+    // before. A later row inserted with no order (a built-in item, an API
+    // create) is NULL and so lands last.
+    "ALTER TABLE `pxeMenu` ADD `pxeOrder` INT NULL DEFAULT NULL",
+    "UPDATE `pxeMenu` SET `pxeOrder` = `pxeID`",
+];

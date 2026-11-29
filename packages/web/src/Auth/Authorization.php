@@ -214,6 +214,13 @@ class Authorization extends FOGBase
             'installarchive' => 'plugin.install',
             'installarchivecommit' => 'plugin.install'
         ],
+        // The boot menu order page exists only to change the order, so its
+        // view takes the permission its save does. Without this the GET
+        // would resolve to ipxe.view (the sub is no verb prefix, and a GET
+        // falls through to view) and a view-only role would see the page.
+        'ipxe' => [
+            'order' => 'ipxe.edit'
+        ],
         'image' => [
             'sessioncreate' => 'image.task',
             'sessioncancel' => 'image.task',

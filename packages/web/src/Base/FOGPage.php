@@ -1315,6 +1315,13 @@ abstract class FOGPage extends FOGBase
                     _('Architectures')
                 );
                 break;
+            case 'ipxe':
+                // The page that sets the display order of the boot menu
+                // items (#2200). Gated on ipxe.edit by
+                // Authorization::SUB_OVERRIDES, so the link below the
+                // permission filter drops out for a role that cannot save.
+                $menu['order'] = _('Order Boot Menu');
+                break;
             case 'host':
                 self::arrayInsertBefore(
                     'export',

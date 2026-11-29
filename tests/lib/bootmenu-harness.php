@@ -44,6 +44,9 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Base/SmbiosIdentity.php';
 // normalize() are pure too; only recordChange() needs the runtime, and the
 // merge block never calls it.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DebugSshKeys.php';
+// The boot menu's display order (#2200). Pure, so IpxeBootMenu sorts with the
+// real rule here, not a copy of it.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Util/PxeMenuOrder.php';
 
 if (!defined('DS')) {
     define('DS', DIRECTORY_SEPARATOR);
