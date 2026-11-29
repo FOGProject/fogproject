@@ -5571,11 +5571,39 @@ class HostManagement extends FOGPage
             if (count($statuses) > 0
                 && count(array_diff($statuses, ['cannot_run'])) < 1
             ) {
+                // Name the managers of the entries that reported cannot_run.
+                // The alert said "Chocolatey" for every host, which is wrong
+                // for a WinGet, Flatpak or Snap entry. An entry with no row
+                // (never sent to this agent) names nothing. An empty backend
+                // is the column default, Software::DEFAULT_BACKEND.
+                $failedIDs = (array)Route::getIds(
+                    'softwarestatus',
+                    [
+                        'hostID' => $hostID,
+                        'softwareID' => $resolvedIDs,
+                        'status' => 'cannot_run'
+                    ],
+                    'softwareID'
+                );
+                $names = [];
+                foreach ((array)Route::getIds(
+                    'software',
+                    ['id' => $failedIDs],
+                    'backend'
+                ) as $backend) {
+                    $backend = (string)$backend ?: Software::DEFAULT_BACKEND;
+                    $names[] = Software::BACKENDS[$backend] ?? $backend;
+                }
                 echo '<div class="alert alert-warning">';
-                echo _(
-                    'This host reported that its package manager is not '
-                    . 'installed. Chocolatey must be installed on the host '
-                    . 'before software can be managed.'
+                echo \Initiator::e(
+                    sprintf(
+                        _(
+                            'This host reported that its package manager is '
+                            . 'not installed. Install %s on the host before '
+                            . 'software can be managed.'
+                        ),
+                        implode(', ', array_unique($names))
+                    )
                 );
                 echo '</div>';
             }
