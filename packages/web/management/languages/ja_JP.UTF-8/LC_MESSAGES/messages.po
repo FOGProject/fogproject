@@ -508,6 +508,10 @@ msgstr ""
 msgid "A menu entry already exists with this name!"
 msgstr "この名前のメニュー項目は既に存在します！"
 
+#, php-format
+msgid "A menu entry named %s already exists and this profile does not own it. Rename or delete that entry, or change the slug."
+msgstr ""
+
 #, fuzzy
 msgid "A menu item appears more than once in the list."
 msgstr "%s には複数のホストが必要です"
@@ -1904,6 +1908,9 @@ msgstr "チェーン - LDAP_MATCHING_RULE_IN_CHAIN（AD のみ）"
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
+msgid "Change the name and params on the profile."
+msgstr ""
+
 msgid "Change what the request asks for (optional)"
 msgstr "リクエストの要求内容を変更（任意）"
 
@@ -2690,6 +2697,9 @@ msgstr "関連付けられたホストを削除"
 
 msgid "Delete selected"
 msgstr "選択項目を削除"
+
+msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
+msgstr ""
 
 msgid "Deleted"
 msgstr "削除済み"
@@ -5217,6 +5227,9 @@ msgstr "Kbps"
 msgid "Keep"
 msgstr "保持"
 
+msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to delete that entry."
+msgstr ""
+
 msgid "Kept"
 msgstr "保持中"
 
@@ -5805,6 +5818,14 @@ msgstr "既定に設定"
 
 msgid "Make primary"
 msgstr "プライマリに設定"
+
+#, fuzzy
+msgid "Manage iPXE menu entry"
+msgstr "新しい iPXE メニューエントリを作成"
+
+#, fuzzy, php-format
+msgid "Managed by registration profile %s"
+msgstr "ストレージノードの追加に失敗しました！"
 
 msgid "Management"
 msgstr "管理"
@@ -10100,6 +10121,10 @@ msgstr ""
 msgid "The primary mac associated is"
 msgstr "関連付けられたプライマリ MAC アドレス:"
 
+#, fuzzy
+msgid "The profile was saved. Its menu entry was not."
+msgstr "フィルターを保存しました。保存済みフィルターの全一覧を返します。"
+
 #, php-format
 msgid "The provider published no https %s"
 msgstr "プロバイダーが HTTPS の %s を公開していません"
@@ -13004,9 +13029,6 @@ msgstr "{node}"
 
 #~ msgid "Could not read snapin file"
 #~ msgstr "スナップインファイルを読み取れませんでした"
-
-#~ msgid "Create New iPXE Menu Entry"
-#~ msgstr "新しい iPXE メニューエントリを作成"
 
 #~ msgid "Create Rule?"
 #~ msgstr "ルールを作成しますか？"

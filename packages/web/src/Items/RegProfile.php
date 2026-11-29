@@ -15,8 +15,10 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Boot\Registration;
+use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Managers\RegProfileManager;
 use FOG\Router\Route;
+use FOG\Util\PxeMenuOrder;
 
 /**
  * A Quick Registration Profile (#2201).
@@ -37,6 +39,23 @@ class RegProfile extends FOGController
      * starting with a letter or a digit.
      */
     const SLUG_PATTERN = '/^[a-z0-9][a-z0-9-]{0,63}$/';
+    /**
+     * The pxeMenu regMenu value that shows an entry to hosts that are not
+     * registered. It is key 0 of PXEMenuOptionsManager::_regText(), the
+     * "Not Registered Hosts" text ($foglang['NotRegHost']).
+     */
+    const MENU_NOT_REGISTERED = 0;
+    /**
+     * The pxeMenu regMenu value that hides an entry from every menu. It is
+     * key 7 of PXEMenuOptionsManager::_regText(), the "Do not list on menu"
+     * text ($foglang['DoNotList']).
+     */
+    const MENU_HIDDEN = 7;
+    /**
+     * The name of the built-in Quick Registration menu entry. A profile's
+     * entry is placed directly after it.
+     */
+    const QUICKREG_MENU_NAME = 'fog.reg';
     /**
      * The profiles table.
      *
@@ -59,6 +78,8 @@ class RegProfile extends FOGController
         'productKey' => 'rpProductKey',
         'deploy' => 'rpDeploy',
         'enabled' => 'rpEnabled',
+        'manageMenu' => 'rpManageMenu',
+        'menuID' => 'rpMenuID',
         'createdTime' => 'rpCreatedTime',
         'createdBy' => 'rpCreatedBy'
     ];
@@ -116,6 +137,17 @@ class RegProfile extends FOGController
         return $this->addRemItem('groups', (array) $removeArray, 'diff');
     }
     /**
+     * The refusal for a next number that is not a whole number from 0 up.
+     *
+     * One text for the model and the page, so the two cannot drift apart.
+     *
+     * @return string
+     */
+    public static function nextNumberMessage()
+    {
+        return _('The next number must be a whole number, zero or more.');
+    }
+    /**
      * How many of these ids name a row of the table.
      *
      * A direct count, not Route::getCount(): the question is whether the
@@ -149,11 +181,13 @@ class RegProfile extends FOGController
      * Here and not only on the page, because the REST API sets fields
      * directly and never sees the page's checks.
      *
+     * @param int $ownedMenuID the menu entry this profile owns, 0 for none
+     *
      * @throws \InvalidArgumentException on the first thing wrong
      *
      * @return void
      */
-    private function _assertUsable()
+    private function _assertUsable($ownedMenuID)
     {
         $slug = (string) $this->get('slug');
         if (!preg_match(self::SLUG_PATTERN, $slug)) {
@@ -191,7 +225,7 @@ class RegProfile extends FOGController
             )
         ) {
             throw new \InvalidArgumentException(
-                _('The next number must be a whole number, zero or more.')
+                self::nextNumberMessage()
             );
         }
         $imageID = $this->get('imageID');
@@ -208,6 +242,25 @@ class RegProfile extends FOGController
                     _('The image does not exist.')
                 );
             }
+        }
+        // A name another entry holds is refused, not adopted or overwritten.
+        // Here, before the save, so a refusal leaves the profile as it was.
+        if ($this->_managesMenu()
+            && (new PXEMenuOptionsManager())->exists(
+                $this->_menuName(),
+                $ownedMenuID
+            )
+        ) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _(
+                        'A menu entry named %s already exists and this '
+                        . 'profile does not own it. Rename or delete that '
+                        . 'entry, or change the slug.'
+                    ),
+                    $this->_menuName()
+                )
+            );
         }
         if ($this->isDirty('groups')) {
             $groups = array_values(
@@ -245,7 +298,7 @@ class RegProfile extends FOGController
         $shownInt = filter_var($shown, FILTER_VALIDATE_INT, $options);
         if (false === $newInt || false === $shownInt) {
             throw new \InvalidArgumentException(
-                _('The next number must be a whole number, zero or more.')
+                self::nextNumberMessage()
             );
         }
         $res = self::$DB->query(
@@ -279,22 +332,220 @@ class RegProfile extends FOGController
         return $this;
     }
     /**
-     * Stores the profile and writes its group links.
+     * Whether this profile keeps its own iPXE menu entry.
+     *
+     * A profile that never set the flag takes the column default, 1.
+     *
+     * @return bool
+     */
+    private function _managesMenu()
+    {
+        $flag = $this->get('manageMenu');
+        return null === $flag || '' === $flag ? true : (bool) (int) $flag;
+    }
+    /**
+     * The name of this profile's menu entry.
+     *
+     * @return string
+     */
+    private function _menuName()
+    {
+        return 'fog.reg.' . $this->get('slug');
+    }
+    /**
+     * What the database holds for this profile before this save.
+     *
+     * The stored row, not the object: the object can carry a value a REST
+     * call set, and only the stored menuID says which entry the profile owns.
+     *
+     * @return array|null [name, enabled, menuID], null for a profile not
+     *                    stored
+     */
+    private function _storedState()
+    {
+        $id = (int) $this->get('id');
+        if ($id < 1) {
+            return null;
+        }
+        $rows = self::$DB->query(
+            'SELECT `rpName`,`rpEnabled`,`rpMenuID` FROM `regProfiles` '
+            . 'WHERE `rpID`=:id',
+            [],
+            [':id' => $id]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!isset($rows[0])) {
+            return null;
+        }
+        return [
+            'name' => (string) $rows[0]['rpName'],
+            'enabled' => (int) $rows[0]['rpEnabled'],
+            'menuID' => (int) ($rows[0]['rpMenuID'] ?? 0)
+        ];
+    }
+    /**
+     * Writes the owned menu entry id, or clears it.
+     *
+     * The only writer of rpMenuID: save() leaves the column out of its
+     * write, so a REST call cannot point a profile at an entry it did not
+     * make.
+     *
+     * @param int|null $menuID the entry id, null for none
+     *
+     * @return void
+     */
+    private function _storeMenuID($menuID)
+    {
+        self::$DB->query(
+            'UPDATE `regProfiles` SET `rpMenuID`=:menu WHERE `rpID`=:id',
+            [],
+            [':menu' => $menuID, ':id' => (int) $this->get('id')]
+        );
+        $this->data['menuID'] = $menuID;
+    }
+    /**
+     * Loads a menu entry by id.
+     *
+     * @param int $menuID the entry id
+     *
+     * @return PXEMenuOptions|null null when no such entry exists
+     */
+    private static function _menuRow($menuID)
+    {
+        if ($menuID < 1) {
+            return null;
+        }
+        $row = new PXEMenuOptions($menuID);
+        return $row->isValid() ? $row : null;
+    }
+    /**
+     * The display order for a new entry: directly after Quick Registration.
+     *
+     * One more than the built-in entry's order. Ties are allowed, because the
+     * menu sorts by order and then by id (#2200). Null when that entry has no
+     * order, which puts the new entry after every numbered one.
+     *
+     * @return int|null
+     */
+    private static function _orderAfterQuickReg()
+    {
+        $rows = self::$DB->query(
+            'SELECT `pxeOrder` FROM `pxeMenu` WHERE `pxeName`=:name',
+            [],
+            [':name' => self::QUICKREG_MENU_NAME]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $order = $rows[0]['pxeOrder'] ?? null;
+        if (null === $order || '' === $order) {
+            return null;
+        }
+        return min(PxeMenuOrder::MAX, (int) $order + 1);
+    }
+    /**
+     * The regMenu value for the profile's enabled state.
+     *
+     * @param int $enabled 1 when the profile is enabled
+     *
+     * @return int
+     */
+    private static function _menuVisibility($enabled)
+    {
+        return $enabled ? self::MENU_NOT_REGISTERED : self::MENU_HIDDEN;
+    }
+    /**
+     * Brings the owned menu entry in line with the saved profile.
+     *
+     * Runs after a successful save. The entry is the one whose id the
+     * database holds in rpMenuID and no other: never one found by name.
+     *
+     *  - The box is off: the owned entry is deleted and rpMenuID cleared.
+     *  - There is no entry: one is created after Quick Registration.
+     *  - There is an entry: its name and params are updated. Its description
+     *    is updated only when the profile's name changed in this save.
+     *    Its visibility changes only when `enabled` changed in this save, so
+     *    a visibility an administrator set by hand survives. Its order, and
+     *    everything else about it, is never written after the create.
+     *
+     * @param array|null $stored the state before the save, null for a new one
+     *
+     * @throws \Exception when the entry cannot be written
+     *
+     * @return void
+     */
+    private function _syncMenu($stored)
+    {
+        $menuID = (int) ($stored['menuID'] ?? 0);
+        $row = self::_menuRow($menuID);
+        if (!$this->_managesMenu()) {
+            if ($row) {
+                $row->destroy();
+            }
+            if ($menuID) {
+                $this->_storeMenuID(null);
+            }
+            return;
+        }
+        $enabled = (int) (bool) $this->get('enabled');
+        $failure = _('The profile was saved. Its menu entry was not.');
+        $name = $this->_menuName();
+        $description = 'Register: ' . $this->get('name');
+        $params = 'mode=autoreg regprofile=' . $this->get('slug');
+        if ($row) {
+            // The name and params follow the profile on every save. The
+            // description follows it only when the profile's name changes,
+            // so a description edited by hand on the menu page survives.
+            $set = ['name' => $name, 'params' => $params];
+            if ((string) $stored['name'] !== (string) $this->get('name')) {
+                $set['description'] = $description;
+            }
+            if ((int) $stored['enabled'] !== $enabled) {
+                $set['regMenu'] = self::_menuVisibility($enabled);
+            }
+            // The manager writes the fields named here and no others, so the
+            // order, the default and the hotkey keep what the entry holds.
+            if (!(new PXEMenuOptionsManager())->update(
+                ['id' => $menuID],
+                '',
+                $set
+            )) {
+                throw new \Exception($failure);
+            }
+            return;
+        }
+        $item = (new PXEMenuOptions())
+            ->set('name', $name)
+            ->set('description', $description)
+            ->set('params', $params)
+            ->set('regMenu', self::_menuVisibility($enabled))
+            ->set('order', self::_orderAfterQuickReg());
+        if (!$item->save()) {
+            throw new \Exception($failure);
+        }
+        $this->_storeMenuID((int) $item->get('id'));
+    }
+    /**
+     * Stores the profile, writes its group links and syncs its menu entry.
      *
      * @throws \InvalidArgumentException when the profile is not usable
+     * @throws \Exception                when the menu entry cannot be written
      *
      * @return object|bool false when the row itself did not save
      */
     public function save()
     {
-        $this->_assertUsable();
+        $stored = $this->_storedState();
+        $this->_assertUsable((int) ($stored['menuID'] ?? 0));
         // The main write never carries rpNextNumber for a stored profile.
         // Registrations claim numbers with their own atomic UPDATE, and
         // FOGController::save() writes every field it holds, so a save made
         // from a stale copy (any tab of the edit page) would set the counter
         // back and let two machines get one name. changeNextNumber() is the
         // only way to move it. A new profile has no claims yet and writes it.
+        //
+        // rpMenuID is never in the main write, new profile or not: the
+        // server alone says which menu entry a profile owns (_syncMenu()),
+        // so a REST call cannot point a profile at an entry it did not make
+        // and have the profile's delete remove it.
         $fields = $this->databaseFields;
+        unset($this->databaseFields['menuID']);
         if ($this->get('id')) {
             unset($this->databaseFields['nextNumber']);
         }
@@ -307,8 +558,30 @@ class RegProfile extends FOGController
         if (!$saved) {
             return false;
         }
-        return $this
+        $result = $this
             ->assocSetter('RegProfileGroup', 'group', true)
             ->load();
+        $this->_syncMenu($stored);
+        return $result;
+    }
+    /**
+     * Removes the profile and the menu entry it owns.
+     *
+     * Only the entry whose id the stored profile holds. An entry made by
+     * hand, even with the same name or params, is left alone.
+     *
+     * @param string $key the key to match on
+     *
+     * @return object|bool
+     */
+    public function destroy($key = 'id')
+    {
+        $stored = $this->_storedState();
+        $result = parent::destroy($key);
+        $row = $result ? self::_menuRow((int) ($stored['menuID'] ?? 0)) : null;
+        if ($row) {
+            $row->destroy();
+        }
+        return $result;
     }
 }

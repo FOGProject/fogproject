@@ -520,6 +520,10 @@ msgstr ""
 msgid "A menu entry already exists with this name!"
 msgstr "Une entrée de menu existe déjà sous ce nom !"
 
+#, php-format
+msgid "A menu entry named %s already exists and this profile does not own it. Rename or delete that entry, or change the slug."
+msgstr ""
+
 #, fuzzy
 msgid "A menu item appears more than once in the list."
 msgstr "%s nécessite plus d'un hôte"
@@ -1910,6 +1914,9 @@ msgstr "Chaîne – LDAP_MATCHING_RULE_IN_CHAIN (AD uniquement)"
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr "Modifiez les paramètres de tous les hôtes de ce groupe en une seule étape. Cette action s'applique aux hôtes actuellement membres. Un hôte ajouté ultérieurement au groupe ne bénéficiera pas de ces modifications."
 
+msgid "Change the name and params on the profile."
+msgstr ""
+
 msgid "Change what the request asks for (optional)"
 msgstr "Modifier le contenu de la requête (facultatif)"
 
@@ -2694,6 +2701,9 @@ msgstr "Supprimer les hôtes associés"
 
 msgid "Delete selected"
 msgstr "Supprimer la sélection"
+
+msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
+msgstr ""
 
 msgid "Deleted"
 msgstr "supprimé"
@@ -5209,6 +5219,9 @@ msgstr "Kbps"
 msgid "Keep"
 msgstr "Garder"
 
+msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to delete that entry."
+msgstr ""
+
 msgid "Kept"
 msgstr "Gardé"
 
@@ -5796,6 +5809,14 @@ msgstr "Définir par défaut"
 
 msgid "Make primary"
 msgstr "Définir comme principal"
+
+#, fuzzy
+msgid "Manage iPXE menu entry"
+msgstr "Nouvelle entrée du menu iPXE"
+
+#, fuzzy, php-format
+msgid "Managed by registration profile %s"
+msgstr "L'ajout du nœud de stockage a échoué !"
 
 msgid "Management"
 msgstr "Gestion"
@@ -10065,6 +10086,10 @@ msgstr "L'opération précédente a peut-être modifié cet ordinateur ou son co
 
 msgid "The primary mac associated is"
 msgstr "L'adresse MAC principale associée est"
+
+#, fuzzy
+msgid "The profile was saved. Its menu entry was not."
+msgstr "Le filtre a été enregistré ; la liste complète est renvoyée."
 
 #, php-format
 msgid "The provider published no https %s"

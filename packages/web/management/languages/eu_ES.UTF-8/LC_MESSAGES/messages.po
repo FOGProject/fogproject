@@ -543,6 +543,10 @@ msgstr ""
 msgid "A menu entry already exists with this name!"
 msgstr "Dieser Benutzername ist bereits vorhanden!"
 
+#, php-format
+msgid "A menu entry named %s already exists and this profile does not own it. Rename or delete that entry, or change the slug."
+msgstr ""
+
 msgid "A menu item appears more than once in the list."
 msgstr ""
 
@@ -2158,6 +2162,9 @@ msgstr ""
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
+msgid "Change the name and params on the profile."
+msgstr ""
+
 msgid "Change what the request asks for (optional)"
 msgstr ""
 
@@ -3065,6 +3072,9 @@ msgstr "Ausgewählte löschen"
 #, fuzzy
 msgid "Delete selected"
 msgstr "Ausgewählte löschen"
+
+msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
+msgstr ""
 
 msgid "Deleted"
 msgstr "Gelöscht"
@@ -5993,6 +6003,9 @@ msgstr ""
 msgid "Keep"
 msgstr ""
 
+msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to delete that entry."
+msgstr ""
+
 msgid "Kept"
 msgstr ""
 
@@ -6682,6 +6695,14 @@ msgstr "Standarddrucker aktualisieren"
 #, fuzzy
 msgid "Make primary"
 msgstr "Primäre MAC"
+
+#, fuzzy
+msgid "Manage iPXE menu entry"
+msgstr "iPXE neuen Menü-Eintrag"
+
+#, fuzzy, php-format
+msgid "Managed by registration profile %s"
+msgstr "Hinzufügen eines Speicherknotens fehlgeschlagen!"
 
 msgid "Management"
 msgstr "Verwaltung"
@@ -11593,6 +11614,9 @@ msgstr ""
 
 msgid "The primary mac associated is"
 msgstr "Die zugeordnete Primär-MAC lautet"
+
+msgid "The profile was saved. Its menu entry was not."
+msgstr ""
 
 #, php-format
 msgid "The provider published no https %s"

@@ -9868,6 +9868,28 @@ class Route extends FOGBase
                     'softwarestatus' => $findWhere
                 ];
                 break;
+            case 'regprofile':
+                // The menu entry a profile owns goes with it (#2201). Here
+                // and not only in RegProfile::destroy(), which is the UI
+                // path: the REST delete funnels to deletemass() without
+                // building the object. Only the ids the profiles hold in
+                // rpMenuID, and never an empty list, which would match
+                // every entry.
+                $menuIDs = array_values(
+                    array_filter(
+                        (array)Route::getIds(
+                            'regprofile',
+                            ['id' => $itemIDs],
+                            'menuID'
+                        )
+                    )
+                );
+                $removeItems = (
+                    count($menuIDs) ?
+                    ['pxemenuoptions' => ['id' => $menuIDs]] :
+                    []
+                );
+                break;
             case 'snapin':
                 $findWhere = ['snapinID' => $itemIDs];
                 $snapinjobIDs = Route::getIds(

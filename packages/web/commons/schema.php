@@ -12759,3 +12759,21 @@ $this->schema[] = [
     . "ADD COLUMN `msFamily` tinyint(4) NOT NULL DEFAULT 0 "
     . "AFTER `msTransferStart`",
 ];
+// 479
+$this->schema[] = [
+    // A registration profile manages its own iPXE menu entry (#2201).
+    // rpManageMenu is the "Manage iPXE menu entry" checkbox. Every existing
+    // profile takes the default, 1, and has no entry yet: this step creates
+    // no menu rows. The entry is created on the profile's next save.
+    //
+    // rpMenuID is the pxeMenu row this profile owns, or NULL. Only the server
+    // writes it, so a profile can never claim a hand-made entry. It has the
+    // type of pxeMenu.pxeID, mediumint(9), because a foreign key needs both
+    // sides to match. The foreign key is declared in
+    // commons/schema-constraints.php (group 15): a deleted entry leaves the
+    // profile, and the next save of the profile makes a new entry.
+    "ALTER TABLE `regProfiles` "
+    . "ADD `rpManageMenu` tinyint(1) NOT NULL DEFAULT 1, "
+    . "ADD `rpMenuID` mediumint(9) DEFAULT NULL, "
+    . "ADD KEY `rpMenuID` (`rpMenuID`)",
+];

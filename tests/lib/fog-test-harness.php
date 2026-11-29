@@ -281,9 +281,16 @@ class FogFakeDb
         return $flat ?: $this->_result;
     }
 
+    /**
+     * What insertId() answers. 1 unless a test models a table's own ids.
+     *
+     * @var int
+     */
+    public $nextInsertId = 1;
+
     public function insertId()
     {
-        return 1;
+        return $this->nextInsertId;
     }
 
     /**
