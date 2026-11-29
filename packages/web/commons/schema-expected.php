@@ -944,7 +944,7 @@ return [
             ],
         ],
         'pxeMenu' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `pxeMenu` ( `pxeID` mediumint(9) NOT NULL AUTO_INCREMENT, `pxeName` varchar(100) NOT NULL, `pxeDesc` longtext NOT NULL DEFAULT \'\', `pxeParams` longtext NOT NULL DEFAULT \'\', `pxeRegOnly` int(11) NOT NULL DEFAULT 0, `pxeArgs` varchar(250) DEFAULT NULL, `pxeDefault` int(11) NOT NULL DEFAULT 0, `pxeHotKeyEnable` tinyint(1) NOT NULL DEFAULT 0, `pxeKeySequence` varchar(255) NOT NULL DEFAULT \'\', PRIMARY KEY (`pxeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `pxeMenu` ( `pxeID` mediumint(9) NOT NULL AUTO_INCREMENT, `pxeName` varchar(100) NOT NULL, `pxeDesc` longtext NOT NULL DEFAULT \'\', `pxeParams` longtext NOT NULL DEFAULT \'\', `pxeRegOnly` int(11) NOT NULL DEFAULT 0, `pxeArgs` varchar(250) DEFAULT NULL, `pxeDefault` int(11) NOT NULL DEFAULT 0, `pxeHotKeyEnable` tinyint(1) NOT NULL DEFAULT 0, `pxeKeySequence` varchar(255) NOT NULL DEFAULT \'\', `pxeOrder` int(11) DEFAULT NULL, PRIMARY KEY (`pxeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'pxeID' => 'mediumint(9) NOT NULL',
                 'pxeName' => 'varchar(100) NOT NULL',
@@ -955,6 +955,32 @@ return [
                 'pxeDefault' => 'int(11) NOT NULL DEFAULT 0',
                 'pxeHotKeyEnable' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'pxeKeySequence' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'pxeOrder' => 'int(11) DEFAULT NULL',
+            ],
+        ],
+        'regProfileGroups' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `regProfileGroups` ( `rpgID` int(10) unsigned NOT NULL AUTO_INCREMENT, `rpgProfileID` int(10) unsigned NOT NULL, `rpgGroupID` int(11) NOT NULL, PRIMARY KEY (`rpgID`), UNIQUE KEY `rpgProfileGroup` (`rpgProfileID`,`rpgGroupID`), KEY `rpgGroupID` (`rpgGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'rpgID' => 'int(10) unsigned NOT NULL',
+                'rpgProfileID' => 'int(10) unsigned NOT NULL',
+                'rpgGroupID' => 'int(11) NOT NULL',
+            ],
+        ],
+        'regProfiles' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `regProfiles` ( `rpID` int(10) unsigned NOT NULL AUTO_INCREMENT, `rpName` varchar(250) NOT NULL, `rpSlug` varchar(64) NOT NULL, `rpDesc` longtext NOT NULL DEFAULT \'\', `rpMask` varchar(250) NOT NULL, `rpNextNumber` int(10) unsigned NOT NULL DEFAULT 0, `rpImageID` int(11) DEFAULT NULL, `rpProductKey` tinyint(1) NOT NULL DEFAULT 0, `rpDeploy` tinyint(1) NOT NULL DEFAULT 0, `rpEnabled` tinyint(1) NOT NULL DEFAULT 1, `rpCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `rpCreatedBy` varchar(50) NOT NULL DEFAULT \'\', PRIMARY KEY (`rpID`), UNIQUE KEY `rpSlug` (`rpSlug`), KEY `rpImageID` (`rpImageID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'rpID' => 'int(10) unsigned NOT NULL',
+                'rpName' => 'varchar(250) NOT NULL',
+                'rpSlug' => 'varchar(64) NOT NULL',
+                'rpDesc' => 'longtext NOT NULL DEFAULT \'\'',
+                'rpMask' => 'varchar(250) NOT NULL',
+                'rpNextNumber' => 'int(10) unsigned NOT NULL DEFAULT 0',
+                'rpImageID' => 'int(11) DEFAULT NULL',
+                'rpProductKey' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'rpDeploy' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'rpEnabled' => 'tinyint(1) NOT NULL DEFAULT 1',
+                'rpCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
+                'rpCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
             ],
         ],
         'rolePermissions' => [

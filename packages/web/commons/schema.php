@@ -12682,6 +12682,59 @@ $this->schema[] = [
 ];
 // 476
 $this->schema[] = [
+    // The display order of a boot menu item (#2200). NULL means no order:
+    // the item shows after every numbered one, by id. Every existing item
+    // takes its own id, so the menu an upgrade shows is the menu it showed
+    // before. A later row inserted with no order (a built-in item, an API
+    // create) is NULL and so lands last.
+    "ALTER TABLE `pxeMenu` ADD `pxeOrder` INT NULL DEFAULT NULL",
+    "UPDATE `pxeMenu` SET `pxeOrder` = `pxeID`",
+];
+// 477
+$this->schema[] = [
+    // Quick Registration Profiles (#2201). A profile is a named set of the
+    // FOG_QUICKREG_* values: the hostname mask, the image, the groups, the
+    // product key flag and the deploy flag. The boot option `regprofile=<slug>`
+    // picks one, so one server can register different machines differently.
+    // The global FOG_QUICKREG_* settings stay the default for a registration
+    // that names no profile.
+    //
+    // rpNextNumber is the profile's own counter, claimed atomically with
+    // LAST_INSERT_ID(rpNextNumber + 1), as the global counter is. It is
+    // an INT, so the claim needs no regular expression guard.
+    //
+    // rpImageID is NULL when the profile sets no image. The foreign keys are
+    // declared in commons/schema-constraints.php (group 15), as for every
+    // other table.
+    "CREATE TABLE IF NOT EXISTS `regProfiles` ( "
+    . "`rpID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`rpName` varchar(250) NOT NULL, "
+    . "`rpSlug` varchar(64) NOT NULL, "
+    . "`rpDesc` longtext NOT NULL DEFAULT '', "
+    . "`rpMask` varchar(250) NOT NULL, "
+    . "`rpNextNumber` int(10) unsigned NOT NULL DEFAULT 0, "
+    . "`rpImageID` int(11) DEFAULT NULL, "
+    . "`rpProductKey` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`rpDeploy` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`rpEnabled` tinyint(1) NOT NULL DEFAULT 1, "
+    . "`rpCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), "
+    . "`rpCreatedBy` varchar(50) NOT NULL DEFAULT '', "
+    . "PRIMARY KEY (`rpID`), "
+    . "UNIQUE KEY `rpSlug` (`rpSlug`), "
+    . "KEY `rpImageID` (`rpImageID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The groups a host registered through a profile joins.
+    "CREATE TABLE IF NOT EXISTS `regProfileGroups` ( "
+    . "`rpgID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`rpgProfileID` int(10) unsigned NOT NULL, "
+    . "`rpgGroupID` int(11) NOT NULL, "
+    . "PRIMARY KEY (`rpgID`), "
+    . "UNIQUE KEY `rpgProfileGroup` (`rpgProfileID`,`rpgGroupID`), "
+    . "KEY `rpgGroupID` (`rpgGroupID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
+// 478
+$this->schema[] = [
     // More addresses for one storage node (#2152). ngmHostname stays the
     // node's primary address; these rows add, for example, the IPv6 address
     // of an IPv4 node, so a session can be sent in either family. naAddress

@@ -214,6 +214,13 @@ class Authorization extends FOGBase
             'installarchive' => 'plugin.install',
             'installarchivecommit' => 'plugin.install'
         ],
+        // The boot menu order page exists only to change the order, so its
+        // view takes the permission its save does. Without this the GET
+        // would resolve to ipxe.view (the sub is no verb prefix, and a GET
+        // falls through to view) and a view-only role would see the page.
+        'ipxe' => [
+            'order' => 'ipxe.edit'
+        ],
         'image' => [
             'sessioncreate' => 'image.task',
             'sessioncancel' => 'image.task',
@@ -445,6 +452,8 @@ class Authorization extends FOGBase
         'printer' => 'printer',
         'printerassociation' => 'printer',
         'pxemenuoptions' => 'ipxe',
+        'regprofile' => 'regprofile',
+        'regprofilegroup' => 'regprofile',
         'role' => 'role',
         'rolepermission' => 'role',
         'roleuserassociation' => 'role',
@@ -612,6 +621,11 @@ class Authorization extends FOGBase
             'image' => ['view', 'create', 'edit', 'delete', 'task'],
             'snapin' => ['view', 'create', 'edit', 'delete'],
             'software' => ['view', 'create', 'edit', 'delete'],
+            // Quick Registration Profiles (#2201). A profile decides how a
+            // machine that boots with `regprofile=<slug>` is named, imaged
+            // and grouped. No schema step seeds it, as for `software`: only a
+            // holder of '*' has it until an administrator grants it.
+            'regprofile' => ['view', 'create', 'edit', 'delete'],
             'printer' => ['view', 'create', 'edit', 'delete'],
             'module' => ['view', 'create', 'edit', 'delete'],
             // `export` is the password-hash column of the user export

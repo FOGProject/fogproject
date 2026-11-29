@@ -502,6 +502,10 @@ msgid "A group already exists with this name!"
 msgstr "Uma imagem já existe com este nome!"
 
 #, fuzzy
+msgid "A group in the list does not exist."
+msgstr "O método não existe"
+
+#, fuzzy
 msgid "A group must be selected."
 msgstr "Grupo de armazenamento excluído"
 
@@ -537,6 +541,13 @@ msgstr "Uma imagem já existe com este nome!"
 #, fuzzy
 msgid "A menu entry already exists with this name!"
 msgstr "Uma imagem já existe com este nome!"
+
+msgid "A menu item appears more than once in the list."
+msgstr ""
+
+#, fuzzy
+msgid "A menu item in the list does not exist."
+msgstr "O método não existe"
 
 msgid "A migration step failed. The plugin is left activated and not marked installed."
 msgstr ""
@@ -581,6 +592,10 @@ msgstr "Uma imagem já existe com este nome!"
 
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr ""
+
+#, fuzzy
+msgid "A profile already uses this slug."
+msgstr "Uma imagem já existe com este nome!"
 
 #, fuzzy
 msgid "A provider already exists with this name!"
@@ -1014,6 +1029,10 @@ msgstr "Adicionar snap-in falhou!"
 #, fuzzy
 msgid "Add pushbullet account failed!"
 msgstr "Conta ligação Pushbullet"
+
+#, fuzzy
+msgid "Add registration profile failed!"
+msgstr "Adicionar snap-in falhou!"
 
 #, fuzzy
 msgid "Add role failed!"
@@ -1718,6 +1737,18 @@ msgid "Boot Files"
 msgstr "Opções de inicialização:"
 
 #, fuzzy
+msgid "Boot Menu Order"
+msgstr "Grupo"
+
+#, fuzzy
+msgid "Boot Menu Order Fail"
+msgstr "Grupo Criar falhou"
+
+#, fuzzy
+msgid "Boot Menu Order Success"
+msgstr "usuário criado"
+
+#, fuzzy
 msgid "Boot Options"
 msgstr "Opções de inicialização:"
 
@@ -1726,6 +1757,13 @@ msgstr ""
 
 msgid "Boot files from"
 msgstr ""
+
+msgid "Boot menu order saved!"
+msgstr ""
+
+#, fuzzy
+msgid "Boot options"
+msgstr "Opções de inicialização:"
 
 #, fuzzy
 msgid "Broadcast Address"
@@ -2285,6 +2323,10 @@ msgid "Code"
 msgstr ""
 
 #, fuzzy
+msgid "Collect BIOS Product Key"
+msgstr "Hospedar de Chave de Produto"
+
+#, fuzzy
 msgid "Column type lookup failed"
 msgstr "atualização do utilizador falhou"
 
@@ -2656,6 +2698,10 @@ msgstr "Criar novo Impressora"
 
 #, fuzzy
 msgid "Create New Provider Group"
+msgstr "Criar novo %s"
+
+#, fuzzy
+msgid "Create New Registration Profile"
 msgstr "Criar novo %s"
 
 msgid "Create New Role"
@@ -3038,6 +3084,10 @@ msgstr "Falha no download"
 msgid "Deploy Method"
 msgstr "Método Deploy"
 
+#, fuzzy
+msgid "Deploy after registration"
+msgstr "Registro de acolhimento"
+
 msgid "Depth"
 msgstr ""
 
@@ -3174,6 +3224,14 @@ msgstr "Nome de usuário"
 #, fuzzy
 msgid "Display Name Enabled"
 msgstr "Nome de usuário"
+
+#, fuzzy
+msgid "Display Order"
+msgstr "Exibição"
+
+#, php-format
+msgid "Display Order must be a whole number from 0 to %d, or blank."
+msgstr ""
 
 #, fuzzy
 msgid "Display With"
@@ -3323,6 +3381,9 @@ msgstr "Falha no download"
 msgid "Downloaded file is not a bootable kernel image"
 msgstr ""
 
+msgid "Drag a row, or use the arrows, then save. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
+msgstr ""
+
 msgid "Drag to reorder"
 msgstr ""
 
@@ -3341,6 +3402,9 @@ msgstr ""
 
 msgid "Duration"
 msgstr "Duração"
+
+msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
+msgstr ""
 
 msgid "Each address must be a valid email address. Separate addresses with commas."
 msgstr ""
@@ -3581,6 +3645,10 @@ msgstr ""
 
 msgid "Every host in this group runs these schedules, including hosts added later. Nothing is written onto a host; a host keeps its own schedules as well."
 msgstr ""
+
+#, fuzzy
+msgid "Every menu item id must be a whole number."
+msgstr "Evento deve ser uma string"
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
 msgstr ""
@@ -4888,6 +4956,10 @@ msgstr "hostname"
 
 msgid "Hostname Changer"
 msgstr "hostname Changer"
+
+#, fuzzy
+msgid "Hostname Mask"
+msgstr "hostname"
 
 msgid "Hostname already used, please try again"
 msgstr ""
@@ -6273,6 +6345,10 @@ msgstr "instalar Plugins"
 msgid "List All Printers"
 msgstr "Listar todos os Impressoras"
 
+#, fuzzy
+msgid "List All Registration Profiles"
+msgstr "Registro de acolhimento"
+
 msgid "List All Roles"
 msgstr "Listar todos os Nome do módulos"
 
@@ -6459,6 +6535,12 @@ msgid "Logout"
 msgstr "Sair"
 
 msgid "Logs"
+msgstr ""
+
+msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
+msgstr ""
+
+msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
 msgstr ""
 
 msgid "Lowest first. When a host is in more than one group, this decides which group is applied first -- groups sharing a number fall back to name order. It only matters where two groups disagree, such as granting different default printers."
@@ -6873,6 +6955,9 @@ msgstr "Número de série da placa-mãe"
 msgid "Motherboard Version"
 msgstr "Placa-mãe Versão"
 
+msgid "Move"
+msgstr ""
+
 msgid "Move down"
 msgstr ""
 
@@ -7025,6 +7110,10 @@ msgstr "Evento deve ser uma string"
 
 msgid "News"
 msgstr ""
+
+#, fuzzy
+msgid "Next Number"
+msgstr "Não é um número"
 
 msgid "Next Run"
 msgstr ""
@@ -7231,6 +7320,9 @@ msgid "No master nodes available"
 msgstr "Nenhum de hash disponíveis"
 
 msgid "No matching computer account was found."
+msgstr ""
+
+msgid "No menu items were sent."
 msgstr ""
 
 msgid "No need to sync"
@@ -7806,6 +7898,9 @@ msgstr ""
 msgid "Order"
 msgstr ""
 
+msgid "Order Boot Menu"
+msgstr ""
+
 #, fuzzy
 msgid "Organization (O)"
 msgstr "Unidade organizacional"
@@ -8318,6 +8413,10 @@ msgstr "A porta não é válida ldap / ldaps portos"
 msgid "Port must be a whole number from 1 to 65535"
 msgstr ""
 
+#, fuzzy
+msgid "Position"
+msgstr "Descrição"
+
 msgid "Post-Logout Redirect URI"
 msgstr ""
 
@@ -8755,6 +8854,49 @@ msgstr "Registrado"
 
 msgid "Registered Hosts"
 msgstr "hosts registrados"
+
+#, fuzzy
+msgid "Registration Profile Create Fail"
+msgstr "atualização da impressora falhou!"
+
+#, fuzzy
+msgid "Registration Profile Create Success"
+msgstr "Impressora já existe"
+
+#, fuzzy
+msgid "Registration Profile Group Associations"
+msgstr "Associação imagem"
+
+#, fuzzy
+msgid "Registration Profile Management"
+msgstr "Sem gerenciamento de impressoras"
+
+#, fuzzy
+msgid "Registration Profile Update Fail"
+msgstr "Grupo Criar falhou"
+
+#, fuzzy
+msgid "Registration Profile Update Success"
+msgstr "Instalar / Atualizar sucesso!"
+
+#, fuzzy
+msgid "Registration Profiles"
+msgstr "Registro de acolhimento"
+
+#, php-format
+msgid "Registration profile \"%s\" does not exist or is disabled."
+msgstr ""
+
+msgid "Registration profile added!"
+msgstr ""
+
+#, fuzzy
+msgid "Registration profile update failed!"
+msgstr "atualização da impressora falhou!"
+
+#, fuzzy
+msgid "Registration profile updated!"
+msgstr "Todos os controles de acesso"
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -9258,6 +9400,10 @@ msgstr "Salvando dados para %s objeto"
 
 msgid "Saving over a name you already used replaces that filter rather than adding a second one, which is what a Save button is expected to do. A private save never touches a global of the same name and the other way round. global:true requires savedfilter.create and answers 403 without it; everything else needs only a session. Values are capped at 64KB and refused rather than truncated."
 msgstr ""
+
+#, fuzzy
+msgid "Saving the order failed!"
+msgstr "atualização da impressora falhou!"
 
 msgid "Schedule"
 msgstr "Cronograma"
@@ -9893,6 +10039,9 @@ msgstr "Contas Slack"
 #, fuzzy
 msgid "Slack User/Slack Channel"
 msgstr "Usuário Nome / Canal"
+
+msgid "Slug"
+msgstr ""
 
 #, fuzzy
 msgid "Smart Installer"
@@ -11156,6 +11305,9 @@ msgstr ""
 msgid "The host's complete installed-program list, sent on the same terms as inventory. Complete by contract: anything installed and absent from it is marked removed."
 msgstr ""
 
+msgid "The hostname mask needs at least one * for the host number."
+msgstr ""
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
@@ -11196,6 +11348,10 @@ msgstr ""
 #, fuzzy
 msgid "The image associated does not have a valid OS!"
 msgstr "O nó de armazenamento grupos de armazenamento associado não é válido"
+
+#, fuzzy
+msgid "The image does not exist."
+msgstr "O método não existe"
 
 msgid "The image id in a list. A single GET replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
@@ -11262,6 +11418,14 @@ msgstr ""
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, php-format
+msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
+msgstr ""
+
+#, fuzzy
+msgid "The next number must be a whole number, zero or more."
+msgstr "Evento deve ser uma string"
+
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr ""
 
@@ -11294,6 +11458,9 @@ msgid "The order this group's snapins run in. A host runs its own snapins first,
 msgstr ""
 
 msgid "The os key is missing or is not a string."
+msgstr ""
+
+msgid "The other fields were saved. The next number was not."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
@@ -11466,6 +11633,9 @@ msgstr "Não existem grupos neste servidor."
 msgid "The signing request could not be generated"
 msgstr "Não foi possível ler arquivo temporário"
 
+msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
+msgstr ""
+
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
 
@@ -11530,6 +11700,10 @@ msgstr ""
 
 #, fuzzy, php-format
 msgid "There are no %s on this server"
+msgstr "Não existem grupos neste servidor."
+
+#, fuzzy
+msgid "There are no boot menu items."
 msgstr "Não existem grupos neste servidor."
 
 #, fuzzy
@@ -14214,10 +14388,6 @@ msgstr ""
 #~ msgstr "Uma imagem já existe com este nome!"
 
 #, fuzzy
-#~ msgid "A rule already exists with this value!"
-#~ msgstr "Uma imagem já existe com este nome!"
-
-#, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "Uma imagem já existe com este nome!"
 
@@ -14294,10 +14464,6 @@ msgstr ""
 #~ msgstr "atualização da impressora falhou!"
 
 #, fuzzy
-#~ msgid "Accesscontrol updated!"
-#~ msgstr "Todos os controles de acesso"
-
-#, fuzzy
 #~ msgid "Active Multi-cast Tasks"
 #~ msgstr "Tarefas Multicast ativos"
 
@@ -14367,10 +14533,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Could not read snapin file"
 #~ msgstr "Não foi possível ler o arquivo tmp."
-
-#, fuzzy
-#~ msgid "Create New Accesscontrol"
-#~ msgstr "Criar novo %s"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -15095,14 +15257,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "User Role"
 #~ msgstr "Limpeza de usuário"
-
-#, fuzzy
-#~ msgid "User Role Update Fail"
-#~ msgstr "Grupo Criar falhou"
-
-#, fuzzy
-#~ msgid "User Role Update Success"
-#~ msgstr "Instalar / Atualizar sucesso!"
 
 #, fuzzy
 #~ msgid "User Site"

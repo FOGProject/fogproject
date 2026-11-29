@@ -321,6 +321,16 @@ foreach ((array)($scenario['extraItems'] ?? []) as $itemName => $regMenu) {
         'params' => '', 'hotkey' => '0', 'keysequence' => '',
     ];
 }
+// 'menuOrder' gives an item its Display Order (#2200) as [name => order];
+// null is an item with no order. An item it does not name has none either,
+// the way a row the fixtures above build does.
+foreach ((array)($scenario['menuOrder'] ?? []) as $itemName => $order) {
+    foreach (Route::$rows['pxemenuoptions'] as $menuRow) {
+        if ($menuRow->name === $itemName) {
+            $menuRow->order = $order;
+        }
+    }
+}
 foreach ((array)($scenario['regMenu'] ?? []) as $itemName => $regMenu) {
     foreach (Route::$rows['pxemenuoptions'] as $menuRow) {
         if ($menuRow->name === $itemName) {

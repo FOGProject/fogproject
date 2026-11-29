@@ -127,7 +127,9 @@ has "$out" $'\nlog-dhcp\n' "log-dhcp"
 hasnt "$out" "enable-tftp" "dnsmasq's own TFTP stays off"
 has "$out" $'\ndhcp-leasefile='"$WORK/lease"$'/dnsmasq.leases\n' "own lease file"
 has "$out" $'\npid-file=/run/fog-dnsmasq.pid\n' "own PID file, not the distro's /run/dnsmasq.pid"
-hasnt "$out" "conf-dir" "no conf-dir"
+has "$out" $'\nconf-dir='"$WORK/fog/dnsmasq.d"$'/,*.conf\n' "the conf-dir is FOG's own include directory"
+[[ $(grep -c '^conf-dir=' <<<"$out") -eq 1 ]] && ok "it is the only conf-dir line" || bad "it is the only conf-dir line"
+hasnt "$out" "/etc/dnsmasq.d" "the distro's conf-dir is never read"
 hasnt "$out" "proxy" "full mode has no proxy keyword"
 has "$out" $'\ndhcp-range=192.168.56.101,192.168.56.200,255.255.255.0,6h\n' "address range, mask and lease time"
 has "$out" $'\ndhcp-option=option:router,192.168.56.254\n' "router option when valid"
@@ -208,6 +210,9 @@ unit=$(cat "$dnsmasqunit"; echo x)
 bin=$(command -v dnsmasq || echo /usr/sbin/dnsmasq)
 has "$unit" $'\nExecStart='"$bin -k --conf-file=$dnsmasqconfig"$'\n' "ExecStart runs in the foreground on FOG's own config"
 has "$unit" $'\nExecStartPre='"$bin --test --conf-file=$dnsmasqconfig"$'\n' "ExecStartPre validates the same config"
+mkdirbin=$(command -v mkdir || echo /bin/mkdir)
+has "$unit" $'\nExecStartPre='"$mkdirbin -p $(dirname "$dnsmasqconfig")/dnsmasq.d"$'\n' "the unit creates the include directory"
+has "${unit%%--test*}" "ExecStartPre=$mkdirbin -p " "...before the --test line"
 has "$unit" $'\nAfter=network-online.target\n' "starts after the network is online"
 has "$unit" $'\nWantedBy=multi-user.target\n' "enabled into multi-user.target"
 has "$(cat "$SYSLOG")" "daemon-reload" "systemd is told about the new unit"
@@ -219,6 +224,8 @@ init=$(cat "$dnsmasqinit")
 has "$init" "#!/sbin/openrc-run" "OpenRC: an openrc-run script"
 has "$init" "command=$bin" "OpenRC: the dnsmasq binary"
 has "$init" "command_args=\"-k --conf-file=$dnsmasqconfig\"" "OpenRC: foreground, on FOG's own config"
+has "$init" "$mkdirbin -p $(dirname "$dnsmasqconfig")/dnsmasq.d" "OpenRC: start_pre creates the include directory"
+has "${init%%--test*}" "$mkdirbin -p " "OpenRC: ...before the --test line"
 has "$init" "command_background=true" "OpenRC: backgrounded by OpenRC"
 has "$init" "pidfile=/run/fog-dnsmasq.pid" "OpenRC: the same PID file as the config"
 [[ -x $dnsmasqinit ]] && ok "OpenRC: the script is executable" || bad "OpenRC script is not executable"
@@ -576,7 +583,7 @@ DHCP_dnsmasq_dns=""
 configureDnsmasqDHCP >/dev/null
 out=$(cfg)
 has "$out" $'\nport=0\n' "without --dnsmasq-dns: DNS stays off"
-hasnt "$out" "host-record" "without --dnsmasq-dns: no DNS record"
+hasnt "$out" $'\nhost-record=' "without --dnsmasq-dns: no DNS record"
 has "$out" $'\ndhcp-option=option:dns-server,192.168.56.2\n' "without --dnsmasq-dns: the saved DNS server goes to clients"
 is "$(_firewallPortList | grep -c '^53/')" "0" "without --dnsmasq-dns: port 53 is not opened"
 
@@ -917,20 +924,108 @@ eval "$(declare -f real_configureDnsmasqDHCP | sed '1s/^real_//')"
 DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""; DHCP6_range_start=""; DHCP6_range_end=""
 DHCP6_stateless=""; DHCP6_ra=""; DHCP_dnsmasq_dns=yes; DHCP_dns_server_ip=192.168.56.2
 NET_hostname=fogmobile; DHCP_dnsmasq_domain=lab.test
+# No real listener on port 53: a DNS server on the test box must not refuse this config.
+ss() { return 0; }
 configureDnsmasqDHCP >/dev/null
 is "$?" "0" "the domain config is written"
 out=$(cfg)
 has "$out" $'\ndomain=lab.test\n' "clients get the domain"
 has "$out" $'\nlocal=/lab.test/\n' "the domain is answered here, never forwarded"
-has "$out" $'\nhost-record=fogmobile,fogmobile.lab.test,192.168.56.1' "a short server name also gets its full name"
+has "$out" $'\nhost-record=fogmobile,fogmobile.lab.test,lab.test,192.168.56.1' "a short server name gets its full name and the bare domain"
 dnstest "the local domain"
 NET_hostname=fogmobile.test
 configureDnsmasqDHCP >/dev/null
-has "$(cfg)" $'\nhost-record=fogmobile.test,192.168.56.1' "a full server name is left as it is"
+has "$(cfg)" $'\nhost-record=fogmobile.test,lab.test,192.168.56.1' "a full server name is left as it is, and the bare domain is added"
+DHCP_dnsmasq_domain=fogmobile.test
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\nhost-record=fogmobile.test,192.168.56.1' "a server name that is the domain is not repeated"
+DHCP_dnsmasq_domain=lab.test
 DHCP_dnsmasq_dns=""
 configureDnsmasqDHCP >/dev/null
 hasnt "$(cfg)" "domain=" "DNS off: no domain lines"
+unset -f ss
 DHCP_dnsmasq_domain=""
+
+echo "== the administrator's include directory =="
+includedir="$WORK/fog/dnsmasq.d"
+rm -rf "$includedir"
+configureDnsmasqDHCP >/dev/null
+[[ -d $includedir ]] && ok "the include directory is created when missing" || bad "the include directory was not created"
+printf 'host-record=extra.test,192.168.56.9\n' > "$includedir/admin.conf"
+before=$(cksum < "$includedir/admin.conf")
+configureDnsmasqDHCP >/dev/null
+is "$(cksum < "$includedir/admin.conf")" "$before" "a regenerate leaves the admin's file untouched"
+is "$(ls "$includedir")" "admin.conf" "...and adds nothing to the directory"
+dnstest "the include directory with an admin file"
+has "$(cfg)" "dnsmasq --test --conf-file=$dnsmasqconfig" "the config tells the admin to run --test after an edit"
+has "$(cfg)" "administrator's responsibility" "...and that the files are the administrator's responsibility"
+if have_dnsmasq; then
+    good=$(cat "$dnsmasqconfig")
+    printf 'this-is-not-a-dnsmasq-option\n' > "$includedir/bad.conf"
+    timestamp=T9
+    # A changed router makes the new config differ from the old one, so a restore is visible.
+    oldrouter=$DHCP_router; DHCP_router=192.168.56.250
+    msg=$(configureDnsmasqDHCP 2>&1)
+    is "$?" "1" "a bad file in the include directory fails validation"
+    has "$msg" "also checks the files in $includedir/" "...and the message points at the directory"
+    has "$msg" "previous configuration is restored" "...and says the old config is back"
+    is "$(cat "$dnsmasqconfig")" "$good" "...and the old config is back, byte for byte"
+    [[ ! -e ${dnsmasqconfig}.T9 ]] && ok "...with no stray backup" || bad "the backup was left behind"
+    rm -f "$dnsmasqconfig"
+    msg=$(configureDnsmasqDHCP 2>&1)
+    [[ ! -e $dnsmasqconfig ]] && ok "no previous config: the failing new one is removed" || bad "the failing config was left in place"
+    has "$msg" "no previous one" "...and the message says so"
+    rm -f "$includedir/bad.conf"
+    DHCP_router=$oldrouter
+    configureDnsmasqDHCP >/dev/null
+fi
+rm -rf "$includedir"
+
+echo "== --dhcp6-slaac =="
+parsed=$(getopt -o "" -l "$longopts" -n test -- --dhcp6-slaac --no-dhcp6-slaac 2>&1)
+is "$parsed" " --dhcp6-slaac --no-dhcp6-slaac --" "getopt accepts both options"
+for opt in dhcp6-slaac no-dhcp6-slaac; do
+    has "$usagetext" -- "--${opt}" "--${opt} is in the help text"
+done
+# applys <engine> <flag slaac> <flag stateless> <flag ra> <flag range> [saved slaac] [saved stateless] [saved ra] [saved range]
+# -> "slaac=... sl=... ra=... range=...", or the error.
+applys() {
+    ( DHCP_engine="$1"; sDHCP_engine=""; sDHCP_proxy=""; DHCP_proxy=""; sDHCP_dnsmasq_dns=""; DHCP_dnsmasq_dns=""
+      sDHCP6_slaac="$2"; sDHCP6_stateless="$3"; sDHCP6_ra="$4"; sDHCP6_range_start="$5"
+      DHCP6_slaac="${6:-}"; DHCP6_stateless="${7:-}"; DHCP6_ra="${8:-}"; DHCP6_range_start="${9:-}"
+      [[ -n $sDHCP6_range_start ]] && DHCP6_range_start=$sDHCP6_range_start
+      DHCP6_range_end=""; [[ -n $DHCP6_range_start ]] && DHCP6_range_end=end
+      eval "$block"
+      echo "slaac=${DHCP6_slaac} sl=${DHCP6_stateless} ra=${DHCP6_ra} range=${DHCP6_range_start}" ) 2>&1
+}
+is "$(applys dnsmasq yes "" prefix fd00::100)" "slaac=yes sl= ra=prefix range=fd00::100" "--dhcp6-slaac with a pool and RA is accepted"
+has "$(applys kea yes "" "" fd00::100 "" "" prefix)" "--dhcp6-slaac requires --dhcp-engine dnsmasq" "--dhcp6-slaac with kea is a usage error"
+is "$(applys dnsmasq yes yes "" "")" "--dhcp6-slaac cannot be used with --dhcp6-stateless (stateless already uses SLAAC); it needs a stateful --dhcp6-range" "--dhcp6-slaac with stateless is a usage error"
+has "$(applys dnsmasq yes "" "" "" "" "" prefix "")" "--dhcp6-slaac requires --dhcp6-range" "--dhcp6-slaac without a pool is a usage error"
+is "$(applys dnsmasq yes "" "" fd00::100)" "--dhcp6-slaac requires --dhcp6-ra (slaac only changes the router advertisement this server sends)" "--dhcp6-slaac without --dhcp6-ra is a usage error"
+has "$(applys kea "" "" "" "" yes "" prefix fd00::100)" "clearing the saved --dhcp6-slaac setting" "switching away from dnsmasq clears a saved slaac"
+has "$(applys dnsmasq "" "" no "" yes "" prefix fd00::100)" "slaac= sl= ra= range=fd00::100" "--no-dhcp6-ra clears a saved slaac"
+is "$(applys dnsmasq no "" prefix "" yes "" prefix fd00::100)" "slaac= sl= ra=prefix range=fd00::100" "--no-dhcp6-slaac turns it off"
+is "$(applys dnsmasq "" "" "" "" yes "" prefix fd00::100)" "slaac=yes sl= ra=prefix range=fd00::100" "a saved slaac is kept"
+persist=$(sed -n '/local -a managedKeys=(/,/^    )/p' "$FUNCS")
+has "$persist" $'\n        DHCP6_stateless DHCP6_ra DHCP6_slaac\n' "DHCP6_slaac is persisted across upgrades"
+ip() { [[ "$*" == *route* ]] && return 0
+       echo '2: eth0    inet6 fd00:f06:0:1::1/64 scope global \       valid_lft forever preferred_lft forever'; }
+pgrep() { return 1; }
+DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""; DHCP_dnsmasq_dns=""
+DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"; DHCP6_stateless=""; DHCP6_ra=prefix
+DHCP6_slaac=yes
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "slaac: configureDnsmasqDHCP succeeds"
+has "$(cfg)" $'\ndhcp-range=fd00:f06:0:1::100,fd00:f06:0:1::1ff,slaac,64,6h\n' "slaac: the pool range carries the slaac mode before the prefix length"
+dnstest "a pool with slaac"
+DHCP6_slaac=""
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+has "$out" $'\ndhcp-range=fd00:f06:0:1::100,fd00:f06:0:1::1ff,64,6h\n' "without slaac: the pool range is unchanged"
+hasnt "$out" "slaac" "...and says nothing about slaac"
+unset -f ip pgrep
+DHCP6_range_start=""; DHCP6_range_end=""; DHCP6_ra=""
 
 echo "== the interactive engine question =="
 prompt=$(sed -n '/# Which DHCP server, unless --dhcp-engine/,/^        if \[\[ \${DHCP_enabled} == yes && \${DHCP_proxy} != yes \]\]; then/p' "$REPO/lib/common/input.sh" | sed '$d')

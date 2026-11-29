@@ -372,6 +372,7 @@ abstract class FOGBase
         'site',
         'snapin',
         'software',
+        'regprofile',
         'storagegroup',
         'storagenode',
         'task',
@@ -4095,6 +4096,23 @@ abstract class FOGBase
         return $result;
     }
     /**
+     * Forget one cached setting after it changed outside setSetting().
+     *
+     * Does exactly what a successful setSetting() invalidates for other
+     * requests (the shared cache file) and drops this request's entry so the
+     * next read hits the database. It raises no flush signal, so a caller
+     * that changes a setting often does not make every process re-read.
+     *
+     * @param string $key the setting that changed
+     *
+     * @return void
+     */
+    protected static function forgetSetting($key)
+    {
+        unset(self::$_settingsCache[$key]);
+        self::_deleteSettingsCacheFile();
+    }
+    /**
      * Clear the per-process settings cache and raise the cross-process flush
      * signal so other processes re-read on their next access.
      *
@@ -5979,8 +5997,8 @@ abstract class FOGBase
         // Exact match against every registered storage node IP + loopback.
         // Both sides go through canonicalIP(): REMOTE_ADDR is canonical, and a
         // node row can hold the same IPv6 address bracketed or zero-padded.
-        // false, not []: an empty filter makes Route::ids() read the filter
-        // from the request body, and the caller being judged sends that body.
+        // false: no filter. getIds() never reads the request body (GH-2203),
+        // so [] would do the same; false says it outright.
         $storageNodeIPs = Route::getIds('storagenode', false, 'ip') ?: [];
         // A node's extra addresses (nodeAddresses, #2152) are its addresses
         // too, so a node that calls from one of them is trusted the same way.
@@ -6031,7 +6049,7 @@ abstract class FOGBase
         // strtolower keeps the case-insensitive match the column collation
         // gave before.
         $matched = [];
-        // false, not []: see isTrustedNodeIp().
+        // false: no filter; see isTrustedNodeIp().
         foreach ((array)(Route::getIds('storagenode', false, 'ip') ?: []) as $stored) {
             if (in_array(strtolower(self::canonicalIP($stored)), $localIPs, true)) {
                 $matched[] = $stored;
