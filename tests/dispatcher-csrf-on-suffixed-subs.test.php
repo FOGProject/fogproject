@@ -62,10 +62,17 @@ $t->check(
     'render() calls the helper before the permission gate',
     false !== $start && false !== $call && false !== $gate && $call < $gate
 );
-$dcall = strpos($src, 'self::_isDestructiveHandler($method)', (int)$start);
+// Two uses before the permission gate: the POST-only refusal, then the
+// CSRF condition. A GET skips the CSRF check by design, so both are needed.
+$body = substr($src, (int)$start, max(0, (int)$gate - (int)$start));
 $t->check(
-    'render() calls the destructive helper before the permission gate',
-    false !== $dcall && false !== $gate && $dcall < $gate
+    'render() uses the destructive helper twice before the permission gate',
+    false !== $gate
+        && 2 === preg_match_all('/^\s*(&&|\|\|)\s*self::_isDestructiveHandler\(\$method\)/m', $body)
+);
+$t->check(
+    'render() refuses a non-POST destructive request',
+    1 === preg_match('/_isDestructiveHandler\(\$method\)\s*&&\s*\'POST\' !== strtoupper/', $body)
 );
 
 $t->finish();

@@ -14,6 +14,7 @@
 namespace FOG\Base;
 
 use FOG\Auth\Authorization;
+use FOG\Router\HTTPResponseCodes;
 
 /**
  * Manages and presents the page items
@@ -209,8 +210,27 @@ class FOGPageManager extends FOGBase
             if (self::$post && method_exists($class, $method.'Post')) {
                 $method .= 'Post';
             }
-            // One CSRF gate for every suffixed handler, after both suffix
-            // blocks. Two bypasses came from checking only where the suffix
+            // The destructive handlers must arrive by POST. The CSRF check
+            // returns early on a GET by design, so without this a plain
+            // cross-site GET to sub=deletemulti would reach the handler
+            // unchecked. Every shipped caller POSTs.
+            if (!$schemaBootstrap
+                && self::_isDestructiveHandler($method)
+                && 'POST' !== strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET')
+            ) {
+                header('Content-type: application/json');
+                http_response_code(HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED);
+                echo json_encode(
+                    [
+                        'error' => _('Method Not Allowed'),
+                        'title' => _('Delete Fail')
+                    ]
+                );
+                exit;
+            }
+            // One CSRF gate for every suffixed handler and for the two
+            // unsuffixed destructive handlers (delete, deletemulti), after
+            // both suffix blocks. Two bypasses came from checking only where the suffix
             // was appended. A request that names the suffixed method itself
             // (sub=pendingAgentsAjax) passes method_exists(), so no suffix
             // is appended and no check ran. And method_exists() ignores
