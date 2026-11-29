@@ -9692,10 +9692,6 @@ msgid "Select a valid image"
 msgstr "Wählen Sie ein gültiges Abbild"
 
 #, fuzzy
-msgid "Select an image to deploy"
-msgstr "Wählen Sie ein gültiges Abbild"
-
-#, fuzzy
 msgid "Selectable on"
 msgstr "Wählen Sie einen Crontyp"
 
@@ -11420,6 +11416,9 @@ msgid "The host's complete installed-program list, sent on the same terms as inv
 msgstr ""
 
 msgid "The hostname mask needs at least one * for the host number."
+msgstr ""
+
+msgid "The hosts in this group do not all have the same image. Open the task to choose the image to deploy."
 msgstr ""
 
 msgid "The id as \"row_<id>\", for DataTables."
@@ -15281,6 +15280,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Standard-Bildwiederholrate"
+
+#, fuzzy
+#~ msgid "Select an image to deploy"
+#~ msgstr "Wählen Sie ein gültiges Abbild"
 
 #, fuzzy
 #~ msgid "Serial"
