@@ -22,6 +22,7 @@ use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
+use FOG\Items\RegProfile;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
@@ -715,6 +716,21 @@ class Registration extends FOGBase
         throw new \Exception(_('Done, with imaging'));
     }
     /**
+     * How many `*` number placeholders a quick registration mask holds.
+     *
+     * The one reading of the mask syntax: the global FOG_QUICKREG_SYS_NAME,
+     * a registration profile's mask and RegProfile::save() all ask here.
+     * Each `*` is one digit of the claimed number, zero padded.
+     *
+     * @param string $mask the hostname mask
+     *
+     * @return int
+     */
+    public static function maskPaddingLength($mask)
+    {
+        return substr_count((string) $mask, '*');
+    }
+    /**
      * Claim the next quick registration number, atomically.
      *
      * Reading the counter, then saving the host, then writing the counter
@@ -725,28 +741,47 @@ class Registration extends FOGBase
      * same number. The stored value is the next free number, so the claimed
      * number is the new value minus one.
      *
+     * With a profile id the counter is that profile's `rpNextNumber`; with 0
+     * it is the global FOG_QUICKREG_SYS_NUMBER. One helper serves both.
+     *
+     * @param int $profileID the registration profile's id, or 0 for global
+     *
      * @return int
      */
-    private static function _claimSysNumber()
+    private static function _claimSysNumber($profileID = 0)
     {
         $key = 'FOG_QUICKREG_SYS_NUMBER';
-        // The settings page checks this value is numeric, but a direct DB edit
-        // can store anything. CAST('abc' AS UNSIGNED) raises 1292 under strict
-        // sql_mode (GH-1245), which would fail every claim, so only an
-        // all-digit value is used and anything else counts as 0 (the old code
-        // stored 1 for an empty value too). Plain REGEXP on a VARCHAR works on
-        // MySQL 5.7/8 and MariaDB 10.x.
-        $res = self::$DB->query(
-            'UPDATE `globalSettings` SET `settingValue`='
-            . "LAST_INSERT_ID(IF(`settingValue` REGEXP '^[0-9]+\$', "
-            . '`settingValue`, 0) + 1) '
-            . 'WHERE `settingKey`=:key',
-            [],
-            [':key' => $key]
-        );
-        // The raw UPDATE bypassed setSetting(), so drop the cached value or
-        // later readers (the settings page, the fallback below) see a stale one.
-        self::forgetSetting($key);
+        if ($profileID > 0) {
+            // An INT column, so no REGEXP guard is needed.
+            $what = 'regProfiles.rpNextNumber';
+            $res = self::$DB->query(
+                'UPDATE `regProfiles` SET `rpNextNumber`='
+                . 'LAST_INSERT_ID(`rpNextNumber` + 1) '
+                . 'WHERE `rpID`=:id',
+                [],
+                [':id' => $profileID]
+            );
+        } else {
+            $what = $key;
+            // The settings page checks this value is numeric, but a direct DB
+            // edit can store anything. CAST('abc' AS UNSIGNED) raises 1292
+            // under strict sql_mode (GH-1245), which would fail every claim,
+            // so only an all-digit value is used and anything else counts as
+            // 0 (the old code stored 1 for an empty value too). Plain REGEXP
+            // on a VARCHAR works on MySQL 5.7/8 and MariaDB 10.x.
+            $res = self::$DB->query(
+                'UPDATE `globalSettings` SET `settingValue`='
+                . "LAST_INSERT_ID(IF(`settingValue` REGEXP '^[0-9]+\$', "
+                . '`settingValue`, 0) + 1) '
+                . 'WHERE `settingKey`=:key',
+                [],
+                [':key' => $key]
+            );
+            // The raw UPDATE bypassed setSetting(), so drop the cached value
+            // or later readers (the settings page, the fallback below) see a
+            // stale one.
+            self::forgetSetting($key);
+        }
         if (false === $res->error && $res->affectedRows() > 0) {
             $rows = self::$DB->query('SELECT LAST_INSERT_ID() AS `claimed`')
                 ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
@@ -759,29 +794,34 @@ class Registration extends FOGBase
         }
         // A log line, not a UI string, so it is not translated.
         self::logFault(
-            'Quick registration could not claim FOG_QUICKREG_SYS_NUMBER '
-            . 'atomically; host names may collide'
+            'Quick registration could not claim ' . $what
+            . ' atomically; host names may collide'
         );
         // The setting is missing or the write failed. Hand out the stored
         // value, and one more each call so a collision cannot loop forever.
-        $number = max((int) self::getSetting($key), self::$_sysNumberFloor);
+        $stored = $profileID > 0
+            ? (int) (new RegProfile($profileID))->get('nextNumber')
+            : (int) self::getSetting($key);
+        $number = max($stored, self::$_sysNumberFloor);
         self::$_sysNumberFloor = $number + 1;
         return $number;
     }
     /**
      * Build a quick registration name from the `*` mask with a free number.
      *
-     * @param string $mask       the FOG_QUICKREG_SYS_NAME value
+     * @param string $mask       the FOG_QUICKREG_SYS_NAME value, or a
+     *                           profile's mask
      * @param int    $paddingLen how many `*` the mask holds
+     * @param int    $profileID  the profile whose counter to claim, 0 = global
      *
      * @return string
      */
-    private static function _quickRegMaskName($mask, $paddingLen)
+    private static function _quickRegMaskName($mask, $paddingLen, $profileID = 0)
     {
         $paddingString = str_repeat('*', $paddingLen);
         do {
             $paddedInsert = str_pad(
-                (string) self::_claimSysNumber(),
+                (string) self::_claimSysNumber($profileID),
                 $paddingLen,
                 '0',
                 STR_PAD_LEFT
@@ -793,31 +833,73 @@ class Registration extends FOGBase
         return $hostname;
     }
     /**
+     * The enabled registration profile with this slug.
+     *
+     * @param string $slug the slug the boot option named
+     *
+     * @return RegProfile|null null when it is unknown or disabled
+     */
+    private static function _profileForSlug($slug)
+    {
+        $profile = (new RegProfile())->set('slug', $slug)->load('slug');
+        if (!$profile->isValid() || !$profile->get('enabled')) {
+            return null;
+        }
+        return $profile;
+    }
+    /**
      * Quick registration handler.
      *
      * @return void
      */
     private function _quickRegAuto()
     {
-        if (!self::getSetting('FOG_QUICKREG_AUTOPOP')) {
+        // `regprofile` names a Quick Registration Profile. Read as plain
+        // text: stripAndDecode() below base64-decodes anything that looks
+        // like base64, and a slug such as "lab" does.
+        $slug = trim((string) self::requestParam('regprofile', ''));
+        $profile = null;
+        if ('' !== $slug) {
+            $profile = self::_profileForSlug($slug);
+            if (null === $profile) {
+                // Never fall back to the global settings: the boot option
+                // asked for this profile, and a machine named and imaged by
+                // other rules is worse than a refusal.
+                Audit::markOutcome(Audit::FAILED, 'registration profile refused');
+                echo sprintf(
+                    _('Registration profile "%s" does not exist or is disabled.'),
+                    \Initiator::e($slug)
+                );
+                return;
+            }
+        } elseif (!self::getSetting('FOG_QUICKREG_AUTOPOP')) {
             $this->_quickReg();
         }
         try {
             $stripped = self::stripAndDecode($_POST);
-            $serviceNames = [
-                'FOG_QUICKREG_GROUP_ASSOC',
-                'FOG_QUICKREG_IMG_ID',
-                'FOG_QUICKREG_IMG_WHEN_REG',
-                'FOG_QUICKREG_PROD_KEY_BIOS',
-                'FOG_QUICKREG_SYS_NAME'
-            ];
-            list(
-                $groupsToJoin,
-                $imageid,
-                $performimg,
-                $prodkeyget,
-                $autoRegSysName
-            ) = self::getSetting($serviceNames);
+            if (null !== $profile) {
+                // The profile's values stand where the FOG_QUICKREG_* ones do.
+                $groupsToJoin = (array) $profile->get('groups');
+                $imageid = $profile->get('imageID');
+                $performimg = $profile->get('deploy');
+                $prodkeyget = $profile->get('productKey');
+                $autoRegSysName = $profile->get('mask');
+            } else {
+                $serviceNames = [
+                    'FOG_QUICKREG_GROUP_ASSOC',
+                    'FOG_QUICKREG_IMG_ID',
+                    'FOG_QUICKREG_IMG_WHEN_REG',
+                    'FOG_QUICKREG_PROD_KEY_BIOS',
+                    'FOG_QUICKREG_SYS_NAME'
+                ];
+                list(
+                    $groupsToJoin,
+                    $imageid,
+                    $performimg,
+                    $prodkeyget,
+                    $autoRegSysName
+                ) = self::getSetting($serviceNames);
+            }
             $autoRegSysName = trim($autoRegSysName);
             if (strtoupper($autoRegSysName) == 'MAC') {
                 $hostname = $this->macsimple;
@@ -831,17 +913,15 @@ class Registration extends FOGBase
             if (!(new Host())->isHostnameSafe($hostname)) {
                 $hostname = $this->macsimple;
             }
-            $paddingLen = substr_count(
-                $autoRegSysName,
-                '*'
-            );
+            $paddingLen = self::maskPaddingLength($autoRegSysName);
             if ($paddingLen > 0) {
                 if (strtoupper($autoRegSysName) == 'MAC') {
                     $hostname = $this->macsimple;
                 } else {
                     $hostname = self::_quickRegMaskName(
                         $autoRegSysName,
-                        $paddingLen
+                        $paddingLen,
+                        null !== $profile ? (int) $profile->get('id') : 0
                     );
                 }
             }

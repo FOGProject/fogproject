@@ -371,6 +371,7 @@ abstract class FOGBase
         'site',
         'snapin',
         'software',
+        'regprofile',
         'storagegroup',
         'storagenode',
         'task',

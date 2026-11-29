@@ -377,6 +377,16 @@ return [
     // machine relayed a wake it has never heard of.
     ['child' => 'agentWake', 'column' => 'awTargetID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
     ['child' => 'agentWake', 'column' => 'awSenderID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
+    // Quick Registration Profiles (schema 477, #2201). Group 15, created
+    // empty by the step that adds the tables, so there is nothing to sweep.
+    //
+    // A membership row means nothing once either end is gone: CASCADE, the
+    // same call every other junction makes. The profile's image is
+    // `config`: an image has a life of its own, and a profile with no image
+    // still registers hosts, so SET NULL, the call hosts.hostImage makes.
+    ['child' => 'regProfileGroups', 'column' => 'rpgProfileID', 'parent' => 'regProfiles', 'pcolumn' => 'rpID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    ['child' => 'regProfileGroups', 'column' => 'rpgGroupID', 'parent' => 'groups', 'pcolumn' => 'groupID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    ['child' => 'regProfiles', 'column' => 'rpImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     ['child' => 'ldapUserGrant', 'column' => 'lugTargetID', 'parent' => '(lugTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.

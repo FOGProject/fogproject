@@ -460,6 +460,9 @@ msgstr ""
 msgid "A group already exists with this name!"
 msgstr ""
 
+msgid "A group in the list does not exist."
+msgstr ""
+
 msgid "A group must be selected."
 msgstr ""
 
@@ -533,6 +536,9 @@ msgid "A printer already exists with this name!"
 msgstr ""
 
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
+msgstr ""
+
+msgid "A profile already uses this slug."
 msgstr ""
 
 msgid "A provider already exists with this name!"
@@ -899,6 +905,9 @@ msgid "Add provider group failed!"
 msgstr ""
 
 msgid "Add pushbullet account failed!"
+msgstr ""
+
+msgid "Add registration profile failed!"
 msgstr ""
 
 msgid "Add role failed!"
@@ -1526,6 +1535,9 @@ msgstr ""
 msgid "Boot menu order saved!"
 msgstr ""
 
+msgid "Boot options"
+msgstr ""
+
 msgid "Broadcast Address"
 msgstr ""
 
@@ -2009,6 +2021,9 @@ msgstr ""
 msgid "Code"
 msgstr ""
 
+msgid "Collect BIOS Product Key"
+msgstr ""
+
 msgid "Column type lookup failed"
 msgstr ""
 
@@ -2320,6 +2335,9 @@ msgid "Create New Printer"
 msgstr ""
 
 msgid "Create New Provider Group"
+msgstr ""
+
+msgid "Create New Registration Profile"
 msgstr ""
 
 msgid "Create New Role"
@@ -2647,6 +2665,9 @@ msgstr ""
 msgid "Deploy Method"
 msgstr ""
 
+msgid "Deploy after registration"
+msgstr ""
+
 msgid "Depth"
 msgstr ""
 
@@ -2914,6 +2935,9 @@ msgid "Duplicate plugin name; the later one is ignored"
 msgstr ""
 
 msgid "Duration"
+msgstr ""
+
+msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
 msgstr ""
 
 msgid "Each address must be a valid email address. Separate addresses with commas."
@@ -4246,6 +4270,9 @@ msgstr ""
 msgid "Hostname Changer"
 msgstr ""
 
+msgid "Hostname Mask"
+msgstr ""
+
 msgid "Hostname already used, please try again"
 msgstr ""
 
@@ -5421,6 +5448,9 @@ msgstr ""
 msgid "List All Printers"
 msgstr ""
 
+msgid "List All Registration Profiles"
+msgstr ""
+
 msgid "List All Roles"
 msgstr ""
 
@@ -5581,6 +5611,9 @@ msgid "Logout"
 msgstr ""
 
 msgid "Logs"
+msgstr ""
+
+msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
 msgstr ""
 
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
@@ -6068,6 +6101,9 @@ msgid "New key must be a string"
 msgstr ""
 
 msgid "News"
+msgstr ""
+
+msgid "Next Number"
 msgstr ""
 
 msgid "Next Run"
@@ -7580,6 +7616,40 @@ msgstr ""
 msgid "Registered Hosts"
 msgstr ""
 
+msgid "Registration Profile Create Fail"
+msgstr ""
+
+msgid "Registration Profile Create Success"
+msgstr ""
+
+msgid "Registration Profile Group Associations"
+msgstr ""
+
+msgid "Registration Profile Management"
+msgstr ""
+
+msgid "Registration Profile Update Fail"
+msgstr ""
+
+msgid "Registration Profile Update Success"
+msgstr ""
+
+msgid "Registration Profiles"
+msgstr ""
+
+#, php-format
+msgid "Registration profile \"%s\" does not exist or is disabled."
+msgstr ""
+
+msgid "Registration profile added!"
+msgstr ""
+
+msgid "Registration profile update failed!"
+msgstr ""
+
+msgid "Registration profile updated!"
+msgstr ""
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr ""
@@ -8559,6 +8629,9 @@ msgid "Slack Token"
 msgstr ""
 
 msgid "Slack User/Slack Channel"
+msgstr ""
+
+msgid "Slug"
 msgstr ""
 
 msgid "Smart Installer"
@@ -9630,6 +9703,9 @@ msgstr ""
 msgid "The host's complete installed-program list, sent on the same terms as inventory. Complete by contract: anything installed and absent from it is marked removed."
 msgstr ""
 
+msgid "The hostname mask needs at least one * for the host number."
+msgstr ""
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
@@ -9667,6 +9743,9 @@ msgid "The identity provider sent no code"
 msgstr ""
 
 msgid "The image associated does not have a valid OS!"
+msgstr ""
+
+msgid "The image does not exist."
 msgstr ""
 
 msgid "The image id in a list. A single GET replaces it with the embedded image object; the id is then in imageID."
@@ -9732,6 +9811,13 @@ msgstr ""
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, php-format
+msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
+msgstr ""
+
+msgid "The next number must be a whole number, zero or more."
+msgstr ""
+
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr ""
 
@@ -9763,6 +9849,9 @@ msgid "The order this group's snapins run in. A host runs its own snapins first,
 msgstr ""
 
 msgid "The os key is missing or is not a string."
+msgstr ""
+
+msgid "The other fields were saved. The next number was not."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
@@ -9920,6 +10009,9 @@ msgid "The signing helper is not available on this server."
 msgstr ""
 
 msgid "The signing request could not be generated"
+msgstr ""
+
+msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."

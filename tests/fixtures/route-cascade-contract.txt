@@ -50,6 +50,7 @@ powermanagement	(nothing)
 printer	printerassociation	printerID
 printerassociation	(nothing)	
 pxemenuoptions	(nothing)	
+regprofile	(nothing)	
 role	rolepermission	roleID
 role	roleuserassociation	roleID
 role	roleusergroupassociation	roleID

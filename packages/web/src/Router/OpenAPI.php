@@ -1198,6 +1198,18 @@ class OpenAPI extends FOGBase
                         . 'letters, digits, underscore and ! @ # $ % ^ ( ) - \' { } . ~ '
                         . 'A name that fails this is refused by Host::save() with a 406.'
                 ]
+            ],
+            // Not readOnly: the schema is shared by create and update, and the
+            // counter IS settable on create. RegProfile::save() leaves it out
+            // of the write for a stored profile, so a PUT answers 200 and
+            // ignores it; the description is the only place that can say so.
+            'regprofile' => [
+                'nextnumber' => [
+                    'description' => 'Settable when the profile is created. '
+                        . 'A PUT that sends it is accepted but the value is '
+                        . 'ignored: the counter moves only by registration or '
+                        . 'from the profile page.'
+                ]
             ]
         ];
 

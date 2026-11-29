@@ -500,6 +500,10 @@ msgid "A group already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
 #, fuzzy
+msgid "A group in the list does not exist."
+msgstr "Método no existe"
+
+#, fuzzy
 msgid "A group must be selected."
 msgstr "Nombre del grupo de almacenamiento"
 
@@ -586,6 +590,10 @@ msgstr "Una imagen ya existe con este nombre!"
 
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr ""
+
+#, fuzzy
+msgid "A profile already uses this slug."
+msgstr "Una imagen ya existe con este nombre!"
 
 #, fuzzy
 msgid "A provider already exists with this name!"
@@ -1031,6 +1039,10 @@ msgstr "Añadir fallidos SNAPin!"
 #, fuzzy
 msgid "Add pushbullet account failed!"
 msgstr "Añadir nueva cuenta de usuario"
+
+#, fuzzy
+msgid "Add registration profile failed!"
+msgstr "Añadir fallidos SNAPin!"
 
 #, fuzzy
 msgid "Add role failed!"
@@ -1765,6 +1777,10 @@ msgid "Boot menu order saved!"
 msgstr ""
 
 #, fuzzy
+msgid "Boot options"
+msgstr "Opciones de arranque:"
+
+#, fuzzy
 msgid "Broadcast Address"
 msgstr "Nombre de host"
 
@@ -2326,6 +2342,10 @@ msgid "Code"
 msgstr ""
 
 #, fuzzy
+msgid "Collect BIOS Product Key"
+msgstr "Clave del producto Grupo"
+
+#, fuzzy
 msgid "Column type lookup failed"
 msgstr "actualización Valoración falló"
 
@@ -2697,6 +2717,10 @@ msgstr "Crear nueva impresora"
 
 #, fuzzy
 msgid "Create New Provider Group"
+msgstr "Crear nuevo grupo"
+
+#, fuzzy
+msgid "Create New Registration Profile"
 msgstr "Crear nuevo grupo"
 
 msgid "Create New Role"
@@ -3087,6 +3111,10 @@ msgstr "Descarga fracasó"
 msgid "Deploy Method"
 msgstr "última Desplegado"
 
+#, fuzzy
+msgid "Deploy after registration"
+msgstr "Lista de host"
+
 msgid "Depth"
 msgstr ""
 
@@ -3403,6 +3431,9 @@ msgstr ""
 #, fuzzy
 msgid "Duration"
 msgstr "Configuración"
+
+msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
+msgstr ""
 
 msgid "Each address must be a valid email address. Separate addresses with commas."
 msgstr ""
@@ -4989,6 +5020,10 @@ msgstr "nombre de host"
 msgid "Hostname Changer"
 msgstr "nombre de host"
 
+#, fuzzy
+msgid "Hostname Mask"
+msgstr "nombre de host"
+
 msgid "Hostname already used, please try again"
 msgstr ""
 
@@ -6406,6 +6441,10 @@ msgstr "Nombre de la impresora"
 msgid "List All Printers"
 msgstr "Listar todas las impresoras"
 
+#, fuzzy
+msgid "List All Registration Profiles"
+msgstr "Lista de host"
+
 msgid "List All Roles"
 msgstr "Listar todos los roles"
 
@@ -6596,6 +6635,9 @@ msgid "Logout"
 msgstr ""
 
 msgid "Logs"
+msgstr ""
+
+msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
 msgstr ""
 
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
@@ -7181,6 +7223,10 @@ msgstr "Evento debe ser una cadena"
 
 msgid "News"
 msgstr ""
+
+#, fuzzy
+msgid "Next Number"
+msgstr "No un número"
 
 msgid "Next Run"
 msgstr ""
@@ -8940,6 +8986,49 @@ msgstr "Registrado"
 msgid "Registered Hosts"
 msgstr "Registrado"
 
+#, fuzzy
+msgid "Registration Profile Create Fail"
+msgstr "actualización de la impresora ha fallado!"
+
+#, fuzzy
+msgid "Registration Profile Create Success"
+msgstr "Impresora ya existe"
+
+#, fuzzy
+msgid "Registration Profile Group Associations"
+msgstr "Asociación para la imagen"
+
+#, fuzzy
+msgid "Registration Profile Management"
+msgstr "Sin administración de la impresora"
+
+#, fuzzy
+msgid "Registration Profile Update Fail"
+msgstr "Grupo Error de creación"
+
+#, fuzzy
+msgid "Registration Profile Update Success"
+msgstr "Actualizar impresora"
+
+#, fuzzy
+msgid "Registration Profiles"
+msgstr "Lista de host"
+
+#, php-format
+msgid "Registration profile \"%s\" does not exist or is disabled."
+msgstr ""
+
+msgid "Registration profile added!"
+msgstr ""
+
+#, fuzzy
+msgid "Registration profile update failed!"
+msgstr "actualización de la impresora ha fallado!"
+
+#, fuzzy
+msgid "Registration profile updated!"
+msgstr "impresora iPrint"
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr ""
@@ -10086,6 +10175,9 @@ msgstr ""
 #, fuzzy
 msgid "Slack User/Slack Channel"
 msgstr "Nombre del núcleo"
+
+msgid "Slug"
+msgstr ""
 
 #, fuzzy
 msgid "Smart Installer"
@@ -11381,6 +11473,9 @@ msgstr ""
 msgid "The host's complete installed-program list, sent on the same terms as inventory. Complete by contract: anything installed and absent from it is marked removed."
 msgstr ""
 
+msgid "The hostname mask needs at least one * for the host number."
+msgstr ""
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
@@ -11421,6 +11516,10 @@ msgstr ""
 #, fuzzy
 msgid "The image associated does not have a valid OS!"
 msgstr "Marque aquí para ver los grupos no asignado esta imagen"
+
+#, fuzzy
+msgid "The image does not exist."
+msgstr "Método no existe"
 
 msgid "The image id in a list. A single GET replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
@@ -11488,6 +11587,14 @@ msgstr ""
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, php-format
+msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
+msgstr ""
+
+#, fuzzy
+msgid "The next number must be a whole number, zero or more."
+msgstr "Evento debe ser una cadena"
+
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr ""
 
@@ -11520,6 +11627,9 @@ msgid "The order this group's snapins run in. A host runs its own snapins first,
 msgstr ""
 
 msgid "The os key is missing or is not a string."
+msgstr ""
+
+msgid "The other fields were saved. The next number was not."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
@@ -11691,6 +11801,9 @@ msgstr "No hay grupos en este servidor."
 #, fuzzy
 msgid "The signing request could not be generated"
 msgstr "No se pudo leer el archivo temporal"
+
+msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
+msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
@@ -14442,10 +14555,6 @@ msgstr ""
 #~ msgstr "Una imagen ya existe con este nombre!"
 
 #, fuzzy
-#~ msgid "A rule already exists with this value!"
-#~ msgstr "Una imagen ya existe con este nombre!"
-
-#, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "Una imagen ya existe con este nombre!"
 
@@ -14522,10 +14631,6 @@ msgstr ""
 #~ msgstr "actualización de la impresora ha fallado!"
 
 #, fuzzy
-#~ msgid "Accesscontrol updated!"
-#~ msgstr "impresora iPrint"
-
-#, fuzzy
 #~ msgid "Active Multi-cast Tasks"
 #~ msgstr "MulticastTask"
 
@@ -14592,10 +14697,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Could not read snapin file"
 #~ msgstr "No se pudo leer el archivo tmp."
-
-#, fuzzy
-#~ msgid "Create New Accesscontrol"
-#~ msgstr "Crear nuevo grupo"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -15308,14 +15409,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "User Role"
 #~ msgstr "snapin"
-
-#, fuzzy
-#~ msgid "User Role Update Fail"
-#~ msgstr "Grupo Error de creación"
-
-#, fuzzy
-#~ msgid "User Role Update Success"
-#~ msgstr "Actualizar impresora"
 
 #, fuzzy
 #~ msgid "User Site"

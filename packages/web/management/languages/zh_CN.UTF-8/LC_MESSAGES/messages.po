@@ -502,6 +502,10 @@ msgid "A group already exists with this name!"
 msgstr "图像已经存在具有此名称！"
 
 #, fuzzy
+msgid "A group in the list does not exist."
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "A group must be selected."
 msgstr "存储组中删除"
 
@@ -588,6 +592,10 @@ msgstr "图像已经存在具有此名称！"
 
 msgid "A printer granted here reaches every host in this group, including hosts added later. Removing a host from the group takes the printer away again. A printer the host was given directly is unaffected either way."
 msgstr ""
+
+#, fuzzy
+msgid "A profile already uses this slug."
+msgstr "图像已经存在具有此名称！"
 
 #, fuzzy
 msgid "A provider already exists with this name!"
@@ -1021,6 +1029,10 @@ msgstr "添加管理单元失败！"
 #, fuzzy
 msgid "Add pushbullet account failed!"
 msgstr "链接Pushbullet账户"
+
+#, fuzzy
+msgid "Add registration profile failed!"
+msgstr "添加管理单元失败！"
 
 #, fuzzy
 msgid "Add role failed!"
@@ -1750,6 +1762,10 @@ msgid "Boot menu order saved!"
 msgstr ""
 
 #, fuzzy
+msgid "Boot options"
+msgstr "启动选项："
+
+#, fuzzy
 msgid "Broadcast Address"
 msgstr "广播名称"
 
@@ -2307,6 +2323,10 @@ msgid "Code"
 msgstr ""
 
 #, fuzzy
+msgid "Collect BIOS Product Key"
+msgstr "主机产品密钥"
+
+#, fuzzy
 msgid "Column type lookup failed"
 msgstr "用户更新失败"
 
@@ -2678,6 +2698,10 @@ msgstr "新建打印机"
 
 #, fuzzy
 msgid "Create New Provider Group"
+msgstr "新建%s"
+
+#, fuzzy
+msgid "Create New Registration Profile"
 msgstr "新建%s"
 
 msgid "Create New Role"
@@ -3060,6 +3084,10 @@ msgstr "下载失败"
 msgid "Deploy Method"
 msgstr "部署方法"
 
+#, fuzzy
+msgid "Deploy after registration"
+msgstr "主机注册"
+
 msgid "Depth"
 msgstr ""
 
@@ -3374,6 +3402,9 @@ msgstr ""
 
 msgid "Duration"
 msgstr "为期"
+
+msgid "Each * is one digit of the host number, padded with zeros. LAB-A-*** names the first host LAB-A-001."
+msgstr ""
 
 msgid "Each address must be a valid email address. Separate addresses with commas."
 msgstr ""
@@ -4926,6 +4957,10 @@ msgstr "主机名"
 msgid "Hostname Changer"
 msgstr "换主机名"
 
+#, fuzzy
+msgid "Hostname Mask"
+msgstr "主机名"
+
 msgid "Hostname already used, please try again"
 msgstr ""
 
@@ -6310,6 +6345,10 @@ msgstr "安装插件"
 msgid "List All Printers"
 msgstr "列表中的所有打印机s"
 
+#, fuzzy
+msgid "List All Registration Profiles"
+msgstr "主机注册"
+
 msgid "List All Roles"
 msgstr "列表中的所有模块名称s"
 
@@ -6496,6 +6535,9 @@ msgid "Logout"
 msgstr "登出"
 
 msgid "Logs"
+msgstr ""
+
+msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
 msgstr ""
 
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
@@ -7068,6 +7110,10 @@ msgstr "事件必须是字符串"
 
 msgid "News"
 msgstr ""
+
+#, fuzzy
+msgid "Next Number"
+msgstr "不是一个数字"
 
 msgid "Next Run"
 msgstr ""
@@ -8809,6 +8855,49 @@ msgstr "注册"
 msgid "Registered Hosts"
 msgstr "注册主机"
 
+#, fuzzy
+msgid "Registration Profile Create Fail"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Registration Profile Create Success"
+msgstr "打印机已经存在"
+
+#, fuzzy
+msgid "Registration Profile Group Associations"
+msgstr "图像协会"
+
+#, fuzzy
+msgid "Registration Profile Management"
+msgstr "没有打印机管理"
+
+#, fuzzy
+msgid "Registration Profile Update Fail"
+msgstr "集团创建失败"
+
+#, fuzzy
+msgid "Registration Profile Update Success"
+msgstr "安装/升级成功！"
+
+#, fuzzy
+msgid "Registration Profiles"
+msgstr "主机注册"
+
+#, php-format
+msgid "Registration profile \"%s\" does not exist or is disabled."
+msgstr ""
+
+msgid "Registration profile added!"
+msgstr ""
+
+#, fuzzy
+msgid "Registration profile update failed!"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Registration profile updated!"
+msgstr "所有访问控制"
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr ""
@@ -9950,6 +10039,9 @@ msgstr "斯莱克账户"
 #, fuzzy
 msgid "Slack User/Slack Channel"
 msgstr "用户/通道名称"
+
+msgid "Slug"
+msgstr ""
 
 #, fuzzy
 msgid "Smart Installer"
@@ -11213,6 +11305,9 @@ msgstr ""
 msgid "The host's complete installed-program list, sent on the same terms as inventory. Complete by contract: anything installed and absent from it is marked removed."
 msgstr ""
 
+msgid "The hostname mask needs at least one * for the host number."
+msgstr ""
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
@@ -11253,6 +11348,10 @@ msgstr ""
 #, fuzzy
 msgid "The image associated does not have a valid OS!"
 msgstr "存储组相关联的存储节点无效"
+
+#, fuzzy
+msgid "The image does not exist."
+msgstr "方法不存在"
 
 msgid "The image id in a list. A single GET replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
@@ -11319,6 +11418,14 @@ msgstr ""
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, php-format
+msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
+msgstr ""
+
+#, fuzzy
+msgid "The next number must be a whole number, zero or more."
+msgstr "事件必须是字符串"
+
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr ""
 
@@ -11351,6 +11458,9 @@ msgid "The order this group's snapins run in. A host runs its own snapins first,
 msgstr ""
 
 msgid "The os key is missing or is not a string."
+msgstr ""
+
+msgid "The other fields were saved. The next number was not."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
@@ -11522,6 +11632,9 @@ msgstr "有此服务器上没有组。"
 #, fuzzy
 msgid "The signing request could not be generated"
 msgstr "无法读取临时文件"
+
+msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
+msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
@@ -14275,10 +14388,6 @@ msgstr ""
 #~ msgstr "图像已经存在具有此名称！"
 
 #, fuzzy
-#~ msgid "A rule already exists with this value!"
-#~ msgstr "图像已经存在具有此名称！"
-
-#, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "图像已经存在具有此名称！"
 
@@ -14355,10 +14464,6 @@ msgstr ""
 #~ msgstr "打印机更新失败！"
 
 #, fuzzy
-#~ msgid "Accesscontrol updated!"
-#~ msgstr "所有访问控制"
-
-#, fuzzy
 #~ msgid "Active Multi-cast Tasks"
 #~ msgstr "活动组播任务"
 
@@ -14428,10 +14533,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Could not read snapin file"
 #~ msgstr "无法读取tmp文件。"
-
-#, fuzzy
-#~ msgid "Create New Accesscontrol"
-#~ msgstr "新建%s"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -15156,14 +15257,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "User Role"
 #~ msgstr "用户清理"
-
-#, fuzzy
-#~ msgid "User Role Update Fail"
-#~ msgstr "集团创建失败"
-
-#, fuzzy
-#~ msgid "User Role Update Success"
-#~ msgstr "安装/升级成功！"
 
 #, fuzzy
 #~ msgid "User Site"
