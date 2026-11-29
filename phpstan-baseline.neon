@@ -362,11 +362,6 @@ parameters:
 			count: 1
 			path: packages/web/src/Base/EventManager.php
 
-		-
-			message: '#^Parameter \#2 \$whereItems of static method FOG\\Router\\Route\:\:getIds\(\) expects array, false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: packages/web/src/Base/EventManager.php
 
 		-
 			message: '#^Result of && is always false\.$#'
@@ -1082,11 +1077,6 @@ parameters:
 			count: 2
 			path: packages/web/src/Base/FOGPage.php
 
-		-
-			message: '#^Parameter \#2 \$whereItems of static method FOG\\Router\\Route\:\:getIds\(\) expects array, false given\.$#'
-			identifier: argument.type
-			count: 2
-			path: packages/web/src/Base/FOGPage.php
 
 		-
 			message: '#^Parameter &\$hookMain by\-ref type of method FOG\\Base\\FOGPage\:\:buildMainMenuItems\(\) expects array, string given\.$#'
@@ -1214,11 +1204,6 @@ parameters:
 			count: 1
 			path: packages/web/src/Base/HookManager.php
 
-		-
-			message: '#^Parameter \#2 \$whereItems of static method FOG\\Router\\Route\:\:getIds\(\) expects array, false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: packages/web/src/Base/HookManager.php
 
 		-
 			message: '#^Negated boolean expression is always false\.$#'

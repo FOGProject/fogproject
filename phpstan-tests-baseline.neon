@@ -991,13 +991,13 @@ parameters:
 			path: tests/route-ids-getfield-sensitive.test.php
 
 		-
-			message: '#^Parameter \#2 \$whereItems of static method FOG\\Router\\Route\:\:getIds\(\) expects array, string given\.$#'
+			message: '#^Parameter \#2 \$whereItems of static method FOG\\Router\\Route\:\:getIds\(\) expects array\|false, ''id\=1'' given\.$#'
 			identifier: argument.type
 			count: 2
 			path: tests/route-ids-getfield-sensitive.test.php
 
 		-
-			message: '#^Parameter \#2 \$whereItems of static method FOG\\Router\\Route\:\:ids\(\) expects array, string given\.$#'
+			message: '#^Parameter \#2 \$whereItems of static method FOG\\Router\\Route\:\:ids\(\) expects array\|false, ''id\=1'' given\.$#'
 			identifier: argument.type
 			count: 3
 			path: tests/route-ids-getfield-sensitive.test.php
