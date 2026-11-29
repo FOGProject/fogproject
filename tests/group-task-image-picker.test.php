@@ -67,15 +67,26 @@ if (!preg_match(
     $fails[] = 'the unicast task rows do not carry the picked image';
 }
 
-// deployPost() refuses a deploy or multicast with no image.
+// deployPost() takes the posted image. With none posted (the info card's
+// one-click Deploy and Multi-Cast), it takes the image every member shares.
+// With neither, it refuses.
 if (!preg_match(
     '#if \(\$TaskType->isDeploy\(\)\) \{\s*\$imageID = \(int\)filter_input\('
-    . 'INPUT_POST, \'image\'\);\s*if \(\$imageID < 1\) \{\s*throw new '
-    . '\\\\Exception\(_\(\'Select an image to deploy\'\)\);#s',
+    . 'INPUT_POST, \'image\'\);.*?if \(\$imageID < 1\) \{\s*'
+    . '\$imageID = self::sharedMemberImageID\(\$hosts\);\s*\}\s*'
+    . 'if \(\$imageID < 1\) \{\s*throw new \\\\Exception\(#s',
     $page
 )) {
-    $fails[] = 'deployPost() does not refuse a deploy or multicast with no '
-        . 'image';
+    $fails[] = 'deployPost() does not fall back to the shared member image, '
+        . 'or does not refuse a deploy or multicast with no image';
+}
+
+// The form preselects the same shared image.
+if (!preg_match(
+    '#\$defaultID = self::sharedMemberImageID\(\$hosts\) \?: \'\';#',
+    $page
+)) {
+    $fails[] = 'the form does not preselect the shared member image';
 }
 
 // Every other task type still needs a host with an image, and the
@@ -111,10 +122,11 @@ if (!preg_match(
 // skips NULL, so it must not decide this.
 if (!preg_match(
     // The assignment is the whole loop body: no condition may skip a host.
-    '#foreach \(Route::getList\(\'host\', \[\'id\' => \$hosts\]\) as \$host\) \{'
+    '#\$find = \[\'id\' => \$hosts, \'pending\' => \[\'\', 0\]\];\s*'
+    . 'foreach \(Route::getList\(\'host\', \$find\) as \$host\) \{'
     . '\s*\$memberImages\[\(int\)\$host->imageID\] = true;\s*\}.*?'
     . '\$onlyImageID = \(int\)key\(\$memberImages\);\s*'
-    . 'if \(1 === count\(\$memberImages\) && \$onlyImageID > 0\)#s',
+    . 'return 1 === count\(\$memberImages\) && \$onlyImageID > 0#s',
     $page
 ) || preg_match(
     '#if \(\$this->obj->doMembersHaveUniformImages\(\)\)#',

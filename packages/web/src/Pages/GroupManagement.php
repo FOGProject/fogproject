@@ -2397,19 +2397,7 @@ class GroupManagement extends FOGPage
             // own assigned image either way.
             // isDeploy() covers Multi-Cast too.
             if ($TaskType->isDeploy()) {
-                // A member with no image counts as a different image, so
-                // its NULL or 0 is kept: doMembersHaveUniformImages() asks
-                // SQL COUNT(DISTINCT), which skips NULL and would call a
-                // group with one imageless member uniform.
-                $memberImages = [];
-                foreach (Route::getList('host', ['id' => $hosts]) as $host) {
-                    $memberImages[(int)$host->imageID] = true;
-                }
-                $defaultID = '';
-                $onlyImageID = (int)key($memberImages);
-                if (1 === count($memberImages) && $onlyImageID > 0) {
-                    $defaultID = $onlyImageID;
-                }
+                $defaultID = self::sharedMemberImageID($hosts) ?: '';
                 $imageSelect = (new ImageManager())->buildSelectBox(
                     $defaultID,
                     'image'
@@ -2483,6 +2471,31 @@ class GroupManagement extends FOGPage
         $this->jsonSend($code, $msg);
     }
     /**
+     * The image every one of these hosts is assigned, or 0 when they do not
+     * all share one.
+     *
+     * A host with no image counts as a different image, so its NULL or 0 is
+     * kept. Group::doMembersHaveUniformImages() asks SQL COUNT(DISTINCT),
+     * which skips NULL and would call a group with one imageless member
+     * uniform (#2213). A pending host is left out: it is never tasked, so
+     * the form's preselect and the one-click post see the same hosts.
+     *
+     * @param array $hosts The host ids.
+     *
+     * @return int
+     */
+    protected static function sharedMemberImageID(array $hosts)
+    {
+        $memberImages = [];
+        $find = ['id' => $hosts, 'pending' => ['', 0]];
+        foreach (Route::getList('host', $find) as $host) {
+            $memberImages[(int)$host->imageID] = true;
+        }
+        $onlyImageID = (int)key($memberImages);
+        return 1 === count($memberImages) && $onlyImageID > 0
+            ? $onlyImageID : 0;
+    }
+    /**
      * Actually creates the tasking.
      *
      * @return void
@@ -2531,8 +2544,17 @@ class GroupManagement extends FOGPage
             $imageID = 0;
             if ($TaskType->isDeploy()) {
                 $imageID = (int)filter_input(INPUT_POST, 'image');
+                // The info card's one-click Deploy and Multi-Cast post no
+                // image: they skip the form. They take the image every
+                // member shares, the same one the form preselects. A mixed
+                // group has no such image, so the admin opens the form.
                 if ($imageID < 1) {
-                    throw new \Exception(_('Select an image to deploy'));
+                    $imageID = self::sharedMemberImageID($hosts);
+                }
+                if ($imageID < 1) {
+                    throw new \Exception(
+                        _('The hosts in this group do not all have the same image. Open the task to choose the image to deploy.')
+                    );
                 }
             } else {
                 $imaged = 0;
