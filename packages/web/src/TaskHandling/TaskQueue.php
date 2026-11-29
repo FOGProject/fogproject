@@ -770,9 +770,19 @@ class TaskQueue extends TaskingElement
                 // The join cooldown belongs to the machine that was just
                 // overwritten. Without this, a host renamed and then
                 // reimaged waits out the old attempt before it joins.
+                // The software results also belong to the machine that was
+                // just overwritten. The agent decides what to install from
+                // the package manager, not from these rows, so nothing
+                // reinstalls because of this. Until the agent's first report,
+                // the host's Software tab shows no last result and its
+                // Software Status tab is empty (forum 18340).
                 // Both are about a host, and _email() reads its inventory.
                 if (!$hostless) {
                     DirectoryJoin::forgetAttempt(self::$Host);
+                    Route::deletemass(
+                        'softwarestatus',
+                        ['hostID' => self::$Host->get('id')]
+                    );
                     $this->_email();
                 }
             } elseif ($this->Task->isCapture()) {
