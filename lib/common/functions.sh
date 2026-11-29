@@ -3599,7 +3599,12 @@ configureDefaultiPXEfile() {
         if [[ -n $bootip6 ]]; then
             url4="$chainline"
             url6="chain http://$(_urlHost "$bootip6")${bootpath}"
-            v6first='isset ${netX.dhcpv6/filename} && goto bootv6 ||\nisset ${netX.dhcpv6/ip6} && goto bootv6 ||\n'
+            # The ndp block exists only when iPXE ran its ipv6 configurator
+            # (net/ndp.c:1214), and every FOG script uses "ifconf -c dhcp".
+            # So an IPv4 boot never has the block. It marks the autoboot that
+            # follows a firmware PXEv6 boot, even when the router advertisement
+            # had no M or O flag and iPXE never ran DHCPv6.
+            v6first='isset ${netX.dhcpv6/filename} && goto bootv6 ||\nisset ${netX.dhcpv6/ip6} && goto bootv6 ||\nisset ${netX.ndp/ip6} && goto bootv6 ||\n'
             v4check='isset ${ip} && '
             chainline="${v6first}${v4check}${url4} || ${url6}\nexit\n:bootv6\n${url6} || ${url4}"
         fi
@@ -18229,49 +18234,62 @@ _keaBaseClasses() {
     # 32-bit shim exists. The Apple BSDP class is absent: it lives in
     # _keaAppleClass and serves Intel Macs over a protocol Secure Boot never
     # enters.
+    #
+    # iPXE's own request gets default.ipxe, not a binary. After a firmware PXEv6
+    # boot iPXE autoboots the DHCPv4 file name, and a binary there starts a new
+    # iPXE with no IPv6 state: a loop (#2174). iPXE sends option 60
+    # PXEClient:Arch:... too, so every class below excludes the "ipxe" class,
+    # and the "ipxe" class comes first. Option 77 is the raw string "iPXE" in
+    # DHCPv4. It has no length prefix, unlike option 15 in DHCPv6.
+    # Mirrors _writeKea6Config() and the "iPXE" class in configureDHCP().
     cat <<'EOFCLS' | sed \
         -e "s|\"boot-file-name\": \"undionly.kkpxe\"|\"boot-file-name\": \"$(_biosBootFile)\"|" \
         -e "s|\"boot-file-name\": \"i386-efi/snponly.efi\"|\"boot-file-name\": \"$(_uefiBootFile i386)\"|" \
         -e "s|\"boot-file-name\": \"arm64-efi/snponly.efi\"|\"boot-file-name\": \"$(_uefiBootFile arm64)\"|" \
         -e "s|\"boot-file-name\": \"snponly.efi\"|\"boot-file-name\": \"$(_uefiBootFile x64)\"|"
         {
+            "name": "ipxe",
+            "test": "substring(option[77].hex,0,4) == 'iPXE'",
+            "boot-file-name": "default.ipxe"
+        },
+        {
             "name": "FOG-Legacy-BIOS",
-            "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00000'",
+            "test": "not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00000'",
             "boot-file-name": "undionly.kkpxe"
         },
         {
             "name": "FOG-UEFI-32-2",
-            "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00002'",
+            "test": "not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00002'",
             "boot-file-name": "i386-efi/snponly.efi"
         },
         {
             "name": "FOG-UEFI-32-1",
-            "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00006'",
+            "test": "not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00006'",
             "boot-file-name": "i386-efi/snponly.efi"
         },
         {
             "name": "FOG-UEFI-64-1",
-            "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00007'",
+            "test": "not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00007'",
             "boot-file-name": "snponly.efi"
         },
         {
             "name": "FOG-UEFI-64-2",
-            "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00008'",
+            "test": "not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00008'",
             "boot-file-name": "snponly.efi"
         },
         {
             "name": "FOG-UEFI-64-3",
-            "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00009'",
+            "test": "not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00009'",
             "boot-file-name": "snponly.efi"
         },
         {
             "name": "FOG-UEFI-ARM64",
-            "test": "substring(option[60].hex,0,20) == 'PXEClient:Arch:00011'",
+            "test": "not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00011'",
             "boot-file-name": "arm64-efi/snponly.efi"
         },
         {
             "name": "FOG-Surface-Pro-4",
-            "test": "substring(option[60].hex,0,32) == 'PXEClient:Arch:00007:UNDI:003016'",
+            "test": "not member('ipxe') and substring(option[60].hex,0,32) == 'PXEClient:Arch:00007:UNDI:003016'",
             "boot-file-name": "snponly.efi"
         }
 EOFCLS
@@ -18791,10 +18809,25 @@ configureDnsmasqDHCP() {
             # With --dnsmasq-dns there is no line: dnsmasq then sends its own address.
             [[ $dns -ne 1 && $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && echo "dhcp-option=option:dns-server,${DHCP_dns_server_ip}"
         fi
-        echo "dhcp-boot=tag:fog-bios,${bios},,${ip}"
-        echo "dhcp-boot=tag:fog-uefi32,${uefi32},,${ip}"
-        echo "dhcp-boot=tag:fog-x64,${x64},,${ip}"
-        echo "dhcp-boot=tag:fog-arm64,${arm64},,${ip}"
+        # iPXE's own DHCPv4 request gets default.ipxe, as its DHCPv6 request
+        # does below. After a firmware PXEv6 boot, iPXE has no cached IPv4
+        # packet and so no working URI. It skips autoexec.ipxe and autoboots
+        # the DHCPv4 file name. The old answer gave it a binary. That starts a
+        # new iPXE with no IPv6 state, and it boots the same binary again: a
+        # loop. A FOG script ignores ${filename}, so other boots do not change.
+        # (brief 2026-11-29-ipv6-autoexec-family, FOGProject/fogproject#2174)
+        # Proxy mode boots from the pxe-service lines and stays as it was.
+        local notipxe=""
+        if [[ ${DHCP_proxy} != yes ]]; then
+            notipxe="tag:!fog-ipxe,"
+            echo "# iPXE sends user class iPXE. It gets the iPXE script, and the firmware lines exclude it."
+            echo "dhcp-userclass=set:fog-ipxe,iPXE"
+            echo "dhcp-boot=tag:fog-ipxe,default.ipxe,,${ip}"
+        fi
+        echo "dhcp-boot=tag:fog-bios,${notipxe}${bios},,${ip}"
+        echo "dhcp-boot=tag:fog-uefi32,${notipxe}${uefi32},,${ip}"
+        echo "dhcp-boot=tag:fog-x64,${notipxe}${x64},,${ip}"
+        echo "dhcp-boot=tag:fog-arm64,${notipxe}${arm64},,${ip}"
         if [[ -n $ip6 ]]; then
             if _dnsmasqStateless6; then
                 echo "# Stateless DHCPv6 (--dhcp6-stateless). It is served in proxy mode too."
@@ -19064,36 +19097,49 @@ configureDHCP() {
             [[ $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && echo "    option domain-name-servers ${DHCP_dns_server_ip};" >> "$dhcptouse" || echo "    #option domain-name-servers 0.0.0.0" >> "$dhcptouse"
             echo "    next-server ${NET_fog_server_ip};" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
+            # iPXE's own request gets default.ipxe, not a binary. After a firmware
+            # PXEv6 boot iPXE autoboots the DHCPv4 file name, and a binary there
+            # starts a new iPXE with no IPv6 state: a loop (#2174). iPXE sends
+            # option 60 PXEClient:Arch:... too, so every class below excludes
+            # user class iPXE. That keeps the result the same whatever order
+            # dhcpd applies the classes in. The exclusion is "not exists ...
+            # or ... !=" because dhcpd treats a missing option inside "not ()"
+            # as no match, and firmware sends no user class. Mirrors the "ipxe"
+            # class in _keaBaseClasses().
+            echo "class \"iPXE\" {" >> "$dhcptouse"
+            echo "    match if exists user-class and option user-class = \"iPXE\";" >> "$dhcptouse"
+            echo "    filename \"default.ipxe\";" >> "$dhcptouse"
+            echo "}" >> "$dhcptouse"
             echo "class \"Legacy\" {" >> "$dhcptouse"
-            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00000\";" >> "$dhcptouse"
+            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00000\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
             echo "    filename \"$(_biosBootFile)\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"UEFI-32-2\" {" >> "$dhcptouse"
-            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00002\";" >> "$dhcptouse"
+            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00002\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
             echo "    filename \"$(_uefiBootFile i386)\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"UEFI-32-1\" {" >> "$dhcptouse"
-            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00006\";" >> "$dhcptouse"
+            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00006\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
             echo "    filename \"$(_uefiBootFile i386)\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"UEFI-64-1\" {" >> "$dhcptouse"
-            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00007\";" >> "$dhcptouse"
+            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00007\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
             echo "    filename \"$(_uefiBootFile x64)\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"UEFI-64-2\" {" >> "$dhcptouse"
-            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00008\";" >> "$dhcptouse"
+            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00008\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
             echo "    filename \"$(_uefiBootFile x64)\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"UEFI-64-3\" {" >> "$dhcptouse"
-            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00009\";" >> "$dhcptouse"
+            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00009\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
             echo "    filename \"$(_uefiBootFile x64)\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"UEFI-ARM64\" {" >> "$dhcptouse"
-            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00011\";" >> "$dhcptouse"
+            echo "    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00011\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
             echo "    filename \"$(_uefiBootFile arm64)\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"SURFACE-PRO-4\" {" >> "$dhcptouse"
-            echo "    match if substring(option vendor-class-identifier, 0, 32) = \"PXEClient:Arch:00007:UNDI:003016\";" >> "$dhcptouse"
+            echo "    match if substring(option vendor-class-identifier, 0, 32) = \"PXEClient:Arch:00007:UNDI:003016\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
             echo "    filename \"$(_uefiBootFile x64)\";" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             echo "class \"Apple-Intel-Netboot\" {" >> "$dhcptouse"
