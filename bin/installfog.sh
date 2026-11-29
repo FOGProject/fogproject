@@ -198,6 +198,26 @@ usage() {
     echo -e "\t\t\t\t\tanother DNS server holds port 53 there."
     echo -e "\t\t\t\t\tKept across upgrades"
     echo -e "\t      --no-dnsmasq-dns\t\tTurn FOG's DNS off again"
+    echo -e "\t      --dnsmasq-domain\t\tDOMAIN: with --dnsmasq-dns, the local"
+    echo -e "\t\t\t\t\tdomain. DHCP clients get it, their names"
+    echo -e "\t\t\t\t\tresolve under it, and it is never"
+    echo -e "\t\t\t\t\tforwarded. Kept across upgrades"
+    echo -e "\t      --no-dnsmasq-domain\tDrop the local domain again"
+    echo -e "\t      --dhcp6-stateless\t\tWith --dhcp-engine dnsmasq: serve DHCPv6"
+    echo -e "\t\t\t\t\twith no address pool. Clients take their"
+    echo -e "\t\t\t\t\taddress from SLAAC and get the boot file"
+    echo -e "\t\t\t\t\tURL and DNS from FOG. Needs a static IPv6"
+    echo -e "\t\t\t\t\taddress on FOG's interface. Replaces"
+    echo -e "\t\t\t\t\t--dhcp6-range. Kept across upgrades"
+    echo -e "\t      --no-dhcp6-stateless\tTurn stateless DHCPv6 off again"
+    echo -e "\t      --dhcp6-ra\t\tprefix or router: fog-dnsmasq also sends"
+    echo -e "\t\t\t\t\tIPv6 router advertisements. prefix sends"
+    echo -e "\t\t\t\t\tno route through this server; router"
+    echo -e "\t\t\t\t\toffers it as the default route. Needs"
+    echo -e "\t\t\t\t\t--dhcp6-range or --dhcp6-stateless."
+    echo -e "\t\t\t\t\tRefused while another router advertises"
+    echo -e "\t\t\t\t\ton FOG's interface. Kept across upgrades"
+    echo -e "\t      --no-dhcp6-ra\t\tStop sending router advertisements"
     echo -e "\t      --reissue-web-ca\t\tRe-issue the FOG Web CA so it covers this"
     echo -e "\t\t\t\t\tserver's IPv6 addresses. Needed only"
     echo -e "\t\t\t\t\tfor clients that reach this server by"
@@ -326,7 +346,7 @@ usage() {
 sextraServerNames=()
 
 shortopts="h?odEUHSCKYyXTFf:c:W:D:B:s:e:N:l"
-longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,kernel-backup-count:,restore-kernel-backup,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
+longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,kernel-backup-count:,restore-kernel-backup,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
 
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && usage
@@ -777,6 +797,41 @@ while :; do
             sDHCP_dnsmasq_dns="no"
             shift
             ;;
+        --dnsmasq-domain)
+            # Validated here: the value goes straight into the dnsmasq config.
+            if [[ $(validhostname "${2}") -ne 0 || $2 != *[a-zA-Z0-9]* ]]; then
+                echo "$1 requires a valid domain name after, like fogmobile.test"
+                usage
+                exit 3
+            fi
+            sDHCP_dnsmasq_domain="${2,,}"
+            shift 2
+            ;;
+        --no-dnsmasq-domain)
+            sDHCP_dnsmasq_domain="no"
+            shift
+            ;;
+        --dhcp6-stateless)
+            # Checked after .fogsettings is read, as for --dnsmasq-dns.
+            sDHCP6_stateless="yes"
+            shift
+            ;;
+        --no-dhcp6-stateless)
+            sDHCP6_stateless="no"
+            shift
+            ;;
+        --dhcp6-ra)
+            # A closed set: the value decides whether clients route through FOG.
+            case ${2,,} in
+                prefix|router) sDHCP6_ra="${2,,}" ;;
+                *) echo "$1 must be prefix or router"; usage; exit 3 ;;
+            esac
+            shift 2
+            ;;
+        --no-dhcp6-ra)
+            sDHCP6_ra="no"
+            shift
+            ;;
         --internal-domain)
             if [[ $(validhostname "${2}") -ne 0 ]]; then
                 echo "$1 requires a valid domain name after"
@@ -1112,7 +1167,7 @@ _applyInstallMode
 [[ -n ${sDHCP6_range_end} ]] && DHCP6_range_end=${sDHCP6_range_end}
 [[ -n ${sDHCP6_dns} ]] && DHCP6_dns=${sDHCP6_dns}
 # The DNS list lives in the DHCPv6 config. Without a pool there is no such config.
-[[ -n ${sDHCP6_dns} && -z ${DHCP6_range_start} ]] && echo " * Warning: --dhcp6-dns has no effect without --dhcp6-range."
+[[ -n ${sDHCP6_dns} && -z ${DHCP6_range_start} && ${DHCP6_stateless} != yes && ${sDHCP6_stateless} != yes ]] && echo " * Warning: --dhcp6-dns has no effect without --dhcp6-range or --dhcp6-stateless."
 # -s/-e imply "set DHCP up". These were written directly by the handlers, so on
 # an upgrade the .fogsettings sourced above overwrote them (both are managed
 # keys) and the ranges were accepted while DHCP configuration stayed off.
@@ -1161,6 +1216,66 @@ if [[ -n ${DHCP_dnsmasq_dns} && ${DHCP_engine,,} != dnsmasq ]]; then
     fi
     echo " * Note: FOG's DNS is dnsmasq only; clearing the saved --dnsmasq-dns setting."
     DHCP_dnsmasq_dns=""
+fi
+# The local domain lives in fog-dnsmasq's DNS, so it needs --dnsmasq-dns.
+[[ -n ${sDHCP_dnsmasq_domain} && ${sDHCP_dnsmasq_domain} != no ]] && DHCP_dnsmasq_domain=${sDHCP_dnsmasq_domain}
+[[ ${sDHCP_dnsmasq_domain} == no ]] && DHCP_dnsmasq_domain=""
+if [[ -n ${DHCP_dnsmasq_domain} && -z ${DHCP_dnsmasq_dns} ]]; then
+    if [[ -n ${sDHCP_dnsmasq_domain} ]]; then
+        echo "--dnsmasq-domain requires --dnsmasq-dns"
+        usage
+        exit 3
+    fi
+    echo " * Note: FOG's DNS is off; clearing the saved --dnsmasq-domain setting."
+    DHCP_dnsmasq_domain=""
+fi
+# Stateless DHCPv6 and router advertisements live in fog-dnsmasq too, so each
+# follows the --dnsmasq-dns rule: a flag given now with another engine is a
+# usage error, and a saved setting is dropped with a note.
+[[ ${sDHCP6_stateless} == yes ]] && DHCP6_stateless=yes
+[[ ${sDHCP6_stateless} == no ]] && DHCP6_stateless=""
+[[ ${sDHCP6_ra} == prefix || ${sDHCP6_ra} == router ]] && DHCP6_ra=${sDHCP6_ra}
+[[ ${sDHCP6_ra} == no ]] && DHCP6_ra=""
+if [[ -n ${DHCP6_stateless} && ${DHCP_engine,,} != dnsmasq ]]; then
+    if [[ ${sDHCP6_stateless} == yes ]]; then
+        echo "--dhcp6-stateless requires --dhcp-engine dnsmasq"
+        usage
+        exit 3
+    fi
+    echo " * Note: stateless DHCPv6 is dnsmasq only; clearing the saved --dhcp6-stateless setting."
+    DHCP6_stateless=""
+fi
+# A pool and stateless are two answers to one question. The one given now wins
+# over a saved one; both given now is a usage error.
+if [[ -n ${DHCP6_stateless} && -n ${DHCP6_range_start} ]]; then
+    if [[ ${sDHCP6_stateless} == yes && -n ${sDHCP6_range_start} ]]; then
+        echo "--dhcp6-stateless and --dhcp6-range cannot be used together"
+        usage
+        exit 3
+    elif [[ -n ${sDHCP6_range_start} ]]; then
+        echo " * Note: --dhcp6-range replaces the saved --dhcp6-stateless setting."
+        DHCP6_stateless=""
+    else
+        echo " * Note: --dhcp6-stateless replaces the saved DHCPv6 pool ${DHCP6_range_start}-${DHCP6_range_end}."
+        DHCP6_range_start=""
+        DHCP6_range_end=""
+    fi
+fi
+if [[ -n ${DHCP6_ra} ]]; then
+    ranote=""
+    if [[ ${DHCP_engine,,} != dnsmasq ]]; then
+        ranote="--dhcp6-ra requires --dhcp-engine dnsmasq"
+    elif [[ -z ${DHCP6_range_start} && -z ${DHCP6_stateless} ]]; then
+        ranote="--dhcp6-ra requires --dhcp6-range or --dhcp6-stateless"
+    fi
+    if [[ -n $ranote && -n ${sDHCP6_ra} ]]; then
+        echo "$ranote"
+        usage
+        exit 3
+    elif [[ -n $ranote ]]; then
+        echo " * Note: ${ranote}; clearing the saved setting."
+        DHCP6_ra=""
+    fi
 fi
 [[ -n ${sPKI_client_cert_dir} ]] && PKI_client_cert_dir=${sPKI_client_cert_dir}
 [[ -n ${sPKI_client_encrypt_cert} ]] && PKI_client_encrypt_cert=${sPKI_client_encrypt_cert}

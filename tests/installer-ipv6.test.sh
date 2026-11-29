@@ -764,9 +764,14 @@ is "$DHCP6_dns" "fd00::53" "the flag beats a recorded DNS list"
 sDHCP6_dns=""; DHCP6_dns="kept"
 eval "$apply"
 is "$DHCP6_dns" "kept" "without the flag a recorded DNS list is kept"
-warn=$(grep -E '^\[\[ -n \$\{sDHCP6_dns\} && -z \$\{DHCP6_range_start\} \]\]' "$INSTALLER")
-sDHCP6_dns="fd00::53"; DHCP6_range_start=""
+warn=$(grep -E '^\[\[ -n \$\{sDHCP6_dns\} && -z \$\{DHCP6_range_start\}' "$INSTALLER")
+sDHCP6_dns="fd00::53"; DHCP6_range_start=""; DHCP6_stateless=""; sDHCP6_stateless=""
 has "$(eval "$warn")" "--dhcp6-dns has no effect without --dhcp6-range" "a DNS list with no pool warns"
+DHCP6_stateless=yes
+is "$(eval "$warn")" "" "...but not with a saved --dhcp6-stateless, which sends the list"
+DHCP6_stateless=""; sDHCP6_stateless=yes
+is "$(eval "$warn")" "" "...nor with --dhcp6-stateless given now"
+sDHCP6_stateless=""
 DHCP6_range_start="fd00::100"
 is "$(eval "$warn")" "" "a DNS list with a pool does not warn"
 sDHCP6_dns=""; DHCP6_range_start=""; DHCP6_dns=""

@@ -1301,7 +1301,24 @@ _bootServerIp6() {
         done
         return 0
     fi
+    # Stateless DHCPv6 builds its range from a static address (constructor:),
+    # so that address is the boot server.
+    if [[ ${DHCP6_stateless} == yes ]]; then
+        _staticAddresses6 "${NET_interface:-$interface}" | head -n1
+        return 0
+    fi
     _globalAddresses6 "${NET_interface:-$interface}" | head -n1
+}
+# The _globalAddresses6 list without the addresses the kernel learned by SLAAC
+# or DHCPv6 (flag "dynamic"). dnsmasq's constructor: ignores those, so only a
+# static address can carry a stateless range.
+_staticAddresses6() {
+    [[ -n $1 ]] || return 0
+    ip -6 -o addr show dev "$1" scope global 2>/dev/null | awk '
+        $3 == "inet6" && $4 !~ /^fe80:/ && !/ (tentative|deprecated|temporary|dynamic) / {
+            split($4, a, "/"); print a[1]
+        }
+    '
 }
 # Mirrors FOGBase::urlHost(): brackets a bare IPv6 literal for use as a URL
 # host, and leaves a name or an IPv4 address alone.
@@ -4831,7 +4848,35 @@ resolveDHCPEngine() {
 # Two servers on port 547 would answer the same clients.
 # Otherwise Kea serves DHCPv6 as before.
 _dnsmasqServesDhcp6() {
-    [[ -n ${DHCP6_range_start} && -n ${DHCP6_range_end} && ${DHCP_enabled} == yes && ${DHCP_engine} == dnsmasq ]]
+    [[ ( ( -n ${DHCP6_range_start} && -n ${DHCP6_range_end} ) || ${DHCP6_stateless} == yes ) && ${DHCP_enabled} == yes && ${DHCP_engine} == dnsmasq ]]
+}
+# --dhcp6-stateless: fog-dnsmasq serves DHCPv6 with no pool.
+_dnsmasqStateless6() {
+    [[ ${DHCP6_stateless} == yes ]] && _dnsmasqServesDhcp6
+}
+# --dhcp6-ra: fog-dnsmasq sends router advertisements for the DHCPv6 it serves.
+_dnsmasqSendsRa() {
+    [[ -n ${DHCP6_ra} ]] && _dnsmasqServesDhcp6
+}
+# Prints the default routes the kernel learned from another router's
+# advertisements on ${NET_interface}, one per line.
+# The kernel ignores a default route from its own RA, so a re-run does not
+# find fog-dnsmasq here.
+# A host that does not accept RAs (accept_ra=0) learns none, and a router that
+# advertises a prefix with no route makes none. Those are not detected.
+_otherRouterAdverts() {
+    ip -6 route show default dev "${NET_interface}" 2>/dev/null | grep -E ' proto ra( |$)'
+    _localRadvd
+}
+# The kernel ignores this server's own advertisements, so a radvd running here
+# never shows above. Prints a line when radvd runs and its config names
+# ${NET_interface}, or cannot be read.
+_localRadvd() {
+    local conf="${radvdconf:-/etc/radvd.conf}"
+    pgrep -x radvd >/dev/null 2>&1 || return 0
+    if [[ ! -r $conf ]] || grep -qE "^[[:space:]]*interface[[:space:]]+${NET_interface}([[:space:]]|\{|$)" "$conf"; then
+        echo "radvd on this server (${conf})"
+    fi
 }
 # --dnsmasq-dns: fog-dnsmasq also serves DNS. It runs only while FOG runs DHCP
 # on the dnsmasq engine, because the DNS lives in that one service.
@@ -5805,7 +5850,7 @@ _firewallPortList() {
     [[ ${DHCP_enabled} == yes && ${DHCP_proxy} == yes ]] && echo "4011/udp proxyDHCP (PXE boot server)"
     # DHCPv6 servers listen on 547, and only with --dhcp6-range.
     # "; ipv6)" marks IPv6 traffic for _reportIptables.
-    [[ -n ${DHCP6_range_start} ]] && echo "547/udp DHCPv6 (FOG is your DHCPv6 server; ipv6)"
+    [[ -n ${DHCP6_range_start} ]] || _dnsmasqStateless6 && echo "547/udp DHCPv6 (FOG is your DHCPv6 server; ipv6)"
     if _dnsmasqServesDns; then
         echo "53/udp DNS (fog-dnsmasq)"
         echo "53/tcp DNS (fog-dnsmasq)"
@@ -5827,7 +5872,7 @@ _configureFirewalld() {
         case $svc in
             tftp)     [[ ${BOOT_external_tftp_server} == yes ]] && continue ;;
             dhcp)     [[ ${DHCP_enabled} != yes ]] && continue ;;
-            dhcpv6)   [[ -z ${DHCP6_range_start} ]] && continue ;;
+            dhcpv6)   [[ -z ${DHCP6_range_start} ]] && ! _dnsmasqStateless6 && continue ;;
             dns)      _dnsmasqServesDns || continue ;;
         esac
         firewall-cmd --permanent --add-service=$svc >>$error_log 2>&1 || failed=1
@@ -9101,6 +9146,14 @@ writeUpdateFile() {
         # DHCP_dnsmasq_dns is "yes" or empty (--dnsmasq-dns): fog-dnsmasq also
         # serves DNS. Persisted so an upgrade does not drop it.
         DHCP_dnsmasq_dns
+        # DHCP_dnsmasq_domain is a domain name or empty (--dnsmasq-domain): the
+        # local domain fog-dnsmasq answers for. Only with DHCP_dnsmasq_dns.
+        DHCP_dnsmasq_domain
+        # DHCP6_stateless is "yes" or empty (--dhcp6-stateless): fog-dnsmasq
+        # serves DHCPv6 with no pool. DHCP6_ra is "prefix", "router" or empty
+        # (--dhcp6-ra): fog-dnsmasq also sends router advertisements.
+        # Persisted so an upgrade keeps both.
+        DHCP6_stateless DHCP6_ra
 
         # --- DB_: the database connection and its dump path
         #
@@ -18543,6 +18596,9 @@ _writeDnsmasqService() {
 # Then it listens on ${NET_interface} only, never on lo.
 # It is refused while another server holds port 53 there (_port53Holders).
 # With --dhcp6-range this instance also serves DHCPv6 (_dnsmasqServesDhcp6).
+# With --dhcp6-stateless it serves DHCPv6 with no pool (_dnsmasqStateless6).
+# With --dhcp6-ra it also sends router advertisements (_dnsmasqSendsRa).
+# RA is refused while another router advertises on the interface.
 # The DHCPv6 boot file mapping mirrors _writeKea6Config. Keep the two in sync.
 #
 # DHCP_proxy=yes is proxyDHCP.
@@ -18562,10 +18618,28 @@ configureDnsmasqDHCP() {
     # Checked before the old file is moved aside, so a refusal keeps it.
     if _dnsmasqServesDhcp6; then
         ip6=$(_bootServerIp6)
-        if [[ -z $ip6 ]]; then
+        if [[ -z $ip6 ]] && _dnsmasqStateless6; then
+            echo "Failed"
+            echo " * --dhcp6-stateless: ${NET_interface} has no static IPv6 address."
+            echo "   Stateless DHCPv6 builds its range from one. An address learned by SLAAC does not count."
+            return 1
+        elif [[ -z $ip6 ]]; then
             echo "Failed"
             echo " * ${NET_interface} has no IPv6 address in the /64 of ${DHCP6_range_start}."
             echo "   DHCPv6 needs this server's own address there to name it as the boot server."
+            return 1
+        fi
+    fi
+    # Two routers advertising on one link give clients two answers.
+    # Checked before the old file is moved aside, so a refusal keeps it.
+    local routers
+    if _dnsmasqSendsRa; then
+        routers=$(_otherRouterAdverts)
+        if [[ -n $routers ]]; then
+            echo "Failed"
+            echo " * --dhcp6-ra: another router already advertises on ${NET_interface}:"
+            echo "$routers" | sed 's/^/     /'
+            echo "   Turn its router advertisements off, or run with --no-dhcp6-ra."
             return 1
         fi
     fi
@@ -18606,6 +18680,14 @@ configureDnsmasqDHCP() {
             echo "except-interface=lo"
             echo "# /etc/hosts can map this server's name to 127.0.1.1. Clients must not get that."
             echo "no-hosts"
+            if [[ -n ${DHCP_dnsmasq_domain} ]]; then
+                # --dnsmasq-domain: clients get the domain, and DHCP clients'
+                # names resolve under it. local= answers it here and never
+                # forwards it.
+                echo "domain=${DHCP_dnsmasq_domain}"
+                echo "local=/${DHCP_dnsmasq_domain}/"
+                [[ $name != *.* ]] && name="${name},${name}.${DHCP_dnsmasq_domain}"
+            fi
             echo "host-record=${name},${ip}${ip6dns:+,${ip6dns}}"
             # Clients now ask this server. It forwards every other name to the
             # client DNS servers (IPv4 and --dhcp6-dns).
@@ -18671,10 +18753,40 @@ configureDnsmasqDHCP() {
         echo "dhcp-boot=tag:fog-x64,${x64},,${ip}"
         echo "dhcp-boot=tag:fog-arm64,${arm64},,${ip}"
         if [[ -n $ip6 ]]; then
-            echo "# DHCPv6 pool (--dhcp6-range). It is served in proxy mode too."
-            echo "# This instance sends no router advertisement."
-            echo "# The network's router must send one with the managed (M) flag."
-            echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},64,6h"
+            if _dnsmasqStateless6; then
+                echo "# Stateless DHCPv6 (--dhcp6-stateless). It is served in proxy mode too."
+                echo "# There is no pool: clients take their address from SLAAC."
+                echo "# DHCPv6 sends the boot file URL and DNS only."
+                echo "# The range follows the static addresses on ${NET_interface}."
+                if _dnsmasqSendsRa; then
+                    echo "# ra-stateless: this instance advertises the prefix with the A and O flags."
+                    echo "dhcp-range=::,constructor:${NET_interface},ra-stateless"
+                else
+                    echo "# This instance sends no router advertisement."
+                    echo "# The network's router must send one with the A and O flags."
+                    echo "dhcp-range=::,constructor:${NET_interface}"
+                fi
+            else
+                echo "# DHCPv6 pool (--dhcp6-range). It is served in proxy mode too."
+                if _dnsmasqSendsRa; then
+                    echo "# This instance advertises the prefix with the managed (M) flag."
+                else
+                    echo "# This instance sends no router advertisement."
+                    echo "# The network's router must send one with the managed (M) flag."
+                fi
+                echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},64,6h"
+            fi
+            if _dnsmasqSendsRa; then
+                echo "# Router advertisements (--dhcp6-ra ${DHCP6_ra})."
+                echo "# Without DNS (port=0) they name no DNS server."
+                echo "enable-ra"
+                if [[ ${DHCP6_ra} == prefix ]]; then
+                    echo "# Router lifetime 0: clients learn the prefix, and no route through this server."
+                    echo "ra-param=${NET_interface},0,0"
+                else
+                    echo "# router: clients take this server as their IPv6 default route."
+                fi
+            fi
             echo "# Option 61 is the client architecture. Option 59 is the boot file URL."
             # dnsmasq has no type for option 61, so a bare 7 matches any byte.
             # The hex form compares the first two bytes. Kea compares the whole
@@ -18718,9 +18830,12 @@ configureDnsmasqDHCP() {
 }
 # Stop and disable a DHCP service that FOG owns, on systemd or on OpenRC.
 # Nothing happens on a host with neither.
+# Each service that was running is added to DHCP_stopped_services, so a failed
+# engine switch can start it again (configureDHCP).
 _stopDhcpService() {
     local svc="$1"
     [[ -n $svc ]] || return 0
+    _dhcpServiceRunning "$svc" && DHCP_stopped_services="${DHCP_stopped_services} ${svc}"
     if [[ $systemctl == yes ]]; then
         systemctl is-active --quiet $svc && systemctl stop $svc >>$error_log 2>&1
         # GH-1945: stderr dropped on the query only. With Kea chosen the
@@ -18734,7 +18849,46 @@ _stopDhcpService() {
     fi
     return 0
 }
+# Prints each DHCP listener (udp 67 or 547) on this host that is not
+# fog-dnsmasq, from `ss -Hlnup`. Runs after FOG has stopped its other engines,
+# so what is left is not FOG's: the distro dnsmasq doing DHCP, for one.
+# It can serve another interface, so this only warns.
+_foreignDhcpListeners() {
+    local own="" line pid skip
+    [[ -r /run/fog-dnsmasq.pid ]] && own=$(< /run/fog-dnsmasq.pid)
+    [[ $systemctl == yes ]] && own="$own $(systemctl show -p MainPID --value "$dnsmasqservice" 2>/dev/null)"
+    while read -r line; do
+        [[ -n $line ]] || continue
+        skip=0
+        for pid in $own; do
+            [[ $pid != 0 && $line == *"pid=${pid},"* ]] && skip=1
+        done
+        [[ $skip -eq 0 ]] && echo "$line"
+    done < <(ss -Hlnup 'sport = :67' 2>/dev/null; ss -Hlnup 'sport = :547' 2>/dev/null)
+}
+# Is DHCP service $1 running? A host with neither systemd nor OpenRC says no.
+_dhcpServiceRunning() {
+    if [[ $systemctl == yes ]]; then
+        systemctl is-active --quiet "$1" 2>/dev/null
+    elif [[ ${FOG_os_id} == 3 ]]; then
+        rc-service "$1" status >/dev/null 2>&1
+    else
+        return 1
+    fi
+}
+# Enable and start DHCP service $1: the reverse of _stopDhcpService.
+_startDhcpService() {
+    if [[ $systemctl == yes ]]; then
+        systemctl enable "$1" >>$error_log 2>&1
+        systemctl start "$1" >>$error_log 2>&1
+    elif [[ ${FOG_os_id} == 3 ]]; then
+        rc-update add "$1" default >>$error_log 2>&1
+        rc-service "$1" start >>$error_log 2>&1
+    fi
+}
 configureDHCP() {
+    DHCP_stopped_services=""
+    local rc rolledback=""
     if [[ ${DHCP_enabled} == yes && ${DHCP_engine} == dnsmasq ]]; then
         # The lease directory needs its SELinux label before dnsmasq runs.
         # setSELinuxContext prints its own line, so it runs before dots.
@@ -19006,7 +19160,35 @@ configureDHCP() {
                     esac
                     ;;
             esac
-            errorStat $?
+            rc=$?
+            # A switch that stopped a working DHCP server and then failed to
+            # start the new one leaves the network with none. Put the old one
+            # back, and turn the failed one off so it does not fight it later.
+            # errorStat then stops the installer before .fogsettings is written,
+            # so the old engine stays saved. With -X it carries on, saves the
+            # new engine, and the next run tries the switch again.
+            if [[ $rc -ne 0 && -n ${DHCP_stopped_services// /} ]] && ! _dhcpServiceRunning "${DHCP_service_name}"; then
+                rolledback=$(echo ${DHCP_stopped_services})
+                _stopDhcpService "${DHCP_service_name}"
+                for otherdhcpsvc in $rolledback; do
+                    _startDhcpService "$otherdhcpsvc"
+                done
+            fi
+            errorStat $rc
+            if [[ -n $rolledback ]]; then
+                echo " * ${DHCP_service_name} did not start, so the switch was undone."
+                echo "   ${rolledback}: running again, as before this run."
+                echo "   The new configuration is kept in $dhcpconfig for a look; see $error_log."
+            fi
+            if [[ -z $rolledback && ${DHCP_engine} == dnsmasq ]]; then
+                local foreign
+                foreign=$(_foreignDhcpListeners)
+                if [[ -n $foreign ]]; then
+                    echo " * Warning: another DHCP server runs on this server, and FOG does not own it:"
+                    echo "$foreign" | sed 's/^/     /'
+                    echo "   If it serves ${NET_interface} too, clients get answers from both."
+                fi
+            fi
             ;;
         *)
             # DHCP turned off on a dnsmasq install (--no-dhcp-proxy, for one).
