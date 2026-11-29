@@ -513,17 +513,21 @@ class SiteManagement extends FOGPage
         // behind an association tab you have to leave this one to see.
         $this->notes = [
             _('Site') => $this->obj->get('name'),
-            _('Hosts') => (string)count((array)$this->obj->get('hosts')),
-            _('Users') => (string)count((array)$this->obj->get('users')),
-            _('Groups') => (string)count((array)$this->obj->get('groups'))
+            _('Hosts') => (string)$this->assocCount('hosts'),
+            _('Users') => (string)$this->assocCount('users'),
+            _('Groups') => (string)$this->assocCount('groups')
         ];
         // Info-card notes that mirror a General-tab control, so the card
         // tracks the form instead of going stale until the next page
-        // load. Keys must match $notes exactly; notes left out here (the
-        // association counts, and anything no control on this page can
-        // change) keep their server-rendered value.
+        // load. Keys must match $notes exactly; notes left out here (anything
+        // no control on this page can change) keep their server-rendered
+        // value.
+        // The counts follow their tabs: see FOGPageRender::assocCount().
         $this->noteSources = [
-            _('Site') => '#site'
+            _('Site') => '#site',
+            _('Hosts') => ['assoc' => 'site-host'],
+            _('Users') => ['assoc' => 'site-user'],
+            _('Groups') => ['assoc' => 'site-group']
         ];
         $tabData = [];
 
@@ -665,7 +669,8 @@ class SiteManagement extends FOGPage
                     'dt' => 'association',
                     'removeFromQuery' => true
                 ]
-            ]
+            ],
+            $this->assocCount('hosts')
         );
     }
     /**
@@ -688,7 +693,8 @@ class SiteManagement extends FOGPage
                     'dt' => 'association',
                     'removeFromQuery' => true
                 ]
-            ]
+            ],
+            $this->assocCount('users')
         );
     }
     /**
@@ -711,7 +717,8 @@ class SiteManagement extends FOGPage
                     'dt' => 'association',
                     'removeFromQuery' => true
                 ]
-            ]
+            ],
+            $this->assocCount('groups')
         );
     }
     /**

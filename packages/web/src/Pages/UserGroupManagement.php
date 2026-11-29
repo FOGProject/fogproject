@@ -345,16 +345,19 @@ class UserGroupManagement extends FOGPage
     {
         $this->notes = [
             _('User Group') => $this->obj->get('name'),
-            _('Members') => (string)count((array)$this->obj->get('users')),
-            _('Roles') => (string)count((array)$this->obj->get('roles'))
+            _('Members') => (string)$this->assocCount('users'),
+            _('Roles') => (string)$this->assocCount('roles')
         ];
         // Info-card notes that mirror a General-tab control, so the card
         // tracks the form instead of going stale until the next page
-        // load. Keys must match $notes exactly; notes left out here (the
-        // association counts, and anything no control on this page can
-        // change) keep their server-rendered value.
+        // load. Keys must match $notes exactly; notes left out here (anything
+        // no control on this page can change) keep their server-rendered
+        // value.
+        // The counts follow their tabs: see FOGPageRender::assocCount().
         $this->noteSources = [
-            _('User Group') => '#usergroup'
+            _('User Group') => '#usergroup',
+            _('Members') => ['assoc' => 'usergroup-member'],
+            _('Roles') => ['assoc' => 'usergroup-role']
         ];
         $tabData = [];
 
@@ -527,7 +530,8 @@ class UserGroupManagement extends FOGPage
                     'dt' => 'association',
                     'removeFromQuery' => true
                 ]
-            ]
+            ],
+            $this->assocCount('users')
         );
     }
     /**
@@ -550,7 +554,8 @@ class UserGroupManagement extends FOGPage
                     'dt' => 'association',
                     'removeFromQuery' => true
                 ]
-            ]
+            ],
+            $this->assocCount('roles')
         );
     }
 

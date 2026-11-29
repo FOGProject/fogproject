@@ -1864,6 +1864,20 @@ $.registerAssociationTab = function(opts) {
     }
   });
 
+  // The info card's count for this tab (data-note-assoc="{slug}", declared
+  // server side in $noteSources). Every list response carries the number of
+  // associated items as recordsAssociated, so the note follows an add or a
+  // remove instead of going stale until reload. Only the number text is
+  // written. A tab whose page has no such note finds nothing and does
+  // nothing. Namespaced and cleared first so a re-init does not stack one.
+  table.off('xhr.dt.fogassoccount').on('xhr.dt.fogassoccount', function(e, settings, json) {
+    if (!json || typeof json.recordsAssociated !== 'number') {
+      return;
+    }
+    $('#edit-info-card [data-note-assoc="' + slug + '"]')
+      .text(String(json.recordsAssociated));
+  });
+
   // The direction persists with the rest of the layout (stateSaveCallback in
   // registerTable keeps any key it is not told to strip).
   table.on('stateSaveParams.dt', function(e, settings, data) {
@@ -6600,7 +6614,30 @@ function setupInfoCardActions() {
       pending = $(this);
       // .text(), never .html(): data-confirm carries a host or group name,
       // which is admin-supplied.
-      $('#quicktask-confirm-text').text(pending.data('confirm'));
+      var confirmText = String(pending.data('confirm')),
+        countNote = pending.attr('data-count-note');
+      // A group's text names a count. Rebuild the target part from the
+      // translated format with the info card's live count (kept current by
+      // the host tab), else the server's own number. Count FIRST, name
+      // SECOND, so a name that holds a placeholder is never rewritten.
+      if (countNote) {
+        var live = parseInt($('#edit-info-card [data-note-assoc="'
+            + countNote + '"]').text(), 10),
+          target = String(pending.attr('data-count-target')),
+          at = confirmText.lastIndexOf(target),
+          rebuilt;
+        if (isNaN(live)) {
+          live = parseInt(pending.attr('data-count'), 10);
+        }
+        rebuilt = String(pending.attr('data-count-format'))
+          .split('%1$d').join(String(live));
+        rebuilt = rebuilt.split('%2$s').join(pending.attr('data-count-name'));
+        if (at >= 0) {
+          confirmText = confirmText.slice(0, at) + rebuilt
+            + confirmText.slice(at + target.length);
+        }
+      }
+      $('#quicktask-confirm-text').text(confirmText);
       $('#quicktask-confirm-modal').modal('show');
     })
     .on('click.fogQuickTask', '#quicktask-confirm-go', function(e) {

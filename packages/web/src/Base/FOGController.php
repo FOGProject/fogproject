@@ -2029,6 +2029,7 @@ abstract class FOGController extends FOGBase
      *                           association column, for a custom $qStr whose
      *                           association value does not sort the way it
      *                           reads (group's all/some/none tri-state).
+     * @param array  $extra      Keys to add beside the DataTables ones.
      *
      * @return string
      */
@@ -2041,7 +2042,8 @@ abstract class FOGController extends FOGBase
         $qStr = '',
         $qFilterStr = '',
         $qTotalStr = '',
-        $assocOrder = ''
+        $assocOrder = '',
+        array $extra = []
     ) {
         header('Content-type: application/json');
         parse_str(
@@ -2160,6 +2162,9 @@ abstract class FOGController extends FOGBase
             unset($column);
         }
 
+        // $extra adds keys beside the DataTables ones, such as
+        // recordsAssociated for an association tab's info-card count. It
+        // never replaces a key complex() set.
         echo json_encode(
             FOGManagerController::complex(
                 $pass_vars,
@@ -2170,7 +2175,7 @@ abstract class FOGController extends FOGBase
                 $sqlFilterStr,
                 $sqlTotalStr,
                 $where
-            )
+            ) + $extra
         );
         exit;
     }

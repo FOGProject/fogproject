@@ -1723,11 +1723,13 @@ class GroupManagement extends FOGPage
         ];
         // Info-card notes that mirror a General-tab control, so the card
         // tracks the form instead of going stale until the next page
-        // load. Keys must match $notes exactly; notes left out here (the
-        // association counts, and anything no control on this page can
-        // change) keep their server-rendered value.
+        // load. Keys must match $notes exactly; notes left out here (anything
+        // no control on this page can change) keep their server-rendered
+        // value.
+        // The Members count follows the host tab: see getHostsList().
         $this->noteSources = [
-            _('Group') => '#group'
+            _('Group') => '#group',
+            _('Members') => ['assoc' => 'group-host']
         ];
         // Deploy and Multi-Cast, one click, from whichever tab is open.
         // Multi-Cast rather than Capture: capturing is a thing you do to
@@ -1741,15 +1743,21 @@ class GroupManagement extends FOGPage
         // group's size is the fact that decides whether you meant to press
         // this, and it is the one thing the button itself cannot show.
         if ($hostCount > 0) {
+            // The raw format goes to the client too, so the confirmation
+            // can show the count as it is after an add or remove.
+            $hostsFormat = _('all %1$d hosts in group "%2$s"');
             $this->noteActions = self::renderQuickTaskActions(
                 'group',
                 (int)$this->obj->get('id'),
                 [TaskType::DEPLOY, TaskType::MULTICAST],
-                sprintf(
-                    _('all %1$d hosts in group "%2$s"'),
-                    $hostCount,
-                    $this->obj->get('name')
-                )
+                // Built from $live below, so no finished sentence here.
+                '',
+                [
+                    'note' => 'group-host',
+                    'count' => $hostCount,
+                    'format' => $hostsFormat,
+                    'name' => $this->obj->get('name')
+                ]
             );
         }
         $tabData = [];
@@ -2103,7 +2111,10 @@ class GroupManagement extends FOGPage
                     'dt' => 'association',
                     'removeFromQuery' => true
                 ]
-            ]
+            ],
+            // The expression edit()'s Members note uses. The group page
+            // counts through getHostCount(), not assocCount().
+            (int)$this->obj->getHostCount()
         );
     }
     /**

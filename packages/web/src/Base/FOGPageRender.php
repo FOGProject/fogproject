@@ -608,6 +608,12 @@ trait FOGPageRender
      * @param string $assocItemKey join table's item column (e.g. '`groupMembers`.`gmGroupID`')
      * @param string $ownerKey     join table's owner column (e.g. '`groupMembers`.`gmHostID`')
      * @param array  $columns      extra association column definition(s)
+     * @param mixed  $assocCount   the number of items now associated, or
+     *                             null. Sent as recordsAssociated so the tab
+     *                             can repaint the info card's count after an
+     *                             add or remove. Pass the same expression the
+     *                             page's info-card note uses (assocCount()),
+     *                             so the two never disagree.
      *
      * @return void
      */
@@ -618,20 +624,46 @@ trait FOGPageRender
         $itemKey,
         $assocItemKey,
         $ownerKey,
-        array $columns
+        array $columns,
+        $assocCount = null
     ) {
         $join = [
             "LEFT OUTER JOIN `$assocTable` ON "
             . "$itemKey = $assocItemKey "
             . "AND $ownerKey = '" . $this->obj->get('id') . "'"
         ];
+        $extra = [];
+        if (null !== $assocCount) {
+            $extra['recordsAssociated'] = (int)$assocCount;
+        }
         return $this->obj->getItemsList(
             $itemType,
             $listType,
             $join,
             '',
-            $columns
+            $columns,
+            '',
+            '',
+            '',
+            '',
+            $extra
         );
+    }
+
+    /**
+     * Counts the items the object holds through one of its loaders.
+     *
+     * The one expression behind both an info-card association note and the
+     * recordsAssociated an association tab sends after a change, so the card
+     * and the tab cannot disagree about the number.
+     *
+     * @param string $field the object field that loads the items, e.g. 'hosts'
+     *
+     * @return int
+     */
+    protected function assocCount($field)
+    {
+        return count((array)$this->obj->get($field));
     }
 
     /**
@@ -767,6 +799,11 @@ trait FOGPageRender
      * translated strings -- gettext runs server side, and a msgid assembled in
      * JS would never make it into the .pot.
      *
+     * An association count has no control to mirror. It names the tab slug
+     * instead, and the tab repaints the note when its grid reloads:
+     *
+     *     ['assoc' => 'group-host']
+     *
      * @param mixed $source One entry from $this->noteSources, or null.
      *
      * @return string The attributes, leading space included, or ''.
@@ -776,7 +813,13 @@ trait FOGPageRender
         if (is_string($source)) {
             $source = ['sel' => $source];
         }
-        if (!is_array($source) || !($source['sel'] ?? '')) {
+        if (!is_array($source)) {
+            return '';
+        }
+        if (($source['assoc'] ?? '') && !($source['sel'] ?? '')) {
+            return ' data-note-assoc="' . \Initiator::e($source['assoc']) . '"';
+        }
+        if (!($source['sel'] ?? '')) {
             return '';
         }
         $attrs = ' data-note-src="' . \Initiator::e($source['sel']) . '"';
@@ -830,7 +873,20 @@ trait FOGPageRender
      *                        lands on, e.g. 'host "foo"'. Interpolated into
      *                        the confirmation. Built by the caller because
      *                        only the caller knows whether it is one machine
-     *                        or a group of them.
+     *                        or a group of them. Ignored when $live is given.
+     * @param array  $live    Optional. A target that shows a count the page
+     *                        can change. All four keys are required:
+     *                        note   slug of the info-card count note
+     *                               (data-note-assoc) whose live number the
+     *                               confirmation shows when a button is
+     *                               clicked;
+     *                        count  the count on this render, which the
+     *                               client falls back to;
+     *                        format the translated format, %1$d for the
+     *                               count and %2$s for the name;
+     *                        name   the name that fills %2$s.
+     *                        The target is built here from the format, and
+     *                        the client rebuilds it from the same parts.
      *
      * @return string The button group markup, or '' if none may be shown.
      */
@@ -838,12 +894,27 @@ trait FOGPageRender
         $node,
         $id,
         array $typeIds,
-        $target
+        $target,
+        array $live = []
     ) {
         // Same refusal _quickTaskItems() makes: a user without the
         // permission would be shown buttons whose POST can only be denied.
         if (!Authorization::can($node . '.task')) {
             return '';
+        }
+
+        $isLive = isset(
+            $live['note'],
+            $live['count'],
+            $live['format'],
+            $live['name']
+        );
+        if ($isLive) {
+            $target = sprintf(
+                $live['format'],
+                (int)$live['count'],
+                $live['name']
+            );
         }
 
         $buttons = '';
@@ -877,6 +948,13 @@ trait FOGPageRender
                 . ' data-id="' . (int)$id . '"'
                 . ' data-type="' . (int)$TaskType->get('id') . '"'
                 . ' data-confirm="' . \Initiator::e($confirm) . '"'
+                . (!$isLive ? '' : (
+                    ' data-count-note="' . \Initiator::e($live['note']) . '"'
+                    . ' data-count="' . (int)$live['count'] . '"'
+                    . ' data-count-format="' . \Initiator::e($live['format']) . '"'
+                    . ' data-count-name="' . \Initiator::e($live['name']) . '"'
+                    . ' data-count-target="' . \Initiator::e($target) . '"'
+                ))
             );
         }
         if ('' === $buttons) {
