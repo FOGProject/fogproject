@@ -196,9 +196,8 @@ for n in 7 8 9; do
     has "$out" $'\npxe-service=tag:!fog-ipxe,'"$n"$',"Boot to FOG UEFI",'"${x64},192.168.56.1"$'\n' "pxe-service for arch $n, not for iPXE"
 done
 has "$out" $'\npxe-service=tag:!fog-ipxe,11,"Boot to FOG ARM64",'"${a64},192.168.56.1"$'\n' "pxe-service for arm64, not for iPXE"
-for n in 0 2 6 7 8 9 11; do
-    has "$out" $'\npxe-service=tag:fog-ipxe,'"$n"$',"Boot to FOG iPXE",default.ipxe,192.168.56.1\n' "pxe-service for arch $n gives iPXE default.ipxe"
-done
+# No menu entry matches iPXE, so it boots the dhcp-boot file name above.
+hasnt "$out" 'pxe-service=tag:fog-ipxe' "proxy mode: no pxe-service entry matches iPXE"
 if have_dnsmasq; then
     dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1
     is "$?" "0" "dnsmasq --test accepts the proxy config"

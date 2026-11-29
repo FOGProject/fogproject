@@ -18783,8 +18783,7 @@ configureDnsmasqDHCP() {
         # iPXE's own DHCPv4 request gets default.ipxe, as its DHCPv6 request
         # does below. After a firmware PXEv6 boot, iPXE has no cached IPv4
         # packet and so no working URI. It skips autoexec.ipxe and autoboots.
-        # It reads the PXE menu first (proxy mode), then the DHCPv4 file name.
-        # The old answer gave it a binary. That starts a new iPXE with no IPv6
+        # It boots the DHCPv4 file name. The old answer gave it a binary. That starts a new iPXE with no IPv6
         # state, and it boots the same binary again: a loop. A FOG script
         # ignores ${filename}, so other boots do not change.
         # (FOGProject/fogproject#2174)
@@ -18807,8 +18806,9 @@ configureDnsmasqDHCP() {
             echo "# The PXE menu waits one second, then boots the first entry."
             echo "# That boots a client without a keypress."
             echo "pxe-prompt=\"Booting to FOG\", 1"
-            echo "# iPXE reads this menu before it reads the DHCP file name."
-            echo "# It gets default.ipxe, and the firmware entries exclude it."
+            echo "# The firmware entries exclude iPXE. A matching entry makes dnsmasq answer"
+            echo "# iPXE on port 4011 with the firmware binary. Without one, iPXE boots the"
+            echo "# default.ipxe file name from the proxy offer (the dhcp-boot line below)."
             echo "pxe-service=${notipxe}0,\"Boot to FOG\",${bios},${ip}"
             echo "pxe-service=${notipxe}2,\"Boot to FOG UEFI 32\",${uefi32},${ip}"
             echo "pxe-service=${notipxe}6,\"Boot to FOG UEFI 32\",${uefi32},${ip}"
@@ -18816,10 +18816,6 @@ configureDnsmasqDHCP() {
             echo "pxe-service=${notipxe}8,\"Boot to FOG UEFI\",${x64},${ip}"
             echo "pxe-service=${notipxe}9,\"Boot to FOG UEFI\",${x64},${ip}"
             echo "pxe-service=${notipxe}11,\"Boot to FOG ARM64\",${arm64},${ip}"
-            local pxearch
-            for pxearch in 0 2 6 7 8 9 11; do
-                echo "pxe-service=tag:fog-ipxe,${pxearch},\"Boot to FOG iPXE\",default.ipxe,${ip}"
-            done
         else
             echo "dhcp-range=${DHCP_range_start},${DHCP_range_end},${NET_subnet_mask},6h"
             [[ $(validip ${DHCP_router}) -eq 0 ]] && echo "dhcp-option=option:router,${DHCP_router}"
