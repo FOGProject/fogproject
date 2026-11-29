@@ -1386,6 +1386,8 @@ class Host extends FOGController
      * @param int    $family          the IP family a new multicast session
      *                                is sent in: 0 Auto, 4 or 6 (#2152). A
      *                                session that already exists keeps its own.
+     * @param int    $imageID         reserved to align Host/Group signatures.
+     *                                Host tasking does not use this value.
      *
      * @return string
      */
@@ -1405,7 +1407,8 @@ class Host extends FOGController
         $sessExpected = 0,
         $sessMaxwait = 0,
         $cancelSnapins = false,
-        $family = NodeAddress::FAMILY_AUTO
+        $family = NodeAddress::FAMILY_AUTO,
+        $imageID = 0
     ) {
         if (!$sessionjoin) {
             $taskName .= ' - '

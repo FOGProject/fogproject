@@ -1766,7 +1766,7 @@ msgstr ""
 msgid "Blocked"
 msgstr ""
 
-msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin and wol. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol and imageID (group only). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr ""
 
 #, fuzzy
@@ -3717,6 +3717,9 @@ msgstr "Ningún archivo fue subido"
 msgid "Every filter the CALLING user may see on that grid: their own, every global one, and any shared with them by name, through a user group, or through a role. There is no user in the path and no way to name one. mayShareGlobally reports whether the caller holds savedfilter.create, so a client can omit the \"everyone\" option rather than offer it and fail on save."
 msgstr ""
 
+msgid "Every host in this group receives this image. Each host keeps its own assigned image."
+msgstr ""
+
 msgid "Every host in this group runs these schedules, including hosts added later. Nothing is written onto a host; a host keeps its own schedules as well."
 msgstr ""
 
@@ -5436,6 +5439,10 @@ msgstr "Protegido"
 #, fuzzy
 msgid "Image is protected and cannot be deleted"
 msgstr "está protegido, no se permite la eliminación"
+
+#, fuzzy
+msgid "Image to deploy"
+msgstr "Imagen"
 
 #, fuzzy
 msgid "Image update failed!"
@@ -9813,6 +9820,10 @@ msgid "Select a cron type"
 msgstr "Seleccione un tipo de cron"
 
 msgid "Select a valid image"
+msgstr "Seleccionar una imagen válida"
+
+#, fuzzy
+msgid "Select an image to deploy"
 msgstr "Seleccionar una imagen válida"
 
 #, fuzzy

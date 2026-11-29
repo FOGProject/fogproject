@@ -129,9 +129,8 @@ abstract class BootMenuBase extends FOGBase
                 $msaID = self::maxId(Route::getIds('multicastsessionassociation', ['taskID' => $Task->get('id')]));
                 $MulticastSessionAssoc = new MulticastSessionAssociation($msaID);
                 $MulticastSession = $MulticastSessionAssoc->getMulticastSession();
-                if ($MulticastSession && $MulticastSession->isValid()) {
-                    self::$Host->set('imageID', $MulticastSession->get('image'));
-                }
+                // The host keeps its own assigned image; the session image
+                // reaches the boot through reconcileMulticastImage() (#2213).
             }
             if ($TaskType->isInitNeededTasking()) {
                 $Image = self::reconcileMulticastImage(
@@ -240,8 +239,9 @@ abstract class BootMenuBase extends FOGBase
      * The image a task images with, once the multicast session is known.
      *
      * A multicast session carries the image its stream sends. When the task
-     * names another image, the session wins: the task and the host follow it,
-     * and the image comes back as the session's. The boot menu and
+     * names another image, the session wins: the task follows it, and the
+     * image comes back as the session's. The host keeps its own assigned
+     * image (#2213). The boot menu and
      * service/hostinfo.php both call this before taskKernelArgs(), so the
      * kernel line and the reply name the image the stream carries. It sets
      * the values only. The caller saves the task: getTasking() does so below,
@@ -263,7 +263,6 @@ abstract class BootMenuBase extends FOGBase
             return $Image;
         }
         $Task->set('imageID', $mcImgID);
-        self::$Host->set('imageID', $mcImgID);
         return new Image($mcImgID);
     }
 

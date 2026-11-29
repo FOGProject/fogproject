@@ -1,0 +1,161 @@
+<?php
+/**
+ * Group deploy and multicast tasking carry the image the admin picked (#2213).
+ *
+ * Group tasking used to take the LOWEST image id among the member hosts, and
+ * the UI refused a group with mixed images. A deploy reads the image of its
+ * TASK row, not the host's, so the admin can pick one image for every host and
+ * the hosts keep their own assigned image. Pinned here, one fact each:
+ *
+ *  - Group::createImagePackage() takes $imageID and prefers it over the
+ *    minId() lookup, and writes it on every unicast task row.
+ *  - deployPost() refuses a missing image for a deploy or multicast, and the
+ *    scheduled branch stores it.
+ *  - TaskScheduler and Route::task() pass it on.
+ *  - Nothing overwrites the host's own imageID during a multicast any more.
+ *
+ * Static: the source is read as text, as the other tests in this directory do.
+ *
+ * Usage: php tests/group-task-image-picker.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+$root = dirname(__DIR__);
+$src = $root . '/packages/web/src/';
+$read = function ($path) use ($src) {
+    return file_get_contents($src . $path);
+};
+$group = $read('Items/Group.php');
+$page = $read('Pages/GroupManagement.php');
+$sched = $read('Service/TaskScheduler.php');
+$route = $read('Router/Route.php');
+$boot = $read('Boot/BootMenuBase.php');
+$queue = $read('TaskHandling/TaskQueue.php');
+
+$fails = [];
+
+// The trailing parameter, after $family, defaulting to "no pick".
+if (!preg_match(
+    '#\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0\s*\) \{#',
+    $group
+)) {
+    $fails[] = 'Group::createImagePackage() has no trailing $imageID = 0 '
+        . 'parameter after $family';
+}
+
+// The pick wins over the minId() lookup, which stays as the fallback.
+if (!preg_match(
+    '#if \(\$chosenImageID > 0\) \{\s*[^}]*?\$Image = new Image\('
+    . '\$chosenImageID\);\s*\} else \{\s*\$find = \[\'id\' => \$hostids\];\s*'
+    . '\$lowestImageID = self::minId\(#s',
+    $group
+) || !preg_match(
+    // Deploys only: a capture writes INTO its image.
+    '#\$chosenImageID = \$TaskType->isDeploy \? \(int\)\$imageID : 0;#',
+    $group
+)) {
+    $fails[] = 'Group::createImagePackage() does not use the picked image '
+        . 'over the minId() lookup';
+}
+
+// The unicast rows carry the pick, falling back to the host's own image.
+if (!preg_match(
+    '#\$chosenImageID > 0\s*\?\s*\$chosenImageID\s*:\s*'
+    . '\(\$imageMap\[\$hostIDs\[\$i\]\] \?\? 0\)#',
+    $group
+)) {
+    $fails[] = 'the unicast task rows do not carry the picked image';
+}
+
+// deployPost() refuses a deploy or multicast with no image.
+if (!preg_match(
+    '#if \(\$TaskType->isDeploy\(\)\) \{\s*\$imageID = \(int\)filter_input\('
+    . 'INPUT_POST, \'image\'\);\s*if \(\$imageID < 1\) \{\s*throw new '
+    . '\\\\Exception\(_\(\'Select an image to deploy\'\)\);#s',
+    $page
+)) {
+    $fails[] = 'deployPost() does not refuse a deploy or multicast with no '
+        . 'image';
+}
+
+// Every other task type still needs a host with an image, and the
+// same-image refusal is gone.
+if (!preg_match(
+    '#\} else \{\s*\$imaged = 0;.*?No hosts are assigned an image#s',
+    $page
+) || false !== strpos($page, "_('All hosts must have the same image assigned')")) {
+    $fails[] = 'the host-image refusal is not limited to the task types '
+        . 'that do not pick an image, or the same-image refusal is back';
+}
+
+// The instant call hands the pick over after $family.
+if (!preg_match(
+    '#\$cancelSnapins,\s*\$family,\s*\$imageID\s*\);#',
+    $page
+)) {
+    $fails[] = 'deployPost() does not pass $imageID to createImagePackage()';
+}
+
+// The scheduled branch stores it, and NULL rather than 0 when nothing was
+// picked: stImageID has a foreign key to images, and 0 is no image.
+if (!preg_match(
+    '#->set\(\'imageID\', \$imageID > 0 \? \$imageID : null\)#',
+    $page
+)) {
+    $fails[] = 'the scheduled branch does not store the picked image';
+}
+
+// The form preselects an image only when every member has that one image.
+// A member with no image must count as a different image: its NULL is kept
+// as key 0. doMembersHaveUniformImages() asks SQL COUNT(DISTINCT), which
+// skips NULL, so it must not decide this.
+if (!preg_match(
+    // The assignment is the whole loop body: no condition may skip a host.
+    '#foreach \(Route::getList\(\'host\', \[\'id\' => \$hosts\]\) as \$host\) \{'
+    . '\s*\$memberImages\[\(int\)\$host->imageID\] = true;\s*\}.*?'
+    . '\$onlyImageID = \(int\)key\(\$memberImages\);\s*'
+    . 'if \(1 === count\(\$memberImages\) && \$onlyImageID > 0\)#s',
+    $page
+) || preg_match(
+    '#if \(\$this->obj->doMembersHaveUniformImages\(\)\)#',
+    $page
+)) {
+    $fails[] = 'the form can preselect an image when a member has no image';
+}
+
+// The scheduler passes the stored pick on.
+if (!preg_match(
+    '#NodeAddress::FAMILY_AUTO,[^;]*?\(int\)\$Task->get\(\'imageID\'\)\s*\);#s',
+    $sched
+) || false === strpos($sched, 'use FOG\Items\NodeAddress;')) {
+    $fails[] = 'TaskScheduler does not pass the scheduled task imageID';
+}
+
+// The API route passes the body's imageID on.
+if (!preg_match(
+    '#\$cancelSnapins,\s*NodeAddress::FAMILY_AUTO,[^;]*?'
+    . '\(int\)\(\$task->imageID \?\? 0\)\s*\);#s',
+    $route
+) || false === strpos($route, 'use FOG\Items\NodeAddress;')) {
+    $fails[] = 'Route::task() does not pass the request imageID';
+}
+
+// No host image overwrite is left in the multicast boot paths.
+if (preg_match('#self::\$Host->set\(\s*\'imageID\'#', $boot)) {
+    $fails[] = 'BootMenuBase still overwrites the host imageID';
+}
+if (preg_match('#self::\$Host->set\(\s*\'imageID\'#', $queue)) {
+    $fails[] = 'TaskQueue still overwrites the host imageID';
+}
+if (!preg_match('#\$Task->set\(\'imageID\', \$mcImgID\);#', $boot)) {
+    $fails[] = 'reconcileMulticastImage() no longer sets the task image';
+}
+
+if ($fails) {
+    foreach ($fails as $fail) {
+        echo 'FAIL: ' . $fail . "\n";
+    }
+    exit(1);
+}
+echo "PASS: group tasking carries the picked image\n";
+exit(0);

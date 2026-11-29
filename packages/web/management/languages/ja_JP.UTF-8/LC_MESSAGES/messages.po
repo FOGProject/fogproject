@@ -1559,7 +1559,7 @@ msgid "Blocked"
 msgstr ""
 
 #, fuzzy
-msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin and wol. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol and imageID (group only). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr "リクエスト本文には taskTypeID、taskName、shutdown、debug、deploySnapins、passreset、sessionjoin、wol を指定できます。Wake-on-LAN は独立したルートではなく、このルートで wol を指定して実行します。呼び出し元には tasktype.{taskTypeID}（または tasktype.*）の権限も必要です。この権限がない場合は 403 が返されます。task および scheduledtask の汎用作成・更新ルートでも、対象レコードのタスクタイプに対して同じ権限を確認します。"
 
 msgid "Boot File Deleted"
@@ -3241,6 +3241,9 @@ msgstr "すべてのファイルをアップロードしました。"
 msgid "Every filter the CALLING user may see on that grid: their own, every global one, and any shared with them by name, through a user group, or through a role. There is no user in the path and no way to name one. mayShareGlobally reports whether the caller holds savedfilter.create, so a client can omit the \"everyone\" option rather than offer it and fail on save."
 msgstr "そのグリッドで呼び出し元ユーザーが閲覧できるすべてのフィルターを返します。対象には、自分が作成したもの、すべてのグローバルフィルター、ユーザー名・ユーザーグループ・ロール経由で共有されたものが含まれます。パスにユーザーは含まれず、別のユーザーを指定することもできません。mayShareGlobally は呼び出し元に savedfilter.create 権限があるかを示します。クライアントはこの値を使い、保存時に失敗する「全員」オプションを最初から非表示にできます。"
 
+msgid "Every host in this group receives this image. Each host keeps its own assigned image."
+msgstr ""
+
 msgid "Every host in this group runs these schedules, including hosts added later. Nothing is written onto a host; a host keeps its own schedules as well."
 msgstr "このグループ内のすべてのホストに、後から追加されたホストも含めて、これらのスケジュールが適用されます。スケジュールはホスト自体には書き込まれず、各ホストが独自に持つスケジュールも維持されます。"
 
@@ -4689,6 +4692,10 @@ msgstr "イメージは保護されています"
 
 msgid "Image is protected and cannot be deleted"
 msgstr "イメージは保護されているため削除できません"
+
+#, fuzzy
+msgid "Image to deploy"
+msgstr "イメージのみ"
 
 msgid "Image update failed!"
 msgstr "イメージの更新に失敗しました！"
@@ -8449,6 +8456,10 @@ msgid "Select a cron type"
 msgstr "cron の種類を選択してください"
 
 msgid "Select a valid image"
+msgstr "有効なイメージを選択してください"
+
+#, fuzzy
+msgid "Select an image to deploy"
 msgstr "有効なイメージを選択してください"
 
 msgid "Selectable on"

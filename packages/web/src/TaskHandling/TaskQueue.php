@@ -221,16 +221,8 @@ class TaskQueue extends TaskingElement
                     if (!$MulticastSession->save()) {
                         throw new \Exception(_('Failed to update Session'));
                     }
-                    // A hostless join has no host to set the image on. It
-                    // falls through to the check-in below like any other
-                    // task; the old early '##@GO' here skipped the audit
-                    // row, the In-Progress state and the log row.
-                    if (self::$Host->isValid()) {
-                        self::$Host->set(
-                            'imageID',
-                            $MulticastSession->get('image')
-                        );
-                    }
+                    // The host keeps its own assigned image; the task and the
+                    // session carry the image (#2213).
                 } elseif ($this->Task->isForced()) {
                     self::$HookManager->processEvent(
                         'TASK_GROUP',

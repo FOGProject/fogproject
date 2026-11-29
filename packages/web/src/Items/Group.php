@@ -733,6 +733,9 @@ class Group extends FOGController
      *                                Deploy always cancels them.
      * @param int    $family          the IP family the multicast session is
      *                                sent in: 0 Auto, 4 or 6 (#2152).
+     * @param int    $imageID         the image every task row carries (#2213).
+     *                                0 keeps the old choice: the lowest image
+     *                                id among the member hosts.
      *
      * @return array
      */
@@ -752,8 +755,13 @@ class Group extends FOGController
         $sessExpected = 0,
         $sessMaxwait = 0,
         $cancelSnapins = false,
-        $family = NodeAddress::FAMILY_AUTO
+        $family = NodeAddress::FAMILY_AUTO,
+        $imageID = 0
     ) {
+        // Only a deploy (Multi-Cast included) takes a picked image: a capture
+        // writes INTO its image, so a pick there would overwrite a different
+        // image than the host's own.
+        $chosenImageID = $TaskType->isDeploy ? (int)$imageID : 0;
         $taskName .= ' - '
             . $this->get('name')
             . ' '
@@ -798,9 +806,17 @@ class Group extends FOGController
         // all, so the empty array is its honest answer.
         $stat = [];
         if ($imagingTypes) {
-            $find = ['id' => $hostids];
-            $imageID = self::minId(Route::getIds('host', $find, 'imageID'));
-            $Image = new Image($imageID);
+            if ($chosenImageID > 0) {
+                // The admin picked the image (#2213). The task rows carry it;
+                // the hosts keep their own assigned image.
+                $Image = new Image($chosenImageID);
+            } else {
+                $find = ['id' => $hostids];
+                $lowestImageID = self::minId(
+                    Route::getIds('host', $find, 'imageID')
+                );
+                $Image = new Image($lowestImageID);
+            }
             if (!$Image->isValid()) {
                 throw new \Exception(self::$foglang['ImageNotValid']);
             }
@@ -1008,7 +1024,11 @@ class Group extends FOGController
                         $StorageNode->getStorageGroup()->get('id'),
                         $StorageNode->get('id'),
                         $wol,
-                        $imageMap[$hostIDs[$i]] ?? 0,
+                        // A picked image (#2213) goes on every row; otherwise
+                        // each row keeps its host's own image as before.
+                        $chosenImageID > 0
+                            ? $chosenImageID
+                            : ($imageMap[$hostIDs[$i]] ?? 0),
                         $shutdown,
                         $debug,
                         $passreset,

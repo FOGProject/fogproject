@@ -1565,7 +1565,7 @@ msgid "Blocked"
 msgstr "Bloqué"
 
 #, fuzzy
-msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin and wol. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol and imageID (group only). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr "Le corps de la requête accepte taskTypeID (obligatoire), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, passreset, sessionjoin et wol. En cas de succès, le serveur renvoie HTTP 200 avec un corps de réponse vide : consultez la liste des tâches pour retrouver la tâche mise en file d’attente. Le Wake-on-LAN passe par cette même route avec wol activé, et non par une route distincte. L’appelant doit également disposer de l’autorisation tasktype.{taskTypeID} (ou tasktype.*) ; sinon, le serveur renvoie HTTP 403. Les routes génériques de création et de mise à jour de task et scheduledtask contrôlent cette même autorisation selon le type de tâche."
 
 msgid "Boot File Deleted"
@@ -3241,6 +3241,9 @@ msgstr "Tous les fichiers ont été téléversés."
 msgid "Every filter the CALLING user may see on that grid: their own, every global one, and any shared with them by name, through a user group, or through a role. There is no user in the path and no way to name one. mayShareGlobally reports whether the caller holds savedfilter.create, so a client can omit the \"everyone\" option rather than offer it and fail on save."
 msgstr "Tous les filtres que l'utilisateur appelant peut voir sur cette grille : les siens, tous les filtres globaux et ceux partagés avec lui par son nom, via un groupe d'utilisateurs ou via un rôle. Aucun utilisateur n'est spécifié dans le chemin d'accès et il est impossible d'en nommer un. L'instruction `mayShareGlobally` indique si l'appelant possède l'autorisation `savedfilter.create`, ce qui permet au client d'omettre l'option « tout le monde » plutôt que de la proposer et de risquer une erreur lors de l'enregistrement."
 
+msgid "Every host in this group receives this image. Each host keeps its own assigned image."
+msgstr ""
+
 msgid "Every host in this group runs these schedules, including hosts added later. Nothing is written onto a host; a host keeps its own schedules as well."
 msgstr "Chaque hôte de ce groupe exécute ces plannings, y compris ceux ajoutés ultérieurement. Aucune configuration n'est imposée aux hôtes ; chacun gère également ses propres plannings."
 
@@ -4682,6 +4685,10 @@ msgstr "L'image est protégée"
 
 msgid "Image is protected and cannot be deleted"
 msgstr "L'image est protégée et ne peut pas être supprimée."
+
+#, fuzzy
+msgid "Image to deploy"
+msgstr "Images uniquement"
 
 msgid "Image update failed!"
 msgstr "La mise à jour de l'image a échoué !"
@@ -8423,6 +8430,10 @@ msgid "Select a cron type"
 msgstr "Sélectionnez un type de cron"
 
 msgid "Select a valid image"
+msgstr "Sélectionnez une image valide"
+
+#, fuzzy
+msgid "Select an image to deploy"
 msgstr "Sélectionnez une image valide"
 
 msgid "Selectable on"
