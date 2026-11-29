@@ -4542,7 +4542,7 @@ msgstr "Gruppo non valido"
 msgid "Group membership search failed"
 msgstr "Aggiornamento utente non riuscita"
 
-msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never cancelled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
+msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never canceled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
 msgstr ""
 
 msgid "Group update failed!"
@@ -9219,8 +9219,9 @@ msgstr ""
 msgid "Running Windows"
 msgstr "Running Windows"
 
-msgid "Running: this task will not be cancelled"
-msgstr ""
+#, fuzzy
+msgid "Running: this task will not be canceled"
+msgstr "è stato cancellato"
 
 msgid "Runs"
 msgstr ""

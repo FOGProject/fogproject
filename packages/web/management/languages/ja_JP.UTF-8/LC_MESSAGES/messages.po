@@ -4060,7 +4060,7 @@ msgstr "グループが無効です"
 msgid "Group membership search failed"
 msgstr "グループの所属情報の検索に失敗しました"
 
-msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never cancelled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
+msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never canceled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
 msgstr ""
 
 msgid "Group update failed!"
@@ -8231,8 +8231,9 @@ msgstr ""
 msgid "Running Windows"
 msgstr "Windows 実行中"
 
-msgid "Running: this task will not be cancelled"
-msgstr ""
+#, fuzzy
+msgid "Running: this task will not be canceled"
+msgstr "キャンセルできませんでした"
 
 msgid "Runs"
 msgstr "実行回数"

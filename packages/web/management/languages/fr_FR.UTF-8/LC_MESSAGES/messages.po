@@ -4054,7 +4054,7 @@ msgstr "Le groupe n'est pas valide"
 msgid "Group membership search failed"
 msgstr "La recherche d'appartenance au groupe a échoué."
 
-msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never cancelled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
+msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never canceled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
 msgstr ""
 
 msgid "Group update failed!"
@@ -8209,8 +8209,9 @@ msgstr ""
 msgid "Running Windows"
 msgstr "Exécution sous Windows"
 
-msgid "Running: this task will not be cancelled"
-msgstr ""
+#, fuzzy
+msgid "Running: this task will not be canceled"
+msgstr "L'annulation n'a pas pu être effectuée."
 
 msgid "Runs"
 msgstr "Exécutions"
