@@ -18852,6 +18852,9 @@ configureDnsmasqDHCP() {
             # With --dnsmasq-dns these servers are forwarders instead, and dnsmasq
             # sends its own address, as for IPv4.
             [[ $dns -ne 1 && -n ${DHCP6_dns} ]] && echo "dhcp-option=option6:dns-server,[${DHCP6_dns//,/],[}]"
+            # --dnsmasq-domain: DHCPv4 gets the domain from domain=. DHCPv6 needs
+            # option 24 (DNS search list), which Windows requests. Without a domain, none.
+            [[ $dns -eq 1 && -n ${DHCP_dnsmasq_domain} ]] && echo "dhcp-option=option6:domain-search,${DHCP_dnsmasq_domain}"
         fi
         echo "# Files in ${includedir} are the administrator's responsibility."
         echo "# FOG creates the directory. It never edits, writes, moves or deletes a file in it."
