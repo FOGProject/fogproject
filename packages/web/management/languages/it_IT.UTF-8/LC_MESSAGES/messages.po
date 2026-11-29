@@ -11638,7 +11638,8 @@ msgstr ""
 msgid "This host last reported UEFI firmware whose Secure Boot state could not be read, so FOS has nowhere to write the certificate."
 msgstr ""
 
-msgid "This host reported that its package manager is not installed. Chocolatey must be installed on the host before software can be managed."
+#, php-format
+msgid "This host reported that its package manager is not installed. Install %s on the host before software can be managed."
 msgstr ""
 
 msgid "This identity is linked to a different FOG account"

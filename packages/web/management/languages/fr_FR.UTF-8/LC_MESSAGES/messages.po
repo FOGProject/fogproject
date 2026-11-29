@@ -10377,7 +10377,8 @@ msgstr "Cet hôte a signalé pour la dernière fois que le démarrage sécurisé
 msgid "This host last reported UEFI firmware whose Secure Boot state could not be read, so FOS has nowhere to write the certificate."
 msgstr "Cet hôte a signalé un micrologiciel UEFI dont l’état Secure Boot n’a pas pu être lu ; FOS ne peut donc pas y enregistrer le certificat."
 
-msgid "This host reported that its package manager is not installed. Chocolatey must be installed on the host before software can be managed."
+#, fuzzy, php-format
+msgid "This host reported that its package manager is not installed. Install %s on the host before software can be managed."
 msgstr "Cet hôte a signalé que son gestionnaire de paquets n'est pas installé. Chocolatey doit être installé sur l'hôte pour que la gestion des logiciels soit possible."
 
 msgid "This identity is linked to a different FOG account"
