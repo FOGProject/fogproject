@@ -18783,8 +18783,10 @@ configureDnsmasqDHCP() {
         # iPXE's own DHCPv4 request gets default.ipxe, as its DHCPv6 request
         # does below. After a firmware PXEv6 boot, iPXE has no cached IPv4
         # packet and so no working URI. It skips autoexec.ipxe and autoboots.
-        # It boots the DHCPv4 file name. The old answer gave it a binary. That starts a new iPXE with no IPv6
-        # state, and it boots the same binary again: a loop. A FOG script
+        # FOG's EFI iPXE is built without PXE menu support, so it boots the
+        # DHCPv4 file name. The old answer gave it a binary. That starts a new
+        # iPXE with no IPv6 state, and it boots the same binary again: a loop.
+        # A FOG script
         # ignores ${filename}, so other boots do not change.
         # (FOGProject/fogproject#2174)
         local notipxe="tag:!fog-ipxe,"
