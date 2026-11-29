@@ -36,12 +36,17 @@
       url: '../management/index.php?node=about&sub=apitokenlist',
       type: 'post'
     },
+    // DataTables writes cell data as HTML, and apitokenlist sends these
+    // values raw: a token name or a user name with markup in it would run
+    // as script for every admin who opens this pane. So each text column
+    // escapes on display ($.escapedColumn); sort and search keep the raw
+    // value. 'enabled' is a 0/1 the badge render below draws.
     columns: [
-      {data: 'userName'},
-      {data: 'name'},
-      {data: 'createdTime'},
-      {data: 'createdBy'},
-      {data: 'lastUsed'},
+      $.escapedColumn('userName'),
+      $.escapedColumn('name'),
+      $.escapedColumn('createdTime'),
+      $.escapedColumn('createdBy'),
+      $.escapedColumn('lastUsed'),
       {data: 'enabled'}
     ],
     columnDefs: [
