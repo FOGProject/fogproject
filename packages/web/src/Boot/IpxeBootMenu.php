@@ -1978,7 +1978,12 @@ class IpxeBootMenu extends BootMenuBase
                     ->set('imageID', $msImage);
             }
         }
-        $shutdown = self::_wantsShutdown(self::_extraArgs());
+        // The session's own Session Shutdown box (msShutdown) decides too.
+        // Nothing read it before (#2213): a host that joined a session made
+        // in Multicast Image rebooted however the box was set, unless the
+        // menu's extra arguments carried shutdown=1.
+        $shutdown = self::_wantsShutdown(self::_extraArgs())
+            || (bool)$MultiSess->get('shutdown');
         $isdebug = self::_wantsDebug(self::_extraArgs());
         if (self::$Host->isValid() && !self::$Host->get('pending')) {
             $tasktype = Route::getItem('tasktype', TaskType::MULTICAST);
