@@ -378,6 +378,10 @@ $expected = [
     'regProfileGroups.rpgProfileID',
     'regProfileGroups.rpgGroupID',
     'regProfiles.rpImageID',
+    // The menu entry a profile owns (schema 479, #2201). `config` and SET
+    // NULL: a deleted entry leaves the profile, which makes a new one on its
+    // next save.
+    'regProfiles.rpMenuID',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',

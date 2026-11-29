@@ -334,12 +334,174 @@ class IpxeManagement extends FOGPage
         );
     }
     /**
+     * The registration profiles that own these menu entries.
+     *
+     * A registration profile owns the one entry whose id its rpMenuID holds
+     * (#2201). The profile keeps that entry's name and params in step with
+     * its own, so the entry's own page must not change them.
+     *
+     * @param array $ids the menu entry ids
+     *
+     * @return array menu entry id => the owning profile's name
+     */
+    private static function _ownerNames(array $ids)
+    {
+        $params = [];
+        $marks = [];
+        foreach (array_values(array_filter(array_map('intval', $ids))) as $i => $id) {
+            $marks[] = ':id' . $i;
+            $params[':id' . $i] = $id;
+        }
+        if (!count($marks)) {
+            return [];
+        }
+        $rows = self::$DB->query(
+            'SELECT `rpMenuID`,`rpName` FROM `regProfiles` '
+            . 'WHERE `rpMenuID` IN (' . implode(',', $marks) . ')',
+            [],
+            $params
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $owners = [];
+        foreach ((array)$rows as $row) {
+            $owners[(int)$row['rpMenuID']] = (string)$row['rpName'];
+        }
+        return $owners;
+    }
+    /**
+     * The note shown for a menu entry a registration profile owns.
+     *
+     * @param string $profile the owning profile's name
+     *
+     * @return string
+     */
+    private static function _managedNote($profile)
+    {
+        return sprintf(
+            _('Managed by registration profile %s'),
+            $profile
+        );
+    }
+    /**
+     * Refuses a change to the name or params of a managed menu entry.
+     *
+     * @param PXEMenuOptions $item   the stored entry
+     * @param string         $name   the name the form posted
+     * @param string         $params the params the form posted
+     *
+     * @throws \Exception when a registration profile owns the entry and the
+     *                    form changes its name or params
+     *
+     * @return void
+     */
+    private static function _refuseManagedEdit(
+        PXEMenuOptions $item,
+        $name,
+        $params
+    ) {
+        $owners = self::_ownerNames([(int)$item->get('id')]);
+        if (!count($owners)) {
+            return;
+        }
+        // A textarea posts CRLF; the stored params hold LF.
+        $params = str_replace("\r\n", "\n", $params);
+        if ($name !== trim((string)$item->get('name'))
+            || $params !== trim(
+                str_replace("\r\n", "\n", (string)$item->get('params'))
+            )
+        ) {
+            throw new \Exception(
+                self::_managedNote(reset($owners))
+                . '. '
+                . _('Change the name and params on the profile.')
+            );
+        }
+    }
+    /**
+     * Refuses to delete a managed menu entry.
+     *
+     * @param array $ids the menu entry ids to delete
+     *
+     * @throws \Exception when a registration profile owns any of them
+     *
+     * @return void
+     */
+    private static function _refuseManagedDelete(array $ids)
+    {
+        $owners = self::_ownerNames($ids);
+        if (count($owners)) {
+            throw new \Exception(
+                self::_managedNote(reset($owners))
+                . '. '
+                . _('Delete the profile, or clear its "Manage iPXE menu entry" box, instead.')
+            );
+        }
+    }
+    /**
+     * Deletes the menu entry, unless a registration profile owns it.
+     *
+     * @return void
+     */
+    public function delete()
+    {
+        if ('POST' === strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET')) {
+            try {
+                self::_refuseManagedDelete([(int)$this->obj->get('id')]);
+            } catch (\Exception $e) {
+                self::checkAuthAndCSRF();
+                header('Content-type: application/json');
+                self::jsonSend(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    json_encode(
+                        [
+                            'error' => $e->getMessage(),
+                            'title' => _('Delete Fail')
+                        ]
+                    )
+                );
+            }
+        }
+        parent::delete();
+    }
+    /**
+     * Deletes the selected menu entries, unless a registration profile owns
+     * one of them. The whole request is refused, as one bad id would
+     * otherwise delete the rest and leave the page unsure what happened.
+     *
+     * @return void
+     */
+    public function deletemulti()
+    {
+        $posted = filter_input_array(
+            INPUT_POST,
+            ['remitems' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        try {
+            self::_refuseManagedDelete((array)($posted['remitems'] ?? []));
+        } catch (\Exception $e) {
+            header('Content-type: application/json');
+            self::jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(
+                    [
+                        'error' => $e->getMessage(),
+                        'title' => _('Remove Fail')
+                    ]
+                )
+            );
+        }
+        parent::deletemulti();
+    }
+    /**
      * The iPXE general edit page.
      *
      * @return void
      */
     public function ipxeGeneral()
     {
+        // A registration profile that owns this entry keeps its name and
+        // params, so the form shows the stored values read-only.
+        $owners = self::_ownerNames([(int)$this->obj->get('id')]);
+        $managed = count($owners) > 0;
         $ipxe = (
             filter_input(INPUT_POST, 'ipxe') ?:
             ($this->obj->get('name') ?: '')
@@ -352,6 +514,10 @@ class IpxeManagement extends FOGPage
             filter_input(INPUT_POST, 'params') ?:
             ($this->obj->get('params') ?: '')
         );
+        if ($managed) {
+            $ipxe = (string)$this->obj->get('name');
+            $params = (string)$this->obj->get('params');
+        }
         $options = (
             filter_input(INPUT_POST, 'options') ?:
             ($this->obj->get('args') ?: '')
@@ -394,7 +560,18 @@ class IpxeManagement extends FOGPage
                 'text',
                 'ipxe',
                 $ipxe,
-                true
+                true,
+                false,
+                -1,
+                -1,
+                '',
+                $managed
+            ) . (
+                $managed ?
+                '<p class="form-text">'
+                . \Initiator::e(self::_managedNote(reset($owners)))
+                . '</p>' :
+                ''
             ),
             self::makeLabel(
                 $labelClass,
@@ -416,7 +593,11 @@ class IpxeManagement extends FOGPage
                 'params',
                 "echo hello world\nsleep 3",
                 'params',
-                $params
+                $params,
+                false,
+                false,
+                '',
+                $managed
             ),
             self::makeLabel(
                 $labelClass,
@@ -544,6 +725,8 @@ class IpxeManagement extends FOGPage
             (string)filter_input(INPUT_POST, 'keysequence')
         );
         $order = self::_postedOrder();
+        // A profile that owns this entry decides its name and params.
+        self::_refuseManagedEdit($this->obj, $ipxe, $params);
         $exists = (new PXEMenuOptionsManager())
             ->exists($ipxe);
         if ($this->obj->get('name') != $ipxe && $exists) {

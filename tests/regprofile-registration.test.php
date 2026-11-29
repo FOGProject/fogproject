@@ -89,14 +89,14 @@ $world->profiles = [
         'rpMask' => 'LAB-A-***', 'rpImageID' => 3, 'rpDeploy' => 1,
         'rpProductKey' => 0, 'rpEnabled' => 1, 'rpNextNumber' => 7,
         'rpDesc' => '', 'rpCreatedTime' => '2026-01-01 00:00:00',
-        'rpCreatedBy' => 'test'
+        'rpCreatedBy' => 'test', 'rpManageMenu' => 1, 'rpMenuID' => null
     ],
     'lab-off' => [
         'rpID' => 8, 'rpName' => 'Lab Off', 'rpSlug' => 'lab-off',
         'rpMask' => 'OFF-***', 'rpImageID' => 3, 'rpDeploy' => 0,
         'rpProductKey' => 0, 'rpEnabled' => 0, 'rpNextNumber' => 1,
         'rpDesc' => '', 'rpCreatedTime' => '2026-01-01 00:00:00',
-        'rpCreatedBy' => 'test'
+        'rpCreatedBy' => 'test', 'rpManageMenu' => 1, 'rpMenuID' => null
     ],
 ];
 

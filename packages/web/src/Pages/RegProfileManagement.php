@@ -63,14 +63,16 @@ class RegProfileManagement extends FOGPage
     const FLAG_FIELDS = [
         'productKey' => 'productKey',
         'deploy' => 'deploy',
-        'enabled' => 'enabled'
+        'enabled' => 'enabled',
+        'manageMenu' => 'manageMenu'
     ];
     /**
      * What the create form shows before anything is posted.
      */
     const NEW_DEFAULTS = [
         'nextNumber' => '1',
-        'enabled' => true
+        'enabled' => true,
+        'manageMenu' => true
     ];
     /**
      * Initializes the profile page
@@ -270,7 +272,18 @@ class RegProfileManagement extends FOGPage
                 $labelClass,
                 'enabled',
                 _('Enabled')
-            ) => $checkbox('enabled', $v['enabled'])
+            ) => $checkbox('enabled', $v['enabled']),
+            self::makeLabel(
+                $labelClass,
+                'manageMenu',
+                _('Manage iPXE menu entry')
+            ) => $checkbox('manageMenu', $v['manageMenu'])
+            . '<p class="form-text">'
+            . _(
+                'Keeps one entry on the iPXE boot menu for this profile. '
+                . 'Clear the box to delete that entry.'
+            )
+            . '</p>'
         ];
         if (!$isNew) {
             // The line to paste into the boot options of a PXE entry.

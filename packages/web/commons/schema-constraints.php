@@ -390,6 +390,11 @@ return [
     ['child' => 'regProfileGroups', 'column' => 'rpgProfileID', 'parent' => 'regProfiles', 'pcolumn' => 'rpID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     ['child' => 'regProfileGroups', 'column' => 'rpgGroupID', 'parent' => 'groups', 'pcolumn' => 'groupID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     ['child' => 'regProfiles', 'column' => 'rpImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // The iPXE menu entry a profile owns (schema 479, #2201). The column is
+    // new and NULL on every row, so there is nothing to sweep. `config`, and
+    // SET NULL: a deleted entry leaves the profile, and the profile's next
+    // save makes a new one.
+    ['child' => 'regProfiles', 'column' => 'rpMenuID', 'parent' => 'pxeMenu', 'pcolumn' => 'pxeID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     ['child' => 'ldapUserGrant', 'column' => 'lugTargetID', 'parent' => '(lugTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.

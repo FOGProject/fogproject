@@ -1,0 +1,485 @@
+<?php
+/**
+ * A registration profile manages its own iPXE menu entry (#2201).
+ *
+ * The profile owns the one pxeMenu row whose id its rpMenuID holds, and no
+ * other. What this pins:
+ *
+ *  - create makes exactly one row, with the profile's name, description and
+ *    params, visible to "Not Registered Hosts", placed after fog.reg;
+ *  - a rename or a slug change updates that row and never its order, its
+ *    default or a visibility an administrator set by hand;
+ *  - disable hides the row (7), enable shows it to unregistered hosts (0);
+ *  - clearing the box, and deleting the profile, delete the owned row only. A
+ *    hand-made row with the same params survives;
+ *  - a name held by a row the profile does not own refuses the save;
+ *  - a PUT cannot point a profile at another row (rpMenuID is server-owned);
+ *  - the PXE edit page refuses a name or params change on a managed row, and
+ *    refuses to delete it;
+ *  - a profile that has no row yet gets one on its next save;
+ *  - the REST delete cascade removes the owned row.
+ *
+ * DB-free: the harness's fake connection models the two tables.
+ *
+ * Usage: php tests/regprofile-managed-menu.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+require __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('regprofile-managed-menu');
+$db = FogTestHarness::fakeDb();
+
+$t = new FogChecks();
+
+// The two tables. An object, so static analysis does not freeze the values.
+$world = new class {
+    /** @var array pxeID => row */
+    public $menu = [];
+    /** @var array rpID => row */
+    public $profiles = [];
+    /** @var int the next pxeID */
+    public $nextMenuID = 20;
+    /** @var int the next rpID */
+    public $nextProfileID = 1;
+    /** @var string[] every write to pxeMenu, as "INSERT|UPDATE|DELETE id" */
+    public $menuWrites = [];
+    /** @var array the columns each pxeMenu UPDATE set, in order */
+    public $menuUpdates = [];
+    /** @var bool whether a deleted entry nulls the profile's rpMenuID (the FK) */
+    public $fk = true;
+};
+
+// The world as it is now. A check reads through this, not through $world: the
+// test body assigns to $world's properties, and static analysis would take
+// each assignment as the value every later check sees.
+$now = function () use ($world) {
+    return $world;
+};
+
+$menuRow = function ($id, $name, $params, $regOnly, $order) {
+    return [
+        'pxeID' => $id, 'pxeName' => $name, 'pxeDesc' => '',
+        'pxeParams' => $params, 'pxeRegOnly' => $regOnly, 'pxeArgs' => null,
+        'pxeDefault' => 0, 'pxeHotKeyEnable' => 0, 'pxeKeySequence' => '',
+        'pxeOrder' => $order
+    ];
+};
+
+/** Resets both tables to a menu with fog.reg and one hand-made entry. */
+$reset = function () use ($world, $menuRow) {
+    $world->menu = [
+        5 => $menuRow(5, 'fog.reg', 'mode=autoreg', 0, 5),
+        8 => $menuRow(8, 'my entry', 'mode=autoreg regprofile=lab-a', 0, 8),
+    ];
+    $world->profiles = [];
+    $world->nextMenuID = 20;
+    $world->nextProfileID = 1;
+    $world->menuWrites = [];
+    $world->menuUpdates = [];
+};
+
+$db->responder = function ($sql, $params) use ($db, $world) {
+    $db->error = false;
+    $db->affected = 1;
+    // A profile slug is always free in these tests.
+    if (false !== strpos($sql, 'COUNT(`regProfiles`.`rpSlug`)')) {
+        return [];
+    }
+    if (false !== strpos($sql, 'COUNT(`pxeMenu`.`pxeName`)')) {
+        $n = 0;
+        foreach ($world->menu as $row) {
+            if ($row['pxeName'] === $params['name']
+                && (int) $row['pxeID'] !== (int) $params['id']
+            ) {
+                $n++;
+            }
+        }
+        return $n ? [['total' => $n]] : [];
+    }
+    if (false !== strpos($sql, 'SELECT `rpEnabled`,`rpMenuID`')) {
+        $p = $world->profiles[(int) $params[':id']] ?? null;
+        return $p ? [['rpEnabled' => $p['rpEnabled'], 'rpMenuID' => $p['rpMenuID']]] : [];
+    }
+    // The REST cascade: Route::getIds('regprofile', ..., 'menuID').
+    if (0 === strpos($sql, 'SELECT `rpMenuID` FROM `regProfiles` WHERE `rpID` IN')) {
+        $rows = [];
+        foreach ($world->profiles as $p) {
+            if (in_array((int) $p['rpID'], array_map('intval', $params), true)) {
+                $rows[] = ['rpMenuID' => $p['rpMenuID']];
+            }
+        }
+        return $rows;
+    }
+    if (false !== strpos($sql, 'SELECT `rpMenuID`,`rpName` FROM `regProfiles`')) {
+        $rows = [];
+        foreach ($world->profiles as $p) {
+            if (in_array((int) $p['rpMenuID'], array_map('intval', $params), true)) {
+                $rows[] = ['rpMenuID' => $p['rpMenuID'], 'rpName' => $p['rpName']];
+            }
+        }
+        return $rows;
+    }
+    if (false !== strpos($sql, 'SELECT `regProfiles`.* FROM')) {
+        $p = $world->profiles[(int) $params[':id']] ?? null;
+        // load() reads ONE row, not a list.
+        return $p ?: [];
+    }
+    if (false !== strpos($sql, 'SELECT `pxeMenu`.* FROM')) {
+        $r = $world->menu[(int) $params[':id']] ?? null;
+        return $r ?: [];
+    }
+    if (false !== strpos($sql, 'SELECT `pxeOrder` FROM `pxeMenu`')) {
+        foreach ($world->menu as $row) {
+            if ($row['pxeName'] === $params[':name']) {
+                return [['pxeOrder' => $row['pxeOrder']]];
+            }
+        }
+        return [];
+    }
+    if (0 === strpos($sql, 'INSERT INTO `regProfiles`')) {
+        $id = (int) ($params[':rpID_insert'] ?? 0);
+        if ($id < 1) {
+            $id = $world->nextProfileID++;
+            $world->profiles[$id] = [
+                'rpID' => $id, 'rpName' => '', 'rpSlug' => '', 'rpDesc' => '',
+                'rpMask' => '', 'rpNextNumber' => 0, 'rpImageID' => null,
+                'rpProductKey' => 0, 'rpDeploy' => 0, 'rpEnabled' => 1,
+                'rpManageMenu' => 1, 'rpMenuID' => null,
+                'rpCreatedTime' => '2026-01-01 00:00:00', 'rpCreatedBy' => 'x'
+            ];
+        }
+        $db->nextInsertId = $id;
+        foreach ($params as $key => $value) {
+            $col = preg_replace('/^:|_insert$/', '', $key);
+            if ('rpID' !== $col && array_key_exists($col, $world->profiles[$id])) {
+                $world->profiles[$id][$col] = $value;
+            }
+        }
+        return [];
+    }
+    if (false !== strpos($sql, 'UPDATE `regProfiles` SET `rpMenuID`=:menu')) {
+        $world->profiles[(int) $params[':id']]['rpMenuID'] = $params[':menu'];
+        return [];
+    }
+    if (0 === strpos($sql, 'INSERT INTO `pxeMenu`')) {
+        $id = $world->nextMenuID++;
+        $db->nextInsertId = $id;
+        $row = ['pxeID' => $id, 'pxeDesc' => '', 'pxeParams' => '',
+            'pxeRegOnly' => 0, 'pxeArgs' => null, 'pxeDefault' => 0,
+            'pxeHotKeyEnable' => 0, 'pxeKeySequence' => '', 'pxeOrder' => null];
+        foreach ($params as $key => $value) {
+            $col = preg_replace('/^:|_insert$/', '', $key);
+            if ('pxeID' !== $col) {
+                $row[$col] = $value;
+            }
+        }
+        $world->menu[$id] = $row;
+        $world->menuWrites[] = 'INSERT ' . $id;
+        return [];
+    }
+    if (0 === strpos($sql, 'UPDATE `pxeMenu` SET')) {
+        $id = (int) $params['id'];
+        $map = ['name' => 'pxeName', 'description' => 'pxeDesc',
+            'params' => 'pxeParams', 'regMenu' => 'pxeRegOnly',
+            'order' => 'pxeOrder'];
+        $cols = [];
+        foreach ($params as $key => $value) {
+            if (0 === strpos($key, 'update_')) {
+                $field = substr($key, 7);
+                $world->menu[$id][$map[$field] ?? $field] = $value;
+                $cols[] = $field;
+            }
+        }
+        $world->menuUpdates[] = $cols;
+        $world->menuWrites[] = 'UPDATE ' . $id;
+        return [];
+    }
+    if (0 === strpos($sql, 'DELETE FROM `pxeMenu`')) {
+        $id = (int) $params[':pxeID'];
+        unset($world->menu[$id]);
+        // The foreign key: a deleted entry leaves the profile.
+        foreach ($world->profiles as &$p) {
+            if ($world->fk && (int) $p['rpMenuID'] === $id) {
+                $p['rpMenuID'] = null;
+            }
+        }
+        unset($p);
+        $world->menuWrites[] = 'DELETE ' . $id;
+        return [];
+    }
+    if (0 === strpos($sql, 'DELETE FROM `regProfiles`')) {
+        unset($world->profiles[(int) $params[':rpID']]);
+        return [];
+    }
+    if (false !== strpos($sql, 'COUNT(')) {
+        return [];
+    }
+    return null;
+};
+
+/**
+ * Builds a profile object and sets the fields.
+ *
+ * @param array $fields friendly key => value
+ *
+ * @return FOG\Items\RegProfile
+ */
+$profile = function (array $fields) {
+    $p = new FOG\Items\RegProfile();
+    foreach ($fields as $key => $value) {
+        $p->set($key, $value);
+    }
+    return $p;
+};
+/** A stored profile, loaded the way the edit page loads it. */
+$loaded = function ($id) {
+    return new FOG\Items\RegProfile($id);
+};
+$base = ['name' => 'Lab A', 'slug' => 'lab-a', 'mask' => 'LAB-A-***'];
+
+// --- create ----------------------------------------------------------------
+$reset();
+$p = $profile($base);
+$p->save();
+$id = (int) $p->get('id');
+$owned = (int) $world->profiles[$id]['rpMenuID'];
+$t->check('create makes exactly one menu row', ['INSERT 20'] === $now()->menuWrites);
+$t->check('the profile stores the id of that row', 20 === $owned);
+$row = $world->menu[20] ?? [];
+$t->check('the row is named fog.reg.<slug>', 'fog.reg.lab-a' === ($row['pxeName'] ?? ''));
+$t->check('the row description names the profile', 'Register: Lab A' === ($row['pxeDesc'] ?? ''));
+$t->check(
+    'the row params are mode=autoreg regprofile=<slug>',
+    'mode=autoreg regprofile=lab-a' === ($row['pxeParams'] ?? '')
+);
+$t->check(
+    'an enabled profile shows to Not Registered Hosts (0)',
+    0 === (int) ($row['pxeRegOnly'] ?? -1)
+);
+$t->check(
+    'the row sits directly after fog.reg (its order + 1)',
+    6 === (int) ($row['pxeOrder'] ?? -1)
+);
+$t->check('the visibility values are the menu select\'s own',
+    'Not Registered Hosts' === FOG\Managers\PXEMenuOptionsManager::regText(
+        FOG\Items\RegProfile::MENU_NOT_REGISTERED
+    )
+    && 'Do not list on menu' === FOG\Managers\PXEMenuOptionsManager::regText(
+        FOG\Items\RegProfile::MENU_HIDDEN
+    )
+);
+$t->check('the hand-made row is untouched by a create', 'my entry' === $world->menu[8]['pxeName']);
+
+// --- a rename or slug change updates that row and never its order ----------
+// An administrator reorders the entry and sets its visibility by hand.
+$world->menu[20]['pxeOrder'] = 99;
+$world->menu[20]['pxeRegOnly'] = 2;
+$world->menuWrites = [];
+$world->menuUpdates = [];
+$p = $loaded($id);
+$p->set('name', 'Lab B')->set('slug', 'lab-b');
+$p->save();
+$row = $world->menu[20];
+$t->check('a rename updates the same row, not a new one', ['UPDATE 20'] === $now()->menuWrites);
+$t->check('the row takes the new name', 'fog.reg.lab-b' === $row['pxeName']);
+$t->check('the row takes the new description', 'Register: Lab B' === $row['pxeDesc']);
+$t->check('the row takes the new params', 'mode=autoreg regprofile=lab-b' === $row['pxeParams']);
+$t->check('a rename leaves the order alone', 99 === (int) $row['pxeOrder']);
+$t->check(
+    'the UPDATE names only name, description and params',
+    [['name', 'description', 'params']] === $now()->menuUpdates
+);
+$t->check('a rename leaves a hand-set visibility alone', 2 === (int) $row['pxeRegOnly']);
+
+// --- disable and enable ----------------------------------------------------
+$p = $loaded($id);
+$p->set('enabled', 0)->save();
+$t->check('disable sets the hidden visibility (7)', 7 === (int) $now()->menu[20]['pxeRegOnly']);
+$t->check('disable leaves the order alone', 99 === (int) $world->menu[20]['pxeOrder']);
+$p = $loaded($id);
+$p->set('enabled', 1)->save();
+$t->check('enable sets the not-registered visibility (0)', 0 === (int) $now()->menu[20]['pxeRegOnly']);
+$world->menu[20]['pxeRegOnly'] = 4;
+$p = $loaded($id);
+$p->set('description', 'edited')->save();
+$t->check('a save that leaves enabled alone keeps the visibility', 4 === (int) $now()->menu[20]['pxeRegOnly']);
+
+// --- a PUT cannot point the profile at another row -------------------------
+$p = $loaded($id);
+$p->set('menuID', 8)->save();
+$t->check('a PUT of menuID is ignored', 20 === (int) $world->profiles[$id]['rpMenuID']);
+
+// --- uncheck the box -------------------------------------------------------
+$world->menuWrites = [];
+$p = $loaded($id);
+$p->set('manageMenu', 0)->save();
+$t->check('unchecking deletes the owned row', !isset($world->menu[20]));
+$t->check('unchecking deletes that row only', ['DELETE 20'] === $now()->menuWrites);
+$t->check('unchecking clears menuID', null === $world->profiles[$id]['rpMenuID']);
+$t->check(
+    'a hand-made row with the same params survives',
+    isset($world->menu[8]) && 'mode=autoreg regprofile=lab-a' === $world->menu[8]['pxeParams']
+);
+$world->menuWrites = [];
+$p = $loaded($id);
+$p->set('description', 'again')->save();
+$t->check('an unchecked profile makes no row', [] === $now()->menuWrites);
+$p = $loaded($id);
+$p->set('manageMenu', 1)->save();
+$t->check('checking the box again makes a row', 1 === count($now()->menuWrites) && 0 === strpos($now()->menuWrites[0], 'INSERT'));
+
+// The foreign key nulls rpMenuID too, so the clear is checked with the key off:
+// the save itself has to clear it, as it does when the entry is already gone.
+$world->fk = false;
+$p = $loaded($id);
+$p->set('manageMenu', 0)->save();
+$t->check('unchecking clears menuID without the foreign key', null === $world->profiles[$id]['rpMenuID']);
+$p = $loaded($id);
+$p->set('manageMenu', 1)->save();
+$world->fk = true;
+
+// --- delete the profile ----------------------------------------------------
+$owned = (int) $world->profiles[$id]['rpMenuID'];
+$world->menuWrites = [];
+$loaded($id)->destroy();
+$t->check('deleting the profile deletes the owned row', !isset($world->menu[$owned]));
+$t->check('deleting the profile deletes that row only', ['DELETE ' . $owned] === $now()->menuWrites);
+$t->check('the hand-made row survives a profile delete', isset($world->menu[8]));
+
+// A profile that owns nothing deletes nothing.
+$reset();
+$p = $profile($base + ['manageMenu' => 0]);
+$p->save();
+$id2 = (int) $p->get('id');
+$world->menuWrites = [];
+$loaded($id2)->destroy();
+$t->check('deleting an unmanaged profile deletes no menu row', [] === $now()->menuWrites);
+
+// A PUT-set menuID never reaches the delete.
+$reset();
+$p = $profile($base + ['manageMenu' => 0]);
+$p->save();
+$id3 = (int) $p->get('id');
+$world->profiles[$id3]['rpMenuID'] = null;
+$doomed = $loaded($id3);
+$doomed->set('menuID', 8);
+$doomed->destroy();
+$t->check('a menuID set in memory never deletes a row', isset($world->menu[8]));
+
+// --- a name collision with a row the profile does not own ------------------
+$reset();
+$world->menu[9] = $menuRow(9, 'fog.reg.lab-a', 'echo mine', 0, 9);
+$before = count($world->profiles);
+$refused = null;
+try {
+    $profile($base)->save();
+} catch (\InvalidArgumentException $e) {
+    $refused = $e->getMessage();
+}
+$t->check('a name another row holds refuses the save', null !== $refused);
+$t->check('the refusal names the entry', null !== $refused && false !== strpos($refused, 'fog.reg.lab-a'));
+$t->check('a refused save writes no profile', count($world->profiles) === $before);
+$t->check(
+    'a refused save leaves that row as it was',
+    'echo mine' === $world->menu[9]['pxeParams'] && [] === $now()->menuWrites
+);
+
+$reset();
+$p = $profile($base);
+$p->save();
+$id4 = (int) $p->get('id');
+$world->menu[9] = $menuRow(9, 'fog.reg.lab-c', 'echo mine', 0, 9);
+$refused = null;
+try {
+    $loaded($id4)->set('slug', 'lab-c')->save();
+} catch (\InvalidArgumentException $e) {
+    $refused = $e->getMessage();
+}
+$t->check('a slug change into a name another row holds is refused', null !== $refused);
+$t->check('that refusal leaves the owned row named as it was', 'fog.reg.lab-a' === $world->menu[20]['pxeName']);
+$t->check('that refusal leaves the stored slug alone', 'lab-a' === $world->profiles[$id4]['rpSlug']);
+$t->check(
+    'a profile may keep the name of the row it owns',
+    null === (function () use ($loaded, $id4) {
+        try {
+            $loaded($id4)->set('description', 'same slug')->save();
+        } catch (\InvalidArgumentException $e) {
+            return $e->getMessage();
+        }
+        return null;
+    })()
+);
+
+// --- an existing profile with no row gets one on its next save ------------
+$reset();
+$world->profiles[3] = [
+    'rpID' => 3, 'rpName' => 'Old', 'rpSlug' => 'old', 'rpDesc' => '',
+    'rpMask' => 'OLD-***', 'rpNextNumber' => 4, 'rpImageID' => null,
+    'rpProductKey' => 0, 'rpDeploy' => 0, 'rpEnabled' => 0,
+    'rpManageMenu' => 1, 'rpMenuID' => null,
+    'rpCreatedTime' => '2026-01-01 00:00:00', 'rpCreatedBy' => 'x'
+];
+$loaded(3)->set('description', 'touched')->save();
+$t->check('an existing profile gets a row on its next save', isset($world->menu[20]));
+$t->check('that row is named for the profile', 'fog.reg.old' === ($world->menu[20]['pxeName'] ?? ''));
+$t->check('a disabled profile\'s new row is hidden (7)', 7 === (int) ($world->menu[20]['pxeRegOnly'] ?? -1));
+$t->check('the profile stores that row id', 20 === (int) $now()->profiles[3]['rpMenuID']);
+
+// --- the PXE edit page -----------------------------------------------------
+$reset();
+$p = $profile($base);
+$p->save();
+$ownedID = (int) $world->profiles[(int) $p->get('id')]['rpMenuID'];
+$ownedItem = new FOG\Items\PXEMenuOptions($ownedID);
+$handItem = new FOG\Items\PXEMenuOptions(8);
+$edit = function ($item, $name, $params) {
+    try {
+        FogTestHarness::callStatic('IpxeManagement', '_refuseManagedEdit', [$item, $name, $params]);
+    } catch (\Exception $e) {
+        return $e->getMessage();
+    }
+    return null;
+};
+$t->check('the edit page refuses a name change on a managed row', null !== $edit($ownedItem, 'other', 'mode=autoreg regprofile=lab-a'));
+$t->check('the edit page refuses a params change on a managed row', null !== $edit($ownedItem, 'fog.reg.lab-a', 'echo hi'));
+$msg = (string) $edit($ownedItem, 'other', 'mode=autoreg regprofile=lab-a');
+$t->check('the refusal says which profile manages it', false !== strpos($msg, 'Managed by registration profile Lab A'));
+$t->check(
+    'the edit page takes the stored name and params unchanged',
+    null === $edit($ownedItem, 'fog.reg.lab-a', 'mode=autoreg regprofile=lab-a')
+);
+$t->check('a hand-made row may change its name and params', null === $edit($handItem, 'other', 'echo hi'));
+
+$del = function (array $ids) {
+    try {
+        FogTestHarness::callStatic('IpxeManagement', '_refuseManagedDelete', [$ids]);
+    } catch (\Exception $e) {
+        return $e->getMessage();
+    }
+    return null;
+};
+$t->check('the menu page refuses to delete a managed row', null !== $del([$ownedID]));
+$t->check('a selection that holds a managed row is refused whole', null !== $del([8, $ownedID]));
+$t->check('a hand-made row may be deleted', null === $del([8]));
+$t->check('an empty selection is not refused', null === $del([]));
+
+// --- the REST delete cascade -----------------------------------------------
+$reset();
+$world->profiles[3] = [
+    'rpID' => 3, 'rpName' => 'Old', 'rpSlug' => 'old', 'rpDesc' => '',
+    'rpMask' => 'OLD-***', 'rpNextNumber' => 4, 'rpImageID' => null,
+    'rpProductKey' => 0, 'rpDeploy' => 0, 'rpEnabled' => 1,
+    'rpManageMenu' => 1, 'rpMenuID' => 20,
+    'rpCreatedTime' => '2026-01-01 00:00:00', 'rpCreatedBy' => 'x'
+];
+$cascade = FogTestHarness::callStatic('Route', '_removeItemsFor', ['regprofile', [3]]);
+$t->check(
+    'the REST delete cascade removes the owned menu row by id',
+    ['pxemenuoptions' => ['id' => [20]]] === $cascade
+);
+$world->profiles[3]['rpMenuID'] = null;
+$cascade = FogTestHarness::callStatic('Route', '_removeItemsFor', ['regprofile', [3]]);
+$t->check('the cascade names no table when no profile owns a row', [] === $cascade);
+
+$t->finish();

@@ -967,7 +967,7 @@ return [
             ],
         ],
         'regProfiles' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `regProfiles` ( `rpID` int(10) unsigned NOT NULL AUTO_INCREMENT, `rpName` varchar(250) NOT NULL, `rpSlug` varchar(64) NOT NULL, `rpDesc` longtext NOT NULL DEFAULT \'\', `rpMask` varchar(250) NOT NULL, `rpNextNumber` int(10) unsigned NOT NULL DEFAULT 0, `rpImageID` int(11) DEFAULT NULL, `rpProductKey` tinyint(1) NOT NULL DEFAULT 0, `rpDeploy` tinyint(1) NOT NULL DEFAULT 0, `rpEnabled` tinyint(1) NOT NULL DEFAULT 1, `rpCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `rpCreatedBy` varchar(50) NOT NULL DEFAULT \'\', PRIMARY KEY (`rpID`), UNIQUE KEY `rpSlug` (`rpSlug`), KEY `rpImageID` (`rpImageID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `regProfiles` ( `rpID` int(10) unsigned NOT NULL AUTO_INCREMENT, `rpName` varchar(250) NOT NULL, `rpSlug` varchar(64) NOT NULL, `rpDesc` longtext NOT NULL DEFAULT \'\', `rpMask` varchar(250) NOT NULL, `rpNextNumber` int(10) unsigned NOT NULL DEFAULT 0, `rpImageID` int(11) DEFAULT NULL, `rpProductKey` tinyint(1) NOT NULL DEFAULT 0, `rpDeploy` tinyint(1) NOT NULL DEFAULT 0, `rpEnabled` tinyint(1) NOT NULL DEFAULT 1, `rpCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `rpCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `rpManageMenu` tinyint(1) NOT NULL DEFAULT 1, `rpMenuID` mediumint(9) DEFAULT NULL, PRIMARY KEY (`rpID`), UNIQUE KEY `rpSlug` (`rpSlug`), KEY `rpImageID` (`rpImageID`), KEY `rpMenuID` (`rpMenuID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'rpID' => 'int(10) unsigned NOT NULL',
                 'rpName' => 'varchar(250) NOT NULL',
@@ -981,6 +981,8 @@ return [
                 'rpEnabled' => 'tinyint(1) NOT NULL DEFAULT 1',
                 'rpCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
                 'rpCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
+                'rpManageMenu' => 'tinyint(1) NOT NULL DEFAULT 1',
+                'rpMenuID' => 'mediumint(9) DEFAULT NULL',
             ],
         ],
         'rolePermissions' => [

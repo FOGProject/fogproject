@@ -1209,6 +1209,18 @@ class OpenAPI extends FOGBase
                         . 'A PUT that sends it is accepted but the value is '
                         . 'ignored: the counter moves only by registration or '
                         . 'from the profile page.'
+                ],
+                'managemenu' => [
+                    'description' => 'When 1 (the default), the profile keeps '
+                        . 'one iPXE boot menu entry, named fog.reg.<slug>, '
+                        . 'and each save of the profile updates it. Setting '
+                        . 'it to 0 deletes that entry.'
+                ],
+                'menuid' => [
+                    'description' => 'The id of the iPXE boot menu entry the '
+                        . 'profile owns, or null. The server maintains it: a '
+                        . 'PUT or a create that sends it is accepted but the '
+                        . 'value is ignored.'
                 ]
             ]
         ];
