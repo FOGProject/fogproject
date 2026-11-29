@@ -1772,6 +1772,14 @@ class Host extends FOGController
                     && $MulticastSession->isValid())
                 ) {
                     MulticastSession::assertCapacity();
+                } elseif ($sessionjoin) {
+                    // A host that joins a session by name takes the
+                    // session's Session Shutdown box (msShutdown) as well as
+                    // the caller's own flag. Nothing read it before (#2213):
+                    // a host that joined from the boot menu or through the
+                    // API rebooted however the box was set.
+                    $shutdown = $shutdown
+                        || (bool)$MulticastSession->get('shutdown');
                 }
             }
             // A Deploy starts clean; a capture does only when asked to. Cancel
