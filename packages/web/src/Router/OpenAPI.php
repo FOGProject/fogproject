@@ -1631,7 +1631,8 @@ class OpenAPI extends FOGBase
                     _('Body accepts taskTypeID (required), taskName, shutdown, '
                         . 'debug, deploySnapins, snapinAbortOnFailure, '
                         . 'cancelSnapins (capture only), '
-                        . 'passreset, sessionjoin and wol. A success answers '
+                        . 'passreset, sessionjoin, wol and imageID (group only). '
+                        . 'A success answers '
                         . '200 with no body content, so read the queued task '
                         . 'from the task list. '
                         . 'Wake-on-lan is this route with wol set, not a route '
@@ -2282,7 +2283,11 @@ class OpenAPI extends FOGBase
                 ),
                 'passreset' => ['type' => 'string'],
                 'sessionjoin' => self::_oneOfTypes(['string', 'boolean']),
-                'wol' => self::_oneOfTypes(['string', 'boolean'])
+                'wol' => self::_oneOfTypes(['string', 'boolean']),
+                // Group only: the image every host receives (#2213). Omitted
+                // or 0 keeps the old choice, the lowest image id among the
+                // members. A host ignores it.
+                'imageID' => self::_oneOfTypes(['string', 'integer'])
             ]
         ];
     }

@@ -1220,18 +1220,55 @@ class TaskManagement extends FOGPage
             ];
             unset($real);
         }
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            FOGManagerController::complex(
-                $pass_vars,
-                'multicastSessions',
-                'msID',
-                $columns,
-                $tasksSqlStr,
-                $tasksFilterStr,
-                $tasksTotalStr,
-                $where
+        $result = FOGManagerController::complex(
+            $pass_vars,
+            'multicastSessions',
+            'msID',
+            $columns,
+            $tasksSqlStr,
+            $tasksFilterStr,
+            $tasksTotalStr,
+            $where
+        );
+        // The grid's "Hosts in tasking" column showed 0 / dash for a session
+        // with no preset client count (sessclients 0), although its hosts are
+        // tasked. Give the grid the preset count when there is one, else the
+        // number of hosts associated with the session. One query for every
+        // row. sessclients itself is untouched: it controls join-by-name.
+        $rows = (array)($result['data'] ?? []);
+        $sessionIDs = array_values(
+            array_filter(
+                array_map(
+                    function ($row) {
+                        return (int)($row['id'] ?? 0);
+                    },
+                    $rows
+                )
             )
-        ));
+        );
+        $assocCounts = [];
+        if (count($sessionIDs) > 0) {
+            $assocCounts = array_count_values(
+                array_map(
+                    'intval',
+                    (array)Route::getIds(
+                        'multicastsessionassociation',
+                        ['msID' => $sessionIDs],
+                        'msID'
+                    )
+                )
+            );
+        }
+        foreach ($rows as $index => $row) {
+            $preset = (int)($row['sessclients'] ?? 0);
+            $result['data'][$index]['expectedClients'] = $preset > 0
+                ? $preset
+                : ($assocCounts[(int)($row['id'] ?? 0)] ?? 0);
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode($result)
+        );
     }
     /**
      * Get the active snapin tasks

@@ -24,6 +24,7 @@ use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
 use FOG\Items\TaskType;
 use FOG\Managers\GroupManager;
+use FOG\Managers\ImageManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -2389,6 +2390,51 @@ class GroupManagement extends FOGPage
                 $this->scheduleTypeFields($labelClass, $isdebug, $type)
             );
 
+            // A deploy or multicast task carries one image for every host
+            // (#2213). The admin picks it, first in the form. The members'
+            // image is preselected only when they all share one; otherwise
+            // nothing is, so the admin has to choose. The hosts keep their
+            // own assigned image either way.
+            // isDeploy() covers Multi-Cast too.
+            if ($TaskType->isDeploy()) {
+                // A member with no image counts as a different image, so
+                // its NULL or 0 is kept: doMembersHaveUniformImages() asks
+                // SQL COUNT(DISTINCT), which skips NULL and would call a
+                // group with one imageless member uniform.
+                $memberImages = [];
+                foreach (Route::getList('host', ['id' => $hosts]) as $host) {
+                    $memberImages[(int)$host->imageID] = true;
+                }
+                $defaultID = '';
+                if (1 === count($memberImages) && key($memberImages) > 0) {
+                    $defaultID = (int)key($memberImages);
+                }
+                $imageSelect = (new ImageManager())->buildSelectBox(
+                    $defaultID,
+                    'image'
+                );
+                $fields = self::fastmerge(
+                    [
+                        self::makeLabel(
+                            $labelClass,
+                            'image',
+                            _('Image to deploy')
+                        ) => str_replace(
+                            '<select ',
+                            '<select required ',
+                            $imageSelect
+                        )
+                        . '<p class="form-text">'
+                        . _(
+                            'Every host in this group receives this image. '
+                            . 'Each host keeps its own assigned image.'
+                        )
+                        . '</p>'
+                    ],
+                    $fields
+                );
+            }
+
             // $buttons is echoed below, after the rendered fields. It was
             // passed here by reference while being neither initialized nor
             // rendered, so the argument this hook advertises did nothing and
@@ -2470,43 +2516,33 @@ class GroupManagement extends FOGPage
             if (count($hosts ?: []) < 1) {
                 throw new \Exception(_('No hosts available to be tasked'));
             }
-            $nhosts = [];
-            $hostImages = [];
-            $Hosts = Route::getList(
-                'host',
-                ['id' => $hosts]
-            );
-            foreach ($Hosts as &$host) {
-                if (!$host->imageID) {
-                    continue;
-                }
-                $nhosts[] = $host->id;
-                $hostImages[] = $host->imageID;
-                unset($host);
-            }
-            if (count($nhosts ?: []) < 1) {
-                throw new \Exception(_('No hosts are assigned an image'));
-            }
-
-            // Multicast task requires all hosts in the group to have the same
-            // imageID set.
-            if (TaskType::MULTICAST == $type) {
-                $hostImages = array_filter(
-                    array_unique(
-                        $hostImages
-                    )
-                );
-                if (count($hostImages ?: []) != 1) {
-                    throw new \Exception(
-                        _('All hosts must have the same image assigned')
-                    );
-                }
-            }
-
             // Task Type setup
             $TaskType = new TaskType($type);
             if (!$TaskType->isValid()) {
                 throw new \Exception(_('Task Type is invalid'));
+            }
+
+            // A deploy or multicast task carries the image the admin picked
+            // (#2213), so the hosts' own images no longer matter to it, and
+            // the old "All hosts must have the same image assigned" refusal
+            // is gone. isDeploy() covers Multi-Cast too. Every other task
+            // type still needs at least one host with an image.
+            $imageID = 0;
+            if ($TaskType->isDeploy()) {
+                $imageID = (int)filter_input(INPUT_POST, 'image');
+                if ($imageID < 1) {
+                    throw new \Exception(_('Select an image to deploy'));
+                }
+            } else {
+                $imaged = 0;
+                foreach (Route::getList('host', ['id' => $hosts]) as $host) {
+                    if ($host->imageID) {
+                        ++$imaged;
+                    }
+                }
+                if ($imaged < 1) {
+                    throw new \Exception(_('No hosts are assigned an image'));
+                }
             }
 
             // Password reset setup
@@ -2613,7 +2649,8 @@ class GroupManagement extends FOGPage
                     0,
                     0,
                     $cancelSnapins,
-                    $family
+                    $family,
+                    $imageID
                 );
             } else {
                 $ScheduledTask = (new ScheduledTask())
@@ -2625,6 +2662,9 @@ class GroupManagement extends FOGPage
                     ->set('other2', $enableSnapins)
                     ->set('type', $scheduleType == 'single' ? 'S' : 'C')
                     ->set('isGroupTask', 1)
+                    // The image every host receives (#2213); 0 for a task
+                    // type that does not pick one.
+                    ->set('imageID', $imageID > 0 ? $imageID : null)
                     ->set('other3', self::$FOGUser->get('name'))
                     ->set('isActive', 1)
                     ->set('other4', $wol)

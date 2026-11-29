@@ -231,7 +231,7 @@
             if (type !== 'display') {
               return data;
             }
-            return fogMulticastClients(data, row.sessclients);
+            return fogMulticastClients(data, row.expectedClients);
           },
           targets: 1
         },

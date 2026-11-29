@@ -31,6 +31,7 @@ use FOG\Items\History;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
+use FOG\Items\NodeAddress;
 use FOG\Items\Plugin;
 use FOG\Items\Schema;
 use FOG\Items\Snapin;
@@ -6495,7 +6496,11 @@ class Route extends FOGBase
                 $snapinAbortOnFailure,
                 0,
                 0,
-                $cancelSnapins
+                $cancelSnapins,
+                NodeAddress::FAMILY_AUTO,
+                // Group only: the image every host receives (#2213). 0 keeps
+                // the old choice. A host ignores it.
+                (int)($task->imageID ?? 0)
             );
         } catch (\Exception $e) {
             self::setErrorMessage(

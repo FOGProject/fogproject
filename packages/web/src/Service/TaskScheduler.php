@@ -14,6 +14,7 @@
 namespace FOG\Service;
 
 use FOG\Boot\UbootTftpSync;
+use FOG\Items\NodeAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Task;
@@ -376,7 +377,12 @@ class TaskScheduler extends FOGService
                         0,
                         // A scheduled Capture cancels the queued snapins when
                         // its row says so, as the instant one does (forum 18325).
-                        (bool)$Task->get('cancelSnapins')
+                        (bool)$Task->get('cancelSnapins'),
+                        NodeAddress::FAMILY_AUTO,
+                        // The image a group task picked (#2213). A row from
+                        // before that holds 0 or NULL, which keeps the old
+                        // choice. A host ignores it.
+                        (int)$Task->get('imageID')
                     );
                     self::outall(
                         sprintf(
