@@ -482,6 +482,17 @@ $t->check(
     )
 );
 
+// DataTables writes cell data as HTML and apitokenlist sends the values
+// raw, so a token or user name carrying markup ran as script in every
+// admin's browser. Each text column must escape on display.
+foreach (['userName', 'name', 'createdTime', 'createdBy', 'lastUsed'] as $col) {
+    $t->check(
+        "the token grid escapes the '$col' column",
+        false !== strpos($js, "\$.escapedColumn('$col')")
+        && false === strpos($js, "{data: '$col'}")
+    );
+}
+
 $t->check(
     'FOG_BCACHE_VER is at least 309',
     (bool)preg_match("/define\('FOG_BCACHE_VER', (\d+)\)/", $sysSrc, $m)
