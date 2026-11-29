@@ -38,6 +38,12 @@ class RegProfileManagement extends FOGPage
      */
     public $node = 'regprofile';
     /**
+     * A next-number change [new, shown] waiting for the profile to save.
+     *
+     * @var array|null
+     */
+    protected $pendingNextNumber = null;
+    /**
      * Profile key => form field name, for the text fields.
      *
      * The one map _values() (what the form shows) and _fill() (what a POST
@@ -408,10 +414,57 @@ class RegProfileManagement extends FOGPage
     {
         self::checkAuthAndCSRF();
         $this->_fill($this->obj, false);
-        $new = trim((string) filter_input(INPUT_POST, 'nextnumber'));
+        $this->pendingNextNumber = null;
+        $new = trim(
+            (string) filter_input(
+                INPUT_POST,
+                self::TEXT_FIELDS['nextNumber']
+            )
+        );
         $shown = trim((string) filter_input(INPUT_POST, 'nextnumbershown'));
-        if ('' !== $shown && $new !== $shown) {
+        if ('' === $shown) {
+            return;
+        }
+        // Compare integers, not strings: "05" posted against a shown "5"
+        // is no change, and would otherwise run a 0-row UPDATE that reads
+        // as a false "changed after this page loaded" refusal.
+        $options = ['options' => ['min_range' => 0]];
+        $newInt = filter_var($new, FILTER_VALIDATE_INT, $options);
+        $shownInt = filter_var($shown, FILTER_VALIDATE_INT, $options);
+        if (false === $newInt || false === $shownInt) {
+            throw new \InvalidArgumentException(
+                _('The next number must be a whole number, zero or more.')
+            );
+        }
+        if ($newInt !== $shownInt) {
+            $this->pendingNextNumber = [$newInt, $shownInt];
+        }
+    }
+    /**
+     * Moves the next number after the profile saved.
+     *
+     * Runs after save() so a refused save never moves the counter. If the
+     * compare-and-set refuses, the other fields are already stored, and the
+     * message says so.
+     *
+     * @throws \InvalidArgumentException when the counter moved meanwhile
+     *
+     * @return void
+     */
+    protected function applyPendingNextNumber()
+    {
+        if (null === $this->pendingNextNumber) {
+            return;
+        }
+        list($new, $shown) = $this->pendingNextNumber;
+        $this->pendingNextNumber = null;
+        try {
             $this->obj->changeNextNumber($new, $shown);
+        } catch (\InvalidArgumentException $e) {
+            throw new \InvalidArgumentException(
+                _('The other fields were saved. The next number was not.')
+                . ' ' . $e->getMessage()
+            );
         }
     }
     /**
@@ -501,6 +554,7 @@ class RegProfileManagement extends FOGPage
                         _('Registration profile update failed!')
                     );
                 }
+                $this->applyPendingNextNumber();
             }
         );
     }

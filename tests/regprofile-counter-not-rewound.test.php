@@ -77,7 +77,9 @@ $saved = function ($stored) use ($world) {
     $p->set('name', 'Lab A')->set('slug', 'lab-a')->set('mask', 'LAB-***')
         ->set('nextNumber', 5);
     $p->save();
-    return (string) end($world->inserts) ?: (string) $before;
+    // No INSERT recorded by this save: answer '' rather than a stale one
+    // from an earlier call, which would let a check pass on the wrong write.
+    return count($world->inserts) > $before ? (string) end($world->inserts) : '';
 };
 
 $t->check(
@@ -125,5 +127,76 @@ try {
     $bad = $e->getMessage();
 }
 $t->check('a non-number is refused before any UPDATE', null !== $bad && 2 === count($world->updates));
+
+// The page: the counter moves AFTER the save, so a refused save never moves
+// it, and the refusal says the other fields were stored. regprofileGeneralPost()
+// reads POST through filter_input(), which is null under the CLI, so the
+// post-save step is driven through reflection and the order and the integer
+// comparison are pinned in the source.
+$pageSrc = (string) file_get_contents(
+    dirname(__DIR__) . '/packages/web/src/Pages/RegProfileManagement.php'
+);
+$page = (new \ReflectionClass('FOG\Pages\RegProfileManagement'))
+    ->newInstanceWithoutConstructor();
+$prop = new \ReflectionProperty($page, 'pendingNextNumber');
+$prop->setAccessible(true);
+$apply = new \ReflectionMethod($page, 'applyPendingNextNumber');
+$apply->setAccessible(true);
+$objProp = new \ReflectionProperty($page, 'obj');
+$objProp->setAccessible(true);
+$objProp->setValue($page, $p);
+
+$prop->setValue($page, [30, 9]);
+$after = null;
+try {
+    $apply->invoke($page);
+} catch (\InvalidArgumentException $e) {
+    $after = $e->getMessage();
+}
+$t->check(
+    'a refusal after the save says the other fields were saved',
+    null !== $after && false !== stripos($after, 'other fields were saved')
+);
+$t->check(
+    'and names the current value',
+    null !== $after && false !== strpos($after, '20')
+);
+$prop->setValue($page, null);
+$updatesBefore = count($world->updates);
+$apply->invoke($page);
+$t->check('no pending change runs no UPDATE', $updatesBefore === count($world->updates));
+
+$savePos = strpos($pageSrc, '$this->obj->save()');
+$applyPos = strpos($pageSrc, '$this->applyPendingNextNumber();');
+$t->check(
+    'editPost saves first and moves the counter after',
+    false !== $savePos && false !== $applyPos && $savePos < $applyPos
+);
+$t->check(
+    'regprofileGeneralPost no longer calls changeNextNumber',
+    1 === substr_count($pageSrc, '->changeNextNumber(')
+    && false === strpos(
+        substr($pageSrc, 0, (int) strpos($pageSrc, 'function applyPendingNextNumber')),
+        '->changeNextNumber('
+    )
+);
+$t->check(
+    'the posted and shown numbers are compared as integers',
+    false !== strpos($pageSrc, '$newInt !== $shownInt')
+);
+$t->check(
+    'the field name comes from the field map',
+    false === strpos($pageSrc, "INPUT_POST, 'nextnumber'")
+    && false !== strpos($pageSrc, "self::TEXT_FIELDS['nextNumber']")
+);
+
+// The OpenAPI schema tells a REST client the counter is ignored on update.
+$api = (string) file_get_contents(
+    dirname(__DIR__) . '/packages/web/src/Router/OpenAPI.php'
+);
+$t->check(
+    'the OpenAPI schema says a PUT of nextNumber is ignored',
+    (bool) preg_match("/'regprofile' => \[\s*'nextnumber' => \[.*?ignored/s", $api)
+);
 
 $t->finish();

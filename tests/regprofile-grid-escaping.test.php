@@ -12,29 +12,36 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('regprofile-grid-escaping');
+
+$t = new FogChecks();
+
 $js = (string) file_get_contents(
     dirname(__DIR__)
     . '/packages/web/management/js/fog/regprofile/fog.regprofile.list.js'
 );
-$failures = [];
+
+$t->check('the list script was read', '' !== $js);
+
 foreach (['slug', 'mask'] as $field) {
-    if (false === strpos($js, "\$.escapedColumn('$field')")) {
-        $failures[] = "the $field column is not an \$.escapedColumn()";
-    }
-    if (preg_match('/\{\s*data:\s*[\'"]' . $field . '[\'"]\s*\}/', $js)) {
-        $failures[] = "the $field column is a bare {data: '$field'}";
-    }
+    $t->check(
+        "the $field column is an \$.escapedColumn()",
+        false !== strpos($js, "\$.escapedColumn('$field')")
+    );
+    $t->check(
+        "the $field column is not a bare {data: '$field'}",
+        !preg_match('/\{\s*data:\s*[\'"]' . $field . '[\'"]\s*\}/', $js)
+    );
 }
+
 // Any other bare column must be one of the two known-safe ones.
 preg_match_all('/\{\s*data:\s*[\'"](\w+)[\'"]\s*\}/', $js, $m);
-foreach ($m[1] as $field) {
-    if (!in_array($field, ['mainlink', 'enabled'], true)) {
-        $failures[] = "the $field column is bare and not known to be safe";
-    }
-}
-if ($failures) {
-    echo "FAIL:\n  " . implode("\n  ", $failures) . "\n";
-    exit(1);
-}
-echo "ok  the profile grid escapes slug and mask\n";
-exit(0);
+$unsafe = array_diff($m[1], ['mainlink', 'enabled']);
+$t->check(
+    'every other bare column is a known-safe one',
+    [] === $unsafe
+);
+
+$t->finish();
