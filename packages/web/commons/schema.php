@@ -12680,3 +12680,29 @@ $this->schema[] = [
     . "never install them. Only public keys are accepted. Leave empty to "
     . "turn this off, which is the default.','','Security')",
 ];
+// 476
+$this->schema[] = [
+    // More addresses for one storage node (#2152). ngmHostname stays the
+    // node's primary address; these rows add, for example, the IPv6 address
+    // of an IPv4 node, so a session can be sent in either family. naAddress
+    // is an IP literal in FOGBase::canonicalIP() form, never a hostname.
+    // naFamily is 4 or 6, derived from the address when the row is saved.
+    // naInterface is optional and names the device that holds the address.
+    //
+    // The foreign key to nfsGroupMembers is declared in
+    // commons/schema-constraints.php, as for every other satellite table.
+    "CREATE TABLE IF NOT EXISTS `nodeAddresses` ( "
+    . "`naID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`naStorageNodeID` int(11) NOT NULL, "
+    . "`naAddress` varchar(250) NOT NULL, "
+    . "`naFamily` tinyint(4) NOT NULL, "
+    . "`naInterface` varchar(250) DEFAULT NULL, "
+    . "PRIMARY KEY (`naID`), "
+    . "UNIQUE KEY `naNodeAddress` (`naStorageNodeID`,`naAddress`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The IP family a multicast session is sent in: 0 is Auto (the node's
+    // primary address decides, as before), 4 is IPv4, 6 is IPv6.
+    "ALTER TABLE `multicastSessions` "
+    . "ADD COLUMN `msFamily` tinyint(4) NOT NULL DEFAULT 0 "
+    . "AFTER `msTransferStart`",
+];

@@ -22,6 +22,7 @@ use FOG\Db\SchemaReconciler;
 use FOG\Items\History;
 use FOG\Items\Host;
 use FOG\Items\MACAddress;
+use FOG\Items\NodeAddress;
 use FOG\Items\Plugin;
 use FOG\Items\Setting;
 use FOG\Items\TaskState;
@@ -716,6 +717,131 @@ abstract class FOGBase
         $nodeIsV6 = self::isIPv6(self::canonicalIP($nodeIP));
 
         return self::isIPv6($rdv) === $nodeIsV6 ? $rdv : '';
+    }
+    /**
+     * The address of a storage node in one IP family (#2152).
+     *
+     * A multicast session is sent in one family: 0 is Auto, 4 is IPv4, 6 is
+     * IPv6. Auto returns the primary address unchanged, a hostname included,
+     * which is the behavior from before families existed. For 4 or 6 the
+     * answer is always an IP literal of that family, never a hostname: FOS
+     * resolves a name itself and can pick either family on a dual-stack
+     * network. The order is: the primary address when it is a literal of
+     * that family; else, when the primary is a hostname, its record of that
+     * family only; else the node's first nodeAddresses row of that family.
+     * The other family is never returned. '' means the node has no address
+     * in that family.
+     *
+     * Here, beside mcastRdvForNode(), so the boot menu, hostinfo.php and the
+     * multicast daemon share it.
+     *
+     * @param int    $nodeID  the storage node id
+     * @param string $primary the node's primary address (ngmHostname)
+     * @param int    $family  0, 4 or 6
+     *
+     * @return string
+     */
+    public static function nodeAddressForFamily($nodeID, $primary, $family)
+    {
+        $family = (int)$family;
+        if (!NodeAddress::isFamily($family)) {
+            return (string)$primary;
+        }
+        $primary = self::canonicalIP($primary);
+        if ('' !== $primary) {
+            if (filter_var($primary, FILTER_VALIDATE_IP)) {
+                if (NodeAddress::familyOf($primary) === $family) {
+                    return $primary;
+                }
+            } else {
+                $resolved = self::canonicalIP(
+                    static::resolveForFamily($primary, $family)
+                );
+                if (NodeAddress::familyOf($resolved) === $family) {
+                    return $resolved;
+                }
+            }
+        }
+        if ((int)$nodeID < 1) {
+            return '';
+        }
+        $rows = Route::getIds(
+            'nodeaddress',
+            [
+                'storagenodeID' => (int)$nodeID,
+                'family' => $family
+            ],
+            'address',
+            'AND',
+            'id'
+        );
+        foreach ((array)$rows as $address) {
+            $address = self::canonicalIP($address);
+            // The row's family is checked again, so a row whose stored
+            // family is wrong still cannot return the other family.
+            if (NodeAddress::familyOf($address) === $family) {
+                return $address;
+            }
+        }
+        return '';
+    }
+    /**
+     * The node address a multicast session reaches the node at (#2152).
+     *
+     * nodeAddressForFamily(), plus the one refusal every caller makes when
+     * the node has no address in the session's family. Auto returns the
+     * primary address unchanged.
+     *
+     * @param int    $nodeID  the storage node id
+     * @param string $primary the node's primary address (ngmHostname)
+     * @param mixed  $family  the session's msFamily
+     *
+     * @throws \Exception when the node has no address in the family
+     *
+     * @return string
+     */
+    public static function sessionNodeAddress($nodeID, $primary, $family)
+    {
+        $address = self::nodeAddressForFamily($nodeID, $primary, $family);
+        if ('' === $address && NodeAddress::isFamily($family)) {
+            throw new \Exception(
+                sprintf(
+                    _('The storage node has no IPv%d address for this multicast session'),
+                    (int)$family
+                )
+            );
+        }
+        return $address;
+    }
+    /**
+     * Resolves a hostname to one address of one family, or ''.
+     *
+     * IPv4 goes through resolveHostname(), the resolver the multicast daemon
+     * already uses for a node named by hostname (gethostbyname(), A records
+     * and /etc/hosts). PHP has no AAAA lookup that reads /etc/hosts, so IPv6
+     * asks DNS for AAAA records only. Separate so a test can replace it.
+     *
+     * @param string $name   the hostname
+     * @param int    $family 4 or 6
+     *
+     * @return string
+     */
+    protected static function resolveForFamily($name, $family)
+    {
+        if (NodeAddress::FAMILY_IPV4 === (int)$family) {
+            $resolved = self::resolveHostname($name);
+            return filter_var($resolved, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+                ? $resolved
+                : '';
+        }
+        $records = @dns_get_record($name, DNS_AAAA);
+        foreach ((array)$records as $record) {
+            $ip = self::canonicalIP($record['ipv6'] ?? '');
+            if (self::isIPv6($ip)) {
+                return $ip;
+            }
+        }
+        return '';
     }
     /**
      * The chkdsk value FOS reads from FOG_DISABLE_CHKDSK.
@@ -5856,11 +5982,18 @@ abstract class FOGBase
         // false, not []: an empty filter makes Route::ids() read the filter
         // from the request body, and the caller being judged sends that body.
         $storageNodeIPs = Route::getIds('storagenode', false, 'ip') ?: [];
+        // A node's extra addresses (nodeAddresses, #2152) are its addresses
+        // too, so a node that calls from one of them is trusted the same way.
+        $nodeAddresses = Route::getIds('nodeaddress', false, 'address') ?: [];
         $trustedIPs = array_map(
             function ($ip) {
                 return strtolower(self::canonicalIP($ip));
             },
-            array_merge((array)$storageNodeIPs, ['127.0.0.1', '::1'])
+            array_merge(
+                (array)$storageNodeIPs,
+                (array)$nodeAddresses,
+                ['127.0.0.1', '::1']
+            )
         );
         if (in_array(strtolower(self::canonicalIP($remoteIP)), $trustedIPs, true)) {
             return true;
@@ -5904,12 +6037,41 @@ abstract class FOGBase
                 $matched[] = $stored;
             }
         }
-        if (count($matched) < 1) {
+        // A node's extra addresses (nodeAddresses, #2152) identify it too.
+        // One read gives each address with its node; the matched nodes then
+        // select their groups. false, not []: see isTrustedNodeIp().
+        $matchedNodes = [];
+        $nodeAddresses = Route::getIds(
+            'nodeaddress',
+            false,
+            ['address', 'storagenodeID']
+        ) ?: [];
+        foreach ((array)$nodeAddresses as $row) {
+            $row = (array)$row;
+            if (in_array(
+                strtolower(self::canonicalIP($row['address'] ?? '')),
+                $localIPs,
+                true
+            )) {
+                $matchedNodes[] = (int)($row['storagenodeID'] ?? 0);
+            }
+        }
+        $matchedNodes = array_values(array_unique(array_filter($matchedNodes)));
+        if (count($matched) < 1 && count($matchedNodes) < 1) {
             return [];
         }
-        $matched = array_values(array_unique($matched));
-        $groupIDs = Route::getIds('storagenode', ['ip' => $matched], 'storagegroupID') ?: [];
-        $groupIDs = array_values(array_unique(array_filter((array)$groupIDs)));
+        $groupIDs = [];
+        if (count($matched) > 0) {
+            $matched = array_values(array_unique($matched));
+            $groupIDs = (array)(Route::getIds('storagenode', ['ip' => $matched], 'storagegroupID') ?: []);
+        }
+        if (count($matchedNodes) > 0) {
+            $groupIDs = array_merge(
+                $groupIDs,
+                (array)(Route::getIds('storagenode', ['id' => $matchedNodes], 'storagegroupID') ?: [])
+            );
+        }
+        $groupIDs = array_values(array_unique(array_filter($groupIDs)));
         if (count($groupIDs) < 1) {
             return [];
         }

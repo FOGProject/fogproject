@@ -370,6 +370,9 @@ return [
     // standing with ONE host, so it goes with the host: CASCADE, the same
     // call agentEnrollment makes above.
     ['child' => 'hostAgents', 'column' => 'haHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
+    // A storage node's extra addresses (schema 476, #2152). An address
+    // belongs to its node and means nothing without it: CASCADE.
+    ['child' => 'nodeAddresses', 'column' => 'naStorageNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 14],
     // Both ends of a wake relay are hosts, and BOTH cascade. A deleted
     // target has nothing left to wake; a deleted sender cannot be asked.
     // Leaving either behind would leave a row naming a host id that has

@@ -128,4 +128,75 @@ $t->check(
     true === callerTrusted('192.0.2.5', '192.0.2.5')
 );
 
+/**
+ * A node's extra address (nodeAddresses, #2152) identifies it too.
+ *
+ * Node 3 is in group 7, its primary address is 203.0.113.9, and it has one
+ * nodeAddresses row holding $rowAddress. The server holds $ips, and the
+ * caller of isTrustedNodeIp() is $remote.
+ *
+ * @param array  $ips        The addresses getIPAddress() returns.
+ * @param string $rowAddress The nodeAddresses row's stored address.
+ * @param string $remote     The caller's REMOTE_ADDR, or '' to skip.
+ *
+ * @return array [trusted CIDRs, caller trusted]
+ */
+function viaNodeAddress(array $ips, $rowAddress, $remote = '')
+{
+    global $db, $ipsProp, $method;
+    $ipsProp->setValue(null, $ips);
+    $db->responder = function ($sql, $params) use ($rowAddress) {
+        if (false !== strpos($sql, 'nodeAddresses')) {
+            return [['naAddress' => $rowAddress, 'naStorageNodeID' => 3]];
+        }
+        // The group of the matched node, selected by its id.
+        if (false !== strpos($sql, 'ngmGroupID')
+            && false !== strpos($sql, 'ngmID')
+        ) {
+            return in_array(3, $params, false) ? [['ngmGroupID' => 7]] : [];
+        }
+        if (false !== strpos($sql, 'ngmGroupID')) {
+            return [];
+        }
+        if (false !== strpos($sql, 'ngmHostname')) {
+            return [['ngmHostname' => '203.0.113.9']];
+        }
+        if (false !== strpos($sql, 'ngTrustedCIDRs')) {
+            return [['ngTrustedCIDRs' => '198.51.100.0/24']];
+        }
+        return null;
+    };
+    $res = [
+        $method->invoke(null),
+        '' === $remote ? null : \FOG\Base\FOGBase::isTrustedNodeIp($remote),
+    ];
+    $db->responder = null;
+    return $res;
+}
+
+$t->check(
+    'a server at a node\'s extra IPv6 address finds that node\'s group',
+    $want === viaNodeAddress(['fd00::7'], 'fd00::7')[0]
+);
+$t->check(
+    'a bracketed uppercase extra address matches',
+    $want === viaNodeAddress(['fd00::7'], '[FD00:0::7]')[0]
+);
+$t->check(
+    'a server at a node\'s extra IPv4 address finds that node\'s group',
+    $want === viaNodeAddress(['192.0.2.77'], '192.0.2.77')[0]
+);
+$t->check(
+    'an extra address of another machine gives no CIDRs',
+    [] === viaNodeAddress(['fd00::8'], 'fd00::7')[0]
+);
+$t->check(
+    'a caller at a node\'s extra address is trusted',
+    true === viaNodeAddress(['198.18.0.1'], '[fd00::7]', 'fd00::7')[1]
+);
+$t->check(
+    'a caller at another address is not trusted by an extra address',
+    false === viaNodeAddress(['198.18.0.1'], 'fd00::7', 'fd00::8')[1]
+);
+
 $t->finish();

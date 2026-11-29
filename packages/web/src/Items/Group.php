@@ -731,6 +731,8 @@ class Group extends FOGController
      *                                the hosts it tasks instead of being
      *                                refused over them (forum 18325). A
      *                                Deploy always cancels them.
+     * @param int    $family          the IP family the multicast session is
+     *                                sent in: 0 Auto, 4 or 6 (#2152).
      *
      * @return array
      */
@@ -749,7 +751,8 @@ class Group extends FOGController
         $snapinAbortOnFailure = false,
         $sessExpected = 0,
         $sessMaxwait = 0,
-        $cancelSnapins = false
+        $cancelSnapins = false,
+        $family = NodeAddress::FAMILY_AUTO
     ) {
         $taskName .= ' - '
             . $this->get('name')
@@ -842,7 +845,8 @@ class Group extends FOGController
                     ->set('percent', 0)
                     ->set('isDD', $Image->get('imageTypeID'))
                     ->set('maxwait', self::getSetting('FOG_UDPCAST_MAXWAIT') * 60)
-                    ->set('storagegroupID', $StorageGroup->get('id'));
+                    ->set('storagegroupID', $StorageGroup->get('id'))
+                    ->set('family', (int)$family);
                 // A deletemass() of multicastsessionassociation by 'hostID'
                 // used to hang off this save(). That table has only ever had
                 // msaID/msID/tID -- there is no hostID -- so _buildSql mapped

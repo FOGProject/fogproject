@@ -1713,10 +1713,23 @@ class IpxeBootMenu extends BootMenuBase
         $StorageNode = $StorageGroup->getOptimalStorageNode();
         $osid = $Image->get('osID');
         $osfamily = $Image->getOSFamily();
+        // A multicast session sent in one IP family (#2152): storage=,
+        // storageip=, ftp= and the rendezvous check all use the node's
+        // literal of that family. Auto keeps the primary address.
+        try {
+            $storageip = self::sessionNodeAddress(
+                $StorageNode->get('id'),
+                $StorageNode->get('ip'),
+                $mc ? $mc->get('family') : null
+            );
+        } catch (\Exception $e) {
+            $this->_say('mcfamilyfail', ['echo ' . $e->getMessage()]);
+            return;
+        }
         // The host is bracketed after escapeshellcmd(), which would put a
         // backslash before each bracket. A name or IPv4 address is unchanged.
         $storage = self::urlHost(
-            escapeshellcmd(trim($StorageNode->get('ip')))
+            escapeshellcmd(trim($storageip))
         ) . escapeshellcmd(
             sprintf(
                 ':/%s/%s',
@@ -1724,7 +1737,6 @@ class IpxeBootMenu extends BootMenuBase
                 ''
             )
         );
-        $storageip = $StorageNode->get('ip');
         $mcastrdv = self::mcastRdvForNode($mcastrdv, $storageip);
         $img = escapeshellcmd($Image->get('path'));
         $imgFormat = (int)$Image->get('format');
@@ -1732,7 +1744,7 @@ class IpxeBootMenu extends BootMenuBase
         $imgPartitionType = $Image->getPartitionType();
         $imgid = $Image->get('id');
         $chkdsk = self::chkdskFlag($chkdsk);
-        $ftp = $StorageNode->get('ip');
+        $ftp = $storageip;
         $port = ($mc ? $mc->get('port') : null);
         // A false tasking is by definition a machine that may not be
         // registered, and getHostItem() leaves an invalid Host(0) rather
