@@ -28,14 +28,16 @@ $js = file_get_contents(
     $root . '/packages/web/management/js/fog/fog.common.js'
 );
 
+// Sliced to the function itself, which ends at the first top-level `};`, so
+// a match elsewhere in the file cannot pass for it.
 $start = strpos($js, '$.registerAssociationTab = function(opts) {');
-$end = strpos($js, '$.wireCreateModal', (int)$start);
+$end = false === $start ? false : strpos($js, "\n};\n", $start);
 $fails = [];
-if (false === $start) {
+if (false === $start || false === $end) {
     echo "FAIL: \$.registerAssociationTab not found\n";
     exit(1);
 }
-$fn = substr($js, $start, (false === $end ? strlen($js) : $end) - $start);
+$fn = substr($js, $start, $end - $start);
 
 if (!preg_match('#orderFixed: \{pre: \[\[assocIdx, assocDir\]\]\}#', $fn)) {
     $fails[] = 'the association column is not the fixed first sort key';
@@ -55,8 +57,9 @@ if (!preg_match(
     $fails[] = 'the request does not mark the association column orderable, '
         . 'so FOGManagerController::order() drops it from ORDER BY';
 }
+// Anywhere inside an init.dt handler, but not past that handler's own `});`.
 if (!preg_match(
-    "#on\\('init\\.dt', function\\(\\) \\{\\s*"
+    "#on\\('init\\.dt', function\\(\\) \\{(?:(?!\\n  \\}\\);).)*?"
     . "\\$\\(table\\.table\\(\\)\\.container\\(\\)\\)\\s*"
     . "\\.off\\('\\.fogassoc'\\)\\s*"
     . "\\.on\\('click\\.fogassoc keydown\\.fogassoc', 'thead th', "

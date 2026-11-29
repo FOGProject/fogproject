@@ -1687,7 +1687,7 @@ $.registerAssociationTab = function(opts) {
   // not orderable to DataTables, and a click flips the fixed direction itself
   // (assocHeaderClick below). Ascending puts 'associated' first.
   var assocDir = 'asc',
-    firstOther = (assocIdx === 0 && columns.length > 1) ? 1 : 0;
+    defaultSortIdx = (assocIdx === 0 && columns.length > 1) ? 1 : 0;
 
   // By data name, not by the index above: ColReorder can move the column.
   function currentAssocIdx() {
@@ -1708,7 +1708,7 @@ $.registerAssociationTab = function(opts) {
   }
 
   var table = $(tableSel).registerTable(onSelect, {
-    order: opts.order || [[firstOther, 'asc']],
+    order: opts.order || [[defaultSortIdx, 'asc']],
     orderFixed: {pre: [[assocIdx, assocDir]]},
     columns: columns,
     rowId: 'id',
@@ -1755,6 +1755,13 @@ $.registerAssociationTab = function(opts) {
     if (assocDir !== 'asc' || JSON.stringify(rest) !== before) {
       table.order(rest).draw(false);
     }
+    // Bound here, on the wrapper. Before init, neither table().header() nor
+    // table().container() is the element the user ends up clicking -- the
+    // layout is still being built -- and a handler bound to either never
+    // fires.
+    $(table.table().container())
+      .off('.fogassoc')
+      .on('click.fogassoc keydown.fogassoc', 'thead th', assocHeaderClick);
   });
   // A dragged column keeps its sort.
   table.on('columns-reordered.dt', function() {
@@ -1782,14 +1789,6 @@ $.registerAssociationTab = function(opts) {
     applyAssocFixed();
     table.draw(false);
   }
-  // Bound at init, on the wrapper. Before init, neither table().header() nor
-  // table().container() is the element the user ends up clicking -- the
-  // layout is still being built -- and a handler bound to either never fires.
-  table.on('init.dt', function() {
-    $(table.table().container())
-      .off('.fogassoc')
-      .on('click.fogassoc keydown.fogassoc', 'thead th', assocHeaderClick);
-  });
   // Not orderable means DataTables gives the heading no tab stop. Set on
   // every draw: a set made once at init is gone by the next visit's draw.
   table.on('draw.dt', function() {
