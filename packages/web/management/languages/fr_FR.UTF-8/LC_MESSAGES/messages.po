@@ -129,6 +129,10 @@ msgstr "%d décisions prises, %d non prises : %s"
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d hôtes se voient attribuer une image qu'ils ne peuvent pas exécuter."
 
+#, fuzzy, php-format
+msgid "%d hosts in this group already have a task"
+msgstr "%d hôtes de ce groupe sont en dehors de vos sites et ne sont pas inclus."
+
 #, php-format
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr "%d hôtes de ce groupe sont en dehors de vos sites et ne sont pas inclus."
@@ -1565,7 +1569,7 @@ msgid "Blocked"
 msgstr "Bloqué"
 
 #, fuzzy
-msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol and imageID (group only). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr "Le corps de la requête accepte taskTypeID (obligatoire), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, passreset, sessionjoin et wol. En cas de succès, le serveur renvoie HTTP 200 avec un corps de réponse vide : consultez la liste des tâches pour retrouver la tâche mise en file d’attente. Le Wake-on-LAN passe par cette même route avec wol activé, et non par une route distincte. L’appelant doit également disposer de l’autorisation tasktype.{taskTypeID} (ou tasktype.*) ; sinon, le serveur renvoie HTTP 403. Les routes génériques de création et de mise à jour de task et scheduledtask contrôlent cette même autorisation selon le type de tâche."
 
 msgid "Boot File Deleted"
@@ -1753,6 +1757,9 @@ msgstr ""
 
 msgid "Cancel the selected tasks."
 msgstr "Annuler les tâches sélectionnées."
+
+msgid "Cancel their queued tasks and include them"
+msgstr ""
 
 msgid "Canceled"
 msgstr "Annulé"
@@ -4047,6 +4054,9 @@ msgstr "Le groupe n'est pas valide"
 msgid "Group membership search failed"
 msgstr "La recherche d'appartenance au groupe a échoué."
 
+msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never cancelled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
+msgstr ""
+
 msgid "Group update failed!"
 msgstr "La mise à jour du groupe a échoué !"
 
@@ -5031,6 +5041,9 @@ msgstr "Clé de produit Windows invalide"
 msgid "Invalid certificate verification level: %s"
 msgstr "Niveau de vérification du certificat invalide : %s"
 
+msgid "Invalid choice for hosts that already have a task"
+msgstr ""
+
 #, php-format
 msgid "Invalid cron %s field \"%s\": \"%s\""
 msgstr "Champ cron %s invalide \"%s\" : \"%s\""
@@ -5467,8 +5480,15 @@ msgstr "Laisser vide sauf si ce nœud est son propre serveur FOG"
 msgid "Leave it out when the web UI uses a public or corporate certificate the host already trusts."
 msgstr "Omettez cette option lorsque l'interface utilisateur Web utilise un certificat public ou d'entreprise auquel l'hôte fait déjà confiance."
 
+msgid "Leave them out"
+msgstr ""
+
 msgid "Left as it is, FOG asks for the names it would put in its own certificate, under its own organization. Fill any of these in and the request carries yours instead. A field left empty is left out of the request rather than filled in with FOG's."
 msgstr "Sans modification, FOG demande les noms qu'elle inscrirait sur son propre certificat, sous sa propre organisation. Si vous renseignez l'un de ces champs, vos noms figureront dans la demande. Un champ laissé vide ne sera pas inclus dans la demande au lieu d'y insérer ceux de FOG."
+
+#, php-format
+msgid "Left out %d hosts that already have a task: %s"
+msgstr ""
 
 msgid "Legacy BIOS (no Secure Boot)"
 msgstr "BIOS classique (sans Secure Boot)"
@@ -8189,6 +8209,9 @@ msgstr ""
 msgid "Running Windows"
 msgstr "Exécution sous Windows"
 
+msgid "Running: this task will not be cancelled"
+msgstr ""
+
 msgid "Runs"
 msgstr "Exécutions"
 
@@ -9026,6 +9049,10 @@ msgstr "La mise à jour du logiciel a échoué !"
 msgid "Software updated!"
 msgstr "Logiciel mis à jour !"
 
+#, fuzzy
+msgid "Some hosts already have a task"
+msgstr "Aucun hôte disponible pour la tâche"
+
 msgid "Some nice description, should be short."
 msgstr "Description courte de cet élément."
 
@@ -9097,6 +9124,9 @@ msgstr "État ou province (ST)"
 
 msgid "Status"
 msgstr "État"
+
+msgid "Stop"
+msgstr ""
 
 msgid "Stop keeping"
 msgstr "Ne plus conserver"
@@ -10331,6 +10361,9 @@ msgstr "Ces fichiers binaires sont installés à chaque fois, y compris en HTTPS
 
 msgid "These decide what the NEXT installer run does. Nothing here takes effect until the installer runs again -- this page records the preference, it does not rewrite the web server configuration or reissue a certificate."
 msgstr "Ces paramètres déterminent le comportement du prochain programme d'installation. Aucune modification ne sera prise en compte lors de la prochaine exécution du programme d'installation ; cette page enregistre la préférence, mais ne modifie pas la configuration du serveur web ni ne réémet de certificat."
+
+msgid "These hosts already have a task and are not included. Choose what to do with them."
+msgstr ""
 
 #, php-format
 msgid "These plugins are still installed on disk, so forgetting them would achieve nothing: %s. Uninstall them instead."
@@ -11578,6 +11611,10 @@ msgstr "Vous n'êtes pas autorisé à consulter les jetons d'API."
 #, fuzzy
 msgid "You do not have permission to view Windows keys."
 msgstr "Vous n'êtes pas autorisé à consulter les jetons d'API."
+
+#, fuzzy
+msgid "You may not cancel tasks"
+msgstr "Vous n'êtes pas autorisé à usurper l'identité de cet utilisateur."
 
 msgid "You may not change a filter shared with everyone"
 msgstr "Vous ne pouvez pas modifier un filtre partagé avec tout le monde."

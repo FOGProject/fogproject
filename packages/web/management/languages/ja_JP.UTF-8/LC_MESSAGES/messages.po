@@ -123,6 +123,10 @@ msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d 台のホストに、実行できないイメージが割り当てられています"
 
 #, php-format
+msgid "%d hosts in this group already have a task"
+msgstr ""
+
+#, php-format
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
@@ -1559,7 +1563,7 @@ msgid "Blocked"
 msgstr ""
 
 #, fuzzy
-msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol and imageID (group only). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr "リクエスト本文には taskTypeID、taskName、shutdown、debug、deploySnapins、passreset、sessionjoin、wol を指定できます。Wake-on-LAN は独立したルートではなく、このルートで wol を指定して実行します。呼び出し元には tasktype.{taskTypeID}（または tasktype.*）の権限も必要です。この権限がない場合は 403 が返されます。task および scheduledtask の汎用作成・更新ルートでも、対象レコードのタスクタイプに対して同じ権限を確認します。"
 
 msgid "Boot File Deleted"
@@ -1747,6 +1751,9 @@ msgstr ""
 
 msgid "Cancel the selected tasks."
 msgstr "選択したタスクをキャンセルします。"
+
+msgid "Cancel their queued tasks and include them"
+msgstr ""
 
 msgid "Canceled"
 msgstr "キャンセル済み"
@@ -4053,6 +4060,9 @@ msgstr "グループが無効です"
 msgid "Group membership search failed"
 msgstr "グループの所属情報の検索に失敗しました"
 
+msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never cancelled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
+msgstr ""
+
 msgid "Group update failed!"
 msgstr "グループの更新に失敗しました！"
 
@@ -5038,6 +5048,9 @@ msgstr "無効な Windows プロダクトキー"
 msgid "Invalid certificate verification level: %s"
 msgstr "証明書の検証レベルが無効です: %s"
 
+msgid "Invalid choice for hosts that already have a task"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Invalid cron %s field \"%s\": \"%s\""
 msgstr "cron 式が無効です（必要なフィールド数: 5、実際: %d）: \"%s\""
@@ -5475,8 +5488,15 @@ msgstr "このノードが独立した FOG サーバーである場合を除き�
 msgid "Leave it out when the web UI uses a public or corporate certificate the host already trusts."
 msgstr "Web UI が、ホストで既に信頼されている公開 CA または組織の CA の証明書を使用している場合は、省略してください。"
 
+msgid "Leave them out"
+msgstr ""
+
 msgid "Left as it is, FOG asks for the names it would put in its own certificate, under its own organization. Fill any of these in and the request carries yours instead. A field left empty is left out of the request rather than filled in with FOG's."
 msgstr "変更しなければ、FOG は独自の組織情報と証明書名を使って署名要求を生成します。項目に入力すると、その値が署名要求に使用されます。空欄の項目は FOG の値で補完されず、署名要求から省略されます。"
+
+#, php-format
+msgid "Left out %d hosts that already have a task: %s"
+msgstr ""
 
 msgid "Legacy BIOS (no Secure Boot)"
 msgstr "レガシー BIOS（Secure Boot なし）"
@@ -8211,6 +8231,9 @@ msgstr ""
 msgid "Running Windows"
 msgstr "Windows 実行中"
 
+msgid "Running: this task will not be cancelled"
+msgstr ""
+
 msgid "Runs"
 msgstr "実行回数"
 
@@ -9055,6 +9078,10 @@ msgstr "ソフトウェアの更新に失敗しました！"
 msgid "Software updated!"
 msgstr "ソフトウェアを更新しました！"
 
+#, fuzzy
+msgid "Some hosts already have a task"
+msgstr "タスクを実行できるホストがありません"
+
 msgid "Some nice description, should be short."
 msgstr "簡潔で分かりやすい説明を入力してください。"
 
@@ -9126,6 +9153,10 @@ msgstr "都道府県（ST）"
 
 msgid "Status"
 msgstr "状態"
+
+#, fuzzy
+msgid "Stop"
+msgstr "タスクを停止"
 
 msgid "Stop keeping"
 msgstr "保持を停止"
@@ -10366,6 +10397,9 @@ msgstr "これらのバイナリは HTTPS を使用する場合も含め、イ�
 
 msgid "These decide what the NEXT installer run does. Nothing here takes effect until the installer runs again -- this page records the preference, it does not rewrite the web server configuration or reissue a certificate."
 msgstr "これらの設定は、次回のインストーラー実行時の動作を決定します。インストーラーを再実行するまで変更は反映されません。このページでは設定内容を記録するだけで、Web サーバーの設定ファイルを書き換えたり、証明書を再発行したりはしません。"
+
+msgid "These hosts already have a task and are not included. Choose what to do with them."
+msgstr ""
 
 #, php-format
 msgid "These plugins are still installed on disk, so forgetting them would achieve nothing: %s. Uninstall them instead."
@@ -11619,6 +11653,10 @@ msgstr "API トークンを表示する権限がありません。"
 #, fuzzy
 msgid "You do not have permission to view Windows keys."
 msgstr "API トークンを表示する権限がありません。"
+
+#, fuzzy
+msgid "You may not cancel tasks"
+msgstr "この方法ではタスクをキャンセルできません"
 
 msgid "You may not change a filter shared with everyone"
 msgstr "全員に共有されているフィルターは変更できません"
@@ -12959,9 +12997,6 @@ msgstr "{node}"
 
 #~ msgid "Cannot add a pre-existing primary mac"
 #~ msgstr "既存のプライマリ MAC アドレスを追加できません"
-
-#~ msgid "Cannot cancel tasks this way"
-#~ msgstr "この方法ではタスクをキャンセルできません"
 
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "FTP サーバーに接続できません"
@@ -14566,9 +14601,6 @@ msgstr "{node}"
 
 #~ msgid "Static"
 #~ msgstr "静的"
-
-#~ msgid "Stop Task"
-#~ msgstr "タスクを停止"
 
 #~ msgid "Storage Group General"
 #~ msgstr "ストレージグループ全般"
