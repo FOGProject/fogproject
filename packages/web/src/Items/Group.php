@@ -748,7 +748,7 @@ class Group extends FOGController
      * The member hosts that createImagePackage() would skip, and why.
      *
      * Each entry is a host holding an active task of the same type family.
-     * Only a QUEUED task may be cancelled: a checked-in or in-progress task
+     * Only a QUEUED task may be canceled: a checked-in or in-progress task
      * is running and is never cancelable (#2213).
      *
      * @param array $typeIDs The task type's init ids.
@@ -839,7 +839,7 @@ class Group extends FOGController
      * @param array  $replaceTaskIDs  ids of QUEUED tasks (from
      *                                getTaskConflicts()) to cancel so their
      *                                hosts are tasked too (#2213). Imaging
-     *                                types only. They are cancelled only
+     *                                types only. They are canceled only
      *                                once every check has passed, and only
      *                                if still queued. This method does not
      *                                check permissions: the caller must
@@ -893,7 +893,7 @@ class Group extends FOGController
         }
         $hostids = $this->get('hosts');
         // A host is skipped when it holds an active task, unless every such
-        // task is one to replace (cancelled later, past the checks).
+        // task is one to replace (canceled later, past the checks).
         $busy = [];
         foreach (Route::getIds(
             'task',
@@ -1348,7 +1348,7 @@ class Group extends FOGController
      * Cancel the tasks to replace, just before the new task rows are written.
      *
      * Runs past every check, so a refused task cancels nothing. It re-reads
-     * the hosts' active tasks: a task to replace is cancelled only while it
+     * the hosts' active tasks: a task to replace is canceled only while it
      * is still QUEUED. A host whose task checked in meanwhile, or that got a
      * new task, is dropped and its tasks are left alone (#2213).
      *

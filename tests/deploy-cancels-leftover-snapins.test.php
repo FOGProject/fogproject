@@ -621,7 +621,7 @@ check('the refused two-host capture cancels nothing', 0 === updateCount(), $fail
 check('the refused two-host capture writes no task row', 0 === count(taskRows($inserts)), $fails, $checks);
 
 // 18. Replacing queued tasks (#2213). A host whose only active task is one
-//     to replace is tasked; the task is cancelled past every check, and only
+//     to replace is tasked; the task is canceled past every check, and only
 //     while it is still queued.
 $GLOBALS['leftoverOn'] = false;
 function taskReplacing(array $hosts, $tasktype, array $replace, &$leftOut)
@@ -655,10 +655,10 @@ $taskUpdate = updatesTo('tasks')[0] ?? ['params' => []];
 check('replacing cancels task 90', 1 === count(updatesTo('tasks')) && in_array(90, array_map('intval', array_values($taskUpdate['params'])), true), $fails, $checks);
 check('nothing is left out when the replace went through', [] === $leftOut, $fails, $checks);
 // The task checked in after the conflict list was read: it is never
-// cancelled, and its host is left out.
+// canceled, and its host is left out.
 $GLOBALS['activeTasks'] = $taskOnHost2(2);
 $error = taskReplacing([1, 2], $deploy, [90], $leftOut);
-check('a task that is no longer queued is not cancelled (got: ' . $error . ')', '' === $error && 0 === count(updatesTo('tasks')), $fails, $checks);
+check('a task that is no longer queued is not canceled (got: ' . $error . ')', '' === $error && 0 === count(updatesTo('tasks')), $fails, $checks);
 $taskedRows = taskRows($inserts);
 check('its host is not tasked, the other is', 1 === count($taskedRows) && 1 === (int)($taskedRows[0]['hostID'] ?? 0), $fails, $checks);
 check('its host is reported left out', [2] === $leftOut, $fails, $checks);

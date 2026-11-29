@@ -2314,7 +2314,7 @@ class OpenAPI extends FOGBase
                     'description' => _('Group only. "replace" cancels the '
                         . 'queued tasks of member hosts that already have '
                         . 'one, so they are tasked too. A running task is '
-                        . 'never cancelled. Needs task.task, or the answer '
+                        . 'never canceled. Needs task.task, or the answer '
                         . 'is 403. Omitted or "exclude" skips those hosts. '
                         . 'Any other value answers 400.')
                 ]

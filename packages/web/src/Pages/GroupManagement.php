@@ -2691,7 +2691,7 @@ class GroupManagement extends FOGPage
                                 'host' => _('Host'),
                                 'task' => _('Task'),
                                 'state' => _('State'),
-                                'runningNote' => _('Running: this task will not be cancelled'),
+                                'runningNote' => _('Running: this task will not be canceled'),
                                 'replace' => _('Cancel their queued tasks and include them'),
                                 'exclude' => _('Leave them out'),
                                 'stop' => _('Stop')
