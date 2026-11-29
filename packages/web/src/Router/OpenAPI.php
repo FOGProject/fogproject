@@ -1643,7 +1643,11 @@ class OpenAPI extends FOGBase
                     _('Body accepts taskTypeID (required), taskName, shutdown, '
                         . 'debug, deploySnapins, snapinAbortOnFailure, '
                         . 'cancelSnapins (capture only), '
-                        . 'passreset, sessionjoin, wol and imageID (group only). '
+                        . 'passreset, sessionjoin, wol, imageID (group only) '
+                        . 'and conflicts (group only: "replace" cancels the '
+                        . 'queued tasks of members that already have one; '
+                        . 'exclude or omitted skips them; any other value '
+                        . 'answers 400). '
                         . 'A success answers '
                         . '200 with no body content, so read the queued task '
                         . 'from the task list. '
@@ -2299,7 +2303,21 @@ class OpenAPI extends FOGBase
                 // Group only: the image every host receives (#2213). Omitted
                 // or 0 keeps the old choice, the lowest image id among the
                 // members. A host ignores it.
-                'imageID' => self::_oneOfTypes(['string', 'integer'])
+                'imageID' => self::_oneOfTypes(['string', 'integer']),
+                // Group only (#2213), read at Route::task(). "replace"
+                // cancels the queued tasks of member hosts that already hold
+                // one; it needs task.task. "exclude" or none skips those
+                // hosts as before. Any other value answers 400. Never a 409.
+                'conflicts' => [
+                    'type' => 'string',
+                    'enum' => ['exclude', 'replace'],
+                    'description' => _('Group only. "replace" cancels the '
+                        . 'queued tasks of member hosts that already have '
+                        . 'one, so they are tasked too. A running task is '
+                        . 'never cancelled. Needs task.task, or the answer '
+                        . 'is 403. Omitted or "exclude" skips those hosts. '
+                        . 'Any other value answers 400.')
+                ]
             ]
         ];
     }

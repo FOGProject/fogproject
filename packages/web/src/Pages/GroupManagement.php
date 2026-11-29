@@ -2656,6 +2656,85 @@ class GroupManagement extends FOGPage
                         )
                     );
                 }
+                // Member hosts that already hold an active task are skipped
+                // by createImagePackage(). Make that visible (#2213): with no
+                // choice posted, answer 409 and list them so the admin can
+                // cancel their queued tasks or leave them out.
+                $conflictMode = (string)filter_input(INPUT_POST, 'conflicts');
+                if (!in_array($conflictMode, ['', 'replace', 'exclude'], true)) {
+                    throw new \Exception(
+                        _('Invalid choice for hosts that already have a task')
+                    );
+                }
+                // Imaging types only: the others never skip a host, so there
+                // is nothing to choose.
+                // $imagingTasks comes from the TaskType object: $tasktype
+                // is getItem()'s plain object and has no methods.
+                $conflicts = $imagingTasks
+                    ? $this->obj->getTaskConflicts((array)$tasktype->initIDs)
+                    : [];
+                $canReplace = Authorization::can('task.task');
+                if ($conflicts && '' === $conflictMode) {
+                    $conflictCode = HTTPResponseCodes::HTTP_CONFLICT;
+                    $conflictHook = 'GROUP_DEPLOY_FAIL';
+                    $conflictMsg = json_encode(
+                        [
+                            'error' => sprintf(
+                                _('%d hosts in this group already have a task'),
+                                count($conflicts)
+                            ),
+                            'title' => _('Some hosts already have a task'),
+                            'conflicts' => $conflicts,
+                            'canReplace' => $canReplace,
+                            'labels' => [
+                                'heading' => _('These hosts already have a task and are not included. Choose what to do with them.'),
+                                'host' => _('Host'),
+                                'task' => _('Task'),
+                                'state' => _('State'),
+                                'runningNote' => _('Running: this task will not be cancelled'),
+                                'replace' => _('Cancel their queued tasks and include them'),
+                                'exclude' => _('Leave them out'),
+                                'stop' => _('Stop')
+                            ]
+                        ]
+                    );
+                    $this->jsonHookResponse(
+                        [
+                            'Group' => &$this->obj,
+                            'hook' => &$conflictHook,
+                            'code' => &$conflictCode,
+                            'msg' => &$conflictMsg,
+                            'serverFault' => &$serverFault
+                        ],
+                        $conflictHook
+                    );
+                }
+                $leftOut = [];
+                $replaceTaskIDs = [];
+                if ('replace' === $conflictMode) {
+                    // The same permission Task Management's cancel needs.
+                    if (!$canReplace) {
+                        throw new \Exception(
+                            _('You may not cancel tasks'),
+                            HTTPResponseCodes::HTTP_FORBIDDEN
+                        );
+                    }
+                    // Only a queued task is replaced. A running one stays,
+                    // and createImagePackage() leaves its host out. It
+                    // cancels the queued ones itself, past its checks.
+                    $replaceTaskIDs = Group::replaceableTaskIDs($conflicts);
+                    foreach ($conflicts as $conflict) {
+                        if (!$conflict['cancelable']) {
+                            $leftOut[] = $conflict['hostName'];
+                        }
+                    }
+                } elseif ('exclude' === $conflictMode) {
+                    $leftOut = array_column($conflicts, 'hostName');
+                }
+                // Filled by reference. $this->obj is untyped, so phpstan
+                // cannot see the write without this.
+                /** @var array<int> $leftOutIDs */
+                $leftOutIDs = [];
                 $this->obj->createImagePackage(
                     $tasktype,
                     $taskName,
@@ -2673,8 +2752,18 @@ class GroupManagement extends FOGPage
                     0,
                     $cancelSnapins,
                     $family,
-                    $imageID
+                    $imageID,
+                    $replaceTaskIDs,
+                    $leftOutIDs
                 );
+                // Hosts whose task checked in before the cancel ran were
+                // left out too.
+                foreach ($conflicts as $conflict) {
+                    if (in_array((int)$conflict['hostID'], $leftOutIDs, true)) {
+                        $leftOut[] = $conflict['hostName'];
+                    }
+                }
+                $leftOut = array_values(array_unique($leftOut));
             } else {
                 $ScheduledTask = (new ScheduledTask())
                     ->set('taskTypeID', $type)
@@ -2713,9 +2802,19 @@ class GroupManagement extends FOGPage
             }
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = 'GROUP_DEPLOY_SUCCESS';
+            $okMsg = _('Create tasking succeeded');
+            // Name the hosts left out. The toast sets this as text, not
+            // HTML, so the names go in raw.
+            if (!empty($leftOut)) {
+                $okMsg .= ' ' . sprintf(
+                    _('Left out %d hosts that already have a task: %s'),
+                    count($leftOut),
+                    implode(', ', $leftOut)
+                );
+            }
             $msg = json_encode(
                 [
-                    'msg' => _('Create tasking succeeded'),
+                    'msg' => $okMsg,
                     'title' => _('Create Task Success')
                 ]
             );

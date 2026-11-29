@@ -706,6 +706,106 @@ class Group extends FOGController
         return $this;
     }
     /**
+     * The filter for the active tasks that keep a host out of a group task.
+     *
+     * One definition, so createImagePackage() and getTaskConflicts() agree on
+     * which hosts are skipped (#2213).
+     *
+     * @param array $hostids The host ids to check.
+     * @param array $typeIDs The task type's init ids.
+     *
+     * @return array
+     */
+    private function _activeTaskFind($hostids, $typeIDs)
+    {
+        return [
+            'hostID' => $hostids,
+            'stateID' => self::fastmerge(
+                self::getQueuedStates(),
+                (array)self::getProgressState()
+            ),
+            'typeID' => $typeIDs
+        ];
+    }
+    /**
+     * The task ids a "replace" choice may cancel: the queued ones (#2213).
+     *
+     * @param array $conflicts The list from getTaskConflicts().
+     *
+     * @return array<int>
+     */
+    public static function replaceableTaskIDs(array $conflicts)
+    {
+        $ids = [];
+        foreach ($conflicts as $conflict) {
+            if ($conflict['cancelable']) {
+                $ids[] = (int)$conflict['taskID'];
+            }
+        }
+        return $ids;
+    }
+    /**
+     * The member hosts that createImagePackage() would skip, and why.
+     *
+     * Each entry is a host holding an active task of the same type family.
+     * Only a QUEUED task may be cancelled: a checked-in or in-progress task
+     * is running and is never cancelable (#2213).
+     *
+     * @param array $typeIDs The task type's init ids.
+     *
+     * @return array A list of arrays: taskID, hostID, hostName, typeName,
+     *               stateID, stateName, cancelable.
+     */
+    public function getTaskConflicts(array $typeIDs)
+    {
+        $hostids = (array)$this->get('hosts');
+        if (count($hostids) < 1) {
+            return [];
+        }
+        // One query for the tasks, then one each for the host, type and
+        // state names. The names are looked up by id, not per task.
+        $tasks = Route::getIds(
+            'task',
+            $this->_activeTaskFind($hostids, $typeIDs),
+            ['id', 'hostID', 'typeID', 'stateID']
+        );
+        if (count($tasks ?: []) < 1) {
+            return [];
+        }
+        $names = [];
+        foreach ([
+            'host' => 'hostID',
+            'tasktype' => 'typeID',
+            'taskstate' => 'stateID'
+        ] as $class => $key) {
+            $ids = array_values(
+                array_unique(array_column($tasks, $key))
+            );
+            $names[$class] = [];
+            foreach (
+                Route::getIds($class, ['id' => $ids], ['id', 'name'])
+                as $row
+            ) {
+                $names[$class][(int)$row['id']] = (string)$row['name'];
+            }
+        }
+        $queued = (int)self::getQueuedState();
+        $conflicts = [];
+        foreach ($tasks as $task) {
+            $stateID = (int)$task['stateID'];
+            $conflicts[] = [
+                'taskID' => (int)$task['id'],
+                'hostID' => (int)$task['hostID'],
+                'hostName' => $names['host'][(int)$task['hostID']] ?? '',
+                'typeName' => $names['tasktype'][(int)$task['typeID']] ?? '',
+                'stateID' => $stateID,
+                'stateName' => $names['taskstate'][$stateID] ?? '',
+                'cancelable' => $stateID === $queued
+            ];
+        }
+        return $conflicts;
+    }
+    /**
      * Creates image packages for all hosts associated.
      *
      * @param object $TaskType      the tasktype getter's object, as
@@ -736,6 +836,19 @@ class Group extends FOGController
      * @param int    $imageID         the image every task row carries (#2213).
      *                                0 keeps the old choice: the lowest image
      *                                id among the member hosts.
+     * @param array  $replaceTaskIDs  ids of QUEUED tasks (from
+     *                                getTaskConflicts()) to cancel so their
+     *                                hosts are tasked too (#2213). Imaging
+     *                                types only. They are cancelled only
+     *                                once every check has passed, and only
+     *                                if still queued. This method does not
+     *                                check permissions: the caller must
+     *                                hold task.task before it passes ids.
+     * @param array<int>|null $leftOutHostIDs set to the ids of hosts left out because
+     *                                a task to replace was no longer queued
+     *                                when the cancel ran.
+     *
+     * @param-out array<int> $leftOutHostIDs
      *
      * @return array
      */
@@ -756,8 +869,16 @@ class Group extends FOGController
         $sessMaxwait = 0,
         $cancelSnapins = false,
         $family = NodeAddress::FAMILY_AUTO,
-        $imageID = 0
+        $imageID = 0,
+        array $replaceTaskIDs = [],
+        &$leftOutHostIDs = null
     ) {
+        $leftOutHostIDs = [];
+        $dropped = [];
+        // Replacing a task makes sense for an imaging type only: the other
+        // arms do not use $hostids.
+        $replaceTaskIDs = $TaskType->isImagingTask
+            ? array_map('intval', $replaceTaskIDs) : [];
         // Only a deploy (Multi-Cast included) takes a picked image: a capture
         // writes INTO its image, so a pick there would overwrite a different
         // image than the host's own.
@@ -771,18 +892,19 @@ class Group extends FOGController
             throw new \Exception(_('No hosts to task'));
         }
         $hostids = $this->get('hosts');
-        $find = [
-            'hostID' => $hostids,
-            'stateID' => self::fastmerge(
-                self::getQueuedStates(),
-                (array)self::getProgressState()
-            ),
-            'typeID' => $TaskType->initIDs
-        ];
-        $hostids = array_diff(
-            $hostids,
-            Route::getIds('task', $find, 'hostID')
-        );
+        // A host is skipped when it holds an active task, unless every such
+        // task is one to replace (cancelled later, past the checks).
+        $busy = [];
+        foreach (Route::getIds(
+            'task',
+            $this->_activeTaskFind($hostids, $TaskType->initIDs),
+            ['id', 'hostID']
+        ) as $active) {
+            if (!in_array((int)$active['id'], $replaceTaskIDs, true)) {
+                $busy[] = $active['hostID'];
+            }
+        }
+        $hostids = array_diff($hostids, $busy);
         if (count($hostids ?: []) < 1) {
             throw new \Exception(_('No hosts available to task'));
         }
@@ -879,7 +1001,14 @@ class Group extends FOGController
                 $MulticastSession->save();
                 // Past assertCapacity() and every other check: cancel the
                 // leftover snapins of the hosts being tasked, just before
-                // their task rows are written (forum 18325).
+                // their task rows are written (forum 18325). The tasks to
+                // replace go first, in the same place (#2213).
+                $hostids = $this->_cancelReplaced(
+                    $hostids,
+                    $TaskType->initIDs,
+                    $replaceTaskIDs,
+                    $dropped
+                );
                 if ($cancelFirst) {
                     Host::cancelQueuedSnapins(array_values($hostids));
                 }
@@ -982,7 +1111,14 @@ class Group extends FOGController
                 }
                 // Past the one-host check: cancel the leftover snapins of the
                 // hosts being tasked, just before their task rows are written
-                // (forum 18325).
+                // (forum 18325). The tasks to replace go first, in the same
+                // place (#2213).
+                $hostids = $this->_cancelReplaced(
+                    $hostids,
+                    $TaskType->initIDs,
+                    $replaceTaskIDs,
+                    $dropped
+                );
                 if ($cancelFirst) {
                     Host::cancelQueuedSnapins(array_values($hostids));
                 }
@@ -1204,7 +1340,59 @@ class Group extends FOGController
             )
         );
 
+        $leftOutHostIDs = array_map('intval', array_keys($dropped));
+
         return $stat;
+    }
+    /**
+     * Cancel the tasks to replace, just before the new task rows are written.
+     *
+     * Runs past every check, so a refused task cancels nothing. It re-reads
+     * the hosts' active tasks: a task to replace is cancelled only while it
+     * is still QUEUED. A host whose task checked in meanwhile, or that got a
+     * new task, is dropped and its tasks are left alone (#2213).
+     *
+     * @param array $hostids        The hosts about to be tasked.
+     * @param array $typeIDs        The task type's init ids.
+     * @param array $replaceTaskIDs The task ids to replace.
+     * @param array $dropped        Set to hostID => true for each host dropped.
+     *
+     * @throws \Exception When no host is left.
+     *
+     * @return array The hosts still to task.
+     */
+    private function _cancelReplaced($hostids, $typeIDs, array $replaceTaskIDs, &$dropped)
+    {
+        if (count($replaceTaskIDs) < 1) {
+            return $hostids;
+        }
+        $queued = (int)self::getQueuedState();
+        $active = Route::getIds(
+            'task',
+            $this->_activeTaskFind($hostids, $typeIDs),
+            ['id', 'hostID', 'stateID']
+        );
+        foreach ($active as $task) {
+            $cancelable = in_array((int)$task['id'], $replaceTaskIDs, true)
+                && (int)$task['stateID'] === $queued;
+            if (!$cancelable) {
+                $dropped[(int)$task['hostID']] = true;
+            }
+        }
+        $cancelIDs = [];
+        foreach ($active as $task) {
+            if (!isset($dropped[(int)$task['hostID']])) {
+                $cancelIDs[] = (int)$task['id'];
+            }
+        }
+        $hostids = array_diff($hostids, array_keys($dropped));
+        if (count($hostids) < 1) {
+            throw new \Exception(_('No hosts available to task'));
+        }
+        if ($cancelIDs) {
+            (new TaskManager())->cancel($cancelIDs);
+        }
+        return $hostids;
     }
     /**
      * Perform wake on lan to all hosts in group.

@@ -168,12 +168,32 @@
                     });
                     $('#tasking-send').on('click', function(e) {
                         e.stopImmediatePropagation();
-                        $(groupDeployForm).processForm(function(err) {
-                            if (err) {
-                                return;
-                            }
-                            taskModal.modal('hide');
-                        });
+                        // processForm hands the callback the jqXHR on a
+                        // failure. A 409 lists member hosts that already
+                        // hold a task (#2213): the task modal stays open
+                        // under the conflict modal, and a choice posts the
+                        // same form again with `conflicts` set.
+                        var send = function() {
+                            $(groupDeployForm).processForm(function(err) {
+                                // A choice covers one post only, so a retry
+                                // after a refusal asks again.
+                                $('input[name="conflicts"]', $(groupDeployForm)).remove();
+                                if (err) {
+                                    $.groupTaskConflicts(err, function(choice) {
+                                        var field = $('input[name="conflicts"]', $(groupDeployForm));
+                                        if (!field.length) {
+                                            field = $('<input type="hidden" name="conflicts"/>')
+                                                .appendTo($(groupDeployForm));
+                                        }
+                                        field.val(choice);
+                                        send();
+                                    });
+                                    return;
+                                }
+                                taskModal.modal('hide');
+                            });
+                        };
+                        send();
                     });
                     taskModal.on('hide.bs.modal', function(e) {
                         $(groupDeployForm).remove();
