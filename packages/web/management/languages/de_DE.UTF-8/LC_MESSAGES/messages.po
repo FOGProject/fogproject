@@ -6521,6 +6521,10 @@ msgstr ""
 msgid "Line %d: label :%s is already defined on line %d."
 msgstr ""
 
+#, php-format
+msgid "Line %d: label :%s is already defined on this menu, by the boot menu or another item. A goto %s jumps to the first one."
+msgstr ""
+
 #, fuzzy
 msgid "Lines"
 msgstr "Zeilen"

@@ -234,4 +234,30 @@ $r = IpxeScriptCheck::check('goto memtest', $inTools);
 $t->check('a goto to an item on the same submenu does not warn',
     0 === count($r['warnings']));
 
+// One screen is one script: a label another item there defines is known to a
+// goto, and defining it again collides. A clone of an item with a label is
+// the common case. The item being saved skips its own stored params.
+$withLabels = [
+    ['id' => 1, 'name' => 'memtest', 'parent' => 7,
+        'params' => ":retry\necho again\ngoto retry"],
+    ['id' => 2, 'name' => 'memtest_copy', 'parent' => 7,
+        'params' => ":retry\necho again\ngoto retry"],
+    ['id' => 3, 'name' => 'fog.local', 'parent' => null,
+        'params' => ":topretry"],
+];
+$copyScreen = IpxeScriptCheck::labelsOnScreen($withLabels, 7, 2);
+$r = IpxeScriptCheck::check(":retry\necho again\ngoto retry", $copyScreen);
+$t->check('a label another item on the screen defines warns, on its line',
+    $lines($r['warnings']) === [1] && 0 === count($r['errors']));
+$t->check('a goto to a label another item on the screen defines is known',
+    0 === count(IpxeScriptCheck::check('goto retry', $copyScreen)['warnings']));
+$t->check('the item being saved does not collide with its own stored params',
+    !in_array('retry',
+        IpxeScriptCheck::labelsOnScreen([$withLabels[0]], 7, 1), true));
+$t->check('a label on another screen does not count',
+    !in_array('topretry', $copyScreen, true));
+$r = IpxeScriptCheck::check(":MENU\necho x", $builder);
+$t->check('a label the boot menu writes, defined again, warns',
+    $lines($r['warnings']) === [1]);
+
 $t->finish();

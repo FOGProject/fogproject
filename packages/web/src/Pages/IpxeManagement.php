@@ -357,14 +357,19 @@ class IpxeManagement extends FOGPage
      *
      * @param string $msg     The success message.
      * @param string $oldName The saved name, when the item already exists.
+     * @param int    $ownID   The item's id, when it already exists: its
+     *                        stored params are being replaced.
      *
      * @return string The message with each warning appended.
      */
-    private static function _withWarnings($msg, $oldName = '')
+    private static function _withWarnings($msg, $oldName = '', $ownID = 0)
     {
         // The labels on the screen this item will be drawn on: its submenu's
-        // items, or the top menu's.
-        $known = IpxeScriptCheck::builderLabels((int)self::_postedParent());
+        // items, or the top menu's, less this item's own stored params.
+        $known = IpxeScriptCheck::builderLabels(
+            (int)self::_postedParent(),
+            (int)$ownID
+        );
         $name = self::_postedName();
         if ($oldName !== '' && $oldName !== $name) {
             $known = array_diff($known, [IpxeScriptCheck::menuLabel($oldName)]);
@@ -1110,7 +1115,8 @@ class IpxeManagement extends FOGPage
             'IPXE_EDIT',
             self::_withWarnings(
                 _('Menu updated!'),
-                (string)$this->obj->get('name')
+                (string)$this->obj->get('name'),
+                (int)$this->obj->get('id')
             ),
             _('Menu Update Success'),
             _('Menu Update Fail'),
