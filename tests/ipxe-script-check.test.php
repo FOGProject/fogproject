@@ -297,6 +297,15 @@ $collide2[] = ['id' => 0, 'name' => 'newer', 'parent' => null,
 $w = IpxeScriptCheck::changeWarnings($collide, $collide2, 0);
 $t->check('a new label collision is reported once, by the changed item',
     1 === count($w) && 0 === strpos($w[0], 'Line 1: label :shared'));
+// Several changed items at once, as a tree save moves them: each one gets
+// all its own warnings, its label collision included.
+$both = $collide;
+$both[] = ['id' => 5, 'name' => 'mover', 'parent' => null,
+    'params' => ":shared\ngoto lost"];
+$w = IpxeScriptCheck::changeWarnings($collide, $both, [5, 2]);
+$t->check('a list of changed items each get their own warnings, unprefixed',
+    2 === count($w) && 0 === strpos($w[0], 'Line 1: label :shared')
+    && 0 === strpos($w[1], 'Line 2: goto lost'));
 $t->check('a submenu\'s params are never emitted, so define no label',
     !in_array('neveremitted', IpxeScriptCheck::labelsOnScreen($menu, 0), true));
 $t->check('a built-in item\'s inner label is reserved, not known',
