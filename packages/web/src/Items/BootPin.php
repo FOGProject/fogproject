@@ -24,7 +24,9 @@ use FOG\Router\Route;
  *
  * An administrator requests a PIN for ONE session. At the iPXE menu a
  * technician types only the PIN and joins that session, with no username and
- * no password. The PIN is generated here, expires after
+ * no password. A PIN of the image scope does the same for Deploy Image: it
+ * deploys ONE image to any host that uses it, and no host's own image
+ * changes. The PIN is generated here, expires after
  * FOG_BOOT_PIN_MINUTES, and is stored as a SHA-256 hash: the plaintext is
  * returned once by issue() and exists nowhere else.
  *
@@ -46,7 +48,8 @@ use FOG\Router\Route;
  *
  * DELIBERATELY ABSENT FROM Route::$validClasses, as APIToken is. A generic
  * CRUD surface would let a caller write a hash. The two routes that exist
- * are POST /multicastsession/{id}/pin and DELETE /bootpin/{id}.
+ * are POST /multicastsession/{id}/pin, POST /image/{id}/pin and
+ * DELETE /bootpin/{id}.
  *
  * @category BootPin
  * @package  FOGProject
@@ -62,6 +65,16 @@ class BootPin extends FOGController
      * @var string
      */
     const SCOPE_SESSION = 'session';
+
+    /**
+     * The scope of a PIN that deploys one image to any host that uses it.
+     *
+     * bpTargetID is the image id. The host keeps its own assigned image: the
+     * task that the PIN makes carries this one.
+     *
+     * @var string
+     */
+    const SCOPE_IMAGE = 'image';
 
     /**
      * Wrong PINs one client address or MAC may send before it is locked.
@@ -235,8 +248,8 @@ class BootPin extends FOGController
      * caller shows it once.
      *
      * @param string $scope    A SCOPE_* constant.
-     * @param int    $targetID The session the PIN opens.
-     * @param int    $userID   The administrator requesting it. A join that
+     * @param int    $targetID The session or the image the PIN opens.
+     * @param int    $userID   The administrator requesting it. A task that
      *                         uses the PIN runs as this user.
      * @param string $now      The current storage-zone datetime. Only a test
      *                         passes it.
@@ -247,7 +260,10 @@ class BootPin extends FOGController
     {
         $targetID = (int)$targetID;
         $userID = (int)$userID;
-        if (self::SCOPE_SESSION !== $scope || $targetID < 1 || $userID < 1) {
+        if (!in_array($scope, [self::SCOPE_SESSION, self::SCOPE_IMAGE], true)
+            || $targetID < 1
+            || $userID < 1
+        ) {
             return false;
         }
         $now = null === $now ? self::storageNow() : (string)$now;
@@ -355,6 +371,97 @@ class BootPin extends FOGController
             && count(
                 Route::getIds('multicastsession', ['id' => (int)$sessionID], 'id')
             ) > 0;
+    }
+
+    /**
+     * May this user see this image (site scope)?
+     *
+     * The one copy of the test, as sessionInScope() is for a session:
+     * issueForImage() and BootPinManager::imageVisible() both call it. With no
+     * user it asks the router as the acting user, which is the request path.
+     * With a user it asks Authorization as that user, which is the use path at
+     * the iPXE menu: nobody is signed in there, and the PIN runs as the
+     * administrator who requested it.
+     *
+     * @param int      $imageID The image.
+     * @param int|null $userID  The user to ask as. Null is the acting user.
+     *
+     * @return bool
+     */
+    public static function imageInScope($imageID, $userID = null)
+    {
+        if ((int)$imageID < 1) {
+            return false;
+        }
+        if (null === $userID) {
+            return count(
+                Route::getIds('image', ['id' => (int)$imageID], 'id')
+            ) > 0;
+        }
+        return Authorization::objectInScope(
+            'image',
+            (int)$imageID,
+            (int)$userID
+        );
+    }
+
+    /**
+     * Issues a PIN for an image on behalf of the signed-in user.
+     *
+     * The image-scope twin of issueForSession(): the UI and the REST route both
+     * come through here. The route-level permission (task.task) is checked
+     * before this runs; the Deploy task type is checked here, because a PIN is
+     * the Deploy Image menu item without its password.
+     *
+     * @param int $imageID The image.
+     * @param int $userID  The requesting user.
+     *
+     * @throws \Exception With an HTTP status as its code.
+     *
+     * @return array id, pin, expires.
+     */
+    public static function issueForImage($imageID, $userID)
+    {
+        if (!Authorization::can('task.task')) {
+            throw new \Exception(
+                _('You do not have permission to request a PIN.'),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
+        }
+        // An image this caller cannot see (site scope) is not one they can
+        // open a PIN for.
+        if (!self::imageInScope((int)$imageID)) {
+            throw new \Exception(
+                _('No such image.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        Authorization::assertTaskType(
+            TaskType::DEPLOY,
+            'image',
+            (int)$imageID
+        );
+        $image = new Image((int)$imageID);
+        if (!$image->isValid()) {
+            throw new \Exception(
+                _('No such image.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        if (!$image->get('isEnabled')) {
+            throw new \Exception(
+                _('That image is not enabled.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        $issued = self::issue(self::SCOPE_IMAGE, (int)$imageID, (int)$userID);
+        if (false === $issued) {
+            throw new \Exception(
+                _('Could not issue the PIN.'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
+        }
+        return $issued;
     }
 
     /**
@@ -474,6 +581,9 @@ class BootPin extends FOGController
         if (self::SCOPE_SESSION === $scope && (int)$targetID > 0) {
             $session = new MulticastSession((int)$targetID);
             $label = $session->isValid() ? (string)$session->get('name') : '';
+        } elseif (self::SCOPE_IMAGE === $scope && (int)$targetID > 0) {
+            $image = new Image((int)$targetID);
+            $label = $image->isValid() ? (string)$image->get('name') : '';
         }
         Audit::record(
             $extra + [

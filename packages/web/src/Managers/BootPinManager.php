@@ -55,6 +55,19 @@ class BootPinManager extends FOGManagerController
     }
 
     /**
+     * The images the acting user may see. See visibleSessionIDs().
+     *
+     * @return array Image ids.
+     */
+    public function visibleImageIDs()
+    {
+        return array_map(
+            'intval',
+            (array)Route::getIds('image', false)
+        );
+    }
+
+    /**
      * Every PIN whose target the acting user may see, newest first.
      *
      * Plain rows rather than model objects: a read-only list, with the
@@ -72,16 +85,20 @@ class BootPinManager extends FOGManagerController
     {
         $now = null === $now ? self::storageNow() : (string)$now;
         $sessions = array_flip($this->visibleSessionIDs());
+        $images = array_flip($this->visibleImageIDs());
         $rows = self::$DB
             ->query(
                 'SELECT `p`.`bpID`,`p`.`bpScope`,`p`.`bpTargetID`,'
                 . '`p`.`bpCreatedTime`,`p`.`bpExpires`,`p`.`bpRevoked`,'
-                . '`u`.`uName`,`m`.`msName`'
+                . '`u`.`uName`,`m`.`msName`,`i`.`imageName`'
                 . ' FROM `bootPins` `p`'
                 . ' LEFT JOIN `users` `u` ON `u`.`uId` = `p`.`bpCreatedBy`'
                 . ' LEFT JOIN `multicastSessions` `m`'
                 . ' ON `p`.`bpScope` = \'session\''
                 . ' AND `m`.`msID` = `p`.`bpTargetID`'
+                . ' LEFT JOIN `images` `i`'
+                . ' ON `p`.`bpScope` = \'image\''
+                . ' AND `i`.`imageID` = `p`.`bpTargetID`'
                 . ' ORDER BY `p`.`bpCreatedTime` DESC, `p`.`bpID` DESC'
                 . ' LIMIT 500'
             )
@@ -91,6 +108,11 @@ class BootPinManager extends FOGManagerController
         foreach ((array)$rows as $row) {
             if (BootPin::SCOPE_SESSION === (string)$row['bpScope']
                 && !isset($sessions[(int)$row['bpTargetID']])
+            ) {
+                continue;
+            }
+            if (BootPin::SCOPE_IMAGE === (string)$row['bpScope']
+                && !isset($images[(int)$row['bpTargetID']])
             ) {
                 continue;
             }
@@ -105,8 +127,11 @@ class BootPinManager extends FOGManagerController
                 'id' => (int)$row['bpID'],
                 'scope' => (string)$row['bpScope'],
                 'targetID' => (int)$row['bpTargetID'],
-                // A canceled or finished session has its name blanked.
-                'targetName' => (string)($row['msName'] ?? ''),
+                // A canceled or finished session has its name blanked. The
+                // image name is the image's own, and a deleted image has none.
+                'targetName' => BootPin::SCOPE_IMAGE === (string)$row['bpScope']
+                    ? (string)($row['imageName'] ?? '')
+                    : (string)($row['msName'] ?? ''),
                 'requestedBy' => (string)($row['uName'] ?? '') !== ''
                     ? (string)$row['uName']
                     : _('(deleted user)'),
@@ -163,11 +188,28 @@ class BootPinManager extends FOGManagerController
         if (!is_array($row) || !isset($row['bpScope'])) {
             return false;
         }
+        if (BootPin::SCOPE_IMAGE === (string)$row['bpScope']) {
+            return $this->imageVisible((int)$row['bpTargetID']);
+        }
         if (BootPin::SCOPE_SESSION !== (string)$row['bpScope']) {
             // A scope this code does not know is not one it can vouch for.
             return false;
         }
         return $this->sessionVisible((int)$row['bpTargetID']);
+    }
+
+    /**
+     * May the acting user see this image (site scope)?
+     *
+     * Its own method so a test can answer it without a router behind it.
+     *
+     * @param int $imageID The image.
+     *
+     * @return bool
+     */
+    protected function imageVisible($imageID)
+    {
+        return BootPin::imageInScope($imageID);
     }
 
     /**

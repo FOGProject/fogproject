@@ -1792,6 +1792,7 @@ class Route extends FOGBase
         // $validClasses (see its docblock): a caller may request a PIN for one
         // session and revoke one, and may not write a row.
         self::_registerRoute($r, 'POST', '/multicastsession/[i:id]/pin', [__CLASS__, 'multicastSessionPin'], 'multicastsessionpin');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/pin', [__CLASS__, 'imagePin'], 'imagepin');
         self::_registerRoute($r, 'DELETE', '/bootpin/[i:id]', [__CLASS__, 'bootPinRevoke'], 'bootpinrevoke');
         // Alias. swagger.json is the filename people and tooling reach
         // for first -- Swagger UI predates the OpenAPI rename and the
@@ -3678,6 +3679,40 @@ class Route extends FOGBase
         // the status by hand and leaving self::$data to the dispatcher does
         // not work: the dispatcher's own printer() call then sends 200 over
         // it.
+        self::printer(
+            [
+                'id' => $issued['id'],
+                'pin' => $issued['pin'],
+                'expires' => $issued['expires']
+            ],
+            HTTPResponseCodes::HTTP_CREATED
+        );
+    }
+    /**
+     * Requests a boot PIN for one image. The PIN is in this answer and
+     * nowhere else, ever: only its hash is stored.
+     *
+     * @param int $id the image
+     *
+     * @return void
+     */
+    public static function imagePin($id)
+    {
+        // BootPin::issueForImage() answers 404 for an image this caller
+        // cannot see (site scope); a plugin scope listener is consulted here.
+        Authorization::requireApiObjectScope('image', (int)$id);
+        try {
+            $issued = BootPin::issueForImage(
+                (int)$id,
+                (int)self::$FOGUser->get('id')
+            );
+        } catch (\Exception $e) {
+            self::_sendCaught($e);
+            return;
+        }
+        // Through printer(), as multicastSessionPin() does, for the same
+        // reason: it ends the response, and a status set by hand is
+        // overwritten by the dispatcher's own.
         self::printer(
             [
                 'id' => $issued['id'],
@@ -6584,7 +6619,7 @@ class Route extends FOGBase
                     $class->getTaskConflicts((array)$TaskType->initIDs)
                 );
             }
-            $class->createImagePackage(
+            $packageArgs = [
                 $TaskType,
                 ($task->taskName ?? ''),
                 ($task->shutdown ?? false),
@@ -6604,8 +6639,13 @@ class Route extends FOGBase
                 // Group only: the image every host receives (#2213). 0 keeps
                 // the old choice. A host ignores it.
                 (int)($task->imageID ?? 0),
-                $replaceTaskIDs
-            );
+            ];
+            if ($class instanceof Group) {
+                // Group only: slot 18 is $replaceTaskIDs on a Group but
+                // $taskImageID on a Host, so a Host never receives it.
+                $packageArgs[] = $replaceTaskIDs;
+            }
+            $class->createImagePackage(...$packageArgs);
         } catch (\Exception $e) {
             self::setErrorMessage(
                 $e->getMessage(),

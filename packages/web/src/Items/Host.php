@@ -1388,6 +1388,16 @@ class Host extends FOGController
      *                                session that already exists keeps its own.
      * @param int    $imageID         reserved to align Host/Group signatures.
      *                                Host tasking does not use this value.
+     * @param int    $taskImageID     the image a unicast Deploy task carries
+     *                                (#2213). 0 keeps the host's own image.
+     *                                The task row names it and the host's
+     *                                assigned image is never touched, in
+     *                                memory or in the database. A separate
+     *                                parameter from $imageID on purpose: the
+     *                                REST route and the scheduler pass
+     *                                $imageID to a host as well, and a host
+     *                                has always ignored it. Ignored for
+     *                                anything but a unicast Deploy.
      *
      * @return string
      */
@@ -1408,8 +1418,13 @@ class Host extends FOGController
         $sessMaxwait = 0,
         $cancelSnapins = false,
         $family = NodeAddress::FAMILY_AUTO,
-        $imageID = 0
+        $imageID = 0,
+        $taskImageID = 0
     ) {
+        // Only a unicast Deploy takes a picked image: a capture writes INTO
+        // the host's image, and a multicast session carries its own.
+        $chosenImageID = ($TaskType->isDeploy && !$TaskType->isMulticast)
+            ? (int)$taskImageID : 0;
         if (!$sessionjoin) {
             $taskName .= ' - '
                 . $this->get('name')
@@ -1541,7 +1556,12 @@ class Host extends FOGController
                     throw new \Exception($sbRefusal);
                 }
             }
-            $Image = $this->getImage();
+            // The picked image (#2213), else the host's own. The checks
+            // below (valid, enabled, architecture, storage group) all run
+            // against whichever this is.
+            $Image = $chosenImageID > 0
+                ? new Image($chosenImageID)
+                : $this->getImage();
             $imagingTypes = $TaskType->isImagingTask;
             $isCapture = $TaskType->isCapture;
             if ($imagingTypes) {
@@ -1677,28 +1697,33 @@ class Host extends FOGController
                     );
                     throw new \Exception($msg);
                 }
-                $imageTaskImgID = $this->get('imageID');
-                $hostsWithImgID = Route::getIds(
-                    'host',
-                    ['imageID' => $imageTaskImgID]
-                );
-                $realImageID = Route::getIds(
-                    'host',
-                    ['id' => $this->get('id')],
-                    'imageID'
-                );
-                if (!in_array($this->get('id'), $hostsWithImgID)) {
-                    $realImageID = array_shift($realImageID);
-                    $this->set(
-                        'imageID',
-                        $realImageID
+                // A picked image leaves the host alone: its assigned image
+                // is not changed in memory, so there is nothing to restore
+                // or to save.
+                if ($chosenImageID < 1) {
+                    $imageTaskImgID = $this->get('imageID');
+                    $hostsWithImgID = Route::getIds(
+                        'host',
+                        ['imageID' => $imageTaskImgID]
                     );
-                    if (!$this->save()) {
-                        $serverFault = true;
-                        throw new \Exception(_('Could not update host'));
+                    $realImageID = Route::getIds(
+                        'host',
+                        ['id' => $this->get('id')],
+                        'imageID'
+                    );
+                    if (!in_array($this->get('id'), $hostsWithImgID)) {
+                        $realImageID = array_shift($realImageID);
+                        $this->set(
+                            'imageID',
+                            $realImageID
+                        );
+                        if (!$this->save()) {
+                            $serverFault = true;
+                            throw new \Exception(_('Could not update host'));
+                        }
                     }
+                    $this->set('imageID', $imageTaskImgID);
                 }
-                $this->set('imageID', $imageTaskImgID);
             }
             // Multicast: find the session to join, and refuse a closed one or
             // a full pool, BEFORE the cancel below and before the task row is
@@ -1821,7 +1846,12 @@ class Host extends FOGController
                     $wol,
                     $bypassbitlocker
                 );
-                $Task->set('imageID', $this->get('imageID'));
+                // The task names the image it deploys: the picked one, else
+                // the host's own (#2213).
+                $Task->set(
+                    'imageID',
+                    $chosenImageID > 0 ? $chosenImageID : $this->get('imageID')
+                );
                 if (!$Task->save()) {
                     $serverFault = true;
                     throw new \Exception(self::$foglang['FailedTask']);

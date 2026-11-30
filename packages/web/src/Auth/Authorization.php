@@ -229,7 +229,11 @@ class Authorization extends FOGBase
         'image' => [
             'sessioncreate' => 'image.task',
             'sessioncancel' => 'image.task',
-            'sessioncreatemodal' => 'image.task'
+            'sessioncreatemodal' => 'image.task',
+            // Request a boot PIN for one image (#2213). task.task on both
+            // verbs, as the multicast session's: a PIN deploys the image to
+            // any host that types it, so the gate is the permission to task.
+            'requestpin' => 'task.task'
         ],
         // The Bearer token card on the user's API tab. Gated on apitoken.*
         // rather than the user.edit that reaches the page, for the same
@@ -406,8 +410,10 @@ class Authorization extends FOGBase
         // Boot PINs (#2213). A PIN is a multicast join without a password, so
         // requesting or revoking one needs task.task, the permission the
         // username and password join checks. The task type is checked inside
-        // BootPin::issueForSession().
+        // BootPin::issueForSession(). The image scope is the same: the
+        // Deploy task type is checked inside BootPin::issueForImage().
         'multicastsessionpin' => 'task.task',
+        'imagepin' => 'task.task',
         'bootpinrevoke' => 'task.task',
         'export' => 'system.export',
         'kernelUpdate' => 'settings.view',

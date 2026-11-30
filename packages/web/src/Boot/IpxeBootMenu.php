@@ -27,6 +27,7 @@ use FOG\Items\Ipxe;
 use FOG\Items\KeySequence;
 use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
+use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
@@ -621,6 +622,10 @@ class IpxeBootMenu extends BootMenuBase
      * syntax, and the value is length-capped so one long field cannot push
      * the rest of the menu off screen.
      *
+     * `echo` lines that print an error message use it too, for the same
+     * reason: a message carries colons and translated letters, so only
+     * iPXE's own syntax is removed.
+     *
      * @param mixed $value the value to render
      *
      * @return string
@@ -641,7 +646,10 @@ class IpxeBootMenu extends BootMenuBase
             (string)$value
         );
 
-        return trim(substr((string)$value, 0, 255));
+        // A trailing backslash continues an iPXE line onto the next one, so
+        // it would swallow the command after this line. Trim it after the
+        // cut, which can itself land on one.
+        return rtrim(trim(substr((string)$value, 0, 255)), '\\');
     }
     /**
      * Initializes the boot menu class
@@ -1734,70 +1742,26 @@ class IpxeBootMenu extends BootMenuBase
      */
     public function bootPin()
     {
-        // The same rule as the join by name, against this item's own row.
-        // Refused before the PIN is looked at, so a host that may not see
-        // the item cannot use it to guess.
-        if ($this->_refuseUnregistered('fog.multijoinpin')) {
+        // The image scope (#2213) has its own confirm and its own task, and
+        // its own menu item to refuse an unregistered host against.
+        if (self::hasRequestParam('imagePinDeploy')
+            || self::hasRequestParam('imagePinConfirm')
+        ) {
+            $this->bootPinImage();
             return;
         }
-        $pin = trim((string)self::requestParam('bootpin', ''));
-        if ('' === $pin) {
-            // An empty entry is a slip of the Enter key, not a guess. It
-            // cannot match a PIN, so it is not counted.
-            $this->_say(
-                'bootpinempty',
-                ['echo Enter the PIN.', 'clear bootpin']
-            );
-            return;
-        }
-        $mac = self::_postedMac();
-        $found = BootPin::resolve(
-            $pin,
+        // The same rule as the join by name, against this item's own row,
+        // and the PIN is looked up in the session scope only.
+        $found = $this->_pinResolve(
             BootPin::SCOPE_SESSION,
-            self::$remoteaddr,
-            $mac
+            'fog.multijoinpin'
         );
-        if ('locked' === $found['result']) {
-            BootPin::audit(
-                Audit::BOOTPIN_REJECTED,
-                BootPin::SCOPE_SESSION,
-                0,
-                sprintf('locked out: %s, mac=%s', $found['key'], $mac),
-                [
-                    'outcome' => Audit::DENIED,
-                    'authSource' => 'boot-pin'
-                ]
-            );
-            $this->_say(
-                'bootpinlocked',
-                [
-                    'echo Too many wrong PINs. Wait a few minutes and try again.',
-                    'clear bootpin'
-                ],
-                5
-            );
-            return;
-        }
-        if ('ok' !== $found['result']) {
-            BootPin::audit(
-                Audit::BOOTPIN_REJECTED,
-                BootPin::SCOPE_SESSION,
-                0,
-                sprintf('wrong PIN, mac=%s', $mac),
-                [
-                    'outcome' => Audit::DENIED,
-                    'authSource' => 'boot-pin'
-                ]
-            );
-            $this->_say(
-                'bootpinwrong',
-                ['echo That PIN is not valid.', 'clear bootpin']
-            );
+        if (null === $found) {
             return;
         }
         // From here the hash matched, so every refusal is plain and is not
         // counted as a wrong PIN: the technician typed the right digits.
-        $row = $found['pin'];
+        list($row, $mac) = $found;
         list($requester, $session) = $this->_pinParties($row);
         if (!$requester->isValid()
             || $requester->isAPIOnly()
@@ -1867,20 +1831,106 @@ class IpxeBootMenu extends BootMenuBase
         ];
     }
     /**
+     * Reads the posted PIN and resolves it in one scope.
+     *
+     * The part both scopes share, so the lockout cannot differ between them:
+     * the item is refused for a host that may not see it, an empty entry is
+     * a slip and is not counted, a locked key is answered before the PIN is
+     * looked at, and a wrong PIN is counted. Each of those says so on the
+     * screen and audits it, and returns null.
+     *
+     * @param string $scope    the BootPin scope the PIN must have
+     * @param string $itemName the pxemenuoptions name of the menu item
+     *
+     * @return array|null the resolved PIN row and the MAC posted, or null
+     *                    when this has already answered the client
+     */
+    private function _pinResolve($scope, $itemName)
+    {
+        // The same rule as the matching item, against its own row. Refused
+        // before the PIN is looked at, so a host that may not see the item
+        // cannot use it to guess.
+        if ($this->_refuseUnregistered($itemName)) {
+            return null;
+        }
+        $pin = trim((string)self::requestParam('bootpin', ''));
+        if ('' === $pin) {
+            // An empty entry is a slip of the Enter key, not a guess. It
+            // cannot match a PIN, so it is not counted.
+            $this->_say(
+                'bootpinempty',
+                ['echo Enter the PIN.', 'clear bootpin']
+            );
+            return null;
+        }
+        $mac = self::_postedMac();
+        $found = BootPin::resolve(
+            $pin,
+            $scope,
+            self::$remoteaddr,
+            $mac
+        );
+        if ('locked' === $found['result']) {
+            BootPin::audit(
+                Audit::BOOTPIN_REJECTED,
+                $scope,
+                0,
+                sprintf('locked out: %s, mac=%s', $found['key'], $mac),
+                [
+                    'outcome' => Audit::DENIED,
+                    'authSource' => 'boot-pin'
+                ]
+            );
+            $this->_say(
+                'bootpinlocked',
+                [
+                    'echo Too many wrong PINs. Wait a few minutes and try again.',
+                    'clear bootpin'
+                ],
+                5
+            );
+            return null;
+        }
+        if ('ok' !== $found['result']) {
+            BootPin::audit(
+                Audit::BOOTPIN_REJECTED,
+                $scope,
+                0,
+                sprintf('wrong PIN, mac=%s', $mac),
+                [
+                    'outcome' => Audit::DENIED,
+                    'authSource' => 'boot-pin'
+                ]
+            );
+            $this->_say(
+                'bootpinwrong',
+                ['echo That PIN is not valid.', 'clear bootpin']
+            );
+            return null;
+        }
+        return [$found['pin'], $mac];
+    }
+    /**
      * Refuses a PIN that matched, says why on screen, and audits it.
      *
      * @param array  $row    the resolved PIN row
      * @param string $mac    the MAC the client posted
      * @param string $reason what the audit row says
      * @param string $screen what the client screen says
+     * @param string $scope  the scope of the PIN
      *
      * @return void
      */
-    private function _pinRefused($row, $mac, $reason, $screen)
-    {
+    private function _pinRefused(
+        $row,
+        $mac,
+        $reason,
+        $screen,
+        $scope = BootPin::SCOPE_SESSION
+    ) {
         BootPin::audit(
             Audit::BOOTPIN_REJECTED,
-            BootPin::SCOPE_SESSION,
+            $scope,
             (int)$row['targetID'],
             sprintf(
                 'pin=%d matched but refused: %s; not counted as a wrong PIN; mac=%s',
@@ -1954,16 +2004,256 @@ class IpxeBootMenu extends BootMenuBase
         $this->_parseMe($Send);
     }
     /**
+     * Deploys one image by boot PIN (#2213).
+     *
+     * Two posts reach this, as for a session PIN. The first carries the PIN
+     * and imagePinDeploy and is answered with a confirm menu: the image, its
+     * OS and what happens after the deploy. The second carries imagePinConfirm
+     * and makes the task. Both resolve the PIN and re-verify everything,
+     * because the confirm post is an ordinary POST that a client can send
+     * without ever having seen the menu.
+     *
+     * The PIN is the only credential, and the task runs as the administrator
+     * who requested it, who is checked again now. The host's own assigned
+     * image is not changed: the task carries the PIN's image.
+     *
+     * @return void
+     */
+    public function bootPinImage()
+    {
+        $found = $this->_pinResolve(BootPin::SCOPE_IMAGE, 'fog.deployimagepin');
+        if (null === $found) {
+            return;
+        }
+        // From here the hash matched, so every refusal is plain and is not
+        // counted as a wrong PIN.
+        list($row, $mac) = $found;
+        list($requester, $image) = $this->_pinImageParties($row);
+        if (!$requester->isValid()
+            || $requester->isAPIOnly()
+            || !$requester->can('task.task')
+            || !Authorization::canTaskType(
+                TaskType::DEPLOY,
+                (int)$requester->get('id')
+            )
+        ) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'requester lost permission to start deploy tasks',
+                'The account that requested this PIN may no longer start '
+                . 'deploy tasks.',
+                BootPin::SCOPE_IMAGE
+            );
+            return;
+        }
+        $gone = '';
+        if (!$image->isValid()) {
+            $gone = 'image no longer exists';
+        } elseif (!$image->get('isEnabled')) {
+            $gone = 'image not enabled';
+        } elseif (!BootPin::imageInScope(
+            (int)$row['targetID'],
+            (int)$requester->get('id')
+        )) {
+            $gone = 'image outside the requester site scope';
+        }
+        if ('' !== $gone) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                $gone,
+                'That image is no longer available.',
+                BootPin::SCOPE_IMAGE
+            );
+            return;
+        }
+        if (!self::hasRequestParam('imagePinConfirm')
+            || !self::requestParam('imagePinConfirm')
+        ) {
+            $this->_pinImageConfirm($image);
+            return;
+        }
+        BootPin::audit(
+            Audit::BOOTPIN_USED,
+            BootPin::SCOPE_IMAGE,
+            (int)$row['targetID'],
+            sprintf('pin=%d used to deploy by host mac=%s', $row['id'], $mac),
+            [
+                'createdBy' => (string)$requester->get('name'),
+                'authSource' => 'boot-pin'
+            ]
+        );
+        // The PIN has done its job; do not leave it in the iPXE variables
+        // for the rest of the boot.
+        $this->_parseMe(['clearpin' => ['clear bootpin']]);
+        $this->deployImagePin($image, (string)$requester->get('name'));
+    }
+    /**
+     * Loads the two records a matched image PIN stands for.
+     *
+     * Its own method so a test can hand bootPinImage() a requester and an
+     * image without a database behind the models.
+     *
+     * @param array $row the resolved PIN row
+     *
+     * @return array the requesting User, then the Image
+     */
+    protected function _pinImageParties(array $row)
+    {
+        return [
+            new User($row['userID']),
+            new Image($row['targetID'])
+        ];
+    }
+    /**
+     * The task type row, by id. Its own method so a test can hand one in.
+     *
+     * Route::getItem() runs the whole router query path (getIds(), indiv(),
+     * the site-scope hooks), which the fake database of the boot PIN menu
+     * test does not model. The other getItem('tasktype') callers in this
+     * class are not covered by a test that runs them, so they need no seam.
+     * This caller does, because the image PIN test drives it end to end.
+     *
+     * @param int $id the task type id
+     *
+     * @return object|null
+     */
+    protected function _taskTypeItem($id)
+    {
+        return Route::getItem('tasktype', $id);
+    }
+    /**
+     * Makes the Deploy task for a host that used an image PIN.
+     *
+     * Not setTasking(): that sets the host's own imageID. Here the host is
+     * untouched and createImagePackage() is told which image the task
+     * carries. A host that is not registered, or is pending, is imaged the
+     * way Deploy Image images it, through falseTasking().
+     *
+     * @param Image  $Image    the image the PIN names
+     * @param string $username the administrator who requested the PIN, and
+     *                         the owner of the task
+     *
+     * @return void
+     */
+    public function deployImagePin(Image $Image, $username)
+    {
+        if (!self::$Host->isValid() || self::$Host->get('pending')) {
+            $this->falseTasking('', $Image, $username);
+            return;
+        }
+        $shutdown = self::_wantsShutdown(self::_extraArgs());
+        $isdebug = self::_wantsDebug(self::_extraArgs());
+        try {
+            $tasktype = $this->_taskTypeItem(TaskType::DEPLOY);
+            if (!$tasktype) {
+                $this->_noTaskType(TaskType::DEPLOY);
+                return;
+            }
+            self::$Host->createImagePackage(
+                $tasktype,
+                'AutoRegTask',
+                $shutdown,
+                $isdebug,
+                -1,
+                false,
+                (string)$username,
+                '',
+                false,
+                false,
+                false,
+                false,
+                0,
+                0,
+                false,
+                NodeAddress::FAMILY_AUTO,
+                0,
+                (int)$Image->get('id')
+            );
+            $this->_chainBoot(false, true);
+        } catch (\Exception $e) {
+            // The message can carry the image name, which the PIN chose.
+            // _setSafe(), not _nameSafe(): strip iPXE syntax only, so the
+            // technician still reads the whole message (colons, accents).
+            $this->_say(
+                'fail',
+                [
+                    '#!ipxe',
+                    sprintf('echo %s', self::_setSafe($e->getMessage())),
+                ],
+                3,
+                false
+            );
+        }
+    }
+    /**
+     * Shows what an image PIN deploys and asks the technician to confirm.
+     *
+     * "Deploy" posts the PIN again with imagePinConfirm. "Back" clears the PIN
+     * and posts the boot menu request with no PIN, which draws the menu.
+     *
+     * @param Image $image the image the PIN names
+     *
+     * @return void
+     */
+    private function _pinImageConfirm(Image $image)
+    {
+        $shutdown = self::_wantsShutdown(self::_extraArgs());
+        // The facts are menu items, not echo lines, for the reason
+        // _pinConfirm() gives: `menu` clears the screen.
+        $Send['bootpinimageconfirm'] = array_merge(
+            self::_archDetect(),
+            [
+                'menu Deploy this image?',
+                'item --gap Image: '
+                . self::_nameSafe($image->get('name')),
+                'item --gap OS: '
+                . self::_nameSafe($image->getOS()->get('name')),
+                'item --gap After the deploy: '
+                . ($shutdown ? 'Shutdown' : 'Reboot'),
+                'item --gap',
+                'item --key d pindeploy Deploy',
+                'item --key b pinback Back',
+                'choose --default pindeploy pinchoice || goto pinback',
+                'goto ${pinchoice}',
+                ':pindeploy',
+            ],
+            $this->_chainParams(
+                [
+                    'param bootpin ${bootpin}',
+                    'param imagePinConfirm 1',
+                ],
+                false
+            ),
+            [
+                'goto bootme',
+                ':pinback',
+                'clear bootpin',
+            ],
+            $this->_chainParams([], false),
+            [
+                ':bootme',
+                "chain -ar $this->_booturl/ipxe/boot.php##params",
+            ]
+        );
+        $this->_parseMe($Send);
+    }
+    /**
      * False taskings are taskings for hosts that may not be
      * registered to the FOG Server.  This function allows actions
      * still occur
      *
-     * @param mixed $mc    If the task is a multicast or not
-     * @param mixed $Image The image to use for this false tasking
+     * @param mixed       $mc       If the task is a multicast or not
+     * @param mixed       $Image    The image to use for this false tasking
+     * @param string|null $username Who the task is for. Null takes the
+     *                              username the menu posted. A deploy by
+     *                              boot PIN posts none, and passes the
+     *                              account that requested the PIN.
      *
      * @return void
      */
-    public function falseTasking($mc = false, $Image = false)
+    public function falseTasking($mc = false, $Image = false, $username = null)
     {
         $this->_kernel = str_replace(
             $this->_storage,
@@ -2008,7 +2298,9 @@ class IpxeBootMenu extends BootMenuBase
                 $mc ? $mc->get('family') : null
             );
         } catch (\Exception $e) {
-            $this->_say('mcfamilyfail', ['echo ' . $e->getMessage()]);
+            // The message can name a node or session; strip iPXE syntax so
+            // it stays one echo line, as the deploy error paths do.
+            $this->_say('mcfamilyfail', ['echo ' . self::_setSafe($e->getMessage())]);
             return;
         }
         // The host is bracketed after escapeshellcmd(), which would put a
@@ -2061,7 +2353,9 @@ class IpxeBootMenu extends BootMenuBase
             $Image,
             $StorageNode,
             $mac,
-            (string)self::rawRequestParam('username', ''),
+            null === $username
+                ? (string)self::rawRequestParam('username', '')
+                : (string)$username,
             $mc ?: null
         );
         $kernelArgsArray = [
@@ -2606,11 +2900,13 @@ class IpxeBootMenu extends BootMenuBase
             );
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {
+            // The message can carry an image name: strip iPXE syntax only
+            // (_setSafe), so the whole message still reaches the screen.
             $this->_say(
                 'fail',
                 [
                     '#!ipxe',
-                    sprintf('echo %s', $e->getMessage()),
+                    sprintf('echo %s', self::_setSafe($e->getMessage())),
                 ],
                 3,
                 false
