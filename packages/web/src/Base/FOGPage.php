@@ -5340,7 +5340,7 @@ abstract class FOGPage extends FOGBase
             }
 
             $ItemMan = $Item->getManager();
-            // The CSV record number, header included, so an error names the
+            // The record number, a CSV header included, so an error names the
             // row a spreadsheet shows rather than the count of rows imported.
             // A JSON file has no header row to count: its row #1 is the
             // first object.
@@ -7729,11 +7729,11 @@ abstract class FOGPage extends FOGBase
         while (ob_get_level()) {
             ob_end_clean();
         }
+        header('Content-Disposition: attachment; filename="'.$filename.'"');
+        header('Cache-Control: private');
         if ($asJson) {
             // No BOM: JSON is UTF-8 by definition and a BOM breaks parsers.
             header('Content-Type: application/json; charset=UTF-8');
-            header('Content-Disposition: attachment; filename="'.$filename.'"');
-            header('Cache-Control: private');
             echo self::exportJsonDocument(
                 strtolower($this->childClass),
                 $headers,
@@ -7742,8 +7742,6 @@ abstract class FOGPage extends FOGBase
             exit;
         }
         header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="'.$filename.'"');
-        header('Cache-Control: private');
         $fh = fopen('php://output', 'w');
         // UTF-8 BOM so spreadsheet apps read accented characters correctly.
         fwrite($fh, "\xEF\xBB\xBF");
