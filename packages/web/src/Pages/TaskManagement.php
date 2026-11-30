@@ -13,8 +13,10 @@
 
 namespace FOG\Pages;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
+use FOG\Items\BootPin;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
 use FOG\Managers\FileDeleteQueueManager;
@@ -238,6 +240,9 @@ class TaskManagement extends FOGPage
             '',
             'success'
         );
+        if (Authorization::can('task.task')) {
+            echo $this->_bootPinModal();
+        }
         echo '<input type="hidden" id="task-initial-tab" value="'
             . $initialTab
             . '"/>';
@@ -330,12 +335,132 @@ class TaskManagement extends FOGPage
             [],
             []
         ];
+        // Request PIN (#2213): a PIN is a multicast join without a password,
+        // so the column and its modal exist only for a user who may task.
+        // The JS adds the matching column when it finds the modal, which
+        // _tabbed() emits under the same test.
+        if (Authorization::can('task.task')) {
+            $this->headerData[] = _('Boot PIN');
+            $this->attributes[] = [];
+        }
         echo '<!-- Active Multi-cast Tasks -->';
         $this->render(
             12,
             'active-multicast-table',
             $this->_paneButtons('activemulticast', 'multicast')
         );
+    }
+    /**
+     * The modal that shows a requested boot PIN.
+     *
+     * Emitted beside task-modal in _tabbed(), outside the tab pane: a modal
+     * inside a pane sits in the pane's stacking context. The PIN lands here
+     * and nowhere else, and closing the modal clears it, because the server
+     * cannot show it again.
+     *
+     * @return string
+     */
+    private function _bootPinModal()
+    {
+        return self::makeModal(
+            'boot-pin-modal',
+            '<h4 class="card-title">'
+            . _('Boot PIN')
+            . '<span class="boot-pin-session"></span></h4>',
+            '<p>'
+            . _('Type this PIN at the iPXE menu, under Join Multicast '
+                . 'Session by PIN. It opens this session only.')
+            . '</p>'
+            . '<input type="text" class="form-control form-control-lg '
+            . 'text-center" readonly id="boot-pin-value"/>'
+            . '<p class="mt-3">'
+            . _('Expires')
+            . ': <span id="boot-pin-expires"></span></p>'
+            . '<p>'
+            . _('This is the only time it is shown.')
+            . '</p>',
+            // The modal commits nothing, so its one button is a dismiss,
+            // and a dismiss takes the outline secondary on the left.
+            self::makeButton(
+                'boot-pin-close',
+                _('Done'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            ),
+            '',
+            'success'
+        );
+    }
+    /**
+     * Dispatch anchor for sub=requestpin. A GET never does the work.
+     *
+     * FOGPageManager::render() looks the BASE method up first, so a sub that
+     * exists only as requestpinPost() would fall through to the node's
+     * default page and answer 200 (see FOGConfigurationPage::_postOnly()).
+     *
+     * @return void
+     */
+    public function requestpin()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            json_encode(
+                [
+                    'error' => _('This endpoint only accepts POST.'),
+                    'title' => _('Boot PIN Failed')
+                ]
+            )
+        );
+    }
+    /**
+     * Requests a boot PIN for one multicast session.
+     *
+     * The route-level permission is task.task (Authorization::SUB_OVERRIDES).
+     * BootPin::issueForSession() adds the Multi-Cast task type, the same gate
+     * the username and password join applies, and the PIN is returned in this
+     * answer only.
+     *
+     * @return void
+     */
+    public function requestpinPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            // "sessionid", not "id": on node=task the constructor reads id
+            // as a Task id and 404s before this sub runs.
+            $id = (int)filter_input(INPUT_POST, 'sessionid', FILTER_VALIDATE_INT);
+            // issueForSession() answers 404 for an id this user cannot see.
+            $issued = BootPin::issueForSession(
+                $id,
+                (int)self::$FOGUser->get('id')
+            );
+            $code = HTTPResponseCodes::HTTP_CREATED;
+            $msg = json_encode(
+                [
+                    'msg' => _('Boot PIN issued.'),
+                    'title' => _('Boot PIN'),
+                    'pin' => $issued['pin'],
+                    'expires' => self::formatTime(
+                        $issued['expires'],
+                        'Y-m-d H:i:s'
+                    )
+                ]
+            );
+        } catch (\Exception $e) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            }
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Boot PIN Failed')
+                ]
+            );
+        }
+        $this->jsonSend($code, $msg);
     }
     /**
      * Renders the active snapin tasks pane.

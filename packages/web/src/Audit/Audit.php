@@ -101,6 +101,16 @@ class Audit extends FOGBase
     const TOKEN_ENABLED = 'apitoken.enabled';
     const TOKEN_DISABLED = 'apitoken.disabled';
     const TOKEN_DELETED = 'apitoken.deleted';
+    /*
+     * Boot PIN lifecycle (#2213). A PIN is a credential the iPXE menu
+     * accepts for one multicast session. Recorded on issue and revoke, on a
+     * use, and on a refusal -- a wrong PIN, or a key that is locked out. The
+     * PIN itself is never recorded, only the subject it opens.
+     */
+    const BOOTPIN_ISSUED = 'bootpin.issued';
+    const BOOTPIN_REVOKED = 'bootpin.revoked';
+    const BOOTPIN_USED = 'bootpin.used';
+    const BOOTPIN_REJECTED = 'bootpin.rejected';
     /**
      * How much of a failure reason markOutcome() stores.
      */

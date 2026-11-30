@@ -1,0 +1,670 @@
+<?php
+/**
+ * BootPin issues, resolves, expires, revokes and locks out, over a fake
+ * database that behaves like the two tables.
+ *
+ * #2213. A boot PIN is a short numeric credential, so what protects it is
+ * not its hash: it is the expiry, the one session it opens, and the lockout
+ * that makes guessing it at the menu impractical. Each of those is a
+ * threshold or a comparison one character away from being wrong, and a wrong
+ * one is silent: a PIN that never expires still joins, and a lockout that
+ * counts a right PIN still locks, only later.
+ *
+ * The fake answers the SQL BootPin sends, statement by statement, over two
+ * in-memory tables, so these run the REAL methods: the thresholds, the
+ * window reset and the retry on a clash are read off what comes back, not
+ * off the source text. Datetimes are the same 'Y-m-d H:i:s' strings the SQL
+ * compares, and every call passes its own clock.
+ *
+ * Usage: php tests/boot-pin-store.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+use FOG\Items\BootPin;
+
+require __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('boot-pin-store');
+$db = FogTestHarness::fakeDb();
+$t = new FogChecks();
+
+/**
+ * The two tables, the audit rows and every bound value, in memory.
+ */
+class PinWorld
+{
+    /** @var array bpID => row, columns as the table spells them */
+    public $pins = [];
+    /** @var array bpfKey => row */
+    public $fails = [];
+    /** @var array audit rows written */
+    public $audit = [];
+    /** @var array every bound value of every statement, flattened */
+    public $bound = [];
+    /** @var int */
+    public $nextID = 1;
+    /** @var int how many "is the hash in use" reads still say yes */
+    public $clashes = 0;
+    /** @var int how many of those reads were made */
+    public $clashReads = 0;
+    /** @var int INSERT INTO bootPins statements seen */
+    public $inserts = 0;
+    /** @var array the params of each DELETE */
+    public $deletes = [];
+    /** @var array every INSERT into bootPinFailures, as SQL text */
+    public $failSql = [];
+    /** @var array every statement, as SQL text */
+    public $allSql = [];
+
+    /**
+     * Sets one property. A method, so a static analyzer does not narrow the
+     * property to the literal and then call every later read a constant.
+     *
+     * @param string $name  the property
+     * @param mixed  $value its new value
+     *
+     * @return void
+     */
+    public function set($name, $value)
+    {
+        $this->$name = $value;
+    }
+}
+
+$world = new PinWorld();
+
+/**
+ * The statement-by-statement stand-in for the two tables.
+ *
+ * @param string $sql    the statement
+ * @param array  $params its bound values
+ *
+ * @return array|null null falls through to the fake's default
+ */
+$respond = function ($sql, $params) use ($world) {
+    foreach ((array)$params as $v) {
+        $world->bound[] = (string)$v;
+    }
+    $p = (array)$params;
+    $world->allSql[] = $sql;
+    // The comparison against the clock is read OUT OF THE SQL, not assumed:
+    // `bpExpires` > :now and `bpExpires` >= :now differ by one second of
+    // PIN life, and a fake that hardcoded the operator would pass either.
+    $cmp = function ($left, $column, $right) use ($sql) {
+        if (!preg_match('/`' . $column . '` (>=|>|<=|<) :\w+/', $sql, $m)) {
+            return false;
+        }
+        switch ($m[1]) {
+            case '>':
+                return $left > $right;
+            case '>=':
+                return $left >= $right;
+            case '<':
+                return $left < $right;
+            default:
+                return $left <= $right;
+        }
+    };
+    if (false !== strpos($sql, 'INSERT INTO `auditLog`')) {
+        $world->audit[] = $p;
+        return [];
+    }
+    if (0 === strpos($sql, 'DELETE FROM `bootPins`')) {
+        $world->deletes[] = ['bootPins', $p];
+        return [];
+    }
+    if (0 === strpos($sql, 'DELETE FROM `bootPinFailures`')) {
+        $world->deletes[] = ['bootPinFailures', $p];
+        return [];
+    }
+    if (false !== strpos($sql, 'SELECT COUNT(*) AS `cnt` FROM `bootPins`')) {
+        $world->clashReads++;
+        if ($world->clashes > 0) {
+            $world->clashes--;
+            return ['cnt' => 1];
+        }
+        $n = 0;
+        foreach ($world->pins as $row) {
+            if ($row['bpHash'] === $p[':hash'] && 0 === $row['bpRevoked']
+                && $cmp($row['bpExpires'], 'bpExpires', $p[':now'])
+            ) {
+                $n++;
+            }
+        }
+        return ['cnt' => $n];
+    }
+    if (0 === strpos($sql, 'INSERT INTO `bootPins`')) {
+        $world->inserts++;
+        $id = $world->nextID++;
+        $world->pins[$id] = [
+            'bpID' => $id,
+            'bpHash' => $p[':hash'],
+            'bpScope' => $p[':scope'],
+            'bpTargetID' => $p[':target'],
+            'bpCreatedBy' => $p[':user'],
+            'bpCreatedTime' => $p[':created'],
+            'bpExpires' => $p[':expires'],
+            'bpRevoked' => 0
+        ];
+        $GLOBALS['db']->nextInsertId = $id;
+        return [];
+    }
+    if (0 === strpos($sql, 'SELECT `bpScope`,`bpTargetID` FROM `bootPins`')) {
+        $row = $world->pins[$p[':id']] ?? null;
+        return $row
+            ? ['bpScope' => $row['bpScope'], 'bpTargetID' => $row['bpTargetID']]
+            : [];
+    }
+    if (0 === strpos($sql, 'SELECT `bpScope`,`bpTargetID`,`bpRevoked`')) {
+        return $world->pins[$p[':id']] ?? [];
+    }
+    if (0 === strpos($sql, 'UPDATE `bootPins` SET `bpRevoked` = 1')) {
+        if (isset($world->pins[$p[':id']])) {
+            $world->pins[$p[':id']]['bpRevoked'] = 1;
+        }
+        return [];
+    }
+    if (0 === strpos($sql, 'SELECT `bpID`,`bpScope`')) {
+        $best = null;
+        foreach ($world->pins as $row) {
+            if ($row['bpHash'] === $p[':hash']
+                && $row['bpScope'] === $p[':scope']
+                && 0 === $row['bpRevoked']
+                && $cmp($row['bpExpires'], 'bpExpires', $p[':now'])
+            ) {
+                $best = $row;
+            }
+        }
+        return $best ?: [];
+    }
+    if (0 === strpos($sql, 'SELECT `bpfKey` FROM `bootPinFailures`')) {
+        $r = $world->fails[$p[':key']] ?? null;
+        if ($r && null !== $r['bpfLockedUntil']
+            && $cmp($r['bpfLockedUntil'], 'bpfLockedUntil', $p[':now'])
+        ) {
+            return ['bpfKey' => $p[':key']];
+        }
+        return [];
+    }
+    if (0 === strpos($sql, 'INSERT INTO `bootPinFailures`')) {
+        // The one statement a wrong PIN may write. Its shape is READ out of
+        // the SQL: the clauses must be there, in the order that makes the
+        // later assignments see the earlier ones, and every comparison
+        // operator is taken from the text. Anything else is refused (null),
+        // so a different statement shape fails the test rather than passing
+        // against a fake that assumed it.
+        $world->failSql[] = $sql;
+        $at = function ($needle) use ($sql) {
+            return strpos($sql, $needle);
+        };
+        $shape = false !== $at('VALUES (:key, 1, :now, NULL) ON DUPLICATE KEY UPDATE')
+            && false !== $at('`bpfCount` = IF(')
+            && false !== $at('`bpfLockedUntil` = IF(')
+            && false !== $at('`bpfWindowStart` = IF(')
+            && $at('`bpfCount` = IF(') < $at('`bpfLockedUntil` = IF(')
+            && $at('`bpfLockedUntil` = IF(') < $at('`bpfWindowStart` = IF(')
+            && false !== $at('`bpfCount` + 1');
+        if (!$shape) {
+            return null;
+        }
+        $key = $p[':key'];
+        if (!isset($world->fails[$key])) {
+            $world->fails[$key] = [
+                'bpfCount' => 1,
+                'bpfWindowStart' => $p[':now'],
+                'bpfLockedUntil' => null
+            ];
+            return [];
+        }
+        $r = $world->fails[$key];
+        $windowEnded = function ($cutoffParam, $nowParam, $row) use ($cmp, $p) {
+            return $cmp($row['bpfWindowStart'], 'bpfWindowStart', $p[$cutoffParam])
+                && (null === $row['bpfLockedUntil']
+                    || $cmp($row['bpfLockedUntil'], 'bpfLockedUntil', $p[$nowParam]));
+        };
+        // 1. count
+        $count = $windowEnded(':cutoff1', ':now1', $r) ? 1 : $r['bpfCount'] + 1;
+        // 2. lock, seeing the new count
+        if ($windowEnded(':cutoff2', ':now2', $r)) {
+            $lock = null;
+        } elseif ($cmp($count, 'bpfCount', $p[':limit'])
+            && (null === $r['bpfLockedUntil']
+                || $cmp($r['bpfLockedUntil'], 'bpfLockedUntil', $p[':now3']))
+        ) {
+            $lock = $p[':until'];
+        } else {
+            $lock = $r['bpfLockedUntil'];
+        }
+        // 3. window start, seeing the new lock
+        $r['bpfCount'] = $count;
+        $r['bpfLockedUntil'] = $lock;
+        if ($windowEnded(':cutoff3', ':now4', $r)) {
+            $r['bpfWindowStart'] = $p[':now5'];
+        }
+        $world->fails[$key] = $r;
+        return [];
+    }
+    return null;
+};
+$db->responder = $respond;
+
+/**
+ * Sets the two settings the way the settings cache holds them.
+ *
+ * @param mixed $length  FOG_BOOT_PIN_LENGTH, or null for no row
+ * @param mixed $minutes FOG_BOOT_PIN_MINUTES, or null for no row
+ *
+ * @return void
+ */
+function pinSettings($length, $minutes)
+{
+    $cache = [];
+    if (null !== $length) {
+        $cache['FOG_BOOT_PIN_LENGTH'] = ['value' => (string)$length, 'ts' => time()];
+    }
+    if (null !== $minutes) {
+        $cache['FOG_BOOT_PIN_MINUTES'] = ['value' => (string)$minutes, 'ts' => time()];
+    }
+    FogTestHarness::setStatic('FOGBase', '_settingsCache', $cache);
+    FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+}
+
+/**
+ * A datetime at a fixed base plus some seconds, so each call has its clock.
+ *
+ * @param int $plus seconds after the base
+ *
+ * @return string
+ */
+function at($plus)
+{
+    return date('Y-m-d H:i:s', strtotime('2026-11-29 12:00:00 UTC') + $plus);
+}
+
+// ---------------------------------------------------------------------------
+// 1. Issue: length, digits, hash, expiry, clamps.
+// ---------------------------------------------------------------------------
+pinSettings(null, null);
+$a = BootPin::issue('session', 7, 3, at(0));
+$t->check('issue() returns an array', is_array($a));
+$t->check(
+    'the default PIN has 6 digits',
+    is_array($a) && 1 === preg_match('/^[0-9]{6}$/', $a['pin'])
+);
+$t->check(
+    'the default lifetime is 60 minutes',
+    is_array($a) && at(3600) === $a['expires']
+);
+$stored = $world->pins[$a['id']] ?? [];
+$t->check(
+    'the stored hash is the SHA-256 of the PIN',
+    ($stored['bpHash'] ?? '') === hash('sha256', $a['pin'])
+);
+$t->check(
+    'the row records the scope, the target and the requester',
+    'session' === ($stored['bpScope'] ?? '')
+    && 7 === ($stored['bpTargetID'] ?? 0)
+    && 3 === ($stored['bpCreatedBy'] ?? 0)
+);
+$t->check(
+    'the plaintext PIN is bound as a value in no SQL statement',
+    0 === count(array_filter($world->bound, function ($v) use ($a) {
+        return $v === $a['pin'];
+    }))
+);
+$issuedAudit = array_values(array_filter($world->audit, function ($r) {
+    return in_array('bootpin.issued', $r, true);
+}));
+$t->check('issue() writes one bootpin.issued audit row', 1 === count($issuedAudit));
+$t->check(
+    'the audit row carries no PIN',
+    0 === count(array_filter($world->audit, function ($r) use ($a) {
+        foreach ($r as $v) {
+            if (false !== strpos((string)$v, $a['pin'])) {
+                return true;
+            }
+        }
+        return false;
+    }))
+);
+
+foreach ([['99', 8], ['2', 4], ['', 6], ['abc', 6], ['5', 5]] as $c) {
+    pinSettings($c[0], null);
+    $len = BootPin::pinLength();
+    $t->check(
+        "FOG_BOOT_PIN_LENGTH '{$c[0]}' clamps to {$c[1]} (got $len)",
+        $c[1] === $len
+    );
+}
+foreach ([['5000', 1440], ['0', 60], ['', 60], ['-3', 1], ['30', 30]] as $c) {
+    pinSettings(null, $c[0]);
+    $min = BootPin::pinMinutes();
+    $t->check(
+        "FOG_BOOT_PIN_MINUTES '{$c[0]}' clamps to {$c[1]} (got $min)",
+        $c[1] === $min
+    );
+}
+pinSettings(4, 30);
+$b = BootPin::issue('session', 7, 3, at(0));
+$t->check(
+    'a 4 digit, 30 minute PIN is issued as set',
+    is_array($b) && 1 === preg_match('/^[0-9]{4}$/', $b['pin'])
+    && at(1800) === $b['expires']
+);
+// A PIN that begins with 0 must keep it: the digits are a string.
+pinSettings(4, 60);
+$zeros = 0;
+for ($i = 0; $i < 400; $i++) {
+    $r = BootPin::issue('session', 7, 3, at(0));
+    if (is_array($r) && 0 === strpos($r['pin'], '0')) {
+        $zeros++;
+        $t->check('a leading-zero PIN is still 4 digits', 4 === strlen($r['pin']));
+        break;
+    }
+}
+$t->check('a PIN with a leading zero came up in 400 draws', $zeros > 0);
+
+$t->check('issue() refuses scope other than session', false === BootPin::issue('image', 7, 3, at(0)));
+$t->check('issue() refuses a target of 0', false === BootPin::issue('session', 0, 3, at(0)));
+$t->check('issue() refuses a user of 0', false === BootPin::issue('session', 7, 0, at(0)));
+
+// ---------------------------------------------------------------------------
+// 2. Housekeeping: rows expired more than a day ago are swept on issue.
+// ---------------------------------------------------------------------------
+$world->set('deletes', []);
+pinSettings(6, 60);
+BootPin::issue('session', 7, 3, at(0));
+$pinDelete = array_values(array_filter($world->deletes, function ($d) {
+    return 'bootPins' === $d[0];
+}));
+$t->check(
+    'issue() sweeps PINs that expired more than a day ago',
+    1 === count($pinDelete) && at(-86400) === ($pinDelete[0][1][':old'] ?? '')
+);
+
+// ---------------------------------------------------------------------------
+// 3. Resolve: ok, expired, revoked, scope, malformed.
+// ---------------------------------------------------------------------------
+$world->set('pins', []);
+$world->set('fails', []);
+$world->set('audit', []);
+pinSettings(6, 60);
+$p = BootPin::issue('session', 12, 5, at(0));
+$ok = BootPin::resolve($p['pin'], 'session', '10.0.0.1', 'aa:bb:cc:dd:ee:01', at(60));
+$t->check('a right PIN resolves ok', 'ok' === $ok['result']);
+$t->check(
+    'ok carries the session and the requester',
+    12 === ($ok['pin']['targetID'] ?? 0) && 5 === ($ok['pin']['userID'] ?? 0)
+);
+$t->check(
+    'a right PIN is not counted against anyone',
+    0 === count($world->fails)
+);
+$t->check(
+    'the PIN still works the second before it expires',
+    'ok' === BootPin::resolve($p['pin'], 'session', '10.0.0.1', '', at(3599))['result']
+);
+$t->check(
+    'the PIN fails at the second it expires',
+    'wrong' === BootPin::resolve($p['pin'], 'session', '10.0.0.2', '', at(3600))['result']
+);
+$t->check(
+    'the PIN fails long after it expired',
+    'wrong' === BootPin::resolve($p['pin'], 'session', '10.0.0.3', '', at(90000))['result']
+);
+$t->check(
+    'a PIN of another scope does not open a session',
+    'wrong' === BootPin::resolve($p['pin'], 'image', '10.0.0.4', '', at(60))['result']
+);
+foreach (['', '12345', '1234567', '12 456', 'abcdef', '123456789'] as $i => $bad) {
+    // Its own address each, so the lockout is not what answers.
+    $r = BootPin::resolve($bad, 'session', "10.0.5.$i", '', at(60));
+    $t->check("the malformed entry '$bad' is wrong", 'wrong' === $r['result']);
+}
+
+// ---------------------------------------------------------------------------
+// 4. Revoke.
+// ---------------------------------------------------------------------------
+$world->set('audit', []);
+$t->check('revoke() finds the PIN', true === BootPin::revoke($p['id']));
+$t->check(
+    'a revoked PIN no longer resolves',
+    'wrong' === BootPin::resolve($p['pin'], 'session', '10.0.1.1', '', at(60))['result']
+);
+$revokedRows = array_filter($world->audit, function ($r) {
+    return in_array('bootpin.revoked', $r, true);
+});
+$t->check('revoke() writes one bootpin.revoked audit row', 1 === count($revokedRows));
+$t->check('revoking it again is not an error', true === BootPin::revoke($p['id']));
+$revokedRows = array_filter($world->audit, function ($r) {
+    return in_array('bootpin.revoked', $r, true);
+});
+$t->check('the second revoke writes no second audit row', 1 === count($revokedRows));
+$t->check('revoking a PIN that does not exist is false', false === BootPin::revoke(999));
+
+// ---------------------------------------------------------------------------
+// 5. Lockout: thresholds, keys, window, expiry, and the global pause.
+// ---------------------------------------------------------------------------
+/**
+ * Sends n wrong PINs from one client and returns the last answer.
+ *
+ * @param int    $n   how many
+ * @param string $ip  the address
+ * @param string $mac the MAC
+ * @param int    $at  the clock
+ *
+ * @return array
+ */
+function wrongs($n, $ip, $mac, $at)
+{
+    $r = null;
+    for ($i = 0; $i < $n; $i++) {
+        $r = BootPin::resolve('000000', 'session', $ip, $mac, at($at));
+    }
+    return $r;
+}
+$fresh = function () use ($world) {
+    $world->set('pins', []);
+    $world->set('fails', []);
+    $world->set('audit', []);
+};
+
+$fresh();
+$live = BootPin::issue('session', 12, 5, at(0));
+$r = wrongs(4, '10.1.0.1', 'aa:aa:aa:aa:aa:01', 10);
+$t->check('4 wrong PINs from one client do not lock it', 'wrong' === $r['result']);
+$r = BootPin::resolve($live['pin'], 'session', '10.1.0.1', 'aa:aa:aa:aa:aa:01', at(11));
+$t->check('the right PIN still works after 4 wrong ones', 'ok' === $r['result']);
+$t->check(
+    'the right PIN did not reset or add to the count',
+    4 === $world->fails['ip:10.1.0.1']['bpfCount']
+);
+$r = wrongs(1, '10.1.0.1', 'aa:aa:aa:aa:aa:01', 12);
+$t->check('the 5th wrong PIN is still answered wrong', 'wrong' === $r['result']);
+$r = BootPin::resolve($live['pin'], 'session', '10.1.0.1', 'aa:aa:aa:aa:aa:01', at(13));
+$t->check('after the 5th wrong PIN the client is locked, even for the right PIN', 'locked' === $r['result']);
+$t->check('the locked answer names the key', 'ip:10.1.0.1' === $r['key']);
+$t->check('a locked answer carries no PIN row', null === $r['pin']);
+$count = $world->fails['ip:10.1.0.1']['bpfCount'];
+wrongs(3, '10.1.0.1', 'aa:aa:aa:aa:aa:01', 14);
+$t->check('a locked client counts no further', $count === $world->fails['ip:10.1.0.1']['bpfCount']);
+$r = BootPin::resolve($live['pin'], 'session', '10.1.0.1', 'aa:aa:aa:aa:aa:01', at(12 + 299));
+$t->check('still locked 299 seconds after the lock', 'locked' === $r['result']);
+$r = BootPin::resolve($live['pin'], 'session', '10.1.0.1', 'aa:aa:aa:aa:aa:01', at(12 + 300));
+$t->check('unlocked 300 seconds after the lock', 'ok' === $r['result']);
+$r = BootPin::resolve($live['pin'], 'session', '10.1.0.9', 'aa:aa:aa:aa:aa:09', at(13));
+$t->check('another client is not locked by it', 'ok' === $r['result']);
+
+// The same MAC from new addresses is locked on the MAC key.
+$fresh();
+$live = BootPin::issue('session', 12, 5, at(0));
+for ($i = 1; $i <= 5; $i++) {
+    wrongs(1, "10.2.0.$i", 'bb:bb:bb:bb:bb:01', 20);
+}
+$r = BootPin::resolve($live['pin'], 'session', '10.2.0.99', 'bb:bb:bb:bb:bb:01', at(21));
+$t->check('5 wrong PINs on one MAC lock that MAC', 'locked' === $r['result'] && 'mac:bb:bb:bb:bb:bb:01' === $r['key']);
+$r = BootPin::resolve($live['pin'], 'session', '10.2.0.99', 'bb:bb:bb:bb:bb:02', at(21));
+$t->check('another MAC from that address is not locked', 'ok' === $r['result']);
+
+// The window: failures further apart than 5 minutes never add up.
+$fresh();
+$live = BootPin::issue('session', 12, 5, at(0));
+wrongs(4, '10.3.0.1', '', 100);
+wrongs(1, '10.3.0.1', '', 100 + 300);
+$t->check(
+    'a wrong PIN after the window ended starts a new count of 1',
+    1 === $world->fails['ip:10.3.0.1']['bpfCount']
+);
+$r = wrongs(3, '10.3.0.1', '', 100 + 301);
+$t->check('so 4 wrong PINs in the new window do not lock', 'wrong' === $r['result']
+    && null === $world->fails['ip:10.3.0.1']['bpfLockedUntil']);
+$r = BootPin::resolve($live['pin'], 'session', '10.3.0.1', '', at(100 + 302));
+$t->check('and the right PIN works', 'ok' === $r['result']);
+// 4 wrong inside the window, the 5th one second before it ends, locks.
+$fresh();
+wrongs(4, '10.3.0.2', '', 500);
+wrongs(1, '10.3.0.2', '', 500 + 299);
+$r = BootPin::resolve('000000', 'session', '10.3.0.2', '', at(500 + 300));
+$t->check('the 5th wrong PIN inside the window locks', 'locked' === $r['result']);
+
+// The server-wide key: 50 wrong PINs from 50 different clients pause everyone.
+$fresh();
+$live = BootPin::issue('session', 12, 5, at(0));
+for ($i = 1; $i <= 49; $i++) {
+    wrongs(1, "10.4." . intdiv($i, 250) . "." . ($i % 250), "cc:cc:cc:cc:" . dechex($i), 700);
+}
+$r = BootPin::resolve($live['pin'], 'session', '10.9.9.9', 'dd:dd:dd:dd:dd:dd', at(701));
+$t->check('49 wrong PINs from many clients do not pause everyone', 'ok' === $r['result']);
+wrongs(1, '10.4.1.1', 'cc:cc:cc:cc:ff', 702);
+$r = BootPin::resolve($live['pin'], 'session', '10.9.9.9', 'dd:dd:dd:dd:dd:dd', at(703));
+$t->check('the 50th wrong PIN pauses PIN entry for everyone', 'locked' === $r['result'] && 'all' === $r['key']);
+$r = BootPin::resolve($live['pin'], 'session', '10.9.9.9', 'dd:dd:dd:dd:dd:dd', at(702 + 300));
+$t->check('and it resumes 300 seconds later', 'ok' === $r['result']);
+
+// ---------------------------------------------------------------------------
+// 6. Uniqueness among active PINs: a clash draws again.
+// ---------------------------------------------------------------------------
+$fresh();
+$world->set('inserts', 0);
+$world->set('clashReads', 0);
+$world->set('clashes', 3);
+$r = BootPin::issue('session', 12, 5, at(0));
+$t->check('a PIN is drawn again after a clash and then issued', is_array($r));
+$t->check('it took 4 draws', 4 === $world->clashReads);
+$t->check('and stored one row', 1 === $world->inserts);
+
+$fresh();
+$world->set('inserts', 0);
+$world->set('clashReads', 0);
+$world->set('clashes', 1000);
+$r = BootPin::issue('session', 12, 5, at(0));
+$t->check('issue() gives up when every draw clashes', false === $r);
+$t->check('it drew BootPin::MAX_DRAWS times', BootPin::MAX_DRAWS === $world->clashReads);
+$t->check('and stored nothing', 0 === $world->inserts);
+$world->set('clashes', 0);
+
+// ---------------------------------------------------------------------------
+// Counting a wrong PIN is ONE statement, so two cannot interleave.
+// ---------------------------------------------------------------------------
+$fresh();
+$world->set('failSql', []);
+$world->set('allSql', []);
+BootPin::resolve('000000', 'session', '10.5.0.1', 'ee:ee:ee:ee:ee:01', at(900));
+$failWrites = array_filter($world->allSql, function ($s) {
+    return false !== strpos($s, '`bootPinFailures`')
+        && 0 !== strpos($s, 'SELECT');
+});
+$t->check(
+    'one wrong PIN writes bootPinFailures with 3 statements, one per key',
+    3 === count($failWrites) && 3 === count($world->failSql)
+);
+$t->check(
+    'each is a single INSERT ... ON DUPLICATE KEY UPDATE, not a read then a write',
+    3 === count(array_filter($failWrites, function ($s) {
+        return 0 === strpos($s, 'INSERT INTO `bootPinFailures`')
+            && false !== strpos($s, 'ON DUPLICATE KEY UPDATE');
+    }))
+);
+$t->check(
+    'the first wrong PIN on each key is stored as a count of 1',
+    1 === $world->fails['ip:10.5.0.1']['bpfCount']
+    && 1 === $world->fails['mac:ee:ee:ee:ee:ee:01']['bpfCount']
+    && 1 === $world->fails['all']['bpfCount']
+);
+
+// ---------------------------------------------------------------------------
+// Revoking does not depend on the list: a PIN beyond its 500-row cap counts.
+// ---------------------------------------------------------------------------
+/**
+ * A manager whose site scope the test decides.
+ */
+class PinWorldManager extends \FOG\Managers\BootPinManager
+{
+    /** @var array session ids the acting user may see */
+    public $visible = [];
+
+    protected function sessionVisible($sessionID)
+    {
+        return in_array($sessionID, $this->visible, true);
+    }
+}
+$fresh();
+$rows = [];
+for ($i = 1; $i <= 600; $i++) {
+    $rows[$i] = [
+        'bpID' => $i,
+        'bpHash' => hash('sha256', (string)$i),
+        'bpScope' => 'session',
+        // Pin 1 is the OLDEST of 600. Its session is 7; the rest are 8.
+        'bpTargetID' => 1 === $i ? 7 : 8,
+        'bpCreatedBy' => 5,
+        'bpCreatedTime' => at($i),
+        'bpExpires' => at(86400),
+        'bpRevoked' => 0
+    ];
+}
+$world->set('pins', $rows);
+$world->set('allSql', []);
+// The constructor reads the table's columns off the database; revokeMany()
+// needs none of that.
+$mgr = (new \ReflectionClass(PinWorldManager::class))
+    ->newInstanceWithoutConstructor();
+$mgr->visible = [7];
+$t->check(
+    'the oldest of 600 PINs, far past the newest 500, is revoked',
+    1 === $mgr->revokeMany([1]) && 1 === $world->pins[1]['bpRevoked']
+);
+$t->check(
+    'revoking reads no list: no statement carries a LIMIT or an ORDER BY',
+    0 === count(array_filter($world->allSql, function ($s) {
+        return false !== strpos($s, 'LIMIT') || false !== strpos($s, 'ORDER BY');
+    }))
+);
+$t->check(
+    'a PIN whose session this user cannot see is not revoked',
+    0 === $mgr->revokeMany([2]) && 0 === $world->pins[2]['bpRevoked']
+);
+$t->check(
+    'a PIN that does not exist revokes nothing',
+    0 === $mgr->revokeMany([9999])
+);
+$t->check(
+    'a mixed list revokes only what is visible, and each id once',
+    1 === (function () use ($mgr, $world) {
+        $world->set('pins', array_map(function ($r) {
+            $r['bpRevoked'] = 0;
+            return $r;
+        }, $world->pins));
+        return $mgr->revokeMany([1, 1, 2, 3]);
+    })()
+);
+
+$t->finish();

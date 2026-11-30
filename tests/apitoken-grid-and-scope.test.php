@@ -394,7 +394,7 @@ $t->check(
 $t->check(
     'the central pane deliberately passes NO owner id',
     (bool)preg_match(
-        '/revokeMany\(\s*array_map\(.intval., \(array\)\(\$_POST\[.remitems.\] \?\? \[\]\)\),\s*\(int\)self::\$FOGUser->get\(.id.\)\s*\)/s',
+        '/revokeMany\(\s*self::_postedRemItems\(\),\s*\(int\)self::\$FOGUser->get\(.id.\)\s*\)/s',
         $cfg
     )
 );

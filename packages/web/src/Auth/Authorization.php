@@ -178,7 +178,12 @@ class Authorization extends FOGBase
             'activemulticast' => ['GET' => 'task.view', 'POST' => 'task.task'],
             'activesnapins' => ['GET' => 'task.view', 'POST' => 'task.task'],
             'activescheduled' => ['GET' => 'task.view', 'POST' => 'task.task'],
-            'activescheduleddels' => ['GET' => 'task.view', 'POST' => 'task.task']
+            'activescheduleddels' => ['GET' => 'task.view', 'POST' => 'task.task'],
+            // Request a boot PIN for a multicast session (#2213). The
+            // handler is POST only; a GET refusal is anchored on the base
+            // method. task.task on both verbs: a GET resolving to task.view
+            // would let a viewer reach a method that does nothing for them.
+            'requestpin' => 'task.task'
         ],
         'host' => [
             // Bulk group membership from the host list. group.EDIT, not
@@ -300,7 +305,14 @@ class Authorization extends FOGBase
         'apitokenlist' => 'apitoken.view',
         'apitokenenable' => 'apitoken.edit',
         'apitokendelete' => 'apitoken.delete',
-        'issueapitokenfor' => 'apitoken.create'
+        'issueapitokenfor' => 'apitoken.create',
+        // The Boot PINs list lives under FOG Configuration for where an
+        // administrator looks, not for who may see it, the same as the API
+        // token pane above: it names who requested a PIN for which session,
+        // and Revoke ends one. task.task is what requesting one needs.
+        'bootpins' => 'task.task',
+        'bootpinlist' => 'task.task',
+        'bootpinrevoke' => 'task.task'
     ];
     /**
      * API route name => permission action, for the class-parameterized
@@ -391,6 +403,12 @@ class Authorization extends FOGBase
         'agenttokens' => 'host.view',
         'agenttokenmint' => 'host.create',
         'agenttokenrevoke' => 'host.delete',
+        // Boot PINs (#2213). A PIN is a multicast join without a password, so
+        // requesting or revoking one needs task.task, the permission the
+        // username and password join checks. The task type is checked inside
+        // BootPin::issueForSession().
+        'multicastsessionpin' => 'task.task',
+        'bootpinrevoke' => 'task.task',
         'export' => 'system.export',
         'kernelUpdate' => 'settings.view',
         'initrdUpdate' => 'settings.view',

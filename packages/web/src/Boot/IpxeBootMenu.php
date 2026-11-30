@@ -14,10 +14,12 @@
 namespace FOG\Boot;
 
 use FOG\Agent\MachineIdentity;
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Items\Architecture;
+use FOG\Items\BootPin;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Inventory;
@@ -28,6 +30,7 @@ use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
+use FOG\Items\User;
 use FOG\Managers\HostManager;
 use FOG\Router\Route;
 use FOG\TaskHandling\BootToken;
@@ -1086,6 +1089,11 @@ class IpxeBootMenu extends BootMenuBase
         );
         if (self::hasRequestParam('username')) {
             $this->verifyCreds();
+        } elseif (self::hasRequestParam('bootpin')) {
+            // A boot PIN (#2213). Posted with no username, so it cannot be
+            // confused with a login, and it is tried here, ahead of the
+            // anonymous branches below.
+            $this->bootPin();
         } elseif (self::hasRequestParam('key')) {
             $this->keyset();
         } elseif (self::hasRequestParam('sbenroll')) {
@@ -1670,6 +1678,282 @@ class IpxeBootMenu extends BootMenuBase
         $this->_sessRename();
     }
     /**
+     * Makes a value safe to print on an iPXE `echo` line from a name.
+     *
+     * A session or image name is typed by whoever created it, so it is not
+     * trusted: iPXE reads `&&` and `||` as command separators and `${...}`
+     * as a setting, and a newline starts a new command. Whitelist, not
+     * escape, for the reason _echoSafe() gives. Wider than _echoSafe(),
+     * because a name has spaces and brackets in it.
+     *
+     * @param string $value the name
+     *
+     * @return string
+     */
+    private static function _nameSafe($value)
+    {
+        return substr(
+            preg_replace('/[^A-Za-z0-9 ._()+,@-]/', '', (string)$value),
+            0,
+            64
+        );
+    }
+    /**
+     * The MAC the booting NIC posted, lower case, or an empty string.
+     *
+     * @return string
+     */
+    private static function _postedMac()
+    {
+        foreach (['macboot', 'mac0'] as $field) {
+            $mac = trim((string)self::requestParam($field, ''));
+            if ('' !== $mac) {
+                return strtolower(explode('|', $mac)[0]);
+            }
+        }
+        return '';
+    }
+    /**
+     * Joins a multicast session by boot PIN (#2213).
+     *
+     * Two posts reach this. The first carries the PIN and sessionPinJoin and
+     * is answered with a confirm menu: the session name, its image and what
+     * happens after the deploy, so the technician sees what the PIN opens
+     * before anything is created. The second carries sessionPinConfirm and
+     * joins. Both resolve the PIN and re-verify everything, because the
+     * confirm post is an ordinary POST that a client can send without ever
+     * having seen the menu.
+     *
+     * The PIN is the only credential. Nothing here reads a username or a
+     * password: the join runs as the administrator who requested the PIN,
+     * who is checked again now, at use. A PIN is never printed back; it is
+     * posted from the iPXE variable `bootpin`, which is cleared on every
+     * refusal and before the join starts.
+     *
+     * @return void
+     */
+    public function bootPin()
+    {
+        // The same rule as the join by name, against this item's own row.
+        // Refused before the PIN is looked at, so a host that may not see
+        // the item cannot use it to guess.
+        if ($this->_refuseUnregistered('fog.multijoinpin')) {
+            return;
+        }
+        $pin = trim((string)self::requestParam('bootpin', ''));
+        if ('' === $pin) {
+            // An empty entry is a slip of the Enter key, not a guess. It
+            // cannot match a PIN, so it is not counted.
+            $this->_say(
+                'bootpinempty',
+                ['echo Enter the PIN.', 'clear bootpin']
+            );
+            return;
+        }
+        $mac = self::_postedMac();
+        $found = BootPin::resolve(
+            $pin,
+            BootPin::SCOPE_SESSION,
+            self::$remoteaddr,
+            $mac
+        );
+        if ('locked' === $found['result']) {
+            BootPin::audit(
+                Audit::BOOTPIN_REJECTED,
+                BootPin::SCOPE_SESSION,
+                0,
+                sprintf('locked out: %s, mac=%s', $found['key'], $mac),
+                [
+                    'outcome' => Audit::DENIED,
+                    'authSource' => 'boot-pin'
+                ]
+            );
+            $this->_say(
+                'bootpinlocked',
+                [
+                    'echo Too many wrong PINs. Wait a few minutes and try again.',
+                    'clear bootpin'
+                ],
+                5
+            );
+            return;
+        }
+        if ('ok' !== $found['result']) {
+            BootPin::audit(
+                Audit::BOOTPIN_REJECTED,
+                BootPin::SCOPE_SESSION,
+                0,
+                sprintf('wrong PIN, mac=%s', $mac),
+                [
+                    'outcome' => Audit::DENIED,
+                    'authSource' => 'boot-pin'
+                ]
+            );
+            $this->_say(
+                'bootpinwrong',
+                ['echo That PIN is not valid.', 'clear bootpin']
+            );
+            return;
+        }
+        // From here the hash matched, so every refusal is plain and is not
+        // counted as a wrong PIN: the technician typed the right digits.
+        $row = $found['pin'];
+        list($requester, $session) = $this->_pinParties($row);
+        if (!$requester->isValid()
+            || $requester->isAPIOnly()
+            || !$requester->can('task.task')
+            || !Authorization::canTaskType(
+                TaskType::MULTICAST,
+                (int)$requester->get('id')
+            )
+        ) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'requester lost permission to start multicast tasks',
+                'The account that requested this PIN may no longer start '
+                . 'multicast tasks.'
+            );
+            return;
+        }
+        if (!BootPin::sessionOpen($session)) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'session not joinable',
+                'That session can no longer be joined.'
+            );
+            return;
+        }
+        if (!self::hasRequestParam('sessionPinConfirm')
+            || !self::requestParam('sessionPinConfirm')
+        ) {
+            $this->_pinConfirm($session);
+            return;
+        }
+        BootPin::audit(
+            Audit::BOOTPIN_USED,
+            BootPin::SCOPE_SESSION,
+            (int)$row['targetID'],
+            sprintf('pin=%d joined by host mac=%s', $row['id'], $mac),
+            [
+                'createdBy' => (string)$requester->get('name'),
+                'authSource' => 'boot-pin'
+            ]
+        );
+        // The PIN has done its job; do not leave it in the iPXE variables
+        // for the rest of the boot.
+        $this->_parseMe(['clearpin' => ['clear bootpin']]);
+        $this->multijoin(
+            (int)$row['targetID'],
+            (string)$requester->get('name')
+        );
+    }
+    /**
+     * Loads the two records a matched PIN stands for.
+     *
+     * Its own method so a test can hand bootPin() a requester and a session
+     * without a database behind the models.
+     *
+     * @param array $row the resolved PIN row
+     *
+     * @return array the requesting User, then the MulticastSession
+     */
+    protected function _pinParties(array $row)
+    {
+        return [
+            new User($row['userID']),
+            new MulticastSession($row['targetID'])
+        ];
+    }
+    /**
+     * Refuses a PIN that matched, says why on screen, and audits it.
+     *
+     * @param array  $row    the resolved PIN row
+     * @param string $mac    the MAC the client posted
+     * @param string $reason what the audit row says
+     * @param string $screen what the client screen says
+     *
+     * @return void
+     */
+    private function _pinRefused($row, $mac, $reason, $screen)
+    {
+        BootPin::audit(
+            Audit::BOOTPIN_REJECTED,
+            BootPin::SCOPE_SESSION,
+            (int)$row['targetID'],
+            sprintf(
+                'pin=%d matched but refused: %s; not counted as a wrong PIN; mac=%s',
+                $row['id'],
+                $reason,
+                $mac
+            ),
+            [
+                'outcome' => Audit::DENIED,
+                'authSource' => 'boot-pin'
+            ]
+        );
+        $this->_say(
+            'bootpinrefused',
+            ["echo $screen", 'clear bootpin'],
+            5
+        );
+    }
+    /**
+     * Shows what a PIN opens and asks the technician to confirm.
+     *
+     * "Join" posts the PIN again with sessionPinConfirm. "Back" clears the
+     * PIN and posts the boot menu request with no PIN, which draws the menu.
+     *
+     * @param MulticastSession $session the session the PIN opens
+     *
+     * @return void
+     */
+    private function _pinConfirm(MulticastSession $session)
+    {
+        $shutdown = (bool)$session->get('shutdown')
+            || self::_wantsShutdown(self::_extraArgs());
+        // The facts are menu items, not echo lines: `menu` clears the screen
+        // on a real client, so anything echoed before it is never seen. An
+        // `item --gap` line is drawn inside the menu and cannot be chosen.
+        $Send['bootpinconfirm'] = array_merge(
+            self::_archDetect(),
+            [
+                'menu Join this multicast session?',
+                'item --gap Multicast session: '
+                . self::_nameSafe($session->get('name')),
+                'item --gap Image: '
+                . self::_nameSafe($session->getImage()->get('name')),
+                'item --gap After the deploy: '
+                . ($shutdown ? 'Shutdown' : 'Reboot'),
+                'item --gap',
+                'item --key j pinjoin Join',
+                'item --key b pinback Back',
+                'choose --default pinjoin pinchoice || goto pinback',
+                'goto ${pinchoice}',
+                ':pinjoin',
+            ],
+            $this->_chainParams(
+                [
+                    'param bootpin ${bootpin}',
+                    'param sessionPinConfirm 1',
+                ],
+                false
+            ),
+            [
+                'goto bootme',
+                ':pinback',
+                'clear bootpin',
+            ],
+            $this->_chainParams([], false),
+            [
+                ':bootme',
+                "chain -ar $this->_booturl/ipxe/boot.php##params",
+            ]
+        );
+        $this->_parseMe($Send);
+    }
+    /**
      * False taskings are taskings for hosts that may not be
      * registered to the FOG Server.  This function allows actions
      * still occur
@@ -1955,11 +2239,15 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Joins the host with a session
      *
-     * @param int $msid the session to join
+     * @param int    $msid     the session to join
+     * @param string $username who the tasking is for. Null takes the
+     *                         username the menu posted. A join by boot PIN
+     *                         posts none, and passes the account that
+     *                         requested the PIN.
      *
      * @return void
      */
-    public function multijoin($msid)
+    public function multijoin($msid, $username = null)
     {
         $MultiSess = new MulticastSession($msid);
         if (!$MultiSess->isValid()) {
@@ -1993,7 +2281,9 @@ class IpxeBootMenu extends BootMenuBase
                 $isdebug,
                 -1,
                 false,
-                (string)self::rawRequestParam('username', ''),
+                null === $username
+                    ? (string)self::rawRequestParam('username', '')
+                    : (string)$username,
                 '',
                 true,
                 true

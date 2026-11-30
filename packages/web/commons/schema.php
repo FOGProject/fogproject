@@ -12777,3 +12777,124 @@ $this->schema[] = [
     . "ADD `rpMenuID` mediumint(9) DEFAULT NULL, "
     . "ADD KEY `rpMenuID` (`rpMenuID`)",
 ];
+// 480
+$this->schema[] = [
+    // Boot PINs (#2213). A technician at the iPXE menu joins one multicast
+    // session by typing a short PIN that an administrator requested for that
+    // session, instead of typing a username and a password.
+    //
+    // Only the SHA-256 of the PIN is stored (bpHash). The plaintext is shown
+    // once, when it is issued, and exists nowhere else. The hash is NOT
+    // unique: a PIN is short, so two sessions can draw the same digits over
+    // time, and what must be unique is the PIN among the ACTIVE rows. The
+    // issuer checks that, and retries with new digits on a clash. A UNIQUE
+    // index would also be wrong for the same reason it is wrong on apiTokens
+    // names: FOGController::save() writes ON DUPLICATE KEY UPDATE, so a
+    // clash would overwrite a live PIN instead of being refused.
+    //
+    // bpScope says what bpTargetID points at. 'session' is a multicast
+    // session (multicastSessions.msID); the image scope that follows in a
+    // later change reuses the same columns. bpTargetID is therefore not a
+    // foreign key. bpCreatedBy is the administrator who requested the PIN
+    // (users.uId): the task that a join creates is owned by that user. The
+    // foreign key is declared in commons/schema-constraints.php (group 15).
+    //
+    // bpRevoked is tinyint(1), not the ENUM('0','1') the design note named:
+    // ADR 0028 makes every two-state column tinyint(1), and a new ENUM would
+    // fail tests/booleans-are-tinyint.test.php.
+    "CREATE TABLE IF NOT EXISTS `bootPins` ( "
+    . "`bpID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`bpHash` char(64) NOT NULL DEFAULT '', "
+    . "`bpScope` varchar(16) NOT NULL DEFAULT 'session', "
+    . "`bpTargetID` int(11) NOT NULL DEFAULT 0, "
+    . "`bpCreatedBy` int(11) NOT NULL DEFAULT 0, "
+    . "`bpCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`bpExpires` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`bpRevoked` tinyint(1) NOT NULL DEFAULT 0, "
+    . "PRIMARY KEY (`bpID`), "
+    . "KEY `bpHash` (`bpHash`), "
+    . "KEY `bpCreatedBy` (`bpCreatedBy`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // Wrong-PIN counters for the lockout. One row per key: 'ip:<address>',
+    // 'mac:<address>' and the single server-wide key 'all'. A PIN has at most
+    // eight digits, so the counters are what make guessing impractical.
+    // bpfLockedUntil is NULL while the key is not locked.
+    "CREATE TABLE IF NOT EXISTS `bootPinFailures` ( "
+    . "`bpfKey` varchar(80) NOT NULL, "
+    . "`bpfCount` int(11) NOT NULL DEFAULT 0, "
+    . "`bpfWindowStart` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`bpfLockedUntil` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`bpfKey`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The two settings, in the category the multicast settings already use.
+    // BootPin clamps a stored value that is out of range when it reads it.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_BOOT_PIN_LENGTH','This setting defines how many digits a boot "
+    . "PIN has. A boot PIN lets a technician join one multicast session at "
+    . "the iPXE menu without a username and password. Valid values are 4 "
+    . "thru 8. Default is 6.','6','Multicast Settings'),"
+    . "('FOG_BOOT_PIN_MINUTES','This setting defines how many minutes a boot "
+    . "PIN works after it is requested. Valid values are 1 thru 1440. "
+    . "Default is 60.','60','Multicast Settings')",
+    // The "Join Multicast Session by PIN" menu item. It takes the same
+    // pxeRegOnly (the registration state it is shown for) as the item that
+    // joins by name, so a menu an administrator changed for that item
+    // applies here too; 1 (registered hosts) when that item is gone. Named
+    // and checked by pxeName, not by id, as IpxeBootMenu::_menuOpt() does:
+    // auto_increment hands out the id.
+    //
+    // The script asks for the PIN with iPXE's `read`, then posts it. It
+    // posts no username or password: the server decides from the PIN alone.
+    // The mac lines are the same set the rows above carry (step 374).
+    function () {
+        $exists = self::$DB->query(
+            'SELECT COUNT(*) AS `cnt` FROM `pxeMenu` WHERE `pxeName` = :name',
+            [],
+            [':name' => 'fog.multijoinpin']
+        )->fetch()->get();
+        if ((int)(is_array($exists) ? ($exists['cnt'] ?? 0) : 0) > 0) {
+            return true;
+        }
+        $regOnly = '1';
+        $join = self::$DB->query(
+            'SELECT `pxeRegOnly` FROM `pxeMenu` WHERE `pxeName` = :name',
+            [],
+            [':name' => 'fog.multijoin']
+        )->fetch()->get();
+        if (is_array($join) && isset($join['pxeRegOnly'])) {
+            $regOnly = (string)$join['pxeRegOnly'];
+        }
+        $params = 'echo -n Please enter the session PIN > ' . "\n"
+            . 'read bootpin' . "\n"
+            . 'params' . "\n"
+            . 'param mac0 ${net0/mac}' . "\n"
+            . 'param arch ${arch}' . "\n"
+            . 'param bootpin ${bootpin}' . "\n"
+            . 'param sessionPinJoin 1' . "\n"
+            . 'isset ${netX/mac} && param macboot ${netX/mac} ||';
+        for ($nic = 1; $nic <= 7; $nic++) {
+            $params .= "\n" . sprintf(
+                'isset ${net%1$d/mac} && param mac%1$d ${net%1$d/mac}'
+                . ' || goto bootme',
+                $nic
+            );
+        }
+        self::$DB->query(
+            'INSERT INTO `pxeMenu` '
+            . '(`pxeName`,`pxeDesc`,`pxeDefault`,`pxeRegOnly`,`pxeArgs`,'
+            . '`pxeParams`) '
+            . 'VALUES (:name, :desc, 0, :reg, NULL, :params)',
+            [],
+            [
+                ':name' => 'fog.multijoinpin',
+                ':desc' => 'Join Multicast Session by PIN',
+                ':reg' => $regOnly,
+                ':params' => $params
+            ]
+        );
+
+        return true;
+    },
+];

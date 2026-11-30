@@ -283,6 +283,28 @@ return [
                 'bfPinned' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
+        'bootPinFailures' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `bootPinFailures` ( `bpfKey` varchar(80) NOT NULL, `bpfCount` int(11) NOT NULL DEFAULT 0, `bpfWindowStart` datetime NOT NULL DEFAULT current_timestamp(), `bpfLockedUntil` datetime DEFAULT NULL, PRIMARY KEY (`bpfKey`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'bpfKey' => 'varchar(80) NOT NULL',
+                'bpfCount' => 'int(11) NOT NULL DEFAULT 0',
+                'bpfWindowStart' => 'datetime NOT NULL DEFAULT current_timestamp()',
+                'bpfLockedUntil' => 'datetime DEFAULT NULL',
+            ],
+        ],
+        'bootPins' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `bootPins` ( `bpID` int(11) NOT NULL AUTO_INCREMENT, `bpHash` char(64) NOT NULL DEFAULT \'\', `bpScope` varchar(16) NOT NULL DEFAULT \'session\', `bpTargetID` int(11) NOT NULL DEFAULT 0, `bpCreatedBy` int(11) NOT NULL DEFAULT 0, `bpCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `bpExpires` datetime NOT NULL DEFAULT current_timestamp(), `bpRevoked` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`bpID`), KEY `bpHash` (`bpHash`), KEY `bpCreatedBy` (`bpCreatedBy`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'bpID' => 'int(11) NOT NULL',
+                'bpHash' => 'char(64) NOT NULL DEFAULT \'\'',
+                'bpScope' => 'varchar(16) NOT NULL DEFAULT \'session\'',
+                'bpTargetID' => 'int(11) NOT NULL DEFAULT 0',
+                'bpCreatedBy' => 'int(11) NOT NULL DEFAULT 0',
+                'bpCreatedTime' => 'datetime NOT NULL DEFAULT current_timestamp()',
+                'bpExpires' => 'datetime NOT NULL DEFAULT current_timestamp()',
+                'bpRevoked' => 'tinyint(1) NOT NULL DEFAULT 0',
+            ],
+        ],
         'directoryPlacementIntent' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `directoryPlacementIntent` ( `dpiGUID` binary(16) NOT NULL, `dpiSID` varbinary(184) NOT NULL, `dpiHostID` int(11) NOT NULL, `dpiGeneration` bigint(20) unsigned NOT NULL, `dpiStatus` varchar(20) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, `dpiPayload` mediumtext NOT NULL, `dpiHash` char(64) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, `dpiResult` varchar(512) DEFAULT NULL, `dpiUpdated` datetime(6) NOT NULL, PRIMARY KEY (`dpiGUID`), UNIQUE KEY `uq_directoryPlacementIntent_sid` (`dpiSID`), KEY `idx_directoryPlacementIntent_host_status` (`dpiHostID`,`dpiStatus`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

@@ -213,19 +213,19 @@
     });
   }
 
+  // The Request PIN column and its modal exist only for a user who may task
+  // (TaskManagement::_multicastPane() and _tabbed() test the same permission),
+  // so the modal being on the page is what says the column is there.
+  var pinModal = $('#boot-pin-modal');
+
   function buildMulticast(pane) {
-    return $('#active-multicast-table').registerTable(paneOnSelect(pane), {
-      order: [
-        [0, 'asc']
-      ],
-      columns: [
+    var columns = [
         {data: 'name'},
         {data: 'clients'},
         {data: 'starttime'},
         {data: 'taskstatename'}
       ],
-      rowId: 'id',
-      columnDefs: [
+      columnDefs = [
         {
           render: function(data, type, row) {
             if (type !== 'display') {
@@ -241,7 +241,29 @@
           },
           targets: 3
         }
+      ];
+    if (pinModal.length) {
+      columns.push({data: 'id', orderable: false});
+      columnDefs.push({
+        render: function(data, type, row) {
+          if (type !== 'display') {
+            return '';
+          }
+          return '<button type="button" class="btn btn-sm btn-primary '
+            + 'request-pin" data-id="' + parseInt(data, 10) + '" '
+            + 'data-name="' + $.escapeHtml(row.name) + '">'
+            + 'Request PIN</button>';
+        },
+        targets: 4
+      });
+    }
+    return $('#active-multicast-table').registerTable(paneOnSelect(pane), {
+      order: [
+        [0, 'asc']
       ],
+      columns: columns,
+      rowId: 'id',
+      columnDefs: columnDefs,
       serverSide: true,
       ajax: {
         url: '../management/index.php?node=' + Common.node + '&sub=getActiveMulticastTasks',
@@ -249,6 +271,44 @@
       }
     });
   }
+
+  // Request PIN. Delegated, because the grid redraws its rows every 5s.
+  // stopPropagation keeps the click from also selecting the row.
+  $('#active-multicast-table').on('click', '.request-pin', function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    var btn = $(this),
+      sessionName = btn.data('name');
+    btn.prop('disabled', true);
+    $.apiCall(
+      'post',
+      '../management/index.php?node=' + Common.node + '&sub=requestpin',
+      // NOT "id": on node=task the page constructor reads id as a Task id
+      // and answers 404 "No task exists with ID n" before this sub runs.
+      {sessionid: btn.data('id')},
+      function(err, data) {
+        btn.prop('disabled', false);
+        if (err || !data || !data.pin) {
+          return;
+        }
+        // Shown, never stored: not in localStorage, not in a data attribute.
+        // The server cannot show it again and neither should this page.
+        $('#boot-pin-value').val(data.pin);
+        $('#boot-pin-expires').text(data.expires);
+        $('.boot-pin-session').text(sessionName ? ' - ' + sessionName : '');
+        pinModal.modal('show');
+      }
+    );
+  });
+  // Select the PIN on click so it can be copied. Bound here and not as an
+  // inline onclick: the Content Security Policy blocks inline handlers.
+  pinModal.on('click', '#boot-pin-value', function() {
+    this.select();
+  });
+  pinModal.on('hidden.bs.modal', function() {
+    $('#boot-pin-value').val('');
+    $('#boot-pin-expires').text('');
+  });
 
   function buildSnapins(pane) {
     return $('#active-snapintasks-table').registerTable(paneOnSelect(pane), {

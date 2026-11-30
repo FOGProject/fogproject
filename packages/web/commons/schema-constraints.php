@@ -217,6 +217,9 @@ return [
     ['child' => 'auditLog', 'column' => 'alSubjectID', 'parent' => '(alSubjectType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'history', 'column' => 'hSubjectID', 'parent' => '(hSubjectType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'auditChange', 'column' => 'acSubjectID', 'parent' => '(acSubjectType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    // bpTargetID names a multicast session today and another table for
+    // another scope (bpScope), so no single constraint is expressible.
+    ['child' => 'bootPins', 'column' => 'bpTargetID', 'parent' => '(bpScope)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
 
     // ---- plugin tables (fog-plugins repo) -------------------------------
     //
@@ -395,6 +398,12 @@ return [
     // SET NULL: a deleted entry leaves the profile, and the profile's next
     // save makes a new one.
     ['child' => 'regProfiles', 'column' => 'rpMenuID', 'parent' => 'pxeMenu', 'pcolumn' => 'pxeID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // Boot PINs (schema 480, #2213). The table is new and empty, so there is
+    // nothing to sweep. A PIN is a credential issued by one administrator,
+    // so it dies with that account: `satellite`, CASCADE, the call apiTokens
+    // makes. bpTargetID is not constrained: it points at a session or, later,
+    // an image, by bpScope.
+    ['child' => 'bootPins', 'column' => 'bpCreatedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     ['child' => 'ldapUserGrant', 'column' => 'lugTargetID', 'parent' => '(lugTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.

@@ -1,0 +1,186 @@
+<?php
+/**
+ * Boot PIN manager.
+ *
+ * PHP version 7.4+
+ *
+ * @category BootPinManager
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Managers;
+
+use FOG\Base\FOGManagerController;
+use FOG\Items\BootPin;
+use FOG\Router\Route;
+
+/**
+ * Boot PIN manager.
+ *
+ * @category BootPinManager
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class BootPinManager extends FOGManagerController
+{
+    /**
+     * The table name.
+     *
+     * @var string
+     */
+    public $tablename = 'bootPins';
+
+    /**
+     * The sessions the acting user may see.
+     *
+     * Asked of Route::getIds(), which applies site scope, rather than read
+     * from the table: a scoped administrator must not learn the names of the
+     * sessions, or who requested a PIN for them, outside their scope. Direct
+     * SQL for the PIN rows themselves, because BootPin is not a REST class
+     * (see its docblock), so Route::getList() would refuse it.
+     *
+     * @return array Session ids.
+     */
+    public function visibleSessionIDs()
+    {
+        return array_map(
+            'intval',
+            (array)Route::getIds('multicastsession', false)
+        );
+    }
+
+    /**
+     * Every PIN whose target the acting user may see, newest first.
+     *
+     * Plain rows rather than model objects: a read-only list, with the
+     * requester's name and the session's name from joins no model carries.
+     * The PIN is not in them, and cannot be: only its hash is stored.
+     *
+     * @param string $now The current storage-zone datetime. Only a test
+     *                    passes it.
+     *
+     * @return array id, scope, targetID, targetName, requestedBy,
+     *               createdTime, expires, state ('active', 'expired' or
+     *               'revoked').
+     */
+    public function listing($now = null)
+    {
+        $now = null === $now ? self::storageNow() : (string)$now;
+        $sessions = array_flip($this->visibleSessionIDs());
+        $rows = self::$DB
+            ->query(
+                'SELECT `p`.`bpID`,`p`.`bpScope`,`p`.`bpTargetID`,'
+                . '`p`.`bpCreatedTime`,`p`.`bpExpires`,`p`.`bpRevoked`,'
+                . '`u`.`uName`,`m`.`msName`'
+                . ' FROM `bootPins` `p`'
+                . ' LEFT JOIN `users` `u` ON `u`.`uId` = `p`.`bpCreatedBy`'
+                . ' LEFT JOIN `multicastSessions` `m`'
+                . ' ON `p`.`bpScope` = \'session\''
+                . ' AND `m`.`msID` = `p`.`bpTargetID`'
+                . ' ORDER BY `p`.`bpCreatedTime` DESC, `p`.`bpID` DESC'
+                . ' LIMIT 500'
+            )
+            ->fetch('', 'fetch_all')
+            ->get();
+        $out = [];
+        foreach ((array)$rows as $row) {
+            if (BootPin::SCOPE_SESSION === (string)$row['bpScope']
+                && !isset($sessions[(int)$row['bpTargetID']])
+            ) {
+                continue;
+            }
+            if ((int)$row['bpRevoked'] > 0) {
+                $state = 'revoked';
+            } elseif ((string)$row['bpExpires'] <= $now) {
+                $state = 'expired';
+            } else {
+                $state = 'active';
+            }
+            $out[] = [
+                'id' => (int)$row['bpID'],
+                'scope' => (string)$row['bpScope'],
+                'targetID' => (int)$row['bpTargetID'],
+                // A canceled or finished session has its name blanked.
+                'targetName' => (string)($row['msName'] ?? ''),
+                'requestedBy' => (string)($row['uName'] ?? '') !== ''
+                    ? (string)$row['uName']
+                    : _('(deleted user)'),
+                'createdTime' => (string)$row['bpCreatedTime'],
+                'expires' => (string)$row['bpExpires'],
+                'state' => $state
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Revokes the posted PINs, for the ones the acting user may see.
+     *
+     * Visibility is checked per id (canSee()), not against listing(): the
+     * list is capped, and a PIN beyond the cap must still be revocable.
+     *
+     * @param array $ids Posted PIN ids, an untrusted list.
+     *
+     * @return int How many were revoked.
+     */
+    public function revokeMany(array $ids)
+    {
+        $done = 0;
+        foreach (array_unique(array_map('intval', $ids)) as $id) {
+            if ($this->canSee($id) && BootPin::revoke($id)) {
+                $done++;
+            }
+        }
+        return $done;
+    }
+
+    /**
+     * May the acting user see this PIN?
+     *
+     * Asked of the PIN's own row and its own session, one id at a time, so
+     * a PIN outside the newest rows listing() returns is still reachable.
+     *
+     * @param int $id The PIN row.
+     *
+     * @return bool
+     */
+    public function canSee($id)
+    {
+        $row = self::$DB
+            ->query(
+                'SELECT `bpScope`,`bpTargetID` FROM `bootPins`'
+                . ' WHERE `bpID` = :id',
+                [],
+                [':id' => (int)$id]
+            )
+            ->fetch()
+            ->get();
+        if (!is_array($row) || !isset($row['bpScope'])) {
+            return false;
+        }
+        if (BootPin::SCOPE_SESSION !== (string)$row['bpScope']) {
+            // A scope this code does not know is not one it can vouch for.
+            return false;
+        }
+        return $this->sessionVisible((int)$row['bpTargetID']);
+    }
+
+    /**
+     * May the acting user see this multicast session (site scope)?
+     *
+     * Its own method so a test can answer it without a router behind it.
+     *
+     * @param int $sessionID The session.
+     *
+     * @return bool
+     */
+    protected function sessionVisible($sessionID)
+    {
+        return BootPin::sessionInScope($sessionID);
+    }
+}
