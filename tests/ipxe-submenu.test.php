@@ -626,6 +626,23 @@ $t->check('qihost: an item in a hidden submenu is refused',
 $t->check('qihost: an item in a shown submenu is not refused',
     false === strpos($qihost(100), $must));
 
+// A name with trailing space: the item line writes its label with the
+// underscore, so the default must name the same label.
+$trail = $rows;
+$trail[] = ['id' => 180, 'name' => 'trail ', 'params' => 'exit'];
+$t->check('default: a name with a trailing space matches its item line',
+    'trail_' === $defaultOf($render([], $asDefault($trail, 180))));
+// Nothing plain on the top menu: no countdown at all.
+$allSub = [['id' => 190, 'name' => 'only.sub', 'submenu' => 1, 'params' => '']];
+$bare = $render([], $allSub, ['dropItems' => array_merge(
+    ['fog.local', 'fog.memtest', 'fog.reginput', 'fog.keyreg', 'fog.reg',
+        'fog.deployimage', 'fog.multijoin', 'fog.quickdel', 'fog.sysinfo',
+        'fog.debug', 'fog.advanced', 'fog.advancedlogin']
+)]);
+$t->check('default: no plain item on the top menu means no countdown',
+    false === strpos($bare, 'choose --default')
+    && false !== strpos($bare, "\nchoose target && goto \${target}\n"));
+
 // The harness stub of PXEMenuOptions copies MAX_DEPTH, so the render tests
 // above check menuItem() against the model's real cap only while the two
 // values match. Read both from source: the two classes share one name and

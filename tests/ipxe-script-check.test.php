@@ -288,6 +288,15 @@ $own[] = ['id' => 0, 'name' => 'new', 'parent' => null,
 $w = IpxeScriptCheck::changeWarnings($menu, $own, 0);
 $t->check('a new item gets its own warnings, not named',
     1 === count($w) && 0 === strpos($w[0], 'Line 1: goto nowhere'));
+$collide = $menu;
+$collide[] = ['id' => 4, 'name' => 'other', 'parent' => null,
+    'params' => ":shared\necho a"];
+$collide2 = $collide;
+$collide2[] = ['id' => 0, 'name' => 'newer', 'parent' => null,
+    'params' => ":shared\necho b"];
+$w = IpxeScriptCheck::changeWarnings($collide, $collide2, 0);
+$t->check('a new label collision is reported once, by the changed item',
+    1 === count($w) && 0 === strpos($w[0], 'Line 1: label :shared'));
 $t->check('a submenu\'s params are never emitted, so define no label',
     !in_array('neveremitted', IpxeScriptCheck::labelsOnScreen($menu, 0), true));
 $t->check('a built-in item\'s inner label is reserved, not known',

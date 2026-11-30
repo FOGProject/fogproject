@@ -95,7 +95,8 @@ class IpxeScriptCheck
      * @param string[] $knownLabels Labels defined outside the script.
      *
      * @return array ['errors' => [], 'warnings' => []], each entry
-     *               ['line' => int, 'message' => string].
+     *               ['line' => int, 'message' => string]; a warning also
+     *               has 'kind', 'goto' or 'label'.
      */
     public static function check(string $script, array $knownLabels = []): array
     {
@@ -125,6 +126,7 @@ class IpxeScriptCheck
             ) {
                 $warnings[] = [
                     'line' => $number,
+                    'kind' => 'label',
                     'message' => sprintf(
                         _('Line %d: label :%s is already defined on this menu, by the boot menu or another item. A goto %s jumps to the first one.'),
                         $number,
@@ -172,6 +174,7 @@ class IpxeScriptCheck
                 $number = $index + 1;
                 $warnings[] = [
                     'line' => $number,
+                    'kind' => 'goto',
                     'message' => sprintf(
                         _('Line %d: goto %s has no matching label in this item. It works only if the boot menu defines %s.'),
                         $number,
@@ -189,8 +192,7 @@ class IpxeScriptCheck
      * $before is every item as stored; $after is every item as it will be
      * once the change is saved. The changed item gets every warning its
      * script has. Every other item gets only the warnings it did not have
-     * before, named by the item: a goto the change broke, or a label that
-     * now collides. A move, a rename or a new label can break another item
+     * before, named by the item: a goto the change broke. A move, a rename or a new label can break another item
      * that the save never touched.
      *
      * @param iterable $before the items now, each with an id, a name, a
@@ -209,9 +211,11 @@ class IpxeScriptCheck
                 $out = array_merge($out, $item['messages']);
                 continue;
             }
+            // Only the gotos: a label collision the change makes is already
+            // reported once, by the changed item that defines the label.
             $new = array_diff(
-                $item['messages'],
-                $was[$id]['messages'] ?? []
+                $item['gotos'],
+                $was[$id]['gotos'] ?? []
             );
             foreach ($new as $message) {
                 $out[] = sprintf(_('Item %s: %s'), $item['name'], $message);
@@ -226,7 +230,8 @@ class IpxeScriptCheck
      *
      * @param iterable $items the items, as changeWarnings() takes them
      *
-     * @return array [id => ['name' => string, 'messages' => string[]]]
+     * @return array [id => ['name' => string, 'messages' => string[],
+     *               'gotos' => string[]]], gotos being the goto warnings
      */
     private static function _warningsByItem($items): array
     {
@@ -250,6 +255,15 @@ class IpxeScriptCheck
             $byID[(int)($item->id ?? 0)] = [
                 'name' => (string)($item->name ?? ''),
                 'messages' => array_column($result['warnings'], 'message'),
+                'gotos' => array_column(
+                    array_filter(
+                        $result['warnings'],
+                        function ($warning) {
+                            return 'goto' === $warning['kind'];
+                        }
+                    ),
+                    'message'
+                ),
             ];
         }
         return $byID;

@@ -1082,7 +1082,7 @@ class IpxeBootMenu extends BootMenuBase
         // refuses both, and this covers a row written some other way.
         $menuname = (
             $defaultMenu->isValid() && $defaultMenu->canBeDefault() ?
-            IpxeScriptCheck::menuLabel(trim($defaultMenu->get('name'))) :
+            IpxeScriptCheck::menuLabel($defaultMenu->get('name')) :
             'fog.local'
         );
         unset($defaultMenu);
@@ -3786,7 +3786,8 @@ class IpxeBootMenu extends BootMenuBase
      * good. So the default must be a plain item this host is shown: the
      * configured one, else fog.local, else the first plain item (#2254).
      * The configured item can be off this screen when it is hidden from this
-     * host, or when fog.local was moved into a submenu.
+     * host, or when fog.local was moved into a submenu. With no plain item on
+     * the top menu at all, there is no countdown.
      *
      * @param array $Menus the rows the top menu lists for this host
      *
@@ -3795,9 +3796,9 @@ class IpxeBootMenu extends BootMenuBase
     private function _countdownChoice(array $Menus)
     {
         $choice = (string)$this->_defaultChoice;
-        // The choose line comes from _getDefaultMenu(), and a hook may edit
-        // it; only the --default word is checked. Plain string work: a
-        // label never holds ${, so no regex reads iPXE syntax.
+        // The choose line comes from _getDefaultMenu(); only its --default
+        // word is checked. Plain string work: a label never holds ${, so no
+        // regex reads iPXE syntax.
         $at = strpos($choice, '--default ');
         if (false === $at) {
             return $choice;
@@ -3810,10 +3811,17 @@ class IpxeBootMenu extends BootMenuBase
         $plain = [];
         foreach ($Menus as $Menu) {
             if (!(int)($Menu->submenu ?? 0)) {
-                $plain[] = IpxeScriptCheck::menuLabel(trim($Menu->name));
+                // The label _menuItem() writes, so the names match exactly.
+                $plain[] = IpxeScriptCheck::menuLabel($Menu->name);
             }
         }
-        if (!$plain || in_array($named, $plain, true)) {
+        if (!$plain) {
+            // Nothing on the top menu the countdown can boot. No countdown:
+            // the host waits on the top menu, where a person can pick,
+            // rather than open a submenu that has none.
+            return 'choose target && goto ${target}';
+        }
+        if (in_array($named, $plain, true)) {
             return $choice;
         }
         $pick = in_array('fog.local', $plain, true) ? 'fog.local' : $plain[0];
