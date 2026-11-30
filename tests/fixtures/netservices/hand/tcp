@@ -1,0 +1,3 @@
+  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 6 1 0
+   1: 0100007F:01BB 0100007F:D000 01 00000000:00000000 00:00000000 00000000     0        0 7 1 0
