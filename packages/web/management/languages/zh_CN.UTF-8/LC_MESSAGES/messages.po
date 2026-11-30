@@ -133,10 +133,6 @@ msgstr[1] ""
 msgid "%d decided, %d not: %s"
 msgstr ""
 
-#, fuzzy, php-format
-msgid "%d expected"
-msgstr "打印机"
-
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
@@ -2517,6 +2513,10 @@ msgid "Confirm delete"
 msgstr "任务无效"
 
 #, fuzzy
+msgid "Confirm power action"
+msgstr "发生未知上传错误。返回代码："
+
+#, fuzzy
 msgid "Confirm revoke"
 msgstr "任务无效"
 
@@ -2972,6 +2972,10 @@ msgid "Currency"
 msgstr "当前记录"
 
 msgid "Current Records"
+msgstr "当前记录"
+
+#, fuzzy
+msgid "Current Task"
 msgstr "当前记录"
 
 msgid "Current directory observation does not match this host"
@@ -4645,6 +4649,10 @@ msgid "Group Description"
 msgstr "团体简介"
 
 #, fuzzy
+msgid "Group Details"
+msgstr "集团创建失败"
+
+#, fuzzy
 msgid "Group Host Associations"
 msgstr "无关联的节点"
 
@@ -4687,10 +4695,6 @@ msgstr "用户名"
 
 #, fuzzy
 msgid "Group Order"
-msgstr "组"
-
-#, fuzzy
-msgid "Group Overview"
 msgstr "组"
 
 #, fuzzy
@@ -6348,6 +6352,10 @@ msgstr ""
 msgid "Last Client Check-In"
 msgstr ""
 
+#, fuzzy
+msgid "Last Deploy"
+msgstr "最后部署"
+
 msgid "Last Deployed"
 msgstr "最后部署"
 
@@ -7058,8 +7066,8 @@ msgstr "缺少一个临时文件夹"
 msgid "Missing one or more extensions."
 msgstr "缺少扩展"
 
-#, fuzzy
-msgid "Mixed images"
+#, fuzzy, php-format
+msgid "Mixed images (%d)"
 msgstr "分配图像"
 
 msgid "Mode"
@@ -7497,6 +7505,10 @@ msgid "No files provided in the \"snapinfiles[]\" multipart field"
 msgstr ""
 
 #, fuzzy
+msgid "No finished tasks yet."
+msgstr "否字段通过"
+
+#, fuzzy
 msgid "No group exists with that ID"
 msgstr "图像已经存在具有此名称！"
 
@@ -7532,6 +7544,10 @@ msgstr "在任务主机"
 #, fuzzy
 msgid "No hosts available to task"
 msgstr "在任务主机"
+
+#, fuzzy
+msgid "No hosts in this group."
+msgstr "没有与此主机关联snapins"
 
 #, fuzzy
 msgid "No hosts to task"
@@ -7888,6 +7904,10 @@ msgstr "库存"
 msgid "Not reported yet: %s."
 msgstr "库存"
 
+#, fuzzy
+msgid "Not set"
+msgstr "库存"
+
 msgid "Not set (other groups, else package default)"
 msgstr ""
 
@@ -8099,10 +8119,6 @@ msgstr "打印机更新失败！"
 
 msgid "Online"
 msgstr ""
-
-#, fuzzy
-msgid "Online State"
-msgstr "状态"
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr ""
@@ -9126,6 +9142,10 @@ msgid "Recent"
 msgstr "接收"
 
 #, fuzzy
+msgid "Recent Tasks"
+msgstr "活动任务"
+
+#, fuzzy
 msgid "Record not found"
 msgstr "未发现记录，错误： %s"
 
@@ -9446,6 +9466,13 @@ msgstr ""
 
 msgid "Restart"
 msgstr ""
+
+msgid "Restart all"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Restart all %d hosts in this group?"
+msgstr "删除组内的所有主机"
 
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr ""
@@ -10208,12 +10235,20 @@ msgstr ""
 msgid "Shut Down"
 msgstr "关掉"
 
+#, fuzzy, php-format
+msgid "Shut down all %d hosts in this group?"
+msgstr "删除组内的所有主机"
+
 msgid "Shutdown"
 msgstr "关掉"
 
 #, fuzzy
 msgid "Shutdown after deploy"
 msgstr "已被破坏"
+
+#, fuzzy
+msgid "Shutdown all"
+msgstr "关掉"
 
 #, fuzzy
 msgid "Shutdown when complete"
@@ -14948,6 +14983,10 @@ msgstr ""
 msgid "{node}"
 msgstr ""
 
+#, fuzzy, php-format
+#~ msgid "%d expected"
+#~ msgstr "打印机"
+
 #, fuzzy
 #~ msgid "A filter must be specified"
 #~ msgstr "没有指定的图像"
@@ -15311,6 +15350,10 @@ msgstr ""
 #~ msgid "Group OU Updated!"
 #~ msgstr "集团补充"
 
+#, fuzzy
+#~ msgid "Group Overview"
+#~ msgstr "组"
+
 #~ msgid "Group Primary Disk"
 #~ msgstr "集团主磁盘"
 
@@ -15587,6 +15630,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Not an entry in this host's software set."
 #~ msgstr "发现主机没有活动任务"
+
+#, fuzzy
+#~ msgid "Online State"
+#~ msgstr "状态"
 
 #, fuzzy
 #~ msgid "Pause"

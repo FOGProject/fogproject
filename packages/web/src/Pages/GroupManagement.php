@@ -22,6 +22,7 @@ use FOG\Items\Group;
 use FOG\Items\GroupPowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
+use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Managers\GroupManager;
@@ -1031,60 +1032,234 @@ class GroupManagement extends FOGPage
     /**
      * Displays the group overview tab.
      *
-     * The card ships with empty placeholders. fog.group.edit.js fills them
-     * from getOverview() and refreshes them every 10 seconds.
+     * A classroom dashboard (#2253): stat tiles, a details card, an action
+     * bar, a hosts table and the recent tasks. The markup ships with empty
+     * placeholders. fog.group.edit.js fills them from getOverview() and
+     * refreshes them every 10 seconds.
      *
      * @return void
      */
     public function groupOverview()
     {
+        $groupID = (int)$this->obj->get('id');
+        $hostCount = (int)$this->obj->getHostCount();
         // Text for the script, so it is translated here and not in JS. The
         // %d is replaced by the count. The wording has no plural form.
         $i18n = [
-            'expected' => _('%d expected'),
             'missing' => _('%d missing'),
-            'over' => _('%d over')
+            'over' => _('%d over'),
+            'mixed' => _('Mixed images (%d)'),
+            'none' => _('None'),
+            'notSet' => _('Not set'),
+            'online' => _('Online'),
+            'offline' => _('Offline'),
+            'unknown' => _('Not checked'),
+            'queued' => _('Queued'),
+            'running' => _('Running'),
+            'complete' => _('Complete'),
+            'failed' => _('Failed'),
+            'canceled' => _('Canceled'),
+            'noDeploys' => _('No finished tasks yet.'),
+            'restartConfirm' => _('Restart all %d hosts in this group?'),
+            'shutdownConfirm' => _('Shut down all %d hosts in this group?'),
+            // The DataTables search and empty-table text come from the
+            // global language setup, so only this page's own words are here.
+            'noHosts' => _('No hosts in this group.')
         ];
-        echo '<div id="group-overview-card" class="card card-primary '
-            . 'card-outline" data-i18n="'
+        echo '<div id="group-overview-card" data-i18n="'
             . \Initiator::e((string)json_encode($i18n))
             . '">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">';
-        echo _('Group Overview');
-        echo '</h4>';
-        echo '</div>';
-        echo '<div class="card-body">';
-        // Members against the expected count.
-        echo '<h5>' . _('Members') . '</h5>';
-        echo '<p><span id="group-overview-members"></span> ';
-        echo '<span id="group-overview-gap" class="badge"></span></p>';
-        // Online state. The JS shows the note instead when lookup is off.
-        echo '<h5>' . _('Online State') . '</h5>';
-        echo '<p id="group-overview-ping-off" class="d-none">';
+        // 1. Stat tiles. Initial value is a dash; the script fills them in.
+        // Cards, not small-box -- see renderStatTiles().
+        echo self::renderStatTiles(
+            [
+                [
+                    'id' => 'group-overview-tile-members',
+                    'value' => '—',
+                    'label' => _('Members')
+                ],
+                [
+                    'id' => 'group-overview-tile-online',
+                    'value' => '—',
+                    'label' => _('Online')
+                ],
+                [
+                    'id' => 'group-overview-tile-offline',
+                    'value' => '—',
+                    'label' => _('Offline')
+                ],
+                [
+                    'id' => 'group-overview-tile-tasks',
+                    'value' => '—',
+                    'label' => _('Active Tasks')
+                ]
+            ],
+            3
+        );
+        // The script shows this when lookup is off. The sentence is the one
+        // the first Overview shipped with.
+        echo '<p id="group-overview-ping-off" class="form-text d-none">';
         echo _(
             'Host lookup is off (FOG_HOST_LOOKUP), so online state is unknown.'
         );
         echo '</p>';
-        echo '<p id="group-overview-ping">';
-        echo _('Online') . ': <span id="group-overview-online"></span> ';
-        echo _('Offline') . ': <span id="group-overview-offline"></span> ';
-        echo _('Not checked') . ': <span id="group-overview-unknown"></span>';
-        echo '</p>';
-        // Active tasks.
-        echo '<h5>' . _('Active Tasks') . '</h5>';
-        echo '<p>';
-        echo _('Queued') . ': <span id="group-overview-queued"></span> ';
-        echo _('Running') . ': <span id="group-overview-running"></span>';
-        echo '</p>';
-        // Images, one row each.
-        echo '<h5>' . _('Images') . ' ';
-        echo '<span id="group-overview-mixed" class="badge text-bg-warning d-none">';
-        echo _('Mixed images');
-        echo '</span></h5>';
-        echo '<ul id="group-overview-images" class="list-group"></ul>';
-        echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
+        // 2. Details.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Group Details') . '</h4>';
         echo '</div>';
+        echo '<div class="card-body">';
+        echo '<div class="row">';
+        echo '<div class="col-md-6">';
+        echo '<dl class="row mb-0">';
+        echo '<dt class="col-sm-4">' . _('Image') . '</dt>';
+        echo '<dd class="col-sm-8" id="group-overview-image"></dd>';
+        echo '<dt class="col-sm-4">' . _('Expected Hosts') . '</dt>';
+        echo '<dd class="col-sm-8">';
+        echo '<span id="group-overview-expected"></span> ';
+        echo '<span id="group-overview-gap" class="badge"></span>';
+        echo '</dd>';
+        echo '</dl>';
+        echo '</div>';
+        echo '<div class="col-md-6">';
+        echo '<dl class="row mb-0">';
+        echo '<dt class="col-sm-4">' . _('Registration Profiles') . '</dt>';
+        echo '<dd class="col-sm-8" id="group-overview-profiles"></dd>';
+        echo '</dl>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+        // 3. Action bar. A flex row, so floats do nothing: Shutdown (the
+        // destructive one) comes first and sits on the left, and the quick
+        // tasks are pushed to the right edge with ms-auto.
+        $quick = '';
+        if ($hostCount > 0) {
+            // Deploy and Multi-Cast are not repeated: the info card above
+            // the tabs already shows them. Same confirmation as the card.
+            $quick = self::renderQuickTaskActions(
+                'group',
+                $groupID,
+                [TaskType::WAKE_UP, TaskType::INVENTORY],
+                '',
+                $this->_quickTaskLive($hostCount)
+            );
+        }
+        // Restart and Shutdown post to the group Power Management tab's own
+        // POST (immediate, pmaddod=1), which the router checks as group.edit
+        // (Authorization::resolvePagePermission(), enforced in
+        // FOGPageManager). Shown only to a user who holds it.
+        $power = '';
+        $powerModal = '';
+        if (Authorization::can('group.edit')) {
+            $powerProps = 'type="button" data-url="'
+                . \Initiator::e(
+                    self::makeTabUpdateURL('group-powermanagement', $groupID)
+                )
+                . '" data-action="';
+            $power = self::makeButton(
+                'group-overview-shutdown',
+                '<i class="fas fa-power-off"></i> ' . _('Shutdown all'),
+                'btn btn-danger float-start group-overview-power',
+                $powerProps . 'shutdown"'
+            );
+            $power .= self::makeButton(
+                'group-overview-restart',
+                '<i class="fas fa-sync"></i> ' . _('Restart all'),
+                'btn btn-warning group-overview-power',
+                $powerProps . 'reboot"'
+            );
+            // The one confirmation for both. The script fills the text.
+            $powerModal = self::makeModal(
+                'group-overview-power-modal',
+                '<h4 class="card-title">'
+                . \Initiator::e(_('Confirm power action'))
+                . '</h4>',
+                '<p id="group-overview-power-text" class="mb-0"></p>',
+                self::makeButton(
+                    'group-overview-power-cancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'type="button" data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'group-overview-power-go',
+                    _('Confirm'),
+                    'btn btn-outline-secondary float-end',
+                    'type="button"'
+                ),
+                '',
+                'warning'
+            );
+        }
+        if ('' !== $quick || '' !== $power) {
+            echo '<div class="card"><div class="card-body py-2">';
+            echo '<div class="d-flex flex-wrap align-items-center gap-2">';
+            echo $power;
+            if ('' !== $quick) {
+                echo '<div class="ms-auto">' . $quick . '</div>';
+            }
+            echo '</div>';
+            echo '</div></div>';
+        }
+        // 4. Hosts table. Client-side: the rows ride in the same JSON as
+        // the numbers, so the table and the tiles cannot disagree.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Hosts') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<table id="group-overview-hosts" '
+            . 'class="display table table-bordered table-striped" '
+            . 'style="width:100%">';
+        echo '<thead><tr>';
+        foreach (
+            [
+                _('Host'),
+                _('Primary MAC'),
+                _('IP'),
+                _('Online'),
+                _('Image'),
+                _('Current Task'),
+                _('Last Deploy')
+            ] as $heading
+        ) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '</div>';
+        echo '</div>';
+        // 5. Recent tasks: every task type, not only deploys, so a Wake Up
+        // or an Inventory run on the group shows here too.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Recent Tasks') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<table id="group-overview-recent" '
+            . 'class="table table-sm table-striped mb-0">';
+        echo '<thead><tr>';
+        foreach (
+            [
+                _('Time'),
+                _('Host'),
+                _('Task'),
+                _('Image'),
+                _('State')
+            ] as $heading
+        ) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '</div>';
+        echo '</div>';
+        // 6.
+        echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
+        // Outside the cards. The quick-task confirm modal: the info card
+        // prints it when one of its buttons survived the role check; if it
+        // printed none, this tab prints the one the buttons above need.
+        echo self::takeTabQuickTaskModal();
+        echo $powerModal;
         echo '</div>';
     }
     /**
@@ -1120,16 +1295,18 @@ class GroupManagement extends FOGPage
             $hostID = (int)$host['id'];
             $imageID = (int)$host['imageID'];
             $imageCounts[$imageID] = ($imageCounts[$imageID] ?? 0) + 1;
-            if ($pingActive) {
-                $code = $host['pingstatus'];
-                if ($code === null || $code === '') {
-                    // The ping service has not tested this host yet.
-                    ++$unknown;
-                } elseif (Ping::isAlive($code)) {
-                    ++$online;
-                } else {
-                    ++$offline;
-                }
+            // One rule for the tiles and the table rows. 'off' counts for
+            // nothing, as before.
+            $pingState = self::overviewPingState(
+                $host['pingstatus'],
+                $pingActive
+            );
+            if ('unknown' === $pingState) {
+                ++$unknown;
+            } elseif ('online' === $pingState) {
+                ++$online;
+            } elseif ('offline' === $pingState) {
+                ++$offline;
             }
             if (!isset($activeTasks[$hostID])) {
                 continue;
@@ -1143,14 +1320,11 @@ class GroupManagement extends FOGPage
         }
         $images = [];
         foreach ($imageCounts as $imageID => $count) {
-            if ($imageID < 1) {
-                $name = _('No image');
-            } elseif (isset($imageNames[$imageID])) {
-                $name = (string)$imageNames[$imageID];
-            } else {
-                $name = '#' . $imageID;
-            }
-            $images[] = ['id' => $imageID, 'name' => $name, 'count' => $count];
+            $images[] = [
+                'id' => $imageID,
+                'name' => self::overviewImageName($imageID, $imageNames),
+                'count' => $count
+            ];
         }
         // Biggest first, then by name so the order does not jump on refresh.
         usort(
@@ -1179,10 +1353,226 @@ class GroupManagement extends FOGPage
         ];
     }
     /**
-     * Sends the overview numbers as JSON.
+     * The online state of one host, as a key the page turns into a label.
+     *
+     * 'off' when host lookup is off, 'unknown' when the ping service has not
+     * tested the host yet (NULL or empty), else 'online' or 'offline'. A
+     * refused connection counts as online (Ping::isAlive()).
+     *
+     * @param mixed $code       The raw hostPingCode.
+     * @param bool  $pingActive Whether host lookup (ping) is on.
+     *
+     * @return string One of off, unknown, online, offline.
+     */
+    public static function overviewPingState($code, bool $pingActive)
+    {
+        if (!$pingActive) {
+            return 'off';
+        }
+        if ($code === null || $code === '') {
+            return 'unknown';
+        }
+        return Ping::isAlive($code) ? 'online' : 'offline';
+    }
+    /**
+     * The name to show for a host's image id.
+     *
+     * @param int   $imageID    The image id. 0 means none.
+     * @param array $imageNames Map of image id => image name.
+     *
+     * @return string
+     */
+    public static function overviewImageName(int $imageID, array $imageNames)
+    {
+        if ($imageID < 1) {
+            return _('No image');
+        }
+        return isset($imageNames[$imageID])
+            ? (string)$imageNames[$imageID]
+            : '#' . $imageID;
+    }
+    /**
+     * The current task of one host, for the hosts table.
+     *
+     * Progress is set only for a running imaging task (deploy or capture):
+     * only those report a percent. It follows the Active Tasks list: the
+     * percent text wins, the numeric pct is the fallback.
+     *
+     * @param array|null $task            ['typeID', 'stateID', 'percent',
+     *                                    'pct'], or null for no task.
+     * @param array      $typeNames       Map of task type id => name.
+     * @param array      $queuedStates    The state ids that mean queued.
+     * @param int        $progressState   The state id that means running.
+     * @param array      $imagingTypeIDs  The task type ids that image.
+     *
+     * @return array|null ['type', 'state' (queued|running), 'progress']
+     */
+    public static function overviewHostTask(
+        $task,
+        array $typeNames,
+        array $queuedStates,
+        int $progressState,
+        array $imagingTypeIDs
+    ) {
+        if (!is_array($task)) {
+            return null;
+        }
+        $stateID = (int)($task['stateID'] ?? 0);
+        $typeID = (int)($task['typeID'] ?? 0);
+        if ($stateID === $progressState) {
+            $state = 'running';
+        } elseif (in_array($stateID, array_map('intval', $queuedStates), true)) {
+            $state = 'queued';
+        } else {
+            return null;
+        }
+        $progress = null;
+        if ('running' === $state
+            && in_array($typeID, array_map('intval', $imagingTypeIDs), true)
+        ) {
+            $text = (string)($task['percent'] ?? '');
+            $value = '' !== trim($text)
+                ? (int)$text
+                : (int)($task['pct'] ?? 0);
+            $progress = max(0, min(100, $value));
+        }
+        return [
+            'type' => $typeNames[$typeID] ?? '#' . $typeID,
+            'state' => $state,
+            'progress' => $progress
+        ];
+    }
+    /**
+     * Picks each host's primary MAC from its MAC rows.
+     *
+     * The row flagged primary wins; a host with none flagged gets its first
+     * row, so the column is not blank for a host an admin never flagged.
+     *
+     * @param array $rows List of ['hostID', 'mac', 'primary'].
+     *
+     * @return array Map of host id => MAC.
+     */
+    public static function overviewPrimaryMacs(array $rows)
+    {
+        $macs = [];
+        $isPrimary = [];
+        foreach ($rows as $row) {
+            $hostID = (int)$row['hostID'];
+            $primary = !empty($row['primary']);
+            if (!isset($macs[$hostID]) || ($primary && empty($isPrimary[$hostID]))) {
+                $macs[$hostID] = (string)$row['mac'];
+                $isPrimary[$hostID] = $primary;
+            }
+        }
+        return $macs;
+    }
+    /**
+     * Shapes the member hosts into the rows of the hosts table.
+     *
+     * Pure, so a test can call it. The caller gathers every input.
+     *
+     * @param array $hosts          List of ['id', 'name', 'imageID', 'ip',
+     *                              'pingstatus', 'deployed'].
+     * @param array $macs           Map of host id => primary MAC.
+     * @param array $tasks          Map of host id => task row (see
+     *                              overviewHostTask()).
+     * @param array $typeNames      Map of task type id => name.
+     * @param array $imageNames     Map of image id => image name.
+     * @param array $queuedStates   The state ids that mean queued.
+     * @param int   $progressState  The state id that means running.
+     * @param array $imagingTypeIDs The task type ids that image.
+     * @param bool  $pingActive     Whether host lookup (ping) is on.
+     *
+     * @return array
+     */
+    public static function overviewHostRows(
+        array $hosts,
+        array $macs,
+        array $tasks,
+        array $typeNames,
+        array $imageNames,
+        array $queuedStates,
+        int $progressState,
+        array $imagingTypeIDs,
+        bool $pingActive
+    ) {
+        $rows = [];
+        foreach ($hosts as $host) {
+            $hostID = (int)$host['id'];
+            $rows[] = [
+                'id' => $hostID,
+                'name' => (string)($host['name'] ?? ''),
+                'mac' => (string)($macs[$hostID] ?? ''),
+                'ip' => (string)($host['ip'] ?? ''),
+                'ping' => self::overviewPingState(
+                    $host['pingstatus'],
+                    $pingActive
+                ),
+                'image' => self::overviewImageName(
+                    (int)$host['imageID'],
+                    $imageNames
+                ),
+                'task' => self::overviewHostTask(
+                    $tasks[$hostID] ?? null,
+                    $typeNames,
+                    $queuedStates,
+                    $progressState,
+                    $imagingTypeIDs
+                ),
+                'deployed' => (string)($host['deployed'] ?? '')
+            ];
+        }
+        return $rows;
+    }
+    /**
+     * Shapes finished-task log rows for the Recent Tasks card.
+     *
+     * A row whose state is not one of the three final ones is dropped, so
+     * the card never shows a task that is still moving.
+     *
+     * @param array $rows      List of ['time', 'host', 'type', 'image',
+     *                         'stateID'], newest first.
+     * @param int   $complete  The Complete state id.
+     * @param int   $failed    The Failed state id.
+     * @param int   $canceled  The Canceled state id.
+     *
+     * @return array List of ['time', 'host', 'type', 'image', 'state']
+     *               where state is complete, failed or canceled.
+     */
+    public static function overviewRecentRows(
+        array $rows,
+        int $complete,
+        int $failed,
+        int $canceled
+    ) {
+        $keys = [
+            $complete => 'complete',
+            $failed => 'failed',
+            $canceled => 'canceled'
+        ];
+        $out = [];
+        foreach ($rows as $row) {
+            $stateID = (int)$row['stateID'];
+            if (!isset($keys[$stateID])) {
+                continue;
+            }
+            $out[] = [
+                'time' => (string)$row['time'],
+                'host' => (string)$row['host'],
+                'type' => (string)$row['type'],
+                'image' => (string)$row['image'],
+                'state' => $keys[$stateID]
+            ];
+        }
+        return $out;
+    }
+    /**
+     * Sends the overview numbers, the host rows and the recent tasks as
+     * JSON.
      *
      * The get prefix maps to the view permission in Authorization. The
-     * queries are bounded: one for hosts, one for images, one for tasks.
+     * queries are bounded, none per host: hosts, primary MACs, images, active
+     * tasks, task type names, registration profiles and the task log.
      *
      * @return void
      */
@@ -1191,6 +1581,10 @@ class GroupManagement extends FOGPage
         $ids = array_values(array_filter((array)$this->obj->get('hosts')));
         $hosts = [];
         $activeTasks = [];
+        $taskRows = [];
+        $typeNames = [];
+        $macs = [];
+        $recent = [];
         $imageNames = [];
         // Read once. They fire hooks, and the summary takes them as input.
         $queuedStates = array_map('intval', TaskState::getQueuedStates());
@@ -1207,13 +1601,20 @@ class GroupManagement extends FOGPage
                 Route::getIds(
                     'host',
                     ['id' => $ids],
-                    ['id', 'imageID', 'pingstatus']
+                    ['id', 'name', 'imageID', 'pingstatus', 'ip', 'deployed']
                 ) as $host
             ) {
+                $deployed = (string)$host['deployed'];
                 $hosts[] = [
                     'id' => (int)$host['id'],
+                    'name' => (string)$host['name'],
                     'imageID' => (int)$host['imageID'],
-                    'pingstatus' => $host['pingstatus']
+                    'pingstatus' => $host['pingstatus'],
+                    'ip' => (string)$host['ip'],
+                    // Empty for a host never deployed (NULL or a zero date).
+                    'deployed' => (
+                        '' === $deployed || 0 === strpos($deployed, '0000')
+                    ) ? '' : self::formatTime($deployed, 'Y-m-d H:i')
                 ];
                 $imageIDs[(int)$host['imageID']] = true;
             }
@@ -1245,9 +1646,117 @@ class GroupManagement extends FOGPage
                     || (int)$task->stateID === $progressState
                 ) {
                     $activeTasks[$hostID] = (int)$task->stateID;
+                    // The same winning row also feeds the hosts table.
+                    $taskRows[$hostID] = [
+                        'typeID' => (int)$task->typeID,
+                        'stateID' => (int)$task->stateID,
+                        'percent' => (string)$task->percent,
+                        'pct' => (int)$task->pct
+                    ];
                 }
             }
+            // Task type names, one query for every type in use.
+            $typeIDs = array_values(
+                array_unique(array_column($taskRows, 'typeID'))
+            );
+            if (count($typeIDs) > 0) {
+                foreach (
+                    Route::getIds(
+                        'tasktype',
+                        ['id' => $typeIDs],
+                        ['id', 'name']
+                    ) as $row
+                ) {
+                    $typeNames[(int)$row['id']] = (string)$row['name'];
+                }
+            }
+            // Every MAC of the members in one query. The primary one is
+            // picked in PHP (overviewPrimaryMacs()).
+            $macRows = [];
+            foreach (
+                Route::getIds(
+                    'macaddressassociation',
+                    ['hostID' => $ids],
+                    ['hostID', 'mac', 'primary']
+                ) as $row
+            ) {
+                $macRows[] = $row;
+            }
+            $macs = self::overviewPrimaryMacs($macRows);
+            // The last five finished tasks of the members, one bounded
+            // query. Route::getList() has no limit, so this is raw SQL as
+            // DashboardPage does. Every value is a bound parameter: the
+            // host and state ids as named placeholders, one per id.
+            $finalStates = array_map(
+                'intval',
+                [
+                    TaskState::getCompleteState(),
+                    TaskState::getFailedState(),
+                    TaskState::getCancelledState()
+                ]
+            );
+            $params = [':type' => TaskLog::TYPE_STATE];
+            $hostMarks = [];
+            foreach ($ids as $i => $hostID) {
+                $hostMarks[] = ':h' . $i;
+                $params[':h' . $i] = [(int)$hostID, \PDO::PARAM_INT];
+            }
+            $stateMarks = [];
+            foreach ($finalStates as $i => $stateID) {
+                $stateMarks[] = ':s' . $i;
+                $params[':s' . $i] = [$stateID, \PDO::PARAM_INT];
+            }
+            $logRows = (array)self::$DB->query(
+                'SELECT `createTime`, `logHostName`, `logTaskTypeName`, '
+                . '`logImageName`, `taskStateID` FROM `taskLog` '
+                . 'WHERE `logHostID` IN (' . implode(',', $hostMarks) . ') '
+                . 'AND `logType` = :type '
+                . 'AND `taskStateID` IN (' . implode(',', $stateMarks) . ') '
+                . 'ORDER BY `createTime` DESC, `id` DESC LIMIT 5',
+                [],
+                $params
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $logShaped = [];
+            foreach ($logRows as $row) {
+                $logShaped[] = [
+                    'time' => self::formatTime($row['createTime'], 'Y-m-d H:i'),
+                    'host' => $row['logHostName'],
+                    'type' => $row['logTaskTypeName'],
+                    'image' => $row['logImageName'],
+                    'stateID' => $row['taskStateID']
+                ];
+            }
+            $recent = self::overviewRecentRows(
+                $logShaped,
+                $finalStates[0],
+                $finalStates[1],
+                $finalStates[2]
+            );
         }
+        // Registration profiles that put a new host into this group. Not
+        // inside the member block: an empty group can have profiles.
+        $profiles = [];
+        $profileIDs = (array)Route::getIds(
+            'regprofilegroup',
+            ['groupID' => (int)$this->obj->get('id')],
+            'regprofileID'
+        );
+        if (count($profileIDs) > 0) {
+            foreach (
+                Route::getIds(
+                    'regprofile',
+                    ['id' => $profileIDs],
+                    ['id', 'name', 'mask']
+                ) as $row
+            ) {
+                $profiles[] = [
+                    'id' => (int)$row['id'],
+                    'name' => (string)$row['name'],
+                    'mask' => (string)$row['mask']
+                ];
+            }
+        }
+        $pingActive = (bool)self::$fogpingactive;
         $data = self::overviewSummary(
             $hosts,
             $activeTasks,
@@ -1255,8 +1764,23 @@ class GroupManagement extends FOGPage
             $progressState,
             $imageNames,
             max(0, (int)$this->obj->get('expectedHosts')),
-            (bool)self::$fogpingactive
+            $pingActive
         );
+        // Deploy and capture types are the ones that report a percent.
+        $taskType = new TaskType();
+        $data['hosts'] = self::overviewHostRows(
+            $hosts,
+            $macs,
+            $taskRows,
+            $typeNames,
+            $imageNames,
+            $queuedStates,
+            $progressState,
+            array_merge($taskType->isDeploy(true), $taskType->isCapture(true)),
+            $pingActive
+        );
+        $data['profiles'] = $profiles;
+        $data['recent'] = $recent;
         header('Content-type: application/json');
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
     }
@@ -1976,6 +2500,26 @@ class GroupManagement extends FOGPage
         );
     }
     /**
+     * The live-count settings the group quick-task buttons need.
+     *
+     * One place, so the info card and the Overview tab confirm with the
+     * same sentence. The raw format goes to the client too, so the
+     * confirmation can show the count as it is after an add or remove.
+     *
+     * @param int $hostCount The member count on this render.
+     *
+     * @return array
+     */
+    private function _quickTaskLive($hostCount)
+    {
+        return [
+            'note' => 'group-host',
+            'count' => (int)$hostCount,
+            'format' => _('all %1$d hosts in group "%2$s"'),
+            'name' => $this->obj->get('name')
+        ];
+    }
+    /**
      * The group edit display method
      *
      * @return void
@@ -2011,21 +2555,13 @@ class GroupManagement extends FOGPage
         // group's size is the fact that decides whether you meant to press
         // this, and it is the one thing the button itself cannot show.
         if ($hostCount > 0) {
-            // The raw format goes to the client too, so the confirmation
-            // can show the count as it is after an add or remove.
-            $hostsFormat = _('all %1$d hosts in group "%2$s"');
             $this->noteActions = self::renderQuickTaskActions(
                 'group',
                 (int)$this->obj->get('id'),
                 [TaskType::DEPLOY, TaskType::MULTICAST],
-                // Built from $live below, so no finished sentence here.
+                // Built from the live array, so no finished sentence here.
                 '',
-                [
-                    'note' => 'group-host',
-                    'count' => $hostCount,
-                    'format' => $hostsFormat,
-                    'name' => $this->obj->get('name')
-                ]
+                $this->_quickTaskLive($hostCount)
             );
         }
         $tabData = [];

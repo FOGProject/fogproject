@@ -133,10 +133,6 @@ msgstr[1] ""
 msgid "%d decided, %d not: %s"
 msgstr ""
 
-#, fuzzy, php-format
-msgid "%d expected"
-msgstr "Remove selected printers"
-
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
@@ -2516,6 +2512,10 @@ msgid "Confirm delete"
 msgstr "Invalid task"
 
 #, fuzzy
+msgid "Confirm power action"
+msgstr "Unknown upload error occurred.  Return code: "
+
+#, fuzzy
 msgid "Confirm revoke"
 msgstr "Invalid task"
 
@@ -2972,6 +2972,10 @@ msgid "Currency"
 msgstr "Current Records"
 
 msgid "Current Records"
+msgstr "Current Records"
+
+#, fuzzy
+msgid "Current Task"
 msgstr "Current Records"
 
 msgid "Current directory observation does not match this host"
@@ -4645,6 +4649,10 @@ msgid "Group Description"
 msgstr "Group Description"
 
 #, fuzzy
+msgid "Group Details"
+msgstr "Group create failed"
+
+#, fuzzy
 msgid "Group Host Associations"
 msgstr "No node associated"
 
@@ -4687,10 +4695,6 @@ msgstr "User Name"
 
 #, fuzzy
 msgid "Group Order"
-msgstr "Group"
-
-#, fuzzy
-msgid "Group Overview"
 msgstr "Group"
 
 #, fuzzy
@@ -6348,6 +6352,10 @@ msgstr ""
 msgid "Last Client Check-In"
 msgstr ""
 
+#, fuzzy
+msgid "Last Deploy"
+msgstr "Last Deployed"
+
 msgid "Last Deployed"
 msgstr "Last Deployed"
 
@@ -7071,8 +7079,8 @@ msgstr "Missing a temporary folder"
 msgid "Missing one or more extensions."
 msgstr "Missing Extensions"
 
-#, fuzzy
-msgid "Mixed images"
+#, fuzzy, php-format
+msgid "Mixed images (%d)"
 msgstr "Assigned Image"
 
 msgid "Mode"
@@ -7510,6 +7518,10 @@ msgid "No files provided in the \"snapinfiles[]\" multipart field"
 msgstr ""
 
 #, fuzzy
+msgid "No finished tasks yet."
+msgstr "No fields passed"
+
+#, fuzzy
 msgid "No group exists with that ID"
 msgstr "An image already exists with this name!"
 
@@ -7545,6 +7557,10 @@ msgstr "Hosts in Task"
 #, fuzzy
 msgid "No hosts available to task"
 msgstr "Hosts in Task"
+
+#, fuzzy
+msgid "No hosts in this group."
+msgstr "There are no snapins associated with this host"
 
 #, fuzzy
 msgid "No hosts to task"
@@ -7901,6 +7917,10 @@ msgstr "Inventory"
 msgid "Not reported yet: %s."
 msgstr "Inventory"
 
+#, fuzzy
+msgid "Not set"
+msgstr "Inventory"
+
 msgid "Not set (other groups, else package default)"
 msgstr ""
 
@@ -8112,10 +8132,6 @@ msgstr "Printer update failed!"
 
 msgid "Online"
 msgstr ""
-
-#, fuzzy
-msgid "Online State"
-msgstr "Status"
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr ""
@@ -9139,6 +9155,10 @@ msgid "Recent"
 msgstr "Receive"
 
 #, fuzzy
+msgid "Recent Tasks"
+msgstr "Active Tasks"
+
+#, fuzzy
 msgid "Record not found"
 msgstr "Record not found, Error: %s"
 
@@ -9459,6 +9479,13 @@ msgstr ""
 
 msgid "Restart"
 msgstr ""
+
+msgid "Restart all"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Restart all %d hosts in this group?"
+msgstr "Delete all hosts within group"
 
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr ""
@@ -10221,12 +10248,20 @@ msgstr ""
 msgid "Shut Down"
 msgstr "Shutdown"
 
+#, fuzzy, php-format
+msgid "Shut down all %d hosts in this group?"
+msgstr "Delete all hosts within group"
+
 msgid "Shutdown"
 msgstr "Shutdown"
 
 #, fuzzy
 msgid "Shutdown after deploy"
 msgstr "has been destroyed"
+
+#, fuzzy
+msgid "Shutdown all"
+msgstr "Shutdown"
 
 #, fuzzy
 msgid "Shutdown when complete"
@@ -14960,6 +14995,10 @@ msgstr ""
 msgid "{node}"
 msgstr ""
 
+#, fuzzy, php-format
+#~ msgid "%d expected"
+#~ msgstr "Remove selected printers"
+
 #, fuzzy
 #~ msgid "A filter must be specified"
 #~ msgstr "No image specified"
@@ -15323,6 +15362,10 @@ msgstr ""
 #~ msgid "Group OU Updated!"
 #~ msgstr "Group added"
 
+#, fuzzy
+#~ msgid "Group Overview"
+#~ msgstr "Group"
+
 #~ msgid "Group Primary Disk"
 #~ msgstr "Group Primary Disk"
 
@@ -15595,6 +15638,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Not an entry in this host's software set."
 #~ msgstr "No Active Task found for Host"
+
+#, fuzzy
+#~ msgid "Online State"
+#~ msgstr "Status"
 
 #, fuzzy
 #~ msgid "Pause"

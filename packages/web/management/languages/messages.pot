@@ -110,10 +110,6 @@ msgid "%d decided, %d not: %s"
 msgstr ""
 
 #, php-format
-msgid "%d expected"
-msgstr ""
-
-#, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
 
@@ -2191,6 +2187,9 @@ msgstr ""
 msgid "Confirm delete"
 msgstr ""
 
+msgid "Confirm power action"
+msgstr ""
+
 msgid "Confirm revoke"
 msgstr ""
 
@@ -2576,6 +2575,9 @@ msgid "Currency"
 msgstr ""
 
 msgid "Current Records"
+msgstr ""
+
+msgid "Current Task"
 msgstr ""
 
 msgid "Current directory observation does not match this host"
@@ -4024,6 +4026,9 @@ msgstr ""
 msgid "Group Description"
 msgstr ""
 
+msgid "Group Details"
+msgstr ""
+
 msgid "Group Host Associations"
 msgstr ""
 
@@ -4058,9 +4063,6 @@ msgid "Group Name Attribute"
 msgstr ""
 
 msgid "Group Order"
-msgstr ""
-
-msgid "Group Overview"
 msgstr ""
 
 msgid "Group Power Management Task run time"
@@ -5458,6 +5460,9 @@ msgstr ""
 msgid "Last Client Check-In"
 msgstr ""
 
+msgid "Last Deploy"
+msgstr ""
+
 msgid "Last Deployed"
 msgstr ""
 
@@ -6071,7 +6076,8 @@ msgstr ""
 msgid "Missing one or more extensions."
 msgstr ""
 
-msgid "Mixed images"
+#, php-format
+msgid "Mixed images (%d)"
 msgstr ""
 
 msgid "Mode"
@@ -6452,6 +6458,9 @@ msgstr ""
 msgid "No files provided in the \"snapinfiles[]\" multipart field"
 msgstr ""
 
+msgid "No finished tasks yet."
+msgstr ""
+
 msgid "No group exists with that ID"
 msgstr ""
 
@@ -6481,6 +6490,9 @@ msgid "No hosts available to be tasked"
 msgstr ""
 
 msgid "No hosts available to task"
+msgstr ""
+
+msgid "No hosts in this group."
 msgstr ""
 
 msgid "No hosts to task"
@@ -6791,6 +6803,9 @@ msgstr ""
 msgid "Not reported yet: %s."
 msgstr ""
 
+msgid "Not set"
+msgstr ""
+
 msgid "Not set (other groups, else package default)"
 msgstr ""
 
@@ -6975,9 +6990,6 @@ msgid "One saved filter."
 msgstr ""
 
 msgid "Online"
-msgstr ""
-
-msgid "Online State"
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -7858,6 +7870,9 @@ msgstr ""
 msgid "Recent"
 msgstr ""
 
+msgid "Recent Tasks"
+msgstr ""
+
 msgid "Record not found"
 msgstr ""
 
@@ -8138,6 +8153,13 @@ msgid "Responses may carry computed fields that are not columns and are not sett
 msgstr ""
 
 msgid "Restart"
+msgstr ""
+
+msgid "Restart all"
+msgstr ""
+
+#, php-format
+msgid "Restart all %d hosts in this group?"
 msgstr ""
 
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
@@ -8796,10 +8818,17 @@ msgstr ""
 msgid "Shut Down"
 msgstr ""
 
+#, php-format
+msgid "Shut down all %d hosts in this group?"
+msgstr ""
+
 msgid "Shutdown"
 msgstr ""
 
 msgid "Shutdown after deploy"
+msgstr ""
+
+msgid "Shutdown all"
 msgstr ""
 
 msgid "Shutdown when complete"

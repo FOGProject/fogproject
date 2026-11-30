@@ -131,10 +131,6 @@ msgstr[1] ""
 msgid "%d decided, %d not: %s"
 msgstr ""
 
-#, fuzzy, php-format
-msgid "%d expected"
-msgstr "Impresora"
-
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
@@ -2537,6 +2533,10 @@ msgid "Confirm delete"
 msgstr "tarea no válido"
 
 #, fuzzy
+msgid "Confirm power action"
+msgstr "Se produjo un error de carga desconocida. Código de retorno: "
+
+#, fuzzy
 msgid "Confirm revoke"
 msgstr "tarea no válido"
 
@@ -2991,6 +2991,10 @@ msgid "Currency"
 msgstr "Registros actuales"
 
 msgid "Current Records"
+msgstr "Registros actuales"
+
+#, fuzzy
+msgid "Current Task"
 msgstr "Registros actuales"
 
 msgid "Current directory observation does not match this host"
@@ -4691,6 +4695,10 @@ msgid "Group Description"
 msgstr "Descripción del Grupo"
 
 #, fuzzy
+msgid "Group Details"
+msgstr "Grupo Error de creación"
+
+#, fuzzy
 msgid "Group Host Associations"
 msgstr "No nodo asociado"
 
@@ -4734,10 +4742,6 @@ msgstr "Nombre de usuario"
 
 #, fuzzy
 msgid "Group Order"
-msgstr "Grupo"
-
-#, fuzzy
-msgid "Group Overview"
 msgstr "Grupo"
 
 #, fuzzy
@@ -6440,6 +6444,10 @@ msgstr ""
 msgid "Last Client Check-In"
 msgstr ""
 
+#, fuzzy
+msgid "Last Deploy"
+msgstr "última Desplegado"
+
 msgid "Last Deployed"
 msgstr "última Desplegado"
 
@@ -7166,8 +7174,8 @@ msgstr "Falta una carpeta temporal"
 msgid "Missing one or more extensions."
 msgstr ""
 
-#, fuzzy
-msgid "Mixed images"
+#, fuzzy, php-format
+msgid "Mixed images (%d)"
 msgstr "imagen asignado"
 
 #, fuzzy
@@ -7613,6 +7621,10 @@ msgid "No files provided in the \"snapinfiles[]\" multipart field"
 msgstr ""
 
 #, fuzzy
+msgid "No finished tasks yet."
+msgstr "No hay campos pasaron"
+
+#, fuzzy
 msgid "No group exists with that ID"
 msgstr "Una imagen ya existe con este nombre!"
 
@@ -7648,6 +7660,10 @@ msgstr "Anfitriones en tareas"
 #, fuzzy
 msgid "No hosts available to task"
 msgstr "Anfitriones en tareas"
+
+#, fuzzy
+msgid "No hosts in this group."
+msgstr "No hay snapins asociados con este anfitrión"
 
 #, fuzzy
 msgid "No hosts to task"
@@ -8008,6 +8024,10 @@ msgstr "ID de inventario"
 msgid "Not reported yet: %s."
 msgstr "ID de inventario"
 
+#, fuzzy
+msgid "Not set"
+msgstr "ID de inventario"
+
 msgid "Not set (other groups, else package default)"
 msgstr ""
 
@@ -8217,10 +8237,6 @@ msgstr "actualización de la impresora ha fallado!"
 
 msgid "Online"
 msgstr ""
-
-#, fuzzy
-msgid "Online State"
-msgstr "Estado"
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr ""
@@ -9256,6 +9272,10 @@ msgid "Recent"
 msgstr "retirar"
 
 #, fuzzy
+msgid "Recent Tasks"
+msgstr "Activo"
+
+#, fuzzy
 msgid "Record not found"
 msgstr "Registro no encontrado, error: %s"
 
@@ -9579,6 +9599,13 @@ msgstr ""
 
 msgid "Restart"
 msgstr ""
+
+msgid "Restart all"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Restart all %d hosts in this group?"
+msgstr "Borrar todos los hosts dentro del grupo"
 
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr ""
@@ -10346,12 +10373,20 @@ msgstr ""
 msgid "Shut Down"
 msgstr "Apagar"
 
+#, fuzzy, php-format
+msgid "Shut down all %d hosts in this group?"
+msgstr "Borrar todos los hosts dentro del grupo"
+
 msgid "Shutdown"
 msgstr "Apagar"
 
 #, fuzzy
 msgid "Shutdown after deploy"
 msgstr "Deben estar cifrados"
+
+#, fuzzy
+msgid "Shutdown all"
+msgstr "Apagar"
 
 #, fuzzy
 msgid "Shutdown when complete"
@@ -15115,6 +15150,10 @@ msgstr ""
 msgid "{node}"
 msgstr ""
 
+#, fuzzy, php-format
+#~ msgid "%d expected"
+#~ msgstr "Impresora"
+
 #, fuzzy
 #~ msgid "A filter must be specified"
 #~ msgstr "No hay imagen especificada"
@@ -15482,6 +15521,10 @@ msgstr ""
 #~ msgid "Group OU Updated!"
 #~ msgstr "grupo añadió"
 
+#, fuzzy
+#~ msgid "Group Overview"
+#~ msgstr "Grupo"
+
 #~ msgid "Group Primary Disk"
 #~ msgstr "Disco de grupo primario"
 
@@ -15761,6 +15804,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Not an entry in this host's software set."
 #~ msgstr "No se encontró Clase FOGPage para este nodo"
+
+#, fuzzy
+#~ msgid "Online State"
+#~ msgstr "Estado"
 
 #, fuzzy
 #~ msgid "Pause"

@@ -129,10 +129,6 @@ msgstr[1] "%d jours restants"
 msgid "%d decided, %d not: %s"
 msgstr "%d décisions prises, %d non prises : %s"
 
-#, fuzzy, php-format
-msgid "%d expected"
-msgstr "Ajouter la sélection"
-
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d hôtes se voient attribuer une image qu'ils ne peuvent pas exécuter."
@@ -2242,6 +2238,10 @@ msgid "Confirm delete"
 msgstr "Confirmer la suppression"
 
 #, fuzzy
+msgid "Confirm power action"
+msgstr "Action d'alimentation inconnue"
+
+#, fuzzy
 msgid "Confirm revoke"
 msgstr "Confirmer la suppression"
 
@@ -2629,6 +2629,10 @@ msgid "Currency"
 msgstr "Devise"
 
 msgid "Current Records"
+msgstr "Enregistrements courants"
+
+#, fuzzy
+msgid "Current Task"
 msgstr "Enregistrements courants"
 
 msgid "Current directory observation does not match this host"
@@ -4087,6 +4091,10 @@ msgstr "Imprimante par défaut du groupe"
 msgid "Group Description"
 msgstr "Description du groupe"
 
+#, fuzzy
+msgid "Group Details"
+msgstr "Échec de la création du groupe"
+
 msgid "Group Host Associations"
 msgstr "Associations d'hôtes de groupe"
 
@@ -4121,10 +4129,6 @@ msgid "Group Name Attribute"
 msgstr "Attribut Nom du groupe"
 
 msgid "Group Order"
-msgstr "Ordre des groupes"
-
-#, fuzzy
-msgid "Group Overview"
 msgstr "Ordre des groupes"
 
 msgid "Group Power Management Task run time"
@@ -5529,6 +5533,10 @@ msgstr "Dernier contact"
 msgid "Last Client Check-In"
 msgstr "Dernier contact du client"
 
+#, fuzzy
+msgid "Last Deploy"
+msgstr "Dernier déploiement"
+
 msgid "Last Deployed"
 msgstr "Dernier déploiement"
 
@@ -6148,8 +6156,8 @@ msgstr "Dossier temporaire manquant"
 msgid "Missing one or more extensions."
 msgstr "Il manque une ou plusieurs extensions."
 
-#, fuzzy
-msgid "Mixed images"
+#, fuzzy, php-format
+msgid "Mixed images (%d)"
 msgstr "Image attribuée"
 
 msgid "Mode"
@@ -6537,6 +6545,10 @@ msgstr "Aucun fichier ne correspond au modèle d'image multicast."
 msgid "No files provided in the \"snapinfiles[]\" multipart field"
 msgstr "Aucun fichier n'a été fourni dans le champ multipart « snapinfiles[] »."
 
+#, fuzzy
+msgid "No finished tasks yet."
+msgstr "Aucun champ transmis"
+
 msgid "No group exists with that ID"
 msgstr "Aucun groupe n'existe avec cet identifiant."
 
@@ -6567,6 +6579,10 @@ msgstr "Aucun hôte disponible pour être affecté à une tâche."
 
 msgid "No hosts available to task"
 msgstr "Aucun hôte disponible pour la tâche"
+
+#, fuzzy
+msgid "No hosts in this group."
+msgstr "Aucun hôte associé à ce groupe pour le moment"
 
 msgid "No hosts to task"
 msgstr "Aucun hôte disponible pour exécuter la tâche"
@@ -6884,6 +6900,10 @@ msgstr "Non signalé"
 msgid "Not reported yet: %s."
 msgstr "Non signalé"
 
+#, fuzzy
+msgid "Not set"
+msgstr "Pas encore vu"
+
 msgid "Not set (other groups, else package default)"
 msgstr ""
 
@@ -7071,10 +7091,6 @@ msgid "One saved filter."
 msgstr "Un filtre enregistré."
 
 msgid "Online"
-msgstr "En ligne"
-
-#, fuzzy
-msgid "Online State"
 msgstr "En ligne"
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -7964,6 +7980,10 @@ msgstr "Recevoir"
 msgid "Recent"
 msgstr "Récent"
 
+#, fuzzy
+msgid "Recent Tasks"
+msgstr "Tâches actives"
+
 msgid "Record not found"
 msgstr "Enregistrement introuvable"
 
@@ -8260,6 +8280,14 @@ msgstr "Les réponses peuvent contenir des champs calculés qui ne sont pas des 
 
 msgid "Restart"
 msgstr "Redémarrer"
+
+#, fuzzy
+msgid "Restart all"
+msgstr "Redémarrer"
+
+#, fuzzy, php-format
+msgid "Restart all %d hosts in this group?"
+msgstr "à tous les nœuds du groupe"
 
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr "Redémarre les machines sélectionnées. Comme pour l'arrêt complet, le client FOG effectue cette opération lors de sa prochaine connexion."
@@ -8926,11 +8954,19 @@ msgstr "Afficher avec"
 msgid "Shut Down"
 msgstr "Éteindre"
 
+#, fuzzy, php-format
+msgid "Shut down all %d hosts in this group?"
+msgstr "à tous les nœuds du groupe"
+
 msgid "Shutdown"
 msgstr "Éteindre"
 
 msgid "Shutdown after deploy"
 msgstr "Arrêt après déploiement"
+
+#, fuzzy
+msgid "Shutdown all"
+msgstr "Éteindre"
 
 msgid "Shutdown when complete"
 msgstr "Éteindre à la fin"
@@ -13152,6 +13188,10 @@ msgid "{node}"
 msgstr "{node}"
 
 #, fuzzy, php-format
+#~ msgid "%d expected"
+#~ msgstr "Ajouter la sélection"
+
+#, fuzzy, php-format
 #~ msgid "%s hosts"
 #~ msgstr "hôte"
 
@@ -13517,6 +13557,10 @@ msgstr "{node}"
 #~ msgid "Group OU Updated!"
 #~ msgstr "Groupe ajouté"
 
+#, fuzzy
+#~ msgid "Group Overview"
+#~ msgstr "Ordre des groupes"
+
 #~ msgid "Group Primary Disk"
 #~ msgstr "Primary Disk Group"
 
@@ -13791,6 +13835,10 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Not an entry in this host's software set."
 #~ msgstr "Aucune tâche active trouvée pour Host"
+
+#, fuzzy
+#~ msgid "Online State"
+#~ msgstr "En ligne"
 
 #, fuzzy
 #~ msgid "Pause"

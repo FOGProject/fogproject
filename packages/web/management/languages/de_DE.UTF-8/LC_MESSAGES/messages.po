@@ -128,10 +128,6 @@ msgstr[1] ""
 msgid "%d decided, %d not: %s"
 msgstr ""
 
-#, fuzzy, php-format
-msgid "%d expected"
-msgstr "ausgewählte Images hinzufügen"
-
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
@@ -2515,6 +2511,10 @@ msgid "Confirm delete"
 msgstr "Bestätige Task"
 
 #, fuzzy
+msgid "Confirm power action"
+msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
+
+#, fuzzy
 msgid "Confirm revoke"
 msgstr "Bestätige Task"
 
@@ -2970,6 +2970,10 @@ msgid "Currency"
 msgstr "Aktuelle Datensätze"
 
 msgid "Current Records"
+msgstr "Aktuelle Datensätze"
+
+#, fuzzy
+msgid "Current Task"
 msgstr "Aktuelle Datensätze"
 
 msgid "Current directory observation does not match this host"
@@ -4644,6 +4648,10 @@ msgid "Group Description"
 msgstr "Gruppenbeschreibung"
 
 #, fuzzy
+msgid "Group Details"
+msgstr "Gruppe erstellen fehlgeschlagen"
+
+#, fuzzy
 msgid "Group Host Associations"
 msgstr "zugeordneter Host"
 
@@ -4685,10 +4693,6 @@ msgstr "Gruppemmitglieder Attribut"
 
 #, fuzzy
 msgid "Group Order"
-msgstr "Gruppe"
-
-#, fuzzy
-msgid "Group Overview"
 msgstr "Gruppe"
 
 #, fuzzy
@@ -6349,6 +6353,10 @@ msgstr ""
 msgid "Last Client Check-In"
 msgstr ""
 
+#, fuzzy
+msgid "Last Deploy"
+msgstr "Zuletzt verteilt"
+
 msgid "Last Deployed"
 msgstr "Zuletzt verteilt"
 
@@ -7060,8 +7068,8 @@ msgstr "Ein temporärer Ordner fehlt"
 msgid "Missing one or more extensions."
 msgstr "Eine odere mehrere Erweiterungen fehlen"
 
-#, fuzzy
-msgid "Mixed images"
+#, fuzzy, php-format
+msgid "Mixed images (%d)"
 msgstr "Zugeordnetes Image"
 
 msgid "Mode"
@@ -7499,6 +7507,10 @@ msgid "No files provided in the \"snapinfiles[]\" multipart field"
 msgstr ""
 
 #, fuzzy
+msgid "No finished tasks yet."
+msgstr "Keine Felder übergeben"
+
+#, fuzzy
 msgid "No group exists with that ID"
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 
@@ -7534,6 +7546,10 @@ msgstr "Keine Hosts für Aufgaben (Task) verfügbar"
 #, fuzzy
 msgid "No hosts available to task"
 msgstr "Keine Hosts für Aufgaben (Task) verfügbar"
+
+#, fuzzy
+msgid "No hosts in this group."
+msgstr "Keine Snapins mit dieser Gruppe als Master verbunden"
 
 #, fuzzy
 msgid "No hosts to task"
@@ -7891,6 +7907,10 @@ msgstr "(empfohlen)"
 msgid "Not reported yet: %s."
 msgstr "(empfohlen)"
 
+#, fuzzy
+msgid "Not set"
+msgstr "(empfohlen)"
+
 msgid "Not set (other groups, else package default)"
 msgstr ""
 
@@ -8103,10 +8123,6 @@ msgstr "Drucker-Update fehlgeschlagen!"
 
 msgid "Online"
 msgstr ""
-
-#, fuzzy
-msgid "Online State"
-msgstr "Status"
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr ""
@@ -9131,6 +9147,10 @@ msgid "Recent"
 msgstr "Erhalten"
 
 #, fuzzy
+msgid "Recent Tasks"
+msgstr "Aktive Tasks"
+
+#, fuzzy
 msgid "Record not found"
 msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
 
@@ -9451,6 +9471,13 @@ msgstr ""
 
 msgid "Restart"
 msgstr ""
+
+msgid "Restart all"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Restart all %d hosts in this group?"
+msgstr "auf alle Knoten in der Gruppe."
 
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr ""
@@ -10213,12 +10240,20 @@ msgstr ""
 msgid "Shut Down"
 msgstr "Herunterfahren"
 
+#, fuzzy, php-format
+msgid "Shut down all %d hosts in this group?"
+msgstr "auf alle Knoten in der Gruppe."
+
 msgid "Shutdown"
 msgstr "Herunterfahren"
 
 #, fuzzy
 msgid "Shutdown after deploy"
 msgstr "wurde abgeschlossen"
+
+#, fuzzy
+msgid "Shutdown all"
+msgstr "Herunterfahren"
 
 #, fuzzy
 msgid "Shutdown when complete"
@@ -14960,6 +14995,10 @@ msgstr ""
 msgid "{node}"
 msgstr ""
 
+#, fuzzy, php-format
+#~ msgid "%d expected"
+#~ msgstr "ausgewählte Images hinzufügen"
+
 #, fuzzy
 #~ msgid "A filter must be specified"
 #~ msgstr "muss angegeben werden"
@@ -15332,6 +15371,10 @@ msgstr ""
 #~ msgid "Group OU Updated!"
 #~ msgstr "Gruppe aktualisiert"
 
+#, fuzzy
+#~ msgid "Group Overview"
+#~ msgstr "Gruppe"
+
 #~ msgid "Group Primary Disk"
 #~ msgstr "Primäre Festplatte der Gruppe"
 
@@ -15618,6 +15661,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Not an entry in this host's software set."
 #~ msgstr "Keinen aktiven Task gefunden für Host"
+
+#, fuzzy
+#~ msgid "Online State"
+#~ msgstr "Status"
 
 #, fuzzy
 #~ msgid "Pause"
