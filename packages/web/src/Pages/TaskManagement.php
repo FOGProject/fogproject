@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Items\BootPin;
+use FOG\Items\MulticastSession;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
@@ -241,9 +242,6 @@ class TaskManagement extends FOGPage
             '',
             'success'
         );
-        // Read-only, so it is not gated on task.task: anyone who can view
-        // this page can see a session's clients.
-        echo $this->_sessionClientsModal();
         if (Authorization::can('task.task')) {
             echo $this->_bootPinModal();
         }
@@ -448,43 +446,283 @@ class TaskManagement extends FOGPage
         );
     }
     /**
-     * The modal that lists the clients of one multicast session.
+     * One multicast session on its own page (#2253).
      *
-     * Emitted beside task-modal in _tabbed(), outside the tab pane, for the
-     * same stacking-context reason as _bootPinModal(). fog.task.list.js fills
-     * the summary line and the table rows and refreshes them while it is open.
+     * Reached from the "Hosts in tasking" count on Active Multicast Tasks.
+     * The session id arrives as "sessionid", not "id": on node=task the
+     * constructor reads id as a Task id and 404s before this sub runs.
+     * fog.task.multicastSession.js (loaded by the sub's name) refreshes the
+     * tiles, the session card and the host table from
+     * getMulticastSessionClients; this method draws the first paint from the
+     * same payload so the page is not blank while that first request runs.
+     *
+     * @return void
+     */
+    public function multicastSession()
+    {
+        $id = (int)filter_var(
+            self::requestParam('sessionid', 0),
+            FILTER_VALIDATE_INT
+        );
+        $sessions = $id > 0
+            ? (array)Route::getList('multicastsession', ['id' => $id])
+            : [];
+        $session = reset($sessions);
+        if (!$session) {
+            // The page's normal not-found handling, as an edit page for a
+            // missing object does: back to the node's list.
+            self::objectNotFound($this->node, $id);
+            return;
+        }
+        $data = self::_sessionPayload($id, $session);
+        $info = $data['session'];
+        $counts = $data['counts'];
+        $progress = $data['progress'];
+        $this->title = (string)$info['name'];
+        $listUrl = '../management/index.php?node=task&sub=activemulticast';
+        $canTask = Authorization::can('task.task');
+
+        // The root element: the JS does nothing when it is absent, which is
+        // how its refresh stops after an AJAX navigation away.
+        $i18n = self::_sessionI18n();
+        echo '<div id="multicast-session-root" data-session-id="'
+            . (int)$id . '" data-i18n="'
+            . \Initiator::e(json_encode($i18n)) . '">';
+        echo '<p><a href="' . \Initiator::e($listUrl) . '"><i class="fas '
+            . 'fa-arrow-left"></i> ' . \Initiator::e(self::$foglang['ActiveMCTasks'])
+            . '</a></p>';
+        echo '<div class="card">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">';
+        echo '<span id="multicast-session-name">'
+            . \Initiator::e($info['name']) . '</span> ';
+        echo '<span id="multicast-session-state" class="badge '
+            . \Initiator::e($info['stateclass']) . '">' . \Initiator::e($info['state'])
+            . '</span>';
+        echo '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        // renderStatTiles() cannot name a tile, so the row is wrapped in a
+        // container with a stable id and the JS finds the Nth tile's h3 by
+        // order. Keep this order in step with updateTiles() in the JS:
+        // Expected, Waiting, Active, Complete, Failed.
+        echo '<div id="multicast-session-tiles">';
+        echo self::renderStatTiles(
+            [
+                [
+                    'value' => $info['expected'],
+                    'label' => _('Expected')
+                ],
+                [
+                    'value' => $counts['queued'] + $counts['checkedin'],
+                    'label' => _('Waiting')
+                ],
+                [
+                    'value' => $counts['running'],
+                    'label' => _('Active')
+                ],
+                [
+                    'value' => $counts['complete'],
+                    'label' => _('Complete')
+                ],
+                [
+                    'value' => $counts['failed'],
+                    'label' => _('Failed'),
+                    'warn' => true
+                ]
+            ],
+            2
+        );
+        echo '</div>';
+        // The session card: facts on the left, the stream's progress on the
+        // right.
+        echo '<div class="row">';
+        echo '<div class="col-md-6"><dl class="row mb-0">';
+        $rows = [
+            [
+                _('Image'),
+                '<a id="multicast-session-image" href="'
+                . '../management/index.php?node=image&amp;sub=edit&amp;id='
+                . (int)$info['imageid'] . '">' . \Initiator::e($info['imagename'])
+                . '</a>'
+            ],
+            [
+                _('Started'),
+                '<span id="multicast-session-start">'
+                . \Initiator::e($info['starttime']) . '</span>'
+            ],
+            [
+                _('Max wait'),
+                '<span id="multicast-session-maxwait">'
+                . \Initiator::e(self::_maxWaitText((int)$info['maxwait'])) . '</span>'
+            ]
+        ];
+        foreach ($rows as $row) {
+            echo '<dt class="col-sm-5">' . \Initiator::e($row[0]) . '</dt>'
+                . '<dd class="col-sm-7">' . $row[1] . '</dd>';
+        }
+        echo '</dl></div>';
+        echo '<div class="col-md-6"><dl class="row mb-0">';
+        $rows = [
+            [
+                _('Port'),
+                '<span id="multicast-session-port">'
+                . (int)$info['port'] . '</span>'
+            ],
+            [
+                _('Interface'),
+                '<span id="multicast-session-interface">'
+                . \Initiator::e($info['interface']) . '</span>'
+            ],
+            [
+                _('Shutdown after deploy'),
+                '<span id="multicast-session-shutdown">'
+                . \Initiator::e($info['shutdown'] ? $i18n['yes'] : $i18n['no'])
+                . '</span>'
+            ]
+        ];
+        foreach ($rows as $row) {
+            echo '<dt class="col-sm-5">' . \Initiator::e($row[0]) . '</dt>'
+                . '<dd class="col-sm-7">' . $row[1] . '</dd>';
+        }
+        echo '</dl></div>';
+        echo '</div>';
+        // Overall progress. Every client receives the one stream, so the
+        // session is only as far along as its slowest running client.
+        $percent = (int)$progress['percent'];
+        echo '<h5 class="mt-3">' . \Initiator::e(_('Overall progress')) . '</h5>';
+        echo '<div class="progress progress-md">'
+            . '<div id="multicast-session-bar" class="progress-bar '
+            . 'progress-bar-success progress-bar-striped" '
+            . 'role="progressbar" aria-valuenow="' . $percent . '" '
+            . 'aria-valuemin="0" aria-valuemax="100" style="width:'
+            . $percent . '%">' . $percent . '%</div></div>';
+        echo '<p class="mt-2 mb-0"><span id="multicast-session-complete">'
+            . \Initiator::e(
+                sprintf(
+                    $i18n['complete'],
+                    (int)$progress['complete'],
+                    (int)$progress['of']
+                )
+            )
+            . '</span><span id="multicast-session-speed-wrap" class="ms-3'
+            . (null === $progress['bpm'] ? ' d-none' : '') . '">'
+            . \Initiator::e(_('Speed')) . ': <span id="multicast-session-speed">'
+            . \Initiator::e(
+                null === $progress['bpm']
+                ? ''
+                : sprintf($i18n['perMin'], $progress['bpm'])
+            )
+            . '</span></span></p>';
+        echo '</div>';
+        // Cancel is the page's one destructive action, so it sits left and
+        // is danger. It posts what the Active Multicast Tasks cancel posts:
+        // the method and action are read by the JS off the button, as
+        // _paneButtons() does for the grid.
+        if ($canTask) {
+            echo '<div class="card-footer">';
+            // Drawn disabled for a session that is not active, so the first
+            // paint matches what the first refresh would set.
+            echo self::makeButton(
+                'multicast-session-cancel',
+                _('Cancel session'),
+                'btn btn-danger float-start',
+                'type="button" method="post" action="'
+                . '../management/index.php?node=task&amp;sub=activemulticast"'
+                . ($info['active'] ? '' : ' disabled')
+            );
+            echo '</div>';
+        }
+        echo '</div>';
+        // The hosts in the session. The JS fills the rows client side.
+        $this->headerData = [
+            _('Host'),
+            _('State'),
+            _('Progress'),
+            _('Speed'),
+            _('Data')
+        ];
+        $this->attributes = [[], [], [], [], []];
+        echo '<div class="card">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . \Initiator::e(_('Hosts')) . '</h4></div>';
+        echo '<div class="card-body">';
+        $this->render(
+            12,
+            'multicast-session-clients-table',
+            '',
+            'display table table-bordered table-striped',
+            false
+        );
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+        // The cancel confirmation, in the page's own modal like the quick
+        // task confirmation: the text is translated here, and the JS only
+        // shows the modal. Emitted after the root so it is not nested in a
+        // card's stacking context.
+        if ($canTask) {
+            echo self::makeModal(
+                'multicast-session-cancel-modal',
+                '<h4 class="card-title">'
+                . \Initiator::e(_('Cancel session'))
+                . '</h4>',
+                '<p class="mb-0">' . \Initiator::e($i18n['confirm']) . '</p>',
+                self::makeButton(
+                    'multicast-session-cancel-close',
+                    _('Close'),
+                    'btn btn-outline-secondary float-start',
+                    'type="button" data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'multicast-session-cancel-go',
+                    _('Cancel session'),
+                    'btn btn-danger float-end',
+                    'type="button"'
+                ),
+                '',
+                'danger'
+            );
+        }
+    }
+    /**
+     * The text the session page's script writes, translated here.
+     *
+     * Rendered into data-i18n on the page's root, so a refresh writes the
+     * same words the first paint did. The script formats nothing itself.
+     * %d, %s and the numbered forms are replaced by the script.
+     *
+     * @return array
+     */
+    private static function _sessionI18n(): array
+    {
+        return [
+            'min' => _('%d min'),
+            'yes' => _('Yes'),
+            'no' => _('No'),
+            'complete' => _('%1$d of %2$d complete'),
+            'perMin' => _('%s/min'),
+            'dataOf' => _('%1$s of %2$s'),
+            'confirm' => _(
+                'Cancel this multicast session? Every host in it is canceled.'
+            )
+        ];
+    }
+    /**
+     * Text for a session's max wait, which is stored in seconds.
+     *
+     * @param int $seconds The msMaxwait value.
      *
      * @return string
      */
-    private function _sessionClientsModal()
+    private static function _maxWaitText(int $seconds): string
     {
-        return self::makeModal(
-            'multicast-clients-modal',
-            '<h4 class="card-title">'
-            . _('Session clients')
-            . '<span class="multicast-clients-session"></span></h4>',
-            '<p id="multicast-clients-summary" class="mb-2"></p>'
-            . '<div class="table-responsive">'
-            . '<table class="table table-sm">'
-            . '<thead><tr>'
-            . '<th>' . _('Host') . '</th>'
-            . '<th>' . _('State') . '</th>'
-            . '<th>' . _('Progress') . '</th>'
-            . '<th>' . _('Speed') . '</th>'
-            . '<th>' . _('Data') . '</th>'
-            . '</tr></thead>'
-            . '<tbody id="multicast-clients-body"></tbody>'
-            . '</table>'
-            . '</div>',
-            // One dismiss, on the left like every other modal dismiss.
-            self::makeButton(
-                'multicast-clients-close',
-                _('Close'),
-                'btn btn-outline-secondary float-start',
-                'type="button" data-bs-dismiss="modal"'
-            ),
-            '',
-            'success'
+        if ($seconds < 1) {
+            return '-';
+        }
+        return sprintf(
+            self::_sessionI18n()['min'],
+            (int)round($seconds / 60)
         );
     }
     /**
@@ -1502,7 +1740,7 @@ class TaskManagement extends FOGPage
     /**
      * The client count a session expects.
      *
-     * One rule for the grid and the client modal, so they always agree: the
+     * One rule for the grid and the session page, so they always agree: the
      * preset size when there is one, else the associated host rows.
      *
      * @param int $preset    The session's sessclients value.
@@ -1594,6 +1832,26 @@ class TaskManagement extends FOGPage
                 )
             );
         }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(self::_sessionPayload($id, $session))
+        );
+    }
+    /**
+     * Builds the session page's payload: details, counts, progress, clients.
+     *
+     * One builder for the first paint of multicastSession() and the JSON the
+     * page then polls, so they cannot disagree. The query count does not
+     * depend on the number of clients: one each for the association rows,
+     * the tasks, the hosts, the states and the image.
+     *
+     * @param int    $id      The session id.
+     * @param object $session The session row from Route::getList().
+     *
+     * @return array session, counts, progress and clients.
+     */
+    private static function _sessionPayload(int $id, $session): array
+    {
         $assocTaskIDs = array_map(
             'intval',
             (array)Route::getIds(
@@ -1615,6 +1873,11 @@ class TaskManagement extends FOGPage
             }
             $uniqueStateIDs[(int)$task->stateID] = (int)$task->stateID;
         }
+        // The session's own state name rides on the same state query.
+        $sessionStateID = (int)($session->stateID ?? 0);
+        if ($sessionStateID > 0) {
+            $uniqueStateIDs[$sessionStateID] = $sessionStateID;
+        }
         // One query each for host names and state names and icons.
         $hostNames = [];
         if (count($hostIDs) > 0) {
@@ -1634,11 +1897,26 @@ class TaskManagement extends FOGPage
                 $states[(int)$state->id] = $state;
             }
         }
+        // The image is named on the session card. One query, by its id.
+        $imageID = (int)($session->image ?? 0);
+        $imageName = '';
+        if ($imageID > 0) {
+            $images = (array)Route::getList('image', ['id' => $imageID]);
+            $image = reset($images);
+            $imageName = (string)($image->name ?? '');
+        }
         $clients = [];
         $taskStateIDs = [];
+        $progressRows = [];
         foreach ($tasks as $task) {
             $stateID = (int)$task->stateID;
             $taskStateIDs[] = $stateID;
+            $progressRows[] = [
+                'stateID' => $stateID,
+                'percent' => (string)$task->percent,
+                'pct' => (int)$task->pct,
+                'bpm' => (string)$task->bpm
+            ];
             $hostID = (int)$task->hostID;
             $clients[] = [
                 'hostid' => $hostID,
@@ -1660,21 +1938,124 @@ class TaskManagement extends FOGPage
                 return strnatcasecmp($a['hostname'], $b['hostname']);
             }
         );
-        // The raw association row count, as the grid uses, so the modal and
+        // The raw association row count, as the grid uses, so the page and
         // the grid agree even when a row is duplicated.
-        $data = [
+        return [
             'session' => [
                 'id' => $id,
-                'name' => (string)($session->name ?? ''),
+                // A session started from a group deploy can have no name.
+                // Fall back to its number, so the page title is never empty.
+                'name' => '' !== trim((string)($session->name ?? ''))
+                    ? (string)$session->name
+                    : sprintf(_('Session %d'), $id),
                 'expected' => self::_expectedClients(
                     (int)($session->sessclients ?? 0),
                     count($assocTaskIDs)
-                )
+                ),
+                'state' => (string)($states[$sessionStateID]->name ?? ''),
+                // The badge color, so the page and its refresh agree.
+                'stateclass' => self::_sessionStateClass($sessionStateID),
+                // True while a cancel still means something.
+                'active' => in_array(
+                    $sessionStateID,
+                    array_map('intval', MulticastSession::activeStates()),
+                    true
+                ),
+                'imageid' => $imageID,
+                'imagename' => $imageName,
+                'starttime' => (string)($session->starttime ?? ''),
+                // Seconds, as stored.
+                'maxwait' => (int)($session->maxwait ?? 0),
+                'port' => (int)($session->port ?? 0),
+                'interface' => (string)($session->interface ?? ''),
+                'shutdown' => (int)($session->shutdown ?? 0)
             ],
             'counts' => self::multicastClientCounts($taskStateIDs),
+            'progress' => self::multicastSessionProgress($progressRows),
             'clients' => $clients
         ];
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
+    }
+    /**
+     * The badge class for a multicast session's state.
+     *
+     * @param int $stateID The session's task state id.
+     *
+     * @return string
+     */
+    private static function _sessionStateClass(int $stateID): string
+    {
+        if ($stateID === (int)TaskState::getCompleteState()) {
+            return 'bg-success';
+        }
+        if ($stateID === (int)TaskState::getFailedState()
+            || $stateID === (int)TaskState::getCancelledState()
+        ) {
+            return 'bg-danger';
+        }
+        if ($stateID === (int)TaskState::getProgressState()) {
+            return 'bg-primary';
+        }
+        return 'bg-secondary';
+    }
+    /**
+     * A session's overall progress from its client tasks.
+     *
+     * Pure, so a test can drive it with no database. Every client receives
+     * the one multicast stream, so the session is only as far along as its
+     * slowest running client: the percent is the LOWEST among clients in
+     * progress. It is 0 when none is running, and 100 once every client that
+     * can still finish (not failed, not canceled) is complete. Failed and
+     * canceled clients are left out of the percent and of the total.
+     *
+     * @param array $clients One row per client task: stateID, percent (text,
+     *                       preferred), pct (number, the fallback) and bpm.
+     *
+     * @return array percent (int), complete (int), of (int) and bpm (the
+     *               average of the running clients' numeric bpm, or null).
+     */
+    public static function multicastSessionProgress(array $clients)
+    {
+        $running = (int)TaskState::getProgressState();
+        $complete = (int)TaskState::getCompleteState();
+        $failed = (int)TaskState::getFailedState();
+        $canceled = (int)TaskState::getCancelledState();
+        $of = 0;
+        $done = 0;
+        $lowest = null;
+        $bpmSum = 0.0;
+        $bpmCount = 0;
+        foreach ($clients as $client) {
+            $stateID = (int)($client['stateID'] ?? 0);
+            if ($stateID === $failed || $stateID === $canceled) {
+                continue;
+            }
+            ++$of;
+            if ($stateID === $complete) {
+                ++$done;
+                continue;
+            }
+            if ($stateID !== $running) {
+                continue;
+            }
+            // The percent text wins, the number is the fallback: the same
+            // order the progress bar uses.
+            $text = trim((string)($client['percent'] ?? ''));
+            $pct = '' !== $text ? (int)$text : (int)($client['pct'] ?? 0);
+            $pct = max(0, min(100, $pct));
+            $lowest = null === $lowest ? $pct : min($lowest, $pct);
+            $bpm = trim((string)($client['bpm'] ?? ''));
+            if (is_numeric($bpm)) {
+                $bpmSum += (float)$bpm;
+                ++$bpmCount;
+            }
+        }
+        $percent = ($of > 0 && $done === $of) ? 100 : (int)($lowest ?? 0);
+        return [
+            'percent' => $percent,
+            'complete' => $done,
+            'of' => $of,
+            'bpm' => $bpmCount > 0 ? round($bpmSum / $bpmCount, 2) : null
+        ];
     }
     /**
      * Get the active snapin tasks

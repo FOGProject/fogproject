@@ -51,6 +51,10 @@ msgstr " | Ce n’est pas le nœud maître"
 msgid " | Unable to find image path"
 msgstr " | Impossible de trouver le chemin d'accès à l'image"
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d complete"
+msgstr "n'a pas pu être terminé"
+
 #, php-format
 msgid "%1$s \"%2$s\" (ID %3$s) failed to delete"
 msgstr "%1$s \"%2$s\" (ID %3$s) n'a pas pu être supprimé"
@@ -86,6 +90,10 @@ msgstr "%1$s (ID %2$s) a été enregistré"
 #, php-format
 msgid "%1$s (as of %2$s)"
 msgstr "%1$s (au %2$s)"
+
+#, fuzzy, php-format
+msgid "%1$s of %2$s"
+msgstr "%1$s sur %2$s"
 
 #, php-format
 msgid "%1$s of %2$s on %3$s: %4$s"
@@ -140,6 +148,10 @@ msgstr "%d hôtes de ce groupe sont en dehors de vos sites et ne sont pas inclus
 #, php-format
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr "%d hôtes de ce groupe sont en dehors de vos sites et ne sont pas inclus."
+
+#, fuzzy, php-format
+msgid "%d min"
+msgstr "manquant"
 
 #, fuzzy, php-format
 msgid "%d missing"
@@ -330,6 +342,10 @@ msgstr "%s a consulté votre compte le %s."
 #, php-format
 msgid "%s will be kept."
 msgstr "%s sera conservé."
+
+#, php-format
+msgid "%s/min"
+msgstr ""
 
 msgid "(all)"
 msgstr "(tous)"
@@ -1822,10 +1838,17 @@ msgstr "Annuler une tâche %s"
 msgid "Cancel queued snapins first"
 msgstr ""
 
+#, fuzzy
+msgid "Cancel session"
+msgstr "Version du châssis"
+
 msgid "Cancel the selected tasks."
 msgstr "Annuler les tâches sélectionnées."
 
 msgid "Cancel their queued tasks and include them"
+msgstr ""
+
+msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
 msgid "Canceled"
@@ -3391,6 +3414,10 @@ msgstr "Code de sortie"
 
 msgid "Expand - walk the chain (any directory)"
 msgstr "Développer – parcourir la chaîne (tout annuaire)"
+
+#, fuzzy
+msgid "Expected"
+msgstr "Ajouter la sélection"
 
 #, fuzzy
 msgid "Expected Hosts"
@@ -6054,6 +6081,10 @@ msgstr "Nombre maximal de clients"
 msgid "Max Size"
 msgstr "Taille maximale"
 
+#, fuzzy
+msgid "Max wait"
+msgstr "Nombre maximal de clients"
+
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "Nombre maximal de lignes par classe ; 0 ou absence signifie pas de limite."
 
@@ -7228,6 +7259,10 @@ msgstr "Plus d'un an"
 
 msgid "Over the certificate being renewed: the same gate as poll binds the caller to its host, and the body carries a request for the same key. The answer is the enroll \"issued\" shape. A request for any other key is refused; a key change goes through enroll and an admin."
 msgstr "Lors du renouvellement du certificat : la même passerelle que celle utilisée pour l’interrogation établit la connexion entre l’appelant et son hôte, et le corps de la requête contient une demande pour la même clé. La réponse est de type « issued » (enregistrement). Toute autre demande de clé est refusée ; un changement de clé passe par l’enregistrement et un administrateur."
+
+#, fuzzy
+msgid "Overall progress"
+msgstr "En cours"
 
 #, fuzzy
 msgid "Overview"
@@ -8827,6 +8862,10 @@ msgstr "Paramètres de service"
 
 msgid "Service Start"
 msgstr "Démarrage du service"
+
+#, fuzzy, php-format
+msgid "Session %d"
+msgstr "ID de session"
 
 #, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
@@ -11727,6 +11766,9 @@ msgstr "Diffusions WOL"
 msgid "Wait time has changed to"
 msgstr "Le temps d'attente a changé pour"
 
+msgid "Waiting"
+msgstr ""
+
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr "En attente d'approbation. Un client FOG s'est authentifié pour cet hôte, mais ce serveur ne l'a pas déployé récemment. Par conséquent, rien ne prouve que la clé appartienne à cette machine. Le mot de passe d'intégration au domaine ne sera envoyé qu'après votre approbation. Approuvez uniquement si vous êtes certain que cette machine vient de s'authentifier."
 
@@ -13944,10 +13986,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Serial"
 #~ msgstr "Serial System"
-
-#, fuzzy
-#~ msgid "Session"
-#~ msgstr "ID de session"
 
 #, fuzzy
 #~ msgid "Site Association"

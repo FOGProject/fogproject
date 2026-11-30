@@ -176,6 +176,10 @@ class Authorization extends FOGBase
         'task' => [
             'active' => ['GET' => 'task.view', 'POST' => 'task.task'],
             'activemulticast' => ['GET' => 'task.view', 'POST' => 'task.task'],
+            // The session page under Active Multicast Tasks (#2253). Without
+            // this, the "multicast" prefix maps it to task.task, and a user
+            // who may view the grid is refused the page its own link opens.
+            'multicastsession' => ['GET' => 'task.view', 'POST' => 'task.task'],
             'activesnapins' => ['GET' => 'task.view', 'POST' => 'task.task'],
             'activescheduled' => ['GET' => 'task.view', 'POST' => 'task.task'],
             'activescheduleddels' => ['GET' => 'task.view', 'POST' => 'task.task'],

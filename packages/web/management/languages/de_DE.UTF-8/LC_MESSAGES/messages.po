@@ -50,6 +50,10 @@ msgstr " | Dies ist nicht der Master-Knoten"
 msgid " | Unable to find image path"
 msgstr "Fehler beim Finden des Master Storage Nodes"
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d complete"
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
 #, php-format
 msgid "%1$s \"%2$s\" (ID %3$s) failed to delete"
 msgstr ""
@@ -84,6 +88,10 @@ msgstr ""
 
 #, fuzzy, php-format
 msgid "%1$s (as of %2$s)"
+msgstr "Dieser Host ist bereits vorhanden."
+
+#, fuzzy, php-format
+msgid "%1$s of %2$s"
 msgstr "Dieser Host ist bereits vorhanden."
 
 #, php-format
@@ -139,6 +147,10 @@ msgstr ""
 #, php-format
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%d min"
+msgstr "Version"
 
 #, fuzzy, php-format
 msgid "%d missing"
@@ -328,6 +340,10 @@ msgstr ""
 
 #, php-format
 msgid "%s will be kept."
+msgstr ""
+
+#, php-format
+msgid "%s/min"
 msgstr ""
 
 msgid "(all)"
@@ -2033,10 +2049,17 @@ msgid "Cancel queued snapins first"
 msgstr ""
 
 #, fuzzy
+msgid "Cancel session"
+msgstr "Neueste Version"
+
+#, fuzzy
 msgid "Cancel the selected tasks."
 msgstr "Ausgewählte löschen"
 
 msgid "Cancel their queued tasks and include them"
+msgstr ""
+
+msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
 #, fuzzy
@@ -3836,6 +3859,10 @@ msgstr "Rückgabewert"
 
 msgid "Expand - walk the chain (any directory)"
 msgstr ""
+
+#, fuzzy
+msgid "Expected"
+msgstr "ausgewählte Images hinzufügen"
 
 #, fuzzy
 msgid "Expected Hosts"
@@ -6951,6 +6978,10 @@ msgstr "Maximale Clients"
 msgid "Max Size"
 msgstr "Max. Größe"
 
+#, fuzzy
+msgid "Max wait"
+msgstr "Maximale Clients"
+
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr ""
 
@@ -8269,6 +8300,9 @@ msgid "Over a year"
 msgstr ""
 
 msgid "Over the certificate being renewed: the same gate as poll binds the caller to its host, and the body carries a request for the same key. The answer is the enroll \"issued\" shape. A request for any other key is refused; a key change goes through enroll and an admin."
+msgstr ""
+
+msgid "Overall progress"
 msgstr ""
 
 #, fuzzy
@@ -10087,6 +10121,10 @@ msgstr "Service-Status"
 #, fuzzy
 msgid "Service Start"
 msgstr "Service-Start"
+
+#, fuzzy, php-format
+msgid "Session %d"
+msgstr "Sitzungsname"
 
 #, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
@@ -13383,6 +13421,9 @@ msgstr "WOLBroadcasts"
 msgid "Wait time has changed to"
 msgstr "Wartezeit wurde geändert auf"
 
+msgid "Waiting"
+msgstr ""
+
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr ""
 
@@ -15783,10 +15824,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Serial"
 #~ msgstr "Seriennummer"
-
-#, fuzzy
-#~ msgid "Session"
-#~ msgstr "Sitzungsname"
 
 #, fuzzy
 #~ msgid "Site Association"
