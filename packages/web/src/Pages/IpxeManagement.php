@@ -13,6 +13,7 @@
 
 namespace FOG\Pages;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Boot\IpxeScriptCheck;
 use FOG\Items\PXEMenuOptions;
@@ -834,6 +835,17 @@ class IpxeManagement extends FOGPage
             _('Update'),
             'btn btn-primary float-end'
         );
+        // Clone is a create, so only a holder of ipxe.create sees it
+        // (#2254). It is emitted after Update: in a block container the
+        // first float-end lands rightmost, so Update stays the rightmost
+        // button and Clone sits beside it as the secondary.
+        if (Authorization::can('ipxe.create')) {
+            $buttons .= self::makeButton(
+                'general-clone',
+                _('Clone'),
+                'btn btn-secondary float-end'
+            );
+        }
         $buttons .= self::makeButton(
             'general-delete',
             _('Delete'),
@@ -949,6 +961,19 @@ class IpxeManagement extends FOGPage
         );
     }
     /**
+     * Every menu item's parent now.
+     *
+     * @return array item id => parent id, 0 for the top level
+     */
+    private static function _currentParents()
+    {
+        $parents = [];
+        foreach (self::_orderedMenus() as $Menu) {
+            $parents[(int)$Menu->id] = (int)($Menu->parent ?? 0);
+        }
+        return $parents;
+    }
+    /**
      * The page that sets the display order of the boot menu items.
      *
      * Gated on ipxe.edit for the view as well as the save
@@ -969,7 +994,10 @@ class IpxeManagement extends FOGPage
                 'name' => (string)$Menu->name,
                 'description' => (string)$Menu->description,
                 // '' for none: the grid reads a null cell as a missing field.
-                'order' => $order ?? ''
+                'order' => $order ?? '',
+                // The tree (#2254): the script nests the rows by these.
+                'parent' => (int)($Menu->parent ?? 0),
+                'submenu' => (int)($Menu->submenu ?? 0)
             ];
         }
         // Text for the script, so it is translated here and not in JS.
@@ -977,6 +1005,8 @@ class IpxeManagement extends FOGPage
             'dragTitle' => _('Drag to reorder'),
             'moveUp' => _('Move up'),
             'moveDown' => _('Move down'),
+            'moveIn' => _('Move into the submenu above'),
+            'moveOut' => _('Move out of this submenu'),
             'empty' => _('There are no boot menu items.'),
             'saved' => _('Boot menu order saved!')
         ];
@@ -985,9 +1015,12 @@ class IpxeManagement extends FOGPage
         echo \Initiator::e(_('Boot Menu Order'));
         echo '</h4><br/>';
         echo \Initiator::e(
-            _('Drag a row, or use the arrows, then save. Saving numbers '
-            . 'the items 1, 2, 3 in the order shown, so items that shared '
-            . 'a number no longer do.')
+            _('Drag a row, or use the arrows, then save. A row dropped '
+            . 'under a submenu goes into it, and a row dropped under '
+            . 'another row joins that row\'s level. The side arrows move '
+            . 'a row into the submenu above it or out of its submenu. '
+            . 'Saving numbers the items 1, 2, 3 in the order shown, so '
+            . 'items that shared a number no longer do.')
         );
         echo '</div>';
         echo '<div class="card-body">';
@@ -1013,9 +1046,11 @@ class IpxeManagement extends FOGPage
     /**
      * Saves the display order the order page posts.
      *
-     * The page posts the item ids in the order shown. The items take the
-     * orders 1 to N in that order, all in one transaction, so a failure
-     * leaves the old order whole.
+     * The page posts the item ids in the order shown, and the parent of each
+     * item (#2254). The items take the orders 1 to N in that order. Each is
+     * saved through PXEMenuOptions::save(), so a drop that breaks a submenu
+     * rule is refused with the model's message. All writes run in one
+     * transaction, so a refusal or a failure leaves the old order whole.
      *
      * @return void
      */
@@ -1038,16 +1073,24 @@ class IpxeManagement extends FOGPage
                 self::_orderedMenus()
             );
             $ids = PxeMenuOrder::parseIds($posted, $current);
-            $manager = new PXEMenuOptionsManager();
+            // The parent of each item (#2254). The server sets order and
+            // parent through the model, so its rules refuse a bad drop.
+            $parents = PxeMenuOrder::parseParents(
+                filter_input(
+                    INPUT_POST,
+                    'parents',
+                    FILTER_DEFAULT,
+                    FILTER_REQUIRE_ARRAY
+                ),
+                self::_currentParents()
+            );
+            $plan = PxeMenuOrder::plan($ids, $parents);
             $db = self::$DB->link();
+            // One transaction: a refused item rolls back the items before
+            // it, so a refused save changes nothing.
             $db->beginTransaction();
             try {
-                foreach ($ids as $i => $id) {
-                    if (!$manager->update(['id' => $id], '', ['order' => $i + 1])) {
-                        $serverFault = true;
-                        throw new \Exception(_('Saving the order failed!'));
-                    }
-                }
+                $warnings = PXEMenuOptions::saveTree($plan);
                 $db->commit();
             } catch (\Throwable $e) {
                 // rollBack() throws when the server already ended the
@@ -1063,12 +1106,22 @@ class IpxeManagement extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Saving the order failed!'));
                 }
+                // A rule that refused the drop is the page's fault (400).
+                // Any other failure of a write is the server's (500).
+                if (!($e instanceof \InvalidArgumentException)) {
+                    $serverFault = true;
+                }
                 throw $e;
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $msg = json_encode(
                 [
-                    'msg' => _('Boot menu order saved!'),
+                    // Warnings of moved items follow, as _withWarnings()
+                    // does on the edit page. They do not block the save.
+                    'msg' => trim(
+                        _('Boot menu order saved!')
+                        . ' ' . implode(' ', $warnings)
+                    ),
                     'title' => _('Boot Menu Order Success')
                 ]
             );
@@ -1086,6 +1139,44 @@ class IpxeManagement extends FOGPage
             );
         }
         self::jsonSend($code, $msg);
+    }
+    /**
+     * Clone this menu item. POST only.
+     *
+     * The dispatcher resolves the sub to a bare method before it adds the
+     * Post suffix, so this method has to exist (FOGPagePost::methodNotAllowed()).
+     * The permission is ipxe.create (Authorization::SUB_OVERRIDES).
+     *
+     * @return void
+     */
+    public function clonemenu()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Saves a copy of this menu item and answers with it (#2254).
+     *
+     * @return void
+     */
+    public function clonemenuPost()
+    {
+        $this->handleAddPost(
+            'Ipxe',
+            'IPXE_ADD',
+            _('Menu cloned!'),
+            _('iPXE Menu Create Success'),
+            _('iPXE Menu Create Fail'),
+            function (&$serverFault) {
+                try {
+                    return $this->obj->cloneItem();
+                } catch (\InvalidArgumentException $e) {
+                    throw $e;
+                } catch (\Exception $e) {
+                    $serverFault = true;
+                    throw $e;
+                }
+            }
+        );
     }
     /**
      * Edit this menu item.

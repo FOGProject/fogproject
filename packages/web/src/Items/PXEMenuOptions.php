@@ -112,7 +112,7 @@ class PXEMenuOptions extends FOGController
      *                                   the top menu, or when the params
      *                                   define a label twice.
      *
-     * @return object
+     * @return bool|object
      */
     public function save()
     {
@@ -166,6 +166,132 @@ class PXEMenuOptions extends FOGController
             }
         }
         return parent::save();
+    }
+    /**
+     * Writes the order and the parent of each item in a plan (#2254).
+     *
+     * Each item goes through save(), so a bad drop meets the same rules as
+     * an edit form or the REST routes: the parent must be a submenu, no
+     * loop, no deeper than the cap. The first refusal throws. The caller
+     * wraps the call in a transaction, so a refusal leaves nothing written.
+     * A parent is set only when it changes, so an item that stays put is
+     * not checked against a depth rule it has not broken.
+     *
+     * A submenu screen holds only its own items, so a goto from a moved item
+     * to an item on another screen fails at boot. Each moved item's params
+     * are checked against the labels of its new screen. A finding is a
+     * warning in the return value and never blocks the save.
+     *
+     * @param array[] $plan PxeMenuOrder::plan(): ['id', 'order', 'parent']
+     *
+     * @throws \InvalidArgumentException When save() refuses a write.
+     * @throws \Exception                When a write fails.
+     *
+     * @return string[] One message per warning, each naming its item.
+     */
+    public static function saveTree(array $plan)
+    {
+        $warnings = [];
+        foreach ($plan as $write) {
+            $item = new PXEMenuOptions($write['id']);
+            if (!$item->isValid()) {
+                throw new \Exception(_('A menu item in the list does not exist.'));
+            }
+            $item->set('order', $write['order']);
+            $moved = (int)$item->get('parent') !== (int)$write['parent'];
+            if ($moved) {
+                $item->set('parent', $write['parent'] ?: '');
+            }
+            if (!$item->save()) {
+                throw new \Exception(_('Saving the order failed!'));
+            }
+            // A submenu's params are not used, so only an item is checked.
+            if (!$moved || $item->get('submenu')) {
+                continue;
+            }
+            // builderLabels() takes the screen's parent id (0 is the top
+            // menu); a build of it that ignores the argument checks against
+            // every label, which only misses warnings.
+            $known = IpxeScriptCheck::builderLabels((int)$write['parent']);
+            $known[] = IpxeScriptCheck::menuLabel($item->get('name'));
+            $result = IpxeScriptCheck::check(
+                (string)$item->get('params'),
+                $known
+            );
+            foreach ($result['warnings'] as $warning) {
+                $warnings[] = $item->get('name') . ': ' . $warning['message'];
+            }
+        }
+        return $warnings;
+    }
+    /**
+     * Makes a copy of this item (#2254).
+     *
+     * The copy takes the description, params, regMenu, args, hotkey,
+     * keysequence, parent and submenu. It is not the default and has no
+     * order. It copies no child and no password: the items that name this
+     * one as their parent keep it. The name is `<name>_copy`, then
+     * `_copy2`, `_copy3` and on, until no item holds it. A name too long
+     * for the column loses the end of the original name, never the suffix.
+     *
+     * @throws \InvalidArgumentException When save() refuses the copy.
+     * @throws \Exception                When no free name is found.
+     *
+     * @return PXEMenuOptions The saved copy.
+     */
+    public function cloneItem()
+    {
+        $base = (string)$this->get('name');
+        $name = '';
+        for ($n = 1; $n <= 1000; $n++) {
+            $suffix = 1 === $n ? '_copy' : '_copy' . $n;
+            // pxeName is varchar(100).
+            $name = mb_substr($base, 0, 100 - strlen($suffix), 'UTF-8')
+                . $suffix;
+            if (!$this->_nameTaken($name)) {
+                break;
+            }
+            $name = '';
+        }
+        if ('' === $name) {
+            throw new \Exception(_('No free name was found for the copy.'));
+        }
+        $copy = new PXEMenuOptions();
+        $copy
+            ->set('name', $name)
+            ->set('description', (string)$this->get('description'))
+            ->set('params', (string)$this->get('params'))
+            ->set('regMenu', $this->get('regMenu'))
+            ->set('args', (string)$this->get('args'))
+            ->set('hotkey', (int)$this->get('hotkey'))
+            ->set('keysequence', (string)$this->get('keysequence'))
+            ->set('submenu', (int)$this->get('submenu'))
+            ->set('default', 0)
+            ->set('order', null);
+        $parent = (int)$this->get('parent');
+        if ($parent > 0) {
+            $copy->set('parent', $parent);
+        }
+        if (!$copy->save()) {
+            throw new \Exception(_('Clone menu failed!'));
+        }
+        return $copy;
+    }
+    /**
+     * Whether an item already holds this name.
+     *
+     * @param string $name The name to look for.
+     *
+     * @return bool
+     */
+    private function _nameTaken($name)
+    {
+        $row = self::$DB->query(
+            'SELECT COUNT(*) AS `cnt` FROM `pxeMenu` WHERE `pxeName`=:name',
+            [],
+            [':name' => $name]
+        )->fetch()->get();
+        return (int)(is_array($row) ? ($row['cnt'] ?? 0) : 0) > 0;
     }
     /**
      * Refuses a parent that is not a valid place for this item.

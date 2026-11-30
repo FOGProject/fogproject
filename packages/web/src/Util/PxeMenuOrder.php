@@ -191,4 +191,122 @@ final class PxeMenuOrder
         }
         return array_values($ids);
     }
+    /**
+     * Checks the parents the order page posts, and completes them (#2254).
+     *
+     * The page posts one parent per item, keyed by item id. A blank or 0
+     * means the top level. An item the page does not mention keeps the
+     * parent it has now. This checks the shape only: that the parent is a
+     * submenu, and the depth, are the model's rules (PXEMenuOptions::save())
+     * and run when the item is written.
+     *
+     * @param mixed $posted  the posted parents, item id => parent id
+     * @param array $current every menu item's parent now, item id => parent
+     *                       id, 0 for the top level
+     *
+     * @return int[] every item id => its parent id, 0 for the top level
+     *
+     * @throws \InvalidArgumentException when a key is not an existing item,
+     *                                   or a value is not blank, 0, or the
+     *                                   id of an existing item
+     */
+    public static function parseParents($posted, array $current): array
+    {
+        $parents = [];
+        foreach ($current as $id => $parent) {
+            $parents[(int)$id] = (int)$parent;
+        }
+        if (null === $posted || false === $posted) {
+            return $parents;
+        }
+        if (!is_array($posted)) {
+            throw new \InvalidArgumentException(
+                _('The parent menu is not valid.')
+            );
+        }
+        foreach ($posted as $key => $value) {
+            if (1 !== preg_match('/^[1-9][0-9]{0,9}\z/', (string)$key)
+                || !isset($parents[(int)$key])
+            ) {
+                throw new \InvalidArgumentException(
+                    _('A menu item in the list does not exist.')
+                );
+            }
+            if (!is_string($value) && !is_int($value)) {
+                throw new \InvalidArgumentException(
+                    _('The parent menu is not valid.')
+                );
+            }
+            $value = trim((string)$value);
+            if ('' === $value || '0' === $value) {
+                $parents[(int)$key] = 0;
+                continue;
+            }
+            if (1 !== preg_match('/^[1-9][0-9]{0,9}\z/', $value)
+                || !isset($parents[(int)$value])
+            ) {
+                throw new \InvalidArgumentException(
+                    _('The parent menu must be an existing submenu.')
+                );
+            }
+            $parents[(int)$key] = (int)$value;
+        }
+        return $parents;
+    }
+    /**
+     * The writes that save the posted tree, in the order to run them.
+     *
+     * Every item takes its place in `$ids` as its order, 1 to N, so the
+     * items of one level keep the order they were shown in. The writes are
+     * sorted by depth in the new tree, parents first: the model checks a
+     * parent against the database, so a parent has to hold its new place
+     * before an item moves under it. A move that needs the other order,
+     * such as a submenu swapped with its own child, then passes.
+     *
+     * @param int[] $ids     every item id, in the order shown
+     * @param int[] $parents every item id => its parent id, 0 for the top
+     *
+     * @return array[] each ['id' => int, 'order' => int, 'parent' => int]
+     *
+     * @throws \InvalidArgumentException when the new tree holds a loop
+     */
+    public static function plan(array $ids, array $parents): array
+    {
+        $writes = [];
+        foreach (array_values($ids) as $i => $id) {
+            $depth = 0;
+            $at = (int)$id;
+            $seen = [];
+            while (($parents[$at] ?? 0) > 0) {
+                if (isset($seen[$at])) {
+                    throw new \InvalidArgumentException(
+                        _('A menu cannot be placed inside itself.')
+                    );
+                }
+                $seen[$at] = true;
+                $at = (int)$parents[$at];
+                $depth++;
+            }
+            $writes[] = [
+                'id' => (int)$id,
+                'order' => $i + 1,
+                'parent' => (int)($parents[(int)$id] ?? 0),
+                'depth' => $depth
+            ];
+        }
+        // The shown position breaks a tie, so the sort needs no stability.
+        usort(
+            $writes,
+            function ($a, $b) {
+                return [$a['depth'], $a['order']] <=> [$b['depth'], $b['order']];
+            }
+        );
+        return array_map(
+            function ($w) {
+                unset($w['depth']);
+                return $w;
+            },
+            $writes
+        );
+    }
 }
