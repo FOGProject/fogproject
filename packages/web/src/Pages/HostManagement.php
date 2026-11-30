@@ -7096,7 +7096,9 @@ class HostManagement extends FOGPage
      * every control describe THIS selection, so the endpoint needs the ids to
      * render at all -- and several hundred of them do not go in a query
      * string. deployMulti() gets away with a GET because it only needs a
-     * count.
+     * count. The one exception: for Multi-Cast the list sends the ids too,
+     * only to preselect the shared image, and only up to PRESELECT_ID_CAP in
+     * fog.host.list.js. Above that it sends none and nothing is preselected.
      *
      * @return void
      */
@@ -8328,6 +8330,55 @@ class HostManagement extends FOGPage
             $labelClass = 'col-sm-3 col-form-label';
             $fields = $this->taskingOptionFields($type, $labelClass);
 
+            // A Multi-Cast task carries one image for every selected host,
+            // so the admin picks it, first in the form. The selection's
+            // shared image is preselected; with none shared nothing is, and
+            // the admin has to choose. The hosts keep their own assigned
+            // image either way. Deploy needs no choice: each host deploys
+            // its own image.
+            if ($TaskType->isMulticast()) {
+                $selected = filter_input(
+                    INPUT_GET,
+                    'hosts',
+                    FILTER_DEFAULT,
+                    FILTER_REQUIRE_ARRAY
+                );
+                $selected = array_values(
+                    array_unique(
+                        array_filter(
+                            array_map('intval', (array)$selected)
+                        )
+                    )
+                );
+                $defaultID = $selected
+                    ? (GroupManagement::sharedMemberImageID($selected) ?: '')
+                    : '';
+                $imageSelect = (new ImageManager())->buildSelectBox(
+                    $defaultID,
+                    'image'
+                );
+                $fields = self::fastmerge(
+                    [
+                        self::makeLabel(
+                            $labelClass,
+                            'image',
+                            _('Image to deploy')
+                        ) => str_replace(
+                            '<select ',
+                            '<select required ',
+                            $imageSelect
+                        )
+                        . '<p class="form-text">'
+                        . _(
+                            'Every selected host receives this image. '
+                            . 'Each host keeps its own assigned image.'
+                        )
+                        . '</p>'
+                    ],
+                    $fields
+                );
+            }
+
             $buttons = '';
             self::$HookManager->processEvent(
                 'HOST_CREATE_TASKING',
@@ -8482,28 +8533,27 @@ class HostManagement extends FOGPage
                 throw new \Exception(_('No hosts available to be tasked'));
             }
 
-            if ($TaskType->isImagingTask()) {
-                $images = [];
+            // A Multi-Cast task carries the image the admin picked, so the
+            // hosts' own images no longer matter to it and hosts with no
+            // assigned image are tasked too. One session, one image: the
+            // picked one. Every other imaging task still drops the hosts
+            // with no image.
+            $imageID = 0;
+            if ($TaskType->isMulticast()) {
+                $imageID = (int)filter_input(INPUT_POST, 'image');
+                if ($imageID < 1) {
+                    throw new \Exception(_('Select an image to deploy'));
+                }
+            } elseif ($TaskType->isImagingTask()) {
                 $withImage = [];
                 foreach (Route::getList('host', ['id' => $hosts]) as $Host) {
                     if (!$Host->imageID) {
                         continue;
                     }
                     $withImage[] = (int)$Host->id;
-                    $images[] = (int)$Host->imageID;
                 }
                 if (count($withImage) < 1) {
                     throw new \Exception(_('No hosts are assigned an image'));
-                }
-                // One session, one image. Checked here rather than left to
-                // the replicator, which would otherwise start a stream the
-                // odd host out can never use.
-                if (TaskType::MULTICAST == $type
-                    && count(array_unique($images)) !== 1
-                ) {
-                    throw new \Exception(
-                        _('All hosts must have the same image assigned')
-                    );
                 }
                 $hosts = $withImage;
             }
@@ -8590,7 +8640,8 @@ class HostManagement extends FOGPage
                 0,
                 0,
                 isset($_POST['cancelSnapins']),
-                $family
+                $family,
+                $imageID
             );
 
             $code = HTTPResponseCodes::HTTP_CREATED;

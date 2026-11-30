@@ -2490,12 +2490,13 @@ class GroupManagement extends FOGPage
      * which skips NULL and would call a group with one imageless member
      * uniform (#2213). A pending host is left out: it is never tasked, so
      * the form's preselect and the one-click post see the same hosts.
+     * Public so the host list's Multi-Cast form preselects the same way.
      *
      * @param array $hosts The host ids.
      *
      * @return int
      */
-    protected static function sharedMemberImageID(array $hosts)
+    public static function sharedMemberImageID(array $hosts)
     {
         $memberImages = [];
         $find = ['id' => $hosts, 'pending' => ['', 0]];
