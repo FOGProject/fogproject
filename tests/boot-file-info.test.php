@@ -265,11 +265,12 @@ $t->check(
 
 /**
  * Forum 18342. Before bootFileRole() knew Memtest86+ is a payload, it stored
- * mt86plus_x86_64 as a kernel. The installer does not rewrite an
- * already-signed mt86plus file, so the size and mtime still match and the
- * wrong role would be served forever. A kernel row for a file whose own
- * banner is not a Linux release must be re-inspected, even when it is
- * otherwise fresh. The file is the real shipped binary.
+ * mt86plus_x86_64 as a kernel. Between installs the file does not change.
+ * Its size and mtime still match the stored row. So the wrong role stays
+ * until the next install rewrites the file. bootFileInfo() must re-inspect a
+ * kernel row when the file's own banner is not a Linux release. It must do
+ * this even when the row is otherwise fresh. The file is the real shipped
+ * binary.
  */
 copy(
     dirname(__DIR__) . '/packages/web/service/ipxe/mt86plus_x86_64',

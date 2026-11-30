@@ -6124,9 +6124,9 @@ abstract class FOGPage extends FOGBase
      * True when a stored kernel row predates the Memtest86+ rule.
      *
      * Rows written before bootFileRole() learned that Memtest86+ is a
-     * payload hold role=kernel for mt86plus_*. The installer does not
-     * rewrite an already-signed mt86plus file, so its size and mtime never
-     * change, and the row would keep the wrong role forever.
+     * payload hold role=kernel for mt86plus_*. Between installs the file
+     * does not change. Its size and mtime still match the row. So the row
+     * keeps the wrong role until the next install rewrites the file.
      *
      * The banner is read from the file, not from the row: the row's
      * kernelVersion falls back to the `version` xattr when the header has

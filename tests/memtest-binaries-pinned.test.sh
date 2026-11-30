@@ -12,8 +12,8 @@
 # and a file that no longer matches -- a stray re-sign, a partial copy, a
 # "helpful" rebuild -- fails here rather than on a client's screen.
 #
-# Also refuses a countersigned copy: installfog.sh countersigns the DEPLOYED
-# files for Secure Boot, and the sync scripts exclude them for that reason.
+# Also refuses a countersigned copy. installfog.sh countersigns the DEPLOYED
+# files for Secure Boot. The sync scripts exclude them for that reason.
 # One pulled back into the tree would carry a server's key as though it were
 # upstream. The added signature changes the file, so the sum catches it.
 # From 9.00, upstream signs mt86plus_x86_64 with the Memtest86+ Secure Boot
