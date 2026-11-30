@@ -221,7 +221,8 @@ trait FOGPagePost
      * successful create into an error.
      *
      * @param string $msg       The JSON response body built so far.
-     * @param string $entityKey The payload key, e.g. 'Group'.
+     * @param string $entityKey The payload key, e.g. 'Group'. Unused here:
+     *                          the entity names its own router class.
      * @param mixed  $Entity    The saved entity, or null when the create failed.
      *
      * @return string
@@ -236,7 +237,14 @@ trait FOGPagePost
             return $msg;
         }
         try {
-            $classname = strtolower($entityKey);
+            // The router class comes from the entity, not $entityKey: the key
+            // is a hook payload name, and the iPXE pages pass 'Ipxe', which
+            // the router knows as a different model (Items\Ipxe). The menu
+            // item is 'pxemenuoptions', so the object was silently dropped
+            // and Clone could not open the copy it made (#2254).
+            $classname = strtolower(
+                (new \ReflectionClass($Entity))->getShortName()
+            );
             $object = Route::getter($classname, $Entity);
             if (!is_array($object)) {
                 return $msg;
