@@ -356,4 +356,63 @@ $eq(
 );
 $eq('prunable keeps everything when all are referenced', [], SoftwareCache::prunable(['a'], ['a']));
 
+// ------------------------------------------------------- the payload
+
+$eq(
+    'baseUrl follows the webroot setting, with or without slashes',
+    'http://fog.example/fog/softwarecache/',
+    SoftwareCache::baseUrl('fog.example', '/fog/')
+);
+$eq(
+    'baseUrl with no webroot has no empty segment',
+    'http://10.0.0.5/softwarecache/',
+    SoftwareCache::baseUrl('10.0.0.5', '/')
+);
+
+$pendingText = 'Waiting for the FOG server to cache this package';
+$cached = ['scState' => 'cached', 'scVersion' => '26.05', 'scMessage' => ''];
+$ok = ['ready' => true, 'message' => ''];
+$wait = ['ready' => false, 'message' => $pendingText];
+$eq('no row yet is pending', $wait, SoftwareCache::cacheDecision('', null));
+$eq('a cached row satisfies an empty version', $ok, SoftwareCache::cacheDecision('', $cached));
+$eq('a cached row satisfies latest', $ok, SoftwareCache::cacheDecision('Latest', $cached));
+$eq('a cached row satisfies its exact version', $ok, SoftwareCache::cacheDecision('26.05', $cached));
+$eq(
+    'a cached row of another version does NOT satisfy a pinned version',
+    $wait,
+    SoftwareCache::cacheDecision('26.04', $cached)
+);
+$eq(
+    'a failed row carries its message to the agent',
+    ['ready' => false, 'message' => 'not in the winget source'],
+    SoftwareCache::cacheDecision(
+        '',
+        ['scState' => 'failed', 'scVersion' => '26.05', 'scMessage' => 'not in the winget source']
+    )
+);
+$eq(
+    'a failed row with no message is pending, never ready',
+    $wait,
+    SoftwareCache::cacheDecision('', ['scState' => 'failed', 'scVersion' => '', 'scMessage' => ''])
+);
+
+// The payload key lives in desired(): pin its shape and its gates, as the
+// other software tests do, because desired() needs a database.
+$set = (string)file_get_contents(__DIR__ . '/../packages/web/src/Agent/SoftwareSet.php');
+$eq(
+    'desired() adds the cache key for a winget entry that asks for it',
+    1,
+    preg_match(
+        "/'winget' === \\\$entry\\['backend'\\] && \\\$Software->get\\('cache'\\)\\)\\s*\\{\\s*"
+        . "\\\$entry\\['cache'\\] = SoftwareCache::payloadFor\\(/",
+        $set
+    )
+);
+$cache = (string)file_get_contents(__DIR__ . '/../packages/web/src/Agent/SoftwareCache.php');
+$eq(
+    'the payload is manifest, plus message when it is not ready',
+    1,
+    preg_match("/\\['manifest' => '', 'message' => \\\$decision\\['message'\\]\\]/", $cache)
+);
+
 $t->finish();

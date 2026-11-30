@@ -213,27 +213,16 @@ class SoftwareCache extends FOGBase
     {
         $keyIndent = null;
         $out = [];
-        $url = null;
-        $sha = null;
-        $flush = function () use (&$out, &$url, &$sha) {
-            if (null !== $url) {
-                if (null === $sha || !preg_match('/^[0-9a-fA-F]{64}$/', $sha)) {
-                    throw new \RuntimeException(
-                        sprintf('%s: %s', _('The manifest has no valid SHA-256 for'), $url)
-                    );
-                }
-                $out[] = ['url' => $url, 'sha256' => strtolower($sha)];
-            }
-            $url = null;
-            $sha = null;
-        };
+        $cur = ['url' => null, 'sha' => null];
         foreach (preg_split('/\r\n|\n|\r/', (string)$manifest) as $line) {
             if (!preg_match('/^( *)(- )?(.*)$/', $line, $m)) {
                 continue;
             }
             $indent = strlen($m[1]);
+            // A new list item ends the pair being read.
             if (null !== $keyIndent && '' !== $m[2] && $indent === $keyIndent - 2) {
-                $flush();
+                self::_addPair($out, $cur);
+                $cur = ['url' => null, 'sha' => null];
             }
             $at = $indent + ('' !== $m[2] ? 2 : 0);
             if (!preg_match('/^(InstallerUrl|InstallerSha256):\s*(.*)$/', $m[3], $k)) {
@@ -241,21 +230,37 @@ class SoftwareCache extends FOGBase
             }
             if (null === $keyIndent) {
                 $keyIndent = $at;
-                if ('' !== $m[2]) {
-                    $flush();
-                }
             }
             if ($at !== $keyIndent) {
                 continue;
             }
-            if ('InstallerUrl' === $k[1]) {
-                $url = self::_scalar($k[2]);
-            } else {
-                $sha = self::_scalar($k[2]);
-            }
+            $cur['InstallerUrl' === $k[1] ? 'url' : 'sha'] = self::_scalar($k[2]);
         }
-        $flush();
+        self::_addPair($out, $cur);
         return $out;
+    }
+
+    /**
+     * Adds one installer item to the list, when it has a URL.
+     *
+     * @param array $out the list
+     * @param array $cur ['url' => string|null, 'sha' => string|null]
+     *
+     * @throws \RuntimeException when the URL has no valid SHA-256
+     *
+     * @return void
+     */
+    private static function _addPair(array &$out, array $cur)
+    {
+        if (null === $cur['url']) {
+            return;
+        }
+        if (null === $cur['sha'] || !preg_match('/^[0-9a-fA-F]{64}$/', $cur['sha'])) {
+            throw new \RuntimeException(
+                sprintf('%s: %s', _('The manifest has no valid SHA-256 for'), $cur['url'])
+            );
+        }
+        $out[] = ['url' => $cur['url'], 'sha256' => strtolower($cur['sha'])];
     }
 
     /**
@@ -344,6 +349,580 @@ class SoftwareCache extends FOGBase
     public static function prunable(array $files, array $keep)
     {
         return array_values(array_diff($files, $keep));
+    }
+
+    /**
+     * Where a host fetches cached installers: this server's own address,
+     * over plain HTTP (the store is served unauthenticated; the agent checks
+     * every file against the InstallerSha256 it got over its own channel).
+     *
+     * @param string $host the FOG_WEB_HOST setting
+     * @param string $root the FOG_WEB_ROOT setting, in any slash form
+     *
+     * @return string the URL of the store, ending in a slash
+     */
+    public static function baseUrl($host, $root)
+    {
+        $root = trim((string)$root, '/');
+        return 'http://' . trim((string)$host) . '/'
+            . ('' === $root ? '' : $root . '/') . 'softwarecache/';
+    }
+
+    /**
+     * Does the cache row let a host have the manifest of this entry?
+     *
+     * The row must be 'cached', and its version must satisfy the entry:
+     * the entry's version is '' or 'latest', or it is that exact version.
+     * Anything else is "pending", with the message the host's admin reads.
+     *
+     * @param string     $entryVersion the entry's version
+     * @param array|null $row          statusFor() of the entry
+     *
+     * @return array ['ready' => bool, 'message' => string]
+     */
+    public static function cacheDecision($entryVersion, $row)
+    {
+        $pending = _('Waiting for the FOG server to cache this package');
+        if (!is_array($row)) {
+            return ['ready' => false, 'message' => $pending];
+        }
+        $want = trim((string)$entryVersion);
+        $any = '' === $want || 'latest' === strtolower($want);
+        if ('cached' === ($row['scState'] ?? '')
+            && ($any || $want === (string)($row['scVersion'] ?? ''))
+        ) {
+            return ['ready' => true, 'message' => ''];
+        }
+        $message = 'failed' === ($row['scState'] ?? '')
+            ? trim((string)($row['scMessage'] ?? ''))
+            : '';
+        return ['ready' => false, 'message' => '' === $message ? $pending : $message];
+    }
+
+    /**
+     * The 'cache' payload of one software entry for the agent.
+     *
+     * @param int|string $softwareID   the entry
+     * @param string     $entryVersion the entry's version
+     *
+     * @return array ['manifest' => text] or ['manifest' => '', 'message' => text]
+     */
+    public static function payloadFor($softwareID, $entryVersion)
+    {
+        $decision = self::cacheDecision($entryVersion, self::statusFor($softwareID));
+        if ($decision['ready']) {
+            $text = @file_get_contents(self::manifestFile((int)$softwareID));
+            if (is_string($text) && '' !== $text) {
+                list($host, $root) = self::getSetting(['FOG_WEB_HOST', 'FOG_WEB_ROOT']);
+                try {
+                    return [
+                        'manifest' => self::rewriteManifest($text, self::baseUrl($host, $root))
+                    ];
+                } catch (\RuntimeException $e) {
+                    return ['manifest' => '', 'message' => $e->getMessage()];
+                }
+            }
+            $decision['message'] = _('The cached manifest is missing on the FOG server');
+        }
+        return ['manifest' => '', 'message' => $decision['message']];
+    }
+
+    /**
+     * The CDN every index, versionData and manifest file comes from.
+     *
+     * @var string
+     */
+    const CDN = 'https://cdn.winget.microsoft.com/cache/';
+
+    /**
+     * The store: cached installers, and the manifests under manifests/.
+     * The web tier serves it over HTTP, so it holds public files only.
+     *
+     * @return string
+     */
+    public static function storeDir()
+    {
+        return FOG_BASE_DIR . DS . 'softwarecache';
+    }
+
+    /**
+     * Where the cached manifest of one software entry is kept.
+     *
+     * @param int $softwareID the entry
+     *
+     * @return string
+     */
+    public static function manifestFile($softwareID)
+    {
+        return self::storeDir() . DS . 'manifests' . DS . (int)$softwareID . '.yaml';
+    }
+
+    /**
+     * The software entries that ask for a cache: WinGet, cache on, enabled.
+     *
+     * @return array [['id' => , 'package' => , 'version' => ], ...]
+     */
+    public static function qualifying()
+    {
+        $rows = self::$DB->query(
+            'SELECT `swID`, `swPackage`, `swVersion` FROM `software` '
+            . 'WHERE `swBackend`=:backend AND `swCache`=1 AND `swEnabled`=1 '
+            . 'ORDER BY `swID`',
+            [],
+            [':backend' => 'winget']
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $out = [];
+        foreach ((array)$rows as $row) {
+            $out[] = [
+                'id' => (int)$row['swID'],
+                'package' => (string)$row['swPackage'],
+                'version' => (string)$row['swVersion']
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Is there cache work: an entry that asks for a cache, or a row left
+     * from one that did?
+     *
+     * @return bool
+     */
+    public static function wanted()
+    {
+        if (!empty(self::qualifying())) {
+            return true;
+        }
+        $rows = self::$DB->query(
+            'SELECT COUNT(*) AS `n` FROM `softwareCache`'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return (int)($rows[0]['n'] ?? 0) > 0;
+    }
+
+    /**
+     * Downloads a URL into memory.
+     *
+     * @param string $url     the URL
+     * @param int    $timeout seconds
+     *
+     * @throws \RuntimeException on an empty answer
+     *
+     * @return string
+     */
+    private static function _get($url, $timeout)
+    {
+        $body = (string)(self::$FOGURLRequests->process(
+            $url,
+            'GET',
+            null,
+            false,
+            false,
+            false,
+            false,
+            $timeout
+        )[0] ?? '');
+        if ('' === $body) {
+            throw new \RuntimeException(sprintf('%s: %s', _('Nothing came back from'), $url));
+        }
+        return $body;
+    }
+
+    /**
+     * Downloads a URL into a file, which the caller verifies and renames.
+     *
+     * @param string $url     the URL
+     * @param string $file    the file to write
+     * @param int    $timeout seconds
+     *
+     * @throws \RuntimeException when the file cannot be written
+     *
+     * @return void
+     */
+    private static function _getFile($url, $file, $timeout)
+    {
+        $fh = @fopen($file, 'wb');
+        if (false === $fh) {
+            throw new \RuntimeException(sprintf('%s: %s', _('Cannot write'), $file));
+        }
+        self::$FOGURLRequests->process(
+            $url,
+            'GET',
+            null,
+            false,
+            false,
+            false,
+            $fh,
+            $timeout
+        );
+        fclose($fh);
+        clearstatcache(true, $file);
+    }
+
+    /**
+     * Makes sure a directory exists.
+     *
+     * @param string $dir the directory
+     *
+     * @throws \RuntimeException when it cannot be made
+     *
+     * @return void
+     */
+    private static function _ensureDir($dir)
+    {
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
+            throw new \RuntimeException(sprintf('%s: %s', _('Cannot create'), $dir));
+        }
+    }
+
+    /**
+     * Reads Public/index.db from source2.msix into a file.
+     *
+     * @param string $dir the store directory
+     * @param string $db  the file to write the SQLite index to
+     *
+     * @throws \RuntimeException when it cannot be had
+     *
+     * @return void
+     */
+    private static function _fetchIndex($dir, $db)
+    {
+        $msix = $dir . DS . 'source2.msix.part';
+        try {
+            self::_getFile(self::CDN . 'source2.msix', $msix, 120);
+            $zip = new \ZipArchive();
+            if (true !== $zip->open($msix)) {
+                throw new \RuntimeException(_('source2.msix is not a readable ZIP file'));
+            }
+            $in = $zip->getStream('Public/index.db');
+            $out = @fopen($db, 'wb');
+            if (false === $in || false === $out) {
+                $zip->close();
+                throw new \RuntimeException(_('source2.msix has no Public/index.db'));
+            }
+            stream_copy_to_stream($in, $out);
+            fclose($in);
+            fclose($out);
+            $zip->close();
+        } finally {
+            @unlink($msix);
+        }
+    }
+
+    /**
+     * Writes a row's result. A success sets every column; a failure sets
+     * only the state, message and time, so the last good version stays.
+     *
+     * @param array  $entry   qualifying() row
+     * @param string $state   'cached' or 'failed'
+     * @param string $message the failure message, '' on success
+     * @param array  $good    ['version', 'sha256', 'path'] on success
+     * @param string $now     the pass time
+     *
+     * @return void
+     */
+    private static function _record(array $entry, $state, $message, array $good, $now)
+    {
+        $params = [
+            ':id' => $entry['id'],
+            ':pkg' => $entry['package'],
+            ':state' => $state,
+            ':msg' => substr($message, 0, 255),
+            ':now' => $now
+        ];
+        if ('cached' === $state) {
+            $params[':ver'] = $good['version'];
+            $params[':sha'] = $good['sha256'];
+            $params[':path'] = $good['path'];
+            $sql = 'INSERT INTO `softwareCache` (`scSoftwareID`,`scPackage`,'
+                . '`scVersion`,`scManifestSHA256`,`scManifestPath`,`scState`,'
+                . '`scMessage`,`scCheckedAt`,`scCachedAt`) VALUES (:id,:pkg,:ver,'
+                . ':sha,:path,:state,:msg,:now,:now) ON DUPLICATE KEY UPDATE '
+                . '`scPackage`=VALUES(`scPackage`),`scVersion`=VALUES(`scVersion`),'
+                . '`scManifestSHA256`=VALUES(`scManifestSHA256`),'
+                . '`scManifestPath`=VALUES(`scManifestPath`),'
+                . '`scState`=VALUES(`scState`),`scMessage`=VALUES(`scMessage`),'
+                . '`scCheckedAt`=VALUES(`scCheckedAt`),'
+                . '`scCachedAt`=VALUES(`scCachedAt`)';
+        } else {
+            $sql = 'INSERT INTO `softwareCache` (`scSoftwareID`,`scPackage`,'
+                . '`scState`,`scMessage`,`scCheckedAt`) VALUES (:id,:pkg,:state,'
+                . ':msg,:now) ON DUPLICATE KEY UPDATE '
+                . '`scPackage`=VALUES(`scPackage`),`scState`=VALUES(`scState`),'
+                . '`scMessage`=VALUES(`scMessage`),'
+                . '`scCheckedAt`=VALUES(`scCheckedAt`)';
+        }
+        self::$DB->query($sql, [], $params);
+    }
+
+    /**
+     * Caches one entry: the manifest chain, then each installer.
+     *
+     * @param array     $entry qualifying() row
+     * @param \PDO      $pdo   the open index
+     * @param string    $dir   the store directory
+     * @param callable  $say   the log
+     * @param int       $files counts the installers downloaded
+     *
+     * @throws \RuntimeException with the reason the entry failed
+     *
+     * @return array ['version', 'sha256', 'path']
+     */
+    private static function _cacheOne(array $entry, \PDO $pdo, $dir, callable $say, &$files)
+    {
+        $stmt = $pdo->prepare(
+            'SELECT latest_version, lower(hex(hash)) FROM packages WHERE id = ?'
+        );
+        $stmt->execute([$entry['package']]);
+        $found = $stmt->fetch(\PDO::FETCH_NUM);
+        if (!is_array($found)) {
+            throw new \RuntimeException(_('not in the winget source'));
+        }
+        list($latest, $hash) = $found;
+        $vdPath = self::versionDataPath($entry['package'], (string)$hash);
+        $vd = self::_get(self::CDN . $vdPath, 60);
+        if (!hash_equals(strtolower((string)$hash), hash('sha256', $vd))) {
+            throw new \RuntimeException(_('versionData does not match the index hash'));
+        }
+        $row = self::pickVersion(
+            self::parseVersionData(self::mszipDecode($vd)),
+            $entry['version'],
+            (string)$latest
+        );
+        if (null === $row) {
+            throw new \RuntimeException(
+                sprintf('%s: %s', _('The winget source has no version'), $entry['version'])
+            );
+        }
+        $manifest = self::_get(self::CDN . $row['path'], 60);
+        if (!hash_equals($row['sha256'], hash('sha256', $manifest))) {
+            throw new \RuntimeException(_('The manifest does not match the versionData hash'));
+        }
+        if (self::hasDependencies($manifest)) {
+            throw new \RuntimeException(
+                _('has package dependencies; caching is not supported for it yet')
+            );
+        }
+        $installers = self::parseInstallers($manifest);
+        if (empty($installers)) {
+            throw new \RuntimeException(_('The manifest lists no installer'));
+        }
+        foreach ($installers as $item) {
+            if (self::_installer($dir, $item)) {
+                $say(sprintf('%s %s', _('Cached'), $item['url']));
+                $files++;
+            }
+        }
+        $file = self::manifestFile($entry['id']);
+        self::_ensureDir(dirname($file));
+        $part = $file . '.part';
+        if (false === @file_put_contents($part, $manifest) || !@rename($part, $file)) {
+            @unlink($part);
+            throw new \RuntimeException(sprintf('%s: %s', _('Cannot write'), $file));
+        }
+        @chmod($file, 0644);
+        return [
+            'version' => $row['version'],
+            'sha256' => $row['sha256'],
+            'path' => $row['path']
+        ];
+    }
+
+    /**
+     * Makes sure one installer is in the store with the right hash.
+     *
+     * @param string $dir  the store directory
+     * @param array  $item ['url' => , 'sha256' => ]
+     *
+     * @throws \RuntimeException when the download does not match its hash
+     *
+     * @return bool true when it was downloaded, false when it was there
+     */
+    private static function _installer($dir, array $item)
+    {
+        $final = $dir . DS . self::cachedName($item['url'], $item['sha256']);
+        if (is_file($final)
+            && hash_equals($item['sha256'], (string)hash_file('sha256', $final))
+        ) {
+            return false;
+        }
+        $part = $final . '.part';
+        self::_getFile($item['url'], $part, 900);
+        $good = is_file($part)
+            && hash_equals($item['sha256'], (string)hash_file('sha256', $part));
+        if (!$good || !@rename($part, $final)) {
+            @unlink($part);
+            throw new \RuntimeException(
+                sprintf('%s: %s', _('Size or hash does not match the manifest'), $item['url'])
+            );
+        }
+        @chmod($final, 0644);
+        return true;
+    }
+
+    /**
+     * Deletes a file only when it is inside the store.
+     *
+     * @param string $dir  the store directory
+     * @param string $path the file
+     *
+     * @return bool whether it was deleted
+     */
+    private static function _forget($dir, $path)
+    {
+        $base = realpath($dir);
+        $real = realpath($path);
+        if (false !== $base && false !== $real && 0 === strpos($real, $base . DS)) {
+            return @unlink($real);
+        }
+        return false;
+    }
+
+    /**
+     * Removes what nothing needs: rows of entries that no longer ask for a
+     * cache, their manifests, and installer files no cached manifest lists.
+     *
+     * @param string   $dir the store directory
+     * @param array    $ids the ids of the qualifying entries
+     * @param callable $say the log
+     *
+     * @return int how many files were deleted
+     */
+    private static function _prune($dir, array $ids, callable $say)
+    {
+        $pruned = 0;
+        $rows = self::$DB->query(
+            'SELECT `scSoftwareID`, `scState` FROM `softwareCache`'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $keep = [];
+        $manifests = [];
+        foreach ((array)$rows as $row) {
+            $id = (int)$row['scSoftwareID'];
+            if (!in_array($id, $ids, true)) {
+                self::$DB->query(
+                    'DELETE FROM `softwareCache` WHERE `scSoftwareID`=:id',
+                    [],
+                    [':id' => $id]
+                );
+                continue;
+            }
+            $manifests[] = $id . '.yaml';
+            if ('cached' !== $row['scState']) {
+                continue;
+            }
+            $text = @file_get_contents(self::manifestFile($id));
+            try {
+                foreach (self::parseInstallers((string)$text) as $item) {
+                    $keep[] = self::cachedName($item['url'], $item['sha256']);
+                }
+            } catch (\RuntimeException $e) {
+                continue;
+            }
+        }
+        $mdir = $dir . DS . 'manifests';
+        foreach (self::prunable(self::_names($mdir, '/^\d+\.yaml$/'), $manifests) as $name) {
+            if (self::_forget($dir, $mdir . DS . $name)) {
+                $say(sprintf('%s %s', _('Removed'), $mdir . DS . $name));
+                $pruned++;
+            }
+        }
+        $pattern = '/^[0-9a-f]{64}(\.[a-z0-9]{1,8})?$/';
+        foreach (self::prunable(self::_names($dir, $pattern), $keep) as $name) {
+            if (self::_forget($dir, $dir . DS . $name)) {
+                $say(sprintf('%s %s', _('Removed'), $dir . DS . $name));
+                $pruned++;
+            }
+        }
+        return $pruned;
+    }
+
+    /**
+     * The regular files of a directory whose names match a pattern.
+     *
+     * @param string $dir     the directory
+     * @param string $pattern a PCRE
+     *
+     * @return array names
+     */
+    private static function _names($dir, $pattern)
+    {
+        $out = [];
+        foreach ((array)@scandir($dir) as $name) {
+            if (is_file($dir . DS . $name) && preg_match($pattern, $name)) {
+                $out[] = $name;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * One cache pass: for each qualifying entry, fetch the chain from the
+     * WinGet source, verify every hash, store the installers and the
+     * manifest, and record the result. One bad entry never stops the others.
+     *
+     * @param callable $say takes one line for the service log
+     *
+     * @return array ['entries' => n, 'downloaded' => n, 'failed' => n, 'pruned' => n]
+     */
+    public static function sync(callable $say)
+    {
+        $entries = self::qualifying();
+        $counts = ['entries' => count($entries), 'downloaded' => 0, 'failed' => 0, 'pruned' => 0];
+        $now = self::niceDate()->format('Y-m-d H:i:s');
+        $dir = self::storeDir();
+        $fail = function (array $entry, $message) use (&$counts, $say, $now) {
+            $counts['failed']++;
+            $say(sprintf('%s: %s', $entry['package'], $message));
+            self::_record($entry, 'failed', $message, [], $now);
+        };
+        $db = $dir . DS . 'index.db.tmp';
+        $pdo = null;
+        try {
+            // A missing extension is a message for the admin, never a fatal
+            // for the service.
+            if (!empty($entries)) {
+                if (!class_exists('ZipArchive')) {
+                    throw new \RuntimeException(
+                        _('PHP extension zip is not installed; re-run the FOG installer')
+                    );
+                }
+                if (!in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+                    throw new \RuntimeException(
+                        _('PHP extension pdo_sqlite is not installed; re-run the FOG installer')
+                    );
+                }
+                self::_ensureDir($dir);
+                self::_fetchIndex($dir, $db);
+                $pdo = new \PDO('sqlite:' . $db);
+                $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+            }
+        } catch (\Throwable $e) {
+            @unlink($db);
+            foreach ($entries as $entry) {
+                $fail($entry, $e->getMessage());
+            }
+            return $counts;
+        }
+        if (null === $pdo) {
+            // Nothing qualifies: only the rows and files of past entries go.
+            $counts['pruned'] = self::_prune($dir, [], $say);
+            return $counts;
+        }
+        try {
+            foreach ($entries as $entry) {
+                try {
+                    $good = self::_cacheOne($entry, $pdo, $dir, $say, $counts['downloaded']);
+                    self::_record($entry, 'cached', '', $good, $now);
+                    $say(sprintf('%s %s', $entry['package'], $good['version']));
+                } catch (\Throwable $e) {
+                    $fail($entry, $e->getMessage());
+                }
+            }
+        } finally {
+            unset($pdo);
+            @unlink($db);
+        }
+        $counts['pruned'] = self::_prune($dir, array_column($entries, 'id'), $say);
+        return $counts;
     }
 
     /**
