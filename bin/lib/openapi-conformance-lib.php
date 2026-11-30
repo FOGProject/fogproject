@@ -1096,7 +1096,9 @@ function oac_safe(callable $send, $method, $path, $body)
     try {
         return $send($method, $path, $body);
     } catch (\Throwable $e) {
-        return ['status' => 0, 'body' => '', 'error' => get_class($e) . ': ' . $e->getMessage()];
+        // The message only: tests/class-name-derivation.test.php refuses a
+        // raw class name as data, and this lib loads nothing from FOG.
+        return ['status' => 0, 'body' => '', 'error' => $e->getMessage()];
     }
 }
 
