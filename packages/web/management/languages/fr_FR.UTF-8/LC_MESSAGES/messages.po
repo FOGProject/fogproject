@@ -111,6 +111,10 @@ msgstr "%1$s : %2$s sur %3$s"
 msgid "%d architecture(s) updated."
 msgstr "%d architecture(s) mise(s) à jour."
 
+#, fuzzy, php-format
+msgid "%d boot PIN(s) revoked."
+msgstr "%d jetons révoqués."
+
 #, php-format
 msgid "%d certificates in this file"
 msgstr "%d certificats dans ce fichier"
@@ -331,6 +335,10 @@ msgstr "(utilisateur supprimé)"
 
 msgid "(empty on all)"
 msgstr "(vide partout)"
+
+#, php-format
+msgid "(ended) #%d"
+msgstr ""
 
 msgid "(none)"
 msgstr "(aucun)"
@@ -1599,6 +1607,25 @@ msgstr "Mise à jour du menu réussie"
 msgid "Boot Options"
 msgstr "Options de démarrage"
 
+#, fuzzy
+msgid "Boot PIN"
+msgstr "Charge utile de démarrage"
+
+#, fuzzy
+msgid "Boot PIN Failed"
+msgstr "Échec du traitement du fichier de démarrage"
+
+msgid "Boot PIN issued."
+msgstr ""
+
+#, fuzzy
+msgid "Boot PINs"
+msgstr "Fichiers de démarrage"
+
+#, fuzzy
+msgid "Boot PINs Revoked"
+msgstr "Jetons API révoqués"
+
 msgid "Boot Payload"
 msgstr "Charge utile de démarrage"
 
@@ -2170,6 +2197,10 @@ msgstr "Confirmer la nouvelle tentative"
 msgid "Confirm delete"
 msgstr "Confirmer la suppression"
 
+#, fuzzy
+msgid "Confirm revoke"
+msgstr "Confirmer la suppression"
+
 msgid "Confirm that this account is assigned to this host or its handoff is approved. Do not select an account belonging to another computer by mistake."
 msgstr "Veuillez vérifier que ce compte est bien attribué à cet hôte ou que son transfert est approuvé. Ne sélectionnez pas par erreur un compte appartenant à un autre ordinateur."
 
@@ -2245,6 +2276,10 @@ msgstr "Aucun résultat trouvé"
 
 msgid "Could not find temp filename"
 msgstr "Impossible de trouver le nom de fichier temporaire"
+
+#, fuzzy
+msgid "Could not issue the PIN."
+msgstr "Impossible d'émettre le jeton !"
 
 msgid "Could not issue the token!"
 msgstr "Impossible d'émettre le jeton !"
@@ -3232,6 +3267,9 @@ msgstr "Événements par jour"
 
 msgid "Every API token on this server. Tokens are stored hashed &mdash; a token cannot be shown again after it is issued, so this page can revoke one but never recover it."
 msgstr "Chaque jeton d'API sur ce serveur. Les jetons sont stockés sous forme hachée ; un jeton ne peut plus être affiché après son émission. Par conséquent, cette page peut révoquer un jeton, mais jamais le récupérer."
+
+msgid "Every PIN requested for a multicast session. A PIN is stored hashed, so it cannot be shown again after it is requested. Request one from Task Management, on the Active Multi-Cast Tasks tab."
+msgstr ""
 
 msgid "Every configured multicast port is already in use"
 msgstr "Chaque port multicast configuré est déjà utilisé"
@@ -6145,6 +6183,10 @@ msgstr "Image multicast"
 msgid "Multicast Sessions"
 msgstr "Sessions multicast"
 
+#, fuzzy
+msgid "Multicast session"
+msgstr "sessions multicast"
+
 msgid "Multicast sessions"
 msgstr "sessions multicast"
 
@@ -6564,6 +6606,10 @@ msgstr "Aucun groupe de stockage n'est associé à cette image."
 msgid "No storagegroups assigned to this snapin"
 msgstr "Aucun groupe de stockage n'est attribué à ce snapin."
 
+#, fuzzy
+msgid "No such boot PIN."
+msgstr "Cette route n'existe pas."
+
 msgid "No such enrollment, or no such action."
 msgstr "Aucune inscription de ce type, ou aucune action de ce type."
 
@@ -6575,6 +6621,10 @@ msgstr "Filtre inexistant"
 
 msgid "No such host, or the host has no seat for that OS."
 msgstr ""
+
+#, fuzzy
+msgid "No such multicast session."
+msgstr "sessions multicast"
 
 msgid "No such object."
 msgstr "Cet objet n'existe pas."
@@ -7989,10 +8039,17 @@ msgstr "Signalé"
 msgid "Reports"
 msgstr "Rapports"
 
+msgid "Request a boot PIN for a multicast session"
+msgstr ""
+
 msgid "Request body must be a JSON object"
 msgstr "Le corps de la requête doit être un objet JSON"
 
 msgid "Requested"
+msgstr "Demandé"
+
+#, fuzzy
+msgid "Requested By"
 msgstr "Demandé"
 
 msgid "Required column lookup failed"
@@ -8077,6 +8134,9 @@ msgstr "Retourné lors d'une seule requête GET."
 msgid "Returning value of key"
 msgstr "Valeur renvoyée pour la clé"
 
+msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after FOG_BOOT_PIN_MINUTES and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
+msgstr ""
+
 msgid "Returns the token exactly once; only its hash is stored. An expiry is required. uses is how many enrollments it approves, or -1 for unlimited until it expires. Audited as agent.token."
 msgstr "Renvoie le jeton une seule fois ; seul son hachage est conservé. Une date d'expiration est requise. `uses` indique le nombre d'inscriptions autorisées, ou -1 pour un nombre illimité jusqu'à son expiration. Audité sous le nom `agent.token`."
 
@@ -8089,11 +8149,18 @@ msgstr "Révoquer"
 msgid "Revoke Enrollment Tokens"
 msgstr "Révoquer les jetons d'inscription"
 
+msgid "Revoke a boot PIN"
+msgstr ""
+
 msgid "Revoke an agent enrollment token"
 msgstr "Révoquer un jeton d'inscription d'agent"
 
 msgid "Revoke selected"
 msgstr "Révoquer la sélection"
+
+#, fuzzy
+msgid "Revoked"
+msgstr "Révoqué."
 
 msgid "Revoked selected tokens."
 msgstr "Jetons sélectionnés révoqués."
@@ -8356,6 +8423,10 @@ msgstr "Vérification du schéma"
 msgid "Schema updated successfully!"
 msgstr "Schéma mis à jour avec succès !"
 
+#, fuzzy
+msgid "Scope"
+msgstr "Périmètres d'autorisation (scopes)"
+
 msgid "Scopes"
 msgstr "Périmètres d'autorisation (scopes)"
 
@@ -8543,6 +8614,10 @@ msgstr "Paramètres de service"
 
 msgid "Service Start"
 msgstr "Démarrage du service"
+
+#, fuzzy
+msgid "Session"
+msgstr "ID de session"
 
 #, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
@@ -9694,6 +9769,10 @@ msgstr "C’est l’état recommandé. Ne le restaurez que pour émettre un nouv
 msgid "That is the signed chain staged by the installer; the default boot file is unsigned and a Secure Boot client will refuse it. This applies to HTTP netboot and to HTTPS netboot with a publicly-issued certificate -- see below for a private CA"
 msgstr "Il s'agit de la chaîne signée utilisée par le programme d'installation ; le fichier de démarrage par défaut n'est pas signé et un client Secure Boot le refusera. Ceci s'applique au démarrage réseau HTTP et au démarrage réseau HTTPS avec un certificat public (voir ci-dessous pour une autorité de certification privée)."
 
+#, fuzzy
+msgid "That multicast session can no longer be joined."
+msgstr "Le transfert a commencé, il n'est plus possible de rejoindre la session."
+
 msgid "That name is too long"
 msgstr "Ce nom est trop long."
 
@@ -9772,6 +9851,15 @@ msgstr "L'extension PHP sockets est nécessaire pour effectuer un ping sur les h
 
 msgid "The PHP ssh2 extension is not loaded"
 msgstr "L'extension PHP ssh2 n'est pas chargée."
+
+msgid "The PIN stops working at once."
+msgstr ""
+
+msgid "The PIN stops working at once. Revoking a PIN that is already revoked succeeds. Audited as bootpin.revoked."
+msgstr ""
+
+msgid "The PIN."
+msgstr ""
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Le compte sur le nœud lui-même, utilisé par FOG pour se connecter via SSH afin de vérifier l'accessibilité du nœud et via FTP pour transférer les images et les snapins. Ce compte est créé par l'installateur et s'appelle généralement « fogproject ». Il ne s'agit pas d'un utilisateur web de FOG."
@@ -10220,6 +10308,9 @@ msgstr "Le serveur ne possède pas de hachage des logiciels installés pour cet 
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr "Le serveur refuse d'activer ce plugin, ou bien le plugin ne déclare aucune migration schema() et est déjà installé ; par conséquent, relancer son programme d'installation supprimerait et recréerait ses tables. Le message précise la cause du problème."
 
+msgid "The session was canceled, has finished, or has started and takes no one else."
+msgstr ""
+
 msgid "The settings tend to be global which affects all hosts."
 msgstr "Les paramètres sont généralement globaux et affectent tous les hôtes."
 
@@ -10509,6 +10600,9 @@ msgstr "Il s'agit de l'espace minimum requis par l'hôte sur lequel le déploiem
 msgid "This is the one route that sends a private key through this web application. It is written to disk by root and never kept here, but it does pass through for the length of one request. If the certificate is a wildcard it covers hosts other than this one, so prefer route 1 or 2 where your policy allows."
 msgstr "Il s'agit du seul chemin permettant d'envoyer une clé privée via cette application web. Cette clé est enregistrée sur le disque par l'administrateur et n'est jamais conservée ici, mais elle est transmise le temps d'une requête. Si le certificat est générique, il couvre d'autres hôtes que celui-ci ; privilégiez donc les chemins 1 ou 2 lorsque votre politique le permet."
 
+msgid "This is the only time it is shown."
+msgstr ""
+
 msgid "This is the only time it will be shown. FOG stores only a hash of it and cannot show it again. If you lose it, delete this token and issue another."
 msgstr "Ce jeton ne sera affiché qu'une seule fois. FOG n'en conserve qu'un hachage et ne peut pas le réafficher. Si vous le perdez, supprimez ce jeton et générez-en un nouveau."
 
@@ -10756,6 +10850,9 @@ msgstr "La valeur de Txt doit être une chaîne de caractères."
 
 msgid "Type"
 msgstr "Type"
+
+msgid "Type this PIN at the iPXE menu, under Join Multicast Session by PIN. It opens this session only."
+msgstr ""
 
 #, php-format
 msgid "U-Boot TFTP sync: %s is not in %s, so a board booting over TFTP cannot fetch it"
@@ -11525,6 +11622,10 @@ msgstr "Dans un délai de 30 jours"
 msgid "Without one, the host waits under Hosts, Pending Agents for an admin to approve it."
 msgstr "Sans cela, l'hôte attend, dans la section Hôtes, Agents en attente, qu'un administrateur l'approuve."
 
+#, fuzzy
+msgid "Y-m-d H:i:s, server storage zone."
+msgstr "Y-m-d H:i:s, heure du serveur."
+
 msgid "Y-m-d H:i:s, server time."
 msgstr "Y-m-d H:i:s, heure du serveur."
 
@@ -11595,7 +11696,15 @@ msgstr "Vous n'êtes pas autorisé à consulter les sources d'activité."
 msgid "You do not have permission to read the AD defaults."
 msgstr "Vous n'êtes pas autorisé à créer des groupes."
 
+#, fuzzy
+msgid "You do not have permission to request a PIN."
+msgstr "Vous n'êtes pas autorisé à révoquer les jetons d'API."
+
 msgid "You do not have permission to revoke API tokens."
+msgstr "Vous n'êtes pas autorisé à révoquer les jetons d'API."
+
+#, fuzzy
+msgid "You do not have permission to revoke boot PINs."
 msgstr "Vous n'êtes pas autorisé à révoquer les jetons d'API."
 
 #, fuzzy
@@ -11611,6 +11720,10 @@ msgstr "Vous n'êtes pas autorisé à consulter les jetons d'API."
 
 #, fuzzy
 msgid "You do not have permission to view Windows keys."
+msgstr "Vous n'êtes pas autorisé à consulter les jetons d'API."
+
+#, fuzzy
+msgid "You do not have permission to view boot PINs."
 msgstr "Vous n'êtes pas autorisé à consulter les jetons d'API."
 
 #, fuzzy
