@@ -2490,12 +2490,13 @@ class GroupManagement extends FOGPage
      * which skips NULL and would call a group with one imageless member
      * uniform (#2213). A pending host is left out: it is never tasked, so
      * the form's preselect and the one-click post see the same hosts.
+     * Public so the host list's Multi-Cast form preselects the same way.
      *
      * @param array $hosts The host ids.
      *
      * @return int
      */
-    protected static function sharedMemberImageID(array $hosts)
+    public static function sharedMemberImageID(array $hosts)
     {
         $memberImages = [];
         $find = ['id' => $hosts, 'pending' => ['', 0]];
@@ -2555,17 +2556,10 @@ class GroupManagement extends FOGPage
             $imageID = 0;
             if ($TaskType->isDeploy()) {
                 $imageID = (int)filter_input(INPUT_POST, 'image');
-                // The info card's one-click Deploy and Multi-Cast post no
-                // image: they skip the form. They take the image every
-                // member shares, the same one the form preselects. A mixed
-                // group has no such image, so the admin opens the form.
+                // The image is the admin's choice for a group task, so none
+                // posted is refused rather than guessed from the members.
                 if ($imageID < 1) {
-                    $imageID = self::sharedMemberImageID($hosts);
-                }
-                if ($imageID < 1) {
-                    throw new \Exception(
-                        _('The hosts in this group do not all have the same image. Open the task to choose the image to deploy.')
-                    );
+                    throw new \Exception(_('Select an image to deploy'));
                 }
             } else {
                 $imaged = 0;

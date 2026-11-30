@@ -6545,9 +6545,12 @@ function setupInfoCard() {
  * The info card's one-click task buttons.
  *
  * Straight to the create endpoint. The options form at
- * ?node={node}&sub=deploy is skipped deliberately -- Deploy, Capture and
- * Multi-Cast need nothing off it, and fetching it only to post it back
- * unchanged is the click this exists to remove. Everything that form's POST
+ * ?node={node}&sub=deploy is skipped deliberately for a host -- Deploy and
+ * Capture need nothing off it, and fetching it only to post it back
+ * unchanged is the click this exists to remove. A group's Deploy and
+ * Multi-Cast are NOT skipped: the admin picks the image every member gets
+ * (#2213), so those buttons carry data-open-form, this handler ignores
+ * them, and fog.group.edit.js opens the task form instead. Everything that form's POST
  * is checked for -- a pending host, an assigned and enabled image, a
  * protected image on a capture, one image across a multicast -- is checked
  * in deployPost(), not in the form, so nothing is skipped but the rendering.
@@ -6624,7 +6627,7 @@ function setupInfoCardActions() {
   // Both handlers share the one namespace so the .off() clears the pair.
   $(document)
     .off('click.fogQuickTask')
-    .on('click.fogQuickTask', '.fog-quicktask', function(e) {
+    .on('click.fogQuickTask', '.fog-quicktask:not([data-open-form])', function(e) {
       e.preventDefault();
       pending = $(this);
       // .text(), never .html(): data-confirm carries a host or group name,

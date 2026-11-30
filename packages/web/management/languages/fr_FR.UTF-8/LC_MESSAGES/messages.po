@@ -1190,9 +1190,6 @@ msgstr "Toutes sont structurelles (type de colonne ou possibilité de valeurs nu
 msgid "All files synced for this item"
 msgstr "Tous les fichiers synchronisés pour cet élément"
 
-msgid "All hosts must have the same image assigned"
-msgstr "Tous les hôtes doivent avoir la même image attribuée."
-
 msgid "All items imported successfully"
 msgstr "Tous les éléments ont été importés."
 
@@ -3323,6 +3320,9 @@ msgstr "La profondeur d'imbrication doit être un nombre."
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
 msgstr "Chaque préférence de l'utilisateur appelant est représentée sous forme de paire clé/valeur. Aucun utilisateur n'est spécifié dans le chemin d'accès et il est impossible d'en nommer un : l'identifiant provient de la session, ce qui empêche toute autre interaction. Les valeurs sont des chaînes de caractères opaques que le serveur n'interprète pas."
+
+msgid "Every selected host receives this image. Each host keeps its own assigned image."
+msgstr ""
 
 #, fuzzy
 msgid "Exclusive"
@@ -8581,6 +8581,10 @@ msgstr "Sélectionnez un type de cron"
 msgid "Select a valid image"
 msgstr "Sélectionnez une image valide"
 
+#, fuzzy
+msgid "Select an image to deploy"
+msgstr "Sélectionnez une image valide"
+
 msgid "Selectable on"
 msgstr "Sélectionnable sur"
 
@@ -10085,9 +10089,6 @@ msgid "The host's complete installed-program list, sent on the same terms as inv
 msgstr "Liste complète des programmes installés sur l'hôte, transmise selon les mêmes conditions qu'un inventaire. Cette liste est contractuellement exhaustive : tout programme installé et absent est considéré comme supprimé."
 
 msgid "The hostname mask needs at least one * for the host number."
-msgstr ""
-
-msgid "The hosts in this group do not all have the same image. Open the task to choose the image to deploy."
 msgstr ""
 
 msgid "The id as \"row_<id>\", for DataTables."
@@ -13050,6 +13051,9 @@ msgstr "{node}"
 #~ msgid "Administrator Group"
 #~ msgstr "Modifier Groupe"
 
+#~ msgid "All hosts must have the same image assigned"
+#~ msgstr "Tous les hôtes doivent avoir la même image attribuée."
+
 #, fuzzy
 #~ msgid "An accesscontrol already exists with this name!"
 #~ msgstr "Une image existe déjà avec ce nom!"
@@ -13664,10 +13668,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Par défaut Taux de rafraîchissement"
-
-#, fuzzy
-#~ msgid "Select an image to deploy"
-#~ msgstr "Sélectionnez une image valide"
 
 #, fuzzy
 #~ msgid "Serial"

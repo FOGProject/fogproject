@@ -499,6 +499,60 @@ $t->check(
     [TaskType::DEPLOY, TaskType::MULTICAST] === array_keys($groupButtons)
 );
 
+// A group's Deploy and Multi-Cast open the task form (the admin picks the
+// image), so they carry data-open-form; a host's buttons post straight away.
+$groupMarkup = $emit(['*'], 'group', $groupTypes, 'all 12 hosts in group "Lab"');
+$t->check(
+    'both group buttons carry the form-opening marker',
+    2 === substr_count($groupMarkup, 'data-open-form="1"')
+    && 2 === substr_count($groupMarkup, 'data-type=')
+);
+$t->check(
+    'the host buttons do not carry it',
+    false === strpos($emit(['*'], 'host', $hostTypes), 'data-open-form')
+);
+
+// The script side: the one-click handler skips marked buttons, and the
+// group page binds them to the Tasks tab's own loader, not a second one.
+$commonJs = (string)file_get_contents(
+    __DIR__ . '/../packages/web/management/js/fog/fog.common.js'
+);
+$groupJs = (string)file_get_contents(
+    __DIR__ . '/../packages/web/management/js/fog/group/fog.group.edit.js'
+);
+$t->check(
+    'the one-click handler skips buttons that open the form',
+    false !== strpos(
+        $commonJs,
+        "'.fog-quicktask:not([data-open-form])'"
+    )
+);
+// These JS checks pin source text only: the repo has no JS runner, so the
+// handlers themselves are not executed here. Each pin is scoped to the body
+// of its own handler, so a later openTaskForm( elsewhere cannot satisfy it.
+$cardBody = preg_match(
+    '#\.on\(\'click\.fogOpenForm\', function\(e\) \{(.*?)\n        \}\);#s',
+    $groupJs,
+    $cardMatch
+) ? $cardMatch[1] : '';
+$itemBody = preg_match(
+    '#taskItem\.on\(\'click\', function\(e\) \{(.*?)\n    \}\);#s',
+    $groupJs,
+    $itemMatch
+) ? $itemMatch[1] : '';
+$t->check(
+    'the info card handler opens the shared loader with the group deploy URL',
+    1 === preg_match('#openTaskForm\(#', $cardBody)
+    && false !== strpos($cardBody, 'sub=deploy')
+    && 1 === preg_match('#&id=\'\s*\+\s*encodeURIComponent\(btn\.data\(\'id\'\)\)#', $cardBody)
+    && 1 === preg_match('#&type=\'\s*\+\s*encodeURIComponent\(btn\.data\(\'type\'\)\)#', $cardBody)
+);
+$t->check(
+    'the Tasks tab handler uses the same shared loader, which is the only one',
+    1 === preg_match('#openTaskForm\(#', $itemBody)
+    && 1 === substr_count($groupJs, "url: method,")
+);
+
 // The pages themselves have to ask for those pairs; the builder takes
 // whatever it is handed. Read from the source rather than rendered, because
 // rendering edit() needs a loaded entity and every tab behind it.

@@ -69,18 +69,22 @@ if (!preg_match(
     $fails[] = 'the unicast task rows do not carry the picked image';
 }
 
-// deployPost() takes the posted image. With none posted (the info card's
-// one-click Deploy and Multi-Cast), it takes the image every member shares.
-// With neither, it refuses.
+// deployPost() takes the posted image and nothing else. With none posted it
+// refuses: the image is the admin's choice, never guessed from the members.
 if (!preg_match(
     '#if \(\$TaskType->isDeploy\(\)\) \{\s*\$imageID = \(int\)filter_input\('
-    . 'INPUT_POST, \'image\'\);.*?if \(\$imageID < 1\) \{\s*'
-    . '\$imageID = self::sharedMemberImageID\(\$hosts\);\s*\}\s*'
-    . 'if \(\$imageID < 1\) \{\s*throw new \\\\Exception\(#s',
+    . 'INPUT_POST, \'image\'\);\s*(//[^\n]*\s*)*if \(\$imageID < 1\) \{\s*'
+    . 'throw new \\\\Exception\(_\(\'Select an image to deploy\'\)\);#s',
     $page
 )) {
-    $fails[] = 'deployPost() does not fall back to the shared member image, '
-        . 'or does not refuse a deploy or multicast with no image';
+    $fails[] = 'deployPost() does not refuse a deploy or multicast with no '
+        . 'posted image';
+}
+if (preg_match(
+    '#\$imageID = self::sharedMemberImageID\(#',
+    $page
+)) {
+    $fails[] = 'deployPost() falls back to the shared member image again';
 }
 
 // The form preselects the same shared image.
