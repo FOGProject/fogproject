@@ -1098,6 +1098,8 @@ class IpxeManagement extends FOGPage
             $ids = PxeMenuOrder::parseIds($posted, $current);
             // The parent of each item (#2254). The server sets order and
             // parent through the model, so its rules refuse a bad drop.
+            // One read of the stored parents, so both steps see the same.
+            $stored = self::_currentParents();
             $parents = PxeMenuOrder::parseParents(
                 filter_input(
                     INPUT_POST,
@@ -1105,9 +1107,9 @@ class IpxeManagement extends FOGPage
                     FILTER_DEFAULT,
                     FILTER_REQUIRE_ARRAY
                 ),
-                self::_currentParents()
+                $stored
             );
-            $plan = PxeMenuOrder::plan($ids, $parents, self::_currentParents());
+            $plan = PxeMenuOrder::plan($ids, $parents, $stored);
             $db = self::$DB->link();
             // One transaction: a refused item rolls back the items before
             // it, so a refused save changes nothing.

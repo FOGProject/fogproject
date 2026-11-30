@@ -277,8 +277,8 @@ $t->check('plan: a change that makes a new loop is refused with the current pare
     }));
 $t->check('plan: a change that closes a loop through a stored one is refused',
     $bad(function () use ($legacyIds, $legacy) {
-        // 8 and 9 loop already; moving 9 to the top and 10 under 9 and 9
-        // under 10 makes a different loop that includes changed rows.
+        // 9 moves under 10 and 10 moves under 9: a new loop of changed
+        // rows, beside the stored loop.
         PxeMenuOrder::plan(
             $legacyIds,
             [9 => 10, 10 => 9] + $legacy,
@@ -410,22 +410,19 @@ $t->check('saveTree: no warning is listed twice',
     count($warnings) === count(array_unique($warnings)));
 // A move that makes a label collide: M defines :install and moves into S,
 // where N defines :install too. M gets its own warning for it.
-$world->setField('table', $fixture([
+$collideRows = $fixture([
     1 => ['S', 1, null],
     2 => ['N', 0, 1, 'd', ":install\necho n"],
     3 => ['M', 0, null, 'd', ":install\ngoto install"],
-]));
+]);
+$world->setField('table', $collideRows);
 $warnings = PXEMenuOptions::saveTree([['id' => 3, 'order' => 1, 'parent' => 1]]);
 $t->check('saveTree: a moved item whose label now collides on its new screen warns',
     1 === count($warnings)
     && false !== strpos($warnings[0], 'install')
     && false === strpos($warnings[0], 'Item '));
 // The same two items, M staying on the top menu: no warning.
-$world->setField('table', $fixture([
-    1 => ['S', 1, null],
-    2 => ['N', 0, 1, 'd', ":install\necho n"],
-    3 => ['M', 0, null, 'd', ":install\ngoto install"],
-]));
+$world->setField('table', $collideRows);
 $warnings = PXEMenuOptions::saveTree([['id' => 3, 'order' => 1, 'parent' => 0]]);
 $t->check('saveTree: the same item left on its own screen gives none',
     [] === $warnings);
