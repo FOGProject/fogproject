@@ -567,6 +567,17 @@ $tzList = \DateTimeZone::listIdentifiers();
                                         <i class="fas fa-check fa-fw ms-auto theme-choice-tick invisible"></i>
                                     </button>
                                 </div>
+                                <h6 class="mb-1"><?= _('Language'); ?></h6>
+                                <p class="text-body-secondary small">
+                                    <?= _('The language FOG is shown to you in, on every sign-in. This changes only what you see.'); ?>
+                                </p>
+                                <select class="form-select mb-4" id="langSelect" aria-label="<?= _('Language'); ?>">
+                                    <option value=""><?= sprintf(_('Server default (%s)'), Initiator::e(self::$foglang['Language'][(string)self::getSetting('FOG_DEFAULT_LOCALE')] ?? 'English')); ?></option>
+                                    <?php // Only codes the save route accepts (Initiator::LANGUAGES), so a name added to text.php alone cannot offer a choice that answers 400.?>
+                                    <?php foreach (array_intersect_key(self::$foglang['Language'], Initiator::LANGUAGES) as $langCode => $langName): ?>
+                                    <option value="<?= Initiator::e($langCode); ?>"><?= Initiator::e($langName); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
                                 <h6 class="mb-1"><?= _('Display timezone'); ?></h6>
                                 <p class="text-body-secondary small">
                                     <?= _('Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else.'); ?>

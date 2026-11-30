@@ -270,7 +270,10 @@ $plSrc = (string)file_get_contents($web . '/src/Pages/ProcessLogin.php');
 $t->check(
     'ProcessLogin unbinds a remember-me account isLoggedIn() refused',
     (bool)preg_match(
-        '/if \(self::\$FOGUser->isLoggedIn\(\)->isValid\(\)\) \{\s*'
+        // [^}]* before return: the accepted arm may do work first (it
+        // applies the account's language preference); what is pinned is
+        // that a refusal falls through to the unbind.
+        '/if \(self::\$FOGUser->isLoggedIn\(\)->isValid\(\)\) \{[^}]*'
         . 'return;\s*\}(?:\s*\/\/[^\n]*)*\s*self::\$FOGUser = new User\(0\);\s*'
         . 'self::mainLoginForm\(\);/',
         $plSrc

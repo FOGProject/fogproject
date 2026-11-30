@@ -3290,7 +3290,7 @@ msgstr "Événements par jour"
 msgid "Every API token on this server. Tokens are stored hashed &mdash; a token cannot be shown again after it is issued, so this page can revoke one but never recover it."
 msgstr "Chaque jeton d'API sur ce serveur. Les jetons sont stockés sous forme hachée ; un jeton ne peut plus être affiché après son émission. Par conséquent, cette page peut révoquer un jeton, mais jamais le récupérer."
 
-msgid "Every PIN requested for a multicast session. A PIN is stored hashed, so it cannot be shown again after it is requested. Request one from Task Management, on the Active Multi-Cast Tasks tab."
+msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so it cannot be shown again after it is requested. Request one from Task Management, on the Active Multi-Cast Tasks tab, or from the Boot PIN tab of an image."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
@@ -9992,7 +9992,8 @@ msgstr "L'archive doit contenir exactement un répertoire de plugin."
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
 msgstr ""
 
-msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back."
+#, fuzzy
+msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE."
 msgstr "Le corps de la requête est de type {\"value\": \"...\"}. Un champ de formulaire du même nom est également accepté. Une valeur vide supprime la préférence au lieu de stocker une valeur vide ; ainsi, une réinitialisation ne laisse aucune ligne indiquant « sans opinion ». Les valeurs sont limitées à 64 Ko et sont refusées plutôt que tronquées : une valeur tronquée est impossible à distinguer d'une valeur corrompue lors de sa relecture."
 
 msgid "The boot directory cannot be read."
@@ -10170,6 +10171,9 @@ msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 
 msgid "The key will be assigned to registered hosts when a"
 msgstr "La clé sera attribuée aux hôtes enregistrés lorsqu'un"
+
+msgid "The language FOG is shown to you in, on every sign-in. This changes only what you see."
+msgstr ""
 
 msgid "The leaf followed by the agent CA, PEM."
 msgstr "Le certificat final suivi du certificat de l’AC de l’agent (PEM)."
@@ -10355,7 +10359,8 @@ msgstr "La ligne est supprimée, le jeton ne pourra donc plus jamais correspondr
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
 msgstr "La ligne concernée par le rapport ; pour un résultat de jonction de répertoire, l’identifiant propre à l’hôte."
 
-msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, and a request with no value at all answers 400."
+#, fuzzy
+msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers."
 msgstr "Identique à la requête POST : le corps est {\"value\": \"...\"}, une valeur vide efface la préférence, et une requête sans aucune valeur répond par un code 400."
 
 msgid "The same rules in prose, for a client reading this at runtime."
@@ -11094,6 +11099,10 @@ msgstr "Champ(s) de filtre inconnu(s) pour %s : %s"
 
 msgid "Unknown identity provider"
 msgstr "Fournisseur d'identité inconnu"
+
+#, fuzzy
+msgid "Unknown language"
+msgstr "Action inconnue"
 
 msgid "Unknown module state"
 msgstr "État du module inconnu"

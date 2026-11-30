@@ -4416,9 +4416,9 @@ class FOGConfigurationPage extends FOGPage
                 . 'cannot be shown again after it is requested. An image '
                 . 'PIN can be shown again, by a user with the Reveal PIN '
                 . 'permission, if the server kept a copy and the PIN is '
-                . 'still active. Request a '
-                . 'session PIN from Task Management, on the Active '
-                . 'Multi-Cast Tasks tab.')
+                . 'still active. Request a session PIN from Task '
+                . 'Management, on the Active Multi-Cast Tasks tab, or an '
+                . 'image PIN from the Boot PIN tab of an image.')
             . '</p>'
             . $this->process(
                 12,

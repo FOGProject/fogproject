@@ -16,6 +16,7 @@ namespace FOG\Router;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\CSRF;
+use FOG\Auth\Identity;
 use FOG\Auth\Redaction;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
@@ -3046,6 +3047,21 @@ class Route extends FOGBase
                 return;
             }
         }
+        // The language preference is the one key the server acts on, so it
+        // must name a language FOG offers. Any other code would be stored
+        // and then quietly shown as English.
+        $isLanguage = (User::LANGUAGE_PREF === $key);
+        if ($isLanguage
+            && '' !== $value
+            && !array_key_exists($value, \Initiator::LANGUAGES)
+        ) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Unknown language')])
+            );
+
+            return;
+        }
         if (!(new UserPrefManager())->store($userID, $key, $value)) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -3055,6 +3071,15 @@ class Route extends FOGBase
             );
 
             return;
+        }
+        // Into the session now, so the reload after Save is already in the
+        // new language. Cleared means the install default again.
+        //
+        // Not while impersonating: the preference was stored for the
+        // TARGET, but the session is the administrator's, and it would keep
+        // the target's language after the impersonation ends.
+        if ($isLanguage && Identity::impersonatedUserID() < 1) {
+            self::$FOGUser->applyLanguagePref();
         }
         self::$data = [
             'key' => $key,
@@ -10027,6 +10052,11 @@ class Route extends FOGBase
                     (new TaskManager())
                         ->cancel($activeImageTaskIDs);
                 }
+                // Boot PINs for the image (#2213): revoked here, while the
+                // image row still exists for the audit label. Redemption
+                // refuses a deleted image anyway; this keeps the PIN from
+                // looking active and from opening a reused image id.
+                BootPin::revokeForImages((array)$itemIDs);
                 $removeItems = [
                     'imageassociation' => $findWhere
                 ];

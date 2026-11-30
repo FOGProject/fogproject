@@ -207,9 +207,11 @@ if (!isset($node) || (!in_array($node, $nodes) && !$currentUser->isValid())) {
         http_response_code(HTTPResponseCodes::HTTP_UNAUTHORIZED);
         exit;
     }
+    // _() at render, not $foglang: $foglang is built before LoadGlobals
+    // applies FOG_DEFAULT_LOCALE to a signed-out request.
     $Page
-        ->setTitle($foglang['Login'])
-        ->setSecTitle($foglang['ManagementLogin'])
+        ->setTitle(_('Login'))
+        ->setSecTitle(_('Management Login'))
         ->startBody();
     
     echo $login;

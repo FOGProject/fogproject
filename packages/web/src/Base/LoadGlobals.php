@@ -107,6 +107,17 @@ class LoadGlobals extends FOGBase
         // read follows, because FOGBase binds self::$FOGUser as a reference
         // to this global.
         Identity::bind();
+        // Nobody signed in: the login page, and the OIDC callback before it
+        // signs anyone in, use the install's default language. A sign-in
+        // then replaces it with the account's own (User::applyLanguagePref).
+        //
+        // Browsers only: Initiator starts a session only for a browser, so
+        // FOS, iPXE, the agents, the services and token REST keep English.
+        if (!$currentUser->isValid()
+            && session_status() === PHP_SESSION_ACTIVE
+        ) {
+            \Initiator::language((string)self::getSetting('FOG_DEFAULT_LOCALE'));
+        }
         // A vestigial copy of the configure/authorize/requestClientInfo
         // dispatch used to sit here, guarded by isset($sub) on a variable
         // this scope never declared -- so it has never run, on this branch

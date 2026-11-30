@@ -741,11 +741,13 @@ class BootPin extends FOGController
     /**
      * Revokes a PIN. Revoking one that is already revoked is not an error.
      *
-     * @param int $id The PIN row.
+     * @param int    $id     The PIN row.
+     * @param string $reason Why, appended to the audit text. Empty for a
+     *                       manual revoke, which keeps the text as it was.
      *
      * @return bool False when there is no such PIN.
      */
-    public static function revoke($id)
+    public static function revoke($id, $reason = '')
     {
         $id = (int)$id;
         $row = self::$DB
@@ -774,7 +776,7 @@ class BootPin extends FOGController
             Audit::BOOTPIN_REVOKED,
             (string)$row['bpScope'],
             (int)$row['bpTargetID'],
-            sprintf('pin=%d', $id)
+            sprintf('pin=%d', $id) . ('' === (string)$reason ? '' : '; ' . $reason)
         );
         return true;
     }
@@ -834,6 +836,45 @@ class BootPin extends FOGController
             ['permission' => 'bootpin.reveal']
         );
         return $pin;
+    }
+    /**
+     * Revokes every active image-scope PIN of the given images.
+     *
+     * Called as the images are deleted. Redemption already refuses a deleted
+     * image, but the row would stay active-looking on the Boot PINs list, and
+     * a reused image id would let the old PIN deploy a different image. It
+     * goes through revoke(), so each PIN writes a bootpin.revoked audit row,
+     * with the reason "image deleted" in its text. Session-scope PINs are not
+     * touched.
+     *
+     * @param array $imageIDs The images being deleted.
+     *
+     * @return int How many PINs were revoked.
+     */
+    public static function revokeForImages(array $imageIDs)
+    {
+        $done = 0;
+        foreach (array_unique(array_map('intval', $imageIDs)) as $imageID) {
+            // Built by hand like every query in this static class.
+            $rows = self::$DB
+                ->query(
+                    'SELECT `bpID` FROM `bootPins`'
+                    . ' WHERE `bpScope` = :scope AND `bpTargetID` = :target'
+                    . ' AND `bpRevoked` = 0',
+                    [],
+                    [':scope' => self::SCOPE_IMAGE, ':target' => $imageID]
+                )
+                ->fetch('', 'fetch_all')
+                ->get();
+            foreach ((array)$rows as $row) {
+                if (is_array($row) && isset($row['bpID'])
+                    && self::revoke((int)$row['bpID'], 'image deleted')
+                ) {
+                    $done++;
+                }
+            }
+        }
+        return $done;
     }
 
     /**

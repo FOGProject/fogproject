@@ -53,7 +53,7 @@ fi
 # vendor/ is excluded, not merely uninteresting. Third-party packages are full
 # of English prose in exceptions and docblocks; xgettext cannot tell that from
 # a FOG string, so without this every one of them lands in messages.pot and
-# then in all nine .po files, and a translator is asked to translate Composer's
+# then in every .po file, and a translator is asked to translate Composer's
 # error messages. It also makes the catalogue change whenever a dependency is
 # bumped, which is churn in a file nobody reads closely -- the same failure the
 # --no-wrap note below exists to prevent.

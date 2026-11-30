@@ -3957,7 +3957,12 @@ class OpenAPI extends FOGBase
                         . 'reset leaves no row saying "no opinion". Values '
                         . 'are capped at 64KB and refused rather than '
                         . 'truncated -- a truncated saved state cannot be '
-                        . 'told from a corrupt one when it is read back.'),
+                        . 'told from a corrupt one when it is read back. '
+                        . 'The key display.language takes a language code '
+                        . 'FOG offers (for example fr or pl) and answers 400 '
+                        . 'for any other; storing it also switches the '
+                        . 'calling session to that language, and clearing '
+                        . 'it switches back to FOG_DEFAULT_LOCALE.'),
                     $json(
                         [
                             'type' => 'object',
@@ -3991,8 +3996,10 @@ class OpenAPI extends FOGBase
                     'userpref',
                     _('Store one of your preferences (PUT)'),
                     _('The same as POST: the body is {"value": "..."}, an '
-                        . 'empty value clears the preference, and a request '
-                        . 'with no value at all answers 400.'),
+                        . 'empty value clears the preference, a request '
+                        . 'with no value at all answers 400, and '
+                        . 'display.language takes only a language code FOG '
+                        . 'offers.'),
                     $json(
                         [
                             'type' => 'object',
