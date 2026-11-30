@@ -75,6 +75,23 @@
   // ---------------------------------------------------------------
   // TABLE BUILDERS (ported unchanged from the former per-sub task files)
 
+  // The striped progress bar shared by the Active Tasks column and the
+  // multicast session clients modal. The percent text wins; the numeric pct
+  // is the fallback when it is empty.
+  function taskProgressBar(percentText, pct) {
+    var value = percentText ? parseInt(percentText) : parseInt(pct);
+    return '<div class="progress progress-md active">'
+      + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
+      + value
+      + '" aria-valuemin="0" aria-valuemax="100" style="width:'
+      + value
+      + '%">'
+      + value
+      + '%'
+      + '</div>'
+      + '</div>';
+  }
+
   function buildActive(pane) {
     return $('#active-tasks-table').registerTable(paneOnSelect(pane), {
       // Infinite-scroll (Scroller) for UI consistency with the other lists, but
@@ -176,11 +193,6 @@
             if (!row.dataTotal) {
               return '';
             }
-            if (data) {
-              data = parseInt(data);
-            } else {
-              data = parseInt(row.pct);
-            }
             return $.escapeHtml(row.timeElapsed)
               + ' / '
               + $.escapeHtml(row.timeRemaining)
@@ -191,16 +203,7 @@
               + ' ('
               + $.escapeHtml(row.bpm)
               + '/min)'
-              + '<div class="progress progress-md active">'
-              + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
-              + data
-              + '" aria-valuemin="0" aria-valuemax="100" style="width:'
-              + data
-              + '%">'
-              + data
-              + '%'
-              + '</div>'
-              + '</div>';
+              + taskProgressBar(data, row.pct);
           },
           targets: 8
         }
@@ -231,7 +234,12 @@
             if (type !== 'display') {
               return data;
             }
-            return fogMulticastClients(data, row.expectedClients);
+            // A button, so the count opens the session's client list (#2253).
+            return '<button type="button" class="btn btn-link p-0 '
+              + 'session-clients" data-id="' + parseInt(row.id, 10) + '" '
+              + 'data-name="' + $.escapeHtml(row.name) + '">'
+              + fogMulticastClients(data, row.expectedClients)
+              + '</button>';
           },
           targets: 1
         },
@@ -356,6 +364,103 @@
     $('#boot-pin-expires').text('');
     pinSeq++;
     showPinRequestState();
+  });
+
+  // ---------------------------------------------------------------
+  // SESSION CLIENTS MODAL (#2253)
+  //
+  // Lists the hosts tasked into one multicast session and refreshes every 5s
+  // while open. The modal is emitted for every viewer of the page.
+  var clientsModal = $('#multicast-clients-modal'),
+    clientsSessionId = 0,
+    clientsTimer = null,
+    // Counts requests. Opening, switching and closing each bump it, so a
+    // reply that arrives after the modal closed or changed session finds its
+    // number stale and draws nothing (same pattern as pinSeq).
+    clientsSeq = 0;
+
+  // Draws one reply: the summary line and one row per client. Every server
+  // string goes through $.escapeHtml.
+  function drawSessionClients(data) {
+    var counts = data.counts || {},
+      session = data.session || {},
+      html = '';
+    $('.multicast-clients-session')
+      .text(session.name ? ' - ' + session.name : '');
+    $('#multicast-clients-summary').text(
+      'Expected: ' + (parseInt(session.expected, 10) || 0)
+      + ' | Queued: ' + (counts.queued || 0)
+      + ' | Checked in: ' + (counts.checkedin || 0)
+      + ' | Running: ' + (counts.running || 0)
+      + ' | Complete: ' + (counts.complete || 0)
+      + ' | Failed: ' + (counts.failed || 0)
+    );
+    $.each(data.clients || [], function(i, c) {
+      var progress = '',
+        speed = '',
+        copied = '';
+      // No transfer data (queued, not yet started) leaves these cells empty.
+      if (c.dataTotal) {
+        progress = taskProgressBar(c.percent, c.pct);
+        speed = $.escapeHtml(c.bpm) + '/min';
+        copied = $.escapeHtml(c.dataCopied) + ' of '
+          + $.escapeHtml(c.dataTotal);
+      }
+      html += '<tr><td>'
+        + (c.hostid ?
+          '<a href="../management/index.php?node=host&sub=edit&id='
+            + parseInt(c.hostid, 10) + '">' + $.escapeHtml(c.hostname)
+            + '</a>' :
+          $.escapeHtml(c.hostname))
+        + '</td><td>' + $.escapeHtml(c.state)
+        + ' <i class="fas fa-' + $.escapeHtml(c.stateicon) + '"></i></td>'
+        + '<td>' + progress + '</td><td>' + speed + '</td><td>' + copied
+        + '</td></tr>';
+    });
+    $('#multicast-clients-body').html(html);
+  }
+
+  function loadSessionClients() {
+    var mySeq = ++clientsSeq;
+    $.ajax({
+      type: 'get',
+      url: '../management/index.php?node=' + Common.node
+        + '&sub=getMulticastSessionClients',
+      // NOT "id": on node=task the page constructor reads id as a Task id
+      // and answers 404 "No task exists with ID n" before this sub runs.
+      data: {sessionid: clientsSessionId},
+      dataType: 'json',
+      success: function(data) {
+        // The modal closed or switched session since: this reply is stale.
+        if (mySeq !== clientsSeq || !data) {
+          return;
+        }
+        drawSessionClients(data);
+      }
+    });
+  }
+
+  // Delegated, because the grid redraws its rows every 5s. stopPropagation
+  // keeps the click from also selecting the row.
+  $('#active-multicast-table').on('click', '.session-clients', function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    var btn = $(this);
+    clientsSessionId = parseInt(btn.data('id'), 10) || 0;
+    $('.multicast-clients-session')
+      .text(btn.data('name') ? ' - ' + btn.data('name') : '');
+    $('#multicast-clients-summary').text('');
+    $('#multicast-clients-body').empty();
+    clientsModal.modal('show');
+    loadSessionClients();
+    clearInterval(clientsTimer);
+    clientsTimer = setInterval(loadSessionClients, 5000);
+  });
+  clientsModal.on('hidden.bs.modal', function() {
+    clearInterval(clientsTimer);
+    clientsTimer = null;
+    clientsSeq++;
+    $('#multicast-clients-body').empty();
   });
 
   function buildSnapins(pane) {
