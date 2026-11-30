@@ -198,6 +198,30 @@ $t->check('an item can move to the top level (S3 to NULL)',
     null === $wroteParent(3, ['parent' => '']));
 $t->check('a submenu with items in it cannot stop being one',
     $refused(1, ['submenu' => 0]));
+// A name that becomes a label the builder writes itself would take over
+// every goto to it; Back would run that item.
+foreach (['fog.back', 'MENU', 'bootme'] as $taken) {
+    $t->check(
+        'the name ' . $taken . ' is refused',
+        $refused(0, ['name' => $taken])
+    );
+}
+$t->check('a name that is close to a builder label is kept',
+    1 === $wroteParent(0, ['name' => 'fog.back2', 'parent' => 1]));
+
+// Depth: a chain of 32 submenus, 101 at the top and 132 at the bottom. An
+// item under 131 has 31 parents, which menuItem() can walk; an item under
+// 132 would have 32, which it refuses, so the save refuses it first.
+$deep = $tree;
+for ($id = 101; $id <= 132; $id++) {
+    $deep[$id] = ['D' . $id, 1, 101 === $id ? null : $id - 1];
+}
+$setRows($deep);
+$t->check('an item 31 levels deep is kept',
+    131 === $wroteParent(0, ['parent' => 131]));
+$t->check('an item 32 levels deep is refused',
+    $refused(0, ['parent' => 132]));
+$setRows($tree);
 $t->check('a submenu whose only items are submenus still has items (S2)',
     $refused(2, ['submenu' => 0]));
 $t->check('a submenu with no items can stop being one (S3)',

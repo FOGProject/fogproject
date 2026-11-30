@@ -11054,6 +11054,10 @@ msgstr "Object"
 msgid "Submenu"
 msgstr ""
 
+#, php-format
+msgid "Submenus can be at most %d levels deep."
+msgstr ""
+
 #, fuzzy
 msgid "Subnet Group -> Group Relationship"
 msgstr "Group Description"
@@ -11915,6 +11919,10 @@ msgstr "Private key not readable"
 
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The name %s is used by the boot menu itself."
+msgstr "There are no groups on this server."
 
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."

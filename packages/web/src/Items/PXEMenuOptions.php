@@ -116,6 +116,24 @@ class PXEMenuOptions extends FOGController
         if (isset($this->dirty['order'])) {
             $this->set('order', PxeMenuOrder::parseOrder($this->get('order')));
         }
+        // An item's label is its name (IpxeScriptCheck::menuLabel()). A name
+        // that turns into a label the builder writes itself (MENU, bootme,
+        // fog.back) would be emitted first and take over every goto to it,
+        // so Back, for one, would run that item's script.
+        if (isset($this->dirty['name'])
+            && in_array(
+                IpxeScriptCheck::menuLabel($this->get('name')),
+                IpxeScriptCheck::BUILDER_LABELS,
+                true
+            )
+        ) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('The name %s is used by the boot menu itself.'),
+                    $this->get('name')
+                )
+            );
+        }
         if (isset($this->dirty['submenu'])) {
             $this->set('submenu', $this->get('submenu') ? 1 : 0);
         }
@@ -178,6 +196,18 @@ class PXEMenuOptions extends FOGController
         if (!$parent->isValid() || 1 !== (int)$parent->get('submenu')) {
             throw new \InvalidArgumentException(
                 _('The parent menu must be an existing submenu.')
+            );
+        }
+        // IpxeBootMenu::menuItem() walks at most MAX_DEPTH parents and
+        // refuses anything deeper, so a deeper item would save and then
+        // never open. Refuse it here instead. This also keeps every chain
+        // short enough for ancestors() to see a loop.
+        if (count($parent->ancestors()) + 1 >= self::MAX_DEPTH) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('Submenus can be at most %d levels deep.'),
+                    self::MAX_DEPTH - 1
+                )
             );
         }
         $ownID = (int)$this->get('id');

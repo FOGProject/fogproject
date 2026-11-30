@@ -9493,6 +9493,10 @@ msgstr ""
 msgid "Submenu"
 msgstr ""
 
+#, php-format
+msgid "Submenus can be at most %d levels deep."
+msgstr ""
+
 msgid "Subnet Group -> Group Relationship"
 msgstr ""
 
@@ -10241,6 +10245,10 @@ msgid "The manifest lists no installer"
 msgstr ""
 
 msgid "The manual enrollment steps below are unaffected."
+msgstr ""
+
+#, php-format
+msgid "The name %s is used by the boot menu itself."
 msgstr ""
 
 #, php-format
