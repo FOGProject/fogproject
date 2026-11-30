@@ -63,14 +63,6 @@ class SoftwareCache extends FOGBase
     const EXTENSIONS = ['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'zip'];
 
     /**
-     * Test seam: a base directory used instead of FOG_BASE_DIR. Only the
-     * tests set it.
-     *
-     * @var string|null
-     */
-    public static $baseDirOverride = null;
-
-    /**
      * Decodes a WinGet MSZIP file (versionData.mszyml).
      *
      * Layout: 4 bytes of magic, a u32 this code ignores, a u64 LE total
@@ -392,9 +384,13 @@ class SoftwareCache extends FOGBase
     /**
      * Does the cache row let a host have the manifest of this entry?
      *
-     * The row must be 'cached', and its version must satisfy the entry:
-     * the entry's version is '' or 'latest', or it is that exact version.
-     * Anything else is "pending", with the message the host's admin reads.
+     * The row must hold a cached version (scCachedAt set), and that version
+     * must satisfy the entry: the entry's version is '' or 'latest', or it
+     * is that exact version. A 'failed' row that still holds one stays
+     * ready: one failed pass (the index unreachable, say) keeps the last
+     * good manifest and its files, so hosts keep installing from the cache
+     * while the edit page shows the failure. Anything else is "pending",
+     * with the message the host's admin reads.
      *
      * @param string     $entryVersion the entry's version
      * @param array|null $row          statusFor() of the entry
@@ -409,8 +405,9 @@ class SoftwareCache extends FOGBase
         }
         $want = trim((string)$entryVersion);
         $any = '' === $want || 'latest' === strtolower($want);
-        if ('cached' === ($row['scState'] ?? '')
-            && ($any || $want === (string)($row['scVersion'] ?? ''))
+        $held = '' !== (string)($row['scVersion'] ?? '')
+            && null !== ($row['scCachedAt'] ?? null);
+        if ($held && ($any || $want === (string)$row['scVersion'])
         ) {
             return ['ready' => true, 'message' => ''];
         }
@@ -418,6 +415,25 @@ class SoftwareCache extends FOGBase
             ? trim((string)($row['scMessage'] ?? ''))
             : '';
         return ['ready' => false, 'message' => '' === $message ? $pending : $message];
+    }
+
+    /**
+     * The 'cache' key SoftwareSet::desired() puts on an entry, or null for
+     * none: only a WinGet entry with its cache on carries one.
+     *
+     * @param string     $backend      the entry's backend
+     * @param mixed      $cacheOn      the entry's cache flag
+     * @param int|string $softwareID   the entry
+     * @param string     $entryVersion the entry's version
+     *
+     * @return array|null payloadFor(), or null
+     */
+    public static function entryCache($backend, $cacheOn, $softwareID, $entryVersion)
+    {
+        if ('winget' !== $backend || !$cacheOn) {
+            return null;
+        }
+        return self::payloadFor($softwareID, $entryVersion);
     }
 
     /**
@@ -456,8 +472,7 @@ class SoftwareCache extends FOGBase
      */
     public static function storeDir()
     {
-        return (null !== self::$baseDirOverride ? self::$baseDirOverride : FOG_BASE_DIR)
-            . DS . 'softwarecache';
+        return FOG_BASE_DIR . DS . 'softwarecache';
     }
 
     /**
@@ -468,8 +483,7 @@ class SoftwareCache extends FOGBase
      */
     public static function workDir()
     {
-        return (null !== self::$baseDirOverride ? self::$baseDirOverride : FOG_BASE_DIR)
-            . DS . 'softwarecache-work';
+        return FOG_BASE_DIR . DS . 'softwarecache-work';
     }
 
     /**
@@ -530,7 +544,8 @@ class SoftwareCache extends FOGBase
         if ((int)($rows[0]['n'] ?? 0) > 0) {
             return true;
         }
-        $plan = self::_plan(array_column($entries, 'id'));
+        // No entry qualifies here, so every file the plan lists is stale.
+        $plan = self::_plan([]);
         return !empty($plan['files']);
     }
 
@@ -861,7 +876,9 @@ class SoftwareCache extends FOGBase
             $plan['files'][] = [self::workDir(), $mdir . DS . $name];
         }
         $store = self::storeDir();
-        $pattern = '/^[0-9a-f]{64}(\.[a-z0-9]{1,8})?$/';
+        // Built from EXTENSIONS, so every name cachedName() can produce is
+        // one the prune can see.
+        $pattern = '/^[0-9a-f]{64}(\.(' . implode('|', self::EXTENSIONS) . '))?$/';
         foreach (array_diff(self::_names($store, $pattern), $keep) as $name) {
             $plan['files'][] = [$store, $store . DS . $name];
         }
@@ -1002,7 +1019,7 @@ class SoftwareCache extends FOGBase
     public static function statusFor($softwareID)
     {
         $rows = self::$DB->query(
-            'SELECT `scState`, `scVersion`, `scMessage`, `scCheckedAt` '
+            'SELECT `scState`, `scVersion`, `scMessage`, `scCheckedAt`, `scCachedAt` '
             . 'FROM `softwareCache` WHERE `scSoftwareID`=:id',
             [],
             [':id' => (int)$softwareID]

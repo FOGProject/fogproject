@@ -21,6 +21,10 @@
 
 require __DIR__ . '/lib/fog-test-harness.php';
 
+// The store and work dirs live under FOG_BASE_DIR, which init.php defines
+// only when nothing has yet (ADR 0040), so the test points it at a temp dir.
+define('FOG_BASE_DIR', sys_get_temp_dir() . '/fog-software-cache-store-' . getmypid());
+
 FogTestHarness::boot('software-cache');
 FogTestHarness::fakeDb();
 
@@ -363,8 +367,6 @@ foreach (['php', 'phtml', 'phar', 'html', 'js'] as $ext) {
 
 // ------------------------------------------------------- the store, behaviorally
 
-use FOG\Agent\SoftwareCache as SC;
-
 /**
  * Stands in for FOGURLRequests::process(), with the real signature. When it
  * is given a file handle it writes the bytes it was told to serve to it, as
@@ -399,12 +401,13 @@ class StubUrlRequests
     }
 }
 
-$base = sys_get_temp_dir() . '/fog-software-cache-store-' . getmypid();
+$base = FOG_BASE_DIR;
 $store = $base . '/softwarecache';
 $work = $base . '/softwarecache-work';
 mkdir($store, 0755, true);
 mkdir($work . '/manifests', 0755, true);
-SoftwareCache::$baseDirOverride = $base;
+$eq('the store is under FOG_BASE_DIR', $store, SoftwareCache::storeDir());
+$eq('the work dir is under FOG_BASE_DIR', $work, SoftwareCache::workDir());
 $stub = new StubUrlRequests();
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $stub);
 register_shutdown_function(function () use ($base) {
@@ -498,7 +501,7 @@ $mf = function ($c, $ext) use ($hex) {
 file_put_contents($work . '/manifests/1.yaml', $mf('a', 'exe'));   // cached row
 file_put_contents($work . '/manifests/2.yaml', $mf('b', 'msi'));   // failed row, last good manifest kept
 file_put_contents($work . '/manifests/3.yaml', $mf('c', 'exe'));   // entry no longer qualifies
-foreach (['a.exe', 'b.msi', 'c.exe', 'd.exe'] as $f) {
+foreach (['a.exe', 'b.msi', 'c.exe', 'd.exe', 'e.msixbundle'] as $f) {
     file_put_contents($store . '/' . $hex($f[0]) . substr($f, 1), 'x');
 }
 file_put_contents($store . '/notes.txt', 'not a cache file');
@@ -529,7 +532,7 @@ $eq(
     $names($work . '/manifests')
 );
 $eq('prune removes the stale .part and tmp files of the work dir', ['manifests'], $names($work));
-$eq('prune counts what it removed (c, d, 3.yaml, 2 work files)', 5, $removed);
+$eq('prune counts what it removed (c, d, the .msixbundle, 3.yaml, 2 work files)', 6, $removed);
 $deletes = array_filter($db->log, function ($sql) {
     return 0 === strpos($sql, 'DELETE FROM `softwareCache`');
 });
@@ -545,25 +548,28 @@ $db->responder = function ($sql, $params) {
     }
     return null;
 };
+// The manifests go first, so the first check sees ONLY the served files.
+@unlink($work . '/manifests/1.yaml');
+@unlink($work . '/manifests/2.yaml');
 $eq(
     'wanted is true when only a served installer file is left over',
     true,
-    SC::wanted([])
+    SoftwareCache::wanted([])
 );
 @unlink($store . '/' . $hex('a') . '.exe');
 @unlink($store . '/' . $hex('b') . '.msi');
+file_put_contents($work . '/manifests/1.yaml', $mf('a', 'exe'));
 $eq(
     'wanted is true when only a manifest file is left over',
     true,
-    SC::wanted([])
+    SoftwareCache::wanted([])
 );
 @unlink($work . '/manifests/1.yaml');
-@unlink($work . '/manifests/2.yaml');
-$eq('wanted is false when nothing is left and nothing asks', false, SC::wanted([]));
+$eq('wanted is false when nothing is left and nothing asks', false, SoftwareCache::wanted([]));
 $eq(
     'wanted is true when an entry asks',
     true,
-    SC::wanted([['id' => 1, 'package' => 'a.b', 'version' => '']])
+    SoftwareCache::wanted([['id' => 1, 'package' => 'a.b', 'version' => '']])
 );
 
 // payloadFor(): the manifest with its URLs rewritten, or the reason it is not ready.
@@ -575,26 +581,29 @@ $db->responder = function ($sql, $params) {
         ];
     }
     if (false !== strpos($sql, 'FROM `softwareCache` WHERE')) {
-        return [['scState' => 'cached', 'scVersion' => '26.05', 'scMessage' => '', 'scCheckedAt' => null]];
+        return [[
+            'scState' => 'cached', 'scVersion' => '26.05', 'scMessage' => '',
+            'scCheckedAt' => '2026-11-30 07:00:00', 'scCachedAt' => '2026-11-30 07:00:00'
+        ]];
     }
     return null;
 };
-file_put_contents(SC::manifestFile(7), $manifest);
-$payload = SC::payloadFor(7, '');
+file_put_contents(SoftwareCache::manifestFile(7), $manifest);
+$payload = SoftwareCache::payloadFor(7, '');
 $eq(
     'payloadFor of a cached entry carries the manifest, rewritten to this server',
-    SC::rewriteManifest($manifest, 'http://fog.example/fog/softwarecache/'),
+    SoftwareCache::rewriteManifest($manifest, 'http://fog.example/fog/softwarecache/'),
     $payload['manifest'] ?? null
 );
 $eq('and has no message key', ['manifest'], array_keys($payload));
-@unlink(SC::manifestFile(7));
-$payload = SC::payloadFor(7, '');
+@unlink(SoftwareCache::manifestFile(7));
+$payload = SoftwareCache::payloadFor(7, '');
 $eq(
     'payloadFor of a cached entry whose manifest file is gone is not ready, with a message',
     ['manifest' => '', 'message' => 'The cached manifest is missing on the FOG server'],
     $payload
 );
-$payload = SC::payloadFor(7, '26.04');
+$payload = SoftwareCache::payloadFor(7, '26.04');
 $eq(
     'payloadFor of a pinned version the cache does not hold is pending',
     ['manifest' => '', 'message' => 'Waiting for the FOG server to cache this package'],
@@ -615,7 +624,7 @@ $eq(
 );
 
 $pendingText = 'Waiting for the FOG server to cache this package';
-$cached = ['scState' => 'cached', 'scVersion' => '26.05', 'scMessage' => ''];
+$cached = ['scState' => 'cached', 'scVersion' => '26.05', 'scMessage' => '', 'scCachedAt' => '2026-11-30 07:00:00'];
 $ok = ['ready' => true, 'message' => ''];
 $wait = ['ready' => false, 'message' => $pendingText];
 $eq('no row yet is pending', $wait, SoftwareCache::cacheDecision('', null));
@@ -628,17 +637,35 @@ $eq(
     SoftwareCache::cacheDecision('26.04', $cached)
 );
 $eq(
-    'a failed row carries its message to the agent',
-    ['ready' => false, 'message' => 'not in the winget source'],
+    'a failed pass keeps hosts on the last good version (row still holds one)',
+    $ok,
     SoftwareCache::cacheDecision(
         '',
-        ['scState' => 'failed', 'scVersion' => '26.05', 'scMessage' => 'not in the winget source']
+        ['scState' => 'failed', 'scVersion' => '26.05', 'scMessage' => 'index unreachable', 'scCachedAt' => '2026-11-30 07:00:00']
     )
 );
 $eq(
-    'a failed row with no message is pending, never ready',
+    'a failed row that never cached anything carries its message to the agent',
+    ['ready' => false, 'message' => 'not in the winget source'],
+    SoftwareCache::cacheDecision(
+        '',
+        ['scState' => 'failed', 'scVersion' => '', 'scMessage' => 'not in the winget source', 'scCachedAt' => null]
+    )
+);
+$eq(
+    'a failed row with no message and nothing cached is pending, never ready',
     $wait,
-    SoftwareCache::cacheDecision('', ['scState' => 'failed', 'scVersion' => '', 'scMessage' => ''])
+    SoftwareCache::cacheDecision('', ['scState' => 'failed', 'scVersion' => '', 'scMessage' => '', 'scCachedAt' => null])
+);
+
+// The gate SoftwareSet::desired() asks: only a WinGet entry with its cache
+// on carries the 'cache' key. Choco/flatpak/snap never do, cache flag or not.
+$eq('a choco entry with cache on gets no cache key', null, SoftwareCache::entryCache('choco', 1, 7, ''));
+$eq('a winget entry with cache off gets no cache key', null, SoftwareCache::entryCache('winget', 0, 7, ''));
+$eq(
+    'a winget entry with cache on gets the payload',
+    ['manifest' => '', 'message' => $pendingText],
+    SoftwareCache::entryCache('winget', 1, 7, '26.04')
 );
 
 $t->finish();
