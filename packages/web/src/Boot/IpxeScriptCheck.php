@@ -13,8 +13,6 @@
 
 namespace FOG\Boot;
 
-use FOG\Router\Route;
-
 /**
  * The label and goto check for an iPXE menu item script (#2254)
  *
@@ -23,8 +21,8 @@ use FOG\Router\Route;
  * time with no message the administrator can read. This class finds both when
  * the item is saved.
  *
- * check() reads text only, so a test loads it by itself. builderLabels() is
- * the one method that reads the database.
+ * Every method reads the values it is given and nothing else, so a test
+ * loads the class by itself. The caller reads the menu items.
  *
  * @category IpxeScriptCheck
  * @package  FOGProject
@@ -37,19 +35,58 @@ class IpxeScriptCheck
     /**
      * The labels the menu builder always writes, whatever the items are.
      *
-     * One list for builderLabels() and the tests, so a label added to the
+     * One list for labelsOnScreen() and the tests, so a label added to the
      * builder cannot leave the seed-data test checking an old list.
      *
      * @var string[]
      */
-    const BUILDER_LABELS = ['MENU', 'bootme', 'fog.back'];
+    const BUILDER_LABELS = [
+        'MENU',
+        'bootme',
+        'console_set',
+        'alt_console',
+        'get_console'
+    ];
+    /**
+     * The labels the menu builder writes only on a submenu screen.
+     *
+     * The top menu has no Back, so a goto fog.back there fails at boot.
+     *
+     * @var string[]
+     */
+    const SUBMENU_LABELS = ['fog.back'];
+    /**
+     * The labels inside the scripts the builder writes for built-in items:
+     * memtest (_memtestChoice()) and Secure Boot key enrollment. They are on
+     * a screen only when that item is, so they are reserved, not known.
+     *
+     * @var string[]
+     */
+    const ITEM_SCRIPT_LABELS = ['fog.memtest.efi', 'sbenrollfail'];
+    /**
+     * Every label the builder writes on some screen. A menu item may not be
+     * named so that its label is one of these: its block would be emitted
+     * first and take over every goto to that label.
+     *
+     * @return string[]
+     */
+    public static function reservedLabels(): array
+    {
+        return array_merge(
+            self::BUILDER_LABELS,
+            self::SUBMENU_LABELS,
+            self::ITEM_SCRIPT_LABELS
+        );
+    }
     /**
      * Checks the labels and gotos of one item script.
      *
      * A duplicate label is an error, because iPXE jumps to the first one and
      * the second is dead code the author did not mean. A goto with no label
      * is a warning, because the boot menu builder defines labels around the
-     * item (see builderLabels()) that this text cannot show.
+     * item (see labelsOnScreen()) that this text cannot show. A label that is
+     * one of the known labels is a warning: it is defined twice on the menu
+     * screen, by the builder or by another item.
      *
      * A goto target with a ${...} in it is a runtime value and is not
      * checked. `choose` targets are not checked.
@@ -58,7 +95,8 @@ class IpxeScriptCheck
      * @param string[] $knownLabels Labels defined outside the script.
      *
      * @return array ['errors' => [], 'warnings' => []], each entry
-     *               ['line' => int, 'message' => string].
+     *               ['line' => int, 'message' => string]; a warning also
+     *               has 'kind', 'goto' or 'label'.
      */
     public static function check(string $script, array $knownLabels = []): array
     {
@@ -80,6 +118,23 @@ class IpxeScriptCheck
                 continue;
             }
             $number = $index + 1;
+            // The boot menu pastes every item on a screen into one script,
+            // so a label the menu or another item there already defines is
+            // defined twice, and iPXE jumps to the first one (#2254).
+            if (!isset($defined[$label])
+                && in_array($label, $knownLabels, true)
+            ) {
+                $warnings[] = [
+                    'line' => $number,
+                    'kind' => 'label',
+                    'message' => sprintf(
+                        _('Line %d: label :%s is already defined on this menu, by the boot menu or another item. A goto %s jumps to the first one.'),
+                        $number,
+                        $label,
+                        $label
+                    ),
+                ];
+            }
             if (isset($defined[$label])) {
                 $errors[] = [
                     'line' => $number,
@@ -119,6 +174,7 @@ class IpxeScriptCheck
                 $number = $index + 1;
                 $warnings[] = [
                     'line' => $number,
+                    'kind' => 'goto',
                     'message' => sprintf(
                         _('Line %d: goto %s has no matching label in this item. It works only if the boot menu defines %s.'),
                         $number,
@@ -131,19 +187,137 @@ class IpxeScriptCheck
         return ['errors' => $errors, 'warnings' => $warnings];
     }
     /**
-     * The labels the boot menu builder defines around an item.
+     * The warnings a change to the menu adds (#2254).
      *
-     * MENU, bootme and fog.back, plus one per menu item. The item label is the
-     * name with each run of whitespace replaced by an underscore, the same as
-     * IpxeBootMenu::_menuOpt() writes it.
+     * $before is every item as stored; $after is every item as it will be
+     * once the change is saved. The changed item gets every warning its
+     * script has. Every other item gets only the warnings it did not have
+     * before, named by the item: a goto the change broke. A move, a rename or a new label can break another item
+     * that the save never touched.
+     *
+     * @param iterable $before the items now, each with an id, a name, a
+     *                         parent, params and the submenu flag
+     * @param iterable $after  the items after the change
+     * @param int      $ownID  the changed item, 0 for a new one
      *
      * @return string[]
      */
-    public static function builderLabels(): array
+    public static function changeWarnings($before, $after, $ownID = 0): array
     {
-        $labels = self::BUILDER_LABELS;
-        foreach ((array)Route::getList('pxemenuoptions') as $option) {
-            $labels[] = self::menuLabel($option->name);
+        $was = self::_warningsByItem($before);
+        $out = [];
+        foreach (self::_warningsByItem($after) as $id => $item) {
+            if ($id === (int)$ownID) {
+                $out = array_merge($out, $item['messages']);
+                continue;
+            }
+            // Only the gotos: a label collision the change makes is already
+            // reported once, by the changed item that defines the label.
+            $new = array_diff(
+                $item['gotos'],
+                $was[$id]['gotos'] ?? []
+            );
+            foreach ($new as $message) {
+                $out[] = sprintf(_('Item %s: %s'), $item['name'], $message);
+            }
+        }
+        return $out;
+    }
+    /**
+     * Each item's label check warnings, against the labels on its screen.
+     *
+     * A submenu is skipped: its params are never emitted.
+     *
+     * @param iterable $items the items, as changeWarnings() takes them
+     *
+     * @return array [id => ['name' => string, 'messages' => string[],
+     *               'gotos' => string[]]], gotos being the goto warnings
+     */
+    private static function _warningsByItem($items): array
+    {
+        $list = [];
+        foreach ($items as $item) {
+            $list[] = (object)$item;
+        }
+        $byID = [];
+        foreach ($list as $item) {
+            if ((int)($item->submenu ?? 0)) {
+                continue;
+            }
+            $result = self::check(
+                (string)($item->params ?? ''),
+                self::labelsOnScreen(
+                    $list,
+                    (int)($item->parent ?? 0),
+                    (int)($item->id ?? 0)
+                )
+            );
+            $byID[(int)($item->id ?? 0)] = [
+                'name' => (string)($item->name ?? ''),
+                'messages' => array_column($result['warnings'], 'message'),
+                'gotos' => array_column(
+                    array_filter(
+                        $result['warnings'],
+                        function ($warning) {
+                            return 'goto' === $warning['kind'];
+                        }
+                    ),
+                    'message'
+                ),
+            ];
+        }
+        return $byID;
+    }
+    /**
+     * The labels on one menu screen: what a goto there can reach.
+     *
+     * BUILDER_LABELS, plus fog.back on a submenu, plus one per menu item on
+     * the same screen. The item label is the name with each run of
+     * whitespace replaced by an underscore, as IpxeBootMenu::_menuOpt()
+     * writes it.
+     *
+     * Only items with the same parent count. A submenu screen holds its own
+     * items and not the top menu's, and the top menu holds no submenu's
+     * items, so a goto to an item on another screen fails at boot (#2254).
+     * The labels the other items' params define on that screen count too:
+     * the screen is one script, so a goto may reach them, and defining one
+     * again collides.
+     *
+     * @param iterable $items    menu items, each with an id, a name, a
+     *                           parent and params
+     * @param int      $parentID the submenu, 0 for the top menu
+     * @param int      $exceptID the item being saved, whose params skip
+     *
+     * @return string[]
+     */
+    public static function labelsOnScreen(
+        $items,
+        $parentID = 0,
+        $exceptID = 0
+    ): array {
+        $labels = array_merge(
+            self::BUILDER_LABELS,
+            (int)$parentID > 0 ? self::SUBMENU_LABELS : []
+        );
+        foreach ($items as $option) {
+            $option = (object)$option;
+            if ((int)($option->parent ?? 0) !== (int)$parentID) {
+                continue;
+            }
+            $labels[] = self::menuLabel($option->name ?? '');
+            // A submenu is drawn as a stub that opens it; its params are
+            // never emitted, so they define no label here.
+            if ((int)($option->id ?? 0) === (int)$exceptID
+                || (int)($option->submenu ?? 0)
+            ) {
+                continue;
+            }
+            foreach (explode("\n", (string)($option->params ?? '')) as $raw) {
+                $line = trim($raw);
+                if ($line !== '' && $line[0] === ':') {
+                    $labels[] = self::_labelOf($line);
+                }
+            }
         }
         return array_values(array_unique($labels));
     }
@@ -151,7 +325,7 @@ class IpxeScriptCheck
      * The boot menu label for a menu item name.
      *
      * Each run of whitespace becomes one underscore. The menu builder and
-     * builderLabels() both call this, so the label the builder writes and the
+     * labelsOnScreen() both call this, so the label the builder writes and the
      * label the check expects cannot differ.
      *
      * @param mixed $name The menu item name.

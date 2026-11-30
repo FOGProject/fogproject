@@ -332,6 +332,10 @@ msgid "%s signs in through %s, so a password stored here would never be accepted
 msgstr "%s se connecte via %s, donc un mot de passe stocké ici ne sera jamais accepté. Effacez d'abord la source d'authentification."
 
 #, php-format
+msgid "%s still has items in it. Move them or delete them first."
+msgstr ""
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr "La valeur %s « %s » ne correspond à aucun %s par identifiant ou nom ; non définie."
 
@@ -714,6 +718,9 @@ msgstr "L'ajout du nœud de stockage a échoué !"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "Un nœud de stockage doit appartenir à un groupe de stockage. Ajoutez-le plutôt au groupe souhaité ; cela le déplacera, et un groupe sans nœuds restants convient parfaitement."
+
+msgid "A submenu cannot be the default item. It has no countdown, so the host would wait at the menu."
+msgstr ""
 
 msgid "A submenu shows the items that name it as their parent. Its Parameters are not used."
 msgstr ""
@@ -5371,6 +5378,10 @@ msgstr "Il indique au client de télécharger les snapins depuis"
 msgid "It will operate based on the fields the area typcially requires."
 msgstr "Il fonctionnera en fonction des champs dont la zone a généralement besoin."
 
+#, php-format
+msgid "Item %s: %s"
+msgstr ""
+
 msgid "Join"
 msgstr "Rejoindre"
 
@@ -5684,6 +5695,10 @@ msgstr ""
 
 #, php-format
 msgid "Line %d: label :%s is already defined on line %d."
+msgstr ""
+
+#, php-format
+msgid "Line %d: label :%s is already defined on this menu, by the boot menu or another item. A goto %s jumps to the first one."
 msgstr ""
 
 msgid "Lines"
@@ -10292,6 +10307,9 @@ msgstr "L'utilisateur actuel n'est pas valide."
 
 msgid "The database refused the update; nothing was changed"
 msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
+
+msgid "The default item must be on the top menu. The countdown cannot open a submenu."
+msgstr ""
 
 msgid "The default printer for hosts in this group. A host that has its own default keeps it."
 msgstr "L'imprimante par défaut des hôtes de ce groupe. Un hôte possédant déjà une imprimante par défaut la conserve."

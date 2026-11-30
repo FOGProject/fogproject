@@ -202,4 +202,105 @@ foreach ($seeds as $label => $params) {
     );
 }
 
+// Submenus (#2254): a menu screen holds only the items with the same parent,
+// so only those labels are known. fog.local sits on the top menu; tools is a
+// submenu (id 7) holding memtest and wipe disk.
+$items = [
+    ['name' => 'fog.local', 'parent' => null],
+    ['name' => 'tools', 'parent' => null],
+    ['name' => 'memtest', 'parent' => 7],
+    ['name' => 'wipe disk', 'parent' => 7],
+];
+$top = IpxeScriptCheck::labelsOnScreen($items, 0);
+$inTools = IpxeScriptCheck::labelsOnScreen($items, 7);
+$t->check('the top menu knows its own items and not a submenu\'s',
+    in_array('fog.local', $top, true) && !in_array('memtest', $top, true));
+$t->check('a submenu knows its own items, named as labels',
+    in_array('memtest', $inTools, true) && in_array('wipe_disk', $inTools, true));
+$t->check('a submenu does not know the top menu\'s items',
+    !in_array('fog.local', $inTools, true));
+$t->check('every screen knows the builder\'s own labels',
+    [] === array_diff(IpxeScriptCheck::BUILDER_LABELS, $inTools)
+    && [] === array_diff(IpxeScriptCheck::BUILDER_LABELS, $top));
+$t->check('only a submenu knows fog.back: the top menu has no Back',
+    in_array('fog.back', $inTools, true) && !in_array('fog.back', $top, true));
+$r = IpxeScriptCheck::check('goto fog.back', $top);
+$t->check('a goto fog.back on the top menu warns',
+    1 === count($r['warnings']));
+$r = IpxeScriptCheck::check('goto fog.local', $inTools);
+$t->check('a goto from a submenu to a top-menu item warns',
+    1 === count($r['warnings']));
+$r = IpxeScriptCheck::check('goto memtest', $inTools);
+$t->check('a goto to an item on the same submenu does not warn',
+    0 === count($r['warnings']));
+
+// One screen is one script: a label another item there defines is known to a
+// goto, and defining it again collides. A clone of an item with a label is
+// the common case. The item being saved skips its own stored params.
+$withLabels = [
+    ['id' => 1, 'name' => 'memtest', 'parent' => 7,
+        'params' => ":retry\necho again\ngoto retry"],
+    ['id' => 2, 'name' => 'memtest_copy', 'parent' => 7,
+        'params' => ":retry\necho again\ngoto retry"],
+    ['id' => 3, 'name' => 'fog.local', 'parent' => null,
+        'params' => ":topretry"],
+];
+$copyScreen = IpxeScriptCheck::labelsOnScreen($withLabels, 7, 2);
+$r = IpxeScriptCheck::check(":retry\necho again\ngoto retry", $copyScreen);
+$t->check('a label another item on the screen defines warns, on its line',
+    $lines($r['warnings']) === [1] && 0 === count($r['errors']));
+$t->check('a goto to a label another item on the screen defines is known',
+    0 === count(IpxeScriptCheck::check('goto retry', $copyScreen)['warnings']));
+$t->check('the item being saved does not collide with its own stored params',
+    !in_array('retry',
+        IpxeScriptCheck::labelsOnScreen([$withLabels[0]], 7, 1), true));
+$t->check('a label on another screen does not count',
+    !in_array('topretry', $copyScreen, true));
+$r = IpxeScriptCheck::check(":MENU\necho x", $builder);
+$t->check('a label the boot menu writes, defined again, warns',
+    $lines($r['warnings']) === [1]);
+
+// changeWarnings() (#2254): the menu as it will be after a save. The changed
+// item gets all its warnings; any other item gets only the new ones.
+$menu = [
+    ['id' => 1, 'name' => 'tools', 'parent' => null, 'submenu' => 1,
+        'params' => ':neveremitted'],
+    ['id' => 2, 'name' => 'memtest', 'parent' => null, 'params' => 'echo m'],
+    ['id' => 3, 'name' => 'chooser', 'parent' => null,
+        'params' => "goto memtest\ngoto oldbroken"],
+];
+$moved = $menu;
+$moved[1]['parent'] = 1;
+$w = IpxeScriptCheck::changeWarnings($menu, $moved, 2);
+$t->check('a move that breaks another item\'s goto warns, named by that item',
+    1 === count($w) && 0 === strpos($w[0], 'Item chooser: ')
+    && false !== strpos($w[0], 'goto memtest'));
+$t->check('a warning the other item already had is not repeated',
+    false === strpos(implode(' ', $w), 'oldbroken'));
+$renamed = $menu;
+$renamed[1]['name'] = 'memtest86';
+$w = IpxeScriptCheck::changeWarnings($menu, $renamed, 2);
+$t->check('a rename that breaks another item\'s goto warns',
+    1 === count($w) && false !== strpos($w[0], 'goto memtest '));
+$own = $menu;
+$own[] = ['id' => 0, 'name' => 'new', 'parent' => null,
+    'params' => 'goto nowhere'];
+$w = IpxeScriptCheck::changeWarnings($menu, $own, 0);
+$t->check('a new item gets its own warnings, not named',
+    1 === count($w) && 0 === strpos($w[0], 'Line 1: goto nowhere'));
+$collide = $menu;
+$collide[] = ['id' => 4, 'name' => 'other', 'parent' => null,
+    'params' => ":shared\necho a"];
+$collide2 = $collide;
+$collide2[] = ['id' => 0, 'name' => 'newer', 'parent' => null,
+    'params' => ":shared\necho b"];
+$w = IpxeScriptCheck::changeWarnings($collide, $collide2, 0);
+$t->check('a new label collision is reported once, by the changed item',
+    1 === count($w) && 0 === strpos($w[0], 'Line 1: label :shared'));
+$t->check('a submenu\'s params are never emitted, so define no label',
+    !in_array('neveremitted', IpxeScriptCheck::labelsOnScreen($menu, 0), true));
+$t->check('a built-in item\'s inner label is reserved, not known',
+    in_array('fog.memtest.efi', IpxeScriptCheck::reservedLabels(), true)
+    && !in_array('fog.memtest.efi', IpxeScriptCheck::labelsOnScreen([], 1), true));
+
 $t->finish();

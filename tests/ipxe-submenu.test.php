@@ -103,14 +103,14 @@ $db->responder = function ($sql, $p) use ($world) {
     if (0 === strpos($sql, 'SELECT `pxeMenu`.* FROM `pxeMenu`')) {
         return $world->table[$p[':id']] ?? [];
     }
-    if (0 === strpos($sql, 'SELECT COUNT(*) AS `cnt` FROM `pxeMenu`')) {
-        $n = 0;
+    if (0 === strpos($sql, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID`')) {
+        $rows = [];
         foreach ($world->table as $row) {
             if ((int)$row['pxeParentID'] === (int)$p[':id']) {
-                $n++;
+                $rows[] = ['pxeID' => $row['pxeID']];
             }
         }
-        return ['cnt' => $n];
+        return $rows;
     }
     if (0 === strpos($sql, 'INSERT INTO `pxeMenu`')) {
         $world->written[] = $p;
@@ -200,7 +200,7 @@ $t->check('a submenu with items in it cannot stop being one',
     $refused(1, ['submenu' => 0]));
 // A name that becomes a label the builder writes itself would take over
 // every goto to it; Back would run that item.
-foreach (['fog.back', 'MENU', 'bootme'] as $taken) {
+foreach (['fog.back', 'MENU', 'bootme', 'console_set'] as $taken) {
     $t->check(
         'the name ' . $taken . ' is refused',
         $refused(0, ['name' => $taken])
@@ -221,7 +221,87 @@ $t->check('an item 31 levels deep is kept',
     131 === $wroteParent(0, ['parent' => 131]));
 $t->check('an item 32 levels deep is refused',
     $refused(0, ['parent' => 132]));
+// A moved submenu takes its items with it. S1 holds S2, which holds S3:
+// two levels below S1. Under 130 (29 parents) S1 would have 30 parents and
+// S3 32, too deep; under 128 S3 lands at 30 and fits.
+$t->check('a submenu whose items would end too deep is refused',
+    $refused(1, ['parent' => 130]));
+$t->check('a submenu whose items still fit is kept',
+    128 === $wroteParent(1, ['parent' => 128]));
 $setRows($tree);
+// The default item (#2254): the countdown runs on the top menu only.
+$t->check('an item inside a submenu cannot be made the default',
+    $refused(5, ['default' => 1]));
+$t->check('a submenu cannot be made the default',
+    $refused(1, ['default' => 1]));
+$t->check('a plain top-menu item can be the default',
+    'nothing written' !== $wroteParent(4, ['default' => 1]));
+$withDefault = $world->table;
+$withDefault[4]['pxeDefault'] = 1;
+$world->setField('table', $withDefault);
+$t->check('the default item cannot be moved into a submenu',
+    $refused(4, ['parent' => 1]));
+$t->check('the default item cannot be made a submenu',
+    $refused(4, ['submenu' => 1]));
+$setRows($tree);
+// Deleting a submenu (#2254): its items would fall to the top menu, where a
+// goto fog.back fails. S1 holds S2 and leaf; S2 holds S3.
+$leftBehind = function (array $ids) {
+    try {
+        PXEMenuOptions::assertNoItemsLeftBehind($ids);
+    } catch (\InvalidArgumentException $e) {
+        return 409 === $e->getCode();
+    }
+    return false;
+};
+$t->check('delete: a submenu that still holds items is refused, 409',
+    $leftBehind([1]));
+$t->check('delete: a submenu deleted with all it holds is allowed',
+    !$leftBehind([1, 2, 3, 5]));
+$t->check('delete: a submenu with nothing in it, or a plain item, is allowed',
+    !$leftBehind([3]) && !$leftBehind([4]));
+$t->check('delete: one item deep in the set still counts (S2 without S3)',
+    $leftBehind([1, 2, 5]));
+$destroyRefused = false;
+try {
+    (new PXEMenuOptions(1))->destroy();
+} catch (\InvalidArgumentException $e) {
+    $destroyRefused = true;
+}
+$t->check('delete: the edit page delete, destroy(), takes the same rule',
+    $destroyRefused);
+// Route::deletemass() cannot run outside a server, so this reads its source.
+// The guard must sit in the outermost-call block (where the admin lockout
+// guard is), before the cascade starts: the method body is read in full by
+// brace depth, and the guard block by the same rule.
+$blockAfter = function ($src, $marker) {
+    $at = strpos($src, $marker);
+    if (false === $at) {
+        return '';
+    }
+    $open = strpos($src, '{', $at);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; $i++) {
+        if ('{' === $src[$i]) {
+            $depth++;
+        } elseif ('}' === $src[$i] && 0 === --$depth) {
+            return substr($src, $open, $i - $open + 1);
+        }
+    }
+    return '';
+};
+$routeSrc = (string)file_get_contents(
+    $root . '/packages/web/src/Router/Route.php'
+);
+$massBody = $blockAfter($routeSrc, 'public static function deletemass(');
+$outerBlock = $blockAfter($massBody, 'if (self::$_deleteDepth < 1)');
+$t->check('delete: deletemass runs the guard on the outermost call',
+    false !== strpos(
+        $outerBlock,
+        'PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs)'
+    )
+    && false !== strpos($outerBlock, "if ('pxemenuoptions' === \$classname)"));
 $t->check('a submenu whose only items are submenus still has items (S2)',
     $refused(2, ['submenu' => 0]));
 $t->check('a submenu with no items can stop being one (S3)',
@@ -261,11 +341,11 @@ $setRows($tree);
  *
  * @return string
  */
-$render = function (array $request, array $rows) use ($renderer, $classFile) {
+$render = function (array $request, array $rows, array $more = []) use ($renderer, $classFile) {
     $scenario = [
         'request' => ['arch' => 'x86_64', 'platform' => 'bios'] + $request,
         'menuRows' => $rows,
-    ];
+    ] + $more;
     $cmd = sprintf(
         '%s %s %s %s 2>&1',
         escapeshellarg(PHP_BINARY),
@@ -480,6 +560,89 @@ $t->check('an item named back sits beside Back and keeps its own script',
 $t->check('Back has no hotkey',
     false === strpos($withBack, 'item --key'));
 
+// The countdown default (#2254). An item inside a submenu, or a submenu, is
+// no item the top menu's countdown can boot, so a row that says so anyway
+// falls back to fog.local. A name with a space defaults to its label.
+$defaultOf = function ($out) {
+    return preg_match('/choose --default (\S+) --timeout/', $out, $m)
+        ? $m[1] : '';
+};
+$asDefault = function ($rows, $id) {
+    foreach ($rows as $i => $row) {
+        $rows[$i]['default'] = $row['id'] === $id ? '1' : '0';
+    }
+    return $rows;
+};
+$t->check('default: a top-menu item is the countdown default',
+    'item.top' === $defaultOf($render([], $asDefault($rows, 104))));
+$t->check('default: an item inside a submenu falls back to fog.local',
+    'fog.local' === $defaultOf($render([], $asDefault($rows, 101))));
+$t->check('default: a submenu falls back to fog.local',
+    'fog.local' === $defaultOf($render([], $asDefault($rows, 100))));
+$spaced = $rows;
+$spaced[] = ['id' => 140, 'name' => 'boot disk', 'params' => 'exit'];
+$t->check('default: a name with a space defaults to its label',
+    'boot_disk' === $defaultOf($render([], $asDefault($spaced, 140))));
+// The countdown boots only an item this host is shown on the top menu. iPXE
+// would select the first item for a --default it cannot find, and a submenu
+// there would leave the host waiting with no countdown.
+$hidden = $rows;
+$hidden[] = ['id' => 150, 'name' => 'hidden.default', 'regMenu' => '3',
+    'params' => 'exit'];
+$t->check('default: an item hidden from this host falls back to fog.local',
+    'fog.local' === $defaultOf($render([], $asDefault($hidden, 150))));
+$subFirst = $rows;
+array_unshift($subFirst, ['id' => 160, 'name' => 'aaa.sub', 'submenu' => 1,
+    'params' => '']);
+$noLocal = $render([], $asDefault($subFirst, 101), [
+    'dropItems' => ['fog.local'],
+    'menuOrder' => ['aaa.sub' => 0],
+]);
+$pick = $defaultOf($noLocal);
+$topItems = $itemsOf($noLocal);
+$t->check('default: with fog.local gone, the first plain item, never a submenu',
+    'aaa.sub' === ($topItems[0] ?? '')
+    && in_array($pick, $topItems, true)
+    && !in_array($pick, ['aaa.sub', 'sub.a', 'sub.hidden', 'fog.local'], true));
+
+// A hidden submenu hides its items from the handlers too (#2254): qihost runs
+// fog.deployimage by name, so it must refuse an unregistered host when the
+// item sits in a submenu that host is not shown (sub.hidden, regMenu 3).
+$qihost = function ($parentID) use ($render, $rows) {
+    $withDeploy = $rows;
+    $withDeploy[] = ['id' => 170, 'name' => 'fog.deployimage', 'regMenu' => '2',
+        'parent' => $parentID, 'params' => 'echo DEPLOY'];
+    return $render(
+        ['qihost' => '1', 'imageID' => '1', 'username' => 'menuuser',
+            'password' => 'x'],
+        $withDeploy,
+        ['dropItems' => ['fog.deployimage'], 'login' => true,
+            'requestMacs' => ['aa:bb:cc:dd:ee:ff']]
+    );
+};
+$must = 'This host must be registered before it can be imaged.';
+$t->check('qihost: an item in a hidden submenu is refused',
+    false !== strpos($qihost(110), $must));
+$t->check('qihost: an item in a shown submenu is not refused',
+    false === strpos($qihost(100), $must));
+
+// A name with trailing space: the item line writes its label with the
+// underscore, so the default must name the same label.
+$trail = $rows;
+$trail[] = ['id' => 180, 'name' => 'trail ', 'params' => 'exit'];
+$t->check('default: a name with a trailing space matches its item line',
+    'trail_' === $defaultOf($render([], $asDefault($trail, 180))));
+// Nothing plain on the top menu: no countdown at all.
+$allSub = [['id' => 190, 'name' => 'only.sub', 'submenu' => 1, 'params' => '']];
+$bare = $render([], $allSub, ['dropItems' => array_merge(
+    ['fog.local', 'fog.memtest', 'fog.reginput', 'fog.keyreg', 'fog.reg',
+        'fog.deployimage', 'fog.multijoin', 'fog.quickdel', 'fog.sysinfo',
+        'fog.debug', 'fog.advanced', 'fog.advancedlogin']
+)]);
+$t->check('default: no plain item on the top menu means no countdown',
+    false === strpos($bare, 'choose --default')
+    && false !== strpos($bare, "\nchoose target && goto \${target}\n"));
+
 // The harness stub of PXEMenuOptions copies MAX_DEPTH, so the render tests
 // above check menuItem() against the model's real cap only while the two
 // values match. Read both from source: the two classes share one name and
@@ -492,5 +655,17 @@ $realDepth = $depthOf($root . '/packages/web/src/Items/PXEMenuOptions.php');
 $t->check('the harness stub uses the model\'s MAX_DEPTH',
     $realDepth > 0
     && $realDepth === $depthOf($root . '/tests/lib/bootmenu-harness.php'));
+
+// The harness stub copies canBeDefault() too, so the default render tests
+// check the model's real rule only while the two bodies match.
+$bodyOf = function ($file) {
+    $src = (string)file_get_contents($file);
+    return preg_match('/function canBeDefault\(\): bool\s*\{(.*?)\n    \}/s', $src, $m)
+        ? trim($m[1]) : '';
+};
+$realBody = $bodyOf($root . '/packages/web/src/Items/PXEMenuOptions.php');
+$t->check('the harness stub uses the model\'s canBeDefault() rule',
+    '' !== $realBody
+    && $realBody === $bodyOf($root . '/tests/lib/bootmenu-harness.php'));
 
 $t->finish();

@@ -320,6 +320,10 @@ msgid "%s signs in through %s, so a password stored here would never be accepted
 msgstr "%s は %s 経由でログインするため、ここに保存したパスワードは認証に使用されません。先に認証元の設定を解除してください。"
 
 #, php-format
+msgid "%s still has items in it. Move them or delete them first."
+msgstr ""
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr "%s の値「%s」に一致する %s が ID または名前で見つからなかったため、未設定のままにしました"
 
@@ -701,6 +705,9 @@ msgstr "ストレージグループは必須です！"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "ストレージノードは必ずストレージグループに所属する必要があります。移動先のグループにノードを追加してください。ノードがなくなったグループがあっても問題ありません。"
+
+msgid "A submenu cannot be the default item. It has no countdown, so the host would wait at the menu."
+msgstr ""
 
 msgid "A submenu shows the items that name it as their parent. Its Parameters are not used."
 msgstr ""
@@ -5377,6 +5384,10 @@ msgstr "クライアントに次の場所からスナップインをダウンロ
 msgid "It will operate based on the fields the area typcially requires."
 msgstr "通常、その領域で必要とされるフィールドに基づいて動作します。"
 
+#, php-format
+msgid "Item %s: %s"
+msgstr ""
+
 msgid "Join"
 msgstr "参加"
 
@@ -5691,6 +5702,10 @@ msgstr ""
 
 #, php-format
 msgid "Line %d: label :%s is already defined on line %d."
+msgstr ""
+
+#, php-format
+msgid "Line %d: label :%s is already defined on this menu, by the boot menu or another item. A goto %s jumps to the first one."
 msgstr ""
 
 msgid "Lines"
@@ -10325,6 +10340,9 @@ msgstr "現在のユーザーが無効です。"
 
 msgid "The database refused the update; nothing was changed"
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
+
+msgid "The default item must be on the top menu. The countdown cannot open a submenu."
+msgstr ""
 
 msgid "The default printer for hosts in this group. A host that has its own default keeps it."
 msgstr "このグループ内のホストに適用する既定のプリンターです。ホスト自身に既定のプリンターが設定されている場合は、その設定が優先されます。"

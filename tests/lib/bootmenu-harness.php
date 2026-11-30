@@ -1554,6 +1554,16 @@ class PXEMenuOptions extends StubModel
         }
         parent::__construct($found);
     }
+    /**
+     * The real model's rule for the countdown default (#2254), copied:
+     * tests/ipxe-submenu.test.php fails if the two bodies differ.
+     *
+     * @return bool
+     */
+    public function canBeDefault(): bool
+    {
+        return (int)$this->get('parent') < 1 && !(int)$this->get('submenu');
+    }
 }
 
 /**

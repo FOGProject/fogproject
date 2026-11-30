@@ -330,6 +330,10 @@ msgid "%s signs in through %s, so a password stored here would never be accepted
 msgstr "%s loguje się przez %s, więc hasło zapisane tutaj nie zostałoby zaakceptowane. Najpierw wyczyść źródło uwierzytelniania."
 
 #, php-format
+msgid "%s still has items in it. Move them or delete them first."
+msgstr ""
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr "Wartość %s „%s” nie pasuje do żadnego %s według identyfikatora ani nazwy; pozostawiono nieustawioną"
 
@@ -708,6 +712,9 @@ msgstr "Wymagany jest węzeł magazynowania"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "Węzeł magazynu musi należeć do grupy magazynu. Dodaj go do właściwej grupy; zostanie przeniesiony, a pozostawienie grupy bez węzłów jest dozwolone."
+
+msgid "A submenu cannot be the default item. It has no countdown, so the host would wait at the menu."
+msgstr ""
 
 msgid "A submenu shows the items that name it as their parent. Its Parameters are not used."
 msgstr ""
@@ -5327,6 +5334,10 @@ msgstr "Informuje klienta, skąd pobierać pakiety"
 msgid "It will operate based on the fields the area typcially requires."
 msgstr "Działa na podstawie pól zwykle wymaganych w danym obszarze."
 
+#, php-format
+msgid "Item %s: %s"
+msgstr ""
+
 msgid "Join"
 msgstr "Dołącz"
 
@@ -5639,6 +5650,10 @@ msgstr ""
 
 #, php-format
 msgid "Line %d: label :%s is already defined on line %d."
+msgstr ""
+
+#, php-format
+msgid "Line %d: label :%s is already defined on this menu, by the boot menu or another item. A goto %s jumps to the first one."
 msgstr ""
 
 msgid "Lines"
@@ -10190,6 +10205,9 @@ msgstr "Bieżący użytkownik jest nieprawidłowy."
 
 msgid "The database refused the update; nothing was changed"
 msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
+
+msgid "The default item must be on the top menu. The countdown cannot open a submenu."
+msgstr ""
 
 msgid "The default printer for hosts in this group. A host that has its own default keeps it."
 msgstr "Domyślna drukarka komputerów w tej grupie. Komputer z własną drukarką domyślną zachowuje ją."

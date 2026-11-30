@@ -346,31 +346,40 @@ class IpxeManagement extends FOGPage
      *
      * A goto with no label in the item does not block the save, because the
      * boot menu may define it. The administrator sees the warnings in the
-     * success message instead. The check reads the posted params the same
+     * success message instead. The check reads the posted fields the same
      * way the save does. The message is shown only when the save succeeds.
      *
-     * The item's own label counts as known, because the builder defines it
-     * once the item is saved. On a rename the old name's label does not.
+     * The menu is checked as it will be after the save: this item with its
+     * posted name, parent and params. So a move or a rename that breaks
+     * another item's goto is reported too (IpxeScriptCheck::changeWarnings()).
      *
      * The warnings are not escaped here: the toast writes the message with
      * textContent (fog.common.js), so an escape would show as entities.
      *
-     * @param string $msg     The success message.
-     * @param string $oldName The saved name, when the item already exists.
+     * @param string $msg   The success message.
+     * @param int    $ownID The item's id, when it already exists.
      *
      * @return string The message with each warning appended.
      */
-    private static function _withWarnings($msg, $oldName = '')
+    private static function _withWarnings($msg, $ownID = 0)
     {
-        $known = IpxeScriptCheck::builderLabels();
-        $name = self::_postedName();
-        if ($oldName !== '' && $oldName !== $name) {
-            $known = array_diff($known, [IpxeScriptCheck::menuLabel($oldName)]);
+        $before = (array)Route::getList('pxemenuoptions');
+        $after = [];
+        foreach ($before as $row) {
+            if ((int)$ownID < 1 || (int)$row->id !== (int)$ownID) {
+                $after[] = $row;
+            }
         }
-        $known[] = IpxeScriptCheck::menuLabel($name);
-        $result = IpxeScriptCheck::check(self::_postedParams(), $known);
-        foreach ($result['warnings'] as $warning) {
-            $msg .= ' ' . $warning['message'];
+        $after[] = (object)[
+            'id' => (int)$ownID,
+            'name' => self::_postedName(),
+            'parent' => (int)self::_postedParent(),
+            'params' => self::_postedParams(),
+            'submenu' => null !== filter_input(INPUT_POST, 'submenu') ? 1 : 0,
+        ];
+        $warnings = IpxeScriptCheck::changeWarnings($before, $after, $ownID);
+        foreach ($warnings as $warning) {
+            $msg .= ' ' . $warning;
         }
         return $msg;
     }
@@ -391,6 +400,16 @@ class IpxeManagement extends FOGPage
     private static function _postedName()
     {
         return trim((string)filter_input(INPUT_POST, 'ipxe'));
+    }
+    /**
+     * The posted parent menu id, read the same way by the save and by the
+     * label warnings, so both judge the same screen.
+     *
+     * @return string
+     */
+    private static function _postedParent()
+    {
+        return trim((string)filter_input(INPUT_POST, 'parentmenu'));
     }
     /**
      * Creates the new menu item.
@@ -424,9 +443,7 @@ class IpxeManagement extends FOGPage
                 );
                 $order = self::_postedOrder();
                 $submenu = null !== filter_input(INPUT_POST, 'submenu');
-                $parent = trim(
-                    (string)filter_input(INPUT_POST, 'parentmenu')
-                );
+                $parent = self::_postedParent();
                 $exists = (new PXEMenuOptionsManager())
                     ->exists($ipxe);
                 if ($exists) {
@@ -862,7 +879,7 @@ class IpxeManagement extends FOGPage
         );
         $order = self::_postedOrder();
         $submenu = null !== filter_input(INPUT_POST, 'submenu');
-        $parent = trim((string)filter_input(INPUT_POST, 'parentmenu'));
+        $parent = self::_postedParent();
         // A profile that owns this entry decides its name and params.
         self::_refuseManagedEdit($this->obj, $ipxe, $params);
         $exists = (new PXEMenuOptionsManager())
@@ -1100,7 +1117,7 @@ class IpxeManagement extends FOGPage
             'IPXE_EDIT',
             self::_withWarnings(
                 _('Menu updated!'),
-                (string)$this->obj->get('name')
+                (int)$this->obj->get('id')
             ),
             _('Menu Update Success'),
             _('Menu Update Fail'),
