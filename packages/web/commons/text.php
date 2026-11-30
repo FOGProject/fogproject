@@ -386,3 +386,4 @@ $foglang['Language']['it'] = 'Italiano';
 $foglang['Language']['pt'] = 'Português';
 $foglang['Language']['eu'] = 'Euskal';
 $foglang['Language']['ja'] = '日本語';
+$foglang['Language']['pl'] = 'Polski';

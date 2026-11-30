@@ -280,6 +280,17 @@ class FOGConfigurationPage extends FOGPage
             case 'it':
                 $lang = 'it_IT';
                 break;
+                // eu and ja shipped catalogs without a case here, so their
+                // license page fell back to English.
+            case 'eu':
+                $lang = 'eu_ES';
+                break;
+            case 'ja':
+                $lang = 'ja_JP';
+                break;
+            case 'pl':
+                $lang = 'pl_PL';
+                break;
             case 'pt':
                 $lang = 'pt_BR';
                 break;
