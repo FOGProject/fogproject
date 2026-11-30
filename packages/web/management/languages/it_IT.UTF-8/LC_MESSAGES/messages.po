@@ -634,6 +634,13 @@ msgid "A page of results."
 msgstr "Elencare tutte le regole"
 
 #, fuzzy
+msgid "A password is set."
+msgstr "Ma la bind password non è impostata"
+
+msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
+msgstr ""
+
+#, fuzzy
 msgid "A permission name is required."
 msgstr "È richiesto un nome di gruppo!"
 
@@ -7524,6 +7531,10 @@ msgid "No password is needed. Issue this account a token from its API tab, or fr
 msgstr ""
 
 #, fuzzy
+msgid "No password is set."
+msgstr "Ma la bind password non è impostata"
+
+#, fuzzy
 msgid "No payloads for the capability, or not a live row of this host."
 msgstr "Nessun compito attivo trovato per Host"
 
@@ -9191,6 +9202,10 @@ msgid "Remove link"
 msgstr "Rimozione fallita"
 
 #, fuzzy
+msgid "Remove password"
+msgstr "Cambia password"
+
+#, fuzzy
 msgid "Remove selected"
 msgstr "Rimuovi i selezionati"
 
@@ -9231,6 +9246,10 @@ msgstr "Rimosso"
 
 msgid "Removing Key"
 msgstr "Rimuovi chiave"
+
+#, fuzzy
+msgid "Removing the password failed!"
+msgstr "Aggiornamento della stampante non è riuscito!"
 
 msgid "Removing this group would leave no user with administrator access."
 msgstr ""
@@ -10045,6 +10064,10 @@ msgstr "impostazioni"
 
 msgid "Setting Key"
 msgstr "Impostazione chiave"
+
+#, fuzzy
+msgid "Setting the password failed!"
+msgstr "Aggiornamento della stampante non è riuscito!"
 
 msgid "Settings"
 msgstr "impostazioni"
@@ -11800,6 +11823,10 @@ msgid "The parent menu is not valid."
 msgstr "Tipo di attività non è valido"
 
 msgid "The parent menu must be an existing submenu."
+msgstr ""
+
+#, php-format
+msgid "The password can be at most %d bytes."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"

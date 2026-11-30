@@ -211,6 +211,10 @@ const TABLE = [
     // No parent, so no RULES ancestry rule can place it. Boot: it checks the
     // iPXE script the boot menu builds, and names the menu's item labels.
     'IpxeScriptCheck' => 'Boot',
+    // Extends FOGBase directly, like MACAddress: a static store with no ORM
+    // row of its own. Items, not Boot: it is the iPXE menu item's password
+    // record, and the boot menu, the item page and the REST layer all read it.
+    'PxeMenuPassword' => 'Items',
     // Agent, not Boot: fog-agent is the management client, not the netboot
     // path. Both extend FOGBase directly -- Enrollment is the policy for who
     // gets a client certificate, Principal is the pure verifier that turns a

@@ -599,6 +599,13 @@ msgstr "指定した名前のグループがまだ存在しない場合は、追
 msgid "A page of results."
 msgstr "結果の 1 ページ分。"
 
+#, fuzzy
+msgid "A password is set."
+msgstr "パスワードは必須です！"
+
+msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
+msgstr ""
+
 msgid "A permission name is required."
 msgstr "権限名は必須です。"
 
@@ -6734,6 +6741,10 @@ msgstr ""
 msgid "No password is needed. Issue this account a token from its API tab, or from FOG Configuration &rarr; API Tokens, once it has been created."
 msgstr "パスワードは不要です。アカウント作成後、そのアカウントの「API」タブ、または「FOG 構成 &rarr; API トークン」からトークンを発行してください。"
 
+#, fuzzy
+msgid "No password is set."
+msgstr "ただし、バインドパスワードが設定されていません"
+
 msgid "No payloads for the capability, or not a live row of this host."
 msgstr "この機能に対応するペイロードがないか、対象ホストの有効なレコードではありません。"
 
@@ -8240,6 +8251,10 @@ msgstr "インポート済みルート証明書を削除"
 msgid "Remove link"
 msgstr "削除 "
 
+#, fuzzy
+msgid "Remove password"
+msgstr "パスワードを表示"
+
 msgid "Remove selected"
 msgstr "選択した項目を削除"
 
@@ -8279,6 +8294,10 @@ msgstr "削除済み"
 
 msgid "Removing Key"
 msgstr "キーを削除しています"
+
+#, fuzzy
+msgid "Removing the password failed!"
+msgstr "サイトの更新に失敗しました！"
 
 msgid "Removing this group would leave no user with administrator access."
 msgstr "このグループを削除すると、管理者権限を持つユーザーがいなくなります。"
@@ -9018,6 +9037,10 @@ msgstr "設定項目"
 
 msgid "Setting Key"
 msgstr "設定キー"
+
+#, fuzzy
+msgid "Setting the password failed!"
+msgstr "サイトの更新に失敗しました！"
 
 msgid "Settings"
 msgstr "設定"
@@ -10603,6 +10626,10 @@ msgid "The parent menu is not valid."
 msgstr "現在のユーザーが無効です。"
 
 msgid "The parent menu must be an existing submenu."
+msgstr ""
+
+#, php-format
+msgid "The password can be at most %d bytes."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
@@ -13388,9 +13415,6 @@ msgstr "{node}"
 
 #~ msgid "A location with that name already exists."
 #~ msgstr "この名前のロケーションは既に存在します。"
-
-#~ msgid "A password is required!"
-#~ msgstr "パスワードは必須です！"
 
 #~ msgid "A rule already exists with this name"
 #~ msgstr "この名前のルールは既に存在します"

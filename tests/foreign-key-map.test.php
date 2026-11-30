@@ -389,6 +389,11 @@ $expected = [
     // The submenu an iPXE menu item sits in (schema 486, #2254). `config` and
     // SET NULL: a deleted submenu moves its direct items to the top level.
     'pxeMenu.pxeParentID',
+    // The password on an iPXE menu item (schema 487, #2254). CASCADE from the
+    // item; SET NULL from the administrator who set it, so deleting that
+    // account never removes the protection.
+    'pxeMenuPasswords.pmpMenuID',
+    'pxeMenuPasswords.pmpSetBy',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',

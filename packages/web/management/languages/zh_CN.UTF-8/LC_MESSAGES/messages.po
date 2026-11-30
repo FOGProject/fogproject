@@ -641,6 +641,12 @@ msgstr ""
 msgid "A page of results."
 msgstr "列表中的所有%s"
 
+msgid "A password is set."
+msgstr ""
+
+msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
+msgstr ""
+
 #, fuzzy
 msgid "A permission name is required."
 msgstr "图像名是必需的！"
@@ -7699,6 +7705,10 @@ msgid "No password is needed. Issue this account a token from its API tab, or fr
 msgstr ""
 
 #, fuzzy
+msgid "No password is set."
+msgstr "管理密码"
+
+#, fuzzy
 msgid "No payloads for the capability, or not a live row of this host."
 msgstr "发现主机没有活动任务"
 
@@ -9395,6 +9405,10 @@ msgid "Remove link"
 msgstr "去除"
 
 #, fuzzy
+msgid "Remove password"
+msgstr "管理密码"
+
+#, fuzzy
 msgid "Remove selected"
 msgstr "删除选定snapins"
 
@@ -9436,6 +9450,10 @@ msgstr "去除"
 #, fuzzy
 msgid "Removing Key"
 msgstr "设置键"
+
+#, fuzzy
+msgid "Removing the password failed!"
+msgstr "打印机更新失败！"
 
 msgid "Removing this group would leave no user with administrator access."
 msgstr ""
@@ -10266,6 +10284,10 @@ msgstr "设置"
 
 msgid "Setting Key"
 msgstr "设置键"
+
+#, fuzzy
+msgid "Setting the password failed!"
+msgstr "打印机更新失败！"
 
 msgid "Settings"
 msgstr "设置"
@@ -12077,6 +12099,10 @@ msgid "The parent menu is not valid."
 msgstr "任务类型无效"
 
 msgid "The parent menu must be an existing submenu."
+msgstr ""
+
+#, php-format
+msgid "The password can be at most %d bytes."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"

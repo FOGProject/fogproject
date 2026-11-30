@@ -13048,3 +13048,35 @@ $this->schema[] = [
     . "ADD COLUMN `pxeParentID` mediumint(9) DEFAULT NULL, "
     . "ADD COLUMN `pxeSubmenu` tinyint(1) NOT NULL DEFAULT 0",
 ];
+// 487
+$this->schema[] = [
+    // iPXE boot menu passwords (#2254). One row per protected menu item. Only
+    // the password_hash() of the password is stored (pmpHash, 255 characters
+    // so a later default algorithm fits); the plaintext exists nowhere. The
+    // table is read and written by Items\PxeMenuPassword alone and is not a
+    // REST class, so no generic route can return a hash.
+    //
+    // pmpMenuID is UNIQUE: an item has at most one password, and
+    // PxeMenuPassword::set() replaces it with INSERT ... ON DUPLICATE KEY
+    // UPDATE. It has the type of pxeMenu.pxeID, mediumint(9), because a
+    // foreign key needs both sides to match. pmpSetBy is the administrator who
+    // set it (users.uId), kept for the audit trail and NULL when that account
+    // is gone. Both foreign keys are declared in commons/schema-constraints.php
+    // (group 15): a deleted menu item takes its password with it, and a
+    // deleted administrator does NOT remove a password -- that would unprotect
+    // the item. The key on pmpSetBy is explicit, as bootPins.bpCreatedBy's is,
+    // so the foreign key does not add an index the manifest does not list.
+    //
+    // The failed-password counters reuse bootPinFailures, under keys that
+    // start with 'menupw:', so no table is added for them.
+    "CREATE TABLE IF NOT EXISTS `pxeMenuPasswords` ( "
+    . "`pmpID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`pmpMenuID` mediumint(9) NOT NULL, "
+    . "`pmpHash` varchar(255) NOT NULL, "
+    . "`pmpSetBy` int(11) DEFAULT NULL, "
+    . "`pmpSetAt` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`pmpID`), "
+    . "UNIQUE KEY `pmpMenuID` (`pmpMenuID`), "
+    . "KEY `pmpSetBy` (`pmpSetBy`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];

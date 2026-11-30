@@ -641,6 +641,12 @@ msgstr ""
 msgid "A page of results."
 msgstr "Listar todos os %s"
 
+msgid "A password is set."
+msgstr ""
+
+msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
+msgstr ""
+
 #, fuzzy
 msgid "A permission name is required."
 msgstr "Um nome de imagem é necessário!"
@@ -7699,6 +7705,10 @@ msgid "No password is needed. Issue this account a token from its API tab, or fr
 msgstr ""
 
 #, fuzzy
+msgid "No password is set."
+msgstr "Gerenciamento de senha"
+
+#, fuzzy
 msgid "No payloads for the capability, or not a live row of this host."
 msgstr "Nenhuma tarefa ativa encontrada para o Host"
 
@@ -9395,6 +9405,10 @@ msgid "Remove link"
 msgstr "Removido"
 
 #, fuzzy
+msgid "Remove password"
+msgstr "Gerenciamento de senha"
+
+#, fuzzy
 msgid "Remove selected"
 msgstr "Remover snapins selecionados"
 
@@ -9436,6 +9450,10 @@ msgstr "Removido"
 #, fuzzy
 msgid "Removing Key"
 msgstr "Definir Key"
+
+#, fuzzy
+msgid "Removing the password failed!"
+msgstr "atualização da impressora falhou!"
 
 msgid "Removing this group would leave no user with administrator access."
 msgstr ""
@@ -10266,6 +10284,10 @@ msgstr "Configurações"
 
 msgid "Setting Key"
 msgstr "Definir Key"
+
+#, fuzzy
+msgid "Setting the password failed!"
+msgstr "atualização da impressora falhou!"
 
 msgid "Settings"
 msgstr "Configurações"
@@ -12077,6 +12099,10 @@ msgid "The parent menu is not valid."
 msgstr "tipo de tarefa não é válido"
 
 msgid "The parent menu must be an existing submenu."
+msgstr ""
+
+#, php-format
+msgid "The password can be at most %d bytes."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"

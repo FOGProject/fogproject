@@ -1,10 +1,50 @@
 (function($) {
     // ----------------------------------------------------
     // GENERAL TAB
+    var form = $('#ipxe-general-form'),
+        status = $('#menu-password-status'),
+        passwordInput = $('#menupassword'),
+        removeBtn = $('#clear-menu-password'),
+        // True while the post that removes the password is in flight.
+        clearing = false;
+
+    // The line that says whether a password is set, and the button that
+    // removes it, follow the save without a reload.
+    function showStatus(isSet) {
+        status.text(status.data(isSet ? 'set' : 'none'));
+        removeBtn.toggle(isSet);
+    }
+
     $.registerGeneralTab({
         nameInputSel: '#ipxe',
         formSel: '#ipxe-general-form',
-        trimName: true
+        trimName: true,
+        onSuccess: function() {
+            if (clearing) {
+                showStatus(false);
+            } else if (passwordInput.val() !== '') {
+                showStatus(true);
+            }
+            clearing = false;
+            passwordInput.val('');
+        }
+    });
+
+    // A real click on Update is not a removal, even after a failed one.
+    $('#general-send').on('click', function(e) {
+        if (!e.isTrigger) {
+            clearing = false;
+        }
+    });
+
+    // Remove password saves the form with clearpassword set. The flag is
+    // appended for the one post: processForm() reads the form at once.
+    removeBtn.on('click', function() {
+        var flag = $('<input type="hidden" name="clearpassword" value="1"/>');
+        clearing = true;
+        form.append(flag);
+        $('#general-send').trigger('click');
+        flag.remove();
     });
 
     // Clone (#2254). The server saves a copy of the stored item, not of the

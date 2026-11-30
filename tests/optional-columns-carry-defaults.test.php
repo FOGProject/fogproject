@@ -188,6 +188,11 @@ $storageRequired = [
     // The key is the lockout identity ("ip:...", "mac:...", "all"); a row
     // without one is meaningless, so it stays bare on purpose.
     'bootpinfailures' => ['bpfkey' => true],
+    // Another raw-SQL store, not a model: PxeMenuPassword::set() writes it
+    // with one INSERT ... ON DUPLICATE KEY UPDATE that always names the hash.
+    // An item with a password row and no hash would be open to the empty
+    // string, so the column stays bare on purpose (#2254).
+    'pxemenupasswords' => ['pmphash' => true],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [

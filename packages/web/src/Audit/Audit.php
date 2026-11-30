@@ -114,6 +114,16 @@ class Audit extends FOGBase
     // An administrator who holds bootpin.reveal read an image PIN again.
     // Recorded as the PIN's id, never the PIN.
     const BOOTPIN_REVEALED = 'bootpin.revealed';
+    /*
+     * iPXE menu item passwords (#2254). An administrator sets or clears the
+     * password on a menu item; a technician at the iPXE menu opens a
+     * protected item (unlocked) or is refused (rejected). The password
+     * itself is never recorded, only the item it protects.
+     */
+    const IPXEMENU_UNLOCKED = 'ipxemenu.unlocked';
+    const IPXEMENU_REJECTED = 'ipxemenu.rejected';
+    const IPXEMENU_PASSWORD_SET = 'ipxemenu.password.set';
+    const IPXEMENU_PASSWORD_CLEARED = 'ipxemenu.password.cleared';
     /**
      * How much of a failure reason markOutcome() stores.
      */

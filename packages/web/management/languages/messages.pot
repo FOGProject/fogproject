@@ -589,6 +589,12 @@ msgstr ""
 msgid "A page of results."
 msgstr ""
 
+msgid "A password is set."
+msgstr ""
+
+msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
+msgstr ""
+
 msgid "A permission name is required."
 msgstr ""
 
@@ -6628,6 +6634,9 @@ msgstr ""
 msgid "No password is needed. Issue this account a token from its API tab, or from FOG Configuration &rarr; API Tokens, once it has been created."
 msgstr ""
 
+msgid "No password is set."
+msgstr ""
+
 msgid "No payloads for the capability, or not a live row of this host."
 msgstr ""
 
@@ -8091,6 +8100,9 @@ msgstr ""
 msgid "Remove link"
 msgstr ""
 
+msgid "Remove password"
+msgstr ""
+
 msgid "Remove selected"
 msgstr ""
 
@@ -8127,6 +8139,9 @@ msgid "Removed."
 msgstr ""
 
 msgid "Removing Key"
+msgstr ""
+
+msgid "Removing the password failed!"
 msgstr ""
 
 msgid "Removing this group would leave no user with administrator access."
@@ -8851,6 +8866,9 @@ msgid "Setting"
 msgstr ""
 
 msgid "Setting Key"
+msgstr ""
+
+msgid "Setting the password failed!"
 msgstr ""
 
 msgid "Settings"
@@ -10401,6 +10419,10 @@ msgid "The parent menu is not valid."
 msgstr ""
 
 msgid "The parent menu must be an existing submenu."
+msgstr ""
+
+#, php-format
+msgid "The password can be at most %d bytes."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
