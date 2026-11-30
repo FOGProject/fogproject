@@ -57,11 +57,22 @@ mkdir -p "$DL"
 TARBALL="udpcast-${udpcastVer}.tar.gz"
 SRC="$DL/$TARBALL"
 URL="${udpcasturl}/${udpcastVer}/${TARBALL}"
-if curl --silent -fL --connect-timeout 10 -o "$SRC" "$URL" \
-    && curl --silent -fL --connect-timeout 10 -o "$SRC.sha256" "${URL}.sha256"; then
+# Five tries, as the installer makes (configureUDPCast in lib/common/functions.sh).
+# One try failed CI on a passing branch twice: a GitHub release download can
+# fail for a moment. -S prints curl's own error, so a real failure says why.
+got=0
+for try in 1 2 3 4 5; do
+    if curl -sS -fL --connect-timeout 10 -o "$SRC" "$URL" \
+        && curl -sS -fL --connect-timeout 10 -o "$SRC.sha256" "${URL}.sha256"; then
+        got=1
+        break
+    fi
+    sleep $((try * 2))
+done
+if [[ $got -eq 1 ]]; then
     ok "downloaded $TARBALL and its .sha256"
 else
-    bad "could not download $URL"
+    bad "could not download $URL after 5 tries"
     echo "FAIL: $FAIL"
     exit 1
 fi
