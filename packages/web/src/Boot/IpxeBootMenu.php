@@ -3784,10 +3784,11 @@ class IpxeBootMenu extends BootMenuBase
      * screen, and the countdown then boots it. If that first item is a
      * submenu, the host opens a menu with no countdown and waits there for
      * good. So the default must be a plain item this host is shown: the
-     * configured one, else fog.local, else the first plain item (#2254).
-     * The configured item can be off this screen when it is hidden from this
-     * host, or when fog.local was moved into a submenu. With no plain item on
-     * the top menu at all, there is no countdown.
+     * configured one, else fog.local (#2254). The configured item can be off
+     * this screen when it is hidden from this host. When neither is on it,
+     * as when fog.local was moved into a submenu, there is no countdown: the
+     * host waits on the top menu. Any other item is a guess, and Quick
+     * Registration, say, would register and maybe image an unattended host.
      *
      * @param array $Menus the rows the top menu lists for this host
      *
@@ -3815,16 +3816,15 @@ class IpxeBootMenu extends BootMenuBase
                 $plain[] = IpxeScriptCheck::menuLabel($Menu->name);
             }
         }
-        if (!$plain) {
-            // Nothing on the top menu the countdown can boot. No countdown:
-            // the host waits on the top menu, where a person can pick,
-            // rather than open a submenu that has none.
-            return 'choose target && goto ${target}';
-        }
         if (in_array($named, $plain, true)) {
             return $choice;
         }
-        $pick = in_array('fog.local', $plain, true) ? 'fog.local' : $plain[0];
+        if (!in_array('fog.local', $plain, true)) {
+            // Nothing the countdown may boot. No countdown: the host waits
+            // on the top menu, where a person can pick.
+            return 'choose target && goto ${target}';
+        }
+        $pick = 'fog.local';
         return substr($choice, 0, $start)
             . $pick
             . (false === $end ? '' : substr($choice, $end));

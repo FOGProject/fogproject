@@ -275,6 +275,12 @@ $t->check('plan: a change that makes a new loop is refused with the current pare
     $bad(function () {
         PxeMenuOrder::plan([1, 2], [1 => 2, 2 => 1], [1 => 0, 2 => 1]);
     }));
+$t->check('plan: a loop entered at an unchanged row is refused when another row on it changed',
+    $bad(function () {
+        // 2 stays under 1; 1 moves under 2. The walk meets the loop at 2,
+        // which did not change, so every row on the loop must be looked at.
+        PxeMenuOrder::plan([2, 1], [1 => 2, 2 => 1], [1 => 0, 2 => 1]);
+    }));
 $t->check('plan: a change that closes a loop through a stored one is refused',
     $bad(function () use ($legacyIds, $legacy) {
         // 9 moves under 10 and 10 moves under 9: a new loop of changed
@@ -400,9 +406,10 @@ $t->check('saveTree: the three moves are saved though they warn',
     3 === count($world->written));
 $t->check('saveTree: an item that stays put and has goto <moved item> warns',
     1 === preg_match('/Item stay: .*mover/', $all));
-$t->check('saveTree: a moved item gets all its own warnings, with no item prefix',
-    1 === preg_match('/other/', $all) && false !== strpos($all, 'nowhere')
-    && false === strpos($all, 'Item badmover'));
+// A tree save moves several items, so every warning names its item.
+$t->check('saveTree: a moved item gets all its own warnings, named',
+    1 === preg_match('/Item badmover: .*other/', $all)
+    && 1 === preg_match('/Item badmover: .*nowhere/', $all));
 $t->check('saveTree: a clean item, a clean mover and a submenu give none',
     false === strpos($all, 'Item other:') && false === strpos($all, 'Item mover:')
     && false === strpos($all, 'Item S2:') && 3 === count($warnings));
@@ -419,8 +426,30 @@ $world->setField('table', $collideRows);
 $warnings = PXEMenuOptions::saveTree([['id' => 3, 'order' => 1, 'parent' => 1]]);
 $t->check('saveTree: a moved item whose label now collides on its new screen warns',
     1 === count($warnings)
-    && false !== strpos($warnings[0], 'install')
-    && false === strpos($warnings[0], 'Item '));
+    && 0 === strpos($warnings[0], 'Item M: ')
+    && false !== strpos($warnings[0], 'install'));
+// The moved item's name is the label: "install" defines no :install in its
+// params, and N on S does. N's goto install now jumps to N's own block, and
+// the builder's :install for the moved item comes after it. N reports it.
+$world->setField('table', $fixture([
+    1 => ['S', 1, null],
+    2 => ['N', 0, 1, 'd', ":install\necho n"],
+    3 => ['install', 0, null, 'd', 'echo plain'],
+]));
+$warnings = PXEMenuOptions::saveTree([['id' => 3, 'order' => 1, 'parent' => 1]]);
+$t->check('saveTree: a moved item whose name is a label on its new screen warns',
+    1 === count($warnings) && 0 === strpos($warnings[0], 'Item N: ')
+    && false !== strpos($warnings[0], ':install'));
+// A moved submenu: its name is a label on its new screen too.
+$world->setField('table', $fixture([
+    1 => ['S', 1, null],
+    2 => ['N', 0, 1, 'd', ":tools\necho n"],
+    3 => ['tools', 1, null],
+]));
+$warnings = PXEMenuOptions::saveTree([['id' => 3, 'order' => 1, 'parent' => 1]]);
+$t->check('saveTree: a moved submenu whose name is a label there warns',
+    1 === count($warnings) && 0 === strpos($warnings[0], 'Item N: ')
+    && false !== strpos($warnings[0], ':tools'));
 // The same two items, M staying on the top menu: no warning.
 $world->setField('table', $collideRows);
 $warnings = PXEMenuOptions::saveTree([['id' => 3, 'order' => 1, 'parent' => 0]]);
