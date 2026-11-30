@@ -4462,8 +4462,13 @@ class FOGConfigurationPage extends FOGPage
                         $pin['targetID']
                     ),
                 'requestedBy' => $pin['requestedBy'],
-                'createdTime' => $pin['createdTime'],
-                'expires' => $pin['expires'],
+                // Storage zone in the table; shown in the viewer's zone,
+                // the same time the request modal showed.
+                'createdTime' => self::formatTime(
+                    $pin['createdTime'],
+                    'Y-m-d H:i:s'
+                ),
+                'expires' => self::formatTime($pin['expires'], 'Y-m-d H:i:s'),
                 'state' => $states[$pin['state']]
             ];
         }

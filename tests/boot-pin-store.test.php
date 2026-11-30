@@ -388,6 +388,79 @@ $t->check('issue() refuses a user of 0', false === BootPin::issue('session', 7, 
 $t->check('issue() refuses an image of 0', false === BootPin::issue('image', 0, 3, at(0)));
 $t->check('issue() refuses a user of 0 for an image', false === BootPin::issue('image', 7, 0, at(0)));
 
+// A lifetime chosen for one PIN (the optional trailing argument).
+pinSettings(6, 45);
+$dflt = BootPin::issue('session', 7, 3, at(0), null);
+$t->check(
+    'a null lifetime is pinMinutes(): now + 45 minutes',
+    is_array($dflt) && at(45 * 60) === $dflt['expires']
+);
+$five = BootPin::issue('session', 7, 3, at(0), 5);
+$t->check(
+    'a lifetime of 5 is now + 5 minutes',
+    is_array($five) && at(300) === $five['expires']
+);
+$fiveRow = $world->pins[$five['id'] ?? 0] ?? [];
+$t->check(
+    'and the stored row carries that expiry',
+    at(300) === ($fiveRow['bpExpires'] ?? '')
+);
+$t->check(
+    'the bounds 1 and 1440 are accepted',
+    at(60) === (BootPin::issue('session', 7, 3, at(0), 1)['expires'] ?? '')
+    && at(86400) === (BootPin::issue('session', 7, 3, at(0), 1440)['expires'] ?? '')
+);
+foreach ([0, 1441, '5x', '5', -1, 5.0, true, false, []] as $bad) {
+    $before = $world->inserts;
+    $code = 0;
+    $msg = '';
+    try {
+        BootPin::issue('session', 7, 3, at(0), $bad);
+    } catch (\Exception $e) {
+        $code = $e->getCode();
+        $msg = $e->getMessage();
+    }
+    $label = json_encode($bad);
+    $t->check(
+        "issue() refuses a lifetime of $label with 400 and no row",
+        400 === $code && $before === $world->inserts
+        && 'A PIN lifetime must be 1 to 1440 minutes.' === $msg
+    );
+}
+$sqlBefore = count($world->allSql);
+try {
+    BootPin::issue('session', 7, 3, at(0), 0);
+} catch (\Exception $e) {
+    // Expected: checked below that nothing was read first.
+}
+$t->check(
+    'a bad lifetime is refused before any database statement',
+    $sqlBefore === count($world->allSql)
+);
+// The two page/REST entry points refuse it too, before any lookup or insert.
+foreach (['issueForSession', 'issueForImage'] as $fn) {
+    foreach ([0, 1441, '5x', false] as $bad) {
+        $sqlBefore = count($world->allSql);
+        $insBefore = $world->inserts;
+        $code = 0;
+        $msg = '';
+        try {
+            call_user_func([BootPin::class, $fn], 7, 3, $bad);
+        } catch (\Exception $e) {
+            $code = $e->getCode();
+            $msg = $e->getMessage();
+        }
+        $t->check(
+            "$fn() refuses a lifetime of " . json_encode($bad)
+            . ' with 400, the message, and no database statement',
+            400 === $code
+            && 'A PIN lifetime must be 1 to 1440 minutes.' === $msg
+            && $sqlBefore === count($world->allSql)
+            && $insBefore === $world->inserts
+        );
+    }
+}
+
 // The image scope (#2213): the same table, the same hash, the same expiry.
 $world->setField('audit', []);
 // 8 digits, so the PIN cannot be a chunk of the date in an audit row.

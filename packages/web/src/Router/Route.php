@@ -3654,6 +3654,33 @@ class Route extends FOGBase
         self::$data = ['id' => (int)$id, 'msg' => _('success')];
     }
     /**
+     * The PIN lifetime a request body asks for, or null for the default.
+     *
+     * The body is optional. A missing, empty or whitespace-only body, or one
+     * without a `minutes` key, means the default. A `minutes` key is always
+     * handed on, so BootPin refuses a value that is not an int in range with
+     * 400. An explicit null counts as present, so it becomes false and is
+     * refused. A body that is not valid JSON is refused the same way: a
+     * typo must not issue a PIN with a lifetime nobody asked for.
+     *
+     * @return mixed An int to validate, false to be refused, or null.
+     */
+    private static function _pinMinutes()
+    {
+        $raw = trim(self::_rawRequestBody());
+        if ('' === $raw) {
+            return null;
+        }
+        $vars = json_decode($raw);
+        if (JSON_ERROR_NONE !== json_last_error()) {
+            return false;
+        }
+        if (!is_object($vars) || !property_exists($vars, 'minutes')) {
+            return null;
+        }
+        return $vars->minutes ?? false;
+    }
+    /**
      * Requests a boot PIN for one multicast session. The PIN is in this
      * answer and nowhere else, ever: only its hash is stored.
      *
@@ -3669,7 +3696,8 @@ class Route extends FOGBase
         try {
             $issued = BootPin::issueForSession(
                 (int)$id,
-                (int)self::$FOGUser->get('id')
+                (int)self::$FOGUser->get('id'),
+                self::_pinMinutes()
             );
         } catch (\Exception $e) {
             self::_sendCaught($e);
@@ -3704,7 +3732,8 @@ class Route extends FOGBase
         try {
             $issued = BootPin::issueForImage(
                 (int)$id,
-                (int)self::$FOGUser->get('id')
+                (int)self::$FOGUser->get('id'),
+                self::_pinMinutes()
             );
         } catch (\Exception $e) {
             self::_sendCaught($e);
@@ -10351,9 +10380,18 @@ class Route extends FOGBase
      */
     private static function _requestBody()
     {
-        return json_decode(
-            file_get_contents('php://input')
-        );
+        return json_decode(self::_rawRequestBody());
+    }
+    /**
+     * The raw request body, as _requestBody() and _pinMinutes() read it.
+     * A caller that must tell an empty body from a malformed one reads this,
+     * because json_decode() answers null for both.
+     *
+     * @return string
+     */
+    private static function _rawRequestBody()
+    {
+        return (string)file_get_contents('php://input');
     }
     /**
      * The decoded request body, refused with a 400 unless it is an object.

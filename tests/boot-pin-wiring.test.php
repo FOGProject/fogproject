@@ -322,8 +322,8 @@ $t->check(
 );
 $t->check(
     'the Request PIN click posts sessionid, not id',
-    false !== strpos($taskJs, '{sessionid: btn.data(\'id\')}')
-    && false === strpos($taskJs, '{id: btn.data(\'id\')}')
+    false !== strpos($taskJs, '{sessionid: pinSessionId}')
+    && false === strpos($taskJs, '{id: pinSessionId}')
 );
 // The Content Security Policy refuses an inline handler.
 $t->check(
@@ -882,5 +882,281 @@ $t->check(
     'the tab holds no form, so nothing nests one inside the other',
     false === stripos(methodBody($imgSrc, 'imageBootPin') . methodBody($imgSrc, '_bootPinModal'), '<form')
 );
+
+// ---------------------------------------------------------------------------
+// 6. The lifetime a requester chooses.
+// ---------------------------------------------------------------------------
+// The bounds live on BootPin once, and every consumer reads them from there.
+$t->check(
+    'the bounds are constants on BootPin, 1 and 1440',
+    [1, 1440] === array_values(
+        array_intersect_key(
+            (new \ReflectionClass('FOG\Items\BootPin'))->getConstants(),
+            ['MIN_MINUTES' => 1, 'MAX_MINUTES' => 1]
+        )
+    )
+);
+$t->check(
+    'pinMinutes() and the validator use the constants, not a second copy of 1440',
+    false !== strpos(methodBody($pinSrc, 'pinMinutes'), 'self::MAX_MINUTES')
+    && false !== strpos(methodBody($pinSrc, 'lifetimeMinutes'), 'self::MAX_MINUTES')
+    && false !== strpos(methodBody($pinSrc, 'lifetimeMinutes'), 'HTTP_BAD_REQUEST')
+);
+// The check comes before any lookup in all three issuers.
+foreach (['issue', 'issueForSession', 'issueForImage'] as $fn) {
+    $t->check(
+        "$fn() validates the lifetime first and hands it on",
+        1 === preg_match(
+            '/^\s*(\/\/[^\n]*\n\s*)*\$minutes = self::lifetimeMinutes\(\$minutes\);/',
+            methodBody($pinSrc, $fn)
+        )
+    );
+}
+$t->check(
+    'issueForSession() and issueForImage() pass the lifetime to issue()',
+    1 === preg_match('/self::issue\(\s*self::SCOPE_SESSION,.*?\$minutes\s*\)/s', methodBody($pinSrc, 'issueForSession'))
+    && 1 === preg_match('/self::issue\(\s*self::SCOPE_IMAGE,.*?\$minutes\s*\)/s', methodBody($pinSrc, 'issueForImage'))
+);
+// Both page handlers: empty means the default, text that is not an int is
+// refused through the validator (false), never replaced by the default.
+foreach ([['task', $taskSrc, 'issueForSession'], ['image', $imgSrc, 'issueForImage']] as $h) {
+    $body = methodBody($h[1], 'requestpinPost');
+    $t->check(
+        "the {$h[0]} requestpinPost() reads POST minutes and passes it to {$h[2]}()",
+        false !== strpos($body, "filter_input(INPUT_POST, 'minutes')")
+        && 1 === preg_match('/BootPin::' . $h[2] . '\(.*?\$minutes\s*\)/s', $body)
+    );
+    $t->check(
+        "the {$h[0]} handler sends '' to the default and a non-int to the validator",
+        1 === preg_match(
+            "/null === \\\$minutes \|\| '' === \\\$minutes\)\s*\?\s*null\s*:\s*filter_var\(\\\$minutes, FILTER_VALIDATE_INT\)/",
+            $body
+        )
+    );
+}
+// The routes cannot run here, so that they hand the lifetime on is a source
+// pin. What _pinMinutes() does with a body is run below.
+$t->check(
+    'the REST routes pass the body lifetime on, and share one php://input reader',
+    false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), 'self::_pinMinutes()')
+    && false !== strpos(methodBody($routeSrc, 'imagePin'), 'self::_pinMinutes()')
+    && false !== strpos(methodBody($routeSrc, '_pinMinutes'), 'self::_rawRequestBody()')
+    && false !== strpos(methodBody($routeSrc, '_requestBody'), 'self::_rawRequestBody()')
+    && false !== strpos(methodBody($routeSrc, '_rawRequestBody'), "'php://input'")
+    && false === strpos(methodBody($routeSrc, '_requestBody'), 'php://input')
+    && false === strpos(methodBody($routeSrc, '_pinMinutes'), 'php://input')
+);
+/**
+ * Serves php://input from a string, so Route's body reader can run.
+ */
+class PinFakeInput
+{
+    /** @var string the request body */
+    public static $body = '';
+    /** @var resource|null set by PHP */
+    public $context;
+    /** @var int read position */
+    private $pos = 0;
+
+    public function stream_open($path, $mode, $options, &$opened)
+    {
+        return 'php://input' === $path;
+    }
+
+    public function stream_read($count)
+    {
+        $out = substr(self::$body, $this->pos, $count);
+        $this->pos += strlen($out);
+        return $out;
+    }
+
+    public function stream_eof()
+    {
+        return $this->pos >= strlen(self::$body);
+    }
+
+    public function stream_stat()
+    {
+        return [];
+    }
+}
+/**
+ * Runs Route::_pinMinutes() against a request body.
+ *
+ * @param string $body the raw body
+ *
+ * @return mixed what _pinMinutes() answered
+ */
+$pinMinutesFor = function ($body) {
+    PinFakeInput::$body = $body;
+    stream_wrapper_unregister('php');
+    stream_wrapper_register('php', 'PinFakeInput');
+    try {
+        $m = new \ReflectionMethod('FOG\Router\Route', '_pinMinutes');
+        $m->setAccessible(true);
+        return $m->invoke(null);
+    } finally {
+        stream_wrapper_restore('php');
+    }
+};
+/**
+ * Does BootPin refuse this value with a 400 and the one message?
+ *
+ * @param mixed $v the value _pinMinutes() produced
+ *
+ * @return bool
+ */
+$refused = function ($v) {
+    try {
+        \FOG\Items\BootPin::lifetimeMinutes($v);
+    } catch (\Exception $e) {
+        return 400 === $e->getCode()
+            && 'A PIN lifetime must be 1 to 1440 minutes.' === $e->getMessage();
+    }
+    return false;
+};
+$t->check('no body means the default', null === $pinMinutesFor(''));
+$t->check('a whitespace-only body means the default', null === $pinMinutesFor(" \n\t "));
+$t->check('{} means the default', null === $pinMinutesFor('{}'));
+$t->check('a body without minutes means the default', null === $pinMinutesFor('{"other":1}'));
+$t->check('{"minutes":5} is 5', 5 === $pinMinutesFor('{"minutes":5}'));
+$t->check('{"minutes":null} is refused', $refused($pinMinutesFor('{"minutes":null}')));
+$t->check('{"minutes":"5"} is refused', $refused($pinMinutesFor('{"minutes":"5"}')));
+$t->check('{"minutes":0} is refused', $refused($pinMinutesFor('{"minutes":0}')));
+$t->check('{"minutes":1441} is refused', $refused($pinMinutesFor('{"minutes":1441}')));
+$t->check('malformed JSON is refused, not the default', $refused($pinMinutesFor('{"minutes":')));
+$t->check('text that is not JSON is refused', $refused($pinMinutesFor('minutes=5')));
+// The two modals, rendered for real.
+$renderModal = function ($class, $minutes) {
+    FogTestHarness::setStatic(
+        'FOGBase',
+        '_settingsCache',
+        ['FOG_BOOT_PIN_MINUTES' => ['value' => (string)$minutes, 'ts' => time()]]
+    );
+    FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+    $ref = new \ReflectionClass($class);
+    $m = $ref->getMethod('_bootPinModal');
+    $m->setAccessible(true);
+    return (string)$m->invoke($ref->newInstanceWithoutConstructor());
+};
+foreach ([
+    ['FOG\Pages\TaskManagement', 'boot-pin'],
+    ['FOG\Pages\ImageManagement', 'image-boot-pin']
+] as $m) {
+    $html = $renderModal($m[0], 90);
+    $p = $m[1];
+    $t->check(
+        "{$m[1]} modal has the minutes input with min 1, max 1440, empty, placeholder = the default",
+        1 === preg_match(
+            '/<input type="number"[^>]*id="' . $p . '-minutes" min="1" max="1440" placeholder="90"\/>/',
+            $html
+        )
+        && false === strpos($html, 'id="' . $p . '-minutes" value')
+    );
+    $t->check(
+        "{$m[1]} modal says the default, in the plural",
+        false !== strpos($html, 'Default expiry is: 90 minutes')
+    );
+    $t->check(
+        "{$m[1]} modal says the default, in the singular",
+        false !== strpos($renderModal($m[0], 1), 'Default expiry is: 1 minute<')
+    );
+    $t->check(
+        "{$m[1]} Request PIN is primary on the right, Cancel outline on the left",
+        1 === preg_match(
+            '/<button id="' . $p . '-cancel" class="btn btn-outline-secondary float-start"[^>]*data-bs-dismiss="modal">Cancel<\/button>'
+            . '<button id="' . $p . '-submit" class="btn btn-primary float-end"[^>]*>Request PIN<\/button>/',
+            $html
+        )
+    );
+    $t->check(
+        "{$m[1]} modal starts in the request state: the result and Done are hidden",
+        1 === preg_match('/id="' . $p . '-result" class="d-none"/', $html)
+        && 1 === preg_match('/id="' . $p . '-close" class="[^"]*d-none"/', $html)
+    );
+}
+// The JS: Request PIN no longer issues; the modal's own button posts minutes.
+foreach ([[$taskJs, 'boot-pin', 'pinSessionId'], [$imgJs, 'image-boot-pin', 'Common.id']] as $j) {
+    $t->check(
+        "the {$j[1]} JS posts minutes only when the box is not empty, from the modal's own button",
+        false !== strpos($j[0], "'click', '#" . $j[1] . "-submit'")
+        && 1 === preg_match("/if \(minutes !== ''\) \{\s*opts\.minutes = minutes;/", $j[0])
+    );
+    $t->check(
+        "the {$j[1]} JS resets to the request state with an empty box when the modal closes",
+        1 === preg_match(
+            "/hidden\.bs\.modal', function\(\) \{.*?showPinRequestState\(\);/s",
+            $j[0]
+        )
+        && false !== strpos($j[0], "\$('#" . $j[1] . "-minutes').val('');")
+    );
+}
+// The text between the row/tab button handler and the modal's submit handler
+// holds no API call: the button only opens the modal.
+foreach ([
+    [$taskJs, "'.request-pin'", "'click', '#boot-pin-submit'"],
+    [$imgJs, "'#image-request-pin'", "'click', '#image-boot-pin-submit'"]
+] as $j) {
+    $from = (int)strpos($j[0], $j[1]);
+    $to = (int)strpos($j[0], $j[2]);
+    $between = substr($j[0], $from, $to - $from);
+    $t->check(
+        "the {$j[1]} button only opens the modal: no API call before the submit handler",
+        $from > 0 && $to > $from
+        && false === strpos($between, '$.apiCall(')
+        && false !== strpos($between, "pinModal.modal('show');")
+        && false !== strpos(substr($j[0], $to), '$.apiCall(')
+    );
+}
+// A reply that arrives after the modal closed must draw nothing: submit and
+// close each bump a counter, and the callback returns early on a stale one.
+foreach ([$taskJs, $imgJs] as $js) {
+    $submit = (int)strpos($js, "-submit'", (int)strpos($js, 'pinSeq = 0'));
+    $cbPos = (int)strpos($js, 'function(err, data) {', $submit);
+    $t->check(
+        'the PIN reply handler checks its request number first',
+        $submit > 0 && $cbPos > 0
+        && 1 === preg_match(
+            '/^function\(err, data\) \{\s*\/\/[^\n]*\n(\s*\/\/[^\n]*\n)*\s*if \(mySeq !== pinSeq\) \{\s*return;/',
+            substr($js, $cbPos, 400)
+        )
+        && 1 === preg_match('/mySeq = \+\+pinSeq/', $js)
+        && 1 === preg_match("/hidden\.bs\.modal', function\(\) \{[^}]*?pinSeq\+\+;/", $js)
+    );
+}
+// The Boot PINs page shows the viewer's zone, as the request modal did.
+$listBody = methodBody($confSrc, 'bootpinlistPost');
+$t->check(
+    'bootpinlistPost() formats createdTime and expires through formatTime()',
+    1 === preg_match("/'createdTime' => self::formatTime\(\s*\\\$pin\['createdTime'\],\s*'Y-m-d H:i:s'\s*\)/", $listBody)
+    && 1 === preg_match("/'expires' => self::formatTime\(\\\$pin\['expires'\], 'Y-m-d H:i:s'\)/", $listBody)
+);
+// OpenAPI: an optional body with minutes 1..1440 and a 400, on both routes.
+foreach (['/multicastsession/{id}/pin', '/image/{id}/pin'] as $path) {
+    $op = $doc['paths'][$path]['post'] ?? [];
+    $body = $op['requestBody'] ?? [];
+    $minutes = $body['content']['application/json']['schema']['properties']['minutes'] ?? [];
+    $t->check(
+        "POST $path has an optional requestBody with integer minutes 1..1440",
+        false === ($body['required'] ?? null)
+        && 'integer' === ($minutes['type'] ?? '')
+        && \FOG\Items\BootPin::MIN_MINUTES === ($minutes['minimum'] ?? 0)
+        && \FOG\Items\BootPin::MAX_MINUTES === ($minutes['maximum'] ?? 0)
+        && false !== strpos((string)($minutes['description'] ?? ''), 'FOG_BOOT_PIN_MINUTES')
+        && !isset($body['content']['application/json']['schema']['required'])
+    );
+    $t->check(
+        "POST $path documents the 400",
+        isset($op['responses']['400']['description'])
+        && false !== strpos(
+            (string)$op['responses']['400']['description'],
+            sprintf('%d to %d', \FOG\Items\BootPin::MIN_MINUTES, \FOG\Items\BootPin::MAX_MINUTES)
+        )
+        && false !== strpos(
+            (string)$op['description'],
+            sprintf('(%d to %d)', \FOG\Items\BootPin::MIN_MINUTES, \FOG\Items\BootPin::MAX_MINUTES)
+        )
+    );
+}
 
 $t->finish();

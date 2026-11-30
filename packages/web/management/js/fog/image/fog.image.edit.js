@@ -104,21 +104,60 @@
     // ---------------------------------------------------------------
     // BOOT PIN TAB (#2213). The tab and its modal exist only for a user who
     // may task, so the handlers bind to nothing for anyone else.
-    var pinModal = $('#image-boot-pin-modal');
+    var pinModal = $('#image-boot-pin-modal'),
+        // Counts requests. Submit and closing the modal each bump it, so a
+        // reply that comes back after the modal closed finds its number
+        // stale and draws nothing.
+        pinSeq = 0;
 
+    // Puts the modal back in its request state: the lifetime box empty, the
+    // PIN gone, Cancel and Request PIN shown and Done hidden.
+    function showPinRequestState() {
+        $('#image-boot-pin-minutes').val('');
+        $('#image-boot-pin-value').val('');
+        $('#image-boot-pin-expires').text('');
+        $('#image-boot-pin-result').addClass('d-none');
+        $('#image-boot-pin-request').removeClass('d-none');
+        $('#image-boot-pin-cancel, #image-boot-pin-submit').removeClass('d-none');
+        $('#image-boot-pin-close').addClass('d-none');
+        $('#image-boot-pin-submit').prop('disabled', false);
+    }
+
+    // Request PIN opens the modal and issues nothing: the lifetime is chosen
+    // in the modal first.
     $('#image-request-pin').on('click', function(e) {
         e.preventDefault();
-        var btn = $(this);
+        showPinRequestState();
+        pinModal.modal('show');
+    });
+    // The modal's own Request PIN posts the image and the lifetime.
+    pinModal.on('click', '#image-boot-pin-submit', function(e) {
+        e.preventDefault();
+        var btn = $(this),
+            // NOT "id": the page constructor loads id as this page's own
+            // object, so the image travels as imageid, as sessionid does on
+            // the task page.
+            opts = {imageid: Common.id},
+            minutes = $.trim($('#image-boot-pin-minutes').val()),
+            mySeq = ++pinSeq;
+        // An empty box sends nothing, and the server uses the default.
+        if (minutes !== '') {
+            opts.minutes = minutes;
+        }
         btn.prop('disabled', true);
         $.apiCall(
             'post',
             '../management/index.php?node=' + Common.node + '&sub=requestpin',
-            // NOT "id": the page constructor loads id as this page's own
-            // object, so the image travels as imageid, as sessionid does on
-            // the task page.
-            {imageid: Common.id},
+            opts,
             function(err, data) {
+                // The modal closed or was submitted again since: this reply
+                // is stale.
+                if (mySeq !== pinSeq) {
+                    return;
+                }
                 btn.prop('disabled', false);
+                // An error stays in the request state; apiCall has already
+                // shown the server's message.
                 if (err || !data || !data.pin) {
                     return;
                 }
@@ -127,7 +166,10 @@
                 // should this page.
                 $('#image-boot-pin-value').val(data.pin);
                 $('#image-boot-pin-expires').text(data.expires);
-                pinModal.modal('show');
+                $('#image-boot-pin-request').addClass('d-none');
+                $('#image-boot-pin-result').removeClass('d-none');
+                $('#image-boot-pin-cancel, #image-boot-pin-submit').addClass('d-none');
+                $('#image-boot-pin-close').removeClass('d-none');
             }
         );
     });
@@ -139,6 +181,8 @@
     pinModal.on('hidden.bs.modal', function() {
         $('#image-boot-pin-value').val('');
         $('#image-boot-pin-expires').text('');
+        pinSeq++;
+        showPinRequestState();
     });
 
     if (Common.search && Common.search.length > 0) {
