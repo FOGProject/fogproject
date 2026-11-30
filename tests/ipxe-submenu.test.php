@@ -12,7 +12,7 @@
  *    corrupt data that must stop at the cap.
  *  - The boot menu. IpxeBootMenu is run by the boot-menu renderer. The top
  *    menu lists only the top level and shows a submenu as a stub that asks
- *    boot.php for it. menuItem() draws the direct children, points :back at
+ *    boot.php for it. menuItem() draws the direct children, points :fog.back at
  *    the parent or the top, and refuses what the client may not see. A client
  *    can post any menuitem id, so a hidden item AND a visible item under a
  *    hidden ancestor, at any depth, are refused.
@@ -367,7 +367,7 @@ $t->check('submenu: has no timeout and no default',
     && false === strpos($sub, 'choose --default'));
 $back = (string)substr($sub, (int)strpos($sub, "\n:fog.back\n"));
 $back = substr($back, 0, (int)strpos($back, ':bootme'));
-$t->check('submenu at the top: :back asks for the top menu',
+$t->check('submenu at the top: :fog.back asks for the top menu',
     false !== strpos($sub, "\n:fog.back\n")
     && false === strpos($back, 'menuitem'));
 $t->check('submenu: :bootme is kept and the script ends in it',
@@ -384,7 +384,7 @@ $t->check('nested submenu: lists its own item only, then Back',
     ['item.d', 'fog.back'] === $itemsOf($nested));
 $t->check('nested submenu: the title is its own description',
     false !== strpos($nested, "\n:MENU\nmenu More tools\n"));
-$t->check('nested submenu: :back asks for the submenu one level up',
+$t->check('nested submenu: :fog.back asks for the submenu one level up',
     false !== strpos($nestedBack, 'param menuitem 100')
     && false === strpos($nestedBack, 'param menuitem 102'));
 $t->check('nested submenu: its item has its Parameters',
@@ -455,5 +455,18 @@ $t->check('an item named back sits beside Back and keeps its own script',
     && false === strpos($block($withBack, 'fog.back'), 'USERBACK_PARAMS'));
 $t->check('Back has no hotkey',
     false === strpos($withBack, 'item --key'));
+
+// The harness stub of PXEMenuOptions copies MAX_DEPTH, so the render tests
+// above check menuItem() against the model's real cap only while the two
+// values match. Read both from source: the two classes share one name and
+// cannot both be loaded here.
+$depthOf = function ($file) {
+    $src = (string)file_get_contents($file);
+    return preg_match('/const MAX_DEPTH = (\d+);/', $src, $m) ? (int)$m[1] : -1;
+};
+$realDepth = $depthOf($root . '/packages/web/src/Items/PXEMenuOptions.php');
+$t->check('the harness stub uses the model\'s MAX_DEPTH',
+    $realDepth > 0
+    && $realDepth === $depthOf($root . '/tests/lib/bootmenu-harness.php'));
 
 $t->finish();

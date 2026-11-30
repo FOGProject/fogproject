@@ -62,7 +62,10 @@ class PXEMenuOptions extends FOGController
         'name'
     ];
     /**
-     * The most steps ancestors() takes, so corrupt data cannot loop.
+     * The most parent steps ancestors() and IpxeBootMenu::menuItem() take,
+     * so corrupt data cannot loop. The test harness stub of this class
+     * (tests/lib/bootmenu-harness.php) copies the value, and
+     * tests/ipxe-submenu.test.php fails if the two differ.
      *
      * @var int
      */

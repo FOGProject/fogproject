@@ -3750,7 +3750,7 @@ class IpxeBootMenu extends BootMenuBase
      * same way at every level.
      *
      * A submenu passes $backTo, the id of the menu one level up (0 for the
-     * top menu). It then gets a Back item, a :back label that chains to that
+     * top menu). It then gets a Back item, a :fog.back label that chains to that
      * menu, and a choose line with no default and no timeout.
      *
      * @param array    $Menus  the rows to list
