@@ -4842,9 +4842,14 @@ class FOGConfigurationPage extends FOGPage
             'FOG_UDPCAST_MAXWAIT' => true,
             // Boot PIN length and lifetime (#2213). BootPin clamps a stored
             // value that is out of range, so these bounds only keep a bad
-            // value from being saved.
+            // value from being saved. The two minute settings are whole
+            // numbers of 1 or more with no upper bound, because the maximum
+            // is the administrator's policy; PHP_INT_MAX is the shape this
+            // validator needs for "no maximum". BootPin clamps the default
+            // to the maximum when it reads it.
             'FOG_BOOT_PIN_LENGTH' => ['min' => 4, 'max' => 8],
-            'FOG_BOOT_PIN_MINUTES' => ['min' => 1, 'max' => 1440],
+            'FOG_BOOT_PIN_MINUTES' => ['min' => 1, 'max' => PHP_INT_MAX],
+            'FOG_BOOT_PIN_MAX_MINUTES' => ['min' => 1, 'max' => PHP_INT_MAX],
             // Deliberately not numeric: this is now a comma separated pool
             // of base ports. MulticastSession::portPool() drops anything
             // udp-sender could not use.

@@ -84,11 +84,22 @@ class BootPin extends FOGController
     const MIN_MINUTES = 1;
 
     /**
-     * The longest lifetime, in minutes, a PIN may have.
+     * The longest lifetime, in minutes, when FOG_BOOT_PIN_MAX_MINUTES is
+     * missing, not a number, or below 1. This is a default and not a cap:
+     * the administrator's setting is the policy, and maxMinutes() has no
+     * upper bound. Lowering the setting does not shorten a PIN that was
+     * already issued: its expiry is stored.
      *
      * @var int
      */
-    const MAX_MINUTES = 1440;
+    const DEFAULT_MAX_MINUTES = 1440;
+
+    /**
+     * The last second a bpExpires DATETIME column can hold.
+     *
+     * @var string
+     */
+    const LAST_STORABLE = '9999-12-31 23:59:59';
 
     /**
      * Wrong PINs one client address or MAC may send before it is locked.
@@ -201,7 +212,23 @@ class BootPin extends FOGController
     }
 
     /**
-     * How many minutes a new PIN works, FOG_BOOT_PIN_MINUTES clamped to 1..1440.
+     * The longest lifetime, in minutes, a requester may choose:
+     * FOG_BOOT_PIN_MAX_MINUTES, or DEFAULT_MAX_MINUTES when it is missing,
+     * not a number, or below 1. The administrator decides the value; there
+     * is no ceiling here.
+     *
+     * @return int
+     */
+    public static function maxMinutes()
+    {
+        $max = (int)self::getSetting('FOG_BOOT_PIN_MAX_MINUTES');
+        return $max < self::MIN_MINUTES ? self::DEFAULT_MAX_MINUTES : $max;
+    }
+
+    /**
+     * How many minutes a PIN works when the request gives no lifetime:
+     * FOG_BOOT_PIN_MINUTES (60 when unset), clamped to 1..maxMinutes(), so a
+     * lowered maximum also lowers the default.
      *
      * @return int
      */
@@ -210,7 +237,7 @@ class BootPin extends FOGController
         return max(
             self::MIN_MINUTES,
             min(
-                self::MAX_MINUTES,
+                self::maxMinutes(),
                 (int)self::getSetting('FOG_BOOT_PIN_MINUTES') ?: 60
             )
         );
@@ -219,32 +246,50 @@ class BootPin extends FOGController
     /**
      * Checks a lifetime a caller chose for one PIN.
      *
-     * Null means the caller chose none, so the global setting applies. Anything
-     * else must be an int in MIN_MINUTES..MAX_MINUTES. A bad value is refused
-     * and never replaced by the default, so a typo cannot issue a PIN with a
-     * lifetime the caller did not ask for.
+     * Null means the caller chose none, so pinMinutes() applies. Anything
+     * else must be an int in MIN_MINUTES..maxMinutes(). A bad value is
+     * refused and never replaced by the default, so a typo cannot issue a
+     * PIN with a lifetime the caller did not ask for. A lifetime that ends
+     * after LAST_STORABLE is refused too: the DATETIME column cannot hold it.
+     * That is a limit of the column, not a policy.
      *
-     * @param mixed $minutes The requested lifetime, or null.
+     * @param mixed  $minutes The requested lifetime, or null.
+     * @param string $now     The current storage-zone datetime. Only a test
+     *                        passes it.
      *
      * @throws \Exception With code 400 if the value is not allowed.
      *
      * @return int The lifetime in minutes.
      */
-    public static function lifetimeMinutes($minutes = null)
+    public static function lifetimeMinutes($minutes = null, $now = null)
     {
+        $max = self::maxMinutes();
         if (null === $minutes) {
-            return self::pinMinutes();
-        }
-        if (!is_int($minutes)
+            $minutes = self::pinMinutes();
+        } elseif (!is_int($minutes)
             || $minutes < self::MIN_MINUTES
-            || $minutes > self::MAX_MINUTES
+            || $minutes > $max
         ) {
             throw new \Exception(
                 sprintf(
-                    _('A PIN lifetime must be %d to %d minutes.'),
+                    ngettext(
+                        'A PIN lifetime must be %1$d to %2$d minute.',
+                        'A PIN lifetime must be %1$d to %2$d minutes.',
+                        $max
+                    ),
                     self::MIN_MINUTES,
-                    self::MAX_MINUTES
+                    $max
                 ),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        // Whole minutes left until the column's last second, so the sum
+        // never overflows an int.
+        $start = self::niceDate(null === $now ? self::storageNow() : (string)$now);
+        $last = new \DateTime(self::LAST_STORABLE, $start->getTimezone());
+        if ($minutes > intdiv($last->getTimestamp() - $start->getTimestamp(), 60)) {
+            throw new \Exception(
+                _('That PIN lifetime is too long to store.'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
@@ -309,7 +354,7 @@ class BootPin extends FOGController
      * @param string $now      The current storage-zone datetime. Only a test
      *                         passes it.
      * @param int    $minutes  How long this PIN works, MIN_MINUTES to
-     *                         MAX_MINUTES. Null uses pinMinutes().
+     *                         maxMinutes(). Null uses pinMinutes().
      *
      * @throws \Exception With code 400 if $minutes is not allowed.
      *
@@ -323,7 +368,7 @@ class BootPin extends FOGController
         $minutes = null
     ) {
         // First, so a bad lifetime never reaches the database.
-        $minutes = self::lifetimeMinutes($minutes);
+        $minutes = self::lifetimeMinutes($minutes, $now);
         $targetID = (int)$targetID;
         $userID = (int)$userID;
         if (!in_array($scope, [self::SCOPE_SESSION, self::SCOPE_IMAGE], true)

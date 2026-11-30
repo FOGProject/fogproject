@@ -378,7 +378,7 @@ class TaskManagement extends FOGPage
             . 'id="boot-pin-minutes" min="'
             . BootPin::MIN_MINUTES
             . '" max="'
-            . BootPin::MAX_MINUTES
+            . BootPin::maxMinutes()
             . '" placeholder="'
             . BootPin::pinMinutes()
             . '"/>'
@@ -390,6 +390,16 @@ class TaskManagement extends FOGPage
                     BootPin::pinMinutes()
                 ),
                 BootPin::pinMinutes()
+            )
+            . '</p>'
+            . '<p class="form-text">'
+            . sprintf(
+                ngettext(
+                    'Maximum: %d minute',
+                    'Maximum: %d minutes',
+                    BootPin::maxMinutes()
+                ),
+                BootPin::maxMinutes()
             )
             . '</p>'
             . '</div>'

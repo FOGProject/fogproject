@@ -1196,7 +1196,7 @@ class ImageManagement extends FOGPage
             . 'id="image-boot-pin-minutes" min="'
             . BootPin::MIN_MINUTES
             . '" max="'
-            . BootPin::MAX_MINUTES
+            . BootPin::maxMinutes()
             . '" placeholder="'
             . BootPin::pinMinutes()
             . '"/>'
@@ -1208,6 +1208,16 @@ class ImageManagement extends FOGPage
                     BootPin::pinMinutes()
                 ),
                 BootPin::pinMinutes()
+            )
+            . '</p>'
+            . '<p class="form-text">'
+            . sprintf(
+                ngettext(
+                    'Maximum: %d minute',
+                    'Maximum: %d minutes',
+                    BootPin::maxMinutes()
+                ),
+                BootPin::maxMinutes()
             )
             . '</p>'
             . '</div>'

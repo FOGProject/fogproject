@@ -134,10 +134,35 @@ $t->check(
 // ---------------------------------------------------------------------------
 $version = [];
 preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $src('src/Base/System.php'), $version);
-$t->check('FOG_SCHEMA is 481', '481' === ($version[1] ?? ''));
+$t->check('FOG_SCHEMA is 482', '482' === ($version[1] ?? ''));
 $t->check(
-    'step 481 is the last step of schema.php',
-    1 === preg_match('/\/\/ 481\n\$this->schema\[\] = \[.*\];\s*$/s', $schema)
+    'step 482 is the last step of schema.php',
+    1 === preg_match('/\/\/ 482\n\$this->schema\[\] = \[.*\];\s*$/s', $schema)
+);
+// Step 482: the administrator's maximum, and the reworded default.
+$step482 = '';
+if (preg_match('/\/\/ 482\n(\$this->schema\[\] = \[.*)$/s', $schema, $m)) {
+    $step482 = $m[1];
+}
+$t->check('step 482 was found', '' !== $step482);
+$t->check(
+    'step 482 inserts FOG_BOOT_PIN_MAX_MINUTES at 1440 in Multicast Settings, keeping a value already set',
+    false !== strpos($step482, 'INSERT IGNORE INTO `globalSettings`')
+    && false !== strpos($step482, "('FOG_BOOT_PIN_MAX_MINUTES'")
+    && false !== strpos($step482, "','1440','Multicast Settings')")
+);
+$t->check(
+    'step 482 rewords the FOG_BOOT_PIN_MINUTES description, which no longer says 1 thru 1440',
+    false !== strpos($step482, 'UPDATE `globalSettings` SET `settingDesc`')
+    && false !== strpos($step482, "WHERE `settingKey` = 'FOG_BOOT_PIN_MINUTES'")
+    // The PHP string joins and layout removed, so the text is matched as
+    // written for a person, not as it is wrapped in the source.
+    && false !== strpos(preg_replace('/"\s*\.\s*"/', '', $step482), '1 thru FOG_BOOT_PIN_MAX_MINUTES')
+    && false === strpos(preg_replace('/"\s*\.\s*"/', '', $step482), 'thru 1440')
+);
+$t->check(
+    'step 482 changes no table',
+    !preg_match('/CREATE TABLE|ALTER TABLE|ADD COLUMN/i', $step482)
 );
 // Step 480 runs from its marker to the 481 marker.
 $step = '';
@@ -374,9 +399,11 @@ $t->check(
     false !== strpos(methodBody($confSrc, 'bootpinrevoke'), 'HTTP_METHOD_NOT_ALLOWED')
 );
 $t->check(
-    'the settings page bounds the length to 4..8 and the lifetime to 1..1440',
+    'the settings page bounds the length to 4..8 and both minute settings to 1 or more, with no developer maximum',
     false !== strpos($confSrc, "'FOG_BOOT_PIN_LENGTH' => ['min' => 4, 'max' => 8]")
-    && false !== strpos($confSrc, "'FOG_BOOT_PIN_MINUTES' => ['min' => 1, 'max' => 1440]")
+    && false !== strpos($confSrc, "'FOG_BOOT_PIN_MINUTES' => ['min' => 1, 'max' => PHP_INT_MAX]")
+    && false !== strpos($confSrc, "'FOG_BOOT_PIN_MAX_MINUTES' => ['min' => 1, 'max' => PHP_INT_MAX]")
+    && false === strpos($confSrc, "'max' => 1440")
 );
 // The grid shows text people typed (a session name, an account name).
 $pinJs = $src('management/js/fog/about/fog.about.bootpins.js');
@@ -549,7 +576,7 @@ $t->check(
 
 // The schema step.
 $step481 = '';
-if (preg_match('/\/\/ 481\n(\$this->schema\[\] = \[.*)$/s', $schema, $m)) {
+if (preg_match('/\/\/ 481\n(\$this->schema\[\] = \[.*?)\n\/\/ 482\n/s', $schema, $m)) {
     $step481 = $m[1];
 }
 $t->check('step 481 was found', '' !== $step481);
@@ -888,18 +915,19 @@ $t->check(
 // ---------------------------------------------------------------------------
 // The bounds live on BootPin once, and every consumer reads them from there.
 $t->check(
-    'the bounds are constants on BootPin, 1 and 1440',
+    'the minimum is a constant, the default maximum is 1440, and there is no MAX_MINUTES policy constant',
     [1, 1440] === array_values(
         array_intersect_key(
             (new \ReflectionClass('FOG\Items\BootPin'))->getConstants(),
-            ['MIN_MINUTES' => 1, 'MAX_MINUTES' => 1]
+            ['MIN_MINUTES' => 1, 'DEFAULT_MAX_MINUTES' => 1]
         )
     )
+    && !array_key_exists('MAX_MINUTES', (new \ReflectionClass('FOG\Items\BootPin'))->getConstants())
 );
 $t->check(
-    'pinMinutes() and the validator use the constants, not a second copy of 1440',
-    false !== strpos(methodBody($pinSrc, 'pinMinutes'), 'self::MAX_MINUTES')
-    && false !== strpos(methodBody($pinSrc, 'lifetimeMinutes'), 'self::MAX_MINUTES')
+    'pinMinutes() and the validator read maxMinutes(), not a fixed number',
+    false !== strpos(methodBody($pinSrc, 'pinMinutes'), 'self::maxMinutes()')
+    && false !== strpos(methodBody($pinSrc, 'lifetimeMinutes'), 'self::maxMinutes()')
     && false !== strpos(methodBody($pinSrc, 'lifetimeMinutes'), 'HTTP_BAD_REQUEST')
 );
 // The check comes before any lookup in all three issuers.
@@ -907,7 +935,7 @@ foreach (['issue', 'issueForSession', 'issueForImage'] as $fn) {
     $t->check(
         "$fn() validates the lifetime first and hands it on",
         1 === preg_match(
-            '/^\s*(\/\/[^\n]*\n\s*)*\$minutes = self::lifetimeMinutes\(\$minutes\);/',
+            '/^\s*(\/\/[^\n]*\n\s*)*\$minutes = self::lifetimeMinutes\(\$minutes(, \$now)?\);/',
             methodBody($pinSrc, $fn)
         )
     );
@@ -1027,12 +1055,12 @@ $t->check('{"minutes":1441} is refused', $refused($pinMinutesFor('{"minutes":144
 $t->check('malformed JSON is refused, not the default', $refused($pinMinutesFor('{"minutes":')));
 $t->check('text that is not JSON is refused', $refused($pinMinutesFor('minutes=5')));
 // The two modals, rendered for real.
-$renderModal = function ($class, $minutes) {
-    FogTestHarness::setStatic(
-        'FOGBase',
-        '_settingsCache',
-        ['FOG_BOOT_PIN_MINUTES' => ['value' => (string)$minutes, 'ts' => time()]]
-    );
+$renderModal = function ($class, $minutes, $max = null) {
+    $cache = ['FOG_BOOT_PIN_MINUTES' => ['value' => (string)$minutes, 'ts' => time()]];
+    if (null !== $max) {
+        $cache['FOG_BOOT_PIN_MAX_MINUTES'] = ['value' => (string)$max, 'ts' => time()];
+    }
+    FogTestHarness::setStatic('FOGBase', '_settingsCache', $cache);
     FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
     $ref = new \ReflectionClass($class);
     $m = $ref->getMethod('_bootPinModal');
@@ -1060,6 +1088,32 @@ foreach ([
     $t->check(
         "{$m[1]} modal says the default, in the singular",
         false !== strpos($renderModal($m[0], 1), 'Default expiry is: 1 minute<')
+    );
+    // The maximum is the administrator's setting: the input and the line
+    // both show it, and the default shown is clamped to it.
+    $t->check(
+        "{$m[1]} modal with no maximum set shows max 1440 and 'Maximum: 1440 minutes'",
+        1 === preg_match('/id="' . $p . '-minutes" min="1" max="1440"/', $html)
+        && false !== strpos($html, 'Maximum: 1440 minutes<')
+    );
+    $big = $renderModal($m[0], 90, 100000);
+    $t->check(
+        "{$m[1]} modal with a maximum of 100000 shows max 100000 (no developer cap)",
+        1 === preg_match('/id="' . $p . '-minutes" min="1" max="100000" placeholder="90"/', $big)
+        && false !== strpos($big, 'Maximum: 100000 minutes<')
+    );
+    $one = $renderModal($m[0], 60, 1);
+    $t->check(
+        "{$m[1]} modal with a maximum of 1 reads 'Maximum: 1 minute' and clamps the default to 1",
+        1 === preg_match('/id="' . $p . '-minutes" min="1" max="1" placeholder="1"/', $one)
+        && false !== strpos($one, 'Maximum: 1 minute<')
+        && false !== strpos($one, 'Default expiry is: 1 minute<')
+    );
+    $fifteen = $renderModal($m[0], 60, 15);
+    $t->check(
+        "{$m[1]} modal with a maximum of 15 and a default of 60 shows a default of 15",
+        false !== strpos($fifteen, 'Default expiry is: 15 minutes<')
+        && false !== strpos($fifteen, 'Maximum: 15 minutes<')
     );
     $t->check(
         "{$m[1]} Request PIN is primary on the right, Cancel outline on the left",
@@ -1131,30 +1185,35 @@ $t->check(
     1 === preg_match("/'createdTime' => self::formatTime\(\s*\\\$pin\['createdTime'\],\s*'Y-m-d H:i:s'\s*\)/", $listBody)
     && 1 === preg_match("/'expires' => self::formatTime\(\\\$pin\['expires'\], 'Y-m-d H:i:s'\)/", $listBody)
 );
-// OpenAPI: an optional body with minutes 1..1440 and a 400, on both routes.
+// OpenAPI: an optional body with minimum 1 and NO maximum (the maximum is a
+// server setting, and the document must not vary by server), and a 400.
 foreach (['/multicastsession/{id}/pin', '/image/{id}/pin'] as $path) {
     $op = $doc['paths'][$path]['post'] ?? [];
     $body = $op['requestBody'] ?? [];
     $minutes = $body['content']['application/json']['schema']['properties']['minutes'] ?? [];
     $t->check(
-        "POST $path has an optional requestBody with integer minutes 1..1440",
+        "POST $path has an optional requestBody with integer minutes, minimum 1 and no maximum",
         false === ($body['required'] ?? null)
         && 'integer' === ($minutes['type'] ?? '')
         && \FOG\Items\BootPin::MIN_MINUTES === ($minutes['minimum'] ?? 0)
-        && \FOG\Items\BootPin::MAX_MINUTES === ($minutes['maximum'] ?? 0)
+        && !array_key_exists('maximum', $minutes)
+        && false !== strpos(
+            (string)($minutes['description'] ?? ''),
+            sprintf('%d to FOG_BOOT_PIN_MAX_MINUTES (default %d)', \FOG\Items\BootPin::MIN_MINUTES, \FOG\Items\BootPin::DEFAULT_MAX_MINUTES)
+        )
         && false !== strpos((string)($minutes['description'] ?? ''), 'FOG_BOOT_PIN_MINUTES')
         && !isset($body['content']['application/json']['schema']['required'])
     );
     $t->check(
-        "POST $path documents the 400",
+        "POST $path documents the 400 and the prose, naming the setting",
         isset($op['responses']['400']['description'])
         && false !== strpos(
             (string)$op['responses']['400']['description'],
-            sprintf('%d to %d', \FOG\Items\BootPin::MIN_MINUTES, \FOG\Items\BootPin::MAX_MINUTES)
+            sprintf('%d to FOG_BOOT_PIN_MAX_MINUTES (default %d)', \FOG\Items\BootPin::MIN_MINUTES, \FOG\Items\BootPin::DEFAULT_MAX_MINUTES)
         )
         && false !== strpos(
             (string)$op['description'],
-            sprintf('(%d to %d)', \FOG\Items\BootPin::MIN_MINUTES, \FOG\Items\BootPin::MAX_MINUTES)
+            sprintf('(%d to FOG_BOOT_PIN_MAX_MINUTES, default %d)', \FOG\Items\BootPin::MIN_MINUTES, \FOG\Items\BootPin::DEFAULT_MAX_MINUTES)
         )
     );
 }

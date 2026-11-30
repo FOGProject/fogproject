@@ -2688,10 +2688,15 @@ class OpenAPI extends FOGBase
      */
     private static function _pinBadMinutes()
     {
+        // The maximum is a server setting, so the document names the
+        // setting and its default, two fixed constants, and never the
+        // value a server has set, which would vary by server.
         return sprintf(
-            _('The body is not valid JSON, or minutes is not an integer from %d to %d.'),
+            _('The body is not valid JSON, or minutes is not an integer '
+            . 'from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the '
+            . 'PIN would end too late to store.'),
             BootPin::MIN_MINUTES,
-            BootPin::MAX_MINUTES
+            BootPin::DEFAULT_MAX_MINUTES
         );
     }
     /**
@@ -2709,9 +2714,17 @@ class OpenAPI extends FOGBase
                     'minutes' => [
                         'type' => 'integer',
                         'minimum' => BootPin::MIN_MINUTES,
-                        'maximum' => BootPin::MAX_MINUTES,
-                        'description' => _('How many minutes this PIN works. '
-                            . 'Left out, it is FOG_BOOT_PIN_MINUTES.')
+                        // No static maximum: it is the server setting
+                        // FOG_BOOT_PIN_MAX_MINUTES, and the document must
+                        // not vary by server.
+                        'description' => sprintf(
+                            _('How many minutes this PIN works, from %d to '
+                            . 'FOG_BOOT_PIN_MAX_MINUTES (default %d). Left '
+                            . 'out, it is FOG_BOOT_PIN_MINUTES capped by '
+                            . 'that maximum.'),
+                            BootPin::MIN_MINUTES,
+                            BootPin::DEFAULT_MAX_MINUTES
+                        )
                     ]
                 ]
             ]]]
@@ -3709,14 +3722,16 @@ class OpenAPI extends FOGBase
                         . 'stored. At the iPXE menu a technician picks '
                         . '"Join Multicast Session by PIN" and types only '
                         . 'the PIN. The PIN expires after the optional '
-                        . '`minutes` in the body (%d to %d), or after '
-                        . 'FOG_BOOT_PIN_MINUTES if none is given, and opens '
+                        . '`minutes` in the body (%d to '
+                        . 'FOG_BOOT_PIN_MAX_MINUTES, default %d), or '
+                        . 'after FOG_BOOT_PIN_MINUTES capped by that '
+                        . 'maximum if none is given, and opens '
                         . 'this session only. A task made by that '
                         . 'join is owned by the user who requested the PIN. '
                         . 'Needs the Multi-Cast task type as well as '
                         . 'task.task. Audited as bootpin.issued.'),
                         BootPin::MIN_MINUTES,
-                        BootPin::MAX_MINUTES
+                        BootPin::DEFAULT_MAX_MINUTES
                     ),
                     [
                         '201' => [
@@ -3753,8 +3768,9 @@ class OpenAPI extends FOGBase
                         . 'stored. At the iPXE menu a technician picks '
                         . '"Deploy Image by PIN" and types only the PIN. '
                         . 'The PIN expires after the optional `minutes` in '
-                        . 'the body (%d to %d), or after '
-                        . 'FOG_BOOT_PIN_MINUTES if none is given, and '
+                        . 'the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default '
+                        . '%d), or after FOG_BOOT_PIN_MINUTES capped by '
+                        . 'that maximum if none is given, and '
                         . 'deploys this image only, to any host that uses '
                         . 'it before then. The host\'s own assigned image '
                         . 'does not change. A task made by that deploy is '
@@ -3762,7 +3778,7 @@ class OpenAPI extends FOGBase
                         . 'the Deploy task type as well as task.task. '
                         . 'Audited as bootpin.issued.'),
                         BootPin::MIN_MINUTES,
-                        BootPin::MAX_MINUTES
+                        BootPin::DEFAULT_MAX_MINUTES
                     ),
                     [
                         '201' => [
