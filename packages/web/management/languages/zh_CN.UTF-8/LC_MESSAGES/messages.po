@@ -320,6 +320,10 @@ msgid "%s line %d is not an OpenSSH public key"
 msgstr ""
 
 #, php-format
+msgid "%s must be text or a number, not a list or an object"
+msgstr ""
+
+#, php-format
 msgid "%s needs more than one host"
 msgstr ""
 
@@ -1559,6 +1563,9 @@ msgstr ""
 msgid "Applies one set of field values to every object named in ids. Fields left out of the body keep their current value on each object, so this edits rather than replaces. It never creates anything, and it matches on nothing but the ids given: a body with no ids matches nothing and succeeds without changing anything."
 msgstr ""
 
+msgid "Applies to CSV files only; a JSON file names its own columns. Tick if the file's first row names the columns. Header rows are auto-detected even when unticked; leave the file header-less to import by column order."
+msgstr ""
+
 msgid "Applies to LDAP servers that have group matching disabled. On those servers FOG cannot tell an administrator from any other account, so every user who can authenticate against the directory receives this role."
 msgstr ""
 
@@ -2424,7 +2431,7 @@ msgstr "点击"
 msgid "Click "
 msgstr "点击"
 
-msgid "Click \"CSV (All)\" to export every matching item."
+msgid "Click \"CSV (All)\" or \"JSON (All)\" to export every matching item."
 msgstr ""
 
 msgid "Click Here"
@@ -3642,6 +3649,9 @@ msgid "Each client needs this certificate enrolled once, by someone physically a
 msgstr ""
 
 msgid "Each of these is a public certificate. Downloading one is how you add this server to another machine's trust store, hand an auditor the chain, or check what a client is actually being offered; the SHA-256 is what to compare against a client's trust store when working out why one stopped authenticating. Private keys are deliberately absent -- nothing on this page can read one, and nothing on it can hand one out."
+msgstr ""
+
+msgid "Each row must be an object"
 msgstr ""
 
 msgid "Each selected agent is issued a certificate and collects it on its next check-in."
@@ -5735,7 +5745,7 @@ msgid "Import Broadcasts"
 msgstr "进口主机"
 
 #, fuzzy
-msgid "Import CSV"
+msgid "Import CSV or JSON"
 msgstr "导出CSV"
 
 #, fuzzy
@@ -5833,7 +5843,7 @@ msgstr ""
 msgid "Include"
 msgstr ""
 
-msgid "Include password hashes in \"CSV (All)\""
+msgid "Include password hashes in \"CSV (All)\" and \"JSON (All)\""
 msgstr ""
 
 #, php-format
@@ -7858,6 +7868,9 @@ msgstr "未找到结果"
 #, fuzzy
 msgid "No role assigned"
 msgstr "无关联的节点"
+
+msgid "No row in the JSON file is an object with fields."
+msgstr ""
 
 #, php-format
 msgid "No run time within five years for cron expression: \"%s\""
@@ -11773,8 +11786,12 @@ msgstr "有此服务器上没有图像。"
 msgid "That upload is no longer available."
 msgstr "有此服务器上没有图像。"
 
-msgid "The \"CSV (All)\" button exports every item that matches the current search to a CSV file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
+msgid "The \"CSV (All)\" and \"JSON (All)\" buttons export every item that matches the current search to a CSV or a JSON file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
 msgstr ""
+
+#, fuzzy
+msgid "The \"type\" field of this file is not valid."
+msgstr "任务类型无效"
 
 #, php-format
 msgid "The %s package is not installed and could not be built from source."
@@ -11840,6 +11857,9 @@ msgid "The ID token names a different issuer"
 msgstr ""
 
 msgid "The ID token was issued to someone else"
+msgstr ""
+
+msgid "The JSON file has no rows to import."
 msgstr ""
 
 msgid "The MSZIP data does not inflate to its stated size"
@@ -12010,6 +12030,10 @@ msgstr "不复存在"
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The file is not valid JSON: %s"
+msgstr "一个月值无效"
 
 msgid "The file itself."
 msgstr ""
@@ -12605,6 +12629,13 @@ msgstr ""
 msgid "This endpoint only accepts POST."
 msgstr ""
 
+msgid "This export was made by a newer FOG. Update FOG to import it."
+msgstr ""
+
+#, php-format
+msgid "This file is a %s export. Import it on the %s page."
+msgstr ""
+
 msgid "This group has no hosts you can edit"
 msgstr ""
 
@@ -12849,9 +12880,6 @@ msgid "Those images should be activated with the associated"
 msgstr "没有与此主机关联snapins"
 
 msgid "Throughput sample."
-msgstr ""
-
-msgid "Tick if the file's first row names the columns. Header rows are auto-detected even when unticked; leave the file header-less to import by column order."
 msgstr ""
 
 msgid "Time"

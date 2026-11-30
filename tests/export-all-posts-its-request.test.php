@@ -84,10 +84,20 @@ preg_match('/exportButtons = \[.*?CSV \(All\).*?action: (function.*?\n      \})/
 $action = $m[1] ?? '';
 $t->check('CSV (All) action found', $action !== '');
 $t->check('CSV (All) does not navigate', strpos($action, 'window.location') === false);
-$t->check('CSV (All) posts through fogPostDownload()', strpos($action, 'fogPostDownload(') !== false);
+// The CSV and JSON buttons share one function, fogExportAll(), which posts.
+preg_match('/function fogExportAll\(dt, format\) \{.*?\n\}\n/s', $js, $m);
+$shared = $m[0] ?? '';
+$t->check('CSV (All) runs the shared export function', strpos($action, "fogExportAll(dt, 'csv')") !== false);
+$t->check('shared export function found', $shared !== '');
+$t->check('shared export function posts through fogPostDownload()', strpos($shared, 'fogPostDownload(') !== false);
+$t->check('shared export function does not navigate', strpos($shared, 'window.location') === false);
 $t->check(
     'the request goes in the body, not the action URL',
-    (bool)preg_match("/'&sub=exportAll',\s*body\s*\)/", $action)
+    (bool)preg_match("/'&sub=exportAll',\s*body\s*\)/", $shared)
+);
+$t->check(
+    'CSV adds no format field; only JSON does',
+    (bool)preg_match("/if \(format === 'json'\) \{\s*body\.set\('format', 'json'\);\s*\}/", $shared)
 );
 $t->check(
     'fogPostDownload() submits a POST form',
