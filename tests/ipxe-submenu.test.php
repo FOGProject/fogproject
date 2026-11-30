@@ -112,6 +112,15 @@ $db->responder = function ($sql, $p) use ($world) {
         }
         return ['cnt' => $n];
     }
+    if (0 === strpos($sql, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID`')) {
+        $rows = [];
+        foreach ($world->table as $row) {
+            if ((int)$row['pxeParentID'] === (int)$p[':id']) {
+                $rows[] = ['pxeID' => $row['pxeID']];
+            }
+        }
+        return $rows;
+    }
     if (0 === strpos($sql, 'INSERT INTO `pxeMenu`')) {
         $world->written[] = $p;
         return [];
@@ -221,6 +230,13 @@ $t->check('an item 31 levels deep is kept',
     131 === $wroteParent(0, ['parent' => 131]));
 $t->check('an item 32 levels deep is refused',
     $refused(0, ['parent' => 132]));
+// A moved submenu takes its items with it. S1 holds S2, which holds S3:
+// two levels below S1. Under 130 (29 parents) S1 would have 30 parents and
+// S3 32, too deep; under 128 S3 lands at 30 and fits.
+$t->check('a submenu whose items would end too deep is refused',
+    $refused(1, ['parent' => 130]));
+$t->check('a submenu whose items still fit is kept',
+    128 === $wroteParent(1, ['parent' => 128]));
 $setRows($tree);
 $t->check('a submenu whose only items are submenus still has items (S2)',
     $refused(2, ['submenu' => 0]));

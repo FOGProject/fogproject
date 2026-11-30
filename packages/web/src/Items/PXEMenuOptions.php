@@ -104,8 +104,10 @@ class PXEMenuOptions extends FOGController
      *
      * @throws \InvalidArgumentException When the display order is not blank
      *                                   and not a whole number from 0 up, or
-     *                                   when a submenu rule (#2254) fails, or
-     *                                   when the params define a label twice.
+     *                                   when a submenu rule (#2254) fails, when
+     *                                   the name is a label the boot menu
+     *                                   builder writes, or when the params
+     *                                   define a label twice.
      *
      * @return object
      */
@@ -200,9 +202,14 @@ class PXEMenuOptions extends FOGController
         }
         // IpxeBootMenu::menuItem() walks at most MAX_DEPTH parents and
         // refuses anything deeper, so a deeper item would save and then
-        // never open. Refuse it here instead. This also keeps every chain
-        // short enough for ancestors() to see a loop.
-        if (count($parent->ancestors()) + 1 >= self::MAX_DEPTH) {
+        // never open. Refuse it here instead. A moved submenu takes its own
+        // items with it, so the deepest of those is what must still fit.
+        // This also keeps every chain short enough for ancestors() to see a
+        // loop. A leaf is held to the same limit as a submenu, one level
+        // stricter than the walk needs, to keep one rule.
+        $ownID = (int)$this->get('id');
+        $below = $ownID > 0 ? $this->_levelsBelow($ownID) : 0;
+        if (count($parent->ancestors()) + 1 + $below >= self::MAX_DEPTH) {
             throw new \InvalidArgumentException(
                 sprintf(
                     _('Submenus can be at most %d levels deep.'),
@@ -210,7 +217,6 @@ class PXEMenuOptions extends FOGController
                 )
             );
         }
-        $ownID = (int)$this->get('id');
         if ($ownID < 1) {
             // A new item is nobody's parent yet, so it cannot be in a loop.
             $this->set('parent', $parentID);
@@ -249,5 +255,43 @@ class PXEMenuOptions extends FOGController
                 _('This menu still has items in it. Move them first.')
             );
         }
+    }
+    /**
+     * How many levels of items sit below an item: 0 for an item with none.
+     *
+     * Reads one level at a time and stops at MAX_DEPTH, so a loop in the
+     * data cannot keep it going.
+     *
+     * @param int $id the item
+     *
+     * @return int
+     */
+    private function _levelsBelow($id)
+    {
+        $levels = 0;
+        $current = [(int)$id];
+        $seen = [(int)$id => true];
+        while (count($current) > 0 && $levels < self::MAX_DEPTH) {
+            $next = [];
+            foreach ($current as $parentID) {
+                $rows = self::$DB->query(
+                    'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID`=:id',
+                    [],
+                    [':id' => $parentID]
+                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                foreach ((array)$rows as $row) {
+                    $childID = (int)(is_array($row) ? ($row['pxeID'] ?? 0) : 0);
+                    if ($childID > 0 && !isset($seen[$childID])) {
+                        $seen[$childID] = true;
+                        $next[] = $childID;
+                    }
+                }
+            }
+            if (count($next) > 0) {
+                $levels++;
+            }
+            $current = $next;
+        }
+        return $levels;
     }
 }
