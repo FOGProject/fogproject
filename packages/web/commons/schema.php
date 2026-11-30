@@ -12989,6 +12989,19 @@ $this->schema[] = [
 ];
 // 483
 $this->schema[] = [
+    // Reveal PIN (#2213). An image PIN may now keep an encrypted copy of
+    // itself beside its hash, so an administrator who holds bootpin.reveal
+    // can read it again. bpSecret is the AES ciphertext, written only when
+    // the installer's key file (pki/secrets/bootpin.key) is readable. NULL
+    // means "not recoverable": every row issued before this step, every
+    // session PIN, every revoked PIN, and any PIN issued with no key.
+    // Redemption never reads it: it stays hash-only.
+    "ALTER TABLE `bootPins` "
+    . "ADD COLUMN `bpSecret` text DEFAULT NULL "
+    . "AFTER `bpRevoked`",
+];
+// 484
+$this->schema[] = [
     // A WinGet software entry can ask the FOG server to cache its installer
     // (FOGProject/fogproject#2236). swCache is the opt-in; default 0 keeps
     // the current behavior. softwareCache holds one row for each cached

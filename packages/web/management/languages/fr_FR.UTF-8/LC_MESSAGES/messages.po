@@ -721,6 +721,9 @@ msgstr "Un groupe d'utilisateurs portant ce nom existe déjà !"
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr "Un utilisateur se connectant via ce serveur hérite de tous les rôles et groupes d'utilisateurs attribués par le groupe d'annuaire auquel il appartient. Sélectionnez un groupe pour modifier ses droits."
 
+msgid "A user with the Reveal PIN permission can show it again from FOG Configuration, Boot PINs, while it is still active."
+msgstr ""
+
 msgid "A username already exists with this name!"
 msgstr "Un nom d'utilisateur existe déjà avec ce nom !"
 
@@ -1630,6 +1633,10 @@ msgstr "Échec du traitement du fichier de démarrage"
 
 msgid "Boot PIN issued."
 msgstr ""
+
+#, fuzzy
+msgid "Boot PIN shown."
+msgstr "Fichiers de démarrage"
 
 #, fuzzy
 msgid "Boot PINs"
@@ -3290,7 +3297,7 @@ msgstr "Événements par jour"
 msgid "Every API token on this server. Tokens are stored hashed &mdash; a token cannot be shown again after it is issued, so this page can revoke one but never recover it."
 msgstr "Chaque jeton d'API sur ce serveur. Les jetons sont stockés sous forme hachée ; un jeton ne peut plus être affiché après son émission. Par conséquent, cette page peut révoquer un jeton, mais jamais le récupérer."
 
-msgid "Every PIN requested for a multicast session. A PIN is stored hashed, so it cannot be shown again after it is requested. Request one from Task Management, on the Active Multi-Cast Tasks tab."
+msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so a multicast session PIN cannot be shown again after it is requested. An image PIN can be shown again, by a user with the Reveal PIN permission, if the server kept a copy and the PIN is still active. Request a session PIN from Task Management, on the Active Multi-Cast Tasks tab, or an image PIN from the Boot PIN tab of an image."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
@@ -6788,6 +6795,10 @@ msgstr "Non pingé"
 msgid "Not recorded"
 msgstr "Non enregistré"
 
+#, fuzzy
+msgid "Not recoverable"
+msgstr "Non enregistré"
+
 msgid "Not reported"
 msgstr "Non signalé"
 
@@ -7111,6 +7122,10 @@ msgstr "Lors du renouvellement du certificat : la même passerelle que celle ut
 
 msgid "PHP has no mail command. Set sendmail_path in php.ini."
 msgstr ""
+
+#, fuzzy
+msgid "PIN"
+msgstr "API"
 
 msgid "PLUGIN OPTIONS"
 msgstr "OPTIONS DE PLUGIN"
@@ -8184,15 +8199,15 @@ msgid "Returning value of key"
 msgstr "Valeur renvoyée pour la clé"
 
 #, php-format
-msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
-msgstr ""
-
-#, php-format
 msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "Returns the token exactly once; only its hash is stored. An expiry is required. uses is how many enrollments it approves, or -1 for unlimited until it expires. Audited as agent.token."
 msgstr "Renvoie le jeton une seule fois ; seul son hachage est conservé. Une date d'expiration est requise. `uses` indique le nombre d'inscriptions autorisées, ou -1 pour un nombre illimité jusqu'à son expiration. Audité sous le nom `agent.token`."
+
+#, fuzzy
+msgid "Reveal"
+msgstr "Inverse"
 
 msgid "Reverse"
 msgstr "Inverse"
@@ -9784,6 +9799,10 @@ msgid "Text to match against the name (and the id, when the text is a whole numb
 msgstr "Texte à comparer au nom (et à l'identifiant, si le texte est un nombre entier). Correspondance littérale : % et _ ne sont pas des caractères génériques."
 
 #, fuzzy
+msgid "That PIN cannot be shown."
+msgstr "Cela est irréversible."
+
+#, fuzzy
 msgid "That PIN lifetime is too long to store."
 msgstr "Ce filtre est trop volumineux pour être enregistré."
 
@@ -9992,7 +10011,8 @@ msgstr "L'archive doit contenir exactement un répertoire de plugin."
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
 msgstr ""
 
-msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back."
+#, fuzzy
+msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE."
 msgstr "Le corps de la requête est de type {\"value\": \"...\"}. Un champ de formulaire du même nom est également accepté. Une valeur vide supprime la préférence au lieu de stocker une valeur vide ; ainsi, une réinitialisation ne laisse aucune ligne indiquant « sans opinion ». Les valeurs sont limitées à 64 Ko et sont refusées plutôt que tronquées : une valeur tronquée est impossible à distinguer d'une valeur corrompue lors de sa relecture."
 
 msgid "The boot directory cannot be read."
@@ -10170,6 +10190,9 @@ msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 
 msgid "The key will be assigned to registered hosts when a"
 msgstr "La clé sera attribuée aux hôtes enregistrés lorsqu'un"
+
+msgid "The language FOG is shown to you in, on every sign-in. This changes only what you see."
+msgstr ""
 
 msgid "The leaf followed by the agent CA, PEM."
 msgstr "Le certificat final suivi du certificat de l’AC de l’agent (PEM)."
@@ -10355,7 +10378,8 @@ msgstr "La ligne est supprimée, le jeton ne pourra donc plus jamais correspondr
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
 msgstr "La ligne concernée par le rapport ; pour un résultat de jonction de répertoire, l’identifiant propre à l’hôte."
 
-msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, and a request with no value at all answers 400."
+#, fuzzy
+msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers."
 msgstr "Identique à la requête POST : le corps est {\"value\": \"...\"}, une valeur vide efface la préférence, et une requête sans aucune valeur répond par un code 400."
 
 msgid "The same rules in prose, for a client reading this at runtime."
@@ -10716,6 +10740,10 @@ msgstr "Cette page permet d'importer un fichier CSV dans FOG."
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "Cette page décrit l'API REST de FOG, actuellement désactivée. Activez-la dans Configuration FOG > Paramètres FOG > Système API, puis revenez ici."
+
+#, php-format
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgstr ""
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
 msgstr "Ce rôle dispose de tous les droits d'accès et peut donc lancer tous les types de tâches. Modifiez cela dans l'onglet Autorisations."
@@ -11094,6 +11122,10 @@ msgstr "Champ(s) de filtre inconnu(s) pour %s : %s"
 
 msgid "Unknown identity provider"
 msgstr "Fournisseur d'identité inconnu"
+
+#, fuzzy
+msgid "Unknown language"
+msgstr "Action inconnue"
 
 msgid "Unknown module state"
 msgstr "État du module inconnu"
@@ -11778,6 +11810,10 @@ msgstr "Vous n'êtes pas autorisé à créer des groupes."
 
 #, fuzzy
 msgid "You do not have permission to request a PIN."
+msgstr "Vous n'êtes pas autorisé à révoquer les jetons d'API."
+
+#, fuzzy
+msgid "You do not have permission to reveal boot PINs."
 msgstr "Vous n'êtes pas autorisé à révoquer les jetons d'API."
 
 msgid "You do not have permission to revoke API tokens."

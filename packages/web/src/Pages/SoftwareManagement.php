@@ -450,6 +450,7 @@ class SoftwareManagement extends FOGPage
         // The cache reads only the public WinGet source, so on any other
         // source the box does nothing: say so, not a stale row's state.
         if ($this->obj->get('cache')
+            && 'winget' === $this->obj->get('backend')
             && !SoftwareCache::isPublicSource($this->obj->get('source'))
         ) {
             return '<p class="form-text">'

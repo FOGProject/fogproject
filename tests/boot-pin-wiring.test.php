@@ -134,12 +134,12 @@ $t->check(
 // ---------------------------------------------------------------------------
 $version = [];
 preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $src('src/Base/System.php'), $version);
-// A later step may follow 482, so pin "at least", and read step 482 from its
-// marker to the next one (or the end), as step 480 is read below.
-$t->check('FOG_SCHEMA is 482 or later', (int)($version[1] ?? 0) >= 482);
+// A later step may follow, so pin "at least" (a "last step" pin breaks on
+// every new step), and read each step from its marker to the next one.
+$t->check('FOG_SCHEMA is 483 or later', (int)($version[1] ?? 0) >= 483);
 // Step 482: the administrator's maximum, and the reworded default.
 $step482 = '';
-if (preg_match('/\/\/ 482\n(\$this->schema\[\] = \[.*?)(?:\n\/\/ 483\n|\z)/s', $schema, $m)) {
+if (preg_match('/\/\/ 482\n(\$this->schema\[\] = \[.*?)\n\/\/ 483\n/s', $schema, $m)) {
     $step482 = $m[1];
 }
 $t->check('step 482 was found', '' !== $step482);
@@ -408,12 +408,16 @@ $pinJs = $src('management/js/fog/about/fog.about.bootpins.js');
 preg_match('/columns:\s*\[(.*?)\]\s*\}\);/s', $pinJs, $cm);
 $cols = $cm[1] ?? '';
 $t->check(
-    'the Boot PINs grid has its six columns',
+    'the Boot PINs grid has its six text columns',
     6 === substr_count($cols, '$.escapedColumn(')
 );
+// The seventh is the Reveal PIN column, a button. It is the one column with
+// its own renderer, and that renderer escapes what it prints.
 $t->check(
-    'and every one is escaped: no column is a bare {data: ...}',
-    '' !== $cols && !preg_match('/\{\s*data\s*:/', $cols)
+    'and the only other column is the Reveal PIN one, which escapes its text',
+    1 === preg_match_all('/\{\s*data\s*:/', $cols)
+    && 1 === preg_match("/\{\s*data:\s*'reveal'/", $cols)
+    && 2 === substr_count($cols, '$.escapeHtml(')
 );
 // The second column holds a session or an image, so its header names neither.
 $t->check(
@@ -1215,5 +1219,19 @@ foreach (['/multicastsession/{id}/pin', '/image/{id}/pin'] as $path) {
         )
     );
 }
+
+// The Boot PINs page text covers both scopes (#2213), not only a session.
+$t->check(
+    'the Boot PINs page text names an image as well as a multicast session',
+    false !== strpos(methodBody($confSrc, 'bootpins'), 'Every PIN requested for a multicast session or an image.')
+);
+// Deleting an image revokes its PINs, in the image case of the shared cascade.
+$t->check(
+    'the image delete cascade revokes the image PINs before the rows go',
+    1 === preg_match(
+        "/case 'image':.{0,4000}?BootPin::revokeForImages\\(\\(array\\)\\\$itemIDs\\);.{0,300}?'imageassociation' => \\\$findWhere/s",
+        methodBody($routeSrc, '_removeItemsFor')
+    )
+);
 
 $t->finish();

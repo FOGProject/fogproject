@@ -166,6 +166,28 @@ $respond = function ($sql, $params) use ($world) {
     if (0 === strpos($sql, 'SELECT `bpScope`,`bpTargetID`,`bpRevoked`')) {
         return $world->pins[$p[':id']] ?? [];
     }
+    if (0 === strpos($sql, 'SELECT `bpID` FROM `bootPins`')) {
+        // The scope, the target and the revoked flag are READ out of the SQL,
+        // so a statement that dropped one does not pass. Anything else is
+        // refused (null).
+        // The WHERE must be AND-joined: an OR would match more rows.
+        if (!preg_match(
+            '/WHERE `bpScope` = :scope AND `bpTargetID` = :target AND `bpRevoked` = 0$/',
+            $sql
+        )) {
+            return null;
+        }
+        $rows = [];
+        foreach ($world->pins as $row) {
+            if ($row['bpScope'] === $p[':scope']
+                && $row['bpTargetID'] === $p[':target']
+                && 0 === $row['bpRevoked']
+            ) {
+                $rows[] = ['bpID' => $row['bpID']];
+            }
+        }
+        return $rows;
+    }
     if (0 === strpos($sql, 'UPDATE `bootPins` SET `bpRevoked` = 1')) {
         if (isset($world->pins[$p[':id']])) {
             $world->pins[$p[':id']]['bpRevoked'] = 1;
@@ -702,6 +724,74 @@ $revokedRows = array_filter($world->audit, function ($r) {
 });
 $t->check('the second revoke writes no second audit row', 1 === count($revokedRows));
 $t->check('revoking a PIN that does not exist is false', false === BootPin::revoke(999));
+
+// ---------------------------------------------------------------------------
+// 4b. Deleting an image revokes its image-scope PINs and nothing else.
+// ---------------------------------------------------------------------------
+$world->setField('audit', []);
+$world->setField('pins', [
+    1 => ['bpID' => 1, 'bpHash' => 'h1', 'bpScope' => 'image', 'bpTargetID' => 40,
+        'bpCreatedBy' => 3, 'bpCreatedTime' => at(0), 'bpExpires' => at(3600), 'bpRevoked' => 0],
+    2 => ['bpID' => 2, 'bpHash' => 'h2', 'bpScope' => 'image', 'bpTargetID' => 40,
+        'bpCreatedBy' => 3, 'bpCreatedTime' => at(0), 'bpExpires' => at(3600), 'bpRevoked' => 0],
+    3 => ['bpID' => 3, 'bpHash' => 'h3', 'bpScope' => 'image', 'bpTargetID' => 41,
+        'bpCreatedBy' => 3, 'bpCreatedTime' => at(0), 'bpExpires' => at(3600), 'bpRevoked' => 0],
+    4 => ['bpID' => 4, 'bpHash' => 'h4', 'bpScope' => 'session', 'bpTargetID' => 40,
+        'bpCreatedBy' => 3, 'bpCreatedTime' => at(0), 'bpExpires' => at(3600), 'bpRevoked' => 0],
+    5 => ['bpID' => 5, 'bpHash' => 'h5', 'bpScope' => 'image', 'bpTargetID' => 40,
+        'bpCreatedBy' => 3, 'bpCreatedTime' => at(0), 'bpExpires' => at(3600), 'bpRevoked' => 1],
+]);
+$t->check(
+    'revokeForImages() revokes the active PINs of the deleted image only',
+    2 === BootPin::revokeForImages([40])
+    && 1 === $world->pins[1]['bpRevoked'] && 1 === $world->pins[2]['bpRevoked']
+);
+$t->check(
+    'another image PIN and a session PIN with the same id are left alone',
+    0 === $world->pins[3]['bpRevoked'] && 0 === $world->pins[4]['bpRevoked']
+);
+$revokedRows = array_filter($world->audit, function ($r) {
+    return in_array('bootpin.revoked', $r, true);
+});
+$t->check(
+    'each revoked PIN writes the same bootpin.revoked audit row a manual revoke writes',
+    2 === count($revokedRows)
+);
+$delText = array_values(array_filter($world->audit, function ($r) {
+    return in_array('pin=1; image deleted', $r, true);
+}));
+$t->check(
+    'the delete path audit text carries the reason',
+    1 === count($delText)
+);
+$world->setField('audit', []);
+$world->pins[6] = ['bpID' => 6, 'bpHash' => 'h6', 'bpScope' => 'image', 'bpTargetID' => 42,
+    'bpCreatedBy' => 3, 'bpCreatedTime' => at(0), 'bpExpires' => at(3600), 'bpRevoked' => 0];
+BootPin::revoke(6);
+$t->check(
+    'a manual revoke audit text is unchanged',
+    1 === count(array_filter($world->audit, function ($r) {
+        return in_array('pin=6', $r, true);
+    }))
+);
+$world->pins[6]['bpRevoked'] = 1;
+// The fake ignores the fetch mode, so the source is pinned: without
+// fetch_all the real PDODB hands back one row and the rest stay active.
+$t->check(
+    'revokeForImages() reads its rows with fetch_all',
+    1 === preg_match(
+        "/function revokeForImages.*?->fetch\\('', 'fetch_all'\\)/s",
+        (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Items/BootPin.php')
+    )
+);
+$t->check(
+    'a second call revokes nothing more',
+    0 === BootPin::revokeForImages([40])
+);
+$t->check(
+    'several deleted images are all covered',
+    1 === BootPin::revokeForImages([40, 41]) && 1 === $world->pins[3]['bpRevoked']
+);
 
 // ---------------------------------------------------------------------------
 // 5. Lockout: thresholds, keys, window, expiry, and the global pause.

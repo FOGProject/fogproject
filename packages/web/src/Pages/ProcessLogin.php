@@ -48,30 +48,6 @@ class ProcessLogin extends FOGPage
         self::mainLoginForm();
     }
     /**
-     * Gets the languages into a string.
-     *
-     * @return string
-     */
-    private static function _getLanguages()
-    {
-        $selected = (
-            self::getSetting('FOG_DEFAULT_LOCALE')
-        );
-        global $foglang;
-        $langmenu = '<select class="form-control fog-select2" name="ulang" id="ulang">';
-        foreach ($foglang['Language'] as $base => &$lang) {
-            $langmenu .= '<option value="'
-                . \Initiator::e($base)
-                . '"'
-                . ($base == $selected ? ' selected' : '')
-                . '>'
-                . \Initiator::e($lang)
-                . '</option>';
-            unset($lang);
-        }
-        return $langmenu . '</select>';
-    }
-    /**
      * The processing post form.
      *
      * @return void
@@ -80,15 +56,12 @@ class ProcessLogin extends FOGPage
     {
         header('Content-type: application/json');
         try {
-            $ulang = filter_input(INPUT_POST, 'ulang');
+            // No language field: the language is each user's preference,
+            // applied by establishSession(), or FOG_DEFAULT_LOCALE.
             $uname = filter_input(INPUT_POST, 'uname');
             $upass = filter_input(INPUT_POST, 'upass');
             $rememberme = isset($_POST['remember-me']);
             $type = self::$FOGUser->get('type');
-            if ($ulang && isset($_SESSION['FOG_LANG']) && $_SESSION['FOG_LANG'] != $ulang) {
-                $_SESSION['FOG_LANG'] = $ulang;
-                \Initiator::language($_SESSION['FOG_LANG']);
-            }
             self::$HookManager->processEvent(
                 'USER_TYPE_HOOK',
                 ['type' => &$type]
@@ -182,6 +155,11 @@ class ProcessLogin extends FOGPage
                 // account the cookie named, which made the API-only and role
                 // network refusals in _isLoggedIn() dead on this path.
                 if (self::$FOGUser->isLoggedIn()->isValid()) {
+                    // A remember-me return starts a fresh session without
+                    // establishSession(), so the preferred language is
+                    // applied here too. This page was already built in the
+                    // session's old language; the next one is not.
+                    self::$FOGUser->applyLanguagePref();
                     return;
                 }
                 // Unbind the account the cookie named. self::$FOGUser is
@@ -226,7 +204,10 @@ class ProcessLogin extends FOGPage
         echo self::makeInput(
             'form-control',
             'uname',
-            self::$foglang['Username'],
+            // _() at render, not $foglang: $foglang is built before
+            // LoadGlobals applies FOG_DEFAULT_LOCALE to a signed-out
+            // request, so it would show the previous language.
+            _('Username'),
             'text',
             'uname',
             '',
@@ -240,7 +221,7 @@ class ProcessLogin extends FOGPage
         echo self::makeInput(
             'form-control',
             'upass',
-            self::$foglang['Password'],
+            _('Password'),
             'password',
             'upass',
             '',
@@ -250,9 +231,6 @@ class ProcessLogin extends FOGPage
             . ' aria-label="' . \Initiator::e(_('Show password')) . '"'
             . ' aria-pressed="false" tabindex="-1">'
             . '<span class="far fa-eye"></span></button>';
-        echo '</div>';
-        echo '<div class="mb-3">';
-        echo self::_getLanguages();
         echo '</div>';
         echo '<div class="row align-items-center">';
         echo '<div class="col-7">';

@@ -134,6 +134,14 @@ class Initiator
         if (!defined('FOG_LOG_DIR')) {
             define('FOG_LOG_DIR', FOG_BASE_DIR . DS . 'log');
         }
+        // The PKI tree root, for the one key PHP reads from it
+        // (secrets/bootpin.key, see BootPin::revealKey()). fogpaths.php
+        // carries the installer's own PKI_root_dir; the fallback is the
+        // historic $fogprogramdir/pki name, which the installer keeps
+        // resolving as a link to the real tree.
+        if (!defined('FOG_PKI_DIR')) {
+            define('FOG_PKI_DIR', FOG_BASE_DIR . DS . 'pki');
+        }
         // The EXTERNAL plugin root (ADR 0009). Bundled plugins ship in the web
         // tree at BASEPATH/lib/plugins and are re-laid from the tarball on every
         // upgrade; third-party plugins live here instead, because
@@ -352,9 +360,17 @@ class Initiator
         }
     }
 
+    /**
+     * Every language FOG can switch to: code => region of its catalog.
+     *
+     * Public so a caller that accepts a language code (the userpref route)
+     * checks it against the same list language() applies.
+     */
+    public const LANGUAGES = ['de' => 'DE', 'en' => 'US', 'es' => 'ES', 'eu' => 'ES', 'fr' => 'FR', 'it' => 'IT', 'pt' => 'BR', 'zh' => 'CN', 'ja' => 'JP', 'pl' => 'PL'];
+
     public static function language(string $lang = 'en'): void
     {
-        $validLangs = ['de' => 'DE', 'en' => 'US', 'es' => 'ES', 'eu' => 'ES', 'fr' => 'FR', 'it' => 'IT', 'pt' => 'BR', 'zh' => 'CN', 'ja' => 'JP', 'pl' => 'PL'];
+        $validLangs = self::LANGUAGES;
         $lang = array_key_exists($lang, $validLangs) ? $lang : 'en';
         if (session_status() === PHP_SESSION_ACTIVE) {
             $_SESSION['FOG_LANG'] = $lang;

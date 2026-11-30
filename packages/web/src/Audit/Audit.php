@@ -111,6 +111,9 @@ class Audit extends FOGBase
     const BOOTPIN_REVOKED = 'bootpin.revoked';
     const BOOTPIN_USED = 'bootpin.used';
     const BOOTPIN_REJECTED = 'bootpin.rejected';
+    // An administrator who holds bootpin.reveal read an image PIN again.
+    // Recorded as the PIN's id, never the PIN.
+    const BOOTPIN_REVEALED = 'bootpin.revealed';
     /**
      * How much of a failure reason markOutcome() stores.
      */

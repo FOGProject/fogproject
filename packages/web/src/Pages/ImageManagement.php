@@ -1171,6 +1171,24 @@ class ImageManagement extends FOGPage
         echo $this->_bootPinModal();
     }
     /**
+     * The sentence under a newly requested image PIN.
+     *
+     * An image PIN keeps an encrypted copy only when the server has a
+     * Reveal PIN key (BootPin::revealKey()), so the text depends on it.
+     *
+     * @param bool $canReveal Whether the server can keep a copy.
+     *
+     * @return string
+     */
+    public static function pinResultNote($canReveal)
+    {
+        return $canReveal
+            ? _('A user with the Reveal PIN permission can show it again '
+                . 'from FOG Configuration, Boot PINs, while it is still '
+                . 'active.')
+            : _('This is the only time it is shown.');
+    }
+    /**
      * The modal that shows a requested boot PIN.
      *
      * The PIN lands here and nowhere else, and closing the modal clears it,
@@ -1232,7 +1250,7 @@ class ImageManagement extends FOGPage
             . _('Expires')
             . ': <span id="image-boot-pin-expires"></span></p>'
             . '<p>'
-            . _('This is the only time it is shown.')
+            . self::pinResultNote(null !== BootPin::revealKey())
             . '</p>'
             . '</div>',
             // A dismiss takes the outline secondary on the left and the

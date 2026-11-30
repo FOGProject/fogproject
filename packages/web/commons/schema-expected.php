@@ -293,7 +293,7 @@ return [
             ],
         ],
         'bootPins' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `bootPins` ( `bpID` int(11) NOT NULL AUTO_INCREMENT, `bpHash` char(64) NOT NULL DEFAULT \'\', `bpScope` varchar(16) NOT NULL DEFAULT \'session\', `bpTargetID` int(11) NOT NULL DEFAULT 0, `bpCreatedBy` int(11) NOT NULL DEFAULT 0, `bpCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `bpExpires` datetime NOT NULL DEFAULT current_timestamp(), `bpRevoked` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`bpID`), KEY `bpHash` (`bpHash`), KEY `bpCreatedBy` (`bpCreatedBy`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `bootPins` ( `bpID` int(11) NOT NULL AUTO_INCREMENT, `bpHash` char(64) NOT NULL DEFAULT \'\', `bpScope` varchar(16) NOT NULL DEFAULT \'session\', `bpTargetID` int(11) NOT NULL DEFAULT 0, `bpCreatedBy` int(11) NOT NULL DEFAULT 0, `bpCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `bpExpires` datetime NOT NULL DEFAULT current_timestamp(), `bpRevoked` tinyint(1) NOT NULL DEFAULT 0, `bpSecret` text DEFAULT NULL, PRIMARY KEY (`bpID`), KEY `bpHash` (`bpHash`), KEY `bpCreatedBy` (`bpCreatedBy`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'bpID' => 'int(11) NOT NULL',
                 'bpHash' => 'char(64) NOT NULL DEFAULT \'\'',
@@ -303,6 +303,7 @@ return [
                 'bpCreatedTime' => 'datetime NOT NULL DEFAULT current_timestamp()',
                 'bpExpires' => 'datetime NOT NULL DEFAULT current_timestamp()',
                 'bpRevoked' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'bpSecret' => 'text DEFAULT NULL',
             ],
         ],
         'directoryPlacementIntent' => [

@@ -187,6 +187,8 @@ $fixtures = [
     'bzImage32' => [fixtureX86Kernel('6.6.30 (fos@buildroot) #1 SMP'), 'kernel'],
     'bzImage.20260701-093344' => [fixtureX86Kernel('6.6.12'), 'kernel'],
     'bzImage_MyHardware' => [fixtureX86Kernel('6.1.99-custom'), 'kernel'],
+    // No banner at all says nothing against a kernel (forum 18342 rule).
+    'bzImage_NoBanner' => [fixtureX86Kernel(''), 'kernel'],
     'arm_Image' => [fixtureArmKernel(), 'kernel'],
     'init.xz' => ["\xfd" . '7zXZ' . "\x00" . str_repeat('z', 512), 'init'],
     'init_32.xz' => ["\xfd" . '7zXZ' . "\x00" . str_repeat('z', 512), 'init'],
@@ -204,6 +206,24 @@ $fixtures = [
      */
     'grub.exe' => [fixtureGrubShaped(), 'payload'],
     'memdisk.real' => [fixtureMemdiskShaped(), 'payload'],
+    /**
+     * Forum 18342: the real Memtest86+ 8.10 binaries FOG ships, pinned by
+     * tests/memtest-binaries-pinned.test.sh. Each one is MZ, a real PE,
+     * HdrS and boot protocol 0x020c, so every header test reads it as a
+     * kernel. Only the "Memtest86+ v8.10" banner separates it from one.
+     */
+    'mt86plus_x86_64' => [
+        file_get_contents(
+            dirname(__DIR__) . '/packages/web/service/ipxe/mt86plus_x86_64'
+        ),
+        'payload'
+    ],
+    'mt86plus_i586' => [
+        file_get_contents(
+            dirname(__DIR__) . '/packages/web/service/ipxe/mt86plus_i586'
+        ),
+        'payload'
+    ],
     // Plain text left by a backup script. Not bootable, so not a payload.
     'refind.conf.new' => ["timeout 20\nscanfor manual\n", 'unclassified'],
     'refind.efi' => [fixturePeBinary(), 'payload'],
@@ -300,7 +320,8 @@ $wantKernels = [
     'bzImage',
     'bzImage.20260701-093344',
     'bzImage32',
-    'bzImage_MyHardware'
+    'bzImage_MyHardware',
+    'bzImage_NoBanner'
 ];
 sort($wantKernels);
 $t->check(
@@ -338,6 +359,12 @@ $t->check(
     in_array('memdisk', $payloads, true)
     && in_array('memtest.bin', $payloads, true)
     && in_array('grub.exe', $payloads, true)
+);
+// Forum 18342: the shipped FOG_MEMTEST_KERNEL default must be offered.
+$t->check(
+    'the payload field offers the shipped Memtest86+ binaries',
+    in_array('mt86plus_x86_64', $payloads, true)
+    && in_array('mt86plus_i586', $payloads, true)
 );
 $t->check(
     'refind.efi.new is a payload, not hidden -- it can still be chained',
