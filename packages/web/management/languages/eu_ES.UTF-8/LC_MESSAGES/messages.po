@@ -754,6 +754,9 @@ msgstr "Hinzufügen eines Speicherknotens fehlgeschlagen!"
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr ""
 
+msgid "A submenu cannot be the default item. It has no countdown, so the host would wait at the menu."
+msgstr ""
+
 msgid "A submenu shows the items that name it as their parent. Its Parameters are not used."
 msgstr ""
 
@@ -11797,6 +11800,9 @@ msgid "The current user is invalid."
 msgstr "Task-Typ ist nicht gültig"
 
 msgid "The database refused the update; nothing was changed"
+msgstr ""
+
+msgid "The default item must be on the top menu. The countdown cannot open a submenu."
 msgstr ""
 
 msgid "The default printer for hosts in this group. A host that has its own default keeps it."

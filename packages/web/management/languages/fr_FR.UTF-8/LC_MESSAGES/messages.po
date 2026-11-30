@@ -715,6 +715,9 @@ msgstr "L'ajout du nœud de stockage a échoué !"
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "Un nœud de stockage doit appartenir à un groupe de stockage. Ajoutez-le plutôt au groupe souhaité ; cela le déplacera, et un groupe sans nœuds restants convient parfaitement."
 
+msgid "A submenu cannot be the default item. It has no countdown, so the host would wait at the menu."
+msgstr ""
+
 msgid "A submenu shows the items that name it as their parent. Its Parameters are not used."
 msgstr ""
 
@@ -10292,6 +10295,9 @@ msgstr "L'utilisateur actuel n'est pas valide."
 
 msgid "The database refused the update; nothing was changed"
 msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
+
+msgid "The default item must be on the top menu. The countdown cannot open a submenu."
+msgstr ""
 
 msgid "The default printer for hosts in this group. A host that has its own default keeps it."
 msgstr "L'imprimante par défaut des hôtes de ce groupe. Un hôte possédant déjà une imprimante par défaut la conserve."

@@ -702,6 +702,9 @@ msgstr "ストレージグループは必須です！"
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "ストレージノードは必ずストレージグループに所属する必要があります。移動先のグループにノードを追加してください。ノードがなくなったグループがあっても問題ありません。"
 
+msgid "A submenu cannot be the default item. It has no countdown, so the host would wait at the menu."
+msgstr ""
+
 msgid "A submenu shows the items that name it as their parent. Its Parameters are not used."
 msgstr ""
 
@@ -10325,6 +10328,9 @@ msgstr "現在のユーザーが無効です。"
 
 msgid "The database refused the update; nothing was changed"
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
+
+msgid "The default item must be on the top menu. The countdown cannot open a submenu."
+msgstr ""
 
 msgid "The default printer for hosts in this group. A host that has its own default keeps it."
 msgstr "このグループ内のホストに適用する既定のプリンターです。ホスト自身に既定のプリンターが設定されている場合は、その設定が優先されます。"

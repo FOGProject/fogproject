@@ -106,7 +106,9 @@ class PXEMenuOptions extends FOGController
      *                                   and not a whole number from 0 up, or
      *                                   when a submenu rule (#2254) fails, when
      *                                   the name is a label the boot menu
-     *                                   builder writes, or when the params
+     *                                   builder writes, when the default
+     *                                   item would not be a plain item on
+     *                                   the top menu, or when the params
      *                                   define a label twice.
      *
      * @return object
@@ -144,6 +146,11 @@ class PXEMenuOptions extends FOGController
         }
         if (isset($this->dirty['submenu']) && !$this->get('submenu')) {
             $this->_checkNoChildren();
+        }
+        if (isset($this->dirty['default']) || isset($this->dirty['parent'])
+            || isset($this->dirty['submenu'])
+        ) {
+            $this->_checkDefault();
         }
         // The label and goto check (#2254). Errors block the save here for the
         // same reason as the order: the REST routes skip the forms. Warnings
@@ -231,6 +238,34 @@ class PXEMenuOptions extends FOGController
             );
         }
         $this->set('parent', $parentID);
+    }
+    /**
+     * Refuses a default item the countdown cannot boot.
+     *
+     * The countdown runs on the top menu only, and it picks an item on that
+     * screen. An item inside a submenu is not on it, and a submenu has no
+     * countdown of its own, so either would leave an unattended host at the
+     * menu or booting the wrong item (#2254).
+     *
+     * @throws \InvalidArgumentException
+     *
+     * @return void
+     */
+    private function _checkDefault()
+    {
+        if (!(int)$this->get('default')) {
+            return;
+        }
+        if ((int)$this->get('parent') > 0) {
+            throw new \InvalidArgumentException(
+                _('The default item must be on the top menu. The countdown cannot open a submenu.')
+            );
+        }
+        if ((int)$this->get('submenu')) {
+            throw new \InvalidArgumentException(
+                _('A submenu cannot be the default item. It has no countdown, so the host would wait at the menu.')
+            );
+        }
     }
     /**
      * Refuses to clear the submenu flag while items sit in this submenu.

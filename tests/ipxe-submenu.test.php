@@ -229,6 +229,21 @@ $t->check('a submenu whose items would end too deep is refused',
 $t->check('a submenu whose items still fit is kept',
     128 === $wroteParent(1, ['parent' => 128]));
 $setRows($tree);
+// The default item (#2254): the countdown runs on the top menu only.
+$t->check('an item inside a submenu cannot be made the default',
+    $refused(5, ['default' => 1]));
+$t->check('a submenu cannot be made the default',
+    $refused(1, ['default' => 1]));
+$t->check('a plain top-menu item can be the default',
+    'nothing written' !== $wroteParent(4, ['default' => 1]));
+$withDefault = $world->table;
+$withDefault[4]['pxeDefault'] = 1;
+$world->setField('table', $withDefault);
+$t->check('the default item cannot be moved into a submenu',
+    $refused(4, ['parent' => 1]));
+$t->check('the default item cannot be made a submenu',
+    $refused(4, ['submenu' => 1]));
+$setRows($tree);
 $t->check('a submenu whose only items are submenus still has items (S2)',
     $refused(2, ['submenu' => 0]));
 $t->check('a submenu with no items can stop being one (S3)',
@@ -486,6 +501,30 @@ $t->check('an item named back sits beside Back and keeps its own script',
     && false === strpos($block($withBack, 'fog.back'), 'USERBACK_PARAMS'));
 $t->check('Back has no hotkey',
     false === strpos($withBack, 'item --key'));
+
+// The countdown default (#2254). An item inside a submenu, or a submenu, is
+// no item the top menu's countdown can boot, so a row that says so anyway
+// falls back to fog.local. A name with a space defaults to its label.
+$defaultOf = function ($out) {
+    return preg_match('/choose --default (\S+) --timeout/', $out, $m)
+        ? $m[1] : '';
+};
+$asDefault = function ($rows, $id) {
+    foreach ($rows as $i => $row) {
+        $rows[$i]['default'] = $row['id'] === $id ? '1' : '0';
+    }
+    return $rows;
+};
+$t->check('default: a top-menu item is the countdown default',
+    'item.top' === $defaultOf($render([], $asDefault($rows, 104))));
+$t->check('default: an item inside a submenu falls back to fog.local',
+    'fog.local' === $defaultOf($render([], $asDefault($rows, 101))));
+$t->check('default: a submenu falls back to fog.local',
+    'fog.local' === $defaultOf($render([], $asDefault($rows, 100))));
+$spaced = $rows;
+$spaced[] = ['id' => 140, 'name' => 'boot disk', 'params' => 'exit'];
+$t->check('default: a name with a space defaults to its label',
+    'boot_disk' === $defaultOf($render([], $asDefault($spaced, 140))));
 
 // The harness stub of PXEMenuOptions copies MAX_DEPTH, so the render tests
 // above check menuItem() against the model's real cap only while the two

@@ -1076,9 +1076,15 @@ class IpxeBootMenu extends BootMenuBase
             ->processEvent('BOOT_MENU_ITEM');
         $PXEMenuID = self::maxId(Route::getIds('pxemenuoptions', ['default' => 1]));
         $defaultMenu = new PXEMenuOptions($PXEMenuID);
+        // The countdown picks an item on the top menu, by the label
+        // _menuOpt() writes. An item inside a submenu, or a submenu, is no
+        // item the countdown can boot (#2254); PXEMenuOptions::save()
+        // refuses both, and this covers a row written some other way.
         $menuname = (
-            $defaultMenu->isValid() ?
-            trim($defaultMenu->get('name')) :
+            $defaultMenu->isValid()
+            && (int)$defaultMenu->get('parent') < 1
+            && !(int)$defaultMenu->get('submenu') ?
+            IpxeScriptCheck::menuLabel(trim($defaultMenu->get('name'))) :
             'fog.local'
         );
         unset($defaultMenu);
