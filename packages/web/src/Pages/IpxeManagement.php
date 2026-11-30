@@ -202,7 +202,12 @@ class IpxeManagement extends FOGPage
             null !== filter_input(INPUT_POST, 'submenu'),
             (string)filter_input(INPUT_POST, 'parentmenu'),
             0
-        ) + self::_passwordFields($labelClass, 0);
+        ) + self::_passwordFields(
+            $labelClass,
+            Authorization::can('ipxe.edit'),
+            0,
+            false
+        );
     }
     /**
      * The Password field (add and edit forms).
@@ -213,14 +218,19 @@ class IpxeManagement extends FOGPage
      * password is set, and its two texts ride along as data attributes so the
      * page script can update the line after a save without a reload.
      *
+     * The caller asks for the permission and for the password once per
+     * render and passes both in.
+     *
      * @param string $labelClass the label column class
+     * @param bool   $canEdit    whether the user holds ipxe.edit
      * @param int    $menuID     the item, 0 for a new one
+     * @param bool   $isSet      whether the item has a password
      *
      * @return array label => field
      */
-    private static function _passwordFields($labelClass, $menuID)
+    private static function _passwordFields($labelClass, $canEdit, $menuID, $isSet)
     {
-        if (!Authorization::can('ipxe.edit')) {
+        if (!$canEdit) {
             return [];
         }
         $field = self::makeInput(
@@ -240,7 +250,6 @@ class IpxeManagement extends FOGPage
             . 'this item opens. Leave it empty to keep the current one. '
             . 'A password protects only a boot over HTTPS.');
         if ($menuID > 0) {
-            $isSet = PxeMenuPassword::has($menuID);
             $field .= '<p class="form-text" id="menu-password-status"'
                 . ' data-set="' . \Initiator::e(_('A password is set.')) . '"'
                 . ' data-none="' . \Initiator::e(_('No password is set.')) . '">'
@@ -305,15 +314,18 @@ class IpxeManagement extends FOGPage
         if (!Authorization::can('ipxe.edit')) {
             return;
         }
-        $userID = (int)self::$FOGUser->get('id');
         if (null !== filter_input(INPUT_POST, 'clearpassword')) {
-            if (!PxeMenuPassword::clear($menuID, $userID)) {
+            if (!PxeMenuPassword::clear($menuID)) {
                 throw new \Exception(_('Removing the password failed!'));
             }
             return;
         }
         if ('' !== $password
-            && !PxeMenuPassword::set($menuID, $password, $userID)
+            && !PxeMenuPassword::set(
+                $menuID,
+                $password,
+                (int)self::$FOGUser->get('id')
+            )
         ) {
             throw new \Exception(_('Setting the password failed!'));
         }
@@ -971,9 +983,16 @@ class IpxeManagement extends FOGPage
             ),
             (int)$this->obj->get('id')
         );
+        // Asked once for the whole render: the field and the button both
+        // read the answers.
+        $canPassword = Authorization::can('ipxe.edit');
+        $hasPassword = $canPassword
+            && PxeMenuPassword::has((int)$this->obj->get('id'));
         $fields += self::_passwordFields(
             $labelClass,
-            (int)$this->obj->get('id')
+            $canPassword,
+            (int)$this->obj->get('id'),
+            $hasPassword
         );
 
         $buttons = self::makeButton(
@@ -1000,13 +1019,12 @@ class IpxeManagement extends FOGPage
         // Posts the form with clearpassword, which removes the password.
         // Hidden while the item has none; the page script shows it again
         // after a password is set.
-        if (Authorization::can('ipxe.edit')) {
+        if ($canPassword) {
             $buttons .= self::makeButton(
                 'clear-menu-password',
                 _('Remove password'),
                 'btn btn-danger float-start',
-                PxeMenuPassword::has((int)$this->obj->get('id'))
-                    ? '' : 'style="display:none"'
+                $hasPassword ? '' : 'style="display:none"'
             );
         }
 

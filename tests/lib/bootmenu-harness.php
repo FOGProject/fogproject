@@ -1499,7 +1499,7 @@ class Authorization
  * The menu item passwords (#2254), with no database: the items a scenario
  * protects, the plaintext each one takes, and a record of what the menu asked
  * of it. The real class keeps a hash and counts failures in a table; its own
- * test (ipxe-menu-password-store.test.php) covers that. The result names and
+ * test (tests/ipxe-menu-password.test.php, its store half) covers that. The result names and
  * the checks of verifyPath() are the same here, so the menu is tested against
  * the same answers.
  */
@@ -1522,6 +1522,11 @@ class PxeMenuPassword
      */
     public static $locked = false;
     /**
+     * @var bool whether the read of the protected ids fails, which the real
+     *           class answers with null
+     */
+    public static $readFails = false;
+    /**
      * @var array each verifyPath() call: the ids it was asked about, and the
      *            passwords it was handed
      */
@@ -1535,12 +1540,15 @@ class PxeMenuPassword
      */
     public static $audits = [];
     /**
-     * The protected item ids.
+     * The protected item ids, or null when the read failed.
      *
-     * @return int[]
+     * @return int[]|null
      */
     public static function protectedIds()
     {
+        if (self::$readFails) {
+            return null;
+        }
         return self::$protected;
     }
     /**

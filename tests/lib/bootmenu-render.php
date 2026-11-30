@@ -346,6 +346,7 @@ foreach ((array)($scenario['menuRows'] ?? []) as $extraRow) {
     array_keys(\FOG\PxeMenuPassword::$passwords)
 );
 \FOG\PxeMenuPassword::$locked = !empty($scenario['menuLocked']);
+\FOG\PxeMenuPassword::$readFails = !empty($scenario['menuReadFails']);
 FOGBase::$httpproto = (string)($scenario['httpproto'] ?? 'http');
 // 'menuOrder' gives an item its Display Order (#2200) as [name => order];
 // null is an item with no order. An item it does not name has none either,

@@ -213,7 +213,7 @@ const TABLE = [
     'IpxeScriptCheck' => 'Boot',
     // Extends FOGBase directly, like MACAddress: a static store with no ORM
     // row of its own. Items, not Boot: it is the iPXE menu item's password
-    // record, and the boot menu, the item page and the REST layer all read it.
+    // record, and the boot menu and the item page both read it.
     'PxeMenuPassword' => 'Items',
     // Agent, not Boot: fog-agent is the management client, not the netboot
     // path. Both extend FOGBase directly -- Enrollment is the policy for who

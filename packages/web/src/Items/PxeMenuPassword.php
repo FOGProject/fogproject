@@ -61,6 +61,13 @@ class PxeMenuPassword extends FOGBase
      */
     const MAX_BYTES = 72;
     /**
+     * The MySQL error for a table that does not exist: the schema step that
+     * creates pxeMenuPasswords has not run yet.
+     *
+     * @var int
+     */
+    const TABLE_MISSING = 1146;
+    /**
      * What verifyPath() answers: every password matched.
      *
      * @var string
@@ -145,15 +152,14 @@ class PxeMenuPassword extends FOGBase
     /**
      * Removes the password of one menu item.
      *
+     * The audit row records the acting user itself.
+     *
      * @param int $menuID The menu item.
-     * @param int $userID The administrator who removes it. The audit row
-     *                    records the acting user itself; the argument is the
-     *                    pair of set(), so a caller names who did it.
      *
      * @return bool True when the item has no password now. A clear of an
      *              item that had none is true and is not audited.
      */
-    public static function clear($menuID, $userID)
+    public static function clear($menuID)
     {
         $menuID = (int)$menuID;
         if ($menuID < 1) {
@@ -173,7 +179,7 @@ class PxeMenuPassword extends FOGBase
         self::audit(
             Audit::IPXEMENU_PASSWORD_CLEARED,
             $menuID,
-            sprintf('password removed by user=%d', (int)$userID),
+            'password removed',
             ['permission' => 'ipxe.edit']
         );
         return true;
@@ -183,26 +189,36 @@ class PxeMenuPassword extends FOGBase
      *
      * @param int $menuID The menu item.
      *
-     * @return bool
+     * @return bool True when it does, and also when the read failed: the
+     *              answer fails closed, as protectedIds() does.
      */
     public static function has($menuID)
     {
-        return in_array((int)$menuID, self::protectedIds(), true);
+        $ids = self::protectedIds();
+        return null === $ids || in_array((int)$menuID, $ids, true);
     }
     /**
      * Every menu item that has a password.
      *
      * One read for the whole menu. A table that is not there yet (the
-     * schema step has not run) reads as no passwords: there are none.
+     * schema step has not run, MySQL error 1146) reads as no passwords:
+     * there are none. Any other failed read is NOT "no passwords", or a
+     * database fault would put every protected script in the menu in the
+     * clear. It answers null, and the caller treats every item as protected.
      *
-     * @return int[]
+     * @return int[]|null The ids, or null when the read failed.
      */
     public static function protectedIds()
     {
-        $rows = self::$DB
-            ->query('SELECT `pmpMenuID` FROM `pxeMenuPasswords`')
-            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-            ->get();
+        $result = self::$DB->query('SELECT `pmpMenuID` FROM `pxeMenuPasswords`');
+        if (false !== $result->error) {
+            return self::TABLE_MISSING === (int)$result->errorCode ? [] : null;
+        }
+        $result = $result->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+        if (false !== $result->error) {
+            return null;
+        }
+        $rows = $result->get();
         $ids = [];
         foreach ((array)$rows as $row) {
             if (is_array($row) && isset($row['pmpMenuID'])) {

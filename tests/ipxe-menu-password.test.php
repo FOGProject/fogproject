@@ -202,16 +202,34 @@ $t->check('protectedIds(): every protected item, as ints',
     [5, 9] === PxeMenuPassword::protectedIds());
 $t->check('has(): true and false',
     true === PxeMenuPassword::has(9) && false === PxeMenuPassword::has(6));
+// A failed read is not "no passwords". Only a missing table (1146, the schema
+// step has not run) is.
+$db->error = 'server has gone away';
+$db->errorCode = 2006;
+$t->check('protectedIds(): a failed read answers null, not an empty list',
+    null === PxeMenuPassword::protectedIds());
+$t->check('has(): a failed read fails closed',
+    true === PxeMenuPassword::has(6));
+$db->errorCode = 1054;
+$t->check('protectedIds(): any other error answers null too',
+    null === PxeMenuPassword::protectedIds());
+$db->errorCode = PxeMenuPassword::TABLE_MISSING;
+$t->check('protectedIds(): a missing table is no passwords',
+    [] === PxeMenuPassword::protectedIds());
+$db->error = false;
+$db->errorCode = false;
+$t->check('protectedIds(): and reads again once the error is gone',
+    [5, 9] === PxeMenuPassword::protectedIds());
 
 // clear().
 $world->setField('audit', []);
-$t->check('clear(): removes the row', true === PxeMenuPassword::clear(9, 3)
+$t->check('clear(): removes the row', true === PxeMenuPassword::clear(9)
     && 1 === $world->deletes && [5] === PxeMenuPassword::protectedIds());
 $t->check('clear(): audits ipxemenu.password.cleared',
     ['ipxemenu.password.cleared'] === $auditTypes());
 $world->setField('audit', []);
 $t->check('clear(): an item with no password is clear, and nothing is written',
-    true === PxeMenuPassword::clear(9, 3) && 1 === $world->deletes
+    true === PxeMenuPassword::clear(9) && 1 === $world->deletes
     && [] === $world->audit);
 
 // The keys.
@@ -379,6 +397,7 @@ $render = function (array $request, array $opts) use ($renderer, $classFile) {
         'menuRows' => $opts['rows'],
         'menuPasswords' => $opts['pw'] ?? [],
         'menuLocked' => $opts['locked'] ?? false,
+        'menuReadFails' => $opts['readFails'] ?? false,
         'httpproto' => $opts['proto'] ?? 'https',
         'reportMenuPw' => true,
     ];
@@ -622,11 +641,15 @@ $t->check('wrong: audited as ipxemenu.rejected, denied, once',
     && 'ipxe-menu-password' === $rec['audits'][0][3]['authSource']
     && false === strpos(json_encode($rec['audits']), 'nope'));
 $tail = substr($wrong, (int)strpos($wrong, 'sleep'));
-$t->check('wrong: returns to the submenu, with its password, and forgets the '
-    . 'typed one',
-    false !== strpos($wrong, "echo That password is not valid.\nclear mp101\n")
-    && false !== strpos($tail, "\nparam menuitem 100\n")
-    && ['100'] === $passParams($tail));
+$t->check('wrong: forgets every password on the path and starts again from '
+    . 'the top menu, with no menuitem and no menupass',
+    false !== strpos(
+        $wrong,
+        "echo That password is not valid.\nclear mp100\nclear mp101\nsleep 3\n"
+    )
+    && false === strpos($tail, 'menuitem')
+    && [] === $passParams($tail)
+    && false === strpos($tail, 'menupass'));
 list($both, $rec) = $render(
     ['menuitem' => '101', 'menupass100' => 'x', 'menupass101' => 'y'],
     $base
@@ -648,6 +671,14 @@ list($skip2, $rec) = $render(
 $t->check('a wrong ancestor password refuses the leaf, counted once',
     false !== strpos($skip2, 'echo That password is not valid.')
     && false === strpos($skip2, 'Q_BODY') && 1 === $rec['failures']);
+$tail2 = substr($skip2, (int)strpos($skip2, 'sleep'));
+$t->check('a wrong ancestor password: exactly one failure, every password '
+    . 'on the path forgotten, and no menupass or menuitem in the way back, '
+    . 'so no level can count the stale one again',
+    1 === $rec['failures'] && 1 === count($rec['verify'])
+    && false !== strpos($skip2, "clear mp100\nclear mp106\nsleep 3\n")
+    && false === strpos($tail2, 'menupass')
+    && false === strpos($tail2, 'menuitem'));
 list($ok2) = $render(
     ['menuitem' => '106', 'menupass100' => 'alpha', 'menupass106' => 'delta'],
     $base
@@ -701,6 +732,30 @@ list($open, $rec) = $render(['menuitem' => '103'], $base);
 $t->check('an unprotected leaf is refused: it is inline in its menu',
     false !== strpos($open, $notAvailable) && false === strpos($open, 'D_BODY')
     && [] === $rec['verify']);
+
+// A failed read of the passwords refuses; it never opens.
+list($failTop, $rec) = $render([], $base + ['readFails' => true]);
+$t->check('read fails: no script reaches the top menu, protected or not, '
+    . 'and every item asks for a password',
+    false === strpos($failTop, 'LEAF_BODY') && false === strpos($failTop, 'TOP_BODY')
+    && false === strpos($failTop, 'OMEGA_BODY')
+    && false !== strpos($block($failTop, 'item.top'), "\nlogin\n")
+    && false !== strpos($block($failTop, 'leaf.top'), "\nlogin\n"));
+list($failLeaf, $rec) = $render(
+    ['menuitem' => '130', 'menupass130' => ''],
+    $base + ['readFails' => true, 'pw' => []]
+);
+$t->check('read fails: a leaf with no password on record is asked for one, '
+    . 'not served',
+    false === strpos($failLeaf, 'OMEGA_BODY')
+    && false !== strpos($failLeaf, 'echo Enter the password.'));
+list($failOpen, $rec) = $render(
+    ['menuitem' => '103'],
+    $base + ['readFails' => true]
+);
+$t->check('read fails: an unprotected leaf is not served either',
+    false === strpos($failOpen, 'D_BODY')
+    && false !== strpos($failOpen, 'echo Enter the password.'));
 
 // Plain HTTP.
 list($httpTop, $rec) = $render([], $base + ['proto' => 'http']);

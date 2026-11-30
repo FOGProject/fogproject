@@ -156,6 +156,14 @@ class IpxeBootMenu extends BootMenuBase
      */
     private $_protected = null;
     /**
+     * True when the read of the passwords failed. Every item is then
+     * treated as protected, so a database fault cannot put a protected
+     * script in a menu in the clear.
+     *
+     * @var bool
+     */
+    private $_protectAll = false;
+    /**
      * Everything that varies with the booting machine's architecture.
      *
      * iPXE tells us what it is: default.ipxe posts "param arch ${arch}",
@@ -2990,18 +2998,14 @@ class IpxeBootMenu extends BootMenuBase
         $type = trim($type);
         $Send = [$name];
         $id = (int)$option->id;
-        if (!$unlocked && in_array($id, $this->_protectedIDs(), true)) {
-            if ('https' !== self::$httpproto) {
+        if (!$unlocked && $this->_isProtected($id)) {
+            $needsHttps = self::_httpsRefusal();
+            if ('' !== $needsHttps) {
                 // The password travels in the clear on this boot, so it is
                 // not asked for: it never leaves the client.
                 return array_merge(
                     $Send,
-                    [
-                        'echo This menu item needs HTTPS boot. '
-                        . 'Ask your FOG administrator.',
-                        'sleep 5',
-                        'goto MENU'
-                    ]
+                    ["echo $needsHttps", 'sleep 5', 'goto MENU']
                 );
             }
             // login asks for a username and a password; the username is
@@ -3672,8 +3676,7 @@ class IpxeBootMenu extends BootMenuBase
         }
         $itemID = (int)$Item->id;
         $isSubmenu = (int)($Item->submenu ?? 0) === 1;
-        $protected = $this->_protectedIDs();
-        $selfProtected = in_array($itemID, $protected, true);
+        $selfProtected = $this->_isProtected($itemID);
         // A leaf without a password is inline in its own menu.
         if (!$isSubmenu && !$selfProtected) {
             $this->_menuRefused();
@@ -3684,15 +3687,15 @@ class IpxeBootMenu extends BootMenuBase
         $above = array_values(
             array_filter(
                 array_reverse($ancestors),
-                function ($ancestorID) use ($protected) {
-                    return in_array($ancestorID, $protected, true);
+                function ($ancestorID) {
+                    return $this->_isProtected($ancestorID);
                 }
             )
         );
         $path = $selfProtected ? array_merge($above, [$itemID]) : $above;
         $backTo = self::_menuParent($Item);
         if (count($path) > 0
-            && !$this->_menuPasswordsOk($itemID, $path, $above, $backTo)
+            && !$this->_menuPasswordsOk($itemID, $path)
         ) {
             return;
         }
@@ -3742,14 +3745,46 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * The menu item ids that have a password, read once per request.
      *
+     * Empty when the read failed: _isProtected() answers yes for every item
+     * then, and there is no list of them to clear.
+     *
      * @return int[]
      */
     private function _protectedIDs()
     {
         if (null === $this->_protected) {
-            $this->_protected = PxeMenuPassword::protectedIds();
+            $ids = PxeMenuPassword::protectedIds();
+            $this->_protectAll = null === $ids;
+            $this->_protected = (array)$ids;
         }
         return $this->_protected;
+    }
+    /**
+     * Does this menu item have a password? Yes for every item when the read
+     * of the passwords failed, so a fault refuses and never opens.
+     *
+     * @param int $id the menu item
+     *
+     * @return bool
+     */
+    private function _isProtected($id)
+    {
+        return in_array((int)$id, $this->_protectedIDs(), true)
+            || $this->_protectAll;
+    }
+    /**
+     * The refusal for a menu item that needs HTTPS, or '' on an HTTPS boot.
+     *
+     * One place for the text and the test, so a stub that does not prompt
+     * and the server that refuses a posted password say the same thing.
+     *
+     * @return string
+     */
+    private static function _httpsRefusal()
+    {
+        return 'https' !== self::$httpproto
+            ? 'This menu item needs HTTPS boot. Ask your FOG administrator.'
+            : '';
     }
     /**
      * Checks the passwords for the protected items on a path (#2254).
@@ -3759,29 +3794,25 @@ class IpxeBootMenu extends BootMenuBase
      * password is looked at, and it is not counted against the client. Then
      * one password per item is read exactly as sent (a password keeps its
      * edge spaces) and PxeMenuPassword::verifyPath() answers. Each refusal
-     * is audited and puts the client back in the menu the item sits in.
-     * Unlocked is audited once.
+     * is audited and starts the client again from the top menu, with every
+     * password on the path forgotten. Unlocked is audited once.
      *
      * @param int   $itemID the item asked for
      * @param array $path   the protected item ids to check, top down
-     * @param array $above  the protected ids above the item, top down
-     * @param int   $backTo the menu the item sits in, 0 for the top menu
      *
      * @return bool true when every password matched
      */
-    private function _menuPasswordsOk($itemID, array $path, array $above, $backTo)
+    private function _menuPasswordsOk($itemID, array $path)
     {
         $mac = self::_postedMac();
-        $own = in_array($itemID, $path, true) ? ["clear mp$itemID"] : [];
-        if ('https' !== self::$httpproto) {
+        $needsHttps = self::_httpsRefusal();
+        if ('' !== $needsHttps) {
             $this->_menuPasswordRefused(
                 $itemID,
                 sprintf('not HTTPS, mac=%s', $mac),
-                'This menu item needs HTTPS boot. Ask your FOG administrator.',
+                $needsHttps,
                 5,
-                [],
-                $above,
-                $backTo
+                $path
             );
             return false;
         }
@@ -3818,9 +3849,7 @@ class IpxeBootMenu extends BootMenuBase
                 $reason,
                 $screen,
                 $sleep,
-                $own,
-                $above,
-                $backTo
+                $path
             );
             return false;
         }
@@ -3833,16 +3862,18 @@ class IpxeBootMenu extends BootMenuBase
         return true;
     }
     /**
-     * Refuses a protected item, audits it, and puts the client back in the
-     * menu the item sits in.
+     * Refuses a protected item, audits it, and starts again from the top.
+     *
+     * Every password on the path is forgotten and the client asks for the
+     * top menu with no password. One wrong password cannot be traced to a
+     * level, and a stale one kept above it would be counted again at each
+     * level the client opened on the way up.
      *
      * @param int    $itemID the item asked for
      * @param string $reason what the audit row says, without any password
      * @param string $screen what the client screen says
      * @param int    $sleep  seconds to leave it on screen
-     * @param array  $clear  iPXE lines that forget what was typed
-     * @param array  $above  the protected ids above the item, top down
-     * @param int    $backTo the menu the item sits in, 0 for the top menu
+     * @param array  $path   the protected item ids on the path, to forget
      *
      * @return void
      */
@@ -3851,9 +3882,7 @@ class IpxeBootMenu extends BootMenuBase
         $reason,
         $screen,
         $sleep,
-        array $clear,
-        array $above,
-        $backTo
+        array $path
     ) {
         PxeMenuPassword::audit(
             Audit::IPXEMENU_REJECTED,
@@ -3866,16 +3895,23 @@ class IpxeBootMenu extends BootMenuBase
         );
         $this->_say(
             'menupassrefused',
-            array_merge(["echo $screen"], $clear),
+            array_merge(
+                ["echo $screen"],
+                array_map(
+                    function ($pathID) {
+                        return 'clear mp' . (int)$pathID;
+                    },
+                    $path
+                )
+            ),
             $sleep,
             false
         );
-        // The menu the item sits in. The passwords of the protected menus
-        // above it go along, so the client is not asked for them again.
+        // The top menu: no menuitem, and no menupass.
         $this->_parseMe(
             [
                 'menupassback' => $this->_chainParams(
-                    $this->_submenuParams($backTo, $above)
+                    $this->_submenuParams(0)
                 )
             ]
         );
@@ -4154,7 +4190,7 @@ class IpxeBootMenu extends BootMenuBase
         // The protected menus on the way to an item in this menu: those
         // above it, and this menu when it has a password of its own.
         $here = $above;
-        if ($selfID > 0 && in_array($selfID, $this->_protectedIDs(), true)) {
+        if ($selfID > 0 && $this->_isProtected($selfID)) {
             $here[] = $selfID;
         }
         array_map(
