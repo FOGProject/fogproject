@@ -57,6 +57,8 @@ class MenuPwWorld
     public $kinds = [];
     /** @var array the keys of each failure write, in order */
     public $failureKeys = [];
+    /** @var bool whether a refusal may follow a read of the login */
+    public $authMayRead = false;
 
     /**
      * Sets one property. A method, so a static analyzer does not narrow the
@@ -279,6 +281,17 @@ $reset();
 $t->check('verifyPath(): one wrong of two is wrong, counted once',
     'wrong' === $verify([5, 9], [5 => 'five', 9 => 'nope'])['result']
     && 3 === count($world->failureKeys));
+// A read that fails in fetch(), after query() answered, leaves get() empty.
+// Every item would then look "removed since drawn" and open.
+$reset();
+$db->fetchError = 'server has gone away';
+$fetchFailed = $verify([5, 9], [5 => 'anything', 9 => 'at all']);
+$db->fetchError = false;
+$db->error = false;
+$t->check('verifyPath(): a failed fetch refuses, and counts nothing',
+    'wrong' === $fetchFailed['result'] && [] === $world->failureKeys);
+$t->check('verifyPath(): and reads again once the fetch works',
+    'ok' === $verify([5, 9], [5 => 'five', 9 => 'nine'])['result']);
 $t->check('verifyPath(): no PIN key was written',
     !array_filter($world->failureKeys, function ($k) {
         return 0 !== strpos($k, 'menupw:');
@@ -843,13 +856,20 @@ $gateRun = function ($request, $pw, $extra, $proto = 'https', $more = [])
         ]
     );
 };
-$refusedHow = function ($out, $rec, $screen) {
+// Deploy and join are asked after the unregistered-host refusal, which is in
+// their branch, so their login is read first; every other path is not.
+$refusedHow = function ($out, $rec, $screen) use ($world) {
     return false !== strpos($out, "echo $screen")
         && 1 === count($rec['audits'])
         && 'ipxemenu.rejected' === $rec['audits'][0][0]
-        && false === $rec['authRead'] && 0 === $rec['pinLookups'];
+        && ($world->authMayRead || false === $rec['authRead'])
+        && 0 === $rec['pinLookups'];
 };
 foreach ($paths as $label => list($request, $itemID, $password, $extra)) {
+    $world->setField(
+        'authMayRead',
+        in_array($label, ['qihost', 'sessionJoin'], true)
+    );
     $pw = [$itemID => $password];
     $given = ['menupass' . $itemID => $password];
     // Not posted at all.
@@ -910,6 +930,36 @@ foreach ($paths as $label => list($request, $itemID, $password, $extra)) {
         [] === $rec['verify'] && [] === $rec['audits']
         && false === strpos($out, 'menupass')
         && false === strpos($out, 'Enter the password'));
+}
+$world->setField('authMayRead', false);
+// An unregistered host is refused as unregistered, with no password looked up
+// and nothing counted: a right guess must not read differently from a wrong
+// one, and must not audit an unlock.
+foreach (['qihost' => [6, 'pw6'], 'sessionJoin' => [7, 'pw7']] as $param => list($itemID, $password)) {
+    foreach (['' => 'no password', 'menupass' . $itemID => 'right password',
+        'menupasswrong' => 'wrong password'] as $field => $what) {
+        $post = $who + [$param => '1'];
+        if ('' !== $field) {
+            $post[$field] = 'menupasswrong' === $field ? 'nope' : $password;
+        }
+        list($out, $rec) = $render(
+            $post,
+            [
+                'rows' => [],
+                'pw' => [$itemID => $password],
+                'extra' => ['login' => true,
+                    'requestMacs' => ['aa:bb:cc:dd:ee:ff']],
+            ]
+        );
+        $t->check("$param: an unregistered host with a $what gets the "
+            . 'unregistered refusal, no password lookup, nothing counted',
+            false !== strpos(
+                $out,
+                'This host must be registered before it can be imaged.'
+            )
+            && [] === $rec['verify'] && [] === $rec['audits']
+            && 0 === $rec['failures']);
+    }
 }
 // The passwords ride on: what the handler answers carries them, or it would
 // refuse the technician who just typed the right one.
@@ -979,6 +1029,7 @@ $under = [
     ['id' => 201, 'name' => 'fog.deployimage', 'parent' => 200,
         'regMenu' => '1', 'params' => ''],
 ];
+$world->setField('authMayRead', true); // qihost below: asked after the unregistered refusal
 $underRun = function ($request, $pw, $proto = 'https') use ($render, $hostReg, $under, $who) {
     return $render(
         $who + ['qihost' => '1'] + $request,
@@ -1053,7 +1104,7 @@ list($out, $rec) = $gateRun(
 );
 $t->check('a failed read refuses a handler: every item is protected',
     false !== strpos($out, 'echo Enter the password.')
-    && false === $rec['authRead']);
+    && 1 === count($rec['audits']));
 
 // advanced.php asks the static gate, with no host.
 $adv = function ($request, $pw, $proto = 'https', $settings = []) use ($render) {
@@ -1082,7 +1133,8 @@ $t->check('advanced.php: a wrong password is refused and counted once',
     && 1 === $rec['failures'] && 1 === count($rec['audits']));
 list($answer, $rec) = $adv(['menupass11' => 'pw11'], [11 => 'pw11']);
 $t->check('advanced.php: the right password proceeds and is carried on',
-    [] === $answer['refusal'] && [11] === $answer['carry']
+    [] === $answer['refusal']
+    && ['param menupass11 ${mp11}'] === $answer['carry']
     && 'ipxemenu.unlocked' === $rec['audits'][0][0]);
 list($answer, $rec) = $adv(['menupass11' => 'pw11'], [11 => 'pw11'], 'http');
 $t->check('advanced.php: over HTTP it is refused and not counted',
@@ -1101,7 +1153,8 @@ list($answer, $rec) = $adv(
 );
 $t->check('advanced.php: with the login setting it is fog.advancedlogin that '
     . 'is asked',
-    [] === $answer['refusal'] && [12] === $answer['carry']);
+    [] === $answer['refusal']
+    && ['param menupass12 ${mp12}'] === $answer['carry']);
 list($answer, $rec) = $adv([], [12 => 'pw12']);
 $t->check('advanced.php: without the setting a password on '
     . 'fog.advancedlogin does not gate it',

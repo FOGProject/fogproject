@@ -90,12 +90,7 @@ if (count($menuGate['refusal']) > 0) {
     $parseMe(['menupassrefused' => $menuGate['refusal']]);
     exit;
 }
-$menuPasses = array_map(
-    function ($itemID) {
-        return sprintf('param menupass%d ${mp%d}', $itemID, $itemID);
-    },
-    $menuGate['carry']
-);
+$menuPasses = $menuGate['carry'];
 $login = FOGCore::hasRequestParam('login');
 $user = trim((string)FOGCore::rawRequestParam('username', ''));
 $pass = trim((string)FOGCore::rawRequestParam('password', ''));

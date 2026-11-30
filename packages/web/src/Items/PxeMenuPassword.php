@@ -307,8 +307,14 @@ class PxeMenuPassword extends FOGBase
         if (false !== $read->error) {
             return ['result' => self::WRONG, 'key' => ''];
         }
+        // fetch() records its own failure and get() then answers []: with no
+        // hash read, every item would look removed and open.
+        $read = $read->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+        if (false !== $read->error) {
+            return ['result' => self::WRONG, 'key' => ''];
+        }
         $hashes = [];
-        foreach ((array)$read->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+        foreach ((array)$read->get() as $row) {
             if (is_array($row) && isset($row['pmpMenuID'], $row['pmpHash'])) {
                 $hashes[(int)$row['pmpMenuID']] = (string)$row['pmpHash'];
             }

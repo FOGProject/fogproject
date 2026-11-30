@@ -1249,6 +1249,22 @@ class IpxeBootMenu extends BootMenuBase
         );
     }
     /**
+     * The iPXE lines that forget the typed menu passwords of some items.
+     *
+     * @param int[] $ids the protected item ids
+     *
+     * @return string[]
+     */
+    private static function _clearLines(array $ids)
+    {
+        return array_map(
+            function ($id) {
+                return 'clear mp' . (int)$id;
+            },
+            $ids
+        );
+    }
+    /**
      * The POST body carried by every chain back into boot.php.
      *
      * This was open-coded at seven call sites, each with its own slightly
@@ -2845,7 +2861,13 @@ class IpxeBootMenu extends BootMenuBase
         // The password of the item this request is for, if it has one, before
         // any credential is read (#2254). The posted menupass values are the
         // proof, so a direct post of qihost=1 does not get round the stub.
+        // Deploy and join are asked in their own branch, after
+        // _refuseUnregistered(): a host that is refused anyway gets no
+        // counted check, and no answer that tells a right guess from a wrong.
         foreach (self::_credentialItems((bool)$advLogin) as $itemName) {
+            if (in_array($itemName, ['fog.deployimage', 'fog.multijoin'], true)) {
+                continue;
+            }
             if ($this->_refuseMenuPassword($itemName)) {
                 return;
             }
@@ -2869,7 +2891,9 @@ class IpxeBootMenu extends BootMenuBase
             } elseif (self::hasRequestParam('qihost') && self::requestParam('qihost')) {
                 // Refused before any Task or token exists: the menu does not
                 // show Deploy Image to this host, so it may not post it.
-                if ($this->_refuseUnregistered('fog.deployimage')) {
+                if ($this->_refuseUnregistered('fog.deployimage')
+                    || $this->_refuseMenuPassword('fog.deployimage')
+                ) {
                     return;
                 }
                 // Quick image is a deploy, so the account needs the Deploy
@@ -2880,7 +2904,9 @@ class IpxeBootMenu extends BootMenuBase
                 $this->setTasking(self::requestParam('imageID', ''));
             } elseif (self::hasRequestParam('sessionJoin') && self::requestParam('sessionJoin')) {
                 // Same refusal as qihost, for the join item.
-                if ($this->_refuseUnregistered('fog.multijoin')) {
+                if ($this->_refuseUnregistered('fog.multijoin')
+                    || $this->_refuseMenuPassword('fog.multijoin')
+                ) {
                     return;
                 }
                 // Joining or creating a session builds real tasking against
@@ -3797,13 +3823,14 @@ class IpxeBootMenu extends BootMenuBase
      *
      * advanced.php serves the text of fog.advanced and fog.advancedlogin.
      * The menu stub of a protected one is not the only way in, so the file
-     * asks here first. It has no host, so every row of the name the setting
-     * FOG_ADVANCED_MENU_LOGIN selects counts. The answer is the script to print when the request is refused, and the
-     * passwords it must post on to itself when it asks for a login.
+     * asks here first. It has no host, so every row counts that has the name
+     * the setting FOG_ADVANCED_MENU_LOGIN selects. The answer holds the
+     * script to print when the request is refused, and the param lines that
+     * post the passwords on to itself when it asks for a login.
      *
      * @return array 'refusal' the script lines, empty when allowed, and
-     *               'carry' the item ids whose passwords the next request
-     *               posts
+     *               'carry' the `param menupass<id>` lines for the next
+     *               request
      */
     public static function advancedPasswordGate()
     {
@@ -3827,17 +3854,15 @@ class IpxeBootMenu extends BootMenuBase
         }
         $refusal = self::_passwordVerdict($pick['id'], $pick['path']);
         if (null === $refusal) {
-            return ['refusal' => [], 'carry' => $pick['path']];
+            return [
+                'refusal' => [],
+                'carry' => self::_passLines($pick['path'])
+            ];
         }
         return [
             'refusal' => array_merge(
                 ['#!ipxe', 'echo ' . $refusal['screen']],
-                array_map(
-                    function ($itemID) {
-                        return 'clear mp' . (int)$itemID;
-                    },
-                    $pick['path']
-                ),
+                self::_clearLines($pick['path']),
                 [
                     'sleep ' . (int)$refusal['sleep'],
                     'chain -ar ${boot-url}/service/ipxe/boot.php',
@@ -4255,12 +4280,7 @@ class IpxeBootMenu extends BootMenuBase
             'menupassrefused',
             array_merge(
                 ["echo $screen"],
-                array_map(
-                    function ($pathID) {
-                        return 'clear mp' . (int)$pathID;
-                    },
-                    $path
-                )
+                self::_clearLines($path)
             ),
             $sleep,
             false
@@ -4334,11 +4354,7 @@ class IpxeBootMenu extends BootMenuBase
         if ($menuitem > 0) {
             $params[] = "param menuitem $menuitem";
         }
-        foreach ($passIDs as $passID) {
-            $passID = (int)$passID;
-            $params[] = 'param menupass' . $passID . ' ${mp' . $passID . '}';
-        }
-        return $params;
+        return array_merge($params, self::_passLines($passIDs));
     }
     /**
      * The parent submenu id of a menu row, 0 for the top level.
@@ -4441,12 +4457,7 @@ class IpxeBootMenu extends BootMenuBase
         }
         // Right after :MENU, so every way back to the top menu forgets the
         // passwords, `goto MENU` from an item script included.
-        $forget = array_map(
-            function ($mpID) {
-                return 'clear mp' . (int)$mpID;
-            },
-            $clear
-        );
+        $forget = self::_clearLines($clear);
         $Send['menustart'] = self::fastmerge(
             [':MENU'],
             $forget,
