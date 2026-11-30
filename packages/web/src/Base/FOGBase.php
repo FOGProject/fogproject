@@ -3113,7 +3113,7 @@ abstract class FOGBase
      *
      * @param mixed  $data    the item to encrypt
      * @param string $key     the key to use if false will generate own
-     * @param int    $enctype the type of encryption to use
+     * @param string $enctype the type of encryption to use
      *
      * @return string
      */
@@ -3173,7 +3173,7 @@ abstract class FOGBase
      *
      * @param mixed  $encdata the item to decrypt
      * @param string $key     the key to use
-     * @param int    $enctype the type of encryption to use
+     * @param string $enctype the type of encryption to use
      *
      * @return string
      */

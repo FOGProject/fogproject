@@ -316,7 +316,10 @@ class Authorization extends FOGBase
         // and Revoke ends one. task.task is what requesting one needs.
         'bootpins' => 'task.task',
         'bootpinlist' => 'task.task',
-        'bootpinrevoke' => 'task.task'
+        'bootpinrevoke' => 'task.task',
+        // Reveal PIN: its own permission, not task.task. The row's site
+        // scope is checked in the handler (BootPinManager::canSee()).
+        'bootpinreveal' => 'bootpin.reveal'
     ];
     /**
      * API route name => permission action, for the class-parameterized
@@ -678,6 +681,12 @@ class Authorization extends FOGBase
             // to the issuer rather than the owner, which is why it is not
             // folded into edit.
             'apitoken' => ['view', 'create', 'edit', 'delete'],
+            // Reveal PIN (#2213): read an image boot PIN again. Requesting,
+            // listing and revoking stay on task.task; showing a credential
+            // that was already issued is a different power, so it has its
+            // own grant. No schema step seeds it, as for `software`: a
+            // holder of '*' (administrators) has it until a role is given it.
+            'bootpin' => ['reveal'],
             'usergroup' => ['view', 'create', 'edit', 'delete'],
             // GLOBAL saved grid filters only.
             //

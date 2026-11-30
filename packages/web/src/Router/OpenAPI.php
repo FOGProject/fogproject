@@ -3764,8 +3764,12 @@ class OpenAPI extends FOGBase
                     'imagepin',
                     _('Request a boot PIN for an image'),
                     sprintf(
-                        _('Returns the PIN exactly once; only its hash is '
-                        . 'stored. At the iPXE menu a technician picks '
+                        _('This response is the only time the API returns '
+                        . 'the PIN. The hash is always stored. When the '
+                        . 'server has a reveal key it also keeps an '
+                        . 'encrypted copy, and a holder of bootpin.reveal '
+                        . 'can show the PIN again in FOG Configuration, '
+                        . 'Boot PINs. At the iPXE menu a technician picks '
                         . '"Deploy Image by PIN" and types only the PIN. '
                         . 'The PIN expires after the optional `minutes` in '
                         . 'the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default '

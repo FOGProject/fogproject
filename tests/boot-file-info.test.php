@@ -201,7 +201,17 @@ $t->check(
  * a stale row is re-inspected by design, so it could not tell the two apart.
  */
 $cached = 'served-from-the-record-not-the-file';
-$db->responder = function ($sql, $params) use ($dir, $cached) {
+// Not a release number on purpose: the row's kernelVersion can hold a
+// non-numeric `version` xattr, and staleness must be judged from the file's
+// own banner, not from this column. A row-based test would re-read it.
+$rowVersion = 'cached';
+$rowFile = 'bzImage';
+$db->responder = function ($sql, $params) use (
+    $dir,
+    $cached,
+    &$rowVersion,
+    &$rowFile
+) {
     if (false !== stripos($sql, 'FROM `globalSettings`')) {
         return [
             [
@@ -213,12 +223,15 @@ $db->responder = function ($sql, $params) use ($dir, $cached) {
     if (false !== stripos($sql, 'FROM `bootFile`')) {
         $row = [
                 'bfID' => 7,
-                'bfName' => 'bzImage',
-                'bfSize' => 4096,
-                'bfMtime' => gmdate('Y-m-d H:i:s', filemtime($dir . '/bzImage')),
+                'bfName' => $rowFile,
+                'bfSize' => filesize($dir . '/' . $rowFile),
+                'bfMtime' => gmdate(
+                    'Y-m-d H:i:s',
+                    filemtime($dir . '/' . $rowFile)
+                ),
                 'bfChecksum' => $cached,
                 'bfRole' => 'kernel',
-                'bfKernelVersion' => 'cached',
+                'bfKernelVersion' => $rowVersion,
                 'bfReleaseTag' => 'cached-tag',
                 'bfInspected' => gmdate('Y-m-d H:i:s'),
                 'bfPinned' => 0
@@ -248,6 +261,38 @@ $t->check(
 $t->check(
     'a fresh record is not rewritten on read',
     $writesBefore === $writesAfter
+);
+
+/**
+ * Forum 18342. Before bootFileRole() knew Memtest86+ is a payload, it stored
+ * mt86plus_x86_64 as a kernel. The installer does not rewrite an
+ * already-signed mt86plus file, so the size and mtime still match and the
+ * wrong role would be served forever. A kernel row for a file whose own
+ * banner is not a Linux release must be re-inspected, even when it is
+ * otherwise fresh. The file is the real shipped binary.
+ */
+copy(
+    dirname(__DIR__) . '/packages/web/service/ipxe/mt86plus_x86_64',
+    $dir . '/mt86plus_x86_64'
+);
+$rowFile = 'mt86plus_x86_64';
+$rowVersion = 'Memtest86+ v8.10';
+FogTestHarness::setStatic($page, '_bootFileRows', null);
+$writesBefore = count(
+    preg_grep('/^\s*(INSERT|UPDATE)\b.*`bootFile`/i', $db->log)
+);
+$healed = $page::bootFileInfo($dir . '/mt86plus_x86_64');
+$writesAfter = count(
+    preg_grep('/^\s*(INSERT|UPDATE)\b.*`bootFile`/i', $db->log)
+);
+$t->check(
+    'a stored kernel role for Memtest86+ is re-inspected as a payload',
+    'payload' === $healed['role']
+    && hash_file('sha256', $dir . '/mt86plus_x86_64') === $healed['checksum']
+);
+$t->check(
+    'the re-inspected record is written back',
+    $writesAfter > $writesBefore
 );
 
 // --- the panel no longer hardcodes six names or drops stderr -------------

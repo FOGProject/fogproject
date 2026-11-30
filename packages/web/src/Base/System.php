@@ -103,7 +103,7 @@ class System
         // 1.5.x carried count does, see SchemaReconciler's docstring -- is
         // permanently "up to date" from the updater's point of view and will
         // never run another indexed step, whatever this constant says.
-        define('FOG_SCHEMA', 482);
+        define('FOG_SCHEMA', 483);
         define('FOG_BCACHE_VER', 370);
         define('FOG_CLIENT_VERSION', '0.13.0');
         // GH-959: iPXE lives in FOGProject/fog-ipxe and its binaries arrive as
@@ -139,6 +139,9 @@ class System
         }
         if (!defined('FOG_LOG_DIR')) {
             define('FOG_LOG_DIR', FOG_BASE_DIR . DS . 'log');
+        }
+        if (!defined('FOG_PKI_DIR')) {
+            define('FOG_PKI_DIR', FOG_BASE_DIR . DS . 'pki');
         }
     }
 }

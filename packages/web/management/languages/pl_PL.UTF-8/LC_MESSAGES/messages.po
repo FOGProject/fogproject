@@ -715,6 +715,9 @@ msgstr "Grupa użytkowników o tej nazwie już istnieje!"
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr "Użytkownik logujący się przez ten serwer otrzyma wszystkie role i grupy użytkowników przyznane grupie katalogowej, do której należy. Wybierz grupę, aby zmienić jej uprawnienia."
 
+msgid "A user with the Reveal PIN permission can show it again from FOG Configuration, Boot PINs, while it is still active."
+msgstr ""
+
 msgid "A username already exists with this name!"
 msgstr "Ta nazwa użytkownika jest już zajęta!"
 
@@ -1609,6 +1612,10 @@ msgstr "Błąd PIN-u rozruchu"
 
 msgid "Boot PIN issued."
 msgstr "Wydano kod PIN rozruchu."
+
+#, fuzzy
+msgid "Boot PIN shown."
+msgstr "Kody PIN rozruchu"
 
 msgid "Boot PINs"
 msgstr "Kody PIN rozruchu"
@@ -3260,7 +3267,8 @@ msgstr "Zdarzenia dziennie"
 msgid "Every API token on this server. Tokens are stored hashed &mdash; a token cannot be shown again after it is issued, so this page can revoke one but never recover it."
 msgstr "Wszystkie tokeny API na tym serwerze. Tokeny są przechowywane jako skróty &mdash; po wystawieniu nie można ich ponownie wyświetlić. Na tej stronie możesz je unieważniać, ale nie odzyskiwać."
 
-msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so it cannot be shown again after it is requested. Request one from Task Management, on the Active Multi-Cast Tasks tab, or from the Boot PIN tab of an image."
+#, fuzzy
+msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so a multicast session PIN cannot be shown again after it is requested. An image PIN can be shown again, by a user with the Reveal PIN permission, if the server kept a copy and the PIN is still active. Request a session PIN from Task Management, on the Active Multi-Cast Tasks tab, or an image PIN from the Boot PIN tab of an image."
 msgstr "Wszystkie kody PIN wydane dla sesji multicast lub obrazu. Przechowywany jest wyłącznie skrót kodu PIN, więc po jego wydaniu nie można wyświetlić go ponownie. Uzyskaj kod w sekcji „Zarządzanie zadaniami”, na karcie „Aktywne zadania multicast”, lub na karcie „PIN rozruchu” danego obrazu."
 
 msgid "Every configured multicast port is already in use"
@@ -6728,6 +6736,10 @@ msgstr "Nie wykonano pingu"
 msgid "Not recorded"
 msgstr "Nie zapisano"
 
+#, fuzzy
+msgid "Not recoverable"
+msgstr "Nie zapisano"
+
 msgid "Not reported"
 msgstr "Nie zgłoszono"
 
@@ -7048,6 +7060,10 @@ msgstr "Dotyczy odnawianego certyfikatu. Taka sama kontrola jak przy poll wiąż
 
 msgid "PHP has no mail command. Set sendmail_path in php.ini."
 msgstr "W PHP nie skonfigurowano polecenia wysyłania poczty. Ustaw sendmail_path w php.ini."
+
+#, fuzzy
+msgid "PIN"
+msgstr "API"
 
 msgid "PLUGIN OPTIONS"
 msgstr "OPCJE WTYCZEK"
@@ -8103,15 +8119,15 @@ msgid "Returning value of key"
 msgstr "Zwracanie wartości klucza"
 
 #, php-format
-msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
-msgstr "Zwraca kod PIN tylko raz; przechowywany jest wyłącznie jego skrót. W menu iPXE technik wybiera „Deploy Image by PIN” (Wdróż obraz za pomocą PIN-u) i wpisuje tylko kod PIN. PIN wygasa po liczbie minut określonej przez opcjonalne pole `minutes` w treści żądania (od %d do FOG_BOOT_PIN_MAX_MINUTES, domyślnie %d) lub, jeśli pole nie zostało podane, po czasie określonym przez FOG_BOOT_PIN_MINUTES, nie dłuższym niż ten limit. Kod pozwala wdrożyć wyłącznie ten obraz na każdym komputerze, który użyje go przed wygaśnięciem. Obraz przypisany do komputera nie zmienia się. Właścicielem zadania utworzonego przez to wdrożenie jest użytkownik, który zażądał kodu PIN. Wymaga uprawnienia do typu zadania Deploy oraz uprawnienia task.task. Rejestrowane w dzienniku audytu jako bootpin.issued."
-
-#, php-format
 msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
 msgstr "Zwraca kod PIN tylko raz; przechowywany jest wyłącznie jego skrót. W menu iPXE technik wybiera „Join Multicast Session by PIN” (Dołącz do sesji multicast za pomocą PIN-u) i wpisuje tylko kod PIN. PIN wygasa po liczbie minut określonej przez opcjonalne pole `minutes` w treści żądania (od %d do FOG_BOOT_PIN_MAX_MINUTES, domyślnie %d) lub, jeśli pole nie zostało podane, po czasie określonym przez FOG_BOOT_PIN_MINUTES, nie dłuższym niż ten limit. Kod umożliwia dostęp wyłącznie do tej sesji. Właścicielem zadania utworzonego przez dołączenie jest użytkownik, który zażądał kodu PIN. Wymaga uprawnienia do typu zadania Multi-Cast oraz uprawnienia task.task. Rejestrowane w dzienniku audytu jako bootpin.issued."
 
 msgid "Returns the token exactly once; only its hash is stored. An expiry is required. uses is how many enrollments it approves, or -1 for unlimited until it expires. Audited as agent.token."
 msgstr "Zwraca token tylko raz; przechowywany jest wyłącznie jego skrót. Termin ważności jest wymagany. uses oznacza liczbę zatwierdzanych rejestracji, a -1 — bez limitu do wygaśnięcia tokenu. Zdarzenie jest zapisywane w audycie jako agent.token."
+
+#, fuzzy
+msgid "Reveal"
+msgstr "Odwróć"
 
 msgid "Reverse"
 msgstr "Odwróć"
@@ -9694,6 +9710,10 @@ msgstr "Tekst dopasowywany do ID i nazwy. Niektóre klasy sprawdzają więcej: h
 msgid "Text to match against the name (and the id, when the text is a whole number). Matched literally: % and _ are not wildcards."
 msgstr "Tekst dopasowywany do nazwy (oraz ID, jeśli podano liczbę całkowitą). Dopasowanie jest dosłowne: % i _ nie są znakami wieloznacznymi."
 
+#, fuzzy
+msgid "That PIN cannot be shown."
+msgstr "Tej operacji nie można cofnąć."
+
 msgid "That PIN lifetime is too long to store."
 msgstr "Podany czas ważności kodu PIN jest zbyt długi, aby można go było zapisać."
 
@@ -10620,6 +10640,10 @@ msgstr "Na tej stronie można przesłać plik CSV do FOG."
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "Ta strona opisuje REST API FOG, które jest obecnie wyłączone. Włącz je w Konfiguracja FOG → Ustawienia FOG → System API, a następnie wróć tutaj."
+
+#, fuzzy, php-format
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgstr "Zwraca kod PIN tylko raz; przechowywany jest wyłącznie jego skrót. W menu iPXE technik wybiera „Deploy Image by PIN” (Wdróż obraz za pomocą PIN-u) i wpisuje tylko kod PIN. PIN wygasa po liczbie minut określonej przez opcjonalne pole `minutes` w treści żądania (od %d do FOG_BOOT_PIN_MAX_MINUTES, domyślnie %d) lub, jeśli pole nie zostało podane, po czasie określonym przez FOG_BOOT_PIN_MINUTES, nie dłuższym niż ten limit. Kod pozwala wdrożyć wyłącznie ten obraz na każdym komputerze, który użyje go przed wygaśnięciem. Obraz przypisany do komputera nie zmienia się. Właścicielem zadania utworzonego przez to wdrożenie jest użytkownik, który zażądał kodu PIN. Wymaga uprawnienia do typu zadania Deploy oraz uprawnienia task.task. Rejestrowane w dzienniku audytu jako bootpin.issued."
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
 msgstr "Ta rola ma pełny dostęp, więc może uruchamiać wszystkie typy zadań. Zmień to na karcie Uprawnienia."
@@ -11677,6 +11701,10 @@ msgstr "Nie masz uprawnień do odczytu domyślnych ustawień AD."
 
 msgid "You do not have permission to request a PIN."
 msgstr "Nie masz uprawnień do żądania kodu PIN."
+
+#, fuzzy
+msgid "You do not have permission to reveal boot PINs."
+msgstr "Nie masz uprawnień do unieważniania kodów PIN rozruchu."
 
 msgid "You do not have permission to revoke API tokens."
 msgstr "Nie masz uprawnienia do unieważniania tokenów API."
