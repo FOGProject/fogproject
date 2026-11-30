@@ -447,15 +447,17 @@ class SoftwareManagement extends FOGPage
      */
     private function _cacheStatus(int $id)
     {
-        // The cache reads only the public WinGet source, so on any other
-        // source the box does nothing: say so, not a stale row's state.
-        if ($this->obj->get('cache')
-            && 'winget' === $this->obj->get('backend')
-            && !SoftwareCache::isPublicSource($this->obj->get('source'))
-        ) {
-            return '<p class="form-text">'
-                . _('Not cached: the cache reads only the public winget source.')
-                . '</p>';
+        // A private source, or the sync service turned off, means the box
+        // does nothing: say so, not a stale row's state.
+        if ($this->obj->get('cache')) {
+            $why = SoftwareCache::blockedReason(
+                $this->obj->get('backend'),
+                $this->obj->get('source'),
+                self::getSetting('AGENTRELEASESYNCGLOBALENABLED')
+            );
+            if ('' !== $why) {
+                return '<p class="form-text">' . \Initiator::e($why) . '</p>';
+            }
         }
         $r = SoftwareCache::statusFor($id);
         if (null === $r) {

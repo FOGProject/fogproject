@@ -764,4 +764,24 @@ $eq(
     array_column(SoftwareCache::qualifying(), 'id')
 );
 
+// blockedReason(): the edit page names why a checked cache box does nothing.
+$eq('blockedReason: public source, service on', '', SoftwareCache::blockedReason('winget', '', '1'));
+$eq('blockedReason: not winget', '', SoftwareCache::blockedReason('choco', 'x', '0'));
+$eq(
+    'blockedReason: a private source',
+    'Not cached: the cache reads only the public winget source.',
+    SoftwareCache::blockedReason('winget', 'contoso-rest', '1')
+);
+$eq(
+    'blockedReason: a private source wins over the service being off',
+    'Not cached: the cache reads only the public winget source.',
+    SoftwareCache::blockedReason('winget', 'contoso-rest', '0')
+);
+$eq(
+    'blockedReason: the sync service is off',
+    'Not cached: the FOG Agent Release Sync service fills the cache, '
+    . 'and it is turned off (AGENTRELEASESYNCGLOBALENABLED).',
+    SoftwareCache::blockedReason('winget', 'winget', '0')
+);
+
 $t->finish();

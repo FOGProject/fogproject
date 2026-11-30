@@ -467,6 +467,35 @@ class SoftwareCache extends FOGBase
     }
 
     /**
+     * Why a WinGet entry with its cache box checked is never cached, or ''.
+     * The edit page shows it in place of a stale row's state.
+     *
+     * @param string $backend     The entry's backend.
+     * @param string $source      The entry's source.
+     * @param mixed  $syncEnabled AGENTRELEASESYNCGLOBALENABLED. The cache
+     *                            pass runs inside that service, so the cache
+     *                            stops with it.
+     *
+     * @return string
+     */
+    public static function blockedReason($backend, $source, $syncEnabled)
+    {
+        if ('winget' !== $backend) {
+            return '';
+        }
+        if (!self::isPublicSource($source)) {
+            return _('Not cached: the cache reads only the public winget source.');
+        }
+        if ((int)$syncEnabled < 1) {
+            return _(
+                'Not cached: the FOG Agent Release Sync service fills the cache, '
+                . 'and it is turned off (AGENTRELEASESYNCGLOBALENABLED).'
+            );
+        }
+        return '';
+    }
+
+    /**
      * The 'cache' key SoftwareSet::desired() puts on an entry, or null for
      * none: only a WinGet entry on the public source with its cache on
      * carries one.

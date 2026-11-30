@@ -6811,6 +6811,9 @@ msgstr "認識できる形式の SQL ダンプではありません。"
 msgid "Not allowed here"
 msgstr "ここでは許可されていません"
 
+msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
+msgstr ""
+
 msgid "Not cached: the cache reads only the public winget source."
 msgstr ""
 
