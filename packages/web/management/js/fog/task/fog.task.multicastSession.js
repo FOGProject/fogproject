@@ -210,7 +210,13 @@
     updateProgress(data.progress || {});
     // clear().rows.add().draw(false) keeps the sort, the search and the page
     // across a refresh. Re-initializing the table would lose them.
-    table.clear().rows.add(data.clients || []).draw(false);
+    // registerTable() loads the saved table state from the server, so
+    // DataTables builds the table after registerTable() returns. A draw
+    // before that throws (there is no tbody yet), so the rows go in through
+    // ready(), which waits for the build.
+    table.ready(function() {
+      table.clear().rows.add(data.clients || []).draw(false);
+    });
   }
 
   function load() {

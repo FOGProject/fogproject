@@ -1943,7 +1943,11 @@ class TaskManagement extends FOGPage
         return [
             'session' => [
                 'id' => $id,
-                'name' => (string)($session->name ?? ''),
+                // A session started from a group deploy can have no name.
+                // Fall back to its number, so the page title is never empty.
+                'name' => '' !== trim((string)($session->name ?? ''))
+                    ? (string)$session->name
+                    : sprintf(_('Session %d'), $id),
                 'expected' => self::_expectedClients(
                     (int)($session->sessclients ?? 0),
                     count($assocTaskIDs)
