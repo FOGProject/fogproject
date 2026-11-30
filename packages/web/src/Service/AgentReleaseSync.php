@@ -14,6 +14,7 @@
 namespace FOG\Service;
 
 use FOG\Agent\Releases;
+use FOG\Agent\SoftwareCache;
 
 /**
  * Keeps this server's copy of the fog-agent releases current.
@@ -168,6 +169,61 @@ class AgentReleaseSync extends FOGService
                 throw new \Exception(_('Agent release sync is globally disabled'));
             }
             $this->checkIfNodeMaster();
+        } catch (\Exception $e) {
+            $this->_logIdle($e->getMessage());
+            return;
+        }
+        $this->_releasePass();
+        $this->_cachePass();
+    }
+    /**
+     * The WinGet installer cache pass (FOGProject/fogproject#2236). It runs
+     * after the release pass, and also when that pass idles.
+     *
+     * @return void
+     */
+    private function _cachePass()
+    {
+        try {
+            $entries = SoftwareCache::qualifying();
+            if (!SoftwareCache::wanted($entries)) {
+                return;
+            }
+            $counts = SoftwareCache::sync(
+                function ($line) {
+                    self::outall(' * ' . $line);
+                },
+                $entries
+            );
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(' * %s: %s', _('Software cache sync failed'), $e->getMessage())
+            );
+            return;
+        }
+        if ($counts['downloaded'] + $counts['failed'] + $counts['pruned'] > 0) {
+            self::outall(
+                sprintf(
+                    ' * %s: %d %s, %d %s, %d %s',
+                    _('Software cache'),
+                    $counts['downloaded'],
+                    _('downloaded'),
+                    $counts['failed'],
+                    _('failed'),
+                    $counts['pruned'],
+                    _('removed')
+                )
+            );
+        }
+    }
+    /**
+     * The fog-agent release pass.
+     *
+     * @return void
+     */
+    private function _releasePass()
+    {
+        try {
             if (!Releases::wanted()) {
                 throw new \Exception(
                     _('Agent updates are off, and no host or minimum version needs a release')

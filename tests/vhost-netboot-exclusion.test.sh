@@ -145,6 +145,31 @@ else
     bad "443/tcp is still gated on httpproto"
 fi
 
+# 7. The WinGet installer cache (FOGProject/fogproject#2236) is reachable over
+#    plain HTTP, like ca.cert.der: winget downloads an InstallerUrl itself with
+#    no credentials, and the manifest hash the agent got over its authenticated
+#    channel pins each file. nginx emits it in both :80 server blocks (the
+#    redirect arm and the serve-everything arm) so the alias exists either way;
+#    Apache has one Alias, and the :80 rewrite skips it in BOTH arms, because
+#    mod_rewrite runs before mod_alias and would otherwise redirect it (redirect
+#    arm) or hand it to the API router (serve arm).
+want 2 'location ^~ ${WEB_root}softwarecache/ {' \
+    "nginx serves softwarecache/ with a ^~ prefix, in both :80 blocks"
+
+want 2 'alias ${fogprogramdir}/softwarecache/;' \
+    "nginx aliases softwarecache/ to the cache directory in both :80 blocks"
+
+want 1 'Alias ${WEB_root}softwarecache/ ${fogprogramdir}/softwarecache/' \
+    "apache aliases softwarecache/ to the cache directory"
+
+want 2 'RewriteRule ^${webrootre}softwarecache/ - [L]' \
+    "apache's :80 rewrite skips softwarecache/ in both arms"
+
+# SetHandler None inside the cache <Directory> is what stops the vhost-level
+# php FilesMatch from running a file under the Alias.
+want 1 'echo "            SetHandler None" >> "$etcconf"' \
+    "apache turns the php handler off inside the cache directory"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1
 exit 0

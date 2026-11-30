@@ -623,8 +623,9 @@ software	11	swTimeout	timeout	-	-
 software	12	swReturnCodes	returnCodes	-	-
 software	13	swEnabled	isEnabled	-	-
 software	14	swStopSnapins	stopSnapins	-	-
-software	15	swCreateDate	createdTime	f	-
-software	16	swCreator	createdBy	-	-
+software	15	swCache	cache	-	-
+software	16	swCreateDate	createdTime	f	-
+software	17	swCreator	createdBy	-	-
 softwareassociation	0	swaID	id	-	-
 softwareassociation	1	swaID	DT_RowId	f	-
 softwareassociation	2	swaHostID	hostID	-	-

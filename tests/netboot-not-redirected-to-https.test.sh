@@ -124,6 +124,14 @@ trap cleanup EXIT
 docroot="$tmp/docroot"
 mkdir -p "$docroot/fog/management" "$docroot/fog/service"
 for d in $NBDIRS; do mkdir -p "$docroot/fog/service/$d"; echo "netboot" > "$docroot/fog/service/$d/boot.php"; done
+# The WinGet installer cache (FOGProject/fogproject#2236) lives OUTSIDE the
+# docroot, as $fogprogramdir/softwarecache does. trap.php stands for a file the
+# php handler would run if it applied here.
+cachedir="$tmp/softwarecache"
+mkdir -p "$cachedir"
+echo "cached-installer-bytes" > "$cachedir/installer.exe"
+echo '<?php echo "executed"; ?>' > "$cachedir/trap.php"
+chmod 755 "$cachedir"; chmod 644 "$cachedir"/*
 echo menu    > "$docroot/fog/management/index.php"
 echo checkin > "$docroot/fog/service/checkin.php"
 
@@ -166,6 +174,21 @@ assert_arm() {  # assert_arm <server-label> <base-url>
     else
         bad "$label: the management UI answered $c -- forced HTTPS is no longer applied"
     fi
+    # The installer cache is served over plain HTTP, as static bytes. winget
+    # fetches an InstallerUrl with no credentials, so a redirect ends the
+    # download; and a .php file there must come back as bytes, never run.
+    c=$(probe "$base" "/fog/softwarecache/installer.exe")
+    if [[ $c == 2* && $(curl -s --max-redirs 0 "$base/fog/softwarecache/installer.exe") == "cached-installer-bytes" ]]; then
+        ok "$label: softwarecache/ is served over HTTP with the file's own bytes (got $c)"
+    else
+        bad "$label: softwarecache/installer.exe answered $c -- winget cannot download from the cache"
+    fi
+    c=$(probe "$base" "/fog/softwarecache/trap.php")
+    if [[ $c == 2* && $(curl -s --max-redirs 0 "$base/fog/softwarecache/trap.php") == *'<?php echo'* ]]; then
+        ok "$label: a .php file in softwarecache/ is served as static bytes, not run (got $c)"
+    else
+        bad "$label: softwarecache/trap.php answered $c -- the php handler still applies inside the cache"
+    fi
     # The exemption is three directories, not all of service/. fog-client's
     # check-in rides HTTPS like everything else.
     c=$(probe "$base" "/fog/service/checkin.php")
@@ -199,6 +222,16 @@ else
     done
     echo "    location = ${WEB_root}management/other/ca.cert.der {" >> "$etcconf"
     echo "        root ${WEB_docroot};" >> "$etcconf"
+    echo "    }" >> "$etcconf"
+    # Stands in for the php include, scoped to the cache so it cannot disturb
+    # the other probes. A 500 here means a request reached the php handler;
+    # `^~` on the cache location is what keeps it away.
+    echo "    location ~ ^${webrootre}softwarecache/.*\\.php\$ {" >> "$etcconf"
+    echo "        return 500;" >> "$etcconf"
+    echo "    }" >> "$etcconf"
+    echo "    location ^~ ${WEB_root}softwarecache/ {" >> "$etcconf"
+    echo "        alias ${cachedir}/;" >> "$etcconf"
+    echo "        autoindex off;" >> "$etcconf"
     echo "    }" >> "$etcconf"
     echo "    location / {" >> "$etcconf"
     echo "        return 308 https://\$host\$request_uri;" >> "$etcconf"
@@ -250,7 +283,28 @@ if [[ -z $httpd_bin || -z $modroot ]]; then
     echo "  SKIP  no Apache with mod_rewrite installed"
 else
     etcconf="$tmp/httpd-inc.conf"; : > "$etcconf"
+    # The installer's own vhost-level php wiring, which reaches a file under an
+    # Alias too; the <FilesMatch> inside the cache <Directory> has to beat it.
+    # Needs mod_proxy_fcgi to be observable: nothing listens on port 1, so a
+    # .php file that still hits this handler answers 503, not 200.
+    [[ -f $modroot/mod_proxy_fcgi.so ]] && {
+        echo "    <FilesMatch \"^trap\\.php\$\">" >> "$etcconf"
+        echo "        SetHandler \"proxy:fcgi://127.0.0.1:1/\"" >> "$etcconf"
+        echo "    </FilesMatch>" >> "$etcconf"
+    }
+    echo "    Alias ${WEB_root}softwarecache/ ${cachedir}/" >> "$etcconf"
+    echo "    <Directory ${cachedir}>" >> "$etcconf"
+    echo "        Require all granted" >> "$etcconf"
+    echo "        Options None" >> "$etcconf"
+    echo "        AllowOverride None" >> "$etcconf"
+    echo "        RemoveHandler .php .phtml .php3 .php4 .php5 .phps" >> "$etcconf"
+    echo "        RemoveType .php .phtml .php3 .php4 .php5 .phps" >> "$etcconf"
+    echo "        <FilesMatch \".+\">" >> "$etcconf"
+    echo "            SetHandler None" >> "$etcconf"
+    echo "        </FilesMatch>" >> "$etcconf"
+    echo "    </Directory>" >> "$etcconf"
     echo "    RewriteEngine On" >> "$etcconf"
+    echo "    RewriteRule ^${webrootre}softwarecache/ - [L]" >> "$etcconf"
     for nbdir in $NBDIRS; do
         echo "    RewriteCond %{REQUEST_URI} !^${webrootre}service/${nbdir}/" >> "$etcconf"
     done
@@ -269,6 +323,11 @@ else
         modline unixd_module mod_unixd.so
         modline log_config_module mod_log_config.so
         modline rewrite_module mod_rewrite.so
+        modline alias_module mod_alias.so
+        modline mime_module mod_mime.so
+        echo "TypesConfig /dev/null"
+        modline proxy_module mod_proxy.so
+        modline proxy_fcgi_module mod_proxy_fcgi.so
         echo "ServerName 127.0.0.1"
         echo "DocumentRoot $docroot"
         echo "<Directory $docroot>"

@@ -544,10 +544,11 @@ $t->check(
 // ---------------------------------------------------------------------------
 $schema = $src('commons/schema.php');
 $step483 = '';
-if (preg_match('/\/\/ 483\n(\$this->schema\[\] = \[.*)$/s', $schema, $m)) {
+// Read step 483 to the next marker or the end: a later step may follow it.
+if (preg_match('/\/\/ 483\n(\$this->schema\[\] = \[.*?)(?:\n\/\/ 484\n|\z)/s', $schema, $m)) {
     $step483 = $m[1];
 }
-$t->check('step 483 was found, as the last step', '' !== $step483);
+$t->check('step 483 was found', '' !== $step483);
 $flat = preg_replace('/"\s*\.\s*"/', '', $step483);
 $t->check(
     'step 483 adds bpSecret to bootPins as text DEFAULT NULL',

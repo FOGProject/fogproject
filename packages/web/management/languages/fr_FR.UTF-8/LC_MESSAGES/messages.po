@@ -1774,8 +1774,16 @@ msgstr "Échec de l'actualisation du cache"
 msgid "Cache Refreshed"
 msgstr "Cache actualisé"
 
+#, fuzzy
+msgid "Cache on this server"
+msgstr "Il n'y a pas de %s sur ce serveur"
+
 msgid "Cache state."
 msgstr "État du cache."
+
+#, fuzzy
+msgid "Cached"
+msgstr "Clés mises en cache"
 
 msgid "Cached keys"
 msgstr "Clés mises en cache"
@@ -5570,6 +5578,10 @@ msgstr ""
 msgid "Legacy BIOS (no Secure Boot)"
 msgstr "BIOS classique (sans Secure Boot)"
 
+#, php-format
+msgid "Less than %s is free on the disk that holds %s, so caching stops here"
+msgstr ""
+
 msgid "Let's Encrypt with FOG"
 msgstr "Let's Encrypt avec FOG"
 
@@ -6768,6 +6780,12 @@ msgstr "Introuvable"
 msgid "Not Registered Hosts"
 msgstr "Hôtes non enregistrés"
 
+msgid "Not a WinGet MSZIP file"
+msgstr ""
+
+msgid "Not a WinGet package identifier"
+msgstr ""
+
 msgid "Not a certificate request, or one for a key other than the one this certificate proved."
 msgstr "Il ne s’agit pas d’une demande de certificat valide, ou elle concerne une autre clé que celle authentifiée par ce certificat."
 
@@ -6779,6 +6797,9 @@ msgstr "Il ne s'agit pas d'un dump SQL reconnaissable."
 
 msgid "Not allowed here"
 msgstr "Non autorisé ici"
+
+msgid "Not cached: the cache reads only the public winget source."
+msgstr ""
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr "Non confirmé. MokManager a été ouvert pour ce certificat, mais aucun résultat n'a été affiché. Exécutez la tâche « Enroll Secure Boot » pour le vérifier, ou définissez « Enrolled Via » sur « mok » après confirmation."
@@ -6829,6 +6850,10 @@ msgstr "Pas encore vu"
 
 msgid "Note that the names you asked for do not include the name this server answers to, so netboot and FOG's own calls to itself will not accept the certificate that comes back."
 msgstr "Notez que les noms que vous avez demandés n'incluent pas le nom auquel ce serveur répond, donc les appels de netboot et de FOG à lui-même n'accepteront pas le certificat renvoyé."
+
+#, fuzzy
+msgid "Nothing came back from"
+msgstr "Aucun élément à purger selon la durée de conservation"
 
 msgid "Nothing is in that directory yet."
 msgstr "Ce répertoire est encore vide."
@@ -7005,6 +7030,9 @@ msgstr "Seul un administrateur peut accorder un accès complet."
 msgid "Only for a peer running its own FOG database. On that peer run bin/fog-node-key.php --set with this same value, or it cannot verify requests this server signs."
 msgstr "Uniquement pour un nœud exécutant sa propre base de données FOG. Sur ce nœud, exécutez `bin/fog-node-key.php --set` avec cette même valeur, sinon il ne pourra pas vérifier les requêtes signées par ce serveur."
 
+msgid "Only http and https URLs are downloaded"
+msgstr ""
+
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr "Uniquement nécessaire pour le démarrage réseau HTTPS derrière une autorité de certification privée, et cela engendre un temps de compilation de 10 à 25 minutes à chaque installation. De plus, cela complexifie le démarrage sécurisé : un binaire contenant une autorité de certification privée n'est pas signé par le système d'origine ; la chaîne doit donc passer par une version FOG signée par une clé d'autorisation de mise à jour (MOK), et cette dernière doit être préalablement enregistrée."
 
@@ -7119,6 +7147,14 @@ msgstr "Plus d'un an"
 
 msgid "Over the certificate being renewed: the same gate as poll binds the caller to its host, and the body carries a request for the same key. The answer is the enroll \"issued\" shape. A request for any other key is refused; a key change goes through enroll and an admin."
 msgstr "Lors du renouvellement du certificat : la même passerelle que celle utilisée pour l’interrogation établit la connexion entre l’appelant et son hôte, et le corps de la requête contient une demande pour la même clé. La réponse est de type « issued » (enregistrement). Toute autre demande de clé est refusée ; un changement de clé passe par l’enregistrement et un administrateur."
+
+#, fuzzy
+msgid "PHP extension pdo_sqlite is not installed; re-run the FOG installer"
+msgstr "%s n'existe pas. Veuillez relancer le programme d'installation de FOG."
+
+#, fuzzy
+msgid "PHP extension zip is not installed; re-run the FOG installer"
+msgstr "%s n'existe pas. Veuillez relancer le programme d'installation de FOG."
 
 msgid "PHP has no mail command. Set sendmail_path in php.ini."
 msgstr ""
@@ -9181,6 +9217,14 @@ msgstr "Mise à jour du logiciel réussie"
 msgid "Software added!"
 msgstr "Logiciel ajouté !"
 
+#, fuzzy
+msgid "Software cache"
+msgstr "Nom du logiciel"
+
+#, fuzzy
+msgid "Software cache sync failed"
+msgstr "La mise à jour du logiciel a échoué !"
+
 msgid "Software granted here applies to every host in this group, including hosts added later. The order this group's software is applied in: a host applies its own software first, then the software granted here, in this order. An action set here applies to this group's hosts unless the host sets its own or an earlier group sets one."
 msgstr ""
 
@@ -9915,6 +9959,10 @@ msgstr "Le compte FOG associé à cette identité n'existe plus."
 msgid "The FOG schema update must be run before this plugin can be updated: users.uAuthSource does not exist yet."
 msgstr "La mise à jour du schéma FOG doit être exécutée avant que ce plugin puisse être mis à jour : users.uAuthSource n'existe pas encore."
 
+#, php-format
+msgid "The FOG server could not check for a newer version, so this is the last version it cached: %s"
+msgstr ""
+
 msgid "The ID token carries no subject"
 msgstr "Le jeton d'identification ne comporte aucun sujet"
 
@@ -9926,6 +9974,9 @@ msgstr "Le jeton d'identification désigne un émetteur différent"
 
 msgid "The ID token was issued to someone else"
 msgstr "Le jeton d'identification a été délivré à une autre personne."
+
+msgid "The MSZIP data does not inflate to its stated size"
+msgstr ""
 
 msgid "The OS the snapin runs on. Empty means any OS."
 msgstr ""
@@ -10024,6 +10075,10 @@ msgstr "Les répartitions portent sur toutes les machines inventoriées. La pér
 msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. One route for every kind of payload. Same gate as poll."
 msgstr "Les octets associés à un élément d'une capacité. Pour snapin, il s'agit du fichier d'une tâche du travail de l'hôte ; son téléchargement indique que la tâche est en cours. Une route pour chaque type de charge utile. Même passerelle que pour poll."
 
+#, fuzzy
+msgid "The cached manifest is missing on the FOG server"
+msgstr "qu’occupe cette image sur le serveur."
+
 msgid "The calling user's preferences."
 msgstr "Préférences de l'utilisateur appelant."
 
@@ -10065,6 +10120,10 @@ msgstr "L'imprimante par défaut des hôtes de ce groupe. Un hôte possédant d�
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "État souhaité : révision, capacités et un bloc par capacité répertoriée. Absent lorsque l’agent est à jour."
+
+#, fuzzy
+msgid "The download does not match its SHA-256 in the manifest"
+msgstr "La taille ou le hachage ne correspond pas au manifeste"
 
 #, fuzzy
 msgid "The effective software could not be loaded."
@@ -10223,6 +10282,17 @@ msgstr ""
 #, php-format
 msgid "The manifest calls this plugin '%s' but the directory is '%s'. They must match."
 msgstr "Le fichier manifeste désigne ce plugin par « %s », mais le répertoire est « %s ». Ils doivent correspondre."
+
+#, fuzzy
+msgid "The manifest does not match the versionData hash"
+msgstr "La taille ou le hachage ne correspond pas au manifeste"
+
+msgid "The manifest has no valid SHA-256 for"
+msgstr ""
+
+#, fuzzy
+msgid "The manifest lists no installer"
+msgstr "Le manifeste de la version est illisible"
 
 msgid "The manual enrollment steps below are unaffected."
 msgstr "Les étapes d'inscription manuelle ci-dessous restent inchangées."
@@ -10487,11 +10557,20 @@ msgstr "Le fichier n'a été téléversé que partiellement."
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr "La version et la publication n'ont pas pu être enregistrées dans le fichier ; elles seront donc signalées comme inconnues. Consultez le journal des erreurs PHP."
 
+msgid "The version data has an incomplete entry"
+msgstr ""
+
+msgid "The version data lists no version"
+msgstr ""
+
 msgid "The web application can read the following private keys. It should not be able to read any of them, and anything able to run code in this web application can copy them."
 msgstr "L'application web peut lire les clés privées suivantes. Elle ne devrait pas pouvoir les lire, et tout programme capable d'exécuter du code dans cette application web peut les copier."
 
 msgid "The web certificate chains to a public CA"
 msgstr "La chaîne de certificats web mène à une autorité de certification publique."
+
+msgid "The winget source has no version"
+msgstr ""
 
 msgid "Theme"
 msgstr "Thème"
@@ -11534,6 +11613,9 @@ msgstr "En attente d'approbation. Un client FOG s'est authentifié pour cet hôt
 msgid "Waiting for mysql to be available"
 msgstr "En attente de la disponibilité de MySQL"
 
+msgid "Waiting for the FOG server to cache this package"
+msgstr ""
+
 msgid "Wake On Lan"
 msgstr "Wake-on-LAN (réveil réseau)"
 
@@ -11659,6 +11741,9 @@ msgid "Will link on save"
 msgstr ""
 
 msgid "Will stop managing"
+msgstr ""
+
+msgid "WinGet only. The FOG server downloads the installer once and hosts download it from this server. Only for public winget-pkgs packages: anyone on the network can download a cached file."
 msgstr ""
 
 msgid "Window size must be greater than 1"
@@ -12087,6 +12172,10 @@ msgstr "n'existe pas et ne peut être créé"
 msgid "domain"
 msgstr "domaine"
 
+#, fuzzy
+msgid "downloaded"
+msgstr "Téléchargé"
+
 #, php-format
 msgid "dropped %d canceled host(s), %d remain"
 msgstr "%d hôtes annulés, %d restants"
@@ -12205,6 +12294,9 @@ msgstr "a terminé les tâches de snapins"
 
 msgid "has no code on disk"
 msgstr "ne contient aucun code sur le disque"
+
+msgid "has package dependencies; caching is not supported for it yet"
+msgstr ""
 
 msgid "has started"
 msgstr "a commencé"
@@ -12442,6 +12534,9 @@ msgstr "dans quelques instants"
 msgid "month"
 msgstr "mois"
 
+msgid "multi-block MSZIP not supported"
+msgstr ""
+
 msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSnapinReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
 msgstr "Le format multipart/form-data est utilisé, et non JSON. Le fichier est placé sur le nœud de stockage principal du groupe spécifié, puis FOGSnapinReplicator le propage aux autres nœuds du groupe selon son cycle normal. Tout fichier existant portant le même nom de base est écrasé, conformément à l'interface utilisateur. Les noms correspondant à /ssl/i sont refusés : ce chemin est réservé."
 
@@ -12522,6 +12617,9 @@ msgstr "pas encore construit"
 
 msgid "not found on this node"
 msgstr "introuvable sur ce nœud"
+
+msgid "not in the winget source"
+msgstr ""
 
 msgid "not joined"
 msgstr "n'a pas rejoint le domaine"
@@ -12652,6 +12750,10 @@ msgstr "Échec du chargement: %s"
 msgid "rejoin result unknown"
 msgstr ""
 
+#, fuzzy
+msgid "removed"
+msgstr "Supprimé"
+
 msgid "row(s)"
 msgstr "ligne(s)"
 
@@ -12717,6 +12819,13 @@ msgstr "Si le processus semble bloqué, veuillez patienter."
 
 msgid "so if you are unable to boot a client you may wish to"
 msgstr "Si vous ne parvenez pas à démarrer un client, vous pouvez souhaiter"
+
+msgid "source2.msix has no Public/index.db"
+msgstr ""
+
+#, fuzzy
+msgid "source2.msix is not a readable ZIP file"
+msgstr "%s n'est pas une archive .tar.gz lisible."
 
 #, php-format
 msgid "stale sender reference cleared"
@@ -12908,6 +13017,10 @@ msgstr "La valeur doit être une adresse IP valide."
 
 msgid "value must be numeric"
 msgstr "La valeur doit être numérique."
+
+#, fuzzy
+msgid "versionData does not match the index hash"
+msgstr "La taille ou le hachage ne correspond pas au manifeste"
 
 msgid "was retired in FOG 1.6. A group now grants its snapins, printers, modules and power schedules to every member, hosts added later included, which is what this plugin copied rows to imitate. Its database trigger was removed by the upgrade and must not come back."
 msgstr "Cette fonctionnalité a été supprimée dans FOG 1.6. Désormais, un groupe attribue ses snapins, imprimantes, modules et planifications d'alimentation à tous ses membres, y compris les hôtes ajoutés ultérieurement. C'est ce que ce plugin cherchait à reproduire. Son déclencheur de base de données a été supprimé lors de la mise à jour et ne doit pas être réactivé."

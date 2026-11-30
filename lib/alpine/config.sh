@@ -51,9 +51,13 @@ if [[ -z ${FOG_packages} ]]; then
     FOG_packages="bash bc cdrkit curl gcc g++ git gzip lftp m4 make mariadb-server mariadb-client net-tools nfs-utils openrc openssh openssl perl perl-crypt-passwdmd5 shadow syslinux tar tftp-hpa vsftpd wget xmessage xz"
     # Only the extensions FOG actually uses. The old list also carried a pile
     # that either never applied here (odbc, pdo_odbc, pdo_pgsql, sqlite3,
-    # pdo_sqlite, pdo_dblib, apcu, soap, gmp, bz2, zip) or cannot exist under
-    # PHP 8 at all: mcrypt was removed in 7.2, xmlrpc moved to PECL in 8.0, and
-    # json is now built into the core.
+    # pdo_dblib, apcu, soap, gmp, bz2) or cannot exist under PHP 8 at all:
+    # mcrypt was removed in 7.2, xmlrpc moved to PECL in 8.0, and json is now
+    # built into the core.
+    #
+    # pdo_sqlite and zip were on that list and are needed now: the WinGet
+    # installer cache reads Microsoft's package index, which is a SQLite file
+    # inside a ZIP package (FOGProject/fogproject#2236).
     #
     # shadow is in the base list above because busybox provides neither
     # groupadd nor usermod, and configureUsers calls both unconditionally.
@@ -64,7 +68,7 @@ if [[ -z ${FOG_packages} ]]; then
     # which is why nothing else here names it; Alpine splits it out. See #863.
     for _apkmod in fpm session openssl mbstring ctype iconv curl gd gettext \
         bcmath sockets pcntl posix dom simplexml xmlreader ldap mysqli pdo \
-        pdo_mysql opcache phar fileinfo ftp; do
+        pdo_mysql pdo_sqlite zip opcache phar fileinfo ftp; do
         FOG_packages="${FOG_packages} php${php_apk}-${_apkmod}"
     done
     unset _apkmod

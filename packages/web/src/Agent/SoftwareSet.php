@@ -252,7 +252,7 @@ class SoftwareSet extends FOGBase
         foreach ($gets as $row) {
             $Software = $loaded[$row['id']];
             $link = $byID[$row['id']];
-            $entries[] = [
+            $entry = [
                 'id' => (int)$Software->get('id'),
                 'backend' => (string)$Software->get('backend'),
                 'package' => (string)$Software->get('package'),
@@ -265,6 +265,13 @@ class SoftwareSet extends FOGBase
                 'timeout' => (int)$Software->get('timeout'),
                 'stop_snapins' => (bool)$Software->get('stopSnapins')
             ];
+            // A WinGet entry that asks the server to cache its installer
+            // carries the rewritten manifest, or why it is not ready.
+            $cache = SoftwareCache::entryCache($entry, $Software->get('cache'));
+            if (null !== $cache) {
+                $entry['cache'] = $cache;
+            }
+            $entries[] = $entry;
         }
         $desired = [
             'drift_interval' => (int)self::getSetting('FOG_SOFTWARE_DRIFT_INTERVAL'),

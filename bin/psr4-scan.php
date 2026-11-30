@@ -277,6 +277,10 @@ const TABLE = [
     // key a client certificate binds to, and which seat owns the directory.
     // Extends FOGBase directly, like Enrollment, so ancestry cannot place it.
     'Seat' => 'Agent',
+    // The server's cache of WinGet installers (fogproject#2236): which
+    // installers to keep, and the manifest each agent gets. Agent for the
+    // same reason as Releases; FOGAgentReleaseSync only calls its sync().
+    'SoftwareCache' => 'Agent',
     'TaskingElement' => 'TaskHandling',
     'TaskQueue' => 'TaskHandling',
     'TaskError' => 'TaskHandling',
