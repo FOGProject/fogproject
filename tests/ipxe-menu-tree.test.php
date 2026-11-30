@@ -76,6 +76,8 @@ class TreeWorld
     public $deleteFails = false;
     /** @var int[] the pxeMenu ids deleted */
     public $deleted = [];
+    /** @var bool whether the read of the password store fails */
+    public $storeFails = false;
 
     /**
      * Sets one property. A method, so a static analyzer does not narrow the
@@ -185,6 +187,12 @@ $db->responder = function ($sql, $p) use ($world, $db) {
     }
     // The password store (#2254): which items have one, and Clone's copy.
     if (0 === strpos($sql, 'SELECT `pmpMenuID` FROM `pxeMenuPasswords`')) {
+        if ($world->storeFails) {
+            $db->error = 'store unreadable';
+            $db->errorCode = 2006;
+            return [];
+        }
+        $db->error = false;
         $rows = [];
         foreach ($world->passwords as $id) {
             $rows[] = ['pmpMenuID' => $id];
@@ -666,8 +674,29 @@ $t->check('clone: when the removal fails too, the message names the open copy',
     false !== strpos($msg, 'Delete tool_copy now'));
 $world->setField('copyFails', false);
 $world->setField('deleteFails', false);
+$db->error = false;
+// The store cannot be read: Clone fails closed. It treats the item as
+// protected and tries the copy; that fails too, so the clone is refused.
+$world->setField('passwords', []);
+$world->setField('storeFails', true);
+$world->setField('copyFails', true);
+$world->setField('copies', []);
+$world->setField('deleted', []);
+$msg = '';
+try {
+    (new PXEMenuOptions(7))->cloneItem(3);
+} catch (\Exception $e) {
+    $msg = $e->getMessage();
+}
+$t->check('clone: an unreadable password store refuses, never an open copy',
+    1 === count($world->copies)
+    && 1 === count($world->deleted)
+    && false !== strpos($msg, 'so the clone was removed'));
+$world->setField('storeFails', false);
+$world->setField('copyFails', false);
 $world->setField('passwords', []);
 $db->error = false;
+$db->errorCode = false;
 
 // POST sub=clonemenu with no id: an item that does not exist is refused as a
 // bad request (InvalidArgumentException is the page's 400), nothing written.
