@@ -313,6 +313,10 @@ msgstr "%s jest ustawiane przez serwer; zignorowano zaimportowaną wartość"
 msgid "%s line %d is not an OpenSSH public key"
 msgstr "%s, wiersz %d: nieprawidłowy klucz publiczny OpenSSH"
 
+#, fuzzy, php-format
+msgid "%s must be text or a number, not a list or an object"
+msgstr "Nasłuch musi być tablicą lub obiektem"
+
 #, php-format
 msgid "%s needs more than one host"
 msgstr "%s wymaga więcej niż jednego komputera"
@@ -1393,6 +1397,10 @@ msgstr "Zastosowano. Nie zwrócono treści odpowiedzi."
 msgid "Applies one set of field values to every object named in ids. Fields left out of the body keep their current value on each object, so this edits rather than replaces. It never creates anything, and it matches on nothing but the ids given: a body with no ids matches nothing and succeeds without changing anything."
 msgstr "Stosuje jeden zestaw wartości pól do wszystkich obiektów wskazanych w ids. Pominięte pola zachowują dotychczasowe wartości, jest to więc edycja, a nie zastąpienie. Operacja niczego nie tworzy i dopasowuje tylko podane identyfikatory; przy braku ids zakończy się powodzeniem bez zmian."
 
+#, fuzzy
+msgid "Applies to CSV files only; a JSON file names its own columns. Tick if the file's first row names the columns. Header rows are auto-detected even when unticked; leave the file header-less to import by column order."
+msgstr "Zaznacz, jeśli pierwszy wiersz pliku zawiera nazwy kolumn. Nagłówki są wykrywane automatycznie także bez zaznaczenia; plik bez nagłówka zostanie zaimportowany według kolejności kolumn."
+
 msgid "Applies to LDAP servers that have group matching disabled. On those servers FOG cannot tell an administrator from any other account, so every user who can authenticate against the directory receives this role."
 msgstr "Dotyczy serwerów LDAP z wyłączonym dopasowywaniem grup. FOG nie potrafi wtedy odróżnić administratora od innych kont, dlatego każdy użytkownik, który uwierzytelni się w katalogu, otrzyma tę rolę."
 
@@ -2141,7 +2149,8 @@ msgstr "Kliknij"
 msgid "Click "
 msgstr "Kliknij "
 
-msgid "Click \"CSV (All)\" to export every matching item."
+#, fuzzy
+msgid "Click \"CSV (All)\" or \"JSON (All)\" to export every matching item."
 msgstr "Kliknij „CSV (All)”, aby wyeksportować wszystkie pasujące elementy."
 
 msgid "Click Here"
@@ -3190,6 +3199,10 @@ msgstr "Każdy klient wymaga jednokrotnego zarejestrowania tego certyfikatu prze
 
 msgid "Each of these is a public certificate. Downloading one is how you add this server to another machine's trust store, hand an auditor the chain, or check what a client is actually being offered; the SHA-256 is what to compare against a client's trust store when working out why one stopped authenticating. Private keys are deliberately absent -- nothing on this page can read one, and nothing on it can hand one out."
 msgstr "Każdy z poniższych certyfikatów jest publiczny. Możesz go pobrać, aby dodać ten serwer do zaufanych na innym komputerze, przekazać audytorowi łańcuch lub sprawdzić, jaki certyfikat otrzymuje klient. Porównaj odcisk SHA-256 z magazynem zaufania klienta przy diagnozie problemów z uwierzytelnianiem. Klucze prywatne nie są udostępniane — ta strona nie może ich odczytać ani przekazać."
+
+#, fuzzy
+msgid "Each row must be an object"
+msgstr "Treść żądania musi być obiektem JSON"
 
 msgid "Each selected agent is issued a certificate and collects it on its next check-in."
 msgstr "Każdy wybrany agent otrzyma certyfikat i pobierze go przy następnym połączeniu."
@@ -4989,7 +5002,8 @@ msgstr "Importuj"
 msgid "Import Broadcasts"
 msgstr "Importuj rozgłoszenia"
 
-msgid "Import CSV"
+#, fuzzy
+msgid "Import CSV or JSON"
 msgstr "Importuj CSV"
 
 msgid "Import Capones"
@@ -5067,7 +5081,8 @@ msgstr "Używany jako"
 msgid "Include"
 msgstr "Uwzględnij"
 
-msgid "Include password hashes in \"CSV (All)\""
+#, fuzzy
+msgid "Include password hashes in \"CSV (All)\" and \"JSON (All)\""
 msgstr "Uwzględnij skróty haseł w „CSV (All)”"
 
 #, php-format
@@ -6821,6 +6836,9 @@ msgstr "Nie znaleziono wyników"
 
 msgid "No role assigned"
 msgstr "Nie przypisano roli"
+
+msgid "No row in the JSON file is an object with fields."
+msgstr ""
 
 #, php-format
 msgid "No run time within five years for cron expression: \"%s\""
@@ -10190,8 +10208,13 @@ msgstr "Przesyłany plik nie dotarł w całości"
 msgid "That upload is no longer available."
 msgstr "Przesłany plik jest już niedostępny."
 
-msgid "The \"CSV (All)\" button exports every item that matches the current search to a CSV file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
+#, fuzzy
+msgid "The \"CSV (All)\" and \"JSON (All)\" buttons export every item that matches the current search to a CSV or a JSON file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
 msgstr "Przycisk „CSV (All)” eksportuje do CSV wszystkie elementy pasujące do aktualnego wyszukiwania (pełną listę, a nie tylko widoczne wiersze). Przyciski Kopiuj, Excel i Drukuj dotyczą wyłącznie wierszy aktualnie wczytanych do tabeli."
+
+#, fuzzy
+msgid "The \"type\" field of this file is not valid."
+msgstr "Bieżący użytkownik jest nieprawidłowy."
 
 #, php-format
 msgid "The %s package is not installed and could not be built from source."
@@ -10251,6 +10274,9 @@ msgstr "Token ID wskazuje innego wystawcę"
 
 msgid "The ID token was issued to someone else"
 msgstr "Token ID został wystawiony dla innej osoby"
+
+msgid "The JSON file has no rows to import."
+msgstr ""
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
@@ -10409,6 +10435,10 @@ msgstr "Rejestracja nie jest już oczekująca."
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr "Pola przyjmowane przez zadanie w kolejce. Wake-on-LAN jest tym samym żądaniem z ustawionym wol, a nie osobną trasą."
+
+#, fuzzy, php-format
+msgid "The file is not valid JSON: %s"
+msgstr "Wartość miesiąca jest nieprawidłowa"
 
 msgid "The file itself."
 msgstr "Sam plik."
@@ -10965,6 +10995,13 @@ msgstr "Ten endpoint obsługuje tylko POST."
 msgid "This endpoint only accepts POST."
 msgstr "Ten endpoint obsługuje tylko POST."
 
+msgid "This export was made by a newer FOG. Update FOG to import it."
+msgstr ""
+
+#, php-format
+msgid "This file is a %s export. Import it on the %s page."
+msgstr ""
+
 msgid "This group has no hosts you can edit"
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 
@@ -11204,9 +11241,6 @@ msgstr "Te obrazy powinny zostać aktywowane z powiązanym"
 
 msgid "Throughput sample."
 msgstr "Próbka przepustowości."
-
-msgid "Tick if the file's first row names the columns. Header rows are auto-detected even when unticked; leave the file header-less to import by column order."
-msgstr "Zaznacz, jeśli pierwszy wiersz pliku zawiera nazwy kolumn. Nagłówki są wykrywane automatycznie także bez zaznaczenia; plik bez nagłówka zostanie zaimportowany według kolejności kolumn."
 
 msgid "Time"
 msgstr "Czas"

@@ -303,6 +303,10 @@ msgstr ""
 msgid "%s line %d is not an OpenSSH public key"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%s must be text or a number, not a list or an object"
+msgstr "リスナーは配列またはオブジェクトである必要があります"
+
 #, php-format
 msgid "%s needs more than one host"
 msgstr "%s には複数のホストが必要です"
@@ -1397,6 +1401,10 @@ msgstr "適用しました。レスポンス本文は返されません。"
 msgid "Applies one set of field values to every object named in ids. Fields left out of the body keep their current value on each object, so this edits rather than replaces. It never creates anything, and it matches on nothing but the ids given: a body with no ids matches nothing and succeeds without changing anything."
 msgstr "ids で指定したすべてのオブジェクトに、同じフィールド値を適用します。リクエスト本文で省略したフィールドは各オブジェクトの現在の値を保持するため、置き換えではなく編集を行います。オブジェクトの新規作成は行わず、指定された ID だけを対象とします。ids が空の場合は対象がなく、何も変更せずに成功として終了します。"
 
+#, fuzzy
+msgid "Applies to CSV files only; a JSON file names its own columns. Tick if the file's first row names the columns. Header rows are auto-detected even when unticked; leave the file header-less to import by column order."
+msgstr "ファイルの先頭行に列名がある場合はチェックしてください。チェックしなくてもヘッダー行は自動検出されます。列の順序に従ってインポートする場合は、ファイルにヘッダー行を含めないでください。"
+
 msgid "Applies to LDAP servers that have group matching disabled. On those servers FOG cannot tell an administrator from any other account, so every user who can authenticate against the directory receives this role."
 msgstr "グループ照合を無効にしている LDAP サーバーに適用されます。この場合、FOG は管理者と一般アカウントを区別できないため、ディレクトリで認証できるすべてのユーザーにこのロールが付与されます。"
 
@@ -2159,7 +2167,8 @@ msgstr "クリック"
 msgid "Click "
 msgstr "クリック "
 
-msgid "Click \"CSV (All)\" to export every matching item."
+#, fuzzy
+msgid "Click \"CSV (All)\" or \"JSON (All)\" to export every matching item."
 msgstr "一致するすべての項目をエクスポートするには、「CSV (All)」をクリックしてください。"
 
 msgid "Click Here"
@@ -3219,6 +3228,9 @@ msgstr "各クライアントでは、端末の前にいる担当者がこの証
 
 msgid "Each of these is a public certificate. Downloading one is how you add this server to another machine's trust store, hand an auditor the chain, or check what a client is actually being offered; the SHA-256 is what to compare against a client's trust store when working out why one stopped authenticating. Private keys are deliberately absent -- nothing on this page can read one, and nothing on it can hand one out."
 msgstr "ここに表示されるものはすべて公開証明書です。ダウンロードして別の端末の信頼ストアに追加したり、監査担当者に証明書チェーンを提供したり、クライアントに実際に提示される証明書を確認したりできます。認証が失敗する原因を調べる際は、SHA-256 の値をクライアントの信頼ストアと照合してください。秘密鍵は意図的に含まれておらず、このページから読み取ったり取得したりすることはできません。"
+
+msgid "Each row must be an object"
+msgstr ""
 
 msgid "Each selected agent is issued a certificate and collects it on its next check-in."
 msgstr "選択した各エージェントに証明書が発行され、次回のチェックイン時に取得されます。"
@@ -5036,7 +5048,8 @@ msgstr "インポート"
 msgid "Import Broadcasts"
 msgstr "ブロードキャストをインポート"
 
-msgid "Import CSV"
+#, fuzzy
+msgid "Import CSV or JSON"
 msgstr "CSV をインポート"
 
 msgid "Import Capones"
@@ -5115,7 +5128,7 @@ msgstr "使用用途"
 msgid "Include"
 msgstr "含める"
 
-msgid "Include password hashes in \"CSV (All)\""
+msgid "Include password hashes in \"CSV (All)\" and \"JSON (All)\""
 msgstr ""
 
 #, php-format
@@ -6888,6 +6901,9 @@ msgstr "結果が見つかりません"
 
 msgid "No role assigned"
 msgstr "ロールが割り当てられていません"
+
+msgid "No row in the JSON file is an object with fields."
+msgstr ""
 
 #, php-format
 msgid "No run time within five years for cron expression: \"%s\""
@@ -10320,8 +10336,13 @@ msgstr "アップロードしたデータが完全な状態で届きませんで
 msgid "That upload is no longer available."
 msgstr "アップロードしたデータは既に利用できません。"
 
-msgid "The \"CSV (All)\" button exports every item that matches the current search to a CSV file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
+#, fuzzy
+msgid "The \"CSV (All)\" and \"JSON (All)\" buttons export every item that matches the current search to a CSV or a JSON file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
 msgstr "「CSV（すべて）」ボタンは、現在の検索条件に一致する全項目を CSV ファイルにエクスポートします（画面に表示中の行だけではなく一覧全体が対象です）。「コピー」「Excel」「印刷」ボタンは、テーブルに現在読み込まれている行だけを対象とします。"
+
+#, fuzzy
+msgid "The \"type\" field of this file is not valid."
+msgstr "現在のユーザーが無効です。"
 
 #, php-format
 msgid "The %s package is not installed and could not be built from source."
@@ -10381,6 +10402,9 @@ msgstr "ID トークンに指定された発行者が一致しません"
 
 msgid "The ID token was issued to someone else"
 msgstr "ID トークンが別の対象者に対して発行されています"
+
+msgid "The JSON file has no rows to import."
+msgstr ""
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
@@ -10546,6 +10570,10 @@ msgstr "この登録要求は既に保留中ではありません。"
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr "キューに登録するタスクで指定可能なフィールドです。Wake-on-LAN は専用ルートではなく、このリクエスト本文で wol を設定して実行します。"
+
+#, fuzzy, php-format
+msgid "The file is not valid JSON: %s"
+msgstr "月の値が無効です"
 
 msgid "The file itself."
 msgstr "ファイル本体。"
@@ -11111,6 +11139,13 @@ msgstr "このエンドポイントは POST のみ受け付けます。"
 msgid "This endpoint only accepts POST."
 msgstr "このエンドポイントは POST のみ受け付けます。"
 
+msgid "This export was made by a newer FOG. Update FOG to import it."
+msgstr ""
+
+#, php-format
+msgid "This file is a %s export. Import it on the %s page."
+msgstr ""
+
 #, fuzzy
 msgid "This group has no hosts you can edit"
 msgstr "このモジュールには設定可能な項目がありません。"
@@ -11351,9 +11386,6 @@ msgstr "これらのイメージは、関連付けられた対象とともに有
 
 msgid "Throughput sample."
 msgstr "スループットの測定値。"
-
-msgid "Tick if the file's first row names the columns. Header rows are auto-detected even when unticked; leave the file header-less to import by column order."
-msgstr "ファイルの先頭行に列名がある場合はチェックしてください。チェックしなくてもヘッダー行は自動検出されます。列の順序に従ってインポートする場合は、ファイルにヘッダー行を含めないでください。"
 
 msgid "Time"
 msgstr "時刻"
