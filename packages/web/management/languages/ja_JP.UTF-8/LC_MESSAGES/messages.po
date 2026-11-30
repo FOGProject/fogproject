@@ -8604,6 +8604,10 @@ msgstr "cron の種類を選択してください"
 msgid "Select a valid image"
 msgstr "有効なイメージを選択してください"
 
+#, fuzzy
+msgid "Select an image to deploy"
+msgstr "有効なイメージを選択してください"
+
 msgid "Selectable on"
 msgstr "次の環境で選択可能:"
 
@@ -10116,9 +10120,6 @@ msgid "The host's complete installed-program list, sent on the same terms as inv
 msgstr "ホストにインストールされているプログラムの完全な一覧です。インベントリと同じ条件で送信されます。仕様上、この一覧は完全なものとして扱われるため、以前インストール済みで今回の一覧に含まれないプログラムは削除済みと判定されます。"
 
 msgid "The hostname mask needs at least one * for the host number."
-msgstr ""
-
-msgid "The hosts in this group do not all have the same image. Open the task to choose the image to deploy."
 msgstr ""
 
 msgid "The id as \"row_<id>\", for DataTables."
@@ -14672,10 +14673,6 @@ msgstr "{node}"
 
 #~ msgid "Select User"
 #~ msgstr "ユーザーを選択"
-
-#, fuzzy
-#~ msgid "Select an image to deploy"
-#~ msgstr "有効なイメージを選択してください"
 
 #~ msgid "Select management level for these hosts"
 #~ msgstr "これらのホストの管理レベルを選択してください"

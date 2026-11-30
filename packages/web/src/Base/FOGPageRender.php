@@ -948,6 +948,11 @@ trait FOGPageRender
                 . ' data-id="' . (int)$id . '"'
                 . ' data-type="' . (int)$TaskType->get('id') . '"'
                 . ' data-confirm="' . \Initiator::e($confirm) . '"'
+                // A group deploy or multicast carries the image the admin
+                // picks (#2213), so it opens the task form instead of
+                // confirming and posting. A host deploys its own image.
+                . (('group' === $node && $TaskType->isDeploy())
+                    ? ' data-open-form="1"' : '')
                 . (!$isLive ? '' : (
                     ' data-count-note="' . \Initiator::e($live['note']) . '"'
                     . ' data-count="' . (int)$live['count'] . '"'

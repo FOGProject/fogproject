@@ -8581,6 +8581,10 @@ msgstr "Sélectionnez un type de cron"
 msgid "Select a valid image"
 msgstr "Sélectionnez une image valide"
 
+#, fuzzy
+msgid "Select an image to deploy"
+msgstr "Sélectionnez une image valide"
+
 msgid "Selectable on"
 msgstr "Sélectionnable sur"
 
@@ -10084,9 +10088,6 @@ msgid "The host's complete installed-program list, sent on the same terms as inv
 msgstr "Liste complète des programmes installés sur l'hôte, transmise selon les mêmes conditions qu'un inventaire. Cette liste est contractuellement exhaustive : tout programme installé et absent est considéré comme supprimé."
 
 msgid "The hostname mask needs at least one * for the host number."
-msgstr ""
-
-msgid "The hosts in this group do not all have the same image. Open the task to choose the image to deploy."
 msgstr ""
 
 msgid "The id as \"row_<id>\", for DataTables."
@@ -13655,10 +13656,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Par défaut Taux de rafraîchissement"
-
-#, fuzzy
-#~ msgid "Select an image to deploy"
-#~ msgstr "Sélectionnez une image valide"
 
 #, fuzzy
 #~ msgid "Serial"

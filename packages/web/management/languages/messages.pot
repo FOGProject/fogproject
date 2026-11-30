@@ -8473,6 +8473,9 @@ msgstr ""
 msgid "Select a valid image"
 msgstr ""
 
+msgid "Select an image to deploy"
+msgstr ""
+
 msgid "Selectable on"
 msgstr ""
 
@@ -9965,9 +9968,6 @@ msgid "The host's complete installed-program list, sent on the same terms as inv
 msgstr ""
 
 msgid "The hostname mask needs at least one * for the host number."
-msgstr ""
-
-msgid "The hosts in this group do not all have the same image. Open the task to choose the image to deploy."
 msgstr ""
 
 msgid "The id as \"row_<id>\", for DataTables."
