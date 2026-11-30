@@ -6077,6 +6077,18 @@ abstract class FOGPage extends FOGBase
             return self::BOOT_ROLE_INIT;
         }
         if (self::_looksLikeKernel($head)) {
+            /**
+             * Memtest86+ 6.0 and later is built to boot like a kernel: MZ, a
+             * real PE header, HdrS and boot protocol 0x020c, so every header
+             * test above passes. Its version banner is what gives it away --
+             * "Memtest86+ v8.10", where a Linux kernel's banner starts with
+             * its release number. A banner that is present and is not a
+             * Linux release makes the file a payload. No banner at all
+             * stays a kernel, so a hand-built image is not refused for it.
+             */
+            if (!self::_bannerIsLinuxRelease(self::bootFileKernelVersion($path))) {
+                return self::BOOT_ROLE_PAYLOAD;
+            }
             return self::BOOT_ROLE_KERNEL;
         }
         /**
@@ -6092,6 +6104,46 @@ abstract class FOGPage extends FOGBase
         }
 
         return self::BOOT_ROLE_PAYLOAD;
+    }
+    /**
+     * True when a setup-header version banner can belong to a Linux kernel.
+     *
+     * Linux writes its release first ("6.18.65 (runner@...) #1 SMP ...").
+     * An empty banner is accepted: it means the header carries none, which
+     * says nothing against the file being a kernel.
+     *
+     * @param string $banner value from bootFileKernelVersion()
+     *
+     * @return bool
+     */
+    private static function _bannerIsLinuxRelease($banner)
+    {
+        return '' === $banner || 1 === preg_match('/^\d+\.\d+/', $banner);
+    }
+    /**
+     * True when a stored kernel row predates the Memtest86+ rule.
+     *
+     * Rows written before bootFileRole() learned that Memtest86+ is a
+     * payload hold role=kernel for mt86plus_*. The installer does not
+     * rewrite an already-signed mt86plus file, so its size and mtime never
+     * change, and the row would keep the wrong role forever.
+     *
+     * The banner is read from the file, not from the row: the row's
+     * kernelVersion falls back to the `version` xattr when the header has
+     * no banner, so it can be non-numeric on a genuine kernel. Testing the
+     * row would then re-inspect that kernel on every render.
+     *
+     * @param object $row  the stored bootFile record
+     * @param string $path full path to the file
+     *
+     * @return bool
+     */
+    private static function _storedKernelRoleIsStale($row, $path)
+    {
+        return self::BOOT_ROLE_KERNEL === (string)$row->get('role')
+            && !self::_bannerIsLinuxRelease(
+                self::bootFileKernelVersion($path)
+            );
     }
     /**
      * True when $head is plainly text rather than an image of any kind.
@@ -6418,6 +6470,7 @@ abstract class FOGPage extends FOGBase
             $row
             && (int)$row->get('size') === $size
             && (int)self::_stampToTime($row->get('mtime')) === $mtime
+            && !self::_storedKernelRoleIsStale($row, $path)
         );
         if ($fresh) {
             $tagValue = trim((string)$row->get('releaseTag'));
