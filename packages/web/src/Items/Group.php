@@ -62,6 +62,9 @@ class Group extends FOGController
         // resolver but with nothing able to write it, which left every group
         // on the default of 0 and made the fallback the only behavior.
         'order' => 'groupOrder',
+        // How many hosts the admin expects in the group (#2253). The
+        // Overview tab compares the member count against it. 0 is not set.
+        'expectedHosts' => 'groupExpectedHosts',
         'createdBy' => 'groupCreateBy',
         'createdTime' => 'groupDateTime',
         'building' => 'groupBuilding',

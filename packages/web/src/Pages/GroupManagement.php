@@ -22,10 +22,12 @@ use FOG\Items\Group;
 use FOG\Items\GroupPowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
+use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Managers\GroupManager;
 use FOG\Managers\ImageManager;
 use FOG\Managers\PowerManagementManager;
+use FOG\Net\Ping;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\FOGCron;
@@ -264,6 +266,11 @@ class GroupManagement extends FOGPage
         if ($order === null || $order === false || $order === '') {
             $order = (int)$this->obj->get('order');
         }
+        // Same handling as the order: 0 means "not set" and must show as 0.
+        $expected = filter_input(INPUT_POST, 'expectedHosts');
+        if ($expected === null || $expected === false || $expected === '') {
+            $expected = (int)$this->obj->get('expectedHosts');
+        }
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -315,6 +322,29 @@ class GroupManagement extends FOGPage
                 . 'number fall back to name order. It only matters where two '
                 . 'groups disagree, such as granting different default '
                 . 'printers.'
+            )
+            . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'expectedHosts',
+                _('Expected Hosts')
+            ) => self::makeInput(
+                'form-control groupexpectedhosts-input',
+                'expectedHosts',
+                '0',
+                'number',
+                'expectedHosts',
+                $expected,
+                false,
+                false,
+                -1,
+                -1,
+                'min="0" step="1"'
+            ) . '<p class="form-text">'
+            . _(
+                'How many hosts this group should hold, such as the seats in '
+                . 'a classroom. The Overview tab compares the member count '
+                . 'against it. 0 means not set.'
             )
             . '</p>',
         ];
@@ -398,6 +428,11 @@ class GroupManagement extends FOGPage
             0,
             (int)filter_input(INPUT_POST, 'order')
         );
+        // Clamped the same way as the order, and for the same reason.
+        $expected = max(
+            0,
+            (int)filter_input(INPUT_POST, 'expectedHosts')
+        );
         if ($group != $this->obj->get('name')) {
             if ($this->obj->getManager()->exists($group)) {
                 throw new \Exception(_('Please use another group name'));
@@ -411,7 +446,8 @@ class GroupManagement extends FOGPage
         $this->obj
             ->set('name', $group)
             ->set('description', $desc)
-            ->set('order', $order);
+            ->set('order', $order)
+            ->set('expectedHosts', $expected);
     }
     /**
      * Group hosts display.
@@ -991,6 +1027,238 @@ class GroupManagement extends FOGPage
                 ['hostID' => (array)$this->obj->get('hosts')]
             );
         }
+    }
+    /**
+     * Displays the group overview tab.
+     *
+     * The card ships with empty placeholders. fog.group.edit.js fills them
+     * from getOverview() and refreshes them every 10 seconds.
+     *
+     * @return void
+     */
+    public function groupOverview()
+    {
+        // Text for the script, so it is translated here and not in JS. The
+        // %d is replaced by the count. The wording has no plural form.
+        $i18n = [
+            'expected' => _('%d expected'),
+            'missing' => _('%d missing'),
+            'over' => _('%d over')
+        ];
+        echo '<div id="group-overview-card" class="card card-primary '
+            . 'card-outline" data-i18n="'
+            . \Initiator::e((string)json_encode($i18n))
+            . '">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">';
+        echo _('Group Overview');
+        echo '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        // Members against the expected count.
+        echo '<h5>' . _('Members') . '</h5>';
+        echo '<p><span id="group-overview-members"></span> ';
+        echo '<span id="group-overview-gap" class="badge"></span></p>';
+        // Online state. The JS shows the note instead when lookup is off.
+        echo '<h5>' . _('Online State') . '</h5>';
+        echo '<p id="group-overview-ping-off" class="d-none">';
+        echo _(
+            'Host lookup is off (FOG_HOST_LOOKUP), so online state is unknown.'
+        );
+        echo '</p>';
+        echo '<p id="group-overview-ping">';
+        echo _('Online') . ': <span id="group-overview-online"></span> ';
+        echo _('Offline') . ': <span id="group-overview-offline"></span> ';
+        echo _('Not checked') . ': <span id="group-overview-unknown"></span>';
+        echo '</p>';
+        // Active tasks.
+        echo '<h5>' . _('Active Tasks') . '</h5>';
+        echo '<p>';
+        echo _('Queued') . ': <span id="group-overview-queued"></span> ';
+        echo _('Running') . ': <span id="group-overview-running"></span>';
+        echo '</p>';
+        // Images, one row each.
+        echo '<h5>' . _('Images') . ' ';
+        echo '<span id="group-overview-mixed" class="badge text-bg-warning d-none">';
+        echo _('Mixed images');
+        echo '</span></h5>';
+        echo '<ul id="group-overview-images" class="list-group"></ul>';
+        echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
+        echo '</div>';
+        echo '</div>';
+    }
+    /**
+     * Summarizes the group's member hosts for the overview tab.
+     *
+     * Pure on purpose: it reads no database, so a test can call it. The
+     * caller gathers the rows and the task state ids.
+     *
+     * @param array $hosts          List of ['id', 'imageID', 'pingstatus'].
+     * @param array $activeTasks    Map of host id => task state id.
+     * @param array $queuedStates   The state ids that mean queued.
+     * @param int   $progressState  The state id that means running.
+     * @param array $imageNames     Map of image id => image name.
+     * @param int   $expected       The expected host count. 0 means not set.
+     * @param bool  $pingActive     Whether host lookup (ping) is on.
+     *
+     * @return array
+     */
+    public static function overviewSummary(
+        array $hosts,
+        array $activeTasks,
+        array $queuedStates,
+        int $progressState,
+        array $imageNames,
+        int $expected,
+        bool $pingActive
+    ) {
+        $members = count($hosts);
+        $queuedStates = array_map('intval', $queuedStates);
+        $online = $offline = $unknown = $queued = $running = 0;
+        $imageCounts = [];
+        foreach ($hosts as $host) {
+            $hostID = (int)$host['id'];
+            $imageID = (int)$host['imageID'];
+            $imageCounts[$imageID] = ($imageCounts[$imageID] ?? 0) + 1;
+            if ($pingActive) {
+                $code = $host['pingstatus'];
+                if ($code === null || $code === '') {
+                    // The ping service has not tested this host yet.
+                    ++$unknown;
+                } elseif (Ping::isAlive($code)) {
+                    ++$online;
+                } else {
+                    ++$offline;
+                }
+            }
+            if (!isset($activeTasks[$hostID])) {
+                continue;
+            }
+            $state = (int)$activeTasks[$hostID];
+            if ($state === $progressState) {
+                ++$running;
+            } elseif (in_array($state, $queuedStates, true)) {
+                ++$queued;
+            }
+        }
+        $images = [];
+        foreach ($imageCounts as $imageID => $count) {
+            if ($imageID < 1) {
+                $name = _('No image');
+            } elseif (isset($imageNames[$imageID])) {
+                $name = (string)$imageNames[$imageID];
+            } else {
+                $name = '#' . $imageID;
+            }
+            $images[] = ['id' => $imageID, 'name' => $name, 'count' => $count];
+        }
+        // Biggest first, then by name so the order does not jump on refresh.
+        usort(
+            $images,
+            function ($a, $b) {
+                return $b['count'] <=> $a['count']
+                    ?: strcmp($a['name'], $b['name']);
+            }
+        );
+        return [
+            'members' => $members,
+            'expected' => $expected,
+            'missing' => ($expected > $members) ? $expected - $members : 0,
+            'over' => ($expected > 0 && $members > $expected)
+                ? $members - $expected : 0,
+            'pingActive' => $pingActive,
+            'online' => $online,
+            'offline' => $offline,
+            'unknown' => $unknown,
+            'queued' => $queued,
+            'running' => $running,
+            'images' => $images,
+            // "No image" counts as a row, so one image plus a host with
+            // none is mixed.
+            'mixedImages' => count($images) > 1
+        ];
+    }
+    /**
+     * Sends the overview numbers as JSON.
+     *
+     * The get prefix maps to the view permission in Authorization. The
+     * queries are bounded: one for hosts, one for images, one for tasks.
+     *
+     * @return void
+     */
+    public function getOverview()
+    {
+        $ids = array_values(array_filter((array)$this->obj->get('hosts')));
+        $hosts = [];
+        $activeTasks = [];
+        $imageNames = [];
+        // Read once. They fire hooks, and the summary takes them as input.
+        $queuedStates = array_map('intval', TaskState::getQueuedStates());
+        $progressState = (int)TaskState::getProgressState();
+        // An empty id list would match every host, so skip the queries.
+        if (count($ids) > 0) {
+            $imageIDs = [];
+            // Pending hosts count: the info card and the Hosts tab count
+            // every member, so the Overview must match them.
+            // getIds(), not getList(): getList() formats pingstatus as a
+            // badge and pingstatuscode as (int), which turns "never pinged"
+            // (NULL) into 0, "up". The summary needs the raw hostPingCode.
+            foreach (
+                Route::getIds(
+                    'host',
+                    ['id' => $ids],
+                    ['id', 'imageID', 'pingstatus']
+                ) as $host
+            ) {
+                $hosts[] = [
+                    'id' => (int)$host['id'],
+                    'imageID' => (int)$host['imageID'],
+                    'pingstatus' => $host['pingstatus']
+                ];
+                $imageIDs[(int)$host['imageID']] = true;
+            }
+            unset($imageIDs[0]);
+            if (count($imageIDs) > 0) {
+                // getIds() with one field returns a plain list, so read id
+                // and name together and key the map by id.
+                foreach (
+                    Route::getIds(
+                        'image',
+                        ['id' => array_keys($imageIDs)],
+                        ['id', 'name']
+                    ) as $row
+                ) {
+                    $imageNames[(int)$row['id']] = (string)$row['name'];
+                }
+            }
+            // Same "active" test as Host::getActiveTaskCount(). Queued rows
+            // go first so an in-progress row wins when a host has both.
+            $states = array_merge($queuedStates, [$progressState]);
+            foreach (
+                Route::getList(
+                    'task',
+                    ['hostID' => $ids, 'stateID' => $states]
+                ) as $task
+            ) {
+                $hostID = (int)$task->hostID;
+                if (!isset($activeTasks[$hostID])
+                    || (int)$task->stateID === $progressState
+                ) {
+                    $activeTasks[$hostID] = (int)$task->stateID;
+                }
+            }
+        }
+        $data = self::overviewSummary(
+            $hosts,
+            $activeTasks,
+            $queuedStates,
+            $progressState,
+            $imageNames,
+            max(0, (int)$this->obj->get('expectedHosts')),
+            (bool)self::$fogpingactive
+        );
+        header('Content-type: application/json');
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
     }
     /**
      * Displays Group Host Inventories
@@ -1768,6 +2036,15 @@ class GroupManagement extends FOGPage
             'id' => 'group-general',
             'generator' => function () {
                 $this->groupGeneral();
+            }
+        ];
+
+        // Overview: member count, online state, tasks, and images (#2253).
+        $tabData[] = [
+            'name' => _('Overview'),
+            'id' => 'group-overview',
+            'generator' => function () {
+                $this->groupOverview();
             }
         ];
 
