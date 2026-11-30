@@ -4332,7 +4332,8 @@ class FOGConfigurationPage extends FOGPage
 
         $this->headerData = [
             _('Scope'),
-            _('Session'),
+            // The session or the image, by scope.
+            _('Target'),
             _('Requested By'),
             _('Created'),
             _('Expires'),

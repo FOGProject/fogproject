@@ -390,6 +390,11 @@ $t->check(
     'and every one is escaped: no column is a bare {data: ...}',
     '' !== $cols && !preg_match('/\{\s*data\s*:/', $cols)
 );
+// The second column holds a session or an image, so its header names neither.
+$t->check(
+    'the Boot PINs grid heads its second column Target, not Session',
+    1 === preg_match("/_\('Scope'\),\s*(?:\/\/[^\n]*\s*)?_\('Target'\),/", $confSrc)
+);
 foreach (['target', 'requestedBy'] as $col) {
     $t->check(
         "the free-text column $col goes through \$.escapedColumn",
