@@ -270,13 +270,38 @@ try {
 }
 $t->check('delete: the edit page delete, destroy(), takes the same rule',
     $destroyRefused);
+// Route::deletemass() cannot run outside a server, so this reads its source.
+// The guard must sit in the outermost-call block (where the admin lockout
+// guard is), before the cascade starts: the method body is read in full by
+// brace depth, and the guard block by the same rule.
+$blockAfter = function ($src, $marker) {
+    $at = strpos($src, $marker);
+    if (false === $at) {
+        return '';
+    }
+    $open = strpos($src, '{', $at);
+    $depth = 0;
+    $len = strlen($src);
+    for ($i = $open; $i < $len; $i++) {
+        if ('{' === $src[$i]) {
+            $depth++;
+        } elseif ('}' === $src[$i] && 0 === --$depth) {
+            return substr($src, $open, $i - $open + 1);
+        }
+    }
+    return '';
+};
 $routeSrc = (string)file_get_contents(
     $root . '/packages/web/src/Router/Route.php'
 );
-$massAt = strpos($routeSrc, 'public static function deletemass(');
-$massBody = false === $massAt ? '' : substr($routeSrc, $massAt, 3000);
-$t->check('delete: the REST and list deletes (deletemass) take it too',
-    false !== strpos($massBody, 'PXEMenuOptions::assertNoItemsLeftBehind('));
+$massBody = $blockAfter($routeSrc, 'public static function deletemass(');
+$outerBlock = $blockAfter($massBody, 'if (self::$_deleteDepth < 1)');
+$t->check('delete: deletemass runs the guard on the outermost call',
+    false !== strpos(
+        $outerBlock,
+        'PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs)'
+    )
+    && false !== strpos($outerBlock, "if ('pxemenuoptions' === \$classname)"));
 $t->check('a submenu whose only items are submenus still has items (S2)',
     $refused(2, ['submenu' => 0]));
 $t->check('a submenu with no items can stop being one (S3)',

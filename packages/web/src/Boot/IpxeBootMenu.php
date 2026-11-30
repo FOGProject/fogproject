@@ -3461,10 +3461,7 @@ class IpxeBootMenu extends BootMenuBase
         $visible = self::_visibleRegMenus();
         // A row inside a submenu counts only when every submenu above it is
         // shown too: a hidden submenu hides its items (#2254).
-        $byID = [];
-        foreach ($this->_visibleMenus() as $Menu) {
-            $byID[(int)$Menu->id] = $Menu;
-        }
+        $byID = self::_byID($this->_visibleMenus());
         foreach (Route::getList('pxemenuoptions', ['name' => $itemName]) as $row) {
             if (in_array((int)$row->regMenu, $visible, true)
                 && self::_parentsVisible($row, $byID)
@@ -3477,6 +3474,21 @@ class IpxeBootMenu extends BootMenuBase
             ['echo This host must be registered before it can be imaged.']
         );
         return true;
+    }
+    /**
+     * Menu rows keyed by id, for _parentsVisible().
+     *
+     * @param array $Menus the rows
+     *
+     * @return array
+     */
+    private static function _byID(array $Menus)
+    {
+        $byID = [];
+        foreach ($Menus as $Menu) {
+            $byID[(int)$Menu->id] = $Menu;
+        }
+        return $byID;
     }
     /**
      * Whether every submenu above an item is one this host is shown.
@@ -3564,10 +3576,7 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         $Menus = $this->_visibleMenus();
-        $byID = [];
-        foreach ($Menus as $Menu) {
-            $byID[(int)$Menu->id] = $Menu;
-        }
+        $byID = self::_byID($Menus);
         $id = (string)self::requestParam('menuitem');
         $Item = preg_match('/^[1-9][0-9]{0,8}$/', $id)
             ? ($byID[(int)$id] ?? null)

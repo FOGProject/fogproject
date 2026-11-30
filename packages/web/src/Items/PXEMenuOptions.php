@@ -14,8 +14,8 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
-use FOG\Router\HTTPResponseCodes;
 use FOG\Boot\IpxeScriptCheck;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Util\PxeMenuOrder;
 
 /**
