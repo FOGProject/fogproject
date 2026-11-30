@@ -2150,6 +2150,9 @@ msgstr ""
 msgid "Client communication certificate"
 msgstr ""
 
+msgid "Client hostname"
+msgstr ""
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
 msgstr ""
 
@@ -2342,6 +2345,10 @@ msgid "Could not open file"
 msgstr ""
 
 msgid "Could not open local file"
+msgstr ""
+
+#, php-format
+msgid "Could not read a lease file, or it is over %d MB, so the leases are not updated: %s"
 msgstr ""
 
 msgid "Could not read file from tmp folder."
@@ -2635,6 +2642,15 @@ msgid "Current Task"
 msgstr ""
 
 msgid "Current directory observation does not match this host"
+msgstr ""
+
+msgid "DHCP Leases"
+msgstr ""
+
+msgid "DHCP is not managed by FOG on this server"
+msgstr ""
+
+msgid "DHCP is not managed by FOG, leases removed"
 msgstr ""
 
 msgid "DHCPv4"
@@ -3553,6 +3569,9 @@ msgid "FOG Version Information"
 msgstr ""
 
 msgid "FOG database you can do so using"
+msgstr ""
+
+msgid "FOG host"
 msgstr ""
 
 msgid "FOG interface"
@@ -5593,6 +5612,10 @@ msgstr ""
 msgid "Last operation result time (UTC)"
 msgstr ""
 
+#, php-format
+msgid "Last read: %s"
+msgstr ""
+
 msgid "Last result"
 msgstr ""
 
@@ -5618,6 +5641,16 @@ msgid "Latest secure channel check passed; directory actions are on hold"
 msgstr ""
 
 msgid "Latest secure channel check returned False"
+msgstr ""
+
+#, php-format
+msgid "Leases are read every %d seconds by the FOGNetworkServices service."
+msgstr ""
+
+msgid "Leases are read on the master node only, and this is not the master node"
+msgstr ""
+
+msgid "Leases read"
 msgstr ""
 
 msgid "Leave blank to keep the current password"
@@ -5964,6 +5997,9 @@ msgid "MAC Update Fail"
 msgstr ""
 
 msgid "MAC address is already in use by another host"
+msgstr ""
+
+msgid "MAC or DUID"
 msgstr ""
 
 msgid "MAIN NAVIGATION"
@@ -6919,6 +6955,9 @@ msgid "Not confirmed. MokManager was opened for this certificate, and nothing re
 msgstr ""
 
 msgid "Not found"
+msgstr ""
+
+msgid "Not in your sites"
 msgstr ""
 
 msgid "Not listening"
@@ -8001,6 +8040,9 @@ msgstr ""
 msgid "Read-only context for the directory-task-operations-v1 observation. Present only when the poll declares directory-task-operations-v1 and the host is eligible for observation; null when no check is requested."
 msgstr ""
 
+msgid "Reading the DHCP leases failed"
+msgstr ""
+
 msgid "Ready"
 msgstr ""
 
@@ -8793,6 +8835,9 @@ msgstr ""
 msgid "Serial Number"
 msgstr ""
 
+msgid "Server"
+msgstr ""
+
 msgid "Server Information"
 msgstr ""
 
@@ -8984,6 +9029,10 @@ msgid "Show password"
 msgstr ""
 
 msgid "Show with"
+msgstr ""
+
+#, php-format
+msgid "Showing the first %s of %s leases."
 msgstr ""
 
 msgid "Shut Down"
@@ -10999,6 +11048,9 @@ msgstr ""
 msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
 msgstr ""
 
+msgid "This server has no hostname"
+msgstr ""
+
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr ""
 
@@ -11402,6 +11454,9 @@ msgid "Unpaged and uncapped -- the cheap way to enumerate a large table. Accepts
 msgstr ""
 
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
+msgstr ""
+
+msgid "Unregistered"
 msgstr ""
 
 #, php-format

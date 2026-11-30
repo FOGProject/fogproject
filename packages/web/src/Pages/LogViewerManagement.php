@@ -149,6 +149,7 @@ class LogViewerManagement extends FOGPage
                     $imagereplicatorlogname,
                     $imagesizelogname,
                     $multicastlogname,
+                    $netserviceslogname,
                     $pinghostlogname,
                     $pluginrunnerlogname,
                     $retentionrunnerlogname,
@@ -162,6 +163,7 @@ class LogViewerManagement extends FOGPage
                     'IMAGEREPLICATORLOGFILENAME',
                     'IMAGESIZELOGFILENAME',
                     'MULTICASTLOGFILENAME',
+                    'FOGNETSERVICESLOGFILENAME',
                     'PINGHOSTLOGFILENAME',
                     'PLUGINRUNNERLOGFILENAME',
                     'RETENTIONRUNNERLOGFILENAME',
@@ -205,6 +207,11 @@ class LogViewerManagement extends FOGPage
                     $fogfiles
                 );
                 $pinghostlog = array_shift($pinghostlog);
+                $netserviceslog = preg_grep(
+                    '#('.$netserviceslogname.'$)#i',
+                    $fogfiles
+                );
+                $netserviceslog = array_shift($netserviceslog);
                 $filedeletequeuelog = preg_grep(
                     '#('.$filedeletelogname.'$)#i',
                     $fogfiles
@@ -309,6 +316,15 @@ class LogViewerManagement extends FOGPage
                     ) => (
                         $pinghostlog ?
                         $pinghostlog :
+                        null
+                    ),
+                    (
+                        $netserviceslog ?
+                        _('Network Services') :
+                        null
+                    ) => (
+                        $netserviceslog ?
+                        $netserviceslog :
                         null
                     ),
                     (

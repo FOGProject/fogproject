@@ -2481,6 +2481,10 @@ msgstr "Versión de la CPU"
 msgid "Client communication certificate"
 msgstr ""
 
+#, fuzzy
+msgid "Client hostname"
+msgstr "Gestión de usuarios"
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
 msgstr ""
 
@@ -2709,6 +2713,10 @@ msgstr "No se pudo leer el archivo temporal"
 #, fuzzy
 msgid "Could not open local file"
 msgstr "No se pudo leer el archivo temporal"
+
+#, php-format
+msgid "Could not read a lease file, or it is over %d MB, so the leases are not updated: %s"
+msgstr ""
 
 #, fuzzy
 msgid "Could not read file from tmp folder."
@@ -3054,6 +3062,16 @@ msgid "Current Task"
 msgstr "Registros actuales"
 
 msgid "Current directory observation does not match this host"
+msgstr ""
+
+msgid "DHCP Leases"
+msgstr ""
+
+#, fuzzy
+msgid "DHCP is not managed by FOG on this server"
+msgstr "No hay grupos en este servidor."
+
+msgid "DHCP is not managed by FOG, leases removed"
 msgstr ""
 
 msgid "DHCPv4"
@@ -4129,6 +4147,10 @@ msgstr "FOG Información de la versión"
 
 msgid "FOG database you can do so using"
 msgstr ""
+
+#, fuzzy
+msgid "FOG host"
+msgstr "Foros FOG"
 
 #, fuzzy
 msgid "FOG interface"
@@ -6589,6 +6611,10 @@ msgstr "Imagen"
 msgid "Last operation result time (UTC)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Last read: %s"
+msgstr "Creado"
+
 #, fuzzy
 msgid "Last result"
 msgstr "Creado"
@@ -6619,6 +6645,16 @@ msgid "Latest secure channel check passed; directory actions are on hold"
 msgstr ""
 
 msgid "Latest secure channel check returned False"
+msgstr ""
+
+#, php-format
+msgid "Leases are read every %d seconds by the FOGNetworkServices service."
+msgstr ""
+
+msgid "Leases are read on the master node only, and this is not the master node"
+msgstr ""
+
+msgid "Leases read"
 msgstr ""
 
 msgid "Leave blank to keep the current password"
@@ -7023,6 +7059,9 @@ msgstr "Grupo Error de creación"
 #, fuzzy
 msgid "MAC address is already in use by another host"
 msgstr "La dirección MAC ya está en uso por otro host"
+
+msgid "MAC or DUID"
+msgstr ""
 
 msgid "MAIN NAVIGATION"
 msgstr ""
@@ -8151,6 +8190,9 @@ msgstr ""
 #, fuzzy
 msgid "Not found"
 msgstr "Icono de archivo no encontrado"
+
+msgid "Not in your sites"
+msgstr ""
 
 #, fuzzy
 msgid "Not listening"
@@ -9412,6 +9454,10 @@ msgstr "Eliminar seleccionado"
 msgid "Read-only context for the directory-task-operations-v1 observation. Present only when the poll declares directory-task-operations-v1 and the host is eligible for observation; null when no check is requested."
 msgstr ""
 
+#, fuzzy
+msgid "Reading the DHCP leases failed"
+msgstr "actualización de la impresora ha fallado!"
+
 msgid "Ready"
 msgstr ""
 
@@ -10328,6 +10374,10 @@ msgid "Serial Number"
 msgstr ""
 
 #, fuzzy
+msgid "Server"
+msgstr "Maestro servicio"
+
+#, fuzzy
 msgid "Server Information"
 msgstr "Información general"
 
@@ -10556,6 +10606,10 @@ msgid "Show password"
 msgstr "La gestión de contraseñas"
 
 msgid "Show with"
+msgstr ""
+
+#, php-format
+msgid "Showing the first %s of %s leases."
 msgstr ""
 
 #, fuzzy
@@ -12885,6 +12939,10 @@ msgstr ""
 msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
 msgstr ""
 
+#, fuzzy
+msgid "This server has no hostname"
+msgstr "La dirección MAC ya está en uso por otro host"
+
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr ""
 
@@ -13347,6 +13405,10 @@ msgstr ""
 
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
 msgstr ""
+
+#, fuzzy
+msgid "Unregistered"
+msgstr "Registrado"
 
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
@@ -16219,10 +16281,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "This host"
 #~ msgstr "anfitrión"
-
-#, fuzzy
-#~ msgid "This server is not a master node"
-#~ msgstr "La dirección MAC ya está en uso por otro host"
 
 #~ msgid "Total Rows"
 #~ msgstr "Filas totales"

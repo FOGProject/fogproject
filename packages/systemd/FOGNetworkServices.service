@@ -1,0 +1,28 @@
+### BEGIN INIT INFO
+# Provides: FOGNetworkServices
+# Required-Start: $local_fs $remote_fs $network $syslog $network $inetd
+# Required-Stop: $local_fs $remote_fs $network $syslog $network $inetd
+# Default-Start: 2 3 4 5
+# Default-Stop: 0 1 6
+# X-Interactive: true
+# Short-Description: Start/Stop FOGNetworkServices
+# Long-Description: Reads the DHCP lease files of this server into the
+# database, for FOG Configuration -> DHCP Leases.
+### END INIT INFO
+
+[Unit]
+Description=FOGNetworkServices
+After=syslog.target network.target network-online.target mysql.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=1
+# No User= line, on purpose. This daemon runs as root, like FOGPingHosts: the
+# lease files belong to the DHCP server (Kea keeps its directory at 0750), and
+# an SELinux enforcing host stops the web user from reading them.
+ExecStart=/usr/bin/env php /opt/fog/service/FOGNetworkServices/FOGNetworkServices
+
+[Install]
+WantedBy=multi-user.target

@@ -2174,6 +2174,10 @@ msgstr "Wersja klienta"
 msgid "Client communication certificate"
 msgstr "Certyfikat komunikacji klienta"
 
+#, fuzzy
+msgid "Client hostname"
+msgstr "Zarządzanie klientami"
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
 msgstr "Klienci z już wymuszonym Secure Boot nie mogą wykonać tego zadania — nie uruchomią FOS. Wykonaj dla nich opisane poniżej kroki ręczne."
 
@@ -2369,6 +2373,10 @@ msgstr "Nie udało się otworzyć pliku"
 
 msgid "Could not open local file"
 msgstr "Nie udało się otworzyć pliku lokalnego"
+
+#, php-format
+msgid "Could not read a lease file, or it is over %d MB, so the leases are not updated: %s"
+msgstr ""
 
 msgid "Could not read file from tmp folder."
 msgstr "Nie udało się odczytać pliku z folderu tymczasowego."
@@ -2663,6 +2671,16 @@ msgstr "Bieżące rekordy"
 
 msgid "Current directory observation does not match this host"
 msgstr "Bieżący stan katalogu nie jest zgodny z tym komputerem"
+
+msgid "DHCP Leases"
+msgstr ""
+
+#, fuzzy
+msgid "DHCP is not managed by FOG on this server"
+msgstr "attr nie jest zainstalowane na serwerze"
+
+msgid "DHCP is not managed by FOG, leases removed"
+msgstr ""
 
 msgid "DHCPv4"
 msgstr ""
@@ -3588,6 +3606,10 @@ msgstr "Informacje o wersji FOG"
 
 msgid "FOG database you can do so using"
 msgstr "Bazę danych FOG można obsłużyć przez"
+
+#, fuzzy
+msgid "FOG host"
+msgstr "Forum FOG"
 
 #, fuzzy
 msgid "FOG interface"
@@ -5630,6 +5652,10 @@ msgstr "Ostatnie wdrożenie obrazu"
 msgid "Last operation result time (UTC)"
 msgstr "Czas ostatniego wyniku operacji (UTC)"
 
+#, fuzzy, php-format
+msgid "Last read: %s"
+msgstr "Ostatni wynik"
+
 msgid "Last result"
 msgstr "Ostatni wynik"
 
@@ -5656,6 +5682,16 @@ msgstr "Ostatnie sprawdzenie bezpiecznego kanału było pomyślne; operacje kata
 
 msgid "Latest secure channel check returned False"
 msgstr "Ostatnie sprawdzenie bezpiecznego kanału zwróciło False"
+
+#, php-format
+msgid "Leases are read every %d seconds by the FOGNetworkServices service."
+msgstr ""
+
+msgid "Leases are read on the master node only, and this is not the master node"
+msgstr ""
+
+msgid "Leases read"
+msgstr ""
 
 msgid "Leave blank to keep the current password"
 msgstr "Pozostaw puste, aby zachować bieżące hasło"
@@ -6003,6 +6039,9 @@ msgstr "Aktualizacja MAC nie powiodła się"
 
 msgid "MAC address is already in use by another host"
 msgstr "Adres MAC jest już używany przez inny komputer"
+
+msgid "MAC or DUID"
+msgstr ""
 
 msgid "MAIN NAVIGATION"
 msgstr "NAWIGACJA GŁÓWNA"
@@ -6970,6 +7009,9 @@ msgstr "Nie potwierdzono. Otwarto MokManager dla tego certyfikatu, ale nie zgło
 
 msgid "Not found"
 msgstr "Nie znaleziono"
+
+msgid "Not in your sites"
+msgstr ""
 
 #, fuzzy
 msgid "Not listening"
@@ -8058,6 +8100,10 @@ msgstr "Odczytaj jeden zapisany filtr"
 msgid "Read-only context for the directory-task-operations-v1 observation. Present only when the poll declares directory-task-operations-v1 and the host is eligible for observation; null when no check is requested."
 msgstr "Kontekst tylko do odczytu dla obserwacji directory-task-operations-v1. Obecny wyłącznie wtedy, gdy poll deklaruje directory-task-operations-v1, a komputer kwalifikuje się do obserwacji; null, jeśli nie zażądano sprawdzenia."
 
+#, fuzzy
+msgid "Reading the DHCP leases failed"
+msgstr "Nie udało się zapisać kolejności!"
+
 msgid "Ready"
 msgstr "Gotowe"
 
@@ -8856,6 +8902,10 @@ msgstr "To ustawienie jest niezależne od przekierowania HTTP powyżej, które n
 msgid "Serial Number"
 msgstr "Numer seryjny"
 
+#, fuzzy
+msgid "Server"
+msgstr "Usługa"
+
 msgid "Server Information"
 msgstr "Informacje o serwerze"
 
@@ -9052,6 +9102,10 @@ msgstr "Pokaż hasło"
 
 msgid "Show with"
 msgstr "Pokaż z"
+
+#, php-format
+msgid "Showing the first %s of %s leases."
+msgstr ""
 
 msgid "Shut Down"
 msgstr "Wyłącz"
@@ -11075,6 +11129,10 @@ msgstr "Ta sekcja umożliwia aktualizację"
 msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
 msgstr "Serwer staje się właścicielem platformy, dlatego obok certyfikatów FOG rejestrowane są także opublikowane certyfikaty CA Microsoftu. To obowiązkowe: Microsoft podpisuje shim w łańcuchu PXE Secure Boot FOG, więc baza bez niego uniemożliwiłaby rozruch zarejestrowanych klientów, a także zakłóciła uruchamianie Windows."
 
+#, fuzzy
+msgid "This server has no hostname"
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr "Ten serwer nie opublikował danych automatycznej rejestracji Secure Boot (PK.auth, KEK.auth i db.auth), dlatego automatyczna rejestracja jest niedostępna. Możliwe są trzy przyczyny:"
 
@@ -11480,6 +11538,10 @@ msgstr "Bez stronicowania i limitów — szybki sposób wyliczenia dużej tabeli
 
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
 msgstr "Bez stronicowania i limitów. Przyjmuje opcjonalny filtr i opcjonalną nazwę pola końcowego, którą zwróci zamiast ID."
+
+#, fuzzy
+msgid "Unregistered"
+msgstr "Zarejestrowano"
 
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"

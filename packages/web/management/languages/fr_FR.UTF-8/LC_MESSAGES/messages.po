@@ -2201,6 +2201,10 @@ msgstr "Version client"
 msgid "Client communication certificate"
 msgstr "Certificat de communication du client"
 
+#, fuzzy
+msgid "Client hostname"
+msgstr "Gestion des clients"
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
 msgstr "Les clients ayant déjà activé le démarrage sécurisé ne peuvent pas exécuter cette tâche, car ils ne démarreront pas FOS. Veuillez suivre les étapes manuelles ci-dessous."
 
@@ -2399,6 +2403,10 @@ msgstr "Impossible d'ouvrir le fichier"
 
 msgid "Could not open local file"
 msgstr "Impossible d'ouvrir le fichier local"
+
+#, php-format
+msgid "Could not read a lease file, or it is over %d MB, so the leases are not updated: %s"
+msgstr ""
 
 msgid "Could not read file from tmp folder."
 msgstr "Impossible de lire le fichier dans le dossier tmp."
@@ -2694,6 +2702,16 @@ msgstr "Enregistrements courants"
 
 msgid "Current directory observation does not match this host"
 msgstr "L'observation du répertoire courant ne correspond pas à cet hôte"
+
+msgid "DHCP Leases"
+msgstr ""
+
+#, fuzzy
+msgid "DHCP is not managed by FOG on this server"
+msgstr "attr n'est pas installé sur ce serveur"
+
+msgid "DHCP is not managed by FOG, leases removed"
+msgstr ""
 
 msgid "DHCPv4"
 msgstr ""
@@ -3620,6 +3638,10 @@ msgstr "Informations sur la version de FOG"
 
 msgid "FOG database you can do so using"
 msgstr "Vous pouvez le faire en utilisant la base de données FOG."
+
+#, fuzzy
+msgid "FOG host"
+msgstr "Forums FOG"
 
 #, fuzzy
 msgid "FOG interface"
@@ -5673,6 +5695,10 @@ msgstr "Dernier déploiement d'image"
 msgid "Last operation result time (UTC)"
 msgstr "Heure du dernier résultat d'opération (UTC)"
 
+#, fuzzy, php-format
+msgid "Last read: %s"
+msgstr "hôte Créé"
+
 #, fuzzy
 msgid "Last result"
 msgstr "hôte Créé"
@@ -5700,6 +5726,16 @@ msgstr "Dernière vérification du canal sécurisé réussie ; les actions sur 
 
 msgid "Latest secure channel check returned False"
 msgstr "Le dernier contrôle du canal sécurisé a renvoyé « Faux »."
+
+#, php-format
+msgid "Leases are read every %d seconds by the FOGNetworkServices service."
+msgstr ""
+
+msgid "Leases are read on the master node only, and this is not the master node"
+msgstr ""
+
+msgid "Leases read"
+msgstr ""
 
 msgid "Leave blank to keep the current password"
 msgstr "Laissez vide pour conserver le mot de passe actuel."
@@ -6049,6 +6085,9 @@ msgstr "Échec de la mise à jour MAC"
 
 msgid "MAC address is already in use by another host"
 msgstr "L'adresse MAC est déjà utilisée par un autre hôte."
+
+msgid "MAC or DUID"
+msgstr ""
 
 msgid "MAIN NAVIGATION"
 msgstr "NAVIGATION PRINCIPALE"
@@ -7030,6 +7069,9 @@ msgstr "Non confirmé. MokManager a été ouvert pour ce certificat, mais aucun 
 
 msgid "Not found"
 msgstr "Introuvable"
+
+msgid "Not in your sites"
+msgstr ""
 
 #, fuzzy
 msgid "Not listening"
@@ -8127,6 +8169,10 @@ msgstr "Lire un filtre enregistré"
 msgid "Read-only context for the directory-task-operations-v1 observation. Present only when the poll declares directory-task-operations-v1 and the host is eligible for observation; null when no check is requested."
 msgstr "Contexte en lecture seule pour l'observation directory-task-operations-v1. Présent uniquement lorsque l'interrogation déclare directory-task-operations-v1 et que l'hôte est éligible pour l'observation ; nul lorsqu'aucune vérification n'est demandée."
 
+#, fuzzy
+msgid "Reading the DHCP leases failed"
+msgstr "La mise à jour du site a échoué !"
+
 msgid "Ready"
 msgstr "Prêt"
 
@@ -8946,6 +8992,10 @@ msgstr "Indépendamment de la redirection HTTP mentionnée précédemment, qui n
 msgid "Serial Number"
 msgstr "Numéro de série"
 
+#, fuzzy
+msgid "Server"
+msgstr "Service"
+
 msgid "Server Information"
 msgstr "Informations du serveur"
 
@@ -9141,6 +9191,10 @@ msgstr "Afficher le mot de passe"
 
 msgid "Show with"
 msgstr "Afficher avec"
+
+#, php-format
+msgid "Showing the first %s of %s leases."
+msgstr ""
 
 msgid "Shut Down"
 msgstr "Éteindre"
@@ -11185,6 +11239,10 @@ msgstr "Cette section vous permet de mettre à jour"
 msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
 msgstr "Ce serveur devient propriétaire de la plateforme ; par conséquent, les certificats d'autorité de certification publiés par Microsoft sont enregistrés aux côtés de ceux de FOG. Cette étape est indispensable : Microsoft signe le shim dans la chaîne PXE de démarrage sécurisé de FOG. Une base de données dépourvue de ce shim empêcherait ce serveur de démarrer les clients qu'il a enregistrés et perturberait le fonctionnement de Windows."
 
+#, fuzzy
+msgid "This server has no hostname"
+msgstr " | Cela ne veut pas le nœud maître"
+
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr "Ce serveur n'a pas publié les fichiers blob d'inscription au démarrage sécurisé automatique (PK.auth, KEK.auth et db.auth), l'inscription automatique est donc indisponible. Cela peut être dû à trois raisons :"
 
@@ -11594,6 +11652,10 @@ msgstr "Non paginé et sans limite : la solution économique pour parcourir une
 
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
 msgstr "Non paginé et sans limite. Accepte un filtre optionnel et un nom de champ final optionnel à renvoyer à la place de l'identifiant."
+
+#, fuzzy
+msgid "Unregistered"
+msgstr "Inscrit"
 
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
@@ -14263,10 +14325,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "There are no snapins on this server"
 #~ msgstr "Il n'y a pas snapins sur ce serveur."
-
-#, fuzzy
-#~ msgid "This server is not a master node"
-#~ msgstr " | Cela ne veut pas le nœud maître"
 
 #, fuzzy
 #~ msgid "This setting will only allow FO GAssigned printers to be added to the host. Any printer that is not assigned will be removed including non-FOG managed printers."
