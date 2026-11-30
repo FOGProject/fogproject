@@ -3824,9 +3824,8 @@ class IpxeBootMenu extends BootMenuBase
             // on the top menu, where a person can pick.
             return 'choose target && goto ${target}';
         }
-        $pick = 'fog.local';
         return substr($choice, 0, $start)
-            . $pick
+            . 'fog.local'
             . (false === $end ? '' : substr($choice, $end));
     }
     /**

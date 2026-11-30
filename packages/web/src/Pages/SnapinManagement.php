@@ -778,7 +778,7 @@ class SnapinManagement extends FOGPage
             'serverFault' => &$serverFault
         ];
         self::$HookManager->processEvent($hook, $args);
-        $msg = self::attachCreatedObject($msg, 'Snapin', $Snapin);
+        $msg = self::attachCreatedObject($msg, $Snapin);
         $this->jsonSend($code, $msg);
     }
     /**

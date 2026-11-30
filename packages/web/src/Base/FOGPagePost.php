@@ -200,7 +200,7 @@ trait FOGPagePost
         // wholesale cannot silently drop the object. No listener does that
         // today, but that is a snapshot, and a caller that stopped receiving
         // the created object would fail in a confusing place.
-        $msg = self::attachCreatedObject($msg, $entityKey, $Entity);
+        $msg = self::attachCreatedObject($msg, $Entity);
         $this->jsonSend($code, $msg);
     }
     /**
@@ -220,14 +220,12 @@ trait FOGPagePost
      * message is already built; losing the convenience payload must not turn a
      * successful create into an error.
      *
-     * @param string $msg       The JSON response body built so far.
-     * @param string $entityKey The payload key, e.g. 'Group'. Unused here:
-     *                          the entity names its own router class.
-     * @param mixed  $Entity    The saved entity, or null when the create failed.
+     * @param string $msg    The JSON response body built so far.
+     * @param mixed  $Entity The saved entity, or null when the create failed.
      *
      * @return string
      */
-    protected static function attachCreatedObject($msg, $entityKey, $Entity)
+    protected static function attachCreatedObject($msg, $Entity)
     {
         if (!($Entity instanceof FOGController) || !$Entity->isValid()) {
             return $msg;
@@ -237,8 +235,8 @@ trait FOGPagePost
             return $msg;
         }
         try {
-            // The router class comes from the entity, not $entityKey: the key
-            // is a hook payload name, and the iPXE pages pass 'Ipxe', which
+            // The router class comes from the entity, not the page's hook
+            // payload key: the iPXE pages pass 'Ipxe', which
             // the router knows as a different model (Items\Ipxe). The menu
             // item is 'pxemenuoptions', so the object was silently dropped
             // and Clone could not open the copy it made (#2254).
