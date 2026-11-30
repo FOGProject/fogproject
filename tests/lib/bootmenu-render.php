@@ -396,6 +396,14 @@ $pinFile = dirname($classFile) . '/FosTlsPin.php';
 if (is_file($pinFile)) {
     require_once $pinFile;
 }
+/*
+ * IpxeBootMenu writes each item label through IpxeScriptCheck::menuLabel(),
+ * the one name-to-label rule. It is pure (check() reads text only).
+ */
+$labelFile = dirname($classFile) . '/IpxeScriptCheck.php';
+if (is_file($labelFile)) {
+    require_once $labelFile;
+}
 $haltFile = dirname($classFile) . '/UbootRenderHalted.php';
 if (is_file($haltFile)) {
     require_once $haltFile;

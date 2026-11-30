@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Boot\IpxeScriptCheck;
 use FOG\Util\PxeMenuOrder;
 
 /**
@@ -95,11 +96,13 @@ class PXEMenuOptions extends FOGController
      * them: the add and edit forms, and the REST create and update routes,
      * which set fields without going through the forms (#2200). Blank or
      * null becomes NULL, a whole number from 0 up stays, and anything else
-     * throws before a row is written.
+     * throws before a row is written. Changed params go through
+     * IpxeScriptCheck, and a duplicate label throws the same way (#2254).
      *
      * @throws \InvalidArgumentException When the display order is not blank
      *                                   and not a whole number from 0 up, or
-     *                                   when a submenu rule (#2254) fails.
+     *                                   when a submenu rule (#2254) fails, or
+     *                                   when the params define a label twice.
      *
      * @return object
      */
@@ -118,6 +121,18 @@ class PXEMenuOptions extends FOGController
         }
         if (isset($this->dirty['submenu']) && !$this->get('submenu')) {
             $this->_checkNoChildren();
+        }
+        // The label and goto check (#2254). Errors block the save here for the
+        // same reason as the order: the REST routes skip the forms. Warnings
+        // do not block; the page shows them after the save.
+        if (isset($this->dirty['params'])) {
+            $result = IpxeScriptCheck::check((string)$this->get('params'));
+            $errors = $result['errors'];
+            if (count($errors) > 0) {
+                throw new \InvalidArgumentException(
+                    implode(' ', array_column($errors, 'message'))
+                );
+            }
         }
         return parent::save();
     }

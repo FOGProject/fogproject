@@ -208,6 +208,9 @@ const TABLE = [
     // the same reason SecureBootState is: its only callers are the two boot
     // menus, and what it produces is a kernel argument for the netboot path.
     'FosTlsPin' => 'Boot',
+    // No parent, so no RULES ancestry rule can place it. Boot: it checks the
+    // iPXE script the boot menu builds, and names the menu's item labels.
+    'IpxeScriptCheck' => 'Boot',
     // Agent, not Boot: fog-agent is the management client, not the netboot
     // path. Both extend FOGBase directly -- Enrollment is the policy for who
     // gets a client certificate, Principal is the pure verifier that turns a
