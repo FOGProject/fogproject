@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Boot\IpxeScriptCheck;
 use FOG\Items\PXEMenuOptions;
+use FOG\Items\PxeMenuPassword;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -201,7 +202,133 @@ class IpxeManagement extends FOGPage
             null !== filter_input(INPUT_POST, 'submenu'),
             (string)filter_input(INPUT_POST, 'parentmenu'),
             0
+        ) + self::_passwordFields(
+            $labelClass,
+            Authorization::can('ipxe.edit'),
+            0,
+            false
         );
+    }
+    /**
+     * The Password field (add and edit forms).
+     *
+     * Shown only to a user who holds ipxe.edit, which is also what the save
+     * checks. The field is always empty: the hash is never rendered, and
+     * nothing here can read it. On an item that exists a line says whether a
+     * password is set, and its two texts ride along as data attributes so the
+     * page script can update the line after a save without a reload.
+     *
+     * The caller asks for the permission and for the password once per
+     * render and passes both in.
+     *
+     * @param string $labelClass the label column class
+     * @param bool   $canEdit    whether the user holds ipxe.edit
+     * @param int    $menuID     the item, 0 for a new one
+     * @param bool   $isSet      whether the item has a password
+     *
+     * @return array label => field
+     */
+    private static function _passwordFields($labelClass, $canEdit, $menuID, $isSet)
+    {
+        if (!$canEdit) {
+            return [];
+        }
+        $field = self::makeInput(
+            'form-control ipxepassword-input',
+            'menupassword',
+            '',
+            'password',
+            'menupassword',
+            '',
+            false,
+            false,
+            -1,
+            -1,
+            'autocomplete="new-password"'
+        );
+        $help = _('A password the technician types at the iPXE menu before '
+            . 'this item opens. Leave it empty to keep the current one. '
+            . 'A password protects only a boot over HTTPS.');
+        if ($menuID > 0) {
+            $field .= '<p class="form-text" id="menu-password-status"'
+                . ' data-set="' . \Initiator::e(_('A password is set.')) . '"'
+                . ' data-none="' . \Initiator::e(_('No password is set.')) . '">'
+                . \Initiator::e(
+                    $isSet ? _('A password is set.') : _('No password is set.')
+                )
+                . '</p>';
+        }
+        return [
+            self::makeLabel(
+                $labelClass,
+                'menupassword',
+                _('Password')
+            ) => $field
+            . '<small class="form-text text-muted">'
+            . \Initiator::e($help)
+            . '</small>'
+        ];
+    }
+    /**
+     * The password the form posted, checked before anything is saved.
+     *
+     * Read exactly as typed (rawRequestParam), because a password keeps its
+     * edge spaces. A user without ipxe.edit gets an empty one: the form never
+     * showed them the field, and a hand-made post is ignored.
+     *
+     * @throws \Exception When the password is longer than the store takes.
+     *
+     * @return string
+     */
+    private static function _postedPassword()
+    {
+        if (!Authorization::can('ipxe.edit')) {
+            return '';
+        }
+        $password = (string)self::rawRequestParam('menupassword', '');
+        if (strlen($password) > PxeMenuPassword::MAX_BYTES) {
+            throw new \Exception(
+                sprintf(
+                    _('The password can be at most %d bytes.'),
+                    PxeMenuPassword::MAX_BYTES
+                )
+            );
+        }
+        return $password;
+    }
+    /**
+     * Sets or removes the password of a saved item.
+     *
+     * Runs after the item saved. A removal wins over a typed password. An
+     * empty password keeps the current one.
+     *
+     * @param int    $menuID   the saved item
+     * @param string $password the posted password, from _postedPassword()
+     *
+     * @throws \Exception When the store refused the change.
+     *
+     * @return void
+     */
+    private static function _applyPassword($menuID, $password)
+    {
+        if (!Authorization::can('ipxe.edit')) {
+            return;
+        }
+        if (null !== filter_input(INPUT_POST, 'clearpassword')) {
+            if (!PxeMenuPassword::clear($menuID)) {
+                throw new \Exception(_('Removing the password failed!'));
+            }
+            return;
+        }
+        if ('' !== $password
+            && !PxeMenuPassword::set(
+                $menuID,
+                $password,
+                (int)self::$FOGUser->get('id')
+            )
+        ) {
+            throw new \Exception(_('Setting the password failed!'));
+        }
     }
     /**
      * The Submenu checkbox and the Parent menu select (add and edit forms).
@@ -468,6 +595,9 @@ class IpxeManagement extends FOGPage
                 $order = self::_postedOrder();
                 $submenu = null !== filter_input(INPUT_POST, 'submenu');
                 $parent = self::_postedParent();
+                // Checked first: a password that cannot be stored must not
+                // leave a saved item without it.
+                $password = self::_postedPassword();
                 $exists = (new PXEMenuOptionsManager())
                     ->exists($ipxe);
                 if ($exists) {
@@ -491,6 +621,7 @@ class IpxeManagement extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Add menu failed!'));
                 }
+                self::_applyPassword((int)$iPXE->get('id'), $password);
                 if ($default) {
                     self::_makeSoleDefault($iPXE);
                 }
@@ -852,6 +983,17 @@ class IpxeManagement extends FOGPage
             ),
             (int)$this->obj->get('id')
         );
+        // Asked once for the whole render: the field and the button both
+        // read the answers.
+        $canPassword = Authorization::can('ipxe.edit');
+        $hasPassword = $canPassword
+            && PxeMenuPassword::has((int)$this->obj->get('id'));
+        $fields += self::_passwordFields(
+            $labelClass,
+            $canPassword,
+            (int)$this->obj->get('id'),
+            $hasPassword
+        );
 
         $buttons = self::makeButton(
             'general-send',
@@ -874,6 +1016,17 @@ class IpxeManagement extends FOGPage
             _('Delete'),
             'btn btn-danger float-start'
         );
+        // Posts the form with clearpassword, which removes the password.
+        // Hidden while the item has none; the page script shows it again
+        // after a password is set.
+        if ($canPassword) {
+            $buttons .= self::makeButton(
+                'clear-menu-password',
+                _('Remove password'),
+                'btn btn-danger float-start',
+                $hasPassword ? '' : 'style="display:none"'
+            );
+        }
 
         self::$HookManager->processEvent(
             'IPXE_GENERAL_FIELDS',
@@ -1223,7 +1376,11 @@ class IpxeManagement extends FOGPage
             _('iPXE Menu Create Fail'),
             function (&$serverFault) {
                 try {
-                    return $this->obj->cloneItem();
+                    // The model copies the password too, or removes the
+                    // copy and refuses: a clone is never open (#2254).
+                    return $this->obj->cloneItem(
+                        (int)self::$FOGUser->get('id')
+                    );
                 } catch (\InvalidArgumentException $e) {
                     throw $e;
                 } catch (\Exception $e) {
@@ -1269,6 +1426,8 @@ class IpxeManagement extends FOGPage
             _('Menu Update Fail'),
             function (&$serverFault) {
                 global $tab;
+                // Checked before anything is saved, as in addPost().
+                $password = self::_postedPassword();
                 switch ($tab) {
                     case 'ipxe-general':
                         $this->ipxeGeneralPost();
@@ -1277,6 +1436,7 @@ class IpxeManagement extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Menu update failed!'));
                 }
+                self::_applyPassword((int)$this->obj->get('id'), $password);
                 if ($this->obj->get('default')) {
                     self::_makeSoleDefault($this->obj);
                 }

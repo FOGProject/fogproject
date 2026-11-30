@@ -612,6 +612,13 @@ msgstr "Lors de l'ajout, un nom qui n'est pas encore associé à un groupe est c
 msgid "A page of results."
 msgstr "Une page de résultats."
 
+#, fuzzy
+msgid "A password is set."
+msgstr "mais le mot de passe de liaison n'est pas défini"
+
+msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
+msgstr ""
+
 msgid "A permission name is required."
 msgstr "Le nom de l'autorisation est obligatoire."
 
@@ -2325,6 +2332,13 @@ msgstr "Copiez-le maintenant. Il n'est pas enregistré et ne peut plus être aff
 
 msgid "Copy this token now"
 msgstr "Copiez ce jeton maintenant"
+
+#, php-format
+msgid "Copying the password failed, and removing the copy failed too. Delete %s now: it has no password."
+msgstr ""
+
+msgid "Copying the password failed, so the clone was removed."
+msgstr ""
 
 msgid "Copyright"
 msgstr "Droits d'auteur"
@@ -6725,6 +6739,10 @@ msgstr "Aucun mot de passe importé ; veuillez en définir un avant que cet uti
 msgid "No password is needed. Issue this account a token from its API tab, or from FOG Configuration &rarr; API Tokens, once it has been created."
 msgstr "Aucun mot de passe n'est requis. Attribuez un jeton à ce compte depuis son onglet API ou depuis Configuration FOG &rarr; Jetons API, une fois celui-ci créé."
 
+#, fuzzy
+msgid "No password is set."
+msgstr "mais le mot de passe de liaison n'est pas défini"
+
 msgid "No payloads for the capability, or not a live row of this host."
 msgstr "Aucune charge utile pour cette fonctionnalité, ou aucune ligne active de cet hôte."
 
@@ -8220,6 +8238,10 @@ msgstr "Supprimer la racine importée"
 msgid "Remove link"
 msgstr "Échec de la suppression"
 
+#, fuzzy
+msgid "Remove password"
+msgstr "Afficher le mot de passe"
+
 msgid "Remove selected"
 msgstr "Supprimer la sélection"
 
@@ -8259,6 +8281,10 @@ msgstr "Supprimé"
 
 msgid "Removing Key"
 msgstr "Retirer la clé"
+
+#, fuzzy
+msgid "Removing the password failed!"
+msgstr "La mise à jour du site a échoué !"
 
 msgid "Removing this group would leave no user with administrator access."
 msgstr "La suppression de ce groupe ne laisserait aucun utilisateur disposant d'un accès administrateur."
@@ -8995,6 +9021,10 @@ msgstr "Paramètre"
 
 msgid "Setting Key"
 msgstr "Clé du paramètre"
+
+#, fuzzy
+msgid "Setting the password failed!"
+msgstr "La mise à jour du site a échoué !"
 
 msgid "Settings"
 msgstr "Paramètres"
@@ -10571,6 +10601,10 @@ msgid "The parent menu is not valid."
 msgstr "L'utilisateur actuel n'est pas valide."
 
 msgid "The parent menu must be an existing submenu."
+msgstr ""
+
+#, php-format
+msgid "The password can be at most %d bytes."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"

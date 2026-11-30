@@ -66,6 +66,18 @@ class TreeWorld
     public $written = [];
     /** @var array every statement that named a table but pxeMenu */
     public $other = [];
+    /** @var int[] the items that have a password */
+    public $passwords = [];
+    /** @var array the bound values of each password copy */
+    public $copies = [];
+    /** @var bool whether the password copy fails */
+    public $copyFails = false;
+    /** @var bool whether the DELETE of a pxeMenu row fails */
+    public $deleteFails = false;
+    /** @var int[] the pxeMenu ids deleted */
+    public $deleted = [];
+    /** @var bool whether the read of the password store fails */
+    public $storeFails = false;
 
     /**
      * Sets one property. A method, so a static analyzer does not narrow the
@@ -171,6 +183,33 @@ $db->responder = function ($sql, $p) use ($world, $db) {
                 }
             }
         }
+        return [];
+    }
+    // The password store (#2254): which items have one, and Clone's copy.
+    if (0 === strpos($sql, 'SELECT `pmpMenuID` FROM `pxeMenuPasswords`')) {
+        if ($world->storeFails) {
+            $db->error = 'store unreadable';
+            $db->errorCode = 2006;
+            return [];
+        }
+        $db->error = false;
+        $rows = [];
+        foreach ($world->passwords as $id) {
+            $rows[] = ['pmpMenuID' => $id];
+        }
+        return $rows;
+    }
+    if (0 === strpos($sql, 'INSERT INTO `pxeMenuPasswords`')
+        && false !== strpos($sql, 'SELECT')
+    ) {
+        $world->copies[] = $p;
+        $db->error = $world->copyFails ? 'copy failed' : false;
+        $db->affected = $world->copyFails ? 0 : 1;
+        return [];
+    }
+    if (0 === strpos($sql, 'DELETE FROM `pxeMenu`')) {
+        $world->deleted[] = $p;
+        $db->error = $world->deleteFails ? 'delete failed' : false;
         return [];
     }
     if (false !== strpos($sql, 'INSERT INTO') || false !== strpos($sql, 'UPDATE')) {
@@ -591,6 +630,73 @@ $world->setField('written', []);
 $name = (string)($world->written[0][':pxeName_insert'] ?? '');
 $t->check('clone: a 100 character name still fits, and ends in _copy',
     100 === strlen($name) && '_copy' === substr($name, -5));
+
+// A clone of a protected item is protected: the hash is copied (#2254).
+$world->setField('table', $fixture([7 => ['tool', 0, null]]));
+$world->setField('passwords', [7]);
+$world->setField('copies', []);
+$world->setField('deleted', []);
+$copy = (new PXEMenuOptions(7))->cloneItem(3);
+$t->check('clone: a protected item\'s password is copied to the copy',
+    1 === count($world->copies)
+    && 7 === ($world->copies[0][':from'] ?? null)
+    && (int)$copy->get('id') === ($world->copies[0][':to'] ?? null)
+    && 3 === ($world->copies[0][':by'] ?? null)
+    && [] === $world->deleted);
+// An open item copies no password.
+$world->setField('passwords', []);
+$world->setField('copies', []);
+(new PXEMenuOptions(7))->cloneItem(3);
+$t->check('clone: an open item copies no password',
+    [] === $world->copies);
+// The copy fails: the new item is removed, and the clone is refused.
+$world->setField('passwords', [7]);
+$world->setField('copyFails', true);
+$world->setField('deleted', []);
+$msg = '';
+try {
+    (new PXEMenuOptions(7))->cloneItem(3);
+} catch (\Exception $e) {
+    $msg = $e->getMessage();
+}
+$t->check('clone: a failed password copy removes the copy and refuses',
+    false !== strpos($msg, 'so the clone was removed')
+    && 1 === count($world->deleted));
+// The removal fails too: the message names the open copy.
+$world->setField('deleteFails', true);
+$msg = '';
+try {
+    (new PXEMenuOptions(7))->cloneItem(3);
+} catch (\Exception $e) {
+    $msg = $e->getMessage();
+}
+$t->check('clone: when the removal fails too, the message names the open copy',
+    false !== strpos($msg, 'Delete tool_copy now'));
+$world->setField('copyFails', false);
+$world->setField('deleteFails', false);
+$db->error = false;
+// The store cannot be read: Clone fails closed. It treats the item as
+// protected and tries the copy; that fails too, so the clone is refused.
+$world->setField('passwords', []);
+$world->setField('storeFails', true);
+$world->setField('copyFails', true);
+$world->setField('copies', []);
+$world->setField('deleted', []);
+$msg = '';
+try {
+    (new PXEMenuOptions(7))->cloneItem(3);
+} catch (\Exception $e) {
+    $msg = $e->getMessage();
+}
+$t->check('clone: an unreadable password store refuses, never an open copy',
+    1 === count($world->copies)
+    && 1 === count($world->deleted)
+    && false !== strpos($msg, 'so the clone was removed'));
+$world->setField('storeFails', false);
+$world->setField('copyFails', false);
+$world->setField('passwords', []);
+$db->error = false;
+$db->errorCode = false;
 
 // POST sub=clonemenu with no id: an item that does not exist is refused as a
 // bad request (InvalidArgumentException is the page's 400), nothing written.

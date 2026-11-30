@@ -639,6 +639,12 @@ msgstr ""
 msgid "A page of results."
 msgstr "No disponible"
 
+msgid "A password is set."
+msgstr ""
+
+msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
+msgstr ""
+
 #, fuzzy
 msgid "A permission name is required."
 msgstr "Se requiere un nombre de imagen!"
@@ -2622,6 +2628,13 @@ msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
 msgid "Copy this token now"
+msgstr ""
+
+#, php-format
+msgid "Copying the password failed, and removing the copy failed too. Delete %s now: it has no password."
+msgstr ""
+
+msgid "Copying the password failed, so the clone was removed."
 msgstr ""
 
 msgid "Copyright"
@@ -7815,6 +7828,10 @@ msgid "No password is needed. Issue this account a token from its API tab, or fr
 msgstr ""
 
 #, fuzzy
+msgid "No password is set."
+msgstr "La gestión de contraseñas"
+
+#, fuzzy
 msgid "No payloads for the capability, or not a live row of this host."
 msgstr "No se encontró Clase FOGPage para este nodo"
 
@@ -9526,6 +9543,10 @@ msgid "Remove link"
 msgstr "Remoto"
 
 #, fuzzy
+msgid "Remove password"
+msgstr "La gestión de contraseñas"
+
+#, fuzzy
 msgid "Remove selected"
 msgstr "Remoto"
 
@@ -9568,6 +9589,10 @@ msgstr "retirar"
 #, fuzzy
 msgid "Removing Key"
 msgstr "Configuración Tecla"
+
+#, fuzzy
+msgid "Removing the password failed!"
+msgstr "actualización de la impresora ha fallado!"
 
 msgid "Removing this group would leave no user with administrator access."
 msgstr ""
@@ -10403,6 +10428,10 @@ msgstr "Configuración Tecla"
 
 msgid "Setting Key"
 msgstr "Configuración Tecla"
+
+#, fuzzy
+msgid "Setting the password failed!"
+msgstr "actualización de la impresora ha fallado!"
 
 #, fuzzy
 msgid "Settings"
@@ -12246,6 +12275,10 @@ msgid "The parent menu is not valid."
 msgstr "tipo de tarea no es válida"
 
 msgid "The parent menu must be an existing submenu."
+msgstr ""
+
+#, php-format
+msgid "The password can be at most %d bytes."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"

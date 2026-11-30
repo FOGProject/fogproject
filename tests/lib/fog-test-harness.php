@@ -209,6 +209,14 @@ class FogFakeDb
      */
     public $errorCode = false;
 
+    /**
+     * An error fetch() records, the way PDODB::fetch() does when the read
+     * fails after query() succeeded. False: fetch() never fails.
+     *
+     * @var bool|string
+     */
+    public $fetchError = false;
+
     /** @var array every statement passed to query(), in order */
     public $log = [];
 
@@ -236,6 +244,11 @@ class FogFakeDb
     public function query($sql, $a = [], $params = [])
     {
         $this->log[] = $sql;
+        // A new statement clears what the last fetch() recorded, as PDODB
+        // does. Only in fetch-error mode: other tests set ->error by hand.
+        if (false !== $this->fetchError) {
+            $this->error = false;
+        }
         if (null !== $this->responder) {
             $answer = call_user_func($this->responder, $sql, $params);
             if (null !== $answer) {
@@ -263,11 +276,18 @@ class FogFakeDb
 
     public function fetch($mode = null, $type = '')
     {
+        if (false !== $this->fetchError) {
+            $this->error = $this->fetchError;
+        }
         return $this;
     }
 
     public function get($field = '')
     {
+        // PDODB::get() answers [] after a failed fetch().
+        if (false !== $this->fetchError) {
+            return [];
+        }
         if ('' === $field || !is_array($this->_result)) {
             return $this->_result;
         }

@@ -412,6 +412,14 @@ return [
     // and SET NULL: a deleted submenu moves its direct items to the top
     // level, so nothing is lost.
     ['child' => 'pxeMenu', 'column' => 'pxeParentID', 'parent' => 'pxeMenu', 'pcolumn' => 'pxeID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // The password on an iPXE menu item (schema 487, #2254). `satellite` and
+    // CASCADE: a deleted item takes its password with it. The table is new,
+    // so there is nothing to sweep.
+    ['child' => 'pxeMenuPasswords', 'column' => 'pmpMenuID', 'parent' => 'pxeMenu', 'pcolumn' => 'pxeID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    // The administrator who set it. SET NULL, NOT bootPins' CASCADE: the
+    // password protects an item, so deleting the account that set it must not
+    // remove the protection. The column is nullable for this.
+    ['child' => 'pxeMenuPasswords', 'column' => 'pmpSetBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     ['child' => 'ldapUserGrant', 'column' => 'lugTargetID', 'parent' => '(lugTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.

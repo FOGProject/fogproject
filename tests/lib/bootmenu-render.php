@@ -334,6 +334,20 @@ foreach ((array)($scenario['menuRows'] ?? []) as $extraRow) {
         ]
     );
 }
+// Menu passwords (#2254). 'menuPasswords' is [item id => the password that
+// opens it]; those items are protected. 'menuLocked' locks every key.
+// 'httpproto' is how the menu was fetched, http unless a scenario says https.
+\FOG\PxeMenuPassword::$passwords = array_map(
+    'strval',
+    (array)($scenario['menuPasswords'] ?? [])
+);
+\FOG\PxeMenuPassword::$protected = array_map(
+    'intval',
+    array_keys(\FOG\PxeMenuPassword::$passwords)
+);
+\FOG\PxeMenuPassword::$locked = !empty($scenario['menuLocked']);
+\FOG\PxeMenuPassword::$readFails = !empty($scenario['menuReadFails']);
+FOGBase::$httpproto = (string)($scenario['httpproto'] ?? 'http');
 // 'menuOrder' gives an item its Display Order (#2200) as [name => order];
 // null is an item with no order. An item it does not name has none either,
 // the way a row the fixtures above build does.
@@ -403,6 +417,14 @@ if (is_file($pinFile)) {
 $labelFile = dirname($classFile) . '/IpxeScriptCheck.php';
 if (is_file($labelFile)) {
     require_once $labelFile;
+}
+/*
+ * The audit type names the menu passes to PxeMenuPassword::audit(). Only the
+ * constants are read, so the real class is loaded and never run.
+ */
+$auditFile = dirname($classFile, 2) . '/Audit/Audit.php';
+if (is_file($auditFile)) {
+    require_once $auditFile;
 }
 $haltFile = dirname($classFile) . '/UbootRenderHalted.php';
 if (is_file($haltFile)) {
@@ -488,6 +510,18 @@ register_shutdown_function(
         if (!empty($scenario['reportAuth'])) {
             echo '#auth ', json_encode(FOGBase::$authArgs), "\n";
         }
+        // What the menu asked of the menu passwords (#2254), opt-in too.
+        if (!empty($scenario['reportMenuPw'])) {
+            echo '#menupw ', json_encode(
+                [
+                    'verify' => \FOG\PxeMenuPassword::$verifyCalls,
+                    'failures' => \FOG\PxeMenuPassword::$failures,
+                    'audits' => \FOG\PxeMenuPassword::$audits,
+                    'pinLookups' => \FOG\BootPin::$resolveCalls,
+                    'authRead' => null !== FOGBase::$authArgs
+                ]
+            ), "\n";
+        }
         if (\FOG\HostManager::$updates) {
             echo '#harness-writes ', json_encode(\FOG\HostManager::$updates), "\n";
         }
@@ -519,6 +553,16 @@ if (!empty($scenario['hooks'])) {
     new $menuClass();
     ob_end_clean();
     echo json_encode(FOGBase::$HookManager->fired, JSON_PRETTY_PRINT), "\n";
+    exit(0);
+}
+
+/*
+ * The password gate of service/ipxe/advanced.php (#2254). That file runs
+ * before any menu object exists, so it calls a static method; a scenario
+ * names it, and this prints the answer on one line.
+ */
+if (!empty($scenario['advancedGate'])) {
+    echo '#advgate ', json_encode($menuClass::advancedPasswordGate()), "\n";
     exit(0);
 }
 

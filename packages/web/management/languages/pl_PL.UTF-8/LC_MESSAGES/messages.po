@@ -608,6 +608,13 @@ msgstr "Jeśli podana nazwa grupy nie istnieje, zostanie utworzona przy dodawani
 msgid "A page of results."
 msgstr "Strona wyników."
 
+#, fuzzy
+msgid "A password is set."
+msgstr "ale nie ustawiono hasła powiązania (bind)"
+
+msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
+msgstr ""
+
 msgid "A permission name is required."
 msgstr "Wymagana jest nazwa uprawnienia."
 
@@ -2296,6 +2303,13 @@ msgstr "Skopiuj teraz. Ta wartość nie jest przechowywana i nie będzie ponowni
 
 msgid "Copy this token now"
 msgstr "Skopiuj ten token teraz"
+
+#, php-format
+msgid "Copying the password failed, and removing the copy failed too. Delete %s now: it has no password."
+msgstr ""
+
+msgid "Copying the password failed, so the clone was removed."
+msgstr ""
 
 msgid "Copyright"
 msgstr "Prawa autorskie"
@@ -6669,6 +6683,10 @@ msgstr "Nie zaimportowano hasła; ustaw je, zanim użytkownik będzie mógł si�
 msgid "No password is needed. Issue this account a token from its API tab, or from FOG Configuration &rarr; API Tokens, once it has been created."
 msgstr "Hasło nie jest potrzebne. Po utworzeniu konta wystaw mu token na karcie API lub w Konfiguracja FOG &rarr; Tokeny API."
 
+#, fuzzy
+msgid "No password is set."
+msgstr "ale nie ustawiono hasła powiązania (bind)"
+
 msgid "No payloads for the capability, or not a live row of this host."
 msgstr "Brak danych dla tej możliwości albo wiersz nie należy do aktywnego komputera."
 
@@ -8140,6 +8158,10 @@ msgstr "Usuń zaimportowany certyfikat główny"
 msgid "Remove link"
 msgstr "Usuń powiązanie"
 
+#, fuzzy
+msgid "Remove password"
+msgstr "Pokaż hasło"
+
 msgid "Remove selected"
 msgstr "Usuń wybrane"
 
@@ -8177,6 +8199,10 @@ msgstr "Usunięto."
 
 msgid "Removing Key"
 msgstr "Usuwanie klucza"
+
+#, fuzzy
+msgid "Removing the password failed!"
+msgstr "Nie udało się zapisać kolejności!"
 
 msgid "Removing this group would leave no user with administrator access."
 msgstr "Usunięcie tej grupy pozostawiłoby system bez użytkownika z uprawnieniami administratora."
@@ -8906,6 +8932,10 @@ msgstr "Ustawienie"
 
 msgid "Setting Key"
 msgstr "Klucz ustawienia"
+
+#, fuzzy
+msgid "Setting the password failed!"
+msgstr "Nie udało się zapisać kolejności!"
 
 msgid "Settings"
 msgstr "Ustawienia"
@@ -10461,6 +10491,10 @@ msgid "The parent menu is not valid."
 msgstr "Bieżący użytkownik jest nieprawidłowy."
 
 msgid "The parent menu must be an existing submenu."
+msgstr ""
+
+#, php-format
+msgid "The password can be at most %d bytes."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"

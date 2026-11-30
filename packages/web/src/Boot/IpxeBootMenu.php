@@ -29,6 +29,7 @@ use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
+use FOG\Items\PxeMenuPassword;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
 use FOG\Items\User;
@@ -147,6 +148,31 @@ class IpxeBootMenu extends BootMenuBase
      * @var array
      */
     private $_notices = [];
+    /**
+     * The menu items that have a password (#2254), read once per request.
+     * Null until _protectedIDs() reads it.
+     *
+     * @var int[]|null
+     */
+    private $_protected = null;
+    /**
+     * True when the read of the passwords failed. Every item is then
+     * treated as protected, so a database fault cannot put a protected
+     * script in a menu in the clear.
+     *
+     * @var bool
+     */
+    private $_protectAll = false;
+    /**
+     * The protected item ids whose passwords the script being built posts
+     * on to boot.php (#2254). Set by a handler gate that verified them, and
+     * for the length of one _menuOpt() script. The chains that script
+     * builds carry `param menupass<id> ${mp<id>}` for each, or the handler
+     * on the other end would refuse the technician who typed the password.
+     *
+     * @var int[]
+     */
+    private $_carry = [];
     /**
      * Everything that varies with the booting machine's architecture.
      *
@@ -1207,6 +1233,38 @@ class IpxeBootMenu extends BootMenuBase
         ];
     }
     /**
+     * The `param` lines that post the typed menu passwords of some items.
+     *
+     * @param int[] $ids the protected item ids
+     *
+     * @return string[]
+     */
+    private static function _passLines(array $ids)
+    {
+        return array_map(
+            function ($id) {
+                return 'param menupass' . (int)$id . ' ${mp' . (int)$id . '}';
+            },
+            $ids
+        );
+    }
+    /**
+     * The iPXE lines that forget the typed menu passwords of some items.
+     *
+     * @param int[] $ids the protected item ids
+     *
+     * @return string[]
+     */
+    private static function _clearLines(array $ids)
+    {
+        return array_map(
+            function ($id) {
+                return 'clear mp' . (int)$id;
+            },
+            $ids
+        );
+    }
+    /**
      * The POST body carried by every chain back into boot.php.
      *
      * This was open-coded at seven call sites, each with its own slightly
@@ -1245,6 +1303,12 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _chainParams(array $params = [], $tail = true)
     {
+        // The passwords this request proved, posted on (#2254). One line
+        // each, and none that the caller already wrote.
+        $params = array_merge(
+            $params,
+            array_values(array_diff(self::_passLines($this->_carry), $params))
+        );
         $block = array_merge(
             [
                 'params',
@@ -1860,6 +1924,10 @@ class IpxeBootMenu extends BootMenuBase
         // before the PIN is looked at, so a host that may not see the item
         // cannot use it to guess.
         if ($this->_refuseUnregistered($itemName)) {
+            return null;
+        }
+        // The menu gate of the item, before the PIN is looked at (#2254).
+        if ($this->_refuseMenuPassword($itemName)) {
             return null;
         }
         $pin = trim((string)self::requestParam('bootpin', ''));
@@ -2606,6 +2674,11 @@ class IpxeBootMenu extends BootMenuBase
         if (!self::$Host->isValid()) {
             return;
         }
+        // The key is the answer to the fog.keyreg item, so its password
+        // gates this write too (#2254).
+        if ($this->_refuseMenuPassword('fog.keyreg')) {
+            return;
+        }
         // Aisle 029: boot.php is unauthenticated and the request is neither escaped
         // nor stripAndDecode'd on this path, so this was a raw write of arbitrary
         // attacker bytes into hostProductKey (which the Host Export table then
@@ -2719,6 +2792,14 @@ class IpxeBootMenu extends BootMenuBase
         $Send['advancedlogin'] = [
             "chain -ar $this->_booturl/ipxe/advanced.php"
         ];
+        if (count($this->_carry) > 0) {
+            // advanced.php checks the passwords again, so they go with it.
+            $Send['advancedlogin'] = array_merge(
+                ['params', 'param mac0 ${net0/mac}'],
+                self::_passLines($this->_carry),
+                ["chain -ar $this->_booturl/ipxe/advanced.php##params"]
+            );
+        }
         $this->_parseMe($Send);
     }
     /**
@@ -2777,6 +2858,19 @@ class IpxeBootMenu extends BootMenuBase
         if ($noMenu) {
             $this->noMenu();
         }
+        // The password of the item this request is for, if it has one (#2254).
+        // The posted menupass values are the proof, so a direct post does not
+        // get round the stub. For advLog, keyreg and debugAccess it is asked
+        // here, before any credential is read. Deploy (qihost) and join
+        // (sessionJoin) are asked inside their own branch, after the login
+        // and after _refuseUnregistered(): a host that is refused anyway gets
+        // no counted check, and no answer that tells a right guess from a
+        // wrong one.
+        foreach (self::_credentialItems((bool)$advLogin) as $itemName) {
+            if ($this->_refuseMenuPassword($itemName)) {
+                return;
+            }
+        }
         // authenticateOnly: iPXE holds no cookie, so a session established
         // here could never be presented back -- it would just be an
         // authenticated session nobody owns. The isValid() test below is
@@ -2796,7 +2890,9 @@ class IpxeBootMenu extends BootMenuBase
             } elseif (self::hasRequestParam('qihost') && self::requestParam('qihost')) {
                 // Refused before any Task or token exists: the menu does not
                 // show Deploy Image to this host, so it may not post it.
-                if ($this->_refuseUnregistered('fog.deployimage')) {
+                if ($this->_refuseUnregistered('fog.deployimage')
+                    || $this->_refuseMenuPassword('fog.deployimage')
+                ) {
                     return;
                 }
                 // Quick image is a deploy, so the account needs the Deploy
@@ -2807,7 +2903,9 @@ class IpxeBootMenu extends BootMenuBase
                 $this->setTasking(self::requestParam('imageID', ''));
             } elseif (self::hasRequestParam('sessionJoin') && self::requestParam('sessionJoin')) {
                 // Same refusal as qihost, for the join item.
-                if ($this->_refuseUnregistered('fog.multijoin')) {
+                if ($this->_refuseUnregistered('fog.multijoin')
+                    || $this->_refuseMenuPassword('fog.multijoin')
+                ) {
                     return;
                 }
                 // Joining or creating a session builds real tasking against
@@ -2960,29 +3058,98 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * The options of the menu
      *
-     * @param object $option the menu item to work with
-     * @param mixed  $type   the type of the menu
+     * A protected item (#2254) is a stub at every level: its own script, or
+     * its menu, is never in a menu. Choosing it asks for the password and
+     * posts it to boot.php, which checks the password of every protected
+     * item on the path (menuItem()). Only that check, through $unlocked,
+     * gets the script itself.
+     *
+     * @param object $option   the menu item to work with
+     * @param mixed  $type     the type of the menu
+     * @param array  $path     the protected item ids on the way to the menu
+     *                         this item is drawn in, top down, the menu
+     *                         itself last when it is protected
+     * @param bool   $unlocked true once every password on the path matched
      *
      * @return array
      */
-    private function _menuOpt($option, $type)
+    private function _menuOpt($option, $type, array $path = [], $unlocked = false)
     {
         $name = IpxeScriptCheck::menuLabel($option->name);
         $name = trim(":$name");
         $type = trim($type);
         $Send = [$name];
-        if ((int)($option->submenu ?? 0) === 1) {
-            // A submenu is not a script of its own: choosing it asks
-            // boot.php for that menu. Its Parameters are not used.
+        $id = (int)$option->id;
+        if (!$unlocked && $this->_isProtected($id)) {
+            $needsHttps = self::_httpsRefusal();
+            if ('' !== $needsHttps) {
+                // The password travels in the clear on this boot, so it is
+                // not asked for: it never leaves the client.
+                return array_merge(
+                    $Send,
+                    ["echo $needsHttps", 'sleep 5', 'goto MENU']
+                );
+            }
+            // login asks for a username and a password; the username is
+            // ignored. Both are cleared at once, so the password stays in
+            // the menu variable only, and never rides a later request that
+            // posts ${username} or ${password}.
+            $path[] = $id;
             return array_merge(
                 $Send,
+                [
+                    'login',
+                    'set mp' . $id . ' ${password}',
+                    'clear password',
+                    'clear username'
+                ],
                 $this->_chainParams(
-                    $this->_submenuParams((int)$option->id),
+                    $this->_submenuParams($id, $path),
                     false
                 ),
                 ['goto bootme']
             );
         }
+        if ((int)($option->submenu ?? 0) === 1) {
+            // A submenu is not a script of its own: choosing it asks
+            // boot.php for that menu. Its Parameters are not used. The
+            // passwords of the protected menus above it go along, or the
+            // server would refuse this request.
+            return array_merge(
+                $Send,
+                $this->_chainParams(
+                    $this->_submenuParams($id, $path),
+                    false
+                ),
+                ['goto bootme']
+            );
+        }
+        // The script of an item that runs: it posts the passwords it was
+        // opened with, to the handler that checks them again (#2254). The
+        // path is the menus above it that are protected, and the item itself
+        // when it is and was just unlocked.
+        $savedCarry = $this->_carry;
+        $this->_carry = $path;
+        if ($unlocked && $this->_isProtected($id)) {
+            $this->_carry[] = $id;
+        }
+        try {
+            return $this->_menuScript($option, $type, $Send);
+        } finally {
+            $this->_carry = $savedCarry;
+        }
+    }
+    /**
+     * The script of one item that runs, after the password stubs.
+     *
+     * @param object $option the menu item
+     * @param string $type   the extra kernel arguments
+     * @param array  $Send   the label line so far
+     *
+     * @return array
+     */
+    private function _menuScript($option, $type, array $Send)
+    {
         $params = array_filter(
             array_map(
                 'trim',
@@ -3004,6 +3171,18 @@ class IpxeBootMenu extends BootMenuBase
                     );
                 }
             }
+            // The passwords go in right after `params`, with the rest.
+            $withPass = [];
+            foreach ($params as $line) {
+                $withPass[] = $line;
+                if ('params' === $line) {
+                    $withPass = array_merge(
+                        $withPass,
+                        self::_passLines($this->_carry)
+                    );
+                }
+            }
+            $params = $withPass;
             $params = trim(implode("\n", (array)$params));
             // Real newlines, one command per line. This used to be written
             // with '\n' inside SINGLE quotes, which PHP emits as a literal
@@ -3055,7 +3234,17 @@ class IpxeBootMenu extends BootMenuBase
             case 11:
                 $Send = self::fastmerge(
                     $Send,
-                    [
+                    count($this->_carry) > 0
+                    // advanced.php checks the passwords too.
+                    ? array_merge(
+                        ['params', 'param mac0 ${net0/mac}'],
+                        self::_passLines($this->_carry),
+                        [
+                            "chain -ar $this->_booturl/ipxe/advanced.php"
+                            . '##params || goto MENU'
+                        ]
+                    )
+                    : [
                         "chain -ar $this->_booturl/ipxe/advanced.php || "
                         . "goto MENU"
                     ]
@@ -3205,6 +3394,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     public function sbEnroll()
     {
+        // The item's password gates the request it posts (#2254).
+        if ($this->_refuseMenuPassword('fog.enrollsecureboot')) {
+            return;
+        }
         $refusal = $this->_enrollSecureBootRefusal();
         if ($refusal) {
             $this->_say('sbenrollrefused', $refusal, 5);
@@ -3491,6 +3684,233 @@ class IpxeBootMenu extends BootMenuBase
         return $byID;
     }
     /**
+     * Refuses a handler request for an item that has a password (#2254).
+     *
+     * A password on an item, or on a submenu above it, gates the item's
+     * script and every server path that acts on the item by name: the menu
+     * stub is not the only way in, because a client can post qihost=1 and
+     * the rest without ever drawing the item. So each handler asks here,
+     * right after _refuseUnregistered() and before it reads a credential or
+     * a PIN. An item with no password on its path is unchanged.
+     *
+     * The rows of that name this host is shown are the candidates. If one
+     * carries no password on its path, the item is open. Otherwise one of
+     * them must pass PxeMenuPassword::verifyPath() with the posted
+     * menupass<id> values, in the order of the menu: HTTPS, the lock, then
+     * the hash, with one failure counted. A name that no visible row has
+     * falls back to every row of that name: what a request can add to the
+     * query (debug=1) is not a boundary. A name with no row is not gated.
+     *
+     * @param string $itemName the pxemenuoptions name of the item
+     *
+     * @return bool true when it said no, so the caller must stop
+     */
+    private function _refuseMenuPassword($itemName)
+    {
+        $ids = $this->_protectedIDs();
+        if (!$this->_protectAll && [] === $ids) {
+            return false;
+        }
+        $byID = [];
+        foreach ($this->_visibleMenus() as $Menu) {
+            $byID[(int)$Menu->id] = $Menu;
+        }
+        $pick = self::_gatePick(
+            self::_gateCandidates(
+                [$itemName],
+                $this->_protectAll ? null : $ids,
+                $byID
+            )
+        );
+        if (null === $pick) {
+            return false;
+        }
+        if (!$this->_menuPasswordsOk($pick['id'], $pick['path'])) {
+            return true;
+        }
+        // Proved. The chains this request builds post the same passwords.
+        $this->_carry = array_values(
+            array_unique(array_merge($this->_carry, $pick['path']))
+        );
+        return false;
+    }
+    /**
+     * The rows of some names that a request could be for, each with the
+     * protected items on its path.
+     *
+     * @param string[]   $names      the pxemenuoptions names
+     * @param int[]|null $protected  the protected ids, null for every item
+     * @param array      $visibleByID the rows this host is shown, by id
+     *
+     * @return array [] when the item is open or has no row, else a list of
+     *               ['id' => row id, 'path' => protected ids, top down,
+     *               the row itself last when it is protected]
+     */
+    private static function _gateCandidates(
+        array $names,
+        $protected,
+        array $visibleByID
+    ) {
+        $allByID = [];
+        foreach (Route::getList('pxemenuoptions') as $Menu) {
+            $allByID[(int)$Menu->id] = $Menu;
+        }
+        foreach ([$visibleByID, $allByID] as $byID) {
+            $found = [];
+            foreach ($allByID as $row) {
+                if (!in_array($row->name, $names, true)
+                    || !isset($byID[(int)$row->id])
+                    || !self::_parentsVisible($row, $byID)
+                ) {
+                    continue;
+                }
+                $chain = [];
+                for ($up = $row; self::_menuParent($up) > 0;) {
+                    $chain[] = self::_menuParent($up);
+                    $up = $byID[self::_menuParent($up)];
+                }
+                $chain = array_reverse($chain);
+                $chain[] = (int)$row->id;
+                $path = array_values(
+                    array_filter(
+                        $chain,
+                        function ($itemID) use ($protected) {
+                            return null === $protected
+                                || in_array($itemID, $protected, true);
+                        }
+                    )
+                );
+                if ([] === $path) {
+                    return [];
+                }
+                $found[] = ['id' => (int)$row->id, 'path' => $path];
+            }
+            if ([] !== $found) {
+                return $found;
+            }
+        }
+        return [];
+    }
+    /**
+     * The candidate whose passwords the request posted, else the first.
+     *
+     * Only one is checked, so only one failure can be counted.
+     *
+     * @param array $candidates from _gateCandidates()
+     *
+     * @return array|null the candidate, null when there is none
+     */
+    private static function _gatePick(array $candidates)
+    {
+        foreach ($candidates as $candidate) {
+            $posted = true;
+            foreach ($candidate['path'] as $itemID) {
+                $posted = $posted
+                    && '' !== (string)self::rawRequestParam(
+                        'menupass' . $itemID,
+                        ''
+                    );
+            }
+            if ($posted) {
+                return $candidate;
+            }
+        }
+        return $candidates[0] ?? null;
+    }
+    /**
+     * The password gate of service/ipxe/advanced.php (#2254).
+     *
+     * advanced.php serves the text of fog.advanced and fog.advancedlogin.
+     * The menu stub of a protected one is not the only way in, so the file
+     * asks here first. It has no host, so every row counts that has the name
+     * the setting FOG_ADVANCED_MENU_LOGIN selects. The answer holds the
+     * script to print when the request is refused, and the param lines that
+     * post the passwords on to itself when it asks for a login.
+     *
+     * @return array 'refusal' the script lines, empty when allowed, and
+     *               'carry' the `param menupass<id>` lines for the next
+     *               request
+     */
+    public static function advancedPasswordGate()
+    {
+        $ids = PxeMenuPassword::protectedIds();
+        if (is_array($ids) && [] === $ids) {
+            return ['refusal' => [], 'carry' => []];
+        }
+        // The item the menu shows for this setting, as _visibleRegMenus()
+        // picks it: regMenu 5 with the login, regMenu 4 without.
+        $candidates = self::_gateCandidates(
+            [
+                self::getSetting('FOG_ADVANCED_MENU_LOGIN')
+                ? 'fog.advancedlogin' : 'fog.advanced'
+            ],
+            $ids,
+            []
+        );
+        $pick = self::_gatePick($candidates);
+        if (null === $pick) {
+            return ['refusal' => [], 'carry' => []];
+        }
+        $refusal = self::_passwordVerdict($pick['id'], $pick['path']);
+        if (null === $refusal) {
+            return [
+                'refusal' => [],
+                'carry' => self::_passLines($pick['path'])
+            ];
+        }
+        return [
+            'refusal' => array_merge(
+                ['#!ipxe', 'echo ' . $refusal['screen']],
+                self::_clearLines($pick['path']),
+                [
+                    'sleep ' . (int)$refusal['sleep'],
+                    'chain -ar ${boot-url}/service/ipxe/boot.php',
+                ]
+            ),
+            'carry' => []
+        ];
+    }
+    /**
+     * The items a posted credential request is for, by name (#2254).
+     *
+     * The same order verifyCreds() takes its branches in: advLog is its own
+     * check, then the first of keyreg, qihost, sessionJoin, menuaccess and
+     * debugAccess. menuaccess is the Back entry, not an item. qihost and
+     * sessionJoin name no item here: verifyCreds() asks for them in their own
+     * branch. They stay in the list so the first match is the same.
+     *
+     * @param bool $advLogin the FOG_ADVANCED_MENU_LOGIN setting
+     *
+     * @return string[]
+     */
+    private static function _credentialItems($advLogin)
+    {
+        $names = [];
+        if ($advLogin && self::hasRequestParam('advLog')
+            && self::requestParam('advLog')
+        ) {
+            $names[] = 'fog.advancedlogin';
+        }
+        foreach (
+            [
+                'keyreg' => 'fog.keyreg',
+                // Asked in their own branch, after _refuseUnregistered().
+                'qihost' => '',
+                'sessionJoin' => '',
+                'menuaccess' => '',
+                'debugAccess' => 'fog.debug',
+            ] as $param => $name
+        ) {
+            if (self::hasRequestParam($param) && self::requestParam($param)) {
+                if ('' !== $name) {
+                    $names[] = $name;
+                }
+                break;
+            }
+        }
+        return $names;
+    }
+    /**
      * Whether every submenu above an item is one this host is shown.
      *
      * A hidden submenu hides what is in it. The walk follows each parent up;
@@ -3537,7 +3957,9 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
 
-        $Send = $this->_menuFrame();
+        // Drawing the top menu forgets every menu password typed so far
+        // (#2254): the technician starts again from here.
+        $Send = $this->_menuFrame('', $this->_protectedIDs());
         // Only the top level: an item that names a submenu as its parent
         // shows in that submenu's own menu (#2254).
         $Menus = array_values(
@@ -3562,6 +3984,23 @@ class IpxeBootMenu extends BootMenuBase
      * hiding a submenu would hide nothing. A refusal says the same thing for
      * every cause, and returns the client to the top menu.
      *
+     * A protected item (#2254) is also served here, a leaf as well as a
+     * submenu, because its script is never in a menu. The order of the checks
+     * is the point:
+     *
+     *   1. The item and every ancestor are visible to this host, else it is
+     *      refused with nothing counted and no password looked at. An
+     *      unprotected leaf is refused too: it is inline in its menu.
+     *   2. The protected items on the path are collected: each protected
+     *      ancestor, then the item. The path is the server's own, built from
+     *      the stored parents, never from what the client posted.
+     *   3. Only then are the posted passwords read, one for each item on the
+     *      path, and checked by PxeMenuPassword::verifyPath(). A client that
+     *      skips a level posts no password for it and is refused.
+     *
+     * Nobody is signed in here. No username is read and no session is
+     * started: the passwords belong to menu items, not to accounts.
+     *
      * @return void
      */
     public function menuItem()
@@ -3581,7 +4020,7 @@ class IpxeBootMenu extends BootMenuBase
         $Item = preg_match('/^[1-9][0-9]{0,8}$/', $id)
             ? ($byID[(int)$id] ?? null)
             : null;
-        if (null === $Item || (int)($Item->submenu ?? 0) !== 1) {
+        if (null === $Item) {
             $this->_menuRefused();
             return;
         }
@@ -3589,7 +4028,61 @@ class IpxeBootMenu extends BootMenuBase
             $this->_menuRefused();
             return;
         }
+        // The walk above passed, so every parent is visible and the chain
+        // ends. $ancestors is nearest first.
+        $ancestors = [];
+        for ($parent = $Item; self::_menuParent($parent) > 0;) {
+            $ancestors[] = self::_menuParent($parent);
+            $parent = $byID[self::_menuParent($parent)];
+        }
         $itemID = (int)$Item->id;
+        $isSubmenu = (int)($Item->submenu ?? 0) === 1;
+        $selfProtected = $this->_isProtected($itemID);
+        // A leaf without a password is inline in its own menu.
+        if (!$isSubmenu && !$selfProtected) {
+            $this->_menuRefused();
+            return;
+        }
+        // The protected ancestors, top down, then the item when it has a
+        // password of its own.
+        $above = array_values(
+            array_filter(
+                array_reverse($ancestors),
+                function ($ancestorID) {
+                    return $this->_isProtected($ancestorID);
+                }
+            )
+        );
+        $path = $selfProtected ? array_merge($above, [$itemID]) : $above;
+        $backTo = self::_menuParent($Item);
+        if (count($path) > 0
+            && !$this->_menuPasswordsOk($itemID, $path)
+        ) {
+            return;
+        }
+        if (!$isSubmenu) {
+            // The unlocked leaf: the script the menu would have held, then a
+            // :MENU that goes back to the submenu it sits in (or the top
+            // menu), where its own `goto MENU` lands. _chainParams() adds
+            // the :bootme the script jumps to.
+            $this->_parseMe(
+                [
+                    'menuleaf' => $this->_menuOpt(
+                        $Item,
+                        trim((string)$Item->args),
+                        $above,
+                        true
+                    ),
+                    'menuleafmenu' => array_merge(
+                        [':MENU'],
+                        $this->_chainParams(
+                            $this->_submenuParams($backTo, $above)
+                        )
+                    )
+                ]
+            );
+            return;
+        }
         $title = trim((string)$Item->description);
         if ('' === $title) {
             $title = (string)$Item->name;
@@ -3606,9 +4099,202 @@ class IpxeBootMenu extends BootMenuBase
                 }
             )
         );
-        $this->_menuEntries($Children, $Send, self::_menuParent($Item));
+        $this->_menuEntries($Children, $Send, $backTo, $above, $itemID);
         $Send['bootme'] = $this->_menuBootme();
         $this->_parseMe($Send);
+    }
+    /**
+     * The menu item ids that have a password, read once per request.
+     *
+     * Empty when the read failed: _isProtected() answers yes for every item
+     * then, and there is no list of them to clear.
+     *
+     * @return int[]
+     */
+    private function _protectedIDs()
+    {
+        if (null === $this->_protected) {
+            $ids = PxeMenuPassword::protectedIds();
+            $this->_protectAll = null === $ids;
+            $this->_protected = (array)$ids;
+        }
+        return $this->_protected;
+    }
+    /**
+     * Does this menu item have a password? Yes for every item when the read
+     * of the passwords failed, so a fault refuses and never opens.
+     *
+     * @param int $id the menu item
+     *
+     * @return bool
+     */
+    private function _isProtected($id)
+    {
+        return in_array((int)$id, $this->_protectedIDs(), true)
+            || $this->_protectAll;
+    }
+    /**
+     * The refusal for a menu item that needs HTTPS, or '' on an HTTPS boot.
+     *
+     * One place for the text and the test, so a stub that does not prompt
+     * and the server that refuses a posted password say the same thing.
+     *
+     * @return string
+     */
+    private static function _httpsRefusal()
+    {
+        return 'https' !== self::$httpproto
+            ? 'This menu item needs HTTPS boot. Ask your FOG administrator.'
+            : '';
+    }
+    /**
+     * Checks the passwords for the protected items on a path (#2254).
+     *
+     * Over plain HTTP nothing is read: a password posted there has already
+     * crossed the wire in the clear, so the request is refused before any
+     * password is looked at, and it is not counted against the client. Then
+     * one password per item is read exactly as sent (a password keeps its
+     * edge spaces) and PxeMenuPassword::verifyPath() answers. Each refusal
+     * is audited and starts the client again from the top menu, with every
+     * password on the path forgotten. Unlocked is audited once.
+     *
+     * @param int   $itemID the item asked for
+     * @param array $path   the protected item ids to check, top down
+     *
+     * @return bool true when every password matched
+     */
+    private function _menuPasswordsOk($itemID, array $path)
+    {
+        $refusal = self::_passwordVerdict($itemID, $path);
+        if (null === $refusal) {
+            return true;
+        }
+        $this->_menuPasswordRefused(
+            $refusal['screen'],
+            $refusal['sleep'],
+            $path
+        );
+        return false;
+    }
+    /**
+     * The answer to one set of posted passwords, and the audit of it.
+     *
+     * Shared by the menu, every handler gate and advanced.php, so the order
+     * cannot differ between them: HTTPS first (not counted), then the lock,
+     * then a blank (not counted), then the hashes (one failure counted).
+     *
+     * @param int   $itemID the item asked for
+     * @param array $path   the protected item ids to check, top down
+     *
+     * @return array|null null when every password matched, else the screen
+     *                    text and the seconds to leave it up
+     */
+    private static function _passwordVerdict($itemID, array $path)
+    {
+        $mac = self::_postedMac();
+        $needsHttps = self::_httpsRefusal();
+        if ('' !== $needsHttps) {
+            return self::_passwordRejected(
+                $itemID,
+                sprintf('not HTTPS, mac=%s', $mac),
+                $needsHttps,
+                5
+            );
+        }
+        $passwords = [];
+        foreach ($path as $pathID) {
+            $passwords[$pathID] = (string)self::rawRequestParam(
+                'menupass' . $pathID,
+                ''
+            );
+        }
+        $found = PxeMenuPassword::verifyPath(
+            $path,
+            $passwords,
+            self::$remoteaddr,
+            $mac
+        );
+        if (PxeMenuPassword::OK !== $found['result']) {
+            if (PxeMenuPassword::LOCKED === $found['result']) {
+                $reason = sprintf('locked out: %s, mac=%s', $found['key'], $mac);
+                $screen = 'Too many wrong passwords. '
+                    . 'Wait a few minutes and try again.';
+                $sleep = 5;
+            } elseif (PxeMenuPassword::BLANK === $found['result']) {
+                $reason = sprintf('no password, mac=%s', $mac);
+                $screen = 'Enter the password.';
+                $sleep = 3;
+            } else {
+                $reason = sprintf('wrong password, mac=%s', $mac);
+                $screen = 'That password is not valid.';
+                $sleep = 3;
+            }
+            return self::_passwordRejected($itemID, $reason, $screen, $sleep);
+        }
+        PxeMenuPassword::audit(
+            Audit::IPXEMENU_UNLOCKED,
+            $itemID,
+            sprintf('opened; protected on path=%s, mac=%s', implode(',', $path), $mac),
+            ['authSource' => 'ipxe-menu-password']
+        );
+        return null;
+    }
+    /**
+     * Audits one refusal and returns what the client is told.
+     *
+     * @param int    $itemID the item asked for
+     * @param string $reason what the audit row says, without any password
+     * @param string $screen what the client screen says
+     * @param int    $sleep  seconds to leave it on screen
+     *
+     * @return array the screen text and the sleep
+     */
+    private static function _passwordRejected($itemID, $reason, $screen, $sleep)
+    {
+        PxeMenuPassword::audit(
+            Audit::IPXEMENU_REJECTED,
+            $itemID,
+            $reason,
+            [
+                'outcome' => Audit::DENIED,
+                'authSource' => 'ipxe-menu-password'
+            ]
+        );
+        return ['screen' => $screen, 'sleep' => $sleep];
+    }
+    /**
+     * Refuses a protected item and starts again from the top.
+     *
+     * Every password on the path is forgotten and the client asks for the
+     * top menu with no password. One wrong password cannot be traced to a
+     * level, and a stale one kept above it would be counted again at each
+     * level the client opened on the way up.
+     *
+     * @param string $screen what the client screen says
+     * @param int    $sleep  seconds to leave it on screen
+     * @param array  $path   the protected item ids on the path, to forget
+     *
+     * @return void
+     */
+    private function _menuPasswordRefused($screen, $sleep, array $path)
+    {
+        $this->_say(
+            'menupassrefused',
+            array_merge(
+                ["echo $screen"],
+                self::_clearLines($path)
+            ),
+            $sleep,
+            false
+        );
+        // The top menu: no menuitem, and no menupass.
+        $this->_parseMe(
+            [
+                'menupassback' => $this->_chainParams(
+                    $this->_submenuParams(0)
+                )
+            ]
+        );
     }
     /**
      * Tells the client that a submenu is not available, then shows the top
@@ -3649,11 +4335,19 @@ class IpxeBootMenu extends BootMenuBase
      * The value is always 1, never the client's own text: only its presence
      * is read, and the text would go into the script.
      *
-     * @param int $menuitem the submenu to ask for, 0 for the top menu
+     * A menu password is posted with each request that needs it (#2254): one
+     * `menupass<id>` for each protected item on the path, each from the
+     * iPXE variable `mp<id>` that the item's own stub set. The server checks
+     * the passwords of the whole path, so a request for a submenu, a leaf,
+     * or Back inside a protected menu has to carry the passwords above it.
+     *
+     * @param int   $menuitem the submenu to ask for, 0 for the top menu
+     * @param array $passIDs  the protected item ids whose passwords go along,
+     *                        top down
      *
      * @return array
      */
-    private function _submenuParams($menuitem)
+    private function _submenuParams($menuitem, array $passIDs = [])
     {
         $params = ['param menuAccess 1'];
         if (self::hasRequestParam('debug')) {
@@ -3662,7 +4356,7 @@ class IpxeBootMenu extends BootMenuBase
         if ($menuitem > 0) {
             $params[] = "param menuitem $menuitem";
         }
-        return $params;
+        return array_merge($params, self::_passLines($passIDs));
     }
     /**
      * The parent submenu id of a menu row, 0 for the top level.
@@ -3709,10 +4403,12 @@ class IpxeBootMenu extends BootMenuBase
      * the host line of the top menu. $title is set only for a submenu.
      *
      * @param string $title the menu title, empty for the top menu
+     * @param array  $clear the menu password variables to forget as the menu
+     *                      is drawn (#2254). Only the top menu passes them.
      *
      * @return array
      */
-    private function _menuFrame($title = '')
+    private function _menuFrame($title = '', array $clear = [])
     {
         $ipxeGrabs = [
             'FOG_IPXE_BG_FILE',
@@ -3761,9 +4457,13 @@ class IpxeBootMenu extends BootMenuBase
                 'registered as ${hostname}!'
             );
         }
+        // Right after :MENU, so every way back to the top menu forgets the
+        // passwords, `goto MENU` from an item script included.
+        $forget = self::_clearLines($clear);
         $Send['menustart'] = self::fastmerge(
+            [':MENU'],
+            $forget,
             [
-                ':MENU',
                 // The title is the submenu's description; the top menu has
                 // none and keeps the bare command.
                 '' === $title ? 'menu' : "menu $title",
@@ -3838,14 +4538,32 @@ class IpxeBootMenu extends BootMenuBase
      * top menu). It then gets a Back item, a :fog.back label that chains to that
      * menu, and a choose line with no default and no timeout.
      *
+     * A protected item in the rows is a stub that asks for its password
+     * (#2254). Each stub posts the password of every protected menu on the
+     * way to it, so $above names the protected menus above the menu being
+     * drawn and $selfID the menu itself.
+     *
      * @param array    $Menus  the rows to list
      * @param array    $Send   the script being built
      * @param int|null $backTo null for the top menu, else the id to go back to
+     * @param array    $above  the protected menu ids above this menu, top down
+     * @param int      $selfID the id of this menu, 0 for the top menu
      *
      * @return void
      */
-    private function _menuEntries(array $Menus, array &$Send, $backTo = null)
-    {
+    private function _menuEntries(
+        array $Menus,
+        array &$Send,
+        $backTo = null,
+        array $above = [],
+        $selfID = 0
+    ) {
+        // The protected menus on the way to an item in this menu: those
+        // above it, and this menu when it has a password of its own.
+        $here = $above;
+        if ($selfID > 0 && $this->_isProtected($selfID)) {
+            $here[] = $selfID;
+        }
         array_map(
             function ($Menu) use (&$Send) {
                 $desc = trim($Menu->description);
@@ -3871,10 +4589,11 @@ class IpxeBootMenu extends BootMenuBase
             : 'choose target && goto ${target}'
         ];
         array_map(
-            function ($Menu) use (&$Send) {
+            function ($Menu) use (&$Send, $here) {
                 $Send['choice-'.$Menu->name] = $this->_menuOpt(
                     $Menu,
-                    trim($Menu->args)
+                    trim($Menu->args),
+                    $here
                 );
             },
             $Menus
@@ -3884,7 +4603,10 @@ class IpxeBootMenu extends BootMenuBase
             // carries no menuitem.
             $Send['submenu-back'] = array_merge(
                 [':fog.back'],
-                $this->_chainParams($this->_submenuParams($backTo), false),
+                $this->_chainParams(
+                    $this->_submenuParams($backTo, $above),
+                    false
+                ),
                 ['goto bootme']
             );
         }

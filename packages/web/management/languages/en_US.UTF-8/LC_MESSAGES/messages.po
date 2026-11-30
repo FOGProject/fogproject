@@ -641,6 +641,12 @@ msgstr ""
 msgid "A page of results."
 msgstr "List All %s"
 
+msgid "A password is set."
+msgstr ""
+
+msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
+msgstr ""
+
 #, fuzzy
 msgid "A permission name is required."
 msgstr "An image name is required!"
@@ -2601,6 +2607,13 @@ msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
 msgid "Copy this token now"
+msgstr ""
+
+#, php-format
+msgid "Copying the password failed, and removing the copy failed too. Delete %s now: it has no password."
+msgstr ""
+
+msgid "Copying the password failed, so the clone was removed."
 msgstr ""
 
 msgid "Copyright"
@@ -7712,6 +7725,10 @@ msgid "No password is needed. Issue this account a token from its API tab, or fr
 msgstr ""
 
 #, fuzzy
+msgid "No password is set."
+msgstr "Management Password"
+
+#, fuzzy
 msgid "No payloads for the capability, or not a live row of this host."
 msgstr "No Active Task found for Host"
 
@@ -9408,6 +9425,10 @@ msgid "Remove link"
 msgstr "Removed"
 
 #, fuzzy
+msgid "Remove password"
+msgstr "Management Password"
+
+#, fuzzy
 msgid "Remove selected"
 msgstr "Remove selected snapins"
 
@@ -9449,6 +9470,10 @@ msgstr "Removed"
 #, fuzzy
 msgid "Removing Key"
 msgstr "Setting Key"
+
+#, fuzzy
+msgid "Removing the password failed!"
+msgstr "Printer update failed!"
 
 msgid "Removing this group would leave no user with administrator access."
 msgstr ""
@@ -10279,6 +10304,10 @@ msgstr "Settings"
 
 msgid "Setting Key"
 msgstr "Setting Key"
+
+#, fuzzy
+msgid "Setting the password failed!"
+msgstr "Printer update failed!"
 
 msgid "Settings"
 msgstr "Settings"
@@ -12090,6 +12119,10 @@ msgid "The parent menu is not valid."
 msgstr "Task type is not valid"
 
 msgid "The parent menu must be an existing submenu."
+msgstr ""
+
+#, php-format
+msgid "The password can be at most %d bytes."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"

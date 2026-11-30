@@ -270,6 +270,7 @@ class TaskType extends StubModel
      * The ids verifyCreds() names, as the real model declares them.
      */
     const DEPLOY = 1;
+    const DEBUG = 3;
     const MULTICAST = 8;
     /**
      * The names of the task types falseTasking() builds by id.
@@ -1492,6 +1493,161 @@ class Authorization
     public static function taskTypeNames()
     {
         return [];
+    }
+}
+
+/**
+ * The menu item passwords (#2254), with no database: the items a scenario
+ * protects, the plaintext each one takes, and a record of what the menu asked
+ * of it. The real class keeps a hash and counts failures in a table; its own
+ * test (tests/ipxe-menu-password.test.php, its store half) covers that. The result names and
+ * the checks of verifyPath() are the same here, so the menu is tested against
+ * the same answers.
+ */
+class PxeMenuPassword
+{
+    const OK = 'ok';
+    const WRONG = 'wrong';
+    const LOCKED = 'locked';
+    const BLANK = 'empty';
+    /**
+     * @var int[] the protected item ids
+     */
+    public static $protected = [];
+    /**
+     * @var array item id => the password that opens it
+     */
+    public static $passwords = [];
+    /**
+     * @var bool whether every key is locked
+     */
+    public static $locked = false;
+    /**
+     * @var bool whether the read of the protected ids fails, which the real
+     *           class answers with null
+     */
+    public static $readFails = false;
+    /**
+     * @var array each verifyPath() call: the ids it was asked about, and the
+     *            passwords it was handed
+     */
+    public static $verifyCalls = [];
+    /**
+     * @var int the failures counted: one for each wrong request
+     */
+    public static $failures = 0;
+    /**
+     * @var array each audit row: type, item id, text, extra fields
+     */
+    public static $audits = [];
+    /**
+     * The protected item ids, or null when the read failed.
+     *
+     * @return int[]|null
+     */
+    public static function protectedIds()
+    {
+        if (self::$readFails) {
+            return null;
+        }
+        return self::$protected;
+    }
+    /**
+     * Locked first, then blank, then one failure for any mismatch.
+     *
+     * @param array  $menuIDs   the protected ids on the path
+     * @param array  $passwords id => the posted password
+     * @param string $ip        the client address
+     * @param string $mac       the posted MAC
+     * @param string $now       unused
+     *
+     * @return array
+     */
+    public static function verifyPath(
+        array $menuIDs,
+        array $passwords,
+        $ip,
+        $mac,
+        $now = null
+    ) {
+        self::$verifyCalls[] = [$menuIDs, $passwords];
+        if (self::$locked) {
+            return ['result' => self::LOCKED, 'key' => 'menupw:all'];
+        }
+        foreach ($menuIDs as $id) {
+            if ('' === (string)($passwords[$id] ?? '')) {
+                return ['result' => self::BLANK, 'key' => ''];
+            }
+        }
+        foreach ($menuIDs as $id) {
+            if (!hash_equals(
+                (string)(self::$passwords[$id] ?? ''),
+                (string)$passwords[$id]
+            )) {
+                self::$failures++;
+                return ['result' => self::WRONG, 'key' => ''];
+            }
+        }
+        return ['result' => self::OK, 'key' => ''];
+    }
+    /**
+     * Records the audit row.
+     *
+     * @param string $type   the Audit type
+     * @param int    $menuID the item
+     * @param string $text   the row text
+     * @param array  $extra  further fields
+     *
+     * @return void
+     */
+    public static function audit($type, $menuID, $text, array $extra = [])
+    {
+        self::$audits[] = [$type, (int)$menuID, $text, $extra];
+    }
+}
+
+/**
+ * The boot PIN store (#2213), reduced to what the menu password gate of
+ * _pinResolve() reaches (#2254). resolve() counts its calls, which is how a
+ * test sees that the gate answered before any PIN was looked at, and it never
+ * matches: no test here is about the PIN itself.
+ */
+class BootPin
+{
+    const SCOPE_SESSION = 'session';
+    const SCOPE_IMAGE = 'image';
+    /**
+     * @var int how many times a PIN was looked up
+     */
+    public static $resolveCalls = 0;
+    /**
+     * A lookup that never matches.
+     *
+     * @param string $pin   the PIN
+     * @param string $scope the scope
+     * @param string $ip    the client address
+     * @param string $mac   the MAC
+     *
+     * @return array
+     */
+    public static function resolve($pin, $scope, $ip, $mac)
+    {
+        self::$resolveCalls++;
+        return ['result' => 'wrong', 'key' => ''];
+    }
+    /**
+     * Records nothing.
+     *
+     * @param string $type  the Audit type
+     * @param string $scope the scope
+     * @param int    $id    the target
+     * @param string $text  the row text
+     * @param array  $extra further fields
+     *
+     * @return void
+     */
+    public static function audit($type, $scope, $id, $text, array $extra = [])
+    {
     }
 }
 

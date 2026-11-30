@@ -12,6 +12,7 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Boot\IpxeBootMenu;
 
 /**
  * This presents the advanced menu
@@ -56,23 +57,40 @@ $parseMe = function ($Send) {
  *
  * @return void
  */
-$promptForLogin = function () use ($parseMe) {
+$promptForLogin = function () use ($parseMe, &$menuPasses) {
     $parseMe(
         [
-            'loginstuff' => [
-                '#!ipxe',
-                'clear username',
-                'clear password',
-                'login',
-                'params',
-                'param username ${username}',
-                'param password ${password}',
-                'chain ${boot-url}/service/ipxe/advanced.php##params',
-            ]
+            'loginstuff' => array_merge(
+                [
+                    '#!ipxe',
+                    'clear username',
+                    'clear password',
+                    'login',
+                    'params',
+                    'param username ${username}',
+                    'param password ${password}',
+                ],
+                // The menu passwords ride along, or the next request is
+                // refused by the gate below (#2254).
+                $menuPasses,
+                ['chain ${boot-url}/service/ipxe/advanced.php##params']
+            )
         ]
     );
     exit;
 };
+/*
+ * A password on fog.advanced or fog.advancedlogin, or on a submenu above
+ * one, gates this file as well as the menu stub (#2254): a client can chain
+ * here without ever drawing the item. Before any credential is read. An item
+ * with no password on its path is unchanged.
+ */
+$menuGate = IpxeBootMenu::advancedPasswordGate();
+if (count($menuGate['refusal']) > 0) {
+    $parseMe(['menupassrefused' => $menuGate['refusal']]);
+    exit;
+}
+$menuPasses = $menuGate['carry'];
 $login = FOGCore::hasRequestParam('login');
 $user = trim((string)FOGCore::rawRequestParam('username', ''));
 $pass = trim((string)FOGCore::rawRequestParam('password', ''));
@@ -103,14 +121,23 @@ if (FOGCore::getSetting('FOG_ADVANCED_MENU_LOGIN')) {
     if (!FOGCore::authenticateOnly($user, $pass)->isValid()) {
         $parseMe(
             [
-                'loginfail' => [
-                    '#!ipxe',
-                    'clear username',
-                    'clear password',
-                    'echo Invalid login!',
-                    'sleep 3',
-                    'chain -ar ${boot-url}/service/ipxe/advanced.php',
-                ]
+                'loginfail' => array_merge(
+                    [
+                        '#!ipxe',
+                        'clear username',
+                        'clear password',
+                        'echo Invalid login!',
+                        'sleep 3',
+                    ],
+                    // With the menu passwords, when there are any (#2254).
+                    count($menuPasses) > 0
+                    ? array_merge(
+                        ['params'],
+                        $menuPasses,
+                        ['chain -ar ${boot-url}/service/ipxe/advanced.php##params']
+                    )
+                    : ['chain -ar ${boot-url}/service/ipxe/advanced.php']
+                )
             ]
         );
         exit;
