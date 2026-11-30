@@ -3017,10 +3017,19 @@ msgstr "当前记录"
 msgid "Current directory observation does not match this host"
 msgstr ""
 
+msgid "DHCPv4"
+msgstr ""
+
+msgid "DHCPv6"
+msgstr ""
+
 msgid "DMI Field"
 msgstr ""
 
 msgid "DNF Log"
+msgstr ""
+
+msgid "DNS"
 msgstr ""
 
 msgid "Daily"
@@ -3530,6 +3539,10 @@ msgid "Dot in Filename not allowed!"
 msgstr ""
 
 #, fuzzy
+msgid "Down"
+msgstr "下载失败"
+
+#, fuzzy
 msgid "Download"
 msgstr "下载失败"
 
@@ -3972,6 +3985,18 @@ msgstr "管理单元运行带有参数"
 msgid "FOG"
 msgstr "雾"
 
+#, php-format
+msgid "FOG (%s)"
+msgstr ""
+
+#, php-format
+msgid "FOG (%s, %s mode)"
+msgstr ""
+
+#, php-format
+msgid "FOG (%s, proxy)"
+msgstr ""
+
 #, fuzzy
 msgid "FOG Agent"
 msgstr "FOG客户维基"
@@ -4048,6 +4073,10 @@ msgstr "FOG版本信息"
 
 msgid "FOG database you can do so using"
 msgstr ""
+
+#, fuzzy
+msgid "FOG interface"
+msgstr "接口"
 
 msgid "FOG is unable to communicate with the database"
 msgstr ""
@@ -4813,6 +4842,12 @@ msgstr ""
 msgid "HTML Error Code"
 msgstr "错误代码"
 
+msgid "HTTP"
+msgstr ""
+
+msgid "HTTPS"
+msgstr ""
+
 msgid "HTTPS netboot is one decision, not three."
 msgstr ""
 
@@ -5282,6 +5317,9 @@ msgid "IPv4"
 msgstr ""
 
 msgid "IPv6"
+msgstr ""
+
+msgid "IPv6 Router Advertisement"
 msgstr ""
 
 msgid "Icon"
@@ -6672,6 +6710,13 @@ msgid "Listener must be an array or an object"
 msgstr ""
 
 #, fuzzy
+msgid "Listening"
+msgstr "线"
+
+msgid "Listening on"
+msgstr ""
+
+#, fuzzy
 msgid "Lists"
 msgstr "线"
 
@@ -6909,6 +6954,10 @@ msgstr "主MAC"
 #, fuzzy
 msgid "Manage iPXE menu entry"
 msgstr "iPXE新的菜单项"
+
+#, fuzzy
+msgid "Managed by"
+msgstr "成像"
 
 #, fuzzy, php-format
 msgid "Managed by registration profile %s"
@@ -7376,10 +7425,18 @@ msgstr "网络信息"
 msgid "Network Interface"
 msgstr "网络打印机"
 
+#, fuzzy
+msgid "Network Interfaces"
+msgstr "网络打印机"
+
 msgid "Network MB/s"
 msgstr ""
 
 msgid "Network Printer"
+msgstr "网络打印机"
+
+#, fuzzy
+msgid "Network Services"
 msgstr "网络打印机"
 
 #, fuzzy
@@ -7937,6 +7994,13 @@ msgstr ""
 msgid "Not found"
 msgstr "图标文件未找到"
 
+#, fuzzy
+msgid "Not listening"
+msgstr "已安装的插件"
+
+msgid "Not managed by FOG"
+msgstr ""
+
 msgid "Not offered here, on purpose"
 msgstr ""
 
@@ -8342,6 +8406,9 @@ msgid "PIN"
 msgstr ""
 
 msgid "PLUGIN OPTIONS"
+msgstr ""
+
+msgid "PXE proxy (boot server)"
 msgstr ""
 
 msgid "Package"
@@ -9015,6 +9082,9 @@ msgstr "目的"
 
 msgid "Protected"
 msgstr "受保护"
+
+msgid "Protocol/Port"
+msgstr ""
 
 #, fuzzy
 msgid "Provider Group"
@@ -10144,6 +10214,10 @@ msgstr "服务状态"
 msgid "Service Start"
 msgstr "服务状态"
 
+#, fuzzy
+msgid "Services"
+msgstr "服务"
+
 #, fuzzy, php-format
 msgid "Session %d"
 msgstr "会话名称"
@@ -11256,6 +11330,9 @@ msgstr "系统版本"
 
 msgid "TCP/IP Port Printer"
 msgstr "TCP / IP端口打印机"
+
+msgid "TFTP"
+msgstr ""
 
 msgid "TTL"
 msgstr ""
@@ -12562,6 +12639,9 @@ msgstr "此设置定义代理用户名使用。"
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr ""
 
+msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
 #, php-format
 msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
@@ -12968,6 +13048,10 @@ msgid "Unknown"
 msgstr "未知"
 
 #, fuzzy
+msgid "Unknown  re-run the installer"
+msgstr "主机描述"
+
+#, fuzzy
 msgid "Unknown DB error"
 msgstr "发生未知上传错误。返回代码："
 
@@ -13067,6 +13151,9 @@ msgid "Unset storage group as primary group"
 msgstr "更新主要组"
 
 msgid "Unsupported URL Scheme"
+msgstr ""
+
+msgid "Up"
 msgstr ""
 
 msgid "Up, port closed"

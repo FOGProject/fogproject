@@ -2618,10 +2618,19 @@ msgstr ""
 msgid "Current directory observation does not match this host"
 msgstr ""
 
+msgid "DHCPv4"
+msgstr ""
+
+msgid "DHCPv6"
+msgstr ""
+
 msgid "DMI Field"
 msgstr ""
 
 msgid "DNF Log"
+msgstr ""
+
+msgid "DNS"
 msgstr ""
 
 msgid "Daily"
@@ -3053,6 +3062,9 @@ msgstr ""
 msgid "Dot in Filename not allowed!"
 msgstr ""
 
+msgid "Down"
+msgstr ""
+
 msgid "Download"
 msgstr ""
 
@@ -3446,6 +3458,18 @@ msgstr ""
 msgid "FOG"
 msgstr ""
 
+#, php-format
+msgid "FOG (%s)"
+msgstr ""
+
+#, php-format
+msgid "FOG (%s, %s mode)"
+msgstr ""
+
+#, php-format
+msgid "FOG (%s, proxy)"
+msgstr ""
+
 msgid "FOG Agent"
 msgstr ""
 
@@ -3510,6 +3534,9 @@ msgid "FOG Version Information"
 msgstr ""
 
 msgid "FOG database you can do so using"
+msgstr ""
+
+msgid "FOG interface"
 msgstr ""
 
 msgid "FOG is unable to communicate with the database"
@@ -4163,6 +4190,12 @@ msgstr ""
 msgid "HTML Error Code"
 msgstr ""
 
+msgid "HTTP"
+msgstr ""
+
+msgid "HTTPS"
+msgstr ""
+
 msgid "HTTPS netboot is one decision, not three."
 msgstr ""
 
@@ -4563,6 +4596,9 @@ msgid "IPv4"
 msgstr ""
 
 msgid "IPv6"
+msgstr ""
+
+msgid "IPv6 Router Advertisement"
 msgstr ""
 
 msgid "Icon"
@@ -5746,6 +5782,12 @@ msgstr ""
 msgid "Listener must be an array or an object"
 msgstr ""
 
+msgid "Listening"
+msgstr ""
+
+msgid "Listening on"
+msgstr ""
+
 msgid "Lists"
 msgstr ""
 
@@ -5945,6 +5987,9 @@ msgid "Make primary"
 msgstr ""
 
 msgid "Manage iPXE menu entry"
+msgstr ""
+
+msgid "Managed by"
 msgstr ""
 
 #, php-format
@@ -6346,10 +6391,16 @@ msgstr ""
 msgid "Network Interface"
 msgstr ""
 
+msgid "Network Interfaces"
+msgstr ""
+
 msgid "Network MB/s"
 msgstr ""
 
 msgid "Network Printer"
+msgstr ""
+
+msgid "Network Services"
 msgstr ""
 
 msgid "Network interface name."
@@ -6836,6 +6887,12 @@ msgstr ""
 msgid "Not found"
 msgstr ""
 
+msgid "Not listening"
+msgstr ""
+
+msgid "Not managed by FOG"
+msgstr ""
+
 msgid "Not offered here, on purpose"
 msgstr ""
 
@@ -7197,6 +7254,9 @@ msgid "PIN"
 msgstr ""
 
 msgid "PLUGIN OPTIONS"
+msgstr ""
+
+msgid "PXE proxy (boot server)"
 msgstr ""
 
 msgid "Package"
@@ -7769,6 +7829,9 @@ msgid "Project"
 msgstr ""
 
 msgid "Protected"
+msgstr ""
+
+msgid "Protocol/Port"
 msgstr ""
 
 msgid "Provider Group"
@@ -8751,6 +8814,9 @@ msgstr ""
 msgid "Service Start"
 msgstr ""
 
+msgid "Services"
+msgstr ""
+
 #, php-format
 msgid "Session %d"
 msgstr ""
@@ -9677,6 +9743,9 @@ msgid "System Version"
 msgstr ""
 
 msgid "TCP/IP Port Printer"
+msgstr ""
+
+msgid "TFTP"
 msgstr ""
 
 msgid "TTL"
@@ -10861,6 +10930,9 @@ msgstr ""
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr ""
 
+msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
 #, php-format
 msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
@@ -11217,6 +11289,9 @@ msgstr ""
 msgid "Unknown"
 msgstr ""
 
+msgid "Unknown  re-run the installer"
+msgstr ""
+
 msgid "Unknown DB error"
 msgstr ""
 
@@ -11302,6 +11377,9 @@ msgid "Unset storage group as primary group"
 msgstr ""
 
 msgid "Unsupported URL Scheme"
+msgstr ""
+
+msgid "Up"
 msgstr ""
 
 msgid "Up, port closed"

@@ -2674,11 +2674,20 @@ msgstr "Enregistrements courants"
 msgid "Current directory observation does not match this host"
 msgstr "L'observation du répertoire courant ne correspond pas à cet hôte"
 
+msgid "DHCPv4"
+msgstr ""
+
+msgid "DHCPv6"
+msgstr ""
+
 msgid "DMI Field"
 msgstr "Champ DMI"
 
 msgid "DNF Log"
 msgstr "Journal DNF"
+
+msgid "DNS"
+msgstr ""
 
 msgid "Daily"
 msgstr "Quotidien"
@@ -3112,6 +3121,10 @@ msgstr "Terminé, sans déploiement : ce compte n'est peut-être pas autorisé �
 msgid "Dot in Filename not allowed!"
 msgstr "Le point n'est pas autorisé dans le nom de fichier !"
 
+#, fuzzy
+msgid "Down"
+msgstr "Télécharger"
+
 msgid "Download"
 msgstr "Télécharger"
 
@@ -3509,6 +3522,18 @@ msgstr "Arguments supplémentaires"
 msgid "FOG"
 msgstr "FOG"
 
+#, php-format
+msgid "FOG (%s)"
+msgstr ""
+
+#, php-format
+msgid "FOG (%s, %s mode)"
+msgstr ""
+
+#, php-format
+msgid "FOG (%s, proxy)"
+msgstr ""
+
 msgid "FOG Agent"
 msgstr "Agent FOG"
 
@@ -3574,6 +3599,10 @@ msgstr "Informations sur la version de FOG"
 
 msgid "FOG database you can do so using"
 msgstr "Vous pouvez le faire en utilisant la base de données FOG."
+
+#, fuzzy
+msgid "FOG interface"
+msgstr "Interface"
 
 msgid "FOG is unable to communicate with the database"
 msgstr "FOG ne parvient pas à communiquer avec la base de données."
@@ -4231,6 +4260,12 @@ msgstr "Croissance"
 msgid "HTML Error Code"
 msgstr "Code d'erreur HTML"
 
+msgid "HTTP"
+msgstr ""
+
+msgid "HTTPS"
+msgstr ""
+
 msgid "HTTPS netboot is one decision, not three."
 msgstr "Le démarrage réseau HTTPS ne nécessite qu'une seule décision, et non trois."
 
@@ -4633,6 +4668,9 @@ msgid "IPv4"
 msgstr ""
 
 msgid "IPv6"
+msgstr ""
+
+msgid "IPv6 Router Advertisement"
 msgstr ""
 
 msgid "Icon"
@@ -5825,6 +5863,13 @@ msgstr "Un écouteur doit être une paire [classe, fonction] ou une fermeture (c
 msgid "Listener must be an array or an object"
 msgstr "L'écouteur doit être un tableau ou un objet"
 
+#, fuzzy
+msgid "Listening"
+msgstr "Liste"
+
+msgid "Listening on"
+msgstr ""
+
 msgid "Lists"
 msgstr "Listes"
 
@@ -6027,6 +6072,10 @@ msgstr "Définir comme principal"
 #, fuzzy
 msgid "Manage iPXE menu entry"
 msgstr "Nouvelle entrée du menu iPXE"
+
+#, fuzzy
+msgid "Managed by"
+msgstr "Déployée par"
 
 #, fuzzy, php-format
 msgid "Managed by registration profile %s"
@@ -6431,11 +6480,19 @@ msgstr "Informations réseau"
 msgid "Network Interface"
 msgstr "Interface réseau"
 
+#, fuzzy
+msgid "Network Interfaces"
+msgstr "Interface réseau"
+
 msgid "Network MB/s"
 msgstr "Réseau (Mo/s)"
 
 msgid "Network Printer"
 msgstr "Imprimante réseau"
+
+#, fuzzy
+msgid "Network Services"
+msgstr "Interface réseau"
 
 msgid "Network interface name."
 msgstr "Nom de l'interface réseau."
@@ -6935,6 +6992,13 @@ msgstr "Non confirmé. MokManager a été ouvert pour ce certificat, mais aucun 
 msgid "Not found"
 msgstr "Introuvable"
 
+#, fuzzy
+msgid "Not listening"
+msgstr "Synchronisation inactive"
+
+msgid "Not managed by FOG"
+msgstr ""
+
 msgid "Not offered here, on purpose"
 msgstr "Non proposé ici, volontairement"
 
@@ -7309,6 +7373,9 @@ msgstr "API"
 
 msgid "PLUGIN OPTIONS"
 msgstr "OPTIONS DE PLUGIN"
+
+msgid "PXE proxy (boot server)"
+msgstr ""
 
 msgid "Package"
 msgstr "Paquet"
@@ -7884,6 +7951,9 @@ msgstr "Projet"
 
 msgid "Protected"
 msgstr "Protégé"
+
+msgid "Protocol/Port"
+msgstr ""
 
 msgid "Provider Group"
 msgstr "Groupe de fournisseurs"
@@ -8890,6 +8960,10 @@ msgstr "Paramètres de service"
 msgid "Service Start"
 msgstr "Démarrage du service"
 
+#, fuzzy
+msgid "Services"
+msgstr "Service"
+
 #, fuzzy, php-format
 msgid "Session %d"
 msgstr "ID de session"
@@ -9825,6 +9899,9 @@ msgstr "Version système"
 
 msgid "TCP/IP Port Printer"
 msgstr "Imprimante sur port TCP/IP"
+
+msgid "TFTP"
+msgstr ""
 
 msgid "TTL"
 msgstr "TTL"
@@ -11030,6 +11107,9 @@ msgstr "Cette page permet d'importer un fichier CSV dans FOG."
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "Cette page décrit l'API REST de FOG, actuellement désactivée. Activez-la dans Configuration FOG > Paramètres FOG > Système API, puis revenez ici."
 
+msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
 #, php-format
 msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
@@ -11388,6 +11468,10 @@ msgstr "L'unité de temps doit être une chaîne de caractères."
 msgid "Unknown"
 msgstr "Inconnu"
 
+#, fuzzy
+msgid "Unknown  re-run the installer"
+msgstr "%s n'existe pas. Veuillez relancer le programme d'installation de FOG."
+
 msgid "Unknown DB error"
 msgstr "Erreur de base de données inconnue"
 
@@ -11477,6 +11561,9 @@ msgstr "Ne plus définir ce groupe de stockage comme groupe principal"
 
 msgid "Unsupported URL Scheme"
 msgstr "Schéma d'URL non pris en charge"
+
+msgid "Up"
+msgstr ""
 
 msgid "Up, port closed"
 msgstr "En ligne, port fermé"

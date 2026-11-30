@@ -2643,11 +2643,20 @@ msgstr "Bieżące rekordy"
 msgid "Current directory observation does not match this host"
 msgstr "Bieżący stan katalogu nie jest zgodny z tym komputerem"
 
+msgid "DHCPv4"
+msgstr ""
+
+msgid "DHCPv6"
+msgstr ""
+
 msgid "DMI Field"
 msgstr "Pole DMI"
 
 msgid "DNF Log"
 msgstr "Dziennik DNF"
+
+msgid "DNS"
+msgstr ""
 
 msgid "Daily"
 msgstr "Codziennie"
@@ -3080,6 +3089,10 @@ msgstr "Gotowe, bez obrazowania: to konto nie ma prawa wdrażania."
 msgid "Dot in Filename not allowed!"
 msgstr "Kropka w nazwie pliku jest niedozwolona!"
 
+#, fuzzy
+msgid "Down"
+msgstr "Pobierz"
+
 msgid "Download"
 msgstr "Pobierz"
 
@@ -3476,6 +3489,18 @@ msgstr "Dodatkowe argumenty"
 msgid "FOG"
 msgstr "FOG"
 
+#, php-format
+msgid "FOG (%s)"
+msgstr ""
+
+#, php-format
+msgid "FOG (%s, %s mode)"
+msgstr ""
+
+#, php-format
+msgid "FOG (%s, proxy)"
+msgstr ""
+
 msgid "FOG Agent"
 msgstr "Agent FOG"
 
@@ -3541,6 +3566,10 @@ msgstr "Informacje o wersji FOG"
 
 msgid "FOG database you can do so using"
 msgstr "Bazę danych FOG można obsłużyć przez"
+
+#, fuzzy
+msgid "FOG interface"
+msgstr "Interfejs"
 
 msgid "FOG is unable to communicate with the database"
 msgstr "FOG nie może komunikować się z bazą danych"
@@ -4194,6 +4223,12 @@ msgstr "Przyrost"
 msgid "HTML Error Code"
 msgstr "Kod błędu HTML"
 
+msgid "HTTP"
+msgstr ""
+
+msgid "HTTPS"
+msgstr ""
+
 msgid "HTTPS netboot is one decision, not three."
 msgstr "Uruchamianie przez HTTPS to jedna decyzja, a nie trzy."
 
@@ -4595,6 +4630,9 @@ msgstr "IPv4"
 
 msgid "IPv6"
 msgstr "IPv6"
+
+msgid "IPv6 Router Advertisement"
+msgstr ""
 
 msgid "Icon"
 msgstr "Ikona"
@@ -5778,6 +5816,13 @@ msgstr "Nasłuch musi mieć postać [klasa,funkcja] lub domknięcia"
 msgid "Listener must be an array or an object"
 msgstr "Nasłuch musi być tablicą lub obiektem"
 
+#, fuzzy
+msgid "Listening"
+msgstr "Lista"
+
+msgid "Listening on"
+msgstr ""
+
 msgid "Lists"
 msgstr "Listy"
 
@@ -5978,6 +6023,10 @@ msgstr "Ustaw jako główne"
 
 msgid "Manage iPXE menu entry"
 msgstr "Zarządzaj pozycją menu iPXE"
+
+#, fuzzy
+msgid "Managed by"
+msgstr "Obraz wdrożony przez"
 
 #, php-format
 msgid "Managed by registration profile %s"
@@ -6380,11 +6429,19 @@ msgstr "Informacje o sieci"
 msgid "Network Interface"
 msgstr "Interfejs sieciowy"
 
+#, fuzzy
+msgid "Network Interfaces"
+msgstr "Interfejs sieciowy"
+
 msgid "Network MB/s"
 msgstr "Sieć (MB/s)"
 
 msgid "Network Printer"
 msgstr "Drukarka sieciowa"
+
+#, fuzzy
+msgid "Network Services"
+msgstr "Interfejs sieciowy"
 
 msgid "Network interface name."
 msgstr "Nazwa interfejsu sieciowego."
@@ -6874,6 +6931,13 @@ msgstr "Nie potwierdzono. Otwarto MokManager dla tego certyfikatu, ale nie zgło
 msgid "Not found"
 msgstr "Nie znaleziono"
 
+#, fuzzy
+msgid "Not listening"
+msgstr "Brak synchronizacji"
+
+msgid "Not managed by FOG"
+msgstr ""
+
 msgid "Not offered here, on purpose"
 msgstr "Celowo niedostępne tutaj"
 
@@ -7242,6 +7306,9 @@ msgstr "API"
 
 msgid "PLUGIN OPTIONS"
 msgstr "OPCJE WTYCZEK"
+
+msgid "PXE proxy (boot server)"
+msgstr ""
 
 msgid "Package"
 msgstr "Pakiet"
@@ -7814,6 +7881,9 @@ msgstr "Projekt"
 
 msgid "Protected"
 msgstr "Chronione"
+
+msgid "Protocol/Port"
+msgstr ""
 
 msgid "Provider Group"
 msgstr "Grupa dostawcy"
@@ -8800,6 +8870,10 @@ msgstr "Ustawienia usługi"
 msgid "Service Start"
 msgstr "Uruchomienie usługi"
 
+#, fuzzy
+msgid "Services"
+msgstr "Usługa"
+
 #, fuzzy, php-format
 msgid "Session %d"
 msgstr "ID sesji"
@@ -9730,6 +9804,9 @@ msgstr "Wersja systemu"
 
 msgid "TCP/IP Port Printer"
 msgstr "Drukarka na porcie TCP/IP"
+
+msgid "TFTP"
+msgstr ""
 
 msgid "TTL"
 msgstr "TTL"
@@ -10919,6 +10996,9 @@ msgstr "Na tej stronie można przesłać plik CSV do FOG."
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "Ta strona opisuje REST API FOG, które jest obecnie wyłączone. Włącz je w Konfiguracja FOG → Ustawienia FOG → System API, a następnie wróć tutaj."
 
+msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr "Zwraca kod PIN tylko raz; przechowywany jest wyłącznie jego skrót. W menu iPXE technik wybiera „Deploy Image by PIN” (Wdróż obraz za pomocą PIN-u) i wpisuje tylko kod PIN. PIN wygasa po liczbie minut określonej przez opcjonalne pole `minutes` w treści żądania (od %d do FOG_BOOT_PIN_MAX_MINUTES, domyślnie %d) lub, jeśli pole nie zostało podane, po czasie określonym przez FOG_BOOT_PIN_MINUTES, nie dłuższym niż ten limit. Kod pozwala wdrożyć wyłącznie ten obraz na każdym komputerze, który użyje go przed wygaśnięciem. Obraz przypisany do komputera nie zmienia się. Właścicielem zadania utworzonego przez to wdrożenie jest użytkownik, który zażądał kodu PIN. Wymaga uprawnienia do typu zadania Deploy oraz uprawnienia task.task. Rejestrowane w dzienniku audytu jako bootpin.issued."
@@ -11275,6 +11355,10 @@ msgstr "Jednostka czasu musi być łańcuchem znaków"
 msgid "Unknown"
 msgstr "Nieznane"
 
+#, fuzzy
+msgid "Unknown  re-run the installer"
+msgstr "%s nie istnieje. Uruchom ponownie instalator FOG."
+
 msgid "Unknown DB error"
 msgstr "Nieznany błąd bazy danych"
 
@@ -11361,6 +11445,9 @@ msgstr "Usuń ustawienie głównej grupy magazynu"
 
 msgid "Unsupported URL Scheme"
 msgstr "Nieobsługiwany schemat URL"
+
+msgid "Up"
+msgstr ""
 
 msgid "Up, port closed"
 msgstr "Dostępny, port zamknięty"

@@ -3036,10 +3036,19 @@ msgstr "Registros actuales"
 msgid "Current directory observation does not match this host"
 msgstr ""
 
+msgid "DHCPv4"
+msgstr ""
+
+msgid "DHCPv6"
+msgstr ""
+
 msgid "DMI Field"
 msgstr ""
 
 msgid "DNF Log"
+msgstr ""
+
+msgid "DNS"
 msgstr ""
 
 msgid "Daily"
@@ -3558,6 +3567,10 @@ msgid "Dot in Filename not allowed!"
 msgstr ""
 
 #, fuzzy
+msgid "Down"
+msgstr "Descarga fracasó"
+
+#, fuzzy
 msgid "Download"
 msgstr "Descarga fracasó"
 
@@ -4005,6 +4018,18 @@ msgstr "Nombre snapin"
 msgid "FOG"
 msgstr "En "
 
+#, php-format
+msgid "FOG (%s)"
+msgstr ""
+
+#, php-format
+msgid "FOG (%s, %s mode)"
+msgstr ""
+
+#, php-format
+msgid "FOG (%s, proxy)"
+msgstr ""
+
 #, fuzzy
 msgid "FOG Agent"
 msgstr "FOG Wiki Cliente"
@@ -4084,6 +4109,10 @@ msgstr "FOG Información de la versión"
 
 msgid "FOG database you can do so using"
 msgstr ""
+
+#, fuzzy
+msgid "FOG interface"
+msgstr "General"
 
 msgid "FOG is unable to communicate with the database"
 msgstr ""
@@ -4861,6 +4890,12 @@ msgstr ""
 msgid "HTML Error Code"
 msgstr "Error"
 
+msgid "HTTP"
+msgstr ""
+
+msgid "HTTPS"
+msgstr ""
+
 msgid "HTTPS netboot is one decision, not three."
 msgstr ""
 
@@ -5346,6 +5381,9 @@ msgid "IPv4"
 msgstr ""
 
 msgid "IPv6"
+msgstr ""
+
+msgid "IPv6 Router Advertisement"
 msgstr ""
 
 #, fuzzy
@@ -6766,6 +6804,13 @@ msgid "Listener must be an array or an object"
 msgstr ""
 
 #, fuzzy
+msgid "Listening"
+msgstr "Línea"
+
+msgid "Listening on"
+msgstr ""
+
+#, fuzzy
 msgid "Lists"
 msgstr "Línea"
 
@@ -7010,6 +7055,10 @@ msgstr "usuario principal"
 #, fuzzy
 msgid "Manage iPXE menu entry"
 msgstr "Crear nueva entrada de menú gpxe"
+
+#, fuzzy
+msgid "Managed by"
+msgstr "Tipo de imagen"
 
 #, fuzzy, php-format
 msgid "Managed by registration profile %s"
@@ -7488,10 +7537,18 @@ msgstr "Información de la red"
 msgid "Network Interface"
 msgstr "impresora de red"
 
+#, fuzzy
+msgid "Network Interfaces"
+msgstr "impresora de red"
+
 msgid "Network MB/s"
 msgstr ""
 
 msgid "Network Printer"
+msgstr "impresora de red"
+
+#, fuzzy
+msgid "Network Services"
 msgstr "impresora de red"
 
 #, fuzzy
@@ -8057,6 +8114,13 @@ msgstr ""
 msgid "Not found"
 msgstr "Icono de archivo no encontrado"
 
+#, fuzzy
+msgid "Not listening"
+msgstr "Instalador inteligente (recomendado)"
+
+msgid "Not managed by FOG"
+msgstr ""
+
 msgid "Not offered here, on purpose"
 msgstr ""
 
@@ -8462,6 +8526,9 @@ msgid "PIN"
 msgstr ""
 
 msgid "PLUGIN OPTIONS"
+msgstr ""
+
+msgid "PXE proxy (boot server)"
 msgstr ""
 
 msgid "Package"
@@ -9143,6 +9210,9 @@ msgstr "Objeto"
 
 msgid "Protected"
 msgstr "Protegido"
+
+msgid "Protocol/Port"
+msgstr ""
 
 #, fuzzy
 msgid "Provider Group"
@@ -10279,6 +10349,10 @@ msgstr "Estado del servicio"
 #, fuzzy
 msgid "Service Start"
 msgstr "Estado del servicio"
+
+#, fuzzy
+msgid "Services"
+msgstr "Maestro servicio"
 
 #, fuzzy, php-format
 msgid "Session %d"
@@ -11421,6 +11495,9 @@ msgstr "Versión del sistema"
 
 msgid "TCP/IP Port Printer"
 msgstr "Impresora TCP / IP Port"
+
+msgid "TFTP"
+msgstr ""
 
 msgid "TTL"
 msgstr ""
@@ -12731,6 +12808,9 @@ msgstr "Este ajuste define el nombre de usuario proxy para utilizar."
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr ""
 
+msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
 #, php-format
 msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
@@ -13134,6 +13214,10 @@ msgid "Unknown"
 msgstr "Desconocido"
 
 #, fuzzy
+msgid "Unknown  re-run the installer"
+msgstr "Descripción del Grupo"
+
+#, fuzzy
 msgid "Unknown DB error"
 msgstr "Se produjo un error de carga desconocida. Código de retorno: "
 
@@ -13233,6 +13317,9 @@ msgid "Unset storage group as primary group"
 msgstr "Actualización de Grupo Primario"
 
 msgid "Unsupported URL Scheme"
+msgstr ""
+
+msgid "Up"
 msgstr ""
 
 msgid "Up, port closed"
