@@ -1218,4 +1218,18 @@ foreach (['/multicastsession/{id}/pin', '/image/{id}/pin'] as $path) {
     );
 }
 
+// The Boot PINs page text covers both scopes (#2213), not only a session.
+$t->check(
+    'the Boot PINs page text names an image as well as a multicast session',
+    false !== strpos(methodBody($confSrc, 'bootpins'), 'Every PIN requested for a multicast session or an image.')
+);
+// Deleting an image revokes its PINs, in the image case of the shared cascade.
+$t->check(
+    'the image delete cascade revokes the image PINs before the rows go',
+    1 === preg_match(
+        "/case 'image':.{0,4000}?BootPin::revokeForImages\\(\\(array\\)\\\$itemIDs\\);.{0,300}?'imageassociation' => \\\$findWhere/s",
+        methodBody($routeSrc, '_removeItemsFor')
+    )
+);
+
 $t->finish();

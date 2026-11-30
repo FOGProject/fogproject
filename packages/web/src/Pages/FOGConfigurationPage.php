@@ -4388,10 +4388,11 @@ class FOGConfigurationPage extends FOGPage
         echo $this->_box(
             _('Boot PINs'),
             '<p>'
-            . _('Every PIN requested for a multicast session. A PIN is '
+            . _('Every PIN requested for a multicast session or an image. A PIN is '
                 . 'stored hashed, so it cannot be shown again after it is '
                 . 'requested. Request one from Task Management, on the '
-                . 'Active Multi-Cast Tasks tab.')
+                . 'Active Multi-Cast Tasks tab, or from the Boot PIN tab '
+                . 'of an image.')
             . '</p>'
             . $this->process(
                 12,

@@ -3668,7 +3668,7 @@ msgstr ""
 msgid "Every API token on this server. Tokens are stored hashed &mdash; a token cannot be shown again after it is issued, so this page can revoke one but never recover it."
 msgstr ""
 
-msgid "Every PIN requested for a multicast session. A PIN is stored hashed, so it cannot be shown again after it is requested. Request one from Task Management, on the Active Multi-Cast Tasks tab."
+msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so it cannot be shown again after it is requested. Request one from Task Management, on the Active Multi-Cast Tasks tab, or from the Boot PIN tab of an image."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
