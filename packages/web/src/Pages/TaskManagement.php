@@ -18,6 +18,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Items\BootPin;
 use FOG\Items\TaskLog;
+use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\HostManager;
@@ -240,6 +241,9 @@ class TaskManagement extends FOGPage
             '',
             'success'
         );
+        // Read-only, so it is not gated on task.task: anyone who can view
+        // this page can see a session's clients.
+        echo $this->_sessionClientsModal();
         if (Authorization::can('task.task')) {
             echo $this->_bootPinModal();
         }
@@ -438,6 +442,46 @@ class TaskManagement extends FOGPage
                 _('Done'),
                 'btn btn-outline-secondary float-start d-none',
                 'data-bs-dismiss="modal"'
+            ),
+            '',
+            'success'
+        );
+    }
+    /**
+     * The modal that lists the clients of one multicast session.
+     *
+     * Emitted beside task-modal in _tabbed(), outside the tab pane, for the
+     * same stacking-context reason as _bootPinModal(). fog.task.list.js fills
+     * the summary line and the table rows and refreshes them while it is open.
+     *
+     * @return string
+     */
+    private function _sessionClientsModal()
+    {
+        return self::makeModal(
+            'multicast-clients-modal',
+            '<h4 class="card-title">'
+            . _('Session clients')
+            . '<span class="multicast-clients-session"></span></h4>',
+            '<p id="multicast-clients-summary" class="mb-2"></p>'
+            . '<div class="table-responsive">'
+            . '<table class="table table-sm">'
+            . '<thead><tr>'
+            . '<th>' . _('Host') . '</th>'
+            . '<th>' . _('State') . '</th>'
+            . '<th>' . _('Progress') . '</th>'
+            . '<th>' . _('Speed') . '</th>'
+            . '<th>' . _('Data') . '</th>'
+            . '</tr></thead>'
+            . '<tbody id="multicast-clients-body"></tbody>'
+            . '</table>'
+            . '</div>',
+            // One dismiss, on the left like every other modal dismiss.
+            self::makeButton(
+                'multicast-clients-close',
+                _('Close'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
             ),
             '',
             'success'
@@ -1445,15 +1489,192 @@ class TaskManagement extends FOGPage
             );
         }
         foreach ($rows as $index => $row) {
-            $preset = (int)($row['sessclients'] ?? 0);
-            $result['data'][$index]['expectedClients'] = $preset > 0
-                ? $preset
-                : ($assocCounts[(int)($row['id'] ?? 0)] ?? 0);
+            $result['data'][$index]['expectedClients'] = self::_expectedClients(
+                (int)($row['sessclients'] ?? 0),
+                $assocCounts[(int)($row['id'] ?? 0)] ?? 0
+            );
         }
         $this->jsonSend(
             HTTPResponseCodes::HTTP_SUCCESS,
             json_encode($result)
         );
+    }
+    /**
+     * The client count a session expects.
+     *
+     * One rule for the grid and the client modal, so they always agree: the
+     * preset size when there is one, else the associated host rows.
+     *
+     * @param int $preset    The session's sessclients value.
+     * @param int $assocRows The association rows for the session.
+     *
+     * @return int
+     */
+    private static function _expectedClients(int $preset, int $assocRows): int
+    {
+        return $preset > 0 ? $preset : $assocRows;
+    }
+    /**
+     * Counts a session's client tasks by state.
+     *
+     * Pure, so a test can drive it with no database. A state that is not one
+     * of the five (for example No Report) counts in the total only.
+     *
+     * @param array $stateIDs One task state id per client task.
+     *
+     * @return array queued, checkedin, running, complete, failed, canceled
+     *               and total.
+     */
+    public static function multicastClientCounts(array $stateIDs)
+    {
+        $counts = [
+            'queued' => 0,
+            'checkedin' => 0,
+            'running' => 0,
+            'complete' => 0,
+            'failed' => 0,
+            'canceled' => 0,
+            'total' => count($stateIDs)
+        ];
+        $map = [
+            (int)TaskState::getQueuedState() => 'queued',
+            (int)TaskState::getCheckedInState() => 'checkedin',
+            (int)TaskState::getProgressState() => 'running',
+            (int)TaskState::getCompleteState() => 'complete',
+            (int)TaskState::getFailedState() => 'failed',
+            (int)TaskState::getCancelledState() => 'canceled'
+        ];
+        foreach ($stateIDs as $stateID) {
+            $key = $map[(int)$stateID] ?? null;
+            if (null !== $key) {
+                ++$counts[$key];
+            }
+        }
+        return $counts;
+    }
+    /**
+     * Get the client tasks of one multicast session.
+     *
+     * The session id arrives as "sessionid", not "id": on node=task the
+     * constructor reads id as a Task id and 404s before this sub runs. The
+     * "get" prefix makes Authorization resolve this to the task view
+     * permission, like getActiveMulticastTasks(). The query count does not
+     * depend on the number of clients.
+     *
+     * @return void
+     */
+    public function getMulticastSessionClients()
+    {
+        header('Content-type: application/json');
+        $id = (int)filter_var(
+            self::requestParam('sessionid', 0),
+            FILTER_VALIDATE_INT
+        );
+        if ($id < 1) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(
+                    [
+                        'error' => _('A session id is required.'),
+                        'title' => _('Session clients')
+                    ]
+                )
+            );
+        }
+        $sessions = Route::getList('multicastsession', ['id' => $id]);
+        $session = reset($sessions);
+        if (!$session) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(
+                    [
+                        'error' => _('No such multicast session.'),
+                        'title' => _('Session clients')
+                    ]
+                )
+            );
+        }
+        $assocTaskIDs = array_map(
+            'intval',
+            (array)Route::getIds(
+                'multicastsessionassociation',
+                ['msID' => $id],
+                'taskID'
+            )
+        );
+        $taskIDs = array_values(array_unique($assocTaskIDs));
+        // An empty id list must never reach a filter: it could match all rows.
+        $tasks = count($taskIDs) > 0
+            ? (array)Route::getList('task', ['id' => $taskIDs])
+            : [];
+        $hostIDs = [];
+        $uniqueStateIDs = [];
+        foreach ($tasks as $task) {
+            if ((int)$task->hostID > 0) {
+                $hostIDs[(int)$task->hostID] = (int)$task->hostID;
+            }
+            $uniqueStateIDs[(int)$task->stateID] = (int)$task->stateID;
+        }
+        // One query each for host names and state names and icons.
+        $hostNames = [];
+        if (count($hostIDs) > 0) {
+            foreach ((array)Route::getList(
+                'host',
+                ['id' => array_values($hostIDs)]
+            ) as $host) {
+                $hostNames[(int)$host->id] = (string)$host->name;
+            }
+        }
+        $states = [];
+        if (count($uniqueStateIDs) > 0) {
+            foreach ((array)Route::getList(
+                'taskstate',
+                ['id' => array_values($uniqueStateIDs)]
+            ) as $state) {
+                $states[(int)$state->id] = $state;
+            }
+        }
+        $clients = [];
+        $taskStateIDs = [];
+        foreach ($tasks as $task) {
+            $stateID = (int)$task->stateID;
+            $taskStateIDs[] = $stateID;
+            $hostID = (int)$task->hostID;
+            $clients[] = [
+                'hostid' => $hostID,
+                // A task with no host row shows the MAC it booted with.
+                'hostname' => $hostNames[$hostID] ?? (string)($task->mac ?? ''),
+                'state' => (string)($states[$stateID]->name ?? ''),
+                'stateicon' => (string)($states[$stateID]->icon ?? ''),
+                // Same fields, same names, as the Active Tasks progress cell.
+                'percent' => (string)$task->percent,
+                'pct' => (int)$task->pct,
+                'bpm' => (string)$task->bpm,
+                'dataCopied' => (string)$task->dataCopied,
+                'dataTotal' => (string)$task->dataTotal
+            ];
+        }
+        usort(
+            $clients,
+            function ($a, $b) {
+                return strnatcasecmp($a['hostname'], $b['hostname']);
+            }
+        );
+        // The raw association row count, as the grid uses, so the modal and
+        // the grid agree even when a row is duplicated.
+        $data = [
+            'session' => [
+                'id' => $id,
+                'name' => (string)($session->name ?? ''),
+                'expected' => self::_expectedClients(
+                    (int)($session->sessclients ?? 0),
+                    count($assocTaskIDs)
+                )
+            ],
+            'counts' => self::multicastClientCounts($taskStateIDs),
+            'clients' => $clients
+        ];
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
     }
     /**
      * Get the active snapin tasks

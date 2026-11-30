@@ -633,6 +633,10 @@ msgstr "選択したロールは既に存在しません"
 msgid "A server URL and topic endpoint are required"
 msgstr "サーバー URL とトピックエンドポイントは必須です"
 
+#, fuzzy
+msgid "A session id is required."
+msgstr "権限名は必須です。"
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr "%s の証明書署名要求をダウンロードできます。CA で署名してから、ここに証明書をアップロードしてください。"
@@ -2627,6 +2631,10 @@ msgstr "ダーク"
 
 msgid "Dashboard"
 msgstr "ダッシュボード"
+
+#, fuzzy
+msgid "Data"
+msgstr "データなし"
 
 msgid "Database Error"
 msgstr "データベースエラー"
@@ -8784,6 +8792,10 @@ msgstr "セッションのシャットダウン"
 msgid "Session Timeout"
 msgstr "セッションタイムアウト"
 
+#, fuzzy
+msgid "Session clients"
+msgstr "セッションタイムアウト"
+
 msgid "Session created!"
 msgstr "セッションを作成しました！"
 
@@ -9282,6 +9294,10 @@ msgstr "Space 変数はブール値である必要があります"
 
 msgid "Specified download URL not allowed!"
 msgstr "指定されたダウンロード URL は許可されていません！"
+
+#, fuzzy
+msgid "Speed"
+msgstr "CPU 速度"
 
 msgid "Spooler"
 msgstr "スプーラー"

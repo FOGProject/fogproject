@@ -683,6 +683,10 @@ msgstr " no longer exists"
 msgid "A server URL and topic endpoint are required"
 msgstr ""
 
+#, fuzzy
+msgid "A session id is required."
+msgstr "An image name is required!"
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2975,6 +2979,10 @@ msgstr ""
 
 msgid "Dashboard"
 msgstr "Dashboard"
+
+#, fuzzy
+msgid "Data"
+msgstr "No Data"
 
 #, fuzzy
 msgid "Database Error"
@@ -10041,6 +10049,10 @@ msgid "Session Timeout"
 msgstr "Session timeout"
 
 #, fuzzy
+msgid "Session clients"
+msgstr "Session timeout"
+
+#, fuzzy
 msgid "Session created!"
 msgstr "Session Name"
 
@@ -10631,6 +10643,10 @@ msgstr ""
 
 msgid "Specified download URL not allowed!"
 msgstr ""
+
+#, fuzzy
+msgid "Speed"
+msgstr "CPU Speed"
 
 msgid "Spooler"
 msgstr ""
