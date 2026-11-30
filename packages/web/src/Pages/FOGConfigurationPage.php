@@ -23,6 +23,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Db\Mysqldump;
 use FOG\Exception\UploadException;
 use FOG\Items\APIToken;
+use FOG\Items\BootPin;
 use FOG\Items\Image;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
@@ -4348,9 +4349,12 @@ class FOGConfigurationPage extends FOGPage
             _('Requested By'),
             _('Created'),
             _('Expires'),
-            _('State')
+            _('State'),
+            // Reveal PIN: a button, or why there is none.
+            _('PIN')
         ];
         $this->attributes = [
+            [],
             [],
             [],
             [],
@@ -4385,13 +4389,36 @@ class FOGConfigurationPage extends FOGPage
             'danger'
         );
 
+        // Reveal PIN (#2213). The modal exists only for a user who holds
+        // bootpin.reveal, as the button does: the server checks it again.
+        if (Authorization::can('bootpin.reveal')) {
+            $modals .= self::makeModal(
+                'bootpinRevealModal',
+                _('Boot PIN'),
+                '<input type="text" class="form-control form-control-lg '
+                . 'text-center" readonly id="bootpinRevealValue"/>',
+                self::makeButton(
+                    'closeBootPinRevealModal',
+                    _('Done'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                ),
+                '',
+                'success'
+            );
+        }
+
         echo $this->_box(
             _('Boot PINs'),
             '<p>'
-            . _('Every PIN requested for a multicast session. A PIN is '
-                . 'stored hashed, so it cannot be shown again after it is '
-                . 'requested. Request one from Task Management, on the '
-                . 'Active Multi-Cast Tasks tab.')
+            . _('Every PIN requested for a multicast session or an image. '
+                . 'A PIN is stored hashed, so a multicast session PIN '
+                . 'cannot be shown again after it is requested. An image '
+                . 'PIN can be shown again, by a user with the Reveal PIN '
+                . 'permission, if the server kept a copy and the PIN is '
+                . 'still active. Request a '
+                . 'session PIN from Task Management, on the Active '
+                . 'Multi-Cast Tasks tab.')
             . '</p>'
             . $this->process(
                 12,
@@ -4456,7 +4483,16 @@ class FOGConfigurationPage extends FOGPage
             'revoked' => _('Revoked')
         ];
         $rows = [];
+        $mayReveal = Authorization::can('bootpin.reveal');
         foreach ((new BootPinManager())->listing() as $pin) {
+            // Reveal PIN: a button only on an active image PIN that has a
+            // copy, for a user who holds bootpin.reveal. An image PIN that
+            // has no copy, or is no longer active, says so instead.
+            $isImage = BootPin::SCOPE_IMAGE === $pin['scope'];
+            $canReveal = $mayReveal
+                && $isImage
+                && 'active' === $pin['state']
+                && $pin['hasSecret'];
             $rows[] = [
                 'id' => $pin['id'],
                 'scope' => 'session' === $pin['scope']
@@ -4480,7 +4516,15 @@ class FOGConfigurationPage extends FOGPage
                     'Y-m-d H:i:s'
                 ),
                 'expires' => self::formatTime($pin['expires'], 'Y-m-d H:i:s'),
-                'state' => $states[$pin['state']]
+                'state' => $states[$pin['state']],
+                'canReveal' => $canReveal,
+                // The button's label, or the reason there is none.
+                'reveal' => $canReveal
+                    ? _('Reveal')
+                    : (($isImage
+                        && ('active' !== $pin['state'] || !$pin['hasSecret']))
+                        ? _('Not recoverable')
+                        : '')
             ];
         }
 
@@ -4529,6 +4573,83 @@ class FOGConfigurationPage extends FOGPage
             [
                 'msg' => sprintf(_('%d boot PIN(s) revoked.'), $revoked),
                 'title' => _('Boot PINs Revoked')
+            ]
+        );
+    }
+    /**
+     * Dispatch anchor for sub=bootpinreveal. See _postOnly().
+     *
+     * @return void
+     */
+    public function bootpinreveal()
+    {
+        header('Content-type: application/json');
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            [
+                'error' => _('This endpoint only accepts POST.'),
+                'title' => _('Boot PIN Failed')
+            ]
+        );
+    }
+    /**
+     * Shows one image PIN again (Reveal PIN, #2213).
+     *
+     * The sub is gated on bootpin.reveal by GLOBAL_SUB_OVERRIDES; the same
+     * test is made again here, then the PIN's own site scope (canSee(), the
+     * test the list uses). BootPin::reveal() refuses a revoked, expired or
+     * unrecoverable row and audits a success as bootpin.revealed. The PIN
+     * travels in this answer only.
+     *
+     * @return void
+     */
+    public function bootpinrevealPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+
+        if (!Authorization::can('bootpin.reveal')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to reveal boot '
+                        . 'PINs.'),
+                    'title' => _('Boot PIN Failed')
+                ]
+            );
+        }
+
+        try {
+            // "pinid", not "id": the page constructor reads id as its own
+            // object, as the image page does for imageid.
+            $id = (int)filter_input(INPUT_POST, 'pinid', FILTER_VALIDATE_INT);
+            if ($id < 1 || !(new BootPinManager())->canSee($id)) {
+                throw new \Exception(
+                    _('No such boot PIN.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $pin = BootPin::reveal($id);
+        } catch (\Exception $e) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            }
+            $this->_jsonExit(
+                $code,
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Boot PIN Failed')
+                ]
+            );
+        }
+
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            [
+                'msg' => _('Boot PIN shown.'),
+                'title' => _('Boot PIN'),
+                'pin' => $pin
             ]
         );
     }

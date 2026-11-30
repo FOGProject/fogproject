@@ -134,14 +134,14 @@ $t->check(
 // ---------------------------------------------------------------------------
 $version = [];
 preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $src('src/Base/System.php'), $version);
-$t->check('FOG_SCHEMA is 482', '482' === ($version[1] ?? ''));
+$t->check('FOG_SCHEMA is 483', '483' === ($version[1] ?? ''));
 $t->check(
-    'step 482 is the last step of schema.php',
-    1 === preg_match('/\/\/ 482\n\$this->schema\[\] = \[.*\];\s*$/s', $schema)
+    'step 483 is the last step of schema.php',
+    1 === preg_match('/\/\/ 483\n\$this->schema\[\] = \[.*\];\s*$/s', $schema)
 );
 // Step 482: the administrator's maximum, and the reworded default.
 $step482 = '';
-if (preg_match('/\/\/ 482\n(\$this->schema\[\] = \[.*)$/s', $schema, $m)) {
+if (preg_match('/\/\/ 482\n(\$this->schema\[\] = \[.*?)\n\/\/ 483\n/s', $schema, $m)) {
     $step482 = $m[1];
 }
 $t->check('step 482 was found', '' !== $step482);
@@ -410,12 +410,16 @@ $pinJs = $src('management/js/fog/about/fog.about.bootpins.js');
 preg_match('/columns:\s*\[(.*?)\]\s*\}\);/s', $pinJs, $cm);
 $cols = $cm[1] ?? '';
 $t->check(
-    'the Boot PINs grid has its six columns',
+    'the Boot PINs grid has its six text columns',
     6 === substr_count($cols, '$.escapedColumn(')
 );
+// The seventh is the Reveal PIN column, a button. It is the one column with
+// its own renderer, and that renderer escapes what it prints.
 $t->check(
-    'and every one is escaped: no column is a bare {data: ...}',
-    '' !== $cols && !preg_match('/\{\s*data\s*:/', $cols)
+    'and the only other column is the Reveal PIN one, which escapes its text',
+    1 === preg_match_all('/\{\s*data\s*:/', $cols)
+    && 1 === preg_match("/\{\s*data:\s*'reveal'/", $cols)
+    && 2 === substr_count($cols, '$.escapeHtml(')
 );
 // The second column holds a session or an image, so its header names neither.
 $t->check(

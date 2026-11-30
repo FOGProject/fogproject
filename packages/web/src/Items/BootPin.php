@@ -151,6 +151,13 @@ class BootPin extends FOGController
     const KEEP_SECONDS = 86400;
 
     /**
+     * The cipher the Reveal PIN copy uses. A 256-bit key, 32 bytes.
+     *
+     * @var string
+     */
+    const REVEAL_CIPHER = 'aes-256-cbc';
+
+    /**
      * The table.
      *
      * @var string
@@ -199,6 +206,74 @@ class BootPin extends FOGController
     public static function hashPin($pin)
     {
         return hash('sha256', (string)$pin);
+    }
+
+    /**
+     * The Reveal PIN key: 64 hex characters from the installer's key file.
+     *
+     * The installer creates secrets/bootpin.key under the PKI root and never
+     * overwrites it. The text is checked here because aesencrypt() answers a
+     * bad key with exit(), which a request must never reach.
+     *
+     * @return string|null The key, or null when the file is missing,
+     *                     unreadable or not 64 hex characters.
+     */
+    public static function revealKey()
+    {
+        $path = FOG_PKI_DIR . DS . 'secrets' . DS . 'bootpin.key';
+        if (!is_file($path) || !is_readable($path)) {
+            return null;
+        }
+        $key = trim((string)@file_get_contents($path));
+        return 1 === preg_match('/^[0-9a-fA-F]{64}$/', $key) ? $key : null;
+    }
+
+    /**
+     * Encrypts a new PIN for the Reveal PIN copy.
+     *
+     * @param string $pin The PIN, as issue() drew it.
+     *
+     * @return string|null The ciphertext, or null when there is no key.
+     */
+    public static function sealPin($pin)
+    {
+        $key = self::revealKey();
+        if (null === $key) {
+            return null;
+        }
+        return self::aesencrypt((string)$pin, $key, self::REVEAL_CIPHER);
+    }
+
+    /**
+     * Decrypts a stored Reveal PIN copy, and proves it is this row's PIN.
+     *
+     * The ciphertext is checked for shape first, because aesdecrypt() answers
+     * a malformed one with exit(). The result is then compared with the
+     * stored hash: CBC with no padding returns garbage under a wrong key
+     * rather than failing, and garbage must never be shown as a PIN.
+     *
+     * @param string|null $secret The bpSecret column.
+     * @param string      $hash   The bpHash column.
+     *
+     * @return string|null The PIN, or null when it is not recoverable.
+     */
+    public static function openPin($secret, $hash)
+    {
+        $key = self::revealKey();
+        if (null === $key
+            || 1 !== preg_match(
+                '/^[0-9a-f]{32}\|(?:[0-9a-f]{32})+$/',
+                (string)$secret
+            )
+        ) {
+            return null;
+        }
+        $pin = self::aesdecrypt(
+            (string)$secret,
+            self::hex2bin($key),
+            self::REVEAL_CIPHER
+        );
+        return hash_equals((string)$hash, self::hashPin($pin)) ? $pin : null;
     }
 
     /**
@@ -342,10 +417,13 @@ class BootPin extends FOGController
     }
 
     /**
-     * Issues a PIN for one target and stores only its hash.
+     * Issues a PIN for one target and stores its hash.
      *
-     * Returns the plaintext, which is the ONLY time it exists anywhere. The
-     * caller shows it once.
+     * Returns the plaintext. For a session PIN that is the ONLY time it
+     * exists anywhere, and the caller shows it once. An image PIN also keeps
+     * an encrypted copy (bpSecret) when the Reveal PIN key is readable, so a
+     * holder of bootpin.reveal can show it again; with no key it is as a
+     * session PIN.
      *
      * @param string $scope    A SCOPE_* constant.
      * @param int    $targetID The session or the image the PIN opens.
@@ -412,8 +490,9 @@ class BootPin extends FOGController
             $result = self::$DB->query(
                 'INSERT INTO `bootPins`'
                 . ' (`bpHash`,`bpScope`,`bpTargetID`,`bpCreatedBy`,'
-                . '`bpCreatedTime`,`bpExpires`,`bpRevoked`)'
-                . ' VALUES (:hash,:scope,:target,:user,:created,:expires,0)',
+                . '`bpCreatedTime`,`bpExpires`,`bpRevoked`,`bpSecret`)'
+                . ' VALUES (:hash,:scope,:target,:user,:created,:expires,0,'
+                . ':secret)',
                 [],
                 [
                     ':hash' => $hash,
@@ -421,7 +500,12 @@ class BootPin extends FOGController
                     ':target' => $targetID,
                     ':user' => $userID,
                     ':created' => $now,
-                    ':expires' => $expires
+                    ':expires' => $expires,
+                    // Image PINs only, and only with a usable key. NULL
+                    // otherwise: the PIN works, it is not recoverable.
+                    ':secret' => self::SCOPE_IMAGE === $scope
+                        ? self::sealPin($pin)
+                        : null
                 ]
             );
             // A failed insert must not hand back a PIN that opens nothing.
@@ -679,8 +763,10 @@ class BootPin extends FOGController
         if ((int)$row['bpRevoked'] > 0) {
             return true;
         }
+        // bpSecret goes with the PIN: a revoked PIN can never be revealed.
         self::$DB->query(
-            'UPDATE `bootPins` SET `bpRevoked` = 1 WHERE `bpID` = :id',
+            'UPDATE `bootPins` SET `bpRevoked` = 1, `bpSecret` = NULL'
+            . ' WHERE `bpID` = :id',
             [],
             [':id' => $id]
         );
@@ -691,6 +777,63 @@ class BootPin extends FOGController
             sprintf('pin=%d', $id)
         );
         return true;
+    }
+
+    /**
+     * Shows an image PIN again (Reveal PIN).
+     *
+     * The caller has already checked bootpin.reveal, CSRF and site scope
+     * (canSee()). This refuses a row that is gone, revoked, expired, not an
+     * image PIN, or with no usable bpSecret, and each refusal is the same
+     * "not recoverable" to the user. A success writes BOOTPIN_REVEALED, with
+     * the PIN's id and never the PIN.
+     *
+     * @param int    $id  The PIN row.
+     * @param string $now The current storage-zone datetime. Only a test
+     *                    passes it.
+     *
+     * @throws \Exception With code 404 when the PIN cannot be shown.
+     *
+     * @return string The PIN.
+     */
+    public static function reveal($id, $now = null)
+    {
+        $id = (int)$id;
+        $now = null === $now ? self::storageNow() : (string)$now;
+        $row = self::$DB
+            ->query(
+                'SELECT `bpHash`,`bpScope`,`bpTargetID`,`bpExpires`,'
+                . '`bpRevoked`,`bpSecret` FROM `bootPins` WHERE `bpID` = :id',
+                [],
+                [':id' => $id]
+            )
+            ->fetch()
+            ->get();
+        $pin = null;
+        if (is_array($row)
+            && self::SCOPE_IMAGE === (string)($row['bpScope'] ?? '')
+            && 0 === (int)($row['bpRevoked'] ?? 1)
+            && (string)($row['bpExpires'] ?? '') > $now
+        ) {
+            $pin = self::openPin(
+                $row['bpSecret'] ?? null,
+                (string)($row['bpHash'] ?? '')
+            );
+        }
+        if (null === $pin) {
+            throw new \Exception(
+                _('That PIN cannot be shown.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        self::audit(
+            Audit::BOOTPIN_REVEALED,
+            self::SCOPE_IMAGE,
+            (int)$row['bpTargetID'],
+            sprintf('pin=%d', $id),
+            ['permission' => 'bootpin.reveal']
+        );
+        return $pin;
     }
 
     /**

@@ -40,6 +40,7 @@ define('FOG_CSP_NONCE', '');
 define('FOG_JPGRAPH_VERSION', '');
 define('FOG_LOG_DIR', '');
 define('FOG_MULTICAST_MAX_SESSIONS', '');
+define('FOG_PKI_DIR', '');
 define('FOG_PLUGIN_DIR', '');
 define('FOG_REPORT_DIR', '');
 define('FOG_SCHEMA', 0);

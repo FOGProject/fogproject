@@ -10494,6 +10494,35 @@ _pkiZoneDir() {
 _pkiConfDir() {
     echo "$(_pkiRootDir)/conf"
 }
+# The key that encrypts an image boot PIN's "Reveal PIN" copy (bpSecret).
+#
+# One random 256-bit key as 64 hex characters, in secrets/ under _pkiRootDir.
+# A plain file and not a certificate: a certificate expires, and a reissue
+# would strand every encrypted PIN. It is not a zone either, so it does not
+# get the ca/+leaf/ shape (see _pkiConfDir).
+#
+# NEVER OVERWRITES. Replacing the key makes every stored bpSecret unreadable,
+# so an existing file is left as it is and only its owner and mode are set
+# again. Created under umask 077, then handed to the web user: PHP reads it
+# (BootPin::revealKey), so it is 0640 root:${apacheuser} in a 0710 directory,
+# the same shape as the client leaf directory (_resolveClientLeafPaths).
+_ensureBootPinKey() {
+    local dir key
+    dir="$(_pkiRootDir)/secrets"
+    key="${dir}/bootpin.key"
+    mkdir -p "$dir" >>$error_log 2>&1 || return 1
+    chown root:${apacheuser} "$dir" >>$error_log 2>&1
+    chmod 0710 "$dir" >>$error_log 2>&1
+    if [[ ! -e $key ]]; then
+        if ! (umask 077; openssl rand -hex 32 > "$key") 2>>$error_log; then
+            rm -f "$key" >>$error_log 2>&1
+            return 1
+        fi
+    fi
+    chown root:${apacheuser} "$key" >>$error_log 2>&1
+    chmod 0640 "$key" >>$error_log 2>&1
+    return 0
+}
 # The client zone's leaf directory, and the compatibility links that keep the
 # canonical names working.
 #
@@ -13318,6 +13347,9 @@ EOF
     # Web CA still needs an agent CA, and it is issued by the FOG root, which
     # every master holds whatever signs its web leaf.
     createAgentIntermediateCA
+    # The Reveal PIN key. Not fatal: with no key a PIN is issued as before and
+    # is simply not recoverable.
+    _ensureBootPinKey
     # Now the signing CA is known. Drop the IPv6 SANs it cannot permit.
     _dropUncoveredIp6Sans
     _resolveWebLeafPaths
@@ -15171,7 +15203,10 @@ class Config
  * Loaded by commons/init.php before the autoloader, so it must contain
  * defines and nothing else.
  */
-define('FOG_BASE_DIR', '${fogprogramdir%/}');" > "${webdirdest}/commons/fogpaths.php"
+define('FOG_BASE_DIR', '${fogprogramdir%/}');
+// The PKI root, read by PHP for secrets/bootpin.key only. PKI_root_dir and
+// not _pkiRootDir: that accessor also runs the PKI migration.
+define('FOG_PKI_DIR', '${PKI_root_dir:-/etc/fog/pki}');" > "${webdirdest}/commons/fogpaths.php"
     errorStat $?
     dots "Creating redirection index file"
     if [[ ! -f ${WEB_docroot}/index.php ]]; then
