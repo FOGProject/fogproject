@@ -338,4 +338,21 @@ $t->check('rejoin/start documents 200, 400, 401 and 409 and no 503',
     [] === array_diff(['200', '400', '401', '409'], $startStatuses)
     && !isset($start['responses']['503']));
 
+// An update sends only the fields being changed, so its body must not inherit
+// the create `required` list. OAS 3.0.3 cannot drop `required` from a $ref,
+// so PUT /{class}/{id} and the join body point at <Name>Update instead.
+$putUser = $paths['/user/{id}']['put']['requestBody']['content']['application/json']['schema']['$ref'] ?? '';
+$t->check('PUT /user/{id} body refs UserUpdate', '#/components/schemas/UserUpdate' === $putUser);
+$userUpdate = $schemas['UserUpdate'] ?? [];
+$t->check('UserUpdate has no required list', !empty($userUpdate) && !array_key_exists('required', $userUpdate));
+$t->check('UserUpdate has the same property keys as User',
+    !empty($userUpdate)
+    && array_keys($userUpdate['properties'] ?? []) === array_keys($schemas['User']['properties']));
+$postUser = $paths['/user']['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '';
+$t->check('POST /user still refs User with name and password required',
+    '#/components/schemas/User' === $postUser
+    && [] === array_diff(['name', 'password'], $schemas['User']['required'] ?? []));
+$t->check('UserJoin first branch is UserUpdate',
+    '#/components/schemas/UserUpdate' === ($schemas['UserJoin']['allOf'][0]['$ref'] ?? ''));
+
 $t->finish();

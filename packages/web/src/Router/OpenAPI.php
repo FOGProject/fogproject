@@ -662,6 +662,12 @@ class OpenAPI extends FOGBase
             $joinRef = self::joinRef($ref);
             $join = substr($joinRef, strrpos($joinRef, '/') + 1);
             $schemas[$join] = self::_joinSchema($ref);
+            // The update body: the entity without its `required` list, built
+            // from the entity just registered so the two cannot drift.
+            $updateRef = self::updateRef($ref);
+            $update = substr($updateRef, strrpos($updateRef, '/') + 1);
+            $schemas[$update] = $entity;
+            unset($schemas[$update]['required']);
         }
         return $schemas;
     }
@@ -1483,7 +1489,7 @@ class OpenAPI extends FOGBase
                 + self::_errorResponse('400', self::_editBadRequest())
                 + self::_errorResponse('409', self::_nameTaken()),
                 [],
-                self::_entityBody($ref)
+                self::_entityBody(self::updateRef($ref))
             );
             $paths['/' . $class . '/{id}']['delete'] = self::_op(
                 $class,
@@ -2191,6 +2197,13 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The request body for a create or an update.
+     *
+     * Create passes the entity ref, whose `required` list is the create
+     * contract. Update passes updateRef(): OAS 3.0.3 cannot drop `required`
+     * from a $ref, and an update sends only the fields being changed, so it
+     * needs its own schema without that list.
+     *
      * @param string $ref Schema ref.
      *
      * @return array
@@ -2208,9 +2221,9 @@ class OpenAPI extends FOGBase
     /**
      * The body PUT /{class}/join takes.
      *
-     * The entity schema plus the ids to apply it to. allOf rather than a
-     * copied property list, so the field set cannot drift from the class's
-     * own schema.
+     * The update schema (the entity without its create `required` list)
+     * plus the ids to apply it to. allOf rather than a copied property list,
+     * so the field set cannot drift from the class's own schema.
      *
      * @param string $ref The entity schema reference.
      *
@@ -2247,8 +2260,27 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The component ref for the update body of a class.
+     *
+     * `#/components/schemas/Host` -> `#/components/schemas/HostUpdate`.
+     *
+     * @param string $ref The entity schema reference.
+     *
+     * @return string
+     */
+    public static function updateRef($ref)
+    {
+        $name = substr((string)$ref, strrpos((string)$ref, '/') + 1);
+        return '#/components/schemas/' . $name . 'Update';
+    }
+
+    /**
      * The join body for one class: the entity's own fields, plus the ids to
      * apply them to.
+     *
+     * The first branch is the update schema, not the entity: the join
+     * applies only the fields sent, so the create `required` list must not
+     * apply (see _entityBody()).
      *
      * Still an allOf, unlike the page schema, and deliberately so. A page was
      * flattened because x-ms-pageable has to find `data` in the schema's own
@@ -2269,7 +2301,7 @@ class OpenAPI extends FOGBase
     {
         return [
             'allOf' => [
-                ['$ref' => $ref],
+                ['$ref' => self::updateRef($ref)],
                 ['$ref' => '#/components/schemas/BulkEditIds']
             ]
         ];
