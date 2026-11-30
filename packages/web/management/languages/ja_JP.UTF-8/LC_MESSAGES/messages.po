@@ -122,10 +122,6 @@ msgstr[0] "残り %d 日"
 msgid "%d decided, %d not: %s"
 msgstr "判定済み %d 件、未判定 %d 件: %s"
 
-#, fuzzy, php-format
-msgid "%d expected"
-msgstr "選択した項目を追加"
-
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d 台のホストに、実行できないイメージが割り当てられています"
@@ -2237,6 +2233,10 @@ msgid "Confirm delete"
 msgstr "削除の確認"
 
 #, fuzzy
+msgid "Confirm power action"
+msgstr "不明な電源操作"
+
+#, fuzzy
 msgid "Confirm revoke"
 msgstr "削除の確認"
 
@@ -2624,6 +2624,10 @@ msgid "Currency"
 msgstr "更新状況"
 
 msgid "Current Records"
+msgstr "現在のレコード"
+
+#, fuzzy
+msgid "Current Task"
 msgstr "現在のレコード"
 
 msgid "Current directory observation does not match this host"
@@ -4091,6 +4095,10 @@ msgstr "グループの既定のプリンター"
 msgid "Group Description"
 msgstr "グループの説明"
 
+#, fuzzy
+msgid "Group Details"
+msgstr "グループの作成に失敗しました"
+
 msgid "Group Host Associations"
 msgstr "グループとホストの関連付け"
 
@@ -4125,10 +4133,6 @@ msgid "Group Name Attribute"
 msgstr "グループ名属性"
 
 msgid "Group Order"
-msgstr "グループの順序"
-
-#, fuzzy
-msgid "Group Overview"
 msgstr "グループの順序"
 
 msgid "Group Power Management Task run time"
@@ -5535,6 +5539,10 @@ msgstr "最終チェックイン"
 msgid "Last Client Check-In"
 msgstr "クライアントの最終チェックイン"
 
+#, fuzzy
+msgid "Last Deploy"
+msgstr "最終展開"
+
 msgid "Last Deployed"
 msgstr "最終展開"
 
@@ -6148,8 +6156,8 @@ msgstr "一時フォルダーがありません"
 msgid "Missing one or more extensions."
 msgstr "1 つ以上の拡張機能がありません。"
 
-#, fuzzy
-msgid "Mixed images"
+#, fuzzy, php-format
+msgid "Mixed images (%d)"
 msgstr "割り当てられたイメージ"
 
 msgid "Mode"
@@ -6538,6 +6546,10 @@ msgid "No files provided in the \"snapinfiles[]\" multipart field"
 msgstr "「snapinfiles[]」マルチパートフィールドにファイルが指定されていません"
 
 #, fuzzy
+msgid "No finished tasks yet."
+msgstr "フィールドが渡されていません"
+
+#, fuzzy
 msgid "No group exists with that ID"
 msgstr "この名前のストレージグループは既に存在します！"
 
@@ -6568,6 +6580,10 @@ msgstr "タスクを実行できるホストがありません"
 
 msgid "No hosts available to task"
 msgstr "タスクを実行できるホストがありません"
+
+#, fuzzy
+msgid "No hosts in this group."
+msgstr "このグループにはまだホストが関連付けられていません"
 
 msgid "No hosts to task"
 msgstr "タスク対象のホストがありません"
@@ -6890,6 +6906,10 @@ msgstr "未報告"
 msgid "Not reported yet: %s."
 msgstr "未報告"
 
+#, fuzzy
+msgid "Not set"
+msgstr "未確認"
+
 msgid "Not set (other groups, else package default)"
 msgstr ""
 
@@ -7079,10 +7099,6 @@ msgstr "保存済みフィルター 1 件。"
 
 msgid "Online"
 msgstr "オンライン"
-
-#, fuzzy
-msgid "Online State"
-msgstr "スナップイン状態"
 
 #, fuzzy
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -7975,6 +7991,10 @@ msgstr "受信"
 msgid "Recent"
 msgstr "最近"
 
+#, fuzzy
+msgid "Recent Tasks"
+msgstr "実行中のタスク"
+
 msgid "Record not found"
 msgstr "レコードが見つかりません"
 
@@ -8271,6 +8291,14 @@ msgstr "応答には、データベースの列ではなく、汎用の作成・
 
 msgid "Restart"
 msgstr "再起動"
+
+#, fuzzy
+msgid "Restart all"
+msgstr "再起動"
+
+#, fuzzy, php-format
+msgid "Restart all %d hosts in this group?"
+msgstr "グループ内のすべてのノードへ"
 
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr "選択したマシンを再起動します。シャットダウンと同様に、FOG クライアントが次回のチェックイン時に実行します。"
@@ -8940,11 +8968,19 @@ msgstr "次を使用して表示"
 msgid "Shut Down"
 msgstr "シャットダウン"
 
+#, fuzzy, php-format
+msgid "Shut down all %d hosts in this group?"
+msgstr "グループ内のすべてのノードへ"
+
 msgid "Shutdown"
 msgstr "シャットダウン"
 
 msgid "Shutdown after deploy"
 msgstr "展開後にシャットダウン"
+
+#, fuzzy
+msgid "Shutdown all"
+msgstr "シャットダウン"
 
 msgid "Shutdown when complete"
 msgstr "完了時にシャットダウン"
@@ -13190,6 +13226,10 @@ msgstr "{node}"
 #~ msgid "$_POST variable is empty, check apache error log."
 #~ msgstr "$_POST 変数が空です。Apache のエラーログを確認してください。"
 
+#, fuzzy, php-format
+#~ msgid "%d expected"
+#~ msgstr "選択した項目を追加"
+
 #, php-format
 #~ msgid "%s ID %d is not valid"
 #~ msgstr "%s ID %d は無効です"
@@ -13914,6 +13954,10 @@ msgstr "{node}"
 #~ msgid "Group OU Updated!"
 #~ msgstr "グループの OU を更新しました！"
 
+#, fuzzy
+#~ msgid "Group Overview"
+#~ msgstr "グループの順序"
+
 #~ msgid "Group Power Management Remove"
 #~ msgstr "グループの電源管理設定を削除"
 
@@ -14578,6 +14622,10 @@ msgstr "{node}"
 
 #~ msgid "One id per name, in the order given."
 #~ msgstr "指定した名前ごとに 1 つの ID を、指定順に返します。"
+
+#, fuzzy
+#~ msgid "Online State"
+#~ msgstr "スナップイン状態"
 
 #~ msgid "Only Assigned Printers"
 #~ msgstr "割り当てられたプリンターのみ"
