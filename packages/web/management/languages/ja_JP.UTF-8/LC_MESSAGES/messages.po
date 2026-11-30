@@ -8849,6 +8849,10 @@ msgstr "サービス設定"
 msgid "Service Start"
 msgstr "サービス開始"
 
+#, fuzzy, php-format
+msgid "Session %d"
+msgstr "セッション ID"
+
 #, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
 msgstr ""
@@ -14977,10 +14981,6 @@ msgstr "{node}"
 
 #~ msgid "Service update failed"
 #~ msgstr "サービスの更新に失敗しました"
-
-#, fuzzy
-#~ msgid "Session"
-#~ msgstr "セッション ID"
 
 #~ msgid "Session name cannot be the same as an existing hostname"
 #~ msgstr "セッション名を既存のホスト名と同じにすることはできません"

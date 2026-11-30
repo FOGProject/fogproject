@@ -8827,6 +8827,10 @@ msgstr "Paramètres de service"
 msgid "Service Start"
 msgstr "Démarrage du service"
 
+#, fuzzy, php-format
+msgid "Session %d"
+msgstr "ID de session"
+
 #, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
 msgstr ""
@@ -13926,10 +13930,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Serial"
 #~ msgstr "Serial System"
-
-#, fuzzy
-#~ msgid "Session"
-#~ msgstr "ID de session"
 
 #, fuzzy
 #~ msgid "Site Association"

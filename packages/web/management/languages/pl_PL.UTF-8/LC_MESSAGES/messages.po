@@ -8737,6 +8737,10 @@ msgstr "Ustawienia usługi"
 msgid "Service Start"
 msgstr "Uruchomienie usługi"
 
+#, fuzzy, php-format
+msgid "Session %d"
+msgstr "ID sesji"
+
 #, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
 msgstr "Nie uruchomiono sesji %s: węzeł magazynowania %s nie ma adresu IPv%d"

@@ -8695,6 +8695,10 @@ msgid "Service Start"
 msgstr ""
 
 #, php-format
+msgid "Session %d"
+msgstr ""
+
+#, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
 msgstr ""
 

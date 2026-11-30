@@ -10095,6 +10095,10 @@ msgstr "Service Status"
 msgid "Service Start"
 msgstr "Service Status"
 
+#, fuzzy, php-format
+msgid "Session %d"
+msgstr "Session Name"
+
 #, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
 msgstr ""
@@ -15733,10 +15737,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Serial"
 #~ msgstr "System Serial"
-
-#, fuzzy
-#~ msgid "Session"
-#~ msgstr "Session Name"
 
 #, fuzzy
 #~ msgid "Site Association"
