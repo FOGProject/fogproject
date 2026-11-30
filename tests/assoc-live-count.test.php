@@ -207,9 +207,12 @@ if (!preg_match(
 }
 $group = alcRead($web . '/src/Pages/GroupManagement.php');
 if (!preg_match(
-    "#\\\$hostsFormat = _\\('all %1\\\$d hosts in group \"%2\\\$s\"'\\);"
-    . ".*?'note' => 'group-host',\\s*'count' => \\\$hostCount,"
-    . "\\s*'format' => \\\$hostsFormat,\\s*'name' => \\\$this->obj->get\\('name'\\)#s",
+    // The array lives in _quickTaskLive(), which the info card and the
+    // Overview tab both call.
+    "#function _quickTaskLive\\(.*?'note' => 'group-host',"
+    . "\\s*'count' => \\(int\\)\\\$hostCount,"
+    . "\\s*'format' => _\\('all %1\\\$d hosts in group \"%2\\\$s\"'\\),"
+    . "\\s*'name' => \\\$this->obj->get\\('name'\\)#s",
     $group
 )) {
     $fails[] = 'the group confirmation does not pass note, count, format and name as $live';

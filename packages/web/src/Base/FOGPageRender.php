@@ -719,6 +719,15 @@ trait FOGPageRender
      * @var string
      */
     protected static $_infoCardModals = '';
+    /**
+     * Whether the quick-task confirm modal is already on the page.
+     *
+     * Set by renderInfoCard() when it prints the queued modal, read by
+     * takeTabQuickTaskModal(). One render per request.
+     *
+     * @var bool
+     */
+    protected static $_quickTaskModalPrinted = false;
     protected static function dateOrNever($value, $table = '', $column = '')
     {
         if (!$value || !self::validDate($value)) {
@@ -1097,7 +1106,31 @@ trait FOGPageRender
         if ('' !== self::$_infoCardModals) {
             echo self::$_infoCardModals;
             self::$_infoCardModals = '';
+            self::$_quickTaskModalPrinted = true;
         }
+    }
+    /**
+     * The quick-task confirm modal for a tab that draws quick-task buttons.
+     *
+     * renderInfoCard() drains the queued modal before the tabs are built, so
+     * a button drawn inside a tab queues a modal nobody prints. The page must
+     * hold exactly one #quicktask-confirm-modal: when the info card printed
+     * it, the tab's queued copy is dropped; when the info card printed none
+     * (no button of its own survived the role check), the tab prints it.
+     * Either way nothing stays queued.
+     *
+     * @return string The modal markup, or '' when the page already has it.
+     */
+    protected static function takeTabQuickTaskModal()
+    {
+        $modal = self::$_infoCardModals;
+        self::$_infoCardModals = '';
+        if (self::$_quickTaskModalPrinted || '' === $modal) {
+            return '';
+        }
+        self::$_quickTaskModalPrinted = true;
+
+        return $modal;
     }
 
     /**
@@ -2270,7 +2303,10 @@ trait FOGPageRender
      * @param array $tiles ordered list of ['value' =>, 'label' =>,
      *                     'warn' => bool]. `warn` paints the card red when
      *                     the value is above zero -- for counts that are
-     *                     bad news rather than progress.
+     *                     bad news rather than progress. An optional `id`
+     *                     is set (escaped) on the value's <h3>, so a live
+     *                     page can update the number from script. A tile
+     *                     with no `id` renders exactly as before.
      * @param int   $cols  bootstrap columns each tile occupies at md and up
      *
      * @return string
@@ -2282,15 +2318,21 @@ trait FOGPageRender
         foreach ($tiles as $tile) {
             $value = $tile['value'] ?? 0;
             $warn = !empty($tile['warn']) && (float)$value > 0;
+            // Empty when no id was given, so the markup of every existing
+            // caller is byte-identical.
+            $idAttr = (isset($tile['id']) && '' !== (string)$tile['id'])
+                ? ' id="' . \Initiator::e((string)$tile['id']) . '"'
+                : '';
             printf(
                 '<div class="col-sm-6 col-md-%d">'
                 . '<div class="card %s card-outline">'
                 . '<div class="card-body text-center">'
-                . '<h3 class="mb-0">%s</h3>'
+                . '<h3 class="mb-0"%s>%s</h3>'
                 . '<p class="mb-0 text-muted">%s</p>'
                 . '</div></div></div>',
                 (int)$cols,
                 $warn ? 'card-danger' : 'card-primary',
+                $idAttr,
                 // Formatted, not cast: a fleet report counting tens of
                 // thousands of runs is unreadable as a bare integer, and
                 // number_format is locale-independent here by design --
