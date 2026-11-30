@@ -317,6 +317,9 @@ return [
     ['child' => 'groupSoftwareAssoc', 'column' => 'gswaSoftwareID', 'parent' => 'software', 'pcolumn' => 'swID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
     ['child' => 'softwareStatus', 'column' => 'sstHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
     ['child' => 'softwareStatus', 'column' => 'sstSoftwareID', 'parent' => 'software', 'pcolumn' => 'swID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
+    // The cache row is owned by its software entry (#2236, schema 483):
+    // deleting the entry deletes its cache record.
+    ['child' => 'softwareCache', 'column' => 'scSoftwareID', 'parent' => 'software', 'pcolumn' => 'swID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 13],
     // ADR 0038 decision 3, revised. Group 10, created empty by step 407 so
     // there is nothing to sweep before the flip.
     //

@@ -13,6 +13,7 @@
 
 namespace FOG\Pages;
 
+use FOG\Agent\SoftwareCache;
 use FOG\Base\FOGPage;
 use FOG\Items\Software;
 use FOG\Managers\SoftwareManager;
@@ -179,13 +180,13 @@ class SoftwareManagement extends FOGPage
      *
      * @param array $v values keyed name/description/backend/package/
      *                 versionPolicy/version/state/source/args/timeout/
-     *                 returnCodes/enabledChecked
+     *                 returnCodes/enabledChecked/stopSnapinsChecked/
+     *                 cacheChecked, plus the optional cacheStatus HTML
      *
      * @return array
      */
     private function _fieldsFor(array $v)
     {
-        // $v also carries cacheChecked, and the optional cacheStatus HTML.
         $labelClass = 'col-sm-3 col-form-label';
 
         $stateOptions = [
@@ -446,17 +447,16 @@ class SoftwareManagement extends FOGPage
      */
     private function _cacheStatus(int $id)
     {
-        $rows = self::$DB->query(
-            'SELECT `scState`, `scVersion`, `scMessage`, `scCheckedAt` '
-            . 'FROM `softwareCache` WHERE `scSoftwareID`=:id',
-            [],
-            [':id' => $id]
-        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        $rows = (array)$rows;
-        if (empty($rows) || !is_array($rows[0])) {
+        $r = SoftwareCache::statusFor($id);
+        if (null === $r) {
             return '';
         }
-        $r = $rows[0];
+        // A NULL scCheckedAt means no check has run yet: show no time.
+        $checked = (
+            self::validDate((string)$r['scCheckedAt'])
+            ? self::formatTime($r['scCheckedAt'], 'Y-m-d H:i:s')
+            : ''
+        );
         $text = sprintf(
             '%s: %s; %s: %s; %s: %s; %s: %s',
             _('State'),
@@ -466,7 +466,7 @@ class SoftwareManagement extends FOGPage
             _('Message'),
             \Initiator::e($r['scMessage']),
             _('Checked'),
-            \Initiator::e($r['scCheckedAt'])
+            \Initiator::e($checked)
         );
         return '<p class="form-text">' . $text . '</p>';
     }
