@@ -992,8 +992,14 @@
         $('#group-overview-profiles').html(profiles || none);
 
         // 4. Hosts. clear().rows.add().draw(false) keeps the user's sort,
-        // search and page.
-        overviewHostsTable(i18n).clear().rows.add(d.hosts).draw(false);
+        // search and page. registerTable() loads the saved table state from
+        // the server, so DataTables builds the table after registerTable()
+        // returns. A draw before that throws (there is no tbody yet), so the
+        // rows go in through ready(), which waits for the build.
+        var hostsTable = overviewHostsTable(i18n);
+        hostsTable.ready(function() {
+            hostsTable.clear().rows.add(d.hosts).draw(false);
+        });
 
         // 5. Recent tasks.
         var recent = '';
