@@ -1081,9 +1081,7 @@ class IpxeBootMenu extends BootMenuBase
         // item the countdown can boot (#2254); PXEMenuOptions::save()
         // refuses both, and this covers a row written some other way.
         $menuname = (
-            $defaultMenu->isValid()
-            && (int)$defaultMenu->get('parent') < 1
-            && !(int)$defaultMenu->get('submenu') ?
+            $defaultMenu->isValid() && $defaultMenu->canBeDefault() ?
             IpxeScriptCheck::menuLabel(trim($defaultMenu->get('name'))) :
             'fog.local'
         );

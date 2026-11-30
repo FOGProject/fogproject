@@ -539,4 +539,16 @@ $t->check('the harness stub uses the model\'s MAX_DEPTH',
     $realDepth > 0
     && $realDepth === $depthOf($root . '/tests/lib/bootmenu-harness.php'));
 
+// The harness stub copies canBeDefault() too, so the default render tests
+// check the model's real rule only while the two bodies match.
+$bodyOf = function ($file) {
+    $src = (string)file_get_contents($file);
+    return preg_match('/function canBeDefault\(\): bool\s*\{(.*?)\n    \}/s', $src, $m)
+        ? trim($m[1]) : '';
+};
+$realBody = $bodyOf($root . '/packages/web/src/Items/PXEMenuOptions.php');
+$t->check('the harness stub uses the model\'s canBeDefault() rule',
+    '' !== $realBody
+    && $realBody === $bodyOf($root . '/tests/lib/bootmenu-harness.php'));
+
 $t->finish();

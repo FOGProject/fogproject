@@ -253,19 +253,24 @@ class PXEMenuOptions extends FOGController
      */
     private function _checkDefault()
     {
-        if (!(int)$this->get('default')) {
+        if (!(int)$this->get('default') || $this->canBeDefault()) {
             return;
         }
-        if ((int)$this->get('parent') > 0) {
-            throw new \InvalidArgumentException(
-                _('The default item must be on the top menu. The countdown cannot open a submenu.')
-            );
-        }
-        if ((int)$this->get('submenu')) {
-            throw new \InvalidArgumentException(
-                _('A submenu cannot be the default item. It has no countdown, so the host would wait at the menu.')
-            );
-        }
+        throw new \InvalidArgumentException(
+            (int)$this->get('parent') > 0
+            ? _('The default item must be on the top menu. The countdown cannot open a submenu.')
+            : _('A submenu cannot be the default item. It has no countdown, so the host would wait at the menu.')
+        );
+    }
+    /**
+     * Whether the top menu's countdown can boot this item: a plain item on
+     * the top menu. save() and IpxeBootMenu both ask this one rule.
+     *
+     * @return bool
+     */
+    public function canBeDefault(): bool
+    {
+        return (int)$this->get('parent') < 1 && !(int)$this->get('submenu');
     }
     /**
      * Refuses to clear the submenu flag while items sit in this submenu.
