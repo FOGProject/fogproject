@@ -7179,7 +7179,10 @@ class Route extends FOGBase
      */
     private static function _requireFound($class)
     {
-        if (!$class->isValid()) {
+        // isValid() alone passes any positive id for a class with no
+        // required fields (ipxe, multicastsession, tasklog), so also ask
+        // that load() found a row.
+        if (!$class->isValid() || !$class->wasFound()) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );

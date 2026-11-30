@@ -91,6 +91,24 @@ if (null !== $childCase) {
 }
 
 /**
+ * How many INSERT, UPDATE or REPLACE statements the fake database logged.
+ *
+ * @param object $db the harness fake database
+ *
+ * @return int
+ */
+function countWrites($db)
+{
+    $n = 0;
+    foreach ($db->log as $sql) {
+        if (preg_match('/^\s*(INSERT|UPDATE|REPLACE)/i', $sql)) {
+            $n++;
+        }
+    }
+    return $n;
+}
+
+/**
  * One body-fed case, in its own process. Prints a single marker line the
  * parent parses. Never asserts -- the parent owns the verdict.
  *
@@ -388,6 +406,47 @@ function runChild($case)
                     Route::edit($parts[1], (int)$parts[2]);
                 }
             );
+            echo 'ALLOWED STATEMENTS ' . count($db->log) . ' WROTE ' . countWrites($db) . "\n";
+        } catch (\Throwable $e) {
+            echo 'REFUSED ' . str_replace("\n", ' ', $e->getMessage())
+                . ' STATEMENTS ' . count($db->log) . ' WROTE ' . countWrites($db) . "\n";
+        }
+        return;
+    }
+
+    // getmissing:<class>:<id> is a GET of an id with no row, and
+    // getfound:<class>:<id> is a GET of one that has a row. The pair is the
+    // two-sided check for a class with NO required fields (ipxe,
+    // multicastsession): there isValid() is true for every positive id, so
+    // only the row fetch can tell the two apart. The found case answers the
+    // load SELECT with one row built from the class's own databaseFields.
+    if (0 === strpos($case, 'getmissing:') || 0 === strpos($case, 'getfound:')) {
+        $parts = explode(':', $case);
+        $vars = FOGCore::getClass($parts[1], '', true);
+        $row = [];
+        foreach ($vars['databaseFields'] as $column) {
+            $row[$column] = '';
+        }
+        $row[$vars['databaseFields']['id']] = (int)$parts[2];
+        $db->pdo->rowCount = 0;
+        $has = 'getfound' === $parts[0];
+        $table = $vars['databaseTable'];
+        $db->responder = function ($sql, $params) use ($has, $row, $table) {
+            if ($has
+                && false !== strpos($sql, 'FROM `' . $table . '`')
+                && false !== strpos($sql, ':id')
+            ) {
+                return $row;
+            }
+            return null;
+        };
+        $db->log = [];
+        try {
+            Route::asValue(
+                function () use ($parts) {
+                    Route::indiv($parts[1], (int)$parts[2]);
+                }
+            );
             echo 'ALLOWED STATEMENTS ' . count($db->log) . "\n";
         } catch (\Throwable $e) {
             echo 'REFUSED ' . str_replace("\n", ' ', $e->getMessage())
@@ -628,6 +687,48 @@ $t->check(
     false !== strpos($line, 'REFUSED')
     && false !== strpos($line, '404')
 );
+
+/*
+ * ---------------------------------------------------------------------------
+ * 4b. The same, for a class with NO required fields.
+ *
+ *    `user` above is refused by isValid() alone, because it has required
+ *    fields a missing row leaves empty. ipxe and multicastsession have none,
+ *    so isValid() is true for every positive id and only the row fetch can
+ *    refuse: wasFound(). Without it a GET answered 200 with a placeholder
+ *    body, and a PUT reached save(), whose INSERT ... ON DUPLICATE KEY
+ *    UPDATE CREATED a row under the requested id.
+ *
+ *    The PUT is asserted on the 404 AND on zero writes. The GET is paired
+ *    with one for an id that has a row, so a guard that refuses everything
+ *    cannot pass.
+ * ---------------------------------------------------------------------------
+ */
+foreach (['ipxe', 'multicastsession'] as $noRequired) {
+    $line = child("getmissing:$noRequired:987654", '{}', 'GET');
+    $t->check(
+        "indiv(): GET of a missing $noRequired answers 404 (got: $line)",
+        false !== strpos($line, 'REFUSED')
+        && false !== strpos($line, '404')
+    );
+
+    $line = child("missing:$noRequired:987654", json_encode(['name' => 'ghost']));
+    $t->check(
+        "edit(): PUT to a missing $noRequired answers 404 (got: $line)",
+        false !== strpos($line, 'REFUSED')
+        && false !== strpos($line, '404')
+    );
+    $t->check(
+        "edit(): PUT to a missing $noRequired writes nothing (got: $line)",
+        false !== strpos($line, 'WROTE 0')
+    );
+
+    $line = child("getfound:$noRequired:5", '{}', 'GET');
+    $t->check(
+        "indiv(): GET of an existing $noRequired is not refused (got: $line)",
+        false !== strpos($line, 'ALLOWED')
+    );
+}
 
 /*
  * ===========================================================================

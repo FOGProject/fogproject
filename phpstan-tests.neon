@@ -65,5 +65,11 @@ parameters:
         - packages/web/vendor/autoload.php
         - build/phpstan/constants.stub.php
 
+    # Made KNOWN here, not analysed here: tests/openapi-conformance-checker.test.php
+    # requires these functions from bin/, which this pass does not scan. The
+    # main pass (phpstan.neon) analyses bin/, so the file is checked once.
+    scanFiles:
+        - bin/lib/openapi-conformance-lib.php
+
 includes:
     - phpstan-tests-baseline.neon
