@@ -93,11 +93,10 @@
     // TASKS TAB
     var taskItem = $('.taskitem'),
         taskModal = $('#task-modal');
-    taskItem.on('click', function(e) {
-        e.preventDefault();
-        var taskName = $(this).text();
-        var method = $(this).attr('href');
-
+    // The one loader for the task form: the Tasks tab links and the info
+    // card's Deploy and Multi-Cast buttons both open it, so the image
+    // picker, schedule fields and conflict handling live in one place.
+    var openTaskForm = function(taskName, method) {
         // Show Modal loading
         $('.task-name').text('Loading...');
         $('#task-form-holder').html("Loading, please wait...");
@@ -220,7 +219,26 @@
                 }
             });
         });
+    };
+    taskItem.on('click', function(e) {
+        e.preventDefault();
+        openTaskForm($(this).text(), $(this).attr('href'));
     });
+    // The info card's group Deploy and Multi-Cast carry data-open-form (see
+    // FOGPageRender::renderQuickTaskActions) and are skipped by the one-click
+    // handler in fog.common.js. The card sits outside this tab, so bind by
+    // the button's own data; the URL is the one the Tasks tab links carry.
+    $('#edit-info-card .fog-quicktask[data-open-form]')
+        .off('click.fogOpenForm')
+        .on('click.fogOpenForm', function(e) {
+            e.preventDefault();
+            var btn = $(this);
+            openTaskForm(
+                btn.text().trim(),
+                '?node=group&sub=deploy&id=' + encodeURIComponent(btn.data('id'))
+                + '&type=' + encodeURIComponent(btn.data('type'))
+            );
+        });
 
     // ASSOCIATIONS
     // ---------------------------------------------------------------
