@@ -362,7 +362,11 @@ class IpxeManagement extends FOGPage
      */
     private static function _withWarnings($msg, $oldName = '')
     {
-        $known = IpxeScriptCheck::builderLabels();
+        // The labels on the screen this item will be drawn on: its submenu's
+        // items, or the top menu's.
+        $known = IpxeScriptCheck::builderLabels(
+            (int)filter_input(INPUT_POST, 'parentmenu')
+        );
         $name = self::_postedName();
         if ($oldName !== '' && $oldName !== $name) {
             $known = array_diff($known, [IpxeScriptCheck::menuLabel($oldName)]);

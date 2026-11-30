@@ -133,17 +133,41 @@ class IpxeScriptCheck
     /**
      * The labels the boot menu builder defines around an item.
      *
-     * MENU, bootme and fog.back, plus one per menu item. The item label is the
-     * name with each run of whitespace replaced by an underscore, the same as
-     * IpxeBootMenu::_menuOpt() writes it.
+     * MENU, bootme and fog.back, plus one per menu item on the same menu
+     * screen. The item label is the name with each run of whitespace replaced
+     * by an underscore, the same as IpxeBootMenu::_menuOpt() writes it.
+     *
+     * Only items with the same parent count. A submenu screen holds its own
+     * items and not the top menu's, and the top menu holds no submenu's
+     * items, so a goto to an item on another screen fails at boot (#2254).
+     *
+     * @param int $parentID the submenu the item sits in, 0 for the top menu
      *
      * @return string[]
      */
-    public static function builderLabels(): array
+    public static function builderLabels($parentID = 0): array
+    {
+        return self::labelsOnScreen(
+            (array)Route::getList('pxemenuoptions'),
+            $parentID
+        );
+    }
+    /**
+     * builderLabels() without the database, so a test can drive it.
+     *
+     * @param iterable $items    menu items, each with a name and a parent
+     * @param int      $parentID the submenu, 0 for the top menu
+     *
+     * @return string[]
+     */
+    public static function labelsOnScreen($items, $parentID = 0): array
     {
         $labels = self::BUILDER_LABELS;
-        foreach ((array)Route::getList('pxemenuoptions') as $option) {
-            $labels[] = self::menuLabel($option->name);
+        foreach ($items as $option) {
+            $option = (object)$option;
+            if ((int)($option->parent ?? 0) === (int)$parentID) {
+                $labels[] = self::menuLabel($option->name ?? '');
+            }
         }
         return array_values(array_unique($labels));
     }

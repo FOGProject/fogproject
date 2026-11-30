@@ -202,4 +202,30 @@ foreach ($seeds as $label => $params) {
     );
 }
 
+// Submenus (#2254): a menu screen holds only the items with the same parent,
+// so only those labels are known. fog.local sits on the top menu; tools is a
+// submenu (id 7) holding memtest and wipe disk.
+$items = [
+    ['name' => 'fog.local', 'parent' => null],
+    ['name' => 'tools', 'parent' => null],
+    ['name' => 'memtest', 'parent' => 7],
+    ['name' => 'wipe disk', 'parent' => 7],
+];
+$top = IpxeScriptCheck::labelsOnScreen($items, 0);
+$inTools = IpxeScriptCheck::labelsOnScreen($items, 7);
+$t->check('the top menu knows its own items and not a submenu\'s',
+    in_array('fog.local', $top, true) && !in_array('memtest', $top, true));
+$t->check('a submenu knows its own items, named as labels',
+    in_array('memtest', $inTools, true) && in_array('wipe_disk', $inTools, true));
+$t->check('a submenu does not know the top menu\'s items',
+    !in_array('fog.local', $inTools, true));
+$t->check('every screen knows the builder\'s own labels',
+    [] === array_diff(IpxeScriptCheck::BUILDER_LABELS, $inTools));
+$r = IpxeScriptCheck::check('goto fog.local', $inTools);
+$t->check('a goto from a submenu to a top-menu item warns',
+    1 === count($r['warnings']));
+$r = IpxeScriptCheck::check('goto memtest', $inTools);
+$t->check('a goto to an item on the same submenu does not warn',
+    0 === count($r['warnings']));
+
 $t->finish();
