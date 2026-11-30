@@ -2193,6 +2193,10 @@ msgstr "クライアントバージョン"
 msgid "Client communication certificate"
 msgstr "クライアント通信用証明書"
 
+#, fuzzy
+msgid "Client hostname"
+msgstr "クライアント管理"
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
 msgstr "既に Secure Boot が強制されているクライアントでは、このタスクを実行できません。そもそも FOS を起動できないためです。該当するクライアントでは、以下の手動手順を使用してください。"
 
@@ -2394,6 +2398,10 @@ msgstr "ファイルを開けませんでした"
 
 msgid "Could not open local file"
 msgstr "ローカルファイルを開けませんでした"
+
+#, php-format
+msgid "Could not read a lease file, or it is over %d MB, so the leases are not updated: %s"
+msgstr ""
 
 msgid "Could not read file from tmp folder."
 msgstr "一時フォルダー内のファイルを読み取れませんでした。"
@@ -2688,6 +2696,16 @@ msgid "Current Task"
 msgstr "現在のレコード"
 
 msgid "Current directory observation does not match this host"
+msgstr ""
+
+msgid "DHCP Leases"
+msgstr ""
+
+#, fuzzy
+msgid "DHCP is not managed by FOG on this server"
+msgstr "このサーバーには attr がインストールされていません"
+
+msgid "DHCP is not managed by FOG, leases removed"
 msgstr ""
 
 msgid "DHCPv4"
@@ -3620,6 +3638,10 @@ msgstr "FOG バージョン情報"
 
 msgid "FOG database you can do so using"
 msgstr "FOG データベースは、次を使用して操作できます"
+
+#, fuzzy
+msgid "FOG host"
+msgstr "FOG フォーラム"
 
 #, fuzzy
 msgid "FOG interface"
@@ -5679,6 +5701,10 @@ msgstr "最終イメージ処理日時"
 msgid "Last operation result time (UTC)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Last read: %s"
+msgstr "最終イベント"
+
 #, fuzzy
 msgid "Last result"
 msgstr "最終イベント"
@@ -5706,6 +5732,17 @@ msgstr ""
 
 msgid "Latest secure channel check returned False"
 msgstr ""
+
+#, php-format
+msgid "Leases are read every %d seconds by the FOGNetworkServices service."
+msgstr ""
+
+msgid "Leases are read on the master node only, and this is not the master node"
+msgstr ""
+
+#, fuzzy
+msgid "Leases read"
+msgstr "内容を確認しました"
 
 msgid "Leave blank to keep the current password"
 msgstr "現在のパスワードを維持する場合は空欄にしてください"
@@ -6056,6 +6093,9 @@ msgstr "MAC アドレスの更新に失敗しました"
 
 msgid "MAC address is already in use by another host"
 msgstr "この MAC アドレスは別のホストで既に使用されています"
+
+msgid "MAC or DUID"
+msgstr ""
 
 msgid "MAIN NAVIGATION"
 msgstr "メインナビゲーション"
@@ -7044,6 +7084,9 @@ msgstr "未確認です。この証明書の登録用に MokManager が開かれ
 #, fuzzy
 msgid "Not found"
 msgstr "見つかりません"
+
+msgid "Not in your sites"
+msgstr ""
 
 #, fuzzy
 msgid "Not listening"
@@ -8147,6 +8190,10 @@ msgstr "保存済みフィルターを 1 件取得"
 msgid "Read-only context for the directory-task-operations-v1 observation. Present only when the poll declares directory-task-operations-v1 and the host is eligible for observation; null when no check is requested."
 msgstr ""
 
+#, fuzzy
+msgid "Reading the DHCP leases failed"
+msgstr "サイトの更新に失敗しました！"
+
 msgid "Ready"
 msgstr ""
 
@@ -8970,6 +9017,10 @@ msgstr "上の HTTP リダイレクトとは別の設定です。上のリダイ
 msgid "Serial Number"
 msgstr "シリアル番号"
 
+#, fuzzy
+msgid "Server"
+msgstr "サービス"
+
 msgid "Server Information"
 msgstr "サーバー情報"
 
@@ -9164,6 +9215,10 @@ msgstr "パスワードを表示"
 
 msgid "Show with"
 msgstr "次を使用して表示"
+
+#, php-format
+msgid "Showing the first %s of %s leases."
+msgstr ""
 
 msgid "Shut Down"
 msgstr "シャットダウン"
@@ -11220,6 +11275,10 @@ msgstr "このセクションでは更新を行えます"
 msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
 msgstr "このサーバーがプラットフォームの所有者となるため、FOG 独自の CA 証明書に加え、Microsoft が公開している CA 証明書も登録されます。これは必須です。FOG の Secure Boot 対応 PXE ブートチェーンに含まれる shim は Microsoft によって署名されているため、Microsoft の証明書を含まないデータベースでは、このサーバーが登録したクライアント自身を起動できなくなり、Windows の起動にも支障が生じます。"
 
+#, fuzzy
+msgid "This server has no hostname"
+msgstr "このサーバーはマスターノードではありません"
+
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr "このサーバーでは Secure Boot の自動登録用データ（PK.auth、KEK.auth、db.auth）が公開されていないため、自動登録を利用できません。原因として次の 3 つが考えられます:"
 
@@ -11630,6 +11689,10 @@ msgstr "ページ分割も件数上限もありません。大きなテーブル
 
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
 msgstr "ページ分割も件数上限もありません。任意のフィルターと、ID の代わりに返すフィールド名を末尾に任意で指定できます。"
+
+#, fuzzy
+msgid "Unregistered"
+msgstr "登録済み"
 
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
@@ -14374,9 +14437,6 @@ msgstr "{node}"
 #~ msgid "Hosts And Users"
 #~ msgstr "ホストとユーザー"
 
-#~ msgid "I have read"
-#~ msgstr "内容を確認しました"
-
 #~ msgid "I.M.C."
 #~ msgstr "I.M.C."
 
@@ -15477,9 +15537,6 @@ msgstr "{node}"
 
 #~ msgid "This section allows you to upload user"
 #~ msgstr "このセクションではユーザー情報をアップロードできます"
-
-#~ msgid "This server is not a master node"
-#~ msgstr "このサーバーはマスターノードではありません"
 
 #~ msgid "This setting turns off all FOG Printer Management"
 #~ msgstr "この設定は FOG のプリンター管理機能をすべて無効にします"

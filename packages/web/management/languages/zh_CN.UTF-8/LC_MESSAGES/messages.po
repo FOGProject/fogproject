@@ -2462,6 +2462,10 @@ msgstr "CPU版本"
 msgid "Client communication certificate"
 msgstr ""
 
+#, fuzzy
+msgid "Client hostname"
+msgstr "客户管理"
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
 msgstr ""
 
@@ -2690,6 +2694,10 @@ msgstr "无法读取临时文件"
 #, fuzzy
 msgid "Could not open local file"
 msgstr "无法读取临时文件"
+
+#, php-format
+msgid "Could not read a lease file, or it is over %d MB, so the leases are not updated: %s"
+msgstr ""
 
 #, fuzzy
 msgid "Could not read file from tmp folder."
@@ -3035,6 +3043,16 @@ msgid "Current Task"
 msgstr "当前记录"
 
 msgid "Current directory observation does not match this host"
+msgstr ""
+
+msgid "DHCP Leases"
+msgstr ""
+
+#, fuzzy
+msgid "DHCP is not managed by FOG on this server"
+msgstr "有此服务器上没有组。"
+
+msgid "DHCP is not managed by FOG, leases removed"
 msgstr ""
 
 msgid "DHCPv4"
@@ -4093,6 +4111,10 @@ msgstr "FOG版本信息"
 
 msgid "FOG database you can do so using"
 msgstr ""
+
+#, fuzzy
+msgid "FOG host"
+msgstr "FOG论坛"
 
 #, fuzzy
 msgid "FOG interface"
@@ -6497,6 +6519,10 @@ msgstr "图片"
 msgid "Last operation result time (UTC)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Last read: %s"
+msgstr "主机创建"
+
 #, fuzzy
 msgid "Last result"
 msgstr "主机创建"
@@ -6526,6 +6552,16 @@ msgid "Latest secure channel check passed; directory actions are on hold"
 msgstr ""
 
 msgid "Latest secure channel check returned False"
+msgstr ""
+
+#, php-format
+msgid "Leases are read every %d seconds by the FOGNetworkServices service."
+msgstr ""
+
+msgid "Leases are read on the master node only, and this is not the master node"
+msgstr ""
+
+msgid "Leases read"
 msgstr ""
 
 msgid "Leave blank to keep the current password"
@@ -6922,6 +6958,9 @@ msgstr "集团创建失败"
 #, fuzzy
 msgid "MAC address is already in use by another host"
 msgstr "MAC地址已被其他主机使用"
+
+msgid "MAC or DUID"
+msgstr ""
 
 msgid "MAIN NAVIGATION"
 msgstr ""
@@ -8031,6 +8070,9 @@ msgstr ""
 #, fuzzy
 msgid "Not found"
 msgstr "图标文件未找到"
+
+msgid "Not in your sites"
+msgstr ""
 
 #, fuzzy
 msgid "Not listening"
@@ -9283,6 +9325,10 @@ msgstr "删除所选"
 msgid "Read-only context for the directory-task-operations-v1 observation. Present only when the poll declares directory-task-operations-v1 and the host is eligible for observation; null when no check is requested."
 msgstr ""
 
+#, fuzzy
+msgid "Reading the DHCP leases failed"
+msgstr "打印机更新失败！"
+
 msgid "Ready"
 msgstr ""
 
@@ -10193,6 +10239,10 @@ msgid "Serial Number"
 msgstr "序列号"
 
 #, fuzzy
+msgid "Server"
+msgstr "服务"
+
+#, fuzzy
 msgid "Server Information"
 msgstr "一般信息"
 
@@ -10418,6 +10468,10 @@ msgid "Show password"
 msgstr "管理密码"
 
 msgid "Show with"
+msgstr ""
+
+#, php-format
+msgid "Showing the first %s of %s leases."
 msgstr ""
 
 #, fuzzy
@@ -12716,6 +12770,10 @@ msgstr ""
 msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
 msgstr ""
 
+#, fuzzy
+msgid "This server has no hostname"
+msgstr "|这不是主节点"
+
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr ""
 
@@ -13181,6 +13239,10 @@ msgstr ""
 
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
 msgstr ""
+
+#, fuzzy
+msgid "Unregistered"
+msgstr "注册"
 
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
@@ -16052,10 +16114,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "This host"
 #~ msgstr "主办"
-
-#, fuzzy
-#~ msgid "This server is not a master node"
-#~ msgstr "|这不是主节点"
 
 #, fuzzy
 #~ msgid "This setting will only allow FO GAssigned printers to be added to the host. Any printer that is not assigned will be removed including non-FOG managed printers."

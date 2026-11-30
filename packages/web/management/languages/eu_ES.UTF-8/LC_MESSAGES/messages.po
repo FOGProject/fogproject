@@ -2461,6 +2461,10 @@ msgstr "Client-Version"
 msgid "Client communication certificate"
 msgstr ""
 
+#, fuzzy
+msgid "Client hostname"
+msgstr "Client-Management"
+
 msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
 msgstr ""
 
@@ -2689,6 +2693,10 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 #, fuzzy
 msgid "Could not open local file"
 msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, php-format
+msgid "Could not read a lease file, or it is over %d MB, so the leases are not updated: %s"
+msgstr ""
 
 #, fuzzy
 msgid "Could not read file from tmp folder."
@@ -3034,6 +3042,16 @@ msgid "Current Task"
 msgstr "Aktuelle Datensätze"
 
 msgid "Current directory observation does not match this host"
+msgstr ""
+
+msgid "DHCP Leases"
+msgstr ""
+
+#, fuzzy
+msgid "DHCP is not managed by FOG on this server"
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
+msgid "DHCP is not managed by FOG, leases removed"
 msgstr ""
 
 msgid "DHCPv4"
@@ -4093,6 +4111,10 @@ msgstr "FOG-Versionsinformationen"
 
 msgid "FOG database you can do so using"
 msgstr "sichern möchten, können Sie das mit"
+
+#, fuzzy
+msgid "FOG host"
+msgstr "FOG-Forum"
 
 #, fuzzy
 msgid "FOG interface"
@@ -6500,6 +6522,10 @@ msgstr "Images"
 msgid "Last operation result time (UTC)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Last read: %s"
+msgstr "Zuletzt hochgeladen"
+
 #, fuzzy
 msgid "Last result"
 msgstr "Zuletzt hochgeladen"
@@ -6529,6 +6555,16 @@ msgid "Latest secure channel check passed; directory actions are on hold"
 msgstr ""
 
 msgid "Latest secure channel check returned False"
+msgstr ""
+
+#, php-format
+msgid "Leases are read every %d seconds by the FOGNetworkServices service."
+msgstr ""
+
+msgid "Leases are read on the master node only, and this is not the master node"
+msgstr ""
+
+msgid "Leases read"
 msgstr ""
 
 msgid "Leave blank to keep the current password"
@@ -6926,6 +6962,9 @@ msgstr "Modulupdate fehlgeschlagen"
 #, fuzzy
 msgid "MAC address is already in use by another host"
 msgstr "Liste der MAC-Adressen"
+
+msgid "MAC or DUID"
+msgstr ""
 
 msgid "MAIN NAVIGATION"
 msgstr ""
@@ -8035,6 +8074,9 @@ msgstr ""
 #, fuzzy
 msgid "Not found"
 msgstr "Icon-Datei nicht gefunden"
+
+msgid "Not in your sites"
+msgstr ""
 
 #, fuzzy
 msgid "Not listening"
@@ -9290,6 +9332,10 @@ msgstr "Ausgewählte löschen"
 msgid "Read-only context for the directory-task-operations-v1 observation. Present only when the poll declares directory-task-operations-v1 and the host is eligible for observation; null when no check is requested."
 msgstr ""
 
+#, fuzzy
+msgid "Reading the DHCP leases failed"
+msgstr "Drucker-Update fehlgeschlagen!"
+
 msgid "Ready"
 msgstr ""
 
@@ -10200,6 +10246,10 @@ msgid "Serial Number"
 msgstr "Seriennummer"
 
 #, fuzzy
+msgid "Server"
+msgstr "Service"
+
+#, fuzzy
 msgid "Server Information"
 msgstr "Allgemeine Informationen"
 
@@ -10425,6 +10475,10 @@ msgid "Show password"
 msgstr "Passwort ändern"
 
 msgid "Show with"
+msgstr ""
+
+#, php-format
+msgid "Showing the first %s of %s leases."
 msgstr ""
 
 #, fuzzy
@@ -12726,6 +12780,10 @@ msgstr "In diesem Abschnitt können Sie den Linux-Kernel"
 msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
 msgstr ""
 
+#, fuzzy
+msgid "This server has no hostname"
+msgstr " | Dies ist nicht der Master-Knoten"
+
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr ""
 
@@ -13190,6 +13248,10 @@ msgstr ""
 
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
 msgstr ""
+
+#, fuzzy
+msgid "Unregistered"
+msgstr "Registriert"
 
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
@@ -16098,10 +16160,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "This host"
 #~ msgstr "Hosts"
-
-#, fuzzy
-#~ msgid "This server is not a master node"
-#~ msgstr " | Dies ist nicht der Master-Knoten"
 
 #, fuzzy
 #~ msgid "This setting will only allow FO GAssigned printers to be added to the host. Any printer that is not assigned will be removed including non-FOG managed printers."
