@@ -10027,6 +10027,11 @@ class Route extends FOGBase
                     (new TaskManager())
                         ->cancel($activeImageTaskIDs);
                 }
+                // Boot PINs for the image (#2213): revoked here, while the
+                // image row still exists for the audit label. Redemption
+                // refuses a deleted image anyway; this keeps the PIN from
+                // looking active and from opening a reused image id.
+                BootPin::revokeForImages((array)$itemIDs);
                 $removeItems = [
                     'imageassociation' => $findWhere
                 ];
