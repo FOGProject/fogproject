@@ -72,7 +72,7 @@ define('FOG_PLUGIN_DIR', $tmp . '/plugins');
 
 require_once $root . '/packages/web/commons/init.php';
 
-$langs = ['de', 'en', 'es', 'eu', 'fr', 'it', 'pt', 'zh', 'ja'];
+$langs = ['de', 'en', 'es', 'eu', 'fr', 'it', 'pt', 'zh', 'ja', 'pl'];
 
 /*
  * 1. Every language FOG offers leaves the domain bound to UTF-8.
