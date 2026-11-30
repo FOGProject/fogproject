@@ -2914,6 +2914,11 @@ listPackages() {
             FOG_packages="${FOG_packages// mod_fastcgi/}"
             FOG_packages="${FOG_packages// mod_evasive/}"
             FOG_packages="${FOG_packages// php-mcrypt/}"
+            # Same names installPackages adds for the WinGet installer cache.
+            case $linuxReleaseName_lower in
+                *mageia*) FOG_packages="${FOG_packages} php-pdo_sqlite php-zip" ;;
+                *) FOG_packages="${FOG_packages} php-pdo php-pecl-zip" ;;
+            esac
             case $linuxReleaseName_lower in
                 *fedora*)
                     FOG_packages="${FOG_packages} php-json"
@@ -2930,6 +2935,8 @@ listPackages() {
             FOG_packages="${FOG_packages// xinetd/}"
             FOG_packages="${FOG_packages// php-gettext/}"
             FOG_packages="${FOG_packages// php-php-gettext/}"
+            # Same names installPackages adds for the WinGet installer cache.
+            FOG_packages="${FOG_packages} php-sqlite3 php-zip"
             if [[ ${FOG_install_lang} == yes ]]; then
                 FOG_packages="${FOG_packages} php-intl"
                 if [[ ${FOG_install_lang} == yes ]]; then
@@ -3307,6 +3314,19 @@ installFOGServices() {
     chmod 0755 $fogprogramdir/agent/versions >>$error_log 2>&1
     errorStat $?
     setSELinuxContext "$fogprogramdir/agent/versions" httpd_sys_rw_content_t
+    # Where the WinGet installer cache stores the installers it downloads, so
+    # a host's winget fetches them from this server over plain HTTP instead of
+    # from the vendor (FOGProject/fogproject#2236). The web server serves it
+    # read-only as ${WEB_root}softwarecache/. Same handling as agent/ above:
+    # mkdir -p, and chown/chmod on the directory only, never -R, so cached
+    # files survive every re-run of this function.
+    dots "Creating FOG software cache directory"
+    mkdir -p $fogprogramdir/softwarecache >>$error_log 2>&1
+    chown ${apacheuser}:${apacheuser} $fogprogramdir/softwarecache >>$error_log 2>&1
+    chmod 0755 $fogprogramdir/softwarecache >>$error_log 2>&1
+    errorStat $?
+    # The daemon writes here, so same GH-964 label as agent/ above.
+    setSELinuxContext "$fogprogramdir/softwarecache" httpd_sys_rw_content_t
     # FOG's own PHP session store (FOG_SESSION_DIR in commons/init.php, which
     # points session.save_path here at runtime). FOG used to share the distro's
     # session directory, where session.gc_maxlifetime is 1440 -- 24 minutes on
@@ -5116,6 +5136,15 @@ installPackages() {
             FOG_packages="${FOG_packages// mod_evasive/}"
             FOG_packages="${FOG_packages// php-mcrypt/}"
             FOG_packages="${FOG_packages} php-pecl-ssh2"
+            # pdo_sqlite and zip, for the WinGet installer cache
+            # (FOGProject/fogproject#2236). Added here, not only in
+            # lib/redhat/config.sh: an upgrade reuses the FOG_packages its
+            # .fogsettings recorded, so an existing server never sees the
+            # distro list.
+            case $linuxReleaseName_lower in
+                *mageia*) FOG_packages="${FOG_packages} php-pdo_sqlite php-zip" ;;
+                *) FOG_packages="${FOG_packages} php-pdo php-pecl-zip" ;;
+            esac
             case $linuxReleaseName_lower in
                 *fedora*)
                     FOG_packages="${FOG_packages} php-json"
@@ -5158,6 +5187,9 @@ installPackages() {
             FOG_packages="${FOG_packages// php-php-gettext/}"
             FOG_packages="${FOG_packages} php-bcmath bc"
             FOG_packages="${FOG_packages} php-ssh2"
+            # pdo_sqlite and zip for the WinGet installer cache; see the
+            # redhat arm above for why this is not only in the distro list.
+            FOG_packages="${FOG_packages} php-sqlite3 php-zip"
             if [[ ${FOG_install_lang} == yes ]]; then
                 FOG_packages="${FOG_packages} php-intl"
             fi
@@ -5221,7 +5253,16 @@ installPackages() {
             # to "(Does not exist)" on every run, so Alpine silently shipped
             # without the ssh2 extension FOG needs for storage node access.
             FOG_packages="${FOG_packages} php${php_apk}-pecl-ssh2"
+            # pdo_sqlite and zip for the WinGet installer cache; see the
+            # redhat arm above for why this is not only in the distro list.
+            FOG_packages="${FOG_packages} php${php_apk}-pdo_sqlite php${php_apk}-zip"
             sed -i '/\/v3\.15\/community$/s/^#[[:space:]]*//' /etc/apk/repositories
+            ;;
+        4)
+            # pdo_sqlite is split out of the php package on Arch; zip is not.
+            # See the redhat arm above for why this is not only in the
+            # distro list.
+            FOG_packages="${FOG_packages} php-sqlite"
             ;;
     esac
     errorStat $?
@@ -13440,6 +13481,15 @@ EOF
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
                         echo "    error_page 500 502 503 504 /50x.html;" >> "$etcconf"
+                        # The WinGet installer cache; see the redirect arm below for
+                        # why it is served this way. Emitted here too so the alias
+                        # exists whichever way :80 is configured. `^~` stops nginx
+                        # trying the regex locations, so the php handler never
+                        # applies to a file in it.
+                        echo "    location ^~ ${WEB_root}softwarecache/ {" >> "$etcconf"
+                        echo "        alias ${fogprogramdir}/softwarecache/;" >> "$etcconf"
+                        echo "        autoindex off;" >> "$etcconf"
+                        echo "    }" >> "$etcconf"
                         # maintenance/ holds installer-only endpoints (a full DB dump,
                         # storage-node create/update). They gate themselves on the
                         # request being same-machine, but the directory is only removed
@@ -13646,6 +13696,19 @@ EOF
                         # prefixes above and `location /`, whatever their order.
                         echo "    location = ${WEB_root}management/other/ca.cert.der {" >> "$etcconf"
                         echo "        root ${WEB_docroot};" >> "$etcconf"
+                        echo "    }" >> "$etcconf"
+                        # The WinGet installer cache (FOGProject/fogproject#2236).
+                        # winget downloads an InstallerUrl itself, with no
+                        # credentials and no way to follow a redirect onto an HTTPS
+                        # it may not trust, so these files must be reachable over
+                        # plain HTTP. That is safe because the hash in the manifest
+                        # the agent receives over its authenticated channel pins
+                        # each file. Static and read-only: `^~` is a prefix match
+                        # that stops the regex locations, so the php handler
+                        # never applies here.
+                        echo "    location ^~ ${WEB_root}softwarecache/ {" >> "$etcconf"
+                        echo "        alias ${fogprogramdir}/softwarecache/;" >> "$etcconf"
+                        echo "        autoindex off;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
                         # The redirect is a `location`, NOT a server-level
                         # `return`. nginx runs a server-level return in the
@@ -13880,12 +13943,36 @@ EOF
                     echo "        Require local" >> "$etcconf"
                     echo "    </LocationMatch>" >> "$etcconf"
                     echo "    DocumentRoot ${WEB_docroot}" >> "$etcconf"
+                    # The WinGet installer cache, served read-only over plain HTTP
+                    # (FOGProject/fogproject#2236); see the nginx branch for why it
+                    # is exempt from the redirect. The directory sits outside the
+                    # docroot, hence the Alias. The :80 RewriteRule that exempts it
+                    # from the redirect is emitted below, in each arm.
+                    #
+                    # PHP is wired by a vhost-level <FilesMatch "\.php$"> above, which
+                    # also reaches files under an Alias. The <FilesMatch> inside this
+                    # <Directory> is merged after it and wins, so SetHandler None
+                    # leaves a file here served as static bytes under php-fpm
+                    # (proxy:fcgi) and mod_php alike. RemoveHandler/RemoveType
+                    # cover a handler or type mapped by extension.
+                    echo "    Alias ${WEB_root}softwarecache/ ${fogprogramdir}/softwarecache/" >> "$etcconf"
+                    echo "    <Directory ${fogprogramdir}/softwarecache>" >> "$etcconf"
+                    echo "        Require all granted" >> "$etcconf"
+                    echo "        Options None" >> "$etcconf"
+                    echo "        AllowOverride None" >> "$etcconf"
+                    echo "        RemoveHandler .php .phtml .php3 .php4 .php5 .phps" >> "$etcconf"
+                    echo "        RemoveType .php .phtml .php3 .php4 .php5 .phps" >> "$etcconf"
+                    echo "        <FilesMatch \".+\">" >> "$etcconf"
+                    echo "            SetHandler None" >> "$etcconf"
+                    echo "        </FilesMatch>" >> "$etcconf"
+                    echo "    </Directory>" >> "$etcconf"
                     # See the nginx branch: the redirect is its own setting now.
                     if [[ ${WEB_https_redirect} == yes ]]; then
                         echo "    RewriteEngine On" >> "$etcconf"
                         echo "    RewriteCond %{REQUEST_METHOD} ^(TRACE|TRACK)" >> "$etcconf"
                         echo "    RewriteRule .* - [F]" >> "$etcconf"
                         echo "    RewriteRule /management/other/ca.cert.der$ - [L]" >> "$etcconf"
+                        echo "    RewriteRule ^${webrootre}softwarecache/ - [L]" >> "$etcconf"
                         echo "    RewriteCond %{HTTPS} off" >> "$etcconf"
                         # GH-978: ^/?(.*)$ rather than (.*). In vhost context a
                         # RewriteRule pattern is matched against the URL-path
@@ -14067,6 +14154,11 @@ EOF
                         echo "    RewriteEngine On" >> "$etcconf"
                         echo "    RewriteCond %{REQUEST_METHOD} ^(TRACE|TRACK)" >> "$etcconf"
                         echo "    RewriteRule .* - [F]" >> "$etcconf"
+                        # The cache lives outside the docroot, so the !-f/!-d
+                        # conditions below cannot see it and would hand every
+                        # request to the API router. mod_rewrite runs before
+                        # mod_alias, so skip it explicitly.
+                        echo "    RewriteRule ^${webrootre}softwarecache/ - [L]" >> "$etcconf"
                         echo "    RewriteCond %{DOCUMENT_ROOT}/%{REQUEST_FILENAME} !-f" >> "$etcconf"
                         echo "    RewriteCond %{DOCUMENT_ROOT}/%{REQUEST_FILENAME} !-d" >> "$etcconf"
                         echo "    RewriteRule ^${webrootre}(.*)$ ${WEB_root}api/index.php [QSA,L]" >> "$etcconf"
@@ -14656,6 +14748,7 @@ configureHttpd() {
         sed -i 's/;extension=mysqli/extension=mysqli/g' $phpini >>$error_log 2>&1
         sed -i 's/;extension=openssl/extension=openssl/g' $phpini >>$error_log 2>&1
         sed -i 's/;extension=pdo_mysql/extension=pdo_mysql/g' $phpini >>$error_log 2>&1
+        sed -i 's/;extension=pdo_sqlite/extension=pdo_sqlite/g' $phpini >>$error_log 2>&1
         sed -i 's/;extension=posix/extension=posix/g' $phpini >>$error_log 2>&1
         sed -i 's/;extension=sockets/extension=sockets/g' $phpini >>$error_log 2>&1
         sed -i 's/;extension=zip/extension=zip/g' $phpini >>$error_log 2>&1

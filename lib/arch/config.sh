@@ -22,8 +22,10 @@
 #
 # Arch splits almost nothing out of the php package: everything FOG needs
 # except gd is already built in, just commented out in php.ini, which
-# configureHttpd uncomments.
-[[ -z ${FOG_packages} ]] && FOG_packages="attr bc cdrtools curl dhcp gcc git gzip lftp m4 make mariadb mariadb-clients net-tools nfs-utils openssh openssl perl perl-crypt-passwdmd5 php php-fpm php-gd syslinux tar tftp-hpa vsftpd wget xz"
+# configureHttpd uncomments. pdo_sqlite is the other exception: it ships in
+# php-sqlite. The WinGet installer cache needs it, and zip, to read Microsoft's
+# index (a SQLite file inside a ZIP package). zip is in the php package.
+[[ -z ${FOG_packages} ]] && FOG_packages="attr bc cdrtools curl dhcp gcc git gzip lftp m4 make mariadb mariadb-clients net-tools nfs-utils openssh openssl perl perl-crypt-passwdmd5 php php-fpm php-gd php-sqlite syslinux tar tftp-hpa vsftpd wget xz"
 # -Syu, not -Sy. Arch does not support partial upgrades: refreshing the package
 # databases and then installing against a system that has not been upgraded
 # produces binaries linked to a newer glibc than the one on disk. Installing
