@@ -63,6 +63,15 @@ class SoftwareCache extends FOGBase
     const EXTENSIONS = ['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'zip'];
 
     /**
+     * The free space the cache always leaves on the disk that holds the
+     * store. The store sits under FOG_BASE_DIR, usually the root disk that
+     * also holds the database, so caching stops before it can fill that.
+     *
+     * @var int
+     */
+    const MIN_FREE_BYTES = 5368709120;
+
+    /**
      * Decodes a WinGet MSZIP file (versionData.mszyml).
      *
      * Layout: 4 bytes of magic, a u32 this code ignores, a u64 LE total
@@ -396,23 +405,22 @@ class SoftwareCache extends FOGBase
      * matches and is not served. Anything else is "pending", with the
      * message the admin reads.
      *
-     * @param string     $entryPackage the entry's package id
-     * @param string     $entryVersion the entry's version
-     * @param array|null $row          statusFor() of the entry
+     * @param array      $entry the entry: 'package' and 'version'
+     * @param array|null $row   statusFor() of the entry
      *
      * @return array ['ready' => bool, 'message' => string]
      */
-    public static function cacheDecision($entryPackage, $entryVersion, $row)
+    public static function cacheDecision(array $entry, $row)
     {
         $pending = _('Waiting for the FOG server to cache this package');
         if (!is_array($row)) {
             return ['ready' => false, 'message' => $pending];
         }
-        $want = trim((string)$entryVersion);
+        $want = trim((string)($entry['version'] ?? ''));
         $any = '' === $want || 'latest' === strtolower($want);
         $held = '' !== (string)($row['scVersion'] ?? '')
             && null !== ($row['scCachedAt'] ?? null)
-            && trim((string)$entryPackage) === (string)($row['scPackage'] ?? '');
+            && trim((string)($entry['package'] ?? '')) === (string)($row['scPackage'] ?? '');
         $message = 'failed' === ($row['scState'] ?? '')
             ? trim((string)($row['scMessage'] ?? ''))
             : '';
@@ -432,41 +440,32 @@ class SoftwareCache extends FOGBase
      * The 'cache' key SoftwareSet::desired() puts on an entry, or null for
      * none: only a WinGet entry with its cache on carries one.
      *
-     * @param string     $backend      the entry's backend
-     * @param mixed      $cacheOn      the entry's cache flag
-     * @param int|string $softwareID   the entry
-     * @param string     $entryPackage the entry's package id
-     * @param string     $entryVersion the entry's version
+     * @param array $entry   the entry: 'backend', 'id', 'package', 'version'
+     * @param mixed $cacheOn the entry's cache flag
      *
      * @return array|null payloadFor(), or null
      */
-    public static function entryCache($backend, $cacheOn, $softwareID, $entryPackage, $entryVersion)
+    public static function entryCache(array $entry, $cacheOn)
     {
-        if ('winget' !== $backend || !$cacheOn) {
+        if ('winget' !== ($entry['backend'] ?? '') || !$cacheOn) {
             return null;
         }
-        return self::payloadFor($softwareID, $entryPackage, $entryVersion);
+        return self::payloadFor($entry);
     }
 
     /**
      * The 'cache' payload of one software entry for the agent.
      *
-     * @param int|string $softwareID   the entry
-     * @param string     $entryPackage the entry's package id
-     * @param string     $entryVersion the entry's version
+     * @param array $entry the entry: 'id', 'package', 'version'
      *
      * @return array ['manifest' => text], ['manifest' => text, 'message' =>
      *               the stale-cache warning], or ['manifest' => '', 'message' => why]
      */
-    public static function payloadFor($softwareID, $entryPackage, $entryVersion)
+    public static function payloadFor(array $entry)
     {
-        $decision = self::cacheDecision(
-            $entryPackage,
-            $entryVersion,
-            self::statusFor($softwareID)
-        );
+        $decision = self::cacheDecision($entry, self::statusFor($entry['id']));
         if ($decision['ready']) {
-            $text = @file_get_contents(self::manifestFile((int)$softwareID));
+            $text = @file_get_contents(self::manifestFile((int)$entry['id']));
             if (is_string($text) && '' !== $text) {
                 list($host, $root) = self::getSetting(['FOG_WEB_HOST', 'FOG_WEB_ROOT']);
                 try {
@@ -484,6 +483,19 @@ class SoftwareCache extends FOGBase
             $decision['message'] = _('The cached manifest is missing on the FOG server');
         }
         return ['manifest' => '', 'message' => $decision['message']];
+    }
+
+    /**
+     * May the cache download another installer, given the free bytes on
+     * the store's disk? A free space that cannot be read counts as none.
+     *
+     * @param int|float|false $free disk_free_space() of the store
+     *
+     * @return bool
+     */
+    public static function hasRoom($free)
+    {
+        return false !== $free && $free >= self::MIN_FREE_BYTES;
     }
 
     /**
@@ -814,6 +826,20 @@ class SoftwareCache extends FOGBase
         }
         foreach ($installers as $item) {
             $name = self::cachedName($item['url'], $item['sha256']);
+            // Every installer the manifest lists is kept: winget picks one on
+            // the host by architecture, scope and type, so dropping a variant
+            // could leave a host with none. The free-space floor bounds it.
+            if (!is_file(self::storeDir() . DS . $name)
+                && !self::hasRoom(@disk_free_space(self::storeDir()))
+            ) {
+                throw new \RuntimeException(
+                    sprintf(
+                        _('Less than %s is free on the disk that holds %s, so caching stops here'),
+                        '5 GiB',
+                        self::storeDir()
+                    )
+                );
+            }
             if (self::_fetch(
                 $item['url'],
                 self::workDir() . DS . $name . '.part',

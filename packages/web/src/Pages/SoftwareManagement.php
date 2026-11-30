@@ -461,8 +461,9 @@ class SoftwareManagement extends FOGPage
             '%s: %s; %s: %s; %s: %s; %s: %s',
             _('State'),
             \Initiator::e($r['scState']),
-            _('Version'),
-            \Initiator::e($r['scVersion']),
+            _('Cached'),
+            // The package too: after a package change it names what is held.
+            \Initiator::e(trim($r['scPackage'] . ' ' . $r['scVersion'])),
             _('Message'),
             \Initiator::e($r['scMessage']),
             _('Checked'),

@@ -592,7 +592,7 @@ $db->responder = function ($sql, $params) use (&$row) {
 };
 $rewritten = SoftwareCache::rewriteManifest($manifest, 'http://fog.example/fog/softwarecache/');
 file_put_contents(SoftwareCache::manifestFile(7), $manifest);
-$payload = SoftwareCache::payloadFor(7, '7zip.7zip', '');
+$payload = SoftwareCache::payloadFor(['id' => 7, 'package' => '7zip.7zip', 'version' => '']);
 $eq(
     'payloadFor of a cached entry carries the manifest, rewritten to this server',
     $rewritten,
@@ -602,14 +602,14 @@ $eq('and has no message key', ['manifest'], array_keys($payload));
 
 $row['scState'] = 'failed';
 $row['scMessage'] = 'index unreachable';
-$payload = SoftwareCache::payloadFor(7, '7zip.7zip', '');
+$payload = SoftwareCache::payloadFor(['id' => 7, 'package' => '7zip.7zip', 'version' => '']);
 $eq('after a failed pass the host still gets the last good manifest', $rewritten, $payload['manifest'] ?? null);
 $eq(
     'and a warning that it may be out of date, so it never sits on an old version silently',
     'The FOG server could not check for a newer version, so this is the last version it cached: index unreachable',
     $payload['message'] ?? null
 );
-$payload = SoftwareCache::payloadFor(7, 'Other.Package', '');
+$payload = SoftwareCache::payloadFor(['id' => 7, 'package' => 'Other.Package', 'version' => '']);
 $eq(
     'after the admin changes the package, a failed pass never serves the old package\'s manifest',
     ['manifest' => '', 'message' => 'index unreachable'],
@@ -635,13 +635,13 @@ $eq(
 );
 
 @unlink(SoftwareCache::manifestFile(7));
-$payload = SoftwareCache::payloadFor(7, '7zip.7zip', '');
+$payload = SoftwareCache::payloadFor(['id' => 7, 'package' => '7zip.7zip', 'version' => '']);
 $eq(
     'payloadFor of a cached entry whose manifest file is gone is not ready, with a message',
     ['manifest' => '', 'message' => 'The cached manifest is missing on the FOG server'],
     $payload
 );
-$payload = SoftwareCache::payloadFor(7, '7zip.7zip', '26.04');
+$payload = SoftwareCache::payloadFor(['id' => 7, 'package' => '7zip.7zip', 'version' => '26.04']);
 $eq(
     'payloadFor of a pinned version the cache does not hold is pending',
     ['manifest' => '', 'message' => 'Waiting for the FOG server to cache this package'],
@@ -670,19 +670,19 @@ $cached = [
 $failedHeld = ['scState' => 'failed', 'scMessage' => 'index unreachable'] + $cached;
 $ok = ['ready' => true, 'message' => ''];
 $wait = ['ready' => false, 'message' => $pendingText];
-$eq('no row yet is pending', $wait, SoftwareCache::cacheDecision($pkg, '', null));
-$eq('a cached row satisfies an empty version', $ok, SoftwareCache::cacheDecision($pkg, '', $cached));
-$eq('a cached row satisfies latest', $ok, SoftwareCache::cacheDecision($pkg, 'Latest', $cached));
-$eq('a cached row satisfies its exact version', $ok, SoftwareCache::cacheDecision($pkg, '26.05', $cached));
+$eq('no row yet is pending', $wait, SoftwareCache::cacheDecision(['package' => $pkg, 'version' => ''], null));
+$eq('a cached row satisfies an empty version', $ok, SoftwareCache::cacheDecision(['package' => $pkg, 'version' => ''], $cached));
+$eq('a cached row satisfies latest', $ok, SoftwareCache::cacheDecision(['package' => $pkg, 'version' => 'Latest'], $cached));
+$eq('a cached row satisfies its exact version', $ok, SoftwareCache::cacheDecision(['package' => $pkg, 'version' => '26.05'], $cached));
 $eq(
     'a cached row of another version does NOT satisfy a pinned version',
     $wait,
-    SoftwareCache::cacheDecision($pkg, '26.04', $cached)
+    SoftwareCache::cacheDecision(['package' => $pkg, 'version' => '26.04'], $cached)
 );
 $eq(
     'a cached row of another package is never ready',
     $wait,
-    SoftwareCache::cacheDecision('Other.Package', '', $cached)
+    SoftwareCache::cacheDecision(['package' => 'Other.Package', 'version' => ''], $cached)
 );
 $eq(
     'a failed pass keeps hosts on the last good version, with the warning',
@@ -690,40 +690,42 @@ $eq(
         'ready' => true,
         'message' => 'The FOG server could not check for a newer version, so this is the last version it cached: index unreachable'
     ],
-    SoftwareCache::cacheDecision($pkg, '', $failedHeld)
+    SoftwareCache::cacheDecision(['package' => $pkg, 'version' => ''], $failedHeld)
 );
 $eq(
     'a failed row held for another package is not ready, and says why',
     ['ready' => false, 'message' => 'index unreachable'],
-    SoftwareCache::cacheDecision('Other.Package', '', $failedHeld)
+    SoftwareCache::cacheDecision(['package' => 'Other.Package', 'version' => ''], $failedHeld)
 );
 $eq(
     'a failed row that never cached anything carries its message to the agent',
     ['ready' => false, 'message' => 'not in the winget source'],
-    SoftwareCache::cacheDecision(
-        $pkg,
-        '',
+    SoftwareCache::cacheDecision(['package' => $pkg, 'version' => ''],
         ['scPackage' => $pkg, 'scState' => 'failed', 'scVersion' => '', 'scMessage' => 'not in the winget source', 'scCachedAt' => null]
     )
 );
 $eq(
     'a failed row with no message and nothing cached is pending, never ready',
     $wait,
-    SoftwareCache::cacheDecision(
-        $pkg,
-        '',
+    SoftwareCache::cacheDecision(['package' => $pkg, 'version' => ''],
         ['scPackage' => $pkg, 'scState' => 'failed', 'scVersion' => '', 'scMessage' => '', 'scCachedAt' => null]
     )
 );
 
+// The free-space floor: caching never takes the store's disk below 5 GiB.
+$eq('room above the floor', true, SoftwareCache::hasRoom(SoftwareCache::MIN_FREE_BYTES + 1));
+$eq('room at the floor', true, SoftwareCache::hasRoom(SoftwareCache::MIN_FREE_BYTES));
+$eq('no room below the floor', false, SoftwareCache::hasRoom(SoftwareCache::MIN_FREE_BYTES - 1));
+$eq('a free space that cannot be read is no room', false, SoftwareCache::hasRoom(false));
+
 // The gate SoftwareSet::desired() asks: only a WinGet entry with its cache
 // on carries the 'cache' key. Choco/flatpak/snap never do, cache flag or not.
-$eq('a choco entry with cache on gets no cache key', null, SoftwareCache::entryCache('choco', 1, 7, $pkg, ''));
-$eq('a winget entry with cache off gets no cache key', null, SoftwareCache::entryCache('winget', 0, 7, $pkg, ''));
+$eq('a choco entry with cache on gets no cache key', null, SoftwareCache::entryCache(['backend' => 'choco', 'id' => 7, 'package' => $pkg, 'version' => ''], 1));
+$eq('a winget entry with cache off gets no cache key', null, SoftwareCache::entryCache(['backend' => 'winget', 'id' => 7, 'package' => $pkg, 'version' => ''], 0));
 $eq(
     'a winget entry with cache on gets the payload',
     ['manifest' => '', 'message' => $pendingText],
-    SoftwareCache::entryCache('winget', 1, 7, $pkg, '26.04')
+    SoftwareCache::entryCache(['backend' => 'winget', 'id' => 7, 'package' => $pkg, 'version' => '26.04'], 1)
 );
 
 $t->finish();
