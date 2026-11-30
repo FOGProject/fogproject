@@ -191,23 +191,26 @@ class IpxeScriptCheck
      *
      * $before is every item as stored; $after is every item as it will be
      * once the change is saved. The changed item gets every warning its
-     * script has. Every other item gets only the warnings it did not have
-     * before, named by the item: a goto the change broke. A move, a rename or a new label can break another item
-     * that the save never touched.
+     * script has, label collisions included. Every other item gets only the
+     * warnings it did not have before, named by the item: a goto the change
+     * broke. A move, a rename or a new label can break another item that the
+     * save never touched. A save that changes several items names them all.
      *
-     * @param iterable $before the items now, each with an id, a name, a
-     *                         parent, params and the submenu flag
-     * @param iterable $after  the items after the change
-     * @param int      $ownID  the changed item, 0 for a new one
+     * @param iterable   $before the items now, each with an id, a name, a
+     *                           parent, params and the submenu flag
+     * @param iterable   $after  the items after the change
+     * @param int|int[]  $ownID  the changed item, or the ids of the changed
+     *                           items; 0 for a new one
      *
      * @return string[]
      */
     public static function changeWarnings($before, $after, $ownID = 0): array
     {
+        $own = array_map('intval', (array)$ownID);
         $was = self::_warningsByItem($before);
         $out = [];
         foreach (self::_warningsByItem($after) as $id => $item) {
-            if ($id === (int)$ownID) {
+            if (in_array($id, $own, true)) {
                 $out = array_merge($out, $item['messages']);
                 continue;
             }

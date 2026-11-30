@@ -260,6 +260,35 @@ final class PxeMenuOrder
         return $parents;
     }
     /**
+     * Whether a loop in the new parents has a row whose parent changes.
+     *
+     * Follows the loop from one of its rows. With no current parents, every
+     * row counts as changed.
+     *
+     * @param int        $start   a row on the loop
+     * @param int[]      $parents every item id => its new parent id
+     * @param int[]|null $current every item id => its parent id now
+     *
+     * @return bool
+     */
+    private static function _loopIsChanged(
+        int $start,
+        array $parents,
+        ?array $current
+    ): bool {
+        if (null === $current) {
+            return true;
+        }
+        $at = $start;
+        do {
+            if ((int)($current[$at] ?? 0) !== (int)($parents[$at] ?? 0)) {
+                return true;
+            }
+            $at = (int)($parents[$at] ?? 0);
+        } while ($at !== $start && $at > 0);
+        return false;
+    }
+    /**
      * The writes that save the posted tree, in the order to run them.
      *
      * Every item takes its place in `$ids` as its order, 1 to N, so the
@@ -269,15 +298,24 @@ final class PxeMenuOrder
      * before an item moves under it. A move that needs the other order,
      * such as a submenu swapped with its own child, then passes.
      *
-     * @param int[] $ids     every item id, in the order shown
-     * @param int[] $parents every item id => its parent id, 0 for the top
+     * A loop is refused only when a row on it changes parent. A loop that
+     * already sits in the stored data is not this save's doing and does not
+     * block it (its rows stay as they are).
+     *
+     * @param int[]      $ids     every item id, in the order shown
+     * @param int[]      $parents every item id => its parent id, 0 for the top
+     * @param int[]|null $current every item id => its parent id now. Null
+     *                            counts every row as changed.
      *
      * @return array[] each ['id' => int, 'order' => int, 'parent' => int]
      *
-     * @throws \InvalidArgumentException when the new tree holds a loop
+     * @throws \InvalidArgumentException when a change makes a loop
      */
-    public static function plan(array $ids, array $parents): array
-    {
+    public static function plan(
+        array $ids,
+        array $parents,
+        ?array $current = null
+    ): array {
         $writes = [];
         foreach (array_values($ids) as $i => $id) {
             $depth = 0;
@@ -285,9 +323,14 @@ final class PxeMenuOrder
             $seen = [];
             while (($parents[$at] ?? 0) > 0) {
                 if (isset($seen[$at])) {
-                    throw new \InvalidArgumentException(
-                        _('A menu cannot be placed inside itself.')
-                    );
+                    // A loop that already sits in the data is not this
+                    // save's doing, and it must not block an order save.
+                    if (self::_loopIsChanged($at, $parents, $current)) {
+                        throw new \InvalidArgumentException(
+                            _('A menu cannot be placed inside itself.')
+                        );
+                    }
+                    break;
                 }
                 $seen[$at] = true;
                 $at = (int)$parents[$at];

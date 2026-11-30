@@ -364,25 +364,48 @@ class IpxeManagement extends FOGPage
      */
     private static function _withWarnings($msg, $ownID = 0)
     {
+        return self::_messageWithWarnings(
+            $msg,
+            (object)[
+                'id' => (int)$ownID,
+                'name' => self::_postedName(),
+                'parent' => (int)self::_postedParent(),
+                'params' => self::_postedParams(),
+                'submenu' => null !== filter_input(INPUT_POST, 'submenu') ? 1 : 0,
+            ],
+            $ownID
+        );
+    }
+    /**
+     * A message with the warnings one planned item adds (#2254).
+     *
+     * The add, edit and clone pages all plan one row: the stored items
+     * without the owned one, plus the planned row. The warnings follow the
+     * message, joined by one space, as orderPost() does.
+     *
+     * @param string $msg   The success message.
+     * @param object $row   The planned item: id, name, parent, params, submenu.
+     * @param int    $ownID The id of the stored item the row replaces, 0 for
+     *                      a new item.
+     *
+     * @return string
+     */
+    private static function _messageWithWarnings($msg, $row, $ownID = 0)
+    {
         $before = (array)Route::getList('pxemenuoptions');
         $after = [];
-        foreach ($before as $row) {
-            if ((int)$ownID < 1 || (int)$row->id !== (int)$ownID) {
-                $after[] = $row;
+        foreach ($before as $stored) {
+            if ((int)$ownID < 1 || (int)$stored->id !== (int)$ownID) {
+                $after[] = $stored;
             }
         }
-        $after[] = (object)[
-            'id' => (int)$ownID,
-            'name' => self::_postedName(),
-            'parent' => (int)self::_postedParent(),
-            'params' => self::_postedParams(),
-            'submenu' => null !== filter_input(INPUT_POST, 'submenu') ? 1 : 0,
-        ];
-        $warnings = IpxeScriptCheck::changeWarnings($before, $after, $ownID);
-        foreach ($warnings as $warning) {
-            $msg .= ' ' . $warning;
-        }
-        return $msg;
+        $after[] = $row;
+        return trim(
+            $msg . ' ' . implode(
+                ' ',
+                IpxeScriptCheck::changeWarnings($before, $after, $ownID)
+            )
+        );
     }
     /**
      * The params the form posted, trimmed.
@@ -1084,7 +1107,7 @@ class IpxeManagement extends FOGPage
                 ),
                 self::_currentParents()
             );
-            $plan = PxeMenuOrder::plan($ids, $parents);
+            $plan = PxeMenuOrder::plan($ids, $parents, self::_currentParents());
             $db = self::$DB->link();
             // One transaction: a refused item rolls back the items before
             // it, so a refused save changes nothing.
@@ -1159,19 +1182,16 @@ class IpxeManagement extends FOGPage
         } catch (\Exception $e) {
             return $msg;
         }
-        $before = (array)Route::getList('pxemenuoptions');
-        $after = $before;
-        $after[] = (object)[
-            'id' => 0,
-            'name' => $name,
-            'parent' => (int)$item->get('parent'),
-            'params' => (string)$item->get('params'),
-            'submenu' => (int)$item->get('submenu'),
-        ];
-        foreach (IpxeScriptCheck::changeWarnings($before, $after, 0) as $warning) {
-            $msg .= ' ' . $warning;
-        }
-        return $msg;
+        return self::_messageWithWarnings(
+            $msg,
+            (object)[
+                'id' => 0,
+                'name' => $name,
+                'parent' => (int)$item->get('parent'),
+                'params' => (string)$item->get('params'),
+                'submenu' => (int)$item->get('submenu'),
+            ]
+        );
     }
     /**
      * Clone this menu item. POST only.

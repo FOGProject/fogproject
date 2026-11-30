@@ -251,6 +251,41 @@ foreach ([
     );
 }
 
+// A loop already in the stored data does not block an order save. Only a
+// loop with a row whose parent changes is refused.
+$legacy = [8 => 9, 9 => 8, 10 => 0, 11 => 0];
+$legacyIds = [8, 9, 10, 11];
+$plans = null;
+try {
+    $plans = PxeMenuOrder::plan($legacyIds, $legacy, $legacy);
+} catch (\InvalidArgumentException $e) {
+    $plans = null;
+}
+$t->check('plan: a loop already in the data does not block an order-only save',
+    is_array($plans) && 4 === count($plans));
+$plans = null;
+try {
+    $plans = PxeMenuOrder::plan($legacyIds, [10 => 8] + $legacy, $legacy);
+} catch (\InvalidArgumentException $e) {
+    $plans = null;
+}
+$t->check('plan: a row moved under a stored loop, but not on it, is not refused',
+    is_array($plans) && 4 === count($plans));
+$t->check('plan: a change that makes a new loop is refused with the current parents',
+    $bad(function () {
+        PxeMenuOrder::plan([1, 2], [1 => 2, 2 => 1], [1 => 0, 2 => 1]);
+    }));
+$t->check('plan: a change that closes a loop through a stored one is refused',
+    $bad(function () use ($legacyIds, $legacy) {
+        // 8 and 9 loop already; moving 9 to the top and 10 under 9 and 9
+        // under 10 makes a different loop that includes changed rows.
+        PxeMenuOrder::plan(
+            $legacyIds,
+            [9 => 10, 10 => 9] + $legacy,
+            $legacy
+        );
+    }));
+
 /*
  * saveTree(): the model rules refuse a bad drop, and the message is theirs.
  */
@@ -365,17 +400,38 @@ $t->check('saveTree: the three moves are saved though they warn',
     3 === count($world->written));
 $t->check('saveTree: an item that stays put and has goto <moved item> warns',
     1 === preg_match('/Item stay: .*mover/', $all));
-$t->check('saveTree: a moved item whose goto the move broke warns, naming itself',
-    1 === preg_match('/Item badmover: .*other/', $all));
-$t->check('saveTree: a warning the item had before the move is not repeated',
-    false === strpos($all, 'nowhere'));
+$t->check('saveTree: a moved item gets all its own warnings, with no item prefix',
+    1 === preg_match('/other/', $all) && false !== strpos($all, 'nowhere')
+    && false === strpos($all, 'Item badmover'));
 $t->check('saveTree: a clean item, a clean mover and a submenu give none',
     false === strpos($all, 'Item other:') && false === strpos($all, 'Item mover:')
-    && false === strpos($all, 'Item S2:') && 2 === count($warnings));
+    && false === strpos($all, 'Item S2:') && 3 === count($warnings));
 $t->check('saveTree: no warning is listed twice',
     count($warnings) === count(array_unique($warnings)));
+// A move that makes a label collide: M defines :install and moves into S,
+// where N defines :install too. M gets its own warning for it.
+$world->setField('table', $fixture([
+    1 => ['S', 1, null],
+    2 => ['N', 0, 1, 'd', ":install\necho n"],
+    3 => ['M', 0, null, 'd', ":install\ngoto install"],
+]));
+$warnings = PXEMenuOptions::saveTree([['id' => 3, 'order' => 1, 'parent' => 1]]);
+$t->check('saveTree: a moved item whose label now collides on its new screen warns',
+    1 === count($warnings)
+    && false !== strpos($warnings[0], 'install')
+    && false === strpos($warnings[0], 'Item '));
+// The same two items, M staying on the top menu: no warning.
+$world->setField('table', $fixture([
+    1 => ['S', 1, null],
+    2 => ['N', 0, 1, 'd', ":install\necho n"],
+    3 => ['M', 0, null, 'd', ":install\ngoto install"],
+]));
+$warnings = PXEMenuOptions::saveTree([['id' => 3, 'order' => 1, 'parent' => 0]]);
+$t->check('saveTree: the same item left on its own screen gives none',
+    [] === $warnings);
 // Only the changed fields are written, and an item that changes neither is
 // left alone.
+$world->setField('table', $fixture([6 => ['other', 0, null, 'd', 'goto bootme']]));
 $world->setField('written', []);
 PXEMenuOptions::saveTree([['id' => 6, 'order' => 9, 'parent' => 0]]);
 $t->check('saveTree: an item that keeps its order and parent is not written',

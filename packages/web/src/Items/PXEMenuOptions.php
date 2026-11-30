@@ -74,6 +74,13 @@ class PXEMenuOptions extends FOGController
      */
     const MAX_DEPTH = 32;
     /**
+     * The most `_copyN` names cloneName() tries before it gives up, so a
+     * table full of copies cannot keep the search going.
+     *
+     * @var int
+     */
+    const COPY_SEARCH_MAX = 1000;
+    /**
      * The submenus this item sits in, nearest first.
      *
      * Follows the parent column up. It stops at a parent that does not exist
@@ -202,10 +209,14 @@ class PXEMenuOptions extends FOGController
             $parents[(int)$write['id']] = (int)$write['parent'];
         }
         $after = [];
+        $moved = [];
         foreach ($before as $row) {
             $row = clone $row;
-            if (isset($parents[(int)$row->id])) {
+            if (isset($parents[(int)$row->id])
+                && $parents[(int)$row->id] !== (int)($row->parent ?? 0)
+            ) {
                 $row->parent = $parents[(int)$row->id];
+                $moved[] = (int)$row->id;
             }
             $after[] = $row;
         }
@@ -228,7 +239,9 @@ class PXEMenuOptions extends FOGController
                 throw new \Exception(_('Saving the order failed!'));
             }
         }
-        return IpxeScriptCheck::changeWarnings($before, $after, 0);
+        // The moved items get every warning, a label that now collides
+        // included; the others get only the gotos the move broke.
+        return IpxeScriptCheck::changeWarnings($before, $after, $moved);
     }
     /**
      * Makes a copy of this item (#2254).
@@ -293,7 +306,7 @@ class PXEMenuOptions extends FOGController
         $manager = new PXEMenuOptionsManager();
         $base = (string)$this->get('name');
         $name = '';
-        for ($n = 1; $n <= 1000; $n++) {
+        for ($n = 1; $n <= self::COPY_SEARCH_MAX; $n++) {
             $suffix = 1 === $n ? '_copy' : '_copy' . $n;
             // pxeName is varchar(100).
             $name = mb_substr($base, 0, 100 - strlen($suffix), 'UTF-8')
