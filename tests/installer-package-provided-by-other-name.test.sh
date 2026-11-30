@@ -19,6 +19,11 @@
 # Take the pkgProvider fallback out of confirmPackageInstallation and the
 # "a name provided by another package passes" assertion goes red.
 #
+# The same box logged "Package php-pecl-zip available, but not installed" at
+# "Updating packages as needed", because `dnf update` does not resolve
+# provides. dnf 5 fails the whole update on that name. pkgUpdateNames() gives
+# the updater the provider's name instead. It is lifted and executed too.
+#
 # No root, no network, no rpm, no FOG install.
 #
 # Usage: bash tests/installer-package-provided-by-other-name.test.sh
@@ -50,7 +55,7 @@ lift() {
     ' "$2"
 }
 
-for spec in "pkgProvider:$redhat" "pkgIsInstalled:$functions" "confirmPackageInstallation:$functions"; do
+for spec in "pkgProvider:$redhat" "pkgIsInstalled:$functions" "confirmPackageInstallation:$functions" "pkgUpdateNames:$functions"; do
     fn=${spec%%:*}
     file=${spec#*:}
     snippet=$(lift "$fn" "$file")
@@ -70,6 +75,9 @@ rpm() {
     local last=${!#}
     case $last in
         php-zip|php-pecl-zip) echo "php-zip"; return 0 ;;
+        # httpd is installed by name. A provider listed first must not
+        # replace it (the curl / curl-minimal case).
+        httpd) echo "httpd-alt"; return 0 ;;
         *) echo "no package provides $last"; return 1 ;;
     esac
 }
@@ -99,6 +107,27 @@ FOG_packages="httpd php-missing"
 failures=()
 confirmPackageInstallation
 check "a name nothing provides still fails (failed: ${failures[*]})" $([[ ${failures[*]} == php-missing ]]; echo $?)
+
+# --- pkgUpdateNames ----------------------------------------------------------
+# `dnf update php-pecl-zip` does not resolve provides. With only php-zip
+# installed it printed "No match for argument" and the step failed.
+loadInstalledSet
+got=$(pkgUpdateNames httpd php-pecl-zip php-missing)
+check "the updater gets php-zip for php-pecl-zip (got '$got')" $([[ $got == 'httpd php-zip php-missing' ]]; echo $?)
+
+# The updater call reads the installed set fresh, and passes the mapped names.
+# Text, not behavior: installPackages cannot run here.
+loop=$(lift installPackages "$functions")
+# loadInstalledSet must sit between the step's dots line and the updater call.
+awk '
+    /Updating packages as needed/ { step = 1 }
+    step && /^[[:space:]]*loadInstalledSet[[:space:]]*$/ { reread = 1 }
+    step && /\$packageupdater/ { found = 1; exit }
+    END { exit !(found && reread) }
+' <<< "$loop"
+check "installPackages re-reads the installed set before the update" $?
+grep -q '\$packageupdater \$(pkgUpdateNames \${FOG_packages})' <<< "$loop"
+check "installPackages passes the mapped names to the updater" $?
 
 # --- the common default knows no provides -----------------------------------
 grep -q '^pkgProvider() { return 1; }$' "$functions"
