@@ -2858,16 +2858,15 @@ class IpxeBootMenu extends BootMenuBase
         if ($noMenu) {
             $this->noMenu();
         }
-        // The password of the item this request is for, if it has one, before
-        // any credential is read (#2254). The posted menupass values are the
-        // proof, so a direct post of qihost=1 does not get round the stub.
-        // Deploy and join are asked in their own branch, after
-        // _refuseUnregistered(): a host that is refused anyway gets no
-        // counted check, and no answer that tells a right guess from a wrong.
+        // The password of the item this request is for, if it has one (#2254).
+        // The posted menupass values are the proof, so a direct post does not
+        // get round the stub. For advLog, keyreg and debugAccess it is asked
+        // here, before any credential is read. Deploy (qihost) and join
+        // (sessionJoin) are asked inside their own branch, after the login
+        // and after _refuseUnregistered(): a host that is refused anyway gets
+        // no counted check, and no answer that tells a right guess from a
+        // wrong one.
         foreach (self::_credentialItems((bool)$advLogin) as $itemName) {
-            if (in_array($itemName, ['fog.deployimage', 'fog.multijoin'], true)) {
-                continue;
-            }
             if ($this->_refuseMenuPassword($itemName)) {
                 return;
             }
@@ -3876,7 +3875,9 @@ class IpxeBootMenu extends BootMenuBase
      *
      * The same order verifyCreds() takes its branches in: advLog is its own
      * check, then the first of keyreg, qihost, sessionJoin, menuaccess and
-     * debugAccess. menuaccess is the Back entry, not an item.
+     * debugAccess. menuaccess is the Back entry, not an item. qihost and
+     * sessionJoin name no item here: verifyCreds() asks for them in their own
+     * branch. They stay in the list so the first match is the same.
      *
      * @param bool $advLogin the FOG_ADVANCED_MENU_LOGIN setting
      *
@@ -3893,8 +3894,9 @@ class IpxeBootMenu extends BootMenuBase
         foreach (
             [
                 'keyreg' => 'fog.keyreg',
-                'qihost' => 'fog.deployimage',
-                'sessionJoin' => 'fog.multijoin',
+                // Asked in their own branch, after _refuseUnregistered().
+                'qihost' => '',
+                'sessionJoin' => '',
                 'menuaccess' => '',
                 'debugAccess' => 'fog.debug',
             ] as $param => $name

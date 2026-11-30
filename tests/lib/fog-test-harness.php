@@ -209,6 +209,14 @@ class FogFakeDb
      */
     public $errorCode = false;
 
+    /**
+     * An error fetch() records, the way PDODB::fetch() does when the read
+     * fails after query() succeeded. False: fetch() never fails.
+     *
+     * @var bool|string
+     */
+    public $fetchError = false;
+
     /** @var array every statement passed to query(), in order */
     public $log = [];
 
@@ -265,14 +273,6 @@ class FogFakeDb
         $this->_result = [];
         return $this;
     }
-
-    /**
-     * An error fetch() records, the way PDODB::fetch() does when the read
-     * fails after query() succeeded. False: fetch() never fails.
-     *
-     * @var bool|string
-     */
-    public $fetchError = false;
 
     public function fetch($mode = null, $type = '')
     {
