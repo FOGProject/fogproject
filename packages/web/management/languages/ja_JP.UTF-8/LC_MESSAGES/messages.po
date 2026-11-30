@@ -1177,9 +1177,6 @@ msgstr "いずれも列の型や NULL 許容設定に関する構造上の問題
 msgid "All files synced for this item"
 msgstr "この項目のすべてのファイルが同期されました"
 
-msgid "All hosts must have the same image assigned"
-msgstr "すべてのホストに同じイメージが割り当てられている必要があります"
-
 msgid "All items imported successfully"
 msgstr "すべての項目をインポートしました"
 
@@ -3321,6 +3318,9 @@ msgstr "ネストの階層数は数値で指定してください"
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
 msgstr "呼び出し元ユーザーのすべての個人設定をキーと値のマップとして返します。パスにユーザーは含まれず、別のユーザーを指定することもできません。ユーザー ID はセッションから取得するため、他人の設定は読み取れません。値はサーバーが内容を解釈しない文字列として扱われます。"
+
+msgid "Every selected host receives this image. Each host keeps its own assigned image."
+msgstr ""
 
 #, fuzzy
 msgid "Exclusive"
@@ -8604,6 +8604,10 @@ msgstr "cron の種類を選択してください"
 msgid "Select a valid image"
 msgstr "有効なイメージを選択してください"
 
+#, fuzzy
+msgid "Select an image to deploy"
+msgstr "有効なイメージを選択してください"
+
 msgid "Selectable on"
 msgstr "次の環境で選択可能:"
 
@@ -13119,6 +13123,9 @@ msgstr "{node}"
 #~ msgid "All Pending MACs approved"
 #~ msgstr "保留中のすべての MAC アドレスを承認しました"
 
+#~ msgid "All hosts must have the same image assigned"
+#~ msgstr "すべてのホストに同じイメージが割り当てられている必要があります"
+
 #~ msgid "All snapins"
 #~ msgstr "すべてのスナップイン"
 
@@ -14672,10 +14679,6 @@ msgstr "{node}"
 
 #~ msgid "Select User"
 #~ msgstr "ユーザーを選択"
-
-#, fuzzy
-#~ msgid "Select an image to deploy"
-#~ msgstr "有効なイメージを選択してください"
 
 #~ msgid "Select management level for these hosts"
 #~ msgstr "これらのホストの管理レベルを選択してください"
