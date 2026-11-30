@@ -302,10 +302,15 @@ $t->check('a new label collision is reported once, by the changed item',
 $both = $collide;
 $both[] = ['id' => 5, 'name' => 'mover', 'parent' => null,
     'params' => ":shared\ngoto lost"];
-$w = IpxeScriptCheck::changeWarnings($collide, $both, [5, 2]);
+$both[] = ['id' => 6, 'name' => 'second', 'parent' => null,
+    'params' => ":shared"];
+// A label collision is reported only for an item on the list, so the
+// second item's warning shows the list form works past its first id.
+$w = IpxeScriptCheck::changeWarnings($collide, $both, [5, 6]);
 $t->check('a list of changed items each get their own warnings, unprefixed',
-    2 === count($w) && 0 === strpos($w[0], 'Line 1: label :shared')
-    && 0 === strpos($w[1], 'Line 2: goto lost'));
+    3 === count($w) && 0 === strpos($w[0], 'Line 1: label :shared')
+    && 0 === strpos($w[1], 'Line 2: goto lost')
+    && 0 === strpos($w[2], 'Line 1: label :shared'));
 $t->check('a submenu\'s params are never emitted, so define no label',
     !in_array('neveremitted', IpxeScriptCheck::labelsOnScreen($menu, 0), true));
 $t->check('a built-in item\'s inner label is reserved, not known',
