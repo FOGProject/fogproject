@@ -240,7 +240,8 @@ class PXEMenuOptions extends FOGController
             }
         }
         // The moved items get every warning, a label that now collides
-        // included; the others get only the gotos the move broke.
+        // included; the others get only what the move broke: a goto, or a
+        // label of theirs that a moved item's name now collides with.
         return IpxeScriptCheck::changeWarnings($before, $after, $moved);
     }
     /**
