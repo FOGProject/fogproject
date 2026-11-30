@@ -721,6 +721,9 @@ msgstr "Un groupe d'utilisateurs portant ce nom existe déjà !"
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr "Un utilisateur se connectant via ce serveur hérite de tous les rôles et groupes d'utilisateurs attribués par le groupe d'annuaire auquel il appartient. Sélectionnez un groupe pour modifier ses droits."
 
+msgid "A user with the Reveal PIN permission can show it again from FOG Configuration, Boot PINs, while it is still active."
+msgstr ""
+
 msgid "A username already exists with this name!"
 msgstr "Un nom d'utilisateur existe déjà avec ce nom !"
 
@@ -1630,6 +1633,10 @@ msgstr "Échec du traitement du fichier de démarrage"
 
 msgid "Boot PIN issued."
 msgstr ""
+
+#, fuzzy
+msgid "Boot PIN shown."
+msgstr "Fichiers de démarrage"
 
 #, fuzzy
 msgid "Boot PINs"
@@ -3290,7 +3297,7 @@ msgstr "Événements par jour"
 msgid "Every API token on this server. Tokens are stored hashed &mdash; a token cannot be shown again after it is issued, so this page can revoke one but never recover it."
 msgstr "Chaque jeton d'API sur ce serveur. Les jetons sont stockés sous forme hachée ; un jeton ne peut plus être affiché après son émission. Par conséquent, cette page peut révoquer un jeton, mais jamais le récupérer."
 
-msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so it cannot be shown again after it is requested. Request one from Task Management, on the Active Multi-Cast Tasks tab, or from the Boot PIN tab of an image."
+msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so a multicast session PIN cannot be shown again after it is requested. An image PIN can be shown again, by a user with the Reveal PIN permission, if the server kept a copy and the PIN is still active. Request a session PIN from Task Management, on the Active Multi-Cast Tasks tab, or an image PIN from the Boot PIN tab of an image."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
@@ -6788,6 +6795,10 @@ msgstr "Non pingé"
 msgid "Not recorded"
 msgstr "Non enregistré"
 
+#, fuzzy
+msgid "Not recoverable"
+msgstr "Non enregistré"
+
 msgid "Not reported"
 msgstr "Non signalé"
 
@@ -7111,6 +7122,10 @@ msgstr "Lors du renouvellement du certificat : la même passerelle que celle ut
 
 msgid "PHP has no mail command. Set sendmail_path in php.ini."
 msgstr ""
+
+#, fuzzy
+msgid "PIN"
+msgstr "API"
 
 msgid "PLUGIN OPTIONS"
 msgstr "OPTIONS DE PLUGIN"
@@ -8184,15 +8199,15 @@ msgid "Returning value of key"
 msgstr "Valeur renvoyée pour la clé"
 
 #, php-format
-msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
-msgstr ""
-
-#, php-format
 msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "Returns the token exactly once; only its hash is stored. An expiry is required. uses is how many enrollments it approves, or -1 for unlimited until it expires. Audited as agent.token."
 msgstr "Renvoie le jeton une seule fois ; seul son hachage est conservé. Une date d'expiration est requise. `uses` indique le nombre d'inscriptions autorisées, ou -1 pour un nombre illimité jusqu'à son expiration. Audité sous le nom `agent.token`."
+
+#, fuzzy
+msgid "Reveal"
+msgstr "Inverse"
 
 msgid "Reverse"
 msgstr "Inverse"
@@ -9784,6 +9799,10 @@ msgid "Text to match against the name (and the id, when the text is a whole numb
 msgstr "Texte à comparer au nom (et à l'identifiant, si le texte est un nombre entier). Correspondance littérale : % et _ ne sont pas des caractères génériques."
 
 #, fuzzy
+msgid "That PIN cannot be shown."
+msgstr "Cela est irréversible."
+
+#, fuzzy
 msgid "That PIN lifetime is too long to store."
 msgstr "Ce filtre est trop volumineux pour être enregistré."
 
@@ -10721,6 +10740,10 @@ msgstr "Cette page permet d'importer un fichier CSV dans FOG."
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "Cette page décrit l'API REST de FOG, actuellement désactivée. Activez-la dans Configuration FOG > Paramètres FOG > Système API, puis revenez ici."
+
+#, php-format
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgstr ""
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
 msgstr "Ce rôle dispose de tous les droits d'accès et peut donc lancer tous les types de tâches. Modifiez cela dans l'onglet Autorisations."
@@ -11787,6 +11810,10 @@ msgstr "Vous n'êtes pas autorisé à créer des groupes."
 
 #, fuzzy
 msgid "You do not have permission to request a PIN."
+msgstr "Vous n'êtes pas autorisé à révoquer les jetons d'API."
+
+#, fuzzy
+msgid "You do not have permission to reveal boot PINs."
 msgstr "Vous n'êtes pas autorisé à révoquer les jetons d'API."
 
 msgid "You do not have permission to revoke API tokens."

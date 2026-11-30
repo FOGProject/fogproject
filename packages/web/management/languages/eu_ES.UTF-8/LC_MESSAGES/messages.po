@@ -767,6 +767,9 @@ msgstr "Ein Host mit diesem Namen ist bereits vorhanden."
 msgid "A user signing in through this server receives every role and user group granted by a directory group they belong to. Select a group to change what it grants."
 msgstr ""
 
+msgid "A user with the Reveal PIN permission can show it again from FOG Configuration, Boot PINs, while it is still active."
+msgstr ""
+
 #, fuzzy
 msgid "A username already exists with this name!"
 msgstr "Dieser Benutzername ist bereits vorhanden!"
@@ -1817,6 +1820,10 @@ msgstr "Boot-Optionen:"
 
 msgid "Boot PIN issued."
 msgstr ""
+
+#, fuzzy
+msgid "Boot PIN shown."
+msgstr "Boot-Optionen:"
 
 #, fuzzy
 msgid "Boot PINs"
@@ -3732,7 +3739,7 @@ msgstr ""
 msgid "Every API token on this server. Tokens are stored hashed &mdash; a token cannot be shown again after it is issued, so this page can revoke one but never recover it."
 msgstr ""
 
-msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so it cannot be shown again after it is requested. Request one from Task Management, on the Active Multi-Cast Tasks tab, or from the Boot PIN tab of an image."
+msgid "Every PIN requested for a multicast session or an image. A PIN is stored hashed, so a multicast session PIN cannot be shown again after it is requested. An image PIN can be shown again, by a user with the Reveal PIN permission, if the server kept a copy and the PIN is still active. Request a session PIN from Task Management, on the Active Multi-Cast Tasks tab, or an image PIN from the Boot PIN tab of an image."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
@@ -7796,6 +7803,10 @@ msgid "Not recorded"
 msgstr "(empfohlen)"
 
 #, fuzzy
+msgid "Not recoverable"
+msgstr "(empfohlen)"
+
+#, fuzzy
 msgid "Not reported"
 msgstr "(empfohlen)"
 
@@ -8155,6 +8166,10 @@ msgstr ""
 
 msgid "PHP has no mail command. Set sendmail_path in php.ini."
 msgstr ""
+
+#, fuzzy
+msgid "PIN"
+msgstr "API?"
 
 msgid "PLUGIN OPTIONS"
 msgstr ""
@@ -9385,14 +9400,13 @@ msgid "Returning value of key"
 msgstr "Wert des Schlüssels zurückgeben"
 
 #, php-format
-msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
-msgstr ""
-
-#, php-format
 msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "Returns the token exactly once; only its hash is stored. An expiry is required. uses is how many enrollments it approves, or -1 for unlimited until it expires. Audited as agent.token."
+msgstr ""
+
+msgid "Reveal"
 msgstr ""
 
 msgid "Reverse"
@@ -11272,6 +11286,10 @@ msgid "Text to match against the name (and the id, when the text is a whole numb
 msgstr ""
 
 #, fuzzy
+msgid "That PIN cannot be shown."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
 msgid "That PIN lifetime is too long to store."
 msgstr "konnte nicht gespeichert werden"
 
@@ -12267,6 +12285,10 @@ msgid "This page allows you to upload a CSV file into fog."
 msgstr "In diesem Abschnitt können Sie benutzerdefinierte "
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
+msgstr ""
+
+#, php-format
+msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
@@ -13474,6 +13496,10 @@ msgstr "Keine Verbindung zur Datenbank"
 
 #, fuzzy
 msgid "You do not have permission to request a PIN."
+msgstr "Keine Verbindung zur Datenbank"
+
+#, fuzzy
+msgid "You do not have permission to reveal boot PINs."
 msgstr "Keine Verbindung zur Datenbank"
 
 msgid "You do not have permission to revoke API tokens."
