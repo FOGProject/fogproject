@@ -16723,6 +16723,12 @@ _resignKernels() {
     # The two Memtest86+ binaries ride along: each is a bzImage that is also
     # a PE, and on a UEFI client iPXE chains it as a PE, which under Secure
     # Boot needs the same countersignature the kernels get (#321).
+    # From Memtest86+ 9.00, mt86plus_x86_64 arrives already signed by the
+    # Memtest86+ Secure Boot CA. No FOG client trusts that CA. sbsign keeps
+    # that signature and appends ours. configureHttpd copies the shipped file
+    # over the deployed one on every run, so ours is appended once per run and
+    # never stacks. The firmware and shim (15.3 and later) accept a PE when
+    # any one of its signatures chains to a trusted certificate.
     for kernel in bzImage bzImage32 arm_Image mt86plus_x86_64 mt86plus_i586; do
         kpath="${webdirdest}/service/ipxe/${kernel}"
         [[ -f $kpath ]] || continue
@@ -16730,9 +16736,10 @@ _resignKernels() {
         # the last run, so there is nothing to do. Skipping here is what keeps a
         # second invocation from stacking a second signature on the same image.
         sbverify --cert "$certpem" "$kpath" >/dev/null 2>&1 && continue
-        # Otherwise this is a freshly downloaded, unsigned kernel. Snapshot it,
-        # because sbsign will not cleanly re-sign an already-signed image and the
-        # next run needs an unsigned original to work from. The snapshot has to
+        # Otherwise this is a freshly downloaded kernel that does not carry our
+        # signature. Snapshot it, because sbsign appends to any signature the
+        # image already holds, and the next run needs the original without
+        # ours to work from. The snapshot has to
         # be refreshed every time rather than kept forever, or an upgrade would
         # re-sign the *previous* version over the new one.
         cp -af "$kpath" "${kpath}.unsigned" >>$error_log 2>&1
