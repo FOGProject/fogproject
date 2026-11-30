@@ -516,7 +516,9 @@ register_shutdown_function(
                 [
                     'verify' => \FOG\PxeMenuPassword::$verifyCalls,
                     'failures' => \FOG\PxeMenuPassword::$failures,
-                    'audits' => \FOG\PxeMenuPassword::$audits
+                    'audits' => \FOG\PxeMenuPassword::$audits,
+                    'pinLookups' => \FOG\BootPin::$resolveCalls,
+                    'authRead' => null !== FOGBase::$authArgs
                 ]
             ), "\n";
         }
@@ -551,6 +553,16 @@ if (!empty($scenario['hooks'])) {
     new $menuClass();
     ob_end_clean();
     echo json_encode(FOGBase::$HookManager->fired, JSON_PRETTY_PRINT), "\n";
+    exit(0);
+}
+
+/*
+ * The password gate of service/ipxe/advanced.php (#2254). That file runs
+ * before any menu object exists, so it calls a static method; a scenario
+ * names it, and this prints the answer on one line.
+ */
+if (!empty($scenario['advancedGate'])) {
+    echo '#advgate ', json_encode($menuClass::advancedPasswordGate()), "\n";
     exit(0);
 }
 

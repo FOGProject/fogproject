@@ -400,7 +400,7 @@ $render = function (array $request, array $opts) use ($renderer, $classFile) {
         'menuReadFails' => $opts['readFails'] ?? false,
         'httpproto' => $opts['proto'] ?? 'https',
         'reportMenuPw' => true,
-    ];
+    ] + (array)($opts['extra'] ?? []);
     $cmd = sprintf(
         '%s %s %s %s 2>&1',
         escapeshellarg(PHP_BINARY),
@@ -799,6 +799,336 @@ $t->check('HTTP: a submenu with no password on its path still draws, and no '
     . 'password is asked of the store',
     ['item.open', 'fog.back'] === $itemsOf($httpOpen)
     && [] === $rec['verify'] && [] === $rec['audits']);
+
+/*
+ * The handler gates. A password on an item gates every server path that acts
+ * on the item by name, not only its menu stub: a client can post qihost=1 and
+ * the rest without ever drawing the item. The built-in rows are the fixture's
+ * own: 4 fog.keyreg, 6 fog.deployimage, 7 fog.multijoin, 10 fog.debug,
+ * 11 fog.advanced, 12 fog.advancedlogin, 14 fog.enrollsecureboot. The host is
+ * registered, so the unregistered-host refusal is out of the way.
+ */
+$hostReg = ['host' => ['id' => 1, 'name' => 'testhost']];
+$who = ['username' => 'menuuser', 'password' => 'x'];
+$pinRows = [
+    ['id' => 300, 'name' => 'fog.multijoinpin', 'regMenu' => '1'],
+    ['id' => 301, 'name' => 'fog.deployimagepin', 'regMenu' => '1'],
+];
+// label => [request, protected id, the password, extra scenario fields]
+$paths = [
+    'qihost' => [$who + ['qihost' => '1'], 6, 'pw6', ['login' => true]],
+    'sessionJoin' => [$who + ['sessionJoin' => '1'], 7, 'pw7', ['login' => true]],
+    'keyreg' => [$who + ['keyreg' => '1'], 4, 'pw4', ['login' => true]],
+    'debugAccess' => [$who + ['debugAccess' => '1'], 10, 'pw10',
+        ['login' => true]],
+    'advLog' => [$who + ['advLog' => '1'], 12, 'pw12',
+        ['login' => true, 'settings' => ['FOG_ADVANCED_MENU_LOGIN' => '1']]],
+    'key' => [['key' => 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE'], 4, 'pw4', []],
+    'sbenroll' => [['sbenroll' => '1'], 14, 'pw14', []],
+    'session PIN' => [['bootpin' => '123456', 'sessionPinJoin' => '1'], 300,
+        'pw300', []],
+    'image PIN' => [['bootpin' => '123456', 'imagePinDeploy' => '1'], 301,
+        'pw301', []],
+];
+$gateRun = function ($request, $pw, $extra, $proto = 'https', $more = [])
+    use ($render, $hostReg, $pinRows) {
+    // $more holds render options: locked, readFails.
+    return $render(
+        $request,
+        $more + [
+            'rows' => $pinRows,
+            'pw' => $pw,
+            'proto' => $proto,
+            'extra' => $hostReg + $extra,
+        ]
+    );
+};
+$refusedHow = function ($out, $rec, $screen) {
+    return false !== strpos($out, "echo $screen")
+        && 1 === count($rec['audits'])
+        && 'ipxemenu.rejected' === $rec['audits'][0][0]
+        && false === $rec['authRead'] && 0 === $rec['pinLookups'];
+};
+foreach ($paths as $label => list($request, $itemID, $password, $extra)) {
+    $pw = [$itemID => $password];
+    $given = ['menupass' . $itemID => $password];
+    // Not posted at all.
+    list($out, $rec) = $gateRun($request, $pw, $extra);
+    $t->check("$label: no password is refused, audited, before any credential "
+        . 'or PIN is read, and not counted (a blank is a slip)',
+        $refusedHow($out, $rec, 'Enter the password.')
+        && 0 === $rec['failures']);
+    // A wrong one.
+    list($out, $rec) = $gateRun(
+        $request + ['menupass' . $itemID => 'wrong'],
+        $pw,
+        $extra
+    );
+    $t->check("$label: a wrong password is refused, audited, counted once, "
+        . 'before any credential or PIN is read',
+        $refusedHow($out, $rec, 'That password is not valid.')
+        && 1 === $rec['failures']
+        && 'wrong password, mac=aa:bb:cc:dd:ee:01' === $rec['audits'][0][2]
+        && false === strpos(json_encode($rec['audits']), 'wrong"'));
+    // The right one.
+    list($out, $rec) = $gateRun($request + $given, $pw, $extra);
+    $t->check("$label: the right password goes through, once, audited as "
+        . 'unlocked',
+        1 === count($rec['audits'])
+        && 'ipxemenu.unlocked' === $rec['audits'][0][0]
+        && $itemID === $rec['audits'][0][1]
+        && 0 === $rec['failures']
+        && false === strpos($out, 'echo Enter the password.')
+        && false === strpos($out, 'echo That password is not valid.'));
+    // Over plain HTTP.
+    list($out, $rec) = $gateRun($request + $given, $pw, $extra, 'http');
+    $t->check("$label: over HTTP the right password is refused, audited, "
+        . 'not counted, and never looked up',
+        $refusedHow(
+            $out,
+            $rec,
+            'This menu item needs HTTPS boot. Ask your FOG administrator.'
+        ) && 0 === $rec['failures'] && [] === $rec['verify']);
+    // Locked.
+    list($out, $rec) = $gateRun(
+        $request + $given,
+        $pw,
+        $extra,
+        'https',
+        ['locked' => true]
+    );
+    $t->check("$label: a locked key refuses the right password",
+        $refusedHow(
+            $out,
+            $rec,
+            'Too many wrong passwords. Wait a few minutes and try again.'
+        ));
+    // An item with no password is unchanged.
+    list($out, $rec) = $gateRun($request, [], $extra);
+    $t->check("$label: with no password on the item nothing is asked and "
+        . 'nothing is posted on',
+        [] === $rec['verify'] && [] === $rec['audits']
+        && false === strpos($out, 'menupass')
+        && false === strpos($out, 'Enter the password'));
+}
+// The passwords ride on: what the handler answers carries them, or it would
+// refuse the technician who just typed the right one.
+list($out) = $gateRun(
+    $who + ['qihost' => '1', 'menupass6' => 'pw6'],
+    [6 => 'pw6'],
+    ['login' => true]
+);
+$t->check('qihost: the image list posts the password back',
+    ['6'] === $passParams($out));
+list($out) = $gateRun(
+    $who + ['sessionJoin' => '1', 'menupass7' => 'pw7'],
+    [7 => 'pw7'],
+    ['login' => true]
+);
+$t->check('sessionJoin: the session prompt posts the password back',
+    false !== strpos($out, "param sessionJoin 1\n") && ['7'] === $passParams($out));
+list($out) = $gateRun(
+    $who + ['keyreg' => '1', 'menupass4' => 'pw4'],
+    [4 => 'pw4'],
+    ['login' => true]
+);
+$t->check('keyreg: the key prompt posts the password back',
+    false !== strpos($out, "param key \${key}\n") && ['4'] === $passParams($out));
+list($out) = $gateRun(
+    $who + ['advLog' => '1', 'menupass12' => 'pw12'],
+    [12 => 'pw12'],
+    ['login' => true, 'settings' => ['FOG_ADVANCED_MENU_LOGIN' => '1']]
+);
+$t->check('advLog: the chain to advanced.php posts the password back',
+    false !== strpos(
+        $out,
+        "params\nparam mac0 \${net0/mac}\nparam menupass12 \${mp12}\n"
+        . 'chain -ar https://10.0.0.1/fog/service/ipxe/advanced.php##params'
+    ));
+list($out) = $gateRun(
+    ['key' => 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE', 'menupass4' => 'pw4'],
+    [4 => 'pw4'],
+    []
+);
+$t->check('key: the answer posts the password back too',
+    ['4'] === $passParams($out));
+// The script the server returns for an unlocked item posts them, or the
+// handler on the other end refuses the user who just typed the password.
+list($out) = $gateRun(['menuitem' => '6', 'menupass6' => 'pw6'], [6 => 'pw6'], []);
+$t->check('fog.deployimage unlocked: the script posts menupass6 right after '
+    . '`params`, before qihost',
+    1 === preg_match(
+        '/^:fog\.deployimage\nlogin\nparams\nparam menupass6 \$\{mp6\}\n/m',
+        $out
+    ) && false !== strpos($out, "param qihost 1\n"));
+list($out) = $gateRun(
+    ['menuitem' => '11', 'menupass11' => 'pw11'],
+    [11 => 'pw11'],
+    ['settings' => ['FOG_PXE_ADVANCED' => '1']]
+);
+$t->check('fog.advanced unlocked: the chain to advanced.php posts the password',
+    false !== strpos(
+        $out,
+        "params\nparam mac0 \${net0/mac}\nparam menupass11 \${mp11}\n"
+        . 'chain -ar https://10.0.0.1/fog/service/ipxe/advanced.php##params'
+    ));
+// A password on a submenu above the item gates it too. fog.deployimage sits
+// in 200 sub.tools (protected "S"), and the top-level row is dropped.
+$under = [
+    ['id' => 200, 'name' => 'sub.tools', 'submenu' => 1],
+    ['id' => 201, 'name' => 'fog.deployimage', 'parent' => 200,
+        'regMenu' => '1', 'params' => ''],
+];
+$underRun = function ($request, $pw, $proto = 'https') use ($render, $hostReg, $under, $who) {
+    return $render(
+        $who + ['qihost' => '1'] + $request,
+        [
+            'rows' => $under,
+            'pw' => $pw,
+            'proto' => $proto,
+            'extra' => $hostReg + ['login' => true,
+                'dropItems' => ['fog.deployimage']],
+        ]
+    );
+};
+list($out, $rec) = $underRun([], [200 => 'S']);
+$t->check('a submenu above: no password is refused, audited, not counted',
+    $refusedHow($out, $rec, 'Enter the password.') && 0 === $rec['failures']);
+list($out, $rec) = $underRun(['menupass200' => 'no'], [200 => 'S']);
+$t->check('a submenu above: a wrong password counts one failure',
+    $refusedHow($out, $rec, 'That password is not valid.')
+    && 1 === $rec['failures'] && [[[200], ['200' => 'no']]] === $rec['verify']);
+list($out, $rec) = $underRun(['menupass200' => 'S'], [200 => 'S']);
+$t->check('a submenu above: its password alone opens an item with none of '
+    . 'its own, and the chain posts it',
+    'ipxemenu.unlocked' === ($rec['audits'][0][0] ?? '')
+    && [[200], ['200' => 'S']] === $rec['verify'][0]
+    && ['200'] === $passParams($out));
+list($out, $rec) = $underRun(
+    ['menupass200' => 'S'],
+    [200 => 'S', 201 => 'D']
+);
+$t->check('a submenu above and its own: the submenu password alone is not '
+    . 'enough, and the store is asked for the whole path',
+    $refusedHow($out, $rec, 'Enter the password.')
+    && [[200, 201]] === array_column($rec['verify'], 0));
+list($out, $rec) = $underRun(
+    ['menupass200' => 'S', 'menupass201' => 'D'],
+    [200 => 'S', 201 => 'D']
+);
+$t->check('a submenu above and its own: both open it, and the chain posts '
+    . 'both',
+    'ipxemenu.unlocked' === ($rec['audits'][0][0] ?? '')
+    && ['200', '201'] === $passParams($out));
+// One row of the name with no password on its path keeps the item open.
+list($out, $rec) = $render(
+    $who + ['qihost' => '1'],
+    [
+        'rows' => [],
+        'pw' => [6 => 'pw6'],
+        'extra' => $hostReg + ['login' => true,
+            'extraItems' => ['fog.deployimage' => 1]],
+    ]
+);
+$t->check('a second, unprotected row of the same name keeps the item open',
+    [] === $rec['audits'] && [] === $rec['verify']
+    && false === strpos($out, 'Enter the password'));
+// A request cannot hide the row it is for. The debug row (regMenu 3) is only
+// shown when the request says debug=1, and a client can leave that out.
+list($out, $rec) = $gateRun(
+    $who + ['debugAccess' => '1'],
+    [10 => 'pw10'],
+    ['login' => true]
+);
+$t->check('a row hidden from the request is still gated',
+    false !== strpos($out, 'echo Enter the password.')
+    && false === strpos($out, 'isdebug=yes'));
+// A failed read of the passwords refuses the handlers too.
+list($out, $rec) = $gateRun(
+    $who + ['qihost' => '1'],
+    [],
+    ['login' => true],
+    'https',
+    ['readFails' => true]
+);
+$t->check('a failed read refuses a handler: every item is protected',
+    false !== strpos($out, 'echo Enter the password.')
+    && false === $rec['authRead']);
+
+// advanced.php asks the static gate, with no host.
+$adv = function ($request, $pw, $proto = 'https', $settings = []) use ($render) {
+    list($out, $rec) = $render(
+        $request,
+        [
+            'rows' => [],
+            'pw' => $pw,
+            'proto' => $proto,
+            'extra' => ['advancedGate' => true, 'settings' => $settings],
+        ]
+    );
+    $answer = preg_match('/^#advgate (.*)$/m', $out, $m)
+        ? json_decode($m[1], true) : null;
+    return [$answer, $rec];
+};
+list($answer, $rec) = $adv([], [11 => 'pw11']);
+$t->check('advanced.php: no password is refused, audited, not counted; the '
+    . 'script forgets the password and returns to the top menu',
+    ['#!ipxe', 'echo Enter the password.', 'clear mp11', 'sleep 3',
+        'chain -ar ${boot-url}/service/ipxe/boot.php'] === $answer['refusal']
+    && 1 === count($rec['audits']) && 0 === $rec['failures']);
+list($answer, $rec) = $adv(['menupass11' => 'no'], [11 => 'pw11']);
+$t->check('advanced.php: a wrong password is refused and counted once',
+    'echo That password is not valid.' === ($answer['refusal'][1] ?? '')
+    && 1 === $rec['failures'] && 1 === count($rec['audits']));
+list($answer, $rec) = $adv(['menupass11' => 'pw11'], [11 => 'pw11']);
+$t->check('advanced.php: the right password proceeds and is carried on',
+    [] === $answer['refusal'] && [11] === $answer['carry']
+    && 'ipxemenu.unlocked' === $rec['audits'][0][0]);
+list($answer, $rec) = $adv(['menupass11' => 'pw11'], [11 => 'pw11'], 'http');
+$t->check('advanced.php: over HTTP it is refused and not counted',
+    false !== strpos(
+        (string)($answer['refusal'][1] ?? ''),
+        'needs HTTPS boot'
+    ) && 0 === $rec['failures'] && [] === $rec['verify']);
+list($answer, $rec) = $adv([], []);
+$t->check('advanced.php: an item with no password is unchanged',
+    ['refusal' => [], 'carry' => []] === $answer && [] === $rec['audits']);
+list($answer, $rec) = $adv(
+    ['menupass12' => 'pw12'],
+    [12 => 'pw12'],
+    'https',
+    ['FOG_ADVANCED_MENU_LOGIN' => '1']
+);
+$t->check('advanced.php: with the login setting it is fog.advancedlogin that '
+    . 'is asked',
+    [] === $answer['refusal'] && [12] === $answer['carry']);
+list($answer, $rec) = $adv([], [12 => 'pw12']);
+$t->check('advanced.php: without the setting a password on '
+    . 'fog.advancedlogin does not gate it',
+    ['refusal' => [], 'carry' => []] === $answer);
+
+// The file itself calls the gate, ahead of the login prompt, the setting and
+// any credential, and prints what the gate says. The static gate is tested
+// above; this pins the call.
+$advSrc = (string)file_get_contents(
+    $root . '/packages/web/service/ipxe/advanced.php'
+);
+$gateAt = strpos($advSrc, 'IpxeBootMenu::advancedPasswordGate()');
+$t->check('advanced.php asks the gate before it reads a login or a setting, '
+    . 'and prints its refusal',
+    false !== $gateAt
+    && $gateAt < (int)strpos($advSrc, "hasRequestParam('login')")
+    && $gateAt < (int)strpos($advSrc, "rawRequestParam('username'")
+    && $gateAt < (int)strpos($advSrc, 'authenticateOnly(')
+    && 1 === preg_match(
+        '/advancedPasswordGate\(\);\s+if \(count\(\$menuGate\[\'refusal\'\]\) > 0\) \{'
+        . '\s+\$parseMe\(\[\'menupassrefused\' => \$menuGate\[\'refusal\'\]\]\);'
+        . '\s+exit;/',
+        $advSrc
+    ));
+$t->check('advanced.php posts the passwords on in the login prompt and in '
+    . 'the failed-login chain',
+    2 === substr_count($advSrc, "\$menuPasses,\n"));
 
 // No session, no user.
 $menuSrc = (string)file_get_contents($classFile);
