@@ -6888,8 +6888,13 @@ class Route extends FOGBase
                 return;
             }
             $Snapin = Snapin::uploadAndCreate($_POST, $_FILES);
-            http_response_code(HTTPResponseCodes::HTTP_CREATED);
+            // indiv() only fills self::$data. The dispatcher then prints it
+            // through printer(), whose sendResponse() sets 200 and overwrote
+            // an http_response_code(201) set here, so the documented 201
+            // never reached the client. Print it here with the code, which
+            // ends the request.
             self::indiv('Snapin', $Snapin->get('id'));
+            self::printer(self::$data, HTTPResponseCodes::HTTP_CREATED);
         } catch (\InvalidArgumentException $e) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
