@@ -103,15 +103,6 @@ $db->responder = function ($sql, $p) use ($world) {
     if (0 === strpos($sql, 'SELECT `pxeMenu`.* FROM `pxeMenu`')) {
         return $world->table[$p[':id']] ?? [];
     }
-    if (0 === strpos($sql, 'SELECT COUNT(*) AS `cnt` FROM `pxeMenu`')) {
-        $n = 0;
-        foreach ($world->table as $row) {
-            if ((int)$row['pxeParentID'] === (int)$p[':id']) {
-                $n++;
-            }
-        }
-        return ['cnt' => $n];
-    }
     if (0 === strpos($sql, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID`')) {
         $rows = [];
         foreach ($world->table as $row) {
@@ -209,7 +200,7 @@ $t->check('a submenu with items in it cannot stop being one',
     $refused(1, ['submenu' => 0]));
 // A name that becomes a label the builder writes itself would take over
 // every goto to it; Back would run that item.
-foreach (['fog.back', 'MENU', 'bootme'] as $taken) {
+foreach (['fog.back', 'MENU', 'bootme', 'console_set'] as $taken) {
     $t->check(
         'the name ' . $taken . ' is refused',
         $refused(0, ['name' => $taken])

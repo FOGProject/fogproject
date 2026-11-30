@@ -42,7 +42,32 @@ class IpxeScriptCheck
      *
      * @var string[]
      */
-    const BUILDER_LABELS = ['MENU', 'bootme', 'fog.back'];
+    const BUILDER_LABELS = [
+        'MENU',
+        'bootme',
+        'console_set',
+        'alt_console',
+        'get_console'
+    ];
+    /**
+     * The labels the menu builder writes only on a submenu screen.
+     *
+     * The top menu has no Back, so a goto fog.back there fails at boot.
+     *
+     * @var string[]
+     */
+    const SUBMENU_LABELS = ['fog.back'];
+    /**
+     * Every label the builder writes on some screen. A menu item may not be
+     * named so that its label is one of these: its block would be emitted
+     * first and take over every goto to that label.
+     *
+     * @return string[]
+     */
+    public static function reservedLabels(): array
+    {
+        return array_merge(self::BUILDER_LABELS, self::SUBMENU_LABELS);
+    }
     /**
      * Checks the labels and gotos of one item script.
      *
@@ -133,7 +158,7 @@ class IpxeScriptCheck
     /**
      * The labels the boot menu builder defines around an item.
      *
-     * MENU, bootme and fog.back, plus one per menu item on the same menu
+     * BUILDER_LABELS, plus SUBMENU_LABELS on a submenu, plus one per menu item on the same menu
      * screen. The item label is the name with each run of whitespace replaced
      * by an underscore, the same as IpxeBootMenu::_menuOpt() writes it.
      *
@@ -162,7 +187,9 @@ class IpxeScriptCheck
      */
     public static function labelsOnScreen($items, $parentID = 0): array
     {
-        $labels = self::BUILDER_LABELS;
+        $labels = (int)$parentID > 0
+            ? self::reservedLabels()
+            : self::BUILDER_LABELS;
         foreach ($items as $option) {
             $option = (object)$option;
             if ((int)($option->parent ?? 0) === (int)$parentID) {

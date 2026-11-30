@@ -364,9 +364,7 @@ class IpxeManagement extends FOGPage
     {
         // The labels on the screen this item will be drawn on: its submenu's
         // items, or the top menu's.
-        $known = IpxeScriptCheck::builderLabels(
-            (int)filter_input(INPUT_POST, 'parentmenu')
-        );
+        $known = IpxeScriptCheck::builderLabels((int)self::_postedParent());
         $name = self::_postedName();
         if ($oldName !== '' && $oldName !== $name) {
             $known = array_diff($known, [IpxeScriptCheck::menuLabel($oldName)]);
@@ -395,6 +393,16 @@ class IpxeManagement extends FOGPage
     private static function _postedName()
     {
         return trim((string)filter_input(INPUT_POST, 'ipxe'));
+    }
+    /**
+     * The posted parent menu id, read the same way by the save and by the
+     * label warnings, so both judge the same screen.
+     *
+     * @return string
+     */
+    private static function _postedParent()
+    {
+        return trim((string)filter_input(INPUT_POST, 'parentmenu'));
     }
     /**
      * Creates the new menu item.
@@ -428,9 +436,7 @@ class IpxeManagement extends FOGPage
                 );
                 $order = self::_postedOrder();
                 $submenu = null !== filter_input(INPUT_POST, 'submenu');
-                $parent = trim(
-                    (string)filter_input(INPUT_POST, 'parentmenu')
-                );
+                $parent = self::_postedParent();
                 $exists = (new PXEMenuOptionsManager())
                     ->exists($ipxe);
                 if ($exists) {
@@ -866,7 +872,7 @@ class IpxeManagement extends FOGPage
         );
         $order = self::_postedOrder();
         $submenu = null !== filter_input(INPUT_POST, 'submenu');
-        $parent = trim((string)filter_input(INPUT_POST, 'parentmenu'));
+        $parent = self::_postedParent();
         // A profile that owns this entry decides its name and params.
         self::_refuseManagedEdit($this->obj, $ipxe, $params);
         $exists = (new PXEMenuOptionsManager())

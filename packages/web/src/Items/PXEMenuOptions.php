@@ -125,7 +125,7 @@ class PXEMenuOptions extends FOGController
         if (isset($this->dirty['name'])
             && in_array(
                 IpxeScriptCheck::menuLabel($this->get('name')),
-                IpxeScriptCheck::BUILDER_LABELS,
+                IpxeScriptCheck::reservedLabels(),
                 true
             )
         ) {
@@ -208,6 +208,19 @@ class PXEMenuOptions extends FOGController
         // loop. A leaf is held to the same limit as a submenu, one level
         // stricter than the walk needs, to keep one rule.
         $ownID = (int)$this->get('id');
+        // The loop first, so a move under its own items gets the loop
+        // message and not the depth one. A new item is nobody's parent yet,
+        // so it cannot be in a loop. The parent itself, then every submenu
+        // above it.
+        if ($ownID > 0) {
+            foreach (array_merge([$parent], $parent->ancestors()) as $above) {
+                if ((int)$above->get('id') === $ownID) {
+                    throw new \InvalidArgumentException(
+                        _('A menu cannot be placed inside itself.')
+                    );
+                }
+            }
+        }
         $below = $ownID > 0 ? $this->_levelsBelow($ownID) : 0;
         if (count($parent->ancestors()) + 1 + $below >= self::MAX_DEPTH) {
             throw new \InvalidArgumentException(
@@ -216,19 +229,6 @@ class PXEMenuOptions extends FOGController
                     self::MAX_DEPTH - 1
                 )
             );
-        }
-        if ($ownID < 1) {
-            // A new item is nobody's parent yet, so it cannot be in a loop.
-            $this->set('parent', $parentID);
-            return;
-        }
-        // The parent itself, then every submenu above it.
-        foreach (array_merge([$parent], $parent->ancestors()) as $above) {
-            if ((int)$above->get('id') === $ownID) {
-                throw new \InvalidArgumentException(
-                    _('A menu cannot be placed inside itself.')
-                );
-            }
         }
         $this->set('parent', $parentID);
     }
@@ -245,16 +245,34 @@ class PXEMenuOptions extends FOGController
         if ($ownID < 1) {
             return;
         }
-        $row = self::$DB->query(
-            'SELECT COUNT(*) AS `cnt` FROM `pxeMenu` WHERE `pxeParentID`=:id',
-            [],
-            [':id' => $ownID]
-        )->fetch()->get();
-        if ((int)(is_array($row) ? ($row['cnt'] ?? 0) : 0) > 0) {
+        if (count($this->_childIDs($ownID)) > 0) {
             throw new \InvalidArgumentException(
                 _('This menu still has items in it. Move them first.')
             );
         }
+    }
+    /**
+     * The ids of the items whose parent is this one.
+     *
+     * @param int $id the item
+     *
+     * @return int[]
+     */
+    private function _childIDs($id)
+    {
+        $rows = self::$DB->query(
+            'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID`=:id',
+            [],
+            [':id' => (int)$id]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $ids = [];
+        foreach ((array)$rows as $row) {
+            $childID = (int)(is_array($row) ? ($row['pxeID'] ?? 0) : 0);
+            if ($childID > 0) {
+                $ids[] = $childID;
+            }
+        }
+        return $ids;
     }
     /**
      * How many levels of items sit below an item: 0 for an item with none.
@@ -274,14 +292,8 @@ class PXEMenuOptions extends FOGController
         while (count($current) > 0 && $levels < self::MAX_DEPTH) {
             $next = [];
             foreach ($current as $parentID) {
-                $rows = self::$DB->query(
-                    'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID`=:id',
-                    [],
-                    [':id' => $parentID]
-                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-                foreach ((array)$rows as $row) {
-                    $childID = (int)(is_array($row) ? ($row['pxeID'] ?? 0) : 0);
-                    if ($childID > 0 && !isset($seen[$childID])) {
+                foreach ($this->_childIDs($parentID) as $childID) {
+                    if (!isset($seen[$childID])) {
                         $seen[$childID] = true;
                         $next[] = $childID;
                     }

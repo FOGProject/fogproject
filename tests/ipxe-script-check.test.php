@@ -220,7 +220,13 @@ $t->check('a submenu knows its own items, named as labels',
 $t->check('a submenu does not know the top menu\'s items',
     !in_array('fog.local', $inTools, true));
 $t->check('every screen knows the builder\'s own labels',
-    [] === array_diff(IpxeScriptCheck::BUILDER_LABELS, $inTools));
+    [] === array_diff(IpxeScriptCheck::BUILDER_LABELS, $inTools)
+    && [] === array_diff(IpxeScriptCheck::BUILDER_LABELS, $top));
+$t->check('only a submenu knows fog.back: the top menu has no Back',
+    in_array('fog.back', $inTools, true) && !in_array('fog.back', $top, true));
+$r = IpxeScriptCheck::check('goto fog.back', $top);
+$t->check('a goto fog.back on the top menu warns',
+    1 === count($r['warnings']));
 $r = IpxeScriptCheck::check('goto fog.local', $inTools);
 $t->check('a goto from a submenu to a top-menu item warns',
     1 === count($r['warnings']));
