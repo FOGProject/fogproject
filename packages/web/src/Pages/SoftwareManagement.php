@@ -185,6 +185,7 @@ class SoftwareManagement extends FOGPage
      */
     private function _fieldsFor(array $v)
     {
+        // $v also carries cacheChecked, and the optional cacheStatus HTML.
         $labelClass = 'col-sm-3 col-form-label';
 
         $stateOptions = [
@@ -404,8 +405,70 @@ class SoftwareManagement extends FOGPage
                 . 'and runs the snapins once it succeeds. Use it for a '
                 . 'package a later snapin, such as Sysprep, needs.'
             )
+            . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'cache',
+                _('Cache on this server')
+            ) => self::makeInput(
+                '',
+                'cache',
+                '',
+                'checkbox',
+                'cache',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $v['cacheChecked']
+            )
+            . '<p class="form-text">'
+            . _(
+                'WinGet only. The FOG server downloads the installer '
+                . 'once and hosts download it from this server. Only '
+                . 'for public winget-pkgs packages: anyone on the '
+                . 'network can download a cached file.'
+            )
             . '</p>'
+            . ($v['cacheStatus'] ?? '')
         ];
+    }
+    /**
+     * The cache status of one software entry, as escaped HTML.
+     *
+     * Reads the softwareCache row that the cache pass of FOGAgentReleaseSync
+     * writes. Returns an empty string when the entry has no row yet.
+     *
+     * @param int $id The software entry id.
+     *
+     * @return string
+     */
+    private function _cacheStatus(int $id)
+    {
+        $rows = self::$DB->query(
+            'SELECT `scState`, `scVersion`, `scMessage`, `scCheckedAt` '
+            . 'FROM `softwareCache` WHERE `scSoftwareID`=:id',
+            [],
+            [':id' => $id]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = (array)$rows;
+        if (empty($rows) || !is_array($rows[0])) {
+            return '';
+        }
+        $r = $rows[0];
+        $text = sprintf(
+            '%s: %s; %s: %s; %s: %s; %s: %s',
+            _('State'),
+            \Initiator::e($r['scState']),
+            _('Version'),
+            \Initiator::e($r['scVersion']),
+            _('Message'),
+            \Initiator::e($r['scMessage']),
+            _('Checked'),
+            \Initiator::e($r['scCheckedAt'])
+        );
+        return '<p class="form-text">' . $text . '</p>';
     }
     /**
      * Builds the create-form fields (shared by add() and addModal()).
@@ -436,6 +499,9 @@ class SoftwareManagement extends FOGPage
                 'enabledChecked' => 'checked',
                 'stopSnapinsChecked' => (
                     isset($_POST['stopSnapins']) ? 'checked' : ''
+                ),
+                'cacheChecked' => (
+                    isset($_POST['cache']) ? 'checked' : ''
                 )
             ]
         );
@@ -501,6 +567,7 @@ class SoftwareManagement extends FOGPage
                 );
                 $isEnabled = (int)isset($_POST['isEnabled']);
                 $stopSnapins = (int)isset($_POST['stopSnapins']);
+                $cache = (int)isset($_POST['cache']);
 
                 $this->_validateSoftwarePost(
                     $name,
@@ -530,6 +597,7 @@ class SoftwareManagement extends FOGPage
                     ->set('returnCodes', $returnCodes)
                     ->set('isEnabled', $isEnabled)
                     ->set('stopSnapins', $stopSnapins)
+                    ->set('cache', $cache)
                     ->set('createdBy', self::$FOGUser->get('name'));
                 if (!$Software->save()) {
                     $serverFault = true;
@@ -557,6 +625,8 @@ class SoftwareManagement extends FOGPage
         $isEnabled = (int)isset($_POST['isEnabled']) ?: $this->obj->get('isEnabled');
         $stopSnapins = (int)isset($_POST['stopSnapins'])
             ?: $this->obj->get('stopSnapins');
+        $cache = (int)isset($_POST['cache'])
+            ?: $this->obj->get('cache');
 
         $fields = $this->_fieldsFor(
             [
@@ -603,7 +673,9 @@ class SoftwareManagement extends FOGPage
                     $this->obj->get('returnCodes')
                 ),
                 'enabledChecked' => ($isEnabled ? 'checked' : ''),
-                'stopSnapinsChecked' => ($stopSnapins ? 'checked' : '')
+                'stopSnapinsChecked' => ($stopSnapins ? 'checked' : ''),
+                'cacheChecked' => ($cache ? 'checked' : ''),
+                'cacheStatus' => $this->_cacheStatus((int)$this->obj->get('id'))
             ]
         );
 
@@ -657,6 +729,7 @@ class SoftwareManagement extends FOGPage
         $returnCodes = trim((string)filter_input(INPUT_POST, 'returnCodes'));
         $isEnabled = (int)isset($_POST['isEnabled']);
         $stopSnapins = (int)isset($_POST['stopSnapins']);
+        $cache = (int)isset($_POST['cache']);
 
         $this->_validateSoftwarePost(
             $name,
@@ -688,7 +761,8 @@ class SoftwareManagement extends FOGPage
             ->set('timeout', (int)$timeout)
             ->set('returnCodes', $returnCodes)
             ->set('isEnabled', $isEnabled)
-            ->set('stopSnapins', $stopSnapins);
+            ->set('stopSnapins', $stopSnapins)
+            ->set('cache', $cache);
     }
     /**
      * Present the hosts list.

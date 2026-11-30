@@ -52,6 +52,7 @@ class Software extends FOGController
         'returnCodes' => 'swReturnCodes',
         'isEnabled' => 'swEnabled',
         'stopSnapins' => 'swStopSnapins',
+        'cache' => 'swCache',
         'createdTime' => 'swCreateDate',
         'createdBy' => 'swCreator'
     ];

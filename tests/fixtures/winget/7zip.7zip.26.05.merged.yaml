@@ -1,0 +1,180 @@
+Author: Igor Pavlov
+Commands:
+- 7z
+Copyright: "Copyright \xA9 1999-2026 Igor Pavlov."
+Documentations:
+- DocumentLabel: FAQ
+  DocumentUrl: https://7-zip.org/faq.html
+ElevationRequirement: elevatesSelf
+FileExtensions:
+- 001
+- 7z
+- apfs
+- arj
+- bz2
+- bzip2
+- cab
+- cpio
+- deb
+- dmg
+- esd
+- fat
+- gz
+- gzip
+- hfs
+- iso
+- lha
+- lzh
+- lzma
+- ntfs
+- rar
+- rpm
+- squashfs
+- swm
+- tar
+- taz
+- tbz
+- tbz2
+- tgz
+- tpz
+- txz
+- tzst
+- vhd
+- vhdx
+- wim
+- xar
+- xz
+- z
+- zip
+- zst
+Icons:
+- IconFileType: ico
+  IconResolution: custom
+  IconSha256: 649c3c8780a116e625ee8124338642c2088b5153b4280bdf7a42b544fecf0730
+  IconTheme: default
+  IconUrl: https://cdn.winget.microsoft.com/icons/649c3c8780a116e625ee8124338642c2088b5153b4280bdf7a42b544fecf0730.ico
+Installers:
+- Architecture: x86
+  InstallModes:
+  - interactive
+  - silent
+  InstallerSha256: 6435A470FE7C4769962DBED8A60C641EE21401C833CED06077C80E33E7845A5E
+  InstallerSwitches:
+    InstallLocation: /D="<INSTALLPATH>"
+    Silent: /S
+    SilentWithProgress: /S
+  InstallerType: exe
+  InstallerUrl: https://github.com/ip7z/7zip/releases/download/26.05/7z2605.exe
+  ProductCode: 7-Zip
+- Architecture: x64
+  InstallModes:
+  - interactive
+  - silent
+  InstallerSha256: FD99E86F57D8F429EF5ED045BF98315AF962E2309B0F1BA87A147A44C71647D0
+  InstallerSwitches:
+    InstallLocation: /D="<INSTALLPATH>"
+    Silent: /S
+    SilentWithProgress: /S
+  InstallerType: exe
+  InstallerUrl: https://github.com/ip7z/7zip/releases/download/26.05/7z2605-x64.exe
+  ProductCode: 7-Zip
+- Architecture: arm
+  InstallModes:
+  - interactive
+  - silent
+  InstallerSha256: E4F8D95DEFA771742DB2A81592510D84BEE0D57C4856FAC0840BF2EA7365745C
+  InstallerSwitches:
+    InstallLocation: /D="<INSTALLPATH>"
+    Silent: /S
+    SilentWithProgress: /S
+  InstallerType: exe
+  InstallerUrl: https://github.com/ip7z/7zip/releases/download/26.05/7z2605-arm.exe
+  ProductCode: 7-Zip
+- Architecture: arm64
+  InstallModes:
+  - interactive
+  - silent
+  InstallerSha256: 86D5790D5DD84CAB4636C3BB7FAB10D3ED7CD3E57E6119401BD2769E28165268
+  InstallerSwitches:
+    InstallLocation: /D="<INSTALLPATH>"
+    Silent: /S
+    SilentWithProgress: /S
+  InstallerType: exe
+  InstallerUrl: https://github.com/ip7z/7zip/releases/download/26.05/7z2605-arm64.exe
+  ProductCode: 7-Zip
+- AppsAndFeaturesEntries:
+  - UpgradeCode: '{23170F69-40C1-2701-0000-000004000000}'
+  Architecture: x86
+  InstallationMetadata:
+    DefaultInstallLocation: '%ProgramFiles(x86)%\7-Zip'
+  InstallerSha256: 4C2DAB7E18696F25F98348FD981DB664A982FB159A5F2DD77C9D985A847C6ACD
+  InstallerSwitches:
+    InstallLocation: INSTALLDIR="<INSTALLPATH>"
+  InstallerType: wix
+  InstallerUrl: https://github.com/ip7z/7zip/releases/download/26.05/7z2605.msi
+  ProductCode: '{23170F69-40C1-2701-2605-000001000000}'
+- AppsAndFeaturesEntries:
+  - UpgradeCode: '{23170F69-40C1-2702-0000-000004000000}'
+  Architecture: x64
+  InstallationMetadata:
+    DefaultInstallLocation: '%ProgramFiles%\7-Zip'
+  InstallerSha256: 3FE4AB99FA15629C652944309A2B2BC6E41FC933FC6B63F5DF1EBCF3AEA68263
+  InstallerSwitches:
+    InstallLocation: INSTALLDIR="<INSTALLPATH>"
+  InstallerType: wix
+  InstallerUrl: https://github.com/ip7z/7zip/releases/download/26.05/7z2605-x64.msi
+  ProductCode: '{23170F69-40C1-2702-2605-000001000000}'
+License: LGPL-2.1
+LicenseUrl: https://7-zip.org/license.txt
+Localization:
+- Documentations:
+  - DocumentLabel: "\u5E38\u89C1\u95EE\u9898"
+    DocumentUrl: https://sparanoid.com/lab/7z/faq.html
+  LicenseUrl: https://github.com/sparanoid/7z/blob/master/zh-cn/License.txt
+  PackageLocale: zh-CN
+  PackageUrl: https://sparanoid.com/lab/7z/download.html
+  PublisherSupportUrl: https://sparanoid.com/lab/7z/support.html
+  PublisherUrl: https://sparanoid.com/lab/7z/
+  ShortDescription: "7-Zip \u662F\u4E00\u6B3E\u62E5\u6709\u6781\u9AD8\u538B\u7F29\u6BD4\u7684\u5F00\u6E90\u538B\u7F29\u8F6F\u4EF6\u3002"
+  Tags:
+  - "\u538B\u7F29"
+  - "\u5F52\u6863"
+  - "\u6253\u5305"
+  - "\u63D0\u53D6"
+  - "\u89E3\u5305"
+  - "\u89E3\u538B"
+ManifestType: merged
+ManifestVersion: 1.12.0
+Moniker: 7zip
+PackageIdentifier: 7zip.7zip
+PackageLocale: en-US
+PackageName: 7-Zip
+PackageUrl: https://7-zip.org/download.html
+PackageVersion: 26.05
+Publisher: Igor Pavlov
+PublisherSupportUrl: https://7-zip.org/support.html
+PublisherUrl: https://7-zip.org/
+ReleaseDate: 2026-10-21
+ReleaseNotes: '- Improved code for unpacking Z archives and Mach-O files.
+
+  - Some bugs and vulnerabilities were fixed.'
+ReleaseNotesUrl: https://github.com/ip7z/7zip/releases/tag/26.05
+Scope: machine
+ShortDescription: A file archiver with a high compression ratio.
+Tags:
+- 7zfiles
+- archive
+- archiver
+- compress
+- compression
+- decompress
+- decompression
+- extract
+- extractor
+- rarfiles
+- targzfiles
+- unarchive
+- unarchiver
+- unzip
+- zip
+UpgradeBehavior: install

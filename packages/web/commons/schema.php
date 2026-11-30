@@ -12987,3 +12987,27 @@ $this->schema[] = [
     . "FOG_BOOT_PIN_MAX_MINUTES. Default is 60.' "
     . "WHERE `settingKey` = 'FOG_BOOT_PIN_MINUTES'",
 ];
+// 483
+$this->schema[] = [
+    // A WinGet software entry can ask the FOG server to cache its installer
+    // (FOGProject/fogproject#2236). swCache is the opt-in; default 0 keeps
+    // the current behavior. softwareCache holds one row for each cached
+    // entry: the package, the version, the manifest hash, and the last
+    // result, so the entry's edit page can show why a cache failed.
+    "ALTER TABLE `software` "
+    . "ADD COLUMN `swCache` tinyint(1) NOT NULL DEFAULT 0",
+    "CREATE TABLE IF NOT EXISTS `softwareCache` ( "
+    . "`scID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`scSoftwareID` int(11) NOT NULL DEFAULT 0, "
+    . "`scPackage` varchar(255) NOT NULL DEFAULT '', "
+    . "`scVersion` varchar(64) NOT NULL DEFAULT '', "
+    . "`scManifestSHA256` varchar(64) NOT NULL DEFAULT '', "
+    . "`scManifestPath` varchar(255) NOT NULL DEFAULT '', "
+    . "`scState` varchar(16) NOT NULL DEFAULT '', "
+    . "`scMessage` varchar(255) NOT NULL DEFAULT '', "
+    . "`scCheckedAt` datetime DEFAULT NULL, "
+    . "`scCachedAt` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`scID`), "
+    . "UNIQUE KEY `scSoftwareID` (`scSoftwareID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
