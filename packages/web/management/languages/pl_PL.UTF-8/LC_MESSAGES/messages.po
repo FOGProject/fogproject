@@ -2304,6 +2304,10 @@ msgstr "Skopiuj teraz. Ta wartość nie jest przechowywana i nie będzie ponowni
 msgid "Copy this token now"
 msgstr "Skopiuj ten token teraz"
 
+#, php-format
+msgid "Copying the password failed, and removing the copy failed too. Delete %s now: it has no password."
+msgstr ""
+
 msgid "Copying the password failed, so the clone was removed."
 msgstr ""
 

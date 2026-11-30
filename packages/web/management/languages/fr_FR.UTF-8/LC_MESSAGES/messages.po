@@ -2333,6 +2333,10 @@ msgstr "Copiez-le maintenant. Il n'est pas enregistré et ne peut plus être aff
 msgid "Copy this token now"
 msgstr "Copiez ce jeton maintenant"
 
+#, php-format
+msgid "Copying the password failed, and removing the copy failed too. Delete %s now: it has no password."
+msgstr ""
+
 msgid "Copying the password failed, so the clone was removed."
 msgstr ""
 

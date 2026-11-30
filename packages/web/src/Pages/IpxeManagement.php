@@ -1376,26 +1376,11 @@ class IpxeManagement extends FOGPage
             _('iPXE Menu Create Fail'),
             function (&$serverFault) {
                 try {
-                    $copy = $this->obj->cloneItem();
-                    // The password is in its own table, so the row copy does
-                    // not carry it. A copy of a protected item must not be
-                    // open: copy the hash, and if that fails, remove the copy
-                    // and refuse. has() is true when the store cannot be
-                    // read, so an unreadable store refuses too (#2254).
-                    $fromID = (int)$this->obj->get('id');
-                    if (PxeMenuPassword::has($fromID)
-                        && !PxeMenuPassword::copy(
-                            $fromID,
-                            (int)$copy->get('id'),
-                            (int)self::$FOGUser->get('id')
-                        )
-                    ) {
-                        $copy->destroy();
-                        throw new \Exception(
-                            _('Copying the password failed, so the clone was removed.')
-                        );
-                    }
-                    return $copy;
+                    // The model copies the password too, or removes the
+                    // copy and refuses: a clone is never open (#2254).
+                    return $this->obj->cloneItem(
+                        (int)self::$FOGUser->get('id')
+                    );
                 } catch (\InvalidArgumentException $e) {
                     throw $e;
                 } catch (\Exception $e) {

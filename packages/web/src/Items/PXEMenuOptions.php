@@ -249,18 +249,22 @@ class PXEMenuOptions extends FOGController
      *
      * The copy takes the description, params, regMenu, args, hotkey,
      * keysequence, parent and submenu. It is not the default and has no
-     * order. It copies no child and no password: the items that name this
-     * one as their parent keep it. The name is `<name>_copy`, then
+     * order. It copies no child: the items that name this one as their
+     * parent keep it. It copies the password, so a copy of a protected item
+     * is protected (see _copyPassword()). The name is `<name>_copy`, then
      * `_copy2`, `_copy3` and on, until no item holds it. A name too long
      * for the column loses the end of the original name, never the suffix.
      *
+     * @param int $userID The administrator who clones it, for the audit row.
+     *
      * @throws \InvalidArgumentException When this item does not exist, or
      *                                   when save() refuses the copy.
-     * @throws \Exception                When no free name is found.
+     * @throws \Exception                When no free name is found, or the
+     *                                   password could not be copied.
      *
      * @return PXEMenuOptions The saved copy.
      */
-    public function cloneItem()
+    public function cloneItem($userID = 0)
     {
         $name = $this->cloneName();
         $copy = new PXEMenuOptions();
@@ -282,7 +286,50 @@ class PXEMenuOptions extends FOGController
         if (!$copy->save()) {
             throw new \Exception(_('Clone menu failed!'));
         }
+        $this->_copyPassword($copy, $userID);
         return $copy;
+    }
+    /**
+     * Gives the copy this item's password, or removes the copy (#2254).
+     *
+     * The password is in its own table, so the row copy does not carry it.
+     * A copy of a protected item must not be open. has() is true when the
+     * store cannot be read, so an unreadable store refuses the clone too.
+     * When the copy cannot be removed either, the message names it, because
+     * it is now an open item.
+     *
+     * @param PXEMenuOptions $copy   The saved copy.
+     * @param int            $userID The administrator who cloned it.
+     *
+     * @throws \Exception When the password could not be copied.
+     *
+     * @return void
+     */
+    private function _copyPassword(PXEMenuOptions $copy, $userID)
+    {
+        $fromID = (int)$this->get('id');
+        if (!PxeMenuPassword::has($fromID)
+            || PxeMenuPassword::copy($fromID, (int)$copy->get('id'), $userID)
+        ) {
+            return;
+        }
+        $removed = false;
+        try {
+            $removed = (bool)$copy->destroy();
+        } catch (\Exception $e) {
+            $removed = false;
+        }
+        if (!$removed) {
+            throw new \Exception(
+                sprintf(
+                    _('Copying the password failed, and removing the copy failed too. Delete %s now: it has no password.'),
+                    (string)$copy->get('name')
+                )
+            );
+        }
+        throw new \Exception(
+            _('Copying the password failed, so the clone was removed.')
+        );
     }
     /**
      * The name a copy of this item takes.
