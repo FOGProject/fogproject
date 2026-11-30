@@ -15,7 +15,9 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Boot\IpxeScriptCheck;
+use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 use FOG\Util\PxeMenuOrder;
 
 /**
@@ -72,6 +74,13 @@ class PXEMenuOptions extends FOGController
      */
     const MAX_DEPTH = 32;
     /**
+     * The most `_copyN` names cloneName() tries before it gives up, so a
+     * table full of copies cannot keep the search going.
+     *
+     * @var int
+     */
+    const COPY_SEARCH_MAX = 1000;
+    /**
      * The submenus this item sits in, nearest first.
      *
      * Follows the parent column up. It stops at a parent that does not exist
@@ -112,7 +121,7 @@ class PXEMenuOptions extends FOGController
      *                                   the top menu, or when the params
      *                                   define a label twice.
      *
-     * @return object
+     * @return bool|object
      */
     public function save()
     {
@@ -166,6 +175,152 @@ class PXEMenuOptions extends FOGController
             }
         }
         return parent::save();
+    }
+    /**
+     * Writes the order and the parent of each item in a plan (#2254).
+     *
+     * Each item goes through save(), so a bad drop meets the same rules as
+     * an edit form or the REST routes: the parent must be a submenu, no
+     * loop, no deeper than the cap. The first refusal throws. The caller
+     * wraps the call in a transaction, so a refusal leaves nothing written.
+     * The order and the parent are set only when they change, and an item
+     * that changes neither is not written. So a legacy row that already
+     * breaks a rule is not refused for a save that does not touch it.
+     *
+     * A submenu screen holds only its own items, so a goto from an item to
+     * an item on another screen fails at boot. The items are read before the
+     * writes and built again from the plan, and
+     * IpxeScriptCheck::changeWarnings() returns the warnings the move adds:
+     * a goto it broke, or a label that now collides. A warning never blocks
+     * the save.
+     *
+     * @param array[] $plan PxeMenuOrder::plan(): ['id', 'order', 'parent']
+     *
+     * @throws \InvalidArgumentException When save() refuses a write.
+     * @throws \Exception                When a write fails.
+     *
+     * @return string[] One message per warning, each naming its item.
+     */
+    public static function saveTree(array $plan)
+    {
+        $before = (array)Route::getList('pxemenuoptions');
+        $parents = [];
+        foreach ($plan as $write) {
+            $parents[(int)$write['id']] = (int)$write['parent'];
+        }
+        $after = [];
+        $moved = [];
+        foreach ($before as $row) {
+            $row = clone $row;
+            if (isset($parents[(int)$row->id])
+                && $parents[(int)$row->id] !== (int)($row->parent ?? 0)
+            ) {
+                $row->parent = $parents[(int)$row->id];
+                $moved[] = (int)$row->id;
+            }
+            $after[] = $row;
+        }
+        foreach ($plan as $write) {
+            $item = new PXEMenuOptions($write['id']);
+            if (!$item->isValid()) {
+                throw new \Exception(_('A menu item in the list does not exist.'));
+            }
+            $changed = false;
+            // get() answers '' for a blank order.
+            if ((string)$item->get('order') !== (string)$write['order']) {
+                $item->set('order', $write['order']);
+                $changed = true;
+            }
+            if ((int)$item->get('parent') !== (int)$write['parent']) {
+                $item->set('parent', $write['parent'] ?: '');
+                $changed = true;
+            }
+            if ($changed && !$item->save()) {
+                throw new \Exception(_('Saving the order failed!'));
+            }
+        }
+        // The moved items get every warning, a label that now collides
+        // included; the others get only what the move broke: a goto, or a
+        // label of theirs that a moved item's name now collides with.
+        return IpxeScriptCheck::changeWarnings($before, $after, $moved);
+    }
+    /**
+     * Makes a copy of this item (#2254).
+     *
+     * The copy takes the description, params, regMenu, args, hotkey,
+     * keysequence, parent and submenu. It is not the default and has no
+     * order. It copies no child and no password: the items that name this
+     * one as their parent keep it. The name is `<name>_copy`, then
+     * `_copy2`, `_copy3` and on, until no item holds it. A name too long
+     * for the column loses the end of the original name, never the suffix.
+     *
+     * @throws \InvalidArgumentException When this item does not exist, or
+     *                                   when save() refuses the copy.
+     * @throws \Exception                When no free name is found.
+     *
+     * @return PXEMenuOptions The saved copy.
+     */
+    public function cloneItem()
+    {
+        $name = $this->cloneName();
+        $copy = new PXEMenuOptions();
+        $copy
+            ->set('name', $name)
+            ->set('description', (string)$this->get('description'))
+            ->set('params', (string)$this->get('params'))
+            ->set('regMenu', $this->get('regMenu'))
+            ->set('args', (string)$this->get('args'))
+            ->set('hotkey', (int)$this->get('hotkey'))
+            ->set('keysequence', (string)$this->get('keysequence'))
+            ->set('submenu', (int)$this->get('submenu'))
+            ->set('default', 0)
+            ->set('order', null);
+        $parent = (int)$this->get('parent');
+        if ($parent > 0) {
+            $copy->set('parent', $parent);
+        }
+        if (!$copy->save()) {
+            throw new \Exception(_('Clone menu failed!'));
+        }
+        return $copy;
+    }
+    /**
+     * The name a copy of this item takes.
+     *
+     * `<name>_copy`, then `_copy2`, `_copy3` and on, until no item holds it.
+     * A name too long for the column loses the end of the original name,
+     * never the suffix. The page asks for it to build the warnings before
+     * the copy is saved.
+     *
+     * @throws \InvalidArgumentException When this item does not exist.
+     * @throws \Exception                When no free name is found.
+     *
+     * @return string
+     */
+    public function cloneName()
+    {
+        if (!$this->isValid()) {
+            throw new \InvalidArgumentException(
+                _('The menu item to clone does not exist.')
+            );
+        }
+        $manager = new PXEMenuOptionsManager();
+        $base = (string)$this->get('name');
+        $name = '';
+        for ($n = 1; $n <= self::COPY_SEARCH_MAX; $n++) {
+            $suffix = 1 === $n ? '_copy' : '_copy' . $n;
+            // pxeName is varchar(100).
+            $name = mb_substr($base, 0, 100 - strlen($suffix), 'UTF-8')
+                . $suffix;
+            if (!$manager->exists($name)) {
+                break;
+            }
+            $name = '';
+        }
+        if ('' === $name) {
+            throw new \Exception(_('No free name was found for the copy.'));
+        }
+        return $name;
     }
     /**
      * Refuses a parent that is not a valid place for this item.

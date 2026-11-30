@@ -600,10 +600,10 @@ $noLocal = $render([], $asDefault($subFirst, 101), [
 ]);
 $pick = $defaultOf($noLocal);
 $topItems = $itemsOf($noLocal);
-$t->check('default: with fog.local gone, the first plain item, never a submenu',
+$t->check('default: with fog.local gone too, no countdown, never a guess',
     'aaa.sub' === ($topItems[0] ?? '')
-    && in_array($pick, $topItems, true)
-    && !in_array($pick, ['aaa.sub', 'sub.a', 'sub.hidden', 'fog.local'], true));
+    && false === strpos($noLocal, 'choose --default')
+    && false !== strpos($noLocal, "\nchoose target && goto \${target}\n"));
 
 // A hidden submenu hides its items from the handlers too (#2254): qihost runs
 // fog.deployimage by name, so it must refuse an unregistered host when the

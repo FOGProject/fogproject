@@ -41,6 +41,12 @@ final class PxeMenuOrder
      */
     const MAX = 2147483647;
     /**
+     * A menu item id as posted: a whole number from 1 up, digits only.
+     *
+     * @var string
+     */
+    private const ID_PATTERN = '/^[1-9][0-9]{0,9}\z/';
+    /**
      * Sorts menu items into display order.
      *
      * Reads `order` and `id` off each row. A row with no `order` property is
@@ -167,7 +173,7 @@ final class PxeMenuOrder
         $ids = [];
         foreach ($posted as $value) {
             if ((!is_string($value) && !is_int($value))
-                || 1 !== preg_match('/^[1-9][0-9]{0,9}\z/', (string)$value)
+                || 1 !== preg_match(self::ID_PATTERN, (string)$value)
             ) {
                 throw new \InvalidArgumentException(
                     _('Every menu item id must be a whole number.')
@@ -190,5 +196,166 @@ final class PxeMenuOrder
             $ids[(int)$id] = (int)$id;
         }
         return array_values($ids);
+    }
+    /**
+     * Checks the parents the order page posts, and completes them (#2254).
+     *
+     * The page posts one parent per item, keyed by item id. A blank or 0
+     * means the top level. An item the page does not mention keeps the
+     * parent it has now. This checks the shape only: that the parent is a
+     * submenu, and the depth, are the model's rules (PXEMenuOptions::save())
+     * and run when the item is written.
+     *
+     * @param mixed $posted  the posted parents, item id => parent id
+     * @param array $current every menu item's parent now, item id => parent
+     *                       id, 0 for the top level
+     *
+     * @return int[] every item id => its parent id, 0 for the top level
+     *
+     * @throws \InvalidArgumentException when a key is not an existing item,
+     *                                   or a value is not blank, 0, or the
+     *                                   id of an existing item
+     */
+    public static function parseParents($posted, array $current): array
+    {
+        $parents = [];
+        foreach ($current as $id => $parent) {
+            $parents[(int)$id] = (int)$parent;
+        }
+        if (null === $posted || false === $posted) {
+            return $parents;
+        }
+        if (!is_array($posted)) {
+            throw new \InvalidArgumentException(
+                _('The parent menu is not valid.')
+            );
+        }
+        foreach ($posted as $key => $value) {
+            if (1 !== preg_match(self::ID_PATTERN, (string)$key)
+                || !isset($parents[(int)$key])
+            ) {
+                throw new \InvalidArgumentException(
+                    _('A menu item in the list does not exist.')
+                );
+            }
+            if (!is_string($value) && !is_int($value)) {
+                throw new \InvalidArgumentException(
+                    _('The parent menu is not valid.')
+                );
+            }
+            $value = trim((string)$value);
+            if ('' === $value || '0' === $value) {
+                $parents[(int)$key] = 0;
+                continue;
+            }
+            if (1 !== preg_match(self::ID_PATTERN, $value)
+                || !isset($parents[(int)$value])
+            ) {
+                throw new \InvalidArgumentException(
+                    _('The parent menu must be an existing submenu.')
+                );
+            }
+            $parents[(int)$key] = (int)$value;
+        }
+        return $parents;
+    }
+    /**
+     * Whether a loop in the new parents has a row whose parent changes.
+     *
+     * Follows the loop from one of its rows. With no current parents, every
+     * row counts as changed.
+     *
+     * @param int        $start   a row on the loop
+     * @param int[]      $parents every item id => its new parent id
+     * @param int[]|null $current every item id => its parent id now
+     *
+     * @return bool
+     */
+    private static function _loopIsChanged(
+        int $start,
+        array $parents,
+        ?array $current
+    ): bool {
+        if (null === $current) {
+            return true;
+        }
+        $at = $start;
+        do {
+            if ((int)($current[$at] ?? 0) !== (int)($parents[$at] ?? 0)) {
+                return true;
+            }
+            $at = (int)($parents[$at] ?? 0);
+        } while ($at !== $start && $at > 0);
+        return false;
+    }
+    /**
+     * The writes that save the posted tree, in the order to run them.
+     *
+     * Every item takes its place in `$ids` as its order, 1 to N, so the
+     * items of one level keep the order they were shown in. The writes are
+     * sorted by depth in the new tree, parents first: the model checks a
+     * parent against the database, so a parent has to hold its new place
+     * before an item moves under it. A move that needs the other order,
+     * such as a submenu swapped with its own child, then passes.
+     *
+     * A loop is refused only when a row on it changes parent. A loop that
+     * already sits in the stored data is not this save's doing and does not
+     * block it (its rows stay as they are).
+     *
+     * @param int[]      $ids     every item id, in the order shown
+     * @param int[]      $parents every item id => its parent id, 0 for the top
+     * @param int[]|null $current every item id => its parent id now. Null
+     *                            counts every row as changed.
+     *
+     * @return array[] each ['id' => int, 'order' => int, 'parent' => int]
+     *
+     * @throws \InvalidArgumentException when a change makes a loop
+     */
+    public static function plan(
+        array $ids,
+        array $parents,
+        ?array $current = null
+    ): array {
+        $writes = [];
+        foreach (array_values($ids) as $i => $id) {
+            $depth = 0;
+            $at = (int)$id;
+            $seen = [];
+            while (($parents[$at] ?? 0) > 0) {
+                if (isset($seen[$at])) {
+                    // A loop that already sits in the data is not this
+                    // save's doing, and it must not block an order save.
+                    if (self::_loopIsChanged($at, $parents, $current)) {
+                        throw new \InvalidArgumentException(
+                            _('A menu cannot be placed inside itself.')
+                        );
+                    }
+                    break;
+                }
+                $seen[$at] = true;
+                $at = (int)$parents[$at];
+                $depth++;
+            }
+            $writes[] = [
+                'id' => (int)$id,
+                'order' => $i + 1,
+                'parent' => (int)($parents[(int)$id] ?? 0),
+                'depth' => $depth
+            ];
+        }
+        // The shown position breaks a tie, so the sort needs no stability.
+        usort(
+            $writes,
+            function ($a, $b) {
+                return [$a['depth'], $a['order']] <=> [$b['depth'], $b['order']];
+            }
+        );
+        return array_map(
+            function ($w) {
+                unset($w['depth']);
+                return $w;
+            },
+            $writes
+        );
     }
 }

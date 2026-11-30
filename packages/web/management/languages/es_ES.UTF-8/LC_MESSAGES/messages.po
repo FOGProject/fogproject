@@ -2481,6 +2481,13 @@ msgstr ""
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr ""
 
+msgid "Clone"
+msgstr ""
+
+#, fuzzy
+msgid "Clone menu failed!"
+msgstr "Añadir fallidos SNAPin!"
+
 msgid "Close"
 msgstr ""
 
@@ -3587,7 +3594,7 @@ msgstr "Descarga fracasó"
 msgid "Downloaded file is not a bootable kernel image"
 msgstr ""
 
-msgid "Drag a row, or use the arrows, then save. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
+msgid "Drag a row, or use the arrows, then save. A row dropped under a submenu goes into it, and a row dropped under another row joins that row's level. The side arrows move a row into the submenu above it or out of its submenu. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
 msgstr ""
 
 msgid "Drag to reorder"
@@ -7172,6 +7179,10 @@ msgid "Menu added!"
 msgstr "Impresora actualiza!"
 
 #, fuzzy
+msgid "Menu cloned!"
+msgstr "Impresora actualiza!"
+
+#, fuzzy
 msgid "Menu update failed!"
 msgstr "actualización de la impresora ha fallado!"
 
@@ -7367,6 +7378,12 @@ msgid "Move"
 msgstr ""
 
 msgid "Move down"
+msgstr ""
+
+msgid "Move into the submenu above"
+msgstr ""
+
+msgid "Move out of this submenu"
 msgstr ""
 
 msgid "Move up"
@@ -7675,6 +7692,10 @@ msgstr ""
 #, fuzzy
 msgid "No finished tasks yet."
 msgstr "No hay campos pasaron"
+
+#, fuzzy
+msgid "No free name was found for the copy."
+msgstr "No se encontró Clase FOGPage para este nodo"
 
 #, fuzzy
 msgid "No group exists with that ID"
@@ -12166,6 +12187,10 @@ msgstr "clave privada no se puede leer"
 
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
+
+#, fuzzy
+msgid "The menu item to clone does not exist."
+msgstr "Método no existe"
 
 #, fuzzy, php-format
 msgid "The name %s is used by the boot menu itself."

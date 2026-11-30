@@ -228,7 +228,12 @@ class Authorization extends FOGBase
         // would resolve to ipxe.view (the sub is no verb prefix, and a GET
         // falls through to view) and a view-only role would see the page.
         'ipxe' => [
-            'order' => 'ipxe.edit'
+            'order' => 'ipxe.edit',
+            // Clone makes a new menu item, so it takes the permission the
+            // add page takes. Left to the default, a POST would resolve to
+            // ipxe.edit and an editor who may not create could still make
+            // items (#2254).
+            'clonemenu' => 'ipxe.create'
         ],
         'image' => [
             'sessioncreate' => 'image.task',
