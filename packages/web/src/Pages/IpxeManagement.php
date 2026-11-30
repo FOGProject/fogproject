@@ -14,6 +14,7 @@
 namespace FOG\Pages;
 
 use FOG\Base\FOGPage;
+use FOG\Boot\IpxeScriptCheck;
 use FOG\Items\PXEMenuOptions;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Router\HTTPResponseCodes;
@@ -271,6 +272,57 @@ class IpxeManagement extends FOGPage
         );
     }
     /**
+     * Adds the label check's warnings to a success message (#2254).
+     *
+     * A goto with no label in the item does not block the save, because the
+     * boot menu may define it. The administrator sees the warnings in the
+     * success message instead. The check reads the posted params the same
+     * way the save does. The message is shown only when the save succeeds.
+     *
+     * The item's own label counts as known, because the builder defines it
+     * once the item is saved. On a rename the old name's label does not.
+     *
+     * The warnings are not escaped here: the toast writes the message with
+     * textContent (fog.common.js), so an escape would show as entities.
+     *
+     * @param string $msg     The success message.
+     * @param string $oldName The saved name, when the item already exists.
+     *
+     * @return string The message with each warning appended.
+     */
+    private static function _withWarnings($msg, $oldName = '')
+    {
+        $known = IpxeScriptCheck::builderLabels();
+        $name = self::_postedName();
+        if ($oldName !== '' && $oldName !== $name) {
+            $known = array_diff($known, [IpxeScriptCheck::menuLabel($oldName)]);
+        }
+        $known[] = IpxeScriptCheck::menuLabel($name);
+        $result = IpxeScriptCheck::check(self::_postedParams(), $known);
+        foreach ($result['warnings'] as $warning) {
+            $msg .= ' ' . $warning['message'];
+        }
+        return $msg;
+    }
+    /**
+     * The params the form posted, trimmed.
+     *
+     * @return string
+     */
+    private static function _postedParams()
+    {
+        return trim((string)filter_input(INPUT_POST, 'params'));
+    }
+    /**
+     * The posted menu item name, read the same way by every save path.
+     *
+     * @return string
+     */
+    private static function _postedName()
+    {
+        return trim((string)filter_input(INPUT_POST, 'ipxe'));
+    }
+    /**
      * Creates the new menu item.
      *
      * @return void
@@ -280,19 +332,15 @@ class IpxeManagement extends FOGPage
         $this->handleAddPost(
             'Ipxe',
             'IPXE_ADD',
-            _('Menu added!'),
+            self::_withWarnings(_('Menu added!')),
             _('iPXE Menu Create Success'),
             _('iPXE Menu Create Fail'),
             function (&$serverFault) {
-                $ipxe = trim(
-                    (string)filter_input(INPUT_POST, 'ipxe')
-                );
+                $ipxe = self::_postedName();
                 $description = trim(
                     (string)filter_input(INPUT_POST, 'description')
                 );
-                $params = trim(
-                    (string)filter_input(INPUT_POST, 'params')
-                );
+                $params = self::_postedParams();
                 $options = trim(
                     (string)filter_input(INPUT_POST, 'options')
                 );
@@ -711,15 +759,11 @@ class IpxeManagement extends FOGPage
     public function ipxeGeneralPost()
     {
         self::checkAuthAndCSRF();
-        $ipxe = trim(
-            (string)filter_input(INPUT_POST, 'ipxe')
-        );
+        $ipxe = self::_postedName();
         $description = trim(
             (string)filter_input(INPUT_POST, 'description')
         );
-        $params = trim(
-            (string)filter_input(INPUT_POST, 'params')
-        );
+        $params = self::_postedParams();
         $options = trim(
             (string)filter_input(INPUT_POST, 'options')
         );
@@ -965,7 +1009,10 @@ class IpxeManagement extends FOGPage
         $this->handleEditPost(
             'Ipxe',
             'IPXE_EDIT',
-            _('Menu updated!'),
+            self::_withWarnings(
+                _('Menu updated!'),
+                (string)$this->obj->get('name')
+            ),
             _('Menu Update Success'),
             _('Menu Update Fail'),
             function (&$serverFault) {

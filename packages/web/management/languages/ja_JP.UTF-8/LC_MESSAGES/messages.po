@@ -5644,6 +5644,14 @@ msgstr "無制限"
 msgid "Line"
 msgstr "行"
 
+#, php-format
+msgid "Line %d: goto %s has no matching label in this item. It works only if the boot menu defines %s."
+msgstr ""
+
+#, php-format
+msgid "Line %d: label :%s is already defined on line %d."
+msgstr ""
+
 msgid "Lines"
 msgstr "行"
 
