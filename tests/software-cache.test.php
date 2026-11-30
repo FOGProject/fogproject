@@ -729,5 +729,39 @@ $eq(
     ['manifest' => '', 'message' => $pendingText],
     SoftwareCache::entryCache(['backend' => 'winget', 'id' => 7, 'package' => $pkg, 'version' => '26.04'], 1)
 );
+$eq(
+    'a winget entry on Source "winget" with cache on gets the payload',
+    ['manifest' => '', 'message' => $pendingText],
+    SoftwareCache::entryCache(
+        ['backend' => 'winget', 'id' => 7, 'package' => $pkg, 'version' => '26.04', 'source' => 'WinGet'],
+        1
+    )
+);
+$eq(
+    'a winget entry on a private source keeps its own source, uncached',
+    null,
+    SoftwareCache::entryCache(
+        ['backend' => 'winget', 'id' => 7, 'package' => $pkg, 'version' => '', 'source' => 'contoso-rest'],
+        1
+    )
+);
+
+// qualifying(): the cache pass reads only entries on the public source, so a
+// private-source package is never looked up in Microsoft's public index.
+$db->responder = function ($sql, $params) {
+    if (false !== strpos($sql, 'FROM `software`')) {
+        return [
+            ['swID' => '3', 'swPackage' => 'Public.One', 'swVersion' => '', 'swSource' => ''],
+            ['swID' => '4', 'swPackage' => 'Public.Two', 'swVersion' => '1.0', 'swSource' => ' winget '],
+            ['swID' => '5', 'swPackage' => 'Private.Pkg', 'swVersion' => '', 'swSource' => 'contoso-rest'],
+        ];
+    }
+    return null;
+};
+$eq(
+    'qualifying skips an entry on a private source',
+    [3, 4],
+    array_column(SoftwareCache::qualifying(), 'id')
+);
 
 $t->finish();

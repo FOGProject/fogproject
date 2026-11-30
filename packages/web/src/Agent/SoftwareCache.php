@@ -438,8 +438,25 @@ class SoftwareCache extends FOGBase
     }
 
     /**
+     * Is this Source the public WinGet source, the only one the cache reads?
+     * The cache looks a package up in Microsoft's public index, so an entry
+     * on a private source could match a different public package of the
+     * same id. Such an entry keeps its own source path, uncached.
+     *
+     * @param string $source the entry's Source field
+     *
+     * @return bool
+     */
+    public static function isPublicSource($source)
+    {
+        $source = strtolower(trim((string)$source));
+        return '' === $source || 'winget' === $source;
+    }
+
+    /**
      * The 'cache' key SoftwareSet::desired() puts on an entry, or null for
-     * none: only a WinGet entry with its cache on carries one.
+     * none: only a WinGet entry on the public source with its cache on
+     * carries one.
      *
      * @param array $entry   the entry: 'backend', 'id', 'package', 'version'
      * @param mixed $cacheOn the entry's cache flag
@@ -448,7 +465,10 @@ class SoftwareCache extends FOGBase
      */
     public static function entryCache(array $entry, $cacheOn)
     {
-        if ('winget' !== ($entry['backend'] ?? '') || !$cacheOn) {
+        if ('winget' !== ($entry['backend'] ?? '')
+            || !$cacheOn
+            || !self::isPublicSource($entry['source'] ?? '')
+        ) {
             return null;
         }
         return self::payloadFor($entry);
@@ -541,7 +561,7 @@ class SoftwareCache extends FOGBase
     public static function qualifying()
     {
         $rows = self::$DB->query(
-            'SELECT `swID`, `swPackage`, `swVersion` FROM `software` '
+            'SELECT `swID`, `swPackage`, `swVersion`, `swSource` FROM `software` '
             . 'WHERE `swBackend`=:backend AND `swCache`=1 AND `swEnabled`=1 '
             . 'ORDER BY `swID`',
             [],
@@ -549,6 +569,9 @@ class SoftwareCache extends FOGBase
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $out = [];
         foreach ((array)$rows as $row) {
+            if (!self::isPublicSource($row['swSource'] ?? '')) {
+                continue;
+            }
             $out[] = [
                 'id' => (int)$row['swID'],
                 'package' => (string)$row['swPackage'],
