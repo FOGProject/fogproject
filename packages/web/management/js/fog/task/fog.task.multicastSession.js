@@ -1,0 +1,272 @@
+/**
+ * One multicast session's page (#2253): stat tiles, the session card, the
+ * stream's overall progress and a table of the hosts in the session.
+ *
+ * Loaded by Page.php for ?node=task&sub=multicastSession, which looks for
+ * js/fog/task/fog.task.<sub>.js with the sub's own case. The server draws the
+ * first paint (TaskManagement::multicastSession()); this file refreshes every
+ * part of it from getMulticastSessionClients every 5s.
+ */
+(function($) {
+  // The page's root element. Absent means this script was loaded on some
+  // other page, or the page was swapped out by an AJAX navigation.
+  var root = document.getElementById('multicast-session-root');
+  if (!root) {
+    return;
+  }
+
+  var sessionId = parseInt(root.getAttribute('data-session-id'), 10) || 0,
+    POLL_MS = 5000,
+    $table = $('#multicast-session-clients-table'),
+    table = null,
+    timer = null,
+    cancelBtn = $('#multicast-session-cancel'),
+    // Every user-visible format string comes from PHP (data-i18n on the
+    // root), so it is translated there and a refresh writes the same words
+    // as the first paint. This file formats nothing itself.
+    i18n = $(root).data('i18n') || {};
+
+  // Fills a translated format. Each %d, %s or numbered %n$d/%n$s is
+  // replaced by the next argument; a numbered one takes that argument.
+  function fmt(key, args) {
+    var next = 0;
+    return String(i18n[key] || '').replace(
+      /%(?:(\d+)\$)?[ds]/g,
+      function(m, n) {
+        return String(args[n ? parseInt(n, 10) - 1 : next++]);
+      }
+    );
+  }
+
+  // The striped progress bar. A copy of taskProgressBar() in
+  // fog.task.list.js, kept here so this file depends on no other page's
+  // script. The percent text wins; the numeric pct is the fallback when it
+  // is empty.
+  function taskProgressBar(percentText, pct) {
+    var value = percentText ? parseInt(percentText) : parseInt(pct);
+    return '<div class="progress progress-md active">'
+      + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
+      + value
+      + '" aria-valuemin="0" aria-valuemax="100" style="width:'
+      + value
+      + '%">'
+      + value
+      + '%'
+      + '</div>'
+      + '</div>';
+  }
+
+  // The host grid. Client side: a session has one row per host and the
+  // server sends them all. Every server string goes through
+  // $.escapeHtml, because DataTables writes a cell as HTML.
+  function buildTable() {
+    return $table.registerTable(null, {
+      order: [
+        [0, 'asc']
+      ],
+      select: false,
+      scroller: false,
+      data: [],
+      columns: [
+        {data: 'hostname'},
+        {data: 'state'},
+        {data: 'percent'},
+        {data: 'bpm'},
+        {data: 'dataCopied'}
+      ],
+      columnDefs: [
+        {
+          render: function(data, type, row) {
+            if (type !== 'display' || !row.hostid) {
+              return type === 'display' ? $.escapeHtml(data) : data;
+            }
+            return '<a href="../management/index.php?node=host&sub=edit&id='
+              + parseInt(row.hostid, 10) + '">' + $.escapeHtml(data)
+              + '</a>';
+          },
+          targets: 0
+        },
+        {
+          render: function(data, type, row) {
+            if (type !== 'display') {
+              return data;
+            }
+            return $.escapeHtml(data) + ' <i class="fas fa-'
+              + $.escapeHtml(row.stateicon) + '"></i>';
+          },
+          targets: 1
+        },
+        {
+          render: function(data, type, row) {
+            // No transfer data (queued, not yet started) has no bar.
+            if (type !== 'display') {
+              return parseInt(data ? data : row.pct, 10) || 0;
+            }
+            return row.dataTotal ? taskProgressBar(data, row.pct) : '';
+          },
+          targets: 2
+        },
+        {
+          render: function(data, type, row) {
+            if (type !== 'display') {
+              return parseFloat(data) || 0;
+            }
+            return row.dataTotal ?
+              $.escapeHtml(fmt('perMin', [data])) :
+              '';
+          },
+          targets: 3
+        },
+        {
+          render: function(data, type, row) {
+            if (type !== 'display') {
+              return data;
+            }
+            return row.dataTotal ?
+              $.escapeHtml(fmt('dataOf', [data, row.dataTotal])) :
+              '';
+          },
+          targets: 4
+        }
+      ]
+    });
+  }
+
+  // The tiles come from renderStatTiles(), which cannot name a tile, so the
+  // PHP wraps them in #multicast-session-tiles and each tile is found by
+  // order. The order must match multicastSession(): Expected, Waiting,
+  // Active, Complete, Failed.
+  function updateTiles(data) {
+    var counts = data.counts || {},
+      values = [
+        parseInt((data.session || {}).expected, 10) || 0,
+        (counts.queued || 0) + (counts.checkedin || 0),
+        counts.running || 0,
+        counts.complete || 0,
+        counts.failed || 0
+      ],
+      $tiles = $('#multicast-session-tiles .card');
+    $.each(values, function(i, value) {
+      var $tile = $tiles.eq(i);
+      $tile.find('h3').text(value);
+      // Failed is the only tile that is bad news; it goes red above zero,
+      // as renderStatTiles() draws it on first paint.
+      if (i === 4) {
+        $tile.toggleClass('card-danger', value > 0)
+          .toggleClass('card-primary', value <= 0);
+      }
+    });
+  }
+
+  function updateSession(session) {
+    var maxwait = parseInt(session.maxwait, 10) || 0;
+    $('#multicast-session-name').text(session.name || '');
+    $('#multicast-session-state')
+      .text(session.state || '')
+      .attr('class', 'badge ' + (session.stateclass || 'bg-secondary'));
+    $('#multicast-session-image')
+      .text(session.imagename || '')
+      .attr(
+        'href',
+        '../management/index.php?node=image&sub=edit&id='
+          + (parseInt(session.imageid, 10) || 0)
+      );
+    $('#multicast-session-start').text(session.starttime || '');
+    // Stored in seconds; shown in minutes, as the create form asks for them.
+    $('#multicast-session-maxwait')
+      .text(maxwait > 0 ? fmt('min', [Math.round(maxwait / 60)]) : '-');
+    $('#multicast-session-port').text(parseInt(session.port, 10) || 0);
+    $('#multicast-session-interface').text(session.interface || '');
+    $('#multicast-session-shutdown').text(
+      session.shutdown ? i18n.yes : i18n.no
+    );
+    // Canceling a finished session means nothing, so the button follows
+    // the session's state.
+    cancelBtn.prop('disabled', !session.active);
+  }
+
+  function updateProgress(progress) {
+    var value = parseInt(progress.percent, 10) || 0,
+      hasSpeed = progress.bpm !== null && progress.bpm !== undefined;
+    $('#multicast-session-bar')
+      .css('width', value + '%')
+      .attr('aria-valuenow', value)
+      .text(value + '%');
+    $('#multicast-session-complete').text(
+      fmt('complete', [
+        parseInt(progress.complete, 10) || 0,
+        parseInt(progress.of, 10) || 0
+      ])
+    );
+    // Speed shows only while a client is running.
+    $('#multicast-session-speed-wrap').toggleClass('d-none', !hasSpeed);
+    $('#multicast-session-speed')
+      .text(hasSpeed ? fmt('perMin', [progress.bpm]) : '');
+  }
+
+  function draw(data) {
+    updateTiles(data);
+    updateSession(data.session || {});
+    updateProgress(data.progress || {});
+    // clear().rows.add().draw(false) keeps the sort, the search and the page
+    // across a refresh. Re-initializing the table would lose them.
+    table.clear().rows.add(data.clients || []).draw(false);
+  }
+
+  function load() {
+    // A page that was navigated away from leaves this interval behind only
+    // when the page-switch teardown missed it; stop either way.
+    if (!document.body.contains(root)) {
+      clearInterval(timer);
+      return;
+    }
+    $.ajax({
+      type: 'get',
+      url: '../management/index.php?node=' + Common.node
+        + '&sub=getMulticastSessionClients',
+      // NOT "id": on node=task the page constructor reads id as a Task id
+      // and answers 404 "No task exists with ID n" before this sub runs.
+      data: {sessionid: sessionId},
+      dataType: 'json',
+      success: function(data) {
+        if (!data || !document.body.contains(root)) {
+          return;
+        }
+        draw(data);
+      }
+    });
+  }
+
+  // Cancel session posts what the Active Multicast Tasks cancel posts: the
+  // session id in tasks[] and cancelconfirm, to sub=activemulticast. The
+  // method and the action are on the button, as on the grid's own.
+  // The button only opens the page's confirm modal; the modal's own Cancel
+  // session button does the post. The text is translated on the server.
+  var cancelModal = $('#multicast-session-cancel-modal');
+  cancelBtn.on('click', function() {
+    cancelModal.modal('show');
+  });
+  cancelModal.on('click', '#multicast-session-cancel-go', function(e) {
+    e.preventDefault();
+    cancelModal.modal('hide');
+    cancelBtn.prop('disabled', true);
+    $.apiCall(
+      cancelBtn.attr('method'),
+      cancelBtn.attr('action'),
+      {cancelconfirm: '1', tasks: [sessionId]},
+      function(err) {
+        if (err) {
+          cancelBtn.prop('disabled', false);
+          return;
+        }
+        load();
+      }
+    );
+  });
+
+  table = buildTable();
+  load();
+  // setInterval, which the page-switch teardown clears. load() still checks
+  // for the root element first, per ADR 0012.
+  timer = setInterval(load, POLL_MS);
+})(jQuery);
