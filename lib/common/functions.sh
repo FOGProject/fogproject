@@ -5048,6 +5048,23 @@ pkgIsInstalled() {
 # php-zip, and the name check then failed the install (GH-2249). The default
 # knows no provides; lib/redhat/config.sh overrides it with rpm.
 pkgProvider() { return 1; }
+# Echo the names for the package updater. A name that no installed package
+# carries, but that an installed package provides, becomes the provider's
+# name. dnf update does not resolve provides. With php-zip installed, dnf 4
+# logs "No match for argument: php-pecl-zip" (GH-2249). dnf 5 fails the whole
+# update, so nothing else is updated either. Only the updater gets the new
+# names. FOG_packages keeps its names, so an installed curl-minimal does not
+# stop FOG installing curl. Reads pkgInstalledSet, so load it first.
+pkgUpdateNames() {
+    local name provider names=""
+    for name in "$@"; do
+        if ! pkgIsInstalled "$name" && provider=$(pkgProvider "$name"); then
+            name=$provider
+        fi
+        names="$names $name"
+    done
+    echo "${names# }"
+}
 pkgIsAvailable() {
     if [[ $pkgAvailableKnown -eq 1 ]]; then
         [[ -n ${pkgAvailableSet[$1]} ]]
@@ -5424,7 +5441,9 @@ installPackages() {
         fi
     fi
     dots "Updating packages as needed"
-    DEBIAN_FRONTEND=noninteractive $packageupdater ${FOG_packages} >>$error_log 2>&1
+    # Re-read the installed set: the install above changed it.
+    loadInstalledSet
+    DEBIAN_FRONTEND=noninteractive $packageupdater $(pkgUpdateNames ${FOG_packages}) >>$error_log 2>&1
     if [[ $? -eq 0 ]]; then
         echo "OK"
     else
