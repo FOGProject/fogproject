@@ -94,6 +94,17 @@ $t->check('host createdBy present', isset($h['createdBy']));
 $t->check('host createdBy readOnly', !empty($h['createdBy']['readOnly']));
 $t->check('host createdTime readOnly', !empty($h['createdTime']['readOnly']));
 
+// 2b. A secret that is sent and never returned is writeOnly, not readOnly,
+// and still required. A field that is also server-owned stays readOnly only.
+$up = $schemas['User']['properties']['password'];
+$t->check('User.password is writeOnly', !empty($up['writeOnly']));
+$t->check('User.password is not readOnly', empty($up['readOnly']));
+$t->check('User.password is still required', in_array('password', $schemas['User']['required'] ?? [], true));
+$t->check('StorageNode.pass is writeOnly', !empty($schemas['Storagenode']['properties']['pass']['writeOnly']));
+$ht = $h['token'];
+$t->check('Host.token is readOnly', !empty($ht['readOnly']));
+$t->check('Host.token is not writeOnly', !isset($ht['writeOnly']));
+
 // 3. expand only where relationMap() has entries.
 $hasExpand = function ($op) {
     foreach ((array)($op['parameters'] ?? []) as $p) {
@@ -146,7 +157,12 @@ foreach (['isCapture', 'isDeploy', 'isInitNeeded', 'isMulticast', 'isDebug', 'is
 }
 $t->check('tasktype documents initIDs', ($tt['initIDs']['type'] ?? '') === 'array');
 $ms = $schemas['Multicastsession']['properties'];
-$t->check('multicastsession has imageID', ($ms['imageID']['type'] ?? '') === 'integer');
+// msImage is longtext: the server sends the id as a string, '' when none.
+$t->check('multicastsession imageID is a digit string', ($ms['imageID']['type'] ?? '') === 'string' && ($ms['imageID']['pattern'] ?? '') === '^[0-9]*$');
+$t->check(
+    'multicastsession image id arm is a digit string',
+    ($ms['image']['oneOf'][0] ?? []) === ['type' => 'string', 'pattern' => '^[0-9]*$']
+);
 $t->check('multicastsession image may be the embedded object', isset($ms['image']['oneOf']));
 $t->check('multicastsession does not claim imagename', !isset($ms['imagename']));
 
