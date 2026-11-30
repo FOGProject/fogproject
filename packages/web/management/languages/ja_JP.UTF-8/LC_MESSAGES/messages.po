@@ -2328,6 +2328,9 @@ msgstr "今すぐコピーしてください。保存されないため、再表
 msgid "Copy this token now"
 msgstr "このトークンを今すぐコピー"
 
+msgid "Copying the password failed, so the clone was removed."
+msgstr ""
+
 msgid "Copyright"
 msgstr "著作権"
 

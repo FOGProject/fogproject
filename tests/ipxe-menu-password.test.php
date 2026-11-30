@@ -59,6 +59,8 @@ class MenuPwWorld
     public $failureKeys = [];
     /** @var bool whether a refusal may follow a read of the login */
     public $authMayRead = false;
+    /** @var bool whether the clone's hash copy fails */
+    public $copyFails = false;
 
     /**
      * Sets one property. A method, so a static analyzer does not narrow the
@@ -75,7 +77,7 @@ class MenuPwWorld
     }
 }
 $world = new MenuPwWorld();
-$db->responder = function ($sql, $p) use ($world) {
+$db->responder = function ($sql, $p) use ($world, $db) {
     $p = (array)$p;
     if (false !== strpos($sql, 'INSERT INTO `auditLog`')) {
         $world->audit[] = $p;
@@ -119,6 +121,22 @@ $db->responder = function ($sql, $p) use ($world) {
             }
         }
         return $rows;
+    }
+    // Clone's copy: INSERT ... SELECT the original's hash.
+    if (0 === strpos($sql, 'INSERT INTO `pxeMenuPasswords`')
+        && false !== strpos($sql, 'SELECT')
+    ) {
+        $world->inserts[] = ['sql' => $sql, 'p' => $p];
+        if ($world->copyFails) {
+            $db->error = 'copy failed';
+            return [];
+        }
+        $db->affected = 0;
+        if (isset($world->hashes[$p[':from']])) {
+            $world->hashes[$p[':to']] = $world->hashes[$p[':from']];
+            $db->affected = 1;
+        }
+        return [];
     }
     if (0 === strpos($sql, 'INSERT INTO `pxeMenuPasswords`')) {
         $world->inserts[] = ['sql' => $sql, 'p' => $p];
@@ -222,6 +240,32 @@ $db->error = false;
 $db->errorCode = false;
 $t->check('protectedIds(): and reads again once the error is gone',
     [5, 9] === PxeMenuPassword::protectedIds());
+
+// copy(): Clone gives the copy the original's hash (#2254).
+$world->setField('audit', []);
+$world->setField('inserts', []);
+$t->check('copy(): copies the stored hash to the new item',
+    true === PxeMenuPassword::copy(5, 40, 3)
+    && ($world->hashes[40] ?? null) === $world->hashes[5]);
+$t->check('copy(): the password is never needed, only the stored hash moves',
+    1 === count($world->inserts)
+    && !isset($world->inserts[0]['p'][':hash']));
+$t->check('copy(): audits ipxemenu.password.set on the new item',
+    ['ipxemenu.password.set'] === $auditTypes()
+    && in_array(40, $world->audit[0], true));
+$world->setField('audit', []);
+$t->check('copy(): an original with no password leaves the copy open, unaudited',
+    true === PxeMenuPassword::copy(77, 41, 3) && !isset($world->hashes[41])
+    && [] === $auditTypes());
+$t->check('copy(): an id below 1 is refused',
+    false === PxeMenuPassword::copy(0, 42, 3)
+    && false === PxeMenuPassword::copy(5, 0, 3));
+$world->setField('copyFails', true);
+$t->check('copy(): a failed write is false, so Clone removes the copy',
+    false === PxeMenuPassword::copy(5, 43, 3) && !isset($world->hashes[43]));
+$world->setField('copyFails', false);
+$db->error = false;
+unset($world->hashes[40]);
 
 // clear().
 $world->setField('audit', []);

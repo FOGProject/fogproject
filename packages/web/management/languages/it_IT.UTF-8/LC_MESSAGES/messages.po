@@ -2560,6 +2560,9 @@ msgstr ""
 msgid "Copy this token now"
 msgstr ""
 
+msgid "Copying the password failed, so the clone was removed."
+msgstr ""
+
 msgid "Copyright"
 msgstr ""
 

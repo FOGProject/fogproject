@@ -150,6 +150,56 @@ class PxeMenuPassword extends FOGBase
         return true;
     }
     /**
+     * Gives a cloned menu item the password of the item it was cloned from.
+     *
+     * The stored hash is copied, in one statement, so the password itself is
+     * never needed. Clone calls this: a copy of a protected item must not be
+     * an open one (#2254). An original with no password copies nothing and
+     * is true.
+     *
+     * @param int $fromID The original menu item.
+     * @param int $toID   The new menu item.
+     * @param int $userID The administrator who cloned it.
+     *
+     * @return bool False when an id is not valid or the write failed.
+     */
+    public static function copy($fromID, $toID, $userID)
+    {
+        $fromID = (int)$fromID;
+        $toID = (int)$toID;
+        if ($fromID < 1 || $toID < 1) {
+            return false;
+        }
+        $by = (int)$userID > 0 ? (int)$userID : null;
+        $result = self::$DB->query(
+            'INSERT INTO `pxeMenuPasswords`'
+            . ' (`pmpMenuID`,`pmpHash`,`pmpSetBy`,`pmpSetAt`)'
+            . ' SELECT :to, `pmpHash`, :by, :at FROM `pxeMenuPasswords`'
+            . ' WHERE `pmpMenuID` = :from',
+            [],
+            [
+                ':to' => $toID,
+                ':by' => $by,
+                ':at' => self::storageNow(),
+                ':from' => $fromID
+            ]
+        );
+        if (false !== $result->error) {
+            return false;
+        }
+        // Nothing to copy: the original is open, so the copy is too.
+        if ((int)self::$DB->affectedRows() < 1) {
+            return true;
+        }
+        self::audit(
+            Audit::IPXEMENU_PASSWORD_SET,
+            $toID,
+            sprintf('password copied from item %d', $fromID),
+            ['permission' => 'ipxe.create']
+        );
+        return true;
+    }
+    /**
      * Removes the password of one menu item.
      *
      * The audit row records the acting user itself.
