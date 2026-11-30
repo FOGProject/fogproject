@@ -16,6 +16,7 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
+use FOG\Items\BootPin;
 
 /**
  * OpenAPI description of the FOG REST API, generated from FOG's own metadata.
@@ -2681,6 +2682,56 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The 400 description of the two boot PIN routes.
+     *
+     * @return string
+     */
+    private static function _pinBadMinutes()
+    {
+        // The maximum is a server setting, so the document names the
+        // setting and its default, two fixed constants, and never the
+        // value a server has set, which would vary by server.
+        return sprintf(
+            _('The body is not valid JSON, or minutes is not an integer '
+            . 'from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the '
+            . 'PIN would end too late to store.'),
+            BootPin::MIN_MINUTES,
+            BootPin::DEFAULT_MAX_MINUTES
+        );
+    }
+    /**
+     * The optional request body of the two boot PIN routes.
+     *
+     * @return array
+     */
+    private static function _pinRequestBody()
+    {
+        return [
+            'required' => false,
+            'content' => ['application/json' => ['schema' => [
+                'type' => 'object',
+                'properties' => [
+                    'minutes' => [
+                        'type' => 'integer',
+                        'minimum' => BootPin::MIN_MINUTES,
+                        // No static maximum: it is the server setting
+                        // FOG_BOOT_PIN_MAX_MINUTES, and the document must
+                        // not vary by server.
+                        'description' => sprintf(
+                            _('How many minutes this PIN works, from %d to '
+                            . 'FOG_BOOT_PIN_MAX_MINUTES (default %d). Left '
+                            . 'out, it is FOG_BOOT_PIN_MINUTES capped by '
+                            . 'that maximum.'),
+                            BootPin::MIN_MINUTES,
+                            BootPin::DEFAULT_MAX_MINUTES
+                        )
+                    ]
+                ]
+            ]]]
+        ];
+    }
+
+    /**
      * @return array
      */
     private static function _errorResponses()
@@ -3666,14 +3717,22 @@ class OpenAPI extends FOGBase
                     '',
                     'multicastsessionpin',
                     _('Request a boot PIN for a multicast session'),
-                    _('Returns the PIN exactly once; only its hash is '
+                    sprintf(
+                        _('Returns the PIN exactly once; only its hash is '
                         . 'stored. At the iPXE menu a technician picks '
                         . '"Join Multicast Session by PIN" and types only '
-                        . 'the PIN. The PIN expires after FOG_BOOT_PIN_MINUTES '
-                        . 'and opens this session only. A task made by that '
+                        . 'the PIN. The PIN expires after the optional '
+                        . '`minutes` in the body (%d to '
+                        . 'FOG_BOOT_PIN_MAX_MINUTES, default %d), or '
+                        . 'after FOG_BOOT_PIN_MINUTES capped by that '
+                        . 'maximum if none is given, and opens '
+                        . 'this session only. A task made by that '
                         . 'join is owned by the user who requested the PIN. '
                         . 'Needs the Multi-Cast task type as well as '
                         . 'task.task. Audited as bootpin.issued.'),
+                        BootPin::MIN_MINUTES,
+                        BootPin::DEFAULT_MAX_MINUTES
+                    ),
                     [
                         '201' => [
                             'description' => _('The PIN.'),
@@ -3689,12 +3748,14 @@ class OpenAPI extends FOGBase
                                 ]
                             ]]]
                         ],
+                        '400' => ['description' => self::_pinBadMinutes()],
                         '404' => ['description' => _('No such multicast session.')]
                     ] + self::_conflictResponse(
                         _('The session was canceled, has finished, or '
                             . 'has started and takes no one else.')
                     ),
-                    [self::_idParameter()]
+                    [self::_idParameter()],
+                    self::_pinRequestBody()
                 )
             ],
             '/image/{id}/pin' => [
@@ -3702,16 +3763,23 @@ class OpenAPI extends FOGBase
                     '',
                     'imagepin',
                     _('Request a boot PIN for an image'),
-                    _('Returns the PIN exactly once; only its hash is '
+                    sprintf(
+                        _('Returns the PIN exactly once; only its hash is '
                         . 'stored. At the iPXE menu a technician picks '
                         . '"Deploy Image by PIN" and types only the PIN. '
-                        . 'The PIN expires after FOG_BOOT_PIN_MINUTES and '
+                        . 'The PIN expires after the optional `minutes` in '
+                        . 'the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default '
+                        . '%d), or after FOG_BOOT_PIN_MINUTES capped by '
+                        . 'that maximum if none is given, and '
                         . 'deploys this image only, to any host that uses '
                         . 'it before then. The host\'s own assigned image '
                         . 'does not change. A task made by that deploy is '
                         . 'owned by the user who requested the PIN. Needs '
                         . 'the Deploy task type as well as task.task. '
                         . 'Audited as bootpin.issued.'),
+                        BootPin::MIN_MINUTES,
+                        BootPin::DEFAULT_MAX_MINUTES
+                    ),
                     [
                         '201' => [
                             'description' => _('The PIN.'),
@@ -3727,11 +3795,13 @@ class OpenAPI extends FOGBase
                                 ]
                             ]]]
                         ],
+                        '400' => ['description' => self::_pinBadMinutes()],
                         '404' => ['description' => _('No such image.')]
                     ] + self::_conflictResponse(
                         _('The image is not enabled.')
                     ),
-                    [self::_idParameter()]
+                    [self::_idParameter()],
+                    self::_pinRequestBody()
                 )
             ],
             '/bootpin/{id}' => [

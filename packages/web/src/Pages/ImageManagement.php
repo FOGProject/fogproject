@@ -1185,7 +1185,44 @@ class ImageManagement extends FOGPage
             '<h4 class="card-title">'
             . _('Boot PIN')
             . '</h4>',
-            '<p>'
+            // Two states in one modal. The request state asks how long the
+            // PIN works and issues nothing; the result state shows the PIN.
+            // fog.image.edit.js swaps them with d-none.
+            '<div id="image-boot-pin-request">'
+            . '<label for="image-boot-pin-minutes">'
+            . _('Expires after (minutes)')
+            . '</label>'
+            . '<input type="number" class="form-control" '
+            . 'id="image-boot-pin-minutes" min="'
+            . BootPin::MIN_MINUTES
+            . '" max="'
+            . BootPin::maxMinutes()
+            . '" placeholder="'
+            . BootPin::pinMinutes()
+            . '"/>'
+            . '<p class="form-text">'
+            . sprintf(
+                ngettext(
+                    'Default expiry is: %d minute',
+                    'Default expiry is: %d minutes',
+                    BootPin::pinMinutes()
+                ),
+                BootPin::pinMinutes()
+            )
+            . '</p>'
+            . '<p class="form-text">'
+            . sprintf(
+                ngettext(
+                    'Maximum: %d minute',
+                    'Maximum: %d minutes',
+                    BootPin::maxMinutes()
+                ),
+                BootPin::maxMinutes()
+            )
+            . '</p>'
+            . '</div>'
+            . '<div id="image-boot-pin-result" class="d-none">'
+            . '<p>'
             . _('Type this PIN at the iPXE menu, under Deploy Image by '
                 . 'PIN. It deploys this image only.')
             . '</p>'
@@ -1196,13 +1233,28 @@ class ImageManagement extends FOGPage
             . ': <span id="image-boot-pin-expires"></span></p>'
             . '<p>'
             . _('This is the only time it is shown.')
-            . '</p>',
-            // The modal commits nothing, so its one button is a dismiss,
-            // and a dismiss takes the outline secondary on the left.
+            . '</p>'
+            . '</div>',
+            // A dismiss takes the outline secondary on the left and the
+            // commit takes the primary on the right; the footer is flex, so
+            // the classes place them, not the order. Done replaces both once
+            // the PIN is shown.
             self::makeButton(
+                'image-boot-pin-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'image-boot-pin-submit',
+                _('Request PIN'),
+                'btn btn-primary float-end',
+                'type="button"'
+            )
+            . self::makeButton(
                 'image-boot-pin-close',
                 _('Done'),
-                'btn btn-outline-secondary float-start',
+                'btn btn-outline-secondary float-start d-none',
                 'data-bs-dismiss="modal"'
             ),
             '',
@@ -1249,10 +1301,18 @@ class ImageManagement extends FOGPage
             // page constructor loads `id` as this page's own object and
             // answers 404 for one that does not exist, before this sub runs.
             $id = (int)filter_input(INPUT_POST, 'imageid', FILTER_VALIDATE_INT);
+            // No value means the default lifetime. Text that is not an int
+            // becomes false, which issueForImage() refuses with 400
+            // rather than quietly using the default.
+            $minutes = filter_input(INPUT_POST, 'minutes');
+            $minutes = (null === $minutes || '' === $minutes)
+                ? null
+                : filter_var($minutes, FILTER_VALIDATE_INT);
             // issueForImage() answers 404 for an id this user cannot see.
             $issued = BootPin::issueForImage(
                 $id,
-                (int)self::$FOGUser->get('id')
+                (int)self::$FOGUser->get('id'),
+                $minutes
             );
             $code = HTTPResponseCodes::HTTP_CREATED;
             $msg = json_encode(

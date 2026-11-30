@@ -272,22 +272,66 @@
     });
   }
 
-  // Request PIN. Delegated, because the grid redraws its rows every 5s.
-  // stopPropagation keeps the click from also selecting the row.
+  // The session the open modal will request a PIN for. Set when the modal
+  // opens in its request state, read when Request PIN is clicked.
+  var pinSessionId = 0,
+    // Counts requests. Submit and closing the modal each bump it, so a reply
+    // that comes back after the modal closed finds its number stale and
+    // draws nothing: it would show one session's PIN under another's.
+    pinSeq = 0;
+
+  // Puts the modal back in its request state: the lifetime box empty, the
+  // PIN gone, Cancel and Request PIN shown and Done hidden.
+  function showPinRequestState() {
+    $('#boot-pin-minutes').val('');
+    $('#boot-pin-value').val('');
+    $('#boot-pin-expires').text('');
+    $('#boot-pin-result').addClass('d-none');
+    $('#boot-pin-request').removeClass('d-none');
+    $('#boot-pin-cancel, #boot-pin-submit').removeClass('d-none');
+    $('#boot-pin-close').addClass('d-none');
+    $('#boot-pin-submit').prop('disabled', false);
+  }
+
+  // Request PIN opens the modal and issues nothing: the lifetime is chosen
+  // in the modal first. Delegated, because the grid redraws its rows every
+  // 5s. stopPropagation keeps the click from also selecting the row.
   $('#active-multicast-table').on('click', '.request-pin', function(e) {
     e.preventDefault();
     e.stopPropagation();
     var btn = $(this),
       sessionName = btn.data('name');
+    pinSessionId = btn.data('id');
+    showPinRequestState();
+    $('.boot-pin-session').text(sessionName ? ' - ' + sessionName : '');
+    pinModal.modal('show');
+  });
+  // The modal's own Request PIN posts the session and the lifetime.
+  pinModal.on('click', '#boot-pin-submit', function(e) {
+    e.preventDefault();
+    var btn = $(this),
+      // NOT "id": on node=task the page constructor reads id as a Task id
+      // and answers 404 "No task exists with ID n" before this sub runs.
+      opts = {sessionid: pinSessionId},
+      minutes = $.trim($('#boot-pin-minutes').val()),
+      mySeq = ++pinSeq;
+    // An empty box sends nothing, and the server uses the default.
+    if (minutes !== '') {
+      opts.minutes = minutes;
+    }
     btn.prop('disabled', true);
     $.apiCall(
       'post',
       '../management/index.php?node=' + Common.node + '&sub=requestpin',
-      // NOT "id": on node=task the page constructor reads id as a Task id
-      // and answers 404 "No task exists with ID n" before this sub runs.
-      {sessionid: btn.data('id')},
+      opts,
       function(err, data) {
+        // The modal closed or was submitted again since: this reply is stale.
+        if (mySeq !== pinSeq) {
+          return;
+        }
         btn.prop('disabled', false);
+        // An error stays in the request state; apiCall has already shown
+        // the server's message.
         if (err || !data || !data.pin) {
           return;
         }
@@ -295,8 +339,10 @@
         // The server cannot show it again and neither should this page.
         $('#boot-pin-value').val(data.pin);
         $('#boot-pin-expires').text(data.expires);
-        $('.boot-pin-session').text(sessionName ? ' - ' + sessionName : '');
-        pinModal.modal('show');
+        $('#boot-pin-request').addClass('d-none');
+        $('#boot-pin-result').removeClass('d-none');
+        $('#boot-pin-cancel, #boot-pin-submit').addClass('d-none');
+        $('#boot-pin-close').removeClass('d-none');
       }
     );
   });
@@ -308,6 +354,8 @@
   pinModal.on('hidden.bs.modal', function() {
     $('#boot-pin-value').val('');
     $('#boot-pin-expires').text('');
+    pinSeq++;
+    showPinRequestState();
   });
 
   function buildSnapins(pane) {

@@ -270,12 +270,17 @@ $db->responder = $respond;
  *
  * @param mixed $length  FOG_BOOT_PIN_LENGTH, or null for no row
  * @param mixed $minutes FOG_BOOT_PIN_MINUTES, or null for no row
+ * @param mixed $max     FOG_BOOT_PIN_MAX_MINUTES. Null is a cached empty
+ *                       value, which reads as unset, so BootPin needs no
+ *                       settings query for it.
  *
  * @return void
  */
-function pinSettings($length, $minutes)
+function pinSettings($length, $minutes, $max = null)
 {
-    $cache = [];
+    $cache = [
+        'FOG_BOOT_PIN_MAX_MINUTES' => ['value' => (string)$max, 'ts' => time()]
+    ];
     if (null !== $length) {
         $cache['FOG_BOOT_PIN_LENGTH'] = ['value' => (string)$length, 'ts' => time()];
     }
@@ -387,6 +392,168 @@ $t->check('issue() refuses a target of 0', false === BootPin::issue('session', 0
 $t->check('issue() refuses a user of 0', false === BootPin::issue('session', 7, 0, at(0)));
 $t->check('issue() refuses an image of 0', false === BootPin::issue('image', 0, 3, at(0)));
 $t->check('issue() refuses a user of 0 for an image', false === BootPin::issue('image', 7, 0, at(0)));
+
+// A lifetime chosen for one PIN (the optional trailing argument).
+pinSettings(6, 45);
+$dflt = BootPin::issue('session', 7, 3, at(0), null);
+$t->check(
+    'a null lifetime is pinMinutes(): now + 45 minutes',
+    is_array($dflt) && at(45 * 60) === $dflt['expires']
+);
+$five = BootPin::issue('session', 7, 3, at(0), 5);
+$t->check(
+    'a lifetime of 5 is now + 5 minutes',
+    is_array($five) && at(300) === $five['expires']
+);
+$fiveRow = $world->pins[$five['id'] ?? 0] ?? [];
+$t->check(
+    'and the stored row carries that expiry',
+    at(300) === ($fiveRow['bpExpires'] ?? '')
+);
+$t->check(
+    'the bounds 1 and 1440 are accepted',
+    at(60) === (BootPin::issue('session', 7, 3, at(0), 1)['expires'] ?? '')
+    && at(86400) === (BootPin::issue('session', 7, 3, at(0), 1440)['expires'] ?? '')
+);
+foreach ([0, 1441, '5x', '5', -1, 5.0, true, false, []] as $bad) {
+    $before = $world->inserts;
+    $code = 0;
+    $msg = '';
+    try {
+        BootPin::issue('session', 7, 3, at(0), $bad);
+    } catch (\Exception $e) {
+        $code = $e->getCode();
+        $msg = $e->getMessage();
+    }
+    $label = json_encode($bad);
+    $t->check(
+        "issue() refuses a lifetime of $label with 400 and no row",
+        400 === $code && $before === $world->inserts
+        && 'A PIN lifetime must be 1 to 1440 minutes.' === $msg
+    );
+}
+$sqlBefore = count($world->allSql);
+try {
+    BootPin::issue('session', 7, 3, at(0), 0);
+} catch (\Exception $e) {
+    // Expected: checked below that nothing was read first.
+}
+$t->check(
+    'a bad lifetime is refused before any database statement',
+    $sqlBefore === count($world->allSql)
+);
+// The administrator's maximum (FOG_BOOT_PIN_MAX_MINUTES).
+foreach ([[null, 1440], ['', 1440], ['abc', 1440], ['0', 1440], ['-5', 1440], ['7', 7], ['100000', 100000]] as $c) {
+    pinSettings(null, null, $c[0]);
+    $t->check(
+        'FOG_BOOT_PIN_MAX_MINUTES ' . json_encode($c[0]) . " reads as {$c[1]}",
+        $c[1] === BootPin::maxMinutes()
+    );
+}
+pinSettings(null, 60, 15);
+$t->check('a default of 60 with a maximum of 15 is 15', 15 === BootPin::pinMinutes());
+pinSettings(null, null, null);
+$t->check('both settings unset: the default is 60', 60 === BootPin::pinMinutes());
+pinSettings(null, 5000, null);
+$t->check('and a default of 5000 with no maximum set is clamped to 1440', 1440 === BootPin::pinMinutes());
+pinSettings(6, 60, 15);
+$over = $world->inserts;
+$code = 0;
+$msg = '';
+try {
+    BootPin::issue('session', 7, 3, at(0), 16);
+} catch (\Exception $e) {
+    $code = $e->getCode();
+    $msg = $e->getMessage();
+}
+$t->check(
+    'a maximum of 15 refuses 16 with 400, "1 to 15 minutes", and no row',
+    400 === $code && 'A PIN lifetime must be 1 to 15 minutes.' === $msg && $over === $world->inserts
+);
+$fifteen = BootPin::issue('session', 7, 3, at(0), 15);
+$t->check('and accepts 15', is_array($fifteen) && at(900) === $fifteen['expires']);
+$dflt15 = BootPin::issue('session', 7, 3, at(0));
+$t->check(
+    'and a request with no lifetime gets 15 minutes, though FOG_BOOT_PIN_MINUTES says 60',
+    is_array($dflt15) && at(900) === $dflt15['expires']
+);
+pinSettings(6, 60, 1);
+$msg = '';
+try {
+    BootPin::issue('session', 7, 3, at(0), 2);
+} catch (\Exception $e) {
+    $msg = $e->getMessage();
+}
+$t->check('a maximum of 1 reads "1 to 1 minute."', 'A PIN lifetime must be 1 to 1 minute.' === $msg);
+pinSettings(6, 60, 100000);
+$big = BootPin::issue('session', 7, 3, at(0), 100000);
+$t->check(
+    'a maximum of 100000 accepts 100000: there is no developer cap',
+    is_array($big) && at(100000 * 60) === $big['expires']
+);
+// A maximum too large for the DATETIME column: refused as too long to store,
+// a limit of the column and not a policy.
+pinSettings(6, 60, '100000000000');
+foreach ([5000000000, 4500000000] as $huge) {
+    $over = $world->inserts;
+    $code = 0;
+    $msg = '';
+    try {
+        BootPin::issue('session', 7, 3, at(0), $huge);
+    } catch (\Exception $e) {
+        $code = $e->getCode();
+        $msg = $e->getMessage();
+    }
+    $t->check(
+        "$huge minutes passes 9999-12-31 and is refused as too long to store, with no row",
+        400 === $code && 'That PIN lifetime is too long to store.' === $msg && $over === $world->inserts
+    );
+}
+$ok = BootPin::issue('session', 7, 3, at(0), 4000000000);
+$t->check(
+    '4000000000 minutes still fits the column and is accepted',
+    is_array($ok) && '9632' === substr($ok['expires'], 0, 4)
+);
+// The default path too: a huge default under a huge maximum is refused as
+// too long to store, not written as an expiry the column cannot hold.
+pinSettings(6, '5000000000', '100000000000');
+$over = $world->inserts;
+$code = 0;
+$msg = '';
+try {
+    BootPin::issue('session', 7, 3, at(0));
+} catch (\Exception $e) {
+    $code = $e->getCode();
+    $msg = $e->getMessage();
+}
+$t->check(
+    'a request with no lifetime is refused as too long to store when the default is huge, with no row',
+    400 === $code && 'That PIN lifetime is too long to store.' === $msg && $over === $world->inserts
+);
+pinSettings(6, 60, null);
+// The two page/REST entry points refuse it too, before any lookup or insert.
+foreach (['issueForSession', 'issueForImage'] as $fn) {
+    foreach ([0, 1441, '5x', false] as $bad) {
+        $sqlBefore = count($world->allSql);
+        $insBefore = $world->inserts;
+        $code = 0;
+        $msg = '';
+        try {
+            call_user_func([BootPin::class, $fn], 7, 3, $bad);
+        } catch (\Exception $e) {
+            $code = $e->getCode();
+            $msg = $e->getMessage();
+        }
+        $t->check(
+            "$fn() refuses a lifetime of " . json_encode($bad)
+            . ' with 400, the message, and no database statement',
+            400 === $code
+            && 'A PIN lifetime must be 1 to 1440 minutes.' === $msg
+            && $sqlBefore === count($world->allSql)
+            && $insBefore === $world->inserts
+        );
+    }
+}
 
 // The image scope (#2213): the same table, the same hash, the same expiry.
 $world->setField('audit', []);

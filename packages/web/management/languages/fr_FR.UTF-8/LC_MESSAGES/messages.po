@@ -451,6 +451,12 @@ msgstr "Un certificat PEM avec sa clé, ou un fichier PKCS#12 (.p12/.pfx) conten
 msgid "A PIN lets a technician deploy this image from the iPXE menu with no username and no password."
 msgstr ""
 
+#, php-format
+msgid "A PIN lifetime must be %1$d to %2$d minute."
+msgid_plural "A PIN lifetime must be %1$d to %2$d minutes."
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "Une imprimante à port TCP/IP nécessite une adresse IP ou un nom d'hôte."
 
@@ -2696,6 +2702,12 @@ msgstr "Par défaut"
 msgid "Default Choice"
 msgstr "Choix par défaut"
 
+#, php-format
+msgid "Default expiry is: %d minute"
+msgid_plural "Default expiry is: %d minutes"
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "Default init, ARM64"
 msgstr "Initialisation par défaut, ARM64"
 
@@ -3346,6 +3358,9 @@ msgstr "Expiré"
 
 msgid "Expires"
 msgstr "Expire"
+
+msgid "Expires after (minutes)"
+msgstr ""
 
 msgid "Export"
 msgstr "Exporter"
@@ -4495,6 +4510,10 @@ msgstr "Aspect de FOG. « Système » utilise le thème défini sur votre appare
 
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr "Le filtrage de chaque colonne est possible grâce à son nom : « date », « num », « string » ou « false » (la colonne ne doit pas être prise en compte). Ce filtrage est déterminé par le type de colonne sur le serveur et peut donc être appliqué sans avoir à lire de lignes."
+
+#, php-format
+msgid "How many minutes this PIN works, from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d). Left out, it is FOG_BOOT_PIN_MINUTES capped by that maximum."
+msgstr ""
 
 msgid "I am not the fog web server"
 msgstr "Je ne suis pas le serveur web de FOG"
@@ -5968,6 +5987,12 @@ msgstr "Taille maximale"
 
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "Nombre maximal de lignes par classe ; 0 ou absence signifie pas de limite."
+
+#, php-format
+msgid "Maximum: %d minute"
+msgid_plural "Maximum: %d minutes"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr "Peut être envoyé avec Content-Encoding: gzip ; la liste des logiciels d'un hôte représente quelques centaines de kilo-octets de JSON, dont environ un dixième est compressé."
@@ -8158,10 +8183,12 @@ msgstr "Retourné lors d'une seule requête GET."
 msgid "Returning value of key"
 msgstr "Valeur renvoyée pour la clé"
 
-msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after FOG_BOOT_PIN_MINUTES and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+#, php-format
+msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
-msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after FOG_BOOT_PIN_MINUTES and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
+#, php-format
+msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "Returns the token exactly once; only its hash is stored. An expiry is required. uses is how many enrollments it approves, or -1 for unlimited until it expires. Audited as agent.token."
@@ -9753,6 +9780,10 @@ msgid "Text to match against the name (and the id, when the text is a whole numb
 msgstr "Texte à comparer au nom (et à l'identifiant, si le texte est un nombre entier). Correspondance littérale : % et _ ne sont pas des caractères génériques."
 
 #, fuzzy
+msgid "That PIN lifetime is too long to store."
+msgstr "Ce filtre est trop volumineux pour être enregistré."
+
+#, fuzzy
 msgid "That agent seat no longer exists."
 msgstr "Le site sélectionné n'existe plus."
 
@@ -9952,6 +9983,10 @@ msgstr "L'archive est plus volumineuse que la limite %s."
 
 msgid "The archive must hold exactly one plugin directory."
 msgstr "L'archive doit contenir exactement un répertoire de plugin."
+
+#, php-format
+msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
+msgstr ""
 
 msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back."
 msgstr "Le corps de la requête est de type {\"value\": \"...\"}. Un champ de formulaire du même nom est également accepté. Une valeur vide supprime la préférence au lieu de stocker une valeur vide ; ainsi, une réinitialisation ne laisse aucune ligne indiquant « sans opinion ». Les valeurs sont limitées à 64 Ko et sont refusées plutôt que tronquées : une valeur tronquée est impossible à distinguer d'une valeur corrompue lors de sa relecture."

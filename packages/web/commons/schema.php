@@ -12964,3 +12964,26 @@ $this->schema[] = [
         return true;
     },
 ];
+// 482
+$this->schema[] = [
+    // The administrator sets the longest a boot PIN may work. FOG_BOOT_PIN_MINUTES
+    // was capped at 1440 in code, which put a developer's number on the
+    // administrator's environment. It is now only the default for a request
+    // that gives no lifetime, and FOG_BOOT_PIN_MAX_MINUTES is the policy:
+    // 1440 here, as a starting point and not a ceiling. Lowering it later
+    // does not shorten a PIN already issued, because its expiry is stored.
+    // INSERT IGNORE keeps a value an administrator already set.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_BOOT_PIN_MAX_MINUTES','This setting defines the longest a boot "
+    . "PIN may work, in minutes. A person who requests a PIN can choose any "
+    . "lifetime from 1 to this value. Default is 1440 (24 hours). A longer "
+    . "lifetime gives more time to guess a PIN.','1440','Multicast Settings')",
+    // The old text gave a fixed upper bound, which is no longer true.
+    "UPDATE `globalSettings` SET `settingDesc` = "
+    . "'This setting defines how many minutes a boot PIN works when the "
+    . "request gives no lifetime. Valid values are 1 thru "
+    . "FOG_BOOT_PIN_MAX_MINUTES. Default is 60.' "
+    . "WHERE `settingKey` = 'FOG_BOOT_PIN_MINUTES'",
+];

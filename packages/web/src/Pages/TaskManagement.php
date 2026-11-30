@@ -367,7 +367,44 @@ class TaskManagement extends FOGPage
             '<h4 class="card-title">'
             . _('Boot PIN')
             . '<span class="boot-pin-session"></span></h4>',
-            '<p>'
+            // Two states in one modal. The request state asks how long the
+            // PIN works and issues nothing; the result state shows the PIN.
+            // fog.task.list.js swaps them with d-none.
+            '<div id="boot-pin-request">'
+            . '<label for="boot-pin-minutes">'
+            . _('Expires after (minutes)')
+            . '</label>'
+            . '<input type="number" class="form-control" '
+            . 'id="boot-pin-minutes" min="'
+            . BootPin::MIN_MINUTES
+            . '" max="'
+            . BootPin::maxMinutes()
+            . '" placeholder="'
+            . BootPin::pinMinutes()
+            . '"/>'
+            . '<p class="form-text">'
+            . sprintf(
+                ngettext(
+                    'Default expiry is: %d minute',
+                    'Default expiry is: %d minutes',
+                    BootPin::pinMinutes()
+                ),
+                BootPin::pinMinutes()
+            )
+            . '</p>'
+            . '<p class="form-text">'
+            . sprintf(
+                ngettext(
+                    'Maximum: %d minute',
+                    'Maximum: %d minutes',
+                    BootPin::maxMinutes()
+                ),
+                BootPin::maxMinutes()
+            )
+            . '</p>'
+            . '</div>'
+            . '<div id="boot-pin-result" class="d-none">'
+            . '<p>'
             . _('Type this PIN at the iPXE menu, under Join Multicast '
                 . 'Session by PIN. It opens this session only.')
             . '</p>'
@@ -378,13 +415,28 @@ class TaskManagement extends FOGPage
             . ': <span id="boot-pin-expires"></span></p>'
             . '<p>'
             . _('This is the only time it is shown.')
-            . '</p>',
-            // The modal commits nothing, so its one button is a dismiss,
-            // and a dismiss takes the outline secondary on the left.
+            . '</p>'
+            . '</div>',
+            // A dismiss takes the outline secondary on the left and the
+            // commit takes the primary on the right; the footer is flex, so
+            // the classes place them, not the order. Done replaces both once
+            // the PIN is shown.
             self::makeButton(
+                'boot-pin-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'boot-pin-submit',
+                _('Request PIN'),
+                'btn btn-primary float-end',
+                'type="button"'
+            )
+            . self::makeButton(
                 'boot-pin-close',
                 _('Done'),
-                'btn btn-outline-secondary float-start',
+                'btn btn-outline-secondary float-start d-none',
                 'data-bs-dismiss="modal"'
             ),
             '',
@@ -431,10 +483,18 @@ class TaskManagement extends FOGPage
             // "sessionid", not "id": on node=task the constructor reads id
             // as a Task id and 404s before this sub runs.
             $id = (int)filter_input(INPUT_POST, 'sessionid', FILTER_VALIDATE_INT);
+            // No value means the default lifetime. Text that is not an int
+            // becomes false, which issueForSession() refuses with 400
+            // rather than quietly using the default.
+            $minutes = filter_input(INPUT_POST, 'minutes');
+            $minutes = (null === $minutes || '' === $minutes)
+                ? null
+                : filter_var($minutes, FILTER_VALIDATE_INT);
             // issueForSession() answers 404 for an id this user cannot see.
             $issued = BootPin::issueForSession(
                 $id,
-                (int)self::$FOGUser->get('id')
+                (int)self::$FOGUser->get('id'),
+                $minutes
             );
             $code = HTTPResponseCodes::HTTP_CREATED;
             $msg = json_encode(
