@@ -452,6 +452,8 @@ pxemenuoptions	9	pxeArgs	args	-	-
 pxemenuoptions	10	pxeHotKeyEnable	hotkey	-	-
 pxemenuoptions	11	pxeKeySequence	keysequence	-	-
 pxemenuoptions	12	pxeOrder	order	-	-
+pxemenuoptions	13	pxeParentID	parent	-	-
+pxemenuoptions	14	pxeSubmenu	submenu	-	-
 regprofile	0	rpID	id	-	-
 regprofile	1	rpID	DT_RowId	f	-
 regprofile	2	rpName	name	-	-

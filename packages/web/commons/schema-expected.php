@@ -968,7 +968,7 @@ return [
             ],
         ],
         'pxeMenu' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `pxeMenu` ( `pxeID` mediumint(9) NOT NULL AUTO_INCREMENT, `pxeName` varchar(100) NOT NULL, `pxeDesc` longtext NOT NULL DEFAULT \'\', `pxeParams` longtext NOT NULL DEFAULT \'\', `pxeRegOnly` int(11) NOT NULL DEFAULT 0, `pxeArgs` varchar(250) DEFAULT NULL, `pxeDefault` int(11) NOT NULL DEFAULT 0, `pxeHotKeyEnable` tinyint(1) NOT NULL DEFAULT 0, `pxeKeySequence` varchar(255) NOT NULL DEFAULT \'\', `pxeOrder` int(11) DEFAULT NULL, PRIMARY KEY (`pxeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `pxeMenu` ( `pxeID` mediumint(9) NOT NULL AUTO_INCREMENT, `pxeName` varchar(100) NOT NULL, `pxeDesc` longtext NOT NULL DEFAULT \'\', `pxeParams` longtext NOT NULL DEFAULT \'\', `pxeRegOnly` int(11) NOT NULL DEFAULT 0, `pxeArgs` varchar(250) DEFAULT NULL, `pxeDefault` int(11) NOT NULL DEFAULT 0, `pxeHotKeyEnable` tinyint(1) NOT NULL DEFAULT 0, `pxeKeySequence` varchar(255) NOT NULL DEFAULT \'\', `pxeOrder` int(11) DEFAULT NULL, `pxeParentID` mediumint(9) DEFAULT NULL, `pxeSubmenu` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`pxeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'pxeID' => 'mediumint(9) NOT NULL',
                 'pxeName' => 'varchar(100) NOT NULL',
@@ -980,6 +980,8 @@ return [
                 'pxeHotKeyEnable' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'pxeKeySequence' => 'varchar(255) NOT NULL DEFAULT \'\'',
                 'pxeOrder' => 'int(11) DEFAULT NULL',
+                'pxeParentID' => 'mediumint(9) DEFAULT NULL',
+                'pxeSubmenu' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'regProfileGroups' => [

@@ -581,6 +581,9 @@ msgstr "Uma imagem já existe com este nome!"
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
 
+msgid "A menu cannot be placed inside itself."
+msgstr ""
+
 #, fuzzy
 msgid "A menu entry already exists with this name!"
 msgstr "Uma imagem já existe com este nome!"
@@ -742,6 +745,9 @@ msgid "A storage node is required"
 msgstr "Adicionar snap-in falhou!"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
+msgstr ""
+
+msgid "A submenu shows the items that name it as their parent. Its Parameters are not used."
 msgstr ""
 
 #, fuzzy
@@ -7806,6 +7812,9 @@ msgstr "Nó"
 msgid "None"
 msgstr ""
 
+msgid "None -- top level"
+msgstr ""
+
 #, fuzzy
 msgid "Normal Snapin"
 msgstr "Snapin inválido"
@@ -8277,6 +8286,9 @@ msgstr ""
 #, fuzzy
 msgid "Paged"
 msgstr "fotografada"
+
+msgid "Parent menu"
+msgstr ""
 
 #, fuzzy
 msgid "Partclone Gzip"
@@ -11018,6 +11030,9 @@ msgstr "Evento deve ser uma string"
 msgid "Subject"
 msgstr "Objeto"
 
+msgid "Submenu"
+msgstr ""
+
 #, fuzzy
 msgid "Subnet Group -> Group Relationship"
 msgstr "descrição do grupo"
@@ -11925,6 +11940,13 @@ msgstr ""
 msgid "The other fields were saved. The next number was not."
 msgstr ""
 
+#, fuzzy
+msgid "The parent menu is not valid."
+msgstr "tipo de tarefa não é válido"
+
+msgid "The parent menu must be an existing submenu."
+msgstr ""
+
 msgid "The path requested is already in use by another image!"
 msgstr ""
 
@@ -12408,6 +12430,9 @@ msgid "This machine already registered as %s"
 msgstr "Já está registado como"
 
 msgid "This machine is not the host its MAC belongs to"
+msgstr ""
+
+msgid "This menu still has items in it. Move them first."
 msgstr ""
 
 msgid "This module has no settings to configure."

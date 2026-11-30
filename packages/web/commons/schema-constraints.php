@@ -407,6 +407,11 @@ return [
     // makes. bpTargetID is not constrained: it points at a session or, later,
     // an image, by bpScope.
     ['child' => 'bootPins', 'column' => 'bpCreatedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    // The submenu an iPXE menu item sits in (schema 486, #2254). The column
+    // is new and NULL on every row, so there is nothing to sweep. `config`,
+    // and SET NULL: a deleted submenu moves its direct items to the top
+    // level, so nothing is lost.
+    ['child' => 'pxeMenu', 'column' => 'pxeParentID', 'parent' => 'pxeMenu', 'pcolumn' => 'pxeID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     ['child' => 'ldapUserGrant', 'column' => 'lugTargetID', 'parent' => '(lugTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.

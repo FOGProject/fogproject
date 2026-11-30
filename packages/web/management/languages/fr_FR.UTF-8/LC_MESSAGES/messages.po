@@ -554,6 +554,9 @@ msgstr "Un lieu porte déjà ce nom !"
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
 
+msgid "A menu cannot be placed inside itself."
+msgstr ""
+
 msgid "A menu entry already exists with this name!"
 msgstr "Une entrée de menu existe déjà sous ce nom !"
 
@@ -699,6 +702,9 @@ msgstr "L'ajout du nœud de stockage a échoué !"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "Un nœud de stockage doit appartenir à un groupe de stockage. Ajoutez-le plutôt au groupe souhaité ; cela le déplacera, et un groupe sans nœuds restants convient parfaitement."
+
+msgid "A submenu shows the items that name it as their parent. Its Parameters are not used."
+msgstr ""
 
 msgid "A subnet group already exists with this name!"
 msgstr "Un groupe de sous-réseaux porte déjà ce nom !"
@@ -6807,6 +6813,9 @@ msgstr "Nœuds"
 msgid "None"
 msgstr "Aucun"
 
+msgid "None -- top level"
+msgstr ""
+
 msgid "Normal Snapin"
 msgstr "Snapin classique"
 
@@ -7241,6 +7250,9 @@ msgstr "Taille de la page. Veuillez l'envoyer, avec le paramètre start, à chaq
 
 msgid "Paged"
 msgstr "Paginé"
+
+msgid "Parent menu"
+msgstr ""
 
 msgid "Partclone Gzip"
 msgstr "Partclone Gzip"
@@ -9606,6 +9618,9 @@ msgstr "La valeur doit être une chaîne de caractères"
 msgid "Subject"
 msgstr "Sujet"
 
+msgid "Submenu"
+msgstr ""
+
 msgid "Subnet Group -> Group Relationship"
 msgstr "Groupe de sous-réseaux -> Relation de groupe"
 
@@ -10417,6 +10432,13 @@ msgstr ""
 msgid "The other fields were saved. The next number was not."
 msgstr ""
 
+#, fuzzy
+msgid "The parent menu is not valid."
+msgstr "L'utilisateur actuel n'est pas valide."
+
+msgid "The parent menu must be an existing submenu."
+msgstr ""
+
 msgid "The path requested is already in use by another image!"
 msgstr "Le chemin demandé est déjà utilisé par une autre image !"
 
@@ -10877,6 +10899,9 @@ msgstr "Cette machine est déjà enregistrée sous le nom de %s"
 
 msgid "This machine is not the host its MAC belongs to"
 msgstr "Cette machine n'est pas l'hôte auquel appartient son adresse MAC."
+
+msgid "This menu still has items in it. Move them first."
+msgstr ""
 
 msgid "This module has no settings to configure."
 msgstr "Ce module ne comporte aucun paramètre à configurer."

@@ -1533,6 +1533,12 @@ class StorageNode extends StubModel
 class PXEMenuOptions extends StubModel
 {
     /**
+     * The real model's cap on submenu levels (#2254); IpxeBootMenu reads it.
+     *
+     * @var int
+     */
+    const MAX_DEPTH = 32;
+    /**
      * Looks the row up by id.
      *
      * @param int $id the row id
