@@ -485,7 +485,9 @@
     // Task modal filters on the same value and deployMultiPost() refuses on
     // it, so all three agree by construction and a button that somehow
     // slipped through enabled still cannot create a task the server would
-    // not have made anyway.
+    // not have made anyway. Multi-Cast is the exception to "one click": it
+    // opens the Queue Task form to ask which image to deploy (see
+    // runQuickTask()).
     var quickTasks = $('#quick-task-data .quicktaskitem').map(function() {
         var el = $(this);
         return {
@@ -539,14 +541,23 @@
         if (quickTaskRunning || !quickTaskUsable(task.access, hosts.length)) {
             return;
         }
+        // Multi-Cast (ttIsAccess 'group') opens the Queue Task modal at its
+        // form instead of posting. One session carries one image for every
+        // selected host, and only the admin can say which, so the form asks
+        // for it. It is the one quick task that needs a choice.
+        if (task.access === 'group') {
+            queueTaskModal.modal('show');
+            loadQueueTask(task.type, task.name, task.access);
+            return;
+        }
         quickTaskRunning = true;
         // Straight to the create. deployMulti (the options form) is skipped
-        // deliberately: there is nothing on it these three types need, and
-        // fetching it only to post it back unchanged is the click this
-        // feature exists to remove. Everything the form's POST is checked
-        // for -- site scope, pending hosts, an assigned and enabled image,
-        // one image across a multicast -- is checked in deployMultiPost(),
-        // not in the form, so nothing is skipped but the rendering.
+        // deliberately for Deploy and Capture: there is nothing on it these
+        // two types need, and fetching it only to post it back unchanged is
+        // the click this feature exists to remove. Everything the form's POST
+        // is checked for -- site scope, pending hosts, an assigned and
+        // enabled image -- is checked in deployMultiPost(), not in the form,
+        // so nothing is skipped but the rendering.
         $.apiCall(
             'post',
             '../management/index.php?node=host&sub=deployMulti&type='
@@ -820,11 +831,20 @@
         );
     });
 
-    $('.queuetaskitem').on('click', function(e) {
-        e.preventDefault();
-        var type = $(this).attr('data-type'),
-            taskName = $(this).text(),
-            hosts = $.getSelectedIds(table);
+    // Fetches a task type's options form into the Queue Task modal. Shared by
+    // the picker's rows and the grid's quick Multi-Cast button, so there is
+    // one loader. For Multi-Cast the selected ids go on the request so the
+    // server can preselect the image the hosts share.
+    //
+    // The form is a GET, so the ids ride in the request line, and Apache
+    // refuses a line over 8190 bytes with a 414 (a few hundred ids). Above
+    // this many hosts none are sent: nothing is preselected and the admin
+    // picks the image. Other task types never need the ids.
+    var PRESELECT_ID_CAP = 200;
+
+    function loadQueueTask(type, taskName, access) {
+        var hosts = $.getSelectedIds(table),
+            sendIds = access === 'group' && hosts.length <= PRESELECT_ID_CAP;
 
         if (hosts.length < 1) {
             return;
@@ -842,6 +862,7 @@
                 url: '../management/index.php?node=host&sub=deployMulti'
                     + '&type=' + encodeURIComponent(type)
                     + '&count=' + encodeURIComponent(hosts.length),
+                data: sendIds ? {hosts: hosts} : {},
                 dataType: 'json',
                 success: function(data) {
                     $('#queueTaskModal .modal-dialog').setLoading(false);
@@ -917,6 +938,15 @@
                 }
             });
         });
+    }
+
+    $('.queuetaskitem').on('click', function(e) {
+        e.preventDefault();
+        loadQueueTask(
+            $(this).attr('data-type'),
+            $(this).text(),
+            $(this).attr('data-access')
+        );
     });
 
     // Mass edit. The modal and its handlers are shared with the group page;

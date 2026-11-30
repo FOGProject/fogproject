@@ -311,4 +311,176 @@ $t->check(
     ['Deploy', 'Multi-Cast'] === $usable(250)
 );
 
+// -------------------------------------------------------------------------
+// 4. Multi-Cast asks which image to deploy.
+//
+// One multicast session carries one image for every selected host, so the
+// host list's Multi-Cast opens the Queue Task form, which asks for it, and
+// deployMultiPost() requires it. These are source pins: they read the method
+// bodies and the script text, because the form and the create need a live
+// database and the script has no JS runner here. The JS checks pin source
+// only -- they cannot prove the browser behaves.
+// -------------------------------------------------------------------------
+/**
+ * The source text of one method.
+ *
+ * @param string $class  the class
+ * @param string $method the method name
+ *
+ * @return string
+ */
+$body = static function ($class, $method) {
+    $r = new \ReflectionMethod($class, $method);
+    $lines = file($r->getFileName());
+
+    return implode(
+        '',
+        array_slice(
+            $lines,
+            $r->getStartLine() - 1,
+            $r->getEndLine() - $r->getStartLine() + 1
+        )
+    );
+};
+$form = $body(HostManagement::class, 'deployMulti');
+$create = $body(HostManagement::class, 'deployMultiPost');
+$js = (string)file_get_contents(
+    __DIR__ . '/../packages/web/management/js/fog/host/fog.host.list.js'
+);
+
+$sharedID = new \ReflectionMethod(
+    \FOG\Pages\GroupManagement::class,
+    'sharedMemberImageID'
+);
+$t->check(
+    'GroupManagement::sharedMemberImageID() is public static, so the host '
+    . 'form shares it rather than copying it',
+    $sharedID->isPublic() && $sharedID->isStatic()
+);
+
+$guard = strpos($form, 'if ($TaskType->isMulticast()) {');
+$select = strpos($form, "buildSelectBox(");
+$merge = false === $guard
+    ? false
+    : strpos($form, '$fields = self::fastmerge(', $guard);
+$after = strpos($form, "\$buttons = '';");
+$t->check(
+    'deployMulti() builds the image select once, and merges it into the '
+    . 'fields, inside the Multi-Cast guard',
+    false !== $guard
+    && false !== $select
+    && false !== $merge
+    && false !== $after
+    && $guard < $select
+    && $select < $merge
+    && $merge < $after
+    && 1 === substr_count($form, 'buildSelectBox(')
+);
+$t->check(
+    'the image select is required, named image, and preselects the shared '
+    . 'image of the selected hosts',
+    false !== strpos($form, "'<select required '")
+    && 1 === preg_match("/buildSelectBox\(\s*\\\$defaultID,\s*'image'\s*\)/", $form)
+    && false !== strpos($form, 'GroupManagement::sharedMemberImageID(')
+    && 1 === preg_match(
+        "/filter_input\(\s*INPUT_GET,\s*'hosts',\s*FILTER_DEFAULT,\s*"
+        . 'FILTER_REQUIRE_ARRAY\s*\)/',
+        $form
+    )
+);
+
+$t->check(
+    'deployMultiPost() refuses a Multi-Cast with no image',
+    1 === preg_match(
+        '/isMulticast\(\)\)\s*\{\s*\$imageID = \(int\)filter_input\(INPUT_POST, '
+        . '\'image\'\);\s*if \(\$imageID < 1\) \{\s*throw new \\\\Exception\('
+        . '_\(\'Select an image to deploy\'\)\);/',
+        $create
+    )
+);
+$t->check(
+    'deployMultiPost() no longer refuses a Multi-Cast of mixed images',
+    false === strpos($create, 'All hosts must have the same image assigned')
+);
+$t->check(
+    'deployMultiPost() passes the image to createImagePackage()',
+    1 === preg_match('/\$family,\s*\$imageID\s*\);/', $create)
+);
+$t->check(
+    'Deploy keeps dropping hosts with no image and refusing when none have one',
+    false !== strpos($create, '} elseif ($TaskType->isImagingTask()) {')
+    && false !== strpos($create, '$withImage[] = (int)$Host->id;')
+    && false !== strpos($create, 'No hosts are assigned an image')
+    && false !== strpos($create, '$hosts = $withImage;')
+);
+
+// The script: Multi-Cast goes through the shared loader, Deploy and Capture
+// still post. Scoped to the handler bodies so a stray mention elsewhere does
+// not satisfy them.
+preg_match(
+    '/function runQuickTask\(task, dt\) \{.*?(?=\n    (?:function|var) )/s',
+    $js,
+    $quick
+);
+$quick = $quick[0] ?? '';
+// The quick Multi-Cast branch: from its condition to the first return.
+$branchAt = strpos($quick, "if (task.access === 'group') {");
+$returnAt = false === $branchAt ? false : strpos($quick, 'return;', $branchAt);
+$loadAt = false === $branchAt
+    ? false
+    : strpos($quick, 'loadQueueTask(task.type, task.name, task.access);', $branchAt);
+$postAt = strpos($quick, '$.apiCall(');
+preg_match(
+    '/\$\(\'\.queuetaskitem\'\)\.on\(\'click\', function\(e\) \{.*?\n    \}\);\n/s',
+    $js,
+    $item
+);
+$item = $item[0] ?? '';
+$t->check(
+    'the quick Multi-Cast button opens the Queue Task form through '
+    . 'loadQueueTask(), before the one-click post',
+    '' !== $quick
+    && false !== $branchAt
+    && false !== $loadAt
+    && false !== $returnAt
+    && false !== $postAt
+    && $branchAt < $loadAt
+    && $loadAt < $returnAt
+    && $returnAt < $postAt
+);
+$t->check(
+    'Deploy and Capture still post one-click',
+    false !== strpos($quick, "'post',")
+    && false !== strpos($quick, 'sub=deployMulti&type=')
+    && false !== strpos($quick, '{hosts: hosts}')
+    && false !== $postAt
+);
+$t->check(
+    'the picker rows use the same loader, and it is the only form fetch',
+    '' !== $item
+    && false !== strpos($item, 'loadQueueTask(')
+    && 1 === substr_count($js, "type: 'get',")
+    && 1 === substr_count($js, 'function loadQueueTask(')
+);
+// The form fetch is a GET, so ids in it hit Apache's 8190 byte request line
+// (414) at a few hundred hosts. They ride along only for Multi-Cast, and only
+// up to a named cap.
+preg_match(
+    '/function loadQueueTask\(.*?(?=\n    (?:function|var|\$) ?)/s',
+    $js,
+    $loader
+);
+$loader = $loader[0] ?? '';
+$t->check(
+    'the form fetch sends ids only for Multi-Cast and only up to a named cap',
+    '' !== $loader
+    && 1 === preg_match('/var PRESELECT_ID_CAP = \d+;/', $js)
+    && 1 === preg_match(
+        '/sendIds = access === \'group\' && hosts\.length <= PRESELECT_ID_CAP;/',
+        $loader
+    )
+    && false !== strpos($loader, 'data: sendIds ? {hosts: hosts} : {},')
+    && 1 === substr_count($loader, 'hosts: hosts')
+);
+
 $t->finish();

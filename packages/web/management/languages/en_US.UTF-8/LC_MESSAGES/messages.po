@@ -1326,9 +1326,6 @@ msgstr ""
 msgid "All files synced for this item"
 msgstr ""
 
-msgid "All hosts must have the same image assigned"
-msgstr ""
-
 #, fuzzy
 msgid "All items imported successfully"
 msgstr "Install / Update Successful!"
@@ -3766,6 +3763,9 @@ msgid "Every menu item id must be a whole number."
 msgstr "Event must be a string"
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
+msgstr ""
+
+msgid "Every selected host receives this image. Each host keeps its own assigned image."
 msgstr ""
 
 msgid "Exclusive"
