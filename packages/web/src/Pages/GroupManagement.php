@@ -54,6 +54,13 @@ class GroupManagement extends FOGPage
      */
     public $node = 'group';
     /**
+     * The task form modal, built by groupTasks() and printed by edit()
+     * after the tabs, outside every tab pane.
+     *
+     * @var string
+     */
+    private $_taskModal = '';
+    /**
      * Initializes the group page
      *
      * @param string $name the name to construct with
@@ -2712,6 +2719,10 @@ class GroupManagement extends FOGPage
         ];
 
         $this->renderEditTabs($tabData, $this->obj);
+        // The task form modal goes after the tabs. Inside the Tasks pane it
+        // was hidden whenever another tab was active, so the info card's
+        // Deploy and Multi-Cast opened an invisible modal over a backdrop.
+        echo $this->_taskModal;
     }
     /**
      * Submit the edit function.
@@ -2898,9 +2909,9 @@ class GroupManagement extends FOGPage
         echo '</div>';
 
         echo '</div>';
-        echo '<div class="card-footer">';
-        echo $taskModal;
-        echo '</div>';
+        // Printed by edit() after the tabs, not here: see $_taskModal. The
+        // card footer held only the modal, so it went with it.
+        $this->_taskModal = $taskModal;
         echo '</div>';
         echo '</div>';
     }
