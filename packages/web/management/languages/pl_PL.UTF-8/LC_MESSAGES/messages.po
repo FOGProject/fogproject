@@ -641,6 +641,10 @@ msgstr "Wybrana rola już nie istnieje"
 msgid "A server URL and topic endpoint are required"
 msgstr "Wymagane są URL serwera i punkt końcowy tematu"
 
+#, fuzzy
+msgid "A session id is required."
+msgstr "Wymagana jest nazwa uprawnienia."
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr "Żądanie podpisania certyfikatu dla %s jest gotowe do pobrania. Uzyskaj podpis CA, a następnie prześlij certyfikat tutaj."
@@ -2601,6 +2605,10 @@ msgstr "Ciemny"
 
 msgid "Dashboard"
 msgstr "Panel główny"
+
+#, fuzzy
+msgid "Data"
+msgstr "Brak danych"
 
 msgid "Database Error"
 msgstr "Błąd bazy danych"
@@ -8672,6 +8680,10 @@ msgstr "Zamknięcie sesji"
 msgid "Session Timeout"
 msgstr "Limit czasu sesji"
 
+#, fuzzy
+msgid "Session clients"
+msgstr "Limit czasu sesji"
+
 msgid "Session created!"
 msgstr "Utworzono sesję!"
 
@@ -9161,6 +9173,10 @@ msgstr "Zmienna Space musi mieć wartość logiczną"
 
 msgid "Specified download URL not allowed!"
 msgstr "Podany URL pobierania jest niedozwolony!"
+
+#, fuzzy
+msgid "Speed"
+msgstr "Częstotliwość CPU"
 
 msgid "Spooler"
 msgstr "Bufor wydruku"

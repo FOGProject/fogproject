@@ -674,6 +674,10 @@ msgstr "non è più in esecuzione"
 msgid "A server URL and topic endpoint are required"
 msgstr ""
 
+#, fuzzy
+msgid "A session id is required."
+msgstr "È richiesto un nome di gruppo!"
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2918,6 +2922,10 @@ msgstr ""
 
 msgid "Dashboard"
 msgstr "scrivania"
+
+#, fuzzy
+msgid "Data"
+msgstr "Nessun dato"
 
 #, fuzzy
 msgid "Database Error"
@@ -9808,6 +9816,10 @@ msgid "Session Timeout"
 msgstr "Timeout della sessione"
 
 #, fuzzy
+msgid "Session clients"
+msgstr "Timeout della sessione"
+
+#, fuzzy
 msgid "Session created!"
 msgstr "Nome sessione"
 
@@ -10374,6 +10386,10 @@ msgstr "La variabile spazio deve essere boolean"
 
 msgid "Specified download URL not allowed!"
 msgstr ""
+
+#, fuzzy
+msgid "Speed"
+msgstr "Velocità CPU"
 
 msgid "Spooler"
 msgstr ""

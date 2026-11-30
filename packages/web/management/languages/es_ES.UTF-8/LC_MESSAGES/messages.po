@@ -680,6 +680,10 @@ msgstr ""
 msgid "A server URL and topic endpoint are required"
 msgstr ""
 
+#, fuzzy
+msgid "A session id is required."
+msgstr "Se requiere un nombre de imagen!"
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2994,6 +2998,10 @@ msgstr ""
 
 msgid "Dashboard"
 msgstr ""
+
+#, fuzzy
+msgid "Data"
+msgstr "Sin datos"
 
 #, fuzzy
 msgid "Database Error"
@@ -10164,6 +10172,10 @@ msgid "Session Timeout"
 msgstr "Nombre de sesión"
 
 #, fuzzy
+msgid "Session clients"
+msgstr "Nombre de sesión"
+
+#, fuzzy
 msgid "Session created!"
 msgstr "Nombre de sesión"
 
@@ -10766,6 +10778,10 @@ msgstr ""
 
 msgid "Specified download URL not allowed!"
 msgstr ""
+
+#, fuzzy
+msgid "Speed"
+msgstr "Velocidad de la CPU"
 
 msgid "Spooler"
 msgstr ""

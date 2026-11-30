@@ -622,6 +622,9 @@ msgstr ""
 msgid "A server URL and topic endpoint are required"
 msgstr ""
 
+msgid "A session id is required."
+msgstr ""
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2579,6 +2582,9 @@ msgid "Dark"
 msgstr ""
 
 msgid "Dashboard"
+msgstr ""
+
+msgid "Data"
 msgstr ""
 
 msgid "Database Error"
@@ -8644,6 +8650,9 @@ msgstr ""
 msgid "Session Timeout"
 msgstr ""
 
+msgid "Session clients"
+msgstr ""
+
 msgid "Session created!"
 msgstr ""
 
@@ -9132,6 +9141,9 @@ msgid "Space variable must be boolean"
 msgstr ""
 
 msgid "Specified download URL not allowed!"
+msgstr ""
+
+msgid "Speed"
 msgstr ""
 
 msgid "Spooler"

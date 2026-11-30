@@ -683,6 +683,10 @@ msgstr "不复存在"
 msgid "A server URL and topic endpoint are required"
 msgstr ""
 
+#, fuzzy
+msgid "A session id is required."
+msgstr "图像名是必需的！"
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr ""
@@ -2975,6 +2979,10 @@ msgstr ""
 
 msgid "Dashboard"
 msgstr "仪表板"
+
+#, fuzzy
+msgid "Data"
+msgstr "没有数据"
 
 #, fuzzy
 msgid "Database Error"
@@ -10028,6 +10036,10 @@ msgid "Session Timeout"
 msgstr "会话超时"
 
 #, fuzzy
+msgid "Session clients"
+msgstr "会话超时"
+
+#, fuzzy
 msgid "Session created!"
 msgstr "会话名称"
 
@@ -10618,6 +10630,10 @@ msgstr ""
 
 msgid "Specified download URL not allowed!"
 msgstr ""
+
+#, fuzzy
+msgid "Speed"
+msgstr "CPU速度"
 
 msgid "Spooler"
 msgstr ""

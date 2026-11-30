@@ -646,6 +646,10 @@ msgstr "Le rôle sélectionné n'existe plus."
 msgid "A server URL and topic endpoint are required"
 msgstr "Une URL de serveur et un point de terminaison de sujet sont requis."
 
+#, fuzzy
+msgid "A session id is required."
+msgstr "Le nom de l'autorisation est obligatoire."
+
 #, php-format
 msgid "A signing request for %s is ready to download. Have your CA sign it, then upload the certificate here."
 msgstr "Une demande de signature de certificat pour %s est prête à être téléchargée. Faites-la signer par votre autorité de certification, puis téléversez ici le certificat signé."
@@ -2632,6 +2636,10 @@ msgstr "Sombre"
 
 msgid "Dashboard"
 msgstr "Tableau de bord"
+
+#, fuzzy
+msgid "Data"
+msgstr "Pas de données"
 
 msgid "Database Error"
 msgstr "Erreur de base de données"
@@ -8762,6 +8770,10 @@ msgstr "Arrêt à la fin de la session"
 msgid "Session Timeout"
 msgstr "Expiration de la session"
 
+#, fuzzy
+msgid "Session clients"
+msgstr "Expiration de la session"
+
 msgid "Session created!"
 msgstr "Session créée !"
 
@@ -9256,6 +9268,10 @@ msgstr "Le champ « space » doit être un booléen."
 
 msgid "Specified download URL not allowed!"
 msgstr "L'URL de téléchargement spécifiée n'est pas autorisée !"
+
+#, fuzzy
+msgid "Speed"
+msgstr "Vitesse du processeur"
 
 msgid "Spooler"
 msgstr "Spouleur d'impression"
