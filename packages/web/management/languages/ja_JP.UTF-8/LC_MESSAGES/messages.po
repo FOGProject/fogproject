@@ -318,6 +318,10 @@ msgstr "（すべて）"
 msgid "(deleted host %d)"
 msgstr "（削除済みホスト %d）"
 
+#, fuzzy, php-format
+msgid "(deleted image) #%d"
+msgstr "（削除済みホスト %d）"
+
 msgid "(deleted user)"
 msgstr "（削除済みユーザー）"
 
@@ -431,6 +435,9 @@ msgstr "この名前の LDAP 設定は既に存在します！"
 
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr "PEM 形式の証明書とその秘密鍵、または両方を含む 1 つの PKCS#12（.p12/.pfx）ファイル。証明書チェーン全体を指定する場合は、リーフ証明書を先頭にしてください。中間証明書は自動的に分離されます。"
+
+msgid "A PIN lets a technician deploy this image from the iPXE menu with no username and no password."
+msgstr ""
 
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "TCP/IP ポートプリンターには IP アドレスまたはホスト名が必要です。"
@@ -1455,6 +1462,9 @@ msgstr "関連付け"
 
 msgid "Assuming this is the intended host to resolve the MAC conflict"
 msgstr "MAC アドレスの競合を解決する対象として、このホストが意図されたものとみなします"
+
+msgid "At the menu, pick Deploy Image by PIN and type the PIN."
+msgstr ""
 
 msgid "Attempting to perform"
 msgstr "実行を試行しています"
@@ -2779,6 +2789,9 @@ msgstr "展開"
 
 msgid "Deploy Complete"
 msgstr "展開が完了しました"
+
+msgid "Deploy Image by PIN"
+msgstr ""
 
 msgid "Deploy Method"
 msgstr "展開方法"
@@ -6638,6 +6651,10 @@ msgid "No such host, or the host has no seat for that OS."
 msgstr ""
 
 #, fuzzy
+msgid "No such image."
+msgstr "該当するユーザーが存在しません。"
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "マルチキャストセッション"
 
@@ -8061,7 +8078,14 @@ msgstr "報告済み"
 msgid "Reports"
 msgstr "レポート"
 
+#, fuzzy
+msgid "Request PIN"
+msgstr "要求済み"
+
 msgid "Request a boot PIN for a multicast session"
+msgstr ""
+
+msgid "Request a boot PIN for an image"
 msgstr ""
 
 msgid "Request body must be a JSON object"
@@ -8155,6 +8179,9 @@ msgstr ""
 
 msgid "Returning value of key"
 msgstr "キーの値を返しています"
+
+msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after FOG_BOOT_PIN_MINUTES and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgstr ""
 
 msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after FOG_BOOT_PIN_MINUTES and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
@@ -8639,10 +8666,6 @@ msgstr "サービス設定"
 
 msgid "Service Start"
 msgstr "サービス開始"
-
-#, fuzzy
-msgid "Session"
-msgstr "セッション ID"
 
 #, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
@@ -9573,6 +9596,9 @@ msgstr "タグ名"
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
 msgstr "名前の一覧を受け取り、それぞれの ID を返します。同じ名前のオブジェクトが既に存在する場合はその ID を、存在しない場合は新規作成したオブジェクトの ID を返します。この処理は一般にアップサート（更新または挿入）と呼ばれます。対象がまだ存在しない場合があるため、ID ではなく名前で照合します。同じ名前を繰り返し送信しても同じ ID が返され、重複したオブジェクトは作成されません。グループにのみ対応し、ほかのクラスでは 400 を返します。"
 
+msgid "Target"
+msgstr ""
+
 msgid "Target computer account"
 msgstr ""
 
@@ -9792,6 +9818,10 @@ msgstr "このグループは既にこのサーバーで定義されています
 msgid "That identity provider is not enabled"
 msgstr "この ID プロバイダーは有効になっていません"
 
+#, fuzzy
+msgid "That image is not enabled."
+msgstr "イメージが有効ではありません"
+
 msgid "That is one visit to the firmware screen per machine, once, and it can be the same visit that turns Secure Boot on afterward."
 msgstr "端末ごとにファームウェア設定画面を操作する必要があるのは一度だけです。その際に続けて Secure Boot を有効化することもできます。"
 
@@ -9890,6 +9920,9 @@ msgid "The PIN stops working at once."
 msgstr ""
 
 msgid "The PIN stops working at once. Revoking a PIN that is already revoked succeeds. Audited as bootpin.revoked."
+msgstr ""
+
+msgid "The PIN works for any number of hosts until it expires or is revoked. It deploys this image only. A host keeps its own assigned image."
 msgstr ""
 
 msgid "The PIN."
@@ -10101,6 +10134,10 @@ msgstr "ファイルが存在しません"
 
 msgid "The image id in a list. A single GET replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
+
+#, fuzzy
+msgid "The image is not enabled."
+msgstr "イメージが有効ではありません"
 
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
@@ -10889,6 +10926,9 @@ msgstr "Txt は文字列で指定してください"
 
 msgid "Type"
 msgstr "タイプ"
+
+msgid "Type this PIN at the iPXE menu, under Deploy Image by PIN. It deploys this image only."
+msgstr ""
 
 msgid "Type this PIN at the iPXE menu, under Join Multicast Session by PIN. It opens this session only."
 msgstr ""
@@ -14643,6 +14683,10 @@ msgstr "{node}"
 
 #~ msgid "Service update failed"
 #~ msgstr "サービスの更新に失敗しました"
+
+#, fuzzy
+#~ msgid "Session"
+#~ msgstr "セッション ID"
 
 #~ msgid "Session name cannot be the same as an existing hostname"
 #~ msgstr "セッション名を既存のホスト名と同じにすることはできません"

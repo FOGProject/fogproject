@@ -330,6 +330,10 @@ msgstr "(tous)"
 msgid "(deleted host %d)"
 msgstr "(hôte supprimé %d)"
 
+#, fuzzy, php-format
+msgid "(deleted image) #%d"
+msgstr "(hôte supprimé %d)"
+
 msgid "(deleted user)"
 msgstr "(utilisateur supprimé)"
 
@@ -443,6 +447,9 @@ msgstr "Une configuration LDAP existe déjà sous ce nom !"
 
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr "Un certificat PEM avec sa clé, ou un fichier PKCS#12 (.p12/.pfx) contenant les deux. Une chaîne complète convient parfaitement ; placez le certificat principal en premier ; les certificats intermédiaires sont automatiquement séparés."
+
+msgid "A PIN lets a technician deploy this image from the iPXE menu with no username and no password."
+msgstr ""
 
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "Une imprimante à port TCP/IP nécessite une adresse IP ou un nom d'hôte."
@@ -1461,6 +1468,9 @@ msgstr "Associations"
 
 msgid "Assuming this is the intended host to resolve the MAC conflict"
 msgstr "Cet hôte est supposé être celui qui doit être conservé pour résoudre le conflit d’adresse MAC."
+
+msgid "At the menu, pick Deploy Image by PIN and type the PIN."
+msgstr ""
 
 msgid "Attempting to perform"
 msgstr "Tentative de réalisation"
@@ -2783,6 +2793,9 @@ msgstr "Déployer"
 
 msgid "Deploy Complete"
 msgstr "Déploiement terminé"
+
+msgid "Deploy Image by PIN"
+msgstr ""
 
 msgid "Deploy Method"
 msgstr "Méthode de déploiement"
@@ -6623,6 +6636,10 @@ msgid "No such host, or the host has no seat for that OS."
 msgstr ""
 
 #, fuzzy
+msgid "No such image."
+msgstr "Utilisateur inexistant."
+
+#, fuzzy
 msgid "No such multicast session."
 msgstr "sessions multicast"
 
@@ -8039,7 +8056,14 @@ msgstr "Signalé"
 msgid "Reports"
 msgstr "Rapports"
 
+#, fuzzy
+msgid "Request PIN"
+msgstr "Demandé"
+
 msgid "Request a boot PIN for a multicast session"
+msgstr ""
+
+msgid "Request a boot PIN for an image"
 msgstr ""
 
 msgid "Request body must be a JSON object"
@@ -8133,6 +8157,9 @@ msgstr "Retourné lors d'une seule requête GET."
 
 msgid "Returning value of key"
 msgstr "Valeur renvoyée pour la clé"
+
+msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after FOG_BOOT_PIN_MINUTES and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgstr ""
 
 msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after FOG_BOOT_PIN_MINUTES and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
@@ -8614,10 +8641,6 @@ msgstr "Paramètres de service"
 
 msgid "Service Start"
 msgstr "Démarrage du service"
-
-#, fuzzy
-msgid "Session"
-msgstr "ID de session"
 
 #, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
@@ -9541,6 +9564,9 @@ msgstr "Nom de l'étiquette"
 msgid "Takes a list of names and returns an id for each: the existing object where the name is already taken, a newly created one otherwise. That pattern is often called an upsert -- update or insert -- and because the object may not exist yet it matches on the name rather than on an id. Safe to send repeatedly: the same names give the same ids back and no duplicates are made. Group only; every other class answers 400."
 msgstr "Prend une liste de noms et renvoie un identifiant pour chacun : l’objet existant si le nom est déjà pris, ou un nouvel objet créé sinon. Ce type d’opération est souvent appelé « upsert » (mise à jour ou insertion). Comme l’objet peut ne pas encore exister, la correspondance se fait sur le nom plutôt que sur l’identifiant. L’envoi répété est sans risque : les mêmes noms renvoient les mêmes identifiants et aucun doublon n’est créé. Fonctionne uniquement avec les groupes ; une classe sur deux renvoie une erreur 400."
 
+msgid "Target"
+msgstr ""
+
 msgid "Target computer account"
 msgstr "Compte de l'ordinateur cible"
 
@@ -9760,6 +9786,10 @@ msgstr "Ce groupe est déjà défini pour ce serveur !"
 msgid "That identity provider is not enabled"
 msgstr "Ce fournisseur d'identité n'est pas activé."
 
+#, fuzzy
+msgid "That image is not enabled."
+msgstr "L'image n'est pas activée."
+
 msgid "That is one visit to the firmware screen per machine, once, and it can be the same visit that turns Secure Boot on afterward."
 msgstr "Cela correspond à une seule visite de l'écran du firmware par machine, et il peut s'agir de la même visite qui activera ensuite le démarrage sécurisé."
 
@@ -9856,6 +9886,9 @@ msgid "The PIN stops working at once."
 msgstr ""
 
 msgid "The PIN stops working at once. Revoking a PIN that is already revoked succeeds. Audited as bootpin.revoked."
+msgstr ""
+
+msgid "The PIN works for any number of hosts until it expires or is revoked. It deploys this image only. A host keeps its own assigned image."
 msgstr ""
 
 msgid "The PIN."
@@ -10066,6 +10099,10 @@ msgstr "Le fichier n'existe pas."
 
 msgid "The image id in a list. A single GET replaces it with the embedded image object; the id is then in imageID."
 msgstr "L'identifiant de l'image figure dans une liste. Une simple requête GET le remplace par l'objet image intégré ; l'identifiant se trouve alors dans imageID."
+
+#, fuzzy
+msgid "The image is not enabled."
+msgstr "L'image n'est pas activée."
 
 msgid "The image storage group assigned is not valid"
 msgstr "Le groupe de stockage attribué à l’image n’est pas valide."
@@ -10850,6 +10887,9 @@ msgstr "La valeur de Txt doit être une chaîne de caractères."
 
 msgid "Type"
 msgstr "Type"
+
+msgid "Type this PIN at the iPXE menu, under Deploy Image by PIN. It deploys this image only."
+msgstr ""
 
 msgid "Type this PIN at the iPXE menu, under Join Multicast Session by PIN. It opens this session only."
 msgstr ""
@@ -13584,6 +13624,10 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Serial"
 #~ msgstr "Serial System"
+
+#, fuzzy
+#~ msgid "Session"
+#~ msgstr "ID de session"
 
 #, fuzzy
 #~ msgid "Site Association"
