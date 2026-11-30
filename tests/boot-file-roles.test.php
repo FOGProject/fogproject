@@ -207,10 +207,10 @@ $fixtures = [
     'grub.exe' => [fixtureGrubShaped(), 'payload'],
     'memdisk.real' => [fixtureMemdiskShaped(), 'payload'],
     /**
-     * Forum 18342: the real Memtest86+ 8.10 binaries FOG ships, pinned by
+     * Forum 18342: the real Memtest86+ binaries FOG ships, pinned by
      * tests/memtest-binaries-pinned.test.sh. Each one is MZ, a real PE,
      * HdrS and boot protocol 0x020c, so every header test reads it as a
-     * kernel. Only the "Memtest86+ v8.10" banner separates it from one.
+     * kernel. Only the "Memtest86+ v9.00" banner separates it from one.
      */
     'mt86plus_x86_64' => [
         file_get_contents(
