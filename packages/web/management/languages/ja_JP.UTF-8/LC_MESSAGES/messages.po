@@ -45,6 +45,10 @@ msgstr " | これはマスターノードではありません"
 msgid " | Unable to find image path"
 msgstr " | イメージパスが見つかりません"
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d complete"
+msgstr "完了できませんでした"
+
 #, php-format
 msgid "%1$s \"%2$s\" (ID %3$s) failed to delete"
 msgstr "%1$s「%2$s」（ID: %3$s）の削除に失敗しました"
@@ -80,6 +84,10 @@ msgstr "%1$s（ID: %2$s）を保存しました"
 #, php-format
 msgid "%1$s (as of %2$s)"
 msgstr "%1$s（%2$s 時点）"
+
+#, fuzzy, php-format
+msgid "%1$s of %2$s"
+msgstr "%2$s 上の %1$s"
 
 #, php-format
 msgid "%1$s of %2$s on %3$s: %4$s"
@@ -137,6 +145,10 @@ msgstr ""
 #, php-format
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%d min"
+msgstr "不足"
 
 #, fuzzy, php-format
 msgid "%d missing"
@@ -322,6 +334,10 @@ msgstr "%s が %s にあなたのアカウントを閲覧しました。"
 #, php-format
 msgid "%s will be kept."
 msgstr "%s を保持します。"
+
+#, php-format
+msgid "%s/min"
+msgstr ""
 
 msgid "(all)"
 msgstr "（すべて）"
@@ -1819,10 +1835,17 @@ msgstr "%s タスクをキャンセル"
 msgid "Cancel queued snapins first"
 msgstr ""
 
+#, fuzzy
+msgid "Cancel session"
+msgstr "ケースバージョン"
+
 msgid "Cancel the selected tasks."
 msgstr "選択したタスクをキャンセルします。"
 
 msgid "Cancel their queued tasks and include them"
+msgstr ""
+
+msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
 msgid "Canceled"
@@ -3385,6 +3408,10 @@ msgstr "終了コード"
 
 msgid "Expand - walk the chain (any directory)"
 msgstr "展開（すべてのディレクトリで階層をたどる）"
+
+#, fuzzy
+msgid "Expected"
+msgstr "選択した項目を追加"
 
 #, fuzzy
 msgid "Expected Hosts"
@@ -6046,6 +6073,10 @@ msgstr "最大クライアント数"
 msgid "Max Size"
 msgstr "最大サイズ"
 
+#, fuzzy
+msgid "Max wait"
+msgstr "最大クライアント数"
+
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "クラスごとの最大行数です。0 または未指定の場合は上限なしです。"
 
@@ -7219,6 +7250,10 @@ msgstr "1 年超"
 
 msgid "Over the certificate being renewed: the same gate as poll binds the caller to its host, and the body carries a request for the same key. The answer is the enroll \"issued\" shape. A request for any other key is refused; a key change goes through enroll and an admin."
 msgstr "更新対象の証明書に対して、ポーリングと同じ認証処理で呼び出し元をホストに紐付け、リクエスト本文に同じ鍵に対する署名要求を含めます。応答は登録時の「発行済み」と同じ形式です。別の鍵に対する要求は拒否されます。鍵を変更する場合は、登録手続きと管理者による操作が必要です。"
+
+#, fuzzy
+msgid "Overall progress"
+msgstr "進行状況"
 
 #, fuzzy
 msgid "Overview"
@@ -11718,6 +11753,9 @@ msgstr "WOL ブロードキャスト"
 
 msgid "Wait time has changed to"
 msgstr "待機時間を次の値に変更しました:"
+
+msgid "Waiting"
+msgstr ""
 
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr ""

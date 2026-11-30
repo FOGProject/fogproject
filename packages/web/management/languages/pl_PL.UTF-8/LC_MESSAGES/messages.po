@@ -43,6 +43,10 @@ msgstr " | To nie jest główny węzeł"
 msgid " | Unable to find image path"
 msgstr " | Nie można znaleźć ścieżki obrazu"
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d complete"
+msgstr "nie można ukończyć"
+
 #, php-format
 msgid "%1$s \"%2$s\" (ID %3$s) failed to delete"
 msgstr "Nie udało się usunąć %1$s „%2$s” (ID %3$s)"
@@ -78,6 +82,10 @@ msgstr "Zapisano %1$s (ID %2$s)"
 #, php-format
 msgid "%1$s (as of %2$s)"
 msgstr "%1$s (stan na %2$s)"
+
+#, fuzzy, php-format
+msgid "%1$s of %2$s"
+msgstr "%1$s na %2$s"
 
 #, php-format
 msgid "%1$s of %2$s on %3$s: %4$s"
@@ -137,6 +145,10 @@ msgstr "Liczba komputerów w tej grupie, które mają już zadanie: %d"
 #, php-format
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr "%d komputerów w tej grupie znajduje się poza Twoimi lokalizacjami i nie zostało uwzględnionych."
+
+#, fuzzy, php-format
+msgid "%d min"
+msgstr "brakujące"
 
 #, fuzzy, php-format
 msgid "%d missing"
@@ -332,6 +344,10 @@ msgstr "%s wyświetlił(a) Twoje konto dnia %s."
 #, php-format
 msgid "%s will be kept."
 msgstr "Element %s zostanie zachowany."
+
+#, php-format
+msgid "%s/min"
+msgstr ""
 
 msgid "(all)"
 msgstr "(wszystkie)"
@@ -1800,11 +1816,18 @@ msgstr "Anuluj zadanie %s"
 msgid "Cancel queued snapins first"
 msgstr "Najpierw anuluj pakiety oczekujące w kolejce"
 
+#, fuzzy
+msgid "Cancel session"
+msgstr "Wersja obudowy"
+
 msgid "Cancel the selected tasks."
 msgstr "Anuluj zaznaczone zadania."
 
 msgid "Cancel their queued tasks and include them"
 msgstr "Anuluj ich zadania w kolejce i uwzględnij te komputery"
+
+msgid "Cancel this multicast session? Every host in it is canceled."
+msgstr ""
 
 msgid "Canceled"
 msgstr "Anulowano"
@@ -3354,6 +3377,10 @@ msgstr "Kod zakończenia"
 
 msgid "Expand - walk the chain (any directory)"
 msgstr "Rozwiń — przeszukaj łańcuch (dowolny katalog)"
+
+#, fuzzy
+msgid "Expected"
+msgstr "Dodaj zaznaczone"
 
 #, fuzzy
 msgid "Expected Hosts"
@@ -5988,6 +6015,10 @@ msgstr "Maksymalna liczba klientów"
 msgid "Max Size"
 msgstr "Maksymalny rozmiar"
 
+#, fuzzy
+msgid "Max wait"
+msgstr "Maksymalna liczba klientów"
+
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr "Maksymalna liczba wierszy na klasę; 0 lub brak oznacza bez ograniczeń."
 
@@ -7139,6 +7170,10 @@ msgstr "Ponad rok"
 
 msgid "Over the certificate being renewed: the same gate as poll binds the caller to its host, and the body carries a request for the same key. The answer is the enroll \"issued\" shape. A request for any other key is refused; a key change goes through enroll and an admin."
 msgstr "Dotyczy odnawianego certyfikatu. Taka sama kontrola jak przy poll wiąże wywołującego z jego komputerem, a żądanie dotyczy tego samego klucza. Odpowiedź ma postać „issued” jak przy rejestracji. Żądanie certyfikatu dla innego klucza jest odrzucane; zmiana klucza wymaga nowej rejestracji i administratora."
+
+#, fuzzy
+msgid "Overall progress"
+msgstr "W toku"
 
 #, fuzzy
 msgid "Overview"
@@ -11566,6 +11601,9 @@ msgstr "Rozgłoszenia WOL"
 
 msgid "Wait time has changed to"
 msgstr "Czas oczekiwania zmieniono na"
+
+msgid "Waiting"
+msgstr ""
 
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr "Oczekiwanie na zatwierdzenie. Klient FOG zgłosił się z tego komputera, ale serwer nie wdrażał na niego obrazu niedawno, więc nie ma dowodu, że klucz należy do właściwej maszyny. Hasło dołączenia do domeny nie zostanie wysłane przed zatwierdzeniem. Zatwierdź tylko, jeśli masz pewność, że komputer właśnie się zgłosił."

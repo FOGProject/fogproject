@@ -53,6 +53,10 @@ msgstr ""
 msgid " | Unable to find image path"
 msgstr "No se ha podido destruir nodo de almacenamiento"
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d complete"
+msgstr "No se pudo leer el archivo temporal"
+
 #, php-format
 msgid "%1$s \"%2$s\" (ID %3$s) failed to delete"
 msgstr ""
@@ -87,6 +91,10 @@ msgstr ""
 
 #, fuzzy, php-format
 msgid "%1$s (as of %2$s)"
+msgstr "Impresora ya existe"
+
+#, fuzzy, php-format
+msgid "%1$s of %2$s"
 msgstr "Impresora ya existe"
 
 #, php-format
@@ -146,6 +154,10 @@ msgstr ""
 #, php-format
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%d min"
+msgstr "Versión"
 
 #, fuzzy, php-format
 msgid "%d missing"
@@ -335,6 +347,10 @@ msgstr ""
 
 #, php-format
 msgid "%s will be kept."
+msgstr ""
+
+#, php-format
+msgid "%s/min"
 msgstr ""
 
 msgid "(all)"
@@ -2058,10 +2074,17 @@ msgid "Cancel queued snapins first"
 msgstr ""
 
 #, fuzzy
+msgid "Cancel session"
+msgstr "Versión del sistema"
+
+#, fuzzy
 msgid "Cancel the selected tasks."
 msgstr "Eliminar seleccionado"
 
 msgid "Cancel their queued tasks and include them"
+msgstr ""
+
+msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
 #, fuzzy
@@ -3864,6 +3887,10 @@ msgstr "Código de retorno"
 
 msgid "Expand - walk the chain (any directory)"
 msgstr ""
+
+#, fuzzy
+msgid "Expected"
+msgstr "Impresora"
 
 #, fuzzy
 msgid "Expected Hosts"
@@ -7041,6 +7068,10 @@ msgstr "Clientela"
 msgid "Max Size"
 msgstr "Tamaño máximo:"
 
+#, fuzzy
+msgid "Max wait"
+msgstr "Clientela"
+
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr ""
 
@@ -8361,6 +8392,9 @@ msgid "Over a year"
 msgstr ""
 
 msgid "Over the certificate being renewed: the same gate as poll binds the caller to its host, and the body carries a request for the same key. The answer is the enroll \"issued\" shape. A request for any other key is refused; a key change goes through enroll and an admin."
+msgstr ""
+
+msgid "Overall progress"
 msgstr ""
 
 #, fuzzy
@@ -13503,6 +13537,9 @@ msgstr "Editar anfitrión"
 #, fuzzy
 msgid "Wait time has changed to"
 msgstr "Tipo de impresora cambia a"
+
+msgid "Waiting"
+msgstr ""
 
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr ""
