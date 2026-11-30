@@ -6798,6 +6798,9 @@ msgstr "Il ne s'agit pas d'un dump SQL reconnaissable."
 msgid "Not allowed here"
 msgstr "Non autorisé ici"
 
+msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
+msgstr ""
+
 msgid "Not cached: the cache reads only the public winget source."
 msgstr ""
 
