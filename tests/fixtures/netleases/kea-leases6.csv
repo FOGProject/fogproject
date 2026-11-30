@@ -1,0 +1,4 @@
+address,duid,valid_lifetime,expire,subnet_id,pref_lifetime,lease_type,iaid,prefix_len,fqdn_fwd,fqdn_rev,hostname,hwaddr,state,user_context,pool_id
+2001:db8::60,00:01:00:01:2b:aa:bb:cc:02:00:00:00:00:60,7200,1796000000,1,3600,0,1,128,0,0,v6lab60,02:00:00:00:00:60,0,,0
+2001:db8::61,00:03:00:01:02:00:00:00:00:61,7200,1796000100,1,3600,0,2,128,0,0,,,0,,0
+2001:db8::62,00:03:00:01:02:00:00:00:00:62,7200,1796000200,1,3600,0,3,128,0,0,declined-v6,,1,,0

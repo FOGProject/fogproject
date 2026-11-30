@@ -31,12 +31,14 @@ use FOG\Items\User;
 use FOG\Managers\APITokenManager;
 use FOG\Managers\BootPinManager;
 use FOG\Managers\KeySequenceManager;
+use FOG\Managers\NetworkLeaseManager;
 use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
 use FOG\Managers\UserManager;
 use FOG\Net\NetworkServices;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Service\NetworkServiceRunner;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\Mailer;
 
@@ -4462,6 +4464,146 @@ class FOGConfigurationPage extends FOGPage
             return '&mdash;';
         }
         return implode('<br>', array_map(['Initiator', 'e'], $values));
+    }
+    /**
+     * The DHCP Leases page: the leases FOGNetworkServices read from this
+     * FOG server's DHCP service, each matched to a FOG host by MAC.
+     *
+     * The web user often cannot read the lease files (Kea keeps its
+     * directory at 0750, and SELinux blocks httpd_t from the dhcpd and
+     * dnsmasq state files), so this page reads the networkLeases table that
+     * the root daemon fills. The grid is fed by getnetleases().
+     *
+     * No permission override: sub=netleases resolves to about -> settings,
+     * and a GET to settings.view (Authorization::_subToAction()). So does
+     * sub=getnetleases, by its 'get' prefix. Read-only: it changes nothing.
+     *
+     * @return void
+     */
+    public function netleases()
+    {
+        $this->title = _('DHCP Leases');
+        $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
+        // Written by the daemon on every successful pass, so it is set even
+        // when a pass read no leases. Empty until the first pass.
+        $seen = trim((string)self::getSetting('FOGNETSERVICESLASTREAD'));
+        $total = (new NetworkLeaseManager())->total();
+        $capped = $total > NetworkLeaseManager::MAX_LISTED
+            ? '<p>' . \Initiator::e(
+                sprintf(
+                    _('Showing the first %s of %s leases.'),
+                    number_format(NetworkLeaseManager::MAX_LISTED),
+                    number_format($total)
+                )
+            ) . '</p>'
+            : '';
+
+        $this->headerData = [
+            _('Server'),
+            _('Family'),
+            _('Address'),
+            _('MAC or DUID'),
+            _('Client hostname'),
+            _('Expires'),
+            _('FOG host')
+        ];
+        $this->attributes = [
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            []
+        ];
+
+        echo $this->_box(
+            _('DHCP Leases'),
+            '<p>'
+            . \Initiator::e(
+                sprintf(
+                    _('Leases are read every %d seconds by the '
+                        . 'FOGNetworkServices service.'),
+                    $every > 0 ? $every : NetworkServiceRunner::$sleepdefault
+                )
+            )
+            . ' ' . \Initiator::e(
+                sprintf(
+                    _('Last read: %s'),
+                    '' === $seen
+                        ? _('never')
+                        : self::formatTime($seen, 'Y-m-d H:i:s')
+                )
+            )
+            . '</p>'
+            . $capped
+            . $this->process(
+                12,
+                'dataTable',
+                '',
+                'display table table-bordered table-striped'
+            )
+        );
+    }
+    /**
+     * The DHCP Leases grid's rows, as DataTables JSON.
+     *
+     * The sub name starts with "get", so Authorization::_subToAction() maps
+     * it to view, and on a GET to settings.view. A name that did not would
+     * need an Authorization override.
+     *
+     * @return void
+     */
+    public function getnetleases()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+
+        $families = [
+            'v4' => _('IPv4'),
+            'v6' => _('IPv6')
+        ];
+        $rows = [];
+        $manager = new NetworkLeaseManager();
+        foreach ($manager->listing() as $lease) {
+            $rows[] = [
+                'id' => $lease['id'],
+                // The grid escapes every column (fog.about.netleases.js):
+                // a hostname is chosen by the DHCP client.
+                'server' => $lease['server'],
+                'family' => $families[$lease['family']] ?? $lease['family'],
+                'address' => $lease['address'],
+                'client' => '' !== $lease['mac']
+                    ? $lease['mac']
+                    : $lease['duid'],
+                'hostname' => $lease['hostname'],
+                // Storage zone in the table; shown in the viewer's zone, as
+                // the Boot PINs list does.
+                'expires' => null === $lease['expires']
+                    ? _('Never')
+                    : self::formatTime($lease['expires'], 'Y-m-d H:i:s'),
+                'hostID' => $lease['hostID'],
+                'hostName' => $lease['hostName'],
+                // What the host column shows when it has no link. A host
+                // the user may not see is not "Unregistered": one has the
+                // MAC, in a site this user is not in.
+                'hostNote' => $lease['hostHidden']
+                    ? _('Not in your sites')
+                    : _('Unregistered')
+            ];
+        }
+
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'draw' => (int)filter_input(INPUT_GET, 'draw') ?: 0,
+                    'recordsTotal' => $manager->total(),
+                    'recordsFiltered' => count($rows),
+                    'data' => $rows
+                ]
+            )
+        );
     }
     /**
      * The Boot PINs list: every PIN requested for a multicast session or an

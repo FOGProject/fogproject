@@ -1,0 +1,19 @@
+#!/usr/bin/php -q
+<?php
+/**
+ * FOGNetworkServices service to read the DHCP lease files into the database
+ *
+ * A root daemon, like FOGPingHosts. The lease files belong to the DHCP server
+ * and the web user often cannot read them, so this daemon reads them and the
+ * DHCP Leases page reads the table it writes.
+ *
+ * @category FOGNetworkServices
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+require dirname(realpath(__FILE__)).'/../etc/config.php';
+require dirname(realpath(__FILE__)).'/../lib/service_lib.php';
+service_persist('FOGNetworkServices');
+\FOG\Base\FOGCore::getClass('NetworkServiceRunner')->run();

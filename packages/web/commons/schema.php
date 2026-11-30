@@ -13080,3 +13080,59 @@ $this->schema[] = [
     . "KEY `pmpSetBy` (`pmpSetBy`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 488
+$this->schema[] = [
+    // DHCP leases for FOG Configuration -> DHCP Leases (#2267 phase 2).
+    // The lease files belong to the DHCP server and the web user often
+    // cannot read them (Kea keeps its directory at 0750, and SELinux blocks
+    // httpd_t from the dhcpd and dnsmasq state files). So FOGNetworkServices,
+    // a root daemon on the master node, reads them and replaces the whole
+    // table on each pass, and the page reads the table.
+    //
+    // nlServer is the hostname of the server that read the lease, shown for
+    // information only. nlFamily is char(2), 'v4' or 'v6', and not an enum: an enum
+    // stores an index, and an ALTER can invert it. nlAddress is 45 characters,
+    // the longest text form of an IPv6 address. nlExpires is NULL for a lease
+    // that never expires. nlSeen is when the daemon last read the row.
+    //
+    // No foreign key: nlMAC is matched to a host at read time, and a lease
+    // has to show for a machine FOG does not know.
+    "CREATE TABLE IF NOT EXISTS `networkLeases` ( "
+    . "`nlID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`nlServer` varchar(255) NOT NULL, "
+    . "`nlFamily` char(2) NOT NULL, "
+    . "`nlAddress` varchar(45) NOT NULL, "
+    . "`nlMAC` varchar(17) NOT NULL DEFAULT '', "
+    . "`nlDUID` varchar(255) NOT NULL DEFAULT '', "
+    . "`nlHostname` varchar(255) NOT NULL DEFAULT '', "
+    . "`nlExpires` datetime DEFAULT NULL, "
+    . "`nlEngine` varchar(16) NOT NULL, "
+    . "`nlSeen` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`nlID`), "
+    . "KEY `nlMAC` (`nlMAC`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The daemon's four settings, in the categories of the other services,
+    // as step 358 did for the retention runner. Columns are named, per the
+    // note on step 346. INSERT IGNORE keeps a value an administrator set.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOGNETSERVICESSLEEPTIME','The amount of time between reads of the "
+    . "DHCP lease files by the network services service. Value is in "
+    . "seconds. (Default 60)','60','FOG Linux Service Sleep Times'),"
+    . "('FOGNETSERVICESLOGFILENAME','Filename to store the network services "
+    . "log file to. (Default fognetworkservices.log)',"
+    . "'fognetworkservices.log','FOG Linux Service Logs'),"
+    . "('FOGNETSERVICESDEVICEOUTPUT','The tty to output to for the network "
+    . "services service. (Default /dev/tty3)','/dev/tty3',"
+    . "'FOG Linux Service TTY Output'),"
+    // When the daemon last finished a pass. The page reads it, so "Last
+    // read" is known even when the pass read no leases. Empty until then.
+    // A setting, not a table of its own, because it is one value that one
+    // writer replaces: a table would be one row for one timestamp. The
+    // FOG Settings page lists it as editable; an edit is overwritten on the
+    // next pass, and the description says so.
+    . "('FOGNETSERVICESLASTREAD','When the network services service last "
+    . "finished reading the DHCP lease files. The service writes this value; "
+    . "do not change it.','','FOG Linux Service Logs')",
+];

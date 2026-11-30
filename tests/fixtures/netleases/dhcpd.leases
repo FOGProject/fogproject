@@ -1,0 +1,72 @@
+# The format of this file is documented in the dhcpd.leases(5) manual page.
+# This lease file was written by isc-dhcp-4.4.3-P1
+
+# authoring-byte-order entry is generated, DO NOT DELETE
+authoring-byte-order little-endian;
+
+lease 192.0.2.70 {
+  starts 4 2026/11/26 10:00:00;
+  ends 4 2026/11/26 22:00:00;
+  tstp 4 2026/11/26 22:00:00;
+  cltt 4 2026/11/26 10:00:00;
+  binding state active;
+  next binding state free;
+  rewind binding state free;
+  hardware ethernet 02:00:00:ee:ff:01;
+  uid "\001\002\000\000\356\377\001";
+  client-hostname "labpc70";
+}
+lease 192.0.2.71 {
+  starts 4 2026/11/26 10:05:00;
+  ends 4 2026/11/26 22:05:00;
+  binding state active;
+  next binding state free;
+  hardware ethernet 02:00:00:ee:ff:02;
+  client-hostname "labpc71";
+}
+lease 192.0.2.72 {
+  starts 4 2026/11/26 10:10:00;
+  ends 4 2026/11/26 22:10:00;
+  binding state active;
+  next binding state free;
+  hardware ethernet 02:00:00:ee:ff:03;
+  client-hostname "released-pc";
+}
+lease 192.0.2.71 {
+  starts 4 2026/11/26 11:00:00;
+  ends 4 2026/11/26 23:00:00;
+  binding state active;
+  next binding state free;
+  hardware ethernet 02:00:00:ee:ff:02;
+  client-hostname "labpc71-renewed";
+}
+lease 192.0.2.72 {
+  starts 4 2026/11/26 10:10:00;
+  ends 4 2026/11/26 11:30:00;
+  binding state free;
+  hardware ethernet 02:00:00:ee:ff:03;
+  client-hostname "released-pc";
+}
+lease 192.0.2.73 {
+  starts 4 2026/11/26 10:20:00;
+  ends never;
+  binding state active;
+  hardware ethernet 02:00:00:ee:ff:04;
+}
+lease 192.0.2.74 {
+  starts 4 2026/11/26 10:30:00;
+  ends 4 2026/11/26 22:30:00;
+  binding state active;
+  hardware ethernet 02:00:00:ee:ff:05;
+  client-hostname "brace {pc}";
+  on expiry {
+    set ddns-fwd-name = "x";
+  }
+}
+lease 192.0.2.75 {
+  starts 4 2026/11/26 10:40:00;
+  ends 4 2026/11/26 22:40:00;
+  binding state abandoned;
+  hardware ethernet 02:00:00:ee:ff:06;
+}
+server-duid "\000\001\000\001+\021\"3\002\000\000\000\000\001";

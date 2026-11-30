@@ -828,6 +828,21 @@ return [
                 'tID' => 'int(11) NOT NULL',
             ],
         ],
+        'networkLeases' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `networkLeases` ( `nlID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nlServer` varchar(255) NOT NULL, `nlFamily` char(2) NOT NULL, `nlAddress` varchar(45) NOT NULL, `nlMAC` varchar(17) NOT NULL DEFAULT \'\', `nlDUID` varchar(255) NOT NULL DEFAULT \'\', `nlHostname` varchar(255) NOT NULL DEFAULT \'\', `nlExpires` datetime DEFAULT NULL, `nlEngine` varchar(16) NOT NULL, `nlSeen` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`nlID`), KEY `nlMAC` (`nlMAC`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'nlID' => 'int(10) unsigned NOT NULL',
+                'nlServer' => 'varchar(255) NOT NULL',
+                'nlFamily' => 'char(2) NOT NULL',
+                'nlAddress' => 'varchar(45) NOT NULL',
+                'nlMAC' => 'varchar(17) NOT NULL DEFAULT \'\'',
+                'nlDUID' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'nlHostname' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'nlExpires' => 'datetime DEFAULT NULL',
+                'nlEngine' => 'varchar(16) NOT NULL',
+                'nlSeen' => 'datetime NOT NULL DEFAULT current_timestamp()',
+            ],
+        ],
         'nfsFailures' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `nfsFailures` ( `nfID` int(11) NOT NULL AUTO_INCREMENT, `nfNodeID` int(11) NOT NULL, `nfTaskID` int(11) NOT NULL, `nfHostID` int(11) NOT NULL, `nfGroupID` int(11) NOT NULL, `nfDateTime` timestamp NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`nfID`), UNIQUE KEY `nfNodeID` (`nfNodeID`,`nfHostID`,`nfTaskID`), KEY `new_index` (`nfNodeID`), KEY `new_index1` (`nfTaskID`), KEY `new_index2` (`nfHostID`), KEY `new_index3` (`nfGroupID`), KEY `new_index4` (`nfDateTime`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

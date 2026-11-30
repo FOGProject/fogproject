@@ -185,6 +185,9 @@ const TABLE = [
     'Ping' => 'Net',
     'FOGRollingURL' => 'Net',
     'NetworkServices' => 'Net',
+    // Pure text-to-rows parsers for the DHCP lease files, with no parent, so
+    // no RULES ancestry rule can place it. Net, beside NetworkServices.
+    'LeaseParser' => 'Net',
     'BootMenuBase' => 'Boot',
     'IpxeBootMenu' => 'Boot',
     'UbootBootMenu' => 'Boot',
