@@ -10020,7 +10020,8 @@ msgstr "アーカイブにはプラグインディレクトリをちょうど 1 
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
 msgstr ""
 
-msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back."
+#, fuzzy
+msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back. The key display.language takes a language code FOG offers (for example fr or pl) and answers 400 for any other; storing it also switches the calling session to that language, and clearing it switches back to FOG_DEFAULT_LOCALE."
 msgstr "リクエスト本文は {\"value\": \"...\"} 形式です。同名のフォームフィールドも使用できます。値を空にすると、空文字列を保存するのではなく個人設定を削除します。これにより、リセット後に「設定なし」を表す行が残りません。値の上限は 64 KB で、超過した場合は切り詰めずに拒否されます。保存内容が切り詰められると、読み戻した際に破損データとの区別がつかなくなるためです。"
 
 msgid "The boot directory cannot be read."
@@ -10200,6 +10201,9 @@ msgstr "この項目は対象ホストの有効なレコードではありませ
 
 msgid "The key will be assigned to registered hosts when a"
 msgstr "このキーは、次の場合に登録済みホストへ割り当てられます"
+
+msgid "The language FOG is shown to you in, on every sign-in. This changes only what you see."
+msgstr ""
 
 msgid "The leaf followed by the agent CA, PEM."
 msgstr "リーフ証明書と、それに続くエージェント CA 証明書（PEM 形式）。"
@@ -10386,7 +10390,7 @@ msgstr "該当レコードが削除されるため、このトークンが再び
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
 msgstr ""
 
-msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, and a request with no value at all answers 400."
+msgid "The same as POST: the body is {\"value\": \"...\"}, an empty value clears the preference, a request with no value at all answers 400, and display.language takes only a language code FOG offers."
 msgstr ""
 
 msgid "The same rules in prose, for a client reading this at runtime."
@@ -11129,6 +11133,10 @@ msgstr "%s の不明なフィルターフィールド: %s"
 
 msgid "Unknown identity provider"
 msgstr "不明な ID プロバイダー"
+
+#, fuzzy
+msgid "Unknown language"
+msgstr "不明な操作"
 
 msgid "Unknown module state"
 msgstr "不明なモジュール状態"
