@@ -5041,6 +5041,13 @@ loadPackageSets() {
 pkgIsInstalled() {
     [[ -n ${pkgInstalledSet[$1]} ]]
 }
+# Echo the name of the installed package that provides capability $1, and
+# return non-zero when none does. pkgIsInstalled matches a package NAME only.
+# A repo can satisfy a name with a package of another name: Remi's PHP 8.6
+# php-zip "Provides: php-pecl-zip", so `dnf install php-pecl-zip` installs
+# php-zip, and the name check then failed the install (GH-2249). The default
+# knows no provides; lib/redhat/config.sh overrides it with rpm.
+pkgProvider() { return 1; }
 pkgIsAvailable() {
     if [[ $pkgAvailableKnown -eq 1 ]]; then
         [[ -n ${pkgAvailableSet[$1]} ]]
@@ -5468,7 +5475,11 @@ confirmPackageInstallation() {
     loadInstalledSet
     for x in ${FOG_packages}; do
         dots "Checking package: $x"
-        pkgIsInstalled "$x"
+        # dnf can satisfy a name with a package of another name, so accept a
+        # provider too (GH-2249). Only this check accepts it. The install loop
+        # keeps the name, so an installed curl-minimal does not stop FOG
+        # installing curl.
+        pkgIsInstalled "$x" || pkgProvider "$x" >/dev/null
         errorStat $?
     done
 }

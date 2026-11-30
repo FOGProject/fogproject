@@ -17,6 +17,15 @@
 #   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 [[ -z $packageQuery ]] && packageQuery="rpm -q \$x"
+# The installed package that provides capability $1 (see pkgProvider in
+# lib/common/functions.sh). Every arm below uses rpm. When nothing provides
+# $1, rpm prints "no package provides ..." on stdout, so the status decides,
+# not the output.
+pkgProvider() {
+    local name
+    name=$(rpm -q --whatprovides --qf '%{NAME}\n' "$1" 2>/dev/null) || return 1
+    echo "${name%%$'\n'*}"
+}
 case $linuxReleaseName_lower in
     *mageia*)
         WEB_server_engine="apache"
