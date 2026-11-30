@@ -72,14 +72,15 @@ class BootPinManager extends FOGManagerController
      *
      * Plain rows rather than model objects: a read-only list, with the
      * requester's name and the session's name from joins no model carries.
-     * The PIN is not in them, and cannot be: only its hash is stored.
+     * The PIN is not in them: only its hash is stored, and the optional
+     * Reveal PIN copy is read by BootPin::reveal() alone.
      *
      * @param string $now The current storage-zone datetime. Only a test
      *                    passes it.
      *
      * @return array id, scope, targetID, targetName, requestedBy,
      *               createdTime, expires, state ('active', 'expired' or
-     *               'revoked').
+     *               'revoked'), hasSecret (a Reveal PIN copy exists).
      */
     public function listing($now = null)
     {
@@ -90,6 +91,9 @@ class BootPinManager extends FOGManagerController
             ->query(
                 'SELECT `p`.`bpID`,`p`.`bpScope`,`p`.`bpTargetID`,'
                 . '`p`.`bpCreatedTime`,`p`.`bpExpires`,`p`.`bpRevoked`,'
+                // Whether a Reveal PIN copy exists. The ciphertext itself
+                // never leaves BootPin::reveal().
+                . '(`p`.`bpSecret` IS NOT NULL) AS `bpHasSecret`,'
                 . '`u`.`uName`,`m`.`msName`,`i`.`imageName`'
                 . ' FROM `bootPins` `p`'
                 . ' LEFT JOIN `users` `u` ON `u`.`uId` = `p`.`bpCreatedBy`'
@@ -137,7 +141,8 @@ class BootPinManager extends FOGManagerController
                     : _('(deleted user)'),
                 'createdTime' => (string)$row['bpCreatedTime'],
                 'expires' => (string)$row['bpExpires'],
-                'state' => $state
+                'state' => $state,
+                'hasSecret' => (int)($row['bpHasSecret'] ?? 0) > 0
             ];
         }
         return $out;
