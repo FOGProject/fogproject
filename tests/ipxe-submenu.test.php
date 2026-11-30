@@ -244,6 +244,39 @@ $t->check('the default item cannot be moved into a submenu',
 $t->check('the default item cannot be made a submenu',
     $refused(4, ['submenu' => 1]));
 $setRows($tree);
+// Deleting a submenu (#2254): its items would fall to the top menu, where a
+// goto fog.back fails. S1 holds S2 and leaf; S2 holds S3.
+$leftBehind = function (array $ids) {
+    try {
+        PXEMenuOptions::assertNoItemsLeftBehind($ids);
+    } catch (\InvalidArgumentException $e) {
+        return 409 === $e->getCode();
+    }
+    return false;
+};
+$t->check('delete: a submenu that still holds items is refused, 409',
+    $leftBehind([1]));
+$t->check('delete: a submenu deleted with all it holds is allowed',
+    !$leftBehind([1, 2, 3, 5]));
+$t->check('delete: a submenu with nothing in it, or a plain item, is allowed',
+    !$leftBehind([3]) && !$leftBehind([4]));
+$t->check('delete: one item deep in the set still counts (S2 without S3)',
+    $leftBehind([1, 2, 5]));
+$destroyRefused = false;
+try {
+    (new PXEMenuOptions(1))->destroy();
+} catch (\InvalidArgumentException $e) {
+    $destroyRefused = true;
+}
+$t->check('delete: the edit page delete, destroy(), takes the same rule',
+    $destroyRefused);
+$routeSrc = (string)file_get_contents(
+    $root . '/packages/web/src/Router/Route.php'
+);
+$massAt = strpos($routeSrc, 'public static function deletemass(');
+$massBody = false === $massAt ? '' : substr($routeSrc, $massAt, 3000);
+$t->check('delete: the REST and list deletes (deletemass) take it too',
+    false !== strpos($massBody, 'PXEMenuOptions::assertNoItemsLeftBehind('));
 $t->check('a submenu whose only items are submenus still has items (S2)',
     $refused(2, ['submenu' => 0]));
 $t->check('a submenu with no items can stop being one (S3)',
@@ -283,11 +316,11 @@ $setRows($tree);
  *
  * @return string
  */
-$render = function (array $request, array $rows) use ($renderer, $classFile) {
+$render = function (array $request, array $rows, array $more = []) use ($renderer, $classFile) {
     $scenario = [
         'request' => ['arch' => 'x86_64', 'platform' => 'bios'] + $request,
         'menuRows' => $rows,
-    ];
+    ] + $more;
     $cmd = sprintf(
         '%s %s %s %s 2>&1',
         escapeshellarg(PHP_BINARY),
@@ -525,6 +558,48 @@ $spaced = $rows;
 $spaced[] = ['id' => 140, 'name' => 'boot disk', 'params' => 'exit'];
 $t->check('default: a name with a space defaults to its label',
     'boot_disk' === $defaultOf($render([], $asDefault($spaced, 140))));
+// The countdown boots only an item this host is shown on the top menu. iPXE
+// would select the first item for a --default it cannot find, and a submenu
+// there would leave the host waiting with no countdown.
+$hidden = $rows;
+$hidden[] = ['id' => 150, 'name' => 'hidden.default', 'regMenu' => '3',
+    'params' => 'exit'];
+$t->check('default: an item hidden from this host falls back to fog.local',
+    'fog.local' === $defaultOf($render([], $asDefault($hidden, 150))));
+$subFirst = $rows;
+array_unshift($subFirst, ['id' => 160, 'name' => 'aaa.sub', 'submenu' => 1,
+    'params' => '']);
+$noLocal = $render([], $asDefault($subFirst, 101), [
+    'dropItems' => ['fog.local'],
+    'menuOrder' => ['aaa.sub' => 0],
+]);
+$pick = $defaultOf($noLocal);
+$topItems = $itemsOf($noLocal);
+$t->check('default: with fog.local gone, the first plain item, never a submenu',
+    'aaa.sub' === ($topItems[0] ?? '')
+    && in_array($pick, $topItems, true)
+    && !in_array($pick, ['aaa.sub', 'sub.a', 'sub.hidden', 'fog.local'], true));
+
+// A hidden submenu hides its items from the handlers too (#2254): qihost runs
+// fog.deployimage by name, so it must refuse an unregistered host when the
+// item sits in a submenu that host is not shown (sub.hidden, regMenu 3).
+$qihost = function ($parentID) use ($render, $rows) {
+    $withDeploy = $rows;
+    $withDeploy[] = ['id' => 170, 'name' => 'fog.deployimage', 'regMenu' => '2',
+        'parent' => $parentID, 'params' => 'echo DEPLOY'];
+    return $render(
+        ['qihost' => '1', 'imageID' => '1', 'username' => 'menuuser',
+            'password' => 'x'],
+        $withDeploy,
+        ['dropItems' => ['fog.deployimage'], 'login' => true,
+            'requestMacs' => ['aa:bb:cc:dd:ee:ff']]
+    );
+};
+$must = 'This host must be registered before it can be imaged.';
+$t->check('qihost: an item in a hidden submenu is refused',
+    false !== strpos($qihost(110), $must));
+$t->check('qihost: an item in a shown submenu is not refused',
+    false === strpos($qihost(100), $must));
 
 // The harness stub of PXEMenuOptions copies MAX_DEPTH, so the render tests
 // above check menuItem() against the model's real cap only while the two

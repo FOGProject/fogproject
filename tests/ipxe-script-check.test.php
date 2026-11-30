@@ -260,4 +260,38 @@ $r = IpxeScriptCheck::check(":MENU\necho x", $builder);
 $t->check('a label the boot menu writes, defined again, warns',
     $lines($r['warnings']) === [1]);
 
+// changeWarnings() (#2254): the menu as it will be after a save. The changed
+// item gets all its warnings; any other item gets only the new ones.
+$menu = [
+    ['id' => 1, 'name' => 'tools', 'parent' => null, 'submenu' => 1,
+        'params' => ':neveremitted'],
+    ['id' => 2, 'name' => 'memtest', 'parent' => null, 'params' => 'echo m'],
+    ['id' => 3, 'name' => 'chooser', 'parent' => null,
+        'params' => "goto memtest\ngoto oldbroken"],
+];
+$moved = $menu;
+$moved[1]['parent'] = 1;
+$w = IpxeScriptCheck::changeWarnings($menu, $moved, 2);
+$t->check('a move that breaks another item\'s goto warns, named by that item',
+    1 === count($w) && 0 === strpos($w[0], 'Item chooser: ')
+    && false !== strpos($w[0], 'goto memtest'));
+$t->check('a warning the other item already had is not repeated',
+    false === strpos(implode(' ', $w), 'oldbroken'));
+$renamed = $menu;
+$renamed[1]['name'] = 'memtest86';
+$w = IpxeScriptCheck::changeWarnings($menu, $renamed, 2);
+$t->check('a rename that breaks another item\'s goto warns',
+    1 === count($w) && false !== strpos($w[0], 'goto memtest '));
+$own = $menu;
+$own[] = ['id' => 0, 'name' => 'new', 'parent' => null,
+    'params' => 'goto nowhere'];
+$w = IpxeScriptCheck::changeWarnings($menu, $own, 0);
+$t->check('a new item gets its own warnings, not named',
+    1 === count($w) && 0 === strpos($w[0], 'Line 1: goto nowhere'));
+$t->check('a submenu\'s params are never emitted, so define no label',
+    !in_array('neveremitted', IpxeScriptCheck::labelsOnScreen($menu, 0), true));
+$t->check('a built-in item\'s inner label is reserved, not known',
+    in_array('fog.memtest.efi', IpxeScriptCheck::reservedLabels(), true)
+    && !in_array('fog.memtest.efi', IpxeScriptCheck::labelsOnScreen([], 1), true));
+
 $t->finish();

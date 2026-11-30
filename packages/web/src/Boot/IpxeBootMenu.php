@@ -3459,8 +3459,16 @@ class IpxeBootMenu extends BootMenuBase
             return false;
         }
         $visible = self::_visibleRegMenus();
+        // A row inside a submenu counts only when every submenu above it is
+        // shown too: a hidden submenu hides its items (#2254).
+        $byID = [];
+        foreach ($this->_visibleMenus() as $Menu) {
+            $byID[(int)$Menu->id] = $Menu;
+        }
         foreach (Route::getList('pxemenuoptions', ['name' => $itemName]) as $row) {
-            if (in_array((int)$row->regMenu, $visible, true)) {
+            if (in_array((int)$row->regMenu, $visible, true)
+                && self::_parentsVisible($row, $byID)
+            ) {
                 return false;
             }
         }
@@ -3469,6 +3477,36 @@ class IpxeBootMenu extends BootMenuBase
             ['echo This host must be registered before it can be imaged.']
         );
         return true;
+    }
+    /**
+     * Whether every submenu above an item is one this host is shown.
+     *
+     * A hidden submenu hides what is in it. The walk follows each parent up;
+     * a parent that is not in the visible list is a no. The depth cap and
+     * the seen list end a loop in corrupt data, also a no. menuItem() and
+     * _refuseUnregistered() both ask this (#2254).
+     *
+     * @param object $Item the menu row
+     * @param array  $byID the visible rows, by id
+     *
+     * @return bool
+     */
+    private static function _parentsVisible($Item, array $byID)
+    {
+        $seen = [];
+        $parent = $Item;
+        for ($depth = 0; $depth < PXEMenuOptions::MAX_DEPTH; $depth++) {
+            $parentID = self::_menuParent($parent);
+            if ($parentID < 1) {
+                return true;
+            }
+            if (isset($seen[$parentID]) || !isset($byID[$parentID])) {
+                return false;
+            }
+            $seen[$parentID] = true;
+            $parent = $byID[$parentID];
+        }
+        return false;
     }
     /**
      * Print the default information for all hosts
@@ -3538,24 +3576,7 @@ class IpxeBootMenu extends BootMenuBase
             $this->_menuRefused();
             return;
         }
-        // The item, then each parent above it. A row that is not in the
-        // visible list ends the walk in a refusal. The depth cap and the
-        // seen list end a loop in corrupt data.
-        $seen = [];
-        $parent = $Item;
-        for ($depth = 0; $depth < PXEMenuOptions::MAX_DEPTH; $depth++) {
-            $parentID = self::_menuParent($parent);
-            if ($parentID < 1) {
-                break;
-            }
-            if (isset($seen[$parentID]) || !isset($byID[$parentID])) {
-                $this->_menuRefused();
-                return;
-            }
-            $seen[$parentID] = true;
-            $parent = $byID[$parentID];
-        }
-        if ($depth >= PXEMenuOptions::MAX_DEPTH) {
+        if (!self::_parentsVisible($Item, $byID)) {
             $this->_menuRefused();
             return;
         }
@@ -3748,6 +3769,50 @@ class IpxeBootMenu extends BootMenuBase
         return $Send;
     }
     /**
+     * The top menu's choose line, with a default the countdown can boot.
+     *
+     * iPXE selects the first item when --default names no item on the
+     * screen, and the countdown then boots it. If that first item is a
+     * submenu, the host opens a menu with no countdown and waits there for
+     * good. So the default must be a plain item this host is shown: the
+     * configured one, else fog.local, else the first plain item (#2254).
+     * The configured item can be off this screen when it is hidden from this
+     * host, or when fog.local was moved into a submenu.
+     *
+     * @param array $Menus the rows the top menu lists for this host
+     *
+     * @return string
+     */
+    private function _countdownChoice(array $Menus)
+    {
+        $choice = (string)$this->_defaultChoice;
+        // The choose line comes from _getDefaultMenu(), and a hook may edit
+        // it; only the --default word is checked. Plain string work: a
+        // label never holds ${, so no regex reads iPXE syntax.
+        $at = strpos($choice, '--default ');
+        if (false === $at) {
+            return $choice;
+        }
+        $start = $at + strlen('--default ');
+        $end = strpos($choice, ' ', $start);
+        $named = false === $end
+            ? substr($choice, $start)
+            : substr($choice, $start, $end - $start);
+        $plain = [];
+        foreach ($Menus as $Menu) {
+            if (!(int)($Menu->submenu ?? 0)) {
+                $plain[] = IpxeScriptCheck::menuLabel(trim($Menu->name));
+            }
+        }
+        if (!$plain || in_array($named, $plain, true)) {
+            return $choice;
+        }
+        $pick = in_array('fog.local', $plain, true) ? 'fog.local' : $plain[0];
+        return substr($choice, 0, $start)
+            . $pick
+            . (false === $end ? '' : substr($choice, $end));
+    }
+    /**
      * Adds the item lines, the choose line and the item scripts of a menu.
      *
      * The top menu and a submenu both end here, so an item is emitted the
@@ -3786,7 +3851,7 @@ class IpxeBootMenu extends BootMenuBase
         // No timeout in a submenu: nobody is waiting for it to boot.
         $Send['default'] = [
             null === $backTo
-            ? $this->_defaultChoice
+            ? $this->_countdownChoice($Menus)
             : 'choose target && goto ${target}'
         ];
         array_map(

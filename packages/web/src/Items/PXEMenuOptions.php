@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Boot\IpxeScriptCheck;
 use FOG\Util\PxeMenuOrder;
 
@@ -273,6 +274,56 @@ class PXEMenuOptions extends FOGController
         return (int)$this->get('parent') < 1 && !(int)$this->get('submenu');
     }
     /**
+     * Deletes the item, unless it is a submenu that still holds items.
+     *
+     * @param string $key the field to delete by
+     *
+     * @throws \InvalidArgumentException when items sit in this submenu
+     *
+     * @return bool
+     */
+    public function destroy($key = 'id')
+    {
+        if (empty($key) || 'id' === $key) {
+            self::assertNoItemsLeftBehind([(int)$this->get('id')]);
+        }
+        return parent::destroy($key);
+    }
+    /**
+     * Refuses a delete that would leave a submenu's items behind.
+     *
+     * The foreign key moves them to the top menu, where a goto fog.back or a
+     * goto to a sibling that was on the submenu fails at boot (#2254). The
+     * items must be moved, or deleted in the same request. Route::deletemass()
+     * and destroy() both call this, so the REST, list and edit page deletes
+     * hold the same rule.
+     *
+     * @param int[] $ids the items being deleted
+     *
+     * @throws \InvalidArgumentException 409 when one still holds an item
+     *                                   that is not being deleted too
+     *
+     * @return void
+     */
+    public static function assertNoItemsLeftBehind(array $ids)
+    {
+        $ids = array_map('intval', $ids);
+        foreach ($ids as $id) {
+            if ($id < 1) {
+                continue;
+            }
+            if (array_diff(self::_childIDs($id), $ids)) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('%s still has items in it. Move them or delete them first.'),
+                        (string)(new PXEMenuOptions($id))->get('name')
+                    ),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+        }
+    }
+    /**
      * Refuses to clear the submenu flag while items sit in this submenu.
      *
      * @throws \InvalidArgumentException
@@ -285,7 +336,7 @@ class PXEMenuOptions extends FOGController
         if ($ownID < 1) {
             return;
         }
-        if (count($this->_childIDs($ownID)) > 0) {
+        if (count(self::_childIDs($ownID)) > 0) {
             throw new \InvalidArgumentException(
                 _('This menu still has items in it. Move them first.')
             );
@@ -298,7 +349,7 @@ class PXEMenuOptions extends FOGController
      *
      * @return int[]
      */
-    private function _childIDs($id)
+    private static function _childIDs($id)
     {
         $rows = self::$DB->query(
             'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID`=:id',
@@ -332,7 +383,7 @@ class PXEMenuOptions extends FOGController
         while (count($current) > 0 && $levels < self::MAX_DEPTH) {
             $next = [];
             foreach ($current as $parentID) {
-                foreach ($this->_childIDs($parentID) as $childID) {
+                foreach (self::_childIDs($parentID) as $childID) {
                     if (!isset($seen[$childID])) {
                         $seen[$childID] = true;
                         $next[] = $childID;

@@ -332,6 +332,10 @@ msgid "%s signs in through %s, so a password stored here would never be accepted
 msgstr "%s se connecte via %s, donc un mot de passe stocké ici ne sera jamais accepté. Effacez d'abord la source d'authentification."
 
 #, php-format
+msgid "%s still has items in it. Move them or delete them first."
+msgstr ""
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr "La valeur %s « %s » ne correspond à aucun %s par identifiant ou nom ; non définie."
 
@@ -5373,6 +5377,10 @@ msgstr "Il indique au client de télécharger les snapins depuis"
 
 msgid "It will operate based on the fields the area typcially requires."
 msgstr "Il fonctionnera en fonction des champs dont la zone a généralement besoin."
+
+#, php-format
+msgid "Item %s: %s"
+msgstr ""
 
 msgid "Join"
 msgstr "Rejoindre"

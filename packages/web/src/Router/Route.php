@@ -34,6 +34,7 @@ use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
 use FOG\Items\NodeAddress;
+use FOG\Items\PXEMenuOptions;
 use FOG\Items\Plugin;
 use FOG\Items\Schema;
 use FOG\Items\Snapin;
@@ -10543,6 +10544,10 @@ class Route extends FOGBase
                     $itemIDs
                 );
                 self::_assertNoDirectoryReview($classname, (array)$itemIDs);
+                if ('pxemenuoptions' === $classname) {
+                    // A submenu's items would fall to the top menu (#2254).
+                    PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs);
+                }
             }
             self::$_deleteDepth++;
 
