@@ -1183,8 +1183,9 @@ class ImageManagement extends FOGPage
     public static function pinResultNote($canReveal)
     {
         return $canReveal
-            ? _('An administrator with the Reveal PIN permission can show '
-                . 'it again from FOG Configuration, Boot PINs.')
+            ? _('A user with the Reveal PIN permission can show it again '
+                . 'from FOG Configuration, Boot PINs, while it is still '
+                . 'active.')
             : _('This is the only time it is shown.');
     }
     /**

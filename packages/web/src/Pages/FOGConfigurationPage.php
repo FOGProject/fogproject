@@ -4316,13 +4316,14 @@ class FOGConfigurationPage extends FOGPage
         );
     }
     /**
-     * The Boot PINs list: every PIN requested for a multicast session.
+     * The Boot PINs list: every PIN requested for a multicast session or an
+     * image.
      *
      * Same shape as apitokens(), for the same reasons: a registerTable() grid
      * fed by ajax, client-side paging, and a confirm modal of its own for the
-     * revoke. It lists and revokes. It cannot show a PIN: only the hash is
-     * stored, and the PIN is shown once, when it is requested from Task
-     * Management.
+     * revoke. It lists and revokes. A session PIN is stored only as a hash and
+     * cannot be shown again. An active image PIN with an encrypted copy can be
+     * shown again, to a holder of bootpin.reveal (bootpinrevealPost()).
      *
      * @return void
      */
