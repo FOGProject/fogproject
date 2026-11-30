@@ -73,7 +73,7 @@ class PinWorld
      *
      * @return void
      */
-    public function set($name, $value)
+    public function setField($name, $value)
     {
         $this->$name = $value;
     }
@@ -379,7 +379,7 @@ $t->check('issue() refuses a user of 0', false === BootPin::issue('session', 7, 
 // ---------------------------------------------------------------------------
 // 2. Housekeeping: rows expired more than a day ago are swept on issue.
 // ---------------------------------------------------------------------------
-$world->set('deletes', []);
+$world->setField('deletes', []);
 pinSettings(6, 60);
 BootPin::issue('session', 7, 3, at(0));
 $pinDelete = array_values(array_filter($world->deletes, function ($d) {
@@ -393,9 +393,9 @@ $t->check(
 // ---------------------------------------------------------------------------
 // 3. Resolve: ok, expired, revoked, scope, malformed.
 // ---------------------------------------------------------------------------
-$world->set('pins', []);
-$world->set('fails', []);
-$world->set('audit', []);
+$world->setField('pins', []);
+$world->setField('fails', []);
+$world->setField('audit', []);
 pinSettings(6, 60);
 $p = BootPin::issue('session', 12, 5, at(0));
 $ok = BootPin::resolve($p['pin'], 'session', '10.0.0.1', 'aa:bb:cc:dd:ee:01', at(60));
@@ -433,7 +433,7 @@ foreach (['', '12345', '1234567', '12 456', 'abcdef', '123456789'] as $i => $bad
 // ---------------------------------------------------------------------------
 // 4. Revoke.
 // ---------------------------------------------------------------------------
-$world->set('audit', []);
+$world->setField('audit', []);
 $t->check('revoke() finds the PIN', true === BootPin::revoke($p['id']));
 $t->check(
     'a revoked PIN no longer resolves',
@@ -472,9 +472,9 @@ function wrongs($n, $ip, $mac, $at)
     return $r;
 }
 $fresh = function () use ($world) {
-    $world->set('pins', []);
-    $world->set('fails', []);
-    $world->set('audit', []);
+    $world->setField('pins', []);
+    $world->setField('fails', []);
+    $world->setField('audit', []);
 };
 
 $fresh();
@@ -553,30 +553,30 @@ $t->check('and it resumes 300 seconds later', 'ok' === $r['result']);
 // 6. Uniqueness among active PINs: a clash draws again.
 // ---------------------------------------------------------------------------
 $fresh();
-$world->set('inserts', 0);
-$world->set('clashReads', 0);
-$world->set('clashes', 3);
+$world->setField('inserts', 0);
+$world->setField('clashReads', 0);
+$world->setField('clashes', 3);
 $r = BootPin::issue('session', 12, 5, at(0));
 $t->check('a PIN is drawn again after a clash and then issued', is_array($r));
 $t->check('it took 4 draws', 4 === $world->clashReads);
 $t->check('and stored one row', 1 === $world->inserts);
 
 $fresh();
-$world->set('inserts', 0);
-$world->set('clashReads', 0);
-$world->set('clashes', 1000);
+$world->setField('inserts', 0);
+$world->setField('clashReads', 0);
+$world->setField('clashes', 1000);
 $r = BootPin::issue('session', 12, 5, at(0));
 $t->check('issue() gives up when every draw clashes', false === $r);
 $t->check('it drew BootPin::MAX_DRAWS times', BootPin::MAX_DRAWS === $world->clashReads);
 $t->check('and stored nothing', 0 === $world->inserts);
-$world->set('clashes', 0);
+$world->setField('clashes', 0);
 
 // ---------------------------------------------------------------------------
 // Counting a wrong PIN is ONE statement, so two cannot interleave.
 // ---------------------------------------------------------------------------
 $fresh();
-$world->set('failSql', []);
-$world->set('allSql', []);
+$world->setField('failSql', []);
+$world->setField('allSql', []);
 BootPin::resolve('000000', 'session', '10.5.0.1', 'ee:ee:ee:ee:ee:01', at(900));
 $failWrites = array_filter($world->allSql, function ($s) {
     return false !== strpos($s, '`bootPinFailures`')
@@ -631,8 +631,8 @@ for ($i = 1; $i <= 600; $i++) {
         'bpRevoked' => 0
     ];
 }
-$world->set('pins', $rows);
-$world->set('allSql', []);
+$world->setField('pins', $rows);
+$world->setField('allSql', []);
 // The constructor reads the table's columns off the database; revokeMany()
 // needs none of that.
 $mgr = (new \ReflectionClass(PinWorldManager::class))
@@ -659,7 +659,7 @@ $t->check(
 $t->check(
     'a mixed list revokes only what is visible, and each id once',
     1 === (function () use ($mgr, $world) {
-        $world->set('pins', array_map(function ($r) {
+        $world->setField('pins', array_map(function ($r) {
             $r['bpRevoked'] = 0;
             return $r;
         }, $world->pins));

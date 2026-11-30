@@ -174,7 +174,7 @@ class MenuPinWorld
      *
      * @return void
      */
-    public function set($name, $value)
+    public function setField($name, $value)
     {
         $this->$name = $value;
     }
@@ -367,7 +367,7 @@ $t->check(
 // A right PIN, from another client: confirm, then join.
 // ---------------------------------------------------------------------------
 $postMac = 'AA:BB:CC:DD:EE:02';
-$world->set('audit', []);
+$world->setField('audit', []);
 $menu = newMenu();
 $out = postPin(['bootpin' => '424242', 'sessionPinJoin' => 1], $menu, '10.0.0.7');
 $t->check('a right PIN gets the confirm menu', false !== strpos($out, 'menu Join this multicast session?'));
@@ -447,7 +447,7 @@ $t->check(
 );
 
 // Confirm: joins as the requester.
-$world->set('audit', []);
+$world->setField('audit', []);
 $menu = newMenu();
 $out = postPin(['bootpin' => '424242', 'sessionPinConfirm' => 1], $menu, '10.0.0.7');
 $t->check('the confirm post joins once', 1 === count($menu->joins));
@@ -467,7 +467,7 @@ $t->check(
 // Use-time refusals after the hash matched: plain, and not counted.
 // ---------------------------------------------------------------------------
 $before = $world->fails['ip:10.0.0.7']['count'] ?? 0;
-$world->set('audit', []);
+$world->setField('audit', []);
 // The real Authorization::can(), over a permission cache the test fills.
 setPerms(['tasktype.8']);
 $menu = newMenu();
