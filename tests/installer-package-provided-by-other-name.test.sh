@@ -13,11 +13,11 @@
 #
 #   Checking package: php-pecl-zip ................. Failed!
 #
-# This test lifts pkgProvider() from lib/redhat/config.sh and
-# confirmPackageInstallation() from lib/common/functions.sh, and EXECUTES them
-# against a stand-in rpm(8). The stand-in answers the way that box did. Take
-# the pkgProvider fallback out of confirmPackageInstallation and the first
-# assertion goes red.
+# This test lifts pkgProvider() from lib/redhat/config.sh, and pkgIsInstalled()
+# and confirmPackageInstallation() from lib/common/functions.sh. It EXECUTES
+# them against a stand-in rpm(8). The stand-in answers the way that box did.
+# Take the pkgProvider fallback out of confirmPackageInstallation and the
+# "a name provided by another package passes" assertion goes red.
 #
 # No root, no network, no rpm, no FOG install.
 #
