@@ -271,6 +271,7 @@ class SoftwareSet extends FOGBase
                 $entry['backend'],
                 $Software->get('cache'),
                 $entry['id'],
+                $entry['package'],
                 $entry['version']
             );
             if (null !== $cache) {

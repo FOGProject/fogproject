@@ -384,20 +384,25 @@ class SoftwareCache extends FOGBase
     /**
      * Does the cache row let a host have the manifest of this entry?
      *
-     * The row must hold a cached version (scCachedAt set), and that version
-     * must satisfy the entry: the entry's version is '' or 'latest', or it
-     * is that exact version. A 'failed' row that still holds one stays
-     * ready: one failed pass (the index unreachable, say) keeps the last
-     * good manifest and its files, so hosts keep installing from the cache
-     * while the edit page shows the failure. Anything else is "pending",
-     * with the message the host's admin reads.
+     * The row must hold a cached version (scCachedAt set) of the entry's
+     * own package, and that version must satisfy the entry: the entry's
+     * version is '' or 'latest', or it is that exact version. A 'failed'
+     * row that still holds one stays ready, WITH a warning: one failed pass
+     * (the index unreachable, say) keeps the last good manifest and its
+     * files, so hosts keep installing from the cache, and the warning tells
+     * each host its copy may be out of date rather than letting it sit on
+     * an old version silently. A failed pass never rewrites scPackage, so
+     * after the admin changes the package the held manifest no longer
+     * matches and is not served. Anything else is "pending", with the
+     * message the admin reads.
      *
+     * @param string     $entryPackage the entry's package id
      * @param string     $entryVersion the entry's version
      * @param array|null $row          statusFor() of the entry
      *
      * @return array ['ready' => bool, 'message' => string]
      */
-    public static function cacheDecision($entryVersion, $row)
+    public static function cacheDecision($entryPackage, $entryVersion, $row)
     {
         $pending = _('Waiting for the FOG server to cache this package');
         if (!is_array($row)) {
@@ -406,14 +411,20 @@ class SoftwareCache extends FOGBase
         $want = trim((string)$entryVersion);
         $any = '' === $want || 'latest' === strtolower($want);
         $held = '' !== (string)($row['scVersion'] ?? '')
-            && null !== ($row['scCachedAt'] ?? null);
-        if ($held && ($any || $want === (string)$row['scVersion'])
-        ) {
-            return ['ready' => true, 'message' => ''];
-        }
+            && null !== ($row['scCachedAt'] ?? null)
+            && trim((string)$entryPackage) === (string)($row['scPackage'] ?? '');
         $message = 'failed' === ($row['scState'] ?? '')
             ? trim((string)($row['scMessage'] ?? ''))
             : '';
+        if ($held && ($any || $want === (string)$row['scVersion'])) {
+            return [
+                'ready' => true,
+                'message' => '' === $message ? '' : sprintf(
+                    _('The FOG server could not check for a newer version, so this is the last version it cached: %s'),
+                    $message
+                )
+            ];
+        }
         return ['ready' => false, 'message' => '' === $message ? $pending : $message];
     }
 
@@ -424,37 +435,48 @@ class SoftwareCache extends FOGBase
      * @param string     $backend      the entry's backend
      * @param mixed      $cacheOn      the entry's cache flag
      * @param int|string $softwareID   the entry
+     * @param string     $entryPackage the entry's package id
      * @param string     $entryVersion the entry's version
      *
      * @return array|null payloadFor(), or null
      */
-    public static function entryCache($backend, $cacheOn, $softwareID, $entryVersion)
+    public static function entryCache($backend, $cacheOn, $softwareID, $entryPackage, $entryVersion)
     {
         if ('winget' !== $backend || !$cacheOn) {
             return null;
         }
-        return self::payloadFor($softwareID, $entryVersion);
+        return self::payloadFor($softwareID, $entryPackage, $entryVersion);
     }
 
     /**
      * The 'cache' payload of one software entry for the agent.
      *
      * @param int|string $softwareID   the entry
+     * @param string     $entryPackage the entry's package id
      * @param string     $entryVersion the entry's version
      *
-     * @return array ['manifest' => text] or ['manifest' => '', 'message' => text]
+     * @return array ['manifest' => text], ['manifest' => text, 'message' =>
+     *               the stale-cache warning], or ['manifest' => '', 'message' => why]
      */
-    public static function payloadFor($softwareID, $entryVersion)
+    public static function payloadFor($softwareID, $entryPackage, $entryVersion)
     {
-        $decision = self::cacheDecision($entryVersion, self::statusFor($softwareID));
+        $decision = self::cacheDecision(
+            $entryPackage,
+            $entryVersion,
+            self::statusFor($softwareID)
+        );
         if ($decision['ready']) {
             $text = @file_get_contents(self::manifestFile((int)$softwareID));
             if (is_string($text) && '' !== $text) {
                 list($host, $root) = self::getSetting(['FOG_WEB_HOST', 'FOG_WEB_ROOT']);
                 try {
-                    return [
+                    $out = [
                         'manifest' => self::rewriteManifest($text, self::baseUrl($host, $root))
                     ];
+                    if ('' !== $decision['message']) {
+                        $out['message'] = $decision['message'];
+                    }
+                    return $out;
                 } catch (\RuntimeException $e) {
                     return ['manifest' => '', 'message' => $e->getMessage()];
                 }
@@ -726,10 +748,13 @@ class SoftwareCache extends FOGBase
                 . '`scCheckedAt`=VALUES(`scCheckedAt`),'
                 . '`scCachedAt`=VALUES(`scCachedAt`)';
         } else {
+            // A failed pass keeps scPackage, with scVersion and scCachedAt:
+            // together they name the manifest still held, which
+            // cacheDecision() serves only while the entry still names it.
             $sql = 'INSERT INTO `softwareCache` (`scSoftwareID`,`scPackage`,'
                 . '`scState`,`scMessage`,`scCheckedAt`) VALUES (:id,:pkg,:state,'
                 . ':msg,:now) ON DUPLICATE KEY UPDATE '
-                . '`scPackage`=VALUES(`scPackage`),`scState`=VALUES(`scState`),'
+                . '`scState`=VALUES(`scState`),'
                 . '`scMessage`=VALUES(`scMessage`),'
                 . '`scCheckedAt`=VALUES(`scCheckedAt`)';
         }
@@ -1019,7 +1044,7 @@ class SoftwareCache extends FOGBase
     public static function statusFor($softwareID)
     {
         $rows = self::$DB->query(
-            'SELECT `scState`, `scVersion`, `scMessage`, `scCheckedAt`, `scCachedAt` '
+            'SELECT `scPackage`, `scState`, `scVersion`, `scMessage`, `scCheckedAt`, `scCachedAt` '
             . 'FROM `softwareCache` WHERE `scSoftwareID`=:id',
             [],
             [':id' => (int)$softwareID]

@@ -573,7 +573,12 @@ $eq(
 );
 
 // payloadFor(): the manifest with its URLs rewritten, or the reason it is not ready.
-$db->responder = function ($sql, $params) {
+// The row the stub DB hands statusFor(); each case below sets it.
+$row = [
+    'scPackage' => '7zip.7zip', 'scState' => 'cached', 'scVersion' => '26.05', 'scMessage' => '',
+    'scCheckedAt' => '2026-11-30 07:00:00', 'scCachedAt' => '2026-11-30 07:00:00'
+];
+$db->responder = function ($sql, $params) use (&$row) {
     if (false !== strpos($sql, 'globalSettings')) {
         return [
             ['settingKey' => 'FOG_WEB_HOST', 'settingValue' => 'fog.example'],
@@ -581,29 +586,62 @@ $db->responder = function ($sql, $params) {
         ];
     }
     if (false !== strpos($sql, 'FROM `softwareCache` WHERE')) {
-        return [[
-            'scState' => 'cached', 'scVersion' => '26.05', 'scMessage' => '',
-            'scCheckedAt' => '2026-11-30 07:00:00', 'scCachedAt' => '2026-11-30 07:00:00'
-        ]];
+        return [$row];
     }
     return null;
 };
+$rewritten = SoftwareCache::rewriteManifest($manifest, 'http://fog.example/fog/softwarecache/');
 file_put_contents(SoftwareCache::manifestFile(7), $manifest);
-$payload = SoftwareCache::payloadFor(7, '');
+$payload = SoftwareCache::payloadFor(7, '7zip.7zip', '');
 $eq(
     'payloadFor of a cached entry carries the manifest, rewritten to this server',
-    SoftwareCache::rewriteManifest($manifest, 'http://fog.example/fog/softwarecache/'),
+    $rewritten,
     $payload['manifest'] ?? null
 );
 $eq('and has no message key', ['manifest'], array_keys($payload));
+
+$row['scState'] = 'failed';
+$row['scMessage'] = 'index unreachable';
+$payload = SoftwareCache::payloadFor(7, '7zip.7zip', '');
+$eq('after a failed pass the host still gets the last good manifest', $rewritten, $payload['manifest'] ?? null);
+$eq(
+    'and a warning that it may be out of date, so it never sits on an old version silently',
+    'The FOG server could not check for a newer version, so this is the last version it cached: index unreachable',
+    $payload['message'] ?? null
+);
+$payload = SoftwareCache::payloadFor(7, 'Other.Package', '');
+$eq(
+    'after the admin changes the package, a failed pass never serves the old package\'s manifest',
+    ['manifest' => '', 'message' => 'index unreachable'],
+    $payload
+);
+$row['scState'] = 'cached';
+$row['scMessage'] = '';
+
+// The failed upsert must not overwrite scPackage, or the check above has
+// nothing to compare against.
+$db->log = [];
+FogTestHarness::callStatic(
+    'FOG\Agent\SoftwareCache',
+    '_record',
+    [['id' => 7, 'package' => 'Other.Package', 'version' => ''], 'failed', 'x', [], '2026-11-30 08:00:00']
+);
+$upsert = (string)end($db->log);
+$eq('a failed upsert writes a row', 0, strpos($upsert, 'INSERT INTO `softwareCache`'));
+$eq(
+    'a failed upsert never rewrites scPackage of an existing row',
+    false,
+    strpos(substr($upsert, (int)strpos($upsert, 'ON DUPLICATE KEY UPDATE')), 'scPackage')
+);
+
 @unlink(SoftwareCache::manifestFile(7));
-$payload = SoftwareCache::payloadFor(7, '');
+$payload = SoftwareCache::payloadFor(7, '7zip.7zip', '');
 $eq(
     'payloadFor of a cached entry whose manifest file is gone is not ready, with a message',
     ['manifest' => '', 'message' => 'The cached manifest is missing on the FOG server'],
     $payload
 );
-$payload = SoftwareCache::payloadFor(7, '26.04');
+$payload = SoftwareCache::payloadFor(7, '7zip.7zip', '26.04');
 $eq(
     'payloadFor of a pinned version the cache does not hold is pending',
     ['manifest' => '', 'message' => 'Waiting for the FOG server to cache this package'],
@@ -624,48 +662,68 @@ $eq(
 );
 
 $pendingText = 'Waiting for the FOG server to cache this package';
-$cached = ['scState' => 'cached', 'scVersion' => '26.05', 'scMessage' => '', 'scCachedAt' => '2026-11-30 07:00:00'];
+$pkg = '7zip.7zip';
+$cached = [
+    'scPackage' => $pkg, 'scState' => 'cached', 'scVersion' => '26.05', 'scMessage' => '',
+    'scCachedAt' => '2026-11-30 07:00:00'
+];
+$failedHeld = ['scState' => 'failed', 'scMessage' => 'index unreachable'] + $cached;
 $ok = ['ready' => true, 'message' => ''];
 $wait = ['ready' => false, 'message' => $pendingText];
-$eq('no row yet is pending', $wait, SoftwareCache::cacheDecision('', null));
-$eq('a cached row satisfies an empty version', $ok, SoftwareCache::cacheDecision('', $cached));
-$eq('a cached row satisfies latest', $ok, SoftwareCache::cacheDecision('Latest', $cached));
-$eq('a cached row satisfies its exact version', $ok, SoftwareCache::cacheDecision('26.05', $cached));
+$eq('no row yet is pending', $wait, SoftwareCache::cacheDecision($pkg, '', null));
+$eq('a cached row satisfies an empty version', $ok, SoftwareCache::cacheDecision($pkg, '', $cached));
+$eq('a cached row satisfies latest', $ok, SoftwareCache::cacheDecision($pkg, 'Latest', $cached));
+$eq('a cached row satisfies its exact version', $ok, SoftwareCache::cacheDecision($pkg, '26.05', $cached));
 $eq(
     'a cached row of another version does NOT satisfy a pinned version',
     $wait,
-    SoftwareCache::cacheDecision('26.04', $cached)
+    SoftwareCache::cacheDecision($pkg, '26.04', $cached)
 );
 $eq(
-    'a failed pass keeps hosts on the last good version (row still holds one)',
-    $ok,
-    SoftwareCache::cacheDecision(
-        '',
-        ['scState' => 'failed', 'scVersion' => '26.05', 'scMessage' => 'index unreachable', 'scCachedAt' => '2026-11-30 07:00:00']
-    )
+    'a cached row of another package is never ready',
+    $wait,
+    SoftwareCache::cacheDecision('Other.Package', '', $cached)
+);
+$eq(
+    'a failed pass keeps hosts on the last good version, with the warning',
+    [
+        'ready' => true,
+        'message' => 'The FOG server could not check for a newer version, so this is the last version it cached: index unreachable'
+    ],
+    SoftwareCache::cacheDecision($pkg, '', $failedHeld)
+);
+$eq(
+    'a failed row held for another package is not ready, and says why',
+    ['ready' => false, 'message' => 'index unreachable'],
+    SoftwareCache::cacheDecision('Other.Package', '', $failedHeld)
 );
 $eq(
     'a failed row that never cached anything carries its message to the agent',
     ['ready' => false, 'message' => 'not in the winget source'],
     SoftwareCache::cacheDecision(
+        $pkg,
         '',
-        ['scState' => 'failed', 'scVersion' => '', 'scMessage' => 'not in the winget source', 'scCachedAt' => null]
+        ['scPackage' => $pkg, 'scState' => 'failed', 'scVersion' => '', 'scMessage' => 'not in the winget source', 'scCachedAt' => null]
     )
 );
 $eq(
     'a failed row with no message and nothing cached is pending, never ready',
     $wait,
-    SoftwareCache::cacheDecision('', ['scState' => 'failed', 'scVersion' => '', 'scMessage' => '', 'scCachedAt' => null])
+    SoftwareCache::cacheDecision(
+        $pkg,
+        '',
+        ['scPackage' => $pkg, 'scState' => 'failed', 'scVersion' => '', 'scMessage' => '', 'scCachedAt' => null]
+    )
 );
 
 // The gate SoftwareSet::desired() asks: only a WinGet entry with its cache
 // on carries the 'cache' key. Choco/flatpak/snap never do, cache flag or not.
-$eq('a choco entry with cache on gets no cache key', null, SoftwareCache::entryCache('choco', 1, 7, ''));
-$eq('a winget entry with cache off gets no cache key', null, SoftwareCache::entryCache('winget', 0, 7, ''));
+$eq('a choco entry with cache on gets no cache key', null, SoftwareCache::entryCache('choco', 1, 7, $pkg, ''));
+$eq('a winget entry with cache off gets no cache key', null, SoftwareCache::entryCache('winget', 0, 7, $pkg, ''));
 $eq(
     'a winget entry with cache on gets the payload',
     ['manifest' => '', 'message' => $pendingText],
-    SoftwareCache::entryCache('winget', 1, 7, '26.04')
+    SoftwareCache::entryCache('winget', 1, 7, $pkg, '26.04')
 );
 
 $t->finish();
