@@ -2200,6 +2200,13 @@ msgstr "Les clients ayant déjà activé le démarrage sécurisé ne peuvent pas
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr "Les clients en mode configuration peuvent être inscrits en planifiant la tâche « Inscrire le démarrage sécurisé » : aucun périphérique USB, image live, écran MOK Manager ni mot de passe ne sont nécessaires."
 
+msgid "Clone"
+msgstr ""
+
+#, fuzzy
+msgid "Clone menu failed!"
+msgstr "L'ajout du menu a échoué !"
+
 msgid "Close"
 msgstr "Fermer"
 
@@ -3136,7 +3143,7 @@ msgstr "Téléchargé"
 msgid "Downloaded file is not a bootable kernel image"
 msgstr "Le fichier téléchargé n'est pas une image de noyau amorçable."
 
-msgid "Drag a row, or use the arrows, then save. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
+msgid "Drag a row, or use the arrows, then save. A row dropped under a submenu goes into it, and a row dropped under another row joins that row's level. The side arrows move a row into the submenu above it or out of its submenu. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
 msgstr ""
 
 msgid "Drag to reorder"
@@ -6160,6 +6167,10 @@ msgstr "Mise à jour du menu réussie"
 msgid "Menu added!"
 msgstr "Menu ajouté !"
 
+#, fuzzy
+msgid "Menu cloned!"
+msgstr "Menu ajouté !"
+
 msgid "Menu update failed!"
 msgstr "La mise à jour du menu a échoué !"
 
@@ -6325,6 +6336,12 @@ msgid "Move"
 msgstr ""
 
 msgid "Move down"
+msgstr ""
+
+msgid "Move into the submenu above"
+msgstr ""
+
+msgid "Move out of this submenu"
 msgstr ""
 
 msgid "Move up"
@@ -6600,6 +6617,10 @@ msgstr "Aucun fichier n'a été fourni dans le champ multipart « snapinfiles[] 
 #, fuzzy
 msgid "No finished tasks yet."
 msgstr "Aucun champ transmis"
+
+#, fuzzy
+msgid "No free name was found for the copy."
+msgstr "Aucune tâche active trouvée pour cet hôte"
 
 msgid "No group exists with that ID"
 msgstr "Aucun groupe n'existe avec cet identifiant."
@@ -10492,6 +10513,10 @@ msgstr "Le manifeste de la version est illisible"
 
 msgid "The manual enrollment steps below are unaffected."
 msgstr "Les étapes d'inscription manuelle ci-dessous restent inchangées."
+
+#, fuzzy
+msgid "The menu item to clone does not exist."
+msgstr "Le fichier ou le chemin d'accès est introuvable."
 
 #, fuzzy, php-format
 msgid "The name %s is used by the boot menu itself."

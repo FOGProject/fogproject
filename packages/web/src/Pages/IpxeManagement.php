@@ -1163,7 +1163,14 @@ class IpxeManagement extends FOGPage
         $this->handleAddPost(
             'Ipxe',
             'IPXE_ADD',
-            _('Menu cloned!'),
+            // The copy's goto and label warnings follow the message, as
+            // _withWarnings() does on the add page. They do not block.
+            function ($copy) {
+                return trim(
+                    _('Menu cloned!') . ' '
+                    . implode(' ', PXEMenuOptions::scriptWarnings($copy))
+                );
+            },
             _('iPXE Menu Create Success'),
             _('iPXE Menu Create Fail'),
             function (&$serverFault) {

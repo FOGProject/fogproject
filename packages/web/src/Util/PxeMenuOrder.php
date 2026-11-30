@@ -41,6 +41,12 @@ final class PxeMenuOrder
      */
     const MAX = 2147483647;
     /**
+     * A menu item id as posted: a whole number from 1 up, digits only.
+     *
+     * @var string
+     */
+    private const ID_PATTERN = '/^[1-9][0-9]{0,9}\z/';
+    /**
      * Sorts menu items into display order.
      *
      * Reads `order` and `id` off each row. A row with no `order` property is
@@ -167,7 +173,7 @@ final class PxeMenuOrder
         $ids = [];
         foreach ($posted as $value) {
             if ((!is_string($value) && !is_int($value))
-                || 1 !== preg_match('/^[1-9][0-9]{0,9}\z/', (string)$value)
+                || 1 !== preg_match(self::ID_PATTERN, (string)$value)
             ) {
                 throw new \InvalidArgumentException(
                     _('Every menu item id must be a whole number.')
@@ -225,7 +231,7 @@ final class PxeMenuOrder
             );
         }
         foreach ($posted as $key => $value) {
-            if (1 !== preg_match('/^[1-9][0-9]{0,9}\z/', (string)$key)
+            if (1 !== preg_match(self::ID_PATTERN, (string)$key)
                 || !isset($parents[(int)$key])
             ) {
                 throw new \InvalidArgumentException(
@@ -242,7 +248,7 @@ final class PxeMenuOrder
                 $parents[(int)$key] = 0;
                 continue;
             }
-            if (1 !== preg_match('/^[1-9][0-9]{0,9}\z/', $value)
+            if (1 !== preg_match(self::ID_PATTERN, $value)
                 || !isset($parents[(int)$value])
             ) {
                 throw new \InvalidArgumentException(

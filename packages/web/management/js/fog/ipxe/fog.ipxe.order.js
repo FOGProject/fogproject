@@ -15,7 +15,10 @@
     //
     // The grid is NOT paged. Drag and drop works on the rows on screen, so a
     // paged grid could not move a row past the page edge.
-    var grid = $('#ipxe-order-grid'),
+    // Only stops a walk up the parents that a loop in bad data would keep
+    // going. The server caps real depth lower (PXEMenuOptions::MAX_DEPTH).
+    var MAX_WALK = 40,
+        grid = $('#ipxe-order-grid'),
         saveBtn = $('#ipxe-order-save'),
         rows = grid.data('rows') || [],
         i18n = grid.data('i18n') || {},
@@ -77,7 +80,7 @@
 
     function depthOf(r) {
         var d = 0;
-        while (r.parent && byId[r.parent] && d < 40) {
+        while (r.parent && byId[r.parent] && d < MAX_WALK) {
             r = byId[r.parent];
             d++;
         }

@@ -23,7 +23,32 @@
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('ipxe-menu-tree');
-$db = FogTestHarness::fakeDb();
+
+/**
+ * The harness fake, plus the scalar PDODB::get('total') gives.
+ *
+ * PXEMenuOptionsManager::exists() reads `get('total')` and expects a number.
+ * The harness fake flattens a column to a list, and a list is always true.
+ * The responder sets $scalar for that query, and get() hands it out once.
+ */
+class TreeFakeDb extends FogFakeDb
+{
+    /** @var int|null the value get('total') answers next */
+    public $scalar = null;
+
+    public function get($field = '')
+    {
+        if ('total' === $field && null !== $this->scalar) {
+            $value = $this->scalar;
+            $this->scalar = null;
+            return $value;
+        }
+        return parent::get($field);
+    }
+}
+$db = new TreeFakeDb();
+FogTestHarness::setStatic('FOGBase', 'DB', $db);
+FogTestHarness::setStatic('DatabaseManager', 'DB', $db);
 $t = new FogChecks();
 
 use FOG\Auth\Authorization;
@@ -56,11 +81,11 @@ class TreeWorld
         $this->$name = $value;
         // Route::getList() (the builder labels) reads through the PDO fake:
         // it answers with the rows of the table as it is now.
+        // The factory reads the table live, so a write shows in the next list.
         if ('table' === $name && null !== $this->pdo) {
-            $rows = array_values($value);
-            $this->pdo->rowCount = count($rows);
-            $this->pdo->rowFactory = function ($columns, $n) use ($rows) {
-                return $rows[$n - 1] ?? null;
+            $this->pdo->rowCount = count($value);
+            $this->pdo->rowFactory = function ($columns, $n) {
+                return array_values($this->table)[$n - 1] ?? null;
             };
         }
     }
@@ -102,30 +127,35 @@ $tree = [
     6 => ['S4', 1, null],
 ];
 $world->setField('table', $fixture($tree));
-$db->responder = function ($sql, $p) use ($world) {
+$db->nextInsertId = 99;
+$db->responder = function ($sql, $p) use ($world, $db) {
     $p = (array)$p;
     if (0 === strpos($sql, 'SELECT `pxeMenu`.* FROM `pxeMenu`')) {
         return $world->table[$p[':id']] ?? [];
     }
-    // Is this name taken? (PXEMenuOptions::cloneItem())
-    if (0 === strpos($sql, 'SELECT COUNT(*) AS `cnt` FROM `pxeMenu` WHERE `pxeName`')) {
+    // Is this name taken? PXEMenuOptionsManager::exists() sends a COUNT as
+    // `total` and binds `name` and `id` (see FOGManagerController).
+    if (false !== strpos($sql, 'AS `total`')) {
         $n = 0;
         foreach ($world->table as $row) {
-            if ($row['pxeName'] === $p[':name']) {
+            if ($row['pxeName'] === ($p['name'] ?? null)) {
                 $n++;
             }
         }
-        return ['cnt' => $n];
+        $db->scalar = $n;
+        return [['total' => $n]];
     }
-    // Does a submenu still hold items? (the submenu flag rule)
-    if (0 === strpos($sql, 'SELECT COUNT(*) AS `cnt` FROM `pxeMenu`')) {
-        $n = 0;
+    // The items on one screen: a submenu's children, or the top menu.
+    if (0 === strpos($sql, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID`')) {
+        $rows = [];
         foreach ($world->table as $row) {
-            if ((int)$row['pxeParentID'] === (int)$p[':id']) {
-                $n++;
+            $isTop = false !== strpos($sql, 'IS NULL');
+            $parent = $row['pxeParentID'];
+            if ($isTop ? null === $parent : (int)$parent === (int)$p[':id']) {
+                $rows[] = ['pxeID' => $row['pxeID']];
             }
         }
-        return ['cnt' => $n];
+        return $rows;
     }
     if (0 === strpos($sql, 'INSERT INTO `pxeMenu`')) {
         $world->written[] = $p;
@@ -314,31 +344,103 @@ $t->check('saveTree: a drop deeper than the cap is refused',
     '' !== $error && 0 === count($world->written));
 $world->setField('table', $fixture($tree));
 
-// A moved item's goto is checked against its new screen; a warning does not
-// block the save.
+// Warnings cover every item on a screen a move left or joined. A warning
+// does not block the save.
 $world->setField('table', $fixture([
     1 => ['S1', 1, null],
-    2 => ['stay', 0, null, 'd', 'goto nowhere'],
-    3 => ['mover', 0, null, 'd', "goto nowhere\ngoto bootme"],
-    4 => ['okmover', 0, null, 'd', 'goto bootme'],
+    2 => ['stay', 0, null, 'd', 'goto mover'],
+    3 => ['mover', 0, null, 'd', 'goto bootme'],
+    4 => ['badmover', 0, null, 'd', 'goto nowhere'],
     5 => ['S2', 1, null, 'd', 'goto nowhere'],
+    6 => ['other', 0, null, 'd', 'goto bootme'],
 ]));
 $world->setField('written', []);
 $warnings = PXEMenuOptions::saveTree([
-    ['id' => 2, 'order' => 1, 'parent' => 0],
-    ['id' => 1, 'order' => 2, 'parent' => 0],
-    ['id' => 3, 'order' => 3, 'parent' => 1],
-    ['id' => 4, 'order' => 4, 'parent' => 1],
-    ['id' => 5, 'order' => 5, 'parent' => 1],
+    ['id' => 3, 'order' => 1, 'parent' => 1],
+    ['id' => 4, 'order' => 2, 'parent' => 1],
+    ['id' => 5, 'order' => 3, 'parent' => 1],
 ]);
-$t->check('saveTree: the moved item with an unknown goto gives one warning, and is saved',
-    1 === count($warnings) && 5 === count($world->written)
-    && false !== strpos($warnings[0], 'mover')
-    && false !== strpos($warnings[0], 'nowhere'));
-$t->check('saveTree: an item that stayed, a clean mover and a moved submenu give none',
-    false === strpos(implode(' ', $warnings), 'stay')
-    && false === strpos(implode(' ', $warnings), 'okmover')
-    && false === strpos(implode(' ', $warnings), 'S2'));
+$all = implode(' | ', $warnings);
+$t->check('saveTree: the three moves are saved though they warn',
+    3 === count($world->written));
+$t->check('saveTree: an item that stays put and has goto <moved item> warns',
+    1 === preg_match('/^stay: .*mover/m', $all));
+$t->check('saveTree: the moved item with an unknown goto warns, naming itself',
+    1 === preg_match('/badmover: .*nowhere/', $all));
+$t->check('saveTree: a clean item, a clean mover and a submenu give none',
+    false === strpos($all, 'other:') && false === strpos($all, 'mover: Line 1: goto bootme')
+    && false === strpos($all, 'S2:') && 2 === count($warnings));
+$t->check('saveTree: no warning is listed twice',
+    count($warnings) === count(array_unique($warnings)));
+// Only the changed fields are written, and an item that changes neither is
+// left alone.
+$world->setField('written', []);
+PXEMenuOptions::saveTree([['id' => 6, 'order' => 9, 'parent' => 0]]);
+$t->check('saveTree: an item that keeps its order and parent is not written',
+    0 === count($world->written));
+// A legacy row that is already against a rule (a default item in a
+// submenu) is not refused for an order-only save.
+$world->setField('table', $fixture([
+    1 => ['S1', 1, null],
+    2 => ['legacy', 0, 1, 'd', 'echo x', 4, '', 1],
+]));
+$world->setField('written', []);
+$error = '';
+try {
+    PXEMenuOptions::saveTree([['id' => 2, 'order' => 5, 'parent' => 1]]);
+} catch (\Exception $e) {
+    $error = $e->getMessage();
+}
+$t->check('saveTree: an order-only save of a legacy default-in-submenu row passes',
+    '' === $error && 1 === count($world->written)
+    && 5 === ($world->written[0][':pxeOrder_insert'] ?? null));
+// A drop that moves the default item into a submenu is refused with the
+// default rule's message, and nothing is written.
+$world->setField('table', $fixture([
+    1 => ['S1', 1, null],
+    4 => ['dflt', 0, null, 'd', 'echo x', 4, '', 1],
+]));
+$world->setField('written', []);
+$error = '';
+$class = '';
+try {
+    PXEMenuOptions::saveTree([['id' => 4, 'order' => 9, 'parent' => 1]]);
+} catch (\Exception $e) {
+    $error = $e->getMessage();
+    $class = get_class($e);
+}
+$t->check('saveTree: moving the default item into a submenu is a clean refusal',
+    \InvalidArgumentException::class === $class
+    && false !== strpos($error, 'The default item must be on the top menu')
+    && 0 === count($world->written));
+// A subtree moves whole: its deepest item must still fit under the cap.
+$deep = $tree;
+for ($id = 101; $id <= 131; $id++) {
+    $deep[$id] = ['D' . $id, 1, 101 === $id ? null : $id - 1];
+}
+$deep[300] = ['branch', 1, null];
+$deep[301] = ['twig', 1, 300];
+$world->setField('table', $fixture($deep));
+$world->setField('written', []);
+$error = '';
+$class = '';
+try {
+    PXEMenuOptions::saveTree([['id' => 300, 'order' => 9, 'parent' => 131]]);
+} catch (\Exception $e) {
+    $error = $e->getMessage();
+    $class = get_class($e);
+}
+$t->check('saveTree: a subtree whose deepest item would pass the cap is refused, nothing written',
+    \InvalidArgumentException::class === $class
+    && false !== strpos($error, 'levels deep')
+    && 0 === count($world->written));
+$world->setField('written', []);
+unset($deep[301]);
+$world->setField('table', $fixture($deep));
+PXEMenuOptions::saveTree([['id' => 300, 'order' => 9, 'parent' => 131]]);
+$t->check('saveTree: the same move without the twig fits',
+    1 === count($world->written));
+$world->setField('table', $fixture($tree));
 
 /*
  * cloneItem()
@@ -406,6 +508,35 @@ $name = (string)($world->written[0][':pxeName_insert'] ?? '');
 $t->check('clone: a 100 character name still fits, and ends in _copy',
     100 === strlen($name) && '_copy' === substr($name, -5));
 
+// POST sub=clonemenu with no id: an item that does not exist is refused as a
+// bad request (InvalidArgumentException is the page's 400), nothing written.
+$world->setField('written', []);
+$class = '';
+try {
+    (new PXEMenuOptions())->cloneItem();
+} catch (\Exception $e) {
+    $class = get_class($e);
+}
+$t->check('clone: no item is a refusal, and nothing is written',
+    \InvalidArgumentException::class === $class
+    && 0 === count($world->written));
+
+// A copy of an item that defines a :label warns: the copy sits on the same
+// screen, so the label is defined twice there.
+$world->setField('table', $fixture([
+    7 => ['tool', 0, null, 'd', ":again\necho hi\ngoto again"],
+    8 => ['plain', 0, null, 'd', 'echo hi'],
+]));
+$copy = (new PXEMenuOptions(7))->cloneItem();
+$cloneWarnings = PXEMenuOptions::scriptWarnings($copy);
+$t->check('clone: a copy of an item that defines a label warns, naming the copy',
+    1 === count($cloneWarnings)
+    && 0 === strpos($cloneWarnings[0], 'tool_copy: ')
+    && false !== strpos($cloneWarnings[0], 'again'));
+$copy = (new PXEMenuOptions(8))->cloneItem();
+$t->check('clone: a copy of a plain item gives no warning',
+    [] === PXEMenuOptions::scriptWarnings($copy));
+
 /*
  * Authorization: Clone is a create.
  */
@@ -432,6 +563,8 @@ $t->check('orderPost: saveTree() runs between beginTransaction() and commit()',
         '/beginTransaction\(\);\s*try\s*\{\s*\$warnings = PXEMenuOptions::saveTree\(\$plan\);\s*\$db->commit\(\);/',
         $page
     ));
+$t->check('clonemenuPost: the success message carries the copy\'s warnings',
+    false !== strpos($page, 'PXEMenuOptions::scriptWarnings($copy)'));
 $t->check('orderPost: a failure rolls back',
     false !== strpos($page, '$db->rollBack();'));
 

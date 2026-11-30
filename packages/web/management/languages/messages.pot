@@ -2150,6 +2150,12 @@ msgstr ""
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr ""
 
+msgid "Clone"
+msgstr ""
+
+msgid "Clone menu failed!"
+msgstr ""
+
 msgid "Close"
 msgstr ""
 
@@ -3077,7 +3083,7 @@ msgstr ""
 msgid "Downloaded file is not a bootable kernel image"
 msgstr ""
 
-msgid "Drag a row, or use the arrows, then save. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
+msgid "Drag a row, or use the arrows, then save. A row dropped under a submenu goes into it, and a row dropped under another row joins that row's level. The side arrows move a row into the submenu above it or out of its submenu. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
 msgstr ""
 
 msgid "Drag to reorder"
@@ -6077,6 +6083,9 @@ msgstr ""
 msgid "Menu added!"
 msgstr ""
 
+msgid "Menu cloned!"
+msgstr ""
+
 msgid "Menu update failed!"
 msgstr ""
 
@@ -6242,6 +6251,12 @@ msgid "Move"
 msgstr ""
 
 msgid "Move down"
+msgstr ""
+
+msgid "Move into the submenu above"
+msgstr ""
+
+msgid "Move out of this submenu"
 msgstr ""
 
 msgid "Move up"
@@ -6508,6 +6523,9 @@ msgid "No files provided in the \"snapinfiles[]\" multipart field"
 msgstr ""
 
 msgid "No finished tasks yet."
+msgstr ""
+
+msgid "No free name was found for the copy."
 msgstr ""
 
 msgid "No group exists with that ID"
@@ -10327,6 +10345,9 @@ msgid "The manifest lists no installer"
 msgstr ""
 
 msgid "The manual enrollment steps below are unaffected."
+msgstr ""
+
+msgid "The menu item to clone does not exist."
 msgstr ""
 
 #, php-format

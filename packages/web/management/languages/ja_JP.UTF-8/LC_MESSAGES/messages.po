@@ -2192,6 +2192,13 @@ msgstr "既に Secure Boot が強制されているクライアントでは、�
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr "セットアップモードのクライアントは、「Enroll Secure Boot」タスクをスケジュールすることで登録できます。USB メモリ、ライブイメージ、MOK Manager 画面、パスワードは必要ありません"
 
+msgid "Clone"
+msgstr ""
+
+#, fuzzy
+msgid "Clone menu failed!"
+msgstr "メニューの追加に失敗しました！"
+
 msgid "Close"
 msgstr "閉じる"
 
@@ -3134,7 +3141,7 @@ msgstr "ダウンロード済み"
 msgid "Downloaded file is not a bootable kernel image"
 msgstr "ダウンロードしたファイルは起動可能なカーネルイメージではありません"
 
-msgid "Drag a row, or use the arrows, then save. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
+msgid "Drag a row, or use the arrows, then save. A row dropped under a submenu goes into it, and a row dropped under another row joins that row's level. The side arrows move a row into the submenu above it or out of its submenu. Saving numbers the items 1, 2, 3 in the order shown, so items that shared a number no longer do."
 msgstr ""
 
 msgid "Drag to reorder"
@@ -6167,6 +6174,10 @@ msgstr "メニューを更新しました"
 msgid "Menu added!"
 msgstr "メニューを追加しました！"
 
+#, fuzzy
+msgid "Menu cloned!"
+msgstr "メニューを追加しました！"
+
 msgid "Menu update failed!"
 msgstr "メニューの更新に失敗しました！"
 
@@ -6333,6 +6344,12 @@ msgid "Move"
 msgstr ""
 
 msgid "Move down"
+msgstr ""
+
+msgid "Move into the submenu above"
+msgstr ""
+
+msgid "Move out of this submenu"
 msgstr ""
 
 msgid "Move up"
@@ -6608,6 +6625,10 @@ msgstr "「snapinfiles[]」マルチパートフィールドにファイルが�
 #, fuzzy
 msgid "No finished tasks yet."
 msgstr "フィールドが渡されていません"
+
+#, fuzzy
+msgid "No free name was found for the copy."
+msgstr "このホストに実行中のタスクが見つかりません"
 
 #, fuzzy
 msgid "No group exists with that ID"
@@ -10524,6 +10545,10 @@ msgstr "リリースマニフェストを読み取れません"
 
 msgid "The manual enrollment steps below are unaffected."
 msgstr "以下の手動登録手順には影響しません。"
+
+#, fuzzy
+msgid "The menu item to clone does not exist."
+msgstr "ファイルまたはパスが存在しません"
 
 #, fuzzy, php-format
 msgid "The name %s is used by the boot menu itself."

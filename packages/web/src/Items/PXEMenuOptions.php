@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Boot\IpxeScriptCheck;
+use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\PxeMenuOrder;
 
@@ -174,13 +175,16 @@ class PXEMenuOptions extends FOGController
      * an edit form or the REST routes: the parent must be a submenu, no
      * loop, no deeper than the cap. The first refusal throws. The caller
      * wraps the call in a transaction, so a refusal leaves nothing written.
-     * A parent is set only when it changes, so an item that stays put is
-     * not checked against a depth rule it has not broken.
+     * The order and the parent are set only when they change, and an item
+     * that changes neither is not written. So a legacy row that already
+     * breaks a rule is not refused for a save that does not touch it.
      *
-     * A submenu screen holds only its own items, so a goto from a moved item
-     * to an item on another screen fails at boot. Each moved item's params
-     * are checked against the labels of its new screen. A finding is a
-     * warning in the return value and never blocks the save.
+     * A submenu screen holds only its own items, so a goto from an item to
+     * an item on another screen fails at boot. After all the writes, every
+     * item on each screen a move left or joined (the old and the new parent
+     * of each moved item, 0 for the top menu) is checked against the labels
+     * of its screen. A finding is a warning in the return value and never
+     * blocks the save.
      *
      * @param array[] $plan PxeMenuOrder::plan(): ['id', 'order', 'parent']
      *
@@ -191,38 +195,95 @@ class PXEMenuOptions extends FOGController
      */
     public static function saveTree(array $plan)
     {
-        $warnings = [];
+        $screens = [];
         foreach ($plan as $write) {
             $item = new PXEMenuOptions($write['id']);
             if (!$item->isValid()) {
                 throw new \Exception(_('A menu item in the list does not exist.'));
             }
-            $item->set('order', $write['order']);
-            $moved = (int)$item->get('parent') !== (int)$write['parent'];
-            if ($moved) {
-                $item->set('parent', $write['parent'] ?: '');
+            $changed = false;
+            // get() answers '' for a blank order.
+            if ((string)$item->get('order') !== (string)$write['order']) {
+                $item->set('order', $write['order']);
+                $changed = true;
             }
-            if (!$item->save()) {
+            $oldParent = (int)$item->get('parent');
+            if ($oldParent !== (int)$write['parent']) {
+                $item->set('parent', $write['parent'] ?: '');
+                $screens[$oldParent] = true;
+                $screens[(int)$write['parent']] = true;
+                $changed = true;
+            }
+            if ($changed && !$item->save()) {
                 throw new \Exception(_('Saving the order failed!'));
             }
-            // A submenu's params are not used, so only an item is checked.
-            if (!$moved || $item->get('submenu')) {
-                continue;
-            }
-            // builderLabels() takes the screen's parent id (0 is the top
-            // menu); a build of it that ignores the argument checks against
-            // every label, which only misses warnings.
-            $known = IpxeScriptCheck::builderLabels((int)$write['parent']);
-            $known[] = IpxeScriptCheck::menuLabel($item->get('name'));
-            $result = IpxeScriptCheck::check(
-                (string)$item->get('params'),
-                $known
-            );
-            foreach ($result['warnings'] as $warning) {
-                $warnings[] = $item->get('name') . ': ' . $warning['message'];
+        }
+        $warnings = [];
+        foreach (array_keys($screens) as $screen) {
+            foreach (self::_screenIDs($screen) as $id) {
+                $warnings = array_merge(
+                    $warnings,
+                    self::scriptWarnings(new PXEMenuOptions($id))
+                );
             }
         }
+        return array_values(array_unique($warnings));
+    }
+    /**
+     * The label and goto warnings of one item on its own menu screen.
+     *
+     * The known labels are the ones the boot menu defines on the screen the
+     * item sits on (IpxeScriptCheck::builderLabels() for its parent, the
+     * item's own stored params left out) and the item's own label. A
+     * submenu's params are not used, so a submenu has none. A warning never
+     * blocks a save.
+     *
+     * @param PXEMenuOptions $item A saved item.
+     *
+     * @return string[] Each warning, with the item name in front.
+     */
+    public static function scriptWarnings(PXEMenuOptions $item)
+    {
+        if (!$item->isValid() || (int)$item->get('submenu')) {
+            return [];
+        }
+        $known = IpxeScriptCheck::builderLabels(
+            (int)$item->get('parent'),
+            (int)$item->get('id')
+        );
+        $known[] = IpxeScriptCheck::menuLabel($item->get('name'));
+        $result = IpxeScriptCheck::check((string)$item->get('params'), $known);
+        $warnings = [];
+        foreach ($result['warnings'] as $warning) {
+            $warnings[] = $item->get('name') . ': ' . $warning['message'];
+        }
         return $warnings;
+    }
+    /**
+     * The ids of the items on one menu screen.
+     *
+     * @param int $screen The submenu, 0 for the top menu.
+     *
+     * @return int[]
+     */
+    private static function _screenIDs($screen)
+    {
+        if ((int)$screen > 0) {
+            return self::_childIDs((int)$screen);
+        }
+        $rows = self::$DB->query(
+            'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID` IS NULL',
+            [],
+            []
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $ids = [];
+        foreach ((array)$rows as $row) {
+            $id = (int)(is_array($row) ? ($row['pxeID'] ?? 0) : 0);
+            if ($id > 0) {
+                $ids[] = $id;
+            }
+        }
+        return $ids;
     }
     /**
      * Makes a copy of this item (#2254).
@@ -234,13 +295,20 @@ class PXEMenuOptions extends FOGController
      * `_copy2`, `_copy3` and on, until no item holds it. A name too long
      * for the column loses the end of the original name, never the suffix.
      *
-     * @throws \InvalidArgumentException When save() refuses the copy.
+     * @throws \InvalidArgumentException When this item does not exist, or
+     *                                   when save() refuses the copy.
      * @throws \Exception                When no free name is found.
      *
      * @return PXEMenuOptions The saved copy.
      */
     public function cloneItem()
     {
+        if (!$this->isValid()) {
+            throw new \InvalidArgumentException(
+                _('The menu item to clone does not exist.')
+            );
+        }
+        $manager = new PXEMenuOptionsManager();
         $base = (string)$this->get('name');
         $name = '';
         for ($n = 1; $n <= 1000; $n++) {
@@ -248,7 +316,7 @@ class PXEMenuOptions extends FOGController
             // pxeName is varchar(100).
             $name = mb_substr($base, 0, 100 - strlen($suffix), 'UTF-8')
                 . $suffix;
-            if (!$this->_nameTaken($name)) {
+            if (!$manager->exists($name)) {
                 break;
             }
             $name = '';
@@ -276,22 +344,6 @@ class PXEMenuOptions extends FOGController
             throw new \Exception(_('Clone menu failed!'));
         }
         return $copy;
-    }
-    /**
-     * Whether an item already holds this name.
-     *
-     * @param string $name The name to look for.
-     *
-     * @return bool
-     */
-    private function _nameTaken($name)
-    {
-        $row = self::$DB->query(
-            'SELECT COUNT(*) AS `cnt` FROM `pxeMenu` WHERE `pxeName`=:name',
-            [],
-            [':name' => $name]
-        )->fetch()->get();
-        return (int)(is_array($row) ? ($row['cnt'] ?? 0) : 0) > 0;
     }
     /**
      * Refuses a parent that is not a valid place for this item.
