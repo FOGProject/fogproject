@@ -700,19 +700,21 @@ $eq(
 $eq(
     'a failed row that never cached anything carries its message to the agent',
     ['ready' => false, 'message' => 'not in the winget source'],
-    SoftwareCache::cacheDecision(['package' => $pkg, 'version' => ''],
+    SoftwareCache::cacheDecision(
+        ['package' => $pkg, 'version' => ''],
         ['scPackage' => $pkg, 'scState' => 'failed', 'scVersion' => '', 'scMessage' => 'not in the winget source', 'scCachedAt' => null]
     )
 );
 $eq(
     'a failed row with no message and nothing cached is pending, never ready',
     $wait,
-    SoftwareCache::cacheDecision(['package' => $pkg, 'version' => ''],
+    SoftwareCache::cacheDecision(
+        ['package' => $pkg, 'version' => ''],
         ['scPackage' => $pkg, 'scState' => 'failed', 'scVersion' => '', 'scMessage' => '', 'scCachedAt' => null]
     )
 );
 
-// The free-space floor: caching never takes the store's disk below 5 GiB.
+// The free-space floor: a new download starts only with 5 GiB or more free.
 $eq('room above the floor', true, SoftwareCache::hasRoom(SoftwareCache::MIN_FREE_BYTES + 1));
 $eq('room at the floor', true, SoftwareCache::hasRoom(SoftwareCache::MIN_FREE_BYTES));
 $eq('no room below the floor', false, SoftwareCache::hasRoom(SoftwareCache::MIN_FREE_BYTES - 1));

@@ -63,9 +63,10 @@ class SoftwareCache extends FOGBase
     const EXTENSIONS = ['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'zip'];
 
     /**
-     * The free space the cache always leaves on the disk that holds the
-     * store. The store sits under FOG_BASE_DIR, usually the root disk that
-     * also holds the database, so caching stops before it can fill that.
+     * The free space a pass needs on the store's disk before it starts each
+     * new download. The store sits under FOG_BASE_DIR, usually the root disk
+     * that also holds the database, so caching stops near this floor. One
+     * download can still take the disk below it by that file's size.
      *
      * @var int
      */
@@ -835,7 +836,7 @@ class SoftwareCache extends FOGBase
                 throw new \RuntimeException(
                     sprintf(
                         _('Less than %s is free on the disk that holds %s, so caching stops here'),
-                        '5 GiB',
+                        self::formatByteSize(self::MIN_FREE_BYTES),
                         self::storeDir()
                     )
                 );

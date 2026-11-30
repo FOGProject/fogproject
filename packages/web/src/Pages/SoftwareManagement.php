@@ -463,7 +463,12 @@ class SoftwareManagement extends FOGPage
             \Initiator::e($r['scState']),
             _('Cached'),
             // The package too: after a package change it names what is held.
-            \Initiator::e(trim($r['scPackage'] . ' ' . $r['scVersion'])),
+            // Nothing is held until a pass caches a version.
+            \Initiator::e(
+                '' !== (string)$r['scVersion'] && null !== $r['scCachedAt']
+                ? $r['scPackage'] . ' ' . $r['scVersion']
+                : ''
+            ),
             _('Message'),
             \Initiator::e($r['scMessage']),
             _('Checked'),
