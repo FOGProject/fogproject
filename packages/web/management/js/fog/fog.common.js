@@ -635,26 +635,41 @@ function fogBindTimezonePicker() {
     fogPrefFetch('display.timezone', function(err, value) {
       $('#tzSelect').val(err ? '' : (value || ''));
     });
+    fogPrefFetch('display.language', function(err, value) {
+      $('#langSelect').val(err ? '' : (value || ''));
+    });
   });
+  // One Save for both selects. The language is stored first: the server
+  // also puts it into the session, so the reload is already in it.
   $('#tzSave').on('click', function() {
+    var language = $('#langSelect').val() || '';
     var chosen = $('#tzSelect').val() || '';
     var button = $(this);
     button.prop('disabled', true);
+    function failed(storeErr) {
+      button.prop('disabled', false);
+      // notifyFromAPI, not notify: $.notify takes (title, body, type),
+      // and the object-and-options form this used to pass is a different
+      // library's signature -- it rendered "[object Object]" as the title.
+      // notifyFromAPI is also the better answer here because it surfaces
+      // the reason the server actually gave.
+      $.notifyFromAPI(storeErr.responseJSON, storeErr);
+    }
     // An empty value clears the preference, which is exactly what "server
     // default" means -- the store deletes the row rather than holding an
     // empty string, so nothing has to know the default's name.
-    fogPrefStore('display.timezone', chosen, function(storeErr) {
-      if (storeErr) {
-        button.prop('disabled', false);
-        // notifyFromAPI, not notify: $.notify takes (title, body, type),
-        // and the object-and-options form this used to pass is a different
-        // library's signature -- it rendered "[object Object]" as the title.
-        // notifyFromAPI is also the better answer here because it surfaces
-        // the reason the server actually gave.
-        $.notifyFromAPI(storeErr.responseJSON, storeErr);
+    fogPrefStore('display.language', language, function(langErr) {
+      if (langErr) {
+        failed(langErr);
         return;
       }
-      window.location.reload();
+      fogPrefStore('display.timezone', chosen, function(storeErr) {
+        if (storeErr) {
+          failed(storeErr);
+          return;
+        }
+        window.location.reload();
+      });
     });
   });
 }

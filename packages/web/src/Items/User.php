@@ -18,6 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\Identity;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Managers\UserPrefManager;
 use FOG\Router\Route;
 
 /**
@@ -44,6 +45,13 @@ class User extends FOGController
      * @var string
      */
     const AUTH_SOURCE_PASSWORD = 'password';
+    /**
+     * The user preference that holds this account's interface language.
+     *
+     * A language code such as 'fr' or 'pl'. Absent means "no preference":
+     * FOG_DEFAULT_LOCALE applies.
+     */
+    const LANGUAGE_PREF = 'display.language';
     /**
      * A session whose provenance was supplied but unusable.
      *
@@ -642,6 +650,43 @@ class User extends FOGController
         return $source;
     }
     /**
+     * Puts this account's preferred language into the session.
+     *
+     * Into the SESSION, because that is the only place a request's language
+     * can come from: commons/text.php builds $foglang before LoadGlobals
+     * knows who is signed in, and Initiator reads $_SESSION['FOG_LANG'] for
+     * that. So this is called where a session becomes this account's (a
+     * sign-in, a remember-me return, a save of the preference), and the
+     * page after it is in the chosen language.
+     *
+     * No preference means FOG_DEFAULT_LOCALE, the language the login page
+     * is shown in. A store that cannot be read is not a reason to refuse a
+     * sign-in, so it also means the default.
+     *
+     * @return void
+     */
+    public function applyLanguagePref(): void
+    {
+        if (!$this->isValid()) {
+            return;
+        }
+        $lang = '';
+        try {
+            $lang = trim(
+                (string)(new UserPrefManager())->fetch(
+                    (int)$this->get('id'),
+                    self::LANGUAGE_PREF
+                )
+            );
+        } catch (\Throwable $e) {
+            // \Throwable, not \Exception: this runs inside every sign-in,
+            // and an Error from the read must not refuse one.
+        }
+        \Initiator::language(
+            '' !== $lang ? $lang : (string)self::getSetting('FOG_DEFAULT_LOCALE')
+        );
+    }
+    /**
      * Turns an already-proven identity into a logged-in browser session.
      *
      * The other half of the authenticate() split. Everything here needs a
@@ -724,6 +769,10 @@ class User extends FOGController
         }
         $_SESSION['FOG_USER'] = $this->get('id');
         $_SESSION['FOG_AUTH_SOURCE'] = $source;
+        // Every sign-in comes through here, so this is where the account's
+        // preferred language replaces the default the login page was shown
+        // in.
+        $this->applyLanguagePref();
         // Every successful session is made here -- the password form through
         // validatePw(), OIDC through the plugin, any future provider the
         // same way -- so this is the one call that records a login for all

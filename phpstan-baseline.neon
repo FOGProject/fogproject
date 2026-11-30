@@ -189,6 +189,12 @@ parameters:
 			path: packages/web/management/other/index.php
 
 		-
+			message: '#^Accessing self\:\:\$foglang outside of class scope\.$#'
+			identifier: outOfClass.self
+			count: 2
+			path: packages/web/management/other/index.php
+
+		-
 			message: '#^Accessing self\:\:\$pluginIsAvailable outside of class scope\.$#'
 			identifier: outOfClass.self
 			count: 2
