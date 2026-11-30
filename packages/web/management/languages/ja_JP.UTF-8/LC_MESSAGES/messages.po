@@ -122,6 +122,10 @@ msgstr[0] "残り %d 日"
 msgid "%d decided, %d not: %s"
 msgstr "判定済み %d 件、未判定 %d 件: %s"
 
+#, fuzzy, php-format
+msgid "%d expected"
+msgstr "選択した項目を追加"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d 台のホストに、実行できないイメージが割り当てられています"
@@ -134,10 +138,18 @@ msgstr ""
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d missing"
+msgstr "不足"
+
 #, php-format
 msgid "%d module"
 msgid_plural "%d modules"
 msgstr[0] "%d 件のモジュール"
+
+#, php-format
+msgid "%d over"
+msgstr ""
 
 #, php-format
 msgid "%d power schedule"
@@ -3374,6 +3386,10 @@ msgstr "終了コード"
 msgid "Expand - walk the chain (any directory)"
 msgstr "展開（すべてのディレクトリで階層をたどる）"
 
+#, fuzzy
+msgid "Expected Hosts"
+msgstr "ホストをエクスポート"
+
 msgid "Expired"
 msgstr "期限切れ"
 
@@ -4111,6 +4127,10 @@ msgstr "グループ名属性"
 msgid "Group Order"
 msgstr "グループの順序"
 
+#, fuzzy
+msgid "Group Overview"
+msgstr "グループの順序"
+
 msgid "Group Power Management Task run time"
 msgstr "グループ電源管理タスクの実行時刻"
 
@@ -4454,6 +4474,9 @@ msgstr "ホストが無効なため、タスクを完了できません"
 msgid "Host login records are kept forever"
 msgstr "ホストのログイン記録は無期限に保持されます"
 
+msgid "Host lookup is off (FOG_HOST_LOOKUP), so online state is unknown."
+msgstr ""
+
 msgid "Host name"
 msgstr "ホスト名"
 
@@ -4538,6 +4561,9 @@ msgstr "FOG の画面表示を設定します。「システム」を選ぶと�
 
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr "各列で使用できるフィルターの種類を列名ごとに返します。値は「date」「num」「string」、または検索できない列を示す false です。サーバー上の列の型から判定するため、データ行を読み込まずに取得できます。"
+
+msgid "How many hosts this group should hold, such as the seats in a classroom. The Overview tab compares the member count against it. 0 means not set."
+msgstr ""
 
 #, php-format
 msgid "How many minutes this PIN works, from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d). Left out, it is FOG_BOOT_PIN_MINUTES capped by that maximum."
@@ -6122,6 +6148,10 @@ msgstr "一時フォルダーがありません"
 msgid "Missing one or more extensions."
 msgstr "1 つ以上の拡張機能がありません。"
 
+#, fuzzy
+msgid "Mixed images"
+msgstr "割り当てられたイメージ"
+
 msgid "Mode"
 msgstr "モード"
 
@@ -6545,6 +6575,10 @@ msgstr "タスク対象のホストがありません"
 msgid "No icons found"
 msgstr "アイコンが見つかりません"
 
+#, fuzzy
+msgid "No image"
+msgstr "イメージ"
+
 msgid "No image specified"
 msgstr "イメージが指定されていません"
 
@@ -6825,6 +6859,10 @@ msgstr ""
 msgid "Not cached: the cache reads only the public winget source."
 msgstr ""
 
+#, fuzzy
+msgid "Not checked"
+msgstr "未記録"
+
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr "未確認です。この証明書の登録用に MokManager が開かれましたが、結果は報告されていません。Secure Boot 登録タスクを実行して確認するか、登録済みであることを確認してから「登録方法」を mok に設定してください。"
 
@@ -6987,6 +7025,10 @@ msgstr "この設定は意図的に既定で無効になっています。FOG �
 msgid "Offered to every user on this grid."
 msgstr "このグリッドのすべてのユーザーに提供されます。"
 
+#, fuzzy
+msgid "Offline"
+msgstr "オンライン"
+
 msgid "Old key must be a string"
 msgstr "古いキーは文字列で指定してください"
 
@@ -7037,6 +7079,10 @@ msgstr "保存済みフィルター 1 件。"
 
 msgid "Online"
 msgstr "オンライン"
+
+#, fuzzy
+msgid "Online State"
+msgstr "スナップイン状態"
 
 #, fuzzy
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -7173,6 +7219,10 @@ msgstr "1 年超"
 
 msgid "Over the certificate being renewed: the same gate as poll binds the caller to its host, and the body carries a request for the same key. The answer is the enroll \"issued\" shape. A request for any other key is refused; a key change goes through enroll and an admin."
 msgstr "更新対象の証明書に対して、ポーリングと同じ認証処理で呼び出し元をホストに紐付け、リクエスト本文に同じ鍵に対する署名要求を含めます。応答は登録時の「発行済み」と同じ形式です。別の鍵に対する要求は拒否されます。鍵を変更する場合は、登録手続きと管理者による操作が必要です。"
+
+#, fuzzy
+msgid "Overview"
+msgstr "システム概要"
 
 #, fuzzy
 msgid "PHP extension pdo_sqlite is not installed; re-run the FOG installer"
@@ -7958,6 +8008,9 @@ msgstr "設定キャッシュを更新"
 msgid "Refresh the settings cache"
 msgstr "設定キャッシュを更新"
 
+msgid "Refreshes every 10 seconds."
+msgstr ""
+
 msgid "Refused"
 msgstr "拒否されました"
 
@@ -8407,6 +8460,10 @@ msgstr "対象のレコードを確認するには bin/fk-orphan-scan.php を実
 
 msgid "Run on"
 msgstr ""
+
+#, fuzzy
+msgid "Running"
+msgstr "Windows 実行中"
 
 msgid "Running Windows"
 msgstr "Windows 実行中"
@@ -13642,9 +13699,6 @@ msgstr "{node}"
 #~ msgid "Export Groups"
 #~ msgstr "グループをエクスポート"
 
-#~ msgid "Export Hosts"
-#~ msgstr "ホストをエクスポート"
-
 #~ msgid "Export Images"
 #~ msgstr "イメージをエクスポート"
 
@@ -14928,9 +14982,6 @@ msgstr "{node}"
 
 #~ msgid "Snapin Return Detail"
 #~ msgstr "スナップインの戻り値の詳細"
-
-#~ msgid "Snapin State"
-#~ msgstr "スナップイン状態"
 
 #~ msgid "Snapin Task is invalid"
 #~ msgstr "スナップインタスクが無効です"

@@ -805,6 +805,65 @@
     }
 
     // ---------------------------------------------------------------
+    // OVERVIEW TAB
+    // Fills the placeholders groupOverview() renders from getOverview().
+    function renderGroupOverview(d) {
+        // The text comes from PHP (data-i18n), so it is translated there.
+        var i18n = $('#group-overview-card').data('i18n') || {},
+            fmt = function(key, n) {
+                return String(i18n[key] || '').replace('%d', n);
+            },
+            members = String(d.members),
+            gap = $('#group-overview-gap');
+        // With no expected count, show the member count alone.
+        if (d.expected > 0) {
+            members += ' / ' + fmt('expected', d.expected);
+        }
+        $('#group-overview-members').text(members);
+        // text-bg-* pins the text color too, which the theme needs.
+        gap.removeClass('text-bg-warning').text('');
+        if (d.missing > 0) {
+            gap.addClass('text-bg-warning').text(fmt('missing', d.missing));
+        } else if (d.over > 0) {
+            gap.addClass('text-bg-warning').text(fmt('over', d.over));
+        }
+        $('#group-overview-ping').toggleClass('d-none', !d.pingActive);
+        $('#group-overview-ping-off').toggleClass('d-none', !!d.pingActive);
+        $('#group-overview-online').text(d.online);
+        $('#group-overview-offline').text(d.offline);
+        $('#group-overview-unknown').text(d.unknown);
+        $('#group-overview-queued').text(d.queued);
+        $('#group-overview-running').text(d.running);
+        $('#group-overview-mixed').toggleClass('d-none', !d.mixedImages);
+        var rows = '';
+        $.each(d.images, function(i, img) {
+            rows += '<li class="list-group-item d-flex justify-content-between">'
+                + '<span>' + $.escapeHtml(img.name) + '</span>'
+                + '<span class="badge text-bg-secondary">' + parseInt(img.count, 10)
+                + '</span></li>';
+        });
+        $('#group-overview-images').html(rows);
+    }
+
+    function loadGroupOverview() {
+        // doPageLoad() cannot cancel a stray timer, so end quietly once the
+        // tab is gone from the page.
+        if (!document.querySelector('#group-overview')) {
+            return;
+        }
+        $.ajax({
+            url: '../management/index.php?node=' + Common.node
+                + '&sub=getOverview&id=' + Common.id,
+            dataType: 'json',
+            success: renderGroupOverview
+        });
+    }
+
+    loadGroupOverview();
+    // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
+    setInterval(loadGroupOverview, 10000);
+
+    // ---------------------------------------------------------------
     // SITE TAB
     // Single dropdown, so registerSelectTab rather than the grid wiring.
     // node:'site' adds the create-and-select button when the user holds

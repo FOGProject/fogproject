@@ -13024,3 +13024,12 @@ $this->schema[] = [
     . "UNIQUE KEY `scSoftwareID` (`scSoftwareID`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 485
+$this->schema[] = [
+    // The number of hosts an admin expects in the group, such as the seat
+    // count of a classroom (FOGProject/fogproject#2253). The group's
+    // Overview tab compares the member count against it. 0 means not set.
+    "ALTER TABLE `groups` "
+    . "ADD COLUMN `groupExpectedHosts` int(11) NOT NULL DEFAULT 0 "
+    . "AFTER `groupOrder`",
+];
