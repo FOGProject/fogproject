@@ -344,13 +344,13 @@ $t->check('saveTree: a drop deeper than the cap is refused',
     '' !== $error && 0 === count($world->written));
 $world->setField('table', $fixture($tree));
 
-// Warnings cover every item on a screen a move left or joined. A warning
-// does not block the save.
+// The warnings are the ones the move adds, for every item (changeWarnings).
+// A warning does not block the save.
 $world->setField('table', $fixture([
     1 => ['S1', 1, null],
     2 => ['stay', 0, null, 'd', 'goto mover'],
     3 => ['mover', 0, null, 'd', 'goto bootme'],
-    4 => ['badmover', 0, null, 'd', 'goto nowhere'],
+    4 => ['badmover', 0, null, 'd', "goto other\ngoto nowhere"],
     5 => ['S2', 1, null, 'd', 'goto nowhere'],
     6 => ['other', 0, null, 'd', 'goto bootme'],
 ]));
@@ -364,12 +364,14 @@ $all = implode(' | ', $warnings);
 $t->check('saveTree: the three moves are saved though they warn',
     3 === count($world->written));
 $t->check('saveTree: an item that stays put and has goto <moved item> warns',
-    1 === preg_match('/^stay: .*mover/m', $all));
-$t->check('saveTree: the moved item with an unknown goto warns, naming itself',
-    1 === preg_match('/badmover: .*nowhere/', $all));
+    1 === preg_match('/Item stay: .*mover/', $all));
+$t->check('saveTree: a moved item whose goto the move broke warns, naming itself',
+    1 === preg_match('/Item badmover: .*other/', $all));
+$t->check('saveTree: a warning the item had before the move is not repeated',
+    false === strpos($all, 'nowhere'));
 $t->check('saveTree: a clean item, a clean mover and a submenu give none',
-    false === strpos($all, 'other:') && false === strpos($all, 'mover: Line 1: goto bootme')
-    && false === strpos($all, 'S2:') && 2 === count($warnings));
+    false === strpos($all, 'Item other:') && false === strpos($all, 'Item mover:')
+    && false === strpos($all, 'Item S2:') && 2 === count($warnings));
 $t->check('saveTree: no warning is listed twice',
     count($warnings) === count(array_unique($warnings)));
 // Only the changed fields are written, and an item that changes neither is
@@ -527,15 +529,22 @@ $world->setField('table', $fixture([
     7 => ['tool', 0, null, 'd', ":again\necho hi\ngoto again"],
     8 => ['plain', 0, null, 'd', 'echo hi'],
 ]));
-$copy = (new PXEMenuOptions(7))->cloneItem();
-$cloneWarnings = PXEMenuOptions::scriptWarnings($copy);
-$t->check('clone: a copy of an item that defines a label warns, naming the copy',
-    1 === count($cloneWarnings)
-    && 0 === strpos($cloneWarnings[0], 'tool_copy: ')
-    && false !== strpos($cloneWarnings[0], 'again'));
-$copy = (new PXEMenuOptions(8))->cloneItem();
-$t->check('clone: a copy of a plain item gives no warning',
-    [] === PXEMenuOptions::scriptWarnings($copy));
+// The page builds the message before the clone, so the real private method
+// is called, on the original item.
+$cloneMessage = new \ReflectionMethod(
+    \FOG\Pages\IpxeManagement::class,
+    '_cloneMessage'
+);
+$cloneMessage->setAccessible(true);
+$msg = (string)$cloneMessage->invoke(null, new PXEMenuOptions(7));
+$t->check('clone: a copy of an item that defines a label warns',
+    0 === strpos($msg, 'Menu cloned! ') && false !== strpos($msg, 'again'));
+$msg = (string)$cloneMessage->invoke(null, new PXEMenuOptions(8));
+$t->check('clone: a copy of a plain item gives the plain message',
+    'Menu cloned!' === $msg);
+$msg = (string)$cloneMessage->invoke(null, new PXEMenuOptions());
+$t->check('clone: no item gives the plain message (the build refuses it)',
+    'Menu cloned!' === $msg);
 
 /*
  * Authorization: Clone is a create.
@@ -564,7 +573,10 @@ $t->check('orderPost: saveTree() runs between beginTransaction() and commit()',
         $page
     ));
 $t->check('clonemenuPost: the success message carries the copy\'s warnings',
-    false !== strpos($page, 'PXEMenuOptions::scriptWarnings($copy)'));
+    1 === preg_match(
+        '/handleAddPost\(\s*\'Ipxe\',\s*\'IPXE_ADD\',\s*self::_cloneMessage\(\$this->obj\)/',
+        $page
+    ));
 $t->check('orderPost: a failure rolls back',
     false !== strpos($page, '$db->rollBack();'));
 

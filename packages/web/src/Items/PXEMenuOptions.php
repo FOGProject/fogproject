@@ -17,6 +17,7 @@ use FOG\Base\FOGController;
 use FOG\Boot\IpxeScriptCheck;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 use FOG\Util\PxeMenuOrder;
 
 /**
@@ -180,11 +181,11 @@ class PXEMenuOptions extends FOGController
      * breaks a rule is not refused for a save that does not touch it.
      *
      * A submenu screen holds only its own items, so a goto from an item to
-     * an item on another screen fails at boot. After all the writes, every
-     * item on each screen a move left or joined (the old and the new parent
-     * of each moved item, 0 for the top menu) is checked against the labels
-     * of its screen. A finding is a warning in the return value and never
-     * blocks the save.
+     * an item on another screen fails at boot. The items are read before the
+     * writes and built again from the plan, and
+     * IpxeScriptCheck::changeWarnings() returns the warnings the move adds:
+     * a goto it broke, or a label that now collides. A warning never blocks
+     * the save.
      *
      * @param array[] $plan PxeMenuOrder::plan(): ['id', 'order', 'parent']
      *
@@ -195,7 +196,19 @@ class PXEMenuOptions extends FOGController
      */
     public static function saveTree(array $plan)
     {
-        $screens = [];
+        $before = (array)Route::getList('pxemenuoptions');
+        $parents = [];
+        foreach ($plan as $write) {
+            $parents[(int)$write['id']] = (int)$write['parent'];
+        }
+        $after = [];
+        foreach ($before as $row) {
+            $row = clone $row;
+            if (isset($parents[(int)$row->id])) {
+                $row->parent = $parents[(int)$row->id];
+            }
+            $after[] = $row;
+        }
         foreach ($plan as $write) {
             $item = new PXEMenuOptions($write['id']);
             if (!$item->isValid()) {
@@ -207,83 +220,15 @@ class PXEMenuOptions extends FOGController
                 $item->set('order', $write['order']);
                 $changed = true;
             }
-            $oldParent = (int)$item->get('parent');
-            if ($oldParent !== (int)$write['parent']) {
+            if ((int)$item->get('parent') !== (int)$write['parent']) {
                 $item->set('parent', $write['parent'] ?: '');
-                $screens[$oldParent] = true;
-                $screens[(int)$write['parent']] = true;
                 $changed = true;
             }
             if ($changed && !$item->save()) {
                 throw new \Exception(_('Saving the order failed!'));
             }
         }
-        $warnings = [];
-        foreach (array_keys($screens) as $screen) {
-            foreach (self::_screenIDs($screen) as $id) {
-                $warnings = array_merge(
-                    $warnings,
-                    self::scriptWarnings(new PXEMenuOptions($id))
-                );
-            }
-        }
-        return array_values(array_unique($warnings));
-    }
-    /**
-     * The label and goto warnings of one item on its own menu screen.
-     *
-     * The known labels are the ones the boot menu defines on the screen the
-     * item sits on (IpxeScriptCheck::builderLabels() for its parent, the
-     * item's own stored params left out) and the item's own label. A
-     * submenu's params are not used, so a submenu has none. A warning never
-     * blocks a save.
-     *
-     * @param PXEMenuOptions $item A saved item.
-     *
-     * @return string[] Each warning, with the item name in front.
-     */
-    public static function scriptWarnings(PXEMenuOptions $item)
-    {
-        if (!$item->isValid() || (int)$item->get('submenu')) {
-            return [];
-        }
-        $known = IpxeScriptCheck::builderLabels(
-            (int)$item->get('parent'),
-            (int)$item->get('id')
-        );
-        $known[] = IpxeScriptCheck::menuLabel($item->get('name'));
-        $result = IpxeScriptCheck::check((string)$item->get('params'), $known);
-        $warnings = [];
-        foreach ($result['warnings'] as $warning) {
-            $warnings[] = $item->get('name') . ': ' . $warning['message'];
-        }
-        return $warnings;
-    }
-    /**
-     * The ids of the items on one menu screen.
-     *
-     * @param int $screen The submenu, 0 for the top menu.
-     *
-     * @return int[]
-     */
-    private static function _screenIDs($screen)
-    {
-        if ((int)$screen > 0) {
-            return self::_childIDs((int)$screen);
-        }
-        $rows = self::$DB->query(
-            'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID` IS NULL',
-            [],
-            []
-        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        $ids = [];
-        foreach ((array)$rows as $row) {
-            $id = (int)(is_array($row) ? ($row['pxeID'] ?? 0) : 0);
-            if ($id > 0) {
-                $ids[] = $id;
-            }
-        }
-        return $ids;
+        return IpxeScriptCheck::changeWarnings($before, $after, 0);
     }
     /**
      * Makes a copy of this item (#2254).
@@ -302,6 +247,43 @@ class PXEMenuOptions extends FOGController
      * @return PXEMenuOptions The saved copy.
      */
     public function cloneItem()
+    {
+        $name = $this->cloneName();
+        $copy = new PXEMenuOptions();
+        $copy
+            ->set('name', $name)
+            ->set('description', (string)$this->get('description'))
+            ->set('params', (string)$this->get('params'))
+            ->set('regMenu', $this->get('regMenu'))
+            ->set('args', (string)$this->get('args'))
+            ->set('hotkey', (int)$this->get('hotkey'))
+            ->set('keysequence', (string)$this->get('keysequence'))
+            ->set('submenu', (int)$this->get('submenu'))
+            ->set('default', 0)
+            ->set('order', null);
+        $parent = (int)$this->get('parent');
+        if ($parent > 0) {
+            $copy->set('parent', $parent);
+        }
+        if (!$copy->save()) {
+            throw new \Exception(_('Clone menu failed!'));
+        }
+        return $copy;
+    }
+    /**
+     * The name a copy of this item takes.
+     *
+     * `<name>_copy`, then `_copy2`, `_copy3` and on, until no item holds it.
+     * A name too long for the column loses the end of the original name,
+     * never the suffix. The page asks for it to build the warnings before
+     * the copy is saved.
+     *
+     * @throws \InvalidArgumentException When this item does not exist.
+     * @throws \Exception                When no free name is found.
+     *
+     * @return string
+     */
+    public function cloneName()
     {
         if (!$this->isValid()) {
             throw new \InvalidArgumentException(
@@ -324,26 +306,7 @@ class PXEMenuOptions extends FOGController
         if ('' === $name) {
             throw new \Exception(_('No free name was found for the copy.'));
         }
-        $copy = new PXEMenuOptions();
-        $copy
-            ->set('name', $name)
-            ->set('description', (string)$this->get('description'))
-            ->set('params', (string)$this->get('params'))
-            ->set('regMenu', $this->get('regMenu'))
-            ->set('args', (string)$this->get('args'))
-            ->set('hotkey', (int)$this->get('hotkey'))
-            ->set('keysequence', (string)$this->get('keysequence'))
-            ->set('submenu', (int)$this->get('submenu'))
-            ->set('default', 0)
-            ->set('order', null);
-        $parent = (int)$this->get('parent');
-        if ($parent > 0) {
-            $copy->set('parent', $parent);
-        }
-        if (!$copy->save()) {
-            throw new \Exception(_('Clone menu failed!'));
-        }
-        return $copy;
+        return $name;
     }
     /**
      * Refuses a parent that is not a valid place for this item.

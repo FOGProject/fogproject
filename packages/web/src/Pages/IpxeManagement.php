@@ -1141,6 +1141,39 @@ class IpxeManagement extends FOGPage
         self::jsonSend($code, $msg);
     }
     /**
+     * The clone success message, with the warnings the copy adds (#2254).
+     *
+     * The copy is not saved yet, so its row is built from the original and
+     * the name cloneName() will give it. It does not block the clone. A
+     * missing item has no copy: the build refuses it, so the message is plain.
+     *
+     * @param PXEMenuOptions $item The item to clone.
+     *
+     * @return string
+     */
+    private static function _cloneMessage(PXEMenuOptions $item)
+    {
+        $msg = _('Menu cloned!');
+        try {
+            $name = $item->cloneName();
+        } catch (\Exception $e) {
+            return $msg;
+        }
+        $before = (array)Route::getList('pxemenuoptions');
+        $after = $before;
+        $after[] = (object)[
+            'id' => 0,
+            'name' => $name,
+            'parent' => (int)$item->get('parent'),
+            'params' => (string)$item->get('params'),
+            'submenu' => (int)$item->get('submenu'),
+        ];
+        foreach (IpxeScriptCheck::changeWarnings($before, $after, 0) as $warning) {
+            $msg .= ' ' . $warning;
+        }
+        return $msg;
+    }
+    /**
      * Clone this menu item. POST only.
      *
      * The dispatcher resolves the sub to a bare method before it adds the
@@ -1163,14 +1196,7 @@ class IpxeManagement extends FOGPage
         $this->handleAddPost(
             'Ipxe',
             'IPXE_ADD',
-            // The copy's goto and label warnings follow the message, as
-            // _withWarnings() does on the add page. They do not block.
-            function ($copy) {
-                return trim(
-                    _('Menu cloned!') . ' '
-                    . implode(' ', PXEMenuOptions::scriptWarnings($copy))
-                );
-            },
+            self::_cloneMessage($this->obj),
             _('iPXE Menu Create Success'),
             _('iPXE Menu Create Fail'),
             function (&$serverFault) {

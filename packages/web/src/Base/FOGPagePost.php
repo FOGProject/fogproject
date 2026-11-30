@@ -144,8 +144,7 @@ trait FOGPagePost
      * @param string   $entityKey    Payload key for the entity (e.g. 'Group').
      * @param string   $hookBase     Hook prefix (e.g. 'GROUP_ADD'); the
      *                               _POST/_SUCCESS/_FAIL events derive from it.
-     * @param string|\Closure $successMsg Translated success message body, or
-     *                                    a Closure($entity): string.
+     * @param string   $successMsg   Translated success message body.
      * @param string   $successTitle Translated success title.
      * @param string   $failTitle    Translated failure title.
      * @param callable $build        Closure(&$serverFault): returns the entity.
@@ -171,11 +170,7 @@ trait FOGPagePost
             $hook = $hookBase . '_SUCCESS';
             $msg = json_encode(
                 [
-                    // A Closure builds the text from the saved entity, for a
-                    // message that depends on what was saved (#2254).
-                    'msg' => $successMsg instanceof \Closure
-                        ? $successMsg($Entity)
-                        : $successMsg,
+                    'msg' => $successMsg,
                     'title' => $successTitle
                 ]
             );
