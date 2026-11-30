@@ -101,6 +101,46 @@
         });
     });
 
+    // ---------------------------------------------------------------
+    // BOOT PIN TAB (#2213). The tab and its modal exist only for a user who
+    // may task, so the handlers bind to nothing for anyone else.
+    var pinModal = $('#image-boot-pin-modal');
+
+    $('#image-request-pin').on('click', function(e) {
+        e.preventDefault();
+        var btn = $(this);
+        btn.prop('disabled', true);
+        $.apiCall(
+            'post',
+            '../management/index.php?node=' + Common.node + '&sub=requestpin',
+            // NOT "id": the page constructor loads id as this page's own
+            // object, so the image travels as imageid, as sessionid does on
+            // the task page.
+            {imageid: Common.id},
+            function(err, data) {
+                btn.prop('disabled', false);
+                if (err || !data || !data.pin) {
+                    return;
+                }
+                // Shown, never stored: not in localStorage, not in a data
+                // attribute. The server cannot show it again and neither
+                // should this page.
+                $('#image-boot-pin-value').val(data.pin);
+                $('#image-boot-pin-expires').text(data.expires);
+                pinModal.modal('show');
+            }
+        );
+    });
+    // Select the PIN on click so it can be copied. Bound here and not as an
+    // inline onclick: the Content Security Policy blocks inline handlers.
+    pinModal.on('click', '#image-boot-pin-value', function() {
+        this.select();
+    });
+    pinModal.on('hidden.bs.modal', function() {
+        $('#image-boot-pin-value').val('');
+        $('#image-boot-pin-expires').text('');
+    });
+
     if (Common.search && Common.search.length > 0) {
         imageStoragegroupsTable.search(Common.search).draw();
         imageHostsTable.search(Common.search).draw();

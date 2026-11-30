@@ -149,7 +149,7 @@ if (!preg_match(
 // The API route passes the body's imageID on.
 if (!preg_match(
     '#\$cancelSnapins,\s*NodeAddress::FAMILY_AUTO,[^;]*?'
-    . '\(int\)\(\$task->imageID \?\? 0\)\s*(,\s*\$replaceTaskIDs\s*)?\);#s',
+    . '\(int\)\(\$task->imageID \?\? 0\)\s*,?\s*\];#s',
     $route
 ) || false === strpos($route, 'use FOG\Items\NodeAddress;')) {
     $fails[] = 'Route::task() does not pass the request imageID';

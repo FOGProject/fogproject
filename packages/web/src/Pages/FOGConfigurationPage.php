@@ -4449,10 +4449,17 @@ class FOGConfigurationPage extends FOGPage
                 'id' => $pin['id'],
                 'scope' => 'session' === $pin['scope']
                     ? _('Multicast session')
-                    : $pin['scope'],
+                    : ('image' === $pin['scope'] ? _('Image') : $pin['scope']),
+                // The grid escapes this text (fog.about.bootpins.js): a
+                // session or an image name is typed by whoever made it.
                 'target' => '' !== $pin['targetName']
                     ? $pin['targetName']
-                    : sprintf(_('(ended) #%d'), $pin['targetID']),
+                    : sprintf(
+                        'image' === $pin['scope']
+                            ? _('(deleted image) #%d')
+                            : _('(ended) #%d'),
+                        $pin['targetID']
+                    ),
                 'requestedBy' => $pin['requestedBy'],
                 'createdTime' => $pin['createdTime'],
                 'expires' => $pin['expires'],

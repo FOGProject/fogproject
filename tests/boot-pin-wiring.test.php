@@ -134,15 +134,17 @@ $t->check(
 // ---------------------------------------------------------------------------
 $version = [];
 preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $src('src/Base/System.php'), $version);
-$t->check('FOG_SCHEMA is 480', '480' === ($version[1] ?? ''));
+$t->check('FOG_SCHEMA is 481', '481' === ($version[1] ?? ''));
 $t->check(
-    'step 480 is the last step of schema.php',
-    1 === preg_match('/\/\/ 480\n\$this->schema\[\] = \[.*\];\s*$/s', $schema)
+    'step 481 is the last step of schema.php',
+    1 === preg_match('/\/\/ 481\n\$this->schema\[\] = \[.*\];\s*$/s', $schema)
 );
+// Step 480 runs from its marker to the 481 marker.
 $step = '';
-if (preg_match('/\/\/ 480\n(\$this->schema\[\] = \[.*)$/s', $schema, $m)) {
+if (preg_match('/\/\/ 480\n(\$this->schema\[\] = \[.*?)\n\/\/ 481\n/s', $schema, $m)) {
     $step = $m[1];
 }
+$t->check('step 480 was found', '' !== $step);
 $t->check('step 480 creates bootPins', false !== strpos($step, 'CREATE TABLE IF NOT EXISTS `bootPins`'));
 $t->check('and bootPinFailures', false !== strpos($step, 'CREATE TABLE IF NOT EXISTS `bootPinFailures`'));
 $t->check(
@@ -202,15 +204,26 @@ $t->check(
 // 4. The use-time gates and the audit calls.
 // ---------------------------------------------------------------------------
 $boot = methodBody($menuSrc, 'bootPin');
+// The part both scopes share: refuse the item, read the PIN, count a wrong
+// one, answer a locked key.
+$resolve = methodBody($menuSrc, '_pinResolve');
 $t->check('bootPin() exists', '' !== $boot);
+$t->check('_pinResolve() exists', '' !== $resolve);
 $t->check(
     'the item is refused for a host that may not see it, before the PIN is read',
-    false !== strpos($boot, "_refuseUnregistered('fog.multijoinpin')")
-    && strpos($boot, "_refuseUnregistered('fog.multijoinpin')") < strpos($boot, "requestParam('bootpin'")
+    false !== strpos($resolve, '_refuseUnregistered($itemName)')
+    && strpos($resolve, '_refuseUnregistered($itemName)') < strpos($resolve, "requestParam('bootpin'")
 );
 $t->check(
-    'bootPin() reads no username and no password',
-    !preg_match('/username|password|authenticateOnly/', $boot)
+    'and a session PIN is looked up in the session scope against fog.multijoinpin',
+    1 === preg_match(
+        "/_pinResolve\(\s*BootPin::SCOPE_SESSION,\s*'fog.multijoinpin'\s*\)/",
+        $boot
+    )
+);
+$t->check(
+    'bootPin() and _pinResolve() read no username and no password',
+    !preg_match('/username|password|authenticateOnly/', $boot . $resolve)
 );
 $t->check('it re-checks task.task', false !== strpos($boot, "->can('task.task')"));
 $t->check(
@@ -229,13 +242,19 @@ $t->check(
     false !== strpos(methodBody($menuSrc, 'multijoin'), "null === \$username")
     && false !== strpos(methodBody($menuSrc, 'multijoin'), "rawRequestParam('username', '')")
 );
-foreach (['BOOTPIN_USED', 'BOOTPIN_REJECTED'] as $const) {
-    $t->check("bootPin() audits $const", false !== strpos($boot, "Audit::$const"));
-}
+$t->check('bootPin() audits BOOTPIN_USED', false !== strpos($boot, 'Audit::BOOTPIN_USED'));
+$t->check(
+    '_pinResolve() audits BOOTPIN_REJECTED for a wrong and a locked PIN',
+    2 === substr_count($resolve, 'Audit::BOOTPIN_REJECTED')
+);
+$t->check(
+    'and _pinRefused() audits one for a refusal after a match',
+    1 === substr_count(methodBody($menuSrc, '_pinRefused'), 'Audit::BOOTPIN_REJECTED')
+);
 $t->check(
     'a rejection is DENIED and from the boot-pin source',
-    substr_count($boot, "'outcome' => Audit::DENIED") + substr_count(methodBody($menuSrc, '_pinRefused'), "'outcome' => Audit::DENIED") >= 3
-    && substr_count($boot, "'authSource' => 'boot-pin'") >= 3
+    substr_count($resolve, "'outcome' => Audit::DENIED") + substr_count(methodBody($menuSrc, '_pinRefused'), "'outcome' => Audit::DENIED") >= 3
+    && substr_count($resolve, "'authSource' => 'boot-pin'") + substr_count($boot, "'authSource' => 'boot-pin'") >= 3
 );
 $t->check('a use is created by the requester', false !== strpos($boot, "'createdBy' => (string)\$requester->get('name')"));
 $issue = methodBody($pinSrc, 'issue');
@@ -262,8 +281,8 @@ $t->check(
 $t->check('the PIN is drawn with random_int', false !== strpos($issue, 'random_int(0, (10 ** $length) - 1)'));
 $t->check(
     'the lockout reads the address from REMOTE_ADDR (FOGBase::$remoteaddr)',
-    false !== strpos($boot, 'self::$remoteaddr')
-    && !preg_match('/X_FORWARDED|HTTP_X/', $boot . $pinSrc)
+    false !== strpos($resolve, 'self::$remoteaddr')
+    && !preg_match('/X_FORWARDED|HTTP_X/', $boot . $resolve . $pinSrc)
 );
 $t->check(
     'the dispatch tries a PIN after a login and before the anonymous branches',
@@ -453,6 +472,410 @@ $t->check(
         . ".*BOOTPIN_USED = 'bootpin\.used'.*BOOTPIN_REJECTED = 'bootpin\.rejected'/s",
         $src('src/Audit/Audit.php')
     )
+);
+
+// ---------------------------------------------------------------------------
+// 6. The image scope (#2213): Deploy Image by PIN.
+// ---------------------------------------------------------------------------
+$imgSrc = $src('src/Pages/ImageManagement.php');
+$imgJs = $src('management/js/fog/image/fog.image.edit.js');
+$hostSrc = $src('src/Items/Host.php');
+
+// Permissions, through the real resolvers.
+$t->check(
+    'POST /image/{id}/pin needs task.task',
+    'task.task' === Authorization::resolveApiPermission('imagepin')
+);
+$t->check(
+    'the image Request PIN sub needs task.task on POST',
+    'task.task' === Authorization::resolvePagePermission('image', 'requestpin', true)
+);
+$t->check(
+    'and on GET, so a viewer reaches nothing',
+    'task.task' === Authorization::resolvePagePermission('image', 'requestpin', false)
+);
+
+// The route.
+$t->check(
+    'the route is registered under the name the permission table knows',
+    false !== strpos($routeSrc, "'/image/[i:id]/pin', [__CLASS__, 'imagePin'], 'imagepin'")
+);
+$t->check(
+    'the image request route answers 201 through printer(), as the session route does',
+    1 === preg_match(
+        '/self::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
+        methodBody($routeSrc, 'imagePin')
+    )
+    && false === strpos(methodBody($routeSrc, 'imagePin'), 'http_response_code(')
+);
+$t->check(
+    'and checks the object scope, then asks BootPin::issueForImage()',
+    false !== strpos(methodBody($routeSrc, 'imagePin'), "requireApiObjectScope('image'")
+    && false !== strpos(methodBody($routeSrc, 'imagePin'), 'BootPin::issueForImage(')
+);
+$t->check(
+    'a request is not a new REST class either',
+    !in_array('image/pin', array_map('strtolower', Route::$validClasses), true)
+);
+
+// The OpenAPI document, built for real.
+$doc = \FOG\Router\OpenAPI::document();
+$op = $doc['paths']['/image/{id}/pin']['post'] ?? [];
+$t->check('the OpenAPI document describes POST /image/{id}/pin', [] !== $op);
+$t->check(
+    'with the permission the router requires',
+    'task.task' === ($op['x-fog-permission'] ?? '')
+);
+$t->check(
+    'and a 201, a 404 and a 409',
+    isset($op['responses']['201'], $op['responses']['404'], $op['responses']['409'])
+);
+$t->check(
+    'the 201 carries id, pin and expires',
+    ['id', 'pin', 'expires'] === array_keys(
+        $op['responses']['201']['content']['application/json']['schema']['properties'] ?? []
+    )
+);
+$t->check(
+    'its operation id is its own, and differs from the session route\'s',
+    'Image_IssuePin' === ($op['operationId'] ?? '')
+    && 'Multicastsession_IssuePin' === ($doc['paths']['/multicastsession/{id}/pin']['post']['operationId'] ?? '')
+);
+
+// The schema step.
+$step481 = '';
+if (preg_match('/\/\/ 481\n(\$this->schema\[\] = \[.*)$/s', $schema, $m)) {
+    $step481 = $m[1];
+}
+$t->check('step 481 was found', '' !== $step481);
+$t->check('step 481 is the Deploy Image by PIN row', false !== strpos($step481, "':name' => 'fog.deployimagepin'") && false !== strpos($step481, "':desc' => 'Deploy Image by PIN'"));
+$t->check(
+    'it takes the regMenu of the item that deploys with a login',
+    false !== strpos($step481, "[':name' => 'fog.deployimage']")
+    && false !== strpos($step481, "\$regOnly = (string)\$deploy['pxeRegOnly']")
+);
+$t->check('and is not inserted twice', false !== strpos($step481, "if ((int)(is_array(\$exists)"));
+$t->check(
+    'the script asks for the PIN with read and posts imagePinDeploy',
+    false !== strpos($step481, "'read bootpin'")
+    && false !== strpos($step481, "'param bootpin \${bootpin}'")
+    && false !== strpos($step481, "'param imagePinDeploy 1'")
+);
+$t->check(
+    'and posts no username, no password and no login',
+    1 === preg_match('/\$params = (.*?);\n        for/s', $step481, $pm)
+    && !preg_match('/username|password|login/', $pm[1])
+);
+$t->check(
+    'and the same MAC lines as the other items: macboot and net1 to net7',
+    false !== strpos($step481, "'isset \${netX/mac} && param macboot \${netX/mac} ||'")
+    && false !== strpos($step481, 'for ($nic = 1; $nic <= 7; $nic++)')
+);
+$t->check(
+    'it adds no table and no column',
+    !preg_match('/CREATE TABLE|ALTER TABLE|ADD COLUMN/i', $step481)
+);
+$expected = $src('commons/schema-expected.php');
+$t->check(
+    'and the schema manifest does not mention it: the step adds a pxeMenu row only',
+    false === strpos($expected, 'deployimagepin')
+);
+
+// The iPXE side.
+$imgBoot = methodBody($menuSrc, 'bootPinImage');
+$t->check('bootPinImage() exists', '' !== $imgBoot);
+$t->check(
+    'bootPin() sends an image post to it before the session branch',
+    1 === preg_match(
+        "/hasRequestParam\('imagePinDeploy'\)\s*\|\|\s*self::hasRequestParam\('imagePinConfirm'\)\s*\)\s*\{\s*\\\$this->bootPinImage\(\);\s*return;/",
+        $boot
+    )
+    && strpos($boot, 'bootPinImage()') < strpos($boot, '_pinResolve(')
+);
+$t->check(
+    'an image PIN is looked up in the image scope, against fog.deployimagepin',
+    1 === preg_match(
+        "/_pinResolve\(BootPin::SCOPE_IMAGE, 'fog.deployimagepin'\)/",
+        $imgBoot
+    )
+);
+$t->check(
+    'bootPinImage() reads no username and no password',
+    !preg_match('/username|password|authenticateOnly/', $imgBoot)
+);
+$t->check('it re-checks task.task', false !== strpos($imgBoot, "->can('task.task')"));
+$t->check(
+    'and the Deploy task type, for the requester',
+    false !== strpos($imgBoot, 'Authorization::canTaskType(')
+    && false !== strpos($imgBoot, 'TaskType::DEPLOY')
+    && false !== strpos($imgBoot, "(int)\$requester->get('id')")
+);
+$t->check('and that the requester can sign in at all (not API only)', false !== strpos($imgBoot, '$requester->isAPIOnly()'));
+$t->check(
+    'and that the image exists, is enabled and is in the requester\'s scope',
+    false !== strpos($imgBoot, '!$image->isValid()')
+    && false !== strpos($imgBoot, "!\$image->get('isEnabled')")
+    && 1 === preg_match(
+        "/BootPin::imageInScope\(\s*\(int\)\\\$row\['targetID'\],\s*\(int\)\\\$requester->get\('id'\)\s*\)/",
+        $imgBoot
+    )
+);
+$t->check(
+    'every refusal goes through _pinRefused() in the image scope',
+    2 === substr_count($imgBoot, '_pinRefused(')
+    && 2 === preg_match_all('/_pinRefused\([^;]*BootPin::SCOPE_IMAGE\s*\);/s', $imgBoot)
+);
+$t->check('a use is audited as BOOTPIN_USED, by the requester', false !== strpos($imgBoot, 'Audit::BOOTPIN_USED') && false !== strpos($imgBoot, "'createdBy' => (string)\$requester->get('name')"));
+$t->check(
+    'the task is made for the requester\'s name',
+    1 === preg_match(
+        "/\\\$this->deployImagePin\(\\\$image, \(string\)\\\$requester->get\('name'\)\)/",
+        $imgBoot
+    )
+);
+$deployBody = methodBody($menuSrc, 'deployImagePin');
+$t->check('deployImagePin() exists', '' !== $deployBody);
+$t->check(
+    'it does not use setTasking(), which sets the host\'s imageID',
+    false === strpos($deployBody, 'setTasking(')
+    && false === strpos($deployBody, "'imageID'")
+    && false === strpos($deployBody, '->set(')
+);
+$t->check(
+    'it hands createImagePackage() the PIN\'s image as the trailing argument',
+    1 === preg_match(
+        '/NodeAddress::FAMILY_AUTO,\s*0,\s*\(int\)\$Image->get\(\'id\'\)\s*\);/',
+        $deployBody
+    )
+);
+$t->check(
+    'an unregistered or pending host goes through falseTasking() with the owner',
+    false !== strpos($deployBody, "!self::\$Host->isValid() || self::\$Host->get('pending')")
+    && false !== strpos($deployBody, "falseTasking('', \$Image, \$username)")
+);
+$t->check(
+    'falseTasking() takes the owner, and falls back to the posted username',
+    1 === preg_match(
+        '/function falseTasking\(\$mc = false, \$Image = false, \$username = null\)/',
+        $menuSrc
+    )
+    && false !== strpos(methodBody($menuSrc, 'falseTasking'), "null === \$username")
+    && false !== strpos(methodBody($menuSrc, 'falseTasking'), "rawRequestParam('username', '')")
+);
+$confirmImg = methodBody($menuSrc, '_pinImageConfirm');
+foreach ([
+    "'menu Deploy this image?'",
+    "'item --key d pindeploy Deploy'",
+    "'item --key b pinback Back'",
+    "'choose --default pindeploy pinchoice || goto pinback'",
+    "'param bootpin \${bootpin}'",
+    "'param imagePinConfirm 1'",
+    "'clear bootpin'",
+] as $needle) {
+    $t->check("the image confirm script has $needle", false !== strpos($confirmImg, $needle));
+}
+$t->check(
+    'its names go through _nameSafe(), the image and the OS',
+    2 === substr_count($confirmImg, '_nameSafe(')
+);
+$t->check(
+    'its facts are `item --gap` lines, never echo',
+    3 === substr_count($confirmImg, "'item --gap ") && 0 === substr_count($confirmImg, "'echo ")
+);
+
+// The host's own image is never changed by the task.
+$t->check(
+    'Host::createImagePackage() takes $taskImageID as the last parameter, after $imageID',
+    1 === preg_match(
+        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0\s*\) \{/',
+        $hostSrc
+    )
+);
+$t->check(
+    'a picked image applies to a unicast Deploy only',
+    false !== strpos($hostSrc, '$chosenImageID = ($TaskType->isDeploy && !$TaskType->isMulticast)')
+);
+$t->check(
+    'the task checks run against the picked image',
+    false !== strpos($hostSrc, '$Image = $chosenImageID > 0')
+    && false !== strpos($hostSrc, '? new Image($chosenImageID)')
+);
+$t->check(
+    'the host\'s imageID is not touched for a picked image: the restore block is skipped',
+    1 === preg_match('/if \(\$chosenImageID < 1\) \{\s*\$imageTaskImgID = \$this->get\(\'imageID\'\);/', $hostSrc)
+);
+$t->check(
+    'the task row names the picked image',
+    1 === preg_match(
+        '/\$Task->set\(\s*\'imageID\',\s*\$chosenImageID > 0 \? \$chosenImageID : \$this->get\(\'imageID\'\)\s*\);/',
+        $hostSrc
+    )
+);
+// Slot 18 is $replaceTaskIDs on a Group and $taskImageID on a Host. Count the
+// arguments of every ->createImagePackage( call by token, so a comma in a
+// comment or a nested call does not count.
+$packageArgCounts = [];
+foreach (glob($web . '/src/{*,*/*}.php', GLOB_BRACE) as $file) {
+    $tokens = token_get_all((string)file_get_contents($file));
+    $n = count($tokens);
+    for ($i = 0; $i < $n - 2; $i++) {
+        if (!is_array($tokens[$i]) || T_OBJECT_OPERATOR !== $tokens[$i][0]
+            || !is_array($tokens[$i + 1]) || 'createImagePackage' !== $tokens[$i + 1][1]
+            || '(' !== $tokens[$i + 2]
+        ) {
+            continue;
+        }
+        $depth = 1;
+        $args = 0;
+        $seen = false;
+        for ($j = $i + 3; $depth > 0 && $j < $n; $j++) {
+            $tok = $tokens[$j];
+            if (is_array($tok)) {
+                if (!in_array($tok[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                    $seen = true;
+                }
+                continue;
+            }
+            if (in_array($tok, ['(', '[', '{'], true)) {
+                $depth++;
+                $seen = true;
+            } elseif (in_array($tok, [')', ']', '}'], true)) {
+                $depth--;
+            } elseif (',' === $tok && 1 === $depth) {
+                $args++;
+            } else {
+                $seen = true;
+            }
+        }
+        $packageArgCounts[basename($file)][] = $seen ? $args + 1 : 0;
+    }
+}
+$wide = [];
+foreach ($packageArgCounts as $file => $counts) {
+    foreach ($counts as $count) {
+        if ($count > 17) {
+            $wide[$file][] = $count;
+        }
+    }
+}
+$t->check(
+    'and no other caller passes it: past 17 arguments only the Group page (a Group) and the image PIN (18) go',
+    count($packageArgCounts) >= 6
+    && [18] === ($wide['IpxeBootMenu.php'] ?? [])
+    && 1 === count($wide['GroupManagement.php'] ?? [])
+    && 2 === count($wide)
+);
+$t->check(
+    'the REST route sends $replaceTaskIDs only on the Group branch, as a spread',
+    1 === preg_match(
+        '/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;\s*\}\s*\$class->createImagePackage\(\.\.\.\$packageArgs\);/',
+        $routeSrc
+    )
+    && 1 === count($packageArgCounts['Route.php'] ?? [])
+    && 1 === $packageArgCounts['Route.php'][0]
+);
+// The branch above is not enough on its own: $replaceTaskIDs could also be
+// put in the array literal, or appended before the branch. So, between the
+// literal and the call, it is named exactly once (the Group append).
+$argsRegion = '';
+if (preg_match('/\$packageArgs = \[(.*?)\$class->createImagePackage\(\.\.\.\$packageArgs\);/s', $routeSrc, $m)) {
+    // Code only: the Group branch's comment names the variable too.
+    $argsRegion = preg_replace('#//[^\n]*#', '', $m[1]);
+}
+$t->check(
+    'the REST route names $replaceTaskIDs once in its arguments: only in the Group append',
+    '' !== $argsRegion && 1 === substr_count($argsRegion, '$replaceTaskIDs')
+);
+
+// The store.
+$forImage = methodBody($pinSrc, 'issueForImage');
+$t->check('issueForImage() needs task.task', false !== strpos($forImage, "Authorization::can('task.task')"));
+$t->check(
+    'and the Deploy task type',
+    false !== strpos($forImage, 'Authorization::assertTaskType(')
+    && false !== strpos($forImage, 'TaskType::DEPLOY')
+);
+$t->check(
+    'and checks the image is visible, answering 404',
+    false !== strpos($forImage, 'self::imageInScope(')
+    && false !== strpos($forImage, 'HTTP_NOT_FOUND')
+);
+$t->check(
+    'and refuses a disabled image with 409',
+    false !== strpos($forImage, "\$image->get('isEnabled')")
+    && false !== strpos($forImage, 'HTTP_CONFLICT')
+);
+$t->check(
+    'the site-scope test exists once, in BootPin::imageInScope()',
+    false !== strpos(methodBody($pinSrc, 'imageInScope'), "Route::getIds('image'")
+    && 1 === substr_count($pinSrc, "getIds('image'")
+    && false !== strpos(methodBody($pinSrc, 'imageInScope'), "Authorization::objectInScope(")
+);
+$t->check(
+    'and the manager seam delegates to it, so revoke is scope-aware',
+    false !== strpos(methodBody($mgrSrc, 'imageVisible'), 'BootPin::imageInScope(')
+    && false !== strpos(methodBody($mgrSrc, 'canSee'), '$this->imageVisible(')
+);
+$t->check(
+    'the list joins the image name, hides an image the user cannot see',
+    false !== strpos(methodBody($mgrSrc, 'listing'), '`i`.`imageName`')
+    && false !== strpos(methodBody($mgrSrc, 'listing'), 'LEFT JOIN `images` `i`')
+    && false !== strpos(methodBody($mgrSrc, 'listing'), '$images = array_flip($this->visibleImageIDs())')
+    && false !== strpos(methodBody($mgrSrc, 'listing'), '!isset($images[(int)$row[\'bpTargetID\']])')
+);
+$t->check(
+    'the Boot PINs page labels the scope Image and escapes the target in the grid',
+    false !== strpos(methodBody($confSrc, 'bootpinlistPost'), "'image' === \$pin['scope'] ? _('Image')")
+    && false !== strpos($cols, "\$.escapedColumn('target')")
+);
+
+// The page.
+$t->check(
+    'requestpinPost() reads imageid, not id',
+    false !== strpos(methodBody($imgSrc, 'requestpinPost'), "INPUT_POST, 'imageid'")
+    && false === strpos(methodBody($imgSrc, 'requestpinPost'), "INPUT_POST, 'id'")
+);
+$t->check(
+    'the Request PIN click posts imageid, not id',
+    false !== strpos($imgJs, '{imageid: Common.id}')
+    && false === strpos($imgJs, '{id: Common.id}')
+);
+$t->check(
+    'requestpinPost() checks auth and CSRF first, then asks BootPin::issueForImage()',
+    1 === preg_match('/function requestpinPost\(\)\s*\{\s*self::checkAuthAndCSRF\(\);/', $imgSrc)
+    && false !== strpos(methodBody($imgSrc, 'requestpinPost'), 'BootPin::issueForImage(')
+);
+$t->check(
+    'requestpin() is the base anchor and refuses a GET',
+    false !== strpos(methodBody($imgSrc, 'requestpin'), 'HTTP_METHOD_NOT_ALLOWED')
+);
+$t->check(
+    'the tab is gated on task.task',
+    1 === preg_match(
+        "/if \(Authorization::can\('task.task'\)\) \{\s*\\\$tabData\[\] = \[\s*'name' => _\('Boot PIN'\),\s*'id' => 'image-bootpin'/",
+        methodBody($imgSrc, 'edit')
+    )
+);
+$t->check(
+    'the dismiss button is an outline secondary on the left, and the request a primary on the right',
+    false !== strpos(methodBody($imgSrc, '_bootPinModal'), "'btn btn-outline-secondary float-start'")
+    && false !== strpos(methodBody($imgSrc, 'imageBootPin'), "'btn btn-primary float-end'")
+);
+$t->check(
+    'the tab, its modal and its JS carry no inline event handler',
+    0 === preg_match(
+        '/\bon(click|change|submit|load|error|focus|blur|key\w+|mouse\w+)\s*=/i',
+        methodBody($imgSrc, 'imageBootPin') . methodBody($imgSrc, '_bootPinModal') . $imgJs
+    )
+);
+$t->check(
+    'the PIN field selects on a bound click handler, and the JS clears the PIN when the modal closes',
+    false !== strpos($imgJs, "pinModal.on('click', '#image-boot-pin-value'")
+    && 1 === preg_match("/hidden\.bs\.modal', function\(\) \{\s*\\\$\('#image-boot-pin-value'\)\.val\(''\);/", $imgJs)
+);
+$t->check(
+    'the tab holds no form, so nothing nests one inside the other',
+    false === stripos(methodBody($imgSrc, 'imageBootPin') . methodBody($imgSrc, '_bootPinModal'), '<form')
 );
 
 $t->finish();

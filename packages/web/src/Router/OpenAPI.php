@@ -1862,6 +1862,7 @@ class OpenAPI extends FOGBase
             'snapincreatewithfile' => 'CreateWithFile',
             'uploadsnapinfiles' => 'UploadSnapinFile',
             'multicastsessionpin' => 'IssuePin',
+            'imagepin' => 'IssuePin',
             'bootpinrevoke' => 'Revoke'
         ];
         $key = strtolower((string)$routeName);
@@ -1908,6 +1909,7 @@ class OpenAPI extends FOGBase
             'snapincreatewithfile' => 'Snapin',
             'uploadsnapinfiles' => 'Storagegroup',
             'multicastsessionpin' => 'Multicastsession',
+            'imagepin' => 'Image',
             'bootpinrevoke' => 'Bootpin'
         ];
         $key = strtolower((string)$routeName);
@@ -3647,6 +3649,43 @@ class OpenAPI extends FOGBase
                     ] + self::_conflictResponse(
                         _('The session was canceled, has finished, or '
                             . 'has started and takes no one else.')
+                    ),
+                    [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/pin' => [
+                'post' => self::_op(
+                    '',
+                    'imagepin',
+                    _('Request a boot PIN for an image'),
+                    _('Returns the PIN exactly once; only its hash is '
+                        . 'stored. At the iPXE menu a technician picks '
+                        . '"Deploy Image by PIN" and types only the PIN. '
+                        . 'The PIN expires after FOG_BOOT_PIN_MINUTES and '
+                        . 'deploys this image only, to any host that uses '
+                        . 'it before then. The host\'s own assigned image '
+                        . 'does not change. A task made by that deploy is '
+                        . 'owned by the user who requested the PIN. Needs '
+                        . 'the Deploy task type as well as task.task. '
+                        . 'Audited as bootpin.issued.'),
+                    [
+                        '201' => [
+                            'description' => _('The PIN.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'id' => ['type' => 'integer'],
+                                    'pin' => ['type' => 'string'],
+                                    'expires' => [
+                                        'type' => 'string',
+                                        'description' => _('Y-m-d H:i:s, server storage zone.')
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The image is not enabled.')
                     ),
                     [self::_idParameter()]
                 )

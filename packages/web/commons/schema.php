@@ -12898,3 +12898,69 @@ $this->schema[] = [
         return true;
     },
 ];
+// 481
+$this->schema[] = [
+    // The "Deploy Image by PIN" menu item (#2213), the image-scope twin of
+    // the item step 480 added. A PIN of the image scope deploys ONE image to
+    // the host that types it, and the host's own assigned image does not
+    // change. No table or column changes: bootPins already says what
+    // bpTargetID points at in bpScope.
+    //
+    // It takes the pxeRegOnly (the registration state it is shown for) of
+    // the item that deploys with a login, fog.deployimage, so a menu an
+    // administrator changed for that item applies here too; 1 (registered
+    // hosts) when that item is gone. Named and checked by pxeName, not by
+    // id, as step 480 does. Idempotent: an existing row is left alone.
+    //
+    // The script is step 480's, with its own prompt and the flag that tells
+    // IpxeBootMenu::bootPin() it is an image PIN: imagePinDeploy.
+    function () {
+        $exists = self::$DB->query(
+            'SELECT COUNT(*) AS `cnt` FROM `pxeMenu` WHERE `pxeName` = :name',
+            [],
+            [':name' => 'fog.deployimagepin']
+        )->fetch()->get();
+        if ((int)(is_array($exists) ? ($exists['cnt'] ?? 0) : 0) > 0) {
+            return true;
+        }
+        $regOnly = '1';
+        $deploy = self::$DB->query(
+            'SELECT `pxeRegOnly` FROM `pxeMenu` WHERE `pxeName` = :name',
+            [],
+            [':name' => 'fog.deployimage']
+        )->fetch()->get();
+        if (is_array($deploy) && isset($deploy['pxeRegOnly'])) {
+            $regOnly = (string)$deploy['pxeRegOnly'];
+        }
+        $params = 'echo -n Please enter the image PIN > ' . "\n"
+            . 'read bootpin' . "\n"
+            . 'params' . "\n"
+            . 'param mac0 ${net0/mac}' . "\n"
+            . 'param arch ${arch}' . "\n"
+            . 'param bootpin ${bootpin}' . "\n"
+            . 'param imagePinDeploy 1' . "\n"
+            . 'isset ${netX/mac} && param macboot ${netX/mac} ||';
+        for ($nic = 1; $nic <= 7; $nic++) {
+            $params .= "\n" . sprintf(
+                'isset ${net%1$d/mac} && param mac%1$d ${net%1$d/mac}'
+                . ' || goto bootme',
+                $nic
+            );
+        }
+        self::$DB->query(
+            'INSERT INTO `pxeMenu` '
+            . '(`pxeName`,`pxeDesc`,`pxeDefault`,`pxeRegOnly`,`pxeArgs`,'
+            . '`pxeParams`) '
+            . 'VALUES (:name, :desc, 0, :reg, NULL, :params)',
+            [],
+            [
+                ':name' => 'fog.deployimagepin',
+                ':desc' => 'Deploy Image by PIN',
+                ':reg' => $regOnly,
+                ':params' => $params
+            ]
+        );
+
+        return true;
+    },
+];

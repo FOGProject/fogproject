@@ -32,6 +32,7 @@ use FOG\Boot\IpxeBootMenu;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
+use FOG\Items\OS;
 use FOG\Items\User;
 
 require __DIR__ . '/lib/fog-test-harness.php';
@@ -63,6 +64,8 @@ class MenuPinUser extends User
 {
     /** @var bool */
     public $valid = true;
+    /** @var bool */
+    public $apiOnly = false;
 
     public function isValid()
     {
@@ -71,7 +74,7 @@ class MenuPinUser extends User
 
     public function isAPIOnly()
     {
-        return false;
+        return $this->apiOnly;
     }
 
     public function get($key = '')
@@ -131,6 +134,142 @@ class MenuPinSession extends MulticastSession
 }
 
 /**
+ * The OS an image names.
+ */
+class MenuPinOS extends OS
+{
+    /** @var string */
+    public $osName = 'Windows 11';
+
+    public function get($key = '')
+    {
+        return 'name' === $key ? $this->osName : '';
+    }
+}
+
+/**
+ * The image an image PIN names, with what the test varies.
+ */
+class MenuPinDeployImage extends Image
+{
+    /** @var bool */
+    public $exists = true;
+    /** @var int */
+    public $enabled = 1;
+    /** @var string */
+    public $imgName = 'win11 base (v2)';
+    /** @var string */
+    public $osName = 'Windows 11';
+
+    public function isValid()
+    {
+        return $this->exists;
+    }
+
+    public function get($key = '')
+    {
+        $map = [
+            'name' => $this->imgName,
+            'id' => 21,
+            'isEnabled' => $this->enabled
+        ];
+        return $map[$key] ?? '';
+    }
+
+    public function getOS()
+    {
+        $os = new MenuPinOS();
+        $os->osName = $this->osName;
+        return $os;
+    }
+}
+
+/**
+ * A registered host that records the task it is given and every write to it.
+ */
+class MenuPinDeployHost extends Host
+{
+    /** @var array the arguments of each createImagePackage() call */
+    public $calls = [];
+    /** @var array every set() call, as [key, value] */
+    public $writes = [];
+    /** @var bool */
+    public $valid = true;
+    /** @var bool */
+    public $pending = false;
+    /** @var string a message createImagePackage() throws, or '' for none */
+    public $throws = '';
+
+    public function isValid()
+    {
+        return $this->valid;
+    }
+
+    public function get($key = '')
+    {
+        if ('pending' === $key) {
+            return $this->pending;
+        }
+        // The host's own assigned image, which must stay what it is.
+        return 'imageID' === $key ? 77 : '';
+    }
+
+    public function set($key, $value = '')
+    {
+        $this->writes[] = [$key, $value];
+        return $this;
+    }
+
+    /**
+     * Forgets the recorded calls and writes. A method, so a static analyzer
+     * does not narrow the property to the literal it was last set to.
+     *
+     * @return void
+     */
+    public function forget()
+    {
+        $this->calls = [];
+        $this->writes = [];
+    }
+
+    public function createImagePackage(
+        $TaskType,
+        $taskName = '',
+        $shutdown = false,
+        $debug = false,
+        $deploySnapins = false,
+        $isGroupTask = false,
+        $username = '',
+        $passreset = '',
+        $sessionjoin = false,
+        $wol = false,
+        $bypassbitlocker = false,
+        $snapinAbortOnFailure = false,
+        $sessExpected = 0,
+        $sessMaxwait = 0,
+        $cancelSnapins = false,
+        $family = 0,
+        $imageID = 0,
+        $taskImageID = 0
+    ) {
+        $this->calls[] = func_get_args();
+        if ('' !== $this->throws) {
+            throw new \Exception($this->throws);
+        }
+        return '';
+    }
+}
+
+/**
+ * A task type row, as Route::getItem() hands one back.
+ */
+class MenuPinTaskType
+{
+    /** @var int */
+    public $id = 1;
+}
+
+/**
  * The menu, with the joins recorded and the records handed in.
  */
 class MenuPinMenu extends IpxeBootMenu
@@ -141,15 +280,53 @@ class MenuPinMenu extends IpxeBootMenu
     public $requester;
     /** @var MenuPinSession */
     public $session;
+    /** @var MenuPinDeployImage */
+    public $image;
+    /** @var array the arguments of each falseTasking() call */
+    public $falseCalls = [];
 
     public function multijoin($msid, $username = null)
     {
         $this->joins[] = [$msid, $username];
     }
 
+    public function falseTasking($mc = false, $Image = false, $username = null)
+    {
+        $this->falseCalls[] = [$mc, $Image, $username];
+    }
+
     protected function _pinParties(array $row)
     {
         return [$this->requester, $this->session];
+    }
+
+    protected function _pinImageParties(array $row)
+    {
+        return [$this->requester, $this->image];
+    }
+
+    protected function _taskTypeItem($id)
+    {
+        return new MenuPinTaskType();
+    }
+}
+
+/**
+ * A hook manager that answers OBJECT_SCOPE_CHECK for the image ids it holds
+ * as out of scope, as a site plugin would, and ignores every other event.
+ */
+class MenuPinHooks
+{
+    /** @var array image ids the requester may not see */
+    public $hidden = [];
+
+    public function processEvent($event, $arguments = [])
+    {
+        if ('OBJECT_SCOPE_CHECK' === $event
+            && in_array((int)$arguments['id'], $this->hidden, true)
+        ) {
+            $arguments['allowed'] = false;
+        }
     }
 }
 
@@ -194,7 +371,9 @@ $db->responder = function ($sql, $p) use ($world) {
             : [];
     }
     if (0 === strpos($sql, 'SELECT `bpID`,`bpScope`')) {
-        return $world->pins[$p[':hash']] ?? [];
+        // The scope is part of the lookup, as it is in the real SQL.
+        $row = $world->pins[$p[':hash']] ?? [];
+        return $row && $row['bpScope'] === $p[':scope'] ? $row : [];
     }
     if (0 === strpos($sql, 'INSERT INTO `bootPinFailures`')
         && false !== strpos($sql, 'ON DUPLICATE KEY UPDATE')
@@ -215,17 +394,19 @@ $db->responder = function ($sql, $p) use ($world) {
 /**
  * Makes a live PIN row in the fake.
  *
- * @param string $pin the digits
+ * @param string $pin    the digits
+ * @param string $scope  session or image
+ * @param int    $target the session or image id
  *
  * @return void
  */
-function livePin($pin)
+function livePin($pin, $scope = 'session', $target = 12)
 {
     global $world;
     $world->pins[hash('sha256', $pin)] = [
         'bpID' => 9,
-        'bpScope' => 'session',
-        'bpTargetID' => 12,
+        'bpScope' => $scope,
+        'bpTargetID' => $target,
         'bpCreatedBy' => 5,
         'bpExpires' => '2099-01-01 00:00:00'
     ];
@@ -264,6 +445,7 @@ function newMenu()
     $p->setValue($m, 'http://fog.test/fog');
     $m->requester = new MenuPinUser();
     $m->session = new MenuPinSession();
+    $m->image = new MenuPinDeployImage();
     return $m;
 }
 
@@ -312,7 +494,11 @@ function setPerms(array $perms)
     FogTestHarness::setStatic('Authorization', '_permCache', [5 => $perms]);
     // The registry reads the task type ids off the server; can() refuses a
     // tasktype.<id> the registry does not list.
-    FogTestHarness::setStatic('Authorization', '_taskTypes', [8 => 'Multi-Cast']);
+    FogTestHarness::setStatic(
+        'Authorization',
+        '_taskTypes',
+        [1 => 'Deploy', 8 => 'Multi-Cast']
+    );
 }
 setPerms(['task.task', 'tasktype.8']);
 
@@ -529,6 +715,338 @@ $t->check(
     'the refusals are audited as rejected and are not counted as wrong PINs',
     5 === count(auditRows('bootpin.rejected'))
     && $before === ($world->fails['ip:10.0.0.7']['count'] ?? 0)
+);
+
+// ---------------------------------------------------------------------------
+// The image scope (#2213): Deploy Image by PIN.
+// ---------------------------------------------------------------------------
+$deployHost = new MenuPinDeployHost();
+FogTestHarness::setStatic('FOGBase', 'Host', $deployHost);
+$hooks = new MenuPinHooks();
+FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
+setPerms(['task.task', 'tasktype.1']);
+$postMac = 'AA:BB:CC:DD:EE:11';
+$world->setField('audit', []);
+livePin('515151', 'image', 21);
+
+/**
+ * Runs one image PIN post.
+ *
+ * @param array  $extra the posted fields beyond the PIN
+ * @param object $menu  the menu under test
+ * @param string $ip    the client address
+ *
+ * @return string
+ */
+function postImagePin(array $extra, $menu, $ip)
+{
+    return postPin(['bootpin' => '515151'] + $extra, $menu, $ip);
+}
+
+// Wrong in the image scope, and the two scopes do not open each other.
+$out = postPin(['bootpin' => '111111', 'imagePinDeploy' => 1], newMenu(), '10.0.1.1');
+$t->check('a wrong image PIN says so', false !== strpos($out, 'echo That PIN is not valid.'));
+$t->check('and clears the PIN variable', false !== strpos($out, 'clear bootpin'));
+$rej = auditRows('bootpin.rejected');
+$t->check(
+    'and audits a denied rejection whose subject is an image',
+    1 === count($rej) && in_array('denied', $rej[0], true) && in_array('image', $rej[0], true)
+);
+$out = postPin(['bootpin' => '424242', 'imagePinDeploy' => 1], newMenu(), '10.0.1.2');
+$t->check(
+    'a SESSION PIN typed at Deploy Image by PIN is wrong',
+    false !== strpos($out, 'echo That PIN is not valid.') && false === strpos($out, 'menu Deploy')
+);
+$menu = newMenu();
+$out = postImagePin(['sessionPinJoin' => 1], $menu, '10.0.1.3');
+$t->check(
+    'an IMAGE PIN typed at Join Multicast Session by PIN is wrong, and joins nothing',
+    false !== strpos($out, 'echo That PIN is not valid.') && 0 === count($menu->joins)
+);
+
+// A right PIN: the confirm menu, and no task yet.
+$world->setField('audit', []);
+$menu = newMenu();
+$out = postImagePin(['imagePinDeploy' => 1], $menu, '10.0.1.7');
+$lines = explode("\n", rtrim($out));
+$t->check('a right image PIN gets the image confirm menu', in_array('menu Deploy this image?', $lines, true));
+$t->check('and no task is made yet', 0 === count($deployHost->calls) && 0 === count($menu->falseCalls));
+$t->check('and nothing is audited as used yet', 0 === count(auditRows('bootpin.used')));
+$t->check('the confirm names the image, as a menu gap', in_array('item --gap Image: win11 base (v2)', $lines, true));
+$t->check('and its OS', in_array('item --gap OS: Windows 11', $lines, true));
+$t->check('and Reboot after the deploy', in_array('item --gap After the deploy: Reboot', $lines, true));
+$menuAt = array_search('menu Deploy this image?', $lines, true);
+$firstChoice = array_search('item --key d pindeploy Deploy', $lines, true);
+$gapAts = array_keys(preg_grep('/^item --gap/', $lines));
+$t->check(
+    'every fact is INSIDE the menu: after `menu`, before the first choosable item',
+    false !== $menuAt && false !== $firstChoice && 4 === count($gapAts)
+    && min($gapAts) > $menuAt && max($gapAts) < $firstChoice
+);
+$t->check(
+    'and none is an echo, which `menu` would clear off the screen',
+    0 === count(preg_grep('/^echo (Image|OS|After the deploy)/', $lines))
+);
+$t->check('Back is the second item', in_array('item --key b pinback Back', $lines, true));
+$t->check('Deploy is the default choice', in_array('choose --default pindeploy pinchoice || goto pinback', $lines, true));
+$deployAt = array_search(':pindeploy', $lines, true);
+$backAt = array_search(':pinback', $lines, true);
+$bootAt = array_search(':bootme', $lines, true);
+$t->check(
+    'the script has :pindeploy, :pinback and :bootme in that order',
+    false !== $deployAt && $deployAt < $backAt && $backAt < $bootAt
+);
+$deployBlock = array_slice($lines, (int)$deployAt, (int)$backAt - (int)$deployAt);
+$backBlock = array_slice($lines, (int)$backAt, (int)$bootAt - (int)$backAt);
+$t->check(
+    'Deploy re-posts the PIN with the image confirm flag',
+    in_array('param bootpin ${bootpin}', $deployBlock, true)
+    && in_array('param imagePinConfirm 1', $deployBlock, true)
+);
+$t->check('Deploy goes to :bootme', in_array('goto bootme', $deployBlock, true));
+$t->check('the script posts no username or password', 0 === count(preg_grep('/username|password/', $lines)));
+$t->check('Back clears the PIN', in_array('clear bootpin', $backBlock, true));
+$t->check(
+    'Back posts no PIN and no confirm flag',
+    0 === count(preg_grep('/bootpin|imagePinConfirm/', array_diff($backBlock, ['clear bootpin', ':pinback'])))
+);
+$t->check(
+    'both blocks post the MAC and the arch',
+    in_array('param mac0 ${net0/mac}', $deployBlock, true)
+    && in_array('param mac0 ${net0/mac}', $backBlock, true)
+    && in_array('param arch ${arch}', $deployBlock, true)
+    && in_array('param arch ${arch}', $backBlock, true)
+);
+$t->check(
+    'the script ends with the chain to boot.php',
+    'chain -ar http://fog.test/fog/ipxe/boot.php##params' === end($lines)
+);
+$t->check('the PIN is not printed', false === strpos($out, '515151'));
+
+$menu = newMenu();
+$out = postImagePin(['imagePinDeploy' => 1, 'extraargs' => 'shutdown=1'], $menu, '10.0.1.7');
+$t->check('a shutdown request says Shutdown', false !== strpos($out, 'item --gap After the deploy: Shutdown'));
+
+// The names are typed by whoever made the image and the OS.
+$menu = newMenu();
+$menu->image->imgName = "evil\necho pwned && chain http://x/a || \${username}";
+$menu->image->osName = "bad\nreboot && \${password}";
+$out = postImagePin(['imagePinDeploy' => 1], $menu, '10.0.1.7');
+$nameLines = preg_grep('/^item --gap (Image|OS):/', explode("\n", $out));
+$t->check(
+    'an image or OS name cannot add a line, a command separator or a variable',
+    2 === count($nameLines)
+    && 2 === count(preg_grep('/^item --gap (Image|OS): [A-Za-z0-9 ._()+,@-]*$/', $nameLines))
+    && 0 === count(preg_grep('/^(echo pwned|reboot)/', explode("\n", $out)))
+    && false === strpos($out, 'chain http://x/a')
+    && false === strpos($out, '${username}')
+    && false === strpos($out, '${password}')
+);
+
+// Confirm: the task carries the PIN's image, owned by the requester, and the
+// host's own image is untouched.
+$world->setField('audit', []);
+$menu = newMenu();
+$out = postImagePin(['imagePinConfirm' => 1], $menu, '10.0.1.7');
+$t->check('the confirm post makes one task', 1 === count($deployHost->calls));
+$args = $deployHost->calls[0] ?? [];
+$t->check('a Deploy task type', ($args[0] ?? null) instanceof MenuPinTaskType && 1 === $args[0]->id);
+$t->check('named as Deploy Image names it', 'AutoRegTask' === ($args[1] ?? ''));
+$t->check('owned by the requester, not by a typed username', 'tech.admin' === ($args[6] ?? ''));
+$t->check('not a shutdown', false === ($args[2] ?? null));
+$t->check('and not a debug task', false === ($args[3] ?? null));
+$t->check('the host method is told the image as its LAST argument', 18 === count($args) && 21 === $args[17]);
+$t->check('and the Group-style imageID argument stays 0', 0 === $args[16]);
+$t->check('the host is not written to at all', 0 === count($deployHost->writes));
+$t->check('the host still holds its own image', 77 === $deployHost->get('imageID'));
+$t->check('the PIN variable is cleared before the task', false !== strpos($out, 'clear bootpin'));
+$t->check('and the script chains on, not to a menu', false !== strpos($out, 'chain -ar http://fog.test/fog/ipxe/boot.php'));
+$used = auditRows('bootpin.used');
+$t->check('one bootpin.used audit row', 1 === count($used));
+$t->check(
+    'created by the requester, from the boot-pin source, for the image, naming the MAC',
+    1 === count($used) && in_array('tech.admin', $used[0], true)
+    && in_array('boot-pin', $used[0], true)
+    && in_array('image', $used[0], true)
+    && rowHas($used[0], 'aa:bb:cc:dd:ee:11')
+    && !rowHas($used[0], '515151')
+);
+// One PIN serves any number of hosts.
+$out = postImagePin(['imagePinConfirm' => 1], newMenu(), '10.0.1.8');
+$t->check('the same PIN deploys a second host', 2 === count($deployHost->calls) && 21 === $deployHost->calls[1][17]);
+// Shutdown and debug come from the same extra arguments Deploy Image reads.
+$deployHost->forget();
+postImagePin(['imagePinConfirm' => 1, 'extraargs' => 'shutdown=1 mode=debug'], newMenu(), '10.0.1.8');
+$t->check(
+    'a shutdown and a debug request reach the task',
+    1 === count($deployHost->calls) && true === $deployHost->calls[0][2] && true === $deployHost->calls[0][3]
+);
+// A task error can name the image, which the PIN chose: it must not reach
+// the script as a command, a setting or a second line.
+$deployHost->forget();
+$deployHost->throws = "Image bad\necho pwned \${x} && boot";
+$out = postImagePin(['imagePinConfirm' => 1], newMenu(), '10.0.1.8');
+$deployHost->throws = '';
+$t->check(
+    'a task error reaches the script sanitized: one echo line, no newline, ${} or &&',
+    false !== strpos($out, "\necho Image badecho pwned x  boot\n")
+    && false === strpos($out, "bad\necho pwned")
+    && false === strpos($out, '${x}')
+    && false === strpos($out, '&& boot')
+);
+// ...and the technician still reads the whole message: a real refusal is
+// longer than a name and carries colons and translated letters.
+$deployHost->forget();
+$long = 'L’image n’est pas activée: image is x86_64, host is arm64 -> Site2 storage group';
+$deployHost->throws = $long;
+$out = postImagePin(['imagePinConfirm' => 1], newMenu(), '10.0.1.8');
+$deployHost->throws = '';
+$t->check(
+    'a task error keeps its full text: colons, accents and the part past 64 characters',
+    false !== strpos($out, "\necho " . $long . "\n")
+);
+// A trailing backslash would continue the echo onto the next script line.
+$deployHost->forget();
+$deployHost->throws = 'Path is C:\\';
+$out = postImagePin(['imagePinConfirm' => 1], newMenu(), '10.0.1.8');
+$deployHost->throws = '';
+$t->check(
+    'a task error ending in a backslash does not continue onto the next line',
+    false !== strpos($out, "\necho Path is C:\n")
+);
+$deployHost->forget();
+
+// A host that is not registered, or is pending, is imaged by falseTasking(),
+// as the owner and with the PIN's image.
+$deployHost->forget();
+foreach (['unregistered', 'pending'] as $state) {
+    $deployHost->valid = 'unregistered' !== $state;
+    $deployHost->pending = 'pending' === $state;
+    $menu = newMenu();
+    ob_start();
+    $menu->deployImagePin($menu->image, 'tech.admin');
+    ob_end_clean();
+    $t->check(
+        "an $state host goes through falseTasking() with the PIN's image and the owner",
+        1 === count($menu->falseCalls)
+        && '' === $menu->falseCalls[0][0]
+        && $menu->image === $menu->falseCalls[0][1]
+        && 'tech.admin' === $menu->falseCalls[0][2]
+        && 0 === count($deployHost->calls)
+    );
+}
+$deployHost->valid = true;
+$deployHost->pending = false;
+
+// Use-time refusals after the hash matched: plain, and not counted. Each is
+// tried on the PIN post and on the confirm post.
+$world->setField('audit', []);
+$deployHost->forget();
+$beforeFails = $world->fails['ip:10.0.1.9']['count'] ?? 0;
+$refusals = [
+    [
+        'requester lost task.task',
+        'requester lost permission to start deploy tasks',
+        'may no longer start deploy tasks',
+        function ($m) {
+            setPerms(['tasktype.1']);
+        }
+    ],
+    [
+        'requester lost the Deploy task type',
+        'requester lost permission to start deploy tasks',
+        'may no longer start deploy tasks',
+        function ($m) {
+            setPerms(['task.task', 'tasktype.8']);
+        }
+    ],
+    [
+        'requester was deleted',
+        'requester lost permission to start deploy tasks',
+        'may no longer start deploy tasks',
+        function ($m) {
+            $m->requester->valid = false;
+        }
+    ],
+    [
+        'requester is API only',
+        'requester lost permission to start deploy tasks',
+        'may no longer start deploy tasks',
+        function ($m) {
+            $m->requester->apiOnly = true;
+        }
+    ],
+    [
+        'image was deleted',
+        'image no longer exists',
+        'That image is no longer available.',
+        function ($m) {
+            $m->image->exists = false;
+        }
+    ],
+    [
+        'image was disabled',
+        'image not enabled',
+        'That image is no longer available.',
+        function ($m) {
+            $m->image->enabled = 0;
+        }
+    ],
+    [
+        'image is outside the requester site scope',
+        'image outside the requester site scope',
+        'That image is no longer available.',
+        function ($m) use ($hooks) {
+            $hooks->hidden = [21];
+        }
+    ],
+];
+foreach ($refusals as $r) {
+    foreach (['imagePinDeploy', 'imagePinConfirm'] as $flag) {
+        $menu = newMenu();
+        $r[3]($menu);
+        // Each post is judged on its own: a task a mutant made on an earlier
+        // one must not fail the checks that follow it.
+        $deployHost->forget();
+        $out = postImagePin([$flag => 1], $menu, '10.0.1.9');
+        $t->check(
+            "{$r[0]}: refused on the $flag post, with no task and no menu",
+            false !== strpos($out, $r[2])
+            && 0 === count($deployHost->calls)
+            && false === strpos($out, 'menu Deploy')
+            && false === strpos($out, 'param imagePinConfirm')
+        );
+        setPerms(['task.task', 'tasktype.1']);
+        $hooks->hidden = [];
+    }
+}
+$refused = auditRows('bootpin.rejected');
+$t->check(
+    'each of the 14 refusals names its reason, says it was not counted, and is for an image',
+    14 === count($refused)
+    && 8 === count(array_filter($refused, function ($r) {
+        return rowHas($r, 'requester lost permission to start deploy tasks');
+    }))
+    && 2 === count(array_filter($refused, function ($r) {
+        return rowHas($r, 'image no longer exists');
+    }))
+    && 2 === count(array_filter($refused, function ($r) {
+        return rowHas($r, 'image not enabled');
+    }))
+    && 2 === count(array_filter($refused, function ($r) {
+        return rowHas($r, 'image outside the requester site scope');
+    }))
+    && 14 === count(array_filter($refused, function ($r) {
+        return rowHas($r, 'matched but refused')
+            && rowHas($r, 'not counted as a wrong PIN')
+            && in_array('image', $r, true)
+            && in_array('boot-pin', $r, true)
+            && !rowHas($r, '515151');
+    }))
+);
+$t->check(
+    'and none of them was counted as a wrong PIN',
+    $beforeFails === ($world->fails['ip:10.0.1.9']['count'] ?? 0)
 );
 
 $t->finish();

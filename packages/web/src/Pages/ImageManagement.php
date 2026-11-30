@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Architecture;
+use FOG\Items\BootPin;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\StorageGroup;
@@ -1105,6 +1106,18 @@ class ImageManagement extends FOGPage
             ]
         ];
 
+        // Boot PIN (#2213). A PIN deploys this image to any host that types
+        // it at the iPXE menu, so the tab exists only for a user who may task.
+        if (Authorization::can('task.task')) {
+            $tabData[] = [
+                'name' => _('Boot PIN'),
+                'id' => 'image-bootpin',
+                'generator' => function () {
+                    $this->imageBootPin();
+                }
+            ];
+        }
+
         // Information
         $tabData[] = [
             'name' => _('Information'),
@@ -1114,6 +1127,158 @@ class ImageManagement extends FOGPage
             }
         ];
         $this->renderEditTabs($tabData, $this->obj);
+    }
+    /**
+     * Creates the boot PIN tab: one button that requests a PIN for this
+     * image, and the modal that shows it.
+     *
+     * The tab holds no form, so nothing it renders can submit one. The
+     * click is bound in fog.image.edit.js; the Content Security Policy
+     * refuses an inline handler.
+     *
+     * @return void
+     */
+    public function imageBootPin()
+    {
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">';
+        echo _('Deploy Image by PIN');
+        echo '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<p>';
+        echo _('A PIN lets a technician deploy this image from the iPXE '
+            . 'menu with no username and no password.');
+        echo ' ';
+        echo _('At the menu, pick Deploy Image by PIN and type the PIN.');
+        echo '</p>';
+        echo '<p>';
+        echo _('The PIN works for any number of hosts until it expires or '
+            . 'is revoked. It deploys this image only. A host keeps its own '
+            . 'assigned image.');
+        echo '</p>';
+        echo '</div>';
+        echo '<div class="card-footer">';
+        echo self::makeButton(
+            'image-request-pin',
+            _('Request PIN'),
+            'btn btn-primary float-end',
+            'type="button"'
+        );
+        echo '</div>';
+        echo '</div>';
+        echo $this->_bootPinModal();
+    }
+    /**
+     * The modal that shows a requested boot PIN.
+     *
+     * The PIN lands here and nowhere else, and closing the modal clears it,
+     * because the server cannot show it again.
+     *
+     * @return string
+     */
+    private function _bootPinModal()
+    {
+        return self::makeModal(
+            'image-boot-pin-modal',
+            '<h4 class="card-title">'
+            . _('Boot PIN')
+            . '</h4>',
+            '<p>'
+            . _('Type this PIN at the iPXE menu, under Deploy Image by '
+                . 'PIN. It deploys this image only.')
+            . '</p>'
+            . '<input type="text" class="form-control form-control-lg '
+            . 'text-center" readonly id="image-boot-pin-value"/>'
+            . '<p class="mt-3">'
+            . _('Expires')
+            . ': <span id="image-boot-pin-expires"></span></p>'
+            . '<p>'
+            . _('This is the only time it is shown.')
+            . '</p>',
+            // The modal commits nothing, so its one button is a dismiss,
+            // and a dismiss takes the outline secondary on the left.
+            self::makeButton(
+                'image-boot-pin-close',
+                _('Done'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            ),
+            '',
+            'success'
+        );
+    }
+    /**
+     * Dispatch anchor for sub=requestpin. A GET never does the work.
+     *
+     * FOGPageManager::render() looks the BASE method up first, so a sub that
+     * exists only as requestpinPost() would fall through to the node's
+     * default page and answer 200 (see TaskManagement::requestpin()).
+     *
+     * @return void
+     */
+    public function requestpin()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            json_encode(
+                [
+                    'error' => _('This endpoint only accepts POST.'),
+                    'title' => _('Boot PIN Failed')
+                ]
+            )
+        );
+    }
+    /**
+     * Requests a boot PIN for one image.
+     *
+     * The route-level permission is task.task (Authorization::SUB_OVERRIDES).
+     * BootPin::issueForImage() adds the Deploy task type, the same gate Deploy
+     * Image applies, and the PIN is returned in this answer only.
+     *
+     * @return void
+     */
+    public function requestpinPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            // "imageid", not "id", the name the task page also avoids: the
+            // page constructor loads `id` as this page's own object and
+            // answers 404 for one that does not exist, before this sub runs.
+            $id = (int)filter_input(INPUT_POST, 'imageid', FILTER_VALIDATE_INT);
+            // issueForImage() answers 404 for an id this user cannot see.
+            $issued = BootPin::issueForImage(
+                $id,
+                (int)self::$FOGUser->get('id')
+            );
+            $code = HTTPResponseCodes::HTTP_CREATED;
+            $msg = json_encode(
+                [
+                    'msg' => _('Boot PIN issued.'),
+                    'title' => _('Boot PIN'),
+                    'pin' => $issued['pin'],
+                    'expires' => self::formatTime(
+                        $issued['expires'],
+                        'Y-m-d H:i:s'
+                    )
+                ]
+            );
+        } catch (\Exception $e) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            }
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Boot PIN Failed')
+                ]
+            );
+        }
+        $this->jsonSend($code, $msg);
     }
     /**
      * Creates the image information tab.

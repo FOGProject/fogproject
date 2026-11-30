@@ -173,6 +173,15 @@ $respond = function ($sql, $params) use ($world) {
         return [];
     }
     if (0 === strpos($sql, 'SELECT `bpID`,`bpScope`')) {
+        // The scope, the revoked flag and the expiry are READ out of the SQL,
+        // so a statement that dropped one of them does not pass against a
+        // fake that applies it anyway. Anything else is refused (null).
+        if (false === strpos($sql, '`bpScope` = :scope')
+            || false === strpos($sql, '`bpRevoked` = 0')
+            || false === strpos($sql, '`bpExpires` > :now')
+        ) {
+            return null;
+        }
         $best = null;
         foreach ($world->pins as $row) {
             if ($row['bpHash'] === $p[':hash']
@@ -372,9 +381,45 @@ for ($i = 0; $i < 400; $i++) {
 }
 $t->check('a PIN with a leading zero came up in 400 draws', $zeros > 0);
 
-$t->check('issue() refuses scope other than session', false === BootPin::issue('image', 7, 3, at(0)));
+$t->check('issue() refuses a scope it does not know', false === BootPin::issue('group', 7, 3, at(0)));
+$t->check('and an empty scope', false === BootPin::issue('', 7, 3, at(0)));
 $t->check('issue() refuses a target of 0', false === BootPin::issue('session', 0, 3, at(0)));
 $t->check('issue() refuses a user of 0', false === BootPin::issue('session', 7, 0, at(0)));
+$t->check('issue() refuses an image of 0', false === BootPin::issue('image', 0, 3, at(0)));
+$t->check('issue() refuses a user of 0 for an image', false === BootPin::issue('image', 7, 0, at(0)));
+
+// The image scope (#2213): the same table, the same hash, the same expiry.
+$world->setField('audit', []);
+// 8 digits, so the PIN cannot be a chunk of the date in an audit row.
+pinSettings(8, 60);
+$img = BootPin::issue('image', 21, 3, at(0));
+$t->check('issue() issues a PIN for an image', is_array($img) && 1 === preg_match('/^[0-9]{8}$/', $img['pin']));
+$imgRow = $world->pins[$img['id'] ?? 0] ?? [];
+$t->check(
+    'the image row records scope image, the image id and the requester',
+    'image' === ($imgRow['bpScope'] ?? '')
+    && 21 === ($imgRow['bpTargetID'] ?? 0)
+    && 3 === ($imgRow['bpCreatedBy'] ?? 0)
+    && ($imgRow['bpHash'] ?? '') === hash('sha256', $img['pin'])
+);
+$imgAudit = array_values(array_filter($world->audit, function ($r) {
+    return in_array('bootpin.issued', $r, true);
+}));
+$t->check(
+    'an image PIN writes one bootpin.issued row whose subject is the image',
+    1 === count($imgAudit) && in_array('image', $imgAudit[0], true) && in_array(21, $imgAudit[0], true)
+);
+$t->check(
+    'and the audit row carries no PIN',
+    0 === count(array_filter($world->audit, function ($r) use ($img) {
+        foreach ($r as $v) {
+            if (false !== strpos((string)$v, $img['pin'])) {
+                return true;
+            }
+        }
+        return false;
+    }))
+);
 
 // ---------------------------------------------------------------------------
 // 2. Housekeeping: rows expired more than a day ago are swept on issue.
@@ -423,6 +468,47 @@ $t->check(
 $t->check(
     'a PIN of another scope does not open a session',
     'wrong' === BootPin::resolve($p['pin'], 'image', '10.0.0.4', '', at(60))['result']
+);
+// Scope isolation, both ways: an image PIN opens an image only.
+$ip = BootPin::issue('image', 21, 5, at(0));
+$r = BootPin::resolve($ip['pin'], 'image', '10.0.0.5', '', at(60));
+$t->check(
+    'an image PIN resolves ok in the image scope, with its image and requester',
+    'ok' === $r['result'] && 'image' === ($r['pin']['scope'] ?? '')
+    && 21 === ($r['pin']['targetID'] ?? 0) && 5 === ($r['pin']['userID'] ?? 0)
+);
+$t->check(
+    'an image PIN does not open a session',
+    'wrong' === BootPin::resolve($ip['pin'], 'session', '10.0.0.6', '', at(60))['result']
+);
+$t->check(
+    'a session PIN does not open an image',
+    'wrong' === BootPin::resolve($p['pin'], 'image', '10.0.0.7', '', at(60))['result']
+);
+$t->check(
+    'the image PIN fails at the second it expires, as a session PIN does',
+    'ok' === BootPin::resolve($ip['pin'], 'image', '10.0.0.8', '', at(3599))['result']
+    && 'wrong' === BootPin::resolve($ip['pin'], 'image', '10.0.0.9', '', at(3600))['result']
+);
+// One PIN serves any number of hosts: a right PIN is not used up.
+$t->check(
+    'an image PIN is not used up: it resolves ok again and again',
+    'ok' === BootPin::resolve($ip['pin'], 'image', '10.0.0.10', '', at(61))['result']
+    && 'ok' === BootPin::resolve($ip['pin'], 'image', '10.0.0.11', '', at(62))['result']
+);
+// The two scopes share one lockout budget.
+$before = $world->fails['ip:10.0.0.7']['bpfCount'] ?? 0;
+$t->check(
+    'a wrong PIN in the image scope is counted on the address key like any other',
+    $before >= 1
+);
+for ($i = 0; $i < 5; $i++) {
+    BootPin::resolve('00000000', $i % 2 ? 'image' : 'session', '10.0.7.7', '', at(70));
+}
+$t->check(
+    'wrong PINs alternating between the scopes lock one client: one budget',
+    'locked' === BootPin::resolve($ip['pin'], 'image', '10.0.7.7', '', at(71))['result']
+    && 'locked' === BootPin::resolve($p['pin'], 'session', '10.0.7.7', '', at(71))['result']
 );
 foreach (['', '12345', '1234567', '12 456', 'abcdef', '123456789'] as $i => $bad) {
     // Its own address each, so the lockout is not what answers.
@@ -610,10 +696,17 @@ class PinWorldManager extends \FOG\Managers\BootPinManager
 {
     /** @var array session ids the acting user may see */
     public $visible = [];
+    /** @var array image ids the acting user may see */
+    public $visibleImages = [];
 
     protected function sessionVisible($sessionID)
     {
         return in_array($sessionID, $this->visible, true);
+    }
+
+    protected function imageVisible($imageID)
+    {
+        return in_array($imageID, $this->visibleImages, true);
     }
 }
 $fresh();
@@ -665,6 +758,53 @@ $t->check(
         }, $world->pins));
         return $mgr->revokeMany([1, 1, 2, 3]);
     })()
+);
+
+// An image PIN is revoked on the image's visibility, not the session's.
+$world->setField('pins', [
+    1 => [
+        'bpID' => 1, 'bpHash' => hash('sha256', '1'), 'bpScope' => 'image',
+        'bpTargetID' => 21, 'bpCreatedBy' => 5, 'bpCreatedTime' => at(1),
+        'bpExpires' => at(86400), 'bpRevoked' => 0
+    ],
+    2 => [
+        'bpID' => 2, 'bpHash' => hash('sha256', '2'), 'bpScope' => 'image',
+        'bpTargetID' => 22, 'bpCreatedBy' => 5, 'bpCreatedTime' => at(2),
+        'bpExpires' => at(86400), 'bpRevoked' => 0
+    ],
+    3 => [
+        'bpID' => 3, 'bpHash' => hash('sha256', '3'), 'bpScope' => 'group',
+        'bpTargetID' => 21, 'bpCreatedBy' => 5, 'bpCreatedTime' => at(3),
+        'bpExpires' => at(86400), 'bpRevoked' => 0
+    ],
+]);
+$mgr->visible = [];
+$mgr->visibleImages = [21];
+$t->check(
+    'an image PIN whose image this user can see is revoked',
+    1 === $mgr->revokeMany([1]) && 1 === $world->pins[1]['bpRevoked']
+);
+$t->check(
+    'an image PIN whose image this user cannot see is not',
+    0 === $mgr->revokeMany([2]) && 0 === $world->pins[2]['bpRevoked']
+);
+$mgr->visible = [21];
+$t->check(
+    'a PIN of an unknown scope is not revoked, whatever the user can see',
+    0 === $mgr->revokeMany([3]) && 0 === $world->pins[3]['bpRevoked']
+);
+$mgr->visible = [22];
+$mgr->visibleImages = [];
+$world->setField('pins', [
+    1 => [
+        'bpID' => 1, 'bpHash' => hash('sha256', '1'), 'bpScope' => 'image',
+        'bpTargetID' => 22, 'bpCreatedBy' => 5, 'bpCreatedTime' => at(1),
+        'bpExpires' => at(86400), 'bpRevoked' => 0
+    ],
+]);
+$t->check(
+    'seeing a SESSION with the same id does not reveal an image PIN',
+    0 === $mgr->revokeMany([1]) && 0 === $world->pins[1]['bpRevoked']
 );
 
 $t->finish();
