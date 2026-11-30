@@ -129,6 +129,10 @@ msgstr[1] "%d jours restants"
 msgid "%d decided, %d not: %s"
 msgstr "%d décisions prises, %d non prises : %s"
 
+#, fuzzy, php-format
+msgid "%d expected"
+msgstr "Ajouter la sélection"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d hôtes se voient attribuer une image qu'ils ne peuvent pas exécuter."
@@ -141,11 +145,19 @@ msgstr "%d hôtes de ce groupe sont en dehors de vos sites et ne sont pas inclus
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr "%d hôtes de ce groupe sont en dehors de vos sites et ne sont pas inclus."
 
+#, fuzzy, php-format
+msgid "%d missing"
+msgstr "manquant"
+
 #, php-format
 msgid "%d module"
 msgid_plural "%d modules"
 msgstr[0] "%d module"
 msgstr[1] "%d modules"
+
+#, php-format
+msgid "%d over"
+msgstr ""
 
 #, php-format
 msgid "%d power schedule"
@@ -3368,6 +3380,10 @@ msgstr "Code de sortie"
 msgid "Expand - walk the chain (any directory)"
 msgstr "Développer – parcourir la chaîne (tout annuaire)"
 
+#, fuzzy
+msgid "Expected Hosts"
+msgstr "hôtes inscrits"
+
 msgid "Expired"
 msgstr "Expiré"
 
@@ -4099,6 +4115,10 @@ msgstr "Attribut Nom du groupe"
 msgid "Group Order"
 msgstr "Ordre des groupes"
 
+#, fuzzy
+msgid "Group Overview"
+msgstr "Ordre des groupes"
+
 msgid "Group Power Management Task run time"
 msgstr "Durée d'exécution de la tâche de gestion de l'alimentation du groupe"
 
@@ -4441,6 +4461,9 @@ msgstr "L'hôte n'est pas valide ; la tâche ne peut pas être effectuée."
 msgid "Host login records are kept forever"
 msgstr "Les enregistrements de connexion de l'hôte sont conservés indéfiniment."
 
+msgid "Host lookup is off (FOG_HOST_LOOKUP), so online state is unknown."
+msgstr ""
+
 msgid "Host name"
 msgstr "Nom d'hôte"
 
@@ -4525,6 +4548,9 @@ msgstr "Aspect de FOG. « Système » utilise le thème défini sur votre appare
 
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr "Le filtrage de chaque colonne est possible grâce à son nom : « date », « num », « string » ou « false » (la colonne ne doit pas être prise en compte). Ce filtrage est déterminé par le type de colonne sur le serveur et peut donc être appliqué sans avoir à lire de lignes."
+
+msgid "How many hosts this group should hold, such as the seats in a classroom. The Overview tab compares the member count against it. 0 means not set."
+msgstr ""
 
 #, php-format
 msgid "How many minutes this PIN works, from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d). Left out, it is FOG_BOOT_PIN_MINUTES capped by that maximum."
@@ -6106,6 +6132,10 @@ msgstr "Dossier temporaire manquant"
 msgid "Missing one or more extensions."
 msgstr "Il manque une ou plusieurs extensions."
 
+#, fuzzy
+msgid "Mixed images"
+msgstr "Image attribuée"
+
 msgid "Mode"
 msgstr "Mode"
 
@@ -6528,6 +6558,10 @@ msgstr "Aucun hôte disponible pour exécuter la tâche"
 msgid "No icons found"
 msgstr "Aucune icône trouvée"
 
+#, fuzzy
+msgid "No image"
+msgstr "image"
+
 msgid "No image specified"
 msgstr "Aucune image spécifiée"
 
@@ -6804,6 +6838,10 @@ msgstr ""
 msgid "Not cached: the cache reads only the public winget source."
 msgstr ""
 
+#, fuzzy
+msgid "Not checked"
+msgstr "Non enregistré"
+
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr "Non confirmé. MokManager a été ouvert pour ce certificat, mais aucun résultat n'a été affiché. Exécutez la tâche « Enroll Secure Boot » pour le vérifier, ou définissez « Enrolled Via » sur « mok » après confirmation."
 
@@ -6964,6 +7002,10 @@ msgstr "Désactivé par défaut intentionnellement. La confiance envers l'autori
 msgid "Offered to every user on this grid."
 msgstr "Proposé à tous les utilisateurs de cette grille."
 
+#, fuzzy
+msgid "Offline"
+msgstr "En ligne"
+
 msgid "Old key must be a string"
 msgstr "L'ancienne clé doit être une chaîne de caractères"
 
@@ -7013,6 +7055,10 @@ msgid "One saved filter."
 msgstr "Un filtre enregistré."
 
 msgid "Online"
+msgstr "En ligne"
+
+#, fuzzy
+msgid "Online State"
 msgstr "En ligne"
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -7150,6 +7196,10 @@ msgstr "Plus d'un an"
 
 msgid "Over the certificate being renewed: the same gate as poll binds the caller to its host, and the body carries a request for the same key. The answer is the enroll \"issued\" shape. A request for any other key is refused; a key change goes through enroll and an admin."
 msgstr "Lors du renouvellement du certificat : la même passerelle que celle utilisée pour l’interrogation établit la connexion entre l’appelant et son hôte, et le corps de la requête contient une demande pour la même clé. La réponse est de type « issued » (enregistrement). Toute autre demande de clé est refusée ; un changement de clé passe par l’enregistrement et un administrateur."
+
+#, fuzzy
+msgid "Overview"
+msgstr "Présentation du système"
 
 #, fuzzy
 msgid "PHP extension pdo_sqlite is not installed; re-run the FOG installer"
@@ -7931,6 +7981,9 @@ msgstr "Actualiser le cache des paramètres"
 msgid "Refresh the settings cache"
 msgstr "Actualiser le cache des paramètres"
 
+msgid "Refreshes every 10 seconds."
+msgstr ""
+
 msgid "Refused"
 msgstr "Refusé"
 
@@ -8380,6 +8433,10 @@ msgstr "Exécutez bin/fk-orphan-scan.php pour trouver les lignes."
 
 msgid "Run on"
 msgstr ""
+
+#, fuzzy
+msgid "Running"
+msgstr "Exécution sous Windows"
 
 msgid "Running Windows"
 msgstr "Exécution sous Windows"

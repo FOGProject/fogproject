@@ -128,6 +128,10 @@ msgstr[1] ""
 msgid "%d decided, %d not: %s"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d expected"
+msgstr "ausgewählte Images hinzufügen"
+
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
@@ -141,10 +145,18 @@ msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%d missing"
+msgstr "Version"
+
+#, fuzzy, php-format
 msgid "%d module"
 msgid_plural "%d modules"
 msgstr[0] "Modulname"
 msgstr[1] "Modulname"
+
+#, php-format
+msgid "%d over"
+msgstr ""
 
 #, fuzzy, php-format
 msgid "%d power schedule"
@@ -3814,6 +3826,10 @@ msgid "Expand - walk the chain (any directory)"
 msgstr ""
 
 #, fuzzy
+msgid "Expected Hosts"
+msgstr "Registrierte Hosts"
+
+#, fuzzy
 msgid "Expired"
 msgstr "Sitzungsname"
 
@@ -4664,6 +4680,10 @@ msgid "Group Order"
 msgstr "Gruppe"
 
 #, fuzzy
+msgid "Group Overview"
+msgstr "Gruppe"
+
+#, fuzzy
 msgid "Group Power Management Task run time"
 msgstr "Power Management"
 
@@ -5075,6 +5095,9 @@ msgstr "Image ist geschützt und kann nicht gelöscht werden"
 msgid "Host login records are kept forever"
 msgstr ""
 
+msgid "Host lookup is off (FOG_HOST_LOOKUP), so online state is unknown."
+msgstr ""
+
 #, fuzzy
 msgid "Host name"
 msgstr "Hostname"
@@ -5171,6 +5194,9 @@ msgid "How FOG looks to you. \"System\" follows whatever your device is set to."
 msgstr ""
 
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
+msgstr ""
+
+msgid "How many hosts this group should hold, such as the seats in a classroom. The Overview tab compares the member count against it. 0 means not set."
 msgstr ""
 
 #, php-format
@@ -7018,6 +7044,10 @@ msgstr "Ein temporärer Ordner fehlt"
 msgid "Missing one or more extensions."
 msgstr "Eine odere mehrere Erweiterungen fehlen"
 
+#, fuzzy
+msgid "Mixed images"
+msgstr "Zugeordnetes Image"
+
 msgid "Mode"
 msgstr "Modus"
 
@@ -7496,6 +7526,10 @@ msgstr "Keine Hosts für Aufgaben (Task) vorhanden"
 msgid "No icons found"
 msgstr "Keine Symbole gefunden"
 
+#, fuzzy
+msgid "No image"
+msgstr "Image"
+
 msgid "No image specified"
 msgstr "Kein Image angegeben"
 
@@ -7807,6 +7841,10 @@ msgstr ""
 msgid "Not cached: the cache reads only the public winget source."
 msgstr ""
 
+#, fuzzy
+msgid "Not checked"
+msgstr "(empfohlen)"
+
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr ""
 
@@ -7992,6 +8030,9 @@ msgstr ""
 msgid "Offered to every user on this grid."
 msgstr "Dies ist nicht die primäre Gruppe"
 
+msgid "Offline"
+msgstr ""
+
 #, fuzzy
 msgid "Old key must be a string"
 msgstr "Alter Schlüsselname muss eine Zeichenfolge sein."
@@ -8046,6 +8087,10 @@ msgstr "Drucker-Update fehlgeschlagen!"
 
 msgid "Online"
 msgstr ""
+
+#, fuzzy
+msgid "Online State"
+msgstr "Status"
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr ""
@@ -8193,6 +8238,10 @@ msgstr ""
 
 msgid "Over the certificate being renewed: the same gate as poll binds the caller to its host, and the body carries a request for the same key. The answer is the enroll \"issued\" shape. A request for any other key is refused; a key change goes through enroll and an admin."
 msgstr ""
+
+#, fuzzy
+msgid "Overview"
+msgstr "Systemübersicht"
 
 msgid "PHP extension pdo_sqlite is not installed; re-run the FOG installer"
 msgstr ""
@@ -9103,6 +9152,9 @@ msgstr "Service-Status"
 msgid "Refresh the settings cache"
 msgstr "Service-Status"
 
+msgid "Refreshes every 10 seconds."
+msgstr ""
+
 msgid "Refused"
 msgstr ""
 
@@ -9601,6 +9653,10 @@ msgstr ""
 
 msgid "Run on"
 msgstr ""
+
+#, fuzzy
+msgid "Running"
+msgstr "Laufende Version"
 
 #, fuzzy
 msgid "Running Windows"
