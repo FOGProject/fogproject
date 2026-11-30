@@ -432,8 +432,10 @@ msgid "A PIN lets a technician deploy this image from the iPXE menu with no user
 msgstr ""
 
 #, php-format
-msgid "A PIN lifetime must be %d to %d minutes."
-msgstr ""
+msgid "A PIN lifetime must be %1$d to %2$d minute."
+msgid_plural "A PIN lifetime must be %1$d to %2$d minutes."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr ""
@@ -4450,7 +4452,8 @@ msgstr ""
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr ""
 
-msgid "How many minutes this PIN works. Left out, it is FOG_BOOT_PIN_MINUTES."
+#, php-format
+msgid "How many minutes this PIN works, from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d). Left out, it is FOG_BOOT_PIN_MINUTES capped by that maximum."
 msgstr ""
 
 msgid "I am not the fog web server"
@@ -5914,6 +5917,12 @@ msgstr ""
 
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr ""
+
+#, php-format
+msgid "Maximum: %d minute"
+msgid_plural "Maximum: %d minutes"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr ""
@@ -8072,11 +8081,11 @@ msgid "Returning value of key"
 msgstr ""
 
 #, php-format
-msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to %d), or after FOG_BOOT_PIN_MINUTES if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 #, php-format
-msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to %d), or after FOG_BOOT_PIN_MINUTES if none is given, and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
+msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
 msgstr ""
 
 msgid "Returns the token exactly once; only its hash is stored. An expiry is required. uses is how many enrollments it approves, or -1 for unlimited until it expires. Audited as agent.token."
@@ -9658,6 +9667,9 @@ msgstr ""
 msgid "Text to match against the name (and the id, when the text is a whole number). Matched literally: % and _ are not wildcards."
 msgstr ""
 
+msgid "That PIN lifetime is too long to store."
+msgstr ""
+
 msgid "That agent seat no longer exists."
 msgstr ""
 
@@ -9856,7 +9868,7 @@ msgid "The archive must hold exactly one plugin directory."
 msgstr ""
 
 #, php-format
-msgid "The body is not valid JSON, or minutes is not an integer from %d to %d."
+msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
 msgstr ""
 
 msgid "The body is {\"value\": \"...\"}; a form field of the same name is accepted too. An EMPTY value deletes the preference rather than storing emptiness, so a reset leaves no row saying \"no opinion\". Values are capped at 64KB and refused rather than truncated -- a truncated saved state cannot be told from a corrupt one when it is read back."
