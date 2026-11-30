@@ -42,7 +42,7 @@ class IpxeScriptCheck
      *
      * @var string[]
      */
-    const BUILDER_LABELS = ['MENU', 'bootme', 'back'];
+    const BUILDER_LABELS = ['MENU', 'bootme', 'fog.back'];
     /**
      * Checks the labels and gotos of one item script.
      *
@@ -133,7 +133,7 @@ class IpxeScriptCheck
     /**
      * The labels the boot menu builder defines around an item.
      *
-     * MENU, bootme and back, plus one per menu item. The item label is the
+     * MENU, bootme and fog.back, plus one per menu item. The item label is the
      * name with each run of whitespace replaced by an underscore, the same as
      * IpxeBootMenu::_menuOpt() writes it.
      *

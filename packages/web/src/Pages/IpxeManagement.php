@@ -84,7 +84,7 @@ class IpxeManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
-        return [
+        $fields = [
             self::makeLabel(
                 $labelClass,
                 'ipxe',
@@ -193,6 +193,76 @@ class IpxeManagement extends FOGPage
             ) => self::_orderInput(
                 (string)filter_input(INPUT_POST, 'displayorder')
             )
+        ];
+
+        return $fields + self::_submenuFields(
+            $labelClass,
+            null !== filter_input(INPUT_POST, 'submenu'),
+            (string)filter_input(INPUT_POST, 'parentmenu'),
+            0
+        );
+    }
+    /**
+     * The Submenu checkbox and the Parent menu select (add and edit forms).
+     *
+     * @param string $labelClass the label column class
+     * @param bool   $submenu    whether the item is a submenu
+     * @param string $parent     the selected parent id, '' for the top level
+     * @param int    $selfID     this item's id, 0 for a new item. It is left
+     *                           out of the list: an item is not its own parent.
+     *
+     * @return array label => field
+     */
+    private static function _submenuFields($labelClass, $submenu, $parent, $selfID)
+    {
+        $options = '<option value="">'
+            . \Initiator::e(_('None -- top level'))
+            . '</option>';
+        foreach (Route::getList('pxemenuoptions', ['submenu' => 1], 'AND', 'id')
+            as $Menu
+        ) {
+            if ((int)$Menu->id === (int)$selfID) {
+                continue;
+            }
+            $options .= sprintf(
+                '<option value="%d"%s>%s</option>',
+                (int)$Menu->id,
+                (string)(int)$Menu->id === $parent ? ' selected' : '',
+                \Initiator::e($Menu->name)
+            );
+        }
+        return [
+            self::makeLabel(
+                $labelClass,
+                'submenu',
+                _('Submenu')
+            ) => self::makeInput(
+                'submenu-enabled',
+                'submenu',
+                '',
+                'checkbox',
+                'submenu',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $submenu ? 'checked' : ''
+            )
+            . '<small class="form-text text-muted">'
+            . \Initiator::e(
+                _('A submenu shows the items that name it as their parent. '
+                . 'Its Parameters are not used.')
+            )
+            . '</small>',
+            self::makeLabel(
+                $labelClass,
+                'parentmenu',
+                _('Parent menu')
+            ) => '<select name="parentmenu" id="parentmenu" '
+            . 'class="form-control" autocomplete="off">'
+            . $options
+            . '</select>'
         ];
     }
     /**
@@ -353,6 +423,10 @@ class IpxeManagement extends FOGPage
                     (string)filter_input(INPUT_POST, 'keysequence')
                 );
                 $order = self::_postedOrder();
+                $submenu = null !== filter_input(INPUT_POST, 'submenu');
+                $parent = trim(
+                    (string)filter_input(INPUT_POST, 'parentmenu')
+                );
                 $exists = (new PXEMenuOptionsManager())
                     ->exists($ipxe);
                 if ($exists) {
@@ -369,7 +443,9 @@ class IpxeManagement extends FOGPage
                     ->set('default', intval($default))
                     ->set('hotkey', intval($hotkey))
                     ->set('keysequence', $keysequence)
-                    ->set('order', $order);
+                    ->set('order', $order)
+                    ->set('submenu', intval($submenu))
+                    ->set('parent', $parent);
                 if (!$iPXE->save()) {
                     $serverFault = true;
                     throw new \Exception(_('Add menu failed!'));
@@ -726,6 +802,15 @@ class IpxeManagement extends FOGPage
                 _('Display Order')
             ) => self::_orderInput($order)
         ];
+        $fields += self::_submenuFields(
+            $labelClass,
+            null !== filter_input(INPUT_POST, 'submenu') ?: (bool)$this->obj->get('submenu'),
+            (string)(
+                filter_input(INPUT_POST, 'parentmenu') ?:
+                ($this->obj->get('parent') ?: '')
+            ),
+            (int)$this->obj->get('id')
+        );
 
         $buttons = self::makeButton(
             'general-send',
@@ -776,6 +861,8 @@ class IpxeManagement extends FOGPage
             (string)filter_input(INPUT_POST, 'keysequence')
         );
         $order = self::_postedOrder();
+        $submenu = null !== filter_input(INPUT_POST, 'submenu');
+        $parent = trim((string)filter_input(INPUT_POST, 'parentmenu'));
         // A profile that owns this entry decides its name and params.
         self::_refuseManagedEdit($this->obj, $ipxe, $params);
         $exists = (new PXEMenuOptionsManager())
@@ -794,7 +881,9 @@ class IpxeManagement extends FOGPage
             ->set('default', intval($default))
             ->set('hotkey', intval($hotkey))
             ->set('keysequence', $keysequence)
-            ->set('order', $order);
+            ->set('order', $order)
+            ->set('submenu', intval($submenu))
+            ->set('parent', $parent);
     }
     /**
      * Make this menu item the only default one.

@@ -1108,6 +1108,11 @@ class IpxeBootMenu extends BootMenuBase
             // Ahead of the unregistered branch: an unregistered machine can
             // enroll the key too, it just has no host record to write.
             $this->sbEnroll();
+        } elseif (self::hasRequestParam('menuitem')) {
+            // A submenu (#2254). Ahead of the unregistered branch, so a host
+            // with no record can open one too: what it may see is decided in
+            // menuItem(), by the same regMenu rule as the top menu.
+            $this->menuItem();
         } elseif (!self::$Host->isValid()) {
             $this->printDefault();
         } else {
@@ -2962,6 +2967,18 @@ class IpxeBootMenu extends BootMenuBase
         $name = trim(":$name");
         $type = trim($type);
         $Send = [$name];
+        if ((int)($option->submenu ?? 0) === 1) {
+            // A submenu is not a script of its own: choosing it asks
+            // boot.php for that menu. Its Parameters are not used.
+            return array_merge(
+                $Send,
+                $this->_chainParams(
+                    $this->_submenuParams((int)$option->id),
+                    false
+                ),
+                ['goto bootme']
+            );
+        }
         $params = array_filter(
             array_map(
                 'trim',
@@ -3466,6 +3483,203 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
 
+        $Send = $this->_menuFrame();
+        // Only the top level: an item that names a submenu as its parent
+        // shows in that submenu's own menu (#2254).
+        $Menus = array_values(
+            array_filter(
+                $this->_visibleMenus(),
+                function ($Menu) {
+                    return self::_menuParent($Menu) < 1;
+                }
+            )
+        );
+        $this->_menuEntries($Menus, $Send);
+        $Send['bootme'] = $this->_menuBootme();
+        $this->_parseMe($Send);
+    }
+    /**
+     * Draws one submenu, when this host may see it (#2254).
+     *
+     * boot.php is unauthenticated and a client can post any menuitem id, so
+     * the id is not trusted. It is refused unless the item is a submenu AND
+     * the item and every ancestor above it are in the list of what this host
+     * is shown. A visible item under a hidden submenu is refused: otherwise
+     * hiding a submenu would hide nothing. A refusal says the same thing for
+     * every cause, and returns the client to the top menu.
+     *
+     * @return void
+     */
+    public function menuItem()
+    {
+        if (self::$Host->isValid()
+            && self::getSetting('FOG_NO_MENU')
+        ) {
+            $this->noMenu();
+        }
+        if ($this->_hiddenmenu) {
+            $this->_chainBoot(true);
+            return;
+        }
+        $Menus = $this->_visibleMenus();
+        $byID = [];
+        foreach ($Menus as $Menu) {
+            $byID[(int)$Menu->id] = $Menu;
+        }
+        $id = (string)self::requestParam('menuitem');
+        $Item = preg_match('/^[1-9][0-9]{0,8}$/', $id)
+            ? ($byID[(int)$id] ?? null)
+            : null;
+        if (null === $Item || (int)($Item->submenu ?? 0) !== 1) {
+            $this->_menuRefused();
+            return;
+        }
+        // The item, then each parent above it. A row that is not in the
+        // visible list ends the walk in a refusal. The depth cap and the
+        // seen list end a loop in corrupt data.
+        $seen = [];
+        $parent = $Item;
+        for ($depth = 0; $depth < PXEMenuOptions::MAX_DEPTH; $depth++) {
+            $parentID = self::_menuParent($parent);
+            if ($parentID < 1) {
+                break;
+            }
+            if (isset($seen[$parentID]) || !isset($byID[$parentID])) {
+                $this->_menuRefused();
+                return;
+            }
+            $seen[$parentID] = true;
+            $parent = $byID[$parentID];
+        }
+        if ($depth >= PXEMenuOptions::MAX_DEPTH) {
+            $this->_menuRefused();
+            return;
+        }
+        $itemID = (int)$Item->id;
+        $title = trim((string)$Item->description);
+        if ('' === $title) {
+            $title = (string)$Item->name;
+        }
+        // One line: the title is part of a `menu` command.
+        $Send = $this->_menuFrame(
+            trim((string)preg_replace('/\s+/', ' ', $title))
+        );
+        $Children = array_values(
+            array_filter(
+                $Menus,
+                function ($Menu) use ($itemID) {
+                    return self::_menuParent($Menu) === $itemID;
+                }
+            )
+        );
+        $this->_menuEntries($Children, $Send, self::_menuParent($Item));
+        $Send['bootme'] = $this->_menuBootme();
+        $this->_parseMe($Send);
+    }
+    /**
+     * Tells the client that a submenu is not available, then shows the top
+     * menu.
+     *
+     * @return void
+     */
+    private function _menuRefused()
+    {
+        $this->_say(
+            'submenurefused',
+            ['echo That menu is not available.']
+        );
+    }
+    /**
+     * The :bootme label that ends the top menu and every submenu: it chains
+     * to boot.php with the params the item scripts built, and falls back to
+     * the menu when the chain fails.
+     *
+     * @return array
+     */
+    private function _menuBootme()
+    {
+        return [
+            ':bootme',
+            "chain -ar $this->_booturl/ipxe/boot.php##params ||",
+            'goto MENU',
+            'autoboot',
+        ];
+    }
+    /**
+     * The params a request for a submenu, or for the top menu, carries.
+     *
+     * menuAccess keeps a hidden menu open for the request. debug is posted
+     * again when this request has it, as _chainBoot() does: regMenu 3 is
+     * shown only to a request with debug, so without it a debug submenu
+     * would be listed and then refused, and Back would drop the debug items.
+     * The value is always 1, never the client's own text: only its presence
+     * is read, and the text would go into the script.
+     *
+     * @param int $menuitem the submenu to ask for, 0 for the top menu
+     *
+     * @return array
+     */
+    private function _submenuParams($menuitem)
+    {
+        $params = ['param menuAccess 1'];
+        if (self::hasRequestParam('debug')) {
+            $params[] = 'param debug 1';
+        }
+        if ($menuitem > 0) {
+            $params[] = "param menuitem $menuitem";
+        }
+        return $params;
+    }
+    /**
+     * The parent submenu id of a menu row, 0 for the top level.
+     *
+     * A row with no parent property (a stub, or a table that has not had
+     * schema step 486 yet) is a top level item.
+     *
+     * @param object $Menu the menu row
+     *
+     * @return int
+     */
+    private static function _menuParent($Menu)
+    {
+        return (int)($Menu->parent ?? 0);
+    }
+    /**
+     * Every menu row this host is shown, in the admin's display order.
+     *
+     * Kept by regMenu, ordered (#2200), and cleared of what cannot work on
+     * this client. The top menu, a submenu, and the check in menuItem()
+     * that a posted id is visible all start from this one list, so what a
+     * menu hides is exactly what menuItem() refuses.
+     *
+     * @return array
+     */
+    private function _visibleMenus()
+    {
+        $Menus = Route::getList(
+            'pxemenuoptions',
+            ['regMenu' => self::_visibleRegMenus()],
+            'AND',
+            'id'
+        );
+        // The admin's display order (#2200), not the id order the query
+        // returns: order ascending, no order last, ties by id. Sorted before
+        // the filter, which keeps the relative order of what it leaves.
+        $Menus = PxeMenuOrder::sort($Menus);
+        return $this->_filterMenus($Menus);
+    }
+    /**
+     * The script head and the opening of the menu block.
+     *
+     * The top menu and a submenu share it, so a submenu has the colors and
+     * the host line of the top menu. $title is set only for a submenu.
+     *
+     * @param string $title the menu title, empty for the top menu
+     *
+     * @return array
+     */
+    private function _menuFrame($title = '')
+    {
         $ipxeGrabs = [
             'FOG_IPXE_BG_FILE',
             'FOG_IPXE_HOST_CPAIRS',
@@ -3516,7 +3730,9 @@ class IpxeBootMenu extends BootMenuBase
         $Send['menustart'] = self::fastmerge(
             [
                 ':MENU',
-                'menu',
+                // The title is the submenu's description; the top menu has
+                // none and keeps the bare command.
+                '' === $title ? 'menu' : "menu $title",
                 $hostRegColor,
             ],
             explode("\n", $hostCpairs),
@@ -3525,17 +3741,26 @@ class IpxeBootMenu extends BootMenuBase
                 'item --gap -- -------------------------------------'
             ]
         );
-        $Menus = Route::getList(
-            'pxemenuoptions',
-            ['regMenu' => self::_visibleRegMenus()],
-            'AND',
-            'id'
-        );
-        // The admin's display order (#2200), not the id order the query
-        // returns: order ascending, no order last, ties by id. Sorted before
-        // the filter, which keeps the relative order of what it leaves.
-        $Menus = PxeMenuOrder::sort($Menus);
-        $Menus = $this->_filterMenus($Menus);
+        return $Send;
+    }
+    /**
+     * Adds the item lines, the choose line and the item scripts of a menu.
+     *
+     * The top menu and a submenu both end here, so an item is emitted the
+     * same way at every level.
+     *
+     * A submenu passes $backTo, the id of the menu one level up (0 for the
+     * top menu). It then gets a Back item, a :fog.back label that chains to that
+     * menu, and a choose line with no default and no timeout.
+     *
+     * @param array    $Menus  the rows to list
+     * @param array    $Send   the script being built
+     * @param int|null $backTo null for the top menu, else the id to go back to
+     *
+     * @return void
+     */
+    private function _menuEntries(array $Menus, array &$Send, $backTo = null)
+    {
         array_map(
             function ($Menu) use (&$Send) {
                 $desc = trim($Menu->description);
@@ -3549,7 +3774,17 @@ class IpxeBootMenu extends BootMenuBase
             },
             $Menus
         );
-        $Send['default'] = [$this->_defaultChoice];
+        if (null !== $backTo) {
+            // fog.back, with no hotkey, and a $Send key that no item name
+            // can build: an item named "back" must not replace it.
+            $Send['submenu-back-item'] = ['item fog.back Back'];
+        }
+        // No timeout in a submenu: nobody is waiting for it to boot.
+        $Send['default'] = [
+            null === $backTo
+            ? $this->_defaultChoice
+            : 'choose target && goto ${target}'
+        ];
         array_map(
             function ($Menu) use (&$Send) {
                 $Send['choice-'.$Menu->name] = $this->_menuOpt(
@@ -3559,13 +3794,15 @@ class IpxeBootMenu extends BootMenuBase
             },
             $Menus
         );
-        $Send['bootme'] = [
-            ':bootme',
-            "chain -ar $this->_booturl/ipxe/boot.php##params ||",
-            'goto MENU',
-            'autoboot',
-        ];
-        $this->_parseMe($Send);
+        if (null !== $backTo) {
+            // The menu one level up. The top menu is the request that
+            // carries no menuitem.
+            $Send['submenu-back'] = array_merge(
+                [':fog.back'],
+                $this->_chainParams($this->_submenuParams($backTo), false),
+                ['goto bootme']
+            );
+        }
     }
     /**
      * Let what the firmware reported override, or merely second-guess, what

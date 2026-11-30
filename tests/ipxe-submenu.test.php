@@ -1,0 +1,496 @@
+<?php
+/**
+ * iPXE boot menu submenus, to any depth (#2254).
+ *
+ * Two halves:
+ *
+ *  - The model. The REAL PXEMenuOptions::save() runs against a fake database
+ *    that holds a small menu tree. Each refusal is checked: a parent that is
+ *    not a submenu, a parent that does not exist, a bad value, the item as its
+ *    own parent, a loop of two and of three levels, and clearing the submenu
+ *    flag while items sit in it. ancestors() is checked, with a loop of
+ *    corrupt data that must stop at the cap.
+ *  - The boot menu. IpxeBootMenu is run by the boot-menu renderer. The top
+ *    menu lists only the top level and shows a submenu as a stub that asks
+ *    boot.php for it. menuItem() draws the direct children, points :fog.back at
+ *    the parent or the top, and refuses what the client may not see. A client
+ *    can post any menuitem id, so a hidden item AND a visible item under a
+ *    hidden ancestor, at any depth, are refused.
+ *
+ * Each rendered scenario runs in its own process, as in
+ * bootmenu-ipxe-output.test.php.
+ *
+ * Usage: php tests/ipxe-submenu.test.php [path/to/IpxeBootMenu.php]
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+$root = dirname(__DIR__);
+$renderer = __DIR__ . '/lib/bootmenu-render.php';
+$classFile = $argv[1] ?? $root . '/packages/web/src/Boot/IpxeBootMenu.php';
+
+FogTestHarness::boot('ipxe-submenu');
+$db = FogTestHarness::fakeDb();
+$t = new FogChecks();
+
+use FOG\Items\PXEMenuOptions;
+
+/*
+ * The model half: a tree of five items in a fake pxeMenu table.
+ *
+ *   1 S1 (submenu)
+ *     2 S2 (submenu)
+ *       3 S3 (submenu)
+ *     5 leaf item
+ *   4 plain item (not a submenu)
+ */
+/**
+ * The fake table and the rows save() wrote, in memory.
+ */
+class SubmenuWorld
+{
+    /** @var array id => the row as the database returns it */
+    public $table = [];
+    /** @var array bound values of each pxeMenu write */
+    public $written = [];
+
+    /**
+     * Sets one property. A method, so a static analyzer does not narrow the
+     * property to the literal and then call every later read a constant.
+     *
+     * @param string $name  the property
+     * @param mixed  $value its new value
+     *
+     * @return void
+     */
+    public function setField($name, $value)
+    {
+        $this->$name = $value;
+    }
+}
+$world = new SubmenuWorld();
+$setRows = function (array $rows) use ($world) {
+    $table = [];
+    foreach ($rows as $id => $row) {
+        $table[$id] = [
+            'pxeID' => $id,
+            'pxeName' => $row[0],
+            'pxeDesc' => '',
+            'pxeParams' => '',
+            'pxeRegOnly' => 2,
+            'pxeArgs' => null,
+            'pxeDefault' => 0,
+            'pxeHotKeyEnable' => 0,
+            'pxeKeySequence' => '',
+            'pxeOrder' => null,
+            'pxeSubmenu' => $row[1],
+            'pxeParentID' => $row[2],
+        ];
+    }
+    $world->setField('table', $table);
+};
+$tree = [
+    1 => ['S1', 1, null],
+    2 => ['S2', 1, 1],
+    3 => ['S3', 1, 2],
+    4 => ['plain', 0, null],
+    5 => ['leaf', 0, 1],
+];
+$setRows($tree);
+$db->responder = function ($sql, $p) use ($world) {
+    $p = (array)$p;
+    if (0 === strpos($sql, 'SELECT `pxeMenu`.* FROM `pxeMenu`')) {
+        return $world->table[$p[':id']] ?? [];
+    }
+    if (0 === strpos($sql, 'SELECT COUNT(*) AS `cnt` FROM `pxeMenu`')) {
+        $n = 0;
+        foreach ($world->table as $row) {
+            if ((int)$row['pxeParentID'] === (int)$p[':id']) {
+                $n++;
+            }
+        }
+        return ['cnt' => $n];
+    }
+    if (0 === strpos($sql, 'INSERT INTO `pxeMenu`')) {
+        $world->written[] = $p;
+        return [];
+    }
+    return null;
+};
+
+/**
+ * Whether save() refuses, for item $id (0 is a new item) given the fields set.
+ *
+ * @param int   $id     the item to load, or 0 for a new one
+ * @param array $fields field => value to set
+ *
+ * @return bool
+ */
+$refused = function ($id, array $fields) use ($world) {
+    $item = new PXEMenuOptions($id ?: '');
+    if (!$id) {
+        $item->set('name', 'fog.new');
+    }
+    foreach ($fields as $k => $v) {
+        $item->set($k, $v);
+    }
+    $world->setField('written', []);
+    try {
+        $item->save();
+    } catch (\InvalidArgumentException $e) {
+        return !count($world->written);
+    }
+    return false;
+};
+/**
+ * The pxeParentID save() wrote, or 'nothing written'.
+ *
+ * @param int   $id     the item to load, or 0 for a new one
+ * @param array $fields field => value to set
+ *
+ * @return mixed
+ */
+$wroteParent = function ($id, array $fields) use ($world) {
+    $item = new PXEMenuOptions($id ?: '');
+    if (!$id) {
+        $item->set('name', 'fog.new');
+    }
+    foreach ($fields as $k => $v) {
+        $item->set($k, $v);
+    }
+    $world->setField('written', []);
+    $item->save();
+    return count($world->written)
+        ? $world->written[0][':pxeParentID_insert']
+        : 'nothing written';
+};
+
+$t->check('a new item may sit in a submenu',
+    1 === $wroteParent(0, ['parent' => 1]));
+$t->check('the parent may be posted as a string',
+    2 === $wroteParent(0, ['parent' => '2']));
+foreach ([null, '', '  ', 0, '0'] as $blank) {
+    $t->check(
+        'a blank parent ' . json_encode($blank) . ' is stored as NULL',
+        null === $wroteParent(0, ['parent' => $blank])
+    );
+}
+$t->check('a parent that is not a submenu is refused',
+    $refused(0, ['parent' => 4]));
+$t->check('a parent that does not exist is refused',
+    $refused(0, ['parent' => 99]));
+foreach (['abc', '-3', '1.5', '1 or 1', [1]] as $bad) {
+    $t->check(
+        'a parent of ' . json_encode($bad) . ' is refused',
+        $refused(0, ['parent' => $bad])
+    );
+}
+$t->check('an item cannot be its own parent',
+    $refused(1, ['parent' => 1]));
+$t->check('a loop of two is refused (S1 into S2, which is in S1)',
+    $refused(1, ['parent' => 2]));
+$t->check('a loop of three levels is refused (S1 into S3, S3 in S2, S2 in S1)',
+    $refused(1, ['parent' => 3]));
+$t->check('a move that makes no loop is kept (S3 into S1)',
+    1 === $wroteParent(3, ['parent' => 1]));
+$t->check('an item can move to the top level (S3 to NULL)',
+    null === $wroteParent(3, ['parent' => '']));
+$t->check('a submenu with items in it cannot stop being one',
+    $refused(1, ['submenu' => 0]));
+// A name that becomes a label the builder writes itself would take over
+// every goto to it; Back would run that item.
+foreach (['fog.back', 'MENU', 'bootme'] as $taken) {
+    $t->check(
+        'the name ' . $taken . ' is refused',
+        $refused(0, ['name' => $taken])
+    );
+}
+$t->check('a name that is close to a builder label is kept',
+    1 === $wroteParent(0, ['name' => 'fog.back2', 'parent' => 1]));
+
+// Depth: a chain of 32 submenus, 101 at the top and 132 at the bottom. An
+// item under 131 has 31 parents, which menuItem() can walk; an item under
+// 132 would have 32, which it refuses, so the save refuses it first.
+$deep = $tree;
+for ($id = 101; $id <= 132; $id++) {
+    $deep[$id] = ['D' . $id, 1, 101 === $id ? null : $id - 1];
+}
+$setRows($deep);
+$t->check('an item 31 levels deep is kept',
+    131 === $wroteParent(0, ['parent' => 131]));
+$t->check('an item 32 levels deep is refused',
+    $refused(0, ['parent' => 132]));
+$setRows($tree);
+$t->check('a submenu whose only items are submenus still has items (S2)',
+    $refused(2, ['submenu' => 0]));
+$t->check('a submenu with no items can stop being one (S3)',
+    !$refused(3, ['submenu' => 0]));
+$t->check('an item with no items in it can become a submenu',
+    !$refused(4, ['submenu' => 1]));
+
+$ids = function (array $items) {
+    return array_map(function ($i) {
+        return (int)$i->get('id');
+    }, $items);
+};
+$t->check('ancestors(): nearest first, to the top',
+    [2, 1] === $ids((new PXEMenuOptions(3))->ancestors()));
+$t->check('ancestors(): a top level item has none',
+    [] === (new PXEMenuOptions(1))->ancestors());
+// A parent that was deleted without the foreign key: the walk stops there.
+$setRows([7 => ['orphan', 0, 88]]);
+$t->check('ancestors(): stops at a parent that does not exist',
+    [] === (new PXEMenuOptions(7))->ancestors());
+// Corrupt data: 8 and 9 name each other. The cap ends the walk.
+$setRows([8 => ['A', 1, 9], 9 => ['B', 1, 8]]);
+$loop = (new PXEMenuOptions(8))->ancestors();
+$t->check('ancestors(): a loop in the data stops at the cap of 32',
+    PXEMenuOptions::MAX_DEPTH === count($loop));
+$setRows($tree);
+
+/*
+ * The boot menu half.
+ */
+
+/**
+ * Renders one scenario and returns the script it printed.
+ *
+ * @param array $request the request fields
+ * @param array $rows    the extra menu rows
+ *
+ * @return string
+ */
+$render = function (array $request, array $rows) use ($renderer, $classFile) {
+    $scenario = [
+        'request' => ['arch' => 'x86_64', 'platform' => 'bios'] + $request,
+        'menuRows' => $rows,
+    ];
+    $cmd = sprintf(
+        '%s %s %s %s 2>&1',
+        escapeshellarg(PHP_BINARY),
+        escapeshellarg($renderer),
+        escapeshellarg(json_encode($scenario)),
+        escapeshellarg($classFile)
+    );
+    return (string)shell_exec($cmd);
+};
+/**
+ * The names the `item` lines of a menu list, in order.
+ *
+ * @param string $out the script
+ *
+ * @return string[]
+ */
+$itemsOf = function ($out) {
+    // Only the lines after the last :MENU: the top menu is a separate
+    // script in a refusal, and a submenu has one.
+    $at = strrpos($out, "\n:MENU\n");
+    $menu = false === $at ? $out : substr($out, $at);
+    preg_match_all('/^item (?:--key \S+ )?([^-\s]\S*) /m', $menu, $m);
+    return $m[1];
+};
+
+/*
+ *   100 sub.a (submenu, top)               "Tools menu"
+ *     101 item.b                            params B_PARAMS
+ *     102 sub.c (submenu)                   params C_PARAMS, which is unused
+ *       103 item.d                          params D_PARAMS
+ *   104 item.top                            params TOP_PARAMS
+ *   110 sub.hidden (submenu, regMenu 3)     shown only with debug
+ *     111 sub.vis (submenu, regMenu 2)      visible, under a hidden parent
+ *       112 item.deep (regMenu 2)           visible, two levels under it
+ *   113 item.hiddenleaf (regMenu 3, under sub.a)
+ *   120, 121 name each other                corrupt data
+ */
+$rows = [
+    ['id' => 100, 'name' => 'sub.a', 'description' => 'Tools menu',
+        'submenu' => 1, 'params' => 'echo A_PARAMS'],
+    ['id' => 101, 'name' => 'item.b', 'parent' => 100,
+        'params' => 'echo B_PARAMS'],
+    ['id' => 102, 'name' => 'sub.c', 'parent' => 100, 'submenu' => 1,
+        'description' => 'More tools', 'params' => 'echo C_PARAMS'],
+    ['id' => 103, 'name' => 'item.d', 'parent' => 102,
+        'params' => 'echo D_PARAMS'],
+    ['id' => 104, 'name' => 'item.top', 'params' => 'echo TOP_PARAMS'],
+    ['id' => 110, 'name' => 'sub.hidden', 'regMenu' => '3', 'submenu' => 1,
+        'params' => 'echo HIDDEN_PARAMS'],
+    ['id' => 111, 'name' => 'sub.vis', 'parent' => 110, 'submenu' => 1,
+        'params' => 'echo VIS_PARAMS'],
+    ['id' => 112, 'name' => 'item.deep', 'parent' => 111,
+        'params' => 'echo DEEP_PARAMS'],
+    ['id' => 113, 'name' => 'item.hiddenleaf', 'parent' => 100,
+        'regMenu' => '3', 'params' => 'echo HIDDENLEAF_PARAMS'],
+    ['id' => 120, 'name' => 'loop.a', 'parent' => 121, 'submenu' => 1],
+    ['id' => 121, 'name' => 'loop.b', 'parent' => 120, 'submenu' => 1],
+];
+$notAvailable = 'That menu is not available.';
+
+// The top menu.
+$top = $render([], $rows);
+$topItems = $itemsOf($top);
+$t->check('top menu: a top level item and a top level submenu are listed',
+    in_array('item.top', $topItems, true)
+    && in_array('sub.a', $topItems, true));
+$t->check('top menu: items inside a submenu are not listed',
+    !array_intersect(
+        ['item.b', 'sub.c', 'item.d', 'item.hiddenleaf', 'sub.vis', 'item.deep'],
+        $topItems
+    ));
+$block = function ($out, $label) {
+    // From the label to the next label: what iPXE runs when it is chosen.
+    $at = strpos($out, "\n:$label\n");
+    if (false === $at) {
+        return '';
+    }
+    $rest = substr($out, $at + 1);
+    $next = strpos($rest, "\n:", 1);
+    return false === $next ? $rest : substr($rest, 0, $next);
+};
+$stub = $block($top, 'sub.a');
+$t->check('top menu: a submenu is a stub that asks for it by id',
+    false !== strpos($stub, "\nparam menuitem 100\n")
+    && 'goto bootme' === substr(rtrim($stub), -11));
+$t->check('top menu: a submenu\'s own Parameters never reach the script',
+    false === strpos($top, 'A_PARAMS'));
+$t->check('top menu: no child\'s Parameters reach the script',
+    false === strpos($top, 'B_PARAMS')
+    && false === strpos($top, 'C_PARAMS')
+    && false === strpos($top, 'D_PARAMS'));
+$t->check('top menu: a plain item keeps its Parameters',
+    false !== strpos($top, 'TOP_PARAMS'));
+$t->check('top menu: a hidden submenu is not listed and has no stub',
+    !in_array('sub.hidden', $topItems, true)
+    && false === strpos($top, 'menuitem 110'));
+$t->check('top menu: has no Back item',
+    !in_array('fog.back', $topItems, true));
+
+// A submenu.
+$sub = $render(['menuitem' => '100'], $rows);
+$subItems = $itemsOf($sub);
+$t->check('submenu: lists its direct items, then Back',
+    ['item.b', 'sub.c', 'fog.back'] === $subItems);
+$t->check('submenu: the title is the description of the submenu',
+    false !== strpos($sub, "\n:MENU\nmenu Tools menu\n"));
+$t->check('submenu: the colors and host line of the top menu are kept',
+    false !== strpos($sub, 'item --gap Host is NOT registered!')
+    && false !== strpos($sub, 'colour --rgb'));
+$t->check('submenu: a child item keeps its Parameters',
+    false !== strpos($sub, 'B_PARAMS'));
+$t->check('submenu: a nested submenu is a stub, not its Parameters or items',
+    false !== strpos($sub, 'param menuitem 102')
+    && false === strpos($sub, 'C_PARAMS')
+    && false === strpos($sub, 'D_PARAMS'));
+$t->check('submenu: nothing from the top level or a deeper level is listed',
+    !array_intersect(['item.top', 'item.d', 'sub.a'], $subItems));
+$t->check('submenu: a hidden child is not listed',
+    !in_array('item.hiddenleaf', $subItems, true)
+    && false === strpos($sub, 'HIDDENLEAF_PARAMS'));
+$t->check('submenu: has no timeout and no default',
+    false !== strpos($sub, "\nchoose target && goto \${target}\n")
+    && false === strpos($sub, 'choose --default'));
+$back = (string)substr($sub, (int)strpos($sub, "\n:fog.back\n"));
+$back = substr($back, 0, (int)strpos($back, ':bootme'));
+$t->check('submenu at the top: :fog.back asks for the top menu',
+    false !== strpos($sub, "\n:fog.back\n")
+    && false === strpos($back, 'menuitem'));
+$t->check('submenu: :bootme is kept and the script ends in it',
+    1 === preg_match(
+        '/\n:bootme\nchain -ar [^\n]+boot\.php##params \|\|\ngoto MENU\nautoboot\n$/',
+        $sub
+    ));
+
+// A submenu inside a submenu.
+$nested = $render(['menuitem' => '102'], $rows);
+$nestedBack = (string)substr($nested, (int)strpos($nested, "\n:fog.back\n"));
+$nestedBack = substr($nestedBack, 0, (int)strpos($nestedBack, ':bootme'));
+$t->check('nested submenu: lists its own item only, then Back',
+    ['item.d', 'fog.back'] === $itemsOf($nested));
+$t->check('nested submenu: the title is its own description',
+    false !== strpos($nested, "\n:MENU\nmenu More tools\n"));
+$t->check('nested submenu: :fog.back asks for the submenu one level up',
+    false !== strpos($nestedBack, 'param menuitem 100')
+    && false === strpos($nestedBack, 'param menuitem 102'));
+$t->check('nested submenu: its item has its Parameters',
+    false !== strpos($nested, 'D_PARAMS'));
+
+// Refusals. Each answers with the notice and shows the top menu, and
+// no part of the requested menu.
+$refusal = function ($out, $leak) use ($notAvailable) {
+    return false !== strpos($out, $notAvailable)
+        && false === strpos($out, $leak)
+        && 1 !== preg_match('/^menu \S/m', $out);
+};
+$t->check('refused: an id that is no item',
+    $refusal($render(['menuitem' => '9999'], $rows), 'B_PARAMS'));
+foreach (['abc', '0', '-1', '100abc', '1e2', '100;1', '0100'] as $badId) {
+    $out = $render(['menuitem' => $badId], $rows);
+    $t->check(
+        "refused: the id " . json_encode($badId) . ' is not a plain id',
+        $refusal($out, 'B_PARAMS')
+    );
+}
+$t->check('refused: an item that is not a submenu',
+    $refusal($render(['menuitem' => '101'], $rows), 'B_PARAMS'));
+$t->check('refused: a submenu this host is not shown',
+    $refusal($render(['menuitem' => '110'], $rows), 'VIS_PARAMS'));
+$t->check('refused: a visible submenu under a hidden submenu',
+    $refusal($render(['menuitem' => '111'], $rows), 'DEEP_PARAMS'));
+$t->check('refused: a submenu in a loop of corrupt data',
+    $refusal($render(['menuitem' => '120'], $rows), 'loop.b'));
+// The same ids are drawn once the host may see the hidden ancestor, so the
+// refusals above are the visibility rule and not something else.
+$shown = $render(['menuitem' => '111', 'debug' => '1'], $rows);
+$t->check('control: the same id is drawn when the hidden submenu is shown',
+    false === strpos($shown, $notAvailable)
+    && ['item.deep', 'fog.back'] === $itemsOf($shown));
+$t->check('control: :fog.back from it names the hidden parent, which is shown',
+    false !== strpos($shown, 'param menuitem 110'));
+
+// debug (regMenu 3) must survive every hop: the request that lists a debug
+// submenu, the request that opens it, and the one Back makes.
+$debugTop = $render(['debug' => '1'], $rows);
+$debugStub = $block($debugTop, 'sub.hidden');
+$t->check('debug: the top menu lists a regMenu 3 submenu',
+    in_array('sub.hidden', $itemsOf($debugTop), true));
+$t->check('debug: its stub posts debug, so opening it is not refused',
+    false !== strpos($debugStub, "\nparam debug 1\n")
+    && false !== strpos($debugStub, "\nparam menuitem 110\n"));
+$t->check('debug: no debug in the request, none in a stub',
+    false === strpos($block($top, 'sub.a'), 'param debug'));
+$debugOpen = $render(['menuitem' => '110', 'debug' => '1'], $rows);
+$t->check('debug: opening it with debug draws it',
+    false === strpos($debugOpen, $notAvailable)
+    && ['sub.vis', 'fog.back'] === $itemsOf($debugOpen));
+$t->check('debug: :fog.back from a debug submenu carries debug',
+    false !== strpos($block($debugOpen, 'fog.back'), "\nparam debug 1\n"));
+$t->check('debug: :fog.back without debug carries none',
+    false === strpos($block($sub, 'fog.back'), 'param debug'));
+
+// An item named "back" must not replace the Back item, its label or script.
+$backRows = $rows;
+$backRows[] = ['id' => 130, 'name' => 'back', 'parent' => 100,
+    'params' => 'echo USERBACK_PARAMS'];
+$withBack = $render(['menuitem' => '100'], $backRows);
+$t->check('an item named back sits beside Back and keeps its own script',
+    ['item.b', 'sub.c', 'back', 'fog.back'] === $itemsOf($withBack)
+    && false !== strpos($withBack, 'USERBACK_PARAMS')
+    && false !== strpos($block($withBack, 'fog.back'), "\nparam menuAccess 1\n")
+    && false === strpos($block($withBack, 'fog.back'), 'USERBACK_PARAMS'));
+$t->check('Back has no hotkey',
+    false === strpos($withBack, 'item --key'));
+
+// The harness stub of PXEMenuOptions copies MAX_DEPTH, so the render tests
+// above check menuItem() against the model's real cap only while the two
+// values match. Read both from source: the two classes share one name and
+// cannot both be loaded here.
+$depthOf = function ($file) {
+    $src = (string)file_get_contents($file);
+    return preg_match('/const MAX_DEPTH = (\d+);/', $src, $m) ? (int)$m[1] : -1;
+};
+$realDepth = $depthOf($root . '/packages/web/src/Items/PXEMenuOptions.php');
+$t->check('the harness stub uses the model\'s MAX_DEPTH',
+    $realDepth > 0
+    && $realDepth === $depthOf($root . '/tests/lib/bootmenu-harness.php'));
+
+$t->finish();

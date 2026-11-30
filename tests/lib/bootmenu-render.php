@@ -321,6 +321,19 @@ foreach ((array)($scenario['extraItems'] ?? []) as $itemName => $regMenu) {
         'params' => '', 'hotkey' => '0', 'keysequence' => '',
     ];
 }
+// 'menuRows' adds whole items, for the submenu tests (#2254): each is the
+// fields of a row, with `parent` (an id or null) and `submenu` (0 or 1). A
+// row it names is what Route::getList() hands back once schema step 486 ran.
+foreach ((array)($scenario['menuRows'] ?? []) as $extraRow) {
+    Route::$rows['pxemenuoptions'][] = (object)(
+        (array)$extraRow + [
+            'description' => $extraRow['name'], 'default' => '0',
+            'regMenu' => '2', 'args' => null, 'params' => '',
+            'hotkey' => '0', 'keysequence' => '', 'parent' => null,
+            'submenu' => 0,
+        ]
+    );
+}
 // 'menuOrder' gives an item its Display Order (#2200) as [name => order];
 // null is an item with no order. An item it does not name has none either,
 // the way a row the fixtures above build does.

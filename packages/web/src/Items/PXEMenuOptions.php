@@ -49,7 +49,9 @@ class PXEMenuOptions extends FOGController
         'args' => 'pxeArgs',
         'hotkey' => 'pxeHotKeyEnable',
         'keysequence' => 'pxeKeySequence',
-        'order' => 'pxeOrder'
+        'order' => 'pxeOrder',
+        'parent' => 'pxeParentID',
+        'submenu' => 'pxeSubmenu'
     ];
     /**
      * The required fields.
@@ -60,10 +62,41 @@ class PXEMenuOptions extends FOGController
         'name'
     ];
     /**
-     * Saves the item, after the display order passes its check.
+     * The most parent steps ancestors() and IpxeBootMenu::menuItem() take,
+     * so corrupt data cannot loop. The test harness stub of this class
+     * (tests/lib/bootmenu-harness.php) copies the value, and
+     * tests/ipxe-submenu.test.php fails if the two differ.
      *
-     * The check lives here and not on the page, so every write path takes
-     * it: the add and edit forms, and the REST create and update routes,
+     * @var int
+     */
+    const MAX_DEPTH = 32;
+    /**
+     * The submenus this item sits in, nearest first.
+     *
+     * Follows the parent column up. It stops at a parent that does not exist
+     * and after MAX_DEPTH steps.
+     *
+     * @return PXEMenuOptions[]
+     */
+    public function ancestors(): array
+    {
+        $chain = [];
+        $parentID = (int)$this->get('parent');
+        while ($parentID > 0 && count($chain) < self::MAX_DEPTH) {
+            $parent = new PXEMenuOptions($parentID);
+            if (!$parent->isValid()) {
+                break;
+            }
+            $chain[] = $parent;
+            $parentID = (int)$parent->get('parent');
+        }
+        return $chain;
+    }
+    /**
+     * Saves the item, after the display order and the submenu rules pass.
+     *
+     * The checks live here and not on the page, so every write path takes
+     * them: the add and edit forms, and the REST create and update routes,
      * which set fields without going through the forms (#2200). Blank or
      * null becomes NULL, a whole number from 0 up stays, and anything else
      * throws before a row is written. Changed params go through
@@ -71,7 +104,8 @@ class PXEMenuOptions extends FOGController
      *
      * @throws \InvalidArgumentException When the display order is not blank
      *                                   and not a whole number from 0 up, or
-     *                                   the params define a label twice.
+     *                                   when a submenu rule (#2254) fails, or
+     *                                   when the params define a label twice.
      *
      * @return object
      */
@@ -81,6 +115,33 @@ class PXEMenuOptions extends FOGController
         // must not write it back.
         if (isset($this->dirty['order'])) {
             $this->set('order', PxeMenuOrder::parseOrder($this->get('order')));
+        }
+        // An item's label is its name (IpxeScriptCheck::menuLabel()). A name
+        // that turns into a label the builder writes itself (MENU, bootme,
+        // fog.back) would be emitted first and take over every goto to it,
+        // so Back, for one, would run that item's script.
+        if (isset($this->dirty['name'])
+            && in_array(
+                IpxeScriptCheck::menuLabel($this->get('name')),
+                IpxeScriptCheck::BUILDER_LABELS,
+                true
+            )
+        ) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('The name %s is used by the boot menu itself.'),
+                    $this->get('name')
+                )
+            );
+        }
+        if (isset($this->dirty['submenu'])) {
+            $this->set('submenu', $this->get('submenu') ? 1 : 0);
+        }
+        if (isset($this->dirty['parent'])) {
+            $this->_checkParent();
+        }
+        if (isset($this->dirty['submenu']) && !$this->get('submenu')) {
+            $this->_checkNoChildren();
         }
         // The label and goto check (#2254). Errors block the save here for the
         // same reason as the order: the REST routes skip the forms. Warnings
@@ -95,5 +156,98 @@ class PXEMenuOptions extends FOGController
             }
         }
         return parent::save();
+    }
+    /**
+     * Refuses a parent that is not a valid place for this item.
+     *
+     * Blank, null and 0 mean the top level and are stored as NULL. Anything
+     * else must be the id of an existing submenu that is not this item and
+     * whose own parents do not lead back to this item, which would be a loop.
+     *
+     * @throws \InvalidArgumentException
+     *
+     * @return void
+     */
+    private function _checkParent()
+    {
+        $raw = $this->get('parent');
+        if (!is_scalar($raw) && null !== $raw) {
+            throw new \InvalidArgumentException(
+                _('The parent menu is not valid.')
+            );
+        }
+        if (null === $raw || false === $raw || '' === trim((string)$raw)
+            || '0' === trim((string)$raw)
+        ) {
+            $this->set('parent', null);
+            return;
+        }
+        $parentID = filter_var(
+            $raw,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        if (false === $parentID) {
+            throw new \InvalidArgumentException(
+                _('The parent menu is not valid.')
+            );
+        }
+        $parent = new PXEMenuOptions($parentID);
+        if (!$parent->isValid() || 1 !== (int)$parent->get('submenu')) {
+            throw new \InvalidArgumentException(
+                _('The parent menu must be an existing submenu.')
+            );
+        }
+        // IpxeBootMenu::menuItem() walks at most MAX_DEPTH parents and
+        // refuses anything deeper, so a deeper item would save and then
+        // never open. Refuse it here instead. This also keeps every chain
+        // short enough for ancestors() to see a loop.
+        if (count($parent->ancestors()) + 1 >= self::MAX_DEPTH) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('Submenus can be at most %d levels deep.'),
+                    self::MAX_DEPTH - 1
+                )
+            );
+        }
+        $ownID = (int)$this->get('id');
+        if ($ownID < 1) {
+            // A new item is nobody's parent yet, so it cannot be in a loop.
+            $this->set('parent', $parentID);
+            return;
+        }
+        // The parent itself, then every submenu above it.
+        foreach (array_merge([$parent], $parent->ancestors()) as $above) {
+            if ((int)$above->get('id') === $ownID) {
+                throw new \InvalidArgumentException(
+                    _('A menu cannot be placed inside itself.')
+                );
+            }
+        }
+        $this->set('parent', $parentID);
+    }
+    /**
+     * Refuses to clear the submenu flag while items sit in this submenu.
+     *
+     * @throws \InvalidArgumentException
+     *
+     * @return void
+     */
+    private function _checkNoChildren()
+    {
+        $ownID = (int)$this->get('id');
+        if ($ownID < 1) {
+            return;
+        }
+        $row = self::$DB->query(
+            'SELECT COUNT(*) AS `cnt` FROM `pxeMenu` WHERE `pxeParentID`=:id',
+            [],
+            [':id' => $ownID]
+        )->fetch()->get();
+        if ((int)(is_array($row) ? ($row['cnt'] ?? 0) : 0) > 0) {
+            throw new \InvalidArgumentException(
+                _('This menu still has items in it. Move them first.')
+            );
+        }
     }
 }

@@ -564,6 +564,9 @@ msgstr "Lokalizacja o tej nazwie już istnieje!"
 msgid "A loopback address cannot be a storage node address"
 msgstr "Adres pętli zwrotnej (loopback) nie może być adresem węzła magazynowania"
 
+msgid "A menu cannot be placed inside itself."
+msgstr ""
+
 msgid "A menu entry already exists with this name!"
 msgstr "Pozycja menu o tej nazwie już istnieje!"
 
@@ -705,6 +708,9 @@ msgstr "Wymagany jest węzeł magazynowania"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "Węzeł magazynu musi należeć do grupy magazynu. Dodaj go do właściwej grupy; zostanie przeniesiony, a pozostawienie grupy bez węzłów jest dozwolone."
+
+msgid "A submenu shows the items that name it as their parent. Its Parameters are not used."
+msgstr ""
 
 msgid "A subnet group already exists with this name!"
 msgstr "Grupa podsieci o tej nazwie już istnieje!"
@@ -6801,6 +6807,9 @@ msgstr "Węzły"
 msgid "None"
 msgstr "Brak"
 
+msgid "None -- top level"
+msgstr ""
+
 msgid "Normal Snapin"
 msgstr "Zwykły pakiet"
 
@@ -7233,6 +7242,9 @@ msgstr "Wielkość strony. Przekazuj ją razem z start przy każdym wywołaniu l
 
 msgid "Paged"
 msgstr "Podzielone na strony"
+
+msgid "Parent menu"
+msgstr ""
 
 msgid "Partclone Gzip"
 msgstr "Partclone Gzip"
@@ -9594,6 +9606,13 @@ msgstr "Wartość String musi być łańcuchem znaków"
 msgid "Subject"
 msgstr "Temat"
 
+msgid "Submenu"
+msgstr ""
+
+#, php-format
+msgid "Submenus can be at most %d levels deep."
+msgstr ""
+
 msgid "Subnet Group -> Group Relationship"
 msgstr "Powiązanie grupy podsieci z grupą"
 
@@ -10346,6 +10365,10 @@ msgstr ""
 msgid "The manual enrollment steps below are unaffected."
 msgstr "Poniższe kroki ręcznej rejestracji pozostają bez zmian."
 
+#, fuzzy, php-format
+msgid "The name %s is used by the boot menu itself."
+msgstr "Brak pozycji menu rozruchowego."
+
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
 msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
@@ -10388,6 +10411,13 @@ msgstr "Brakuje klucza os lub jego wartość nie jest ciągiem znaków."
 
 msgid "The other fields were saved. The next number was not."
 msgstr "Pozostałe pola zapisano. Następnego numeru nie zapisano."
+
+#, fuzzy
+msgid "The parent menu is not valid."
+msgstr "Bieżący użytkownik jest nieprawidłowy."
+
+msgid "The parent menu must be an existing submenu."
+msgstr ""
 
 msgid "The path requested is already in use by another image!"
 msgstr "Żądana ścieżka jest już używana przez inny obraz!"
@@ -10849,6 +10879,9 @@ msgstr "Ta maszyna jest już zarejestrowana jako %s"
 
 msgid "This machine is not the host its MAC belongs to"
 msgstr "Ta maszyna nie jest komputerem, do którego przypisano jej adres MAC"
+
+msgid "This menu still has items in it. Move them first."
+msgstr ""
 
 msgid "This module has no settings to configure."
 msgstr "Ten moduł nie ma ustawień do skonfigurowania."

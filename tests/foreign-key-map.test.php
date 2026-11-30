@@ -386,6 +386,9 @@ $expected = [
     // The administrator who requested a boot PIN (schema 480, #2213).
     // `satellite` and CASCADE: a PIN dies with the account that issued it.
     'bootPins.bpCreatedBy',
+    // The submenu an iPXE menu item sits in (schema 486, #2254). `config` and
+    // SET NULL: a deleted submenu moves its direct items to the top level.
+    'pxeMenu.pxeParentID',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',

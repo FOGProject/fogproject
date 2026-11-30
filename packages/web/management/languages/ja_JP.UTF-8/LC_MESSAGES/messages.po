@@ -553,6 +553,9 @@ msgstr "この名前のロケーションは既に存在します！"
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
 
+msgid "A menu cannot be placed inside itself."
+msgstr ""
+
 msgid "A menu entry already exists with this name!"
 msgstr "この名前のメニュー項目は既に存在します！"
 
@@ -698,6 +701,9 @@ msgstr "ストレージグループは必須です！"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "ストレージノードは必ずストレージグループに所属する必要があります。移動先のグループにノードを追加してください。ノードがなくなったグループがあっても問題ありません。"
+
+msgid "A submenu shows the items that name it as their parent. Its Parameters are not used."
+msgstr ""
 
 msgid "A subnet group already exists with this name!"
 msgstr "この名前のサブネットグループは既に存在します！"
@@ -6875,6 +6881,9 @@ msgstr "ノード"
 msgid "None"
 msgstr "なし"
 
+msgid "None -- top level"
+msgstr ""
+
 msgid "Normal Snapin"
 msgstr "通常のスナップイン"
 
@@ -7315,6 +7324,10 @@ msgstr "ページサイズです。すべての一覧取得で start ととも�
 
 msgid "Paged"
 msgstr "ページ分割あり"
+
+#, fuzzy
+msgid "Parent menu"
+msgstr "親ノード"
 
 msgid "Partclone Gzip"
 msgstr "Partclone Gzip"
@@ -9718,6 +9731,13 @@ msgstr "String は文字列で指定してください"
 msgid "Subject"
 msgstr "件名"
 
+msgid "Submenu"
+msgstr ""
+
+#, php-format
+msgid "Submenus can be at most %d levels deep."
+msgstr ""
+
 msgid "Subnet Group -> Group Relationship"
 msgstr "サブネットグループとグループの関連付け"
 
@@ -10487,6 +10507,10 @@ msgstr "リリースマニフェストを読み取れません"
 msgid "The manual enrollment steps below are unaffected."
 msgstr "以下の手動登録手順には影響しません。"
 
+#, fuzzy, php-format
+msgid "The name %s is used by the boot menu itself."
+msgstr "タスクを実行できるホストがありません"
+
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
 msgstr ""
@@ -10529,6 +10553,13 @@ msgid "The os key is missing or is not a string."
 msgstr ""
 
 msgid "The other fields were saved. The next number was not."
+msgstr ""
+
+#, fuzzy
+msgid "The parent menu is not valid."
+msgstr "現在のユーザーが無効です。"
+
+msgid "The parent menu must be an existing submenu."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
@@ -10994,6 +11025,9 @@ msgstr "このマシンは既に %s として登録されています"
 #, fuzzy
 msgid "This machine is not the host its MAC belongs to"
 msgstr "これは展開先ホストに必要な最小ディスク容量です。"
+
+msgid "This menu still has items in it. Move them first."
+msgstr ""
 
 msgid "This module has no settings to configure."
 msgstr "このモジュールには設定可能な項目がありません。"
@@ -14736,9 +14770,6 @@ msgstr "{node}"
 
 #~ msgid "Parent"
 #~ msgstr "親"
-
-#~ msgid "Parent Node"
-#~ msgstr "親ノード"
 
 #~ msgid "Partclone"
 #~ msgstr "Partclone"

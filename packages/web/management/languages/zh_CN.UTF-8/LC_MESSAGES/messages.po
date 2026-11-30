@@ -593,6 +593,9 @@ msgstr "图像已经存在具有此名称！"
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
 
+msgid "A menu cannot be placed inside itself."
+msgstr ""
+
 #, fuzzy
 msgid "A menu entry already exists with this name!"
 msgstr "图像已经存在具有此名称！"
@@ -754,6 +757,9 @@ msgid "A storage node is required"
 msgstr "添加管理单元失败！"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
+msgstr ""
+
+msgid "A submenu shows the items that name it as their parent. Its Parameters are not used."
 msgstr ""
 
 #, fuzzy
@@ -7861,6 +7867,9 @@ msgstr "节点"
 msgid "None"
 msgstr ""
 
+msgid "None -- top level"
+msgstr ""
+
 #, fuzzy
 msgid "Normal Snapin"
 msgstr "无效的管理单元"
@@ -8335,6 +8344,9 @@ msgstr ""
 #, fuzzy
 msgid "Paged"
 msgstr "成像"
+
+msgid "Parent menu"
+msgstr ""
 
 #, fuzzy
 msgid "Partclone Gzip"
@@ -11099,6 +11111,13 @@ msgstr "事件必须是字符串"
 msgid "Subject"
 msgstr "目的"
 
+msgid "Submenu"
+msgstr ""
+
+#, php-format
+msgid "Submenus can be at most %d levels deep."
+msgstr ""
+
 #, fuzzy
 msgid "Subnet Group -> Group Relationship"
 msgstr "团体简介"
@@ -11961,6 +11980,10 @@ msgstr "私钥不可读"
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The name %s is used by the boot menu itself."
+msgstr "有此服务器上没有组。"
+
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
 msgstr ""
@@ -12004,6 +12027,13 @@ msgid "The os key is missing or is not a string."
 msgstr ""
 
 msgid "The other fields were saved. The next number was not."
+msgstr ""
+
+#, fuzzy
+msgid "The parent menu is not valid."
+msgstr "任务类型无效"
+
+msgid "The parent menu must be an existing submenu."
 msgstr ""
 
 msgid "The path requested is already in use by another image!"
@@ -12489,6 +12519,9 @@ msgid "This machine already registered as %s"
 msgstr "已注册为"
 
 msgid "This machine is not the host its MAC belongs to"
+msgstr ""
+
+msgid "This menu still has items in it. Move them first."
 msgstr ""
 
 msgid "This module has no settings to configure."

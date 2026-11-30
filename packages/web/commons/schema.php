@@ -13033,3 +13033,18 @@ $this->schema[] = [
     . "ADD COLUMN `groupExpectedHosts` int(11) NOT NULL DEFAULT 0 "
     . "AFTER `groupOrder`",
 ];
+// 486
+$this->schema[] = [
+    // iPXE boot menu submenus, to any depth (#2254). pxeSubmenu = 1 marks an
+    // item as a submenu: the boot menu shows it as one entry, and its own
+    // menu lists the items that name it as their parent. pxeParentID is the
+    // submenu an item sits in, or NULL for the top level. Every existing row
+    // takes NULL and 0, so no menu changes until an administrator uses them.
+    // pxeParentID has the type of pxeMenu.pxeID, mediumint(9), because a
+    // foreign key needs both sides to match. The foreign key is declared in
+    // commons/schema-constraints.php (group 15): a deleted submenu moves its
+    // direct items to the top level and nothing else is lost.
+    "ALTER TABLE `pxeMenu` "
+    . "ADD COLUMN `pxeParentID` mediumint(9) DEFAULT NULL, "
+    . "ADD COLUMN `pxeSubmenu` tinyint(1) NOT NULL DEFAULT 0",
+];
