@@ -34,6 +34,7 @@ use FOG\Managers\KeySequenceManager;
 use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
 use FOG\Managers\UserManager;
+use FOG\Net\NetworkServices;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
@@ -4314,6 +4315,153 @@ class FOGConfigurationPage extends FOGPage
                 'token' => $token
             ]
         );
+    }
+    /**
+     * The Network Services page: this server's interfaces, and the state of
+     * the network services FOG cares about. Read-only; it changes nothing.
+     *
+     * No permission override: sub=netservices resolves to about -> settings,
+     * and a GET to settings.view (Authorization::_subToAction()).
+     *
+     * @return void
+     */
+    public function netservices()
+    {
+        $this->title = _('Network Services');
+        $ns = new NetworkServices();
+
+        $intro = '<p class="form-text">' . _(
+            'This page is read-only. The status comes from the sockets this '
+            . 'server has open right now. "Managed by" comes from the '
+            . 'settings the installer last wrote.'
+        ) . '</p>';
+
+        $rows = '';
+        foreach ($ns->interfaces() as $if) {
+            $badge = $if['fog']
+                ? ' <span class="badge text-bg-primary">'
+                    . \Initiator::e(_('FOG interface')) . '</span>'
+                : '';
+            $state = $if['up']
+                ? '<span class="badge text-bg-success">' . \Initiator::e(_('Up'))
+                    . '</span>'
+                : '<span class="badge text-bg-secondary">'
+                    . \Initiator::e(_('Down')) . '</span>';
+            $rows .= '<tr><td>' . \Initiator::e($if['name']) . $badge . '</td>'
+                . '<td><code>' . \Initiator::e($if['mac']) . '</code></td>'
+                . '<td>' . $state . '</td>'
+                . '<td>' . $this->_netLines($if['ipv4']) . '</td>'
+                . '<td>' . $this->_netLines($if['ipv6']) . '</td></tr>';
+        }
+        $body = $intro . '<div class="table-responsive">'
+            . '<table class="table table-sm table-striped align-middle">'
+            . '<thead><tr><th>' . _('Interface') . '</th><th>' . _('MAC')
+            . '</th><th>' . _('State') . '</th><th>' . _('IPv4')
+            . '</th><th>' . _('IPv6') . '</th></tr></thead>'
+            . '<tbody>' . $rows . '</tbody></table></div>';
+        echo $this->_box(_('Network Interfaces'), $body);
+
+        $rows = '';
+        foreach ($ns->services() as $svc) {
+            if (null === $svc['listening']) {
+                $status = '&mdash;';
+            } elseif ($svc['listening']) {
+                $status = '<span class="badge text-bg-success">'
+                    . \Initiator::e(_('Listening')) . '</span>';
+            } else {
+                $status = '<span class="badge text-bg-secondary">'
+                    . \Initiator::e(_('Not listening')) . '</span>';
+            }
+            $proto = null === $svc['proto']
+                ? '&mdash;'
+                : \Initiator::e(strtoupper($svc['proto']) . '/' . $svc['port']);
+            $rows .= '<tr><td>'
+                . \Initiator::e($this->_netServiceLabel($svc['key']))
+                . '</td>'
+                . '<td>' . $proto . '</td>'
+                . '<td>' . $status . '</td>'
+                . '<td>' . $this->_netLines($svc['addresses']) . '</td>'
+                . '<td>'
+                . \Initiator::e($this->_netManagedText($svc['managed']))
+                . '</td></tr>';
+        }
+        $body = '<div class="table-responsive">'
+            . '<table class="table table-sm table-striped align-middle">'
+            . '<thead><tr><th>' . _('Service') . '</th><th>'
+            . _('Protocol/Port') . '</th><th>' . _('Status') . '</th><th>'
+            . _('Listening on') . '</th><th>' . _('Managed by')
+            . '</th></tr></thead>'
+            . '<tbody>' . $rows . '</tbody></table></div>';
+        echo $this->_box(_('Services'), $body);
+    }
+    /**
+     * The translated label for a NetworkServices service key.
+     *
+     * @param string $key the key services() returns
+     *
+     * @return string the label
+     */
+    private function _netServiceLabel($key)
+    {
+        switch ($key) {
+            case 'dhcp4':
+                return _('DHCPv4');
+            case 'pxeproxy':
+                return _('PXE proxy (boot server)');
+            case 'dhcp6':
+                return _('DHCPv6');
+            case 'dns':
+                return _('DNS');
+            case 'tftp':
+                return _('TFTP');
+            case 'http':
+                return _('HTTP');
+            case 'https':
+                return _('HTTPS');
+            case 'ra':
+                return _('IPv6 Router Advertisement');
+        }
+        return (string)$key;
+    }
+    /**
+     * The translated "managed by" text for a NetworkServices answer.
+     *
+     * @param array $m code, engine, detail
+     *
+     * @return string the text
+     */
+    private function _netManagedText(array $m)
+    {
+        if ('unknown' === $m['code']) {
+            return _('Unknown — re-run the installer');
+        }
+        if ('fog' !== $m['code']) {
+            return _('Not managed by FOG');
+        }
+        if ('' === $m['engine']) {
+            return _('FOG');
+        }
+        if ('proxy' === $m['detail']) {
+            return sprintf(_('FOG (%s, proxy)'), $m['engine']);
+        }
+        if ('' !== $m['detail']) {
+            return sprintf(_('FOG (%s, %s mode)'), $m['engine'], $m['detail']);
+        }
+        return sprintf(_('FOG (%s)'), $m['engine']);
+    }
+    /**
+     * One escaped value per line, for a table cell.
+     *
+     * @param array $values the values
+     *
+     * @return string the cell content, a dash when there are none
+     */
+    private function _netLines(array $values)
+    {
+        if (!count($values)) {
+            return '&mdash;';
+        }
+        return implode('<br>', array_map(['Initiator', 'e'], $values));
     }
     /**
      * The Boot PINs list: every PIN requested for a multicast session or an

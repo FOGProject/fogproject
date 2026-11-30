@@ -184,6 +184,7 @@ const TABLE = [
     'FOGURLRequests' => 'Net',
     'Ping' => 'Net',
     'FOGRollingURL' => 'Net',
+    'NetworkServices' => 'Net',
     'BootMenuBase' => 'Boot',
     'IpxeBootMenu' => 'Boot',
     'UbootBootMenu' => 'Boot',

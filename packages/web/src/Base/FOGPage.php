@@ -1281,6 +1281,7 @@ abstract class FOGPage extends FOGBase
                     'certificates' => _('Certificates'),
                     'pxemenu' => self::$foglang['PXEBootMenu'],
                     'maclist' => self::$foglang['MACAddrList'],
+                    'netservices' => _('Network Services'),
                     // Beside FOG Settings, which is where the server-wide
                     // fog-api-token lives -- so both halves of API
                     // credentials are found in one place.

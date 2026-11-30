@@ -9699,6 +9699,25 @@ writeUpdateFile() {
     } > "$fogprogramdir/.fogsettings.pub" 2>>$error_log
     chown root:root "$fogprogramdir/.fogsettings.pub" >>$error_log 2>&1
     chmod 0644 "$fogprogramdir/.fogsettings.pub" >>$error_log 2>&1
+    # The network half, for the Network Services page (#2267). A second file
+    # and not more keys in .fogsettings.pub: that file is exactly the
+    # /api/whoami contract, pinned by tests/whoami-keys-in-step.test.php, and
+    # widening it would widen the route. None of these are secrets -- the same
+    # values are written into the generated DHCP config, which is
+    # world-readable -- so the web user may read them. Same format, same
+    # parse_ini_file() call.
+    {
+        echo "## Written by the FOG installer -- DO NOT EDIT."
+        echo "## The network subset of .fogsettings: the interface and the"
+        echo "## DHCP/DNS/RA choices the Network Services page reports."
+        echo "## Regenerated on every run. .fogsettings itself is 0600."
+        local netkey
+        for netkey in NET_interface DHCP_enabled DHCP_engine DHCP_proxy DHCP_dnsmasq_dns DHCP6_range_start DHCP6_range_end DHCP6_stateless DHCP6_ra; do
+            settingLine "$netkey"
+        done
+    } > "$fogprogramdir/.fognetwork.pub" 2>>$error_log
+    chown root:root "$fogprogramdir/.fognetwork.pub" >>$error_log 2>&1
+    chmod 0644 "$fogprogramdir/.fognetwork.pub" >>$error_log 2>&1
 }
 displayBanner() {
     echo
