@@ -411,9 +411,9 @@ $eq('the work dir is under FOG_BASE_DIR', $work, SoftwareCache::workDir());
 $stub = new StubUrlRequests();
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $stub);
 register_shutdown_function(function () use ($base) {
-    $it = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($base, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST
+    $it = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS),
+        \RecursiveIteratorIterator::CHILD_FIRST
     );
     foreach ($it as $f) {
         $f->isDir() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());

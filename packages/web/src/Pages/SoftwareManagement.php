@@ -447,6 +447,15 @@ class SoftwareManagement extends FOGPage
      */
     private function _cacheStatus(int $id)
     {
+        // The cache reads only the public WinGet source, so on any other
+        // source the box does nothing: say so, not a stale row's state.
+        if ($this->obj->get('cache')
+            && !SoftwareCache::isPublicSource($this->obj->get('source'))
+        ) {
+            return '<p class="form-text">'
+                . _('Not cached: the cache reads only the public winget source.')
+                . '</p>';
+        }
         $r = SoftwareCache::statusFor($id);
         if (null === $r) {
             return '';
@@ -465,7 +474,7 @@ class SoftwareManagement extends FOGPage
             // The package too: after a package change it names what is held.
             // Nothing is held until a pass caches a version.
             \Initiator::e(
-                '' !== (string)$r['scVersion'] && null !== $r['scCachedAt']
+                SoftwareCache::holdsVersion($r)
                 ? $r['scPackage'] . ' ' . $r['scVersion']
                 : ''
             ),

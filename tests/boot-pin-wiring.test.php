@@ -134,14 +134,12 @@ $t->check(
 // ---------------------------------------------------------------------------
 $version = [];
 preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $src('src/Base/System.php'), $version);
-$t->check('FOG_SCHEMA is 482', '482' === ($version[1] ?? ''));
-$t->check(
-    'step 482 is the last step of schema.php',
-    1 === preg_match('/\/\/ 482\n\$this->schema\[\] = \[.*\];\s*$/s', $schema)
-);
+// A later step may follow 482, so pin "at least", and read step 482 from its
+// marker to the next one (or the end), as step 480 is read below.
+$t->check('FOG_SCHEMA is 482 or later', (int)($version[1] ?? 0) >= 482);
 // Step 482: the administrator's maximum, and the reworded default.
 $step482 = '';
-if (preg_match('/\/\/ 482\n(\$this->schema\[\] = \[.*)$/s', $schema, $m)) {
+if (preg_match('/\/\/ 482\n(\$this->schema\[\] = \[.*?)(?:\n\/\/ 483\n|\z)/s', $schema, $m)) {
     $step482 = $m[1];
 }
 $t->check('step 482 was found', '' !== $step482);

@@ -419,8 +419,7 @@ class SoftwareCache extends FOGBase
         }
         $want = trim((string)($entry['version'] ?? ''));
         $any = '' === $want || 'latest' === strtolower($want);
-        $held = '' !== (string)($row['scVersion'] ?? '')
-            && null !== ($row['scCachedAt'] ?? null)
+        $held = self::holdsVersion($row)
             && trim((string)($entry['package'] ?? '')) === (string)($row['scPackage'] ?? '');
         $message = 'failed' === ($row['scState'] ?? '')
             ? trim((string)($row['scMessage'] ?? ''))
@@ -435,6 +434,20 @@ class SoftwareCache extends FOGBase
             ];
         }
         return ['ready' => false, 'message' => '' === $message ? $pending : $message];
+    }
+
+    /**
+     * Does a softwareCache row hold a cached version? A pass that never
+     * succeeded leaves scVersion '' and scCachedAt NULL.
+     *
+     * @param array $row statusFor() of an entry
+     *
+     * @return bool
+     */
+    public static function holdsVersion(array $row)
+    {
+        return '' !== (string)($row['scVersion'] ?? '')
+            && null !== ($row['scCachedAt'] ?? null);
     }
 
     /**
@@ -458,7 +471,7 @@ class SoftwareCache extends FOGBase
      * none: only a WinGet entry on the public source with its cache on
      * carries one.
      *
-     * @param array $entry   the entry: 'backend', 'id', 'package', 'version'
+     * @param array $entry   the entry: 'backend', 'id', 'package', 'version', 'source'
      * @param mixed $cacheOn the entry's cache flag
      *
      * @return array|null payloadFor(), or null
