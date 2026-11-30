@@ -1292,6 +1292,7 @@ abstract class FOGPage extends FOGBase
                     // kept in step so the dead one does not become a
                     // different menu that somebody later revives.
                     'apitokens' => _('API Tokens'),
+                    'bootpins' => _('Boot PINs'),
                     'settings' => self::$foglang['FOGSettings'],
                     'config' => self::$foglang['ConfigSave']
                 ];

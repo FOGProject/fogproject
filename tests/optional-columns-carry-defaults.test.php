@@ -183,6 +183,11 @@ $intentRequiredColumns = [
 ];
 $storageRequired = [
     'directoryplacementintent' => array_fill_keys($intentRequiredColumns, true),
+    // Another raw-SQL store, not a model: BootPin::recordFailure() writes it
+    // with one INSERT ... ON DUPLICATE KEY UPDATE that always names the key.
+    // The key is the lockout identity ("ip:...", "mac:...", "all"); a row
+    // without one is meaningless, so it stays bare on purpose.
+    'bootpinfailures' => ['bpfkey' => true],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [

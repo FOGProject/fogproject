@@ -26,6 +26,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
 use FOG\Items\APIToken;
+use FOG\Items\BootPin;
 use FOG\Items\Group;
 use FOG\Items\History;
 use FOG\Items\Host;
@@ -42,6 +43,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskState;
 use FOG\Items\User;
 use FOG\Items\UserTracking;
+use FOG\Managers\BootPinManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Managers\SavedFilterManager;
@@ -1786,6 +1788,11 @@ class Route extends FOGBase
         self::_registerRoute($r, 'GET', '/agent/tokens', [__CLASS__, 'agentTokens'], 'agenttokens');
         self::_registerRoute($r, 'POST', '/agent/token', [__CLASS__, 'agentTokenMint'], 'agenttokenmint');
         self::_registerRoute($r, 'DELETE', '/agent/token/[i:id]', [__CLASS__, 'agentTokenRevoke'], 'agenttokenrevoke');
+        // Boot PINs (#2213). Not generic CRUD, and BootPin is not in
+        // $validClasses (see its docblock): a caller may request a PIN for one
+        // session and revoke one, and may not write a row.
+        self::_registerRoute($r, 'POST', '/multicastsession/[i:id]/pin', [__CLASS__, 'multicastSessionPin'], 'multicastsessionpin');
+        self::_registerRoute($r, 'DELETE', '/bootpin/[i:id]', [__CLASS__, 'bootPinRevoke'], 'bootpinrevoke');
         // Alias. swagger.json is the filename people and tooling reach
         // for first -- Swagger UI predates the OpenAPI rename and the
         // habit stuck. Same handler, same document, so neither name is
@@ -3641,6 +3648,61 @@ class Route extends FOGBase
             \FOG\Agent\Token::revoke((int)$id, (string)self::$FOGUser->get('name'));
         } catch (\RuntimeException $e) {
             self::sendResponse(HTTPResponseCodes::HTTP_NOT_FOUND, json_encode(['error' => $e->getMessage()]));
+            return;
+        }
+        self::$data = ['id' => (int)$id, 'msg' => _('success')];
+    }
+    /**
+     * Requests a boot PIN for one multicast session. The PIN is in this
+     * answer and nowhere else, ever: only its hash is stored.
+     *
+     * @param int $id the multicast session
+     *
+     * @return void
+     */
+    public static function multicastSessionPin($id)
+    {
+        // BootPin::issueForSession() answers 404 for a session this caller
+        // cannot see (site scope); a plugin scope listener is consulted here.
+        Authorization::requireApiObjectScope('multicastsession', (int)$id);
+        try {
+            $issued = BootPin::issueForSession(
+                (int)$id,
+                (int)self::$FOGUser->get('id')
+            );
+        } catch (\Exception $e) {
+            self::_sendCaught($e);
+            return;
+        }
+        // The code goes through printer(), which ends the response. Setting
+        // the status by hand and leaving self::$data to the dispatcher does
+        // not work: the dispatcher's own printer() call then sends 200 over
+        // it.
+        self::printer(
+            [
+                'id' => $issued['id'],
+                'pin' => $issued['pin'],
+                'expires' => $issued['expires']
+            ],
+            HTTPResponseCodes::HTTP_CREATED
+        );
+    }
+    /**
+     * Revokes a boot PIN.
+     *
+     * @param int $id the PIN row
+     *
+     * @return void
+     */
+    public static function bootPinRevoke($id)
+    {
+        // Through the manager, which only acts on a PIN whose target this
+        // caller can see: the id arrives from the URL.
+        if (!(new BootPinManager())->revokeMany([(int)$id])) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(['error' => _('No such boot PIN.')])
+            );
             return;
         }
         self::$data = ['id' => (int)$id, 'msg' => _('success')];

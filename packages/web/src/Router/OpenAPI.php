@@ -1860,7 +1860,9 @@ class OpenAPI extends FOGBase
             'settingscacherefresh' => 'Refresh',
             'plugininstall' => 'Install',
             'snapincreatewithfile' => 'CreateWithFile',
-            'uploadsnapinfiles' => 'UploadSnapinFile'
+            'uploadsnapinfiles' => 'UploadSnapinFile',
+            'multicastsessionpin' => 'IssuePin',
+            'bootpinrevoke' => 'Revoke'
         ];
         $key = strtolower((string)$routeName);
         return isset($map[$key])
@@ -1904,7 +1906,9 @@ class OpenAPI extends FOGBase
             'settingscacherefresh' => 'SettingsCache',
             'plugininstall' => 'Plugin',
             'snapincreatewithfile' => 'Snapin',
-            'uploadsnapinfiles' => 'Storagegroup'
+            'uploadsnapinfiles' => 'Storagegroup',
+            'multicastsessionpin' => 'Multicastsession',
+            'bootpinrevoke' => 'Bootpin'
         ];
         $key = strtolower((string)$routeName);
         return isset($map[$key]) ? $map[$key] : 'System';
@@ -3607,6 +3611,57 @@ class OpenAPI extends FOGBase
                     [
                         '200' => ['description' => _('Revoked.')],
                         '404' => ['description' => _('No such token.')]
+                    ],
+                    [self::_idParameter()]
+                )
+            ],
+            '/multicastsession/{id}/pin' => [
+                'post' => self::_op(
+                    '',
+                    'multicastsessionpin',
+                    _('Request a boot PIN for a multicast session'),
+                    _('Returns the PIN exactly once; only its hash is '
+                        . 'stored. At the iPXE menu a technician picks '
+                        . '"Join Multicast Session by PIN" and types only '
+                        . 'the PIN. The PIN expires after FOG_BOOT_PIN_MINUTES '
+                        . 'and opens this session only. A task made by that '
+                        . 'join is owned by the user who requested the PIN. '
+                        . 'Needs the Multi-Cast task type as well as '
+                        . 'task.task. Audited as bootpin.issued.'),
+                    [
+                        '201' => [
+                            'description' => _('The PIN.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'id' => ['type' => 'integer'],
+                                    'pin' => ['type' => 'string'],
+                                    'expires' => [
+                                        'type' => 'string',
+                                        'description' => _('Y-m-d H:i:s, server storage zone.')
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such multicast session.')]
+                    ] + self::_conflictResponse(
+                        _('The session was canceled, has finished, or '
+                            . 'has started and takes no one else.')
+                    ),
+                    [self::_idParameter()]
+                )
+            ],
+            '/bootpin/{id}' => [
+                'delete' => self::_op(
+                    '',
+                    'bootpinrevoke',
+                    _('Revoke a boot PIN'),
+                    _('The PIN stops working at once. Revoking a PIN that '
+                        . 'is already revoked succeeds. Audited as '
+                        . 'bootpin.revoked.'),
+                    [
+                        '200' => ['description' => _('Revoked.')],
+                        '404' => ['description' => _('No such boot PIN.')]
                     ],
                     [self::_idParameter()]
                 )

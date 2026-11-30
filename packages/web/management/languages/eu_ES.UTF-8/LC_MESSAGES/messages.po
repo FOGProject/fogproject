@@ -111,6 +111,10 @@ msgid "%d architecture(s) updated."
 msgstr "Drucker aktualisiert!"
 
 #, php-format
+msgid "%d boot PIN(s) revoked."
+msgstr ""
+
+#, php-format
 msgid "%d certificates in this file"
 msgstr ""
 
@@ -329,6 +333,10 @@ msgid "(deleted user)"
 msgstr ""
 
 msgid "(empty on all)"
+msgstr ""
+
+#, php-format
+msgid "(ended) #%d"
 msgstr ""
 
 msgid "(none)"
@@ -1787,6 +1795,24 @@ msgstr "Modulupdate erfolgreich"
 msgid "Boot Options"
 msgstr "Boot-Optionen:"
 
+msgid "Boot PIN"
+msgstr ""
+
+#, fuzzy
+msgid "Boot PIN Failed"
+msgstr "Boot-Optionen:"
+
+msgid "Boot PIN issued."
+msgstr ""
+
+#, fuzzy
+msgid "Boot PINs"
+msgstr "Boot-Optionen:"
+
+#, fuzzy
+msgid "Boot PINs Revoked"
+msgstr "FTP-Verbindung fehlgeschlagen"
+
 msgid "Boot Payload"
 msgstr ""
 
@@ -2444,6 +2470,10 @@ msgstr "Bestätige Task"
 msgid "Confirm delete"
 msgstr "Bestätige Task"
 
+#, fuzzy
+msgid "Confirm revoke"
+msgstr "Bestätige Task"
+
 msgid "Confirm that this account is assigned to this host or its handoff is approved. Do not select an account belonging to another computer by mistake."
 msgstr ""
 
@@ -2530,6 +2560,10 @@ msgstr "Nichts konnte gefunden werden"
 
 msgid "Could not find temp filename"
 msgstr "Temporärer Dateiname konnte nicht gefunden werden."
+
+#, fuzzy
+msgid "Could not issue the PIN."
+msgstr "Tmp-Datei konnte nicht gelesen werden."
 
 #, fuzzy
 msgid "Could not issue the token!"
@@ -3674,6 +3708,9 @@ msgid "Events per day"
 msgstr ""
 
 msgid "Every API token on this server. Tokens are stored hashed &mdash; a token cannot be shown again after it is issued, so this page can revoke one but never recover it."
+msgstr ""
+
+msgid "Every PIN requested for a multicast session. A PIN is stored hashed, so it cannot be shown again after it is requested. Request one from Task Management, on the Active Multi-Cast Tasks tab."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
@@ -7084,6 +7121,10 @@ msgid "Multicast Sessions"
 msgstr "ungültige Multicast-Sitzung"
 
 #, fuzzy
+msgid "Multicast session"
+msgstr "ungültige Multicast-Sitzung"
+
+#, fuzzy
 msgid "Multicast sessions"
 msgstr "ungültige Multicast-Sitzung"
 
@@ -7558,6 +7599,9 @@ msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 msgid "No storagegroups assigned to this snapin"
 msgstr "Die zugewiesene Image Speichergruppe ist nicht gültig."
 
+msgid "No such boot PIN."
+msgstr ""
+
 msgid "No such enrollment, or no such action."
 msgstr ""
 
@@ -7569,6 +7613,10 @@ msgstr ""
 
 msgid "No such host, or the host has no seat for that OS."
 msgstr ""
+
+#, fuzzy
+msgid "No such multicast session."
+msgstr "ungültige Multicast-Sitzung"
 
 msgid "No such object."
 msgstr ""
@@ -9183,11 +9231,18 @@ msgstr "Bericht"
 msgid "Reports"
 msgstr "Berichte"
 
+msgid "Request a boot PIN for a multicast session"
+msgstr ""
+
 msgid "Request body must be a JSON object"
 msgstr ""
 
 msgid "Requested"
 msgstr ""
+
+#, fuzzy
+msgid "Requested By"
+msgstr "Erstellt von"
 
 #, fuzzy
 msgid "Required column lookup failed"
@@ -9280,6 +9335,9 @@ msgstr ""
 msgid "Returning value of key"
 msgstr "Wert des Schlüssels zurückgeben"
 
+msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after FOG_BOOT_PIN_MINUTES and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
+msgstr ""
+
 msgid "Returns the token exactly once; only its hash is stored. An expiry is required. uses is how many enrollments it approves, or -1 for unlimited until it expires. Audited as agent.token."
 msgstr ""
 
@@ -9292,12 +9350,19 @@ msgstr ""
 msgid "Revoke Enrollment Tokens"
 msgstr ""
 
+msgid "Revoke a boot PIN"
+msgstr ""
+
 #, fuzzy
 msgid "Revoke an agent enrollment token"
 msgstr "Ausstehende registrierte Hosts"
 
 #, fuzzy
 msgid "Revoke selected"
+msgstr "Ausgewählte entfernen "
+
+#, fuzzy
+msgid "Revoked"
 msgstr "Ausgewählte entfernen "
 
 #, fuzzy
@@ -9604,6 +9669,9 @@ msgstr ""
 msgid "Schema updated successfully!"
 msgstr "iPXE-Einstellungen erfolgreich aktualisiert!"
 
+msgid "Scope"
+msgstr ""
+
 msgid "Scopes"
 msgstr ""
 
@@ -9812,6 +9880,10 @@ msgstr "Service-Status"
 #, fuzzy
 msgid "Service Start"
 msgstr "Service-Start"
+
+#, fuzzy
+msgid "Session"
+msgstr "Sitzungsname"
 
 #, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
@@ -11194,6 +11266,10 @@ msgstr ""
 msgid "That is the signed chain staged by the installer; the default boot file is unsigned and a Secure Boot client will refuse it. This applies to HTTP netboot and to HTTPS netboot with a publicly-issued certificate -- see below for a private CA"
 msgstr ""
 
+#, fuzzy
+msgid "That multicast session can no longer be joined."
+msgstr "läuft nicht mehr"
+
 msgid "That name is too long"
 msgstr ""
 
@@ -11281,6 +11357,15 @@ msgid "The PHP sockets extension is required to ping hosts"
 msgstr ""
 
 msgid "The PHP ssh2 extension is not loaded"
+msgstr ""
+
+msgid "The PIN stops working at once."
+msgstr ""
+
+msgid "The PIN stops working at once. Revoking a PIN that is already revoked succeeds. Audited as bootpin.revoked."
+msgstr ""
+
+msgid "The PIN."
 msgstr ""
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
@@ -11754,6 +11839,9 @@ msgstr ""
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr ""
 
+msgid "The session was canceled, has finished, or has started and takes no one else."
+msgstr ""
+
 msgid "The settings tend to be global which affects all hosts."
 msgstr "Die Einstellungen wirken sich in der Regel auf alle Hosts aus."
 
@@ -12060,6 +12148,9 @@ msgstr ""
 msgid "This is the one route that sends a private key through this web application. It is written to disk by root and never kept here, but it does pass through for the length of one request. If the certificate is a wildcard it covers hosts other than this one, so prefer route 1 or 2 where your policy allows."
 msgstr ""
 
+msgid "This is the only time it is shown."
+msgstr ""
+
 msgid "This is the only time it will be shown. FOG stores only a hash of it and cannot show it again. If you lose it, delete this token and issue another."
 msgstr ""
 
@@ -12327,6 +12418,9 @@ msgstr "Txt muss eine Zeichenfolge sein."
 
 msgid "Type"
 msgstr "Typ"
+
+msgid "Type this PIN at the iPXE menu, under Join Multicast Session by PIN. It opens this session only."
+msgstr ""
 
 #, php-format
 msgid "U-Boot TFTP sync: %s is not in %s, so a board booting over TFTP cannot fetch it"
@@ -13214,6 +13308,9 @@ msgstr ""
 msgid "Without one, the host waits under Hosts, Pending Agents for an admin to approve it."
 msgstr ""
 
+msgid "Y-m-d H:i:s, server storage zone."
+msgstr ""
+
 msgid "Y-m-d H:i:s, server time."
 msgstr ""
 
@@ -13289,8 +13386,16 @@ msgstr ""
 msgid "You do not have permission to read the AD defaults."
 msgstr "Keine Verbindung zur Datenbank"
 
+#, fuzzy
+msgid "You do not have permission to request a PIN."
+msgstr "Keine Verbindung zur Datenbank"
+
 msgid "You do not have permission to revoke API tokens."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to revoke boot PINs."
+msgstr "Keine Verbindung zur Datenbank"
 
 #, fuzzy
 msgid "You do not have permission to send a test email."
@@ -13305,6 +13410,10 @@ msgstr ""
 
 #, fuzzy
 msgid "You do not have permission to view Windows keys."
+msgstr "Keine Verbindung zur Datenbank"
+
+#, fuzzy
+msgid "You do not have permission to view boot PINs."
 msgstr "Keine Verbindung zur Datenbank"
 
 #, fuzzy

@@ -105,6 +105,10 @@ msgstr "%1$s: %2$s（%3$s 上）"
 msgid "%d architecture(s) updated."
 msgstr "%d 件のアーキテクチャを更新しました。"
 
+#, fuzzy, php-format
+msgid "%d boot PIN(s) revoked."
+msgstr "%d 件のトークンを失効させました。"
+
 #, php-format
 msgid "%d certificates in this file"
 msgstr "このファイルに含まれる証明書: %d 件"
@@ -319,6 +323,10 @@ msgstr "（削除済みユーザー）"
 
 msgid "(empty on all)"
 msgstr "（すべて空欄）"
+
+#, php-format
+msgid "(ended) #%d"
+msgstr ""
 
 msgid "(none)"
 msgstr "（なし）"
@@ -1593,6 +1601,25 @@ msgstr "メニューを更新しました"
 msgid "Boot Options"
 msgstr "ブートオプション"
 
+#, fuzzy
+msgid "Boot PIN"
+msgstr "ブートペイロード"
+
+#, fuzzy
+msgid "Boot PIN Failed"
+msgstr "ブートファイルの処理に失敗しました"
+
+msgid "Boot PIN issued."
+msgstr ""
+
+#, fuzzy
+msgid "Boot PINs"
+msgstr "ブートファイル"
+
+#, fuzzy
+msgid "Boot PINs Revoked"
+msgstr "API トークンを失効させました"
+
 msgid "Boot Payload"
 msgstr "ブートペイロード"
 
@@ -2166,6 +2193,10 @@ msgstr "削除の確認"
 msgid "Confirm delete"
 msgstr "削除の確認"
 
+#, fuzzy
+msgid "Confirm revoke"
+msgstr "削除の確認"
+
 msgid "Confirm that this account is assigned to this host or its handoff is approved. Do not select an account belonging to another computer by mistake."
 msgstr ""
 
@@ -2241,6 +2272,10 @@ msgstr "見つかりませんでした"
 
 msgid "Could not find temp filename"
 msgstr "一時ファイル名が見つかりません"
+
+#, fuzzy
+msgid "Could not issue the PIN."
+msgstr "トークンを発行できませんでした！"
 
 msgid "Could not issue the token!"
 msgstr "トークンを発行できませんでした！"
@@ -3232,6 +3267,9 @@ msgstr "日別のイベント数"
 
 msgid "Every API token on this server. Tokens are stored hashed &mdash; a token cannot be shown again after it is issued, so this page can revoke one but never recover it."
 msgstr "このサーバー上のすべての API トークンを表示します。トークンはハッシュ化して保存されるため、発行後に再表示することはできません。このページからトークンを失効させることはできますが、元の値を復元することはできません。"
+
+msgid "Every PIN requested for a multicast session. A PIN is stored hashed, so it cannot be shown again after it is requested. Request one from Task Management, on the Active Multi-Cast Tasks tab."
+msgstr ""
 
 msgid "Every configured multicast port is already in use"
 msgstr "設定済みのマルチキャストポートはすべて使用中です"
@@ -6156,6 +6194,10 @@ msgstr "マルチキャストイメージ"
 msgid "Multicast Sessions"
 msgstr "マルチキャストセッション"
 
+#, fuzzy
+msgid "Multicast session"
+msgstr "マルチキャストセッション"
+
 msgid "Multicast sessions"
 msgstr "マルチキャストセッション"
 
@@ -6579,6 +6621,10 @@ msgstr "このイメージに割り当てられたストレージグループが
 msgid "No storagegroups assigned to this snapin"
 msgstr "このスナップインに割り当てられたストレージグループがありません"
 
+#, fuzzy
+msgid "No such boot PIN."
+msgstr "該当するユーザーが存在しません。"
+
 msgid "No such enrollment, or no such action."
 msgstr "該当する登録要求または操作が存在しません。"
 
@@ -6590,6 +6636,10 @@ msgstr "該当するフィルターがありません"
 
 msgid "No such host, or the host has no seat for that OS."
 msgstr ""
+
+#, fuzzy
+msgid "No such multicast session."
+msgstr "マルチキャストセッション"
 
 msgid "No such object."
 msgstr "該当するオブジェクトが存在しません。"
@@ -8011,10 +8061,17 @@ msgstr "報告済み"
 msgid "Reports"
 msgstr "レポート"
 
+msgid "Request a boot PIN for a multicast session"
+msgstr ""
+
 msgid "Request body must be a JSON object"
 msgstr ""
 
 msgid "Requested"
+msgstr "要求済み"
+
+#, fuzzy
+msgid "Requested By"
 msgstr "要求済み"
 
 msgid "Required column lookup failed"
@@ -8099,6 +8156,9 @@ msgstr ""
 msgid "Returning value of key"
 msgstr "キーの値を返しています"
 
+msgid "Returns the PIN exactly once; only its hash is stored. At the iPXE menu a technician picks \"Join Multicast Session by PIN\" and types only the PIN. The PIN expires after FOG_BOOT_PIN_MINUTES and opens this session only. A task made by that join is owned by the user who requested the PIN. Needs the Multi-Cast task type as well as task.task. Audited as bootpin.issued."
+msgstr ""
+
 msgid "Returns the token exactly once; only its hash is stored. An expiry is required. uses is how many enrollments it approves, or -1 for unlimited until it expires. Audited as agent.token."
 msgstr "トークンが返されるのは発行時の 1 回だけで、保存されるのはハッシュ値のみです。有効期限の指定は必須です。uses は承認可能な登録回数を表し、-1 を指定すると有効期限まで回数無制限になります。監査ログには agent.token として記録されます。"
 
@@ -8111,11 +8171,18 @@ msgstr "失効させる"
 msgid "Revoke Enrollment Tokens"
 msgstr "登録トークンを失効させる"
 
+msgid "Revoke a boot PIN"
+msgstr ""
+
 msgid "Revoke an agent enrollment token"
 msgstr "エージェント登録トークンを失効させる"
 
 msgid "Revoke selected"
 msgstr "選択した項目を失効させる"
+
+#, fuzzy
+msgid "Revoked"
+msgstr "失効させました。"
 
 msgid "Revoked selected tokens."
 msgstr "選択したトークンを失効させました。"
@@ -8381,6 +8448,10 @@ msgstr "スキーマの検査と整理"
 msgid "Schema updated successfully!"
 msgstr "スキーマを更新しました！"
 
+#, fuzzy
+msgid "Scope"
+msgstr "スコープ"
+
 msgid "Scopes"
 msgstr "スコープ"
 
@@ -8568,6 +8639,10 @@ msgstr "サービス設定"
 
 msgid "Service Start"
 msgstr "サービス開始"
+
+#, fuzzy
+msgid "Session"
+msgstr "セッション ID"
 
 #, php-format
 msgid "Session %s not started: storage node %s has no IPv%d address"
@@ -9727,6 +9802,10 @@ msgstr "この状態が推奨されます。新しい中間証明書、または
 msgid "That is the signed chain staged by the installer; the default boot file is unsigned and a Secure Boot client will refuse it. This applies to HTTP netboot and to HTTPS netboot with a publicly-issued certificate -- see below for a private CA"
 msgstr "これはインストーラーが配置した署名済みのブートチェーンです。既定のブートファイルには署名がなく、Secure Boot が有効なクライアントでは起動が拒否されます"
 
+#, fuzzy
+msgid "That multicast session can no longer be joined."
+msgstr "これ以上参加できません"
+
 msgid "That name is too long"
 msgstr "その名前は長すぎます"
 
@@ -9806,6 +9885,15 @@ msgstr "ホストへ Ping を実行するには PHP の sockets 拡張機能が�
 #, fuzzy
 msgid "The PHP ssh2 extension is not loaded"
 msgstr "ホストへ Ping を実行するには PHP の sockets 拡張機能が必要です"
+
+msgid "The PIN stops working at once."
+msgstr ""
+
+msgid "The PIN stops working at once. Revoking a PIN that is already revoked succeeds. Audited as bootpin.revoked."
+msgstr ""
+
+msgid "The PIN."
+msgstr ""
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "FOG がストレージノード自体にログインするためのアカウントです。SSH ではノードへの到達性を確認し、FTP ではイメージやスナップインを転送します。通常はインストーラーが「fogproject」という名前で作成します。FOG Web UI のユーザーアカウントではありません。"
@@ -10256,6 +10344,9 @@ msgstr "サーバーはこのホストのインストール済みソフトウェ
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr "サーバーがこのプラグインの有効化を拒否したか、プラグインが schema() によるマイグレーションを定義していない状態で既にインストールされているため、インストーラーを再実行するとテーブルが削除・再作成されます。どちらに該当するかはメッセージに表示されます。"
 
+msgid "The session was canceled, has finished, or has started and takes no one else."
+msgstr ""
+
 msgid "The settings tend to be global which affects all hosts."
 msgstr "これらの設定は通常、すべてのホストに影響する全体設定です。"
 
@@ -10546,6 +10637,10 @@ msgstr "これは展開先ホストに必要な最小ディスク容量です。
 msgid "This is the one route that sends a private key through this web application. It is written to disk by root and never kept here, but it does pass through for the length of one request. If the certificate is a wildcard it covers hosts other than this one, so prefer route 1 or 2 where your policy allows."
 msgstr "この方法だけは、秘密鍵が Web アプリケーションを経由します。秘密鍵は root によってディスクへ書き込まれ、このアプリケーション内には保存されませんが、1 回のリクエストの間は通過します。ワイルドカード証明書の場合、このホスト以外も対象になるため、運用ポリシーが許すなら方法 1 または 2 を優先してください。"
 
+#, fuzzy
+msgid "This is the only time it is shown."
+msgstr "現在はこちらのインストーラーの使用を推奨します"
+
 msgid "This is the only time it will be shown. FOG stores only a hash of it and cannot show it again. If you lose it, delete this token and issue another."
 msgstr "トークンが表示されるのは今回限りです。FOG が保存するのはハッシュ値だけなので、後から再表示することはできません。紛失した場合はこのトークンを削除し、新しいトークンを発行してください。"
 
@@ -10794,6 +10889,9 @@ msgstr "Txt は文字列で指定してください"
 
 msgid "Type"
 msgstr "タイプ"
+
+msgid "Type this PIN at the iPXE menu, under Join Multicast Session by PIN. It opens this session only."
+msgstr ""
 
 #, php-format
 msgid "U-Boot TFTP sync: %s is not in %s, so a board booting over TFTP cannot fetch it"
@@ -11566,6 +11664,10 @@ msgstr "30 日以内"
 msgid "Without one, the host waits under Hosts, Pending Agents for an admin to approve it."
 msgstr "トークンがない場合、ホストは「ホスト > 保留中のエージェント」で管理者の承認を待ちます。"
 
+#, fuzzy
+msgid "Y-m-d H:i:s, server storage zone."
+msgstr "Y-m-d H:i:s 形式、サーバー時刻。"
+
 msgid "Y-m-d H:i:s, server time."
 msgstr "Y-m-d H:i:s 形式、サーバー時刻。"
 
@@ -11637,7 +11739,15 @@ msgstr "アクティビティの情報源を参照する権限がありません
 msgid "You do not have permission to read the AD defaults."
 msgstr "グループを作成する権限がありません。"
 
+#, fuzzy
+msgid "You do not have permission to request a PIN."
+msgstr "API トークンを失効させる権限がありません。"
+
 msgid "You do not have permission to revoke API tokens."
+msgstr "API トークンを失効させる権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to revoke boot PINs."
 msgstr "API トークンを失効させる権限がありません。"
 
 #, fuzzy
@@ -11653,6 +11763,10 @@ msgstr "API トークンを表示する権限がありません。"
 
 #, fuzzy
 msgid "You do not have permission to view Windows keys."
+msgstr "API トークンを表示する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to view boot PINs."
 msgstr "API トークンを表示する権限がありません。"
 
 #, fuzzy
@@ -14738,9 +14852,6 @@ msgstr "{node}"
 
 #~ msgid "This is set in seconds and causes the default option"
 #~ msgstr "これは秒単位で指定し、既定のオプションに影響します"
-
-#~ msgid "This is the recommended installer to use now"
-#~ msgstr "現在はこちらのインストーラーの使用を推奨します"
 
 #~ msgid "This is useful in the case of slow links between"
 #~ msgstr "これは拠点間の通信速度が遅い場合に便利です"

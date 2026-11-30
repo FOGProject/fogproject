@@ -1,0 +1,673 @@
+<?php
+/**
+ * One boot PIN: a short numeric credential for one multicast session.
+ *
+ * PHP version 7.4+
+ *
+ * @category BootPin
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Items;
+
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
+use FOG\Base\FOGController;
+use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
+
+/**
+ * One boot PIN: a short numeric credential for one multicast session.
+ *
+ * An administrator requests a PIN for ONE session. At the iPXE menu a
+ * technician types only the PIN and joins that session, with no username and
+ * no password. The PIN is generated here, expires after
+ * FOG_BOOT_PIN_MINUTES, and is stored as a SHA-256 hash: the plaintext is
+ * returned once by issue() and exists nowhere else.
+ *
+ * WHY AN UNSALTED HASH OF A SHORT SECRET IS ACCEPTABLE, which is the opposite
+ * of the reasoning in APIToken::hashToken(). A PIN has at most eight digits,
+ * so anyone who reads the table can brute-force it in a moment, whatever the
+ * hash. The hash is not what protects a PIN. What protects it is that it
+ * expires, that it opens one session only, and the lockout below, which
+ * makes guessing it at the menu impractical. The hash exists so that a
+ * backup or a SQL dump does not hold a working PIN in the clear.
+ *
+ * LOCKOUT. Wrong PINs are counted per client address, per client MAC and
+ * server-wide, in bootPinFailures. LOCK_LIMIT wrong PINs within LOCK_WINDOW
+ * seconds lock that key for LOCK_SECONDS. GLOBAL_LIMIT wrong PINs from
+ * anyone in the same window pause PIN entry for everyone. Only a wrong PIN is
+ * counted; a right one is not. The MAC is posted by the client, so it is a
+ * convenience and not a control: the address key and the server-wide key are
+ * the ones a hostile client cannot choose.
+ *
+ * DELIBERATELY ABSENT FROM Route::$validClasses, as APIToken is. A generic
+ * CRUD surface would let a caller write a hash. The two routes that exist
+ * are POST /multicastsession/{id}/pin and DELETE /bootpin/{id}.
+ *
+ * @category BootPin
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class BootPin extends FOGController
+{
+    /**
+     * The scope of a PIN that opens one multicast session.
+     *
+     * @var string
+     */
+    const SCOPE_SESSION = 'session';
+
+    /**
+     * Wrong PINs one client address or MAC may send before it is locked.
+     *
+     * @var int
+     */
+    const LOCK_LIMIT = 5;
+
+    /**
+     * Wrong PINs from everyone, in one window, before PIN entry pauses.
+     *
+     * @var int
+     */
+    const GLOBAL_LIMIT = 50;
+
+    /**
+     * The length, in seconds, of the window the wrong PINs are counted in.
+     *
+     * @var int
+     */
+    const LOCK_WINDOW = 300;
+
+    /**
+     * How long, in seconds, a key stays locked once it reaches its limit.
+     *
+     * @var int
+     */
+    const LOCK_SECONDS = 300;
+
+    /**
+     * The key that counts wrong PINs from every client.
+     *
+     * @var string
+     */
+    const GLOBAL_KEY = 'all';
+
+    /**
+     * How many new PINs issue() draws before it gives up on a clash.
+     *
+     * @var int
+     */
+    const MAX_DRAWS = 20;
+
+    /**
+     * How long, in seconds, an expired PIN row is kept before issue() sweeps it.
+     *
+     * @var int
+     */
+    const KEEP_SECONDS = 86400;
+
+    /**
+     * The table.
+     *
+     * @var string
+     */
+    protected $databaseTable = 'bootPins';
+
+    /**
+     * Friendly names to column names.
+     *
+     * The requester is 'userID', not 'createdBy': FOGController::save() fills
+     * a field named createdBy with a user NAME, and bpCreatedBy is the id.
+     *
+     * @var array
+     */
+    protected $databaseFields = [
+        'id' => 'bpID',
+        'hash' => 'bpHash',
+        'scope' => 'bpScope',
+        'targetID' => 'bpTargetID',
+        'userID' => 'bpCreatedBy',
+        'createdTime' => 'bpCreatedTime',
+        'expires' => 'bpExpires',
+        'revoked' => 'bpRevoked'
+    ];
+
+    /**
+     * The required fields.
+     *
+     * @var array
+     */
+    protected $databaseFieldsRequired = [
+        'hash',
+        'scope',
+        'targetID',
+        'userID',
+        'expires'
+    ];
+
+    /**
+     * Hashes a presented PIN into what the table stores.
+     *
+     * @param string $pin The PIN, exactly as typed.
+     *
+     * @return string 64 hex characters.
+     */
+    public static function hashPin($pin)
+    {
+        return hash('sha256', (string)$pin);
+    }
+
+    /**
+     * How many digits a new PIN has, FOG_BOOT_PIN_LENGTH clamped to 4..8.
+     *
+     * @return int
+     */
+    public static function pinLength()
+    {
+        return max(4, min(8, (int)self::getSetting('FOG_BOOT_PIN_LENGTH') ?: 6));
+    }
+
+    /**
+     * How many minutes a new PIN works, FOG_BOOT_PIN_MINUTES clamped to 1..1440.
+     *
+     * @return int
+     */
+    public static function pinMinutes()
+    {
+        return max(1, min(1440, (int)self::getSetting('FOG_BOOT_PIN_MINUTES') ?: 60));
+    }
+
+    /**
+     * Adds seconds to a storage-zone datetime string.
+     *
+     * Every datetime here is a 'Y-m-d H:i:s' string in the storage zone, so
+     * the SQL compares them as strings and the PHP compares them the same
+     * way, with no zone conversion between the two.
+     *
+     * @param string $base    The datetime.
+     * @param int    $seconds Seconds to add, may be negative.
+     *
+     * @return string
+     */
+    private static function _shift($base, $seconds)
+    {
+        return self::niceDate($base)
+            ->modify(sprintf('%+d seconds', (int)$seconds))
+            ->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * Is an active PIN already using this hash?
+     *
+     * Any scope: two live PINs with the same digits would be ambiguous the
+     * day a second scope exists, so the digits are unique among all of them.
+     *
+     * @param string $hash The hash.
+     * @param string $now  The current storage-zone datetime.
+     *
+     * @return bool
+     */
+    private static function _activeHashExists($hash, $now)
+    {
+        $row = self::$DB
+            ->query(
+                'SELECT COUNT(*) AS `cnt` FROM `bootPins`'
+                . ' WHERE `bpHash` = :hash AND `bpRevoked` = 0'
+                . ' AND `bpExpires` > :now',
+                [],
+                [':hash' => $hash, ':now' => $now]
+            )
+            ->fetch()
+            ->get();
+        return is_array($row) && (int)($row['cnt'] ?? 0) > 0;
+    }
+
+    /**
+     * Issues a PIN for one target and stores only its hash.
+     *
+     * Returns the plaintext, which is the ONLY time it exists anywhere. The
+     * caller shows it once.
+     *
+     * @param string $scope    A SCOPE_* constant.
+     * @param int    $targetID The session the PIN opens.
+     * @param int    $userID   The administrator requesting it. A join that
+     *                         uses the PIN runs as this user.
+     * @param string $now      The current storage-zone datetime. Only a test
+     *                         passes it.
+     *
+     * @return array|false id, pin, expires; false if nothing was stored.
+     */
+    public static function issue($scope, $targetID, $userID, $now = null)
+    {
+        $targetID = (int)$targetID;
+        $userID = (int)$userID;
+        if (self::SCOPE_SESSION !== $scope || $targetID < 1 || $userID < 1) {
+            return false;
+        }
+        $now = null === $now ? self::storageNow() : (string)$now;
+        // Housekeeping on the write path, which is rare, so no read pays for
+        // it: PINs that expired more than a day ago, and counters that have
+        // sat idle as long and are not locked.
+        $old = self::_shift($now, -self::KEEP_SECONDS);
+        self::$DB->query(
+            'DELETE FROM `bootPins` WHERE `bpExpires` < :old',
+            [],
+            [':old' => $old]
+        );
+        self::$DB->query(
+            'DELETE FROM `bootPinFailures` WHERE `bpfWindowStart` < :old'
+            . ' AND (`bpfLockedUntil` IS NULL OR `bpfLockedUntil` < :now)',
+            [],
+            [':old' => $old, ':now' => $now]
+        );
+        $length = self::pinLength();
+        $expires = self::_shift($now, self::pinMinutes() * 60);
+        for ($draw = 0; $draw < self::MAX_DRAWS; $draw++) {
+            $pin = str_pad(
+                (string)random_int(0, (10 ** $length) - 1),
+                $length,
+                '0',
+                STR_PAD_LEFT
+            );
+            $hash = self::hashPin($pin);
+            // Not UNIQUE in the schema, so this is the whole check. A clash
+            // with a live PIN is drawn again; the race between this read and
+            // the insert is one in 10^length per concurrent request.
+            if (self::_activeHashExists($hash, $now)) {
+                continue;
+            }
+            $result = self::$DB->query(
+                'INSERT INTO `bootPins`'
+                . ' (`bpHash`,`bpScope`,`bpTargetID`,`bpCreatedBy`,'
+                . '`bpCreatedTime`,`bpExpires`,`bpRevoked`)'
+                . ' VALUES (:hash,:scope,:target,:user,:created,:expires,0)',
+                [],
+                [
+                    ':hash' => $hash,
+                    ':scope' => $scope,
+                    ':target' => $targetID,
+                    ':user' => $userID,
+                    ':created' => $now,
+                    ':expires' => $expires
+                ]
+            );
+            // A failed insert must not hand back a PIN that opens nothing.
+            if (false !== $result->error) {
+                return false;
+            }
+            $id = (int)self::$DB->insertId();
+            self::audit(
+                Audit::BOOTPIN_ISSUED,
+                $scope,
+                $targetID,
+                sprintf('pin=%d expires=%s', $id, $expires)
+            );
+            return ['id' => $id, 'pin' => $pin, 'expires' => $expires];
+        }
+        return false;
+    }
+
+    /**
+     * Can a host still join this session?
+     *
+     * Checked at USE, so no hook has to kill a PIN when its session goes:
+     * cancel() and complete() blank msName and move the state out of queued
+     * and in-progress, and either one ends the PIN. isJoinable() adds the
+     * rule the name join already uses, that a session whose transfer has
+     * started takes no one else.
+     *
+     * @param MulticastSession $session The session.
+     *
+     * @return bool
+     */
+    public static function sessionOpen(MulticastSession $session)
+    {
+        if (!$session->isValid() || '' === trim((string)$session->get('name'))) {
+            return false;
+        }
+        $states = self::fastmerge(
+            self::getQueuedStates(),
+            (array)self::getProgressState()
+        );
+        return in_array((int)$session->get('stateID'), array_map('intval', $states), true)
+            && $session->isJoinable();
+    }
+
+    /**
+     * May the acting user see this multicast session (site scope)?
+     *
+     * The one copy of the test: issueForSession() and
+     * BootPinManager::sessionVisible() both call it.
+     *
+     * @param int $sessionID The session.
+     *
+     * @return bool
+     */
+    public static function sessionInScope($sessionID)
+    {
+        return (int)$sessionID > 0
+            && count(
+                Route::getIds('multicastsession', ['id' => (int)$sessionID], 'id')
+            ) > 0;
+    }
+
+    /**
+     * Issues a PIN for a session on behalf of the signed-in user.
+     *
+     * The one place the UI and the REST route both come through, so the two
+     * cannot disagree on what may be requested. The route-level permission
+     * (task.task) is checked before this runs; the task type is checked
+     * here, because it is the same gate the username and password join
+     * applies, and a PIN is that join without the password.
+     *
+     * @param int $sessionID The multicast session.
+     * @param int $userID    The requesting user.
+     *
+     * @throws \Exception With an HTTP status as its code.
+     *
+     * @return array id, pin, expires.
+     */
+    public static function issueForSession($sessionID, $userID)
+    {
+        if (!Authorization::can('task.task')) {
+            throw new \Exception(
+                _('You do not have permission to request a PIN.'),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
+        }
+        // A session this caller cannot see (site scope) is not one they can
+        // open a PIN for. The one place for it: the UI and the REST route
+        // both come through here.
+        if (!self::sessionInScope((int)$sessionID)) {
+            throw new \Exception(
+                _('No such multicast session.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        Authorization::assertTaskType(
+            TaskType::MULTICAST,
+            'multicastsession',
+            (int)$sessionID
+        );
+        $session = new MulticastSession((int)$sessionID);
+        if (!$session->isValid()) {
+            throw new \Exception(
+                _('No such multicast session.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        if (!self::sessionOpen($session)) {
+            throw new \Exception(
+                _('That multicast session can no longer be joined.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        $issued = self::issue(self::SCOPE_SESSION, (int)$sessionID, (int)$userID);
+        if (false === $issued) {
+            throw new \Exception(
+                _('Could not issue the PIN.'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
+        }
+        return $issued;
+    }
+
+    /**
+     * Revokes a PIN. Revoking one that is already revoked is not an error.
+     *
+     * @param int $id The PIN row.
+     *
+     * @return bool False when there is no such PIN.
+     */
+    public static function revoke($id)
+    {
+        $id = (int)$id;
+        $row = self::$DB
+            ->query(
+                'SELECT `bpScope`,`bpTargetID`,`bpRevoked` FROM `bootPins`'
+                . ' WHERE `bpID` = :id',
+                [],
+                [':id' => $id]
+            )
+            ->fetch()
+            ->get();
+        if (!is_array($row) || !isset($row['bpScope'])) {
+            return false;
+        }
+        if ((int)$row['bpRevoked'] > 0) {
+            return true;
+        }
+        self::$DB->query(
+            'UPDATE `bootPins` SET `bpRevoked` = 1 WHERE `bpID` = :id',
+            [],
+            [':id' => $id]
+        );
+        self::audit(
+            Audit::BOOTPIN_REVOKED,
+            (string)$row['bpScope'],
+            (int)$row['bpTargetID'],
+            sprintf('pin=%d', $id)
+        );
+        return true;
+    }
+
+    /**
+     * Writes one audit row about a PIN. The PIN itself is never recorded.
+     *
+     * @param string $type     An Audit BOOTPIN_* constant.
+     * @param string $scope    The PIN's scope.
+     * @param int    $targetID The target the PIN opens.
+     * @param string $text     What happened, without the PIN.
+     * @param array  $extra    Further Audit::record() fields.
+     *
+     * @return void
+     */
+    public static function audit($type, $scope, $targetID, $text, array $extra = [])
+    {
+        $label = '';
+        if (self::SCOPE_SESSION === $scope && (int)$targetID > 0) {
+            $session = new MulticastSession((int)$targetID);
+            $label = $session->isValid() ? (string)$session->get('name') : '';
+        }
+        Audit::record(
+            $extra + [
+                'type' => $type,
+                'subjectType' => self::SCOPE_SESSION === $scope
+                    ? 'multicastsession'
+                    : (string)$scope,
+                'subjectID' => (int)$targetID,
+                'subjectLabel' => $label,
+                'permission' => 'task.task',
+                'outcome' => Audit::ALLOWED,
+                'text' => $text,
+                'affectedCount' => 1,
+                'renderable' => 1
+            ]
+        );
+    }
+
+    /**
+     * The lockout keys for one request.
+     *
+     * @param string $ip  The client address.
+     * @param string $mac The MAC the client posted, may be empty.
+     *
+     * @return array key => limit, the server-wide key last.
+     */
+    public static function lockKeys($ip, $mac)
+    {
+        $keys = [];
+        $ip = substr(preg_replace('/[^0-9a-fA-F:.]/', '', (string)$ip), 0, 45);
+        if ('' !== $ip) {
+            $keys['ip:' . $ip] = self::LOCK_LIMIT;
+        }
+        $mac = strtolower(substr(preg_replace('/[^0-9a-fA-F:]/', '', (string)$mac), 0, 17));
+        if ('' !== $mac) {
+            $keys['mac:' . $mac] = self::LOCK_LIMIT;
+        }
+        $keys[self::GLOBAL_KEY] = self::GLOBAL_LIMIT;
+        return $keys;
+    }
+
+    /**
+     * Is this key locked right now?
+     *
+     * @param string $key The lockout key.
+     * @param string $now The current storage-zone datetime.
+     *
+     * @return bool
+     */
+    public static function isLocked($key, $now)
+    {
+        $row = self::$DB
+            ->query(
+                'SELECT `bpfKey` FROM `bootPinFailures`'
+                . ' WHERE `bpfKey` = :key AND `bpfLockedUntil` IS NOT NULL'
+                . ' AND `bpfLockedUntil` > :now',
+                [],
+                [':key' => $key, ':now' => $now]
+            )
+            ->fetch()
+            ->get();
+        return is_array($row) && isset($row['bpfKey']);
+    }
+
+    /**
+     * Counts one wrong PIN against a key, and locks the key at its limit.
+     *
+     * One INSERT ... ON DUPLICATE KEY UPDATE, so two wrong PINs that arrive
+     * together are both counted. A window that ended, on a key that is not
+     * locked, starts again from one.
+     *
+     * @param string $key   The lockout key.
+     * @param int    $limit Wrong PINs in the window that lock the key.
+     * @param string $now   The current storage-zone datetime.
+     *
+     * @return void
+     */
+    public static function recordFailure($key, $limit, $now)
+    {
+        // One statement, so the read of the count and the write of the new
+        // one cannot be split by a second wrong PIN. MySQL and MariaDB
+        // evaluate the ON DUPLICATE KEY UPDATE assignments left to right, and
+        // a later one sees the columns an earlier one set. The order is
+        // therefore load-bearing:
+        //   1. bpfCount: start again at 1 when the window ended on a key
+        //      that is not locked, else add one.
+        //   2. bpfLockedUntil: clear it when the window ended, else lock the
+        //      key when the new count reaches the limit.
+        //   3. bpfWindowStart LAST: 1 and 2 read the old window start.
+        // A named parameter cannot repeat in one statement, hence the
+        // numbered copies.
+        $cutoff = self::_shift($now, -self::LOCK_WINDOW);
+        self::$DB->query(
+            'INSERT INTO `bootPinFailures`'
+            . ' (`bpfKey`,`bpfCount`,`bpfWindowStart`,`bpfLockedUntil`)'
+            . ' VALUES (:key, 1, :now, NULL)'
+            . ' ON DUPLICATE KEY UPDATE'
+            . ' `bpfCount` = IF(`bpfWindowStart` <= :cutoff1'
+            . ' AND (`bpfLockedUntil` IS NULL OR `bpfLockedUntil` <= :now1),'
+            . ' 1, `bpfCount` + 1),'
+            . ' `bpfLockedUntil` = IF(`bpfWindowStart` <= :cutoff2'
+            . ' AND (`bpfLockedUntil` IS NULL OR `bpfLockedUntil` <= :now2),'
+            . ' NULL,'
+            . ' IF(`bpfCount` >= :limit'
+            . ' AND (`bpfLockedUntil` IS NULL OR `bpfLockedUntil` <= :now3),'
+            . ' :until, `bpfLockedUntil`)),'
+            . ' `bpfWindowStart` = IF(`bpfWindowStart` <= :cutoff3'
+            . ' AND (`bpfLockedUntil` IS NULL OR `bpfLockedUntil` <= :now4),'
+            . ' :now5, `bpfWindowStart`)',
+            [],
+            [
+                ':key' => $key,
+                ':now' => $now,
+                ':cutoff1' => $cutoff,
+                ':now1' => $now,
+                ':cutoff2' => $cutoff,
+                ':now2' => $now,
+                ':limit' => (int)$limit,
+                ':now3' => $now,
+                ':until' => self::_shift($now, self::LOCK_SECONDS),
+                ':cutoff3' => $cutoff,
+                ':now4' => $now,
+                ':now5' => $now
+            ]
+        );
+    }
+
+    /**
+     * Resolves a typed PIN to the row it opens.
+     *
+     * 'locked' is answered BEFORE the PIN is looked at, so a locked key
+     * learns nothing about whether its guess was right, and a locked key does
+     * not count further. 'wrong' is counted against the address, the MAC and
+     * the server-wide key. 'ok' is not counted.
+     *
+     * @param string $pin   The PIN as typed.
+     * @param string $scope A SCOPE_* constant.
+     * @param string $ip    The client address.
+     * @param string $mac   The MAC the client posted, may be empty.
+     * @param string $now   The current storage-zone datetime. Only a test
+     *                      passes it.
+     *
+     * @return array result ('ok', 'wrong' or 'locked'), key (the locked key
+     *               for 'locked', else ''), and pin (id, scope, targetID,
+     *               userID, expires for 'ok', else null).
+     */
+    public static function resolve($pin, $scope, $ip, $mac, $now = null)
+    {
+        $now = null === $now ? self::storageNow() : (string)$now;
+        $keys = self::lockKeys($ip, $mac);
+        foreach (array_keys($keys) as $key) {
+            if (self::isLocked($key, $now)) {
+                return ['result' => 'locked', 'key' => $key, 'pin' => null];
+            }
+        }
+        $pin = (string)$pin;
+        $row = null;
+        if (1 === preg_match('/^[0-9]{4,8}$/', $pin)) {
+            $found = self::$DB
+                ->query(
+                    'SELECT `bpID`,`bpScope`,`bpTargetID`,`bpCreatedBy`,'
+                    . '`bpExpires` FROM `bootPins`'
+                    . ' WHERE `bpHash` = :hash AND `bpScope` = :scope'
+                    . ' AND `bpRevoked` = 0 AND `bpExpires` > :now'
+                    . ' ORDER BY `bpID` DESC LIMIT 1',
+                    [],
+                    [
+                        ':hash' => self::hashPin($pin),
+                        ':scope' => $scope,
+                        ':now' => $now
+                    ]
+                )
+                ->fetch()
+                ->get();
+            if (is_array($found) && isset($found['bpID'])) {
+                $row = $found;
+            }
+        }
+        if (null === $row) {
+            foreach ($keys as $key => $limit) {
+                self::recordFailure($key, $limit, $now);
+            }
+            return ['result' => 'wrong', 'key' => '', 'pin' => null];
+        }
+        return [
+            'result' => 'ok',
+            'key' => '',
+            'pin' => [
+                'id' => (int)$row['bpID'],
+                'scope' => (string)$row['bpScope'],
+                'targetID' => (int)$row['bpTargetID'],
+                'userID' => (int)$row['bpCreatedBy'],
+                'expires' => (string)$row['bpExpires']
+            ]
+        ];
+    }
+}

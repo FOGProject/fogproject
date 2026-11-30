@@ -28,6 +28,7 @@ use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Items\User;
 use FOG\Managers\APITokenManager;
+use FOG\Managers\BootPinManager;
 use FOG\Managers\KeySequenceManager;
 use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
@@ -4089,6 +4090,23 @@ class FOGConfigurationPage extends FOGPage
         );
     }
     /**
+     * The posted remitems[] as integers.
+     *
+     * Read through filter_input_array() with FILTER_REQUIRE_ARRAY, the way
+     * FOGPage::deletemulti() reads the same field, and not from $_POST. A
+     * missing or malformed field is an empty list.
+     *
+     * @return array
+     */
+    private static function _postedRemItems()
+    {
+        $posted = filter_input_array(
+            INPUT_POST,
+            ['remitems' => ['flags' => FILTER_REQUIRE_ARRAY]]
+        );
+        return array_map('intval', (array)($posted['remitems'] ?? []));
+    }
+    /**
      * Revokes every selected token.
      *
      * Shaped as remitems[] so the shared $.deleteSelected can drive it --
@@ -4122,7 +4140,7 @@ class FOGConfigurationPage extends FOGPage
         // null owner: spanning users is this pane's whole job. The
         // per-user tab passes its own id here instead.
         $deleted = (new APITokenManager())->revokeMany(
-            array_map('intval', (array)($_POST['remitems'] ?? [])),
+            self::_postedRemItems(),
             (int)self::$FOGUser->get('id')
         );
 
@@ -4165,7 +4183,7 @@ class FOGConfigurationPage extends FOGPage
 
         $enabled = (int)filter_input(INPUT_POST, 'enabled') === 1;
         $changed = (new APITokenManager())->setEnabledMany(
-            array_map('intval', (array)($_POST['remitems'] ?? [])),
+            self::_postedRemItems(),
             $enabled,
             (int)self::$FOGUser->get('id')
         );
@@ -4282,6 +4300,211 @@ class FOGConfigurationPage extends FOGPage
                 ),
                 'title' => _('API Token Created'),
                 'token' => $token
+            ]
+        );
+    }
+    /**
+     * The Boot PINs list: every PIN requested for a multicast session.
+     *
+     * Same shape as apitokens(), for the same reasons: a registerTable() grid
+     * fed by ajax, client-side paging, and a confirm modal of its own for the
+     * revoke. It lists and revokes. It cannot show a PIN: only the hash is
+     * stored, and the PIN is shown once, when it is requested from Task
+     * Management.
+     *
+     * @return void
+     */
+    public function bootpins()
+    {
+        $this->title = _('Boot PINs');
+
+        // The sub is gated on task.task by GLOBAL_SUB_OVERRIDES; this is the
+        // same test again, for a page reached some other way.
+        if (!Authorization::can('task.task')) {
+            echo $this->_box(
+                _('Boot PINs'),
+                '<p>' . _('You do not have permission to view boot PINs.')
+                . '</p>',
+                ['color' => 'warning']
+            );
+            return;
+        }
+
+        $this->headerData = [
+            _('Scope'),
+            _('Session'),
+            _('Requested By'),
+            _('Created'),
+            _('Expires'),
+            _('State')
+        ];
+        $this->attributes = [
+            [],
+            [],
+            [],
+            [],
+            [],
+            []
+        ];
+
+        // Revoke is the destructive action, so it sits left and is danger.
+        $buttons = self::makeButton(
+            'deleteSelected',
+            _('Revoke selected'),
+            'btn btn-danger float-start'
+        );
+
+        $modals = self::makeModal(
+            'bootpinRevokeModal',
+            _('Confirm revoke'),
+            '<p>' . _('The PIN stops working at once.') . '</p>',
+            self::makeButton(
+                'closeBootPinRevokeModal',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'confirmBootPinRevoke',
+                _('Revoke') . ' {0} ' . _('{node}'),
+                'btn btn-outline-secondary float-end'
+            ),
+            '',
+            'danger'
+        );
+
+        echo $this->_box(
+            _('Boot PINs'),
+            '<p>'
+            . _('Every PIN requested for a multicast session. A PIN is '
+                . 'stored hashed, so it cannot be shown again after it is '
+                . 'requested. Request one from Task Management, on the '
+                . 'Active Multi-Cast Tasks tab.')
+            . '</p>'
+            . $this->process(
+                12,
+                'dataTable',
+                $buttons,
+                'display table table-bordered table-striped'
+            ),
+            ['footer' => $modals]
+        );
+    }
+    /**
+     * Dispatch anchor for sub=bootpinlist. See _postOnly().
+     *
+     * A read, so it answers a GET with the same rows.
+     *
+     * @return void
+     */
+    public function bootpinlist()
+    {
+        $this->bootpinlistPost();
+    }
+    /**
+     * Dispatch anchor for sub=bootpinrevoke. See _postOnly().
+     *
+     * @return void
+     */
+    public function bootpinrevoke()
+    {
+        header('Content-type: application/json');
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            [
+                'error' => _('This endpoint only accepts POST.'),
+                'title' => _('Boot PIN Failed')
+            ]
+        );
+    }
+    /**
+     * The Boot PINs grid's rows, as DataTables JSON.
+     *
+     * @return void
+     */
+    public function bootpinlistPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+
+        if (!Authorization::can('task.task')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to view boot '
+                        . 'PINs.'),
+                    'title' => _('Boot PIN Failed')
+                ]
+            );
+        }
+
+        $states = [
+            'active' => _('Active'),
+            'expired' => _('Expired'),
+            'revoked' => _('Revoked')
+        ];
+        $rows = [];
+        foreach ((new BootPinManager())->listing() as $pin) {
+            $rows[] = [
+                'id' => $pin['id'],
+                'scope' => 'session' === $pin['scope']
+                    ? _('Multicast session')
+                    : $pin['scope'],
+                'target' => '' !== $pin['targetName']
+                    ? $pin['targetName']
+                    : sprintf(_('(ended) #%d'), $pin['targetID']),
+                'requestedBy' => $pin['requestedBy'],
+                'createdTime' => $pin['createdTime'],
+                'expires' => $pin['expires'],
+                'state' => $states[$pin['state']]
+            ];
+        }
+
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'draw' => (int)filter_input(INPUT_POST, 'draw') ?: 0,
+                    'recordsTotal' => count($rows),
+                    'recordsFiltered' => count($rows),
+                    'data' => $rows
+                ]
+            )
+        );
+    }
+    /**
+     * Revokes every selected boot PIN the acting user may see.
+     *
+     * Shaped as remitems[] so the shared $.deleteSelected can drive it, as
+     * apitokendeletePost() is.
+     *
+     * @return void
+     */
+    public function bootpinrevokePost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+
+        if (!Authorization::can('task.task')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to revoke boot '
+                        . 'PINs.'),
+                    'title' => _('Boot PIN Failed')
+                ]
+            );
+        }
+
+        $revoked = (new BootPinManager())->revokeMany(
+            self::_postedRemItems()
+        );
+
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            [
+                'msg' => sprintf(_('%d boot PIN(s) revoked.'), $revoked),
+                'title' => _('Boot PINs Revoked')
             ]
         );
     }
@@ -4604,6 +4827,11 @@ class FOGConfigurationPage extends FOGPage
             // this bound had never actually been applied to anything.
             'FOG_MULTICAST_MAX_SESSIONS' => true,
             'FOG_UDPCAST_MAXWAIT' => true,
+            // Boot PIN length and lifetime (#2213). BootPin clamps a stored
+            // value that is out of range, so these bounds only keep a bad
+            // value from being saved.
+            'FOG_BOOT_PIN_LENGTH' => ['min' => 4, 'max' => 8],
+            'FOG_BOOT_PIN_MINUTES' => ['min' => 1, 'max' => 1440],
             // Deliberately not numeric: this is now a comma separated pool
             // of base ports. MulticastSession::portPool() drops anything
             // udp-sender could not use.

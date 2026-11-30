@@ -102,6 +102,7 @@ class SubMenuData extends Hook
                     // fog-api-token lives -- so both halves of API
                     // credentials are found in one place.
                     'apitokens' => _('API Tokens'),
+                    'bootpins' => _('Boot PINs'),
                     'settings' => self::$foglang['FOGSettings'],
                     'config' => self::$foglang['ConfigSave']
                 ];

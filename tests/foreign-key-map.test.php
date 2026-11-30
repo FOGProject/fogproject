@@ -382,6 +382,9 @@ $expected = [
     // NULL: a deleted entry leaves the profile, which makes a new one on its
     // next save.
     'regProfiles.rpMenuID',
+    // The administrator who requested a boot PIN (schema 480, #2213).
+    // `satellite` and CASCADE: a PIN dies with the account that issued it.
+    'bootPins.bpCreatedBy',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',
