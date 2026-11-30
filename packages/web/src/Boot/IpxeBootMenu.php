@@ -2936,7 +2936,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _menuItem($option, $desc)
     {
-        $name = preg_replace('#[\s]+#', '_', $option->name);
+        $name = IpxeScriptCheck::menuLabel($option->name);
         $hotkey = ' ';
         if ($option->hotkey) {
             if ($option->keysequence) {
@@ -2958,7 +2958,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _menuOpt($option, $type)
     {
-        $name = preg_replace('#[\s]+#', '_', $option->name);
+        $name = IpxeScriptCheck::menuLabel($option->name);
         $name = trim(":$name");
         $type = trim($type);
         $Send = [$name];

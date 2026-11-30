@@ -1,0 +1,205 @@
+<?php
+/**
+ * The label and goto check for an iPXE menu item script (#2254).
+ *
+ * IpxeScriptCheck::check() reads text and nothing else, so this loads the
+ * real class by itself and calls it. No server, no database.
+ *
+ * Two halves:
+ *
+ *  - The rules, one scenario each: a duplicate label is an error that names
+ *    both lines, a goto with no label is a warning, a runtime target and a
+ *    known label are quiet, a forward reference is quiet, comments and blank
+ *    lines are skipped, and line numbers count the blank lines.
+ *  - The seed data. Every pxeParams value that schema.php ships as a static
+ *    string goes through check() with the labels the boot menu builder
+ *    defines. A seed that fails would block the first save of a stock item.
+ *    schema.php cannot be required standalone (it runs inside a loader
+ *    method), so its string literals are read with the PHP tokenizer and
+ *    evaluated one by one. A value schema.php builds in code (the loops in
+ *    the later steps) is not covered here.
+ *
+ * Usage: php tests/ipxe-script-check.test.php [path/to/IpxeScriptCheck.php]
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+require __DIR__ . '/lib/fog-test-harness.php';
+
+$root = dirname(__DIR__);
+$classFile = $argv[1] ?? $root . '/packages/web/src/Boot/IpxeScriptCheck.php';
+require_once $classFile;
+
+use FOG\Boot\IpxeScriptCheck;
+
+$t = new FogChecks();
+
+/**
+ * Collects the line numbers of a result's entries.
+ *
+ * @param array $entries errors or warnings from check()
+ *
+ * @return int[]
+ */
+$lines = function (array $entries) {
+    return array_column($entries, 'line');
+};
+
+// The labels the boot menu builder defines around an item.
+$builder = IpxeScriptCheck::BUILDER_LABELS;
+
+// A duplicate label: an error on the second line, naming both.
+$r = IpxeScriptCheck::check(":one\necho hi\n:one\necho again");
+$t->check(
+    'duplicate label is one error',
+    count($r['errors']) === 1 && count($r['warnings']) === 0
+);
+$t->check(
+    'duplicate label error is on the second definition',
+    $lines($r['errors']) === [3]
+);
+$t->check(
+    'duplicate label message names both lines',
+    ($r['errors'][0]['message'] ?? '')
+        === 'Line 3: label :one is already defined on line 1.'
+);
+
+// A label's text ends at the first whitespace.
+$r = IpxeScriptCheck::check(":one first\n:one second");
+$t->check(
+    'label text after the first space is not part of the label',
+    $lines($r['errors']) === [2]
+);
+
+// A goto with no label: a warning, not an error.
+$r = IpxeScriptCheck::check("echo hi\ngoto nowhere");
+$t->check(
+    'missing goto target is a warning, not an error',
+    count($r['errors']) === 0 && $lines($r['warnings']) === [2]
+);
+$t->check(
+    'missing goto warning message',
+    ($r['warnings'][0]['message'] ?? '')
+        === 'Line 2: goto nowhere has no matching label in this item. '
+        . 'It works only if the boot menu defines nowhere.'
+);
+
+// A runtime target is not checked.
+$r = IpxeScriptCheck::check('goto ${pinchoice}');
+$t->check(
+    'goto ${pinchoice} gives nothing',
+    $r === ['errors' => [], 'warnings' => []]
+);
+
+// A goto after || with a known label.
+$r = IpxeScriptCheck::check(
+    'isset ${net1/mac} && param x y || goto bootme',
+    $builder
+);
+$t->check(
+    'goto after || to a known label gives nothing',
+    $r === ['errors' => [], 'warnings' => []]
+);
+
+// The same line without the known label is a warning.
+$r = IpxeScriptCheck::check('isset ${net1/mac} && param x y || goto bootme');
+$t->check(
+    'goto after || to an unknown label is a warning',
+    $lines($r['warnings']) === [1]
+);
+
+// A label used before it is defined.
+$r = IpxeScriptCheck::check("goto later\necho skipped\n:later\necho here");
+$t->check(
+    'a label referenced before its definition gives nothing',
+    $r === ['errors' => [], 'warnings' => []]
+);
+
+// Comments and blank lines are ignored.
+$r = IpxeScriptCheck::check("# goto nowhere\n\n   \n# :dup\n# :dup");
+$t->check(
+    'comments and blank lines are ignored',
+    $r === ['errors' => [], 'warnings' => []]
+);
+
+// Line numbers count the blank and comment lines, and a CRLF script.
+$r = IpxeScriptCheck::check("\n\n# note\r\n:a\r\n\r\ngoto missing\r\n");
+$t->check(
+    'line numbers count blank lines and CRLF endings',
+    $lines($r['warnings']) === [6]
+);
+
+// A word that merely contains goto is not a goto.
+$r = IpxeScriptCheck::check('echo gotox nowhere');
+$t->check(
+    'only the exact word goto is a goto',
+    $r === ['errors' => [], 'warnings' => []]
+);
+
+// The one name-to-label rule the menu builder and the check share.
+$t->check(
+    'menuLabel turns each whitespace run into one underscore',
+    IpxeScriptCheck::menuLabel("My  Menu\tItem") === 'My_Menu_Item'
+);
+$t->check(
+    'menuLabel leaves a name with no whitespace alone',
+    IpxeScriptCheck::menuLabel('fog.local') === 'fog.local'
+);
+$t->check(
+    'a goto to a label made by menuLabel is known',
+    IpxeScriptCheck::check(
+        'goto My_Menu_Item',
+        [IpxeScriptCheck::menuLabel('My  Menu Item')]
+    ) === ['errors' => [], 'warnings' => []]
+);
+
+// The seed data. Read every static pxeParams value out of schema.php.
+$schemaFile = $root . '/packages/web/commons/schema.php';
+$tokens = token_get_all((string)file_get_contents($schemaFile));
+$strings = [];
+$current = null;
+foreach ($tokens as $token) {
+    if (is_array($token)) {
+        if ($token[0] === T_CONSTANT_ENCAPSED_STRING) {
+            // The literal is repo source, evaluated to apply its escapes.
+            $value = eval('return ' . $token[1] . ';');
+            $current = ($current ?? '') . $value;
+            continue;
+        }
+        if ($token[0] === T_WHITESPACE || $token[0] === T_COMMENT) {
+            continue;
+        }
+    } elseif ($token === '.' && $current !== null) {
+        continue;
+    }
+    if ($current !== null) {
+        $strings[] = $current;
+        $current = null;
+    }
+}
+$seeds = [];
+$names = [];
+foreach ($strings as $s) {
+    if (preg_match(
+        "/^UPDATE `pxeMenu` SET `pxeParams`='(.*)' WHERE `pxeName`='([^']+)'/s",
+        $s,
+        $m
+    )) {
+        $seeds[$m[2] . '#' . count($seeds)] = $m[1];
+    }
+    if (strpos($s, 'INSERT IGNORE INTO `pxeMenu`') === 0) {
+        preg_match_all("/\(\d+, '([^']+)'/", $s, $n);
+        $names = array_merge($names, $n[1]);
+    }
+}
+$known = array_merge($builder, $names);
+$t->check('found the seeded pxeParams values in schema.php', count($seeds) > 0);
+$t->check('found the seeded menu names in schema.php', count($names) > 0);
+foreach ($seeds as $label => $params) {
+    $r = IpxeScriptCheck::check($params, $known);
+    $t->check(
+        "seed $label has no errors",
+        count($r['errors']) === 0
+    );
+}
+
+$t->finish();
