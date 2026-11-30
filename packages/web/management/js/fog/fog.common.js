@@ -5492,6 +5492,8 @@ $.fn.registerTable = function(onSelect, opts) {
         text: '<i class="fas fa-table-columns"></i> Column Visibility'
       },
       {
+        // Named so the merge below can drop it from a client-side grid.
+        name: 'fogRefresh',
         text: '<i class="fas fa-arrows-rotate"></i> Refresh',
         action: function(e, dt, node, config) {
           dt.clear().draw();
@@ -5587,6 +5589,15 @@ $.fn.registerTable = function(onSelect, opts) {
   }
 
   opts = $.fogDefaults(opts, defaults);
+
+  // Refresh reloads the grid's ajax source. A client-side grid (data: [],
+  // filled by its own poll) has none: the button emptied it and threw
+  // "Cannot read properties of null (reading 'url')". Leave it off those.
+  if (!opts.ajax && Array.isArray(opts.buttons)) {
+    opts.buttons = opts.buttons.filter(function(b) {
+      return !b || b.name !== 'fogRefresh';
+    });
+  }
 
   // Description becomes the row tooltip on every grid, not a column on any of
   // them. Applied after the merge so it covers the columns the caller passed.
