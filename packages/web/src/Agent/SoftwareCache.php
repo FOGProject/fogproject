@@ -16,11 +16,21 @@ namespace FOG\Agent;
 use FOG\Base\FOGBase;
 
 /**
- * Holds the WinGet installer cache (FOGProject/fogproject#2236).
+ * The WinGet installer cache (FOGProject/fogproject#2236).
  *
- * The softwareCache table has one row for each software entry that asks
- * the server to cache its installer (software.swCache). For now this class
- * only reads that row, so the edit page can show the last result.
+ * A software entry with swCache set gets one softwareCache row. A pass
+ * (sync()) follows the WinGet source's chain of hashes: the index (source2.msix)
+ * pins versionData, versionData pins the manifest, and the manifest pins each
+ * installer. Every step is verified before the next is trusted. The pure
+ * static functions carry every decision; sync() does the I/O.
+ *
+ * Downloads, the index and the manifests live in the work directory, which
+ * no vhost serves. Only an installer whose SHA-256 matched is renamed into
+ * the store, which the web tier serves over plain HTTP, unauthenticated.
+ * That is safe because a host never trusts the file: it gets the manifest,
+ * with each InstallerSha256, over its authenticated channel (payloadFor()),
+ * and winget refuses a file that does not match. A failed pass keeps the
+ * last good files; prune removes only what no manifest on disk references.
  *
  * @category SoftwareCache
  * @package  FOGProject
@@ -36,6 +46,29 @@ class SoftwareCache extends FOGBase
      * @var string
      */
     const MSZIP_MAGIC = "\x0a\x51\xe5\xc0";
+
+    /**
+     * The CDN every index, versionData and manifest file comes from.
+     *
+     * @var string
+     */
+    const CDN = 'https://cdn.winget.microsoft.com/cache/';
+
+    /**
+     * The file extensions a cached installer keeps. Anything else is stored
+     * with none, so a script type can never be named into the store.
+     *
+     * @var array
+     */
+    const EXTENSIONS = ['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'zip'];
+
+    /**
+     * Test seam: a base directory used instead of FOG_BASE_DIR. Only the
+     * tests set it.
+     *
+     * @var string|null
+     */
+    public static $baseDirOverride = null;
 
     /**
      * Decodes a WinGet MSZIP file (versionData.mszyml).
@@ -298,15 +331,16 @@ class SoftwareCache extends FOGBase
      * @param string $url    the installer's origin URL
      * @param string $sha256 its SHA-256
      *
-     * @return string the hash, plus the URL's file extension when it is plain
+     * @return string the hash, plus the URL's file extension when it is on
+     *                the EXTENSIONS list
      */
     public static function cachedName($url, $sha256)
     {
         $name = strtolower((string)$sha256);
         $path = (string)parse_url((string)$url, PHP_URL_PATH);
-        $ext = pathinfo(basename($path), PATHINFO_EXTENSION);
-        if (preg_match('/^[a-z0-9]{1,8}$/i', $ext)) {
-            $name .= '.' . strtolower($ext);
+        $ext = strtolower(pathinfo(basename($path), PATHINFO_EXTENSION));
+        if (in_array($ext, self::EXTENSIONS, true)) {
+            $name .= '.' . $ext;
         }
         return $name;
     }
@@ -336,19 +370,6 @@ class SoftwareCache extends FOGBase
         }
         unset($line);
         return implode("\n", $lines);
-    }
-
-    /**
-     * The file names to delete: the ones in $files that $keep does not list.
-     *
-     * @param array $files the names in the store
-     * @param array $keep  the names a cached manifest references
-     *
-     * @return array
-     */
-    public static function prunable(array $files, array $keep)
-    {
-        return array_values(array_diff($files, $keep));
     }
 
     /**
@@ -428,21 +449,27 @@ class SoftwareCache extends FOGBase
     }
 
     /**
-     * The CDN every index, versionData and manifest file comes from.
-     *
-     * @var string
-     */
-    const CDN = 'https://cdn.winget.microsoft.com/cache/';
-
-    /**
-     * The store: cached installers, and the manifests under manifests/.
-     * The web tier serves it over HTTP, so it holds public files only.
+     * The store: verified installers, and nothing else. The web tier serves
+     * it over HTTP, so a file lands here only after its hash matched.
      *
      * @return string
      */
     public static function storeDir()
     {
-        return FOG_BASE_DIR . DS . 'softwarecache';
+        return (null !== self::$baseDirOverride ? self::$baseDirOverride : FOG_BASE_DIR)
+            . DS . 'softwarecache';
+    }
+
+    /**
+     * The work directory: downloads (.part), the extracted index and the
+     * manifests under manifests/. No vhost serves it.
+     *
+     * @return string
+     */
+    public static function workDir()
+    {
+        return (null !== self::$baseDirOverride ? self::$baseDirOverride : FOG_BASE_DIR)
+            . DS . 'softwarecache-work';
     }
 
     /**
@@ -454,7 +481,7 @@ class SoftwareCache extends FOGBase
      */
     public static function manifestFile($softwareID)
     {
-        return self::storeDir() . DS . 'manifests' . DS . (int)$softwareID . '.yaml';
+        return self::workDir() . DS . 'manifests' . DS . (int)$softwareID . '.yaml';
     }
 
     /**
@@ -483,20 +510,28 @@ class SoftwareCache extends FOGBase
     }
 
     /**
-     * Is there cache work: an entry that asks for a cache, or a row left
-     * from one that did?
+     * Is there cache work: an entry that asks for a cache, a row left from
+     * one that did, or a file the prune would remove? The last case is what
+     * is left when a software entry is deleted: the foreign key cascade
+     * deletes its row, but not its files.
+     *
+     * @param array $entries qualifying(), read once for the pass
      *
      * @return bool
      */
-    public static function wanted()
+    public static function wanted(array $entries)
     {
-        if (!empty(self::qualifying())) {
+        if (!empty($entries)) {
             return true;
         }
         $rows = self::$DB->query(
             'SELECT COUNT(*) AS `n` FROM `softwareCache`'
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        return (int)($rows[0]['n'] ?? 0) > 0;
+        if ((int)($rows[0]['n'] ?? 0) > 0) {
+            return true;
+        }
+        $plan = self::_plan(array_column($entries, 'id'));
+        return !empty($plan['files']);
     }
 
     /**
@@ -528,21 +563,38 @@ class SoftwareCache extends FOGBase
     }
 
     /**
-     * Downloads a URL into a file, which the caller verifies and renames.
+     * Downloads a URL into a work file, and when a hash is given, verifies
+     * it and renames the file into place. This is the one place that opens,
+     * downloads, hashes, renames and sets the mode of a downloaded file.
+     *
+     * Only http:// and https:// are fetched. A $final that already exists is
+     * taken as present, because only verified bytes are ever renamed to it.
+     * Nothing unverified is left in the store: a bad file is deleted.
      *
      * @param string $url     the URL
-     * @param string $file    the file to write
+     * @param string $part    the work file to write
      * @param int    $timeout seconds
+     * @param string $sha256  the expected SHA-256; '' means do not verify
+     * @param string $final   where a verified file goes; '' means nowhere
      *
-     * @throws \RuntimeException when the file cannot be written
+     * @throws \RuntimeException on a bad scheme, an unwritable file, or a
+     *                           download that does not match its hash
      *
-     * @return void
+     * @return bool true when a file was downloaded, false when $final was there
      */
-    private static function _getFile($url, $file, $timeout)
+    private static function _fetch($url, $part, $timeout, $sha256 = '', $final = '')
     {
-        $fh = @fopen($file, 'wb');
+        if ('' !== $final && is_file($final)) {
+            return false;
+        }
+        if (!preg_match('#^https?://#i', (string)$url)) {
+            throw new \RuntimeException(
+                sprintf('%s: %s', _('Only http and https URLs are downloaded'), $url)
+            );
+        }
+        $fh = @fopen($part, 'wb');
         if (false === $fh) {
-            throw new \RuntimeException(sprintf('%s: %s', _('Cannot write'), $file));
+            throw new \RuntimeException(sprintf('%s: %s', _('Cannot write'), $part));
         }
         self::$FOGURLRequests->process(
             $url,
@@ -555,7 +607,22 @@ class SoftwareCache extends FOGBase
             $timeout
         );
         fclose($fh);
-        clearstatcache(true, $file);
+        clearstatcache(true, $part);
+        if ('' === $sha256) {
+            return true;
+        }
+        if (!hash_equals($sha256, (string)hash_file('sha256', $part))) {
+            @unlink($part);
+            throw new \RuntimeException(
+                sprintf('%s: %s', _('The download does not match its SHA-256 in the manifest'), $url)
+            );
+        }
+        if (!@rename($part, $final)) {
+            @unlink($part);
+            throw new \RuntimeException(sprintf('%s: %s', _('Cannot write'), $final));
+        }
+        @chmod($final, 0644);
+        return true;
     }
 
     /**
@@ -577,7 +644,7 @@ class SoftwareCache extends FOGBase
     /**
      * Reads Public/index.db from source2.msix into a file.
      *
-     * @param string $dir the store directory
+     * @param string $dir the work directory
      * @param string $db  the file to write the SQLite index to
      *
      * @throws \RuntimeException when it cannot be had
@@ -588,7 +655,7 @@ class SoftwareCache extends FOGBase
     {
         $msix = $dir . DS . 'source2.msix.part';
         try {
-            self::_getFile(self::CDN . 'source2.msix', $msix, 120);
+            self::_fetch(self::CDN . 'source2.msix', $msix, 120);
             $zip = new \ZipArchive();
             if (true !== $zip->open($msix)) {
                 throw new \RuntimeException(_('source2.msix is not a readable ZIP file'));
@@ -659,7 +726,6 @@ class SoftwareCache extends FOGBase
      *
      * @param array     $entry qualifying() row
      * @param \PDO      $pdo   the open index
-     * @param string    $dir   the store directory
      * @param callable  $say   the log
      * @param int       $files counts the installers downloaded
      *
@@ -667,7 +733,7 @@ class SoftwareCache extends FOGBase
      *
      * @return array ['version', 'sha256', 'path']
      */
-    private static function _cacheOne(array $entry, \PDO $pdo, $dir, callable $say, &$files)
+    private static function _cacheOne(array $entry, \PDO $pdo, callable $say, &$files)
     {
         $stmt = $pdo->prepare(
             'SELECT latest_version, lower(hex(hash)) FROM packages WHERE id = ?'
@@ -707,7 +773,14 @@ class SoftwareCache extends FOGBase
             throw new \RuntimeException(_('The manifest lists no installer'));
         }
         foreach ($installers as $item) {
-            if (self::_installer($dir, $item)) {
+            $name = self::cachedName($item['url'], $item['sha256']);
+            if (self::_fetch(
+                $item['url'],
+                self::workDir() . DS . $name . '.part',
+                900,
+                $item['sha256'],
+                self::storeDir() . DS . $name
+            )) {
                 $say(sprintf('%s %s', _('Cached'), $item['url']));
                 $files++;
             }
@@ -728,41 +801,9 @@ class SoftwareCache extends FOGBase
     }
 
     /**
-     * Makes sure one installer is in the store with the right hash.
+     * Deletes a file only when it is inside a directory.
      *
-     * @param string $dir  the store directory
-     * @param array  $item ['url' => , 'sha256' => ]
-     *
-     * @throws \RuntimeException when the download does not match its hash
-     *
-     * @return bool true when it was downloaded, false when it was there
-     */
-    private static function _installer($dir, array $item)
-    {
-        $final = $dir . DS . self::cachedName($item['url'], $item['sha256']);
-        if (is_file($final)
-            && hash_equals($item['sha256'], (string)hash_file('sha256', $final))
-        ) {
-            return false;
-        }
-        $part = $final . '.part';
-        self::_getFile($item['url'], $part, 900);
-        $good = is_file($part)
-            && hash_equals($item['sha256'], (string)hash_file('sha256', $part));
-        if (!$good || !@rename($part, $final)) {
-            @unlink($part);
-            throw new \RuntimeException(
-                sprintf('%s: %s', _('Size or hash does not match the manifest'), $item['url'])
-            );
-        }
-        @chmod($final, 0644);
-        return true;
-    }
-
-    /**
-     * Deletes a file only when it is inside the store.
-     *
-     * @param string $dir  the store directory
+     * @param string $dir  the directory (the store or the work directory)
      * @param string $path the file
      *
      * @return bool whether it was deleted
@@ -778,57 +819,82 @@ class SoftwareCache extends FOGBase
     }
 
     /**
-     * Removes what nothing needs: rows of entries that no longer ask for a
-     * cache, their manifests, and installer files no cached manifest lists.
+     * What a prune would remove. A row of an entry that still qualifies
+     * keeps its manifest and every installer that manifest lists, whether
+     * its last pass was 'cached' or 'failed': a failed pass must not take a
+     * working cache with it. Only rows of entries that no longer qualify (and
+     * rows already gone) release their files.
      *
-     * @param string   $dir the store directory
-     * @param array    $ids the ids of the qualifying entries
-     * @param callable $say the log
+     * @param array $ids the ids of the qualifying entries
      *
-     * @return int how many files were deleted
+     * @return array ['rows' => ids, 'files' => [[directory, path], ...]]
      */
-    private static function _prune($dir, array $ids, callable $say)
+    private static function _plan(array $ids)
     {
-        $pruned = 0;
         $rows = self::$DB->query(
             'SELECT `scSoftwareID`, `scState` FROM `softwareCache`'
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $plan = ['rows' => [], 'files' => []];
         $keep = [];
         $manifests = [];
         foreach ((array)$rows as $row) {
             $id = (int)$row['scSoftwareID'];
             if (!in_array($id, $ids, true)) {
-                self::$DB->query(
-                    'DELETE FROM `softwareCache` WHERE `scSoftwareID`=:id',
-                    [],
-                    [':id' => $id]
-                );
-                continue;
-            }
-            $manifests[] = $id . '.yaml';
-            if ('cached' !== $row['scState']) {
+                $plan['rows'][] = $id;
                 continue;
             }
             $text = @file_get_contents(self::manifestFile($id));
+            if (false === $text) {
+                continue;
+            }
+            $manifests[] = $id . '.yaml';
             try {
-                foreach (self::parseInstallers((string)$text) as $item) {
+                foreach (self::parseInstallers($text) as $item) {
                     $keep[] = self::cachedName($item['url'], $item['sha256']);
                 }
             } catch (\RuntimeException $e) {
                 continue;
             }
         }
-        $mdir = $dir . DS . 'manifests';
-        foreach (self::prunable(self::_names($mdir, '/^\d+\.yaml$/'), $manifests) as $name) {
-            if (self::_forget($dir, $mdir . DS . $name)) {
-                $say(sprintf('%s %s', _('Removed'), $mdir . DS . $name));
-                $pruned++;
-            }
+        $mdir = self::workDir() . DS . 'manifests';
+        foreach (array_diff(self::_names($mdir, '/^\d+\.yaml$/'), $manifests) as $name) {
+            $plan['files'][] = [self::workDir(), $mdir . DS . $name];
         }
+        $store = self::storeDir();
         $pattern = '/^[0-9a-f]{64}(\.[a-z0-9]{1,8})?$/';
-        foreach (self::prunable(self::_names($dir, $pattern), $keep) as $name) {
-            if (self::_forget($dir, $dir . DS . $name)) {
-                $say(sprintf('%s %s', _('Removed'), $dir . DS . $name));
+        foreach (array_diff(self::_names($store, $pattern), $keep) as $name) {
+            $plan['files'][] = [$store, $store . DS . $name];
+        }
+        return $plan;
+    }
+
+    /**
+     * Removes what nothing needs (see _plan()), and the work directory's
+     * stale download and temp files.
+     *
+     * @param array    $ids the ids of the qualifying entries
+     * @param callable $say the log
+     *
+     * @return int how many files were deleted
+     */
+    private static function _prune(array $ids, callable $say)
+    {
+        $pruned = 0;
+        $plan = self::_plan($ids);
+        foreach ($plan['rows'] as $id) {
+            self::$DB->query(
+                'DELETE FROM `softwareCache` WHERE `scSoftwareID`=:id',
+                [],
+                [':id' => $id]
+            );
+        }
+        $work = self::workDir();
+        foreach (self::_names($work, '/\.(part|tmp)$/') as $name) {
+            $plan['files'][] = [$work, $work . DS . $name];
+        }
+        foreach ($plan['files'] as $file) {
+            if (self::_forget($file[0], $file[1])) {
+                $say(sprintf('%s %s', _('Removed'), $file[1]));
                 $pruned++;
             }
         }
@@ -859,16 +925,16 @@ class SoftwareCache extends FOGBase
      * WinGet source, verify every hash, store the installers and the
      * manifest, and record the result. One bad entry never stops the others.
      *
-     * @param callable $say takes one line for the service log
+     * @param callable $say     takes one line for the service log
+     * @param array    $entries qualifying(), read once for the pass
      *
      * @return array ['entries' => n, 'downloaded' => n, 'failed' => n, 'pruned' => n]
      */
-    public static function sync(callable $say)
+    public static function sync(callable $say, array $entries)
     {
-        $entries = self::qualifying();
         $counts = ['entries' => count($entries), 'downloaded' => 0, 'failed' => 0, 'pruned' => 0];
         $now = self::niceDate()->format('Y-m-d H:i:s');
-        $dir = self::storeDir();
+        $dir = self::workDir();
         $fail = function (array $entry, $message) use (&$counts, $say, $now) {
             $counts['failed']++;
             $say(sprintf('%s: %s', $entry['package'], $message));
@@ -891,6 +957,7 @@ class SoftwareCache extends FOGBase
                     );
                 }
                 self::_ensureDir($dir);
+                self::_ensureDir(self::storeDir());
                 self::_fetchIndex($dir, $db);
                 $pdo = new \PDO('sqlite:' . $db);
                 $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
@@ -904,13 +971,13 @@ class SoftwareCache extends FOGBase
         }
         if (null === $pdo) {
             // Nothing qualifies: only the rows and files of past entries go.
-            $counts['pruned'] = self::_prune($dir, [], $say);
+            $counts['pruned'] = self::_prune([], $say);
             return $counts;
         }
         try {
             foreach ($entries as $entry) {
                 try {
-                    $good = self::_cacheOne($entry, $pdo, $dir, $say, $counts['downloaded']);
+                    $good = self::_cacheOne($entry, $pdo, $say, $counts['downloaded']);
                     self::_record($entry, 'cached', '', $good, $now);
                     $say(sprintf('%s %s', $entry['package'], $good['version']));
                 } catch (\Throwable $e) {
@@ -921,7 +988,7 @@ class SoftwareCache extends FOGBase
             unset($pdo);
             @unlink($db);
         }
-        $counts['pruned'] = self::_prune($dir, array_column($entries, 'id'), $say);
+        $counts['pruned'] = self::_prune(array_column($entries, 'id'), $say);
         return $counts;
     }
 

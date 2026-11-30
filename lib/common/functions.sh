@@ -3327,6 +3327,17 @@ installFOGServices() {
     errorStat $?
     # The daemon writes here, so same GH-964 label as agent/ above.
     setSELinuxContext "$fogprogramdir/softwarecache" httpd_sys_rw_content_t
+    # The cache's work directory: downloads, the extracted index and the
+    # manifests. No vhost serves it, so nothing unverified is reachable over
+    # HTTP; only a verified installer is renamed into softwarecache/. Same
+    # handling as softwarecache/ above, and on the same filesystem so that
+    # rename is atomic.
+    dots "Creating FOG software cache work directory"
+    mkdir -p $fogprogramdir/softwarecache-work >>$error_log 2>&1
+    chown ${apacheuser}:${apacheuser} $fogprogramdir/softwarecache-work >>$error_log 2>&1
+    chmod 0755 $fogprogramdir/softwarecache-work >>$error_log 2>&1
+    errorStat $?
+    setSELinuxContext "$fogprogramdir/softwarecache-work" httpd_sys_rw_content_t
     # FOG's own PHP session store (FOG_SESSION_DIR in commons/init.php, which
     # points session.save_path here at runtime). FOG used to share the distro's
     # session directory, where session.gc_maxlifetime is 1440 -- 24 minutes on

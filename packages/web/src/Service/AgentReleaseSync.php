@@ -185,13 +185,15 @@ class AgentReleaseSync extends FOGService
     private function _cachePass()
     {
         try {
-            if (!SoftwareCache::wanted()) {
+            $entries = SoftwareCache::qualifying();
+            if (!SoftwareCache::wanted($entries)) {
                 return;
             }
             $counts = SoftwareCache::sync(
                 function ($line) {
                     self::outall(' * ' . $line);
-                }
+                },
+                $entries
             );
         } catch (\Throwable $e) {
             self::outall(

@@ -52,6 +52,21 @@ has "$FUNCS" 'chmod 0755 $fogprogramdir/softwarecache >>$error_log 2>&1' \
     "it is 0755"
 has "$FUNCS" 'setSELinuxContext "$fogprogramdir/softwarecache" httpd_sys_rw_content_t' \
     "it carries the httpd_sys_rw_content_t label"
+echo "softwarecache-work directory (never served):"
+has "$FUNCS" 'mkdir -p $fogprogramdir/softwarecache-work >>$error_log 2>&1' \
+    "the work directory is created with mkdir -p"
+has "$FUNCS" 'chown ${apacheuser}:${apacheuser} $fogprogramdir/softwarecache-work >>$error_log 2>&1' \
+    "it is owned by the web user"
+has "$FUNCS" 'chmod 0755 $fogprogramdir/softwarecache-work >>$error_log 2>&1' \
+    "it is 0755"
+has "$FUNCS" 'setSELinuxContext "$fogprogramdir/softwarecache-work" httpd_sys_rw_content_t' \
+    "it carries the httpd_sys_rw_content_t label"
+# An unverified download must never be reachable over HTTP.
+if grep -E 'echo .*(alias|Alias|Directory).*softwarecache-work' "$FUNCS" >/dev/null; then
+    bad "a vhost line serves softwarecache-work -- unverified files would be reachable over HTTP"
+else
+    ok "no vhost line serves softwarecache-work"
+fi
 # Recursive ownership would re-root files the daemon still has open.
 if grep -E 'ch(own|mod) +-R.*softwarecache' "$FUNCS" >/dev/null; then
     bad "the directory is changed recursively -- cached installers would be re-owned on every run"

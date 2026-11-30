@@ -346,15 +346,260 @@ $eq(
     $exeSha,
     SoftwareCache::cachedName('https://h/a.b%2Fc-d_e', $exeSha)
 );
+foreach (['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'zip'] as $ext) {
+    $eq(
+        "the $ext extension is kept, lowercased",
+        $exeSha . '.' . $ext,
+        SoftwareCache::cachedName('https://h/p/Setup.' . strtoupper($ext), $exeSha)
+    );
+}
+foreach (['php', 'phtml', 'phar', 'html', 'js'] as $ext) {
+    $eq(
+        "a .$ext URL gets no extension, so the web tier cannot run or render it",
+        $exeSha,
+        SoftwareCache::cachedName('https://h/p/evil.' . $ext, $exeSha)
+    );
+}
 
-// ------------------------------------------------------- prunable
+// ------------------------------------------------------- the store, behaviorally
 
+use FOG\Agent\SoftwareCache as SC;
+
+/**
+ * Stands in for FOGURLRequests::process(), with the real signature. When it
+ * is given a file handle it writes the bytes it was told to serve to it, as
+ * the real one streams the body into the handle.
+ */
+class StubUrlRequests
+{
+    /** @var array url => bytes */
+    public $serve = [];
+
+    /** @var array every URL asked for */
+    public $asked = [];
+
+    public function process(
+        $urls,
+        $method = 'GET',
+        $data = null,
+        $sendAsJSON = false,
+        $auth = false,
+        $callback = false,
+        $file = false,
+        $timeout = false,
+        $headers = []
+    ) {
+        $this->asked[] = $urls;
+        $bytes = $this->serve[$urls] ?? '';
+        if (is_resource($file)) {
+            fwrite($file, $bytes);
+            return [true];
+        }
+        return [$bytes];
+    }
+}
+
+$base = sys_get_temp_dir() . '/fog-software-cache-store-' . getmypid();
+$store = $base . '/softwarecache';
+$work = $base . '/softwarecache-work';
+mkdir($store, 0755, true);
+mkdir($work . '/manifests', 0755, true);
+SoftwareCache::$baseDirOverride = $base;
+$stub = new StubUrlRequests();
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $stub);
+register_shutdown_function(function () use ($base) {
+    $it = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($base, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($it as $f) {
+        $f->isDir() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());
+    }
+    @rmdir($base);
+});
+$fetch = function (array $args) {
+    return FogTestHarness::callStatic('FOG\Agent\SoftwareCache', '_fetch', $args);
+};
+$names = function ($dir) {
+    $out = array_values(array_diff((array)scandir($dir), ['.', '..']));
+    sort($out);
+    return $out;
+};
+
+$body = 'the installer bytes';
+$sha = hash('sha256', $body);
+$url = 'https://h.example/p/Setup.exe';
+$stub->serve[$url] = 'DIFFERENT bytes';
+$part = $work . '/' . $sha . '.exe.part';
+$final = $store . '/' . $sha . '.exe';
 $eq(
-    'prunable lists the files nothing references',
-    ['b', 'd'],
-    SoftwareCache::prunable(['a', 'b', 'c', 'd'], ['a', 'c', 'x'])
+    'a download whose hash does not match throws',
+    true,
+    $throws(function () use ($fetch, $url, $part, $sha, $final) {
+        $fetch([$url, $part, 5, $sha, $final]);
+    }, 'does not match')
 );
-$eq('prunable keeps everything when all are referenced', [], SoftwareCache::prunable(['a'], ['a']));
+$eq('a hash mismatch leaves nothing in the served dir', [], $names($store));
+$eq('a hash mismatch leaves no .part behind either', ['manifests'], $names($work));
+
+$stub->serve[$url] = $body;
+$eq('a matching download reports it downloaded', true, $fetch([$url, $part, 5, $sha, $final]));
+$eq('a match lands as <sha>.<ext>', [$sha . '.exe'], $names($store));
+$eq('the landed file is 0644', '0644', substr(sprintf('%o', fileperms($final)), -4));
+$eq('the landed file holds the verified bytes', $body, file_get_contents($final));
+$eq('the work file was renamed away', false, file_exists($part));
+
+$asked = count($stub->asked);
+$eq('a sha-named file already in the store is taken as present', false, $fetch([$url, $part, 5, $sha, $final]));
+$eq('and nothing was downloaded for it', $asked, count($stub->asked));
+
+foreach (['ftp://h/a.exe', 'file:///etc/passwd', 'gopher://h/a', '//h/a.exe', 'h/a.exe'] as $bad) {
+    $eq(
+        "the URL $bad is refused before any request",
+        true,
+        $throws(function () use ($fetch, $bad, $work, $store) {
+            $fetch([$bad, $work . '/x.part', 5, str_repeat('b', 64), $store . '/' . str_repeat('b', 64)]);
+        }, 'Only http and https')
+    );
+}
+$eq('no request was made for a refused scheme', $asked, count($stub->asked));
+$stub->serve['http://h.example/a.exe'] = 'x';
+$eq(
+    'plain http is allowed',
+    true,
+    $fetch(['http://h.example/a.exe', $work . '/y.part', 5, hash('sha256', 'x'), $store . '/' . hash('sha256', 'x')])
+);
+@unlink($store . '/' . hash('sha256', 'x'));
+
+// _forget refuses a path outside the directory it is given.
+$outside = $base . '/outside.txt';
+file_put_contents($outside, 'keep me');
+$forget = function ($dir, $path) {
+    return FogTestHarness::callStatic('FOG\Agent\SoftwareCache', '_forget', [$dir, $path]);
+};
+$eq('_forget refuses a file outside the store', false, $forget($store, $outside));
+$eq('and the outside file is still there', true, is_file($outside));
+$eq(
+    '_forget refuses a ../ path that climbs out of the store',
+    false,
+    $forget($store, $store . '/../outside.txt')
+);
+$eq('and it is still there after that', true, is_file($outside));
+$eq('_forget deletes a file inside the store', true, $forget($store, $final));
+$eq('and the file is gone', false, file_exists($final));
+
+// prune: keeps every file a kept row references, removes the rest.
+$hex = function ($c) {
+    return str_repeat($c, 64);
+};
+$mf = function ($c, $ext) use ($hex) {
+    return "Installers:\n- InstallerUrl: https://h/p/s.$ext\n  InstallerSha256: " . $hex($c) . "\n";
+};
+file_put_contents($work . '/manifests/1.yaml', $mf('a', 'exe'));   // cached row
+file_put_contents($work . '/manifests/2.yaml', $mf('b', 'msi'));   // failed row, last good manifest kept
+file_put_contents($work . '/manifests/3.yaml', $mf('c', 'exe'));   // entry no longer qualifies
+foreach (['a.exe', 'b.msi', 'c.exe', 'd.exe'] as $f) {
+    file_put_contents($store . '/' . $hex($f[0]) . substr($f, 1), 'x');
+}
+file_put_contents($store . '/notes.txt', 'not a cache file');
+file_put_contents($work . '/stale.part', 'x');
+file_put_contents($work . '/index.db.tmp', 'x');
+$db = FogTestHarness::fakeDb();
+$db->responder = function ($sql, $params) {
+    if (false !== strpos($sql, 'FROM `softwareCache`') && false !== strpos($sql, 'scSoftwareID`, `scState`')) {
+        return [
+            ['scSoftwareID' => '1', 'scState' => 'cached'],
+            ['scSoftwareID' => '2', 'scState' => 'failed'],
+            ['scSoftwareID' => '3', 'scState' => 'cached'],
+        ];
+    }
+    return null;
+};
+$say = function ($line) {
+};
+$removed = FogTestHarness::callStatic('FOG\Agent\SoftwareCache', '_prune', [[1, 2], $say]);
+$eq(
+    'prune keeps the files of the cached row and of the failed row, removes the rest',
+    [$hex('a') . '.exe', $hex('b') . '.msi', 'notes.txt'],
+    $names($store)
+);
+$eq(
+    'prune keeps both kept manifests and removes the one that no longer qualifies',
+    ['1.yaml', '2.yaml'],
+    $names($work . '/manifests')
+);
+$eq('prune removes the stale .part and tmp files of the work dir', ['manifests'], $names($work));
+$eq('prune counts what it removed (c, d, 3.yaml, 2 work files)', 5, $removed);
+$deletes = array_filter($db->log, function ($sql) {
+    return 0 === strpos($sql, 'DELETE FROM `softwareCache`');
+});
+$eq('prune deletes only the row that no longer qualifies', 1, count($deletes));
+
+// wanted(): after a delete the FK cascade has removed the row, not the files.
+$db->responder = function ($sql, $params) {
+    if (false !== strpos($sql, 'COUNT(*)')) {
+        return [['n' => '0']];
+    }
+    if (false !== strpos($sql, 'scSoftwareID`, `scState`')) {
+        return [];
+    }
+    return null;
+};
+$eq(
+    'wanted is true when only a served installer file is left over',
+    true,
+    SC::wanted([])
+);
+@unlink($store . '/' . $hex('a') . '.exe');
+@unlink($store . '/' . $hex('b') . '.msi');
+$eq(
+    'wanted is true when only a manifest file is left over',
+    true,
+    SC::wanted([])
+);
+@unlink($work . '/manifests/1.yaml');
+@unlink($work . '/manifests/2.yaml');
+$eq('wanted is false when nothing is left and nothing asks', false, SC::wanted([]));
+$eq(
+    'wanted is true when an entry asks',
+    true,
+    SC::wanted([['id' => 1, 'package' => 'a.b', 'version' => '']])
+);
+
+// payloadFor(): the manifest with its URLs rewritten, or the reason it is not ready.
+$db->responder = function ($sql, $params) {
+    if (false !== strpos($sql, 'globalSettings')) {
+        return [
+            ['settingKey' => 'FOG_WEB_HOST', 'settingValue' => 'fog.example'],
+            ['settingKey' => 'FOG_WEB_ROOT', 'settingValue' => '/fog'],
+        ];
+    }
+    if (false !== strpos($sql, 'FROM `softwareCache` WHERE')) {
+        return [['scState' => 'cached', 'scVersion' => '26.05', 'scMessage' => '', 'scCheckedAt' => null]];
+    }
+    return null;
+};
+file_put_contents(SC::manifestFile(7), $manifest);
+$payload = SC::payloadFor(7, '');
+$eq(
+    'payloadFor of a cached entry carries the manifest, rewritten to this server',
+    SC::rewriteManifest($manifest, 'http://fog.example/fog/softwarecache/'),
+    $payload['manifest'] ?? null
+);
+$eq('and has no message key', ['manifest'], array_keys($payload));
+@unlink(SC::manifestFile(7));
+$payload = SC::payloadFor(7, '');
+$eq(
+    'payloadFor of a cached entry whose manifest file is gone is not ready, with a message',
+    ['manifest' => '', 'message' => 'The cached manifest is missing on the FOG server'],
+    $payload
+);
+$payload = SC::payloadFor(7, '26.04');
+$eq(
+    'payloadFor of a pinned version the cache does not hold is pending',
+    ['manifest' => '', 'message' => 'Waiting for the FOG server to cache this package'],
+    $payload
+);
 
 // ------------------------------------------------------- the payload
 
@@ -394,25 +639,6 @@ $eq(
     'a failed row with no message is pending, never ready',
     $wait,
     SoftwareCache::cacheDecision('', ['scState' => 'failed', 'scVersion' => '', 'scMessage' => ''])
-);
-
-// The payload key lives in desired(): pin its shape and its gates, as the
-// other software tests do, because desired() needs a database.
-$set = (string)file_get_contents(__DIR__ . '/../packages/web/src/Agent/SoftwareSet.php');
-$eq(
-    'desired() adds the cache key for a winget entry that asks for it',
-    1,
-    preg_match(
-        "/'winget' === \\\$entry\\['backend'\\] && \\\$Software->get\\('cache'\\)\\)\\s*\\{\\s*"
-        . "\\\$entry\\['cache'\\] = SoftwareCache::payloadFor\\(/",
-        $set
-    )
-);
-$cache = (string)file_get_contents(__DIR__ . '/../packages/web/src/Agent/SoftwareCache.php');
-$eq(
-    'the payload is manifest, plus message when it is not ready',
-    1,
-    preg_match("/\\['manifest' => '', 'message' => \\\$decision\\['message'\\]\\]/", $cache)
 );
 
 $t->finish();
