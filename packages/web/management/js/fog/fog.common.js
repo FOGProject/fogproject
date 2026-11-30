@@ -715,6 +715,37 @@ function fogPostDownload(action, body) {
   document.body.removeChild(form);
 }
 
+/**
+ * Runs the full server-side export for the "CSV (All)" and "JSON (All)"
+ * buttons. Replays the table's current DataTables request (active search +
+ * sort) but with no row limit, so the exportAll endpoint streams EVERY
+ * matching record -- not just the rows the browser currently holds.
+ *
+ * CSV sends exactly the request it always has; only JSON adds "format".
+ *
+ * @param {object} dt     the DataTables API instance
+ * @param {string} format 'csv' or 'json'
+ */
+function fogExportAll(dt, format) {
+  var body = new URLSearchParams($.param(dt.ajax.params() || {}));
+  body.set('start', '0');
+  body.set('length', '-1');
+  if (format === 'json') {
+    body.set('format', 'json');
+  }
+  // Page-specific options from FOGPage::exportOptions(), such as the
+  // user export's "Include password hashes". Sent only when ticked.
+  $('input.fog-export-option:checked').each(function() {
+    body.set(this.name, this.value);
+  });
+  fogPostDownload(
+    '../management/index.php?node='
+      + encodeURIComponent(Common.node)
+      + '&sub=exportAll',
+    body
+  );
+}
+
 var deleteConfirmModal,
   deleteConfirmButton,
   deleteLang,
@@ -844,20 +875,15 @@ var deleteConfirmModal,
       // the rows the browser currently holds. The header row it emits is the
       // friendly column keys, which import auto-detects.
       action: function(e, dt, node, config) {
-        var body = new URLSearchParams($.param(dt.ajax.params() || {}));
-        body.set('start', '0');
-        body.set('length', '-1');
-        // Page-specific options from FOGPage::exportOptions(), such as the
-        // user export's "Include password hashes". Sent only when ticked.
-        $('input.fog-export-option:checked').each(function() {
-          body.set(this.name, this.value);
-        });
-        fogPostDownload(
-          '../management/index.php?node='
-            + encodeURIComponent(Common.node)
-            + '&sub=exportAll',
-          body
-        );
+        fogExportAll(dt, 'csv');
+      }
+    },
+    {
+      text: '<i class="far fa-file-code"></i> JSON (All)',
+      // The same full export as CSV (All), as a JSON document. The server
+      // reads "format" to pick the output; import reads either file.
+      action: function(e, dt, node, config) {
+        fogExportAll(dt, 'json');
       }
     },
     {

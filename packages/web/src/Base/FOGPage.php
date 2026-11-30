@@ -4144,7 +4144,7 @@ abstract class FOGPage extends FOGBase
             self::makeLabel(
                 'col-sm-3 col-form-label',
                 'import',
-                _('Import CSV')
+                _('Import CSV or JSON')
                 . '<br/>('
                 . _('Max Size')
                 . ': '
@@ -4193,7 +4193,8 @@ abstract class FOGPage extends FOGBase
             . ' '
             . '<span class="form-text" style="display:inline">'
             . _(
-                'Tick if the file\'s first row names the columns. '
+                'Applies to CSV files only; a JSON file names its own columns. '
+                . 'Tick if the file\'s first row names the columns. '
                 . 'Header rows are auto-detected even when unticked; '
                 . 'leave the file header-less to import by column order.'
             )
@@ -5040,6 +5041,136 @@ abstract class FOGPage extends FOGBase
         }
     }
     /**
+     * Turns an uploaded JSON document into what the CSV row loop reads.
+     *
+     * Accepts the envelope that exportAll() writes, or a bare array of row
+     * objects. The header is the union of the row keys, lowercased, in
+     * first-seen order, so parseCsvHeader() treats it like a CSV header.
+     * Each row becomes a positional array aligned to that header, but
+     * SPARSE: a key the row lacks is left out, so that column keeps its
+     * default for that row. A CSV cell can only be '' when it is blank;
+     * a JSON row can say nothing at all.
+     *
+     * A row that cannot be used is not thrown here. Its message is returned
+     * under its 1-based row number, so the row loop fails that row alone.
+     *
+     * @param string $text The file contents, with any BOM removed.
+     * @param string $type The lowercased class name of this page.
+     *
+     * @throws \Exception for a file no row can be read from.
+     *
+     * @return array [header, rows, errors]
+     */
+    protected static function parseJsonImport(string $text, string $type)
+    {
+        try {
+            $doc = json_decode($text, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $e) {
+            throw new \Exception(
+                sprintf(_('The file is not valid JSON: %s'), $e->getMessage())
+            );
+        }
+        $noRows = _('The JSON file has no rows to import.');
+        if (!is_array($doc)) {
+            throw new \Exception($noRows);
+        }
+        // json_decode() gives an array for both a JSON list and a JSON
+        // object; a list has keys 0..n-1. (array_is_list() needs PHP 8.1.)
+        $isList = function (array $a) {
+            return [] === $a || array_keys($a) === range(0, count($a) - 1);
+        };
+        if ($isList($doc)) {
+            $rows = $doc;
+        } else {
+            // Case-blind, as the page type is lowercase. A type that is not
+            // text cannot name a page, so it gets its own message.
+            if (isset($doc['type'])) {
+                if (!is_scalar($doc['type'])) {
+                    throw new \Exception(
+                        _('The "type" field of this file is not valid.')
+                    );
+                }
+                $other = strtolower((string)$doc['type']);
+                if ($other !== $type) {
+                    throw new \Exception(
+                        sprintf(
+                            _('This file is a %s export. Import it on the %s page.'),
+                            $other,
+                            $other
+                        )
+                    );
+                }
+            }
+            if (isset($doc['version'])
+                && is_numeric($doc['version'])
+                && $doc['version'] > 1
+            ) {
+                throw new \Exception(
+                    _('This export was made by a newer FOG. Update FOG to import it.')
+                );
+            }
+            if (!isset($doc['rows']) || !is_array($doc['rows'])) {
+                throw new \Exception($noRows);
+            }
+            $rows = array_values($doc['rows']);
+        }
+        // Nothing to import says so, rather than "missing the name column".
+        if ([] === $rows) {
+            throw new \Exception($noRows);
+        }
+        // A row is an object; a list row is refused below. {} decodes to [],
+        // so an empty row counts as an object.
+        $isObject = function ($row) use ($isList) {
+            return is_array($row) && ([] === $row || !$isList($row));
+        };
+        $header = [];
+        foreach ($rows as $row) {
+            if (!$isObject($row)) {
+                continue;
+            }
+            foreach (array_keys($row) as $key) {
+                $lc = strtolower((string)$key);
+                if (!in_array($lc, $header, true)) {
+                    $header[] = $lc;
+                }
+            }
+        }
+        // No row is an object with a key: there is no header, so the header
+        // check would blame a "name" column the file never had.
+        if ([] === $header) {
+            throw new \Exception(_('No row in the JSON file is an object with fields.'));
+        }
+        $prepared = [];
+        $errors = [];
+        foreach ($rows as $i => $row) {
+            $n = $i + 1;
+            $prepared[$n] = [];
+            if (!$isObject($row)) {
+                $errors[$n] = _('Each row must be an object');
+                continue;
+            }
+            foreach ($row as $key => $value) {
+                $idx = array_search(strtolower((string)$key), $header, true);
+                if (array_key_exists($idx, $prepared[$n])) {
+                    continue;
+                }
+                if (is_array($value)) {
+                    $errors[$n] = sprintf(
+                        _('%s must be text or a number, not a list or an object'),
+                        $key
+                    );
+                    $prepared[$n] = [];
+                    break;
+                }
+                if (is_bool($value)) {
+                    $value = $value ? '1' : '0';
+                }
+                $prepared[$n][$idx] = $value === null ? '' : (string)$value;
+            }
+        }
+        return [$header, $prepared, $errors];
+    }
+    /**
      * Perform the import based on the uploaded file
      *
      * @return void
@@ -5061,6 +5192,7 @@ abstract class FOGPage extends FOGBase
                 'application/excel',
                 'application/vnd.msexcel',
                 'application/vnd.ms-excel',
+                'application/json',
             ];
             $fileinfo = pathinfo($_FILES['file']['name']);
             $ext = $fileinfo['extension'];
@@ -5068,7 +5200,7 @@ abstract class FOGPage extends FOGBase
             $Item = new $childClass();
             $mime = $_FILES['file']['type'];
             if (!in_array($mime, $mimes)) {
-                if ($ext !== 'csv') {
+                if ($ext !== 'csv' && $ext !== 'json') {
                     self::redirect($this->formAction);
                 }
             }
@@ -5090,6 +5222,30 @@ abstract class FOGPage extends FOGBase
             $uploadErrors = '';
             $fh = fopen($file, 'rb');
             self::skipUtf8Bom($fh);
+            // JSON when the name says so. With neither name, JSON when the
+            // first non-blank byte opens an object or an array. A .csv is
+            // never sniffed: its first cell may start with "[", for example
+            // an image named "[Lab] base". Rewind to just after the BOM so a
+            // CSV is read from its start.
+            $afterBom = ftell($fh);
+            $lcExt = strtolower((string)$ext);
+            $isJson = $lcExt === 'json';
+            if (!$isJson && $lcExt !== 'csv') {
+                do {
+                    $ch = fgetc($fh);
+                } while ($ch !== false && ctype_space($ch));
+                $isJson = $ch === '{' || $ch === '[';
+                fseek($fh, $afterBom);
+            }
+            $jsonRows = [];
+            $jsonErrors = [];
+            $jsonHeader = [];
+            if ($isJson) {
+                list($jsonHeader, $jsonRows, $jsonErrors) = self::parseJsonImport(
+                    (string)stream_get_contents($fh),
+                    strtolower($this->childClass)
+                );
+            }
             self::arrayRemove(
                 'id',
                 $this->databaseFields
@@ -5132,13 +5288,31 @@ abstract class FOGPage extends FOGBase
             $headerMode = false;
             $headerMap = [];
             $headerCols = 0;
-            $firstRow = fgetcsv($fh, 1000, ',');
+            $required = ['name'];
+            if ($isHost) {
+                $required[] = 'primac';
+            }
+            $jsonNext = 1;
+            // One row source for both formats. A CSV row is read with no line
+            // length limit: with 1000, a longer row (a host with many
+            // fields) was cut and its tail came back as a broken extra row.
+            // A JSON row is the next prepared one; false ends the file.
+            $nextRow = function () use ($fh, $isJson, &$jsonRows, &$jsonNext) {
+                if (!$isJson) {
+                    return fgetcsv($fh, 0, ',');
+                }
+                return isset($jsonRows[$jsonNext]) ?
+                    $jsonRows[$jsonNext++] :
+                    false;
+            };
+            // JSON names its own columns, so its header is always forced.
+            $firstRow = $isJson ? $jsonHeader : $nextRow();
             if ($firstRow !== false) {
                 $unknownHeaders = [];
                 if (self::parseCsvHeader(
                     $firstRow,
                     $headerTokens,
-                    $forceHeader,
+                    $forceHeader || $isJson,
                     $headerMap,
                     $unknownHeaders
                 )) {
@@ -5152,10 +5326,6 @@ abstract class FOGPage extends FOGBase
                         );
                     }
                     // Required identity columns must be present.
-                    $required = ['name'];
-                    if ($isHost) {
-                        $required[] = 'primac';
-                    }
                     foreach ($required as $req) {
                         if (!array_key_exists($req, $headerMap)) {
                             throw new \Exception(
@@ -5172,10 +5342,13 @@ abstract class FOGPage extends FOGBase
             $ItemMan = $Item->getManager();
             // The CSV record number, header included, so an error names the
             // row a spreadsheet shows rather than the count of rows imported.
-            $rowNum = $headerMode ? 1 : 0;
+            // A JSON file has no header row to count: its row #1 is the
+            // first object.
+            $rowNum = ($headerMode && !$isJson) ? 1 : 0;
             // When the first row was a header we consumed it above; otherwise
-            // it is the first data row and must still be processed.
-            $data = $headerMode ? fgetcsv($fh, 1000, ',') : $firstRow;
+            // it is the first data row and must still be processed. JSON
+            // rows are all still unread, as its header is built, not read.
+            $data = ($headerMode || $isJson) ? $nextRow() : $firstRow;
             while ($data !== false) {
                 $rowNum++;
                 $importCount = count($data ?: []);
@@ -5196,12 +5369,21 @@ abstract class FOGPage extends FOGBase
                     // saved but then threw would leave its id behind, so the
                     // next row's save() updated that host instead of adding one.
                     $Item = new $childClass();
+                    // A JSON row that could not be read fails on its own.
+                    if ($isJson && isset($jsonErrors[$rowNum])) {
+                        throw new \Exception($jsonErrors[$rowNum]);
+                    }
                     // Resolve each field's value by name, unifying the header
                     // and positional paths. Fields absent from a header file
                     // are simply left at their defaults.
                     $rowVals = [];
                     if ($headerMode) {
                         foreach ($headerMap as $name => $colIdx) {
+                            // Sparse JSON row: no key means no value, so the
+                            // column keeps its default (CSV still reads '').
+                            if ($isJson && !array_key_exists($colIdx, $data)) {
+                                continue;
+                            }
                             $rowVals[$name] = isset($data[$colIdx]) ?
                                 $data[$colIdx] :
                                 '';
@@ -5220,6 +5402,16 @@ abstract class FOGPage extends FOGBase
                             $rowVals['associations'] = isset($data[$assocIndex]) ?
                                 $data[$assocIndex] :
                                 '';
+                        }
+                    }
+                    // The identity columns are read unconditionally below; a
+                    // sparse JSON row without one reads as blank, as a CSV
+                    // does.
+                    if ($isJson) {
+                        foreach ($required as $req) {
+                            if (!array_key_exists($req, $rowVals)) {
+                                $rowVals[$req] = '';
+                            }
                         }
                     }
 
@@ -5457,7 +5649,7 @@ abstract class FOGPage extends FOGBase
                         $e->getMessage()
                     );
                 }
-                $data = fgetcsv($fh, 1000, ',');
+                $data = $nextRow();
             }
             fclose($fh);
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
@@ -7328,14 +7520,15 @@ abstract class FOGPage extends FOGBase
         echo $this->title;
         echo '</h4>';
         echo '<p class="form-text">';
-        echo _('Click "CSV (All)" to export every matching item.');
+        echo _('Click "CSV (All)" or "JSON (All)" to export every matching item.');
         echo '</p>';
         echo '</div>';
         echo '<div class="card-body">';
         echo '<p class="form-text">';
         echo _(
-            'The "CSV (All)" button exports every item that matches the current '
-            . 'search to a CSV file (the whole list, not just what is on screen). '
+            'The "CSV (All)" and "JSON (All)" buttons export every item that '
+            . 'matches the current search to a CSV or a JSON file (the whole '
+            . 'list, not just what is on screen). '
             . 'The Copy, Excel and Print buttons act only on the rows currently '
             . 'loaded in the table.'
         );
@@ -7527,10 +7720,26 @@ abstract class FOGPage extends FOGBase
             $totalstr
         );
         $headers = FOGManagerController::pluck($columns, 'dt');
-        $filename = strtolower($this->childClass).'s-'.date('Y-m-d').'.csv';
-        // Drop the output-sanitising buffer so the CSV is written verbatim.
+        // "format=json" asks for the JSON document instead of the CSV. Any
+        // other value, or none, keeps the CSV download exactly as it was.
+        $asJson = self::requestParam('format', 'csv') === 'json';
+        $filename = strtolower($this->childClass).'s-'.date('Y-m-d')
+            .($asJson ? '.json' : '.csv');
+        // Drop the output-sanitising buffer so the file is written verbatim.
         while (ob_get_level()) {
             ob_end_clean();
+        }
+        if ($asJson) {
+            // No BOM: JSON is UTF-8 by definition and a BOM breaks parsers.
+            header('Content-Type: application/json; charset=UTF-8');
+            header('Content-Disposition: attachment; filename="'.$filename.'"');
+            header('Cache-Control: private');
+            echo self::exportJsonDocument(
+                strtolower($this->childClass),
+                $headers,
+                ($result['data'] ?: [])
+            );
+            exit;
         }
         header('Content-Type: text/csv; charset=UTF-8');
         header('Content-Disposition: attachment; filename="'.$filename.'"');
@@ -7550,10 +7759,54 @@ abstract class FOGPage extends FOGBase
         exit;
     }
     /**
+     * The JSON export document: an envelope around the rows.
+     *
+     * The envelope names the type and the format version so the importer can
+     * refuse a file made for another page, or by a newer FOG, instead of
+     * guessing. Each row is keyed by the same headers the CSV uses, with the
+     * same values (a missing one is ''), so the JSON imports back through the
+     * same field names as the CSV.
+     *
+     * @param string $type    The lowercased class name.
+     * @param array  $headers The column keys, as the CSV header row.
+     * @param array  $data    The rows from FOGManagerController::simple().
+     *
+     * @return string
+     */
+    protected static function exportJsonDocument(
+        string $type,
+        array $headers,
+        array $data
+    ) {
+        $rows = [];
+        foreach ($data as $row) {
+            $line = [];
+            foreach ($headers as $key) {
+                $line[$key] = isset($row[$key]) ? $row[$key] : '';
+            }
+            $rows[] = $line;
+        }
+        // A byte that is not UTF-8 is replaced, not fatal: without the flag
+        // json_encode() returns false for the whole file and the download
+        // is empty, while the CSV writes the same row.
+        return (string)json_encode(
+            [
+                'format' => 'fog-export',
+                'version' => 1,
+                'type' => $type,
+                'exported' => gmdate('c'),
+                'rows' => $rows,
+            ],
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+            | JSON_INVALID_UTF8_SUBSTITUTE
+        );
+    }
+    /**
      * Extra controls for the export page, shown above the table.
      *
      * A checkbox with class "fog-export-option" is sent with the "CSV (All)"
-     * request by its name when ticked (see exportButtons in fog.common.js).
+     * and "JSON (All)" requests by its name when ticked (see fogExportAll in
+     * fog.common.js).
      *
      * @return string HTML, '' for none
      */
@@ -7562,7 +7815,8 @@ abstract class FOGPage extends FOGBase
         return '';
     }
     /**
-     * Sensitive keys the "CSV (All)" download keeps for this request.
+     * Sensitive keys the "CSV (All)" or "JSON (All)" download keeps for this
+     * request.
      *
      * Only the full download asks. The on-screen table and its header row
      * never carry a secret, so an opted-in column cannot show in the

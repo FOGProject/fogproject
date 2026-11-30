@@ -1789,7 +1789,7 @@ class UserManagement extends FOGPage
             . 'type="checkbox" name="includehashes" value="1" '
             . 'id="export-includehashes"/>'
             . '<label class="form-check-label" for="export-includehashes">'
-            . _('Include password hashes in "CSV (All)"')
+            . _('Include password hashes in "CSV (All)" and "JSON (All)"')
             . '</label>'
             . '<div class="form-text">'
             . _('Use this only to move users to another FOG server. The '
