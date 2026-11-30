@@ -509,6 +509,16 @@ abstract class FOGController extends FOGBase
      */
     protected $original = [];
     /**
+     * Whether the last load() fetched a row.
+     *
+     * isValid() cannot say this: it checks the required fields and an id of
+     * 1 or more, and a load() that finds nothing leaves the requested id in
+     * place. See wasFound(). Not FOGBase::isLoaded(), the lazy-load guard.
+     *
+     * @var bool
+     */
+    protected $found = false;
+    /**
      * Writes the auditChange rows for this save.
      *
      * Attaches to the header the authorization gate wrote for this request.
@@ -1029,6 +1039,9 @@ abstract class FOGController extends FOGBase
      */
     public function load($key = 'id')
     {
+        // Reset first: a load() that throws or finds nothing must not keep
+        // the answer of an earlier one. See wasFound().
+        $this->found = false;
         try {
             if (!is_string($key)) {
                 throw new \Exception(_('Key field must be a string'));
@@ -1136,6 +1149,10 @@ abstract class FOGController extends FOGBase
                 );
                 throw new \Exception((string) self::$DB->error);
             }
+            // A fetch with no row merges nothing and leaves the requested id
+            // in place, so the object looks like a record. Note whether a row
+            // came back; wasFound() reads this.
+            $this->found = is_array($vals) && count($vals) > 0;
             $this->setQuery($vals);
             // The audit "before", taken here because here is where the row
             // exists in memory for free. FIRST read only: loadItem() calls
@@ -1657,6 +1674,21 @@ abstract class FOGController extends FOGBase
                 }
         }
         return $this;
+    }
+    /**
+     * Tests whether the object came from a database row.
+     *
+     * True only after a load() that found a row. isValid() cannot tell a
+     * found row from a requested id: it checks the required fields and an
+     * id of 1 or more, so a class with no required fields is valid for
+     * every positive id. An in-memory object that was never loaded is valid
+     * but not found.
+     *
+     * @return bool
+     */
+    public function wasFound()
+    {
+        return $this->found;
     }
     /**
      * Tests if an object is valid.

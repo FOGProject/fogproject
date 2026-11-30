@@ -795,7 +795,9 @@ class OpenAPI extends FOGBase
             }
             if (in_array(strtolower($property), $sensitive['always'], true)) {
                 $schema['x-fog-sensitive'] = 'always';
-                $schema['readOnly'] = true;
+                // writeOnly, not readOnly: a client sends these on create
+                // and update, and the server never returns them.
+                $schema['writeOnly'] = true;
                 $schema['description'] = _('Never returned by the API.');
             } elseif (in_array(strtolower($property), $sensitive['list'], true)) {
                 $schema['x-fog-sensitive'] = 'list';
@@ -811,6 +813,9 @@ class OpenAPI extends FOGBase
             if (in_array(strtolower($property), $serverOwned, true)) {
                 $schema['x-fog-server-owned'] = true;
                 $schema['readOnly'] = true;
+                // A field in both tiers (Host.token, User.token) is
+                // readOnly only; the two flags cannot both hold.
+                unset($schema['writeOnly']);
                 $schema['description'] = _(
                     'Maintained by the server. It may be sent back unchanged, '
                     . 'but a request that would change it is refused.'
@@ -978,21 +983,28 @@ class OpenAPI extends FOGBase
         }
         if ('multicastsession' === $class) {
             $shape['drop'] = ['imagename'];
+            // msImage is a longtext column, so the server sends the id as a
+            // string, '' when the session has no image. One shape for both
+            // keys, so they cannot drift apart.
+            $idString = ['type' => 'string', 'pattern' => '^[0-9]*$'];
             $shape['retype']['image'] = [
                 'oneOf' => [
-                    ['type' => 'integer'],
+                    $idString,
                     ['$ref' => '#/components/schemas/' . self::schemaName('image')]
                 ],
                 'description' => _(
-                    'The image id in a list. A single GET replaces it with '
+                    'The image id as a string in a list, an empty string when '
+                    . 'the session has none. A single GET replaces it with '
                     . 'the embedded image object; the id is then in imageID.'
                 )
             ];
-            $shape['fields']['imageID'] = [
-                'type' => 'integer',
+            $shape['fields']['imageID'] = $idString + [
                 'readOnly' => true,
                 'x-fog-computed' => true,
-                'description' => $single
+                'description' => $single . ' ' . _(
+                    'The image id as a string, an empty string when the '
+                    . 'session has none.'
+                )
             ];
         }
         return $shape;

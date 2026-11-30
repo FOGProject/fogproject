@@ -11576,7 +11576,10 @@ msgstr "O nó de armazenamento grupos de armazenamento associado não é válido
 msgid "The image does not exist."
 msgstr "O método não existe"
 
-msgid "The image id in a list. A single GET replaces it with the embedded image object; the id is then in imageID."
+msgid "The image id as a string in a list, an empty string when the session has none. A single GET replaces it with the embedded image object; the id is then in imageID."
+msgstr ""
+
+msgid "The image id as a string, an empty string when the session has none."
 msgstr ""
 
 msgid "The image storage group assigned is not valid"
