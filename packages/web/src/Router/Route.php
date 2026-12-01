@@ -154,6 +154,25 @@ class Route extends FOGBase
      */
     const PLUGIN_ROUTE_PREFIX = '/ext/';
     /**
+     * The body fields that name a site-scoped object, by its node (#2295).
+     *
+     * A create or edit that sets one of these is checked against the
+     * caller's scope with Authorization::objectInScope(), the same check
+     * GET /{class}/{id} makes, so a caller can reference only an object it
+     * could open. Keyed by FOG's field-name convention, so a plugin model
+     * with a hostID is covered too. Two classes need more than the name, and
+     * _referenceNode() handles them: ScheduledTask's hostID holds a group id
+     * for a group task, and AgentWake keeps host ids in targetID and
+     * senderID.
+     */
+    const REFERENCE_SCOPE_FIELDS = [
+        'hostID' => 'host',
+        'groupID' => 'group',
+        'userID' => 'user',
+        'usergroupID' => 'usergroup',
+        'taskID' => 'task',
+    ];
+    /**
      * Prefix stamped on a plugin route's name before it is registered.
      *
      * The route NAME is what resolveApiPermission() keys on, so an
@@ -6514,6 +6533,205 @@ class Route extends FOGBase
         }
     }
     /**
+     * The scoped node a body field names, or null when it names none.
+     *
+     * @param string      $classname The lowercased class name.
+     * @param string      $key       The field.
+     * @param object      $vars      The decoded request body.
+     * @param object|null $class     The stored object on an edit, else null.
+     *
+     * @return string|null
+     */
+    private static function _referenceNode($classname, $key, $vars, $class = null)
+    {
+        if ('agentwake' === $classname
+            && in_array($key, ['targetID', 'senderID'], true)
+        ) {
+            return 'host';
+        }
+        if (!isset(self::REFERENCE_SCOPE_FIELDS[$key])) {
+            return null;
+        }
+        // A group task keeps its group's id in hostID.
+        if ('scheduledtask' === $classname && 'hostID' === $key) {
+            // isset, not property_exists: _applyEditFields() skips a null
+            // field, so a null isGroupTask leaves the stored flag in force.
+            $isGroup = isset($vars->isGroupTask)
+                ? $vars->isGroupTask
+                : (null !== $class ? $class->get('isGroupTask') : 0);
+            return $isGroup ? 'group' : 'host';
+        }
+        return self::REFERENCE_SCOPE_FIELDS[$key];
+    }
+    /**
+     * Refuses a body that names an object outside the caller's scope.
+     *
+     * 404, as for an id the caller cannot open, so the answer does not say
+     * whether the object exists (TaskManagement::retryhostsPost() does the
+     * same). One id out of scope refuses the whole request (#2295).
+     *
+     * @param string $node The scoped node.
+     * @param array  $ids  The ids the body names.
+     *
+     * @throws \Exception 400 for a value that is not an id (bounded callers
+     *                    only), 404 when any id is out of scope.
+     *
+     * @return void
+     */
+    private static function _assertReferencesInScope($node, array $ids)
+    {
+        foreach ($ids as $id) {
+            // Empty means "no reference".
+            if (null === $id || '' === $id) {
+                continue;
+            }
+            // A caller whose scope is bounded must send a whole number: the
+            // check casts to int, and a value such as 5.9 or an array would
+            // be checked as one id and stored as another. A caller with no
+            // bound (scopedObjectIDs() null) keeps the old behavior, so an
+            // admin or a site-less install sees no change.
+            if (!is_int($id)
+                && !(is_string($id) && ctype_digit($id))
+                && null !== Authorization::scopedObjectIDs($node)
+            ) {
+                throw new \Exception(
+                    _('A referenced id must be a whole number.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            $id = (int)$id;
+            if ($id > 0 && !Authorization::objectInScope($node, $id)) {
+                throw new \Exception(
+                    _('A referenced object does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+        }
+    }
+    /**
+     * Refuses a body whose hosts or groups list names an object outside the
+     * caller's scope (#2295).
+     *
+     * For the add-only paths: create and both joins. Called before anything
+     * is written, so a refusal leaves nothing half done. `groups` is the
+     * host's FOG groups; storage groups come as `storagegroups`.
+     *
+     * @param object $vars The decoded request body.
+     *
+     * @throws \Exception 404 when any id is out of scope.
+     *
+     * @return void
+     */
+    private static function _assertListsInScope($vars)
+    {
+        if (isset($vars->hosts)) {
+            self::_assertReferencesInScope('host', (array)$vars->hosts);
+        }
+        if (isset($vars->groups)) {
+            self::_assertReferencesInScope('group', (array)$vars->groups);
+        }
+    }
+    /**
+     * Refuses an edit that would point a field at an object outside the
+     * caller's scope (#2295).
+     *
+     * Runs before any field is set. A field is checked when its value
+     * changes, or when the node it names changes: flipping a scheduled
+     * task's isGroupTask turns the stored hostID from a group id into a
+     * host id without sending hostID at all. Re-sending a stored value is
+     * not a new reference.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     * @param object $vars      The decoded request body.
+     *
+     * @throws \Exception 400 or 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    private static function _assertEditReferences($class, $classname, $classVars, $vars)
+    {
+        $stored = (object)[];
+        foreach (array_keys($classVars['databaseFields']) as $key) {
+            $node = self::_referenceNode($classname, $key, $vars, $class);
+            if (null === $node) {
+                continue;
+            }
+            $val = property_exists($vars, $key)
+                ? $vars->$key
+                : $class->get($key);
+            if (is_scalar($val)
+                && (string)$val === (string)$class->get($key)
+                && $node === self::_referenceNode($classname, $key, $stored, $class)
+            ) {
+                continue;
+            }
+            self::_assertReferencesInScope($node, [$val]);
+        }
+    }
+    /**
+     * Refuses an edit whose hosts or groups list adds an object outside the
+     * caller's scope (#2295).
+     *
+     * Runs before _applyEditAssociations() writes anything: its arms add
+     * snapins, printers and MACs as they go, so a check inside an arm would
+     * refuse a request that has already been partly written. Only ADDED
+     * members are checked. A member already stored stays, seen or not.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @throws \Exception 400 or 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    private static function _assertEditListsInScope($class, $classname, $vars)
+    {
+        if ('host' === $classname && isset($vars->groups)) {
+            self::_assertReferencesInScope(
+                'group',
+                array_diff((array)$vars->groups, (array)$class->get('groups'))
+            );
+        }
+        if (in_array($classname, ['group', 'image', 'snapin', 'printer'], true)
+            && isset($vars->hosts)
+        ) {
+            self::_assertReferencesInScope(
+                'host',
+                array_diff((array)$vars->hosts, (array)$class->get('hosts'))
+            );
+        }
+    }
+    /**
+     * The members of an association the caller may see, for an edit diff.
+     *
+     * An edit's hosts or groups list is the whole new membership, and a
+     * member it leaves out is removed. A site-scoped caller cannot list a
+     * member it cannot see, so without this the edit would remove every
+     * hidden member. Only visible members are removed; hidden ones stay
+     * (#2295).
+     *
+     * @param string $node    The scoped node.
+     * @param array  $members The current member ids.
+     *
+     * @return array The member ids the caller may see.
+     */
+    private static function _visibleMembers($node, array $members)
+    {
+        $scope = Authorization::scopedObjectIDs($node);
+        if (null === $scope) {
+            return $members;
+        }
+        return array_values(
+            array_intersect(
+                array_map('intval', $members),
+                array_map('intval', $scope)
+            )
+        );
+    }
+    /**
      * Copies the request body onto a loaded object, field by field.
      *
      * Deliberately NOT shared with create()'s loop, which looks almost
@@ -6533,6 +6751,8 @@ class Route extends FOGBase
      */
     private static function _applyEditFields($class, $classname, $classVars, $vars)
     {
+        // Before any field is set (#2295).
+        self::_assertEditReferences($class, $classname, $classVars, $vars);
         $serverOwned = self::serverOwnedFields($classname);
         foreach ($classVars['databaseFields'] as &$key) {
             $key = $class->key($key);
@@ -6590,6 +6810,8 @@ class Route extends FOGBase
      */
     private static function _applyEditAssociations($class, $classname, $vars, $id)
     {
+        // Before any arm writes (#2295).
+        self::_assertEditListsInScope($class, $classname, $vars);
         switch ($classname) {
             case 'host':
                 if (isset($vars->macs)) {
@@ -6659,8 +6881,9 @@ class Route extends FOGBase
                         (array)$vars->groups,
                         $class->get('groups')
                     );
+                    // A hidden member is never removed (#2295).
                     $groupsToRem = array_diff(
-                        $class->get('groups'),
+                        self::_visibleMembers('group', (array)$class->get('groups')),
                         (array)$vars->groups
                     );
                     $class
@@ -6704,8 +6927,9 @@ class Route extends FOGBase
                         (array)$vars->hosts,
                         $class->get('hosts')
                     );
+                    // A hidden member is never removed (#2295).
                     $hostsToRem = array_diff(
-                        $class->get('hosts'),
+                        self::_visibleMembers('host', (array)$class->get('hosts')),
                         (array)$vars->hosts
                     );
                     $class
@@ -6724,8 +6948,9 @@ class Route extends FOGBase
                         (array)$vars->hosts,
                         $class->get('hosts')
                     );
+                    // A hidden member is never removed (#2295).
                     $hostsToRem = array_diff(
-                        $class->get('hosts'),
+                        self::_visibleMembers('host', (array)$class->get('hosts')),
                         (array)$vars->hosts
                     );
                     $class
@@ -6752,8 +6977,9 @@ class Route extends FOGBase
                         (array)$vars->hosts,
                         $class->get('hosts')
                     );
+                    // A hidden member is never removed (#2295).
                     $hostsToRem = array_diff(
-                        $class->get('hosts'),
+                        self::_visibleMembers('host', (array)$class->get('hosts')),
                         (array)$vars->hosts
                     );
                     $class
@@ -7050,6 +7276,12 @@ class Route extends FOGBase
                 unset($key);
                 continue;
             }
+            // A reference to a scoped object must be one the caller may
+            // see (#2295).
+            $node = self::_referenceNode($classname, $key, $vars);
+            if (null !== $node) {
+                self::_assertReferencesInScope($node, [$val]);
+            }
             $class->set($key, $val);
             unset($key);
         }
@@ -7082,6 +7314,7 @@ class Route extends FOGBase
      */
     private static function _applyCreateAssociations($class, $classname, $vars)
     {
+        self::_assertListsInScope($vars);
         switch ($classname) {
             case 'host':
                 if (isset($vars->mac)) {
@@ -11416,6 +11649,8 @@ class Route extends FOGBase
      */
     private static function _joiningUpdate($classname, $classVars, $vars)
     {
+        // Before the first object is touched (#2295).
+        self::_assertListsInScope($vars);
         Route::listem(
             $classname,
             ['id' => $vars->ids]
@@ -11423,6 +11658,16 @@ class Route extends FOGBase
         $classes = json_decode(
             Route::getData()
         );
+        // Every object's references, before the first one is saved: a
+        // refusal on the second object must not leave the first changed.
+        foreach ($classes->data as $row) {
+            self::_assertEditReferences(
+                self::getClass($classname, $row->id),
+                $classname,
+                $classVars,
+                $vars
+            );
+        }
         foreach ($classes->data as &$c) {
             $c = self::getClass($classname, $c->id);
             // Mirrors edit(), so one object behaves the same through
@@ -11543,6 +11788,8 @@ class Route extends FOGBase
      */
     private static function _joiningCreate($classname, $classman, $vars)
     {
+        // Before any group is created (#2295).
+        self::_assertListsInScope($vars);
         $ids = [];
         foreach ($vars->names as &$name) {
             $exists = $classman->exists($name);
