@@ -404,6 +404,9 @@ msgstr "1時間"
 msgid "1 Year"
 msgstr "1年"
 
+msgid "1 when the row cap cut the export short. Absent otherwise."
+msgstr ""
+
 msgid "1. A certificate already on this server"
 msgstr "1. このサーバーに既にある証明書"
 
@@ -3103,6 +3106,9 @@ msgstr "ドキュメント"
 msgid "Does NOT match this server's current certificate -- this host trusts a superseded one and will stop booting under Secure Boot once it is retired. Re-run the Secure Boot enrollment task on it."
 msgstr "このサーバーの現在の証明書と一致しません。このホストは旧証明書を信頼しているため、その証明書が廃止されると Secure Boot 環境で起動できなくなります。このホストで Secure Boot 登録タスクを再実行してください。"
 
+msgid "Does what the Import page does: a row that is already on the server is reported and skipped, and the rest are created. A JSON body is a fog-export document (or a list of row objects). A CSV body finds its header row by itself. The format is read from the Content-Type header, and sniffed for any other type. A success answers 202 with \"msg\", or \"warning\" when a row had a problem, and a \"title\". The iPXE menu import is all or nothing."
+msgstr ""
+
 msgid "Domain"
 msgstr "ドメイン"
 
@@ -3573,6 +3579,10 @@ msgstr "WOL ブロードキャストをエクスポート"
 
 msgid "Export Windows Keys"
 msgstr "Windows キーをエクスポート"
+
+#, php-format
+msgid "Export every %s as a fog-export document"
+msgstr ""
 
 #, fuzzy
 msgid "Export iPXE Menu Items"
@@ -5072,6 +5082,10 @@ msgstr "代理ログインが拒否されました"
 msgid "Import"
 msgstr "インポート"
 
+#, php-format
+msgid "Import %s from a fog-export document or a CSV"
+msgstr ""
+
 msgid "Import Broadcasts"
 msgstr "ブロードキャストをインポート"
 
@@ -5142,6 +5156,9 @@ msgstr "インポート済みルート証明書"
 
 msgid "Imported successfully!"
 msgstr "インポートしました！"
+
+msgid "Imported. A \"warning\" in place of \"msg\" lists the rows that had a problem."
+msgstr ""
 
 msgid "In"
 msgstr "内"
@@ -10553,6 +10570,9 @@ msgstr "アーカイブのサイズが上限の %s を超えています。"
 msgid "The archive must hold exactly one plugin directory."
 msgstr "アーカイブにはプラグインディレクトリをちょうど 1 つだけ含める必要があります。"
 
+msgid "The body is empty, is not readable, or is a document for another class. The message says which."
+msgstr ""
+
 #, php-format
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
 msgstr ""
@@ -10623,6 +10643,9 @@ msgstr "このグループ内のホストに適用する既定のプリンター
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "目標状態です。リビジョン、機能一覧、および一覧にある各機能の設定ブロックを含みます。エージェントが最新の状態にある場合は含まれません。"
 
+msgid "The document \"JSON (All)\" writes on the Export page, with no search applied: the same columns, foreign keys by name, the associations column, and the same export hook. The body is the document itself, not the usual envelope. It never includes a password hash. Only the rows the caller's site scope allows, as the list. Up to 10,000 rows: \"truncated\" is true, and the X-FOG-Truncated header is 1, when more exist. POST it back to /import on this or another server."
+msgstr ""
+
 #, fuzzy
 msgid "The download does not match its SHA-256 in the manifest"
 msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
@@ -10668,6 +10691,9 @@ msgstr "フィルターを更新しました。"
 
 msgid "The filters visible to the caller."
 msgstr "呼び出し元から参照可能なフィルター。"
+
+msgid "The fog-export document."
+msgstr ""
 
 msgid "The grid key."
 msgstr "グリッドキー。"
@@ -10740,6 +10766,14 @@ msgstr "イメージが有効ではありません"
 
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
+
+#, fuzzy
+msgid "The import failed on the server."
+msgstr "インポート済みのルート CA 証明書を削除しました。"
+
+#, fuzzy
+msgid "The import failed."
+msgstr "インポートに失敗しました！"
 
 #, fuzzy
 msgid "The import failed. Nothing was imported."
@@ -10974,6 +11008,13 @@ msgstr "更新後の証明書です。リーフ証明書、続いて証明書チ
 
 msgid "The reported software list is larger than the server accepts."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy
+msgid "The request body is empty."
+msgstr "現在のユーザーが無効です。"
+
+msgid "The request body is empty. Send the file as the request body, not as a form upload: curl --data-binary @file.csv with a Content-Type of text/csv."
+msgstr ""
 
 #, fuzzy
 msgid "The request body is invalid."

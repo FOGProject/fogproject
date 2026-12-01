@@ -417,6 +417,9 @@ msgstr "1 Stunde"
 msgid "1 Year"
 msgstr "Jährlich"
 
+msgid "1 when the row cap cut the export short. Absent otherwise."
+msgstr ""
+
 #, fuzzy
 msgid "1. A certificate already on this server"
 msgstr "Es gibt keine Gruppen auf diesem Server."
@@ -3500,6 +3503,9 @@ msgstr "Ort"
 msgid "Does NOT match this server's current certificate -- this host trusts a superseded one and will stop booting under Secure Boot once it is retired. Re-run the Secure Boot enrollment task on it."
 msgstr ""
 
+msgid "Does what the Import page does: a row that is already on the server is reported and skipped, and the rest are created. A JSON body is a fog-export document (or a list of row objects). A CSV body finds its header row by itself. The format is read from the Content-Type header, and sniffed for any other type. A success answers 202 with \"msg\", or \"warning\" when a row had a problem, and a \"title\". The iPXE menu import is all or nothing."
+msgstr ""
+
 #, fuzzy
 msgid "Domain"
 msgstr "Domänen-Benutzername"
@@ -4033,6 +4039,10 @@ msgstr "Hosts exportieren"
 #, fuzzy
 msgid "Export Windows Keys"
 msgstr "Windows-Schlüssel exportieren"
+
+#, php-format
+msgid "Export every %s as a fog-export document"
+msgstr ""
 
 #, fuzzy
 msgid "Export iPXE Menu Items"
@@ -5767,6 +5777,10 @@ msgstr ""
 msgid "Import"
 msgstr "Import"
 
+#, php-format
+msgid "Import %s from a fog-export document or a CSV"
+msgstr ""
+
 #, fuzzy
 msgid "Import Broadcasts"
 msgstr "Hosts importieren"
@@ -5856,6 +5870,9 @@ msgstr "Berichte importieren"
 #, fuzzy
 msgid "Imported successfully!"
 msgstr "iPXE-Einstellungen erfolgreich aktualisiert!"
+
+msgid "Imported. A \"warning\" in place of \"msg\" lists the rows that had a problem."
+msgstr ""
 
 #, fuzzy
 msgid "In"
@@ -12017,6 +12034,9 @@ msgstr ""
 msgid "The archive must hold exactly one plugin directory."
 msgstr ""
 
+msgid "The body is empty, is not readable, or is a document for another class. The message says which."
+msgstr ""
+
 #, php-format
 msgid "The body is not valid JSON, or minutes is not an integer from %d to FOG_BOOT_PIN_MAX_MINUTES (default %d), or the PIN would end too late to store."
 msgstr ""
@@ -12090,6 +12110,9 @@ msgstr ""
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr ""
 
+msgid "The document \"JSON (All)\" writes on the Export page, with no search applied: the same columns, foreign keys by name, the associations column, and the same export hook. The body is the document itself, not the usual envelope. It never includes a password hash. Only the rows the caller's site scope allows, as the list. Up to 10,000 rows: \"truncated\" is true, and the X-FOG-Truncated header is 1, when more exist. POST it back to /import on this or another server."
+msgstr ""
+
 #, fuzzy
 msgid "The download does not match its SHA-256 in the manifest"
 msgstr "Diese Methode ist nicht vorhanden"
@@ -12137,6 +12160,9 @@ msgid "The filter was updated."
 msgstr "Keine Datei wurde hochgeladen"
 
 msgid "The filters visible to the caller."
+msgstr ""
+
+msgid "The fog-export document."
 msgstr ""
 
 #, fuzzy
@@ -12213,6 +12239,14 @@ msgstr "Abbild ist nicht aktiv"
 
 msgid "The image storage group assigned is not valid"
 msgstr "Die zugewiesene Image Speichergruppe ist nicht gültig."
+
+#, fuzzy
+msgid "The import failed on the server."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
+msgid "The import failed."
+msgstr "Image aktualisiert"
 
 #, fuzzy
 msgid "The import failed. Nothing was imported."
@@ -12455,6 +12489,13 @@ msgid "The renewed certificate, leaf then chain."
 msgstr "Neuen Standort erstellen"
 
 msgid "The reported software list is larger than the server accepts."
+msgstr ""
+
+#, fuzzy
+msgid "The request body is empty."
+msgstr "Task-Typ ist nicht gültig"
+
+msgid "The request body is empty. Send the file as the request body, not as a form upload: curl --data-binary @file.csv with a Content-Type of text/csv."
 msgstr ""
 
 #, fuzzy
