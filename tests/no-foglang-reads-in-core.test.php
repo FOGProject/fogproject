@@ -15,12 +15,13 @@
  * and the service daemons and fails on any use of the variable $foglang
  * except two:
  *
- * - a read of the `Language` map (`$foglang['Language']`), which holds native
- *   language names. That is data, not a translation, and it is what is left
- *   in text.php besides the keys kept for plugins built before they
- *   stopped reading the table;
- * - the wiring in FOGBase.php that publishes the table as self::$foglang,
- *   which plugins still reach.
+ * - any use of the `Language` map (`$foglang['Language']`), which holds
+ *   native language names. That is data, not a translation, so a read or a
+ *   write of it is not what this test guards against. It is what is left in
+ *   text.php besides the keys kept for plugins built before they stopped
+ *   reading the table;
+ * - the three wiring statements in FOGBase.php that publish the table as
+ *   self::$foglang, which plugins still reach.
  *
  * Tokens, not text: a text match on `foglang[` misses `$foglang ['X']`,
  * `array_key_exists('X', self::$foglang)` and `$l = self::$foglang;`, and it
@@ -43,12 +44,51 @@ $dirs = [
     $root . '/packages/service',
 ];
 $skip = realpath($root . '/packages/web/commons/text.php');
-// The one file allowed to wire the table up: `public static $foglang;`,
-// `global $foglang;` and `self::$foglang = &$foglang;`. Only those three
-// shapes pass there; any other use in FOGBase.php fails like anywhere else.
+// The one file allowed to wire the table up. Only these three statements
+// pass there, token for token; any other use in FOGBase.php fails like
+// anywhere else.
 $wiring = realpath($root . '/packages/web/src/Base/FOGBase.php');
+$wiringShapes = [
+    ['public', 'static', '$foglang', ';'],
+    ['global', '$foglang', ';'],
+    ['self', '::', '$foglang', '=', '&', '$foglang', ';'],
+];
 $fails = [];
 $scanned = 0;
+
+/**
+ * Whether the $foglang token at $i sits inside one of the wiring statements.
+ *
+ * Tokens compare by their text, so `&` matches on PHP 7.4 (a bare '&') and
+ * on 8.1+ (an array token whose text is '&').
+ *
+ * @param array $tokens tokens without whitespace or comments
+ * @param int   $i      index of the $foglang token
+ * @param array $shapes the allowed statements, as token texts
+ *
+ * @return bool
+ */
+function isWiring($tokens, $i, $shapes)
+{
+    foreach ($shapes as $shape) {
+        foreach (array_keys($shape, '$foglang', true) as $at) {
+            $start = $i - $at;
+            $match = $start >= 0;
+            foreach ($shape as $k => $want) {
+                $tok = $tokens[$start + $k] ?? null;
+                $text = is_array($tok) ? $tok[1] : $tok;
+                if (!$match || 0 !== strcasecmp((string)$text, $want)) {
+                    $match = false;
+                    break;
+                }
+            }
+            if ($match) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 foreach ($dirs as $dir) {
     if (!is_dir($dir)) {
@@ -91,34 +131,17 @@ foreach ($dirs as $dir) {
             if (T_VARIABLE !== $t[0] || '$foglang' !== $t[1]) {
                 continue;
             }
-            $prev = $tokens[$i - 1] ?? null;
-            $prev2 = $tokens[$i - 2] ?? null;
-            $next = $tokens[$i + 1] ?? null;
             $key = $tokens[$i + 2] ?? null;
-            $close = $tokens[$i + 3] ?? null;
-            $after = $tokens[$i + 4] ?? null;
-            // A read only: `$foglang['Language'] = ...` is a write.
-            $isLanguageRead = '[' === $next
+            $isLanguageMap = '[' === ($tokens[$i + 1] ?? null)
                 && is_array($key)
                 && T_CONSTANT_ENCAPSED_STRING === $key[0]
                 && 'Language' === trim($key[1], '\'"')
-                && ']' === $close
-                && '=' !== $after;
-            if ($isLanguageRead) {
+                && ']' === ($tokens[$i + 3] ?? null);
+            if ($isLanguageMap) {
                 continue;
             }
-            if ($path === $wiring) {
-                $prevId = is_array($prev) ? $prev[0] : $prev;
-                $isDeclare = T_STATIC === $prevId && ';' === $next;
-                $isGlobal = T_GLOBAL === $prevId && ';' === $next;
-                $isAssignTarget = is_array($prev) && T_DOUBLE_COLON === $prev[0]
-                    && '=' === $next;
-                // PHP 8.1+ returns this `&` as an array token, 7.4 as '&'.
-                $isAmp = '&' === (is_array($prev) ? $prev[1] : $prev);
-                $isAssignSource = $isAmp && '=' === $prev2 && ';' === $next;
-                if ($isDeclare || $isGlobal || $isAssignTarget || $isAssignSource) {
-                    continue;
-                }
+            if ($path === $wiring && isWiring($tokens, $i, $wiringShapes)) {
+                continue;
             }
             $fails[] = $rel . ':' . $t[2] . ': $foglang used outside the Language map';
         }
