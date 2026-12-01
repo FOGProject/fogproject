@@ -163,6 +163,60 @@ for distro in ubuntu redhat arch alpine; do
     is "$FOG_packages" "bc $iscpkg lftp" "ISC re-run keeps the ISC package"
 done
 
+# DHCP turned on for an install that first ran without it: the first run
+# stripped the DHCP package from the saved list, so the re-run finds none.
+echo "DHCP enabled later:"
+# One re-run of $distro whose saved list holds no DHCP package.
+# $1 engine ('' = automatic), $2 the installed packages, $3 DHCP_enabled,
+# $4 FOG_install_type.
+later_run() {
+    reset; INSTALLED="$2"
+    if [[ -n $1 ]]; then DHCP_engine=$1; else unset DHCP_engine; fi
+    FOG_packages="bc lftp"
+    seed "$distro"
+    DHCP_enabled=$3 FOG_install_type=$4
+    resolveDHCPEngine
+    DHCP_enabled=yes; unset FOG_install_type
+}
+# Pass when package $1 is now in the list.
+has_pkg() {
+    [[ " $FOG_packages " == *" $1 "* ]] && ok "$2" || bad "$2 ($FOG_packages)"
+}
+for distro in ubuntu redhat arch alpine; do
+    [[ -f $REPO/lib/$distro/config.sh ]] || continue
+    echo "$distro:"
+    reset; unset DHCP_engine FOG_install_type; INSTALLED=""
+    seed "$distro"
+    iscpkg=$dhcpname
+    keapkg=$keapackage
+    dmpkg=$dnsmasqpackage
+
+    # ISC installed: stays ISC, package listed. Alpine has no ISC package.
+    if [[ $iscpkg != "$keapkg" ]]; then
+        later_run "" "$iscpkg" yes ""
+        is "$DHCP_engine" isc "later: ISC installed resolves to ISC"
+        has_pkg "$iscpkg" "later: ISC package listed"
+    fi
+
+    # Nothing installed, Kea available: Kea, with the Kea package listed.
+    later_run "" "" yes ""
+    is "$DHCP_engine" kea "later: ISC absent, Kea available resolves to Kea"
+    has_pkg "$keapkg" "later: Kea package listed"
+
+    # Explicit dnsmasq: its package is listed.
+    later_run dnsmasq "" yes ""
+    is "$DHCP_engine" dnsmasq "later: explicit dnsmasq kept"
+    has_pkg "$dmpkg" "later: dnsmasq package listed"
+
+    # DHCP off: nothing added.
+    later_run "" "" no ""
+    is "$FOG_packages" "bc lftp" "later: DHCP off leaves the list alone"
+
+    # Storage node: DHCP stays stripped.
+    later_run "" "" yes S
+    is "$FOG_packages" "bc lftp" "later: storage node leaves the list alone"
+done
+
 echo
 echo "dhcp-engine-rerun: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
