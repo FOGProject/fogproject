@@ -12380,6 +12380,9 @@ msgstr "Método no existe"
 msgid "The name %s is used by the boot menu itself."
 msgstr "No hay grupos en este servidor."
 
+msgid "The network settings file is missing or gives no settings, so the leases are not updated"
+msgstr ""
+
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
 msgstr ""

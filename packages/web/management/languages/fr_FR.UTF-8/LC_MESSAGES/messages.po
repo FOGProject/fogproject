@@ -10713,6 +10713,9 @@ msgstr "Le fichier ou le chemin d'accès est introuvable."
 msgid "The name %s is used by the boot menu itself."
 msgstr "Aucun hôte disponible pour exécuter une tâche"
 
+msgid "The network settings file is missing or gives no settings, so the leases are not updated"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
 msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
