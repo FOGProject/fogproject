@@ -4266,14 +4266,14 @@ class FOGConfigurationPage extends FOGPage
         self::redirect('?node=network&sub=netsettings');
     }
     /**
-     * Reservations, which are a card on the DHCP Leases page at the Network
-     * node. See netservices().
+     * Reservations, which are their own page at the Network node. See
+     * netservices().
      *
      * @return void
      */
     public function netreservations()
     {
-        self::redirect('?node=network&sub=netleases');
+        self::redirect('?node=network&sub=netreservations');
     }
     /**
      * The Boot PINs list: every PIN requested for a multicast session or an

@@ -2,7 +2,7 @@
 /**
  * The Network pages are a node of their own, with their gate unmoved.
  *
- * Network Services, DHCP Leases (with its Reservations card) and Network
+ * Network Services, DHCP Leases, Reservations and Network
  * Settings used to be tabs on the FOG Configuration page --
  * `?node=about&sub=netservices` and friends. They now sit in the sidebar
  * under Network. Same shape as the log viewer move
@@ -131,10 +131,10 @@ foreach (['src/Base/FOGPage.php' => $fogpage, 'src/Hooks/SubMenuData.php' => $su
     ];
     $results[] = [
         (bool)preg_match(
-            "#'netservices'\s*=>\s*_\('Services'\),\s*'netleases'\s*=>\s*_\('DHCP Leases'\),\s*'netsettings'\s*=>\s*_\('Settings'\)#",
+            "#'netservices'\s*=>\s*_\('Services'\),\s*'netleases'\s*=>\s*_\('DHCP Leases'\),\s*'netreservations'\s*=>\s*_\('Reservations'\),\s*'netsettings'\s*=>\s*_\('Settings'\)#",
             $network
         ),
-        "$file: the Network sub-menu lists Services, DHCP Leases and Settings",
+        "$file: the Network sub-menu lists Services, DHCP Leases, Reservations and Settings",
     ];
 }
 
@@ -147,8 +147,8 @@ $stubs = [
     'netservices' => 'netservices',
     'netleases' => 'netleases',
     'netsettings' => 'netsettings',
-    // Reservations are a card on the leases page.
-    'netreservations' => 'netleases',
+    // Reservations are their own page.
+    'netreservations' => 'netreservations',
 ];
 foreach ($stubs as $old => $new) {
     $results[] = [

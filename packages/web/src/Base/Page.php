@@ -408,6 +408,13 @@ class Page extends FOGBase
         if (isset($filepaths) && file_exists($filepaths)) {
             $files[] = $filepaths;
         }
+        // The Reserve button on a DHCP lease row opens the reservation form
+        // on the leases page itself, so the reservation script loads there
+        // too. Appended here, after the sub's own file above, so it follows
+        // fog.network.netleases.js.
+        if ('network' === $node && 'netleases' === $sub) {
+            $files[] = 'js/fog/network/fog.network.netreservations.js';
+        }
         if ($this->isHomepage
             && self::$FOGUser->isValid()
             && ($node == 'home'

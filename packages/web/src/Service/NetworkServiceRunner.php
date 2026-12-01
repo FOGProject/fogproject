@@ -43,7 +43,7 @@ use FOG\Net\NetworkSettings;
  * service is not left on a configuration that did not start.
  *
  * RESERVATIONS (#2267 phase 4b). Each pass, after the request, the enabled
- * rows of the DHCP Leases page are checked again and written to
+ * rows of the Reservations page are checked again and written to
  * /opt/fog/.fogreservations, which apply-network.sh and the installer read.
  * The script runs only when the text changed, with the same backup, atomic
  * write and rollback as a request (reconcileReservations()).

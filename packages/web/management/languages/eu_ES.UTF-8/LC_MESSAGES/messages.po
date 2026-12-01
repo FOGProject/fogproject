@@ -7163,6 +7163,9 @@ msgstr "Primäre MAC"
 msgid "Manage iPXE menu entry"
 msgstr "iPXE neuen Menü-Eintrag"
 
+msgid "Manage the reservations on the Reservations page."
+msgstr ""
+
 #, fuzzy
 msgid "Managed by"
 msgstr "Imaged von"

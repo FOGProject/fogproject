@@ -119,6 +119,62 @@ $t->check(
     && false !== strpos($view, "'' === \$r['hostname']")
 );
 
+// ---- Reservations is its own page; Reserve still works on the leases page ---
+$resPage = methodBody($pageSrc, 'netreservations');
+$t->check(
+    'netreservations() renders the card and does not redirect',
+    false !== strpos($resPage, '$this->_reservationsView()')
+    && false === strpos($resPage, 'redirect(')
+    && false !== strpos($resPage, "\$this->title = _('Reservations');")
+);
+$t->check(
+    'the card holds the table and both modals',
+    false !== strpos($view, 'id="reservationsTable"')
+    && false !== strpos($view, "\$modals['form'] . \$modals['delete']")
+);
+$leasePage = methodBody($pageSrc, 'netleases');
+$t->check(
+    'netleases() emits #reservations with the form modal only, not the table or the card',
+    false !== strpos($leasePage, "\$this->_reservationsWrap(\$canEdit, \$modals['form'])")
+    && false === strpos($leasePage, '_reservationsView')
+    && false === strpos($leasePage, 'reservationsTable')
+    && false === strpos($leasePage, "\$modals['delete']")
+);
+$t->check(
+    'netleases() links to the Reservations page',
+    false !== strpos($leasePage, '?node=network&sub=netreservations')
+);
+$pageClass = $src('src/Base/Page.php');
+$t->check(
+    'Page.php loads fog.network.netreservations.js for network/netleases, after the sub\'s own file',
+    1 === preg_match(
+        "/'network' === \\\$node && 'netleases' === \\\$sub\) \{\s*\\\$files\[\] = 'js\/fog\/network\/fog\.network\.netreservations\.js';/",
+        $pageClass
+    )
+    && strpos($pageClass, '$files[] = $filepaths;')
+        < strpos($pageClass, 'fog.network.netreservations.js')
+);
+$resJs = $src('management/js/fog/network/fog.network.netreservations.js');
+$leaseJs = $src('management/js/fog/network/fog.network.netleases.js');
+$t->check(
+    'the reservation JS holds the Reserve click, reading the row from the lease grid',
+    false !== strpos($resJs, "'.lease-reserve'")
+    && false !== strpos($resJs, "\$('#dataTable').DataTable().row(")
+    && false !== strpos($resJs, '#reservationSave')
+);
+$t->check(
+    'the leases JS keeps the grid only: no save, no form, no click handler',
+    false === strpos($leaseJs, '#reservationSave')
+    && false === strpos($leaseJs, 'openForm')
+    && false === strpos($leaseJs, "'.lease-reserve'")
+    && false !== strpos($leaseJs, 'lease-reserve')
+);
+$t->check(
+    'the menu lists Reservations between DHCP Leases and Settings in both copies',
+    1 === preg_match("/'netleases' => _\('DHCP Leases'\),\s*'netreservations' => _\('Reservations'\),\s*'netsettings'/", $src('src/Base/FOGPage.php'))
+    && 1 === preg_match("/'netleases' => _\('DHCP Leases'\),\s*'netreservations' => _\('Reservations'\),\s*'netsettings'/", $src('src/Hooks/SubMenuData.php'))
+);
+
 // ---- The trust guard -------------------------------------------------------
 $runner = $src('src/Service/NetworkServiceRunner.php');
 $t->check(
