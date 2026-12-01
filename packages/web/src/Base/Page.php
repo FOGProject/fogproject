@@ -157,7 +157,10 @@ class Page extends FOGBase
      * @var array
      */
     protected static $onceJavascripts = [
-        'js/swagger-ui-bundle.js'
+        'js/swagger-ui-bundle.js',
+        // Defines the CodeMirror global and touches nothing until an editor
+        // is made from it (#2260).
+        'js/codemirror.min.js'
     ];
     /**
      * Javascripts that are common to every page.
@@ -260,6 +263,12 @@ class Page extends FOGBase
         if ('apidocs' === $node) {
             $this->addCSS('css/swagger-ui.css');
             $this->addCSS('css/swagger-ui-fog.css');
+        }
+        // The iPXE menu script editor (#2260), on the node's pages only. The
+        // FOG overlay after it follows the dark mode toggle.
+        if ('ipxe' === $node) {
+            $this->addCSS('css/codemirror.css');
+            $this->addCSS('css/codemirror-fog.css');
         }
         if (!$this->theme) {
             $this->theme = self::getSetting('FOG_THEME');
@@ -377,6 +386,14 @@ class Page extends FOGBase
             // order of magnitude smaller than the Swagger bundle already
             // loaded this way. Listed before the node's own file.js so
             // `Chart` is defined by the time the panels file runs.
+            // The iPXE menu script editor (#2260): line numbers, and the
+            // label and goto check as the administrator types. Node scoped
+            // like Swagger UI above, and before the node's own file, which
+            // wires the editor onto its form.
+            if ('ipxe' === $node) {
+                $files[] = 'js/codemirror.min.js';
+                $files[] = 'js/fog/ipxe/fog.ipxe.script.js';
+            }
             if ('report' === $node) {
                 $files[] = 'js/Chart/chart.umd.min.js';
                 $files[] = 'js/fog/report/fog.report.panels.js';

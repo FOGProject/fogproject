@@ -121,7 +121,10 @@ class IpxeManagement extends FOGPage
                 'params',
                 "echo hello world\nsleep 3",
                 'params',
-                $params
+                $params,
+                false,
+                false,
+                self::_scriptEditorAttr()
             ),
             self::makeLabel(
                 $labelClass,
@@ -521,19 +524,37 @@ class IpxeManagement extends FOGPage
     private static function _messageWithWarnings($msg, $row, $ownID = 0)
     {
         $before = (array)Route::getList('pxemenuoptions');
-        $after = [];
-        foreach ($before as $stored) {
-            if ((int)$ownID < 1 || (int)$stored->id !== (int)$ownID) {
-                $after[] = $stored;
-            }
-        }
-        $after[] = $row;
+        $after = self::_plannedScreen($before, $row, $ownID);
         return trim(
             $msg . ' ' . implode(
                 ' ',
                 IpxeScriptCheck::changeWarnings($before, $after, $ownID)
             )
         );
+    }
+    /**
+     * The menu as it will be: the stored items without the owned one, plus
+     * the planned row. The save warnings and the script editor's check both
+     * judge this list, so they cannot disagree (#2260).
+     *
+     * @param array  $stored The stored menu items.
+     * @param object $row    The planned item: id, name, parent, params,
+     *                       submenu.
+     * @param int    $ownID  The id of the stored item the row replaces, 0 for
+     *                       a new item.
+     *
+     * @return array
+     */
+    private static function _plannedScreen(array $stored, $row, $ownID = 0)
+    {
+        $items = [];
+        foreach ($stored as $item) {
+            if ((int)$ownID < 1 || (int)$item->id !== (int)$ownID) {
+                $items[] = $item;
+            }
+        }
+        $items[] = $row;
+        return $items;
     }
     /**
      * The params the form posted, trimmed.
@@ -900,7 +921,7 @@ class IpxeManagement extends FOGPage
                 $params,
                 false,
                 false,
-                '',
+                self::_scriptEditorAttr(),
                 $managed
             ),
             self::makeLabel(
@@ -1347,6 +1368,93 @@ class IpxeManagement extends FOGPage
                 'params' => (string)$item->get('params'),
                 'submenu' => (int)$item->get('submenu'),
             ]
+        );
+    }
+    /**
+     * The params textarea attribute that carries the script editor's text.
+     *
+     * fog.ipxe.script.js reads it to label the check panel (#2260). The JSON
+     * is escaped for the attribute; jQuery's data() decodes it.
+     *
+     * @return string
+     */
+    private static function _scriptEditorAttr()
+    {
+        $i18n = [
+            'none' => _('No problems found.'),
+            'errors' => _('Errors: %d'),
+            'warnings' => _('Warnings: %d'),
+            'previous' => _('Previous problem'),
+            'next' => _('Next problem'),
+            'gotoLine' => _('Go to line %d'),
+            'firstLine' => _('First definition, line %d'),
+            'failed' => _('The script check could not run.'),
+        ];
+        return 'data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '"';
+    }
+    /**
+     * Checks the script as it is typed. POST only (#2260).
+     *
+     * The dispatcher resolves the sub to a bare method before it adds the
+     * Post suffix, so this method has to exist. The permission is ipxe.view
+     * (Authorization::SUB_OVERRIDES).
+     *
+     * @return void
+     */
+    public function checkscript()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Answers the label and goto check for the posted params (#2260).
+     *
+     * The script editor calls this while the administrator types, and lists
+     * the errors and warnings with their lines. The labels the rest of the
+     * screen defines count, as on save: the stored items, without the one
+     * being edited, plus that item with its posted name and parent. The item
+     * id comes in the POST body as ownid, not as the page id, so the add
+     * page can call this too. Nothing is written.
+     *
+     * @return never
+     */
+    public function checkscriptPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $ownID = (int)filter_input(
+            INPUT_POST,
+            'ownid',
+            FILTER_VALIDATE_INT
+        );
+        $parent = (int)self::_postedParent();
+        // A checkbox: set when it is posted at all, as on save.
+        $submenu = null !== filter_input(INPUT_POST, 'submenu');
+        $items = self::_plannedScreen(
+            (array)Route::getList('pxemenuoptions'),
+            (object)[
+                'id' => $ownID,
+                'name' => self::_postedName(),
+                'parent' => $parent,
+                'params' => '',
+                'submenu' => (int)$submenu,
+            ],
+            $ownID
+        );
+        // Not trimmed, unlike on save: a trim drops leading blank lines, and
+        // the line numbers would then not match the lines on screen.
+        $result = IpxeScriptCheck::check(
+            (string)filter_input(INPUT_POST, 'params'),
+            IpxeScriptCheck::labelsOnScreen($items, $parent, $ownID)
+        );
+        // A submenu's params are never emitted, so the save shows it no
+        // warnings (IpxeScriptCheck::_warningsByItem()). Its errors still
+        // block the save, so they stay.
+        if ($submenu) {
+            $result['warnings'] = [];
+        }
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_OK,
+            (string)json_encode($result)
         );
     }
     /**

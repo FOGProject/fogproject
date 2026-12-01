@@ -8,6 +8,9 @@
         // True while the post that removes the password is in flight.
         clearing = false;
 
+    // The script editor: line numbers and the label check (#2260).
+    form.find('[name="params"]').ipxeScriptEditor();
+
     // The line that says whether a password is set, and the button that
     // removes it, follow the save without a reload.
     function showStatus(isSet) {

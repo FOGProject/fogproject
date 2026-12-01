@@ -238,7 +238,13 @@ class Authorization extends FOGBase
             // add page takes. Left to the default, a POST would resolve to
             // ipxe.edit and an editor who may not create could still make
             // items (#2254).
-            'clonemenu' => 'ipxe.create'
+            'clonemenu' => 'ipxe.create',
+            // The script editor checks the params as they are typed (#2260).
+            // The check writes nothing and returns only the labels and lines
+            // a viewer of the menu can already read, and the add page uses it
+            // too. Left to the default, the POST would resolve to ipxe.edit
+            // and a role that may create but not edit would lose the check.
+            'checkscript' => 'ipxe.view'
         ],
         'image' => [
             'sessioncreate' => 'image.task',

@@ -3387,6 +3387,10 @@ msgstr "Erreur : Échec de la signature du noyau pour le démarrage sécurisé"
 msgid "Errors"
 msgstr "Erreurs"
 
+#, fuzzy, php-format
+msgid "Errors: %d"
+msgstr "Erreurs"
+
 msgid "Event"
 msgstr "Événement"
 
@@ -3995,6 +3999,10 @@ msgstr "Premier enregistrement"
 msgid "First Seen"
 msgstr "Première apparition"
 
+#, php-format
+msgid "First definition, line %d"
+msgstr ""
+
 msgid "First row is a header"
 msgstr "La première ligne est un en-tête"
 
@@ -4191,6 +4199,10 @@ msgstr "Mise à jour des paramètres globaux réussie"
 
 msgid "Global settings updated!"
 msgstr "Paramètres globaux mis à jour !"
+
+#, fuzzy, php-format
+msgid "Go to line %d"
+msgstr "Mise en file d'attente à"
 
 msgid "Got in line at"
 msgstr "Mise en file d'attente à"
@@ -6624,6 +6636,10 @@ msgstr "Ce n'est pas un nombre"
 msgid "Next Run"
 msgstr ""
 
+#, fuzzy
+msgid "Next problem"
+msgstr "Problème"
+
 msgid "No"
 msgstr "Non"
 
@@ -6873,6 +6889,10 @@ msgstr "Aucune imprimante n'est attribuée à cet hôte."
 
 msgid "No printers available to assign"
 msgstr "Aucune imprimante disponible pour l'attribution"
+
+#, fuzzy
+msgid "No problems found."
+msgstr "Aucun élément trouvé"
 
 msgid "No query passed"
 msgstr "Aucune requête n'a été transmise."
@@ -7928,6 +7948,10 @@ msgstr "La valeur « Présent » inclut cet élément dans la réplication."
 #, fuzzy
 msgid "Present means the snapin runs before the host's software."
 msgstr "« Présent » signifie masqué dans la liste de l'interface utilisateur."
+
+#, fuzzy
+msgid "Previous problem"
+msgstr "Problème"
 
 msgid "Primary"
 msgstr "Primaire"
@@ -10953,6 +10977,10 @@ msgstr "La même recherche, avec les options q et limit, est envoyée sous forme
 msgid "The saved filter."
 msgstr "Le filtre enregistré."
 
+#, fuzzy
+msgid "The script check could not run."
+msgstr "Impossible de lire l’archive."
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -12165,6 +12193,10 @@ msgid "Warning Before Log Out"
 msgstr "Avertissement avant la déconnexion"
 
 msgid "Warnings"
+msgstr "Avertissements"
+
+#, fuzzy, php-format
+msgid "Warnings: %d"
 msgstr "Avertissements"
 
 msgid "We are group ID"
