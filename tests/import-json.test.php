@@ -48,6 +48,17 @@ abstract class ImportJsonProbe extends \FOG\Base\FOGPage
     }
 
     /**
+     * @param string $mime
+     * @param string $ext
+     *
+     * @return bool
+     */
+    public static function importable($mime, $ext)
+    {
+        return self::isImportableUpload($mime, $ext);
+    }
+
+    /**
      * The header check importPost() runs on a JSON header: forced.
      *
      * @param array $row
@@ -238,11 +249,8 @@ $t->check(
     strpos($body, '$this->openImportUpload($serverFault)') !== false
     && strpos($body, 'self::isJsonImport($fh, $ext)') !== false
 );
-$t->check('openImportUpload() accepts application/json', strpos($upload, "'application/json'") !== false);
-$t->check(
-    'openImportUpload() accepts the json extension',
-    strpos($upload, "\$ext !== 'csv' && \$ext !== 'json'") !== false
-);
+// The mime and extension rule is behavior-tested below
+// (ImportJsonProbe::importable()).
 $t->check(
     'isJsonImport() reads JSON from the first byte or the extension',
     strpos($sniff, "\$ch === '{' || \$ch === '['") !== false
@@ -326,6 +334,19 @@ $t->check('export: invalid UTF-8 still gives a JSON document',
 // A .csv is never sniffed as JSON: its first cell may start with "[".
 $t->check('isJsonImport() sniffs JSON only when the extension is neither csv nor json',
     false !== strpos($sniff, "if (!\$isJson && \$lcExt !== 'csv') {"));
+
+// A file that is not CSV or JSON is refused with a message. It used to
+// redirect with a 308, and the browser resent the XHR POST in a loop.
+$t->check('upload: a CSV or JSON type or name is importable, a PDF is not',
+    ImportJsonProbe::importable('text/csv', 'txt')
+    && ImportJsonProbe::importable('application/json', 'txt')
+    && ImportJsonProbe::importable('application/pdf', 'csv')
+    && ImportJsonProbe::importable('application/octet-stream', 'JSON')
+    && !ImportJsonProbe::importable('application/pdf', 'pdf'));
+preg_match('/function openImportUpload\(.*?\n    \}\n/s', $src, $m);
+$t->check('upload: a refused file throws, it does not redirect',
+    isset($m[0]) && false === strpos($m[0], 'redirect(')
+    && false !== strpos($m[0], "Only a CSV or JSON file can be imported."));
 
 // parseJsonImport() takes one type or a list. The iPXE page accepts "ipxe"
 // and the "pxemenuoptions" files exported before the type became the node.

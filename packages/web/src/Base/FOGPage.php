@@ -5225,7 +5225,7 @@ abstract class FOGPage extends FOGBase
      * Checks the uploaded import file and opens it, past any BOM.
      *
      * Shared by every importPost(). A file with neither a CSV or JSON mime
-     * type nor extension redirects. An upload error is the server's fault,
+     * type nor extension is refused. An upload error is the server's fault,
      * so it sets $serverFault, and the caller answers 500 for it and 400 for
      * every other refusal.
      *
@@ -5237,23 +5237,16 @@ abstract class FOGPage extends FOGBase
      */
     protected function openImportUpload(&$serverFault)
     {
-        $mimes = [
-            'text/csv',
-            'text/anytext',
-            'text/comma-separated-values',
-            'application/csv',
-            'application/excel',
-            'application/vnd.msexcel',
-            'application/vnd.ms-excel',
-            'application/json',
-        ];
         $fileinfo = pathinfo($_FILES['file']['name']);
         $ext = $fileinfo['extension'] ?? '';
         $mime = $_FILES['file']['type'];
-        if (!in_array($mime, $mimes)) {
-            if ($ext !== 'csv' && $ext !== 'json') {
-                self::redirect($this->formAction);
-            }
+        // A refusal, not a redirect: the page posts by XHR, and a 308 back to
+        // this URL made the browser resend the POST until it gave up, with
+        // no message shown.
+        if (!self::isImportableUpload($mime, $ext)) {
+            throw new \Exception(
+                _('Only a CSV or JSON file can be imported.')
+            );
         }
         if ($_FILES['file']['error'] > 0) {
             $serverFault = true;
@@ -5272,6 +5265,30 @@ abstract class FOGPage extends FOGBase
         $fh = fopen($file, 'rb');
         self::skipUtf8Bom($fh);
         return [$fh, $ext];
+    }
+    /**
+     * Whether an upload may be imported: a CSV or JSON mime type, or a .csv
+     * or .json name when the browser sent another type.
+     *
+     * @param string $mime The type the browser sent.
+     * @param string $ext  The file name's extension.
+     *
+     * @return bool
+     */
+    protected static function isImportableUpload($mime, $ext)
+    {
+        $mimes = [
+            'text/csv',
+            'text/anytext',
+            'text/comma-separated-values',
+            'application/csv',
+            'application/excel',
+            'application/vnd.msexcel',
+            'application/vnd.ms-excel',
+            'application/json',
+        ];
+        return in_array($mime, $mimes, true)
+            || in_array(strtolower((string)$ext), ['csv', 'json'], true);
     }
     /**
      * Whether an import file is JSON, read from a handle just after the BOM.
