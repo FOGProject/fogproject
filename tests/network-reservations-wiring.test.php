@@ -170,9 +170,9 @@ $t->check(
     && false !== strpos($leaseJs, 'lease-reserve')
 );
 $t->check(
-    'the menu lists Reservations between DHCP Leases and Settings in both copies',
-    1 === preg_match("/'netleases' => _\('DHCP Leases'\),\s*'netreservations' => _\('Reservations'\),\s*'netsettings'/", $src('src/Base/FOGPage.php'))
-    && 1 === preg_match("/'netleases' => _\('DHCP Leases'\),\s*'netreservations' => _\('Reservations'\),\s*'netsettings'/", $src('src/Hooks/SubMenuData.php'))
+    'the menu lists Reservations after DHCP Leases and before DHCP Scopes in both copies',
+    1 === preg_match("/'netleases' => _\('DHCP Leases'\),\s*'netreservations' => _\('Reservations'\),\s*'netscopes'/", $src('src/Base/FOGPage.php'))
+    && 1 === preg_match("/'netleases' => _\('DHCP Leases'\),\s*'netreservations' => _\('Reservations'\),\s*'netscopes'/", $src('src/Hooks/SubMenuData.php'))
 );
 
 // ---- The trust guard -------------------------------------------------------

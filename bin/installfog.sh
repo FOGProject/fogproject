@@ -1093,6 +1093,8 @@ case $doupdate in
             loadNetworkSettings "$fogprogramdir/.fognetwork"
             # The DHCP reservations the generators emit (#2267). Data, never sourced.
             loadReservations "$fogprogramdir/.fogreservations"
+            # The DHCP scopes the generators emit (#2313). Data, never sourced.
+            loadScopes "$fogprogramdir/.fogscopes"
             doOSSpecificIncludes
             # This was `STORAGE_rebuild_nfs_exports=${STORAGE_rebuild_nfs_exports}` -- a self-assignment that did
             # nothing, so -E was silently discarded on upgrades: the handler
@@ -1112,6 +1114,7 @@ case $doupdate in
             # the end of the run would replace its values with defaults.
             loadNetworkSettings "$fogprogramdir/.fognetwork"
             loadReservations "$fogprogramdir/.fogreservations"
+            loadScopes "$fogprogramdir/.fogscopes"
         fi
         ;;
     *)

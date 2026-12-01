@@ -9460,6 +9460,289 @@ _keaReservations() {
     done
     printf '\n                "reservations": [\n%s\n                ]' "$out"
 }
+# Succeeds when the nine fields of one DHCP scope line are legal (#2313). Called
+# by loadScopes, with the same checks FOGNetworkServices makes before it writes
+# the file. A field is "-" when it is not set. The arguments are:
+#   id network prefix start end router dns lease iface
+_scopeRowOk() {
+    local id="$1" net="$2" pfx="$3" start="$4" end="$5" router="$6" dns="$7" lease="$8" iface="$9"
+    local reIp4='^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$' item m n s e r bc
+    local -a items=()
+    # The id plus 1 is the Kea subnet id, so the id stays well under 2^32.
+    [[ $id =~ ^[1-9][0-9]{0,8}$ && $pfx =~ ^[1-9][0-9]?$ && $pfx -ge 8 && $pfx -le 30 ]] || return 1
+    for item in "$net" "$start" "$end"; do
+        [[ $item =~ $reIp4 && $(validip "$item" 2>/dev/null) -eq 0 ]] || return 1
+    done
+    m=$(( (0xFFFFFFFF << (32 - pfx)) & 0xFFFFFFFF ))
+    n=$(_resIp4Int "$net")
+    s=$(_resIp4Int "$start")
+    e=$(_resIp4Int "$end")
+    bc=$(( n | (~m & 0xFFFFFFFF) ))
+    # The network address must be the network, and the range lies strictly
+    # between the network and the broadcast address.
+    [[ $(( n & m )) -eq $n ]] || return 1
+    [[ $(( s & m )) -eq $n && $(( e & m )) -eq $n && $s -gt $n && $e -lt $bc && $s -le $e ]] || return 1
+    if [[ $router != - ]]; then
+        [[ $router =~ $reIp4 && $(validip "$router" 2>/dev/null) -eq 0 ]] || return 1
+        r=$(_resIp4Int "$router")
+        [[ $(( r & m )) -eq $n && $r -gt $n && $r -lt $bc ]] || return 1
+    fi
+    if [[ $dns != - ]]; then
+        [[ $dns =~ ^[0-9.,]+$ ]] && _ip4ListValid "$dns" || return 1
+        IFS=, read -ra items <<< "$dns"
+        for item in "${items[@]}"; do
+            [[ $item =~ $reIp4 ]] || return 1
+        done
+    fi
+    [[ $lease == - ]] || _leaseTimeValid "$lease" || return 1
+    [[ $iface == - || $iface =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || return 1
+    return 0
+}
+# Read the DHCP scopes file ($1, default $fogprogramdir/.fogscopes) as DATA, the
+# way loadReservations reads .fogreservations: never sourced, never eval'd
+# (#2313). FOGNetworkServices writes it. One line each:
+#   v4 <id> <network> <prefix> <start> <end> <router|-> <dns|-> <lease|-> <iface|->
+# "-" means not set. The iface is set for a direct scope and "-" for a relay
+# scope. A line that breaks a rule is skipped with a warning that names the line
+# number and never the content. A line that repeats an earlier id or network is
+# skipped too. At most 256 lines are read.
+# The result is FOG_SCOPES4, one line without the "v4 " per element.
+# A missing file or a file with no valid line leaves it empty.
+loadScopes() {
+    local file="${1:-$fogprogramdir/.fogscopes}" line n=0 count=0
+    local id net pfx start end router dns lease iface
+    local reLine='^v4 ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+)$' reBlank='^[[:space:]]*$'
+    local -A seen=()
+    FOG_SCOPES4=()
+    [[ -f $file && -r $file ]] || return 0
+    while IFS= read -r line || [[ -n $line ]]; do
+        n=$((n + 1))
+        [[ $line == '#'* || $line =~ $reBlank ]] && continue
+        count=$((count + 1))
+        if [[ $count -gt 256 ]]; then
+            echo " * Warning: ${file} has more than 256 scopes; the rest are skipped."
+            break
+        fi
+        if [[ ! $line =~ $reLine ]]; then
+            echo " * Warning: ${file} line ${n} is not a valid scope; skipped."
+            continue
+        fi
+        id="${BASH_REMATCH[1]}"
+        net="${BASH_REMATCH[2]}"
+        pfx="${BASH_REMATCH[3]}"
+        start="${BASH_REMATCH[4]}"
+        end="${BASH_REMATCH[5]}"
+        router="${BASH_REMATCH[6]}"
+        dns="${BASH_REMATCH[7]}"
+        lease="${BASH_REMATCH[8]}"
+        iface="${BASH_REMATCH[9]}"
+        if ! _scopeRowOk "$id" "$net" "$pfx" "$start" "$end" "$router" "$dns" "$lease" "$iface"; then
+            echo " * Warning: ${file} line ${n} is not a valid scope; skipped."
+            continue
+        fi
+        if [[ -n ${seen["id ${id}"]:-} || -n ${seen["net ${net}/${pfx}"]:-} ]]; then
+            echo " * Warning: ${file} line ${n} repeats an earlier id or network; skipped."
+            continue
+        fi
+        seen["id ${id}"]=1
+        seen["net ${net}/${pfx}"]=1
+        FOG_SCOPES4+=("${id} ${net} ${pfx} ${start} ${end} ${router} ${dns} ${lease} ${iface}")
+    done < "$file"
+    return 0
+}
+# Succeeds when the networks $1/$2 and $3/$4 (address, prefix) share an address.
+_scopeOverlap() {
+    local p=$(( $2 < $4 ? $2 : $4 )) m a b
+    m=$(( (0xFFFFFFFF << (32 - p)) & 0xFFFFFFFF ))
+    a=$(_resIp4Int "$1")
+    b=$(_resIp4Int "$3")
+    [[ $(( a & m )) -eq $(( b & m )) ]]
+}
+# Succeeds when interface $1 exists and holds an IPv4 address inside $2/$3. A
+# direct scope needs one. FOG never creates or changes an interface. The test
+# overrides this function.
+_scopeIfaceHasAddr() {
+    local iface="$1" net="$2" pfx="$3" addr
+    while read -r addr; do
+        [[ -n $addr ]] || continue
+        _scopeOverlap "$addr" 32 "$net" "$pfx" && return 0
+    done < <(ip -4 -o addr show dev "$iface" 2>/dev/null | awk '$3 == "inet" { split($4, a, "/"); print a[1] }')
+    return 1
+}
+# Sets FOG_SCOPES4_USE to the FOG_SCOPES4 rows a generator may write. A row is
+# dropped, with a warning, when its network overlaps the primary subnet or an
+# earlier scope, or when it is direct and its interface is missing or holds no
+# address in the subnet. It must run in the caller's shell, not in $( ).
+_filterScopes4() {
+    local row id net pfx start end router dns lease iface pnet="" ppfx="" kept k kid knet kpfx
+    local -a keep=()
+    FOG_SCOPES4_USE=()
+    if [[ $(validip "${NET_fog_server_ip}" 2>/dev/null) -eq 0 && $(validip "${NET_subnet_mask}" 2>/dev/null) -eq 0 ]]; then
+        pnet=$(mask2network "${NET_fog_server_ip}" "${NET_subnet_mask}")
+        ppfx=$(mask2cidr "${NET_subnet_mask}")
+    fi
+    for row in ${FOG_SCOPES4[@]+"${FOG_SCOPES4[@]}"}; do
+        read -r id net pfx start end router dns lease iface <<< "$row"
+        if [[ -n $pnet ]] && _scopeOverlap "$net" "$pfx" "$pnet" "$ppfx"; then
+            echo " * Warning: scope ${id} (${net}/${pfx}) overlaps the FOG subnet; skipped."
+            continue
+        fi
+        kept=""
+        for k in ${keep[@]+"${keep[@]}"}; do
+            read -r kid knet kpfx _ <<< "$k"
+            if _scopeOverlap "$net" "$pfx" "$knet" "$kpfx"; then
+                kept="$kid"
+                break
+            fi
+        done
+        if [[ -n $kept ]]; then
+            echo " * Warning: scope ${id} (${net}/${pfx}) overlaps scope ${kept}; skipped."
+            continue
+        fi
+        if [[ $iface != - ]] && ! _scopeIfaceHasAddr "$iface" "$net" "$pfx"; then
+            echo " * Warning: scope ${id}: interface ${iface} is missing or has no IPv4 address in ${net}/${pfx}; skipped."
+            continue
+        fi
+        keep+=("$row")
+    done
+    FOG_SCOPES4_USE=(${keep[@]+"${keep[@]}"})
+}
+# Prints each direct scope interface of FOG_SCOPES4_USE once, one per line.
+_scopeIfaces() {
+    local row id net pfx start end router dns lease iface seen=" "
+    for row in ${FOG_SCOPES4_USE[@]+"${FOG_SCOPES4_USE[@]}"}; do
+        read -r id net pfx start end router dns lease iface <<< "$row"
+        [[ $iface != - && $seen != *" ${iface} "* ]] || continue
+        seen="${seen}${iface} "
+        echo "$iface"
+    done
+}
+# The ISC default and max lease lines for a lease in seconds ($1). Twice the
+# lease is the maximum. An empty $1 gives 21600 and 43200 (6 hours and 12 hours).
+_iscLeaseLines() {
+    if [[ -n $1 ]]; then
+        echo "    default-lease-time ${1};"
+        echo "    max-lease-time $(($1 * 2));"
+    else
+        echo "    default-lease-time 21600;"
+        echo "    max-lease-time 43200;"
+    fi
+}
+# The ISC subnet block for each row of FOG_SCOPES4_USE, on stdout. It prints
+# nothing with no row. A scope without its own lease, DNS list or router takes
+# the primary's lease and DNS list. The NTP servers and the search domains are
+# the primary's. It reads FOG_SCOPES4_USE, so the filter runs first.
+_iscScopes() {
+    local row id net pfx start end router dns lease iface mask ntplist searchlist plist please
+    ntplist=$(_dhcpNtpList); searchlist=$(_dhcpSearchList)
+    plist=$(_dhcpDnsList)
+    please=$(_dhcpLeaseTime) || please=""
+    for row in ${FOG_SCOPES4_USE[@]+"${FOG_SCOPES4_USE[@]}"}; do
+        read -r id net pfx start end router dns lease iface <<< "$row"
+        mask=$(cidr2mask "$pfx")
+        [[ $lease == - ]] && lease="$please"
+        [[ $dns == - ]] && dns="$plist"
+        echo "# DHCP scope ${id}, from the FOG web interface."
+        echo "subnet ${net} netmask ${mask} {"
+        echo "    option subnet-mask ${mask};"
+        echo "    range dynamic-bootp ${start} ${end};"
+        _iscLeaseLines "$lease"
+        [[ $router != - ]] && echo "    option routers ${router};"
+        [[ -n $dns ]] && echo "    option domain-name-servers ${dns//,/, };"
+        [[ -n $ntplist ]] && echo "    option ntp-servers ${ntplist//,/, };"
+        [[ -n $searchlist ]] && echo "    option domain-search \"${searchlist//,/\", \"}\";"
+        echo "    next-server ${NET_fog_server_ip};"
+        echo "}"
+    done
+    return 0
+}
+# Keeps INTERFACESv4 in the Debian family's /etc/default/isc-dhcp-server (the
+# file $iscdefaultsfile overrides, for the test) in step with the direct scopes.
+# It never changes the administrator's own words. FOG records the interfaces it
+# added in a comment line directly above the INTERFACESv4 line:
+#   # FOG DHCP scope interfaces: eth0.20 eth0.21
+# Each run takes the words of the value, drops the marker's words (FOG's),
+# and adds each direct scope interface the administrator has not listed. An
+# administrator's word that equals a scope interface stays theirs, so removing
+# the scope never removes it. The marker then lists exactly what FOG added, and
+# the line goes when that list is empty. With no marker and no direct scope, or
+# when nothing changes, the file is not touched and no backup is made. An empty
+# value means all interfaces, so it is left alone too. It reads FOG_SCOPES4_USE.
+_iscScopeInterfaces() {
+    local file="${iscdefaultsfile:-/etc/default/isc-dhcp-server}" line w i
+    local reMark='^# FOG DHCP scope interfaces:(.*)$' reVal='^INTERFACESv4="(.*)"[[:space:]]*$'
+    local -a ifaces=() lines=() out=() mark=() cur=() admin=() added=()
+    local valIdx=-1 markIdx=-1 newval oldval
+    [[ -f $file ]] || return 0
+    mapfile -t ifaces < <(_scopeIfaces)
+    mapfile -t lines < "$file"
+    for i in "${!lines[@]}"; do
+        line="${lines[$i]}"
+        if [[ $line =~ $reMark ]]; then
+            markIdx=$i
+            read -ra mark <<< "${BASH_REMATCH[1]}"
+        elif [[ $valIdx -lt 0 && $line =~ $reVal ]]; then
+            valIdx=$i
+            oldval="${BASH_REMATCH[1]}"
+            read -ra cur <<< "$oldval"
+        fi
+    done
+    [[ $valIdx -ge 0 ]] || return 0
+    [[ $markIdx -ge 0 || ${#ifaces[@]} -gt 0 ]] || return 0
+    for w in ${cur[@]+"${cur[@]}"}; do
+        [[ " ${mark[*]-} " == *" ${w} "* ]] || admin+=("$w")
+    done
+    [[ ${#admin[@]} -gt 0 ]] || return 0
+    newval="${admin[*]}"
+    for w in ${ifaces[@]+"${ifaces[@]}"}; do
+        [[ " ${admin[*]} " == *" ${w} "* ]] && continue
+        added+=("$w")
+        newval="${newval} ${w}"
+    done
+    for i in "${!lines[@]}"; do
+        [[ $i -eq $markIdx ]] && continue
+        if [[ $i -eq $valIdx ]]; then
+            [[ ${#added[@]} -gt 0 ]] && out+=("# FOG DHCP scope interfaces: ${added[*]}")
+            if [[ $newval == "$oldval" ]]; then
+                out+=("${lines[$i]}")
+            else
+                out+=("INTERFACESv4=\"${newval}\"")
+            fi
+        else
+            out+=("${lines[$i]}")
+        fi
+    done
+    [[ "$(printf '%s\n' "${out[@]}")" == "$(printf '%s\n' "${lines[@]}")" ]] && return 0
+    cp -p "$file" "${file}.fogscopes" >>$error_log 2>&1
+    printf '%s\n' "${out[@]}" > "$file" 2>>$error_log
+    return 0
+}
+# The Kea subnet4 entry for each row of FOG_SCOPES4_USE, each with the ",\n" that
+# joins it to the entry before. The subnet id is the scope id + 1, because the
+# primary is 1. valid-lifetime is set only for a scope with its own lease. DNS,
+# NTP and search come from _keaNtpSearchOptions. It prints nothing with no row, so
+# the config is byte-identical to one written before scopes.
+_keaScopes() {
+    local row id net pfx start end router dns lease iface mask opt
+    local plist
+    plist=$(_dhcpDnsList)
+    for row in ${FOG_SCOPES4_USE[@]+"${FOG_SCOPES4_USE[@]}"}; do
+        read -r id net pfx start end router dns lease iface <<< "$row"
+        mask=$(cidr2mask "$pfx")
+        [[ $dns == - ]] && dns="$plist"
+        opt="                { \"name\": \"subnet-mask\", \"data\": \"${mask}\" }"
+        [[ $router != - ]] && opt="${opt},
+                { \"name\": \"routers\", \"data\": \"${router}\" }"
+        [[ -n $dns ]] && opt="${opt},
+                { \"name\": \"domain-name-servers\", \"data\": \"${dns//,/, }\" }"
+        opt="${opt}$(_keaNtpSearchOptions)"
+        printf ',\n            {\n                "id": %s,\n                "subnet": "%s/%s",\n                "pools": [ { "pool": "%s - %s" } ],\n' \
+            "$((id + 1))" "$net" "$pfx" "$start" "$end"
+        [[ $lease != - ]] && printf '                "valid-lifetime": %s,\n                "max-valid-lifetime": %s,\n' "$lease" "$((lease * 2))"
+        printf '                "option-data": [\n%s\n                ]\n            }' "$opt"
+    done
+    return 0
+}
 writeUpdateFile() {
     PKI_client_cert_dir="${PKI_client_cert_dir//\/$}"
     tmpDte=$(date +%c)
@@ -19151,6 +19434,13 @@ _keaValidate() {
 _keaListOptions() {
     local l
     l=$(_dhcpDnsList) && printf ',\n                { "name": "domain-name-servers", "data": "%s" }' "${l//,/, }"
+    _keaNtpSearchOptions
+    return 0
+}
+# The NTP and search-domain part of _keaListOptions, which a scope's entry also
+# uses (_keaScopes), because those two are the primary's for every scope.
+_keaNtpSearchOptions() {
+    local l
     l=$(_dhcpNtpList) && printf ',\n                { "name": "ntp-servers", "data": "%s" }' "${l//,/, }"
     l=$(_dhcpSearchList) && printf ',\n                { "name": "domain-search", "data": "%s" }' "${l//,/, }"
     return 0
@@ -19165,7 +19455,7 @@ _writeKeaConfig() {
     cat > "$1" <<EOFKEA
 {
     "Dhcp4": {
-        "interfaces-config": { "interfaces": [ "${NET_interface}" ] },
+        "interfaces-config": { "interfaces": [ "${NET_interface}"${scopeifaces:-} ] },
         "lease-database": { "type": "memfile", "lfc-interval": 3600 },
         "valid-lifetime": ${validlife},
         "max-valid-lifetime": ${maxlife},
@@ -19181,7 +19471,7 @@ _writeKeaConfig() {
                 "option-data": [
 $optdata
                 ]
-            }
+            }${scopeblock:-}
         ],
         "client-classes": [
 $2
@@ -19211,6 +19501,14 @@ configureKeaDHCP() {
     _filterReservations4
     resblock=$(_keaReservations v4)
     [[ -n $resblock ]] && resblock="${resblock},"
+    # The extra DHCP scopes (#2313), empty without any. _writeKeaConfig reads
+    # scopeblock (the subnet4 entries) and scopeifaces (the direct interfaces).
+    local scopeblock scopeifaces="" scopeif
+    _filterScopes4
+    scopeblock=$(_keaScopes)
+    while read -r scopeif; do
+        [[ -n $scopeif ]] && scopeifaces="${scopeifaces}, \"${scopeif}\""
+    done < <(_scopeIfaces)
     local baseclasses
     baseclasses=$(_keaBaseClasses)
     local appleclass
@@ -19478,6 +19776,13 @@ configureDnsmasqDHCP() {
     FOG_RES6_USE=()
     [[ ${DHCP_proxy} != yes ]] && _filterReservations4
     [[ -n $ip6 ]] && ! _dnsmasqStateless6 && _filterReservations6
+    # The extra DHCP scopes (#2313). They need a pool, so proxy mode has none.
+    # With one, the primary range is tagged below: an untagged router or DNS
+    # option would reach every scope.
+    local srow sid snet spfx sstart send srouter sdns slease siface sdnsl ptag="" sif
+    FOG_SCOPES4_USE=()
+    [[ ${DHCP_proxy} != yes ]] && _filterScopes4
+    [[ ${#FOG_SCOPES4_USE[@]} -gt 0 ]] && ptag="tag:fog-primary,"
     local includedir backup=""
     includedir=$(_dnsmasqIncludeDir)
     [[ -d $(dirname "$target") ]] || mkdir -p "$(dirname "$target")" >>$error_log 2>&1
@@ -19523,6 +19828,10 @@ configureDnsmasqDHCP() {
             echo "port=0"
         fi
         echo "interface=${NET_interface}"
+        # Each direct scope listens on its own interface too.
+        while read -r sif; do
+            [[ -n $sif ]] && echo "interface=${sif}"
+        done < <(_scopeIfaces)
         echo "bind-interfaces"
         echo "log-dhcp"
         echo "# This instance has its own lease database, apart from the distro dnsmasq's."
@@ -19580,10 +19889,10 @@ configureDnsmasqDHCP() {
             echo "pxe-service=${notipxe}11,\"Boot to FOG ARM64\",${arm64},${ip}"
         else
             # The lease time is DHCP_lease_time in seconds, or 6h without one.
-            echo "dhcp-range=${DHCP_range_start},${DHCP_range_end},${NET_subnet_mask},${lease}"
-            [[ $(validip ${DHCP_router}) -eq 0 ]] && echo "dhcp-option=option:router,${DHCP_router}"
+            echo "dhcp-range=${ptag:+set:fog-primary,}${DHCP_range_start},${DHCP_range_end},${NET_subnet_mask},${lease}"
+            [[ $(validip ${DHCP_router}) -eq 0 ]] && echo "dhcp-option=${ptag}option:router,${DHCP_router}"
             # With --dnsmasq-dns there is no line: dnsmasq then sends its own address.
-            [[ $dns -ne 1 && -n $dnslist ]] && echo "dhcp-option=option:dns-server,${dnslist}"
+            [[ $dns -ne 1 && -n $dnslist ]] && echo "dhcp-option=${ptag}option:dns-server,${dnslist}"
             [[ -n $ntplist ]] && echo "dhcp-option=option:ntp-server,${ntplist}"
             [[ -n $searchlist ]] && echo "dhcp-option=option:domain-search,${searchlist}"
             if [[ ${#FOG_RES4_USE[@]} -gt 0 ]]; then
@@ -19593,6 +19902,19 @@ configureDnsmasqDHCP() {
                     echo "dhcp-host=${client},${raddr}$([[ $rhost != - ]] && echo ",${rhost}")"
                 done
             fi
+            # Each extra scope has its own range, router and DNS list, tagged
+            # so that they reach that scope only. A scope takes the primary's
+            # DNS list and lease time when it has none of its own.
+            for srow in ${FOG_SCOPES4_USE[@]+"${FOG_SCOPES4_USE[@]}"}; do
+                read -r sid snet spfx sstart send srouter sdns slease siface <<< "$srow"
+                [[ $slease == - ]] && slease="$lease"
+                sdnsl="$sdns"
+                [[ $sdns == - ]] && sdnsl="$dnslist"
+                echo "# DHCP scope ${sid} (${snet}/${spfx}), from the FOG web interface."
+                echo "dhcp-range=set:fog-scope-${sid},${sstart},${send},$(cidr2mask "$spfx"),${slease}"
+                [[ $srouter != - ]] && echo "dhcp-option=tag:fog-scope-${sid},option:router,${srouter}"
+                [[ $dns -ne 1 && -n $sdnsl ]] && echo "dhcp-option=tag:fog-scope-${sid},option:dns-server,${sdnsl}"
+            done
         fi
         echo "dhcp-boot=tag:fog-ipxe,default.ipxe,,${ip}"
         echo "dhcp-boot=tag:fog-bios,${notipxe}${bios},,${ip}"
@@ -19870,13 +20192,8 @@ configureDHCP() {
             # DHCP_lease_time sets the default, and twice that is the maximum.
             # Without one they stay 21600 and 43200 (6 hours and 12 hours).
             ntplist=$(_dhcpNtpList); searchlist=$(_dhcpSearchList)
-            if lease=$(_dhcpLeaseTime); then
-                echo "    default-lease-time ${lease};" >> "$dhcptouse"
-                echo "    max-lease-time $((lease * 2));" >> "$dhcptouse"
-            else
-                echo "    default-lease-time 21600;" >> "$dhcptouse"
-                echo "    max-lease-time 43200;" >> "$dhcptouse"
-            fi
+            lease=$(_dhcpLeaseTime) || lease=""
+            _iscLeaseLines "$lease" >> "$dhcptouse"
             [[ ! $(validip ${DHCP_router}) -eq 0 ]] && DHCP_router=$(echo ${DHCP_router} | grep -oE "\b([0-9]{1,3}\.){3}[0-9]{1,3}\b")
             _dhcpDnsNormalize
             [[ $(validip ${DHCP_router}) -eq 0 ]] && echo "    option routers ${DHCP_router};" >> "$dhcptouse" || echo "    #option routers 0.0.0.0" >> "$dhcptouse"
@@ -19902,6 +20219,11 @@ configureDHCP() {
                 echo "    }" >> "$dhcptouse"
             done
             echo "}" >> "$dhcptouse"
+            # The extra DHCP scopes (#2313): one subnet block each, and the
+            # Debian-family INTERFACESv4 for the direct ones.
+            _filterScopes4
+            _iscScopes >> "$dhcptouse"
+            _iscScopeInterfaces
             # iPXE's own request gets default.ipxe, not a binary. After a firmware
             # PXEv6 boot iPXE autoboots the DHCPv4 file name, and a binary there
             # starts a new iPXE with no IPv6 state: a loop (#2174). iPXE sends

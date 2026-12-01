@@ -15,9 +15,11 @@ namespace FOG\Service;
 
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Managers\NetworkReservationManager;
+use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Net\LeaseParser;
 use FOG\Net\NetworkReservations;
+use FOG\Net\NetworkScopes;
 use FOG\Net\NetworkServices;
 use FOG\Net\NetworkSettings;
 
@@ -47,6 +49,14 @@ use FOG\Net\NetworkSettings;
  * /opt/fog/.fogreservations, which apply-network.sh and the installer read.
  * The script runs only when the text changed, with the same backup, atomic
  * write and rollback as a request (reconcileReservations()).
+ *
+ * SCOPES (#2313). Each pass, after the request and before the reservations,
+ * the enabled rows of the DHCP Scopes page are checked again and written to
+ * /opt/fog/.fogscopes, which apply-network.sh and the installer read. Same
+ * guarded write, and the same rollback, as the reservations
+ * (reconcileScopes()). A scope row is checked against the rows accepted
+ * before it in the same pass, so of two scopes that overlap the later one is
+ * refused.
  *
  * THE THREAT, AGAIN. A web-originated value ends up in a file that a root
  * shell function turns into a daemon configuration. So: the payload is
@@ -181,6 +191,12 @@ class NetworkServiceRunner extends FOGService
      * @var string
      */
     const REFUSED = 'The reservation was refused when it was checked again';
+    /**
+     * The same, for a scope (#2313).
+     *
+     * @var string
+     */
+    const REFUSED_SCOPE = 'The scope was refused when it was checked again';
     /**
      * The install directory, null for FOG_BASE_DIR. A seam for tests.
      *
@@ -723,8 +739,8 @@ class NetworkServiceRunner extends FOGService
      * - the install directory, lib/ and everything under it, recursively
      *   (the script, functions.sh, every config.sh root sources)
      * - .fogsettings, which root sources, and .fognetwork and
-     *   .fogreservations, which it parses (.fogreservations only when it
-     *   exists)
+     *   .fogreservations and .fogscopes, which it parses (those two only
+     *   when they exist)
      * - the directory of fog.conf, and fog.conf, which root sources
      * - every ancestor directory of the install directory and of the fog.conf
      *   directory, up to $trustStopAt ('/' in production)
@@ -760,6 +776,11 @@ class NetworkServiceRunner extends FOGService
             // there is not refused: trustDecision() refuses a missing path.
             if (false !== @lstat($real . '/.fogreservations')) {
                 $paths[] = $real . '/.fogreservations';
+            }
+            // .fogscopes is the same: read by the script as root, created by
+            // the daemon on the first apply, so it is checked only when there.
+            if (false !== @lstat($real . '/.fogscopes')) {
+                $paths[] = $real . '/.fogscopes';
             }
         } else {
             $paths = [$fogDir];
@@ -987,7 +1008,7 @@ class NetworkServiceRunner extends FOGService
      * @param bool          $existed whether $file exists now. A file that did
      *                               not exist is deleted again on a rollback.
      * @param string        $noun    what the file holds, in the messages:
-     *                               'settings' or 'reservations'
+     *                               'settings', 'reservations' or 'scopes'
      * @param callable|null $log     called with one line per step
      *
      * @return array ok (bool); message (what to store when not ok, cut to
@@ -1146,22 +1167,24 @@ class NetworkServiceRunner extends FOGService
             );
     }
     /**
-     * The message for a reservation refused when it is checked again: the
-     * REFUSED prefix, then each field with its error code, cut to fit
-     * nrMessage.
+     * The message for a row refused when it is checked again: the REFUSED
+     * prefix, then each field with its error code, cut to fit nrMessage.
      *
-     * @param array $errors field => error code
+     * @param array  $errors field => error code
+     * @param string $prefix REFUSED or REFUSED_SCOPE
      *
      * @return string
      */
-    private static function _refusedText(array $errors): string
-    {
+    private static function _refusedText(
+        array $errors,
+        string $prefix = self::REFUSED
+    ): string {
         $parts = [];
         foreach ($errors as $key => $code) {
             $parts[] = $key . ' (' . $code . ')';
         }
         return self::tailText(
-            self::REFUSED . ', and it is not written: ' . implode(', ', $parts),
+            $prefix . ', and it is not written: ' . implode(', ', $parts),
             self::MAX_MESSAGE
         );
     }
@@ -1194,11 +1217,6 @@ class NetworkServiceRunner extends FOGService
         array $rows,
         ?callable $log = null
     ): array {
-        $say = function ($line) use ($log) {
-            if (null !== $log) {
-                $log($line);
-            }
-        };
         $fogDir = self::fogDir();
         $file = $fogDir . '/.fogreservations';
         $svc = new NetworkServices('/sys/class/net', '/proc/net', $fogDir . '/.fognetwork');
@@ -1206,33 +1224,16 @@ class NetworkServiceRunner extends FOGService
         $why = NetworkReservations::unavailable($config);
         if ([] !== $why) {
             // Nothing can be reserved here: every enabled row says so.
-            $message = self::_refusedText($why);
-            $states = [];
-            foreach ($rows as $row) {
-                $states[(int)$row['id']] = ['state' => 'failed', 'message' => $message];
-            }
-            // proxyDHCP serves no address, but the file may still hold the
-            // lines of an earlier mode, and the installer would write them
-            // into the configuration. So the empty file is applied. Where
-            // FOG manages no DHCP at all the script is not run.
-            if (isset($why['DHCP_proxy'])) {
-                $held = is_file($file) ? @file_get_contents($file) : false;
-                if (false !== $held && self::_hasReservationLines($held)) {
-                    $say('proxy mode: removing the old reservations');
-                    $done = self::guardedWrite(
-                        $fogDir,
-                        $file,
-                        NetworkReservations::render([]),
-                        true,
-                        'reservations',
-                        $log
-                    );
-                    if (!$done['ok']) {
-                        $say('the old reservations were not removed: ' . $done['message']);
-                    }
-                }
-            }
-            return $states;
+            return self::_failAll(
+                $rows,
+                $why,
+                $fogDir,
+                $file,
+                NetworkReservations::render([]),
+                'reservations',
+                self::REFUSED,
+                $log
+            );
         }
         $interfaces = $svc->interfaces();
         $states = [];
@@ -1293,13 +1294,61 @@ class NetworkServiceRunner extends FOGService
         return $states;
     }
     /**
-     * Whether the text of a reservations file holds a reservation line.
+     * Marks every enabled row failed, because nothing can be served here.
+     *
+     * proxyDHCP serves no address, but the file may still hold the lines of
+     * an earlier mode, and the installer would write them into the
+     * configuration. So proxy mode applies the empty file when it still holds
+     * lines. Where FOG manages no DHCP at all the script is not run.
+     *
+     * @param array         $rows          the enabled rows
+     * @param array         $why           the unavailable() codes
+     * @param string        $fogDir        the directory of the file
+     * @param string        $file          the reservations or scopes file
+     * @param string        $emptyText     the render of no rows
+     * @param string        $noun          reservations or scopes
+     * @param string        $refusedPrefix the start of the row message
+     * @param callable|null $log           called with one line per step
+     *
+     * @return array id => ['state' => 'failed', 'message' => ...]
+     */
+    private static function _failAll(
+        array $rows,
+        array $why,
+        string $fogDir,
+        string $file,
+        string $emptyText,
+        string $noun,
+        string $refusedPrefix,
+        ?callable $log
+    ): array {
+        $message = self::_refusedText($why, $refusedPrefix);
+        $states = [];
+        foreach ($rows as $row) {
+            $states[(int)$row['id']] = ['state' => 'failed', 'message' => $message];
+        }
+        if (isset($why['DHCP_proxy'])) {
+            $held = is_file($file) ? @file_get_contents($file) : false;
+            if (false !== $held && self::_hasDataLines($held)) {
+                if (null !== $log) {
+                    $log('proxy mode: removing the old ' . $noun);
+                }
+                $done = self::guardedWrite($fogDir, $file, $emptyText, true, $noun, $log);
+                if (!$done['ok'] && null !== $log) {
+                    $log('the old ' . $noun . ' were not removed: ' . $done['message']);
+                }
+            }
+        }
+        return $states;
+    }
+    /**
+     * Whether the text of a reservations or scopes file holds a data line.
      *
      * @param string $text the file's text
      *
      * @return bool
      */
-    private static function _hasReservationLines(string $text): bool
+    private static function _hasDataLines(string $text): bool
     {
         foreach (explode("\n", $text) as $line) {
             $line = trim($line);
@@ -1308,6 +1357,109 @@ class NetworkServiceRunner extends FOGService
             }
         }
         return false;
+    }
+    /**
+     * Writes /opt/fog/.fogscopes from the enabled scopes, and runs the
+     * installer script when the text changed (#2313).
+     *
+     * The same shape as reconcileReservations(): each row is checked again
+     * by NetworkScopes::validate() against the settings and the interfaces of
+     * now. The other scopes it is checked against are the rows already
+     * accepted in this pass, so a later row that overlaps is the one refused.
+     * A row that fails is marked failed and left out; a row whose apply
+     * failed waits for an edit. The text is compared with the file, and a
+     * change goes through guardedWrite(). Where no scope can be served (DHCP
+     * not managed, or proxyDHCP) every enabled row is marked failed with the
+     * reason, and proxy mode also applies the empty file when the file still
+     * holds lines.
+     *
+     * Everything here is the file system and the script. The database is the
+     * caller's, so a test can run this against a temporary tree.
+     *
+     * @param array         $rows the enabled rows: id, the fields of
+     *                            NetworkScopes::FIELDS, state, message
+     * @param callable|null $log  called with one line per step
+     *
+     * @return array id => ['state' => applied|failed|pending, 'message' =>
+     *               ...] for every row that is to be recorded
+     */
+    public static function reconcileScopes(
+        array $rows,
+        ?callable $log = null
+    ): array {
+        $fogDir = self::fogDir();
+        $file = $fogDir . '/.fogscopes';
+        $svc = new NetworkServices('/sys/class/net', '/proc/net', $fogDir . '/.fognetwork');
+        $config = $svc->config();
+        $why = NetworkScopes::unavailable($config);
+        if ([] !== $why) {
+            // No scope can be served here: every enabled row says so.
+            return self::_failAll(
+                $rows,
+                $why,
+                $fogDir,
+                $file,
+                NetworkScopes::render([]),
+                'scopes',
+                self::REFUSED_SCOPE,
+                $log
+            );
+        }
+        $interfaces = $svc->interfaces();
+        $states = [];
+        $valid = [];
+        $good = [];
+        foreach ($rows as $row) {
+            $id = (int)$row['id'];
+            $result = NetworkScopes::validate($row, $config, $valid, $interfaces);
+            if ([] !== $result['errors']) {
+                $states[$id] = [
+                    'state' => 'failed',
+                    'message' => self::_refusedText($result['errors'], self::REFUSED_SCOPE),
+                ];
+                continue;
+            }
+            // A row whose apply failed waits for an edit or a toggle. Written
+            // again each pass, it would restart the DHCP service each pass. A
+            // row refused by the check above is tried again, since the
+            // settings it failed against may have changed.
+            if ('failed' === (string)($row['state'] ?? '')
+                && 0 !== strpos((string)($row['message'] ?? ''), self::REFUSED_SCOPE)
+            ) {
+                continue;
+            }
+            $valid[] = ['id' => $id] + $result['values'];
+            $good[$id] = $row;
+        }
+        $text = NetworkScopes::render($valid);
+        $current = is_file($file) ? @file_get_contents($file) : null;
+        if (false === $current) {
+            $current = null;
+        }
+        // The rows that are not applied yet take the verdict of this pass.
+        $mark = function ($state, $message) use (&$states, $good) {
+            foreach ($good as $id => $row) {
+                if ('applied' !== (string)($row['state'] ?? '')) {
+                    $states[$id] = ['state' => $state, 'message' => $message];
+                }
+            }
+        };
+        // No file and no rows is the same as an empty file. Nothing to write.
+        if ($current === $text || (null === $current && [] === $valid)) {
+            $mark('applied', '');
+            return $states;
+        }
+
+        $done = self::guardedWrite($fogDir, $file, $text, null !== $current, 'scopes', $log);
+        if ($done['ok']) {
+            $mark('applied', '');
+            return $states;
+        }
+        // Only a failure of the script makes a row failed (see
+        // reconcileReservations()); every other cause leaves the rows
+        // pending, and the next pass tries again.
+        $mark($done['script'] ? 'failed' : 'pending', $done['message']);
+        return $states;
     }
     /**
      * Applies the newest pending request, if there is one.
@@ -1420,6 +1572,55 @@ class NetworkServiceRunner extends FOGService
         }
     }
     /**
+     * Writes the scopes file from the enabled rows, and records the state of
+     * each row. See reconcileScopes().
+     *
+     * @return void
+     */
+    private function _reconcileScopes()
+    {
+        try {
+            $manager = new NetworkScopeManager();
+            $rows = $manager->enabled();
+            $log = function ($line) {
+                $this->_logChange('DHCP scopes: ' . $line);
+            };
+            $states = self::reconcileScopes($rows, $log);
+            // Only a row whose state or message changed is written, so a
+            // pass that changes nothing writes nothing.
+            $byId = [];
+            foreach ($rows as $row) {
+                $byId[$row['id']] = $row;
+            }
+            $changed = [];
+            foreach ($states as $id => $one) {
+                $was = $byId[$id] ?? null;
+                if (null === $was
+                    || $was['state'] !== $one['state']
+                    || $was['message'] !== $one['message']
+                ) {
+                    // The time the row had when this pass read it: an edit
+                    // made since then keeps its pending state.
+                    $changed[$id] = $one + ['updatedAt' => $was['updatedAt'] ?? null];
+                }
+            }
+            if ([] !== $changed) {
+                $manager->setStates($changed);
+                $this->_logChange(
+                    sprintf('DHCP scopes recorded: %d', count($changed))
+                );
+            }
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    'Applying the DHCP scopes failed',
+                    $e->getMessage()
+                )
+            );
+        }
+    }
+    /**
      * Logs a line, throttled to one per REPEAT while it does not change.
      *
      * @param string $line the line
@@ -1464,7 +1665,12 @@ class NetworkServiceRunner extends FOGService
         // settings reads the leases of the configuration it just applied.
         $this->_applyPending();
         // After the settings request, so a pass that changed the DHCP
-        // settings checks the reservations against the settings it applied.
+        // settings checks the scopes against the settings it applied.
+        // Before the reservations: they may later depend on a scope, and a
+        // scope change applies before the leases are read.
+        $this->_reconcileScopes();
+        // After the scopes, for the same reason: the reservations are
+        // checked against the settings the pass applied.
         $this->_reconcileReservations();
         $server = (string)gethostname();
         if ('' === $server) {

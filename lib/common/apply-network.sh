@@ -91,6 +91,8 @@ migrateDeprecatedKeys
 loadNetworkSettings "$fogprogramdir/.fognetwork"
 # The DHCP reservations, read as data too (#2267). The generators emit them.
 loadReservations "$fogprogramdir/.fogreservations"
+# The DHCP scopes, read as data too (#2313). The generators emit them.
+loadScopes "$fogprogramdir/.fogscopes"
 linuxReleaseName_lower="${FOG_os_name,,}"
 
 cd "$fogprogramdir/utils" 2>/dev/null || applyFail "$fogprogramdir/utils is missing; run the FOG installer again"

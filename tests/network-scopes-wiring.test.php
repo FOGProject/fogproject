@@ -1,0 +1,250 @@
+<?php
+/**
+ * The DHCP scopes page wiring that guards a security property: the permission
+ * of the read and of the write, CSRF, the escaping, the menu entry, the JS file
+ * and a message for every validator code.
+ *
+ * #2313. tests/network-scopes-validator.test.php runs the validator. What it
+ * cannot see is a gate that was never wired up, so each check here is one of
+ * those, and each fails when the line it pins is taken out.
+ *
+ * Usage: php tests/network-scopes-wiring.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+use FOG\Auth\Authorization;
+use FOG\Pages\NetworkManagement;
+use FOG\Router\Route;
+
+require __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('network-scopes-wiring');
+FogTestHarness::fakeDb();
+$t = new FogChecks();
+
+$web = dirname(__DIR__) . '/packages/web';
+$src = function ($rel) use ($web) {
+    return (string)file_get_contents($web . '/' . $rel);
+};
+$pageSrc = $src('src/Pages/NetworkManagement.php');
+
+/**
+ * The body of one method, from its signature to the closing brace at the
+ * same indent.
+ *
+ * @param string $source the file
+ * @param string $name   the method name
+ *
+ * @return string
+ */
+function methodBody($source, $name)
+{
+    if (!preg_match(
+        '/function ' . preg_quote($name, '/') . '\([^)]*\)(?::\s*\??\w+)?\s*\{(.*?)\n    \}\n/s',
+        $source,
+        $m
+    )) {
+        return '';
+    }
+    return $m[1];
+}
+
+// ---- Permissions, through the real resolvers ---------------------------
+$t->check(
+    'sub netscopes on a POST needs settings.edit',
+    'settings.edit' === Authorization::resolvePagePermission('network', 'netscopes', true)
+);
+$t->check(
+    'and on a GET settings.view',
+    'settings.view' === Authorization::resolvePagePermission('network', 'netscopes', false)
+);
+$t->check(
+    'Authorization.php does not name the sub, so no override was added',
+    false === stripos($src('src/Auth/Authorization.php'), 'netscopes')
+);
+
+// ---- Not a REST class, and no upsert ---------------------------------------
+$t->check(
+    'networkscope is not in Route::$validClasses',
+    !in_array('networkscope', array_map('strtolower', Route::$validClasses), true)
+);
+$mgrCode = (string)preg_replace(
+    ['#/\*.*?\*/#s', '#//[^\n]*#'],
+    '',
+    $src('src/Managers/NetworkScopeManager.php')
+);
+$t->check(
+    'the manager has no upsert: no ON DUPLICATE KEY, REPLACE or INSERT IGNORE in its code',
+    1 !== preg_match('/ON\s+DUPLICATE\s+KEY|REPLACE\s+INTO|INSERT\s+IGNORE/i', $mgrCode)
+);
+
+// ---- The save --------------------------------------------------------------
+$post = methodBody($pageSrc, 'netscopesPost');
+$t->check('the write checks authorization and CSRF first', 1 === preg_match('/^\s*self::checkAuthAndCSRF\(\);/', $post));
+$t->check(
+    'the write checks settings.edit itself, before it reads anything',
+    strpos($post, "Authorization::can('settings.edit')") < strpos($post, 'filter_input(')
+    && false !== strpos($post, 'HTTP_FORBIDDEN')
+);
+$t->check(
+    'the write validates with NetworkScopes::validate() and stores only result[values]',
+    false !== strpos($post, 'NetworkScopes::validate(')
+    && false !== strpos($post, "\$values = \$result['values']")
+    && false !== strpos($post, '$manager->add($values,')
+    && false !== strpos($post, '$manager->edit($id, $values)')
+);
+$t->check(
+    'the write leaves the row being edited out of the other rows, and catches the duplicate key',
+    false !== strpos($post, "'edit' !== \$action || \$other['id'] !== \$id")
+    && false !== strpos($post, 'NetworkScopeManager::duplicateField($ex)')
+);
+$t->check(
+    'the write reads the request with filter_input(), never $_REQUEST or $_POST',
+    false === strpos($post, '$_REQUEST') && false === strpos($post, '$_POST')
+);
+
+// ---- The page ---------------------------------------------------------------
+$page = methodBody($pageSrc, 'netscopes');
+$t->check(
+    'netscopes() sets its title and does not redirect',
+    false !== strpos($page, "\$this->title = _('DHCP Scopes');")
+    && false === strpos($page, 'redirect(')
+);
+$t->check(
+    'every value of a row goes through $e()',
+    false !== strpos($page, "\$e(\$r['name'])")
+    && false !== strpos($page, "\$e(\$r['description'])")
+    && false !== strpos($page, "\$e(\$r['kind'])")
+    && false !== strpos($page, "\$e(\$r['interface'])")
+    && false !== strpos($page, "\$e(\$r['network'])")
+    && false !== strpos($page, "\$e(\$r['rangeStart'])")
+    && false !== strpos($page, "\$e(\$r['rangeEnd'])")
+    && false !== strpos($page, "\$e(\$r['router'])")
+    && false !== strpos($page, "\$e(\$r['dns'])")
+    && false !== strpos($page, "\$e(\$r['message'])")
+    && false !== strpos($page, "\$e(\$this->_netStateLabel(\$r['state']))")
+);
+$t->check(
+    'and no text field of a row is used outside $e() (numbers are cast)',
+    0 === preg_match_all(
+        "/(?<!\\\$e\()(?<!\\\$e\(\\\$kinds\[)\\\$r\['(name|description|interface|network|rangeStart|rangeEnd|router|dns|message)'\]\s*\./",
+        $page
+    )
+);
+$t->check(
+    'the primary network is the first row, read-only, with a link to Network Settings',
+    strpos($page, 'id="scopePrimary"') < strpos($page, 'foreach ((new NetworkScopeManager())->listing()')
+    && false !== strpos($page, '?node=network&sub=netsettings')
+);
+$t->check(
+    'the buttons exist only for settings.edit on a server that can save a scope',
+    false !== strpos($page, "Authorization::can('settings.edit') && '' === \$reason")
+);
+$modals = methodBody($pageSrc, '_scopeModals');
+$t->check(
+    'Add and Save are btn-primary float-end, Cancel is btn-outline-secondary float-start, Delete is btn-danger',
+    false !== strpos($page, "'btn btn-primary float-end'")
+    && false !== strpos($modals, "'btn btn-outline-secondary float-start'")
+    && false !== strpos($modals, "'btn btn-danger float-end'")
+    && false !== strpos($page, 'btn btn-danger '
+        . "'\n                    . 'btn-sm scope-delete")
+);
+
+// ---- The JS file, loaded on its own sub ---------------------------------
+$jsPath = $web . '/management/js/fog/network/fog.network.netscopes.js';
+$t->check('the page script exists, named by the fog.<node>.<sub>.js convention', is_file($jsPath));
+$js = $src('management/js/fog/network/fog.network.netscopes.js');
+$t->check(
+    'the script posts to sub=netscopes and holds the save, delete and toggle',
+    false !== strpos($js, 'sub=netscopes')
+    && false !== strpos($js, '#scopeSave')
+    && false !== strpos($js, '#scopeDeleteConfirm')
+    && false !== strpos($js, '.scope-toggle')
+);
+$t->check('the script has no setTimeout chain', false === strpos($js, 'setTimeout'));
+$pageClass = $src('src/Base/Page.php');
+$t->check(
+    'Page.php names the script nowhere, so only the convention loads it, on its own sub',
+    false === strpos($pageClass, 'netscopes')
+    && false !== strpos($pageClass, '"js/fog/{$node}/fog.{$node}.{$subset}.js"')
+);
+$t->check(
+    'and no other script of the network node names the form',
+    false === strpos($src('management/js/fog/network/fog.network.netreservations.js'), 'scopeSave')
+    && false === strpos($src('management/js/fog/network/fog.network.netleases.js'), 'scopeSave')
+);
+
+// ---- The menu --------------------------------------------------------------
+foreach (['src/Base/FOGPage.php', 'src/Hooks/SubMenuData.php'] as $file) {
+    $t->check(
+        "$file lists DHCP Scopes between Reservations and Settings",
+        1 === preg_match(
+            "/'netreservations' => _\('Reservations'\),\s*'netscopes' => _\('DHCP Scopes'\),\s*'netsettings' => _\('Settings'\)/",
+            $src($file)
+        )
+    );
+}
+
+// ---- A message for every validator code ----------------------------------
+$doc = $src('src/Net/NetworkScopes.php');
+$codes = [];
+if (preg_match('/A code is one of:(.*?)\*\/|A code is one of:(.*?)\n     \*\s*\n/s', $doc, $m)) {
+    $list = (string)preg_replace('/[\s*]+/', ' ', $m[1] . ($m[2] ?? ''));
+    $list = (string)preg_replace('/@param.*$/s', '', $list);
+    foreach (preg_split('/[\s,.]+/', $list) as $word) {
+        if (preg_match('/^[a-z_]+$/', $word) && 'a' !== $word) {
+            $codes[] = $word;
+        }
+    }
+}
+$t->check('the validator docblock lists its codes (found ' . count($codes) . ')', count($codes) >= 20);
+$page = (new \ReflectionClass(NetworkManagement::class))->newInstanceWithoutConstructor();
+$method = new \ReflectionMethod(NetworkManagement::class, '_netScopeError');
+$method->setAccessible(true);
+$fallback = $method->invoke($page, 'no_such_code');
+$errorBody = methodBody($pageSrc, '_netScopeError');
+$unmapped = [];
+foreach ($codes as $code) {
+    $text = $method->invoke($page, $code);
+    // 'invalid' is worded the same as the fallback, so it must have its case.
+    if ('' === $text
+        || ($text === $fallback && false === strpos($errorBody, "case '$code':"))
+    ) {
+        $unmapped[] = $code;
+    }
+}
+$t->check(
+    'every validate() code has its own message, none is the generic fallback'
+    . ([] === $unmapped ? '' : ' (missing: ' . implode(', ', $unmapped) . ')'),
+    [] === $unmapped
+);
+// The codes the validator really returns, read from the code, not the docblock.
+$emitted = [];
+preg_match_all("/(?:errors\[[^\]]+\]\s*=|return\s+|\\\$code\s*=)\s*'([a-z_]+)'/", $doc, $mm);
+foreach ($mm[1] as $word) {
+    $emitted[$word] = true;
+}
+$missing = [];
+foreach (array_keys($emitted) as $code) {
+    if (in_array($code, ['pending', 'yes', 'direct', 'relay', 'dnsmasq'], true)) {
+        continue;
+    }
+    if (!in_array($code, $codes, true)) {
+        $missing[] = $code;
+    }
+}
+$t->check(
+    'and every code the validator source assigns is in that list'
+    . ([] === $missing ? '' : ' (not listed: ' . implode(', ', $missing) . ')'),
+    [] === $missing
+);
+
+$t->finish();
