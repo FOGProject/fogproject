@@ -7700,6 +7700,10 @@ msgstr ""
 msgid "No groups are being created or selected"
 msgstr ""
 
+#, fuzzy
+msgid "No host has joined this session yet."
+msgstr "Keine Snapins mit dieser Gruppe als Master verbunden"
+
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
 msgstr ""
 
@@ -10989,10 +10993,21 @@ msgstr ""
 msgid "Start Download Fail"
 msgstr "Download fehlgeschlagen"
 
+#, fuzzy
+msgid "Start Now"
+msgstr "Startzeit"
+
+#, fuzzy
+msgid "Start Now Failed"
+msgstr "Download fehlgeschlagen"
+
 msgid "Start Time"
 msgstr "Startzeit"
 
 msgid "Start one directory rejoin attempt"
+msgstr ""
+
+msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
 #, fuzzy
@@ -11027,6 +11042,12 @@ msgstr " * Starte Sync-Aktionen"
 
 msgid "Starting download"
 msgstr ""
+
+#, php-format
+msgid "Starting now. %d host that had not joined was canceled."
+msgid_plural "Starting now. %d hosts that had not joined were canceled."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "State"
 msgstr "Zustand"
@@ -12798,6 +12819,14 @@ msgstr ""
 
 msgid "This module has no settings to configure."
 msgstr ""
+
+#, fuzzy
+msgid "This multicast session has already started."
+msgstr "Dieser Host ist bereits vorhanden."
+
+#, fuzzy
+msgid "This multicast session is no longer active."
+msgstr "läuft nicht mehr"
 
 msgid "This name is not a recognized file in the boot directory."
 msgstr ""

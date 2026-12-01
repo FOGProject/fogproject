@@ -7696,6 +7696,10 @@ msgstr ""
 msgid "No groups are being created or selected"
 msgstr ""
 
+#, fuzzy
+msgid "No host has joined this session yet."
+msgstr "没有与此主机关联snapins"
+
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
 msgstr ""
 
@@ -10981,10 +10985,21 @@ msgstr ""
 msgid "Start Download Fail"
 msgstr "下载失败"
 
+#, fuzzy
+msgid "Start Now"
+msgstr "开始时间"
+
+#, fuzzy
+msgid "Start Now Failed"
+msgstr "下载失败"
+
 msgid "Start Time"
 msgstr "开始时间"
 
 msgid "Start one directory rejoin attempt"
+msgstr ""
+
+msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
 #, fuzzy
@@ -11019,6 +11034,12 @@ msgstr "*启动同步操作"
 
 msgid "Starting download"
 msgstr ""
+
+#, php-format
+msgid "Starting now. %d host that had not joined was canceled."
+msgid_plural "Starting now. %d hosts that had not joined were canceled."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "State"
 msgstr "州"
@@ -12787,6 +12808,14 @@ msgstr ""
 
 msgid "This module has no settings to configure."
 msgstr ""
+
+#, fuzzy
+msgid "This multicast session has already started."
+msgstr "打印机已经存在"
+
+#, fuzzy
+msgid "This multicast session is no longer active."
+msgstr "不复存在"
 
 msgid "This name is not a recognized file in the boot directory."
 msgstr ""

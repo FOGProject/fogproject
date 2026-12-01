@@ -6757,6 +6757,10 @@ msgstr "ホストの削除元となるグループ「%s」が存在しません"
 msgid "No groups are being created or selected"
 msgstr "作成または選択するグループがありません"
 
+#, fuzzy
+msgid "No host has joined this session yet."
+msgstr "このグループにはまだホストが関連付けられていません"
+
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
 msgstr "このグループには Secure Boot 登録タスクを実行できるホストがありません。すべての所属ホストが最後に報告したファームウェアの状態は、このタスクに対応していません。ホスト一覧の Secure Boot 列を確認してください。"
 
@@ -9661,10 +9665,21 @@ msgstr "期間内未展開"
 msgid "Start Download Fail"
 msgstr "ダウンロードの開始に失敗しました"
 
+#, fuzzy
+msgid "Start Now"
+msgstr "開始時刻"
+
+#, fuzzy
+msgid "Start Now Failed"
+msgstr "ダウンロードの開始に失敗しました"
+
 msgid "Start Time"
 msgstr "開始時刻"
 
 msgid "Start one directory rejoin attempt"
+msgstr ""
+
+msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
 msgid "Started"
@@ -9693,6 +9708,11 @@ msgstr "同期処理を開始しています"
 
 msgid "Starting download"
 msgstr "ダウンロードを開始しています"
+
+#, php-format
+msgid "Starting now. %d host that had not joined was canceled."
+msgid_plural "Starting now. %d hosts that had not joined were canceled."
+msgstr[0] ""
 
 msgid "State"
 msgstr "状態"
@@ -11308,6 +11328,14 @@ msgstr ""
 
 msgid "This module has no settings to configure."
 msgstr "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy
+msgid "This multicast session has already started."
+msgstr "そのセッションは既に開始されています"
+
+#, fuzzy
+msgid "This multicast session is no longer active."
+msgstr "これ以上参加できません"
 
 msgid "This name is not a recognized file in the boot directory."
 msgstr "この名前はブートディレクトリ内の認識可能なファイルに対応していません。"
