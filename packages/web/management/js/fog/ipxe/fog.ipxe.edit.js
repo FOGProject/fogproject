@@ -9,7 +9,7 @@
         clearing = false;
 
     // The script editor: line numbers and the label check (#2260).
-    form.find('[name="params"]').ipxeScriptEditor();
+    var editor = form.find('[name="params"]').ipxeScriptEditor();
 
     // The line that says whether a password is set, and the button that
     // removes it, follow the save without a reload.
@@ -30,6 +30,11 @@
             }
             clearing = false;
             passwordInput.val('');
+            // The stored password may have changed, and it decides the
+            // legacy password warning in the script panel.
+            if (editor) {
+                editor.recheck();
+            }
         }
     });
 

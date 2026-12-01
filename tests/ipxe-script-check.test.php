@@ -322,4 +322,35 @@ $t->check('a built-in item\'s inner label is reserved, not known',
     in_array('fog.memtest.efi', IpxeScriptCheck::reservedLabels(), true)
     && !in_array('fog.memtest.efi', IpxeScriptCheck::labelsOnScreen([], 1), true));
 
+// A password check left in the script (#2260). The forum example: login,
+// then iseq ${password} against a literal.
+$legacy = "login && goto validate || goto return\n"
+    . ":validate\n"
+    . "iseq \${password} s3cret && goto MENU1 || goto return";
+$r = IpxeScriptCheck::legacyPassword($legacy);
+$t->check(
+    'login and iseq ${password} are each found, on their own lines',
+    $lines($r) === [1, 3]
+);
+$t->check(
+    'a legacy password finding is a password warning',
+    [] !== $r && ['password'] === array_values(array_unique(array_column($r, 'kind')))
+);
+$t->check(
+    'no message carries the compared value',
+    [] !== $r && false === strpos(implode(' ', array_column($r, 'message')), 's3cret')
+);
+$t->check(
+    'a typed ${password:string} and a command after || are found',
+    $lines(IpxeScriptCheck::legacyPassword(
+        "echo x || iseq \${password:string} abc && goto ok"
+    )) === [1]
+);
+$t->check(
+    'login as an argument, iseq on another variable, a comment: none found',
+    [] === IpxeScriptCheck::legacyPassword(
+        "echo login\niseq \${username} admin && goto ok\n# login\n# iseq \${password} x"
+    )
+);
+
 $t->finish();
