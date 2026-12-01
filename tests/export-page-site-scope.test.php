@@ -175,7 +175,7 @@ foreach (['json', 'csv', 'list'] as $handler) {
     list($out, $sql) = runExportCase('nosite:' . $handler);
     $t->check(
         "$handler: a caller in no site gets a deny-all row query",
-        false !== strpos($sql, '1=0') || false !== strpos($sql, $boundary)
+        false !== strpos($sql, '(1=0)')
     );
     list($out, $sql) = runExportCase('admin:' . $handler);
     $t->check(
