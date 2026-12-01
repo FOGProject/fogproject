@@ -198,11 +198,8 @@ foreach ([0, '0', 21, '21', 'abc', '2.5', '-1', '1e1', true, [3]] as $bad) {
 }
 $t->check('accepts empty as the default', Snapin::REBOOT_RERUNS_DEFAULT === Snapin::parseRerunLimit(''));
 $t->check('accepts null as the default', Snapin::REBOOT_RERUNS_DEFAULT === Snapin::parseRerunLimit(null));
-$t->check('the default is 5 and the range is 1 to 20', [5, 1, 20] === [
-    Snapin::REBOOT_RERUNS_DEFAULT,
-    Snapin::REBOOT_RERUNS_MIN,
-    Snapin::REBOOT_RERUNS_MAX
-]);
+// The default is 5: an empty value parses to 5.
+$t->check('the default is 5', 5 === Snapin::parseRerunLimit(''));
 $t->check('accepts "1"', 1 === Snapin::parseRerunLimit('1'));
 $t->check('accepts "20"', 20 === Snapin::parseRerunLimit('20'));
 $t->check('accepts int 8', 8 === Snapin::parseRerunLimit(8));
