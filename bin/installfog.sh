@@ -1089,6 +1089,8 @@ case $doupdate in
             # doOSSpecificIncludes so the distro defaults still fill only what
             # is empty. The -s/-e/--dhcp* flags apply further down and win.
             loadNetworkSettings "$fogprogramdir/.fognetwork"
+            # The DHCP reservations the generators emit (#2267). Data, never sourced.
+            loadReservations "$fogprogramdir/.fogreservations"
             doOSSpecificIncludes
             # This was `STORAGE_rebuild_nfs_exports=${STORAGE_rebuild_nfs_exports}` -- a self-assignment that did
             # nothing, so -E was silently discarded on upgrades: the handler
@@ -1107,6 +1109,7 @@ case $doupdate in
             # No .fogsettings but a .fognetwork: load it anyway, or the write at
             # the end of the run would replace its values with defaults.
             loadNetworkSettings "$fogprogramdir/.fognetwork"
+            loadReservations "$fogprogramdir/.fogreservations"
         fi
         ;;
     *)

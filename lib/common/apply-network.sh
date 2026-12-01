@@ -89,6 +89,8 @@ exitFail=1
 migrateDeprecatedKeys
 # The DHCP keys live in .fognetwork (#2267). Parsed as data, never sourced.
 loadNetworkSettings "$fogprogramdir/.fognetwork"
+# The DHCP reservations, read as data too (#2267). The generators emit them.
+loadReservations "$fogprogramdir/.fogreservations"
 linuxReleaseName_lower="${FOG_os_name,,}"
 
 cd "$fogprogramdir/utils" 2>/dev/null || applyFail "$fogprogramdir/utils is missing; run the FOG installer again"
