@@ -5202,7 +5202,13 @@ installPackages() {
                         rpm -Uvh $y >>$error_log 2>&1
                         errorStat $? "skipOk"
                     fi
-                    rpm --import "https://rpms.remirepo.net/enterprise/${OSVersion}/RPM-GPG-KEY-remi" >>$error_log 2>&1
+                    # remi-release ships its signing key, and its .repo files
+                    # point gpgkey= at that file. Import the local copy when it
+                    # is there, so an outage of the Remi origin server does not
+                    # fail an install that already has the key on disk.
+                    local remikey="/etc/pki/rpm-gpg/RPM-GPG-KEY-remi.el${OSVersion}"
+                    [[ -r $remikey ]] || remikey="https://rpms.remirepo.net/enterprise/${OSVersion}/RPM-GPG-KEY-remi"
+                    rpm --import "$remikey" >>$error_log 2>&1
                     errorStat $? "skipOk"
                     if [[ -n $repoenable ]]; then
                         if [[ $OSVersion -le 7 ]]; then
