@@ -132,8 +132,8 @@ $common = file_get_contents($root . '/management/js/fog/fog.common.js');
 $edit = file_get_contents($root . '/management/js/fog/group/fog.group.edit.js');
 
 // createImagePackage() and getTaskConflicts() share one filter.
-check('createImagePackage uses the shared active-task filter', 1 === preg_match('/function createImagePackage\(.*?_activeTaskFind\(\$hostids, \$TaskType->initIDs\)/s', $groupSrc), $fails, $checks);
-check('getTaskConflicts uses the shared active-task filter', 1 === preg_match('/function getTaskConflicts\(.*?_activeTaskFind\(\$hostids, \$typeIDs\)/s', $groupSrc), $fails, $checks);
+check('createImagePackage uses the shared active-task filter', 1 === preg_match('/function createImagePackage\(.*?activeTaskFilter\(\$hostids, \$TaskType->initIDs\)/s', $groupSrc), $fails, $checks);
+check('getTaskConflicts uses the shared active-task filter', 1 === preg_match('/function getTaskConflicts\(.*?activeTaskFilter\(\$hostids, \$typeIDs\)/s', $groupSrc), $fails, $checks);
 check('only the queued state is cancelable', 1 === preg_match('/\'cancelable\' => \$stateID === \$queued/', $groupSrc) && 1 === preg_match('/\$queued = \(int\)self::getQueuedState\(\)/', $groupSrc), $fails, $checks);
 
 // deployPost().

@@ -24,7 +24,6 @@ use FOG\Managers\GroupSnapinAssociationManager;
 use FOG\Managers\GroupSoftwareAssociationManager;
 use FOG\Managers\HostAutoLogoutManager;
 use FOG\Managers\HostManager;
-use FOG\Managers\MulticastSessionAssociationManager;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
@@ -714,12 +713,16 @@ class Group extends FOGController
      * One definition, so createImagePackage() and getTaskConflicts() agree on
      * which hosts are skipped (#2213).
      *
+     * Public and static so MulticastSession::retryHosts() leaves out the same
+     * hosts a group task would skip, with no second definition to drift
+     * (#2259).
+     *
      * @param array $hostids The host ids to check.
      * @param array $typeIDs The task type's init ids.
      *
      * @return array
      */
-    private function _activeTaskFind($hostids, $typeIDs)
+    public static function activeTaskFilter($hostids, $typeIDs)
     {
         return [
             'hostID' => $hostids,
@@ -769,7 +772,7 @@ class Group extends FOGController
         // state names. The names are looked up by id, not per task.
         $tasks = Route::getIds(
             'task',
-            $this->_activeTaskFind($hostids, $typeIDs),
+            self::activeTaskFilter($hostids, $typeIDs),
             ['id', 'hostID', 'typeID', 'stateID']
         );
         if (count($tasks ?: []) < 1) {
@@ -900,7 +903,7 @@ class Group extends FOGController
         $busy = [];
         foreach (Route::getIds(
             'task',
-            $this->_activeTaskFind($hostids, $TaskType->initIDs),
+            self::activeTaskFilter($hostids, $TaskType->initIDs),
             ['id', 'hostID']
         ) as $active) {
             if (!in_array((int)$active['id'], $replaceTaskIDs, true)) {
@@ -957,51 +960,12 @@ class Group extends FOGController
                 throw new \Exception(_('Unable to find master Storage Node'));
             }
             if ($TaskType->isMulticast) {
+                // Capacity and the port come first, as they always did, so a
+                // full server or an exhausted port pool refuses before
+                // anything is canceled below. The port goes to the helper
+                // (#2259).
                 MulticastSession::assertCapacity();
-                $MulticastSession = (new MulticastSession())
-                    ->set('name', $taskName)
-                    ->set('port', MulticastSession::allocatePort())
-                    ->set('logpath', $Image->get('path'))
-                    ->set('image', $Image->get('id'))
-                    ->set('interface', $StorageNode->get('interface'))
-                    // QUEUED, and never NULL or 0. FOGMulticastManager
-                    // selects sessions with `stateID IN getQueuedStates()`,
-                    // which is range(0, 2) -- so the 0 this used to write was
-                    // matched by that list and the session was picked up.
-                    // Schema step 386 read the 0 as the "no reference"
-                    // sentinel it is everywhere else and made it NULL, and a
-                    // NULL matches no IN list: the session was created, its
-                    // tasks were queued, the machines booted and waited, and
-                    // no udp-sender was ever started. The Active Multicast
-                    // Tasks grid could not show it either -- it joins
-                    // msState to taskStates -- so there was no way to cancel
-                    // it from the UI. Reported in forum topic 18238.
-                    //
-                    // 1 is a real taskStates row, which is what the column's
-                    // foreign key wants, and "queued" is what an unstarted
-                    // session actually IS. The daemon moves it to In-Progress
-                    // when it starts the sender.
-                    ->set('stateID', self::getQueuedState())
-                    ->set('starttime', $now->format('Y-m-d H:i:s'))
-                    ->set('percent', 0)
-                    ->set('isDD', $Image->get('imageTypeID'))
-                    ->set('maxwait', self::getSetting('FOG_UDPCAST_MAXWAIT') * 60)
-                    ->set('storagegroupID', $StorageGroup->get('id'))
-                    ->set('family', (int)$family);
-                // A deletemass() of multicastsessionassociation by 'hostID'
-                // used to hang off this save(). That table has only ever had
-                // msaID/msID/tID -- there is no hostID -- so _buildSql mapped
-                // the unknown key to an empty identifier and MariaDB rejected
-                // the statement outright (ER_BAD_FIELD_ERROR). deletemass()
-                // never checks its return and PDODB::$throwOnQueryError is
-                // off, so it failed silently and had done since it was added
-                // (222c247a8 merely converted an equally wrong ->destroy()).
-                // Nothing depended on it: assoc rows are cleared by taskID in
-                // TaskManager::cancel() and by msID in MulticastSession's
-                // cancel()/complete(). Removed rather than repaired -- a
-                // taskID rewrite would duplicate that cleanup and start
-                // deleting rows this path has never deleted.
-                $MulticastSession->save();
+                $port = MulticastSession::allocatePort();
                 // Past assertCapacity() and every other check: cancel the
                 // leftover snapins of the hosts being tasked, just before
                 // their task rows are written (forum 18325). The tasks to
@@ -1015,75 +979,24 @@ class Group extends FOGController
                 if ($cancelFirst) {
                     Host::cancelQueuedSnapins(array_values($hostids));
                 }
-                $hostIDs = array_values($hostids);
-                $hostCount = count($hostIDs);
-                $batchFields = [
-                    'name',
-                    'createdBy',
-                    'hostID',
-                    'isForced',
-                    'stateID',
-                    'typeID',
-                    'storagenodeID',
-                    'wol',
-                    'imageID',
-                    'shutdown',
-                    'isDebug',
-                    'passreset',
-                ];
-                $batchTask = [];
-                for ($i = 0; $i < $hostCount; ++$i) {
-                    $batchTask[] = [
-                        $taskName,
-                        $username,
-                        $hostIDs[$i],
-                        0,
-                        self::getQueuedState(),
-                        $TaskType->id,
-                        $StorageNode->get('id'),
-                        $wol,
-                        $Image->get('id'),
-                        $shutdown,
-                        $debug,
-                        $passreset,
-                    ];
-                }
-                if (count($batchTask ?: []) > 0) {
-                    list(
-                        $first_id,
-                        $affected_rows
-                    ) = (new TaskManager())
-                    ->insertBatch(
-                        $batchFields,
-                        $batchTask
-                    );
-                    $ids = range($first_id, ($first_id + $affected_rows - 1));
-                    $multicastsessionassocs = [];
-                    foreach ((array) $batchTask as $index => &$val) {
-                        $multicastsessionassocs[] = [
-                            $MulticastSession->get('id'),
-                            $ids[$index],
-                        ];
-                        unset($val);
-                    }
-                    if (count($multicastsessionassocs ?: []) > 0) {
-                        (new MulticastSessionAssociationManager())
-                            ->insertBatch(
-                                [
-                                    'msID',
-                                    'taskID',
-                                ],
-                                $multicastsessionassocs
-                            );
-                    }
-                }
-                unset(
-                    $hostCount,
-                    $batchTask,
-                    $first_id,
-                    $affected_rows,
-                    $ids,
-                    $multicastsessionassocs
+                // The session, its task rows and their association rows are
+                // one helper now, shared with Retry incomplete hosts (#2259).
+                // The session is saved after the cancels above instead of
+                // before them, so a refused cancel leaves no empty session.
+                MulticastSession::createForHosts(
+                    array_values($hostids),
+                    $TaskType,
+                    $Image,
+                    $StorageGroup,
+                    $StorageNode,
+                    $taskName,
+                    $username,
+                    $shutdown,
+                    $debug,
+                    $wol,
+                    $passreset,
+                    $family,
+                    $port
                 );
                 $this->_createSnapinTasking($now, -1, $snapinAbortOnFailure);
             } elseif ($TaskType->isDeploy || $TaskType->isCapture) {
@@ -1372,7 +1285,7 @@ class Group extends FOGController
         $queued = (int)self::getQueuedState();
         $active = Route::getIds(
             'task',
-            $this->_activeTaskFind($hostids, $typeIDs),
+            self::activeTaskFilter($hostids, $typeIDs),
             ['id', 'hostID', 'stateID']
         );
         foreach ($active as $task) {

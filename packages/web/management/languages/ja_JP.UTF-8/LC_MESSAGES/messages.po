@@ -45,6 +45,11 @@ msgstr " | これはマスターノードではありません"
 msgid " | Unable to find image path"
 msgstr " | イメージパスが見つかりません"
 
+#, php-format
+msgid "%1$d host already had a task and was left out: %2$s."
+msgid_plural "%1$d hosts already had a task and were left out: %2$s."
+msgstr[0] ""
+
 #, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "完了できませんでした"
@@ -314,6 +319,10 @@ msgstr "%s には複数のホストが必要です"
 #, php-format
 msgid "%s replaced. Install it to apply any new database steps."
 msgstr "%s を置き換えました。新しいデータベース更新を適用するにはインストールしてください。"
+
+#, fuzzy, php-format
+msgid "%s retry"
+msgstr "再試行"
 
 #, php-format
 msgid "%s ships with FOG and cannot be replaced by an upload."
@@ -2661,6 +2670,16 @@ msgstr "作成者"
 msgid "Created Time"
 msgstr "作成時刻"
 
+#, fuzzy, php-format
+msgid "Created a deploy task for %d host."
+msgid_plural "Created deploy tasks for %d hosts."
+msgstr[0] "%2$s に対して %1$s タスクを作成しますか？"
+
+#, php-format
+msgid "Created a new multicast session for %d host."
+msgid_plural "Created a new multicast session for %d hosts."
+msgstr[0] ""
+
 msgid "Created by"
 msgstr "作成者"
 
@@ -3480,6 +3499,10 @@ msgstr "ネストの階層数は数値で指定してください"
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
 msgstr "呼び出し元ユーザーのすべての個人設定をキーと値のマップとして返します。パスにユーザーは含まれず、別のユーザーを指定することもできません。ユーザー ID はセッションから取得するため、他人の設定は読み取れません。値はサーバーが内容を解釈しない文字列として扱われます。"
+
+#, fuzzy
+msgid "Every selected host already has a task."
+msgstr "タスクを実行できるホストがありません"
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
 msgstr ""
@@ -6839,6 +6862,10 @@ msgid "No groups are being created or selected"
 msgstr "作成または選択するグループがありません"
 
 #, fuzzy
+msgid "No host can be retried."
+msgstr "ホストが選択されていません"
+
+#, fuzzy
 msgid "No host has joined this session yet."
 msgstr "このグループにはまだホストが関連付けられていません"
 
@@ -7037,6 +7064,10 @@ msgid "No such host, or the host has no seat for that OS."
 msgstr ""
 
 #, fuzzy
+msgid "No such host."
+msgstr "該当するユーザーが存在しません。"
+
+#, fuzzy
 msgid "No such image."
 msgstr "該当するユーザーが存在しません。"
 
@@ -7122,6 +7153,10 @@ msgstr "なし"
 
 msgid "None -- top level"
 msgstr ""
+
+#, fuzzy
+msgid "None of the selected hosts can be retried."
+msgstr "追加するホストが選択されていません"
 
 msgid "Normal Snapin"
 msgstr "通常のスナップイン"
@@ -7424,6 +7459,10 @@ msgstr "プライベート CA を使用した HTTPS ネットワークブート�
 
 msgid "Open VNC Connection To"
 msgstr "次への VNC 接続を開く"
+
+#, fuzzy
+msgid "Open the new session"
+msgstr "新しいセッションタスクを作成"
 
 msgid "OpenID Connect"
 msgstr "OpenID Connect"
@@ -8668,6 +8707,13 @@ msgstr "保持期間に基づく削除処理に失敗しました"
 
 msgid "Retry"
 msgstr "再試行"
+
+#, fuzzy
+msgid "Retry Failed"
+msgstr "設定に失敗しました"
+
+msgid "Retry incomplete hosts"
+msgstr ""
 
 msgid "Return Code"
 msgstr "戻りコード"
@@ -10733,6 +10779,9 @@ msgstr "ホストにインストールされているプログラムの完全な
 msgid "The hostname mask needs at least one * for the host number."
 msgstr ""
 
+msgid "The hosts changed. Reload the page and try again."
+msgstr ""
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
@@ -11750,6 +11799,9 @@ msgstr "次のイメージのサイズを取得しています:"
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr "Let's Encrypt または購入した証明書を使用する場合は、この設定を有効にしてください。FOG によるリーフ証明書の再発行を停止し、更新処理で秘密鍵を書き込めなくならないよう、秘密鍵を root 専用に制限する処理も停止します。また、公開 CA は upstream の iPXE で既にクロス認証されているため、iPXE を再ビルドせずにネットワークブートを HTTPS に切り替えます。"
 
+msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
+msgstr ""
+
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr "上のガイドには 2 つの登録方法が記載されています。上記のキットを使用する Live USB 方式と、クライアントを PXE ブートして「Enroll Secure Boot Key」を選択する方式です。後者では MOK.der がネットワークから自動取得されるため、USB メモリは不要です。"
 
@@ -11798,6 +11850,10 @@ msgstr "実際のホストと推定される対象を特定できません"
 
 msgid "Unable to find master Storage Node"
 msgstr "マスターストレージノードが見つかりません"
+
+#, fuzzy
+msgid "Unable to find the Deploy task type"
+msgstr "タスクを更新できません"
 
 msgid "Unable to move the captured image into place"
 msgstr "キャプチャしたイメージを所定の場所へ移動できません"
@@ -15269,9 +15325,6 @@ msgstr "{node}"
 #~ msgid "No groups defined, search will return all hosts."
 #~ msgstr "グループが定義されていないため、検索ではすべてのホストが対象となります。"
 
-#~ msgid "No hosts selected to be added"
-#~ msgstr "追加するホストが選択されていません"
-
 #~ msgid "No mappings defined."
 #~ msgstr "マッピングが定義されていません。"
 
@@ -15741,9 +15794,6 @@ msgstr "{node}"
 
 #~ msgid "Session timeout"
 #~ msgstr "セッションタイムアウト"
-
-#~ msgid "Set Failed"
-#~ msgstr "設定に失敗しました"
 
 #~ msgid "Setting logout to one second prior to next login"
 #~ msgstr "次回ログインの 1 秒前にログアウトするよう設定しています"

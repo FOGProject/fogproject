@@ -53,6 +53,12 @@ msgstr ""
 msgid " | Unable to find image path"
 msgstr "No se ha podido destruir nodo de almacenamiento"
 
+#, php-format
+msgid "%1$d host already had a task and was left out: %2$s."
+msgid_plural "%1$d hosts already had a task and were left out: %2$s."
+msgstr[0] ""
+msgstr[1] ""
+
 #, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "No se pudo leer el archivo temporal"
@@ -327,6 +333,10 @@ msgstr ""
 
 #, php-format
 msgid "%s replaced. Install it to apply any new database steps."
+msgstr ""
+
+#, php-format
+msgid "%s retry"
 msgstr ""
 
 #, php-format
@@ -3013,6 +3023,18 @@ msgstr "Creado"
 msgid "Created Time"
 msgstr "Creado"
 
+#, fuzzy, php-format
+msgid "Created a deploy task for %d host."
+msgid_plural "Created deploy tasks for %d hosts."
+msgstr[0] "creado por el usuario"
+msgstr[1] "creado por el usuario"
+
+#, php-format
+msgid "Created a new multicast session for %d host."
+msgid_plural "Created a new multicast session for %d hosts."
+msgstr[0] ""
+msgstr[1] ""
+
 #, fuzzy
 msgid "Created by"
 msgstr "Creado"
@@ -3936,6 +3958,10 @@ msgstr "Evento debe ser una cadena"
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
 msgstr ""
+
+#, fuzzy
+msgid "Every selected host already has a task."
+msgstr "Anfitriones en tareas"
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
 msgstr ""
@@ -7850,6 +7876,10 @@ msgid "No groups are being created or selected"
 msgstr ""
 
 #, fuzzy
+msgid "No host can be retried."
+msgstr "Anfitriones en tareas"
+
+#, fuzzy
 msgid "No host has joined this session yet."
 msgstr "No hay snapins asociados con este anfitrión"
 
@@ -8074,6 +8104,10 @@ msgid "No such host, or the host has no seat for that OS."
 msgstr ""
 
 #, fuzzy
+msgid "No such host."
+msgstr "Imagen"
+
+#, fuzzy
 msgid "No such image."
 msgstr "Imagen"
 
@@ -8168,6 +8202,10 @@ msgstr ""
 
 msgid "None -- top level"
 msgstr ""
+
+#, fuzzy
+msgid "None of the selected hosts can be retried."
+msgstr "Anfitriones en tareas"
 
 #, fuzzy
 msgid "Normal Snapin"
@@ -8495,6 +8533,10 @@ msgstr ""
 
 msgid "Open VNC Connection To"
 msgstr ""
+
+#, fuzzy
+msgid "Open the new session"
+msgstr "Crear nuevo grupo"
 
 msgid "OpenID Connect"
 msgstr ""
@@ -9905,6 +9947,13 @@ msgid "Retention sweep failed"
 msgstr "Remoto"
 
 msgid "Retry"
+msgstr ""
+
+#, fuzzy
+msgid "Retry Failed"
+msgstr "Destruir fallado: %s"
+
+msgid "Retry incomplete hosts"
 msgstr ""
 
 #, fuzzy
@@ -12284,6 +12333,9 @@ msgstr ""
 msgid "The hostname mask needs at least one * for the host number."
 msgstr ""
 
+msgid "The hosts changed. Reload the page and try again."
+msgstr ""
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
@@ -13339,6 +13391,9 @@ msgstr ""
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr ""
 
+msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
+msgstr ""
+
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr ""
 
@@ -13396,6 +13451,10 @@ msgstr "No se pudo crear la tarea"
 #, fuzzy
 msgid "Unable to find master Storage Node"
 msgstr "No se ha podido destruir nodo de almacenamiento"
+
+#, fuzzy
+msgid "Unable to find the Deploy task type"
+msgstr "No se pudo crear la tarea"
 
 #, fuzzy
 msgid "Unable to move the captured image into place"
@@ -16355,10 +16414,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "No directory groups defined."
 #~ msgstr "Instalador inteligente (recomendado)"
-
-#, fuzzy
-#~ msgid "No hosts selected to be added"
-#~ msgstr "Anfitriones en tareas"
 
 #, fuzzy
 #~ msgid "No query sent"

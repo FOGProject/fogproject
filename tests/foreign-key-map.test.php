@@ -402,6 +402,9 @@ $expected = [
     // row is the reservation, and it stays when the host or the account goes.
     'networkReservations.nrHostID',
     'networkReservations.nrCreatedBy',
+    // The multicast session a task was created for (schema 491, #2259).
+    // `work` and SET NULL: a deleted session must not delete the task.
+    'tasks.taskMulticastSessionID',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',

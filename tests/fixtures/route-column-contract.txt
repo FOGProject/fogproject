@@ -724,6 +724,7 @@ task	32	taskBypassBitlocker	bypassbitlocker	-	-
 task	33	taskStateChangedTime	stateChangedTime	-	-
 task	34	taskMAC	mac	-	-
 task	35	taskTokenHash	tokenHash	-	-
+task	36	taskMulticastSessionID	multicastSessionID	-	-
 tasklog	0	id	id	-	-
 tasklog	1	id	DT_RowId	f	-
 tasklog	2	taskID	taskID	-	-

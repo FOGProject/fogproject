@@ -793,11 +793,12 @@ foreach ($packageArgCounts as $file => $counts) {
     }
 }
 $t->check(
-    'and no other caller passes it: past 17 arguments only the Group page (a Group) and the image PIN (18) go',
+    'and no other caller passes it: past 17 arguments only the Group page (a Group), the image PIN (18) and Retry incomplete hosts (18, #2259) go',
     count($packageArgCounts) >= 6
     && [18] === ($wide['IpxeBootMenu.php'] ?? [])
+    && [18] === ($wide['MulticastSession.php'] ?? [])
     && 1 === count($wide['GroupManagement.php'] ?? [])
-    && 2 === count($wide)
+    && 3 === count($wide)
 );
 $t->check(
     'the REST route sends $replaceTaskIDs only on the Group branch, as a spread',

@@ -43,6 +43,13 @@ msgstr " | To nie jest główny węzeł"
 msgid " | Unable to find image path"
 msgstr " | Nie można znaleźć ścieżki obrazu"
 
+#, php-format
+msgid "%1$d host already had a task and was left out: %2$s."
+msgid_plural "%1$d hosts already had a task and were left out: %2$s."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
 #, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "nie można ukończyć"
@@ -324,6 +331,10 @@ msgstr "%s wymaga więcej niż jednego komputera"
 #, php-format
 msgid "%s replaced. Install it to apply any new database steps."
 msgstr "Zastąpiono %s. Zainstaluj, aby zastosować nowe zmiany bazy danych."
+
+#, fuzzy, php-format
+msgid "%s retry"
+msgstr "Ponów"
 
 #, php-format
 msgid "%s ships with FOG and cannot be replaced by an upload."
@@ -2634,6 +2645,20 @@ msgstr "Utworzone przez"
 msgid "Created Time"
 msgstr "Czas utworzenia"
 
+#, fuzzy, php-format
+msgid "Created a deploy task for %d host."
+msgid_plural "Created deploy tasks for %d hosts."
+msgstr[0] "Utworzyć zadanie %1$s dla %2$s?"
+msgstr[1] "Utworzyć zadanie %1$s dla %2$s?"
+msgstr[2] "Utworzyć zadanie %1$s dla %2$s?"
+
+#, php-format
+msgid "Created a new multicast session for %d host."
+msgid_plural "Created a new multicast session for %d hosts."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
 msgid "Created by"
 msgstr "Utworzone przez"
 
@@ -3451,6 +3476,10 @@ msgstr "Każde ID pozycji menu musi być liczbą całkowitą."
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
 msgstr "Wszystkie preferencje WYWOŁUJĄCEGO użytkownika jako mapa klucz/wartość. Nie ma sposobu wskazania innego użytkownika — identyfikator pochodzi z sesji, więc nie można odczytać cudzych preferencji. Wartości są nieinterpretowanymi przez serwer łańcuchami znaków."
+
+#, fuzzy
+msgid "Every selected host already has a task."
+msgstr "Niektóre komputery mają już zadanie"
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
 msgstr "Na każdym wybranym komputerze zostanie wdrożony ten obraz. Obraz przypisany do danego komputera pozostanie bez zmian."
@@ -6775,6 +6804,10 @@ msgid "No groups are being created or selected"
 msgstr "Nie tworzono ani nie wybrano grup"
 
 #, fuzzy
+msgid "No host can be retried."
+msgstr "Nie wybrano komputerów"
+
+#, fuzzy
 msgid "No host has joined this session yet."
 msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
@@ -6966,6 +6999,10 @@ msgstr "Nie istnieje taki filtr"
 msgid "No such host, or the host has no seat for that OS."
 msgstr "Nie istnieje taki komputer lub nie ma on instancji agenta dla tego systemu operacyjnego."
 
+#, fuzzy
+msgid "No such host."
+msgstr "nie istnieje taki komputer"
+
 msgid "No such image."
 msgstr "Nie istnieje taki obraz."
 
@@ -7048,6 +7085,9 @@ msgid "None"
 msgstr "Brak"
 
 msgid "None -- top level"
+msgstr ""
+
+msgid "None of the selected hosts can be retried."
 msgstr ""
 
 msgid "Normal Snapin"
@@ -7346,6 +7386,10 @@ msgstr "Potrzebne tylko do netboot HTTPS za PRYWATNYM CA; każda instalacja wyma
 
 msgid "Open VNC Connection To"
 msgstr "Otwórz połączenie VNC do"
+
+#, fuzzy
+msgid "Open the new session"
+msgstr "Utwórz nowe zadanie sesji"
 
 msgid "OpenID Connect"
 msgstr "OpenID Connect"
@@ -8565,6 +8609,13 @@ msgstr "Czyszczenie według retencji nie powiodło się"
 
 msgid "Retry"
 msgstr "Ponów"
+
+#, fuzzy
+msgid "Retry Failed"
+msgstr "Nie udało się zniszczyć"
+
+msgid "Retry incomplete hosts"
+msgstr ""
 
 msgid "Return Code"
 msgstr "Kod zakończenia"
@@ -10599,6 +10650,10 @@ msgstr "Pełna lista programów zainstalowanych na komputerze, wysyłana na zasa
 msgid "The hostname mask needs at least one * for the host number."
 msgstr "Maska nazwy komputera musi zawierać co najmniej jeden znak * oznaczający numer komputera."
 
+#, fuzzy
+msgid "The hosts changed. Reload the page and try again."
+msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr "Identyfikator jako „row_<id>” dla DataTables."
 
@@ -11606,6 +11661,9 @@ msgstr "Sprawdzanie rozmiaru obrazu dla"
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr "Włącz dla certyfikatu Let's Encrypt lub zakupionego. FOG nie będzie ponownie wystawiał certyfikatu końcowego ani ograniczał dostępu do klucza prywatnego tylko dla roota — co blokowałoby jego automatyczne odnawianie — i skieruje netboot na HTTPS bez przebudowy iPXE, ponieważ upstream iPXE zna publiczne CA."
 
+msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
+msgstr ""
+
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr "Poradnik powyżej opisuje dwie metody: Live USB z przygotowanym pakietem albo uruchomienie klienta przez PXE i wybranie „Enroll Secure Boot Key”. Ta druga metoda sama pobiera MOK.der z sieci, bez pamięci USB."
 
@@ -11654,6 +11712,10 @@ msgstr "Nie można jednoznacznie ustalić właściwego komputera"
 
 msgid "Unable to find master Storage Node"
 msgstr "Nie można znaleźć głównego węzła magazynu"
+
+#, fuzzy
+msgid "Unable to find the Deploy task type"
+msgstr "Nie można zaktualizować zadania"
 
 msgid "Unable to move the captured image into place"
 msgstr "Nie można przenieść przechwyconego obrazu do docelowej lokalizacji"

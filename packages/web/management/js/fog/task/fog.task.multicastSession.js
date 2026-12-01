@@ -22,6 +22,10 @@
     timer = null,
     cancelBtn = $('#multicast-session-cancel'),
     startBtn = $('#multicast-session-startnow'),
+    retryBtn = $('#multicast-session-retry'),
+    // The hosts Retry incomplete hosts offers, from the latest payload
+    // (#2259). Kept so the modal opens with rows as current as the table.
+    candidates = [],
     // Every user-visible format string comes from PHP (data-i18n on the
     // root), so it is translated there and a refresh writes the same words
     // as the first paint. This file formats nothing itself.
@@ -207,7 +211,20 @@
       .text(hasSpeed ? fmt('perMin', [progress.bpm]) : '');
   }
 
+  // Retry incomplete hosts means something only while a host can be
+  // retried, which the server counts (#2259). A retry in flight keeps the
+  // button disabled until its answer arrives.
+  var retrying = false;
+  function updateRetry(data) {
+    candidates = data.candidates || [];
+    retryBtn.prop(
+      'disabled',
+      retrying || !(parseInt(data.retryable, 10) > 0)
+    );
+  }
+
   function draw(data) {
+    updateRetry(data);
     updateTiles(data);
     updateSession(data.session || {});
     updateProgress(data.progress || {});
@@ -294,6 +311,75 @@
         if (err) {
           startBtn.prop('disabled', false);
           return;
+        }
+        load();
+      }
+    );
+  });
+
+  // Retry incomplete hosts (#2259). The button opens a list of the hosts
+  // whose task failed or was canceled, every one checked. The modal's own
+  // button posts the checked ones to sub=retryhosts; method and action are on
+  // the button, and the ids go as hostids[]. A new session id in the answer
+  // gets a link, because the retry makes a session of its own. Every server
+  // string goes through $.escapeHtml: a host name is user input.
+  var retryModal = $('#multicast-session-retry-modal'),
+    retryList = $('#multicast-session-retry-list'),
+    retryGo = $('#multicast-session-retry-go');
+  retryBtn.on('click', function() {
+    var rows = '';
+    $.each(candidates, function(i, host) {
+      rows += '<tr><td><input type="checkbox" class="form-check-input" '
+        + 'checked value="' + (parseInt(host.hostID, 10) || 0) + '"></td>'
+        + '<td>' + $.escapeHtml(host.hostName) + '</td>'
+        + '<td>' + $.escapeHtml(host.stateName) + '</td></tr>';
+    });
+    if (!rows) {
+      rows = '<tr><td colspan="3">' + $.escapeHtml(i18n.retryNone)
+        + '</td></tr>';
+    }
+    retryList.html(rows);
+    retryGo.prop('disabled', !candidates.length);
+    retryModal.modal('show');
+  });
+  retryModal.on('click', '#multicast-session-retry-go', function(e) {
+    e.preventDefault();
+    var hostIds = [];
+    retryList.find('input:checked').each(function() {
+      hostIds.push(parseInt($(this).val(), 10));
+    });
+    // Nothing checked: nothing to send. The modal stays open to fix it.
+    if (!hostIds.length) {
+      return;
+    }
+    retryModal.modal('hide');
+    retrying = true;
+    retryBtn.prop('disabled', true);
+    $.apiCall(
+      retryBtn.attr('method'),
+      retryBtn.attr('action'),
+      {sessionid: sessionId, hostids: hostIds},
+      function(err, data) {
+        retrying = false;
+        if (err) {
+          // The next refresh sets the button from the server's count.
+          load();
+          return;
+        }
+        // A new multicast session has its own page. Offered as a link under
+        // the title, not followed, so the admin stays where the old
+        // session's hosts are.
+        if (data && parseInt(data.sessionid, 10) > 0) {
+          $('#multicast-session-retry-link').remove();
+          $('<p id="multicast-session-retry-link"></p>').append(
+            $('<a></a>')
+              .attr(
+                'href',
+                '../management/index.php?node=task&sub=multicastSession'
+                  + '&sessionid=' + parseInt(data.sessionid, 10)
+              )
+              .text(i18n.retryOpen)
+          ).insertAfter($(root).children('p').first());
         }
         load();
       }

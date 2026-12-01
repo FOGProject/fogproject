@@ -77,8 +77,10 @@ check(
 
 /* ------------------------------------------------------ 2. every creator */
 
+// The group's session is made by MulticastSession::createForHosts() since
+// #2259, which Group::createImagePackage() and Retry incomplete hosts share.
 $creators = [
-    'packages/web/src/Items/Group.php',
+    'packages/web/src/Items/MulticastSession.php',
     'packages/web/src/Items/Host.php',
     'packages/web/src/Pages/ImageManagement.php',
 ];
