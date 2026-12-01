@@ -89,7 +89,7 @@ class PowerManagementManager extends FOGManagerController
                 $array === false ?
                 sprintf(
                     '<option value="">- %s -</option>',
-                    self::$foglang['PleaseSelect']
+                    _('Please select an option')
                 ) :
                 ''
             ),

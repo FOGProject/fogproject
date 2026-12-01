@@ -294,7 +294,7 @@ class Image extends FOGController
     public function deleteFile()
     {
         if ($this->get('protected')) {
-            throw new \Exception(self::$foglang['ProtectedImage']);
+            throw new \Exception(_('Image is protected and cannot be deleted'));
         }
         foreach ($this->get('storagegroups') as $storagegroupID) {
             (new FileDeleteQueue())

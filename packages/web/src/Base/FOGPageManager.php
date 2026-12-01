@@ -304,7 +304,7 @@ class FOGPageManager extends FOGBase
         }
         try {
             if (!($class instanceof FOGPage)) {
-                throw new \Exception(self::$foglang['NotExtended']);
+                throw new \Exception(_('Class is not extended from FOGPage'));
             }
             if (!$class->node) {
                 throw new \Exception(_('No node associated'));

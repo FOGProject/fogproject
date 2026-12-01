@@ -567,27 +567,27 @@ abstract class FOGPage extends FOGBase
         }
         $menu = [
             'home' => [
-                self::$foglang['Dashboard'],
+                _('Dashboard'),
                 'fas fa-gauge-high'
             ],
             'host' => [
-                self::$foglang['Hosts'],
+                _('Hosts'),
                 'fas fa-desktop'
             ],
             'group' => [
-                self::$foglang['Groups'],
+                _('Groups'),
                 'fas fa-sitemap'
             ],
             'image' => [
-                self::$foglang['Images'],
+                _('Images'),
                 'far fa-hard-drive'
             ],
             'snapin' => [
-                self::$foglang['Snapins'],
+                _('Snapins'),
                 'fas fa-cube'
             ],
             'software' => [
-                self::$foglang['Software'],
+                _('Software'),
                 'fas fa-box-open'
             ],
             // Beside Hosts and Groups, which it names and registers.
@@ -596,15 +596,15 @@ abstract class FOGPage extends FOGBase
                 'fas fa-clipboard-check'
             ],
             'storagegroup' => [
-                self::$foglang['Storagegroups'],
+                _('Storage Groups'),
                 'far fa-object-group'
             ],
             'storagenode' => [
-                self::$foglang['Storagenodes'],
+                _('Storage Nodes'),
                 'fas fa-server'
             ],
             'printer' => [
-                self::$foglang['Printers'],
+                _('Printers'),
                 'fas fa-print'
             ],
             'module' => [
@@ -612,11 +612,11 @@ abstract class FOGPage extends FOGBase
                 'fas fa-sliders'
             ],
             'task' => [
-                self::$foglang['Tasks'],
+                _('Tasks'),
                 'fas fa-bars-progress'
             ],
             'user' => [
-                self::$foglang['Users'],
+                _('Users'),
                 'fas fa-users'
             ],
             'usergroup' => [
@@ -639,7 +639,7 @@ abstract class FOGPage extends FOGBase
                 'fas fa-list-ol'
             ],
             'about' => [
-                self::$foglang['FOG Configuration'],
+                _('FOG Configuration'),
                 'fas fa-wrench'
             ],
             'apidocs' => [
@@ -647,7 +647,7 @@ abstract class FOGPage extends FOGBase
                 'fas fa-code'
             ],
             'report' => [
-                self::$foglang['Reports'],
+                _('Reports'),
                 'fas fa-file-lines'
             ],
             // Directly below Reports, because that is where people look for
@@ -702,7 +702,7 @@ abstract class FOGPage extends FOGBase
                 'fas fa-satellite-dish'
             ],
             'service' => [
-                self::$foglang['ClientSettings'],
+                _('Client Settings'),
                 'fas fa-gears'
             ],
             'client' => [
@@ -717,7 +717,7 @@ abstract class FOGPage extends FOGBase
                 $menu,
                 'plugin',
                 [
-                    self::$foglang['Plugins'],
+                    _('Plugins'),
                     'fas fa-puzzle-piece'
                 ]
             );
@@ -1214,6 +1214,70 @@ abstract class FOGPage extends FOGBase
     }
 
     /**
+     * The written-out Export and Import labels for the nodes that have them.
+     *
+     * These were built at runtime as `Export` + ' ' + the node's noun, read
+     * out of the old $foglang table with a key taken from the node name that
+     * had ALREADY been run through _(). In any locale but English that
+     * lookup missed, so Export and Import vanished from the menu. They were
+     * also a sentence assembled from two fragments, which a translator
+     * cannot reorder.
+     *
+     * Whole phrases fix both, as _nodeMenuStrings() does for list and add.
+     * The nodes are the ones that got an export and import pair before,
+     * and the English text is unchanged. Nodes whose menu a later switch in
+     * _buildSubMenuItems() replaces outright (home, task, report, plugin,
+     * client, service) are left out, because their pair never showed.
+     * A node not listed gets none.
+     *
+     * @param string $node lowercase node name
+     *
+     * @return array empty when the node has no export and import pair
+     */
+    private static function _nodeExportStrings($node)
+    {
+        switch ($node) {
+            case 'group':
+                return ['export' => _('Export Group'),
+                        'import' => _('Import Group')];
+            case 'host':
+                return ['export' => _('Export Host'),
+                        'import' => _('Import Host')];
+            case 'image':
+                return ['export' => _('Export Image'),
+                        'import' => _('Import Image')];
+            case 'location':
+                // A plugin node. It has no case in _nodeMenuStrings(), but
+                // `Location` was a key in the old $foglang table, so it got
+                // this pair before and keeps it.
+                return ['export' => _('Export Location'),
+                        'import' => _('Import Location')];
+            case 'module':
+                return ['export' => _('Export Module'),
+                        'import' => _('Import Module')];
+            case 'printer':
+                return ['export' => _('Export Printer'),
+                        'import' => _('Import Printer')];
+            case 'snapin':
+                return ['export' => _('Export Snapin'),
+                        'import' => _('Import Snapin')];
+            case 'software':
+                return ['export' => _('Export Software'),
+                        'import' => _('Import Software')];
+            case 'storagegroup':
+                return ['export' => _('Export Storage Group'),
+                        'import' => _('Import Storage Group')];
+            case 'storagenode':
+                return ['export' => _('Export Storage Node'),
+                        'import' => _('Import Storage Node')];
+            case 'user':
+                return ['export' => _('Export User'),
+                        'import' => _('Import User')];
+        }
+        return [];
+    }
+
+    /**
      * Creates the sub menu items.
      *
      * @param string $refNode The node to "append"
@@ -1237,19 +1301,16 @@ abstract class FOGPage extends FOGBase
                  * claiming to be translatable.
                  */
                 'list' => self::_composeMenuLabel(
-                    self::$foglang['ListAll'],
+                    _('List All %s'),
                     sprintf('%ss', $refNode)
                 ),
                 'add' => self::_composeMenuLabel(
-                    self::$foglang['CreateNew'],
+                    _('Create New %s'),
                     $refNode
                 )
             ];
         }
-        if (isset(self::$foglang[$refNode])) {
-            $menu['export'] = self::$foglang['Export'] . ' ' . self::$foglang[$refNode];
-            $menu['import'] = self::$foglang['Import'] . ' ' . self::$foglang[$refNode];
-        }
+        $menu = array_merge($menu, self::_nodeExportStrings($node));
         switch ($node) {
             case 'home':
             case 'client':
@@ -1265,10 +1326,10 @@ abstract class FOGPage extends FOGBase
                 break;
             case 'about':
                 $menu = [
-                    'home' => self::$foglang['Home'],
-                    'license' => self::$foglang['License'],
-                    'kernel' => self::$foglang['KernelUpdate'],
-                    'initrd' => self::$foglang['InitrdUpdate'],
+                    'home' => _('Home'),
+                    'license' => _('License'),
+                    'kernel' => _('Kernel Update'),
+                    'initrd' => _('Initrd Update'),
                     // Sits beside the two things it acts on: Secure Boot
                     // signing is a property of the kernel this server serves.
                     // Added here rather than in SubMenuData::subMenu(), which
@@ -1280,8 +1341,8 @@ abstract class FOGPage extends FOGBase
                     // question -- what does this server trust, and can anything
                     // it should not read reach the keys.
                     'certificates' => _('Certificates'),
-                    'pxemenu' => self::$foglang['PXEBootMenu'],
-                    'maclist' => self::$foglang['MACAddrList'],
+                    'pxemenu' => _('iPXE Menu Configuration'),
+                    'maclist' => _('MAC Address List'),
                     'netservices' => _('Network Services'),
                     'netleases' => _('DHCP Leases'),
                     // Beside FOG Settings, which is where the server-wide
@@ -1296,8 +1357,8 @@ abstract class FOGPage extends FOGBase
                     // different menu that somebody later revives.
                     'apitokens' => _('API Tokens'),
                     'bootpins' => _('Boot PINs'),
-                    'settings' => self::$foglang['FOGSettings'],
-                    'config' => self::$foglang['ConfigSave']
+                    'settings' => _('FOG Settings'),
+                    'config' => _('Configuration Save')
                 ];
                 break;
             case 'plugin':
@@ -1330,8 +1391,9 @@ abstract class FOGPage extends FOGBase
                 break;
             case 'ipxe':
                 // Export sits after 'add' and before 'order' (#2272). There
-                // is no $foglang['Ipxe'], so the generic export entry above
-                // never appears for this node. Gated on ipxe.view.
+                // is no ipxe case in _nodeExportStrings(), so the generic
+                // export entry above never appears for this node. Gated on
+                // ipxe.view.
                 $menu['export'] = _('Export iPXE Menu Items');
                 // The import maps to ipxe.create (Authorization), and
                 // IpxeManagement::importPost() is all or nothing.
@@ -1383,7 +1445,7 @@ abstract class FOGPage extends FOGBase
                 $reportlink = "file&f=";
                 $menu = [];
                 $groups = [
-                    '#reports' => self::$foglang['Reports'],
+                    '#reports' => _('Reports'),
                     '#lists' => _('Lists')
                 ];
                 foreach (ReportManagement::groupedReports() as $key => $set) {
@@ -7312,7 +7374,7 @@ abstract class FOGPage extends FOGBase
             . (
                 $blankLabel !== '' ?
                 \Initiator::e($blankLabel) :
-                self::$foglang['PleaseSelect']
+                _('Please select an option')
             )
             . ' -</option>';
         foreach ($files as $file) {

@@ -85,7 +85,7 @@ class DashboardPage extends FOGPage
      */
     public function __construct($name = '')
     {
-        $this->name = self::$foglang['Dashboard'];
+        $this->name = _('Dashboard');
         parent::__construct($this->name);
         global $sub;
         global $id;
@@ -470,7 +470,7 @@ class DashboardPage extends FOGPage
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
-        echo self::$foglang['Bandwidth'];
+        echo _('Bandwidth');
         echo '</h4>';
         echo '<div class="card-tools float-end">';
         echo _('Real Time');
@@ -493,10 +493,10 @@ class DashboardPage extends FOGPage
         echo '<div id="graph-bandwidth-filters-type">';
         echo '<div class="col-md-2">';
         echo '<div id="graph-bandwidth-title">';
-        echo self::$foglang['Bandwidth'];
+        echo _('Bandwidth');
         echo ' - ';
         echo '<span>';
-        echo self::$foglang['Transmit'];
+        echo _('Transmit');
         echo '</span>';
         echo '</div>';
         echo '</div>';
@@ -516,12 +516,12 @@ class DashboardPage extends FOGPage
         echo '<div class="col-md-2">';
         echo '<a href="#" id="graph-bandwidth-filters-transmit" '
             . 'class="type-filters graph-filters active">';
-        echo self::$foglang['Transmit'];
+        echo _('Transmit');
         echo '</a>';
         echo '&nbsp;&nbsp;';
         echo '<a href="#" id="graph-bandwidth-filters-receive" class='
             . '"type-filters graph-filters">';
-        echo self::$foglang['Receive'];
+        echo _('Receive');
         echo '</a>';
         echo '</div>';
         echo '<div class="offset-md-4 col-md-6">';

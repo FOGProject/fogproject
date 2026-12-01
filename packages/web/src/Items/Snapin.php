@@ -203,7 +203,7 @@ class Snapin extends FOGController
     public function deleteFile()
     {
         if ($this->get('protected')) {
-            throw new \Exception(self::$foglang['ProtectedSnapin']);
+            throw new \Exception(_('Snapin is protected and cannot be deleted'));
         }
         foreach ($this->get('storagegroups') as $storagegroupID) {
             (new FileDeleteQueue())

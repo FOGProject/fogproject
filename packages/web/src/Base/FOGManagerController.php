@@ -2004,7 +2004,7 @@ abstract class FOGManagerController extends FOGBase
                 throw new \Exception(
                     sprintf(
                         '%s: `%s`.%s %s %d, %s: %s',
-                        self::$foglang['RequiredDB'],
+                        _('Required database field is empty'),
                         $this->databaseTable,
                         $friendly,
                         _('in batch row'),
@@ -2457,7 +2457,7 @@ abstract class FOGManagerController extends FOGBase
             . $elementId
             . '" autocomplete="off">';
         $tmpStr .= '<option value="">- ';
-        $tmpStr .= self::$foglang['PleaseSelect'];
+        $tmpStr .= _('Please select an option');
         $tmpStr .= ' -</option>';
         $tmpStr .= $objOpts;
         $tmpStr .= '</select>';

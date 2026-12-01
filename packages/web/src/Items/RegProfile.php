@@ -42,13 +42,13 @@ class RegProfile extends FOGController
     /**
      * The pxeMenu regMenu value that shows an entry to hosts that are not
      * registered. It is key 0 of PXEMenuOptionsManager::_regText(), the
-     * "Not Registered Hosts" text ($foglang['NotRegHost']).
+     * "Not Registered Hosts" text.
      */
     const MENU_NOT_REGISTERED = 0;
     /**
      * The pxeMenu regMenu value that hides an entry from every menu. It is
      * key 7 of PXEMenuOptionsManager::_regText(), the "Do not list on menu"
-     * text ($foglang['DoNotList']).
+     * text.
      */
     const MENU_HIDDEN = 7;
     /**

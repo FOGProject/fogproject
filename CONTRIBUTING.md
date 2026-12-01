@@ -344,8 +344,8 @@ PHP is the primary language; please match the existing conventions:
    raw `$_GET` / `$_POST`.
  - **Always escape user-controlled output** with `Initiator::e()` when echoing
    into HTML.
- - Use gettext for user-facing strings: `_('string')` inline, or
-   `$foglang['Key']` for predefined strings in `text.php`.
+ - Use gettext for user-facing strings: `_('string')` inline, with the whole
+   phrase as one string. Do not build a sentence from translated pieces.
  - Add or maintain **PHPDoc** blocks on classes and methods.
  - Only add `declare(strict_types=1)` to files that already use it — don't add it
    retroactively to older files.

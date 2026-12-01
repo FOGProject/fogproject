@@ -40,14 +40,14 @@ class PXEMenuOptionsManager extends FOGManagerController
     private static function _regText()
     {
         return self::$_regVals = [
-            0 => self::$foglang['NotRegHost'],
-            1 => self::$foglang['RegHost'],
-            2 => self::$foglang['AllHosts'],
-            3 => self::$foglang['DebugOpts'],
-            4 => self::$foglang['AdvancedOpts'],
-            5 => self::$foglang['AdvancedLogOpts'],
-            6 => self::$foglang['PendRegHost'],
-            7 => self::$foglang['DoNotList']
+            0 => _('Not Registered Hosts'),
+            1 => _('Registered Hosts'),
+            2 => _('All Hosts'),
+            3 => _('Debug Options'),
+            4 => _('Advanced Options'),
+            5 => _('Advanced Login Required'),
+            6 => _('Pending Registered Hosts'),
+            7 => _('Do not list on menu')
         ];
     }
     /**

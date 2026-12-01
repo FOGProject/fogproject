@@ -72,7 +72,7 @@ class ProcessLogin extends FOGPage
                 $rememberme
             );
             if (!self::$FOGUser->isValid()) {
-                throw new \Exception(self::$foglang['InvalidLogin']);
+                throw new \Exception(_('Invalid Login'));
             }
             // Setup language stuff
             $code = HTTPResponseCodes::HTTP_ACCEPTED;

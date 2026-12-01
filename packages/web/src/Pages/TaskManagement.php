@@ -164,28 +164,28 @@ class TaskManagement extends FOGPage
         };
         $tabData = [
             [
-                'name' => self::$foglang['ActiveTasks'] . $badge('active'),
+                'name' => _('Active Tasks') . $badge('active'),
                 'id' => 'active',
                 'generator' => function () {
                     $this->_activePane();
                 }
             ],
             [
-                'name' => self::$foglang['ActiveMCTasks'] . $badge('multicast'),
+                'name' => _('Active Multicast Tasks') . $badge('multicast'),
                 'id' => 'multicast',
                 'generator' => function () {
                     $this->_multicastPane();
                 }
             ],
             [
-                'name' => self::$foglang['ActiveSnapins'] . $badge('snapins'),
+                'name' => _('Active Snapin Tasks') . $badge('snapins'),
                 'id' => 'snapins',
                 'generator' => function () {
                     $this->_snapinsPane();
                 }
             ],
             [
-                'name' => self::$foglang['ScheduledTasks'] . $badge('scheduled'),
+                'name' => _('Scheduled Tasks') . $badge('scheduled'),
                 'id' => 'scheduled',
                 'generator' => function () {
                     $this->_scheduledPane();
@@ -489,7 +489,7 @@ class TaskManagement extends FOGPage
             . (int)$id . '" data-i18n="'
             . \Initiator::e(json_encode($i18n)) . '">';
         echo '<p><a href="' . \Initiator::e($listUrl) . '"><i class="fas '
-            . 'fa-arrow-left"></i> ' . \Initiator::e(self::$foglang['ActiveMCTasks'])
+            . 'fa-arrow-left"></i> ' . \Initiator::e(_('Active Multicast Tasks'))
             . '</a></p>';
         echo '<div class="card">';
         echo '<div class="card-header">';

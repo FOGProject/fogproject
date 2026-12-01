@@ -224,14 +224,6 @@ msgid "%s (unregistered)"
 msgstr "注册"
 
 #, php-format
-msgid "%s Manager"
-msgstr "%s经理"
-
-#, php-format
-msgid "%s Menu"
-msgstr "%s菜单"
-
-#, php-format
 msgid "%s added. Install it to set up its database."
 msgstr ""
 
@@ -314,10 +306,6 @@ msgstr ""
 #, php-format
 msgid "%s is now %s."
 msgstr ""
-
-#, php-format
-msgid "%s is required"
-msgstr "%s是必需的"
 
 #, php-format
 msgid "%s is set by the server; the imported value was ignored"
@@ -802,9 +790,6 @@ msgstr "图像已经存在具有此名称！"
 msgid "A subnet group is already using this group."
 msgstr "图像已经存在具有此名称！"
 
-msgid "A task already exists for this host at the scheduled tasking"
-msgstr "任务已经存在这台主机在预定任务"
-
 #, fuzzy
 msgid "A task state already exists with this name!"
 msgstr "图像已经存在具有此名称！"
@@ -934,9 +919,6 @@ msgstr ""
 
 msgid "Access"
 msgstr "访问"
-
-msgid "Access Control Management"
-msgstr "门禁管理"
 
 #, fuzzy
 msgid "Access Denied"
@@ -1073,12 +1055,6 @@ msgstr "添加管理单元失败！"
 #, fuzzy
 msgid "Add New MAC Address"
 msgstr "MAC地址列表"
-
-msgid "Add Storage Group"
-msgstr "添加存储组"
-
-msgid "Add Storage Node"
-msgstr "添加存储节点"
 
 #, fuzzy
 msgid "Add broadcast failed!"
@@ -1249,9 +1225,6 @@ msgstr "修改组"
 msgid "Adopt the certificate in that directory"
 msgstr "无法创建管理单元工作"
 
-msgid "Advanced"
-msgstr "高级"
-
 msgid "Advanced Login Required"
 msgstr "高级需要登录"
 
@@ -1378,12 +1351,6 @@ msgstr "待定的MAC"
 #, fuzzy
 msgid "All Printers"
 msgstr "打印机"
-
-msgid "All Storage Groups"
-msgstr "所有存储组"
-
-msgid "All Storage Nodes"
-msgstr "所有存储节点"
 
 #, fuzzy
 msgid "All Types"
@@ -2220,10 +2187,6 @@ msgid "Capone updated!"
 msgstr "更新管理单元"
 
 #, fuzzy
-msgid "Capture"
-msgstr "创建"
-
-#, fuzzy
 msgid "Capture Complete"
 msgstr "完成"
 
@@ -2452,9 +2415,6 @@ msgstr ""
 msgid "Click Here"
 msgstr "点击这里"
 
-msgid "Client"
-msgstr "客户"
-
 #, fuzzy
 msgid "Client Authentication Failures"
 msgstr "服务器连接出错"
@@ -2560,9 +2520,6 @@ msgstr "搜索"
 #, fuzzy
 msgid "Config File"
 msgstr "打印机配置文件"
-
-msgid "Configuration"
-msgstr "组态"
 
 #, fuzzy
 msgid "Configuration Import/Export"
@@ -2677,10 +2634,6 @@ msgstr "无法创建管理单元工作"
 #, fuzzy
 msgid "Could not find a Storage Node in this group"
 msgstr "找不到存储节点，有一个图像，此组内启用？"
-
-#, fuzzy
-msgid "Could not find a Storage Node is"
-msgstr "找不到临时文件名"
 
 #, fuzzy
 msgid "Could not find any"
@@ -3157,12 +3110,6 @@ msgstr "月份值的天无效"
 msgid "Day of Week field is invalid"
 msgstr "周值的天无效"
 
-msgid "Day of month value is not valid"
-msgstr "月份值的天无效"
-
-msgid "Day of week value is not valid"
-msgstr "周值的天无效"
-
 msgid "Days"
 msgstr ""
 
@@ -3282,9 +3229,6 @@ msgstr "删除所选"
 msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
 
-msgid "Deleted"
-msgstr "已删除"
-
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr ""
@@ -3318,18 +3262,12 @@ msgstr "待定的MAC"
 msgid "Deny selected"
 msgstr "删除所选"
 
-msgid "Deploy"
-msgstr "部署"
-
 #, fuzzy
 msgid "Deploy Complete"
 msgstr "下载失败"
 
 msgid "Deploy Image by PIN"
 msgstr ""
-
-msgid "Deploy Method"
-msgstr "部署方法"
 
 #, fuzzy
 msgid "Deploy after registration"
@@ -3375,12 +3313,6 @@ msgstr "事件必须是字符串"
 
 msgid "Diff parameter must be numeric"
 msgstr ""
-
-msgid "Directory"
-msgstr "目录"
-
-msgid "Directory Already Exists"
-msgstr "目录已经存在"
 
 #, fuzzy
 msgid "Directory Domains"
@@ -3460,9 +3392,6 @@ msgstr ""
 
 msgid "Disk MB/s"
 msgstr ""
-
-msgid "Display"
-msgstr "显示"
 
 #, fuzzy
 msgid "Display Name Attribute"
@@ -3798,9 +3727,6 @@ msgstr ""
 msgid "Entry Type"
 msgstr "打印机类型"
 
-msgid "Equipment Loan"
-msgstr "器材信贷"
-
 msgid "Equivalent to storing an empty value."
 msgstr ""
 
@@ -3851,9 +3777,6 @@ msgstr "错误：无法下载内核"
 
 msgid "Errors"
 msgstr "错误"
-
-msgid "Estimated FOG Sites"
-msgstr "预估FOG网站"
 
 #, fuzzy
 msgid "Event"
@@ -3987,9 +3910,6 @@ msgstr "出口Snapins"
 msgid "Export Complete"
 msgstr "完成"
 
-msgid "Export Configuration"
-msgstr "导出配置"
-
 #, fuzzy
 msgid "Export Domains"
 msgstr "主机位置"
@@ -3999,16 +3919,56 @@ msgid "Export Failed"
 msgstr "图片更新"
 
 #, fuzzy
+msgid "Export Group"
+msgstr "出口组"
+
+#, fuzzy
+msgid "Export Host"
+msgstr "主机出口"
+
+#, fuzzy
+msgid "Export Image"
+msgstr "导出图像"
+
+#, fuzzy
 msgid "Export LDAP Servers"
 msgstr "LDAP服务器"
+
+#, fuzzy
+msgid "Export Location"
+msgstr "主机位置"
 
 #, fuzzy
 msgid "Export Locations"
 msgstr "主机位置"
 
 #, fuzzy
+msgid "Export Module"
+msgstr "主机出口"
+
+#, fuzzy
 msgid "Export OUs"
 msgstr "导出用户"
+
+#, fuzzy
+msgid "Export Printer"
+msgstr "出口打印机"
+
+#, fuzzy
+msgid "Export Snapin"
+msgstr "出口Snapins"
+
+#, fuzzy
+msgid "Export Software"
+msgstr "出口打印机"
+
+#, fuzzy
+msgid "Export Storage Group"
+msgstr "存储组"
+
+#, fuzzy
+msgid "Export Storage Node"
+msgstr "所有存储节点"
 
 #, fuzzy
 msgid "Export Subnet Groups"
@@ -4025,6 +3985,10 @@ msgstr "任务的国家"
 #, fuzzy
 msgid "Export Task Types"
 msgstr "任务类型"
+
+#, fuzzy
+msgid "Export User"
+msgstr "导出用户"
 
 #, fuzzy
 msgid "Export WOL Broadcasts"
@@ -4112,12 +4076,6 @@ msgstr "FOG配置"
 msgid "FOG Forums"
 msgstr "FOG论坛"
 
-msgid "FOG General Help"
-msgstr "FOG一般帮助"
-
-msgid "FOG Home Page"
-msgstr "FOG首页"
-
 msgid "FOG Log Viewer"
 msgstr "FOG日志查看器"
 
@@ -4127,9 +4085,6 @@ msgstr "目的"
 
 msgid "FOG Settings"
 msgstr "FOG设置"
-
-msgid "FOG Sourceforge Page"
-msgstr "FOG Sourceforge上页"
 
 #, fuzzy
 msgid "FOG Version"
@@ -4204,9 +4159,6 @@ msgstr ""
 msgid "FTP Connection Failed"
 msgstr "FTP连接失败"
 
-msgid "FTP Path"
-msgstr "FTP路径"
-
 #, fuzzy
 msgid "FTP Port"
 msgstr "FTP路径"
@@ -4279,18 +4231,6 @@ msgstr "数据解密失败"
 #, fuzzy
 msgid "Failed to delete existing snapin file"
 msgstr "无法删除图像文件"
-
-msgid "Failed to delete file"
-msgstr "无法删除文件"
-
-msgid "Failed to delete image files"
-msgstr "无法删除图像文件"
-
-msgid "Failed to destroy Storage Group"
-msgstr "未能摧毁存储组"
-
-msgid "Failed to destroy Storage Node"
-msgstr "未能摧毁存储节点"
 
 #, fuzzy
 msgid "Failed to forget "
@@ -4555,9 +4495,6 @@ msgstr ""
 msgid "Forbidden (invalid CSRF token)"
 msgstr ""
 
-msgid "Force"
-msgstr "力"
-
 #, fuzzy
 msgid "Force netboot over HTTPS"
 msgstr "重启"
@@ -4751,9 +4688,6 @@ msgstr "图形"
 msgid "Graph Enabled"
 msgstr "图启用"
 
-msgid "Graphical"
-msgstr "图形"
-
 msgid "Group"
 msgstr "组"
 
@@ -4880,10 +4814,6 @@ msgstr "集团补充"
 #, fuzzy
 msgid "Group default:"
 msgstr "更新打印机"
-
-#, fuzzy
-msgid "Group is not valid"
-msgstr "集团是无效的"
 
 #, fuzzy
 msgid "Group membership search failed"
@@ -5128,9 +5058,6 @@ msgstr "主机内核"
 msgid "Host Kernel Arguments"
 msgstr "主机内核参数"
 
-msgid "Host List"
-msgstr "主机列表"
-
 msgid "Host Location"
 msgstr "主机位置"
 
@@ -5192,9 +5119,6 @@ msgstr "主机产品密钥"
 #, fuzzy
 msgid "Host Product Keys"
 msgstr "主机产品密钥"
-
-msgid "Host Registration"
-msgstr "主机注册"
 
 #, fuzzy
 msgid "Host Snapin Associations"
@@ -5282,9 +5206,6 @@ msgstr "主机/组名称"
 msgid "Hostname"
 msgstr "主机名"
 
-msgid "Hostname Changer"
-msgstr "换主机名"
-
 #, fuzzy
 msgid "Hostname Mask"
 msgstr "主机名"
@@ -5343,9 +5264,6 @@ msgstr "图片启用"
 msgid "Hotkey Enabled"
 msgstr "图片启用"
 
-msgid "Hour value is not valid"
-msgstr "小时值无效"
-
 msgid "Hourly"
 msgstr "每小时"
 
@@ -5381,9 +5299,6 @@ msgstr "ID"
 
 msgid "IP"
 msgstr "IP"
-
-msgid "IP Address"
-msgstr "IP地址"
 
 msgid "IP Passed is incorrect"
 msgstr "IP传递是不正确"
@@ -5434,9 +5349,6 @@ msgid "If the served certificate carries no name the netboot URL could use, the 
 msgstr ""
 
 msgid "If this is an upgrade"
-msgstr ""
-
-msgid "If you add a blank node"
 msgstr ""
 
 msgid "If you are looking to configure settings for a specific host"
@@ -5502,9 +5414,6 @@ msgstr ""
 msgid "Image Associated"
 msgstr "图像协会"
 
-msgid "Image Association"
-msgstr "图像协会"
-
 #, fuzzy
 msgid "Image Compression Rating"
 msgstr "图像协会"
@@ -5522,9 +5431,6 @@ msgstr "图片说明"
 
 msgid "Image Enabled"
 msgstr "图片启用"
-
-msgid "Image History"
-msgstr "历史形象"
 
 #, fuzzy
 msgid "Image Host Associations"
@@ -5717,9 +5623,6 @@ msgstr "成像测井"
 msgid "Imaging Failed"
 msgstr "加载失败： %s"
 
-msgid "Imaging Log"
-msgstr "成像测井"
-
 #, fuzzy
 msgid "Imaging Over the last"
 msgstr "成像在过去30天"
@@ -5779,9 +5682,6 @@ msgstr "导出CSV"
 msgid "Import Capones"
 msgstr "进口Snapins"
 
-msgid "Import Configuration"
-msgstr "导入配置"
-
 #, fuzzy
 msgid "Import Database"
 msgstr "日期"
@@ -5799,8 +5699,28 @@ msgid "Import Failed"
 msgstr "图片更新"
 
 #, fuzzy
+msgid "Import Group"
+msgstr "导入组"
+
+#, fuzzy
+msgid "Import Host"
+msgstr "进口主机"
+
+#, fuzzy
+msgid "Import Image"
+msgstr "导入图像"
+
+#, fuzzy
+msgid "Import Location"
+msgstr "主机位置"
+
+#, fuzzy
 msgid "Import Locations"
 msgstr "主机位置"
+
+#, fuzzy
+msgid "Import Module"
+msgstr "进口主机"
 
 #, fuzzy
 msgid "Import OUs"
@@ -5809,6 +5729,26 @@ msgstr "导入用户"
 #, fuzzy
 msgid "Import Partially Succeeded"
 msgstr "日期"
+
+#, fuzzy
+msgid "Import Printer"
+msgstr "进口打印机"
+
+#, fuzzy
+msgid "Import Snapin"
+msgstr "进口Snapins"
+
+#, fuzzy
+msgid "Import Software"
+msgstr "进口打印机"
+
+#, fuzzy
+msgid "Import Storage Group"
+msgstr "存储组"
+
+#, fuzzy
+msgid "Import Storage Node"
+msgstr "所有存储节点"
 
 #, fuzzy
 msgid "Import Subnet Groups"
@@ -5829,6 +5769,10 @@ msgstr "任务的国家"
 #, fuzzy
 msgid "Import Task Types"
 msgstr "任务类型"
+
+#, fuzzy
+msgid "Import User"
+msgstr "导入用户"
 
 #, fuzzy
 msgid "Import Windows Keys"
@@ -5998,9 +5942,6 @@ msgstr ""
 #, fuzzy
 msgid "Invalid"
 msgstr "无效的ID"
-
-msgid "Invalid Class"
-msgstr "无效类"
 
 #, fuzzy
 msgid "Invalid File"
@@ -6221,15 +6162,6 @@ msgstr "库存"
 msgid "Is Advanced"
 msgstr "高级"
 
-msgid "Is Enabled"
-msgstr "已启用"
-
-msgid "Is Graph Enabled"
-msgstr "被启用图"
-
-msgid "Is Master Node"
-msgstr "是主节点"
-
 #, fuzzy
 msgid "Is Pack"
 msgstr "是"
@@ -6269,9 +6201,6 @@ msgid "It is restricted to root, which protects it from a compromise of this web
 msgstr ""
 
 msgid "It must be between 3 and 50 characters."
-msgstr ""
-
-msgid "It operates by getting the max bandwidth setting of the node"
 msgstr ""
 
 msgid "It tells the client to download snapins from"
@@ -6367,9 +6296,6 @@ msgstr ""
 
 msgid "Keys cached"
 msgstr ""
-
-msgid "Kill"
-msgstr "杀"
 
 msgid "LDAP"
 msgstr ""
@@ -6577,17 +6503,6 @@ msgstr ""
 
 msgid "Latest - newest release, by update ring"
 msgstr ""
-
-#, fuzzy
-msgid "Latest Alpha Version"
-msgstr "最新版本"
-
-#, fuzzy
-msgid "Latest Development Version"
-msgstr "最新版本"
-
-msgid "Latest Version"
-msgstr "最新版本"
 
 msgid "Latest secure channel check passed; directory actions are on hold"
 msgstr ""
@@ -7029,9 +6944,6 @@ msgstr ""
 msgid "Mail command"
 msgstr "管理单元命令"
 
-msgid "Main Menu"
-msgstr "主菜单"
-
 #, fuzzy
 msgid "Main navigation"
 msgstr "图像协会"
@@ -7063,17 +6975,8 @@ msgstr "成像"
 msgid "Managed by registration profile %s"
 msgstr "添加管理单元失败！"
 
-msgid "Management"
-msgstr "管理"
-
 msgid "Management Login"
 msgstr "管理登录"
-
-msgid "Management Password"
-msgstr "管理密码"
-
-msgid "Management Username"
-msgstr "管理用户名"
 
 #, fuzzy
 msgid "Manufacturers"
@@ -7172,9 +7075,6 @@ msgstr "会员"
 msgid "Members of this directory group receive these roles on sign in. Roles are recomputed from the directory each time, so removing someone from the group downgrades them at their next login."
 msgstr ""
 
-msgid "Membership"
-msgstr "籍"
-
 msgid "Memory"
 msgstr "记忆"
 
@@ -7254,9 +7154,6 @@ msgstr ""
 msgid "Mint an agent enrollment token"
 msgstr "待注册主机"
 
-msgid "Minute value is not valid"
-msgstr "分钟值无效"
-
 #, fuzzy
 msgid "Minutes field is invalid"
 msgstr "分钟值无效"
@@ -7287,10 +7184,6 @@ msgstr "模型"
 
 msgid "Modified"
 msgstr ""
-
-#, fuzzy
-msgid "Module"
-msgstr "模块名称"
 
 #, fuzzy
 msgid "Module Create Fail"
@@ -7357,9 +7250,6 @@ msgstr "模块名称"
 
 #, fuzzy
 msgid "Month field is invalid"
-msgstr "一个月值无效"
-
-msgid "Month value is not valid"
 msgstr "一个月值无效"
 
 msgid "Monthly"
@@ -7463,12 +7353,6 @@ msgstr ""
 msgid "N for a full server, S for a storage node."
 msgstr "无效的存储节点"
 
-msgid "N/A"
-msgstr "N / A"
-
-msgid "NOT"
-msgstr "不"
-
 #, fuzzy
 msgid "NOTE"
 msgstr "不"
@@ -7570,15 +7454,9 @@ msgstr "库存"
 msgid "Never returned by the API."
 msgstr ""
 
-msgid "New"
-msgstr "新"
-
 #, fuzzy
 msgid "New Address"
 msgstr "IP地址"
-
-msgid "New Search"
-msgstr "新搜索"
 
 #, fuzzy
 msgid "New key must be a string"
@@ -7606,9 +7484,6 @@ msgstr ""
 msgid "No Action"
 msgstr "行动"
 
-msgid "No Active Snapin Jobs Found For Host"
-msgstr "无活动管理单元乔布斯发现主机"
-
 msgid "No Active Task found for Host"
 msgstr "发现主机没有活动任务"
 
@@ -7625,9 +7500,6 @@ msgstr ""
 #, php-format
 msgid "No FOG account exists for %s"
 msgstr ""
-
-msgid "No Host found for MAC Address"
-msgstr "找不到主机MAC地址"
 
 msgid "No Image specified"
 msgstr "没有指定的Image"
@@ -7808,9 +7680,6 @@ msgstr "没有连接到数据库"
 msgid "No mac addresses to be removed"
 msgstr ""
 
-msgid "No master nodes are enabled to delete this image"
-msgstr "无主节点启用删除这张图片"
-
 #, fuzzy
 msgid "No master nodes available"
 msgstr "没有可用的散列"
@@ -7892,9 +7761,6 @@ msgstr ""
 
 msgid "No request is pending."
 msgstr ""
-
-msgid "No results found"
-msgstr "未找到结果"
 
 #, fuzzy
 msgid "No role assigned"
@@ -8029,9 +7895,6 @@ msgstr "不能够更新"
 msgid "No viable storage groups found"
 msgstr ""
 
-msgid "Node"
-msgstr "节点"
-
 msgid "Node API Signing Key"
 msgstr ""
 
@@ -8069,9 +7932,6 @@ msgstr "无效的管理单元"
 
 msgid "Normal runs a single uploaded file. A Snapin Pack unzips an uploaded archive on the client, then runs a file from inside it."
 msgstr ""
-
-msgid "Not Available"
-msgstr "不可用"
 
 #, fuzzy
 msgid "Not Found"
@@ -8204,9 +8064,6 @@ msgstr ""
 
 msgid "Numeric OS family id the installer recorded. A second encoding of FOG_os_name whose meaning has changed between releases; prefer FOG_os_name."
 msgstr ""
-
-msgid "O/S"
-msgstr "O / S"
 
 #, fuzzy
 msgid "OS"
@@ -8391,9 +8248,6 @@ msgstr ""
 
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
 msgstr ""
-
-msgid "Open Source Computer Cloning Solution"
-msgstr "开源计算机克隆解决方案"
 
 msgid "Open VNC Connection To"
 msgstr ""
@@ -8599,9 +8453,6 @@ msgstr "密码"
 msgid "Password reset requires a user account"
 msgstr ""
 
-msgid "Path"
-msgstr "路径"
-
 #, fuzzy
 msgid "Path Name"
 msgstr "打印机名称"
@@ -8754,9 +8605,6 @@ msgstr "请选择一个图像"
 
 msgid "Please choose an image"
 msgstr "请选择一个图像"
-
-msgid "Please confirm you want to delete"
-msgstr "请确认您要删除"
 
 #, fuzzy, php-format
 msgid "Please confirm you would like to dissociate the selected %s"
@@ -9085,9 +8933,6 @@ msgstr ""
 msgid "Primary"
 msgstr "主MAC"
 
-msgid "Primary Group"
-msgstr "主要组"
-
 msgid "Primary MAC"
 msgstr "主MAC"
 
@@ -9097,9 +8942,6 @@ msgstr "存储组"
 
 msgid "Primary User"
 msgstr "主要用户"
-
-msgid "Printer"
-msgstr "打印机"
 
 #, fuzzy
 msgid "Printer Associations"
@@ -9668,9 +9510,6 @@ msgstr "复制带宽"
 msgid "Replication already running with PID"
 msgstr "复制带宽"
 
-msgid "Report"
-msgstr "报告"
-
 msgid "Report Management"
 msgstr "报告管理"
 
@@ -10039,14 +9878,8 @@ msgstr "FTP连接失败"
 msgid "SSH Port"
 msgstr "港口"
 
-msgid "SSL Path"
-msgstr "SSL通道"
-
 msgid "Save"
 msgstr ""
-
-msgid "Save Changes"
-msgstr "保存更改"
 
 #, fuzzy
 msgid "Save a filter"
@@ -10088,9 +9921,6 @@ msgstr ""
 msgid "Saving the order failed!"
 msgstr "打印机更新失败！"
 
-msgid "Schedule"
-msgstr "时间表"
-
 #, fuzzy
 msgid "Schedule Crontab Style"
 msgstr "调度"
@@ -10117,9 +9947,6 @@ msgstr "计划任务"
 
 msgid "Scheduled Tasks"
 msgstr "计划任务"
-
-msgid "Scheduled date is in the past"
-msgstr "预定日期是过去"
 
 #, fuzzy
 msgid "Scheduled time is in the past"
@@ -10317,9 +10144,6 @@ msgstr "服务"
 msgid "Server Information"
 msgstr "一般信息"
 
-msgid "Server Shell"
-msgstr "服务器外壳"
-
 #, fuzzy
 msgid "Server URI"
 msgstr "服务器外壳"
@@ -10440,9 +10264,6 @@ msgstr "会话超时"
 msgid "Session created!"
 msgstr "会话名称"
 
-msgid "Session timeout"
-msgstr "会话超时"
-
 #, fuzzy
 msgid "Session with that name already exists!"
 msgstr "使用此名称的主机名已经存在。"
@@ -10490,9 +10311,6 @@ msgstr "设置键"
 #, fuzzy
 msgid "Setting the password failed!"
 msgstr "打印机更新失败！"
-
-msgid "Settings"
-msgstr "设置"
 
 #, fuzzy
 msgid "Settings Update Fail"
@@ -10791,9 +10609,6 @@ msgstr "管理单元参数"
 msgid "Snapin Associations"
 msgstr "更新管理单元"
 
-msgid "Snapin Client"
-msgstr "客户端管理单元"
-
 msgid "Snapin Command"
 msgstr "管理单元命令"
 
@@ -10832,9 +10647,6 @@ msgstr "无关联的节点"
 msgid "Snapin List"
 msgstr "历史管理单元"
 
-msgid "Snapin Log"
-msgstr "日志管理单元"
-
 msgid "Snapin Management"
 msgstr "管理单元管理"
 
@@ -10856,9 +10668,6 @@ msgstr "管理单元运行方式"
 #, fuzzy
 msgid "Snapin Pack Template"
 msgstr "模板管理单元"
-
-msgid "Snapin Path"
-msgstr "管理单元路径"
 
 #, fuzzy
 msgid "Snapin Primary Storage Group"
@@ -10949,18 +10758,12 @@ msgstr "更新管理单元"
 msgid "Snapins"
 msgstr "Snapins"
 
-msgid "Snapins Are already deployed to this host"
-msgstr "Snapins已经部署到该主机"
-
 msgid "Snapins run in this order. The order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task; otherwise it sets the order snapins are sent."
 msgstr ""
 
 #, fuzzy
 msgid "Snapins used"
 msgstr "Snapins"
-
-msgid "So if you are trying to transmit to remote node A"
-msgstr ""
 
 msgid "Software"
 msgstr ""
@@ -11133,17 +10936,11 @@ msgstr ""
 msgid "Stop snapins if this fails"
 msgstr ""
 
-msgid "Storage"
-msgstr "存储"
-
 msgid "Storage Group"
 msgstr "存储组"
 
 msgid "Storage Group Activity"
 msgstr "存储组活动"
-
-msgid "Storage Group Already Exists"
-msgstr "存储组已存在"
 
 #, fuzzy
 msgid "Storage Group Create Fail"
@@ -11194,12 +10991,6 @@ msgstr "存储组更新"
 msgid "Storage Group Update Success"
 msgstr "用户创建"
 
-msgid "Storage Group Updated"
-msgstr "存储组更新"
-
-msgid "Storage Group deleted"
-msgstr "存储组中删除"
-
 #, fuzzy
 msgid "Storage Group has no reachable Master Node"
 msgstr "存储组更新"
@@ -11220,9 +11011,6 @@ msgstr "存储组更新"
 msgid "Storage Groups"
 msgstr "存储组"
 
-msgid "Storage Management"
-msgstr "存储管理"
-
 msgid "Storage Node"
 msgstr "存储节点"
 
@@ -11236,9 +11024,6 @@ msgstr "存储节点创建"
 
 #, fuzzy
 msgid "Storage Node Create Warning"
-msgstr "存储节点创建"
-
-msgid "Storage Node Created"
 msgstr "存储节点创建"
 
 msgid "Storage Node Description"
@@ -11262,9 +11047,6 @@ msgstr "存储节点的IP"
 msgid "Storage Node Image Path"
 msgstr "存储节点的IP"
 
-msgid "Storage Node Interface"
-msgstr "存储节点接口"
-
 #, fuzzy
 msgid "Storage Node Management"
 msgstr "存储管理"
@@ -11279,8 +11061,9 @@ msgstr "存储节点最大客户"
 msgid "Storage Node Name"
 msgstr "存储节点名称"
 
-msgid "Storage Node Password"
-msgstr "存储节点密码"
+#, fuzzy
+msgid "Storage Node Name is required"
+msgstr "添加管理单元失败！"
 
 #, fuzzy
 msgid "Storage Node Protocol"
@@ -11310,12 +11093,6 @@ msgstr "存储节点更新"
 msgid "Storage Node Update Warning"
 msgstr "存储节点创建"
 
-msgid "Storage Node Updated"
-msgstr "存储节点更新"
-
-msgid "Storage Node Username"
-msgstr "存储节点的用户名"
-
 #, fuzzy
 msgid "Storage Node Web Root"
 msgstr "存储节点名称"
@@ -11324,15 +11101,9 @@ msgstr "存储节点名称"
 msgid "Storage Node added!"
 msgstr "存储节点名称"
 
-msgid "Storage Node already exists"
-msgstr "存储节点已经存在"
-
 #, fuzzy
 msgid "Storage Node created successfully"
 msgstr "存储节点创建"
-
-msgid "Storage Node deleted"
-msgstr "存储节点删除"
 
 #, fuzzy
 msgid "Storage Node is currently unavailable"
@@ -11573,9 +11344,6 @@ msgstr "任务管理"
 msgid "Task Name"
 msgstr "任务名称"
 
-msgid "Task Reboot"
-msgstr "任务重新启动"
-
 #, fuzzy
 msgid "Task State Create Fail"
 msgstr "用户创建"
@@ -11661,9 +11429,6 @@ msgstr "任务状态添加，编辑"
 #, fuzzy
 msgid "Task Type is invalid"
 msgstr "任务类型无效"
-
-msgid "Task Type is not valid"
-msgstr "任务类型是无效"
 
 msgid "Task Types"
 msgstr "任务类型"
@@ -11755,9 +11520,6 @@ msgstr ""
 
 msgid "Test Email Sent"
 msgstr ""
-
-msgid "Text"
-msgstr "文本"
 
 msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value."
 msgstr ""
@@ -11858,10 +11620,6 @@ msgstr "任务类型无效"
 #, php-format
 msgid "The %s package is not installed and could not be built from source."
 msgstr ""
-
-#, fuzzy
-msgid "The 'Is Master Node' setting defines which"
-msgstr "此设置定义"
 
 #, fuzzy
 msgid "The API is disabled"
@@ -12551,9 +12309,6 @@ msgstr ""
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
 
-msgid "The storage groups associated storage node is not valid"
-msgstr "存储组相关联的存储节点无效"
-
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
@@ -12646,9 +12401,6 @@ msgstr "有此服务器上没有图像。"
 #, fuzzy
 msgid "There are no members to sync to"
 msgstr "有此服务器上没有组。"
-
-msgid "There are no snapins associated with this host"
-msgstr "没有与此主机关联snapins"
 
 #, fuzzy
 msgid "There are no snapins available!"
@@ -12932,17 +12684,10 @@ msgid "This servers ip(s)"
 msgstr ""
 
 #, fuzzy
-msgid "This setting"
-msgstr "此设置定义"
-
-#, fuzzy
 msgid "This setting defines sending the"
 msgstr "此设置定义"
 
 msgid "This setting defines the number of items to display when listing/searching elements. The default value is 10."
-msgstr ""
-
-msgid "This setting limits the bandwidth for replication between nodes"
 msgstr ""
 
 #, fuzzy
@@ -12986,9 +12731,6 @@ msgstr ""
 
 msgid "Time"
 msgstr "时间"
-
-msgid "Time Already Exists"
-msgstr "时间已存在"
 
 msgid "Time since last imaged"
 msgstr ""
@@ -13459,9 +13201,6 @@ msgstr ""
 msgid "Upload"
 msgstr "上传报告"
 
-msgid "Upload Reports"
-msgstr "上传报告"
-
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr ""
 
@@ -13505,9 +13244,6 @@ msgid "Use LDAP SSL"
 msgstr ""
 
 msgid "Use [FOG_SNAPIN_PATH] in the arguments to point at the folder where the pack is unzipped on the client."
-msgstr ""
-
-msgid "Use extreme caution with this setting"
 msgstr ""
 
 msgid "Use processEvent instead"
@@ -13566,9 +13302,6 @@ msgstr "访问令牌"
 #, fuzzy
 msgid "User Administration"
 msgstr "图像协会"
-
-msgid "User Already Exists"
-msgstr "用户已存在"
 
 #, fuzzy
 msgid "User Association"
@@ -13662,9 +13395,6 @@ msgstr "用户密码"
 #, fuzzy
 msgid "User Sessions"
 msgstr "图像协会"
-
-msgid "User Tracker"
-msgstr "用户跟踪"
 
 #, fuzzy
 msgid "User Update Fail"
@@ -14173,9 +13903,6 @@ msgstr ""
 msgid "You must enable JavaScript to use FOG Management."
 msgstr ""
 
-msgid "You must have at least one Storage Group"
-msgstr "您必须至少有一个存储组"
-
 #, fuzzy
 msgid "You must select an action to perform"
 msgstr "您必须指定别名和端口"
@@ -14242,22 +13969,12 @@ msgid "all %1$d hosts in group \"%2$s\""
 msgstr ""
 
 #, fuzzy
-msgid "all current storage nodes"
-msgstr "无效的存储节点"
-
-#, fuzzy
 msgid "an unnamed image"
 msgstr "图片无效"
 
 #, fuzzy
 msgid "and if the Database service is running"
 msgstr "检查数据库运行"
-
-msgid "and node A only has a 5Mbps and you want the speed"
-msgstr ""
-
-msgid "and set it to master"
-msgstr ""
 
 msgid "and the FOG client."
 msgstr ""
@@ -14631,9 +14348,6 @@ msgstr "打印机更新失败！"
 msgid "iPXE Menu Create Success"
 msgstr "打印机已经存在"
 
-msgid "iPXE Menu Customization"
-msgstr "iPXE菜单定制"
-
 #, fuzzy
 msgid "iPXE Menu Item Settings"
 msgstr "设置"
@@ -14650,9 +14364,6 @@ msgstr ""
 
 msgid "iPrint Printer"
 msgstr "iPrint的打印机"
-
-msgid "if used incorrectly could potentially"
-msgstr ""
 
 #, fuzzy
 msgid "image"
@@ -14760,12 +14471,6 @@ msgstr ""
 msgid "is there one enabled"
 msgstr "图片未启用"
 
-msgid "it will distribute its store"
-msgstr ""
-
-msgid "it's transmitting to"
-msgstr ""
-
 msgid "item"
 msgstr ""
 
@@ -14796,9 +14501,6 @@ msgstr ""
 msgid "lets this account use a FOG password again; sign-in through %s may stop working, so set a password straight afterward"
 msgstr ""
 
-msgid "limited to 1Mbps on that node"
-msgstr ""
-
 msgid "location url based on the host that checks in"
 msgstr ""
 
@@ -14807,9 +14509,6 @@ msgid "logout"
 msgstr "登出"
 
 msgid "macOS"
-msgstr ""
-
-msgid "meaning a node that has no images on it"
 msgstr ""
 
 #, fuzzy
@@ -14866,9 +14565,6 @@ msgstr ""
 msgid "must be specified"
 msgstr "没有指定的图像"
 
-msgid "n/a"
-msgstr "N / A"
-
 msgid "names looked up"
 msgstr ""
 
@@ -14906,9 +14602,6 @@ msgid "no row id after save"
 msgstr ""
 
 msgid "no such host"
-msgstr ""
-
-msgid "node is the distributor of the images"
 msgstr ""
 
 #, fuzzy
@@ -15218,10 +14911,6 @@ msgstr ""
 msgid "the web server may not run external commands"
 msgstr ""
 
-#, fuzzy
-msgid "there one enabled within this Storage Group"
-msgstr "找不到存储节点是否有什么这个存储组中启用"
-
 msgid "there will be a database backup stored on your"
 msgstr ""
 
@@ -15259,10 +14948,6 @@ msgstr "%s是必需的"
 
 msgid "this will save the backup in your home"
 msgstr ""
-
-#, fuzzy
-msgid "to all nodes in the group"
-msgstr "删除组内的所有主机"
 
 #, fuzzy
 msgid "to apply the update."
@@ -15377,15 +15062,9 @@ msgstr ""
 msgid "what this token is for"
 msgstr ""
 
-msgid "which is empty"
-msgstr ""
-
 #, fuzzy
 msgid "window"
 msgstr "Windows 7的"
-
-msgid "wipe out all of your images stored on"
-msgstr ""
 
 msgid "with status code"
 msgstr ""
@@ -15397,9 +15076,6 @@ msgstr "不在此"
 #, fuzzy
 msgid "with this group"
 msgstr "不在此"
-
-msgid "you set the bandwidth field on that node to 1000"
-msgstr ""
 
 msgid "{action} (group {group})"
 msgstr ""
@@ -15420,6 +15096,18 @@ msgstr ""
 #~ msgid "%d expected"
 #~ msgstr "打印机"
 
+#, php-format
+#~ msgid "%s Manager"
+#~ msgstr "%s经理"
+
+#, php-format
+#~ msgid "%s Menu"
+#~ msgstr "%s菜单"
+
+#, php-format
+#~ msgid "%s is required"
+#~ msgstr "%s是必需的"
+
 #, fuzzy
 #~ msgid "A filter must be specified"
 #~ msgstr "没有指定的图像"
@@ -15436,9 +15124,15 @@ msgstr ""
 #~ msgid "A rule already exists with that type-value pair!"
 #~ msgstr "图像已经存在具有此名称！"
 
+#~ msgid "A task already exists for this host at the scheduled tasking"
+#~ msgstr "任务已经存在这台主机在预定任务"
+
 #, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "图像已经存在具有此名称！"
+
+#~ msgid "Access Control Management"
+#~ msgstr "门禁管理"
 
 #, fuzzy
 #~ msgid "Access Control Name"
@@ -15524,6 +15218,12 @@ msgstr ""
 #~ msgid "Add Selected"
 #~ msgstr "打印机"
 
+#~ msgid "Add Storage Group"
+#~ msgstr "添加存储组"
+
+#~ msgid "Add Storage Node"
+#~ msgstr "添加存储节点"
+
 #, fuzzy
 #~ msgid "Add To Group(s)"
 #~ msgstr "添加存储组"
@@ -15539,6 +15239,15 @@ msgstr ""
 #, fuzzy
 #~ msgid "Administrator Group"
 #~ msgstr "修改组"
+
+#~ msgid "Advanced"
+#~ msgstr "高级"
+
+#~ msgid "All Storage Groups"
+#~ msgstr "所有存储组"
+
+#~ msgid "All Storage Nodes"
+#~ msgstr "所有存储节点"
 
 #, fuzzy
 #~ msgid "An accesscontrol already exists with this name!"
@@ -15568,16 +15277,30 @@ msgstr ""
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "无法连接到数据库"
 
+#, fuzzy
+#~ msgid "Capture"
+#~ msgstr "创建"
+
 #~ msgid "Check that database is running"
 #~ msgstr "检查数据库运行"
+
+#~ msgid "Client"
+#~ msgstr "客户"
 
 #, fuzzy
 #~ msgid "Client Module Settings"
 #~ msgstr "设置"
 
+#~ msgid "Configuration"
+#~ msgstr "组态"
+
 #, fuzzy
 #~ msgid "Confirm password"
 #~ msgstr "管理密码"
+
+#, fuzzy
+#~ msgid "Could not find a Storage Node is"
+#~ msgstr "找不到临时文件名"
 
 #, fuzzy
 #~ msgid "Could not read snapin file"
@@ -15603,6 +15326,12 @@ msgstr ""
 #~ msgid "Database connection unavailable"
 #~ msgstr "没有可用的散列"
 
+#~ msgid "Day of month value is not valid"
+#~ msgstr "月份值的天无效"
+
+#~ msgid "Day of week value is not valid"
+#~ msgstr "周值的天无效"
+
 #~ msgid "Default Height"
 #~ msgstr "默认高度"
 
@@ -15616,12 +15345,30 @@ msgstr ""
 #~ msgid "Delete All"
 #~ msgstr "删除的文件数据"
 
+#~ msgid "Deleted"
+#~ msgstr "已删除"
+
+#~ msgid "Deploy"
+#~ msgstr "部署"
+
+#~ msgid "Deploy Method"
+#~ msgstr "部署方法"
+
 #, fuzzy
 #~ msgid "Deprecated."
 #~ msgstr "创建"
 
+#~ msgid "Directory"
+#~ msgstr "目录"
+
+#~ msgid "Directory Already Exists"
+#~ msgstr "目录已经存在"
+
 #~ msgid "Directory Cleaner"
 #~ msgstr "目录清洁"
+
+#~ msgid "Display"
+#~ msgstr "显示"
 
 #, fuzzy
 #~ msgid "Domain joining"
@@ -15645,12 +15392,14 @@ msgstr ""
 #~ msgid "End Time"
 #~ msgstr "时间结束"
 
-#, fuzzy
-#~ msgid "Export Host Exts"
-#~ msgstr "主机出口"
+#~ msgid "Equipment Loan"
+#~ msgstr "器材信贷"
 
-#~ msgid "Export Images"
-#~ msgstr "导出图像"
+#~ msgid "Estimated FOG Sites"
+#~ msgstr "预估FOG网站"
+
+#~ msgid "Export Configuration"
+#~ msgstr "导出配置"
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
@@ -15660,34 +15409,9 @@ msgstr ""
 #~ msgid "Export LDAPs"
 #~ msgstr "主机位置"
 
-#~ msgid "Export Printers"
-#~ msgstr "出口打印机"
-
-#, fuzzy
-#~ msgid "Export Roles"
-#~ msgstr "主机出口"
-
 #, fuzzy
 #~ msgid "Export Rules"
 #~ msgstr "成功"
-
-#, fuzzy
-#~ msgid "Export Sites"
-#~ msgstr "出口打印机"
-
-#~ msgid "Export Snapins"
-#~ msgstr "出口Snapins"
-
-#, fuzzy
-#~ msgid "Export Storage Groups"
-#~ msgstr "存储组"
-
-#, fuzzy
-#~ msgid "Export Storage Nodes"
-#~ msgstr "所有存储节点"
-
-#~ msgid "Export Users"
-#~ msgstr "导出用户"
 
 #, fuzzy
 #~ msgid "FOG Agent desired state"
@@ -15701,11 +15425,35 @@ msgstr ""
 #~ msgid "FOG Agent software result"
 #~ msgstr "没有文件被上传"
 
+#~ msgid "FOG General Help"
+#~ msgstr "FOG一般帮助"
+
+#~ msgid "FOG Home Page"
+#~ msgstr "FOG首页"
+
+#~ msgid "FOG Sourceforge Page"
+#~ msgstr "FOG Sourceforge上页"
+
+#~ msgid "FTP Path"
+#~ msgstr "FTP路径"
+
 #~ msgid "Failed to add/update snapin file"
 #~ msgstr "无法添加/更新管理单元文件"
 
 #~ msgid "Failed to create new Group"
 #~ msgstr "无法创建新的组"
+
+#~ msgid "Failed to delete file"
+#~ msgstr "无法删除文件"
+
+#~ msgid "Failed to delete image files"
+#~ msgstr "无法删除图像文件"
+
+#~ msgid "Failed to destroy Storage Group"
+#~ msgstr "未能摧毁存储组"
+
+#~ msgid "Failed to destroy Storage Node"
+#~ msgstr "未能摧毁存储节点"
 
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
@@ -15721,6 +15469,12 @@ msgstr ""
 #, fuzzy
 #~ msgid "Files do not match on server"
 #~ msgstr "我不是雾Web服务器"
+
+#~ msgid "Force"
+#~ msgstr "力"
+
+#~ msgid "Graphical"
+#~ msgstr "图形"
 
 #~ msgid "Green FOG"
 #~ msgstr "绿雾"
@@ -15826,6 +15580,10 @@ msgstr ""
 #~ msgstr "集团创建失败"
 
 #, fuzzy
+#~ msgid "Group is not valid"
+#~ msgstr "集团是无效的"
+
+#, fuzzy
 #~ msgid "Group module settings"
 #~ msgstr "主机描述"
 
@@ -15856,6 +15614,12 @@ msgstr ""
 #, fuzzy
 #~ msgid "Host Ext Variable"
 #~ msgstr "用户更新失败"
+
+#~ msgid "Host List"
+#~ msgstr "主机列表"
+
+#~ msgid "Host Registration"
+#~ msgstr "主机注册"
 
 #, fuzzy
 #~ msgid "Host Screen Resolution"
@@ -15909,56 +15673,45 @@ msgstr ""
 #~ msgid "Hostext updated!"
 #~ msgstr "用户更新"
 
+#~ msgid "Hostname Changer"
+#~ msgstr "换主机名"
+
+#~ msgid "Hour value is not valid"
+#~ msgstr "小时值无效"
+
+#~ msgid "IP Address"
+#~ msgstr "IP地址"
+
 #~ msgid "Icon File not found"
 #~ msgstr "图标文件未找到"
+
+#~ msgid "Image Association"
+#~ msgstr "图像协会"
+
+#~ msgid "Image History"
+#~ msgstr "历史形象"
 
 #, fuzzy
 #~ msgid "Imaging History"
 #~ msgstr "主持人成像历史"
 
-#, fuzzy
-#~ msgid "Import Host Exts"
-#~ msgstr "进口主机"
+#~ msgid "Imaging Log"
+#~ msgstr "成像测井"
 
-#~ msgid "Import Images"
-#~ msgstr "导入图像"
+#~ msgid "Import Configuration"
+#~ msgstr "导入配置"
 
 #, fuzzy
 #~ msgid "Import LDAP Settings"
 #~ msgstr "主机位置"
-
-#~ msgid "Import Printers"
-#~ msgstr "进口打印机"
 
 #, fuzzy
 #~ msgid "Import Reports"
 #~ msgstr "进口主机"
 
 #, fuzzy
-#~ msgid "Import Roles"
-#~ msgstr "进口主机"
-
-#, fuzzy
 #~ msgid "Import Rules"
 #~ msgstr "进口主机"
-
-#, fuzzy
-#~ msgid "Import Sites"
-#~ msgstr "进口打印机"
-
-#~ msgid "Import Snapins"
-#~ msgstr "进口Snapins"
-
-#, fuzzy
-#~ msgid "Import Storage Groups"
-#~ msgstr "存储组"
-
-#, fuzzy
-#~ msgid "Import Storage Nodes"
-#~ msgstr "所有存储节点"
-
-#~ msgid "Import Users"
-#~ msgstr "导入用户"
 
 #, fuzzy
 #~ msgid "Init images present on disk"
@@ -15967,6 +15720,9 @@ msgstr ""
 #, fuzzy
 #~ msgid "InitRD Versions"
 #~ msgstr "CPU版本"
+
+#~ msgid "Invalid Class"
+#~ msgstr "无效类"
 
 #~ msgid "Invalid Storage Node"
 #~ msgstr "无效的存储节点"
@@ -15983,6 +15739,15 @@ msgstr ""
 #~ msgid "Inventory Report"
 #~ msgstr "库存"
 
+#~ msgid "Is Enabled"
+#~ msgstr "已启用"
+
+#~ msgid "Is Graph Enabled"
+#~ msgstr "被启用图"
+
+#~ msgid "Is Master Node"
+#~ msgstr "是主节点"
+
 #, fuzzy
 #~ msgid "Kernel Version"
 #~ msgstr "内核版本"
@@ -15994,6 +15759,9 @@ msgstr ""
 #~ msgid "Kernels present on disk"
 #~ msgstr "内核版本"
 
+#~ msgid "Kill"
+#~ msgstr "杀"
+
 #, fuzzy
 #~ msgid "LDAP User Filter"
 #~ msgstr "LDAP服务器"
@@ -16003,7 +15771,18 @@ msgstr ""
 #~ msgstr "活性"
 
 #, fuzzy
+#~ msgid "Latest Alpha Version"
+#~ msgstr "最新版本"
+
+#, fuzzy
+#~ msgid "Latest Development Version"
+#~ msgstr "最新版本"
+
+#, fuzzy
 #~ msgid "Latest SVN Version"
+#~ msgstr "最新版本"
+
+#~ msgid "Latest Version"
 #~ msgstr "最新版本"
 
 #, fuzzy
@@ -16014,17 +15793,60 @@ msgstr ""
 #~ msgid "Login accepted"
 #~ msgstr "加载失败： %s"
 
+#~ msgid "Main Menu"
+#~ msgstr "主菜单"
+
+#~ msgid "Management"
+#~ msgstr "管理"
+
+#~ msgid "Management Password"
+#~ msgstr "管理密码"
+
+#~ msgid "Management Username"
+#~ msgstr "管理用户名"
+
 #, fuzzy
 #~ msgid "Manufacturer"
 #~ msgstr "CPU制造商"
+
+#~ msgid "Membership"
+#~ msgstr "籍"
+
+#~ msgid "Minute value is not valid"
+#~ msgstr "分钟值无效"
+
+#, fuzzy
+#~ msgid "Module"
+#~ msgstr "模块名称"
 
 #, fuzzy
 #~ msgid "Module Associated"
 #~ msgstr "无关联的节点"
 
+#~ msgid "Month value is not valid"
+#~ msgstr "一个月值无效"
+
+#~ msgid "N/A"
+#~ msgstr "N / A"
+
+#~ msgid "NOT"
+#~ msgstr "不"
+
+#~ msgid "New"
+#~ msgstr "新"
+
+#~ msgid "New Search"
+#~ msgstr "新搜索"
+
 #, fuzzy
 #~ msgid "No API tokens have been issued."
 #~ msgstr "无效的令牌传递"
+
+#~ msgid "No Active Snapin Jobs Found For Host"
+#~ msgstr "无活动管理单元乔布斯发现主机"
+
+#~ msgid "No Host found for MAC Address"
+#~ msgstr "找不到主机MAC地址"
 
 #, fuzzy
 #~ msgid "No directory group feeds this user group."
@@ -16042,15 +15864,27 @@ msgstr ""
 #~ msgid "No hosts selected to be added"
 #~ msgstr "在任务主机"
 
+#~ msgid "No master nodes are enabled to delete this image"
+#~ msgstr "无主节点启用删除这张图片"
+
 #~ msgid "No query sent"
 #~ msgstr "没有查询发送"
+
+#~ msgid "No results found"
+#~ msgstr "未找到结果"
 
 #~ msgid "No valid class sent"
 #~ msgstr "发送无有效类"
 
+#~ msgid "Node"
+#~ msgstr "节点"
+
 #, fuzzy
 #~ msgid "Non-Administrator Group"
 #~ msgstr "修改组"
+
+#~ msgid "Not Available"
+#~ msgstr "不可用"
 
 #, fuzzy
 #~ msgid "Not Installed"
@@ -16064,9 +15898,18 @@ msgstr ""
 #~ msgid "Not an entry in this host's software set."
 #~ msgstr "发现主机没有活动任务"
 
+#~ msgid "O/S"
+#~ msgstr "O / S"
+
 #, fuzzy
 #~ msgid "Online State"
 #~ msgstr "状态"
+
+#~ msgid "Open Source Computer Cloning Solution"
+#~ msgstr "开源计算机克隆解决方案"
+
+#~ msgid "Path"
+#~ msgstr "路径"
 
 #, fuzzy
 #~ msgid "Pause"
@@ -16083,6 +15926,15 @@ msgstr ""
 #, fuzzy
 #~ msgid "Please Enter an admin or mobile lookup name"
 #~ msgstr "这个位置输入名称。"
+
+#~ msgid "Please confirm you want to delete"
+#~ msgstr "请确认您要删除"
+
+#~ msgid "Primary Group"
+#~ msgstr "主要组"
+
+#~ msgid "Printer"
+#~ msgstr "打印机"
 
 #~ msgid "Printer Alias"
 #~ msgstr "打印机别名"
@@ -16106,6 +15958,9 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove Selected"
 #~ msgstr "删除选定snapins"
+
+#~ msgid "Report"
+#~ msgstr "报告"
 
 #~ msgid "Results"
 #~ msgstr "结果"
@@ -16165,9 +16020,21 @@ msgstr ""
 #~ msgid "Rule update failed!"
 #~ msgstr "打印机更新失败！"
 
+#~ msgid "SSL Path"
+#~ msgstr "SSL通道"
+
+#~ msgid "Save Changes"
+#~ msgstr "保存更改"
+
 #, fuzzy
 #~ msgid "Save order and states"
 #~ msgstr "无法创建任务"
+
+#~ msgid "Schedule"
+#~ msgstr "时间表"
+
+#~ msgid "Scheduled date is in the past"
+#~ msgstr "预定日期是过去"
 
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
@@ -16177,24 +16044,63 @@ msgstr ""
 #~ msgid "Serial"
 #~ msgstr "系统序列"
 
+#~ msgid "Server Shell"
+#~ msgstr "服务器外壳"
+
+#~ msgid "Session timeout"
+#~ msgstr "会话超时"
+
+#~ msgid "Settings"
+#~ msgstr "设置"
+
 #, fuzzy
 #~ msgid "Site Association"
 #~ msgstr "图像协会"
+
+#~ msgid "Snapin Client"
+#~ msgstr "客户端管理单元"
 
 #, fuzzy
 #~ msgid "Snapin Created"
 #~ msgstr "更新管理单元"
 
+#~ msgid "Snapin Log"
+#~ msgstr "日志管理单元"
+
 #, fuzzy
 #~ msgid "Snapin Pack File"
 #~ msgstr "文件管理单元"
+
+#~ msgid "Snapin Path"
+#~ msgstr "管理单元路径"
+
+#~ msgid "Snapins Are already deployed to this host"
+#~ msgstr "Snapins已经部署到该主机"
 
 #, fuzzy
 #~ msgid "Software Order and State"
 #~ msgstr "新建%s"
 
+#~ msgid "Storage"
+#~ msgstr "存储"
+
+#~ msgid "Storage Group Already Exists"
+#~ msgstr "存储组已存在"
+
+#~ msgid "Storage Group Updated"
+#~ msgstr "存储组更新"
+
+#~ msgid "Storage Group deleted"
+#~ msgstr "存储组中删除"
+
+#~ msgid "Storage Management"
+#~ msgstr "存储管理"
+
 #, fuzzy
 #~ msgid "Storage Node Associated"
+#~ msgstr "存储节点创建"
+
+#~ msgid "Storage Node Created"
 #~ msgstr "存储节点创建"
 
 #, fuzzy
@@ -16205,17 +16111,48 @@ msgstr ""
 #~ msgid "Storage Node FTP User"
 #~ msgstr "存储节点的用户名"
 
+#~ msgid "Storage Node Interface"
+#~ msgstr "存储节点接口"
+
+#~ msgid "Storage Node Password"
+#~ msgstr "存储节点密码"
+
+#~ msgid "Storage Node Updated"
+#~ msgstr "存储节点更新"
+
+#~ msgid "Storage Node Username"
+#~ msgstr "存储节点的用户名"
+
+#~ msgid "Storage Node already exists"
+#~ msgstr "存储节点已经存在"
+
+#~ msgid "Storage Node deleted"
+#~ msgstr "存储节点删除"
+
 #, fuzzy
 #~ msgid "Successfully added hosts to the provided groups!"
 #~ msgstr "成功关联主机与本集团"
+
+#~ msgid "Task Reboot"
+#~ msgstr "任务重新启动"
+
+#~ msgid "Task Type is not valid"
+#~ msgstr "任务类型是无效"
 
 #, fuzzy
 #~ msgid "Task run time"
 #~ msgstr "任务登录时间"
 
+#~ msgid "Text"
+#~ msgstr "文本"
+
 #, fuzzy
 #~ msgid "That mapping already exists."
 #~ msgstr "打印机已经存在"
+
+#, fuzzy
+#~ msgid "The 'Is Master Node' setting defines which"
+#~ msgstr "此设置定义"
 
 #, fuzzy
 #~ msgid "The created task."
@@ -16224,6 +16161,9 @@ msgstr ""
 #, fuzzy
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "有此服务器上没有组。"
+
+#~ msgid "The storage groups associated storage node is not valid"
+#~ msgstr "存储组相关联的存储节点无效"
 
 #, fuzzy
 #~ msgid "The task was already closed."
@@ -16241,9 +16181,16 @@ msgstr ""
 #~ msgid "There are no roles or user groups to map to yet."
 #~ msgstr "有此服务器上没有组。"
 
+#~ msgid "There are no snapins associated with this host"
+#~ msgstr "没有与此主机关联snapins"
+
 #, fuzzy
 #~ msgid "This host"
 #~ msgstr "主办"
+
+#, fuzzy
+#~ msgid "This setting"
+#~ msgstr "此设置定义"
 
 #, fuzzy
 #~ msgid "This setting will only allow FO GAssigned printers to be added to the host. Any printer that is not assigned will be removed including non-FOG managed printers."
@@ -16256,6 +16203,9 @@ msgstr ""
 #, fuzzy
 #~ msgid "This will perform the action on all hosts in this group. A snapin is checked when every host in the group has it."
 #~ msgstr "|这不是主要组"
+
+#~ msgid "Time Already Exists"
+#~ msgstr "时间已存在"
 
 #~ msgid "Total Rows"
 #~ msgstr "共行"
@@ -16283,6 +16233,12 @@ msgstr ""
 #, fuzzy
 #~ msgid "Update/Remove printers"
 #~ msgstr "删除选定的打印机"
+
+#~ msgid "Upload Reports"
+#~ msgstr "上传报告"
+
+#~ msgid "User Already Exists"
+#~ msgstr "用户已存在"
 
 #~ msgid "User Cleanup"
 #~ msgstr "用户清理"
@@ -16323,13 +16279,23 @@ msgstr ""
 #~ msgid "User Site Updated!"
 #~ msgstr "服务更新！"
 
+#~ msgid "User Tracker"
+#~ msgstr "用户跟踪"
+
 #, fuzzy
 #~ msgid "You have version"
 #~ msgstr "最新版本"
 
+#~ msgid "You must have at least one Storage Group"
+#~ msgstr "您必须至少有一个存储组"
+
 #, fuzzy
 #~ msgid "Your system PHP Version is not sufficient"
 #~ msgstr "您的系统PHP版本是不充分的。你有版本%s ，版本%s是必需的。"
+
+#, fuzzy
+#~ msgid "all current storage nodes"
+#~ msgstr "无效的存储节点"
 
 #, fuzzy
 #~ msgid "and"
@@ -16361,9 +16327,15 @@ msgstr ""
 #~ msgid "has failed to destroy"
 #~ msgstr "未能被销毁"
 
+#~ msgid "iPXE Menu Customization"
+#~ msgstr "iPXE菜单定制"
+
 #, fuzzy
 #~ msgid "min (all)"
 #~ msgstr "启用"
+
+#~ msgid "n/a"
+#~ msgstr "N / A"
 
 #, fuzzy
 #~ msgid "no database to"
@@ -16372,6 +16344,14 @@ msgstr ""
 #, fuzzy
 #~ msgid "not found on disk"
 #~ msgstr "图片没有节点发现"
+
+#, fuzzy
+#~ msgid "there one enabled within this Storage Group"
+#~ msgstr "找不到存储节点是否有什么这个存储组中启用"
+
+#, fuzzy
+#~ msgid "to all nodes in the group"
+#~ msgstr "删除组内的所有主机"
 
 #, fuzzy
 #~ msgid "to clear the field on every host in this group."

@@ -1434,7 +1434,7 @@ class Host extends FOGController
         $serverFault = false;
         try {
             if (!$this->isValid()) {
-                throw new \Exception(self::$foglang['HostNotValid']);
+                throw new \Exception(_('Host is not valid'));
             }
             $Task = $this->get('task');
             // A capture must not silently cancel queued snapins (forum 18325).
@@ -1463,7 +1463,7 @@ class Host extends FOGController
             }
             // Block only if the host is already in an imaging task.
             if ($Task->isValid() && $TaskType->isImagingTask) {
-                throw new \Exception(self::$foglang['InTask']);
+                throw new \Exception(_('Host is already a member of an active task'));
             }
 
             // Snapin Tasking
@@ -1566,7 +1566,7 @@ class Host extends FOGController
             $isCapture = $TaskType->isCapture;
             if ($imagingTypes) {
                 if (!$Image->isValid()) {
-                    throw new \Exception(self::$foglang['ImageNotValid']);
+                    throw new \Exception(_('Image is not valid'));
                 }
                 if (!$Image->get('isEnabled')) {
                     throw new \Exception(_('Image is not enabled'));
@@ -1652,7 +1652,7 @@ class Host extends FOGController
                     $StorageGroup = $Image->getStorageGroup();
                 }
                 if (!$StorageGroup->isValid()) {
-                    throw new \Exception(self::$foglang['ImageGroupNotValid']);
+                    throw new \Exception(_('The image storage group assigned is not valid'));
                 }
                 // Only a hook-chosen group needs checking; the image's own
                 // group holds the image by definition. Without this the task
@@ -1854,7 +1854,7 @@ class Host extends FOGController
                 );
                 if (!$Task->save()) {
                     $serverFault = true;
-                    throw new \Exception(self::$foglang['FailedTask']);
+                    throw new \Exception(_('Failed to create task'));
                 }
                 $this->set('task', $Task);
                 // Best-effort: a wget-less U-Boot board can only find its
