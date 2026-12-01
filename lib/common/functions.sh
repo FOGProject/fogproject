@@ -15953,16 +15953,20 @@ downloadfiles() {
     dots "Downloading kernel, init and fog-client binaries"
     clientVer="$(awk -F\' /"define\('FOG_CLIENT_VERSION'[,](.*)"/'{print $4}' ../packages/web/src/Base/System.php | tr -d '[[:space:]]')"
     fosURL="https://github.com/FOGProject/fos/releases/download"
+    # A release (FOG_VERSION X.Y.Z, e.g. master's 1.6.1) downloads the FOS
+    # release of the same tag, and everything else downloads Latest. One test
+    # decides both the file URLs below and the metadata here: the tag and the
+    # kernel and Buildroot versions stamped on the files must come from the
+    # release that is downloaded. Reading them from Latest stamped a release's
+    # FOS 1.6.1 files with the newest EXP build's tag and kernel.
+    local isRelease=0 fosRelease="releases/latest"
+    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ ]]; then
+        isRelease=1
+        fosRelease="releases/tags/${version}"
+    fi
     # Bounded like every other fetch here. This one takes --max-time as well as
     # --connect-timeout because it is a few KB of JSON, not a tarball, so there
     # is no legitimate slow-link case for it to break.
-    # A release (FOG_VERSION X.Y.Z, e.g. master's 1.6.1) downloads the FOS
-    # release of the same tag below, and everything else downloads Latest. The
-    # tag and the kernel and Buildroot versions stamped on the files must come
-    # from the release that is downloaded. Reading them from Latest stamped a
-    # release's FOS 1.6.1 files with the newest EXP build's tag and kernel.
-    local fosRelease="releases/latest"
-    [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ ]] && fosRelease="releases/tags/${version}"
     fileversions=$(curl -sL --connect-timeout $inetConnectTimeout --max-time $inetMaxTime -H "Accept: application/vnd.github+json" "https://api.github.com/repos/FOGProject/fos/${fosRelease}" | jq '.tag_name, .body' | paste -sd '|')
     tag_name="$(echo $fileversions | awk -F'|' '{print $1}')"
     fileversion="$(echo $fileversions | awk -F'|' '{print $2}')"
@@ -15987,7 +15991,7 @@ downloadfiles() {
         echo " * Could not enter ${tmpdir}."
         exit 1
     fi
-    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ ]]; then
+    if [[ $isRelease -eq 1 ]]; then
         urls=( "${fosURL}/${version}/init.xz" "${fosURL}/${version}/init_32.xz" "${fosURL}/${version}/bzImage" "${fosURL}/${version}/bzImage32" "${fogclientURL}/${clientVer}/FOGService.msi" "${fogclientURL}/${clientVer}/SmartInstaller.exe" )
         urls+=( "${fosURL}/${version}/arm_init.cpio.gz" "${fosURL}/${version}/arm_Image" )
     else
@@ -16002,7 +16006,7 @@ downloadfiles() {
         baseurl=$(dirname -- "$url")
         hashurl="${baseurl}/${hashfile}"
         # make sure we download the most recent hash file to start with
-        if [[ -f $hashfile && ! $version =~ ^[0-9]\.[0-9]\.[0-9]+$ ]]; then
+        if [[ -f $hashfile && $isRelease -eq 0 ]]; then
             rm -f $hashfile
             curl -sSfOL --connect-timeout $inetConnectTimeout \
                 --speed-time 30 --speed-limit 1024 $hashurl >>$error_log 2>&1
