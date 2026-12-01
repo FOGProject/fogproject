@@ -709,7 +709,16 @@ makeTree($tree, $base);
 unlink($tree . '/lib/common/functions.sh');
 $res = R::apply(['id' => 22, 'payload' => $payload], $log);
 $t->check('guard: a missing functions.sh fails', 'failed' === $res['state'] && 0 === $runs($tree));
-$t->check('guard: with the default expected owner the owner is root (0)', 0 === (new \ReflectionClass(R::class))->getDefaultProperties()['expectedOwner']);
+// Read from the source, not by reflection: on PHP 7.4
+// getDefaultProperties() gives a static property's CURRENT value, and this
+// test has already set it to its own uid.
+$t->check(
+    'guard: with the default expected owner the owner is root (0)',
+    1 === preg_match(
+        '/^\s*public static \$expectedOwner = 0;$/m',
+        (string)file_get_contents($root . '/packages/web/src/Service/NetworkServiceRunner.php')
+    )
+);
 
 // ---- D: the call is an argv array, and the daemon calls the step -----------
 $src = (string)file_get_contents($root . '/packages/web/src/Service/NetworkServiceRunner.php');
