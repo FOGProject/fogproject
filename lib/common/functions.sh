@@ -15956,7 +15956,14 @@ downloadfiles() {
     # Bounded like every other fetch here. This one takes --max-time as well as
     # --connect-timeout because it is a few KB of JSON, not a tarball, so there
     # is no legitimate slow-link case for it to break.
-    fileversions=$(curl -sL --connect-timeout $inetConnectTimeout --max-time $inetMaxTime -H "Accept: application/vnd.github+json" 'https://api.github.com/repos/FOGProject/fos/releases/latest' | jq '.tag_name, .body' | paste -sd '|')
+    # A release (FOG_VERSION X.Y.Z, e.g. master's 1.6.1) downloads the FOS
+    # release of the same tag below, and everything else downloads Latest. The
+    # tag and the kernel and Buildroot versions stamped on the files must come
+    # from the release that is downloaded. Reading them from Latest stamped a
+    # release's FOS 1.6.1 files with the newest EXP build's tag and kernel.
+    local fosRelease="releases/latest"
+    [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ ]] && fosRelease="releases/tags/${version}"
+    fileversions=$(curl -sL --connect-timeout $inetConnectTimeout --max-time $inetMaxTime -H "Accept: application/vnd.github+json" "https://api.github.com/repos/FOGProject/fos/${fosRelease}" | jq '.tag_name, .body' | paste -sd '|')
     tag_name="$(echo $fileversions | awk -F'|' '{print $1}')"
     fileversion="$(echo $fileversions | awk -F'|' '{print $2}')"
     kern_version=$(echo -e $fileversion | sed -n 's/.*Linux kernel \([0-9.]*\).*/\1/p')
