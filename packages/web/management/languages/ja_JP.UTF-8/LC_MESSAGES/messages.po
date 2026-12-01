@@ -6691,6 +6691,10 @@ msgstr "ネストされたグループの階層数は 1～100 の範囲で指定
 msgid "Nested group search failed"
 msgstr "ネストされたグループの検索に失敗しました"
 
+#, fuzzy
+msgid "Network"
+msgstr "ネットワークプリンター"
+
 msgid "Network Information"
 msgstr "ネットワーク情報"
 
@@ -9390,6 +9394,9 @@ msgstr "設定キー"
 #, fuzzy
 msgid "Setting the password failed!"
 msgstr "サイトの更新に失敗しました！"
+
+msgid "Settings"
+msgstr "設定"
 
 msgid "Settings Update Fail"
 msgstr "設定の更新に失敗しました"
@@ -15835,9 +15842,6 @@ msgstr "{node}"
 
 #~ msgid "Setting logout to one second prior to next login"
 #~ msgstr "次回ログインの 1 秒前にログアウトするよう設定しています"
-
-#~ msgid "Settings"
-#~ msgstr "設定"
 
 #~ msgid "Shutdown after install"
 #~ msgstr "インストール後にシャットダウン"

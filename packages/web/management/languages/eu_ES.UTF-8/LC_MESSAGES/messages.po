@@ -7621,6 +7621,10 @@ msgstr "Neuer Schlüsselname muss eine Zeichenfolge sein."
 msgid "Nested group search failed"
 msgstr "Benutzer-Update fehlgeschlagen"
 
+#, fuzzy
+msgid "Network"
+msgstr "Netzwerk-Drucker"
+
 msgid "Network Information"
 msgstr "Netzwerkinformationen"
 
@@ -10635,6 +10639,9 @@ msgstr "Einstellungen Schlüssel"
 #, fuzzy
 msgid "Setting the password failed!"
 msgstr "Drucker-Update fehlgeschlagen!"
+
+msgid "Settings"
+msgstr "Einstellungen"
 
 #, fuzzy
 msgid "Settings Update Fail"
@@ -16585,9 +16592,6 @@ msgstr ""
 
 #~ msgid "Session timeout"
 #~ msgstr "Session-Timeout"
-
-#~ msgid "Settings"
-#~ msgstr "Einstellungen"
 
 #, fuzzy
 #~ msgid "Site Association"

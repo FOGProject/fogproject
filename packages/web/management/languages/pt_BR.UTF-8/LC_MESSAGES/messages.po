@@ -7617,6 +7617,10 @@ msgstr "Evento deve ser uma string"
 msgid "Nested group search failed"
 msgstr "atualização do utilizador falhou"
 
+#, fuzzy
+msgid "Network"
+msgstr "impressora de rede"
+
 msgid "Network Information"
 msgstr "Informações de rede"
 
@@ -10627,6 +10631,9 @@ msgstr "Definir Key"
 #, fuzzy
 msgid "Setting the password failed!"
 msgstr "atualização da impressora falhou!"
+
+msgid "Settings"
+msgstr "Configurações"
 
 #, fuzzy
 msgid "Settings Update Fail"
@@ -16536,9 +16543,6 @@ msgstr ""
 
 #~ msgid "Session timeout"
 #~ msgstr "Sessão expirada"
-
-#~ msgid "Settings"
-#~ msgstr "Configurações"
 
 #, fuzzy
 #~ msgid "Site Association"

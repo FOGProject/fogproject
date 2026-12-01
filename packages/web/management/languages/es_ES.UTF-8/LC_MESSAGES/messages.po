@@ -7687,6 +7687,10 @@ msgstr "Evento debe ser una cadena"
 msgid "Nested group search failed"
 msgstr "actualización Valoración falló"
 
+#, fuzzy
+msgid "Network"
+msgstr "impresora de red"
+
 msgid "Network Information"
 msgstr "Información de la red"
 
@@ -10713,6 +10717,10 @@ msgstr "Configuración Tecla"
 #, fuzzy
 msgid "Setting the password failed!"
 msgstr "actualización de la impresora ha fallado!"
+
+#, fuzzy
+msgid "Settings"
+msgstr "Configuración Tecla"
 
 #, fuzzy
 msgid "Settings Update Fail"
@@ -16633,10 +16641,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Session timeout"
 #~ msgstr "Nombre de sesión"
-
-#, fuzzy
-#~ msgid "Settings"
-#~ msgstr "Configuración Tecla"
 
 #, fuzzy
 #~ msgid "Site Association"

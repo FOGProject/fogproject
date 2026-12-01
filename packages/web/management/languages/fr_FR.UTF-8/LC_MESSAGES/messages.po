@@ -6686,6 +6686,10 @@ msgstr "La profondeur des groupes imbriqués doit être comprise entre 1 et 100.
 msgid "Nested group search failed"
 msgstr "La recherche de groupes imbriqués a échoué"
 
+#, fuzzy
+msgid "Network"
+msgstr "Réseau (Mo/s)"
+
 msgid "Network Information"
 msgstr "Informations réseau"
 
@@ -9371,6 +9375,9 @@ msgstr "Clé du paramètre"
 #, fuzzy
 msgid "Setting the password failed!"
 msgstr "La mise à jour du site a échoué !"
+
+msgid "Settings"
+msgstr "Paramètres"
 
 msgid "Settings Update Fail"
 msgstr "Échec de la mise à jour des paramètres"
@@ -14763,9 +14770,6 @@ msgstr "{node}"
 
 #~ msgid "Session timeout"
 #~ msgstr "Expiration de la session"
-
-#~ msgid "Settings"
-#~ msgstr "Paramètres"
 
 #, fuzzy
 #~ msgid "Site Association"
