@@ -21,6 +21,7 @@
     table = null,
     timer = null,
     cancelBtn = $('#multicast-session-cancel'),
+    startBtn = $('#multicast-session-startnow'),
     // Every user-visible format string comes from PHP (data-i18n on the
     // root), so it is translated there and a refresh writes the same words
     // as the first paint. This file formats nothing itself.
@@ -183,6 +184,8 @@
     // Canceling a finished session means nothing, so the button follows
     // the session's state.
     cancelBtn.prop('disabled', !session.active);
+    // Start Now means something only while the sender still waits for hosts.
+    startBtn.prop('disabled', !session.waiting);
   }
 
   function updateProgress(progress) {
@@ -263,6 +266,33 @@
       function(err) {
         if (err) {
           cancelBtn.prop('disabled', false);
+          return;
+        }
+        load();
+      }
+    );
+  });
+
+  // Start Now (#2258) posts the session id to sub=startnow. The server
+  // cancels the hosts that have not joined, and the daemon then tells
+  // udp-sender to go. As with cancel, the button only opens the confirm
+  // modal and the modal's own button does the post; method and action are on
+  // the button. The session id is "sessionid", not "id", as in load().
+  var startModal = $('#multicast-session-startnow-modal');
+  startBtn.on('click', function() {
+    startModal.modal('show');
+  });
+  startModal.on('click', '#multicast-session-startnow-go', function(e) {
+    e.preventDefault();
+    startModal.modal('hide');
+    startBtn.prop('disabled', true);
+    $.apiCall(
+      startBtn.attr('method'),
+      startBtn.attr('action'),
+      {sessionid: sessionId},
+      function(err) {
+        if (err) {
+          startBtn.prop('disabled', false);
           return;
         }
         load();

@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\TaskManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 
 /**
@@ -404,6 +405,137 @@ class MulticastSession extends FOGController
         );
         $this->set('sessclients', $left);
         return $left;
+    }
+    /**
+     * Is a session in one of the active states?
+     *
+     * The one copy of the test: isWaiting(), startNow() and the session
+     * page's payload all read it, so they cannot drift apart (#2258).
+     *
+     * @param mixed $stateID The session's state id.
+     *
+     * @return bool
+     */
+    public static function isActive($stateID): bool
+    {
+        return in_array(
+            (int)$stateID,
+            array_map('intval', self::activeStates()),
+            true
+        );
+    }
+    /**
+     * Is a session still waiting for hosts, so Start Now means something?
+     *
+     * True when the session is in an active state and the sender's log has
+     * not yet shown the transfer start. The Start Now button's state and the
+     * server's refusal must agree, so both read this one test (#2258).
+     *
+     * @param mixed $stateID       The session's state id.
+     * @param mixed $transferstart The session's transfer start time.
+     *
+     * @return bool
+     */
+    public static function isWaiting($stateID, $transferstart): bool
+    {
+        return self::isActive($stateID) && empty($transferstart);
+    }
+    /**
+     * Starts the transfer now, with the hosts that have joined.
+     *
+     * udp-sender holds for the number of receivers the session was sized
+     * for, until --max-wait. This does not talk to udp-sender. It cancels
+     * the tasks that have not arrived and lowers sessclients to the hosts
+     * left, and MulticastTask::startIfAllConnected() then sends the start
+     * message on its next tick: the session expects fewer hosts than
+     * udp-sender was launched with, and every remaining task has arrived.
+     * Issue #2258.
+     *
+     * The limit: a host that checked in but whose receiver never connects
+     * still holds the start, up to --max-wait.
+     *
+     * @throws \Exception 404 for no such session, 409 when the session has
+     *                    started, is not active, or no host has joined.
+     *
+     * @return int How many tasks were canceled.
+     */
+    public function startNow()
+    {
+        if (!$this->isValid()) {
+            throw new \Exception(
+                _('No such multicast session.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        // Two messages, one predicate: isWaiting() is what the button reads,
+        // so this refusal can never disagree with it.
+        if (!self::isWaiting($this->get('stateID'), $this->get('transferstart'))) {
+            throw new \Exception(
+                self::isActive($this->get('stateID'))
+                    ? _('This multicast session has already started.')
+                    : _('This multicast session is no longer active.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        $ids = $this->getAssociatedTaskIDs();
+        // An empty id list can match every row in a filter, so it is never
+        // passed to one.
+        $arrived = [];
+        if (count($ids)) {
+            $arrived = (array)Route::getIds(
+                'task',
+                [
+                    'id' => $ids,
+                    'stateID' => [
+                        self::getCheckedInState(),
+                        self::getProgressState()
+                    ]
+                ]
+            );
+        }
+        // With nobody here there is nothing to start, and canceling the
+        // rest would empty the session.
+        if (!count($arrived)) {
+            throw new \Exception(
+                _('No host has joined this session yet.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        $unarrived = [];
+        // $ids cannot be empty here: an arrived task came from it, and an
+        // empty list already threw 409 above.
+        $queued = (array)Route::getIds(
+            'task',
+            [
+                'id' => $ids,
+                'stateID' => [self::getQueuedState()]
+            ]
+        );
+        foreach ($queued as $queuedID) {
+            // A hostless token task from an old FOS never checks in but
+            // may already be connected, so it is kept. Same rule as
+            // MulticastTask::startIfAllConnected().
+            if ((new Task($queuedID))->isHostless()) {
+                continue;
+            }
+            $unarrived[] = $queuedID;
+        }
+        if (count($unarrived)) {
+            (new TaskManager())->cancel($unarrived);
+        }
+        // A session joined by name expects machines that have no task, so
+        // the cancel above did not lower sessclients far enough. Written
+        // directly, not through save(): see removeExpectedClients().
+        $left = count($this->getAssociatedTaskIDs());
+        if ((int)$this->get('sessclients') > $left) {
+            (new MulticastSessionManager())->update(
+                ['id' => $this->get('id')],
+                '',
+                ['sessclients' => $left]
+            );
+            $this->set('sessclients', $left);
+        }
+        return count($unarrived);
     }
     /**
      * Cancels this particular session.

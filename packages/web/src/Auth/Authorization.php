@@ -187,7 +187,12 @@ class Authorization extends FOGBase
             // handler is POST only; a GET refusal is anchored on the base
             // method. task.task on both verbs: a GET resolving to task.view
             // would let a viewer reach a method that does nothing for them.
-            'requestpin' => 'task.task'
+            'requestpin' => 'task.task',
+            // Start Now for a waiting multicast session (#2258). POST only,
+            // anchored on the base method like requestpin. task.task on both
+            // verbs: it cancels the hosts that have not joined, which is the
+            // same power as the Cancel button beside it.
+            'startnow' => 'task.task'
         ],
         'host' => [
             // Bulk group membership from the host list. group.EDIT, not
