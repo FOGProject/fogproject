@@ -66,6 +66,11 @@ if printf '%s\n' "$dl" | grep -qE 'if \[\[ \$isRelease -eq 1 \]\]'; then
 else
     bad "the file URLs are not chosen by \$isRelease"
 fi
+if printf '%s\n' "$dl" | grep -qE 'hashfile && \$isRelease -eq 0'; then
+    ok "the cached hash is refreshed only for a non-release, by \$isRelease"
+else
+    bad "the cached hash refresh is not gated by \$isRelease"
+fi
 n="$(printf '%s\n' "$dl" | grep -cF '$version =~')"
 [[ $n -eq 1 ]] && ok "the version is tested once" || bad "the version is tested $n times, want 1"
 
