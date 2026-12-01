@@ -720,6 +720,32 @@ $t->check(
     )
 );
 
+// A directory that cannot be read part way through the walk: the paths
+// listed before it stay in the list, and the unreadable marker is added, so
+// the refusal can name what it found. Root reads a mode-000 directory, so
+// the check only means something for a normal user. id -u, as in
+// filelist-cache-not-root-owned.test.php: it needs no extension.
+if ('0' !== trim((string)shell_exec('id -u'))) {
+    $wdir = $work . '/walk';
+    mkdir($wdir . '/locked', 0700, true);
+    chmod($wdir . '/locked', 0000);
+    $walk = new \ReflectionMethod(R::class, '_walk');
+    $walk->setAccessible(true);
+    try {
+        $listed = (array)$walk->invoke(null, $wdir);
+    } finally {
+        // Readable again, so the cleanup can remove it.
+        chmod($wdir . '/locked', 0700);
+    }
+    $t->check(
+        'walk: an unreadable directory keeps the paths listed before it, and adds the marker',
+        in_array($wdir . '/locked', $listed, true)
+        && in_array($wdir . '/(unreadable)', $listed, true)
+    );
+} else {
+    echo "skip  walk: an unreadable directory (running as root)\n";
+}
+
 // ---- D: the call is an argv array, and the daemon calls the step -----------
 $src = (string)file_get_contents($root . '/packages/web/src/Service/NetworkServiceRunner.php');
 $code = preg_replace('#/\*.*?\*/#s', '', $src);

@@ -662,8 +662,12 @@ class NetworkServiceRunner extends FOGService
                 ),
                 \RecursiveIteratorIterator::SELF_FIRST
             );
-            foreach (array_keys(iterator_to_array($it)) as $path) {
-                $out[] = (string)$path;
+            // One entry at a time, so a directory that cannot be read part
+            // way through still leaves the paths already listed in the
+            // refusal log. The key is the full path. (A foreach would keep
+            // them too; this form has no unused value variable.)
+            for ($it->rewind(); $it->valid(); $it->next()) {
+                $out[] = (string)$it->key();
             }
         } catch (\Exception $e) {
             $out[] = $dir . '/(unreadable)';
