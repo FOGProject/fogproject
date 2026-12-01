@@ -286,6 +286,9 @@ Then, unconditionally:
 
 1. `.fogsettings` → `0600 root:root`
 2. `.fogsettings.pub` → `0644 root:root`, holding only the `whoami` keys
+3. `.fognetwork` → `0644 root:root`, holding the DHCP, DNS and router
+   advertisement keys (see "`.fognetwork`" below). Written before
+   `.fogsettings`: the moved keys leave `.fogsettings` only when this write worked.
 
 ### Traps
 
@@ -400,6 +403,66 @@ that exists only to cover a deploy ordering the installer fixes anyway.
 
 ---
 
+## `.fognetwork`
+
+The `DHCP_*` and `DHCP6_*` keys do not live in `.fogsettings` (#2267). They live
+in `/opt/fog/.fognetwork`, `0644 root:root`. The Network Services page reads the
+file, and a later phase lets an admin edit the values in the web UI, so a root
+FOG service will write web-originated values into it.
+
+**Why a second file.** `.fogsettings` is *sourced* by bash and holds the DB and
+FTP passwords. A value that the web tier sets must never enter it. `.fognetwork`
+is **parsed as data and never sourced**: a malformed or hostile line costs one
+skipped key and runs nothing.
+
+| | |
+|---|---|
+| Keys | `DHCP_enabled`, `DHCP_engine`, `DHCP_service_name`, `DHCP_router`, `DHCP_dns_server_ip`, `DHCP_range_start`, `DHCP_range_end`, `DHCP6_range_start`, `DHCP6_range_end`, `DHCP6_dns`, `DHCP_proxy`, `DHCP_dnsmasq_dns`, `DHCP_dnsmasq_domain`, `DHCP6_stateless`, `DHCP6_ra`, `DHCP6_slaac` |
+| Format | `KEY='value'`, as `settingLine()` writes it. Comments (`#`) and blank lines are allowed |
+| Also in the file | A copy of `NET_interface`, for the web. `.fogsettings` owns the key, and the loader ignores the copy |
+| Writer | `writeUpdateFile()`, via `_networkSettingKeys()`. Only the installer writes it for now |
+| Loader | `loadNetworkSettings()` in `lib/common/functions.sh` |
+
+The loader accepts only a line that matches `KEY='value'` with no quote inside
+the value, for a key in `_networkSettingKeys()`, with a value that passes that
+key's type check (`_networkValueValid()`): an IPv4 or IPv6 address, `yes`/`no`
+or empty, the engine (`isc`, `kea`, `dnsmasq`), `DHCP6_ra` (`prefix`, `router`),
+a lowercase domain, a service name, or a comma list of IPv6 addresses. It reuses
+`validip`, `validip6` and `validhostname`. `DHCP_router` and `DHCP_dns_server_ip`
+also accept the `#   No router address added` placeholder, which records that the
+admin declined and stops the installer asking again. A line that fails is
+skipped with a warning that names the key (never the value), and the variable
+keeps its earlier value.
+
+**Precedence in `bin/installfog.sh`:** the distro defaults, then `.fogsettings`
+(old copies of the keys, for migration), then `.fognetwork` when it exists, then
+the explicit `-s`/`-e`/`--dhcp*` flags. Everything downstream keeps reading the
+same shell variables.
+
+**Migration.** A server with no `.fognetwork` keeps its values in
+`.fogsettings`. The next `writeUpdateFile()` writes them to `.fognetwork` and
+strips them from `.fogsettings`. It strips only after `.fognetwork` was written,
+so a failed write cannot lose them. It also removes the phase 1
+`.fognetwork.pub`, which `.fognetwork` replaces.
+
+**Downgrade.** The move is one way, and downgrade is unsupported. An older
+installer (an `offerRevert` to a commit before this change, or an older release)
+sources `.fogsettings` only, so it would not see the DHCP settings. Before you
+run one, copy the `DHCP_*` and `DHCP6_*` lines from `/opt/fog/.fognetwork` back
+into `/opt/fog/.fogsettings`.
+
+**A failed write.** If the installer cannot write `.fognetwork`, it prints a
+warning and keeps the 16 keys in `.fogsettings` for that run, so no value is lost.
+It also removes any older `.fognetwork`, because that file loads after
+`.fogsettings` and would put the old values back. The next successful run moves
+the keys.
+
+`tests/fognetwork-file.test.sh` pins the loader and the writer.
+`tests/fognetwork-keys-in-step.test.php` pins the key list against
+`NetworkServices`.
+
+---
+
 ## Who reads the file
 
 | Reader | Runs as | Notes |
@@ -409,7 +472,9 @@ that exists only to cover a deploy ordering the installer fixes anyway.
 | `bin/fog-plugin-uploads.sh` | root | Guards on `[[ -r ]]` |
 | `utils/FOGBackup/FOGBackup.sh` | root | Reads `DB_*` and `STORAGE_image_share_path` |
 | `utils/reporting/report.sh` | root | Reads `DB_*`, `WEB_docroot`, `WEB_root` |
-| `Route::whoami()` | web user | Reads `.fogsettings.pub`. **The only non-root reader** |
+| `Route::whoami()` | web user | Reads `.fogsettings.pub`. **The only non-root reader of `.fogsettings` data** |
+| `NetworkServices` | web user | Reads `.fognetwork`, never `.fogsettings` |
+| `bin/installfog.sh`, `bin/revertfog.sh` | root | Parse `.fognetwork` with `loadNetworkSettings()` after sourcing `.fogsettings` |
 | `packages/pki/fog-pki-admin` | root, started by the web user over `sudo` | Reads three preference keys and rewrites them in place. Not a non-root reader: the web tier names a key from a three-entry allowlist and a value matching `^(yes|no)$`, and never sees the file (ADR 0036) |
 
 If you add a non-root reader, it reads `.fogsettings.pub` or it does not read

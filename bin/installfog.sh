@@ -1081,6 +1081,14 @@ case $doupdate in
             # what fixes it. Idempotent: every line is guarded on the NEW key
             # being empty, so the call at the end of the case is a no-op here.
             migrateDeprecatedKeys
+            # The DHCP/DNS/RA keys moved to .fognetwork (#2267). It is PARSED,
+            # never sourced, and it loads after .fogsettings so that a server
+            # with both (a rollback, a hand edit) takes the newer file's value.
+            # A server with no .fognetwork yet keeps what .fogsettings just
+            # gave it; writeUpdateFile moves those values on this run. Before
+            # doOSSpecificIncludes so the distro defaults still fill only what
+            # is empty. The -s/-e/--dhcp* flags apply further down and win.
+            loadNetworkSettings "$fogprogramdir/.fognetwork"
             doOSSpecificIncludes
             # This was `STORAGE_rebuild_nfs_exports=${STORAGE_rebuild_nfs_exports}` -- a self-assignment that did
             # nothing, so -E was silently discarded on upgrades: the handler
@@ -1095,6 +1103,10 @@ case $doupdate in
             [[ -n ${sWEB_docroot} ]] && WEB_docroot=${sWEB_docroot}
             [[ -n $signorehtmldoc ]] && ignorehtmldoc=$signorehtmldoc
             [[ -n ${sFOG_copy_back_old} ]] && FOG_copy_back_old=${sFOG_copy_back_old}
+        else
+            # No .fogsettings but a .fognetwork: load it anyway, or the write at
+            # the end of the run would replace its values with defaults.
+            loadNetworkSettings "$fogprogramdir/.fognetwork"
         fi
         ;;
     *)

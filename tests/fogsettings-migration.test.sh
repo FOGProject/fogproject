@@ -274,9 +274,11 @@ for pair in "FOG_install_lang=yes:installlang='1'" \
             "PKI_web_cert_publicly_trusted=no:publicWebCert='no'" \
             "BOOT_url_proto_forced=no:netbootProtoForced='no'"; do
     want="${pair%%:*}"; from="${pair#*:}"
-    grep -qx "${want%%=*}='${want#*=}'" "$NEW" \
+    # The DHCP_ keys are written to .fognetwork, not .fogsettings (#2267).
+    dest="$NEW"; [[ ${want%%=*} == DHCP* ]] && dest="$fogprogramdir/.fognetwork"
+    grep -qx "${want%%=*}='${want#*=}'" "$dest" \
         && ok "${want} (from ${from})" \
-        || bad "${want} not written (from ${from}); got: $(grep -E "^${want%%=*}=" "$NEW" || echo MISSING)"
+        || bad "${want} not written (from ${from}); got: $(grep -E "^${want%%=*}=" "$dest" || echo MISSING)"
 done
 
 # And nothing else slipped through in an old encoding. Reads the real key list

@@ -20,8 +20,8 @@ namespace FOG\Net;
  *
  * Two sources, and the page must not blur them. "Listening" comes from the
  * sockets this server has open (/proc/net), so it is a fact about now.
- * "Managed by" comes from .fognetwork.pub, which the installer writes, so it
- * is a fact about what the installer last configured. A service can be
+ * "Managed by" comes from .fognetwork, which the FOG installer writes, so it
+ * is a fact about what was last configured. A service can be
  * listening and not managed by FOG (another DHCP server on the same box), or
  * managed and not listening (the daemon is down); showing both is the point.
  *
@@ -41,6 +41,31 @@ namespace FOG\Net;
 class NetworkServices
 {
     /**
+     * The keys config() accepts, with the type of each value. NET_interface is
+     * the installer's copy of the .fogsettings key.
+     *
+     * @var array
+     */
+    const TYPES = [
+        'NET_interface' => 'iface',
+        'DHCP_enabled' => 'yesno',
+        'DHCP_engine' => 'engine',
+        'DHCP_service_name' => 'service',
+        'DHCP_router' => 'ip4note',
+        'DHCP_dns_server_ip' => 'ip4note',
+        'DHCP_range_start' => 'ip4',
+        'DHCP_range_end' => 'ip4',
+        'DHCP6_range_start' => 'ip6',
+        'DHCP6_range_end' => 'ip6',
+        'DHCP6_dns' => 'ip6list',
+        'DHCP_proxy' => 'yesno',
+        'DHCP_dnsmasq_dns' => 'yesno',
+        'DHCP_dnsmasq_domain' => 'domain',
+        'DHCP6_stateless' => 'yesno',
+        'DHCP6_ra' => 'ra',
+        'DHCP6_slaac' => 'yesno',
+    ];
+    /**
      * Where the kernel lists the interfaces.
      *
      * @var string
@@ -53,40 +78,137 @@ class NetworkServices
      */
     private $_procNet;
     /**
-     * The installer's network settings file.
+     * The network settings file, /opt/fog/.fognetwork.
      *
      * @var string
      */
-    private $_pubFile;
+    private $_netFile;
     /**
      * Builds the reader. The roots are injectable so a test can point them at
      * a captured copy of /sys and /proc.
      *
      * @param string      $sysNet  the interface directory
      * @param string      $procNet the socket table directory
-     * @param string|null $pubFile the settings file, null for the installed one
+     * @param string|null $netFile the settings file, null for the installed one
      */
     public function __construct(
         string $sysNet = '/sys/class/net',
         string $procNet = '/proc/net',
-        ?string $pubFile = null
+        ?string $netFile = null
     ) {
         $this->_sysNet = rtrim($sysNet, '/');
         $this->_procNet = rtrim($procNet, '/');
-        $this->_pubFile = $pubFile ?? FOG_BASE_DIR . DS . '.fognetwork.pub';
+        $this->_netFile = $netFile ?? FOG_BASE_DIR . DS . '.fognetwork';
     }
     /**
-     * The installer's network settings.
+     * The network settings, parsed as data.
+     *
+     * Line by line, and only KEY='value' lines (a key of letters, digits and
+     * underscores; a value with no quote inside) count. This is the same shape
+     * the installer's loader accepts. parse_ini_file() is not used: one bad
+     * line, which the file's header promises is skipped, would make it fail the
+     * whole file and report every service as unknown.
      *
      * @return array the parsed keys, or [] when the file is unreadable
      */
     public function config(): array
     {
-        if (!is_readable($this->_pubFile)) {
+        if (!is_readable($this->_netFile)) {
             return [];
         }
-        $parsed = @parse_ini_file($this->_pubFile);
-        return is_array($parsed) ? $parsed : [];
+        $lines = @file($this->_netFile, FILE_IGNORE_NEW_LINES);
+        if (!is_array($lines)) {
+            return [];
+        }
+        $out = [];
+        foreach ($lines as $line) {
+            if (1 !== preg_match("/^([A-Za-z0-9_]+)='([^']*)'\$/", $line, $m)) {
+                continue;
+            }
+            // Only a listed key with a value of its type, as the installer's
+            // loadNetworkSettings() accepts. Anything else is skipped.
+            if (!isset(self::TYPES[$m[1]])
+                || !$this->_valid(self::TYPES[$m[1]], $m[2])
+            ) {
+                continue;
+            }
+            $out[$m[1]] = $m[2];
+        }
+        return $out;
+    }
+    /**
+     * Whether a value is legal for a type. The type names and the rules are
+     * those of _networkSettingType() and _networkValueValid() in
+     * lib/common/functions.sh, and tests/fognetwork-keys-in-step.test.php
+     * pins the two lists together.
+     *
+     * @param string $type  a type name from TYPES
+     * @param string $value the value, already free of quotes
+     *
+     * @return bool
+     */
+    private function _valid(string $type, string $value): bool
+    {
+        $ip4 = function ($v) {
+            if (1 !== preg_match('/^[0-9]{1,3}(\.[0-9]{1,3}){3}$/', $v)) {
+                return false;
+            }
+            foreach (explode('.', $v) as $octet) {
+                // Mirror the installer's validip(): bash arithmetic reads a
+                // leading 0 as octal, so "08" and "099" are errors there and
+                // the line is skipped. Refuse the same octets here.
+                if (strlen($octet) > 1 && '0' === $octet[0]
+                    && 1 !== preg_match('/^[0-7]+$/', $octet)
+                ) {
+                    return false;
+                }
+                if ((int)$octet > 255) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        $ip6 = function ($v) {
+            return 1 === preg_match('/^[0-9A-Fa-f:]+$/', $v)
+                && false !== filter_var($v, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6);
+        };
+        if ('' === $value && 'iface' !== $type) {
+            return true;
+        }
+        switch ($type) {
+            case 'yesno':
+                return 'yes' === $value || 'no' === $value;
+            case 'engine':
+                return in_array($value, ['isc', 'kea', 'dnsmasq'], true);
+            case 'ra':
+                return in_array($value, ['prefix', 'router'], true);
+            case 'service':
+                return 1 === preg_match('/^[A-Za-z0-9@][A-Za-z0-9@._-]{0,63}$/', $value);
+            case 'ip4':
+                return $ip4($value);
+            case 'ip4note':
+                return 1 === preg_match('/^#[ A-Za-z0-9]*$/', $value) || $ip4($value);
+            case 'ip6':
+                return $ip6($value);
+            case 'ip6list':
+                if (1 === preg_match('/^,|,$|,,/', $value)) {
+                    return false;
+                }
+                foreach (explode(',', $value) as $item) {
+                    if (!$ip6($item)) {
+                        return false;
+                    }
+                }
+                return true;
+            case 'domain':
+                return strlen($value) <= 253 && 1 === preg_match(
+                    '/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/',
+                    $value
+                );
+            case 'iface':
+                return 1 === preg_match('/^[A-Za-z0-9._@-]+$/', $value);
+        }
+        return false;
     }
     /**
      * The interface table, in net_get_interfaces() shape. A seam for tests.

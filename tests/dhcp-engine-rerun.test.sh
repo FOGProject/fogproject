@@ -39,7 +39,10 @@ is()  { [[ "$1" == "$2" ]] && ok "$3" || bad "$3 (expected '$2', got '$1')"; }
 # The re-run below rests on which keys the installer saves. Pin that here, so a
 # change to the saved list fails this test instead of leaving it replaying a
 # re-run the installer no longer does.
-saved=$(awk '/^writeUpdateFile\(\) *\{/,/^\}/' "$FUNCS" | sed 's/#.*//')
+# The DHCP_ keys are written to .fognetwork from _networkSettingKeys (#2267),
+# the rest to .fogsettings from writeUpdateFile().
+saved=$({ awk '/^writeUpdateFile\(\) *\{/,/^\}/' "$FUNCS"
+          awk '/^_networkSettingKeys\(\) *\{/,/^\}/' "$FUNCS"; } | sed 's/#.*//')
 [[ -n $saved ]] || bad "writeUpdateFile() found in functions.sh"
 for key in FOG_packages DHCP_engine DHCP_proxy; do
     grep -qw -- "$key" <<<"$saved" && ok "$key is saved" || bad "$key is saved"

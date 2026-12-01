@@ -70,9 +70,9 @@ function svcByKey(array $rows)
 }
 
 /**
- * The "managed" answers of every row, by key, for one pub fixture.
+ * The "managed" answers of every row, by key, for one .fognetwork fixture.
  *
- * @param string $file the pub fixture name
+ * @param string $file the fixture name
  *
  * @return array key => [code, engine, detail]
  */
@@ -82,7 +82,7 @@ function managedFor($file)
     $n = new NetworkServices(
         $fx . '/sys/class/net',
         $fx . '/hand',
-        $fx . '/pub/' . $file
+        $fx . '/fognetwork/' . $file
     );
     return array_column($n->services(), 'managed', 'key');
 }
@@ -102,30 +102,81 @@ function mg($code, $engine = '', $detail = '')
 }
 
 // --- config() ---------------------------------------------------------------
-$none = new NetworkServices($fx . '/sys/class/net', $fx . '/proc', $fx . '/pub/absent.pub');
-$t->check('config(): a missing pub file is []', $none->config() === []);
+$none = new NetworkServices($fx . '/sys/class/net', $fx . '/proc', $fx . '/fognetwork/absent.fognetwork');
+$t->check('config(): a missing .fognetwork is []', $none->config() === []);
 $m = array_column($none->services(), 'managed', 'key');
 $t->check(
-    'missing pub file: every DHCP/PXE/DNS/RA row is unknown',
+    'missing .fognetwork: every DHCP/PXE/DNS/RA row is unknown',
     $m['dhcp4'] === mg('unknown') && $m['pxeproxy'] === mg('unknown')
     && $m['dhcp6'] === mg('unknown') && $m['dns'] === mg('unknown')
     && $m['ra'] === mg('unknown')
 );
 $t->check(
-    'missing pub file: TFTP/HTTP/HTTPS stay fog',
+    'missing .fognetwork: TFTP/HTTP/HTTPS stay fog',
     $m['tftp'] === mg('fog') && $m['http'] === mg('fog') && $m['https'] === mg('fog')
 );
 $t->check(
     'config(): a parsed file keeps its keys',
-    (new NetworkServices($fx . '/sys/class/net', $fx . '/proc', $fx . '/pub/kea.pub'))
+    (new NetworkServices($fx . '/sys/class/net', $fx . '/proc', $fx . '/fognetwork/kea.fognetwork'))
         ->config()['DHCP6_range_start'] === '2001:db8::100'
+);
+// The file is parsed line by line, so a bad line costs only itself: a comment,
+// a line with no quotes, a value that breaks out of its quotes, and a key with
+// a space are all skipped, and the good lines around them still count.
+$bad = sys_get_temp_dir() . '/fognetwork-bad-' . getmypid();
+file_put_contents(
+    $bad,
+    "## comment\nDHCP_engine='kea'\nDHCP_router=1.2.3.4\n"
+    . "DHCP_proxy='a'b'\nbad key='x'\nDHCP6_ra='router'\n"
+);
+$badCfg = (new NetworkServices($fx . '/sys/class/net', $fx . '/proc', $bad))->config();
+unlink($bad);
+$t->check(
+    'config(): a malformed line is skipped and the others still parse',
+    $badCfg === ['DHCP_engine' => 'kea', 'DHCP6_ra' => 'router']
+);
+// A listed key with a bad value, and an unlisted key, are skipped like the
+// installer's loader skips them; the good ones around them still count.
+$bad = sys_get_temp_dir() . '/fognetwork-badval-' . getmypid();
+file_put_contents(
+    $bad,
+    "DHCP_engine='evil'\nDHCP_enabled='maybe'\nDHCP_range_start='999.1.1.1'\n"
+    . "DHCP6_range_start='1.2.3.4'\nDHCP6_dns='fd00::1,,fd00::2'\n"
+    . "DHCP_service_name='-x'\nDHCP_dnsmasq_domain='Fog.Test'\nDHCP6_ra='bogus'\n"
+    . "PATH='/tmp'\nDHCP_router='#   No router address added'\n"
+    . "DHCP_range_end='10.0.0.200'\nDHCP6_dns='fd00::53,fd00::54'\n"
+);
+$badCfg = (new NetworkServices($fx . '/sys/class/net', $fx . '/proc', $bad))->config();
+unlink($bad);
+$t->check(
+    'config(): a bad value and an unlisted key are skipped, good ones kept',
+    $badCfg === [
+        'DHCP_router' => '#   No router address added',
+        'DHCP_range_end' => '10.0.0.200',
+        'DHCP6_dns' => 'fd00::53,fd00::54',
+    ]
+);
+// The installer's validip() does bash arithmetic, which reads a leading 0 as
+// octal: "08" and "099" are errors there (skipped), "010" is fine. The page
+// must give the same verdict, or it shows a value the installer ignores.
+$oct = sys_get_temp_dir() . '/fognetwork-octal-' . getmypid();
+file_put_contents(
+    $oct,
+    "DHCP_range_start='10.0.0.08'\nDHCP_range_end='10.0.0.099'\n"
+    . "DHCP_router='10.0.0.09'\nDHCP_dns_server_ip='10.0.0.010'\n"
+);
+$octCfg = (new NetworkServices($fx . '/sys/class/net', $fx . '/proc', $oct))->config();
+unlink($oct);
+$t->check(
+    'config(): octets the installer rejects as bad octal are skipped, valid octal kept',
+    $octCfg === ['DHCP_dns_server_ip' => '10.0.0.010']
 );
 
 // --- interfaces() -----------------------------------------------------------
 $ifs = new FixtureNetworkServices(
     $fx . '/sys/class/net',
     $fx . '/proc',
-    $fx . '/pub/dnsmasq-proxy.pub'
+    $fx . '/fognetwork/dnsmasq-proxy.fognetwork'
 );
 $ifs->raw = require $fx . '/interfaces.php';
 // A name that is not a plain interface name must never reach a path.
@@ -183,7 +234,7 @@ $t->check('interfaces(): the NET_interface one is marked fog', ($byName['eth0'][
 $t->check('interfaces(): the others are not', ($byName['eth1']['fog'] ?? true) === false);
 
 // --- listeners(): the /proc/net fixtures ------------------------------------
-$real = new NetworkServices($fx . '/sys/class/net', $fx . '/proc', $fx . '/pub/absent.pub');
+$real = new NetworkServices($fx . '/sys/class/net', $fx . '/proc', $fx . '/fognetwork/absent.fognetwork');
 $has = function (array $l, $proto, $port, $addr) {
     foreach ($l as $e) {
         if ($e['proto'] === $proto && $e['port'] === $port && $e['addr'] === $addr) {
@@ -212,7 +263,7 @@ $t->check(
     !$has($l, 'tcp', 0x1F91, '192.0.2.10')
 );
 $t->check('fixture: 10 listeners in all', count($l) === 10);
-$hand = new NetworkServices($fx . '/sys/class/net', $fx . '/hand', $fx . '/pub/absent.pub');
+$hand = new NetworkServices($fx . '/sys/class/net', $fx . '/hand', $fx . '/fognetwork/absent.fognetwork');
 $h = $hand->listeners();
 $t->check('hand udp: 127.0.0.1:53', $has($h, 'udp', 53, '127.0.0.1'));
 $t->check('hand udp: 192.0.2.10:67 (0A0200C0:0043)', $has($h, 'udp', 67, '192.0.2.10'));
@@ -226,7 +277,7 @@ $t->check('hand tcp: 0.0.0.0:80 LISTEN', $has($h, 'tcp', 80, '0.0.0.0'));
 $t->check('hand tcp: 127.0.0.1:443 ESTABLISHED is ignored', !$has($h, 'tcp', 443, '127.0.0.1'));
 $t->check('hand tcp6: :::443 LISTEN', $has($h, 'tcp', 443, '::'));
 $t->check('hand: exactly 6 listeners', count($h) === 6);
-$empty = new NetworkServices($fx . '/sys/class/net', $fx . '/nowhere', $fx . '/pub/absent.pub');
+$empty = new NetworkServices($fx . '/sys/class/net', $fx . '/nowhere', $fx . '/fognetwork/absent.fognetwork');
 $t->check('missing /proc/net files yield nothing', $empty->listeners() === []);
 
 // --- services(): listening --------------------------------------------------
@@ -253,33 +304,33 @@ $t->check('hand: pxeproxy not listening', $hs['pxeproxy']['listening'] === false
 $t->check('hand: https listens on :: only', $hs['https']['addresses'] === ['::']);
 
 // --- services(): the managed-by table ---------------------------------------
-$m = managedFor('dnsmasq-proxy.pub');
+$m = managedFor('dnsmasq-proxy.fognetwork');
 $t->check('dnsmasq proxy: dhcp4 is fog/dnsmasq/proxy', $m['dhcp4'] === mg('fog', 'dnsmasq', 'proxy'));
 $t->check('dnsmasq proxy: pxeproxy is fog/dnsmasq', $m['pxeproxy'] === mg('fog', 'dnsmasq'));
 $t->check('dnsmasq stateless: dhcp6 is fog/dnsmasq', $m['dhcp6'] === mg('fog', 'dnsmasq'));
 $t->check('dnsmasq dns: dns is fog/dnsmasq', $m['dns'] === mg('fog', 'dnsmasq'));
 $t->check('dnsmasq ra prefix: ra carries the mode', $m['ra'] === mg('fog', 'dnsmasq', 'prefix'));
 $t->check('tftp, http, https are fog with no engine', $m['tftp'] === mg('fog') && $m['http'] === mg('fog') && $m['https'] === mg('fog'));
-$m = managedFor('dnsmasq-pool.pub');
+$m = managedFor('dnsmasq-pool.fognetwork');
 $t->check('dnsmasq without proxy: dhcp4 has no detail', $m['dhcp4'] === mg('fog', 'dnsmasq'));
 $t->check('dnsmasq without proxy: pxeproxy is none', $m['pxeproxy'] === mg('none'));
 $t->check('dnsmasq with a pool: dhcp6 is fog/dnsmasq, not kea', $m['dhcp6'] === mg('fog', 'dnsmasq'));
 $t->check('dnsmasq with a pool: ra router', $m['ra'] === mg('fog', 'dnsmasq', 'router'));
-$m = managedFor('kea.pub');
+$m = managedFor('kea.fognetwork');
 $t->check('kea: dhcp4 is fog/kea, no detail', $m['dhcp4'] === mg('fog', 'kea'));
 $t->check('kea: pxeproxy is none', $m['pxeproxy'] === mg('none'));
 $t->check('kea with a pool: dhcp6 is fog/kea', $m['dhcp6'] === mg('fog', 'kea'));
 $t->check('kea: dns is none', $m['dns'] === mg('none'));
 $t->check('kea: ra is none', $m['ra'] === mg('none'));
-$m = managedFor('isc-off.pub');
+$m = managedFor('isc-off.fognetwork');
 $t->check('DHCP disabled: dhcp4 none', $m['dhcp4'] === mg('none'));
 $t->check('DHCP disabled: dns none', $m['dns'] === mg('none'));
 $t->check('DHCP disabled: ra none (dnsmasq does not serve v6)', $m['ra'] === mg('none'));
 // configureDHCP6 does not look at DHCP_enabled: a full pool means Kea v6.
 $t->check('DHCP disabled, pool start+end set: dhcp6 is fog/kea', $m['dhcp6'] === mg('fog', 'kea'));
-$m = managedFor('half-pool.pub');
+$m = managedFor('half-pool.fognetwork');
 $t->check('DHCP disabled, start without end: dhcp6 none', $m['dhcp6'] === mg('none'));
-$m = managedFor('isc-on.pub');
+$m = managedFor('isc-on.fognetwork');
 $t->check('isc enabled: dhcp4 is fog/isc', $m['dhcp4'] === mg('fog', 'isc'));
 $t->check('isc with stateless only: dhcp6 none', $m['dhcp6'] === mg('none'));
 $t->check('isc with dnsmasq_dns set: dns still none', $m['dns'] === mg('none'));

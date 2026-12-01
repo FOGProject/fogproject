@@ -70,6 +70,10 @@ arrayKeys() {
         | tr -s ' \n' '\n\n' | grep -vE '^$'
 }
 managed="$(arrayKeys managedKeys)"
+# The DHCP_ and DHCP6_ keys moved from managedKeys to .fognetwork (#2267). A
+# prompt may still read into them, so they count as persisted keys here.
+managed="$managed
+$(sed -n '/^_networkSettingKeys() {/,/^}/p' "$FUNCS" | sed -e '1d;$d' -e 's/^ *echo //' -e 's/\\$//' | tr -s ' \n' '\n\n')"
 deprecated="$(arrayKeys deprecatedKeys)"
 inlist() { printf '%s\n' "$2" | grep -qxF "$1"; }
 

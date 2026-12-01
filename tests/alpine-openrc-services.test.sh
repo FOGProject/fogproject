@@ -167,8 +167,8 @@ has "$(armsIn 'nfs-kernel-server')" "3" "G. the NFS block has an osid 3 arm"
 check "$(armHas 'nfs-kernel-server' 'rc-update add $nfsItem')" "yes" \
       "G2. ...and it enables the NFS server on boot"
 
-has "$(armsIn 'chkconfig ${DHCP_service_name} on')" "3" "H. the DHCP block has an osid 3 arm"
-check "$(armHas 'chkconfig ${DHCP_service_name} on' 'rc-update add ${DHCP_service_name}')" "yes" \
+has "$(armsIn 'chkconfig -- "${DHCP_service_name}" on')" "3" "H. the DHCP block has an osid 3 arm"
+check "$(armHas 'chkconfig -- "${DHCP_service_name}" on' 'rc-update add "${DHCP_service_name}"')" "yes" \
       "H2. ...and it enables the DHCP server on boot"
 
 # TFTP is an if/elif chain, not a case, so anchor on the arm itself.

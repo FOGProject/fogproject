@@ -1,9 +1,10 @@
-NET_interface='eth0'
+## .fognetwork fixture: Kea with a DHCPv6 pool
+NET_interface='eth1'
 DHCP_enabled='yes'
-DHCP_engine='dnsmasq'
+DHCP_engine='kea'
 DHCP_proxy=''
 DHCP_dnsmasq_dns=''
 DHCP6_range_start='2001:db8::100'
 DHCP6_range_end='2001:db8::200'
 DHCP6_stateless=''
-DHCP6_ra='router'
+DHCP6_ra=''

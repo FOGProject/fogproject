@@ -1,3 +1,4 @@
+## .fognetwork fixture: dnsmasq proxyDHCP with DNS and stateless DHCPv6
 NET_interface='eth0'
 DHCP_enabled='yes'
 DHCP_engine='dnsmasq'

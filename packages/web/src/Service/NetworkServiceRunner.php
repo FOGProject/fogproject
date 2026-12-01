@@ -32,7 +32,7 @@ use FOG\Net\NetworkServices;
  *
  * WHICH FILES. The rule for "does FOG manage DHCP here" is not repeated: it
  * is NetworkServices::services(), the same answer the Network Services page
- * shows, read from /opt/fog/.fognetwork.pub. When FOG manages neither DHCPv4
+ * shows, read from /opt/fog/.fognetwork. When FOG manages neither DHCPv4
  * nor DHCPv6, the table is emptied: its rows would describe a DHCP service
  * FOG no longer runs.
  *
@@ -157,6 +157,23 @@ class NetworkServiceRunner extends FOGService
             $zzz :
             self::$sleepdefault
         );
+    }
+    /**
+     * Are the network settings unknown, that is, no readable .fognetwork?
+     *
+     * NetworkServices answers 'unknown' only when the file gives no
+     * settings. That is not "FOG does not manage DHCP", so the caller keeps
+     * the rows instead of emptying the table.
+     *
+     * @param array $dhcp4 the managed answer of NetworkServices for dhcp4
+     * @param array $dhcp6 the managed answer of NetworkServices for dhcp6
+     *
+     * @return bool
+     */
+    public static function settingsUnknown(array $dhcp4, array $dhcp6): bool
+    {
+        return 'unknown' === ($dhcp4['code'] ?? '')
+            || 'unknown' === ($dhcp6['code'] ?? '');
     }
     /**
      * The lease files to read, for what FOG manages on this server.
@@ -385,6 +402,19 @@ class NetworkServiceRunner extends FOGService
             $managed = [];
             foreach ((new NetworkServices())->services() as $svc) {
                 $managed[$svc['key']] = $svc['managed'];
+            }
+            // No readable .fognetwork means the settings are unknown, not
+            // "not managed". The installer removes the file when it cannot
+            // rewrite it, so a FOG-managed server can be in this state.
+            // Keep the rows until the file is back.
+            if (self::settingsUnknown(
+                $managed['dhcp4'] ?? [],
+                $managed['dhcp6'] ?? []
+            )) {
+                $this->_logChange(
+                    _('The network settings file is missing or gives no settings, so the leases are not updated')
+                );
+                return;
             }
             $sources = self::sources(
                 $managed['dhcp4'] ?? [],
