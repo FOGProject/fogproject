@@ -12395,6 +12395,9 @@ msgstr ""
 msgid "The leaf followed by the agent CA, PEM."
 msgstr ""
 
+msgid "The lease address is inside the DHCP range, which ISC DHCP does not allow for a reservation. This is the free address nearest the range. FOG cannot see machines with a static address, so check that nothing uses it. The client moves to it when it renews its lease."
+msgstr ""
+
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr ""
 
