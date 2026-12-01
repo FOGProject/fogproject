@@ -11,6 +11,10 @@
  * definition, and both lines are marked. Previous and Next step through the
  * list. The panel stays until the script is correct.
  *
+ * A password check left in the script, with the menu password on, is
+ * warned about. When it is new against the stored item, a box shows too:
+ * the save is refused until the box is ticked (#2260).
+ *
  * The textarea stays in the form and posts as before: every change is
  * copied back to it, because processForm() reads the form with FormData and
  * never fires the submit event CodeMirror listens for.
@@ -62,6 +66,13 @@
                 .attr('aria-label', i18n.next)
                 .append('<i class="fas fa-chevron-down"></i>'),
             list = $('<ul class="list-unstyled mb-0 ipxe-script-check-list"></ul>'),
+            // The box that keeps a password check in the script on purpose.
+            // It is in the form, so the save posts it; the server refuses
+            // the save without it (#2260). Shown only with such a warning.
+            keepBox = $('<input class="form-check-input" type="checkbox" name="keeplegacypassword" value="1"/>'),
+            keep = $('<label class="form-check mt-1 mb-0 ipxe-script-check-keep"></label>')
+                .append(keepBox, $('<span class="form-check-label"></span>').text(i18n.keepLegacy))
+                .hide(),
             // The problems shown, in line order, and the one last moved to.
             problems = [],
             current = -1,
@@ -73,7 +84,7 @@
             sequence = 0;
 
         head.append(summary, prevBtn, nextBtn);
-        panel.append(head, list).insertAfter(cm.getWrapperElement());
+        panel.append(head, list, keep).insertAfter(cm.getWrapperElement());
 
         function unmark() {
             $.each(marked, function(i, mark) {
@@ -120,6 +131,13 @@
                 warnings = result.warnings || [];
             unmark();
             list.empty();
+            // The server says whether the save would ask: a password check
+            // that is new against the stored item. Otherwise the box is
+            // cleared, so a later one is a new decision.
+            if (!result.confirm) {
+                keepBox.prop('checked', false);
+            }
+            keep.toggle(!!result.confirm);
             problems = $.map(errors, function(p) {
                 return $.extend({kind: 'error'}, p);
             }).concat($.map(warnings, function(p) {
@@ -209,6 +227,9 @@
                     unmark();
                     list.empty();
                     problems = [];
+                    // The save still runs its own check and may ask for the
+                    // box, so the box must be reachable without this one.
+                    keep.show();
                     prevBtn.prop('disabled', true);
                     nextBtn.prop('disabled', true);
                     summary.text(i18n.failed)
