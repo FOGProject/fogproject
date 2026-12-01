@@ -4831,6 +4831,23 @@ resolveDHCPEngine() {
     [[ -z $keaconfig ]] && keaconfig="/etc/kea/kea-dhcp4.conf"
     [[ ${DHCP_enabled} == yes ]] || return 0
     local iscpkg="$dhcpname"
+    # DHCP turned on for an install that first ran without it: the first run
+    # stripped every DHCP package from the list it saved, so the saved
+    # FOG_packages names none. The guard below then returned early, left
+    # DHCP_engine empty (the web reports engine_unknown), and installPackages
+    # never installed a DHCP package. Put the package for the chosen engine
+    # back first. A storage node strips DHCP on purpose, so it is left alone.
+    # Here, not in installfog.sh, so apply-network.sh gets it too.
+    if [[ ${FOG_install_type} != [Ss] && -n $iscpkg && ${FOG_packages} != *"$iscpkg"* \
+        && ( -z $keapackage || ${FOG_packages} != *"$keapackage"* ) \
+        && ( -z $dnsmasqpackage || ${FOG_packages} != *"$dnsmasqpackage"* ) ]]; then
+        local addpkg=""
+        case "${DHCP_engine,,}" in
+            dnsmasq) addpkg="$dnsmasqpackage" ;;
+            kea) addpkg="$keapackage" ;;
+        esac
+        FOG_packages="${FOG_packages} ${addpkg:-$iscpkg}"
+    fi
     # Accept the Kea package as well. The swap below is saved with the package
     # list, but $dhcpname and $dhcpconfig are re-seeded from the distro config
     # on every run. Matching only the ISC name returned here on every re-run of
