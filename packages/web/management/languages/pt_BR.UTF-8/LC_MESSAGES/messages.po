@@ -3060,6 +3060,18 @@ msgstr "Não existem grupos neste servidor."
 msgid "DHCP is not managed by FOG, leases removed"
 msgstr ""
 
+#, php-format
+msgid "DHCP is set to listen on %1$s, but %1$s does not have the FOG server address %2$s. Clients that boot from this DHCP server are sent to an address that this interface does not have."
+msgstr ""
+
+#, php-format
+msgid "DHCP is set to listen on %s, but that interface is down."
+msgstr ""
+
+#, php-format
+msgid "DHCP is set to listen on %s, but this server has no interface with that name. Run the installer again to choose the interface."
+msgstr ""
+
 msgid "DHCP range end (IPv4)"
 msgstr ""
 
@@ -5408,6 +5420,13 @@ msgid "IP Passed is incorrect"
 msgstr "IP Passou está incorreta"
 
 msgid "IPv4"
+msgstr ""
+
+#, php-format
+msgid "IPv4 pool %1$s to %2$s: %3$s of %4$s addresses leased (%5$d%%)."
+msgstr ""
+
+msgid "IPv4 pool usage"
 msgstr ""
 
 msgid "IPv6"

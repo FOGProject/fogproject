@@ -287,6 +287,39 @@ $t->check(
 );
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
+// activeAddresses(): the pool usage count. A lease with no expiry and a lease
+// that expires after $now count; one that has expired and one of the other
+// family do not. No LIMIT applies.
+$mgr->replaceAll(
+    'fog1',
+    [
+        $lease('192.0.2.80', '', '', null),
+        $lease('192.0.2.81', '', '', 1796000000),
+        $lease('192.0.2.82', '', '', 1700000000),
+        $lease('2001:db8::80', '', '', null, 'v6'),
+    ],
+    '2026-11-30 12:06:00'
+);
+// Between the two unix expiries, in the storage zone replaceAll() wrote them in.
+$mid = (new \DateTime('@1750000000'))
+    ->setTimezone(NetworkLeaseManager::storageTimeZone())
+    ->format('Y-m-d H:i:s');
+$active = $mgr->activeAddresses('v4', $mid);
+sort($active);
+$t->check(
+    'activeAddresses(v4): the NULL-expiry and the future lease, not the past one, not v6',
+    ['192.0.2.80', '192.0.2.81'] === $active
+);
+$t->check(
+    'activeAddresses(v6): only the v6 lease',
+    ['2001:db8::80'] === $mgr->activeAddresses('v6', $mid)
+);
+$t->check(
+    'activeAddresses(v4) with the default now: the past lease is out, NULL stays in',
+    in_array('192.0.2.80', $mgr->activeAddresses('v4'), true)
+    && !in_array('192.0.2.82', $mgr->activeAddresses('v4'), true)
+);
+
 // The cap: total() is the real count, listing() stops at MAX_LISTED, and what
 // is dropped is what expires first. NULL (never) comes first.
 $many = [];

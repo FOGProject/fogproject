@@ -41,6 +41,13 @@ namespace FOG\Net;
 class NetworkServices
 {
     /**
+     * The codes dhcpInterfaceProblem() returns. Constants, so a typo in the
+     * page or a test fails loudly instead of hiding the warning.
+     */
+    const IF_MISSING = 'if_missing';
+    const IF_DOWN = 'if_down';
+    const IF_NO_FOG_IP = 'if_no_fog_ip';
+    /**
      * The keys config() accepts, with the type of each value. The NET_ keys
      * are the installer's copies of the .fogsettings keys. NET_fog_server_ip
      * picks the subnet the installer builds its DHCP subnet from.
@@ -548,5 +555,122 @@ class NetworkServices
             'managed' => $ra,
         ];
         return $rows;
+    }
+    /**
+     * Why the DHCP interface cannot serve FOG clients, '' when it can.
+     *
+     * Only when FOG manages DHCPv4 or DHCPv6: the dhcp4 or dhcp6 row of
+     * services() is 'fog'. services() is reused so the v6 rule is not derived
+     * a second time.
+     *
+     * @return array code, interface, ip. The code is '' (no problem),
+     *               self::IF_MISSING, self::IF_DOWN or self::IF_NO_FOG_IP.
+     *               "Down" is the admin state (IFF_UP), not the link: an
+     *               unplugged cable does not make an interface down here.
+     */
+    public function dhcpInterfaceProblem(): array
+    {
+        $cfg = $this->config();
+        $iface = (string)($cfg['NET_interface'] ?? '');
+        $ip = (string)($cfg['NET_fog_server_ip'] ?? '');
+        $out = ['code' => '', 'interface' => $iface, 'ip' => $ip];
+        if ([] === $cfg || '' === $iface || '' === $ip) {
+            return $out;
+        }
+        $managed = false;
+        foreach ($this->services() as $svc) {
+            if (('dhcp4' === $svc['key'] || 'dhcp6' === $svc['key'])
+                && 'fog' === $svc['managed']['code']
+            ) {
+                $managed = true;
+            }
+        }
+        if (!$managed) {
+            return $out;
+        }
+        $row = null;
+        foreach ($this->interfaces() as $if) {
+            if ($if['name'] === $iface) {
+                $row = $if;
+                break;
+            }
+        }
+        if (null === $row) {
+            $out['code'] = self::IF_MISSING;
+            return $out;
+        }
+        if (!$row['up']) {
+            $out['code'] = self::IF_DOWN;
+            return $out;
+        }
+        foreach ($row['ipv4'] as $entry) {
+            // interfaces() writes "address/prefix". Only the address counts.
+            if (explode('/', $entry, 2)[0] === $ip) {
+                return $out;
+            }
+        }
+        $out['code'] = self::IF_NO_FOG_IP;
+        return $out;
+    }
+    /**
+     * How full the IPv4 DHCP range is.
+     *
+     * Pure: the caller passes the settings and the leased addresses. The
+     * range ends are compared as unsigned numbers, so a range above
+     * 128.0.0.0 is right on a 32-bit PHP as well.
+     *
+     * @param array $config    config()
+     * @param array $addresses activeAddresses('v4') of the lease manager
+     *
+     * @return array<string, int|string> Empty when there is no pool to show;
+     *                                    else start, end, size, used, percent
+     */
+    public static function poolUsage(array $config, array $addresses): array
+    {
+        $get = function ($key) use ($config) {
+            return (string)($config[$key] ?? '');
+        };
+        if ('yes' !== $get('DHCP_enabled')) {
+            return [];
+        }
+        // A proxy hands out no address.
+        if ('dnsmasq' === strtolower($get('DHCP_engine'))
+            && 'yes' === $get('DHCP_proxy')
+        ) {
+            return [];
+        }
+        $start = $get('DHCP_range_start');
+        $end = $get('DHCP_range_end');
+        $num = function ($ip) {
+            if (false === filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                return null;
+            }
+            return (float)sprintf('%u', ip2long($ip));
+        };
+        $lo = $num($start);
+        $hi = $num($end);
+        if (null === $lo || null === $hi || $lo > $hi) {
+            return [];
+        }
+        $seen = [];
+        foreach ($addresses as $addr) {
+            $n = $num((string)$addr);
+            if (null !== $n && $n >= $lo && $n <= $hi) {
+                $seen[(string)$n] = true;
+            }
+        }
+        $size = (int)($hi - $lo + 1);
+        $used = count($seen);
+        $percent = (int)floor($used * 100 / $size);
+        if ($used > 0 && $percent < 1) {
+            $percent = 1;
+        }
+        return [
+            'start' => $start,
+            'end' => $end,
+            'size' => $size,
+            'used' => $used,
+            'percent' => $percent,
+        ];
     }
 }
