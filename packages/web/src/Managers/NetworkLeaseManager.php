@@ -218,6 +218,30 @@ class NetworkLeaseManager extends FOGManagerController
         return $out;
     }
     /**
+     * The addresses of the leases of one family that have not expired.
+     *
+     * A lease with no expiry (NULL) counts. The compare is in the storage
+     * zone, as replaceAll() writes it. No LIMIT: the count must not be capped
+     * by MAX_LISTED.
+     *
+     * @param string      $family 'v4' or 'v6'
+     * @param string|null $now    storage-zone datetime; only a test passes it
+     *
+     * @return array of address strings (may repeat)
+     */
+    public function activeAddresses($family, $now = null)
+    {
+        $now = null === $now ? self::storageNow() : (string)$now;
+        $stmt = self::$DB->link()->prepare(
+            'SELECT `nlAddress` FROM `networkLeases` WHERE `nlFamily` = ?'
+            . ' AND (`nlExpires` IS NULL OR `nlExpires` > ?)'
+        );
+        $stmt->execute([(string)$family, $now]);
+        $out = array_map('strval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $stmt->closeCursor();
+        return $out;
+    }
+    /**
      * How many leases there are, whatever listing() caps.
      *
      * @return int

@@ -4360,7 +4360,14 @@ class FOGConfigurationPage extends FOGPage
                 . '<td>' . $this->_netLines($if['ipv4']) . '</td>'
                 . '<td>' . $this->_netLines($if['ipv6']) . '</td></tr>';
         }
-        $body = $intro . '<div class="table-responsive">'
+        // A DHCP interface that cannot serve FOG clients, said once.
+        $problem = $ns->dhcpInterfaceProblem();
+        $warning = '' === $problem['code']
+            ? ''
+            : '<div class="alert alert-warning">' . \Initiator::e(
+                $this->_netInterfaceProblemText($problem)
+            ) . '</div>';
+        $body = $intro . $warning . '<div class="table-responsive">'
             . '<table class="table table-sm table-striped align-middle">'
             . '<thead><tr><th>' . _('Interface') . '</th><th>' . _('MAC')
             . '</th><th>' . _('State') . '</th><th>' . _('IPv4')
@@ -4400,6 +4407,41 @@ class FOGConfigurationPage extends FOGPage
             . '</th></tr></thead>'
             . '<tbody>' . $rows . '</tbody></table></div>';
         echo $this->_box(_('Services'), $body);
+    }
+    /**
+     * The translated text for a NetworkServices::dhcpInterfaceProblem() answer.
+     *
+     * @param array $p code, interface, ip
+     *
+     * @return string the text, '' when there is no problem
+     */
+    private function _netInterfaceProblemText(array $p)
+    {
+        switch ($p['code']) {
+            case NetworkServices::IF_MISSING:
+                return sprintf(
+                    _('DHCP is set to listen on %s, but this server has no '
+                        . 'interface with that name. Run the installer again '
+                        . 'to choose the interface.'),
+                    $p['interface']
+                );
+            case NetworkServices::IF_DOWN:
+                return sprintf(
+                    _('DHCP is set to listen on %s, but that interface is '
+                        . 'down.'),
+                    $p['interface']
+                );
+            case NetworkServices::IF_NO_FOG_IP:
+                return sprintf(
+                    _('DHCP is set to listen on %1$s, but %1$s does not have '
+                        . 'the FOG server address %2$s. Clients that boot '
+                        . 'from this DHCP server are sent to an address that '
+                        . 'this interface does not have.'),
+                    $p['interface'],
+                    $p['ip']
+                );
+        }
+        return '';
     }
     /**
      * The translated label for a NetworkServices service key.
@@ -4502,6 +4544,32 @@ class FOGConfigurationPage extends FOGPage
                 )
             ) . '</p>'
             : '';
+        // How full the IPv4 DHCP range is, when FOG hands out a range.
+        $pool = '';
+        $usage = NetworkServices::poolUsage(
+            (new NetworkServices())->config(),
+            (new NetworkLeaseManager())->activeAddresses('v4')
+        );
+        if ([] !== $usage) {
+            $pct = (int)$usage['percent'];
+            $bar = $pct >= 90 ? 'danger' : ($pct >= 75 ? 'warning' : 'success');
+            $pool = '<div id="poolUsage"><p>' . \Initiator::e(
+                sprintf(
+                    _('IPv4 pool %1$s to %2$s: %3$s of %4$s addresses leased '
+                        . '(%5$d%%).'),
+                    $usage['start'],
+                    $usage['end'],
+                    number_format($usage['used']),
+                    number_format($usage['size']),
+                    $pct
+                )
+            ) . '</p>'
+                . '<div class="progress mb-3" role="progressbar" aria-label="'
+                . \Initiator::e(_('IPv4 pool usage')) . '" aria-valuenow="'
+                . $pct . '" aria-valuemin="0" aria-valuemax="100">'
+                . '<div class="progress-bar bg-' . $bar . '" style="width: '
+                . $pct . '%"></div></div></div>';
+        }
 
         $this->headerData = [
             _('Server'),
@@ -4543,6 +4611,7 @@ class FOGConfigurationPage extends FOGPage
                 )
             )
             . '</p>'
+            . $pool
             . $capped
             . $this->process(
                 12,
