@@ -13,6 +13,7 @@
  *   SoftwareSet::report()       -> exit_code 4294967295 is written as -1
  *   SoftwareSet::report()       -> a refused write throws, code 500
  *   Snapins::close()            -> a refused task write throws, code 500
+ *   Snapins::close()            -> a refused retry or reboot_rerun requeue throws, code 500
  *   Route::_agentErrorCode()    -> 500 stays 500 on the wire
  *
  * It runs against a fake database that answers the few reads report() makes
