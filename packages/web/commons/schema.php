@@ -13228,7 +13228,12 @@ $this->schema[] = [
     // is declared in commons/schema-constraints.php (group 15) with SET NULL:
     // a session row may be deleted, and the task history must survive it.
     "ALTER TABLE `tasks` "
-    . "ADD COLUMN `taskMulticastSessionID` int(11) DEFAULT NULL, "
+    . "ADD COLUMN `taskMulticastSessionID` int(11) DEFAULT NULL",
+    // The key is its own statement, as idx_taskTokenHash's is. On an upgrade
+    // from 1.5, a reconcile in an earlier step adds the column from the
+    // manifest first. The ADD COLUMN above then fails with 1060, which the
+    // updater tolerates, and a key in the same statement would be skipped.
+    "ALTER TABLE `tasks` "
     . "ADD KEY `taskMulticastSessionID` (`taskMulticastSessionID`)",
     // Backfill from the rows that still exist, so a session that is running
     // when the server updates keeps the hosts it has. A task that was already
