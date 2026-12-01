@@ -6784,6 +6784,38 @@ function setupUniversalSearch() {
     return;
 
   var resultLimit = 5;
+  // Page matches are capped separately: a short term such as "a" matches
+  // most of the menu, and the records must stay in reach below them.
+  var pageLimit = 10;
+
+  // Sidebar links whose label (parent titles included, so "host" finds
+  // every entry under Hosts) contains the term. Read from the rendered
+  // menu at query time: it is already filtered to what this user may
+  // open, and an AJAX page load may have redrawn it since setup. The
+  // external RESOURCES links (target=_blank) are left out: selecting a
+  // result replaces this tab, and those belong in a new one.
+  function matchSidebarPages(term) {
+    var needle = $.trim(term || '').toLowerCase();
+    var pages = [];
+    if (!needle.length)
+      return pages;
+    $('.sidebar-menu a.nav-link').not('[target="_blank"]').each(function() {
+      var href = $(this).attr('href');
+      if (!href || href == '#')
+        return;
+      var parts = [$.trim($(this).children('p').text())];
+      $(this).parents('ul.nav-treeview').each(function() {
+        parts.unshift($.trim($(this).parent('li').children('a.nav-link').children('p').text()));
+      });
+      var label = parts.join(' › ');
+      if (label.toLowerCase().indexOf(needle) === -1)
+        return;
+      pages.push({text: label, url: href});
+      if (pages.length >= pageLimit)
+        return false;
+    });
+    return pages;
+  }
 
   var uniSearchField = $('#universal-search-select');
   var baseURL = uniSearchForm.attr('action');
@@ -6813,11 +6845,23 @@ function setupUniversalSearch() {
       data: function(params) {
         return {q: params.term, limit: resultLimit};
       },
-      processResults: function (data) {
+      processResults: function (data, params) {
         var results = [];
 
         var lang = data._lang;
         var id = 0;
+
+        // Pages first: navigating is the quicker answer when the term
+        // names a place rather than a record.
+        var pages = matchSidebarPages(params.term);
+        if (pages.length) {
+          results.push({
+            text: lang.Pages,
+            children: $.map(pages, function(page) {
+              return {id: id, text: page.text, url: page.url};
+            })
+          });
+        }
         for (var key in data) {
           if (!data.hasOwnProperty(key)) continue;
           if (key.startsWith("_")) continue;

@@ -8537,6 +8537,10 @@ msgstr ""
 msgid "Paged"
 msgstr "Imaged"
 
+#, fuzzy
+msgid "Pages"
+msgstr "Imaged"
+
 msgid "Parent menu"
 msgstr ""
 

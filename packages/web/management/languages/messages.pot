@@ -7363,6 +7363,9 @@ msgstr ""
 msgid "Paged"
 msgstr ""
 
+msgid "Pages"
+msgstr ""
+
 msgid "Parent menu"
 msgstr ""
 

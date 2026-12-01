@@ -7429,6 +7429,10 @@ msgstr "Wielkość strony. Przekazuj ją razem z start przy każdym wywołaniu l
 msgid "Paged"
 msgstr "Podzielone na strony"
 
+#, fuzzy
+msgid "Pages"
+msgstr "Podzielone na strony"
+
 msgid "Parent menu"
 msgstr ""
 

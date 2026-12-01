@@ -7510,6 +7510,10 @@ msgid "Paged"
 msgstr "ページ分割あり"
 
 #, fuzzy
+msgid "Pages"
+msgstr "ページ分割あり"
+
+#, fuzzy
 msgid "Parent menu"
 msgstr "親ノード"
 
