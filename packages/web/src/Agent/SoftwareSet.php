@@ -375,21 +375,17 @@ class SoftwareSet extends FOGBase
             ['hostID' => $hostID, 'softwareID' => $softwareID]
         );
         $Status = new SoftwareStatus((int)($ids[0] ?? 0));
-        // save() answers false when the database refuses the row. Say so to
-        // the agent rather than answer 200 for a result that was never
-        // stored (forum 18340).
-        if (!$Status
-            ->set('hostID', $hostID)
-            ->set('softwareID', $softwareID)
-            ->set('installedVersion', $version)
-            ->set('status', $recorded)
-            ->set('return', $exitcode)
-            ->set('details', $details)
-            ->set('checked', self::niceDate()->format('Y-m-d H:i:s'))
-            ->save()
-        ) {
-            throw new \RuntimeException('the result could not be stored', 500);
-        }
+        Snapins::requireStored(
+            $Status
+                ->set('hostID', $hostID)
+                ->set('softwareID', $softwareID)
+                ->set('installedVersion', $version)
+                ->set('status', $recorded)
+                ->set('return', $exitcode)
+                ->set('details', $details)
+                ->set('checked', self::niceDate()->format('Y-m-d H:i:s'))
+                ->save()
+        );
         // A converged heartbeat is not worth an audit row; an action or a
         // failure is.
         if (self::STATUS_CONVERGED !== $status) {

@@ -363,6 +363,26 @@ class Snapins extends FOGBase
     }
 
     /**
+     * Refuses a result whose row did not save.
+     *
+     * FOGController::save() answers false when the database refuses the
+     * row. Say so to the agent with a 500 rather than answer 200 for a
+     * result that was never stored (forum 18340).
+     *
+     * @param mixed $saved what save() returned
+     *
+     * @throws \RuntimeException 500 when the save failed
+     *
+     * @return void
+     */
+    public static function requireStored($saved)
+    {
+        if (!$saved) {
+            throw new \RuntimeException('the result could not be stored', 500);
+        }
+    }
+
+    /**
      * Parses a `code=class` table, one per line (commas and semicolons
      * separate too). Classes not in the accepted list are skipped; an
      * empty table is the defaults given.
@@ -460,16 +480,15 @@ class Snapins extends FOGBase
             if ($reruns < self::MAX_REBOOT_RERUNS) {
                 // Back to the queue, like retry, and counted. The agent
                 // reboots and runs it again at its next poll.
-                if (!$SnapinTask
-                    ->set('return', $exitcode)
-                    ->set('details', $details)
-                    ->set('status', $outcome)
-                    ->set('reruns', $reruns + 1)
-                    ->set('stateID', self::getQueuedState())
-                    ->save()
-                ) {
-                    throw new \RuntimeException('the result could not be stored', 500);
-                }
+                self::requireStored(
+                    $SnapinTask
+                        ->set('return', $exitcode)
+                        ->set('details', $details)
+                        ->set('status', $outcome)
+                        ->set('reruns', $reruns + 1)
+                        ->set('stateID', self::getQueuedState())
+                        ->save()
+                );
                 return $outcome;
             }
             // The cap: this answer fails the task, and the job continues
@@ -491,21 +510,15 @@ class Snapins extends FOGBase
         if (self::OUTCOME_RETRY === $outcome) {
             // Back to the queue, not complete: the next check-in runs it
             // again. The job stays open around it.
-            if (!$SnapinTask->set('stateID', self::getQueuedState())->save()) {
-                throw new \RuntimeException('the result could not be stored', 500);
-            }
+            self::requireStored($SnapinTask->set('stateID', self::getQueuedState())->save());
             return $outcome;
         }
-        // save() answers false when the database refuses the row. Say so to
-        // the agent rather than answer 200 for a result that was never
-        // stored (forum 18340).
-        if (!$SnapinTask
-            ->set('stateID', self::getCompleteState())
-            ->set('complete', $date)
-            ->save()
-        ) {
-            throw new \RuntimeException('the result could not be stored', 500);
-        }
+        self::requireStored(
+            $SnapinTask
+                ->set('stateID', self::getCompleteState())
+                ->set('complete', $date)
+                ->save()
+        );
         self::$EventManager->notify(
             'HOST_SNAPINTASK_COMPLETE',
             [
