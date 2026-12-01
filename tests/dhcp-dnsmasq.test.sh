@@ -727,6 +727,29 @@ out=$(apply6 dnsmasq "" "" fd00::100 yes)
 has "$out" "replaces the saved --dhcp6-stateless" "--dhcp6-range replaces a saved stateless, and says so"
 has "$out" "sl= ra= range=fd00::100" "...and stateless is off"
 is "$(apply6 dnsmasq no "" "" yes)" "sl= ra= range=" "--no-dhcp6-stateless turns it off"
+# Network Settings (#2267) stores DHCP6_stateless in .fognetwork. The installer
+# tests it with -n, so "no" would read as on and drop a saved pool. Run the block
+# above with the value the page's validator stores for an unchanged save, with
+# stateless off and a pool set.
+if command -v php >/dev/null 2>&1; then
+    stored=$(php -r '
+        require $argv[1];
+        $cfg = ["NET_interface" => "eth0", "DHCP_enabled" => "yes", "DHCP_engine" => "dnsmasq",
+            "DHCP_range_start" => "192.0.2.100", "DHCP_range_end" => "192.0.2.200",
+            "DHCP6_range_start" => "fd00::100", "DHCP6_range_end" => "fd00::1ff",
+            "DHCP6_stateless" => "", "DHCP_dnsmasq_dns" => "", "DHCP6_ra" => ""];
+        $if = [["name" => "eth0", "ipv4" => ["192.0.2.10/24"], "ipv6" => ["fd00::10/64"]]];
+        $r = \FOG\Net\NetworkSettings::validate(\FOG\Net\NetworkSettings::currentValues($cfg), $cfg, $if);
+        echo [] === $r["errors"] ? "stored=[" . $r["values"]["DHCP6_stateless"] . "]" : "ERROR " . json_encode($r["errors"]);
+    ' "$REPO/packages/web/src/Net/NetworkSettings.php" 2>&1)
+    is "$stored" "stored=[]" "Network Settings stores DHCP6_stateless as the empty string for an unchanged save"
+    sl=${stored#stored=[}; sl=${sl%]}
+    is "$(apply6 dnsmasq "" "" "" "$sl" "" fd00::100)" "sl= ra= range=fd00::100" "the saved pool survives the block with the stored DHCP6_stateless"
+else
+    echo "  skip  php is not installed: the Network Settings stateless check"
+fi
+# The defect this guards: "no" is not empty, so the same block drops the pool.
+has "$(apply6 dnsmasq "" "" "" no "" fd00::100)" "replaces the saved DHCPv6 pool" "control: a stored \"no\" reads as stateless and drops the pool"
 is "$(apply6 dnsmasq "" prefix fd00::100)" "sl= ra=prefix range=fd00::100" "--dhcp6-ra prefix with a pool is accepted"
 is "$(apply6 dnsmasq yes router "")" "sl=yes ra=router range=" "--dhcp6-ra router with stateless is accepted"
 is "$(apply6 dnsmasq "" prefix "")" "--dhcp6-ra requires --dhcp6-range or --dhcp6-stateless" "--dhcp6-ra without DHCPv6 is a usage error"

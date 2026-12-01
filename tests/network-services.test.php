@@ -156,6 +156,25 @@ $t->check(
         'DHCP6_dns' => 'fd00::53,fd00::54',
     ]
 );
+// The installer publishes NET_fog_server_ip and NET_subnet_mask as copies.
+// The installer builds its DHCP subnet from the two, so the Network Settings
+// validator checks a pool against that same subnet.
+$cp = sys_get_temp_dir() . '/fognetwork-netcopies-' . getmypid();
+file_put_contents(
+    $cp,
+    "NET_interface='eth0'\nNET_fog_server_ip='192.0.2.10'\n"
+    . "NET_subnet_mask='255.255.255.0'\nNET_fog_server_ip_x='1.2.3.4'\n"
+);
+$cpCfg = (new NetworkServices($fx . '/sys/class/net', $fx . '/proc', $cp))->config();
+unlink($cp);
+$t->check(
+    'config(): the NET_ copies the installer publishes are read',
+    $cpCfg === [
+        'NET_interface' => 'eth0',
+        'NET_fog_server_ip' => '192.0.2.10',
+        'NET_subnet_mask' => '255.255.255.0',
+    ]
+);
 // The installer's validip() does bash arithmetic, which reads a leading 0 as
 // octal: "08" and "099" are errors there (skipped), "010" is fine. The page
 // must give the same verdict, or it shows a value the installer ignores.

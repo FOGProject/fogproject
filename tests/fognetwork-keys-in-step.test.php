@@ -79,7 +79,12 @@ foreach ($tm as $row) {
     }
 }
 // The PHP side: NetworkServices::TYPES must be the same key => type map, plus
-// NET_interface. A change to one side without the other fails here.
+// the NET_ copies. A change to one side without the other fails here.
+$netCopies = [
+    'NET_interface' => 'iface',
+    'NET_fog_server_ip' => 'ip4',
+    'NET_subnet_mask' => 'ip4',
+];
 if (!preg_match('/const TYPES = \[(.*?)\n    \];/s', $class, $mp)) {
     $fails[] = 'could not find NetworkServices::TYPES';
     $phpTypes = [];
@@ -91,10 +96,12 @@ if (!preg_match('/const TYPES = \[(.*?)\n    \];/s', $class, $mp)) {
     }
 }
 $phpNoNet = $phpTypes;
-if (($phpNoNet['NET_interface'] ?? null) !== 'iface') {
-    $fails[] = "NetworkServices::TYPES must type NET_interface as 'iface'";
+foreach ($netCopies as $k => $type) {
+    if (($phpNoNet[$k] ?? null) !== $type) {
+        $fails[] = "NetworkServices::TYPES must type $k as '$type'";
+    }
+    unset($phpNoNet[$k]);
 }
-unset($phpNoNet['NET_interface']);
 ksort($phpNoNet);
 ksort($shellTypes);
 if ($phpNoNet !== $shellTypes) {
@@ -117,10 +124,10 @@ if (count($read) < 1) {
     $fails[] = 'NetworkServices names no config keys; this test has stopped'
         . ' testing anything and needs its pattern checked';
 }
-// NET_interface is the one extra: .fogsettings owns it, and .fognetwork
+// The NET_ copies are the extras: .fogsettings owns them, and .fognetwork
 // carries a copy for the web.
 foreach ($read as $k) {
-    if (!in_array($k, $shellKeys, true) && 'NET_interface' !== $k) {
+    if (!in_array($k, $shellKeys, true) && !isset($netCopies[$k])) {
         $fails[] = "NetworkServices reads '$k', which .fognetwork does not hold";
     }
 }

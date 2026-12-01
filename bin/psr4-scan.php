@@ -185,6 +185,10 @@ const TABLE = [
     'Ping' => 'Net',
     'FOGRollingURL' => 'Net',
     'NetworkServices' => 'Net',
+    // The validator for the Network Settings page (#2267 phase 3): static, no
+    // parent, so no RULES ancestry rule can place it. Net, beside
+    // NetworkServices.
+    'NetworkSettings' => 'Net',
     // Pure text-to-rows parsers for the DHCP lease files, with no parent, so
     // no RULES ancestry rule can place it. Net, beside NetworkServices.
     'LeaseParser' => 'Net',

@@ -394,6 +394,10 @@ $expected = [
     // account never removes the protection.
     'pxeMenuPasswords.pmpMenuID',
     'pxeMenuPasswords.pmpSetBy',
+    // The administrator who requested a network settings change (schema 489,
+    // #2267). SET NULL: the row records the change, so deleting the account
+    // must not delete it.
+    'networkSettingsRequests.nsrRequestedBy',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',

@@ -41,13 +41,16 @@ namespace FOG\Net;
 class NetworkServices
 {
     /**
-     * The keys config() accepts, with the type of each value. NET_interface is
-     * the installer's copy of the .fogsettings key.
+     * The keys config() accepts, with the type of each value. The NET_ keys
+     * are the installer's copies of the .fogsettings keys. NET_fog_server_ip
+     * picks the subnet the installer builds its DHCP subnet from.
      *
      * @var array
      */
     const TYPES = [
         'NET_interface' => 'iface',
+        'NET_fog_server_ip' => 'ip4',
+        'NET_subnet_mask' => 'ip4',
         'DHCP_enabled' => 'yesno',
         'DHCP_engine' => 'engine',
         'DHCP_service_name' => 'service',

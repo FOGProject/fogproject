@@ -1345,6 +1345,7 @@ abstract class FOGPage extends FOGBase
                     'maclist' => _('MAC Address List'),
                     'netservices' => _('Network Services'),
                     'netleases' => _('DHCP Leases'),
+                    'netsettings' => _('Network Settings'),
                     // Beside FOG Settings, which is where the server-wide
                     // fog-api-token lives -- so both halves of API
                     // credentials are found in one place.
