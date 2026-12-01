@@ -7495,6 +7495,10 @@ msgstr "Taille de la page. Veuillez l'envoyer, avec le paramètre start, à chaq
 msgid "Paged"
 msgstr "Paginé"
 
+#, fuzzy
+msgid "Pages"
+msgstr "Paginé"
+
 msgid "Parent menu"
 msgstr ""
 

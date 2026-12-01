@@ -8530,6 +8530,10 @@ msgstr ""
 msgid "Paged"
 msgstr "geimaged"
 
+#, fuzzy
+msgid "Pages"
+msgstr "geimaged"
+
 msgid "Parent menu"
 msgstr ""
 
