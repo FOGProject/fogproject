@@ -3491,6 +3491,9 @@ msgstr ""
 msgid "Export Windows Keys"
 msgstr ""
 
+msgid "Export iPXE Menu Items"
+msgstr ""
+
 msgid "Export the database"
 msgstr ""
 

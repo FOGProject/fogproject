@@ -3530,6 +3530,10 @@ msgstr "Eksportuj rozgłoszenia Wake-on-LAN"
 msgid "Export Windows Keys"
 msgstr "Eksportuj klucze Windows"
 
+#, fuzzy
+msgid "Export iPXE Menu Items"
+msgstr "Ustawienia pozycji menu iPXE"
+
 msgid "Export the database"
 msgstr "Eksportuj bazę danych"
 

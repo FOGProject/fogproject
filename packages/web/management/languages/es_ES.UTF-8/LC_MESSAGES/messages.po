@@ -4052,6 +4052,10 @@ msgid "Export Windows Keys"
 msgstr "impresora iPrint"
 
 #, fuzzy
+msgid "Export iPXE Menu Items"
+msgstr "Configuración Tecla"
+
+#, fuzzy
 msgid "Export the database"
 msgstr "Fecha"
 
