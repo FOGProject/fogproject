@@ -7348,7 +7348,8 @@ msgstr "Co najmniej jeden adres MAC jest powiązany z komputerem"
 msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again at the next check), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr "Po jednym wpisie w wierszu, w formacie kod=klasa. Klasy: success, reboot (zainstalowano, restart kończy operację), retry (spróbuj ponownie przy następnym sprawdzeniu), failed. Puste pole oznacza wartości domyślne; nieznany kod traktowany jest jako failed. Domyślne kody dotyczą Windows: Linux i macOS zachowują tylko 8 najmłodszych bitów kodu wyjścia, więc podawaj kod rzeczywiście zwracany przez program."
 
-msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
+#, fuzzy, php-format
+msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), reboot_rerun (reboot, then run this snapin again; at most %d times), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr "Po jednym wpisie w wierszu, w formacie kod=klasa. Klasy: success, reboot (zainstalowano, restart kończy operację), retry (spróbuj ponownie przy następnym zgłoszeniu), failed. Puste pole oznacza wartości domyślne; nieznany kod traktowany jest jako failed. Domyślne kody dotyczą Windows: Linux i macOS zachowują tylko 8 najmłodszych bitów kodu wyjścia, więc podawaj kod rzeczywiście zwracany przez program."
 
 msgid "One preference."
@@ -8257,6 +8258,13 @@ msgstr "Uruchom ponownie"
 
 msgid "Reboot after deploy"
 msgstr "Uruchom ponownie po wdrożeniu"
+
+msgid "Reboot and Run Again"
+msgstr ""
+
+#, php-format
+msgid "Reboot and run again limit (%d) reached."
+msgstr ""
 
 msgid "Rebuild iPXE with this server's CA embedded"
 msgstr "Przebuduj iPXE z wbudowanym CA tego serwera"

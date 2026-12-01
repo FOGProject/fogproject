@@ -65,8 +65,21 @@ class Snapins extends FOGBase
     const OUTCOME_SUCCESS = 'success';
     const OUTCOME_REBOOT = 'reboot';
     const OUTCOME_RETRY = 'retry';
+    const OUTCOME_REBOOT_RERUN = 'reboot_rerun';
     const OUTCOME_FAILED = 'failed';
+    // The four classes every return-code table accepts. Keep
+    // SNAPIN_OUTCOMES in step: it is this list plus reboot_rerun.
     const OUTCOMES = ['success', 'reboot', 'retry', 'failed'];
+    // reboot_rerun is a snapin class only. A software entry runs again at
+    // the drift check anyway, so its table does not accept it.
+    const SNAPIN_OUTCOMES = ['success', 'reboot', 'retry', 'reboot_rerun', 'failed'];
+
+    /**
+     * How many times one task may be sent again after a reboot it asked
+     * for. The next reboot_rerun answer fails the task, so an installer
+     * that always asks for a reboot cannot loop forever.
+     */
+    const MAX_REBOOT_RERUNS = 5;
 
     /**
      * The return-code table a snapin gets when its own is empty: Intune's
@@ -163,7 +176,14 @@ class Snapins extends FOGBase
                 'pack' => (bool)$Snapin->get('packtype'),
                 // Run before the host's software set. Needs an agent with
                 // the matching change; the default keeps software first.
-                'before_software' => (bool)$Snapin->get('beforeSoftware')
+                'before_software' => (bool)$Snapin->get('beforeSoftware'),
+                // The agent's revision digest is built from this block. A
+                // requeued reboot_rerun task would otherwise give the same
+                // block, and an agent that does not know the class (an
+                // older fog-agent) would mark the revision applied and
+                // never poll the task again. A count that moves moves the
+                // revision.
+                'reruns' => (int)$SnapinTask->get('reruns')
             ];
         }
         return $out;
@@ -312,21 +332,23 @@ class Snapins extends FOGBase
     {
         return self::parseReturnCodes(
             (string)$Snapin->get('returnCodes'),
-            self::DEFAULT_RETURN_CODES
+            self::DEFAULT_RETURN_CODES,
+            self::SNAPIN_OUTCOMES
         );
     }
 
     /**
      * Parses a `code=class` table, one per line (commas and semicolons
-     * separate too). Unknown classes are skipped; an empty table is the
-     * defaults given.
+     * separate too). Classes not in the accepted list are skipped; an
+     * empty table is the defaults given.
      *
      * @param string $text     the table as typed
      * @param array  $defaults code => class when the text has none
+     * @param array  $classes  the classes this table accepts
      *
      * @return array code => class
      */
-    public static function parseReturnCodes($text, array $defaults)
+    public static function parseReturnCodes($text, array $defaults, array $classes = self::OUTCOMES)
     {
         $table = [];
         foreach (preg_split('/[\r\n,;]+/', (string)$text) as $line) {
@@ -334,7 +356,7 @@ class Snapins extends FOGBase
                 continue;
             }
             $class = strtolower($m[2]);
-            if (in_array($class, self::OUTCOMES, true)) {
+            if (in_array($class, $classes, true)) {
                 $table[(int)$m[1]] = $class;
             }
         }
@@ -350,7 +372,7 @@ class Snapins extends FOGBase
      * @param string $status   one of STATUSES
      * @param int    $exitcode the program's exit code
      *
-     * @return string one of OUTCOMES
+     * @return string one of SNAPIN_OUTCOMES
      */
     public static function outcome(Snapin $Snapin, $status, $exitcode)
     {
@@ -370,9 +392,11 @@ class Snapins extends FOGBase
      * job -- canceling the rest first when the job aborts on failure.
      *
      * The outcome comes from the snapin's return-code table. A retry puts
-     * the task back in the queue with its details kept; everything else
-     * completes it. The task row keeps the raw code, the status (the
-     * outcome, or why the payload never ran) and the output.
+     * the task back in the queue with its details kept. A reboot_rerun
+     * does the same and counts it, up to MAX_REBOOT_RERUNS; past that it
+     * is failed. Everything else completes the task. The task row keeps
+     * the raw code, the status (the outcome, or why the payload never
+     * ran) and the output.
      *
      * @param Host       $Host       the principal
      * @param SnapinTask $SnapinTask a task ownTask() returned
@@ -383,7 +407,7 @@ class Snapins extends FOGBase
      *
      * @throws \RuntimeException 409 when the task is already closed
      *
-     * @return string the outcome, one of OUTCOMES
+     * @return string the outcome, one of SNAPIN_OUTCOMES
      */
     public static function close(Host $Host, SnapinTask $SnapinTask, $exitcode, $details, $status = self::STATUS_RAN)
     {
@@ -404,6 +428,32 @@ class Snapins extends FOGBase
         $date = self::niceDate()->format('Y-m-d H:i:s');
         $HostName = (string)$Host->get('name');
         $SnapinJob = $Host->get('snapinjob');
+        if (self::OUTCOME_REBOOT_RERUN === $outcome) {
+            $reruns = (int)$SnapinTask->get('reruns');
+            if ($reruns < self::MAX_REBOOT_RERUNS) {
+                // Back to the queue, like retry, and counted. The agent
+                // reboots and runs it again at its next poll.
+                $SnapinTask
+                    ->set('return', $exitcode)
+                    ->set('details', $details)
+                    ->set('status', $outcome)
+                    ->set('reruns', $reruns + 1)
+                    ->set('stateID', self::getQueuedState())
+                    ->save();
+                return $outcome;
+            }
+            // The cap: this answer fails the task, and the job continues
+            // (or aborts) as for any failure.
+            $outcome = self::OUTCOME_FAILED;
+            $details = substr(
+                sprintf(
+                    _('Reboot and run again limit (%d) reached.'),
+                    self::MAX_REBOOT_RERUNS
+                ) . "\n" . $details,
+                0,
+                self::MAX_DETAILS
+            );
+        }
         $SnapinTask
             ->set('return', $exitcode)
             ->set('details', $details)

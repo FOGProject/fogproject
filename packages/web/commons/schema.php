@@ -13245,3 +13245,14 @@ $this->schema[] = [
     . "SET t.`taskMulticastSessionID` = a.`msID` "
     . "WHERE t.`taskMulticastSessionID` IS NULL",
 ];
+// 492
+$this->schema[] = [
+    // How many times a snapin task went back to the queue on a reboot_rerun
+    // answer (forum 18343). Snapins::close() fails the task once the count
+    // reaches Snapins::MAX_REBOOT_RERUNS, so an installer that always asks
+    // for a reboot cannot loop forever. On an upgrade from 1.5, a reconcile
+    // in an earlier step may add the column from the manifest first. The
+    // ADD COLUMN then fails with 1060, which the updater tolerates.
+    "ALTER TABLE `snapinTasks` "
+    . "ADD COLUMN `stRerunCount` int(11) NOT NULL DEFAULT 0 AFTER `stStatus`",
+];
