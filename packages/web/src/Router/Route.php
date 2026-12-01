@@ -5785,6 +5785,10 @@ class Route extends FOGBase
             $data = [];
             $data['_query'] = $item;
             $data['_lang']['AllResults'] = _('See all results');
+            // Heading for the sidebar-page matches that the search box adds
+            // client-side (setupUniversalSearch()). Only the label is sent:
+            // the pages come from the menu the browser already rendered.
+            $data['_lang']['Pages'] = _('Pages');
             self::$HookManager->processEvent(
                 'SEARCH_PAGES',
                 ['searchPages' => &self::$searchPages]
