@@ -94,7 +94,7 @@ abstract class FOGBase
     public static $useragent;
     /**
      * The table from commons/text.php: native language names under
-     * 'Language', plus three keys kept for plugins that still read them.
+     * 'Language', plus the keys kept for plugins that still read them.
      * Core code calls _() inline instead.
      *
      * @var array

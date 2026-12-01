@@ -17,15 +17,16 @@
  *
  * - a read of the `Language` map (`$foglang['Language']`), which holds native
  *   language names. That is data, not a translation, and it is what is left
- *   in text.php besides three keys kept for plugins built before they
+ *   in text.php besides the keys kept for plugins built before they
  *   stopped reading the table;
  * - the wiring in FOGBase.php that publishes the table as self::$foglang,
  *   which plugins still reach.
  *
  * Tokens, not text: a text match on `foglang[` misses `$foglang ['X']`,
  * `array_key_exists('X', self::$foglang)` and `$l = self::$foglang;`, and it
- * trips on a comment that mentions the table. The tokenizer sees the variable
- * however it is spelled and never sees a comment.
+ * trips on a comment that mentions the table. The tokenizer never sees a
+ * comment. The name as a string, as in `$GLOBALS['foglang']` or
+ * `${'foglang'}`, fails too.
  *
  * packages/web/lib/plugins is not scanned: it holds installed plugin
  * artifacts, not repo source (ADR 0009).
@@ -42,8 +43,9 @@ $dirs = [
     $root . '/packages/service',
 ];
 $skip = realpath($root . '/packages/web/commons/text.php');
-// The one file allowed to name the table without a key: it declares the
-// static, pulls in the global and assigns it.
+// The one file allowed to wire the table up: `public static $foglang;`,
+// `global $foglang;` and `self::$foglang = &$foglang;`. Only those three
+// shapes pass there; any other use in FOGBase.php fails like anywhere else.
 $wiring = realpath($root . '/packages/web/src/Base/FOGBase.php');
 $fails = [];
 $scanned = 0;
@@ -74,25 +76,50 @@ foreach ($dirs as $dir) {
                     || !in_array($t[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true);
             }
         ));
+        $rel = substr($path, strlen(realpath($root)) + 1);
         foreach ($tokens as $i => $t) {
-            if (!is_array($t) || T_VARIABLE !== $t[0] || '$foglang' !== $t[1]) {
+            if (!is_array($t)) {
                 continue;
             }
+            // The name as a string reaches the same table by another door.
+            if (T_CONSTANT_ENCAPSED_STRING === $t[0]
+                && 'foglang' === trim($t[1], '\'"')
+            ) {
+                $fails[] = $rel . ':' . $t[2] . ': $foglang reached by name';
+                continue;
+            }
+            if (T_VARIABLE !== $t[0] || '$foglang' !== $t[1]) {
+                continue;
+            }
+            $prev = $tokens[$i - 1] ?? null;
+            $prev2 = $tokens[$i - 2] ?? null;
             $next = $tokens[$i + 1] ?? null;
             $key = $tokens[$i + 2] ?? null;
             $close = $tokens[$i + 3] ?? null;
+            $after = $tokens[$i + 4] ?? null;
+            // A read only: `$foglang['Language'] = ...` is a write.
             $isLanguageRead = '[' === $next
                 && is_array($key)
                 && T_CONSTANT_ENCAPSED_STRING === $key[0]
                 && 'Language' === trim($key[1], '\'"')
-                && ']' === $close;
+                && ']' === $close
+                && '=' !== $after;
             if ($isLanguageRead) {
                 continue;
             }
-            if ($path === $wiring && '[' !== $next) {
-                continue;
+            if ($path === $wiring) {
+                $prevId = is_array($prev) ? $prev[0] : $prev;
+                $isDeclare = T_STATIC === $prevId && ';' === $next;
+                $isGlobal = T_GLOBAL === $prevId && ';' === $next;
+                $isAssignTarget = is_array($prev) && T_DOUBLE_COLON === $prev[0]
+                    && '=' === $next;
+                // PHP 8.1+ returns this `&` as an array token, 7.4 as '&'.
+                $isAmp = '&' === (is_array($prev) ? $prev[1] : $prev);
+                $isAssignSource = $isAmp && '=' === $prev2 && ';' === $next;
+                if ($isDeclare || $isGlobal || $isAssignTarget || $isAssignSource) {
+                    continue;
+                }
             }
-            $rel = substr($path, strlen(realpath($root)) + 1);
             $fails[] = $rel . ':' . $t[2] . ': $foglang used outside the Language map';
         }
     }
