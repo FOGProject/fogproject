@@ -587,6 +587,9 @@ msgstr "Komputer z tym adresem MAC już istnieje pod nazwą"
 msgid "A link-local address cannot be a storage node address"
 msgstr "Adres lokalny dla łącza (link-local) nie może być adresem węzła magazynowania"
 
+msgid "A local interface of this server is in this network. Use the Direct kind."
+msgstr ""
+
 msgid "A location already exists with this name!"
 msgstr "Lokalizacja o tej nazwie już istnieje!"
 
@@ -672,6 +675,9 @@ msgstr "Każde ID pozycji menu musi być liczbą całkowitą."
 msgid "A referenced object does not exist."
 msgstr "Jedna z grup na liście nie istnieje."
 
+msgid "A relay scope is a routed network. A DHCP relay forwards the requests of its clients to this server. A direct scope is a network on a local interface of this server."
+msgstr ""
+
 #, php-format
 msgid "A request is pending since %s for %s."
 msgstr "Od %s oczekuje żądanie dotyczące %s."
@@ -708,6 +714,10 @@ msgstr "Zaplanowane zadanie może używać tylko automatycznego wyboru rodziny a
 
 msgid "A scheduled time is required"
 msgstr "Wymagany termin wykonania"
+
+#, fuzzy
+msgid "A scope with this name already exists."
+msgstr "Rola o tej nazwie już istnieje!"
 
 msgid "A selected role no longer exists"
 msgstr "Wybrana rola już nie istnieje"
@@ -1057,6 +1067,10 @@ msgstr ""
 msgid "Add role failed!"
 msgstr "Nie udało się dodać: rola!"
 
+#, fuzzy
+msgid "Add scope"
+msgstr "Dodaj zaznaczone"
+
 msgid "Add selected"
 msgstr "Dodaj zaznaczone"
 
@@ -1332,6 +1346,9 @@ msgstr "Wystąpił błąd SQL"
 
 msgid "An address is required"
 msgstr "Wymagany jest adres"
+
+msgid "An address of this interface is inside the DHCP range."
+msgstr ""
 
 msgid "An enrollment token, if the installer was given one."
 msgstr "Token rejestracyjny, jeśli przekazano go instalatorowi."
@@ -2113,6 +2130,10 @@ msgstr "Źródło pakietów Chocolatey"
 msgid "Choose a user"
 msgstr "Wybierz użytkownika"
 
+#, fuzzy
+msgid "Choose an interface"
+msgstr "Wybierz użytkownika"
+
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "Wybierz strefę czasową, w której chcesz wyświetlać daty i godziny. Zmiana dotyczy wyłącznie Twojego widoku — nie zmienia zapisanych danych ani ustawień innych użytkowników."
 
@@ -2718,6 +2739,14 @@ msgstr ""
 msgid "DHCP Reservation"
 msgstr "Rejestracja komputera"
 
+#, fuzzy
+msgid "DHCP Scope"
+msgstr "Zakres"
+
+#, fuzzy
+msgid "DHCP Scopes"
+msgstr "Zakresy uprawnień"
+
 msgid "DHCP engine"
 msgstr ""
 
@@ -2768,6 +2797,9 @@ msgid "DNF Log"
 msgstr "Dziennik DNF"
 
 msgid "DNS"
+msgstr ""
+
+msgid "DNS servers (up to 4, separated by commas)"
 msgstr ""
 
 msgid "DNS servers for DHCP clients (IPv4, separated by commas, up to 4)"
@@ -2927,6 +2959,10 @@ msgstr "Usuń powiązane komputery"
 msgid "Delete reservation"
 msgstr "Wdróż po rejestracji"
 
+#, fuzzy
+msgid "Delete scope"
+msgstr "Usuń zaznaczone"
+
 msgid "Delete selected"
 msgstr "Usuń zaznaczone"
 
@@ -3005,6 +3041,10 @@ msgstr "Urządzenie musi być łańcuchem znaków"
 
 msgid "Diff parameter must be numeric"
 msgstr "Parametr Diff musi być liczbą"
+
+#, fuzzy
+msgid "Direct"
+msgstr "Katalog"
 
 msgid "Directory Domains"
 msgstr "Domeny katalogowe"
@@ -3702,6 +3742,9 @@ msgstr "Hasło domenowe klienta FOG"
 msgid "FOG Configuration"
 msgstr "Konfiguracja FOG"
 
+msgid "FOG DHCP runs as a proxy here and hands out no addresses, so a scope cannot serve any."
+msgstr ""
+
 msgid "FOG DHCP runs as a proxy here and hands out no addresses, so nothing can be reserved."
 msgstr ""
 
@@ -3728,6 +3771,9 @@ msgstr "Informacje o wersji FOG"
 
 msgid "FOG database you can do so using"
 msgstr "Bazę danych FOG można obsłużyć przez"
+
+msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
+msgstr ""
 
 msgid "FOG does not know the DHCP engine of this server."
 msgstr ""
@@ -3760,6 +3806,9 @@ msgstr ""
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
 msgstr "FOG wymaga MariaDB lub MySQL w wersji 8.0.13 albo nowszej. Na tym serwerze działa MySQL %s."
+
+msgid "FOG no longer serves this network after the next service pass."
+msgstr ""
 
 msgid "FOG refuses to deploy an image to a host that cannot run it."
 msgstr "FOG nie wdroży obrazu na komputerze, który nie jest z nim zgodny."
@@ -5654,6 +5703,9 @@ msgstr "Klucz do dopasowania"
 msgid "Keys cached"
 msgstr "Klucze w pamięci podręcznej"
 
+msgid "Kind"
+msgstr ""
+
 msgid "LDAP"
 msgstr "LDAP"
 
@@ -5829,6 +5881,9 @@ msgstr "Ostatnie sprawdzenie bezpiecznego kanału było pomyślne; operacje kata
 
 msgid "Latest secure channel check returned False"
 msgstr "Ostatnie sprawdzenie bezpiecznego kanału zwróciło False"
+
+msgid "Lease time (seconds, 300 to 2592000)"
+msgstr ""
 
 msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
 msgstr ""
@@ -6645,6 +6700,10 @@ msgstr "Wyszukiwanie grup zagnieżdżonych nie powiodło się"
 #, fuzzy
 msgid "Network"
 msgstr "Sieć (MB/s)"
+
+#, fuzzy
+msgid "Network  Settings"
+msgstr "Interfejs sieciowy"
 
 msgid "Network Information"
 msgstr "Informacje o sieci"
@@ -7999,6 +8058,9 @@ msgstr "Preferowane zamiast bezpośredniego przypisania do roli: grupa użytkown
 msgid "Prefix and router"
 msgstr ""
 
+msgid "Prefix length (8 to 30)"
+msgstr ""
+
 #, fuzzy
 msgid "Prefix only"
 msgstr "tylko do odczytu"
@@ -8239,6 +8301,16 @@ msgstr "Dokumentacja REST API"
 msgid "RX"
 msgstr "Odbieranie (RX)"
 
+msgid "Range"
+msgstr ""
+
+msgid "Range end"
+msgstr ""
+
+#, fuzzy
+msgid "Range start"
+msgstr "Uruchom ponownie"
+
 msgid "Ratio"
 msgstr "Proporcja"
 
@@ -8396,6 +8468,10 @@ msgstr "Nie udało się zaktualizować profilu rejestracji!"
 
 msgid "Registration profile updated!"
 msgstr "Zaktualizowano profil rejestracji!"
+
+#, fuzzy
+msgid "Relay"
+msgstr "Opóźnione"
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -8784,6 +8860,9 @@ msgstr "Zaimportowano certyfikat główny"
 
 msgid "Root removed"
 msgstr "Usunięto certyfikat główny"
+
+msgid "Router"
+msgstr ""
 
 msgid "Router (IPv4)"
 msgstr ""
@@ -10020,6 +10099,10 @@ msgstr ""
 msgid "Submenus can be at most %d levels deep."
 msgstr ""
 
+#, fuzzy
+msgid "Subnet"
+msgstr "Podsieci"
+
 msgid "Subnet Group -> Group Relationship"
 msgstr "Powiązanie grupy podsieci z grupą"
 
@@ -10593,6 +10676,9 @@ msgstr "Certyfikat publikowany przez serwer dla klientów nie pasuje do klucza p
 msgid "The certificate was refused"
 msgstr "Certyfikat został odrzucony"
 
+msgid "The clients of a scope must be able to reach the FOG server address. A change applies within one service pass."
+msgstr ""
+
 msgid "The configured LDAPS CA path cannot be read by the web server, so it is being ignored and the system trust store used instead; verification against a private CA will fail until the path is readable"
 msgstr "Skonfigurowana ścieżka CA dla LDAPS jest niedostępna do odczytu dla serwera WWW, więc została zignorowana; używany jest systemowy magazyn zaufania. Weryfikacja prywatnego CA nie powiedzie się, dopóki plik nie będzie czytelny."
 
@@ -10842,6 +10928,10 @@ msgstr "Poniższe kroki ręcznej rejestracji pozostają bez zmian."
 msgid "The menu item to clone does not exist."
 msgstr "Jedna z pozycji menu na liście nie istnieje."
 
+#, fuzzy
+msgid "The most scopes are already defined."
+msgstr "Ta sesja została już uruchomiona"
+
 #, fuzzy, php-format
 msgid "The name %s is already in row #%d of the file."
 msgstr "Brak pozycji menu rozruchowego."
@@ -11038,6 +11128,9 @@ msgstr "Zaimportowano główny certyfikat CA; serwer już mu ufa."
 msgid "The root CA has been imported, but this host's system trust store could not be updated -- so HTTPS calls made on this server will not accept it yet. Re-run the installer, and check the installation log."
 msgstr "Zaimportowano główny certyfikat CA, ale nie udało się zaktualizować systemowego magazynu zaufania — dlatego połączenia HTTPS z tego serwera jeszcze go nie zaakceptują. Uruchom ponownie instalator i sprawdź log instalacji."
 
+msgid "The router address is inside the DHCP range."
+msgstr ""
+
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr "Wiersz zostaje usunięty, więc token nie będzie już pasować. Operacja zapisana w audycie jako agent.token."
 
@@ -11058,6 +11151,18 @@ msgstr "To samo wyszukiwanie z polami q i limit przesłanymi w formularzu zamias
 
 msgid "The saved filter."
 msgstr "Zapisany filtr."
+
+#, fuzzy
+msgid "The scope was deleted."
+msgstr "Usunięto filtr."
+
+#, fuzzy
+msgid "The scope was disabled."
+msgstr "Zapisano preferencję."
+
+#, fuzzy
+msgid "The scope was enabled."
+msgstr "Wyczyszczono preferencję."
 
 #, fuzzy
 msgid "The script check could not run."
@@ -11131,6 +11236,10 @@ msgstr "Węzeł magazynowania nie ma adresu IPv%d dla tej sesji multicast"
 
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
+
+#, fuzzy
+msgid "The subnet of the FOG server is not known."
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
 
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "Zadanie kończy się na kliencie bez udziału osoby przy klawiaturze"
@@ -11274,6 +11383,10 @@ msgstr "Ta sesja została już uruchomiona"
 msgid "This address is inside the DHCP range, which ISC DHCP does not allow for a reservation."
 msgstr ""
 
+#, fuzzy
+msgid "This address is outside the network of the scope."
+msgstr "Archiwum przekracza limit %s."
+
 msgid "This address is outside the subnet of the FOG interface."
 msgstr ""
 
@@ -11364,6 +11477,10 @@ msgstr "Ta tożsamość jest połączona z więcej niż jednym kontem FOG"
 msgid "This installation process may take a few minutes"
 msgstr "Instalacja może potrwać kilka minut"
 
+#, fuzzy
+msgid "This interface has no IPv4 address in this network."
+msgstr "Węzeł magazynowania nie ma adresu IPv%d dla tej sesji multicast"
+
 msgid "This is a cron style task that should not run now."
 msgstr "To zadanie cron, którego nie należy teraz uruchamiać."
 
@@ -11405,6 +11522,10 @@ msgstr "To nie jest węzeł główny tej grupy"
 msgid "This is not the master node. Change the network settings on the master node."
 msgstr ""
 
+#, fuzzy
+msgid "This is not the network address for this prefix."
+msgstr "To nie jest węzeł główny tej grupy"
+
 msgid "This is not the primary group"
 msgstr "To nie jest grupa główna"
 
@@ -11419,14 +11540,26 @@ msgstr "To nie jest węzeł główny tej grupy"
 msgid "This is the amount of physical disk space"
 msgstr "To ilość fizycznego miejsca na dysku"
 
+#, fuzzy
+msgid "This is the broadcast address of the scope."
+msgstr "To nie jest węzeł główny tej grupy"
+
 msgid "This is the broadcast address of the subnet."
 msgstr ""
 
 msgid "This is the catch-all site. Its members are in scope for everything, including hosts registered after they joined."
 msgstr "To lokalizacja domyślna. Jej członkowie należą do zakresu wszystkich operacji, także komputery rejestrowane po dołączeniu do grupy."
 
+#, fuzzy
+msgid "This is the interface of the primary network."
+msgstr "To nie jest węzeł główny tej grupy"
+
 msgid "This is the minimum space for the host this is deploying to."
 msgstr "To minimalna ilość miejsca na komputerze, na który wdrażany jest obraz."
+
+#, fuzzy
+msgid "This is the network address of the scope."
+msgstr "To nie jest węzeł główny tej grupy"
 
 msgid "This is the network address of the subnet."
 msgstr ""
@@ -11473,6 +11606,13 @@ msgstr "Nie można już dołączyć do tej sesji multicast."
 msgid "This name is not a recognized file in the boot directory."
 msgstr "Ta nazwa nie odpowiada rozpoznanemu plikowi w katalogu rozruchowym."
 
+msgid "This network overlaps another scope."
+msgstr ""
+
+#, fuzzy
+msgid "This network overlaps the primary network of the FOG server."
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
 msgid "This node could not be found"
 msgstr "Nie znaleziono tego węzła"
 
@@ -11502,6 +11642,10 @@ msgstr "Ta rola ma pełny dostęp, więc może uruchamiać wszystkie typy zadań
 msgid "This schedule has no run time within five years"
 msgstr "Ten harmonogram nie przewiduje żadnego uruchomienia w ciągu pięciu lat"
 
+#, fuzzy
+msgid "This scope does not exist."
+msgstr "Obraz nie istnieje."
+
 msgid "This section allows you to update"
 msgstr "Ta sekcja umożliwia aktualizację"
 
@@ -11510,6 +11654,10 @@ msgstr "Serwer staje się właścicielem platformy, dlatego obok certyfikatów F
 
 #, fuzzy
 msgid "This server has no hostname"
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy
+msgid "This server has no interface with this name."
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
@@ -12261,6 +12409,12 @@ msgstr "Korzystanie z własnej PKI"
 msgid "VB Script"
 msgstr "Skrypt VB"
 
+msgid "VLAN"
+msgstr ""
+
+msgid "VLAN (a label only, 1 to 4094)"
+msgstr ""
+
 msgid "VNC"
 msgstr "VNC"
 
@@ -12562,6 +12716,10 @@ msgstr "Nie masz uprawnienia do zmiany powiązań grup dostawcy."
 #, fuzzy
 msgid "You do not have permission to change reservations."
 msgstr "Nie masz uprawnienia do zmiany przydziałów lokalizacji."
+
+#, fuzzy
+msgid "You do not have permission to change scopes."
+msgstr "Nie masz uprawnienia do zmiany tokenów API."
 
 msgid "You do not have permission to change site grants."
 msgstr "Nie masz uprawnienia do zmiany przydziałów lokalizacji."
@@ -13766,9 +13924,6 @@ msgstr "{node}"
 
 #~ msgid "Deploy Method"
 #~ msgstr "Metoda wdrażania"
-
-#~ msgid "Directory"
-#~ msgstr "Katalog"
 
 #~ msgid "Directory Already Exists"
 #~ msgstr "Katalog już istnieje"

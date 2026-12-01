@@ -614,6 +614,9 @@ msgstr "与此MAC主机与主机名已经存在： %s"
 msgid "A link-local address cannot be a storage node address"
 msgstr ""
 
+msgid "A local interface of this server is in this network. Use the Direct kind."
+msgstr ""
+
 #, fuzzy
 msgid "A location already exists with this name!"
 msgstr "图像已经存在具有此名称！"
@@ -708,6 +711,9 @@ msgstr "事件必须是字符串"
 msgid "A referenced object does not exist."
 msgstr "方法不存在"
 
+msgid "A relay scope is a routed network. A DHCP relay forwards the requests of its clients to this server. A direct scope is a network on a local interface of this server."
+msgstr ""
+
 #, php-format
 msgid "A request is pending since %s for %s."
 msgstr ""
@@ -747,6 +753,10 @@ msgstr ""
 #, fuzzy
 msgid "A scheduled time is required"
 msgstr "图像名是必需的！"
+
+#, fuzzy
+msgid "A scope with this name already exists."
+msgstr "使用此名称的主机名已经存在。"
 
 #, fuzzy
 msgid "A selected role no longer exists"
@@ -1163,6 +1173,10 @@ msgid "Add role failed!"
 msgstr "添加管理单元失败！"
 
 #, fuzzy
+msgid "Add scope"
+msgstr "打印机"
+
+#, fuzzy
 msgid "Add selected"
 msgstr "打印机"
 
@@ -1491,6 +1505,9 @@ msgstr "发生未知上传错误。返回代码："
 #, fuzzy
 msgid "An address is required"
 msgstr "%s是必需的"
+
+msgid "An address of this interface is inside the DHCP range."
+msgstr ""
 
 msgid "An enrollment token, if the installer was given one."
 msgstr ""
@@ -2389,6 +2406,10 @@ msgstr ""
 msgid "Choose a user"
 msgstr ""
 
+#, fuzzy
+msgid "Choose an interface"
+msgstr "接口"
+
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr ""
 
@@ -3084,6 +3105,12 @@ msgstr ""
 msgid "DHCP Reservation"
 msgstr "主机注册"
 
+msgid "DHCP Scope"
+msgstr ""
+
+msgid "DHCP Scopes"
+msgstr ""
+
 msgid "DHCP engine"
 msgstr ""
 
@@ -3134,6 +3161,9 @@ msgid "DNF Log"
 msgstr ""
 
 msgid "DNS"
+msgstr ""
+
+msgid "DNS servers (up to 4, separated by commas)"
 msgstr ""
 
 msgid "DNS servers for DHCP clients (IPv4, separated by commas, up to 4)"
@@ -3321,6 +3351,10 @@ msgid "Delete reservation"
 msgstr "主机注册"
 
 #, fuzzy
+msgid "Delete scope"
+msgstr "删除所选"
+
+#, fuzzy
 msgid "Delete selected"
 msgstr "删除所选"
 
@@ -3411,6 +3445,10 @@ msgstr "事件必须是字符串"
 
 msgid "Diff parameter must be numeric"
 msgstr ""
+
+#, fuzzy
+msgid "Direct"
+msgstr "目录"
 
 #, fuzzy
 msgid "Directory Domains"
@@ -4197,6 +4235,9 @@ msgstr "域密码"
 msgid "FOG Configuration"
 msgstr "FOG配置"
 
+msgid "FOG DHCP runs as a proxy here and hands out no addresses, so a scope cannot serve any."
+msgstr ""
+
 msgid "FOG DHCP runs as a proxy here and hands out no addresses, so nothing can be reserved."
 msgstr ""
 
@@ -4224,6 +4265,9 @@ msgid "FOG Version Information"
 msgstr "FOG版本信息"
 
 msgid "FOG database you can do so using"
+msgstr ""
+
+msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
 
 msgid "FOG does not know the DHCP engine of this server."
@@ -4255,6 +4299,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
+msgstr ""
+
+msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
 
 msgid "FOG refuses to deploy an image to a host that cannot run it."
@@ -6474,6 +6521,9 @@ msgstr ""
 msgid "Keys cached"
 msgstr ""
 
+msgid "Kind"
+msgstr ""
+
 msgid "LDAP"
 msgstr ""
 
@@ -6685,6 +6735,9 @@ msgid "Latest secure channel check passed; directory actions are on hold"
 msgstr ""
 
 msgid "Latest secure channel check returned False"
+msgstr ""
+
+msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
 msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
@@ -7622,6 +7675,10 @@ msgstr "用户更新失败"
 
 #, fuzzy
 msgid "Network"
+msgstr "网络打印机"
+
+#, fuzzy
+msgid "Network  Settings"
 msgstr "网络打印机"
 
 msgid "Network Information"
@@ -9167,6 +9224,9 @@ msgstr ""
 msgid "Prefix and router"
 msgstr ""
 
+msgid "Prefix length (8 to 30)"
+msgstr ""
+
 msgid "Prefix only"
 msgstr ""
 
@@ -9446,6 +9506,16 @@ msgstr ""
 msgid "RX"
 msgstr "RX"
 
+msgid "Range"
+msgstr ""
+
+msgid "Range end"
+msgstr ""
+
+#, fuzzy
+msgid "Range start"
+msgstr "任务开始"
+
 #, fuzzy
 msgid "Ratio"
 msgstr "为期"
@@ -9622,6 +9692,10 @@ msgstr "打印机更新失败！"
 #, fuzzy
 msgid "Registration profile updated!"
 msgstr "所有访问控制"
+
+#, fuzzy
+msgid "Relay"
+msgstr "延迟"
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -10062,6 +10136,9 @@ msgstr "库存"
 #, fuzzy
 msgid "Root removed"
 msgstr "去除"
+
+msgid "Router"
+msgstr ""
 
 msgid "Router (IPv4)"
 msgstr ""
@@ -11507,6 +11584,10 @@ msgid "Submenus can be at most %d levels deep."
 msgstr ""
 
 #, fuzzy
+msgid "Subnet"
+msgstr "出口组"
+
+#, fuzzy
 msgid "Subnet Group -> Group Relationship"
 msgstr "团体简介"
 
@@ -12169,6 +12250,9 @@ msgstr ""
 msgid "The certificate was refused"
 msgstr "没有文件被上传"
 
+msgid "The clients of a scope must be able to reach the FOG server address. A change applies within one service pass."
+msgstr ""
+
 msgid "The configured LDAPS CA path cannot be read by the web server, so it is being ignored and the system trust store used instead; verification against a private CA will fail until the path is readable"
 msgstr ""
 
@@ -12433,6 +12517,10 @@ msgstr ""
 msgid "The menu item to clone does not exist."
 msgstr "方法不存在"
 
+#, fuzzy
+msgid "The most scopes are already defined."
+msgstr "打印机已经存在"
+
 #, fuzzy, php-format
 msgid "The name %s is already in row #%d of the file."
 msgstr "有此服务器上没有组。"
@@ -12639,6 +12727,9 @@ msgstr ""
 msgid "The root CA has been imported, but this host's system trust store could not be updated -- so HTTPS calls made on this server will not accept it yet. Re-run the installer, and check the installation log."
 msgstr ""
 
+msgid "The router address is inside the DHCP range."
+msgstr ""
+
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr ""
 
@@ -12660,6 +12751,18 @@ msgstr ""
 #, fuzzy
 msgid "The saved filter."
 msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "The scope was deleted."
+msgstr "没有文件被上传"
+
+#, fuzzy
+msgid "The scope was disabled."
+msgstr "捐款将被禁用"
+
+#, fuzzy
+msgid "The scope was enabled."
+msgstr "没有文件被上传"
 
 #, fuzzy
 msgid "The script check could not run."
@@ -12736,6 +12839,10 @@ msgstr ""
 
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
+
+#, fuzzy
+msgid "The subnet of the FOG server is not known."
+msgstr "有此服务器上没有snapins。"
 
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
@@ -12890,6 +12997,9 @@ msgstr "打印机已经存在"
 msgid "This address is inside the DHCP range, which ISC DHCP does not allow for a reservation."
 msgstr ""
 
+msgid "This address is outside the network of the scope."
+msgstr ""
+
 msgid "This address is outside the subnet of the FOG interface."
 msgstr ""
 
@@ -12981,6 +13091,9 @@ msgstr ""
 msgid "This installation process may take a few minutes"
 msgstr ""
 
+msgid "This interface has no IPv4 address in this network."
+msgstr ""
+
 msgid "This is a cron style task that should not run now."
 msgstr ""
 
@@ -13021,6 +13134,10 @@ msgid "This is not the master node. Change the network settings on the master no
 msgstr ""
 
 #, fuzzy
+msgid "This is not the network address for this prefix."
+msgstr "|这不是主要组"
+
+#, fuzzy
 msgid "This is not the primary group"
 msgstr "|这不是主要组"
 
@@ -13035,14 +13152,26 @@ msgstr "|这不是主要组"
 msgid "This is the amount of physical disk space"
 msgstr ""
 
+#, fuzzy
+msgid "This is the broadcast address of the scope."
+msgstr "|这不是主要组"
+
 msgid "This is the broadcast address of the subnet."
 msgstr ""
 
 msgid "This is the catch-all site. Its members are in scope for everything, including hosts registered after they joined."
 msgstr ""
 
+#, fuzzy
+msgid "This is the interface of the primary network."
+msgstr "|这不是主要组"
+
 msgid "This is the minimum space for the host this is deploying to."
 msgstr ""
+
+#, fuzzy
+msgid "This is the network address of the scope."
+msgstr "|这不是主要组"
 
 msgid "This is the network address of the subnet."
 msgstr ""
@@ -13089,6 +13218,13 @@ msgstr "不复存在"
 msgid "This name is not a recognized file in the boot directory."
 msgstr ""
 
+msgid "This network overlaps another scope."
+msgstr ""
+
+#, fuzzy
+msgid "This network overlaps the primary network of the FOG server."
+msgstr "有此服务器上没有snapins。"
+
 #, fuzzy
 msgid "This node could not be found"
 msgstr "无法读取临时文件"
@@ -13120,6 +13256,10 @@ msgstr ""
 msgid "This schedule has no run time within five years"
 msgstr ""
 
+#, fuzzy
+msgid "This scope does not exist."
+msgstr "方法不存在"
+
 msgid "This section allows you to update"
 msgstr ""
 
@@ -13128,6 +13268,10 @@ msgstr ""
 
 #, fuzzy
 msgid "This server has no hostname"
+msgstr "|这不是主节点"
+
+#, fuzzy
+msgid "This server has no interface with this name."
 msgstr "|这不是主节点"
 
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
@@ -13992,6 +14136,12 @@ msgstr ""
 msgid "VB Script"
 msgstr ""
 
+msgid "VLAN"
+msgstr ""
+
+msgid "VLAN (a label only, 1 to 4094)"
+msgstr ""
+
 msgid "VNC"
 msgstr ""
 
@@ -14322,6 +14472,10 @@ msgstr ""
 
 #, fuzzy
 msgid "You do not have permission to change reservations."
+msgstr "没有连接到数据库"
+
+#, fuzzy
+msgid "You do not have permission to change scopes."
 msgstr "没有连接到数据库"
 
 msgid "You do not have permission to change site grants."
@@ -15868,9 +16022,6 @@ msgstr ""
 #~ msgid "Deprecated."
 #~ msgstr "创建"
 
-#~ msgid "Directory"
-#~ msgstr "目录"
-
 #~ msgid "Directory Already Exists"
 #~ msgstr "目录已经存在"
 
@@ -16661,10 +16812,6 @@ msgstr ""
 
 #~ msgid "The storage groups associated storage node is not valid"
 #~ msgstr "存储组相关联的存储节点无效"
-
-#, fuzzy
-#~ msgid "The task was already closed."
-#~ msgstr "打印机已经存在"
 
 #, fuzzy
 #~ msgid "There are no "
