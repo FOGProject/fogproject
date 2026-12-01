@@ -1352,6 +1352,9 @@ msgstr ""
 msgid "Applications"
 msgstr ""
 
+msgid "Applied"
+msgstr ""
+
 msgid "Applied. No body is returned."
 msgstr ""
 
@@ -1365,6 +1368,9 @@ msgid "Applies to LDAP servers that have group matching disabled. On those serve
 msgstr ""
 
 msgid "Applies to LDAP servers using the \"expand\" strategy, which walks one query per level of nesting on every sign-in. A server can override this on its own settings. Directories rarely nest more than three or four deep."
+msgstr ""
+
+msgid "Applying"
 msgstr ""
 
 msgid "Applying a database schema update requires an administrator account."
@@ -1970,6 +1976,9 @@ msgstr ""
 msgid "Change the name and params on the profile."
 msgstr ""
 
+msgid "Change these with the installer."
+msgstr ""
+
 msgid "Change what the request asks for (optional)"
 msgstr ""
 
@@ -2096,6 +2105,9 @@ msgid "Clearing records your decision and undoes nothing. The move may have run.
 msgid_plural "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minutes after its last change, because the directory may still apply it."
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "Clearing the IPv6 range is not supported from this page when the DHCP engine is Kea. Turn off the kea-dhcp6 service by hand."
+msgstr ""
 
 msgid "Click"
 msgstr ""
@@ -2624,16 +2636,34 @@ msgstr ""
 msgid "DHCP Leases"
 msgstr ""
 
+msgid "DHCP engine"
+msgstr ""
+
 msgid "DHCP is not managed by FOG on this server"
 msgstr ""
 
 msgid "DHCP is not managed by FOG, leases removed"
 msgstr ""
 
+msgid "DHCP range end (IPv4)"
+msgstr ""
+
+msgid "DHCP range start (IPv4)"
+msgstr ""
+
 msgid "DHCPv4"
 msgstr ""
 
 msgid "DHCPv6"
+msgstr ""
+
+msgid "DHCPv6 DNS servers (IPv6, separated by commas)"
+msgstr ""
+
+msgid "DHCPv6 range end (IPv6)"
+msgstr ""
+
+msgid "DHCPv6 range start (IPv6)"
 msgstr ""
 
 msgid "DMI Field"
@@ -2643,6 +2673,9 @@ msgid "DNF Log"
 msgstr ""
 
 msgid "DNS"
+msgstr ""
+
+msgid "DNS server for DHCP clients (IPv4)"
 msgstr ""
 
 msgid "Daily"
@@ -3524,6 +3557,9 @@ msgstr ""
 msgid "FOG Configuration"
 msgstr ""
 
+msgid "FOG DNS (dnsmasq)"
+msgstr ""
+
 msgid "FOG Forums"
 msgstr ""
 
@@ -3545,6 +3581,15 @@ msgstr ""
 msgid "FOG database you can do so using"
 msgstr ""
 
+msgid "FOG does not know the DHCP engine of this server."
+msgstr ""
+
+msgid "FOG does not manage DHCP on this server."
+msgstr ""
+
+msgid "FOG has no network settings for this server. Re-run the installer."
+msgstr ""
+
 msgid "FOG host"
 msgstr ""
 
@@ -3555,6 +3600,9 @@ msgid "FOG is unable to communicate with the database"
 msgstr ""
 
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
+msgstr ""
+
+msgid "FOG manages DHCP"
 msgstr ""
 
 #, php-format
@@ -4017,6 +4065,9 @@ msgid "Getting image size for"
 msgstr ""
 
 msgid "Getting snapin hash and size for"
+msgstr ""
+
+msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
 
 msgid "Give the token a name saying what it is for."
@@ -4575,6 +4626,9 @@ msgid "IPv6"
 msgstr ""
 
 msgid "IPv6 Router Advertisement"
+msgstr ""
+
+msgid "IPv6 router advertisements"
 msgstr ""
 
 msgid "Icon"
@@ -5794,6 +5848,9 @@ msgstr ""
 msgid "Loading data to field"
 msgstr ""
 
+msgid "Local domain"
+msgstr ""
+
 msgid "Local files"
 msgstr ""
 
@@ -6373,6 +6430,9 @@ msgstr ""
 msgid "Network Services"
 msgstr ""
 
+msgid "Network Settings"
+msgstr ""
+
 msgid "Network interface name."
 msgstr ""
 
@@ -6913,6 +6973,9 @@ msgid "Nothing to do on Storage Node Named"
 msgstr ""
 
 msgid "Nothing to save."
+msgstr ""
+
+msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
 msgid "Null when this is the last page."
@@ -7651,6 +7714,12 @@ msgstr ""
 msgid "Preferred over mapping straight to a role: the user group holds the roles, so policy stays in one place and the provider only decides who is in which bucket."
 msgstr ""
 
+msgid "Prefix and router"
+msgstr ""
+
+msgid "Prefix only"
+msgstr ""
+
 msgid "Present"
 msgstr ""
 
@@ -7943,6 +8012,9 @@ msgstr ""
 msgid "Recent Tasks"
 msgstr ""
 
+msgid "Recent requests"
+msgstr ""
+
 msgid "Record not found"
 msgstr ""
 
@@ -8173,6 +8245,10 @@ msgstr ""
 msgid "Reports"
 msgstr ""
 
+#, php-format
+msgid "Request %d is %s. It was made %s."
+msgstr ""
+
 msgid "Request PIN"
 msgstr ""
 
@@ -8389,6 +8465,12 @@ msgstr ""
 msgid "Root removed"
 msgstr ""
 
+msgid "Router (IPv4)"
+msgstr ""
+
+msgid "Router advertisements need an IPv6 range or stateless DHCPv6."
+msgstr ""
+
 msgid "Row"
 msgstr ""
 
@@ -8517,10 +8599,17 @@ msgstr ""
 msgid "Saved. It takes effect the next time the installer runs."
 msgstr ""
 
+#, php-format
+msgid "Saved. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
 msgid "Saving data for"
 msgstr ""
 
 msgid "Saving over a name you already used replaces that filter rather than adding a second one, which is what a Save button is expected to do. A private save never touches a global of the same name and the other way round. global:true requires savedfilter.create and answers 403 without it; everything else needs only a session. Values are capped at 64KB and refused rather than truncated."
+msgstr ""
+
+msgid "Saving stores a request. The FOGNetworkServices service checks it again and applies it."
 msgstr ""
 
 msgid "Saving the order failed!"
@@ -8841,6 +8930,9 @@ msgid "Set Storage Group as Primary for Snapins"
 msgstr ""
 
 msgid "Set as"
+msgstr ""
+
+msgid "Set by the installer"
 msgstr ""
 
 msgid "Set by the server when the object is created. Returned by the API but not settable."
@@ -9366,6 +9458,12 @@ msgstr ""
 msgid "State or province (ST)"
 msgstr ""
 
+msgid "Stateless DHCPv6"
+msgstr ""
+
+msgid "Stateless DHCPv6 and an IPv6 range cannot be used together."
+msgstr ""
+
 msgid "Status"
 msgstr ""
 
@@ -9614,6 +9712,9 @@ msgid "Success. No object or message is returned; the body is a placeholder (\"\
 msgstr ""
 
 msgid "Successfully deleted"
+msgstr ""
+
+msgid "Superseded"
 msgstr ""
 
 #, php-format
@@ -10150,6 +10251,9 @@ msgstr ""
 msgid "The effective software could not be loaded."
 msgstr ""
 
+msgid "The end of the range is before the start."
+msgstr ""
+
 msgid "The enrollment is no longer pending."
 msgstr ""
 
@@ -10293,6 +10397,9 @@ msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr ""
 
 msgid "The live identity matches the certificate principal."
+msgstr ""
+
+msgid "The local domain needs FOG DNS to be on."
 msgstr ""
 
 msgid "The local mail server accepted the email. Check the inbox. If it does not arrive, read the mail server log, for example: journalctl -u postfix"
@@ -10548,6 +10655,9 @@ msgstr ""
 msgid "The session was canceled, has finished, or has started and takes no one else."
 msgstr ""
 
+msgid "The settings could not be encoded."
+msgstr ""
+
 msgid "The settings tend to be global which affects all hosts."
 msgstr ""
 
@@ -10580,6 +10690,9 @@ msgstr ""
 
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
+msgstr ""
+
+msgid "The subnet of the FOG interface is not known."
 msgstr ""
 
 msgid "The task finishes on the client with nobody at the keyboard"
@@ -10713,6 +10826,9 @@ msgstr ""
 msgid "This acts on the hosts that are in the group right now. It is a task, not a grant: a host added afterward is not affected."
 msgstr ""
 
+msgid "This address is outside the subnet of the FOG interface."
+msgstr ""
+
 msgid "This cannot be undone."
 msgstr ""
 
@@ -10831,6 +10947,9 @@ msgstr ""
 msgid "This is not the master for this group"
 msgstr ""
 
+msgid "This is not the master node. Change the network settings on the master node."
+msgstr ""
+
 msgid "This is not the primary group"
 msgstr ""
 
@@ -10935,10 +11054,16 @@ msgstr ""
 msgid "This servers ip(s)"
 msgstr ""
 
+msgid "This setting cannot be changed for this DHCP engine."
+msgstr ""
+
 msgid "This setting defines sending the"
 msgstr ""
 
 msgid "This setting defines the number of items to display when listing/searching elements. The default value is 10."
+msgstr ""
+
+msgid "This setting does not exist."
 msgstr ""
 
 msgid "This setting only adds and removes printers that are managed by FOG. If the printer exists in printer management but is not assigned to a host, it will remove the printer if it exists on the unassigned host. It will add printers to the host that are assigned."
@@ -10957,6 +11082,21 @@ msgid "This storage node already has that address"
 msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
+msgstr ""
+
+msgid "This value has a character that is not allowed."
+msgstr ""
+
+msgid "This value is missing."
+msgstr ""
+
+msgid "This value is not valid."
+msgstr ""
+
+msgid "This value is required."
+msgstr ""
+
+msgid "This value is too long."
 msgstr ""
 
 msgid "This will allow you to configure how services"
