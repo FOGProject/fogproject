@@ -650,6 +650,14 @@ msgstr "この名前のロールは既に存在します！"
 msgid "A provider already exists with this name!"
 msgstr "この名前のプロバイダーは既に存在します！"
 
+#, fuzzy
+msgid "A referenced id must be a whole number."
+msgstr "ネストの階層数は数値で指定してください"
+
+#, fuzzy
+msgid "A referenced object does not exist."
+msgstr "ファイルまたはパスが存在しません"
+
 #, php-format
 msgid "A request is pending since %s for %s."
 msgstr "%s 以降、%s に対する要求が保留中です。"
