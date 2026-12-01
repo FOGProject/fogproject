@@ -221,14 +221,6 @@ msgstr ""
 msgid "%s (unregistered)"
 msgstr "Registrado"
 
-#, fuzzy, php-format
-msgid "%s Manager"
-msgstr "Administrador de imágenes"
-
-#, fuzzy, php-format
-msgid "%s Menu"
-msgstr "No hay menú"
-
 #, php-format
 msgid "%s added. Install it to set up its database."
 msgstr ""
@@ -312,10 +304,6 @@ msgstr ""
 #, php-format
 msgid "%s is now %s."
 msgstr ""
-
-#, fuzzy, php-format
-msgid "%s is required"
-msgstr "%s se requiere"
 
 #, php-format
 msgid "%s is set by the server; the imported value was ignored"
@@ -800,10 +788,6 @@ msgid "A subnet group is already using this group."
 msgstr "Una imagen ya existe con este nombre!"
 
 #, fuzzy
-msgid "A task already exists for this host at the scheduled tasking"
-msgstr "No se pudo crear la tarea"
-
-#, fuzzy
 msgid "A task state already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
@@ -933,10 +917,6 @@ msgstr ""
 #, fuzzy
 msgid "Access"
 msgstr "Exitoso"
-
-#, fuzzy
-msgid "Access Control Management"
-msgstr "Sin administración de la impresora"
 
 #, fuzzy
 msgid "Access Denied"
@@ -1081,14 +1061,6 @@ msgstr "Añadir fallidos SNAPin!"
 #, fuzzy
 msgid "Add New MAC Address"
 msgstr "Dirección MAC de lista de origen: "
-
-#, fuzzy
-msgid "Add Storage Group"
-msgstr "Grupo de almacenamiento"
-
-#, fuzzy
-msgid "Add Storage Node"
-msgstr "nodo de almacenamiento"
 
 #, fuzzy
 msgid "Add broadcast failed!"
@@ -1259,9 +1231,6 @@ msgstr "modificar Grupo"
 msgid "Adopt the certificate in that directory"
 msgstr "No se pudo crear Complemento de empleo"
 
-msgid "Advanced"
-msgstr "Avanzado"
-
 #, fuzzy
 msgid "Advanced Login Required"
 msgstr "Avanzada Menú Inicio de sesión"
@@ -1391,14 +1360,6 @@ msgstr "macs pendientes"
 #, fuzzy
 msgid "All Printers"
 msgstr "impresora IP"
-
-#, fuzzy
-msgid "All Storage Groups"
-msgstr "Grupo de almacenamiento"
-
-#, fuzzy
-msgid "All Storage Nodes"
-msgstr "nodo de almacenamiento"
 
 #, fuzzy
 msgid "All Types"
@@ -2238,10 +2199,6 @@ msgid "Capone updated!"
 msgstr "Nombre snapin"
 
 #, fuzzy
-msgid "Capture"
-msgstr "Creado"
-
-#, fuzzy
 msgid "Capture Complete"
 msgstr "impresora iPrint"
 
@@ -2470,10 +2427,6 @@ msgid "Click Here"
 msgstr "Haga clic aquí"
 
 #, fuzzy
-msgid "Client"
-msgstr "Clientela"
-
-#, fuzzy
 msgid "Client Authentication Failures"
 msgstr "servidor de ponerse en contacto con el error"
 
@@ -2579,9 +2532,6 @@ msgstr "Buscar"
 #, fuzzy
 msgid "Config File"
 msgstr "Archivo de configuración de la impresora"
-
-msgid "Configuration"
-msgstr "Configuración"
 
 #, fuzzy
 msgid "Configuration Import/Export"
@@ -2696,10 +2646,6 @@ msgstr "No se pudo crear Complemento de empleo"
 
 msgid "Could not find a Storage Node in this group"
 msgstr ""
-
-#, fuzzy
-msgid "Could not find a Storage Node is"
-msgstr "No se ha podido destruir nodo de almacenamiento"
 
 #, fuzzy
 msgid "Could not find any"
@@ -3177,14 +3123,6 @@ msgstr "tipo de tarea no es válida"
 msgid "Day of Week field is invalid"
 msgstr "tipo de tarea no es válida"
 
-#, fuzzy
-msgid "Day of month value is not valid"
-msgstr "tipo de tarea no es válida"
-
-#, fuzzy
-msgid "Day of week value is not valid"
-msgstr "tipo de tarea no es válida"
-
 msgid "Days"
 msgstr ""
 
@@ -3306,10 +3244,6 @@ msgstr "Eliminar seleccionado"
 msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
 
-#, fuzzy
-msgid "Deleted"
-msgstr "Borrar"
-
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr ""
@@ -3344,19 +3278,11 @@ msgid "Deny selected"
 msgstr "Eliminar seleccionado"
 
 #, fuzzy
-msgid "Deploy"
-msgstr "última Desplegado"
-
-#, fuzzy
 msgid "Deploy Complete"
 msgstr "Descarga fracasó"
 
 msgid "Deploy Image by PIN"
 msgstr ""
-
-#, fuzzy
-msgid "Deploy Method"
-msgstr "última Desplegado"
 
 #, fuzzy
 msgid "Deploy after registration"
@@ -3401,14 +3327,6 @@ msgstr "Evento debe ser una cadena"
 
 msgid "Diff parameter must be numeric"
 msgstr ""
-
-#, fuzzy
-msgid "Directory"
-msgstr "Directorio"
-
-#, fuzzy
-msgid "Directory Already Exists"
-msgstr "nombre de usuario ya existe"
 
 #, fuzzy
 msgid "Directory Domains"
@@ -3488,10 +3406,6 @@ msgstr ""
 
 msgid "Disk MB/s"
 msgstr ""
-
-#, fuzzy
-msgid "Display"
-msgstr "Diariamente"
 
 #, fuzzy
 msgid "Display Name Attribute"
@@ -3828,9 +3742,6 @@ msgstr ""
 msgid "Entry Type"
 msgstr "Tipo de impresora"
 
-msgid "Equipment Loan"
-msgstr ""
-
 msgid "Equivalent to storing an empty value."
 msgstr ""
 
@@ -3883,9 +3794,6 @@ msgstr "Error: No se pudo descargar kernel"
 
 msgid "Errors"
 msgstr "errores"
-
-msgid "Estimated FOG Sites"
-msgstr ""
 
 #, fuzzy
 msgid "Event"
@@ -4019,10 +3927,6 @@ msgid "Export Complete"
 msgstr "impresora iPrint"
 
 #, fuzzy
-msgid "Export Configuration"
-msgstr "Configuración"
-
-#, fuzzy
 msgid "Export Domains"
 msgstr "Lista de host"
 
@@ -4031,16 +3935,56 @@ msgid "Export Failed"
 msgstr "imagen actualizada"
 
 #, fuzzy
+msgid "Export Group"
+msgstr "Exportar"
+
+#, fuzzy
+msgid "Export Host"
+msgstr "Editar anfitrión"
+
+#, fuzzy
+msgid "Export Image"
+msgstr "Editar imagen"
+
+#, fuzzy
 msgid "Export LDAP Servers"
 msgstr "servidor TFTP"
+
+#, fuzzy
+msgid "Export Location"
+msgstr "Lista de host"
 
 #, fuzzy
 msgid "Export Locations"
 msgstr "Lista de host"
 
 #, fuzzy
+msgid "Export Module"
+msgstr "Editar anfitrión"
+
+#, fuzzy
 msgid "Export OUs"
 msgstr "Exportar"
+
+#, fuzzy
+msgid "Export Printer"
+msgstr "impresora iPrint"
+
+#, fuzzy
+msgid "Export Snapin"
+msgstr "snapins"
+
+#, fuzzy
+msgid "Export Software"
+msgstr "impresora iPrint"
+
+#, fuzzy
+msgid "Export Storage Group"
+msgstr "Grupo de almacenamiento"
+
+#, fuzzy
+msgid "Export Storage Node"
+msgstr "nodo de almacenamiento"
 
 #, fuzzy
 msgid "Export Subnet Groups"
@@ -4057,6 +4001,10 @@ msgstr "Tipo de tarea"
 #, fuzzy
 msgid "Export Task Types"
 msgstr "Tipo de tarea"
+
+#, fuzzy
+msgid "Export User"
+msgstr "Exportar"
 
 #, fuzzy
 msgid "Export WOL Broadcasts"
@@ -4146,13 +4094,6 @@ msgstr "Configuración"
 msgid "FOG Forums"
 msgstr "Foros FOG"
 
-#, fuzzy
-msgid "FOG General Help"
-msgstr "General"
-
-msgid "FOG Home Page"
-msgstr ""
-
 msgid "FOG Log Viewer"
 msgstr "FOG Visor de registro"
 
@@ -4163,9 +4104,6 @@ msgstr "Objeto"
 #, fuzzy
 msgid "FOG Settings"
 msgstr "Ajustes del sistema FOG"
-
-msgid "FOG Sourceforge Page"
-msgstr ""
 
 #, fuzzy
 msgid "FOG Version"
@@ -4241,10 +4179,6 @@ msgid "FTP Connection Failed"
 msgstr "Añadir fallidos SNAPin!"
 
 #, fuzzy
-msgid "FTP Path"
-msgstr "Camino"
-
-#, fuzzy
 msgid "FTP Port"
 msgstr "Camino"
 
@@ -4318,22 +4252,6 @@ msgstr "No se ha podido descifrar datos"
 #, fuzzy
 msgid "Failed to delete existing snapin file"
 msgstr "No se pudo crear la tarea"
-
-#, fuzzy
-msgid "Failed to delete file"
-msgstr "No se pudo crear el usuario"
-
-#, fuzzy
-msgid "Failed to delete image files"
-msgstr "No se pudo crear la tarea"
-
-#, fuzzy
-msgid "Failed to destroy Storage Group"
-msgstr "No se ha podido destruir"
-
-#, fuzzy
-msgid "Failed to destroy Storage Node"
-msgstr "No se ha podido destruir nodo de almacenamiento"
 
 #, fuzzy
 msgid "Failed to forget "
@@ -4601,9 +4519,6 @@ msgstr ""
 msgid "Forbidden (invalid CSRF token)"
 msgstr ""
 
-msgid "Force"
-msgstr "Fuerza"
-
 #, fuzzy
 msgid "Force netboot over HTTPS"
 msgstr "Reiniciar"
@@ -4797,9 +4712,6 @@ msgstr ""
 msgid "Graph Enabled"
 msgstr "habilitado"
 
-msgid "Graphical"
-msgstr ""
-
 msgid "Group"
 msgstr "Grupo"
 
@@ -4927,10 +4839,6 @@ msgstr "grupo añadió"
 #, fuzzy
 msgid "Group default:"
 msgstr "Actualizar impresora"
-
-#, fuzzy
-msgid "Group is not valid"
-msgstr "tipo de tarea no es válida"
 
 #, fuzzy
 msgid "Group membership search failed"
@@ -5183,10 +5091,6 @@ msgid "Host Kernel Arguments"
 msgstr "Argumentos grupo Kernel"
 
 #, fuzzy
-msgid "Host List"
-msgstr "Hospedadores"
-
-#, fuzzy
 msgid "Host Location"
 msgstr "Lista de host"
 
@@ -5252,10 +5156,6 @@ msgstr "Clave del producto Grupo"
 #, fuzzy
 msgid "Host Product Keys"
 msgstr "Clave del producto Grupo"
-
-#, fuzzy
-msgid "Host Registration"
-msgstr "Lista de host"
 
 #, fuzzy
 msgid "Host Snapin Associations"
@@ -5345,10 +5245,6 @@ msgid "Hostname"
 msgstr "nombre de host"
 
 #, fuzzy
-msgid "Hostname Changer"
-msgstr "nombre de host"
-
-#, fuzzy
 msgid "Hostname Mask"
 msgstr "nombre de host"
 
@@ -5406,10 +5302,6 @@ msgstr "imagen Habilitado"
 msgid "Hotkey Enabled"
 msgstr "imagen Habilitado"
 
-#, fuzzy
-msgid "Hour value is not valid"
-msgstr "tipo de tarea no es válida"
-
 msgid "Hourly"
 msgstr "Cada hora"
 
@@ -5444,10 +5336,6 @@ msgstr "CARNÉ DE IDENTIDAD"
 
 msgid "IP"
 msgstr "IP"
-
-#, fuzzy
-msgid "IP Address"
-msgstr "Dirección IP ha cambiado"
 
 msgid "IP Passed is incorrect"
 msgstr "Pasado IP es incorrecta"
@@ -5499,9 +5387,6 @@ msgid "If the served certificate carries no name the netboot URL could use, the 
 msgstr ""
 
 msgid "If this is an upgrade"
-msgstr ""
-
-msgid "If you add a blank node"
 msgstr ""
 
 msgid "If you are looking to configure settings for a specific host"
@@ -5568,10 +5453,6 @@ msgid "Image Associated"
 msgstr "Asociación para la imagen"
 
 #, fuzzy
-msgid "Image Association"
-msgstr "Asociación para la imagen"
-
-#, fuzzy
 msgid "Image Compression Rating"
 msgstr "Asociación para la imagen"
 
@@ -5588,10 +5469,6 @@ msgstr "Descripción de la imagen"
 
 msgid "Image Enabled"
 msgstr "imagen Habilitado"
-
-#, fuzzy
-msgid "Image History"
-msgstr "replicador de imagen"
 
 #, fuzzy
 msgid "Image Host Associations"
@@ -5790,10 +5667,6 @@ msgid "Imaging Failed"
 msgstr "Carga ha fallado: %s"
 
 #, fuzzy
-msgid "Imaging Log"
-msgstr "Transferencia de imágenes Entrar"
-
-#, fuzzy
 msgid "Imaging Over the last"
 msgstr "Imaging lo largo de los últimos 30 días"
 
@@ -5853,10 +5726,6 @@ msgid "Import Capones"
 msgstr "snapins"
 
 #, fuzzy
-msgid "Import Configuration"
-msgstr "Configuración"
-
-#, fuzzy
 msgid "Import Database"
 msgstr "Fecha"
 
@@ -5873,8 +5742,28 @@ msgid "Import Failed"
 msgstr "imagen actualizada"
 
 #, fuzzy
+msgid "Import Group"
+msgstr "grupo está"
+
+#, fuzzy
+msgid "Import Host"
+msgstr "Importar"
+
+#, fuzzy
+msgid "Import Image"
+msgstr "Actualizar Imágenes"
+
+#, fuzzy
+msgid "Import Location"
+msgstr "Lista de host"
+
+#, fuzzy
 msgid "Import Locations"
 msgstr "Lista de host"
+
+#, fuzzy
+msgid "Import Module"
+msgstr "Importar"
 
 #, fuzzy
 msgid "Import OUs"
@@ -5883,6 +5772,26 @@ msgstr "Importar"
 #, fuzzy
 msgid "Import Partially Succeeded"
 msgstr "Fecha"
+
+#, fuzzy
+msgid "Import Printer"
+msgstr "Impresora TCP / IP Port"
+
+#, fuzzy
+msgid "Import Snapin"
+msgstr "snapins"
+
+#, fuzzy
+msgid "Import Software"
+msgstr "Impresora TCP / IP Port"
+
+#, fuzzy
+msgid "Import Storage Group"
+msgstr "Grupo de almacenamiento"
+
+#, fuzzy
+msgid "Import Storage Node"
+msgstr "nodo de almacenamiento"
 
 #, fuzzy
 msgid "Import Subnet Groups"
@@ -5903,6 +5812,10 @@ msgstr "Tipo de tarea"
 #, fuzzy
 msgid "Import Task Types"
 msgstr "Tipo de tarea"
+
+#, fuzzy
+msgid "Import User"
+msgstr "Importar"
 
 #, fuzzy
 msgid "Import Windows Keys"
@@ -6071,10 +5984,6 @@ msgstr ""
 #, fuzzy
 msgid "Invalid"
 msgstr "identificación invalida"
-
-#, fuzzy
-msgid "Invalid Class"
-msgstr "tarea no válido"
 
 #, fuzzy
 msgid "Invalid File"
@@ -6304,17 +6213,6 @@ msgstr "ID de inventario"
 msgid "Is Advanced"
 msgstr "Avanzado"
 
-#, fuzzy
-msgid "Is Enabled"
-msgstr "habilitado"
-
-#, fuzzy
-msgid "Is Graph Enabled"
-msgstr "imagen Habilitado"
-
-msgid "Is Master Node"
-msgstr ""
-
 msgid "Is Pack"
 msgstr ""
 
@@ -6353,9 +6251,6 @@ msgid "It is restricted to root, which protects it from a compromise of this web
 msgstr ""
 
 msgid "It must be between 3 and 50 characters."
-msgstr ""
-
-msgid "It operates by getting the max bandwidth setting of the node"
 msgstr ""
 
 msgid "It tells the client to download snapins from"
@@ -6455,9 +6350,6 @@ msgstr ""
 
 msgid "Keys cached"
 msgstr ""
-
-msgid "Kill"
-msgstr "Matar"
 
 msgid "LDAP"
 msgstr ""
@@ -6669,18 +6561,6 @@ msgstr ""
 
 msgid "Latest - newest release, by update ring"
 msgstr ""
-
-#, fuzzy
-msgid "Latest Alpha Version"
-msgstr "Versión del sistema"
-
-#, fuzzy
-msgid "Latest Development Version"
-msgstr "Versión del sistema"
-
-#, fuzzy
-msgid "Latest Version"
-msgstr "Versión del sistema"
 
 msgid "Latest secure channel check passed; directory actions are on hold"
 msgstr ""
@@ -7130,10 +7010,6 @@ msgid "Mail command"
 msgstr "Camino snapin"
 
 #, fuzzy
-msgid "Main Menu"
-msgstr "Ocultar menú"
-
-#, fuzzy
 msgid "Main navigation"
 msgstr "Asociación para la imagen"
 
@@ -7165,20 +7041,8 @@ msgid "Managed by registration profile %s"
 msgstr "Añadir fallidos SNAPin!"
 
 #, fuzzy
-msgid "Management"
-msgstr "Gestión de usuarios"
-
-#, fuzzy
 msgid "Management Login"
 msgstr "Gestión de usuarios"
-
-#, fuzzy
-msgid "Management Password"
-msgstr "La gestión de contraseñas"
-
-#, fuzzy
-msgid "Management Username"
-msgstr "Nombre de dominio usuario"
 
 #, fuzzy
 msgid "Manufacturers"
@@ -7280,10 +7144,6 @@ msgstr "miembros"
 msgid "Members of this directory group receive these roles on sign in. Roles are recomputed from the directory each time, so removing someone from the group downgrades them at their next login."
 msgstr ""
 
-#, fuzzy
-msgid "Membership"
-msgstr "miembros"
-
 msgid "Memory"
 msgstr "Memoria"
 
@@ -7363,10 +7223,6 @@ msgid "Mint an agent enrollment token"
 msgstr "anfitriones pendientes"
 
 #, fuzzy
-msgid "Minute value is not valid"
-msgstr "tipo de tarea no es válida"
-
-#, fuzzy
 msgid "Minutes field is invalid"
 msgstr "tipo de tarea no es válida"
 
@@ -7396,9 +7252,6 @@ msgstr "Modelo"
 
 msgid "Modified"
 msgstr ""
-
-msgid "Module"
-msgstr "Módulo"
 
 #, fuzzy
 msgid "Module Create Fail"
@@ -7465,10 +7318,6 @@ msgstr "Nombre del módulo"
 
 #, fuzzy
 msgid "Month field is invalid"
-msgstr "tipo de tarea no es válida"
-
-#, fuzzy
-msgid "Month value is not valid"
 msgstr "tipo de tarea no es válida"
 
 msgid "Monthly"
@@ -7574,13 +7423,6 @@ msgstr ""
 msgid "N for a full server, S for a storage node."
 msgstr "nodo de almacenamiento no válido"
 
-msgid "N/A"
-msgstr "N / A"
-
-#, fuzzy
-msgid "NOT"
-msgstr "NO"
-
 #, fuzzy
 msgid "NOTE"
 msgstr "NO"
@@ -7682,16 +7524,9 @@ msgstr "ID de inventario"
 msgid "Never returned by the API."
 msgstr ""
 
-msgid "New"
-msgstr ""
-
 #, fuzzy
 msgid "New Address"
 msgstr "Dirección IP ha cambiado"
-
-#, fuzzy
-msgid "New Search"
-msgstr "Buscar"
 
 #, fuzzy
 msgid "New key must be a string"
@@ -7719,9 +7554,6 @@ msgstr ""
 msgid "No Action"
 msgstr "Acción"
 
-msgid "No Active Snapin Jobs Found For Host"
-msgstr ""
-
 msgid "No Active Task found for Host"
 msgstr ""
 
@@ -7737,9 +7569,6 @@ msgstr ""
 
 #, php-format
 msgid "No FOG account exists for %s"
-msgstr ""
-
-msgid "No Host found for MAC Address"
 msgstr ""
 
 msgid "No Image specified"
@@ -7924,9 +7753,6 @@ msgstr "Haga clic en el botón para exportar la base de datos."
 msgid "No mac addresses to be removed"
 msgstr ""
 
-msgid "No master nodes are enabled to delete this image"
-msgstr ""
-
 #, fuzzy
 msgid "No master nodes available"
 msgstr "No se dispone de hash"
@@ -8008,10 +7834,6 @@ msgstr ""
 
 msgid "No request is pending."
 msgstr ""
-
-#, fuzzy
-msgid "No results found"
-msgstr "No se encontraron iconos"
 
 #, fuzzy
 msgid "No role assigned"
@@ -8146,10 +7968,6 @@ msgstr "No es capaz de actualizar"
 msgid "No viable storage groups found"
 msgstr ""
 
-#, fuzzy
-msgid "Node"
-msgstr "Modelo"
-
 msgid "Node API Signing Key"
 msgstr ""
 
@@ -8187,10 +8005,6 @@ msgstr "snapin"
 
 msgid "Normal runs a single uploaded file. A Snapin Pack unzips an uploaded archive on the client, then runs a file from inside it."
 msgstr ""
-
-#, fuzzy
-msgid "Not Available"
-msgstr "No disponible"
 
 #, fuzzy
 msgid "Not Found"
@@ -8323,10 +8137,6 @@ msgstr ""
 
 msgid "Numeric OS family id the installer recorded. A second encoding of FOG_os_name whose meaning has changed between releases; prefer FOG_os_name."
 msgstr ""
-
-#, fuzzy
-msgid "O/S"
-msgstr "O / S"
 
 #, fuzzy
 msgid "OS"
@@ -8508,9 +8318,6 @@ msgid "Only http and https URLs are downloaded"
 msgstr ""
 
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
-msgstr ""
-
-msgid "Open Source Computer Cloning Solution"
 msgstr ""
 
 msgid "Open VNC Connection To"
@@ -8720,9 +8527,6 @@ msgstr "Contraseña de usuario"
 msgid "Password reset requires a user account"
 msgstr ""
 
-msgid "Path"
-msgstr "Camino"
-
 #, fuzzy
 msgid "Path Name"
 msgstr "Nombre de la impresora"
@@ -8876,9 +8680,6 @@ msgstr "Por favor, seleccione una imagen"
 
 msgid "Please choose an image"
 msgstr "Por favor, seleccione una imagen"
-
-msgid "Please confirm you want to delete"
-msgstr "Por favor, confirme que desea borrar"
 
 #, fuzzy, php-format
 msgid "Please confirm you would like to dissociate the selected %s"
@@ -9210,10 +9011,6 @@ msgid "Primary"
 msgstr "usuario principal"
 
 #, fuzzy
-msgid "Primary Group"
-msgstr "Actualización de Grupo Primario"
-
-#, fuzzy
 msgid "Primary MAC"
 msgstr "usuario principal"
 
@@ -9223,9 +9020,6 @@ msgstr "Grupo de almacenamiento"
 
 msgid "Primary User"
 msgstr "usuario principal"
-
-msgid "Printer"
-msgstr "Impresora"
 
 #, fuzzy
 msgid "Printer Associations"
@@ -9800,10 +9594,6 @@ msgid "Replication already running with PID"
 msgstr ""
 
 #, fuzzy
-msgid "Report"
-msgstr "Reiniciar"
-
-#, fuzzy
 msgid "Report Management"
 msgstr "Gestión de usuarios"
 
@@ -10172,15 +9962,8 @@ msgstr "Añadir fallidos SNAPin!"
 msgid "SSH Port"
 msgstr "Puerto"
 
-#, fuzzy
-msgid "SSL Path"
-msgstr "Camino"
-
 msgid "Save"
 msgstr ""
-
-msgid "Save Changes"
-msgstr "Guardar cambios"
 
 #, fuzzy
 msgid "Save a filter"
@@ -10222,9 +10005,6 @@ msgstr ""
 msgid "Saving the order failed!"
 msgstr "actualización de la impresora ha fallado!"
 
-msgid "Schedule"
-msgstr "Programar"
-
 #, fuzzy
 msgid "Schedule Crontab Style"
 msgstr "Programador"
@@ -10252,9 +10032,6 @@ msgstr "Programar"
 #, fuzzy
 msgid "Scheduled Tasks"
 msgstr "Programar"
-
-msgid "Scheduled date is in the past"
-msgstr "Fecha prevista es en el pasado"
 
 #, fuzzy
 msgid "Scheduled time is in the past"
@@ -10452,9 +10229,6 @@ msgstr "Maestro servicio"
 msgid "Server Information"
 msgstr "Información general"
 
-msgid "Server Shell"
-msgstr ""
-
 #, fuzzy
 msgid "Server URI"
 msgstr "Servidor web"
@@ -10577,10 +10351,6 @@ msgid "Session created!"
 msgstr "Nombre de sesión"
 
 #, fuzzy
-msgid "Session timeout"
-msgstr "Nombre de sesión"
-
-#, fuzzy
 msgid "Session with that name already exists!"
 msgstr "Sesión con ese nombre ya existe"
 
@@ -10627,10 +10397,6 @@ msgstr "Configuración Tecla"
 #, fuzzy
 msgid "Setting the password failed!"
 msgstr "actualización de la impresora ha fallado!"
-
-#, fuzzy
-msgid "Settings"
-msgstr "Configuración Tecla"
 
 #, fuzzy
 msgid "Settings Update Fail"
@@ -10928,10 +10694,6 @@ msgid "Snapin Associations"
 msgstr "Nombre snapin"
 
 #, fuzzy
-msgid "Snapin Client"
-msgstr "snapin replicador"
-
-#, fuzzy
 msgid "Snapin Command"
 msgstr "Camino snapin"
 
@@ -10975,10 +10737,6 @@ msgid "Snapin List"
 msgstr "Camino snapin"
 
 #, fuzzy
-msgid "Snapin Log"
-msgstr "snapin"
-
-#, fuzzy
 msgid "Snapin Management"
 msgstr "Nombre snapin"
 
@@ -11000,10 +10758,6 @@ msgstr "snapin replicador"
 #, fuzzy
 msgid "Snapin Pack Template"
 msgstr "snapin replicador"
-
-#, fuzzy
-msgid "Snapin Path"
-msgstr "Camino snapin"
 
 #, fuzzy
 msgid "Snapin Primary Storage Group"
@@ -11096,18 +10850,12 @@ msgstr "Nombre snapin"
 msgid "Snapins"
 msgstr "snapins"
 
-msgid "Snapins Are already deployed to this host"
-msgstr ""
-
 msgid "Snapins run in this order. The order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task; otherwise it sets the order snapins are sent."
 msgstr ""
 
 #, fuzzy
 msgid "Snapins used"
 msgstr "snapins"
-
-msgid "So if you are trying to transmit to remote node A"
-msgstr ""
 
 #, fuzzy
 msgid "Software"
@@ -11280,18 +11028,10 @@ msgstr ""
 msgid "Stop snapins if this fails"
 msgstr ""
 
-#, fuzzy
-msgid "Storage"
-msgstr "nodo de almacenamiento"
-
 msgid "Storage Group"
 msgstr "Grupo de almacenamiento"
 
 msgid "Storage Group Activity"
-msgstr "Grupo de almacenamiento de Actividad"
-
-#, fuzzy
-msgid "Storage Group Already Exists"
 msgstr "Grupo de almacenamiento de Actividad"
 
 #, fuzzy
@@ -11346,14 +11086,6 @@ msgid "Storage Group Update Success"
 msgstr "creado por el usuario"
 
 #, fuzzy
-msgid "Storage Group Updated"
-msgstr "Nombre del grupo de almacenamiento"
-
-#, fuzzy
-msgid "Storage Group deleted"
-msgstr "Nombre del grupo de almacenamiento"
-
-#, fuzzy
 msgid "Storage Group has no reachable Master Node"
 msgstr "Nombre del grupo de almacenamiento"
 
@@ -11373,10 +11105,6 @@ msgstr "Nombre del grupo de almacenamiento"
 msgid "Storage Groups"
 msgstr "Grupo de almacenamiento"
 
-#, fuzzy
-msgid "Storage Management"
-msgstr "Gestión de usuarios"
-
 msgid "Storage Node"
 msgstr "nodo de almacenamiento"
 
@@ -11390,10 +11118,6 @@ msgstr "nodo de almacenamiento"
 
 #, fuzzy
 msgid "Storage Node Create Warning"
-msgstr "nodo de almacenamiento"
-
-#, fuzzy
-msgid "Storage Node Created"
 msgstr "nodo de almacenamiento"
 
 #, fuzzy
@@ -11420,10 +11144,6 @@ msgid "Storage Node Image Path"
 msgstr "nodo de almacenamiento"
 
 #, fuzzy
-msgid "Storage Node Interface"
-msgstr "nodo de almacenamiento"
-
-#, fuzzy
 msgid "Storage Node Management"
 msgstr "Gestión de usuarios"
 
@@ -11440,8 +11160,8 @@ msgid "Storage Node Name"
 msgstr "nodo de almacenamiento"
 
 #, fuzzy
-msgid "Storage Node Password"
-msgstr "nodo de almacenamiento"
+msgid "Storage Node Name is required"
+msgstr "Añadir fallidos SNAPin!"
 
 #, fuzzy
 msgid "Storage Node Protocol"
@@ -11472,14 +11192,6 @@ msgid "Storage Node Update Warning"
 msgstr "nodo de almacenamiento"
 
 #, fuzzy
-msgid "Storage Node Updated"
-msgstr "nodo de almacenamiento"
-
-#, fuzzy
-msgid "Storage Node Username"
-msgstr "Uso del disco nodo de almacenamiento"
-
-#, fuzzy
 msgid "Storage Node Web Root"
 msgstr "nodo de almacenamiento"
 
@@ -11488,15 +11200,7 @@ msgid "Storage Node added!"
 msgstr "nodo de almacenamiento"
 
 #, fuzzy
-msgid "Storage Node already exists"
-msgstr "nombre de usuario ya existe"
-
-#, fuzzy
 msgid "Storage Node created successfully"
-msgstr "nodo de almacenamiento"
-
-#, fuzzy
-msgid "Storage Node deleted"
 msgstr "nodo de almacenamiento"
 
 #, fuzzy
@@ -11741,10 +11445,6 @@ msgid "Task Name"
 msgstr "Nombre de la tarea"
 
 #, fuzzy
-msgid "Task Reboot"
-msgstr "Reiniciar"
-
-#, fuzzy
 msgid "Task State Create Fail"
 msgstr "creado por el usuario"
 
@@ -11829,10 +11529,6 @@ msgstr "Nombre de la tarea"
 
 #, fuzzy
 msgid "Task Type is invalid"
-msgstr "tipo de tarea no es válida"
-
-#, fuzzy
-msgid "Task Type is not valid"
 msgstr "tipo de tarea no es válida"
 
 #, fuzzy
@@ -11925,10 +11621,6 @@ msgstr ""
 
 msgid "Test Email Sent"
 msgstr ""
-
-#, fuzzy
-msgid "Text"
-msgstr "Siguiente"
 
 msgid "Text to match against the id and name. A few classes match more: host also on MAC, storagenode on node hostname, setting on value."
 msgstr ""
@@ -12028,9 +11720,6 @@ msgstr "tipo de tarea no es válida"
 
 #, php-format
 msgid "The %s package is not installed and could not be built from source."
-msgstr ""
-
-msgid "The 'Is Master Node' setting defines which"
 msgstr ""
 
 #, fuzzy
@@ -12720,9 +12409,6 @@ msgstr ""
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
 
-msgid "The storage groups associated storage node is not valid"
-msgstr ""
-
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
@@ -12816,10 +12502,6 @@ msgstr "No hay grupos en este servidor."
 #, fuzzy
 msgid "There are no members to sync to"
 msgstr "No hay grupos en este servidor."
-
-#, fuzzy
-msgid "There are no snapins associated with this host"
-msgstr "No hay snapins asociados con este anfitrión"
 
 #, fuzzy
 msgid "There are no snapins available!"
@@ -13100,17 +12782,11 @@ msgstr ""
 msgid "This servers ip(s)"
 msgstr ""
 
-msgid "This setting"
-msgstr ""
-
 #, fuzzy
 msgid "This setting defines sending the"
 msgstr "Este ajuste define "
 
 msgid "This setting defines the number of items to display when listing/searching elements. The default value is 10."
-msgstr ""
-
-msgid "This setting limits the bandwidth for replication between nodes"
 msgstr ""
 
 msgid "This setting only adds and removes printers that are managed by FOG. If the printer exists in printer management but is not assigned to a host, it will remove the printer if it exists on the unassigned host. It will add printers to the host that are assigned."
@@ -13153,10 +12829,6 @@ msgstr ""
 
 msgid "Time"
 msgstr "Hora"
-
-#, fuzzy
-msgid "Time Already Exists"
-msgstr "nombre de usuario ya existe"
 
 msgid "Time since last imaged"
 msgstr ""
@@ -13625,10 +13297,6 @@ msgstr ""
 msgid "Upload"
 msgstr "Subir archivo"
 
-#, fuzzy
-msgid "Upload Reports"
-msgstr "Subir archivo"
-
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr ""
 
@@ -13672,9 +13340,6 @@ msgid "Use LDAP SSL"
 msgstr ""
 
 msgid "Use [FOG_SNAPIN_PATH] in the arguments to point at the folder where the pack is unzipped on the client."
-msgstr ""
-
-msgid "Use extreme caution with this setting"
 msgstr ""
 
 msgid "Use processEvent instead"
@@ -13733,10 +13398,6 @@ msgstr "Nombre de usuario"
 #, fuzzy
 msgid "User Administration"
 msgstr "Asociación para la imagen"
-
-#, fuzzy
-msgid "User Already Exists"
-msgstr "nombre de usuario ya existe"
 
 #, fuzzy
 msgid "User Association"
@@ -13829,10 +13490,6 @@ msgstr "Contraseña de usuario"
 #, fuzzy
 msgid "User Sessions"
 msgstr "Asociación para la imagen"
-
-#, fuzzy
-msgid "User Tracker"
-msgstr "Nombre de usuario"
 
 #, fuzzy
 msgid "User Update Fail"
@@ -14344,10 +14001,6 @@ msgid "You must enable JavaScript to use FOG Management."
 msgstr ""
 
 #, fuzzy
-msgid "You must have at least one Storage Group"
-msgstr "Debe tener al menos un grupo de almacenamiento"
-
-#, fuzzy
 msgid "You must select an action to perform"
 msgstr "Debe especificar el alias y el puerto"
 
@@ -14412,22 +14065,12 @@ msgid "all %1$d hosts in group \"%2$s\""
 msgstr ""
 
 #, fuzzy
-msgid "all current storage nodes"
-msgstr "nodo de almacenamiento no válido"
-
-#, fuzzy
 msgid "an unnamed image"
 msgstr "carpeta no válida"
 
 #, fuzzy
 msgid "and if the Database service is running"
 msgstr "Compruebe que la base de datos se está ejecutando"
-
-msgid "and node A only has a 5Mbps and you want the speed"
-msgstr ""
-
-msgid "and set it to master"
-msgstr ""
 
 msgid "and the FOG client."
 msgstr ""
@@ -14802,10 +14445,6 @@ msgid "iPXE Menu Create Success"
 msgstr "Impresora ya existe"
 
 #, fuzzy
-msgid "iPXE Menu Customization"
-msgstr "Configuración del menú de arranque PXE FOG"
-
-#, fuzzy
 msgid "iPXE Menu Item Settings"
 msgstr "Configuración Tecla"
 
@@ -14822,9 +14461,6 @@ msgstr ""
 
 msgid "iPrint Printer"
 msgstr "impresora iPrint"
-
-msgid "if used incorrectly could potentially"
-msgstr ""
 
 #, fuzzy
 msgid "image"
@@ -14931,12 +14567,6 @@ msgstr ""
 msgid "is there one enabled"
 msgstr "La imagen no está habilitada"
 
-msgid "it will distribute its store"
-msgstr ""
-
-msgid "it's transmitting to"
-msgstr ""
-
 msgid "item"
 msgstr ""
 
@@ -14967,9 +14597,6 @@ msgstr ""
 msgid "lets this account use a FOG password again; sign-in through %s may stop working, so set a password straight afterward"
 msgstr ""
 
-msgid "limited to 1Mbps on that node"
-msgstr ""
-
 msgid "location url based on the host that checks in"
 msgstr ""
 
@@ -14977,9 +14604,6 @@ msgid "logout"
 msgstr ""
 
 msgid "macOS"
-msgstr ""
-
-msgid "meaning a node that has no images on it"
 msgstr ""
 
 #, fuzzy
@@ -15036,9 +14660,6 @@ msgstr ""
 msgid "must be specified"
 msgstr "No hay imagen especificada"
 
-msgid "n/a"
-msgstr ""
-
 msgid "names looked up"
 msgstr ""
 
@@ -15076,9 +14697,6 @@ msgid "no row id after save"
 msgstr ""
 
 msgid "no such host"
-msgstr ""
-
-msgid "node is the distributor of the images"
 msgstr ""
 
 #, fuzzy
@@ -15386,9 +15004,6 @@ msgstr ""
 msgid "the web server may not run external commands"
 msgstr ""
 
-msgid "there one enabled within this Storage Group"
-msgstr ""
-
 msgid "there will be a database backup stored on your"
 msgstr ""
 
@@ -15426,10 +15041,6 @@ msgstr "%s se requiere"
 
 msgid "this will save the backup in your home"
 msgstr ""
-
-#, fuzzy
-msgid "to all nodes in the group"
-msgstr "Borrar todos los hosts dentro del grupo"
 
 #, fuzzy
 msgid "to apply the update."
@@ -15544,15 +15155,9 @@ msgstr ""
 msgid "what this token is for"
 msgstr ""
 
-msgid "which is empty"
-msgstr ""
-
 #, fuzzy
 msgid "window"
 msgstr "windows 7"
-
-msgid "wipe out all of your images stored on"
-msgstr ""
 
 msgid "with status code"
 msgstr ""
@@ -15564,9 +15169,6 @@ msgstr "no dentro de este"
 #, fuzzy
 msgid "with this group"
 msgstr "no dentro de este"
-
-msgid "you set the bandwidth field on that node to 1000"
-msgstr ""
 
 msgid "{action} (group {group})"
 msgstr ""
@@ -15587,6 +15189,18 @@ msgstr ""
 #~ msgid "%d expected"
 #~ msgstr "Impresora"
 
+#, fuzzy, php-format
+#~ msgid "%s Manager"
+#~ msgstr "Administrador de imágenes"
+
+#, fuzzy, php-format
+#~ msgid "%s Menu"
+#~ msgstr "No hay menú"
+
+#, fuzzy, php-format
+#~ msgid "%s is required"
+#~ msgstr "%s se requiere"
+
 #, fuzzy
 #~ msgid "A filter must be specified"
 #~ msgstr "No hay imagen especificada"
@@ -15604,8 +15218,16 @@ msgstr ""
 #~ msgstr "Una imagen ya existe con este nombre!"
 
 #, fuzzy
+#~ msgid "A task already exists for this host at the scheduled tasking"
+#~ msgstr "No se pudo crear la tarea"
+
+#, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "Una imagen ya existe con este nombre!"
+
+#, fuzzy
+#~ msgid "Access Control Management"
+#~ msgstr "Sin administración de la impresora"
 
 #, fuzzy
 #~ msgid "Access Control Name"
@@ -15692,6 +15314,14 @@ msgstr ""
 #~ msgstr "Impresora"
 
 #, fuzzy
+#~ msgid "Add Storage Group"
+#~ msgstr "Grupo de almacenamiento"
+
+#, fuzzy
+#~ msgid "Add Storage Node"
+#~ msgstr "nodo de almacenamiento"
+
+#, fuzzy
 #~ msgid "Add To Group(s)"
 #~ msgstr "Grupo de almacenamiento"
 
@@ -15706,6 +15336,17 @@ msgstr ""
 #, fuzzy
 #~ msgid "Administrator Group"
 #~ msgstr "modificar Grupo"
+
+#~ msgid "Advanced"
+#~ msgstr "Avanzado"
+
+#, fuzzy
+#~ msgid "All Storage Groups"
+#~ msgstr "Grupo de almacenamiento"
+
+#, fuzzy
+#~ msgid "All Storage Nodes"
+#~ msgstr "nodo de almacenamiento"
 
 #, fuzzy
 #~ msgid "An accesscontrol already exists with this name!"
@@ -15732,16 +15373,31 @@ msgstr ""
 #~ msgstr "Error: No se pudo descargar kernel"
 
 #, fuzzy
+#~ msgid "Capture"
+#~ msgstr "Creado"
+
+#, fuzzy
 #~ msgid "Check that database is running"
 #~ msgstr "Compruebe que la base de datos se está ejecutando"
+
+#, fuzzy
+#~ msgid "Client"
+#~ msgstr "Clientela"
 
 #, fuzzy
 #~ msgid "Client Module Settings"
 #~ msgstr "Configuración Tecla"
 
+#~ msgid "Configuration"
+#~ msgstr "Configuración"
+
 #, fuzzy
 #~ msgid "Confirm password"
 #~ msgstr "La gestión de contraseñas"
+
+#, fuzzy
+#~ msgid "Could not find a Storage Node is"
+#~ msgstr "No se ha podido destruir nodo de almacenamiento"
 
 #, fuzzy
 #~ msgid "Could not read snapin file"
@@ -15767,6 +15423,14 @@ msgstr ""
 #~ msgid "Database connection unavailable"
 #~ msgstr "No se dispone de hash"
 
+#, fuzzy
+#~ msgid "Day of month value is not valid"
+#~ msgstr "tipo de tarea no es válida"
+
+#, fuzzy
+#~ msgid "Day of week value is not valid"
+#~ msgstr "tipo de tarea no es válida"
+
 #~ msgid "Default Height"
 #~ msgstr "Altura por defecto"
 
@@ -15781,12 +15445,36 @@ msgstr ""
 #~ msgstr "Eliminar los datos del archivo"
 
 #, fuzzy
+#~ msgid "Deleted"
+#~ msgstr "Borrar"
+
+#, fuzzy
+#~ msgid "Deploy"
+#~ msgstr "última Desplegado"
+
+#, fuzzy
+#~ msgid "Deploy Method"
+#~ msgstr "última Desplegado"
+
+#, fuzzy
 #~ msgid "Deprecated."
 #~ msgstr "Crear"
 
 #, fuzzy
+#~ msgid "Directory"
+#~ msgstr "Directorio"
+
+#, fuzzy
+#~ msgid "Directory Already Exists"
+#~ msgstr "nombre de usuario ya existe"
+
+#, fuzzy
 #~ msgid "Directory Cleaner"
 #~ msgstr "directorios Cleaned"
+
+#, fuzzy
+#~ msgid "Display"
+#~ msgstr "Diariamente"
 
 #, fuzzy
 #~ msgid "Domain joining"
@@ -15813,12 +15501,8 @@ msgstr ""
 #~ msgstr "Hora"
 
 #, fuzzy
-#~ msgid "Export Host Exts"
-#~ msgstr "Editar anfitrión"
-
-#, fuzzy
-#~ msgid "Export Images"
-#~ msgstr "Editar imagen"
+#~ msgid "Export Configuration"
+#~ msgstr "Configuración"
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
@@ -15829,36 +15513,8 @@ msgstr ""
 #~ msgstr "snapins"
 
 #, fuzzy
-#~ msgid "Export Printers"
-#~ msgstr "impresora iPrint"
-
-#, fuzzy
-#~ msgid "Export Roles"
-#~ msgstr "Editar anfitrión"
-
-#, fuzzy
 #~ msgid "Export Rules"
 #~ msgstr "Exitoso"
-
-#, fuzzy
-#~ msgid "Export Sites"
-#~ msgstr "impresora iPrint"
-
-#, fuzzy
-#~ msgid "Export Snapins"
-#~ msgstr "snapins"
-
-#, fuzzy
-#~ msgid "Export Storage Groups"
-#~ msgstr "Grupo de almacenamiento"
-
-#, fuzzy
-#~ msgid "Export Storage Nodes"
-#~ msgstr "nodo de almacenamiento"
-
-#, fuzzy
-#~ msgid "Export Users"
-#~ msgstr "Exportar"
 
 #, fuzzy
 #~ msgid "FOG Agent desired state"
@@ -15873,12 +15529,36 @@ msgstr ""
 #~ msgstr "Ningún archivo fue subido"
 
 #, fuzzy
+#~ msgid "FOG General Help"
+#~ msgstr "General"
+
+#, fuzzy
+#~ msgid "FTP Path"
+#~ msgstr "Camino"
+
+#, fuzzy
 #~ msgid "Failed to add/update snapin file"
 #~ msgstr "No se pudo crear Complemento de empleo"
 
 #, fuzzy
 #~ msgid "Failed to create new Group"
 #~ msgstr "No se pudo crear el usuario"
+
+#, fuzzy
+#~ msgid "Failed to delete file"
+#~ msgstr "No se pudo crear el usuario"
+
+#, fuzzy
+#~ msgid "Failed to delete image files"
+#~ msgstr "No se pudo crear la tarea"
+
+#, fuzzy
+#~ msgid "Failed to destroy Storage Group"
+#~ msgstr "No se ha podido destruir"
+
+#, fuzzy
+#~ msgid "Failed to destroy Storage Node"
+#~ msgstr "No se ha podido destruir nodo de almacenamiento"
 
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
@@ -15891,6 +15571,9 @@ msgstr ""
 #, fuzzy
 #~ msgid "Failed to update/create image log"
 #~ msgstr "No se pudo crear Complemento de empleo"
+
+#~ msgid "Force"
+#~ msgstr "Fuerza"
 
 #, fuzzy
 #~ msgid "Green FOG"
@@ -15997,6 +15680,10 @@ msgstr ""
 #~ msgstr "Grupo Error de creación"
 
 #, fuzzy
+#~ msgid "Group is not valid"
+#~ msgstr "tipo de tarea no es válida"
+
+#, fuzzy
 #~ msgid "Group module settings"
 #~ msgstr "Descripción del Grupo"
 
@@ -16027,6 +15714,14 @@ msgstr ""
 #, fuzzy
 #~ msgid "Host Ext Variable"
 #~ msgstr "actualización Valoración falló"
+
+#, fuzzy
+#~ msgid "Host List"
+#~ msgstr "Hospedadores"
+
+#, fuzzy
+#~ msgid "Host Registration"
+#~ msgstr "Lista de host"
 
 #, fuzzy
 #~ msgid "Host Screen Resolution"
@@ -16080,59 +15775,51 @@ msgstr ""
 #~ msgid "Hostext updated!"
 #~ msgstr "el usuario actualiza"
 
+#, fuzzy
+#~ msgid "Hostname Changer"
+#~ msgstr "nombre de host"
+
+#, fuzzy
+#~ msgid "Hour value is not valid"
+#~ msgstr "tipo de tarea no es válida"
+
+#, fuzzy
+#~ msgid "IP Address"
+#~ msgstr "Dirección IP ha cambiado"
+
 #~ msgid "Icon File not found"
 #~ msgstr "Icono de archivo no encontrado"
+
+#, fuzzy
+#~ msgid "Image Association"
+#~ msgstr "Asociación para la imagen"
+
+#, fuzzy
+#~ msgid "Image History"
+#~ msgstr "replicador de imagen"
 
 #, fuzzy
 #~ msgid "Imaging History"
 #~ msgstr "Lista de host"
 
 #, fuzzy
-#~ msgid "Import Host Exts"
-#~ msgstr "Importar"
+#~ msgid "Imaging Log"
+#~ msgstr "Transferencia de imágenes Entrar"
 
 #, fuzzy
-#~ msgid "Import Images"
-#~ msgstr "Actualizar Imágenes"
+#~ msgid "Import Configuration"
+#~ msgstr "Configuración"
 
 #, fuzzy
 #~ msgid "Import LDAP Settings"
 #~ msgstr "snapins"
 
 #, fuzzy
-#~ msgid "Import Printers"
-#~ msgstr "Impresora TCP / IP Port"
-
-#, fuzzy
 #~ msgid "Import Reports"
 #~ msgstr "Importar"
 
 #, fuzzy
-#~ msgid "Import Roles"
-#~ msgstr "Importar"
-
-#, fuzzy
 #~ msgid "Import Rules"
-#~ msgstr "Importar"
-
-#, fuzzy
-#~ msgid "Import Sites"
-#~ msgstr "Impresora TCP / IP Port"
-
-#, fuzzy
-#~ msgid "Import Snapins"
-#~ msgstr "snapins"
-
-#, fuzzy
-#~ msgid "Import Storage Groups"
-#~ msgstr "Grupo de almacenamiento"
-
-#, fuzzy
-#~ msgid "Import Storage Nodes"
-#~ msgstr "nodo de almacenamiento"
-
-#, fuzzy
-#~ msgid "Import Users"
 #~ msgstr "Importar"
 
 #, fuzzy
@@ -16142,6 +15829,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "InitRD Versions"
 #~ msgstr "Versión de la CPU"
+
+#, fuzzy
+#~ msgid "Invalid Class"
+#~ msgstr "tarea no válido"
 
 #, fuzzy
 #~ msgid "Invalid Storage Node"
@@ -16160,6 +15851,14 @@ msgstr ""
 #~ msgstr "ID de inventario"
 
 #, fuzzy
+#~ msgid "Is Enabled"
+#~ msgstr "habilitado"
+
+#, fuzzy
+#~ msgid "Is Graph Enabled"
+#~ msgstr "imagen Habilitado"
+
+#, fuzzy
 #~ msgid "Kernel Version"
 #~ msgstr "Las versiones del kernel"
 
@@ -16170,6 +15869,9 @@ msgstr ""
 #~ msgid "Kernels present on disk"
 #~ msgstr "Las versiones del kernel"
 
+#~ msgid "Kill"
+#~ msgstr "Matar"
+
 #, fuzzy
 #~ msgid "LDAP User Filter"
 #~ msgstr "servidor TFTP"
@@ -16179,7 +15881,19 @@ msgstr ""
 #~ msgstr "Activo"
 
 #, fuzzy
+#~ msgid "Latest Alpha Version"
+#~ msgstr "Versión del sistema"
+
+#, fuzzy
+#~ msgid "Latest Development Version"
+#~ msgstr "Versión del sistema"
+
+#, fuzzy
 #~ msgid "Latest SVN Version"
+#~ msgstr "Versión del sistema"
+
+#, fuzzy
+#~ msgid "Latest Version"
 #~ msgstr "Versión del sistema"
 
 #, fuzzy
@@ -16187,12 +15901,54 @@ msgstr ""
 #~ msgstr "Carga ha fallado: %s"
 
 #, fuzzy
+#~ msgid "Main Menu"
+#~ msgstr "Ocultar menú"
+
+#, fuzzy
+#~ msgid "Management"
+#~ msgstr "Gestión de usuarios"
+
+#, fuzzy
+#~ msgid "Management Password"
+#~ msgstr "La gestión de contraseñas"
+
+#, fuzzy
+#~ msgid "Management Username"
+#~ msgstr "Nombre de dominio usuario"
+
+#, fuzzy
 #~ msgid "Manufacturer"
 #~ msgstr "Fabricante de la CPU"
 
 #, fuzzy
+#~ msgid "Membership"
+#~ msgstr "miembros"
+
+#, fuzzy
+#~ msgid "Minute value is not valid"
+#~ msgstr "tipo de tarea no es válida"
+
+#~ msgid "Module"
+#~ msgstr "Módulo"
+
+#, fuzzy
 #~ msgid "Module Associated"
 #~ msgstr "No nodo asociado"
+
+#, fuzzy
+#~ msgid "Month value is not valid"
+#~ msgstr "tipo de tarea no es válida"
+
+#~ msgid "N/A"
+#~ msgstr "N / A"
+
+#, fuzzy
+#~ msgid "NOT"
+#~ msgstr "NO"
+
+#, fuzzy
+#~ msgid "New Search"
+#~ msgstr "Buscar"
 
 #, fuzzy
 #~ msgid "No API tokens have been issued."
@@ -16219,12 +15975,24 @@ msgstr ""
 #~ msgstr "Se desconoce el valor de clase enviado"
 
 #, fuzzy
+#~ msgid "No results found"
+#~ msgstr "No se encontraron iconos"
+
+#, fuzzy
 #~ msgid "No valid class sent"
 #~ msgstr "Datos inválidos"
 
 #, fuzzy
+#~ msgid "Node"
+#~ msgstr "Modelo"
+
+#, fuzzy
 #~ msgid "Non-Administrator Group"
 #~ msgstr "modificar Grupo"
+
+#, fuzzy
+#~ msgid "Not Available"
+#~ msgstr "No disponible"
 
 #, fuzzy
 #~ msgid "Not Installed"
@@ -16239,8 +16007,15 @@ msgstr ""
 #~ msgstr "No se encontró Clase FOGPage para este nodo"
 
 #, fuzzy
+#~ msgid "O/S"
+#~ msgstr "O / S"
+
+#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "Estado"
+
+#~ msgid "Path"
+#~ msgstr "Camino"
 
 #, fuzzy
 #~ msgid "Pause"
@@ -16253,6 +16028,16 @@ msgstr ""
 #, fuzzy
 #~ msgid "Pending Mac List"
 #~ msgstr "macs pendientes"
+
+#~ msgid "Please confirm you want to delete"
+#~ msgstr "Por favor, confirme que desea borrar"
+
+#, fuzzy
+#~ msgid "Primary Group"
+#~ msgstr "Actualización de Grupo Primario"
+
+#~ msgid "Printer"
+#~ msgstr "Impresora"
 
 #~ msgid "Printer Alias"
 #~ msgstr "impresora Alias"
@@ -16276,6 +16061,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove Selected"
 #~ msgstr "Remoto"
+
+#, fuzzy
+#~ msgid "Report"
+#~ msgstr "Reiniciar"
 
 #~ msgid "Results"
 #~ msgstr "resultados"
@@ -16333,8 +16122,21 @@ msgstr ""
 #~ msgstr "actualización de la impresora ha fallado!"
 
 #, fuzzy
+#~ msgid "SSL Path"
+#~ msgstr "Camino"
+
+#~ msgid "Save Changes"
+#~ msgstr "Guardar cambios"
+
+#, fuzzy
 #~ msgid "Save order and states"
 #~ msgstr "No se pudo crear la tarea"
+
+#~ msgid "Schedule"
+#~ msgstr "Programar"
+
+#~ msgid "Scheduled date is in the past"
+#~ msgstr "Fecha prevista es en el pasado"
 
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
@@ -16345,23 +16147,67 @@ msgstr ""
 #~ msgstr "sistema de serie"
 
 #, fuzzy
+#~ msgid "Session timeout"
+#~ msgstr "Nombre de sesión"
+
+#, fuzzy
+#~ msgid "Settings"
+#~ msgstr "Configuración Tecla"
+
+#, fuzzy
 #~ msgid "Site Association"
 #~ msgstr "Asociación para la imagen"
+
+#, fuzzy
+#~ msgid "Snapin Client"
+#~ msgstr "snapin replicador"
 
 #, fuzzy
 #~ msgid "Snapin Created"
 #~ msgstr "Nombre snapin"
 
 #, fuzzy
+#~ msgid "Snapin Log"
+#~ msgstr "snapin"
+
+#, fuzzy
 #~ msgid "Snapin Pack File"
 #~ msgstr "Nombre snapin"
+
+#, fuzzy
+#~ msgid "Snapin Path"
+#~ msgstr "Camino snapin"
 
 #, fuzzy
 #~ msgid "Software Order and State"
 #~ msgstr "Crear nuevo grupo"
 
 #, fuzzy
+#~ msgid "Storage"
+#~ msgstr "nodo de almacenamiento"
+
+#, fuzzy
+#~ msgid "Storage Group Already Exists"
+#~ msgstr "Grupo de almacenamiento de Actividad"
+
+#, fuzzy
+#~ msgid "Storage Group Updated"
+#~ msgstr "Nombre del grupo de almacenamiento"
+
+#, fuzzy
+#~ msgid "Storage Group deleted"
+#~ msgstr "Nombre del grupo de almacenamiento"
+
+#, fuzzy
+#~ msgid "Storage Management"
+#~ msgstr "Gestión de usuarios"
+
+#, fuzzy
 #~ msgid "Storage Node Associated"
+#~ msgstr "nodo de almacenamiento"
+
+#, fuzzy
+#~ msgid "Storage Node Created"
 #~ msgstr "nodo de almacenamiento"
 
 #, fuzzy
@@ -16373,12 +16219,48 @@ msgstr ""
 #~ msgstr "Uso del disco nodo de almacenamiento"
 
 #, fuzzy
+#~ msgid "Storage Node Interface"
+#~ msgstr "nodo de almacenamiento"
+
+#, fuzzy
+#~ msgid "Storage Node Password"
+#~ msgstr "nodo de almacenamiento"
+
+#, fuzzy
+#~ msgid "Storage Node Updated"
+#~ msgstr "nodo de almacenamiento"
+
+#, fuzzy
+#~ msgid "Storage Node Username"
+#~ msgstr "Uso del disco nodo de almacenamiento"
+
+#, fuzzy
+#~ msgid "Storage Node already exists"
+#~ msgstr "nombre de usuario ya existe"
+
+#, fuzzy
+#~ msgid "Storage Node deleted"
+#~ msgstr "nodo de almacenamiento"
+
+#, fuzzy
 #~ msgid "Successfully added hosts to the provided groups!"
 #~ msgstr "actualizado exitosamente"
 
 #, fuzzy
+#~ msgid "Task Reboot"
+#~ msgstr "Reiniciar"
+
+#, fuzzy
+#~ msgid "Task Type is not valid"
+#~ msgstr "tipo de tarea no es válida"
+
+#, fuzzy
 #~ msgid "Task run time"
 #~ msgstr "Nombre de la tarea"
+
+#, fuzzy
+#~ msgid "Text"
+#~ msgstr "Siguiente"
 
 #, fuzzy
 #~ msgid "That mapping already exists."
@@ -16409,8 +16291,16 @@ msgstr ""
 #~ msgstr "No hay grupos en este servidor."
 
 #, fuzzy
+#~ msgid "There are no snapins associated with this host"
+#~ msgstr "No hay snapins asociados con este anfitrión"
+
+#, fuzzy
 #~ msgid "This host"
 #~ msgstr "anfitrión"
+
+#, fuzzy
+#~ msgid "Time Already Exists"
+#~ msgstr "nombre de usuario ya existe"
 
 #~ msgid "Total Rows"
 #~ msgstr "Filas totales"
@@ -16438,6 +16328,14 @@ msgstr ""
 #, fuzzy
 #~ msgid "Update/Remove printers"
 #~ msgstr "Eliminar todos los elementos seleccionados"
+
+#, fuzzy
+#~ msgid "Upload Reports"
+#~ msgstr "Subir archivo"
+
+#, fuzzy
+#~ msgid "User Already Exists"
+#~ msgstr "nombre de usuario ya existe"
 
 #, fuzzy
 #~ msgid "User Group Site"
@@ -16476,12 +16374,24 @@ msgstr ""
 #~ msgstr "Servicio de Actualización!"
 
 #, fuzzy
+#~ msgid "User Tracker"
+#~ msgstr "Nombre de usuario"
+
+#, fuzzy
 #~ msgid "You have version"
 #~ msgstr "Ultima versión"
 
 #, fuzzy
+#~ msgid "You must have at least one Storage Group"
+#~ msgstr "Debe tener al menos un grupo de almacenamiento"
+
+#, fuzzy
 #~ msgid "Your system PHP Version is not sufficient"
 #~ msgstr "Su versión de los sistemas de PHP no es suficiente. Tiene la versión %s , versión %s se requiere."
+
+#, fuzzy
+#~ msgid "all current storage nodes"
+#~ msgstr "nodo de almacenamiento no válido"
 
 #, fuzzy
 #~ msgid "and"
@@ -16515,12 +16425,20 @@ msgstr ""
 #~ msgstr "ha dejado de ser destruido"
 
 #, fuzzy
+#~ msgid "iPXE Menu Customization"
+#~ msgstr "Configuración del menú de arranque PXE FOG"
+
+#, fuzzy
 #~ msgid "min (all)"
 #~ msgstr "habilitado"
 
 #, fuzzy
 #~ msgid "not found on disk"
 #~ msgstr "No se encontró Clase FOGPage para este nodo"
+
+#, fuzzy
+#~ msgid "to all nodes in the group"
+#~ msgstr "Borrar todos los hosts dentro del grupo"
 
 #, fuzzy
 #~ msgid "username"
