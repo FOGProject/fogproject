@@ -18,7 +18,7 @@ use FOG\Base\FOGController;
 /**
  * One DHCP reservation: an address kept for one client.
  *
- * The DHCP Leases page validates a row (NetworkReservations::validate()) and
+ * The Reservations page validates a row (NetworkReservations::validate()) and
  * stores it. FOGNetworkServices, the root daemon on the master node, validates
  * it again and writes /opt/fog/.fogreservations from the enabled rows. So the
  * web user never writes a DHCP file. NetworkReservationManager is the one

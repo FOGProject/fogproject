@@ -39,7 +39,7 @@ $t->check(
         (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/NetworkManagement.php'),
         "'reserveClient' => self::leaseClient("
     ) && false !== strpos(
-        (string)file_get_contents(dirname(__DIR__) . '/packages/web/management/js/fog/network/fog.network.netleases.js'),
+        (string)file_get_contents(dirname(__DIR__) . '/packages/web/management/js/fog/network/fog.network.netreservations.js'),
         'client: row.reserveClient'
     )
 );

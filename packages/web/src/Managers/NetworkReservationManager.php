@@ -20,7 +20,7 @@ use FOG\Router\Route;
 /**
  * Network reservation manager.
  *
- * Two jobs. The DHCP Leases page stores and reads reservations with add(),
+ * Two jobs. The Reservations page stores and reads reservations with add(),
  * edit(), setEnabled(), remove() and listing(). FOGNetworkServices (root, on
  * the master node) reads the enabled rows with enabled() and records what
  * happened with setStates().

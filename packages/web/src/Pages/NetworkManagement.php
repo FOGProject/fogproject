@@ -280,6 +280,10 @@ class NetworkManagement extends FOGPage
      * and a GET to settings.view (Authorization::_subToAction()). So does
      * sub=getnetleases, by its 'get' prefix. Read-only: it changes nothing.
      *
+     * The page carries only the reservation form modal, for the Reserve
+     * button on each lease row. The Reservations card is its own page,
+     * netreservations().
+     *
      * @return void
      */
     public function netleases()
@@ -374,8 +378,18 @@ class NetworkManagement extends FOGPage
                 '',
                 'display table table-bordered table-striped'
             )
+            . '<p><a href="' . \Initiator::e(
+                '?node=network&sub=netreservations'
+            ) . '">' . \Initiator::e(
+                _('Manage the reservations on the Reservations page.')
+            ) . '</a></p>'
         );
-        echo $this->_reservationsView();
+        // Not the Reservations card: only the form modal, so the Reserve
+        // button on a lease row can open it here. The reservation script
+        // (fog.network.netreservations.js) is loaded on this page for it.
+        list($canEdit) = $this->_reservationsAccess();
+        $modals = $this->_reservationModals($canEdit);
+        echo $this->_reservationsWrap($canEdit, $modals['form']);
     }
     /**
      * Why a reservation cannot be saved on this server.
@@ -454,11 +468,24 @@ class NetworkManagement extends FOGPage
         return (string)$key;
     }
     /**
-     * The Reservations card of the DHCP Leases page, with its form.
+     * Whether the reservation buttons exist, and why a reservation cannot be
+     * saved when they do not.
+     *
+     * @return array [bool $canEdit, string $reason]
+     */
+    private function _reservationsAccess()
+    {
+        $reason = $this->_reservationsDisabled(
+            (new NetworkServices())->config()
+        );
+        return [Authorization::can('settings.edit') && '' === $reason, $reason];
+    }
+    /**
+     * The Reservations card of the Reservations page, with its form.
      *
      * The rows are printed here, escaped, and the buttons carry the row in
-     * data attributes for fog.network.netleases.js. Reading follows the page
-     * (settings.view). The buttons exist only for a user who holds
+     * data attributes for fog.network.netreservations.js. Reading follows the
+     * page (settings.view). The buttons exist only for a user who holds
      * settings.edit on a server where a reservation can be saved, and
      * netreservationsPost() checks both again.
      *
@@ -467,9 +494,7 @@ class NetworkManagement extends FOGPage
     private function _reservationsView()
     {
         $e = ['Initiator', 'e'];
-        $config = (new NetworkServices())->config();
-        $reason = $this->_reservationsDisabled($config);
-        $canEdit = Authorization::can('settings.edit') && '' === $reason;
+        list($canEdit, $reason) = $this->_reservationsAccess();
         $families = ['v4' => _('IPv4'), 'v6' => _('IPv6')];
 
         $rows = '';
@@ -548,7 +573,28 @@ class NetworkManagement extends FOGPage
             ) . '<div class="clearfix"></div>';
         }
 
-        $modals = '';
+        $modals = $this->_reservationModals($canEdit);
+        return $this->_reservationsWrap(
+            $canEdit,
+            $this->_box(
+                _('Reservations'),
+                $body,
+                ['footer' => $modals['form'] . $modals['delete']]
+            )
+        );
+    }
+    /**
+     * The two reservation modals: the add and edit form, and the delete
+     * confirmation. Both are empty strings when the user cannot edit.
+     *
+     * @param bool $canEdit whether the reservation buttons exist
+     *
+     * @return array with the keys 'form' and 'delete', each markup
+     */
+    private function _reservationModals($canEdit)
+    {
+        $e = ['Initiator', 'e'];
+        $modals = ['form' => '', 'delete' => ''];
         if ($canEdit) {
             $field = function ($name, $control, $help = '') use ($e) {
                 return '<div class="mb-3"><label class="form-label" for="'
@@ -597,7 +643,7 @@ class NetworkManagement extends FOGPage
                     _('Optional. Lowercase letters, digits and "-", starting with a letter.')
                 )
                 . '</form>';
-            $modals .= self::makeModal(
+            $modals['form'] = self::makeModal(
                 'reservationModal',
                 _('Reservation'),
                 $form,
@@ -616,7 +662,7 @@ class NetworkManagement extends FOGPage
                 '',
                 'default'
             );
-            $modals .= self::makeModal(
+            $modals['delete'] = self::makeModal(
                 'reservationDeleteModal',
                 _('Delete reservation'),
                 '<p>' . $e(
@@ -638,21 +684,34 @@ class NetworkManagement extends FOGPage
                 'danger'
             );
         }
-        return '<div id="reservations" data-can-edit="' . ($canEdit ? 1 : 0)
-            . '" data-reserve-label="' . $e(_('Reserve')) . '">'
-            . $this->_box(_('Reservations'), $body, ['footer' => $modals])
-            . '</div>';
+        return $modals;
     }
     /**
-     * Dispatch anchor for sub=netreservations. See netreservationsPost().
+     * The #reservations wrapper that fog.network.netleases.js and
+     * fog.network.netreservations.js read their data attributes from.
      *
-     * A GET has nothing to show: the card lives on the DHCP Leases page.
+     * @param bool   $canEdit whether the reservation buttons exist
+     * @param string $inner   the markup inside the wrapper
+     *
+     * @return string
+     */
+    private function _reservationsWrap($canEdit, $inner)
+    {
+        $e = ['Initiator', 'e'];
+        return '<div id="reservations" data-can-edit="' . ($canEdit ? 1 : 0)
+            . '" data-reserve-label="' . $e(_('Reserve')) . '">'
+            . $inner . '</div>';
+    }
+    /**
+     * The Reservations page: the card with its table, the Add button and
+     * both modals. A POST goes to netreservationsPost().
      *
      * @return void
      */
     public function netreservations()
     {
-        self::redirect('?node=network&sub=netleases');
+        $this->title = _('Reservations');
+        echo $this->_reservationsView();
     }
     /**
      * Adds, changes, enables, disables or deletes one reservation.

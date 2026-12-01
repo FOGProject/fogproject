@@ -1372,6 +1372,7 @@ abstract class FOGPage extends FOGBase
                 $menu = [
                     'netservices' => _('Services'),
                     'netleases' => _('DHCP Leases'),
+                    'netreservations' => _('Reservations'),
                     'netsettings' => _('Settings')
                 ];
                 break;
