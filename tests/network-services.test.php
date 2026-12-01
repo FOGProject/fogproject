@@ -191,6 +191,43 @@ $t->check(
     $octCfg === ['DHCP_dns_server_ip' => '10.0.0.010']
 );
 
+// The DNS list, the lease time, the NTP servers and the search list
+// (#2267 phase 4a). config() keeps a good value and skips a bad one, as the
+// installer's loadNetworkSettings() does (tests/fognetwork-file.test.sh).
+$lst = sys_get_temp_dir() . '/fognetwork-lists-' . getmypid();
+$readLines = function ($lines) use ($lst, $fx) {
+    file_put_contents($lst, implode("\n", $lines) . "\n");
+    return (new NetworkServices($fx . '/sys/class/net', $fx . '/proc', $lst))->config();
+};
+$t->check(
+    'config(): a DNS list, the placeholder, an empty DNS and the new keys are kept',
+    ['DHCP_dns_server_ip' => '10.0.0.2,8.8.8.8'] === $readLines(["DHCP_dns_server_ip='10.0.0.2,8.8.8.8'"])
+    && ['DHCP_dns_server_ip' => '#   No dns added'] === $readLines(["DHCP_dns_server_ip='#   No dns added'"])
+    && ['DHCP_dns_server_ip' => ''] === $readLines(["DHCP_dns_server_ip=''"])
+    && ['DHCP_lease_time' => '300', 'DHCP_ntp_servers' => '10.0.0.3', 'DHCP_domain_search' => 'a.test,b.test']
+        === $readLines(["DHCP_lease_time='300'", "DHCP_ntp_servers='10.0.0.3'", "DHCP_domain_search='a.test,b.test'"])
+    && ['DHCP_lease_time' => '2592000'] === $readLines(["DHCP_lease_time='2592000'"])
+);
+$badLists = [
+    "DHCP_dns_server_ip='1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4,1.1.1.5'",
+    "DHCP_dns_server_ip='8.8.8.8,8.8.8.8'",
+    "DHCP_dns_server_ip='#   No dns added,8.8.8.8'",
+    "DHCP_dns_server_ip='8.8.8.8,'",
+    "DHCP_lease_time='299'", "DHCP_lease_time='2592001'", "DHCP_lease_time='0300'", "DHCP_lease_time='1h'",
+    "DHCP_ntp_servers='10.0.0.1,10.0.0.2,10.0.0.3,10.0.0.4,10.0.0.5'",
+    "DHCP_ntp_servers='10.0.0.1,10.0.0.1'", "DHCP_ntp_servers='pool.ntp.org'", "DHCP_ntp_servers='10.0.0.1,,10.0.0.2'",
+    "DHCP_domain_search='a.test,a.test'", "DHCP_domain_search='A.test'", "DHCP_domain_search='a.test,'",
+    "DHCP_domain_search='a.test,b.test,c.test,d.test,e.test,f.test,g.test'", "DHCP_domain_search='-a.test'",
+];
+$leaked = [];
+foreach ($badLists as $line) {
+    if ([] !== $readLines([$line])) {
+        $leaked[] = $line;
+    }
+}
+unlink($lst);
+$t->check('config(): each bad DNS list, lease time, NTP list and search list is skipped' . ($leaked ? ' (kept: ' . implode(' | ', $leaked) . ')' : ''), [] === $leaked);
+
 // --- interfaces() -----------------------------------------------------------
 $ifs = new FixtureNetworkServices(
     $fx . '/sys/class/net',

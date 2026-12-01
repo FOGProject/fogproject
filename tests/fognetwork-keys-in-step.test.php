@@ -42,7 +42,7 @@ $expected = [
     'DHCP_dns_server_ip', 'DHCP_range_start', 'DHCP_range_end',
     'DHCP6_range_start', 'DHCP6_range_end', 'DHCP6_dns', 'DHCP_proxy',
     'DHCP_dnsmasq_dns', 'DHCP_dnsmasq_domain', 'DHCP6_stateless', 'DHCP6_ra',
-    'DHCP6_slaac',
+    'DHCP6_slaac', 'DHCP_lease_time', 'DHCP_ntp_servers', 'DHCP_domain_search',
 ];
 $fails = [];
 

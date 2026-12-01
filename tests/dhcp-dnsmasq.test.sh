@@ -66,6 +66,9 @@ errorStat() { :; }
 exitFail=1
 # A later section stubs configureDnsmasqDHCP. The DHCPv6 section puts this copy back.
 eval "real_$(declare -f configureDnsmasqDHCP)"
+# The same for Kea: the engine-switch section stubs configureKeaDHCP, and the
+# phase 4a section needs the real one.
+eval "real_$(declare -f configureKeaDHCP)"
 
 # Staged signed chain, so the UEFI names are the shim ones; "bare" has none and
 # gets the unsigned fallback. The expected names are always read back from
@@ -1074,6 +1077,233 @@ has "$out" $'\ndhcp-range=fd00:f06:0:1::100,fd00:f06:0:1::1ff,64,6h\n' "without 
 hasnt "$out" "slaac" "...and says nothing about slaac"
 unset -f ip pgrep
 DHCP6_range_start=""; DHCP6_range_end=""; DHCP6_ra=""
+
+echo "== lease time, NTP servers, search domains and the DNS list (#2267 phase 4a) =="
+# Each key is optional. Empty keeps today's output, line for line, and a value
+# that fails the loader's check is dropped by the emitter and changes nothing.
+eval "$(declare -f real_configureDnsmasqDHCP | sed '1s/^real_//')"
+eval "$(declare -f real_configureKeaDHCP | sed '1s/^real_//')"
+DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""; DHCP_dnsmasq_dns=""; DHCP_dnsmasq_domain=""
+DHCP6_range_start=""; DHCP6_range_end=""; DHCP6_dns=""; DHCP6_stateless=""; DHCP6_ra=""; DHCP6_slaac=""
+DHCP_range_start=192.168.56.101; DHCP_range_end=192.168.56.200; DHCP_router=192.168.56.254
+DHCP_dns_server_ip=192.168.56.2
+DHCP_lease_time=""; DHCP_ntp_servers=""; DHCP_domain_search=""
+network=192.168.56.0
+# No listener on port 53: the real ss would show this machine's own sockets.
+ss() { return 0; }
+ip() {
+    [[ "$*" == *route* ]] && return 0
+    printf '%s\n' '2: eth0    inet 192.168.56.1/24 brd 192.168.56.255 scope global eth0\       valid_lft forever preferred_lft forever' \
+        '2: eth0    inet6 fd00:f06:0:1::1/64 scope global \       valid_lft forever preferred_lft forever'
+}
+pgrep() { return 1; }
+
+# --- the helpers ---
+DHCP_dns_server_ip="192.168.56.2,8.8.8.8"; _dhcpDnsNormalize
+is "$DHCP_dns_server_ip" "192.168.56.2,8.8.8.8" "a valid DNS list is left as it is"
+DHCP_dns_server_ip="192.168.56.2"; _dhcpDnsNormalize
+is "$DHCP_dns_server_ip" "192.168.56.2" "a single DNS server is left as it is"
+DHCP_dns_server_ip="#   No dns added"; _dhcpDnsNormalize
+is "$DHCP_dns_server_ip" "" "the placeholder becomes empty, as before"
+DHCP_dns_server_ip="try 192.168.56.2 and 8.8.8.8"; _dhcpDnsNormalize
+is "$DHCP_dns_server_ip" "192.168.56.2,8.8.8.8" "text around addresses keeps the addresses, comma separated"
+DHCP_dns_server_ip=192.168.56.2
+
+# --- dnsmasq ---
+configureDnsmasqDHCP >/dev/null
+base4a=$(cfg)
+has "$base4a" $'\ndhcp-range=192.168.56.101,192.168.56.200,255.255.255.0,6h\n' "no lease time: the pool keeps 6h"
+has "$base4a" $'\ndhcp-option=option:dns-server,192.168.56.2\n' "one DNS server: the line is as before"
+hasnt "$base4a" "ntp-server" "no NTP servers: no NTP line"
+hasnt "$base4a" "domain-search" "no search domains: no search line"
+DHCP_lease_time=3600; DHCP_ntp_servers=192.168.56.3,192.168.56.4; DHCP_domain_search=fog.test,example.org
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+has "$out" $'\ndhcp-range=192.168.56.101,192.168.56.200,255.255.255.0,3600\n' "dnsmasq: the lease time replaces 6h on the IPv4 pool"
+has "$out" $'\ndhcp-option=option:ntp-server,192.168.56.3,192.168.56.4\n' "dnsmasq: the NTP servers"
+has "$out" $'\ndhcp-option=option:domain-search,fog.test,example.org\n' "dnsmasq: the search domains"
+is "$(sed -e 's/,3600$/,6h/' -e '/^dhcp-option=option:ntp-server,/d' -e '/^dhcp-option=option:domain-search,/d' <<<"$out")" "$base4a" "dnsmasq: those three lines are the only difference from the config without the keys"
+if have_dnsmasq; then
+    dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1 && ok "dnsmasq --test accepts the lease time, NTP and search lines" \
+        || bad "dnsmasq --test rejects them: $(dnsmasq --test --conf-file="$dnsmasqconfig" 2>&1)"
+fi
+DHCP_lease_time=299; DHCP_ntp_servers=pool.ntp.org; DHCP_domain_search='a.test;touch'
+configureDnsmasqDHCP >/dev/null
+is "$(cfg)" "$base4a" "dnsmasq: values the loader would refuse are not written"
+DHCP_lease_time=""; DHCP_ntp_servers=""; DHCP_domain_search=""
+DHCP_dns_server_ip="192.168.56.2,8.8.8.8"
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\ndhcp-option=option:dns-server,192.168.56.2,8.8.8.8\n' "dnsmasq: a DNS list is one dns-server option"
+DHCP_dnsmasq_dns=yes
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+has "$out" $'\nno-resolv\nserver=192.168.56.2\nserver=8.8.8.8\n' "dnsmasq with DNS on: one server= forwarder per entry"
+hasnt "$out" "option:dns-server" "dnsmasq with DNS on: no dns-server option"
+DHCP_dns_server_ip="192.168.56.1,8.8.8.8"
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+has "$out" $'\nno-resolv\nserver=8.8.8.8\n' "dnsmasq: the entry that is this server stays out of the forwarders"
+hasnt "$out" "server=192.168.56.1" "...and no loop"
+DHCP_dns_server_ip="#   No dns added"
+configureDnsmasqDHCP >/dev/null
+hasnt "$(cfg)" "server=" "dnsmasq: the placeholder gives no forwarder"
+DHCP_dnsmasq_dns=""; DHCP_dns_server_ip=192.168.56.2
+# The v6 stateful ranges take the lease time too.
+DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"; DHCP_lease_time=7200
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\ndhcp-range=fd00:f06:0:1::100,fd00:f06:0:1::1ff,64,7200\n' "dnsmasq: the lease time is on the IPv6 pool"
+DHCP6_ra=prefix; DHCP6_slaac=yes
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\ndhcp-range=fd00:f06:0:1::100,fd00:f06:0:1::1ff,slaac,64,7200\n' "dnsmasq: ...and on the slaac pool"
+if have_dnsmasq; then
+    dnsmasq --test --conf-file="$dnsmasqconfig" >/dev/null 2>&1 && ok "dnsmasq --test accepts the IPv6 lease time" \
+        || bad "dnsmasq --test rejects the IPv6 lease time: $(dnsmasq --test --conf-file="$dnsmasqconfig" 2>&1)"
+fi
+DHCP_lease_time=""
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\ndhcp-range=fd00:f06:0:1::100,fd00:f06:0:1::1ff,slaac,64,6h\n' "dnsmasq: no lease time, the IPv6 pool keeps 6h"
+DHCP6_range_start=""; DHCP6_range_end=""; DHCP6_ra=""; DHCP6_slaac=""
+DHCP_proxy=yes; DHCP_lease_time=3600; DHCP_ntp_servers=192.168.56.3; DHCP_domain_search=fog.test
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+hasnt "$out" "ntp-server" "proxy mode: no NTP line"
+hasnt "$out" "domain-search" "proxy mode: no search line"
+hasnt "$out" ",3600" "proxy mode: no lease time"
+DHCP_proxy=""; DHCP_lease_time=""; DHCP_ntp_servers=""; DHCP_domain_search=""
+
+# --- Kea IPv4 ---
+dhcpconfig="$WORK/kea4.conf"; timestamp=T4
+DHCP_engine=kea
+configureKeaDHCP >/dev/null 2>&1
+kbase=$(cat "$dhcpconfig")
+has "$kbase" $'        "valid-lifetime": 21600,\n        "max-valid-lifetime": 43200,\n' "Kea: no lease time, the lifetimes are 21600 and 43200"
+has "$kbase" $'                { "name": "subnet-mask", "data": "255.255.255.0" },\n                { "name": "routers", "data": "192.168.56.254" },\n                { "name": "domain-name-servers", "data": "192.168.56.2" }\n' "Kea: no new keys, the option data is as before"
+hasnt "$kbase" "ntp-servers" "Kea: no NTP servers, no NTP option"
+hasnt "$kbase" "domain-search" "Kea: no search domains, no search option"
+DHCP_lease_time=3600; DHCP_ntp_servers=192.168.56.3,192.168.56.4; DHCP_domain_search=fog.test,example.org
+DHCP_dns_server_ip="192.168.56.2,8.8.8.8"
+configureKeaDHCP >/dev/null 2>&1
+kout=$(cat "$dhcpconfig")
+has "$kout" $'        "valid-lifetime": 3600,\n        "max-valid-lifetime": 7200,\n' "Kea: valid-lifetime is the lease time and max-valid-lifetime is twice it"
+has "$kout" $'                { "name": "routers", "data": "192.168.56.254" },\n                { "name": "domain-name-servers", "data": "192.168.56.2, 8.8.8.8" },\n                { "name": "ntp-servers", "data": "192.168.56.3, 192.168.56.4" },\n                { "name": "domain-search", "data": "fog.test, example.org" }\n' "Kea: the DNS list, NTP servers and search domains, comma and space separated"
+if command -v python3 >/dev/null 2>&1; then
+    python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$dhcpconfig" 2>/dev/null && ok "Kea: the config with every new key is valid JSON" || bad "Kea: the config with every new key is not valid JSON"
+    python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$WORK/kea4.conf.T4" 2>/dev/null && ok "Kea: the config without the keys is valid JSON" || bad "Kea: the config without the keys is not valid JSON"
+fi
+DHCP_lease_time=299; DHCP_ntp_servers=pool.ntp.org; DHCP_domain_search='a.test;touch'; DHCP_dns_server_ip=192.168.56.2
+configureKeaDHCP >/dev/null 2>&1
+is "$(cat "$dhcpconfig")" "$kbase" "Kea: values the loader would refuse are not written"
+DHCP_lease_time=""; DHCP_ntp_servers=""; DHCP_domain_search=""
+
+# --- Kea IPv6 ---
+_writeKea6Config "$WORK/k6-base.conf" "fd00:f06:0:1::1"
+k6base=$(cat "$WORK/k6-base.conf")
+has "$k6base" $'        "preferred-lifetime": 3000,\n        "valid-lifetime": 4000,\n' "Kea v6: no lease time, the lifetimes are 3000 and 4000"
+DHCP_lease_time=3600
+_writeKea6Config "$WORK/k6-lease.conf" "fd00:f06:0:1::1"
+has "$(cat "$WORK/k6-lease.conf")" $'        "preferred-lifetime": 2700,\n        "valid-lifetime": 3600,\n' "Kea v6: valid-lifetime is the lease time, preferred-lifetime three quarters of it"
+DHCP_lease_time=301
+_writeKea6Config "$WORK/k6-odd.conf" "fd00:f06:0:1::1"
+has "$(cat "$WORK/k6-odd.conf")" $'        "preferred-lifetime": 225,\n        "valid-lifetime": 301,\n' "Kea v6: preferred-lifetime is a whole number of seconds (301 gives 225)"
+DHCP_lease_time=""
+if command -v python3 >/dev/null 2>&1; then
+    for f in k6-base k6-lease; do
+        python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$WORK/$f.conf" 2>/dev/null && ok "Kea v6: $f is valid JSON" || bad "Kea v6: $f is not valid JSON"
+    done
+fi
+has "$k6base" '"user-context": { "generated-by": "FOG" }' "Kea v6: the config carries FOG's marker"
+
+# --- Kea IPv6: the range is cleared ---
+DHCP_engine=kea; DHCP_enabled=yes; DHCP6_range_start=""; DHCP6_range_end=""
+kea6config="$WORK/k6dir/kea-dhcp6.conf"; kea6service=kea-dhcp6; systemctl=yes; timestamp=T5
+# Every call is logged. KEA6_ACTIVE and KEA6_ENABLED set what is-active and
+# is-enabled answer.
+KEA6_ACTIVE=yes; KEA6_ENABLED=yes
+systemctl() {
+    echo "$*" >> "$SYSLOG"
+    case $1 in
+        is-active) [[ $KEA6_ACTIVE == yes ]] ;;
+        is-enabled) [[ $KEA6_ENABLED == yes ]] ;;
+        *) return 0 ;;
+    esac
+}
+mkdir -p "$WORK/k6dir"
+cp "$WORK/k6-base.conf" "$kea6config"
+: > "$SYSLOG"
+out=$(configureDHCP6 2>&1)
+[[ ! -e $kea6config ]] && ok "range cleared on Kea: FOG's DHCPv6 config is moved away" || bad "range cleared on Kea: the config is still there"
+[[ -f "${kea6config}.T5" ]] && ok "...to <file>.<timestamp>" || bad "...no <file>.<timestamp> exists"
+has "$(cat "$SYSLOG")" "stop kea-dhcp6" "...and kea-dhcp6 is stopped"
+has "$(cat "$SYSLOG")" "disable kea-dhcp6" "...and disabled"
+# Rollback: the range comes back, and configureDHCP6 writes the config again
+# and enables and restarts kea-dhcp6 (the service was disabled above).
+timestamp=T5b
+DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"
+KEA6_ENABLED=no
+: > "$SYSLOG"
+configureDHCP6 >/dev/null 2>&1
+[[ -f $kea6config ]] && ok "range restored: the DHCPv6 config is written again" || bad "range restored: no DHCPv6 config"
+has "$(cat "$kea6config" 2>/dev/null)" '"generated-by": "FOG"' "...with FOG's marker"
+has "$(cat "$SYSLOG")" "enable kea-dhcp6" "...and kea-dhcp6 is enabled again"
+has "$(cat "$SYSLOG")" "restart kea-dhcp6" "...and restarted"
+KEA6_ENABLED=yes
+DHCP6_range_start=""; DHCP6_range_end=""
+timestamp=T6
+printf '%s\n' '{ "Dhcp6": { } }' > "$kea6config"
+: > "$SYSLOG"
+out=$(configureDHCP6 2>&1)
+if [[ -f $kea6config && ! -e "${kea6config}.T6" ]]; then ok "a config without the marker is not touched"; else bad "a config without the marker was moved"; fi
+has "$(cat "$SYSLOG")" "is-active" "...and the service state is only read"
+hasnt "$(cat "$SYSLOG")" "stop " "...and no service is stopped"
+has "$out" "is not FOG's" "...and, with kea-dhcp6 running, a note says it is not FOG's"
+KEA6_ACTIVE=no
+out=$(configureDHCP6 2>&1)
+is "$out" "" "a config without the marker and kea-dhcp6 stopped: silent"
+KEA6_ACTIVE=yes
+rm -f "$kea6config"
+: > "$SYSLOG"
+out=$(configureDHCP6 2>&1)
+is "$out" "" "no config at all: nothing is said"
+is "$(cat "$SYSLOG")" "" "...and no service is touched"
+cp "$WORK/k6-base.conf" "$kea6config"
+DHCP_engine=dnsmasq
+: > "$SYSLOG"
+configureDHCP6 >/dev/null 2>&1
+if [[ -f $kea6config ]]; then
+    is "$(cat "$SYSLOG")" "" "another engine: the config and the services are left alone"
+else
+    bad "another engine: the config was moved"
+fi
+DHCP_engine=kea; DHCP_enabled=no
+configureDHCP6 >/dev/null 2>&1
+[[ -f $kea6config ]] && ok "DHCP off: the config is left alone" || bad "DHCP off: the config was moved"
+DHCP_enabled=yes
+
+# --- ISC ---
+isc_block=$(sed -n '/echo "subnet \$network netmask/,/echo "    next-server/p' "$FUNCS" | sed '$d')
+[[ -n $isc_block ]] || bad "could not extract the ISC subnet block"
+isc4a() { dhcptouse="$WORK/isc4a.conf"; : > "$dhcptouse"; eval "$isc_block"; cat "$dhcptouse"; echo x; }
+ibase=$(isc4a)
+has "$ibase" $'\n    default-lease-time 21600;\n    max-lease-time 43200;\n' "ISC: no lease time, 21600 and 43200"
+has "$ibase" $'\n    option domain-name-servers 192.168.56.2;\n' "ISC: one DNS server, the line is as before"
+hasnt "$ibase" "ntp-servers" "ISC: no NTP servers, no NTP line"
+hasnt "$ibase" "domain-search" "ISC: no search domains, no search line"
+DHCP_lease_time=3600; DHCP_ntp_servers=192.168.56.3,192.168.56.4; DHCP_domain_search=fog.test,example.org
+DHCP_dns_server_ip="192.168.56.2,8.8.8.8"
+iout=$(isc4a)
+has "$iout" $'\n    default-lease-time 3600;\n    max-lease-time 7200;\n' "ISC: the lease time, and twice it as the maximum"
+has "$iout" $'\n    option domain-name-servers 192.168.56.2, 8.8.8.8;\n' "ISC: the DNS list"
+has "$iout" $'\n    option ntp-servers 192.168.56.3, 192.168.56.4;\n' "ISC: the NTP servers"
+has "$iout" $'\n    option domain-search "fog.test", "example.org";\n' "ISC: each search domain is quoted"
+DHCP_dns_server_ip=192.168.56.2
+is "$(sed -e 's/default-lease-time 3600;/default-lease-time 21600;/' -e 's/max-lease-time 7200;/max-lease-time 43200;/' -e '/option ntp-servers /d' -e '/option domain-search /d' <<<"$(isc4a)")" "$ibase" "ISC: those four lines are the only difference from the config without the keys"
+DHCP_lease_time=299; DHCP_ntp_servers=pool.ntp.org; DHCP_domain_search='a.test;touch'
+is "$(isc4a)" "$ibase" "ISC: values the loader would refuse are not written"
+DHCP_dns_server_ip="#   No dns added"; DHCP_lease_time=""; DHCP_ntp_servers=""; DHCP_domain_search=""
+has "$(isc4a)" $'\n    #option domain-name-servers 0.0.0.0\n' "ISC: the placeholder gives the commented line, as before"
+DHCP_dns_server_ip=192.168.56.2
+unset -f ip pgrep ss
+DHCP_engine=dnsmasq
 
 echo "== the interactive engine question =="
 prompt=$(sed -n '/# Which DHCP server, unless --dhcp-engine/,/^        if \[\[ \${DHCP_enabled} == yes && \${DHCP_proxy} != yes \]\]; then/p' "$REPO/lib/common/input.sh" | sed '$d')

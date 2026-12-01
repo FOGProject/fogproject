@@ -71,11 +71,15 @@ $good = [
     'DHCP_range_end' => '192.0.2.200',
     'DHCP_router' => '192.0.2.1',
     'DHCP_dns_server_ip' => '192.0.2.2',
+    'DHCP_lease_time' => '3600',
+    'DHCP_ntp_servers' => '192.0.2.3,192.0.2.4',
+    'DHCP_domain_search' => 'fog.test,example.org',
     'DHCP6_range_start' => 'fd00::100',
     'DHCP6_range_end' => 'fd00::1ff',
     'DHCP6_dns' => 'fd00::53,fd00::54',
     'DHCP6_stateless' => '',
     'DHCP6_ra' => 'prefix',
+    'DHCP6_slaac' => '',
     'DHCP_dnsmasq_dns' => 'yes',
     'DHCP_dnsmasq_domain' => 'fog.test',
 ];
@@ -95,8 +99,8 @@ $t->check('the baseline input is valid, on dnsmasq', [] === $base['errors'] && $
 // literal comparison of two constants is a constant for the analyzer.
 $consts = (new \ReflectionClass(NetworkSettings::class))->getConstants();
 $t->check(
-    'the table has the eleven keys, each with a type, and dnsmasq edits all of them',
-    11 === count($consts['FIELDS'])
+    'the table has the fifteen keys, each with a type, and dnsmasq edits all of them',
+    15 === count($consts['FIELDS'])
     && array_keys($consts['FIELDS']) === $consts['ENGINES']['dnsmasq']
 );
 
@@ -214,9 +218,16 @@ $res = $run(
         'DHCP6_ra' => '',
         'DHCP_dnsmasq_dns' => '',
         'DHCP_dnsmasq_domain' => '',
+        'DHCP_lease_time' => '',
+        'DHCP_ntp_servers' => '',
+        'DHCP_domain_search' => '',
     ] + $good
 );
-$t->check('router, DNS, the IPv6 pool, the list, RA and the domain may be empty', [] === $res['errors'] && '' === $res['values']['DHCP6_ra']);
+$t->check(
+    'router, DNS, the IPv6 pool, the list, RA, the domain, the lease time, NTP and the search list may be empty',
+    [] === $res['errors'] && '' === $res['values']['DHCP6_ra'] && '' === $res['values']['DHCP_lease_time']
+    && '' === $res['values']['DHCP_ntp_servers'] && '' === $res['values']['DHCP_domain_search']
+);
 foreach (['prefix', 'router', ''] as $ra) {
     $res = $run(['DHCP6_ra' => $ra] + $good);
     $t->check("RA '$ra' is accepted", [] === $res['errors']);
@@ -247,6 +258,72 @@ foreach (['-a.test', 'a-.test', 'a..test', '.test', 'test.', 'a_b.test', '192.0.
 }
 $res = $run(['DHCP_dnsmasq_domain' => str_repeat('a', 63) . '.test'] + $good);
 $t->check('a domain label of 63 characters is accepted', [] === $res['errors']);
+
+// The lease time (#2267 phase 4a): empty, or 300 to 2592000 seconds, decimal,
+// no sign, no leading zero. The installer's _leaseTimeValid is the same rule.
+foreach (['300', '3600', '86400', '2592000', ''] as $sec) {
+    $res = $run(['DHCP_lease_time' => $sec] + $good);
+    $t->check("lease time '$sec' is accepted and stored as it is", [] === $res['errors'] && $sec === $res['values']['DHCP_lease_time']);
+}
+foreach (['299', '2592001', '0', '0300', '00300', '+300', '-300', '3e2', '3.5', '300s', '1h', '99999999', '3,600'] as $sec) {
+    $res = $run(['DHCP_lease_time' => $sec] + $good);
+    $t->check("lease time '$sec' is refused", isset($res['errors']['DHCP_lease_time']) && [] === $res['values']);
+}
+// The NTP servers: 1 to 4 IPv4 addresses.
+$res = $run(['DHCP_ntp_servers' => '192.0.2.3'] + $good);
+$t->check('one NTP server is accepted', [] === $res['errors'] && '192.0.2.3' === $res['values']['DHCP_ntp_servers']);
+$res = $run(['DHCP_ntp_servers' => '10.0.0.1,10.0.0.2,10.0.0.3,10.0.0.4'] + $good);
+$t->check('four NTP servers are accepted, outside the subnet too', [] === $res['errors']);
+foreach ([
+    'five NTP servers' => '10.0.0.1,10.0.0.2,10.0.0.3,10.0.0.4,10.0.0.5',
+    'a repeated NTP server' => '10.0.0.1,10.0.0.2,10.0.0.1',
+    'a trailing comma' => '10.0.0.1,',
+    'a leading comma' => ',10.0.0.1',
+    'an empty entry' => '10.0.0.1,,10.0.0.2',
+    'a host name' => 'pool.ntp.org',
+    'an IPv6 address' => 'fd00::123',
+    'a leading zero' => '10.0.0.01',
+    'an octet over 255' => '10.0.0.256',
+] as $what => $ntp) {
+    $res = $run(['DHCP_ntp_servers' => $ntp] + $good);
+    $t->check("NTP: $what is refused", 'invalid' === ($res['errors']['DHCP_ntp_servers'] ?? '') && [] === $res['values']);
+}
+// The DNS key is a list now: the same rule, and the placeholder stays whole.
+$res = $run(['DHCP_dns_server_ip' => '192.0.2.2,8.8.8.8,8.8.4.4,1.1.1.1'] + $good);
+$t->check('four DNS servers are accepted', [] === $res['errors'] && '192.0.2.2,8.8.8.8,8.8.4.4,1.1.1.1' === $res['values']['DHCP_dns_server_ip']);
+foreach ([
+    'five DNS servers' => '1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4,1.1.1.5',
+    'a repeated DNS server' => '8.8.8.8,8.8.8.8',
+    'a trailing comma' => '8.8.8.8,',
+    'an empty entry' => '8.8.8.8,,1.1.1.1',
+] as $what => $dns) {
+    $res = $run(['DHCP_dns_server_ip' => $dns] + $good);
+    $t->check("DNS: $what is refused", 'invalid' === ($res['errors']['DHCP_dns_server_ip'] ?? '') && [] === $res['values']);
+}
+$res = $run(['DHCP_dns_server_ip' => '#   No DNS address added,192.0.2.2'] + $good, $config(['DHCP_dns_server_ip' => '#   No DNS address added']));
+$t->check('DNS: the placeholder plus an address is refused (a # is never accepted from the page)', 'bad_chars' === ($res['errors']['DHCP_dns_server_ip'] ?? ''));
+$res = $run(['DHCP_dns_server_ip' => '192.0.2.2,#'] + $good);
+$t->check('DNS: an address plus a # is refused', 'bad_chars' === ($res['errors']['DHCP_dns_server_ip'] ?? ''));
+// The search list: 1 to 6 domains, each as the single domain rule.
+$res = $run(['DHCP_domain_search' => 'Fog.Test,Example.ORG'] + $good);
+$t->check('a search list is stored in lower case', [] === $res['errors'] && 'fog.test,example.org' === $res['values']['DHCP_domain_search']);
+$res = $run(['DHCP_domain_search' => 'a.test,b.test,c.test,d.test,e.test,f.test'] + $good);
+$t->check('six search domains are accepted', [] === $res['errors']);
+foreach ([
+    'seven search domains' => 'a.test,b.test,c.test,d.test,e.test,f.test,g.test',
+    'a repeated domain' => 'a.test,b.test,a.test',
+    'a repeat that differs in case' => 'a.test,A.TEST',
+    'a trailing comma' => 'a.test,',
+    'a leading comma' => ',a.test',
+    'an empty entry' => 'a.test,,b.test',
+    'a bad label' => 'a.test,-b.test',
+    'an address' => 'a.test,192.0.2.1',
+    'a label of 64 characters' => 'a.test,' . str_repeat('a', 64) . '.test',
+    'a domain of 254 characters' => 'a.test,' . str_repeat('a.', 126) . 'bb',
+] as $what => $sd) {
+    $res = $run(['DHCP_domain_search' => $sd] + $good);
+    $t->check("search list: $what is refused", isset($res['errors']['DHCP_domain_search']) && [] === $res['values']);
+}
 
 // ---- 3. Rules between fields -------------------------------------------
 $res = $run(['DHCP_range_start' => '192.0.2.200', 'DHCP_range_end' => '192.0.2.100'] + $good);
@@ -336,19 +413,19 @@ $t->check('DNS off with no domain is accepted', [] === $res['errors']);
 $res = $run(['DHCP6_dns' => 'fd00::53', 'DHCP6_range_start' => '', 'DHCP6_range_end' => '', 'DHCP6_ra' => ''] + $good);
 $t->check('a DHCPv6 DNS list with no pool is accepted: the installer only warns', [] === $res['errors']);
 
-// Kea cannot drop a pool: configureDHCP6() returns 0 on an empty range and
-// kea-dhcp6 keeps the old one, so the request would read "applied".
+// Kea: clearing a set IPv6 range is accepted. configureDHCP6() turns kea-dhcp6
+// off and moves FOG's config aside (tests/dhcp-dnsmasq.test.sh runs that).
 $kea = [
     'DHCP_range_start' => '192.0.2.100', 'DHCP_range_end' => '192.0.2.200',
     'DHCP_router' => '192.0.2.1', 'DHCP_dns_server_ip' => '192.0.2.2',
+    'DHCP_lease_time' => '', 'DHCP_ntp_servers' => '', 'DHCP_domain_search' => '',
     'DHCP6_range_start' => 'fd00::100', 'DHCP6_range_end' => 'fd00::1ff', 'DHCP6_dns' => '',
 ];
 $keaSet = $config(['DHCP_engine' => 'kea', 'DHCP6_range_start' => 'fd00::100', 'DHCP6_range_end' => 'fd00::1ff']);
 $res = NetworkSettings::validate(['DHCP6_range_start' => '', 'DHCP6_range_end' => ''] + $kea, $keaSet, $ifaces);
 $t->check(
-    'kea: clearing a set IPv6 range is refused, on both keys, with kea_v6_clear',
-    'kea_v6_clear' === ($res['errors']['DHCP6_range_start'] ?? '') && 'kea_v6_clear' === ($res['errors']['DHCP6_range_end'] ?? '')
-    && [] === $res['values']
+    'kea: clearing a set IPv6 range is accepted, and stores both ends empty',
+    [] === $res['errors'] && '' === $res['values']['DHCP6_range_start'] && '' === $res['values']['DHCP6_range_end']
 );
 $res = NetworkSettings::validate($kea, $keaSet, $ifaces);
 $t->check('kea: keeping the range is accepted', [] === $res['errors']);
@@ -365,21 +442,48 @@ $res = NetworkSettings::validate(
     $config(['DHCP_engine' => 'kea', 'DHCP6_range_start' => 'fd00::100']),
     $ifaces
 );
-$t->check(
-    'kea: only the key that is set now and submitted empty is refused',
-    'kea_v6_clear' === ($res['errors']['DHCP6_range_start'] ?? '') && !isset($res['errors']['DHCP6_range_end'])
-);
+$t->check('kea: a range with one key set now, submitted empty, is accepted', [] === $res['errors']);
 $res = NetworkSettings::validate(
-    ['DHCP6_range_start' => '', 'DHCP6_range_end' => '', 'DHCP6_stateless' => '', 'DHCP6_ra' => '', 'DHCP_dnsmasq_dns' => '', 'DHCP_dnsmasq_domain' => ''] + $kea,
+    ['DHCP6_range_start' => '', 'DHCP6_range_end' => '', 'DHCP6_stateless' => '', 'DHCP6_ra' => '', 'DHCP6_slaac' => '', 'DHCP_dnsmasq_dns' => '', 'DHCP_dnsmasq_domain' => ''] + $kea,
     $config(['DHCP6_range_start' => 'fd00::100', 'DHCP6_range_end' => 'fd00::1ff']),
     $ifaces
 );
 $t->check('dnsmasq: clearing a set IPv6 range is accepted', [] === $res['errors']);
 $res = NetworkSettings::validate(['DHCP6_range_end' => ''] + $kea, $keaSet, $ifaces);
 $t->check(
-    'kea: half a range is still a v6_range_pair, not kea_v6_clear',
+    'kea: half a range is still a v6_range_pair',
     'v6_range_pair' === ($res['errors']['DHCP6_range_end'] ?? '')
 );
+
+// SLAAC (#2267 phase 4a): editable on dnsmasq, with the installer's rules
+// (bin/installfog.sh, --dhcp6-slaac): a stateful pool, router advertisements,
+// and no stateless DHCPv6.
+$res = $run(['DHCP6_slaac' => 'yes'] + $good);
+$t->check('slaac with a pool and RA is accepted and stored as yes', [] === $res['errors'] && 'yes' === $res['values']['DHCP6_slaac']);
+$res = $run(['DHCP6_slaac' => 'yes', 'DHCP6_ra' => ''] + $good);
+$t->check('slaac without RA is refused with slaac_needs_ra', 'slaac_needs_ra' === ($res['errors']['DHCP6_slaac'] ?? '') && [] === $res['values']);
+$res = $run(['DHCP6_slaac' => 'yes', 'DHCP6_range_start' => '', 'DHCP6_range_end' => '', 'DHCP6_ra' => 'prefix'] + $good);
+$t->check('slaac without a pool is refused with slaac_needs_pool', 'slaac_needs_pool' === ($res['errors']['DHCP6_slaac'] ?? ''));
+$res = $run(['DHCP6_slaac' => 'yes', 'DHCP6_range_start' => '', 'DHCP6_range_end' => '', 'DHCP6_stateless' => 'yes'] + $good);
+$t->check('slaac with stateless is refused with slaac_and_stateless', 'slaac_and_stateless' === ($res['errors']['DHCP6_slaac'] ?? ''));
+$res = $run(['DHCP6_slaac' => 'yes', 'DHCP6_stateless' => 'yes'] + $good);
+$t->check('slaac with stateless and a pool: the stateless/pool error shows, and only it', 'stateless_and_range' === ($res['errors']['DHCP6_stateless'] ?? '') && !isset($res['errors']['DHCP6_slaac']));
+$res = $run(['DHCP6_slaac' => 'yes', 'DHCP6_range_end' => ''] + $good);
+$t->check('slaac with half a pool shows only the pool error', 'v6_range_pair' === ($res['errors']['DHCP6_range_end'] ?? '') && !isset($res['errors']['DHCP6_slaac']));
+$res = $run(['DHCP6_slaac' => 'yes', 'DHCP6_ra' => '', 'DHCP6_range_start' => 'fd00:dead:0:9::100', 'DHCP6_range_end' => 'fd00:dead:0:9::1ff'] + $good);
+$t->check(
+    'slaac with a range that failed its own check and no RA shows only the range errors',
+    'outside_subnet' === ($res['errors']['DHCP6_range_start'] ?? '') && !isset($res['errors']['DHCP6_slaac']) && !isset($res['errors']['DHCP6_ra'])
+);
+$res = $run(['DHCP6_slaac' => 'no'] + $good);
+$t->check('slaac "no" is refused: it would read as on to the installer', 'invalid' === ($res['errors']['DHCP6_slaac'] ?? ''));
+$res = $run(['DHCP6_slaac' => '', 'DHCP6_ra' => ''] + $good);
+$t->check('slaac off needs nothing', [] === $res['errors']);
+foreach (['kea', 'isc'] as $engine) {
+    $in = array_intersect_key($good, array_flip(NetworkSettings::ENGINES[$engine])) + ['DHCP6_slaac' => ''];
+    $res = $run($in, $config(['DHCP_engine' => $engine]));
+    $t->check("$engine: DHCP6_slaac is not editable", 'not_editable' === ($res['errors']['DHCP6_slaac'] ?? ''));
+}
 
 // The installer's "off" is "", not "no": it tests DHCP6_stateless with -n, and
 // the stateless/pool block of bin/installfog.sh drops a saved pool when the
@@ -476,10 +580,10 @@ $res = $run(['DHCP_range_start' => '', 'DHCP_range_end' => ''] + $good, $config(
 $t->check('a placeholder is for the router and DNS only: an empty pool is still required', 'required' === ($res['errors']['DHCP_range_start'] ?? ''));
 
 // ---- 4. The engine decides which keys exist -----------------------------
-$keaKeys = ['DHCP_range_start', 'DHCP_range_end', 'DHCP_router', 'DHCP_dns_server_ip', 'DHCP6_range_start', 'DHCP6_range_end', 'DHCP6_dns'];
-$iscKeys = ['DHCP_range_start', 'DHCP_range_end', 'DHCP_router', 'DHCP_dns_server_ip'];
-$t->check('kea edits the IPv4 pool, router, DNS and the IPv6 pool and DNS', $keaKeys === NetworkSettings::editableKeys($config(['DHCP_engine' => 'kea'])));
-$t->check('isc edits the IPv4 pool, router and DNS', $iscKeys === NetworkSettings::editableKeys($config(['DHCP_engine' => 'isc'])));
+$keaKeys = ['DHCP_range_start', 'DHCP_range_end', 'DHCP_router', 'DHCP_dns_server_ip', 'DHCP_lease_time', 'DHCP_ntp_servers', 'DHCP_domain_search', 'DHCP6_range_start', 'DHCP6_range_end', 'DHCP6_dns'];
+$iscKeys = ['DHCP_range_start', 'DHCP_range_end', 'DHCP_router', 'DHCP_dns_server_ip', 'DHCP_lease_time', 'DHCP_ntp_servers', 'DHCP_domain_search'];
+$t->check('kea edits the IPv4 pool, router, DNS, lease time, NTP, search list and the IPv6 pool and DNS', $keaKeys === NetworkSettings::editableKeys($config(['DHCP_engine' => 'kea'])));
+$t->check('isc edits the IPv4 pool, router, DNS, lease time, NTP and the search list', $iscKeys === NetworkSettings::editableKeys($config(['DHCP_engine' => 'isc'])));
 $t->check('the engine name is case-folded, as the installer folds it', $iscKeys === NetworkSettings::editableKeys($config(['DHCP_engine' => 'ISC'])));
 $kea = array_intersect_key($good, array_flip($keaKeys));
 $isc = array_intersect_key($good, array_flip($iscKeys));
@@ -487,7 +591,7 @@ $res = $run($kea, $config(['DHCP_engine' => 'kea']));
 $t->check('kea: its own keys are accepted', [] === $res['errors'] && $kea === $res['values']);
 $res = $run($isc, $config(['DHCP_engine' => 'isc']));
 $t->check('isc: its own keys are accepted', [] === $res['errors'] && $isc === $res['values']);
-foreach (['DHCP6_stateless' => '', 'DHCP6_ra' => '', 'DHCP_dnsmasq_dns' => '', 'DHCP_dnsmasq_domain' => ''] as $key => $val) {
+foreach (['DHCP6_stateless' => '', 'DHCP6_ra' => '', 'DHCP6_slaac' => '', 'DHCP_dnsmasq_dns' => '', 'DHCP_dnsmasq_domain' => ''] as $key => $val) {
     $res = $run([$key => $val] + $kea, $config(['DHCP_engine' => 'kea']));
     $t->check("kea: $key is not editable, so it is refused even with a harmless value", 'not_editable' === ($res['errors'][$key] ?? '') && [] === $res['values']);
 }
@@ -500,6 +604,12 @@ $t->check(
     'dnsmasq proxyDHCP: the pool, router and DNS are not editable (no pool exists)',
     [] === array_intersect(NetworkSettings::V4_KEYS, NetworkSettings::editableKeys($proxy))
     && in_array('DHCP6_ra', NetworkSettings::editableKeys($proxy), true)
+);
+$t->check(
+    'dnsmasq proxyDHCP: the lease time, NTP servers and search list are not editable either; SLAAC still is',
+    [] === array_intersect(['DHCP_lease_time', 'DHCP_ntp_servers', 'DHCP_domain_search'], NetworkSettings::editableKeys($proxy))
+    && [] === array_diff(['DHCP_lease_time', 'DHCP_ntp_servers', 'DHCP_domain_search'], NetworkSettings::V4_KEYS)
+    && in_array('DHCP6_slaac', NetworkSettings::editableKeys($proxy), true)
 );
 $res = $run(['DHCP_range_start' => '192.0.2.100'] + array_diff_key($good, array_flip(NetworkSettings::V4_KEYS)), $proxy);
 $t->check('dnsmasq proxyDHCP: a pool is refused', 'not_editable' === ($res['errors']['DHCP_range_start'] ?? ''));
