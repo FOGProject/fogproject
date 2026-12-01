@@ -7420,7 +7420,8 @@ msgstr "1 つ以上の MAC アドレスがホストに関連付けられてい�
 msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again at the next check), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr "1 行に 1 つ、code=class 形式で指定します。クラスは success（成功）、reboot（インストール済みで完了には再起動が必要）、retry（次回の確認時に再試行）、failed（失敗）です。空欄の場合は表示されている既定値を使用します。一覧にない終了コードはすべて failed として扱います。既定値は Windows の終了コードです。Linux と macOS では終了ステータスの下位 8 ビットしか保持されないため、プログラムが実際に返せるコードを指定してください。"
 
-msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
+#, fuzzy, php-format
+msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), reboot_rerun (reboot, then run this snapin again; at most %d times), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr "1 行に 1 つ、code=class 形式で指定します。クラスは success（成功）、reboot（インストール済みで完了には再起動が必要）、retry（次回のチェックイン時に再試行）、failed（失敗）です。空欄の場合は表示されている既定値を使用します。一覧にない終了コードはすべて failed として扱います。既定値は Windows の終了コードです。Linux と macOS では終了ステータスの下位 8 ビットしか保持されないため、プログラムが実際に返せるコードを指定してください。"
 
 msgid "One preference."
@@ -8340,6 +8341,13 @@ msgstr "再起動"
 
 msgid "Reboot after deploy"
 msgstr "展開後に再起動"
+
+msgid "Reboot and Run Again"
+msgstr ""
+
+#, php-format
+msgid "Reboot and run again limit (%d) reached."
+msgstr ""
 
 msgid "Rebuild iPXE with this server's CA embedded"
 msgstr "このサーバーの CA を組み込んで iPXE を再ビルド"

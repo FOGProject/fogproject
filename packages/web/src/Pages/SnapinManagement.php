@@ -13,6 +13,7 @@
 
 namespace FOG\Pages;
 
+use FOG\Agent\Snapins;
 use FOG\Base\FOGPage;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
@@ -610,13 +611,19 @@ class SnapinManagement extends FOGPage
                 'rows="5"'
             )
             . '<p class="form-text">'
-            . _(
-                'One per line, code=class. Classes: success, reboot '
-                . '(installed, reboot to finish), retry (try again next '
-                . 'check-in), failed. Empty uses the defaults shown; any '
-                . 'code not listed is failed. The defaults are Windows '
-                . 'codes: Linux and macOS keep only the low 8 bits of an '
-                . 'exit status, so list the code the program can return.'
+            // The cap comes from Snapins, so the text cannot drift from it.
+            . sprintf(
+                _(
+                    'One per line, code=class. Classes: success, reboot '
+                    . '(installed, reboot to finish), retry (try again next '
+                    . 'check-in), reboot_rerun (reboot, then run this snapin '
+                    . 'again; at most %d times), failed. Empty uses the '
+                    . 'defaults shown; any '
+                    . 'code not listed is failed. The defaults are Windows '
+                    . 'codes: Linux and macOS keep only the low 8 bits of an '
+                    . 'exit status, so list the code the program can return.'
+                ),
+                Snapins::MAX_REBOOT_RERUNS
             )
             . '</p>',
             self::makeLabel(
@@ -1153,13 +1160,19 @@ class SnapinManagement extends FOGPage
                 'rows="5"'
             )
             . '<p class="form-text">'
-            . _(
-                'One per line, code=class. Classes: success, reboot '
-                . '(installed, reboot to finish), retry (try again next '
-                . 'check-in), failed. Empty uses the defaults shown; any '
-                . 'code not listed is failed. The defaults are Windows '
-                . 'codes: Linux and macOS keep only the low 8 bits of an '
-                . 'exit status, so list the code the program can return.'
+            // The cap comes from Snapins, so the text cannot drift from it.
+            . sprintf(
+                _(
+                    'One per line, code=class. Classes: success, reboot '
+                    . '(installed, reboot to finish), retry (try again next '
+                    . 'check-in), reboot_rerun (reboot, then run this snapin '
+                    . 'again; at most %d times), failed. Empty uses the '
+                    . 'defaults shown; any '
+                    . 'code not listed is failed. The defaults are Windows '
+                    . 'codes: Linux and macOS keep only the low 8 bits of an '
+                    . 'exit status, so list the code the program can return.'
+                ),
+                Snapins::MAX_REBOOT_RERUNS
             )
             . '</p>',
             self::makeLabel(
