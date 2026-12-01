@@ -75,4 +75,80 @@ $t->check(
     true === passwordOn(['ipxe.edit'], 0, true)
 );
 
+/**
+ * Run the save decision as an editor: the checks found, then the refusal.
+ *
+ * Item 5 has a password; item 6 does not.
+ *
+ * @param string $script      the posted params
+ * @param bool   $submenu     whether the item is a submenu
+ * @param bool   $confirmed   whether the keep box is ticked
+ * @param int    $ownID       the item, 0 for a new one
+ * @param bool   $newPassword whether the form carries a new password
+ *
+ * @return string the refusal, or '' to save
+ */
+function legacyRefusal($script, $submenu, $confirmed, $ownID = 5, $newPassword = false)
+{
+    FogTestHarness::setStatic('Authorization', '_permCache', [7 => ['ipxe.edit']]);
+    $found = FogTestHarness::callStatic(
+        'IpxeManagement',
+        '_legacyPasswordFound',
+        [$ownID, $script, $submenu, $newPassword]
+    );
+    return FogTestHarness::callStatic(
+        'IpxeManagement',
+        '_legacyPasswordRefusal',
+        [$found, $confirmed]
+    );
+}
+
+// Saving a kept password check is a decision, not a warning (#2260).
+$legacy = "login && goto validate || goto return\n:validate\n"
+    . 'iseq ${password} s3cret && goto MENU1 || goto return' . "\n";
+$refused = legacyRefusal($legacy, false, false);
+$t->check(
+    'an unconfirmed password check in the script refuses the save',
+    '' !== $refused
+);
+$t->check(
+    'the refusal names lines 1 and 3, never the compared value',
+    false !== strpos($refused, '1, 3') && false === strpos($refused, 's3cret')
+);
+$t->check(
+    'the ticked box lets the save go on',
+    '' === legacyRefusal($legacy, false, true)
+);
+$t->check(
+    'a submenu is not refused: its params never run',
+    '' === legacyRefusal($legacy, true, false)
+);
+$t->check(
+    'an item with no password is not refused',
+    '' === legacyRefusal($legacy, false, false, 6)
+);
+$t->check(
+    'a new item with a new password is refused, unconfirmed',
+    '' !== legacyRefusal($legacy, false, false, 0, true)
+);
+$t->check(
+    'a new item with no password is not refused',
+    '' === legacyRefusal($legacy, false, false, 0, false)
+);
+$t->check(
+    'one line reads "on line 1", not "on lines 1"',
+    false !== strpos(legacyRefusal('iseq ${password} x', false, false), 'on line 1,')
+);
+$t->check(
+    'a line with both login and iseq is named once',
+    false !== strpos(
+        legacyRefusal('login && iseq ${password} x && goto a || goto b', false, false),
+        'on line 1,'
+    )
+);
+$t->check(
+    'a script with no password check is not refused',
+    '' === legacyRefusal("goto MENU\n", false, false)
+);
+
 $t->finish();

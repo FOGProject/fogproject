@@ -508,19 +508,120 @@ class IpxeManagement extends FOGPage
             $ownID
         );
         // A password check left in the script while the menu password is on
-        // (#2260). A submenu's params never run, so it gets none.
-        $newPassword = '' !== (string)self::rawRequestParam('menupassword', '');
-        if (!$submenu && self::_passwordOn($ownID, $newPassword)) {
-            // The untrimmed post, as the editor checks it, so the line
-            // numbers match the lines on screen.
-            $legacy = IpxeScriptCheck::legacyPassword(
-                (string)filter_input(INPUT_POST, 'params')
-            );
+        // (#2260). A confirmed save reaches this message, so it still says
+        // what was kept.
+        $legacy = self::_postedLegacyPassword($ownID);
+        if ($legacy) {
             $msg = trim(
                 $msg . ' ' . implode(' ', array_column($legacy, 'message'))
             );
         }
         return $msg;
+    }
+    /**
+     * The password checks left in the posted script, for this request.
+     *
+     * The save message and the save refusal both read this, so they agree.
+     *
+     * @param int $ownID The item's id, 0 for a new item.
+     *
+     * @return array IpxeScriptCheck::legacyPassword() entries, or [].
+     */
+    private static function _postedLegacyPassword($ownID)
+    {
+        return self::_legacyPasswordFound(
+            $ownID,
+            (string)filter_input(INPUT_POST, 'params'),
+            null !== filter_input(INPUT_POST, 'submenu'),
+            '' !== (string)self::rawRequestParam('menupassword', '')
+        );
+    }
+    /**
+     * The password checks left in a script while the menu password is on.
+     *
+     * The inputs are arguments, so a test can drive the decision. The
+     * script is the untrimmed post, as the editor checks it, so the line
+     * numbers match the lines on screen. A submenu's params never run, so
+     * it gets none.
+     *
+     * @param int    $ownID       The item's id, 0 for a new item.
+     * @param string $script      The posted params, untrimmed.
+     * @param bool   $submenu     True for a submenu.
+     * @param bool   $newPassword True when the form carries a new password.
+     *
+     * @return array IpxeScriptCheck::legacyPassword() entries, or [].
+     */
+    private static function _legacyPasswordFound(
+        $ownID,
+        $script,
+        $submenu,
+        $newPassword
+    ) {
+        if ($submenu || !self::_passwordOn($ownID, $newPassword)) {
+            return [];
+        }
+        return IpxeScriptCheck::legacyPassword($script);
+    }
+    /**
+     * The label of the box that keeps a script's own password check.
+     *
+     * One msgid for the box and for the refusal that names it.
+     *
+     * @return string
+     */
+    private static function _keepLegacyLabel()
+    {
+        return _('Keep the script password check');
+    }
+    /**
+     * Refuses a save that keeps a password check in the script, unconfirmed.
+     *
+     * With the menu password on, a `login` or an `iseq ${password}` left in
+     * the script asks twice and holds a password as plain text. A save that
+     * keeps it must be a decision: the user ticks the box the script panel
+     * shows, which posts keeplegacypassword (#2260). Called in the add and
+     * edit handlers, before anything is saved.
+     *
+     * @param int $ownID The item's id, 0 for a new item.
+     *
+     * @throws \Exception When the script keeps the check, unconfirmed.
+     *
+     * @return void
+     */
+    private static function _confirmLegacyPassword($ownID)
+    {
+        $refusal = self::_legacyPasswordRefusal(
+            self::_postedLegacyPassword($ownID),
+            null !== filter_input(INPUT_POST, 'keeplegacypassword')
+        );
+        if ('' !== $refusal) {
+            throw new \Exception($refusal);
+        }
+    }
+    /**
+     * The refusal _confirmLegacyPassword() throws, or '' to save.
+     *
+     * @param array $legacy    _legacyPasswordFound() entries.
+     * @param bool  $confirmed True when the keep box is ticked.
+     *
+     * @return string
+     */
+    private static function _legacyPasswordRefusal(array $legacy, $confirmed)
+    {
+        if ($confirmed || !$legacy) {
+            return '';
+        }
+        // One line can hold both a login and an iseq: name it once.
+        $lines = array_values(array_unique(array_column($legacy, 'line')));
+        return sprintf(
+            ngettext(
+                'The script checks a password itself, on line %1$s, and the menu password is on. Remove that line, or tick "%2$s" and save again.',
+                'The script checks a password itself, on lines %1$s, and the menu password is on. Remove those lines, or tick "%2$s" and save again.',
+                count($lines)
+            ),
+            implode(', ', $lines),
+            self::_keepLegacyLabel()
+        );
     }
     /**
      * Whether the menu password is on for an item after this request.
@@ -664,6 +765,8 @@ class IpxeManagement extends FOGPage
                 // Checked first: a password that cannot be stored must not
                 // leave a saved item without it.
                 $password = self::_postedPassword();
+                // A password check kept in the script needs the box (#2260).
+                self::_confirmLegacyPassword(0);
                 $exists = (new PXEMenuOptionsManager())
                     ->exists($ipxe);
                 if ($exists) {
@@ -1433,6 +1536,8 @@ class IpxeManagement extends FOGPage
             'gotoLine' => _('Go to line %d'),
             'firstLine' => _('First definition, line %d'),
             'failed' => _('The script check could not run.'),
+            // The box that confirms a password check kept in the script.
+            'keepLegacy' => self::_keepLegacyLabel(),
         ];
         return 'data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '"';
     }
@@ -1594,6 +1699,8 @@ class IpxeManagement extends FOGPage
                 global $tab;
                 // Checked before anything is saved, as in addPost().
                 $password = self::_postedPassword();
+                // A password check kept in the script needs the box (#2260).
+                self::_confirmLegacyPassword((int)$this->obj->get('id'));
                 switch ($tab) {
                     case 'ipxe-general':
                         $this->ipxeGeneralPost();

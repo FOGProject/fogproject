@@ -6325,6 +6325,9 @@ msgstr ""
 msgid "Keep"
 msgstr ""
 
+msgid "Keep the script password check"
+msgstr ""
+
 msgid "Keeps one entry on the iPXE boot menu for this profile. Clear the box to delete that entry."
 msgstr ""
 
@@ -12496,6 +12499,12 @@ msgstr "Printer update failed!"
 #, fuzzy
 msgid "The script check could not run."
 msgstr "Could not read temp file"
+
+#, php-format
+msgid "The script checks a password itself, on line %1$s, and the menu password is on. Remove that line, or tick \"%2$s\" and save again."
+msgid_plural "The script checks a password itself, on lines %1$s, and the menu password is on. Remove those lines, or tick \"%2$s\" and save again."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
