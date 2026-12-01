@@ -51,6 +51,12 @@ msgstr " | Ce n’est pas le nœud maître"
 msgid " | Unable to find image path"
 msgstr " | Impossible de trouver le chemin d'accès à l'image"
 
+#, php-format
+msgid "%1$d host already had a task and was left out: %2$s."
+msgid_plural "%1$d hosts already had a task and were left out: %2$s."
+msgstr[0] ""
+msgstr[1] ""
+
 #, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "n'a pas pu être terminé"
@@ -326,6 +332,10 @@ msgstr "%s nécessite plus d'un hôte"
 #, php-format
 msgid "%s replaced. Install it to apply any new database steps."
 msgstr "%s a été remplacé. Installez-le pour appliquer les nouvelles étapes de base de données."
+
+#, fuzzy, php-format
+msgid "%s retry"
+msgstr "Réessayer"
 
 #, php-format
 msgid "%s ships with FOG and cannot be replaced by an upload."
@@ -2665,6 +2675,18 @@ msgstr "Créé par"
 msgid "Created Time"
 msgstr "Date de création"
 
+#, fuzzy, php-format
+msgid "Created a deploy task for %d host."
+msgid_plural "Created deploy tasks for %d hosts."
+msgstr[0] "Créer une tâche %1$s pour %2$s ?"
+msgstr[1] "Créer une tâche %1$s pour %2$s ?"
+
+#, php-format
+msgid "Created a new multicast session for %d host."
+msgid_plural "Created a new multicast session for %d hosts."
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "Created by"
 msgstr "Créé par"
 
@@ -3470,6 +3492,10 @@ msgstr "La profondeur d'imbrication doit être un nombre."
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
 msgstr "Chaque préférence de l'utilisateur appelant est représentée sous forme de paire clé/valeur. Aucun utilisateur n'est spécifié dans le chemin d'accès et il est impossible d'en nommer un : l'identifiant provient de la session, ce qui empêche toute autre interaction. Les valeurs sont des chaînes de caractères opaques que le serveur n'interprète pas."
+
+#, fuzzy
+msgid "Every selected host already has a task."
+msgstr "Aucun hôte disponible pour la tâche"
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
 msgstr ""
@@ -6811,6 +6837,10 @@ msgid "No groups are being created or selected"
 msgstr "Aucun groupe n'est créé ni sélectionné."
 
 #, fuzzy
+msgid "No host can be retried."
+msgstr "Aucun hôte n'est sélectionné"
+
+#, fuzzy
 msgid "No host has joined this session yet."
 msgstr "Aucun hôte associé à ce groupe pour le moment"
 
@@ -7006,6 +7036,10 @@ msgid "No such host, or the host has no seat for that OS."
 msgstr ""
 
 #, fuzzy
+msgid "No such host."
+msgstr "Cette route n'existe pas."
+
+#, fuzzy
 msgid "No such image."
 msgstr "Utilisateur inexistant."
 
@@ -7090,6 +7124,10 @@ msgstr "Aucun"
 
 msgid "None -- top level"
 msgstr ""
+
+#, fuzzy
+msgid "None of the selected hosts can be retried."
+msgstr "Hôtes sur Task"
 
 msgid "Normal Snapin"
 msgstr "Snapin classique"
@@ -7389,6 +7427,10 @@ msgstr "Uniquement nécessaire pour le démarrage réseau HTTPS derrière une au
 
 msgid "Open VNC Connection To"
 msgstr "Ouvrir une connexion VNC à"
+
+#, fuzzy
+msgid "Open the new session"
+msgstr "Créer une nouvelle tâche de session"
 
 msgid "OpenID Connect"
 msgstr "OpenID Connect"
@@ -8630,6 +8672,13 @@ msgstr "Échec de la purge des données anciennes"
 
 msgid "Retry"
 msgstr "Réessayer"
+
+#, fuzzy
+msgid "Retry Failed"
+msgstr "Échec de la destruction"
+
+msgid "Retry incomplete hosts"
+msgstr ""
 
 msgid "Return Code"
 msgstr "Code de retour"
@@ -10683,6 +10732,10 @@ msgstr "Liste complète des programmes installés sur l'hôte, transmise selon l
 msgid "The hostname mask needs at least one * for the host number."
 msgstr ""
 
+#, fuzzy
+msgid "The hosts changed. Reload the page and try again."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr "L'identifiant est de type « row_<id> » pour DataTables."
 
@@ -11697,6 +11750,9 @@ msgstr "Calcul de la taille de l'image pour"
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr "Activez cette option pour un certificat Let's Encrypt ou un certificat acheté. Cela empêche FOG de réémettre le certificat principal, empêche le verrouillage de la clé privée par la racine (ce qui empêcherait le renouvellement de cette clé) et redirige le démarrage réseau vers HTTPS sans reconstruction iPXE, car iPXE en amont effectue déjà une vérification croisée des autorités de certification publiques."
 
+msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
+msgstr ""
+
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr "Deux méthodes sont décrites dans le guide mentionné ci-dessus : une clé USB live avec le kit ci-dessus, ou le démarrage PXE du client et le choix de « Enregistrer la clé de démarrage sécurisé », qui récupère désormais MOK.der sur le réseau automatiquement, sans clé USB."
 
@@ -11745,6 +11801,10 @@ msgstr "Impossible de déterminer le véritable hôte présumé"
 
 msgid "Unable to find master Storage Node"
 msgstr "Impossible de trouver le nœud de stockage principal."
+
+#, fuzzy
+msgid "Unable to find the Deploy task type"
+msgstr "Impossible de mettre à jour la tâche"
 
 msgid "Unable to move the captured image into place"
 msgstr "Impossible de déplacer l'image capturée à l'endroit souhaité."
@@ -14463,10 +14523,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "No directory groups defined."
 #~ msgstr "Plugins installés"
-
-#, fuzzy
-#~ msgid "No hosts selected to be added"
-#~ msgstr "Hôtes sur Task"
 
 #~ msgid "No master nodes are enabled to delete this image"
 #~ msgstr "Aucun nœud maître n'est activé pour supprimer cette image"
