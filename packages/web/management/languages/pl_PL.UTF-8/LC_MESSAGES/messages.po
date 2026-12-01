@@ -6700,6 +6700,10 @@ msgstr "Nie istnieje grupa o nazwie „%s”, z której można usunąć komputer
 msgid "No groups are being created or selected"
 msgstr "Nie tworzono ani nie wybrano grup"
 
+#, fuzzy
+msgid "No host has joined this session yet."
+msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
+
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
 msgstr "Żaden komputer tej grupy nie może wykonać rejestracji Secure Boot. Wszystkie zgłosiły stan UEFI, z którym zadanie nie działa — zobacz kolumnę Secure Boot na liście komputerów."
 
@@ -9559,11 +9563,22 @@ msgstr "Nieaktualny"
 msgid "Start Download Fail"
 msgstr "Nie udało się rozpocząć pobierania"
 
+#, fuzzy
+msgid "Start Now"
+msgstr "Godzina rozpoczęcia"
+
+#, fuzzy
+msgid "Start Now Failed"
+msgstr "Nie udało się rozpocząć pobierania"
+
 msgid "Start Time"
 msgstr "Godzina rozpoczęcia"
 
 msgid "Start one directory rejoin attempt"
 msgstr "Rozpocznij jedną próbę ponownego dołączenia do domeny"
+
+msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
+msgstr ""
 
 msgid "Started"
 msgstr "Uruchomiono"
@@ -9591,6 +9606,13 @@ msgstr "Uruchamianie działań synchronizacji"
 
 msgid "Starting download"
 msgstr "Rozpoczynanie pobierania"
+
+#, php-format
+msgid "Starting now. %d host that had not joined was canceled."
+msgid_plural "Starting now. %d hosts that had not joined were canceled."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
 
 msgid "State"
 msgstr "Stan"
@@ -11182,6 +11204,14 @@ msgstr ""
 
 msgid "This module has no settings to configure."
 msgstr "Ten moduł nie ma ustawień do skonfigurowania."
+
+#, fuzzy
+msgid "This multicast session has already started."
+msgstr "Ta sesja została już uruchomiona"
+
+#, fuzzy
+msgid "This multicast session is no longer active."
+msgstr "Nie można już dołączyć do tej sesji multicast."
 
 msgid "This name is not a recognized file in the boot directory."
 msgstr "Ta nazwa nie odpowiada rozpoznanemu plikowi w katalogu rozruchowym."

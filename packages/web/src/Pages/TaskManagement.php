@@ -631,6 +631,18 @@ class TaskManagement extends FOGPage
                 . '../management/index.php?node=task&amp;sub=activemulticast"'
                 . ($info['active'] ? '' : ' disabled')
             );
+            // Start Now (#2258) is a different operation from commit or
+            // destroy, so it is success, and the one right-side button. The
+            // footer is a block container, so float-end places it. Enabled
+            // only while the session still waits for hosts.
+            echo self::makeButton(
+                'multicast-session-startnow',
+                _('Start Now'),
+                'btn btn-success float-end',
+                'type="button" method="post" action="'
+                . '../management/index.php?node=task&amp;sub=startnow"'
+                . ($info['waiting'] ? '' : ' disabled')
+            );
             echo '</div>';
         }
         echo '</div>';
@@ -683,6 +695,29 @@ class TaskManagement extends FOGPage
                 '',
                 'danger'
             );
+            // The Start Now confirmation, the same shape. Not danger: the
+            // action is a start, though it cancels the hosts not joined.
+            echo self::makeModal(
+                'multicast-session-startnow-modal',
+                '<h4 class="card-title">'
+                . \Initiator::e(_('Start Now'))
+                . '</h4>',
+                '<p class="mb-0">' . \Initiator::e($i18n['startConfirm']) . '</p>',
+                self::makeButton(
+                    'multicast-session-startnow-close',
+                    _('Close'),
+                    'btn btn-outline-secondary float-start',
+                    'type="button" data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'multicast-session-startnow-go',
+                    _('Start Now'),
+                    'btn btn-success float-end',
+                    'type="button"'
+                ),
+                '',
+                'success'
+            );
         }
     }
     /**
@@ -705,6 +740,10 @@ class TaskManagement extends FOGPage
             'dataOf' => _('%1$s of %2$s'),
             'confirm' => _(
                 'Cancel this multicast session? Every host in it is canceled.'
+            ),
+            'startConfirm' => _(
+                'Start the transfer now with the hosts that have joined? '
+                . 'Every host that has not joined is canceled.'
             )
         ];
     }
@@ -799,6 +838,87 @@ class TaskManagement extends FOGPage
                 [
                     'error' => $e->getMessage(),
                     'title' => _('Boot PIN Failed')
+                ]
+            );
+        }
+        $this->jsonSend($code, $msg);
+    }
+    /**
+     * Dispatch anchor for sub=startnow. A GET never does the work.
+     *
+     * Same reason as requestpin(): the base method has to exist, or a GET
+     * falls through to the node's default page and answers 200.
+     *
+     * @return void
+     */
+    public function startnow()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            json_encode(
+                [
+                    'error' => _('This endpoint only accepts POST.'),
+                    'title' => _('Start Now Failed')
+                ]
+            )
+        );
+    }
+    /**
+     * Starts a waiting multicast session with the hosts that have joined.
+     *
+     * The route-level permission is task.task (Authorization::SUB_OVERRIDES).
+     * The session is looked up through the site scope, and its task type is
+     * checked, as BootPin::issueForSession() does. MulticastSession::startNow()
+     * cancels the hosts that have not joined. Issue #2258.
+     *
+     * @return void
+     */
+    public function startnowPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            // "sessionid", not "id": on node=task the constructor reads id
+            // as a Task id and 404s before this sub runs.
+            $id = (int)filter_input(INPUT_POST, 'sessionid', FILTER_VALIDATE_INT);
+            // Site scope: a session this user cannot see is one that does
+            // not exist, the same answer a PIN request gives.
+            if (!BootPin::sessionInScope($id)) {
+                throw new \Exception(
+                    _('No such multicast session.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            Authorization::assertTaskType(
+                TaskType::MULTICAST,
+                'multicastsession',
+                $id
+            );
+            $canceled = (new MulticastSession($id))->startNow();
+            $code = HTTPResponseCodes::HTTP_ACCEPTED;
+            $msg = json_encode(
+                [
+                    'msg' => sprintf(
+                        ngettext(
+                            'Starting now. %d host that had not joined was canceled.',
+                            'Starting now. %d hosts that had not joined were canceled.',
+                            $canceled
+                        ),
+                        $canceled
+                    ),
+                    'title' => _('Start Now')
+                ]
+            );
+        } catch (\Exception $e) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            }
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Start Now Failed')
                 ]
             );
         }
@@ -1956,10 +2076,13 @@ class TaskManagement extends FOGPage
                 // The badge color, so the page and its refresh agree.
                 'stateclass' => self::_sessionStateClass($sessionStateID),
                 // True while a cancel still means something.
-                'active' => in_array(
+                'active' => MulticastSession::isActive($sessionStateID),
+                // True while udp-sender still holds for hosts, which is the
+                // only time Start Now means something (#2258). The manager
+                // sets transferstart when the sender's log says it began.
+                'waiting' => MulticastSession::isWaiting(
                     $sessionStateID,
-                    array_map('intval', MulticastSession::activeStates()),
-                    true
+                    $session->transferstart ?? null
                 ),
                 'imageid' => $imageID,
                 'imagename' => $imageName,

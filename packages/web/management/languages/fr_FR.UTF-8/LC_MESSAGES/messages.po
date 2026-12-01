@@ -6755,6 +6755,10 @@ msgstr "Aucun groupe nommé « %s » dont retirer des hôtes"
 msgid "No groups are being created or selected"
 msgstr "Aucun groupe n'est créé ni sélectionné."
 
+#, fuzzy
+msgid "No host has joined this session yet."
+msgstr "Aucun hôte associé à ce groupe pour le moment"
+
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
 msgstr "Aucun hôte de ce groupe ne peut exécuter l'inscription au démarrage sécurisé. Tous les membres ont signalé un état de firmware incompatible avec cette tâche ; consultez la colonne « Démarrage sécurisé » dans la liste des hôtes."
 
@@ -9653,11 +9657,22 @@ msgstr "Périmé"
 msgid "Start Download Fail"
 msgstr "Échec du téléchargement"
 
+#, fuzzy
+msgid "Start Now"
+msgstr "Heure de départ"
+
+#, fuzzy
+msgid "Start Now Failed"
+msgstr "Échec du téléchargement"
+
 msgid "Start Time"
 msgstr "Heure de départ"
 
 msgid "Start one directory rejoin attempt"
 msgstr "Lancer une tentative de réintégration à l’annuaire"
+
+msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
+msgstr ""
 
 msgid "Started"
 msgstr "Commencé"
@@ -9685,6 +9700,12 @@ msgstr "Démarrage des actions de synchronisation"
 
 msgid "Starting download"
 msgstr "Téléchargement en cours"
+
+#, php-format
+msgid "Starting now. %d host that had not joined was canceled."
+msgid_plural "Starting now. %d hosts that had not joined were canceled."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "State"
 msgstr "État"
@@ -11292,6 +11313,14 @@ msgstr ""
 
 msgid "This module has no settings to configure."
 msgstr "Ce module ne comporte aucun paramètre à configurer."
+
+#, fuzzy
+msgid "This multicast session has already started."
+msgstr "Cette session a déjà démarré."
+
+#, fuzzy
+msgid "This multicast session is no longer active."
+msgstr "Le transfert a commencé, il n'est plus possible de rejoindre la session."
 
 msgid "This name is not a recognized file in the boot directory."
 msgstr "Ce nom ne correspond pas à un fichier reconnu dans le répertoire de démarrage."

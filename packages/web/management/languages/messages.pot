@@ -6615,6 +6615,9 @@ msgstr ""
 msgid "No groups are being created or selected"
 msgstr ""
 
+msgid "No host has joined this session yet."
+msgstr ""
+
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
 msgstr ""
 
@@ -9445,10 +9448,19 @@ msgstr ""
 msgid "Start Download Fail"
 msgstr ""
 
+msgid "Start Now"
+msgstr ""
+
+msgid "Start Now Failed"
+msgstr ""
+
 msgid "Start Time"
 msgstr ""
 
 msgid "Start one directory rejoin attempt"
+msgstr ""
+
+msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
 msgid "Started"
@@ -9477,6 +9489,12 @@ msgstr ""
 
 msgid "Starting download"
 msgstr ""
+
+#, php-format
+msgid "Starting now. %d host that had not joined was canceled."
+msgid_plural "Starting now. %d hosts that had not joined were canceled."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "State"
 msgstr ""
@@ -11047,6 +11065,12 @@ msgid "This menu still has items in it. Move them first."
 msgstr ""
 
 msgid "This module has no settings to configure."
+msgstr ""
+
+msgid "This multicast session has already started."
+msgstr ""
+
+msgid "This multicast session is no longer active."
 msgstr ""
 
 msgid "This name is not a recognized file in the boot directory."
