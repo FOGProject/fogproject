@@ -22,6 +22,7 @@
         {data: 'hash', visible: false},
         {data: 'size', visible: false},
         {data: 'anon3', visible: false},
+        {data: 'rerunLimit', visible: false},
         {data: 'associations', visible: false}
     ]);
 })(jQuery);

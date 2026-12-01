@@ -13249,10 +13249,23 @@ $this->schema[] = [
 $this->schema[] = [
     // How many times a snapin task went back to the queue on a reboot_rerun
     // answer (forum 18343). Snapins::close() fails the task once the count
-    // reaches Snapins::MAX_REBOOT_RERUNS, so an installer that always asks
-    // for a reboot cannot loop forever. On an upgrade from 1.5, a reconcile
-    // in an earlier step may add the column from the manifest first. The
-    // ADD COLUMN then fails with 1060, which the updater tolerates.
+    // reaches the snapin's own limit (schema 493; it was a fixed 5 before),
+    // so an installer that always asks for a reboot cannot loop forever.
+    // On an upgrade from 1.5, a reconcile in an earlier step may add the
+    // column from the manifest first. The ADD COLUMN then fails with 1060,
+    // which the updater tolerates.
     "ALTER TABLE `snapinTasks` "
     . "ADD COLUMN `stRerunCount` int(11) NOT NULL DEFAULT 0 AFTER `stStatus`",
+];
+// 493
+$this->schema[] = [
+    // How many times one snapin may ask for a reboot and a run again
+    // (reboot_rerun, forum 18343). It replaces the fixed cap of 5 in
+    // Snapins::close(). A snapin set to 1-20 by the UI or the API; the
+    // default keeps the old behavior for every existing row. On an upgrade
+    // from 1.5, a reconcile in an earlier step may add the column from the
+    // manifest first. The ADD COLUMN then fails with 1060, which the updater
+    // tolerates.
+    "ALTER TABLE `snapins` "
+    . "ADD COLUMN `sRerunLimit` int(11) NOT NULL DEFAULT 5 AFTER `sReturnCodes`",
 ];

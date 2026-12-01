@@ -569,6 +569,7 @@ snapin	21	sPackType	packtype	-	-
 snapin	22	sHash	hash	-	-
 snapin	23	sSize	size	-	-
 snapin	24	sAnon3	anon3	-	-
+snapin	25	sRerunLimit	rerunLimit	-	-
 snapinassociation	0	saID	id	-	-
 snapinassociation	1	saID	DT_RowId	f	-
 snapinassociation	2	saHostID	hostID	-	-

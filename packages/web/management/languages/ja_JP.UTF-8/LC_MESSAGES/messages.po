@@ -189,6 +189,10 @@ msgid_plural "%d snapins"
 msgstr[0] "%d 件のスナップイン"
 
 #, php-format
+msgid "%d to %d"
+msgstr ""
+
+#, php-format
 msgid "%d token(s) disabled."
 msgstr "%d 件のトークンを無効にしました。"
 
@@ -6359,6 +6363,16 @@ msgstr "最大クライアント数"
 msgid "Max Size"
 msgstr "最大サイズ"
 
+msgid "Max reboot re-runs"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Max reboot re-runs must be a whole number from %d to %d."
+msgstr "0～100 の整数で指定してください"
+
+msgid "Max reboot re-runs: how many times a task may reboot the host and run again on a reboot_rerun answer."
+msgstr ""
+
 #, fuzzy
 msgid "Max wait"
 msgstr "最大クライアント数"
@@ -7429,7 +7443,7 @@ msgid "One per line, code=class. Classes: success, reboot (installed, reboot to 
 msgstr "1 行に 1 つ、code=class 形式で指定します。クラスは success（成功）、reboot（インストール済みで完了には再起動が必要）、retry（次回の確認時に再試行）、failed（失敗）です。空欄の場合は表示されている既定値を使用します。一覧にない終了コードはすべて failed として扱います。既定値は Windows の終了コードです。Linux と macOS では終了ステータスの下位 8 ビットしか保持されないため、プログラムが実際に返せるコードを指定してください。"
 
 #, fuzzy, php-format
-msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), reboot_rerun (reboot, then run this snapin again; at most %d times), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
+msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), reboot_rerun (reboot, then run this snapin again; the Max reboot re-runs field sets how many times, default %d), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr "1 行に 1 つ、code=class 形式で指定します。クラスは success（成功）、reboot（インストール済みで完了には再起動が必要）、retry（次回のチェックイン時に再試行）、failed（失敗）です。空欄の場合は表示されている既定値を使用します。一覧にない終了コードはすべて failed として扱います。既定値は Windows の終了コードです。Linux と macOS では終了ステータスの下位 8 ビットしか保持されないため、プログラムが実際に返せるコードを指定してください。"
 
 msgid "One preference."

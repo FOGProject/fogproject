@@ -202,6 +202,10 @@ msgstr[0] "%d snapin"
 msgstr[1] "%d snapins"
 
 #, php-format
+msgid "%d to %d"
+msgstr ""
+
+#, php-format
 msgid "%d token(s) disabled."
 msgstr "%d jetons désactivés."
 
@@ -6354,6 +6358,16 @@ msgstr "Nombre maximal de clients"
 msgid "Max Size"
 msgstr "Taille maximale"
 
+msgid "Max reboot re-runs"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Max reboot re-runs must be a whole number from %d to %d."
+msgstr "Le port doit être un nombre entier compris entre 1 et 65535."
+
+msgid "Max reboot re-runs: how many times a task may reboot the host and run again on a reboot_rerun answer."
+msgstr ""
+
 #, fuzzy
 msgid "Max wait"
 msgstr "Nombre maximal de clients"
@@ -7417,7 +7431,7 @@ msgid "One per line, code=class. Classes: success, reboot (installed, reboot to 
 msgstr "Une entrée par ligne au format `code=class`. Classes autorisées : `success`, `reboot` (installé, redémarrage nécessaire), `retry` (réessayer au prochain contrôle) et `failed`. Si le champ est vide, les valeurs par défaut s’appliquent ; tout code non répertorié est considéré comme un échec. Les valeurs par défaut sont les codes Windows. Sous Linux et macOS, seuls les 8 bits de poids faible du code de sortie sont conservés : indiquez les codes effectivement retournés par le programme."
 
 #, fuzzy, php-format
-msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), reboot_rerun (reboot, then run this snapin again; at most %d times), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
+msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), reboot_rerun (reboot, then run this snapin again; the Max reboot re-runs field sets how many times, default %d), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr "Une entrée par ligne au format `code=class`. Classes autorisées : `success`, `reboot` (installé, redémarrage nécessaire), `retry` (réessayer au prochain passage de l’agent) et `failed`. Si le champ est vide, les valeurs par défaut s’appliquent ; tout code non répertorié est considéré comme un échec. Les valeurs par défaut sont les codes Windows. Sous Linux et macOS, seuls les 8 bits de poids faible du code de sortie sont conservés : indiquez les codes effectivement retournés par le programme."
 
 msgid "One preference."

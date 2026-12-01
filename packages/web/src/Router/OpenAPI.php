@@ -4904,6 +4904,16 @@ class OpenAPI extends FOGBase
                                     'description' => _('Seconds before the '
                                         . 'client gives up. 0 is no timeout.')
                                 ],
+                                'rerunLimit' => [
+                                    'type' => 'integer',
+                                    'minimum' => \FOG\Items\Snapin::REBOOT_RERUNS_MIN,
+                                    'maximum' => \FOG\Items\Snapin::REBOOT_RERUNS_MAX,
+                                    'default' => \FOG\Items\Snapin::REBOOT_RERUNS_DEFAULT,
+                                    'description' => _('Max reboot re-runs: '
+                                        . 'how many times a task may reboot '
+                                        . 'the host and run again on a '
+                                        . 'reboot_rerun answer.')
+                                ],
                                 'isEnabled' => [
                                     'type' => 'string',
                                     'description' => _('Present means enabled.')
