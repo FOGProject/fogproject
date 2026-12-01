@@ -217,6 +217,7 @@ class Snapin_Report extends ReportManagement
             'success' => _('Succeeded'),
             'reboot' => _('Reboot'),
             'retry' => _('Retry'),
+            'reboot_rerun' => _('Reboot and Run Again'),
             'failed' => _('Failed'),
             'hash_mismatch' => _('Hash Mismatch'),
             'timeout' => _('Timeout'),

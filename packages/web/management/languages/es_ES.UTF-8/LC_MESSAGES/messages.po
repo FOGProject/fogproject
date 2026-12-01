@@ -694,6 +694,14 @@ msgstr "Una imagen ya existe con este nombre!"
 msgid "A provider already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
+#, fuzzy
+msgid "A referenced id must be a whole number."
+msgstr "Evento debe ser una cadena"
+
+#, fuzzy
+msgid "A referenced object does not exist."
+msgstr "Método no existe"
+
 #, php-format
 msgid "A request is pending since %s for %s."
 msgstr ""
@@ -8492,7 +8500,8 @@ msgstr "Error, es una imagen asociada con este anfitrión"
 msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again at the next check), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr ""
 
-msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
+#, php-format
+msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), reboot_rerun (reboot, then run this snapin again; at most %d times), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr ""
 
 msgid "One preference."
@@ -9549,6 +9558,13 @@ msgstr "Reiniciar"
 #, fuzzy
 msgid "Reboot after deploy"
 msgstr "Deben estar cifrados"
+
+msgid "Reboot and Run Again"
+msgstr ""
+
+#, php-format
+msgid "Reboot and run again limit (%d) reached."
+msgstr ""
 
 msgid "Rebuild iPXE with this server's CA embedded"
 msgstr ""

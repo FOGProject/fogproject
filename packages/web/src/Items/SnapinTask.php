@@ -47,7 +47,8 @@ class SnapinTask extends FOGController
         'sequence' => 'stSequence',
         'return' => 'stReturnCode',
         'details' => 'stReturnDetails',
-        'status' => 'stStatus'
+        'status' => 'stStatus',
+        'reruns' => 'stRerunCount'
     ];
     /**
      * The grid list query, with the host joined in through the job.

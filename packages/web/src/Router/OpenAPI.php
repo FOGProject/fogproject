@@ -3656,7 +3656,7 @@ class OpenAPI extends FOGBase
                                 'type' => 'object',
                                 'properties' => [
                                     'status' => ['type' => 'string'],
-                                    'outcome' => ['type' => 'string', 'enum' => ['success', 'reboot', 'retry', 'failed']]
+                                    'outcome' => ['type' => 'string', 'enum' => ['success', 'reboot', 'retry', 'reboot_rerun', 'failed']]
                                 ]
                             ]]]
                         ],

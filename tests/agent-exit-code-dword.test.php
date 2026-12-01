@@ -251,6 +251,31 @@ try {
 }
 $eq('close() on a retry whose save fails answers 500', 500, $retryThrown ? $retryThrown->getCode() : null);
 
+/**
+ * A task whose snapin maps 5 to reboot_rerun, and whose save() fails.
+ */
+class FailingRerunTask extends FailingSnapinTask
+{
+    public function getSnapin()
+    {
+        return new class extends ExitCodeSnapin {
+            public function get($key = '')
+            {
+                return 'returnCodes' === $key ? '5=reboot_rerun' : parent::get($key);
+            }
+        };
+    }
+}
+
+// A reboot_rerun goes back to the queue too: the same check applies.
+$rerunThrown = null;
+try {
+    Snapins::close(new ExitCodeHost(), new FailingRerunTask(), 5, '');
+} catch (\Throwable $e) {
+    $rerunThrown = $e;
+}
+$eq('close() on a reboot_rerun whose save fails answers 500', 500, $rerunThrown ? $rerunThrown->getCode() : null);
+
 /*
  * 5. The agent route turns that 500 into a 500, not a 400.
  */
