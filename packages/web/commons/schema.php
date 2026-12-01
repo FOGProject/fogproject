@@ -13136,3 +13136,35 @@ $this->schema[] = [
     . "finished reading the DHCP lease files. The service writes this value; "
     . "do not change it.','','FOG Linux Service Logs')",
 ];
+// 489
+$this->schema[] = [
+    // Network Settings requests for FOG Configuration -> Network Settings
+    // (#2267 phase 3). The page validates the values and stores a REQUEST.
+    // FOGNetworkServices, the root daemon on the master node, validates it
+    // again and applies it, so the web user never writes a DHCP file.
+    //
+    // nsrPayload is the JSON of the validated values only, never raw input.
+    // nsrState is varchar(16), not an enum: an enum stores an index, and an
+    // ALTER can invert it. It is pending, applying, applied, failed or
+    // superseded; a new request supersedes every pending one. nsrMessage is
+    // what the daemon says about a failure. nsrRequestedBy is the
+    // administrator (users.uId), kept for the audit trail and NULL when that
+    // account is gone, as pxeMenuPasswords.pmpSetBy is. Its foreign key is
+    // declared in commons/schema-constraints.php (group 15) with SET NULL:
+    // deleting an account must not delete the record of what it changed. The
+    // key on nsrRequestedBy is explicit, as pmpSetBy's is, so the foreign
+    // key does not add an index the manifest does not list. nsrState is
+    // indexed: the page and the daemon both look for the pending rows.
+    "CREATE TABLE IF NOT EXISTS `networkSettingsRequests` ( "
+    . "`nsrID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`nsrPayload` text NOT NULL, "
+    . "`nsrRequestedBy` int(11) DEFAULT NULL, "
+    . "`nsrRequestedAt` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`nsrState` varchar(16) NOT NULL DEFAULT 'pending', "
+    . "`nsrMessage` varchar(1024) NOT NULL DEFAULT '', "
+    . "`nsrDoneAt` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`nsrID`), "
+    . "KEY `nsrState` (`nsrState`), "
+    . "KEY `nsrRequestedBy` (`nsrRequestedBy`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];

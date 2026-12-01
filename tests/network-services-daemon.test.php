@@ -155,8 +155,10 @@ $t->check(
     'and declares itself in the FOG\\Service namespace',
     false !== strpos($class, 'namespace FOG\\Service;')
 );
-// No shell, no exec: a lease file is read as text.
-foreach (['exec(', 'shell_exec', 'passthru', 'proc_open', 'popen(', 'system(', '`'] as $bad) {
+// No shell, no exec: a lease file is read as text. The one exception is the
+// installer script of phase 3c, started by runScript() with proc_open and an
+// argv array; tests/network-settings-apply.test.php pins that one call.
+foreach (['exec(', 'shell_exec', 'passthru', 'popen(', 'system(', '`'] as $bad) {
     $t->check(
         "the class does not use $bad",
         false === strpos(preg_replace('#/\*.*?\*/#s', '', $class), $bad)

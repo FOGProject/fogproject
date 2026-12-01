@@ -83,14 +83,16 @@ echo "== a good file loads every key =="
 F="$WORK/good.fognetwork"
 goodFile "$F"
 clearNetVars
-NET_interface="eth0"
-printf "NET_interface='eth9'\n" >> "$F"
+NET_interface="eth0"; NET_fog_server_ip="10.0.0.5"; NET_subnet_mask="255.255.255.0"
+printf "NET_interface='eth9'\nNET_fog_server_ip='10.9.9.9'\nNET_subnet_mask='255.0.0.0'\n" >> "$F"
 loadNetworkSettings "$F" > "$OUT"
 for kv in "${GOOD_VALUES[@]}"; do
     is "$(valof "${kv%%=*}")" "${kv#*=}" "${kv%%=*} loaded"
 done
 is "$(cat "$OUT")" "" "a good file prints no warning"
 is "$NET_interface" "eth0" "the NET_interface copy is ignored on read"
+is "$NET_fog_server_ip" "10.0.0.5" "the NET_fog_server_ip copy is ignored on read"
+is "$NET_subnet_mask" "255.255.255.0" "the NET_subnet_mask copy is ignored on read"
 
 echo "== a missing file changes nothing =="
 DHCP_router="10.1.1.1"
@@ -172,15 +174,17 @@ fi
 
 echo "== a round trip: write the file, load it, get the same values =="
 rm -f "$fogprogramdir/.fogsettings" "$fogprogramdir/.fognetwork" "$fogprogramdir/.fognetwork.pub"
-NET_interface="eth0"; NET_fog_server_ip="10.0.0.5"; NET_hostname="fog.example.org"
+NET_interface="eth0"; NET_fog_server_ip="10.0.0.5"; NET_subnet_mask="255.255.255.0"; NET_hostname="fog.example.org"
 DB_password="dbsecret"; SVC_password="svcsecret"
 for kv in "${GOOD_VALUES[@]}"; do printf -v "${kv%%=*}" '%s' "${kv#*=}"; done
 writeUpdateFile >/dev/null 2>&1
 NETF="$fogprogramdir/.fognetwork"
 [[ -f $NETF ]] && ok "writeUpdateFile wrote .fognetwork" || bad "writeUpdateFile wrote no .fognetwork"
 is "$(stat -c %a "$NETF" 2>/dev/null)" "644" ".fognetwork is mode 0644"
-is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "17" ".fognetwork holds 16 settings and the NET_interface copy"
+is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "19" ".fognetwork holds 16 settings and the three NET_ copies"
 grep -q "^NET_interface='eth0'$" "$NETF" && ok "the NET_interface copy is there" || bad "the NET_interface copy is missing"
+grep -q "^NET_fog_server_ip='10.0.0.5'$" "$NETF" && ok "the NET_fog_server_ip copy is there" || bad "the NET_fog_server_ip copy is missing"
+grep -q "^NET_subnet_mask='255.255.255.0'$" "$NETF" && ok "the NET_subnet_mask copy is there" || bad "the NET_subnet_mask copy is missing"
 grep -qi "never sourced\|parsed as data" "$NETF" && ok "the header says the file is parsed, not sourced" || bad "the header does not say so"
 grep -q "pass\|PASS" <(grep -v '^##' "$NETF") && bad ".fognetwork carries a password" || ok ".fognetwork carries no password"
 clearNetVars

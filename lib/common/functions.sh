@@ -8882,6 +8882,13 @@ installUtilities() {
     # rm -rf above removed both trees, and root made them again. So no link in
     # them can steer this chmod.
     chmod -R go+rX "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
+    # cp -a also keeps the checkout's OWNER, so a sudo install from a
+    # user-owned clone left these trees writable by that user. Root runs
+    # them: FOGNetworkServices runs lib/common/apply-network.sh as root, and
+    # an admin runs the utils with sudo. A user who can write them can run
+    # code as root. Root owns them, and only root may write them. GH-2267.
+    chown -R root:root "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
+    chmod -R go-w "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
     find "$fogprogramdir/utils" "$fogprogramdir/lib" -type f -name '*.sh' \
         -exec chmod 755 {} \; >>$error_log 2>&1 || st=1
     errorStat $st
@@ -9155,8 +9162,9 @@ _networkValueValid() {
 # exactly KEY='value' with no quote inside the value; the key must be one of
 # _networkSettingKeys and the value must pass its type check. Anything else is
 # skipped with a warning that names the key (never the value) or the line number,
-# and the variable keeps its earlier value. NET_interface is the web's read-only
-# copy of a .fogsettings key, so it is ignored here without a warning.
+# and the variable keeps its earlier value. The NET_ lines are the web's
+# read-only copies of .fogsettings keys, so they are ignored here without a
+# warning: .fogsettings stays their only source.
 loadNetworkSettings() {
     local file="${1:-$fogprogramdir/.fognetwork}" line key val n=0
     # The keys are DHCP_engine and the like, lowercase after the prefix, so the
@@ -9177,7 +9185,9 @@ loadNetworkSettings() {
         fi
         key="${BASH_REMATCH[1]}"
         val="${BASH_REMATCH[2]}"
-        [[ $key == NET_interface ]] && continue
+        case $key in
+            NET_interface|NET_fog_server_ip|NET_subnet_mask) continue ;;
+        esac
         if ! _networkSettingType "$key" >/dev/null; then
             echo " * Warning: ${file} line ${n}: ${key} is not a network setting; skipped."
             continue
@@ -9678,9 +9688,11 @@ writeUpdateFile() {
         echo "## here, or a value of the wrong type is skipped with a warning."
         echo "## .fogsettings holds the passwords and is not written from here."
         echo
-        echo "## NET_interface is a copy published for the web. .fogsettings owns it"
-        echo "## and the installer ignores this line when it reads this file."
+        echo "## The NET_ lines are copies published for the web. .fogsettings owns"
+        echo "## them and the installer ignores them when it reads this file."
         settingLine NET_interface
+        settingLine NET_fog_server_ip
+        settingLine NET_subnet_mask
         echo
         for nkey in $(_networkSettingKeys); do
             settingLine "$nkey"

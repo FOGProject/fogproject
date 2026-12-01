@@ -420,6 +420,11 @@ return [
     // password protects an item, so deleting the account that set it must not
     // remove the protection. The column is nullable for this.
     ['child' => 'pxeMenuPasswords', 'column' => 'pmpSetBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // The administrator who asked for a network settings change (schema 489,
+    // #2267). SET NULL, as pmpSetBy: the row is the record of the change, so
+    // deleting the account must not delete it. The table is new, so there is
+    // nothing to sweep.
+    ['child' => 'networkSettingsRequests', 'column' => 'nsrRequestedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     ['child' => 'ldapUserGrant', 'column' => 'lugTargetID', 'parent' => '(lugTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.

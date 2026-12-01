@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Audit\Audit;
 use FOG\Audit\Retention;
 use FOG\Auth\Authorization;
+use FOG\Auth\CSRF;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
@@ -32,10 +33,12 @@ use FOG\Managers\APITokenManager;
 use FOG\Managers\BootPinManager;
 use FOG\Managers\KeySequenceManager;
 use FOG\Managers\NetworkLeaseManager;
+use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
 use FOG\Managers\UserManager;
 use FOG\Net\NetworkServices;
+use FOG\Net\NetworkSettings;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\NetworkServiceRunner;
@@ -4604,6 +4607,461 @@ class FOGConfigurationPage extends FOGPage
                 ]
             )
         );
+    }
+    /**
+     * The Network Settings page: the typed DHCP, DNS and router advertisement
+     * values of this server, in a form (#2267 phase 3).
+     *
+     * The page does not change the server. A save validates the values and
+     * stores a REQUEST (netsettingsPost()); FOGNetworkServices, the root
+     * daemon, validates it again and applies it.
+     *
+     * No permission override: sub=netsettings resolves to about -> settings,
+     * and a GET to settings.view (Authorization::_subToAction()).
+     *
+     * @return void
+     */
+    public function netsettings()
+    {
+        $this->title = _('Network Settings');
+        $config = (new NetworkServices())->config();
+        // .fognetwork carries every key the form edits, so the form shows
+        // what the installer last wrote.
+        $shown = NetworkSettings::currentValues($config);
+        echo $this->_netSettingsView($config, $shown, [], '');
+    }
+    /**
+     * Stores a network settings request, after validating every value.
+     *
+     * sub=netsettings on a POST resolves to settings.edit by the default rule
+     * (Authorization::resolvePagePermission()); Authorization is unchanged.
+     * The values are read as they were sent, with filter_input_array(): the
+     * boot sanitizer trims every value in $_POST and strips NUL bytes, and
+     * this validator refuses an edge space or a NUL instead of repairing it.
+     *
+     * @return void
+     */
+    public function netsettingsPost()
+    {
+        self::checkAuthAndCSRF();
+        $this->title = _('Network Settings');
+        $ns = new NetworkServices();
+        $config = $ns->config();
+
+        // null: no POST data. false: the filter failed. Both mean no input.
+        $post = filter_input_array(INPUT_POST, FILTER_UNSAFE_RAW) ?: [];
+        $input = [];
+        foreach ($post as $name => $value) {
+            if ('_csrf' === $name) {
+                continue;
+            }
+            // false is an array value; the validator refuses a non-string.
+            $input[$name] = is_string($value) ? $value : [];
+        }
+        $shown = [];
+        foreach ($input as $name => $value) {
+            if (is_string($value)) {
+                $shown[$name] = $value;
+            }
+        }
+
+        $reason = $this->_netSettingsDisabled($config);
+        if ('' !== $reason) {
+            echo $this->_netSettingsView($config, $shown, [], $reason);
+            return;
+        }
+        $result = NetworkSettings::validate($input, $config, $ns->interfaces());
+        if ([] !== $result['errors']) {
+            echo $this->_netSettingsView($config, $shown, $result['errors'], '');
+            return;
+        }
+
+        $manager = new NetworkSettingsRequestManager();
+        $id = $manager->submit(
+            $result['values'],
+            (int)self::$FOGUser->get('id')
+        );
+        Audit::record(
+            [
+                'type' => 'netsettings.requested',
+                'subjectType' => 'setting',
+                'subjectID' => $id,
+                'subjectLabel' => 'network settings',
+                'permission' => 'settings.edit',
+                'text' => substr(
+                    (string)json_encode($result['values']),
+                    0,
+                    Audit::MAX_DETAIL
+                ),
+                'renderable' => 1
+            ]
+        );
+        $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
+        echo $this->_netSettingsView(
+            $config,
+            $result['values'],
+            [],
+            '',
+            sprintf(
+                _('Saved. The FOGNetworkServices service applies it within %d '
+                    . 'seconds.'),
+                $every > 0 ? $every : NetworkServiceRunner::$sleepdefault
+            )
+        );
+    }
+    /**
+     * Why the Network Settings form cannot be used on this server.
+     *
+     * @param array $config the installer's network settings
+     *
+     * @return string the translated reason, '' when the form can be used
+     */
+    private function _netSettingsDisabled(array $config)
+    {
+        if ([] === $config) {
+            return _('FOG has no network settings for this server. Re-run the '
+                . 'installer.');
+        }
+        $code = NetworkSettings::unavailable($config);
+        if ('' !== $code) {
+            return $this->_netSettingsError($code);
+        }
+        if (!$this->_netIsMasterNode()) {
+            return _('This is not the master node. Change the network '
+                . 'settings on the master node.');
+        }
+        return '';
+    }
+    /**
+     * Whether this machine is an enabled master storage node. The test
+     * FOGService::checkIfNodeMaster() makes for the daemons, with the
+     * machine's addresses read from the interface table.
+     *
+     * @return bool
+     */
+    private function _netIsMasterNode()
+    {
+        // This machine's own addresses, from the kernel's interface table.
+        // getIPAddress() would run /sbin/ip from the web user.
+        $own = [];
+        foreach ((new NetworkServices())->interfaces() as $if) {
+            foreach (array_merge($if['ipv4'], $if['ipv6']) as $cidr) {
+                $own[] = self::canonicalIP(explode('/', $cidr, 2)[0]);
+            }
+        }
+        $ids = Route::getIds(
+            'storagenode',
+            [
+                'isMaster' => 1,
+                'isEnabled' => 1
+            ]
+        );
+        foreach ($ids as $id) {
+            $ip = Route::getIds('storagenode', ['id' => $id], 'ip');
+            $ip = self::canonicalIP(
+                self::resolveHostname((string)array_shift($ip))
+            );
+            if (in_array($ip, $own, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * The translated text of a NetworkSettings error code.
+     *
+     * @param string $code the code
+     *
+     * @return string the text
+     */
+    private function _netSettingsError($code)
+    {
+        switch ($code) {
+            case 'dhcp_not_managed':
+                return _('FOG does not manage DHCP on this server.');
+            case 'engine_unknown':
+                return _('FOG does not know the DHCP engine of this server.');
+            case 'not_editable':
+                return _('This setting cannot be changed for this DHCP engine.');
+            case 'unknown_key':
+                return _('This setting does not exist.');
+            case 'missing':
+                return _('This value is missing.');
+            case 'too_long':
+                return _('This value is too long.');
+            case 'bad_chars':
+                return _('This value has a character that is not allowed.');
+            case 'required':
+                return _('This value is required.');
+            case 'range_order':
+                return _('The end of the range is before the start.');
+            case 'outside_subnet':
+                return _('This address is outside the subnet of the FOG '
+                    . 'interface.');
+            case 'subnet_unknown':
+                return _('The subnet of the FOG interface is not known.');
+            case 'v6_range_pair':
+                return _('Give both ends of the IPv6 range, or neither.');
+            case 'stateless_and_range':
+                return _('Stateless DHCPv6 and an IPv6 range cannot be used '
+                    . 'together.');
+            case 'ra_needs_pool':
+                return _('Router advertisements need an IPv6 range or '
+                    . 'stateless DHCPv6.');
+            case 'domain_needs_dns':
+                return _('The local domain needs FOG DNS to be on.');
+            case 'kea_v6_clear':
+                return _('Clearing the IPv6 range is not supported from this '
+                    . 'page when the DHCP engine is Kea. Turn off the '
+                    . 'kea-dhcp6 service by hand.');
+        }
+        return _('This value is not valid.');
+    }
+    /**
+     * The label of a Network Settings field.
+     *
+     * @param string $key the key
+     *
+     * @return string the label
+     */
+    private function _netSettingsLabel($key)
+    {
+        switch ($key) {
+            case 'DHCP_range_start':
+                return _('DHCP range start (IPv4)');
+            case 'DHCP_range_end':
+                return _('DHCP range end (IPv4)');
+            case 'DHCP_router':
+                return _('Router (IPv4)');
+            case 'DHCP_dns_server_ip':
+                return _('DNS server for DHCP clients (IPv4)');
+            case 'DHCP6_range_start':
+                return _('DHCPv6 range start (IPv6)');
+            case 'DHCP6_range_end':
+                return _('DHCPv6 range end (IPv6)');
+            case 'DHCP6_dns':
+                return _('DHCPv6 DNS servers (IPv6, separated by commas)');
+            case 'DHCP6_stateless':
+                return _('Stateless DHCPv6');
+            case 'DHCP6_ra':
+                return _('IPv6 router advertisements');
+            case 'DHCP_dnsmasq_dns':
+                return _('FOG DNS (dnsmasq)');
+            case 'DHCP_dnsmasq_domain':
+                return _('Local domain');
+        }
+        return (string)$key;
+    }
+    /**
+     * One form row of the Network Settings page.
+     *
+     * @param string $key      the key
+     * @param string $value    what the field shows
+     * @param string $error    the translated error, '' for none
+     * @param bool   $disabled whether the field is disabled
+     *
+     * @return string the row
+     */
+    private function _netSettingsRow($key, $value, $error, $disabled)
+    {
+        $type = NetworkSettings::FIELDS[$key];
+        $id = 'ns-' . $key;
+        $attrs = ' class="form-control' . ('' !== $error ? ' is-invalid' : '')
+            . '" name="' . \Initiator::e($key) . '" id="' . \Initiator::e($id)
+            . '"' . ($disabled ? ' disabled' : '');
+        if (isset(NetworkSettings::ENUMS[$type])) {
+            // The values come from the validator's list; this only names
+            // them. A value with no label here shows as itself.
+            $labels = [
+                'yesno' => ['yes' => _('Yes'), '' => _('No')],
+                'ra' => [
+                    '' => _('Off'),
+                    'prefix' => _('Prefix only'),
+                    'router' => _('Prefix and router')
+                ]
+            ][$type];
+            $field = '<select' . str_replace('form-control', 'form-select', $attrs)
+                . '>';
+            foreach (NetworkSettings::ENUMS[$type] as $optValue) {
+                $optValue = (string)$optValue;
+                $field .= '<option value="' . \Initiator::e($optValue) . '"'
+                    . ($optValue === $value ? ' selected' : '') . '>'
+                    . \Initiator::e($labels[$optValue] ?? $optValue)
+                    . '</option>';
+            }
+            $field .= '</select>';
+        } else {
+            $field = '<input type="text"' . $attrs . ' value="'
+                . \Initiator::e($value) . '" maxlength="'
+                . NetworkSettings::MAX_LENGTH . '" autocomplete="off"'
+                . ' spellcheck="false"/>';
+        }
+        return '<div class="row mb-3"><label class="col-sm-4 col-form-label" '
+            . 'for="' . \Initiator::e($id) . '">'
+            . \Initiator::e($this->_netSettingsLabel($key)) . '</label>'
+            . '<div class="col-sm-8">' . $field
+            . ('' !== $error
+                ? '<div class="invalid-feedback d-block">'
+                    . \Initiator::e($error) . '</div>'
+                : '')
+            . '</div></div>';
+    }
+    /**
+     * The Network Settings page, as a string.
+     *
+     * @param array  $config the installer's network settings
+     * @param array  $shown  key => the text each field shows
+     * @param array  $errors NetworkSettings::validate() errors
+     * @param string $reason why the form is disabled, '' when it is not
+     * @param string $saved  the message after a save, '' for none
+     *
+     * @return string the page body
+     */
+    private function _netSettingsView(
+        array $config,
+        array $shown,
+        array $errors,
+        $reason,
+        $saved = ''
+    ) {
+        $e = ['Initiator', 'e'];
+        $out = '';
+        if ('' !== $saved) {
+            $out .= '<div class="alert alert-success">' . $e($saved) . '</div>';
+        }
+        // The form is "disabled" when it is shown and cannot be sent.
+        if ('' === $reason) {
+            $reason = $this->_netSettingsDisabled($config);
+        }
+        $keys = NetworkSettings::editableKeys($config);
+
+        // An error with no field to sit under: a key nobody may edit.
+        $loose = '';
+        foreach ($errors as $key => $code) {
+            if (!in_array($key, $keys, true)) {
+                $loose .= '<li>' . $e($this->_netSettingsError($code)) . '</li>';
+            }
+        }
+        if ('' !== $loose) {
+            $out .= '<div class="alert alert-danger"><ul class="mb-0">'
+                . $loose . '</ul></div>';
+        }
+        if ([] !== $errors) {
+            $out .= '<div class="alert alert-danger">'
+                . $e(_('Nothing was saved. Fix the values marked below.'))
+                . '</div>';
+        }
+        if ('' !== $reason) {
+            $out .= '<div class="alert alert-warning">' . $e($reason)
+                . '</div>';
+        }
+
+        // What the installer owns. Read-only.
+        $read = '<dl class="row mb-0">';
+        foreach ([
+            'DHCP_engine' => _('DHCP engine'),
+            'DHCP_enabled' => _('FOG manages DHCP'),
+            'NET_interface' => _('FOG interface')
+        ] as $key => $label) {
+            $text = (string)($config[$key] ?? '');
+            if ('DHCP_enabled' === $key) {
+                $text = 'yes' === $text ? _('Yes') : _('No');
+            }
+            $read .= '<dt class="col-sm-4">' . $e($label) . '</dt>'
+                . '<dd class="col-sm-8"><code>' . $e($text) . '</code></dd>';
+        }
+        $read .= '</dl><p class="form-text mt-2 mb-0">'
+            . $e(_('Change these with the installer.')) . '</p>';
+        $out .= $this->_box(_('Set by the installer'), $read);
+
+        if ([] !== $keys) {
+            $disabled = '' !== $reason;
+            $rows = '';
+            foreach ($keys as $key) {
+                $rows .= $this->_netSettingsRow(
+                    $key,
+                    (string)($shown[$key] ?? ''),
+                    isset($errors[$key])
+                        ? $this->_netSettingsError($errors[$key])
+                        : '',
+                    $disabled
+                );
+            }
+            $form = '<form method="post" action="'
+                . $e('?node=about&sub=netsettings') . '">'
+                . '<input type="hidden" name="_csrf" value="'
+                . $e(CSRF::token()) . '"/>'
+                . $rows
+                . '<p class="form-text">' . $e(
+                    _('Saving stores a request. The FOGNetworkServices service '
+                        . 'checks it again and applies it.')
+                ) . '</p>'
+                . '<button type="submit" class="btn btn-primary float-end"'
+                . ($disabled ? ' disabled' : '') . '>' . $e(_('Save'))
+                . '</button><div class="clearfix"></div></form>';
+            $out .= $this->_box(_('Network Settings'), $form);
+        }
+
+        $manager = new NetworkSettingsRequestManager();
+        $active = $manager->active();
+        if (null !== $active) {
+            $out .= '<div class="alert alert-info">' . $e(
+                sprintf(
+                    _('Request %d is %s. It was made %s.'),
+                    $active['id'],
+                    $this->_netStateLabel($active['state']),
+                    self::formatTime($active['requestedAt'], 'Y-m-d H:i:s')
+                )
+            ) . '</div>';
+        }
+        $rows = '';
+        foreach ($manager->history() as $r) {
+            $rows .= '<tr>'
+                . '<td>' . $e(
+                    self::formatTime($r['requestedAt'], 'Y-m-d H:i:s')
+                ) . '</td>'
+                . '<td>' . $e('' !== $r['by'] ? $r['by'] : _('Unknown'))
+                . '</td>'
+                . '<td>' . $e($this->_netStateLabel($r['state'])) . '</td>'
+                . '<td>' . $e($r['message']) . '</td>'
+                . '<td>' . (null === $r['doneAt']
+                    ? '&mdash;'
+                    : $e(self::formatTime($r['doneAt'], 'Y-m-d H:i:s')))
+                . '</td></tr>';
+        }
+        $out .= $this->_box(
+            _('Recent requests'),
+            '<div class="table-responsive">'
+            . '<table class="table table-sm table-striped align-middle">'
+            . '<thead><tr><th>' . _('Requested') . '</th><th>' . _('By')
+            . '</th><th>' . _('State') . '</th><th>' . _('Message')
+            . '</th><th>' . _('Done') . '</th></tr></thead><tbody>'
+            . $rows . '</tbody></table></div>'
+        );
+        return $out;
+    }
+    /**
+     * The translated name of a request state.
+     *
+     * @param string $state the state
+     *
+     * @return string the name; an unknown state is returned as it is
+     */
+    private function _netStateLabel($state)
+    {
+        switch ($state) {
+            case 'pending':
+                return _('Pending');
+            case 'applying':
+                return _('Applying');
+            case 'applied':
+                return _('Applied');
+            case 'failed':
+                return _('Failed');
+            case 'superseded':
+                return _('Superseded');
+        }
+        return (string)$state;
     }
     /**
      * The Boot PINs list: every PIN requested for a multicast session or an

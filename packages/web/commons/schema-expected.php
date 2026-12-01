@@ -843,6 +843,18 @@ return [
                 'nlSeen' => 'datetime NOT NULL DEFAULT current_timestamp()',
             ],
         ],
+        'networkSettingsRequests' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `networkSettingsRequests` ( `nsrID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nsrPayload` text NOT NULL, `nsrRequestedBy` int(11) DEFAULT NULL, `nsrRequestedAt` datetime NOT NULL DEFAULT current_timestamp(), `nsrState` varchar(16) NOT NULL DEFAULT \'pending\', `nsrMessage` varchar(1024) NOT NULL DEFAULT \'\', `nsrDoneAt` datetime DEFAULT NULL, PRIMARY KEY (`nsrID`), KEY `nsrState` (`nsrState`), KEY `nsrRequestedBy` (`nsrRequestedBy`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'nsrID' => 'int(10) unsigned NOT NULL',
+                'nsrPayload' => 'text NOT NULL',
+                'nsrRequestedBy' => 'int(11) DEFAULT NULL',
+                'nsrRequestedAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
+                'nsrState' => 'varchar(16) NOT NULL DEFAULT \'pending\'',
+                'nsrMessage' => 'varchar(1024) NOT NULL DEFAULT \'\'',
+                'nsrDoneAt' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'nfsFailures' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `nfsFailures` ( `nfID` int(11) NOT NULL AUTO_INCREMENT, `nfNodeID` int(11) NOT NULL, `nfTaskID` int(11) NOT NULL, `nfHostID` int(11) NOT NULL, `nfGroupID` int(11) NOT NULL, `nfDateTime` timestamp NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`nfID`), UNIQUE KEY `nfNodeID` (`nfNodeID`,`nfHostID`,`nfTaskID`), KEY `new_index` (`nfNodeID`), KEY `new_index1` (`nfTaskID`), KEY `new_index2` (`nfHostID`), KEY `new_index3` (`nfGroupID`), KEY `new_index4` (`nfDateTime`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

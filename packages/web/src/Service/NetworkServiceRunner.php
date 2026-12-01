@@ -1,6 +1,6 @@
 <?php
 /**
- * Reads this server's DHCP lease files into the database.
+ * Reads the DHCP leases and applies Network Settings requests.
  *
  * PHP version 7.4+
  *
@@ -14,11 +14,13 @@
 namespace FOG\Service;
 
 use FOG\Managers\NetworkLeaseManager;
+use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Net\LeaseParser;
 use FOG\Net\NetworkServices;
+use FOG\Net\NetworkSettings;
 
 /**
- * Reads this server's DHCP lease files into the database.
+ * Reads the DHCP leases and applies Network Settings requests.
  *
  * A ROOT DAEMON, because the lease files are not the web user's to read. Kea
  * keeps /var/lib/kea at 0750 for its own user, and an SELinux host in
@@ -27,8 +29,27 @@ use FOG\Net\NetworkServices;
  * table, and FOG Configuration -> DHCP Leases reads the table. It runs on
  * the master node only: a storage node's database account cannot write.
  *
- * It is named for network services, not for leases, because the next phase
- * extends it to apply DHCP configuration, which also needs root.
+ * It is named for network services, not for leases, because it also applies
+ * DHCP configuration, which needs root too (see APPLYING below).
+ *
+ * APPLYING A REQUEST (#2267 phase 3c). Each pass, on the master node, takes
+ * the newest pending request of the Network Settings page, validates the
+ * payload again with the same NetworkSettings::validate() the page used,
+ * writes /opt/fog/.fognetwork, and runs lib/common/apply-network.sh, which
+ * puts the installer's own configureDHCP() and configureDHCP6() to work. A
+ * failure restores the old file and runs the script once more, so the DHCP
+ * service is not left on a configuration that did not start.
+ *
+ * THE THREAT, AGAIN. A web-originated value ends up in a file that a root
+ * shell function turns into a daemon configuration. So: the payload is
+ * validated here as well; every value written must be free of a quote and of
+ * a line break; the script is started from an argv ARRAY with no request data
+ * in it and a clean environment; and it is not started at all unless the
+ * script, everything under the install directory's lib/, .fogsettings,
+ * .fognetwork, /etc/fog and fog.conf, and every ancestor directory of the
+ * install directory and of /etc/fog, belong to root and are writable by
+ * nobody else (trustEntries()). The script is the installer's copy under the
+ * install directory, not the web tree's.
  *
  * WHICH FILES. The rule for "does FOG manage DHCP here" is not repeated: it
  * is NetworkServices::services(), the same answer the Network Services page
@@ -95,6 +116,106 @@ class NetworkServiceRunner extends FOGService
         '/var/lib/dhcp/dhcpd.leases',
         '/var/lib/dhcpd/dhcpd.leases',
     ];
+    /**
+     * The keys .fognetwork holds besides the NET_ copies, in the order of
+     * _networkSettingKeys in lib/common/functions.sh.
+     * tests/network-settings-apply.test.php pins the two lists together.
+     *
+     * @var array
+     */
+    const SETTING_KEYS = [
+        'DHCP_enabled',
+        'DHCP_engine',
+        'DHCP_service_name',
+        'DHCP_router',
+        'DHCP_dns_server_ip',
+        'DHCP_range_start',
+        'DHCP_range_end',
+        'DHCP6_range_start',
+        'DHCP6_range_end',
+        'DHCP6_dns',
+        'DHCP_proxy',
+        'DHCP_dnsmasq_dns',
+        'DHCP_dnsmasq_domain',
+        'DHCP6_stateless',
+        'DHCP6_ra',
+        'DHCP6_slaac',
+    ];
+    /**
+     * The NET_ lines of .fognetwork. They are copies for the web; the
+     * installer ignores them when it reads the file.
+     *
+     * @var array
+     */
+    const NET_COPIES = ['NET_interface', 'NET_fog_server_ip', 'NET_subnet_mask'];
+    /**
+     * The most output of the installer script that is kept, in bytes. The end
+     * is kept: that is where a failure is.
+     *
+     * @var int
+     */
+    const MAX_OUTPUT = 65536;
+    /**
+     * The longest message stored with a request, in bytes. The column
+     * nsrMessage is varchar(1024).
+     *
+     * @var int
+     */
+    const MAX_MESSAGE = 1000;
+    /**
+     * The install directory, null for FOG_BASE_DIR. A seam for tests.
+     *
+     * @var string|null
+     */
+    public static $fogProgramDir = null;
+    /**
+     * The user id that must own the installer script, the functions file it
+     * sources, and the directories down to them. 0, root. A seam for tests,
+     * which cannot be root.
+     *
+     * @var int
+     */
+    public static $expectedOwner = 0;
+    /**
+     * Seconds the installer script may run before it is killed.
+     *
+     * @var int
+     */
+    public static $scriptTimeout = 300;
+    /**
+     * The directory of fog.conf, the pointer the script sources as root. A
+     * seam for tests.
+     *
+     * @var string
+     */
+    public static $fogConfDir = '/etc/fog';
+    /**
+     * The last directory whose ancestors the trust check walks to, from each
+     * of the install directory and $fogConfDir. '/' in production: every
+     * ancestor up to and including the root must be root's, because whoever
+     * can rename /opt can swap /opt/fog. A seam for tests, which cannot be
+     * root and whose temporary tree sits under /tmp, which is world-writable
+     * by design. The walk stops at this directory, and checks it, with the
+     * same rule and owner as every other entry. A path that is not under it
+     * is walked to '/'.
+     *
+     * @var string
+     */
+    public static $trustStopAt = '/';
+    /**
+     * Where setsid may be. A fixed list: no PATH is searched for a program
+     * that root runs.
+     *
+     * @var array
+     */
+    const SETSID_PATHS = ['/usr/bin/setsid', '/bin/setsid'];
+    /**
+     * Whether this process has closed the requests a killed run left
+     * applying. Done once, on the first pass.
+     *
+     * @var bool
+     */
+    private static $_interruptedChecked = false;
     /**
      * Where to get the service's sleeptime.
      *
@@ -350,6 +471,609 @@ class NetworkServiceRunner extends FOGService
         return $rows;
     }
     /**
+     * The install directory the settings file and the installer copy live in.
+     *
+     * @return string no trailing slash
+     */
+    public static function fogDir(): string
+    {
+        $dir = null !== self::$fogProgramDir
+            ? self::$fogProgramDir
+            : (defined('FOG_BASE_DIR') ? FOG_BASE_DIR : '/opt/fog');
+        return rtrim((string)$dir, '/');
+    }
+    /**
+     * The payload of a request, as validate() is given it again.
+     *
+     * The page stores the installer's placeholder comment of DHCP_router and
+     * DHCP_dns_server_ip ("#   No router address added") when the field was
+     * left empty, because validate() keeps it. validate() refuses a "#" in
+     * its input, so the kept placeholder goes back in as the empty text that
+     * produced it. Only a value equal to what the file holds now is mapped.
+     * One that differs stays, and validate() refuses it.
+     *
+     * @param array $payload the stored payload
+     * @param array $config  NetworkServices::config()
+     *
+     * @return array the input for NetworkSettings::validate()
+     */
+    public static function revalidationInput(array $payload, array $config): array
+    {
+        foreach (NetworkSettings::PLACEHOLDER_KEYS as $key) {
+            $value = $payload[$key] ?? null;
+            if (is_string($value) && '' !== $value && '#' === $value[0]
+                && $value === trim((string)($config[$key] ?? ''))
+            ) {
+                $payload[$key] = '';
+            }
+        }
+        return $payload;
+    }
+    /**
+     * The settings .fognetwork holds after a request: the current file, with
+     * the validated values on top.
+     *
+     * Pure. Only the 16 DHCP_ and DHCP6_ keys are carried; the NET_ copies are
+     * written from the current file separately. DHCP6_slaac is not editable,
+     * so a change here can strand it. bin/installfog.sh drops a saved slaac
+     * setting that cannot work (engine other than dnsmasq, stateless on, no
+     * v6 pool, no router advertisement), and the same rule runs here: the
+     * service would otherwise be configured with a flag the installer
+     * refuses.
+     *
+     * @param array $config the current settings, NetworkServices::config()
+     * @param array $values the validated values (NetworkSettings::validate())
+     *
+     * @return array key => value for SETTING_KEYS, in order
+     */
+    public static function mergeSettings(array $config, array $values): array
+    {
+        $out = [];
+        foreach (self::SETTING_KEYS as $key) {
+            $out[$key] = array_key_exists($key, $values)
+                ? (string)$values[$key]
+                : (string)($config[$key] ?? '');
+        }
+        if ('' !== $out['DHCP6_slaac']
+            && ('dnsmasq' !== strtolower($out['DHCP_engine'])
+            || '' !== $out['DHCP6_stateless']
+            || '' === $out['DHCP6_range_start']
+            || '' === $out['DHCP6_ra'])
+        ) {
+            $out['DHCP6_slaac'] = '';
+        }
+        return $out;
+    }
+    /**
+     * The first value that cannot be written to .fognetwork.
+     *
+     * The installer's loader reads KEY='value' with no quote inside, one per
+     * line. A quote ends the value and a line break starts a new setting. The
+     * validator already refuses both; this is the second wall.
+     *
+     * @param array $settings key => value
+     *
+     * @return string|null the key of the first bad value, null when all pass
+     */
+    public static function valueGuard(array $settings): ?string
+    {
+        foreach ($settings as $key => $value) {
+            if (1 !== preg_match('/^[^\'\n\r]*$/D', (string)$value)) {
+                return (string)$key;
+            }
+        }
+        return null;
+    }
+    /**
+     * The text of .fognetwork, in the format of the installer's writer
+     * (writeUpdateFile in lib/common/functions.sh). Only the first header
+     * line differs, to say who wrote it. tests/network-settings-apply.test.php
+     * compares the setting lines of the two writers.
+     *
+     * @param array  $config   the current settings, for the NET_ copies
+     * @param array  $settings mergeSettings()
+     * @param string $when     the time written, for the header
+     * @param int    $id       the request id, for the header
+     *
+     * @return string
+     */
+    public static function networkFileText(
+        array $config,
+        array $settings,
+        string $when,
+        int $id
+    ): string {
+        $text = "## Written by FOGNetworkServices from the Network Settings page, not by the installer.\n"
+            . "## The DHCP, DNS and router advertisement settings.\n"
+            . "## Last changed: $when by Network Settings request $id\n"
+            . "##\n"
+            . "## This file is parsed as data and never sourced. One setting per line\n"
+            . "## as KEY='value'. A line that does not match, a key that is not listed\n"
+            . "## here, or a value of the wrong type is skipped with a warning.\n"
+            . "## .fogsettings holds the passwords and is not written from here.\n"
+            . "\n"
+            . "## The NET_ lines are copies published for the web. .fogsettings owns\n"
+            . "## them and the installer ignores them when it reads this file.\n";
+        foreach (self::NET_COPIES as $key) {
+            $text .= $key . "='" . (string)($config[$key] ?? '') . "'\n";
+        }
+        $text .= "\n";
+        foreach ($settings as $key => $value) {
+            $text .= $key . "='" . $value . "'\n";
+        }
+        return $text;
+    }
+    /**
+     * Whether the installer files may be run as root.
+     *
+     * Pure. Every entry must belong to the expected user and be writable by
+     * nobody else: a file a lesser user can change is a root command for that
+     * user. A path that is not there has uid -1 and is refused as well.
+     *
+     * @param array $entries each: path, uid, mode (from lstat)
+     * @param int   $uid     the user id that must own all of them
+     *
+     * @return array|null path and reason of the first entry that fails (the
+     *                    reason reads after "is": missing, a symlink, not
+     *                    owned by root, group-writable, world-writable); null
+     *                    when all pass
+     */
+    public static function trustDecision(array $entries, int $uid): ?array
+    {
+        foreach ($entries as $e) {
+            $mode = (int)$e['mode'];
+            $reason = null;
+            if (-1 === (int)$e['uid']) {
+                $reason = 'missing';
+            } elseif (0120000 === ($mode & 0170000)) {
+                $reason = 'a symlink';
+            } elseif ((int)$e['uid'] !== $uid) {
+                $reason = 'not owned by root';
+            } elseif (0 !== ($mode & 0020)) {
+                $reason = 'group-writable';
+            } elseif (0 !== ($mode & 0002)) {
+                $reason = 'world-writable';
+            }
+            if (null !== $reason) {
+                return ['path' => (string)$e['path'], 'reason' => $reason];
+            }
+        }
+        return null;
+    }
+    /**
+     * Every path under a directory, with no symlink followed.
+     *
+     * @param string $dir the directory
+     *
+     * @return array the paths; a directory that cannot be read adds one path
+     *               that is not there, so the trust check refuses it
+     */
+    private static function _walk(string $dir): array
+    {
+        $out = [];
+        if (!is_dir($dir) || is_link($dir)) {
+            return $out;
+        }
+        try {
+            $it = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator(
+                    $dir,
+                    \FilesystemIterator::SKIP_DOTS
+                ),
+                \RecursiveIteratorIterator::SELF_FIRST
+            );
+            foreach (array_keys(iterator_to_array($it)) as $path) {
+                $out[] = (string)$path;
+            }
+        } catch (\Exception $e) {
+            $out[] = $dir . '/(unreadable)';
+        }
+        return $out;
+    }
+    /**
+     * Every ancestor directory of a path, nearest first, up to and including
+     * $trustStopAt; to '/' when the path is not under it.
+     *
+     * @param string $path an absolute path, resolved
+     *
+     * @return array the directories
+     */
+    private static function _ancestors(string $path): array
+    {
+        $stop = realpath((string)self::$trustStopAt);
+        $stop = false === $stop ? '/' : $stop;
+        $out = [];
+        $dir = dirname($path);
+        while (true) {
+            $out[] = $dir;
+            if ($dir === $stop || '/' === $dir || '.' === $dir) {
+                break;
+            }
+            $dir = dirname($dir);
+        }
+        return $out;
+    }
+    /**
+     * The owner and mode of everything root reads or runs for the script.
+     *
+     * - the install directory, lib/ and everything under it, recursively
+     *   (the script, functions.sh, every config.sh root sources)
+     * - .fogsettings, which root sources, and .fognetwork, which it parses
+     * - the directory of fog.conf, and fog.conf, which root sources
+     * - every ancestor directory of the install directory and of the fog.conf
+     *   directory, up to $trustStopAt ('/' in production)
+     *
+     * lstat, so a symlink is seen as a link, and trustDecision() refuses it.
+     * The install directory and the fog.conf directory are resolved first, as
+     * /opt/fog may be a link; their ancestors are then the real ones.
+     *
+     * @param string $fogDir the install directory
+     *
+     * @return array each: path, uid, mode
+     */
+    public static function trustEntries(string $fogDir): array
+    {
+        $real = realpath($fogDir);
+        if (false !== $real) {
+            $paths = [
+                $real,
+                $real . '/lib',
+                $real . '/lib/common',
+                $real . '/lib/common/apply-network.sh',
+                $real . '/lib/common/functions.sh',
+                $real . '/.fogsettings',
+                $real . '/.fognetwork',
+            ];
+            $paths = array_merge(
+                $paths,
+                self::_walk($real . '/lib'),
+                self::_ancestors($real)
+            );
+        } else {
+            $paths = [$fogDir];
+        }
+        $conf = rtrim((string)self::$fogConfDir, '/');
+        $confReal = realpath($conf);
+        if (false !== $confReal) {
+            $paths = array_merge(
+                $paths,
+                [$confReal, $confReal . '/fog.conf'],
+                self::_ancestors($confReal)
+            );
+        } else {
+            $paths = array_merge($paths, [$conf, $conf . '/fog.conf']);
+        }
+        $out = [];
+        foreach (array_unique($paths) as $path) {
+            $st = @lstat($path);
+            $out[] = [
+                'path' => $path,
+                'uid' => false === $st ? -1 : $st['uid'],
+                'mode' => false === $st ? 0 : $st['mode'],
+            ];
+        }
+        return $out;
+    }
+    /**
+     * Text safe to store and show: printable ASCII and line breaks, the end
+     * kept when it is too long.
+     *
+     * @param string $text the text
+     * @param int    $max  the most bytes
+     *
+     * @return string
+     */
+    public static function tailText(string $text, int $max): string
+    {
+        $text = (string)preg_replace('/[^\n\x20-\x7e]/', '?', $text);
+        $text = trim($text);
+        if (strlen($text) > $max) {
+            $text = '...' . substr($text, -($max - 3));
+        }
+        return $text;
+    }
+    /**
+     * Runs the installer script and collects its output.
+     *
+     * An argv ARRAY, so no shell reads it and nothing is parsed. The script
+     * gets no argument, no stdin, and an environment of PATH and LANG only.
+     * Its stdout and stderr are kept together, the last MAX_OUTPUT bytes. A
+     * script that runs past the timeout is killed.
+     *
+     * When setsid is there (SETSID_PATHS), the script leads its own process
+     * group, and a timeout kills the whole group. proc_terminate() ends only
+     * bash, so a child that hangs (systemctl, kea-dhcp4 -t) would run on
+     * into the rollback run.
+     *
+     * @param string $script  the script path
+     * @param int    $timeout seconds
+     *
+     * @return array code (int, -1 when it did not exit, and so always -1 on
+     *               a timeout), output, timedOut
+     */
+    public static function runScript(string $script, int $timeout): array
+    {
+        $argv = ['/bin/bash', $script];
+        $leader = false;
+        foreach (self::SETSID_PATHS as $setsid) {
+            if (is_executable($setsid)) {
+                // setsid calls setsid(2) and execs bash with the same pid, as
+                // the child of this process is not a group leader. The pid of
+                // proc_get_status() is then the process group id.
+                $argv = [$setsid, '/bin/bash', $script];
+                $leader = true;
+                break;
+            }
+        }
+        $proc = @proc_open(
+            $argv,
+            [
+                0 => ['file', '/dev/null', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ],
+            $pipes,
+            '/',
+            ['PATH' => '/usr/sbin:/usr/bin:/sbin:/bin', 'LANG' => 'C']
+        );
+        if (!is_resource($proc)) {
+            return [
+                'code' => -1,
+                'output' => 'The installer script could not be started.',
+                'timedOut' => false,
+            ];
+        }
+        stream_set_blocking($pipes[1], false);
+        stream_set_blocking($pipes[2], false);
+        $out = '';
+        $code = -1;
+        $timedOut = false;
+        $deadline = microtime(true) + $timeout;
+        $read = function () use (&$out, $pipes) {
+            foreach ([$pipes[1], $pipes[2]] as $pipe) {
+                while (is_resource($pipe) && !feof($pipe)) {
+                    $chunk = fread($pipe, 8192);
+                    if (false === $chunk || '' === $chunk) {
+                        break;
+                    }
+                    $out .= $chunk;
+                    if (strlen($out) > self::MAX_OUTPUT) {
+                        $out = substr($out, -self::MAX_OUTPUT);
+                    }
+                }
+            }
+        };
+        while (true) {
+            $read();
+            $st = proc_get_status($proc);
+            if (!$st['running']) {
+                $code = (int)$st['exitcode'];
+                break;
+            }
+            if (microtime(true) >= $deadline) {
+                $timedOut = true;
+                if ($leader && function_exists('posix_kill')) {
+                    // The group, so a hung child dies with the script.
+                    @posix_kill(-(int)$st['pid'], 9);
+                }
+                proc_terminate($proc, 9);
+                break;
+            }
+            usleep(50000);
+        }
+        $read();
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($proc);
+        if ($timedOut) {
+            $out .= "\nThe script ran past $timeout seconds and was stopped.";
+        }
+        return ['code' => $code, 'output' => $out, 'timedOut' => $timedOut];
+    }
+    /**
+     * Applies one request: validates it, writes .fognetwork, runs the
+     * installer script, and puts the old file back when the script fails.
+     *
+     * Everything here is the file system and the script. The database is the
+     * caller's, so a test can run this against a temporary tree.
+     *
+     * @param array         $request the request, with its 'payload' array
+     * @param callable|null $log     called with one line per step
+     *
+     * @return array state ('applied' or 'failed'), message
+     */
+    public static function apply(array $request, ?callable $log = null): array
+    {
+        $say = function ($line) use ($log) {
+            if (null !== $log) {
+                $log($line);
+            }
+        };
+        $fail = function ($message) use ($say) {
+            $say('failed');
+            return [
+                'state' => 'failed',
+                'message' => self::tailText((string)$message, self::MAX_MESSAGE),
+            ];
+        };
+        $fogDir = self::fogDir();
+        $file = $fogDir . '/.fognetwork';
+        $svc = new NetworkServices('/sys/class/net', '/proc/net', $file);
+        $config = $svc->config();
+
+        // The payload is checked again, by the function that checked it on
+        // the page. The values are the validator's, not the payload's.
+        $payload = is_array($request['payload'] ?? null) ? $request['payload'] : [];
+        $result = NetworkSettings::validate(
+            self::revalidationInput($payload, $config),
+            $config,
+            $svc->interfaces()
+        );
+        if ([] !== $result['errors']) {
+            // The codes, by key. Never the values: they are the input that
+            // was refused.
+            $parts = [];
+            foreach ($result['errors'] as $key => $code) {
+                $parts[] = $key . ' (' . $code . ')';
+            }
+            return $fail(
+                'The settings were refused when they were checked again, and nothing was changed: '
+                . implode(', ', $parts)
+            );
+        }
+        $say('checked');
+        $settings = self::mergeSettings($config, $result['values']);
+        $bad = self::valueGuard($settings);
+        if (null !== $bad) {
+            return $fail(
+                'The value of ' . $bad . ' cannot be written to the settings file, and nothing was changed.'
+            );
+        }
+
+        // The guard comes before the first write.
+        $refused = self::trustDecision(
+            self::trustEntries($fogDir),
+            (int)self::$expectedOwner
+        );
+        if (null !== $refused) {
+            $why = $refused['path'] . ' is ' . $refused['reason'];
+            // The reason is logged as well as stored with the request.
+            $say('refused: ' . $why);
+            return $fail(
+                'The settings were not applied: ' . $why
+                . '. Run the FOG installer again to reset the file owners.'
+            );
+        }
+        $say('installer files trusted');
+        $script = (string)realpath($fogDir . '/lib/common/apply-network.sh');
+
+        $bak = $file . '.bak';
+        $tmp = $file . '.tmp';
+        if (!@copy($file, $bak) || !@chmod($bak, 0644)) {
+            return $fail('The current settings file could not be copied to ' . $bak . ', so nothing was changed.');
+        }
+        $say('backup written');
+        $text = self::networkFileText(
+            $config,
+            $settings,
+            gmdate('Y-m-d H:i:s') . ' UTC',
+            (int)($request['id'] ?? 0)
+        );
+        if (false === @file_put_contents($tmp, $text, LOCK_EX)
+            || !@chmod($tmp, 0644)
+            || !@rename($tmp, $file)
+        ) {
+            @unlink($tmp);
+            return $fail('The settings file could not be written, and nothing was changed.');
+        }
+        $say('settings file written');
+
+        $say('running the installer script');
+        $began = microtime(true);
+        $run = self::runScript($script, (int)self::$scriptTimeout);
+        // A timeout always has code -1, so the code alone says "applied".
+        if (0 === $run['code']) {
+            return ['state' => 'applied', 'message' => 'The settings were applied.'];
+        }
+
+        // Put the old file back, and run the script on it, so the service
+        // is on the configuration it had before.
+        $say('the script failed; restoring the previous settings');
+        $head = $run['timedOut']
+            ? 'The installer script timed out. '
+            : 'The installer script failed (exit ' . $run['code'] . '). ';
+        if (!@rename($bak, $file)) {
+            return $fail(
+                $head . 'The previous settings file could not be put back, so '
+                . $file . ' holds the new settings. Output: '
+                . self::tailText($run['output'], self::MAX_MESSAGE - strlen($head) - 120)
+            );
+        }
+        // The installer names the backup of a config <config>.<timestamp>
+        // with a one-second timestamp, and the generators mv over it. A
+        // second run in the same second as the first would overwrite the
+        // backup of the original config with the new one. So the rollback
+        // starts in a later second than the first run: at least one second
+        // after it started, and past the end of the second it ended in.
+        $wait = max($began + 1.0, floor(microtime(true)) + 1.0) - microtime(true);
+        if ($wait > 0) {
+            usleep((int)ceil($wait * 1000000));
+        }
+        $again = self::runScript($script, (int)self::$scriptTimeout);
+        $back = 0 === $again['code']
+            ? 'The previous settings were put back and applied again (rollback succeeded). '
+            : 'The previous settings were put back, but applying them again also failed (rollback failed). ';
+        $say($back);
+        return $fail(
+            $head . $back . 'Output: '
+            . self::tailText(
+                $run['output'],
+                max(100, self::MAX_MESSAGE - strlen($head) - strlen($back) - 10)
+            )
+        );
+    }
+    /**
+     * Applies the newest pending request, if there is one.
+     *
+     * @return void
+     */
+    private function _applyPending()
+    {
+        try {
+            $manager = new NetworkSettingsRequestManager();
+            // First pass since the service started: a request still applying
+            // was left by a run that was killed. Close it, so it does not
+            // show "applying" forever.
+            if (!self::$_interruptedChecked) {
+                self::$_interruptedChecked = true;
+                $stale = $manager->failInterrupted();
+                if ($stale > 0) {
+                    $this->_logChange(
+                        sprintf('%d interrupted network settings request(s) marked failed', $stale)
+                    );
+                }
+            }
+            $request = $manager->pending();
+            if (null === $request) {
+                return;
+            }
+            $id = $request['id'];
+            // Taken with one conditional UPDATE. A request that was replaced
+            // since it was read changes no row, and is skipped.
+            if (!$manager->claim($id)) {
+                $this->_logChange(
+                    sprintf('Network settings request %d was replaced, so it is skipped', $id)
+                );
+                return;
+            }
+            $log = function ($line) use ($id) {
+                $this->_logChange(
+                    sprintf('Network settings request %d: %s', $id, $line)
+                );
+            };
+            $log('applying');
+            try {
+                $result = self::apply($request, $log);
+            } catch (\Throwable $e) {
+                self::outall(' * ' . $e->getMessage());
+                $result = [
+                    'state' => 'failed',
+                    'message' => 'The settings could not be applied: ' . self::shortName($e),
+                ];
+            }
+            $manager->finish($id, $result['state'], $result['message']);
+            $log($result['state']);
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    'Applying the network settings request failed',
+                    $e->getMessage()
+                )
+            );
+        }
+    }
+    /**
      * Logs a line, throttled to one per REPEAT while it does not change.
      *
      * @param string $line the line
@@ -390,6 +1114,9 @@ class NetworkServiceRunner extends FOGService
             );
             return;
         }
+        // Before the leases are read, so that a pass which changed the DHCP
+        // settings reads the leases of the configuration it just applied.
+        $this->_applyPending();
         $server = (string)gethostname();
         if ('' === $server) {
             $this->_logChange(_('This server has no hostname'));

@@ -1387,6 +1387,9 @@ msgstr "Toute personne dont le groupe possède cette valeur reçoit ces rôles l
 msgid "Applications"
 msgstr "Applications"
 
+msgid "Applied"
+msgstr ""
+
 msgid "Applied. No body is returned."
 msgstr "Modifications appliquées. Aucun contenu n'est renvoyé."
 
@@ -1402,6 +1405,10 @@ msgstr "Cela s'applique aux serveurs LDAP dont la correspondance de groupes est 
 
 msgid "Applies to LDAP servers using the \"expand\" strategy, which walks one query per level of nesting on every sign-in. A server can override this on its own settings. Directories rarely nest more than three or four deep."
 msgstr "Cela concerne les serveurs LDAP utilisant la stratégie « expand », qui effectue une requête par niveau d'imbrication à chaque connexion. Un serveur peut modifier ce comportement dans sa configuration. Les répertoires comportent rarement plus de trois ou quatre niveaux d'imbrication."
+
+#, fuzzy
+msgid "Applying"
+msgstr "Applications"
 
 msgid "Applying a database schema update requires an administrator account."
 msgstr "L'application d'une mise à jour du schéma de base de données nécessite un compte administrateur."
@@ -2021,6 +2028,10 @@ msgstr "Modifiez les paramètres de tous les hôtes de ce groupe en une seule é
 msgid "Change the name and params on the profile."
 msgstr ""
 
+#, fuzzy
+msgid "Change these with the installer."
+msgstr "Les filtres visibles pour l'appelant."
+
 msgid "Change what the request asks for (optional)"
 msgstr "Modifier le contenu de la requête (facultatif)"
 
@@ -2148,6 +2159,9 @@ msgid "Clearing records your decision and undoes nothing. The move may have run.
 msgid_plural "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minutes after its last change, because the directory may still apply it."
 msgstr[0] "Effacer la demande enregistre votre décision sans annuler les opérations déjà effectuées. Le déplacement a peut-être eu lieu et FOG pourrait le relancer. Une demande ne peut être effacée que %d minute après sa dernière modification, car l’annuaire peut encore être en train de l’appliquer."
 msgstr[1] "Effacer la demande enregistre votre décision sans annuler les opérations déjà effectuées. Le déplacement a peut-être eu lieu et FOG pourrait le relancer. Une demande ne peut être effacée que %d minutes après sa dernière modification, car l’annuaire peut encore être en train de l’appliquer."
+
+msgid "Clearing the IPv6 range is not supported from this page when the DHCP engine is Kea. Turn off the kea-dhcp6 service by hand."
+msgstr ""
 
 msgid "Click"
 msgstr "Cliquez"
@@ -2685,6 +2699,9 @@ msgstr "L'observation du répertoire courant ne correspond pas à cet hôte"
 msgid "DHCP Leases"
 msgstr ""
 
+msgid "DHCP engine"
+msgstr ""
+
 #, fuzzy
 msgid "DHCP is not managed by FOG on this server"
 msgstr "attr n'est pas installé sur ce serveur"
@@ -2692,10 +2709,25 @@ msgstr "attr n'est pas installé sur ce serveur"
 msgid "DHCP is not managed by FOG, leases removed"
 msgstr ""
 
+msgid "DHCP range end (IPv4)"
+msgstr ""
+
+msgid "DHCP range start (IPv4)"
+msgstr ""
+
 msgid "DHCPv4"
 msgstr ""
 
 msgid "DHCPv6"
+msgstr ""
+
+msgid "DHCPv6 DNS servers (IPv6, separated by commas)"
+msgstr ""
+
+msgid "DHCPv6 range end (IPv6)"
+msgstr ""
+
+msgid "DHCPv6 range start (IPv6)"
 msgstr ""
 
 msgid "DMI Field"
@@ -2705,6 +2737,9 @@ msgid "DNF Log"
 msgstr "Journal DNF"
 
 msgid "DNS"
+msgstr ""
+
+msgid "DNS server for DHCP clients (IPv4)"
 msgstr ""
 
 msgid "Daily"
@@ -3607,6 +3642,9 @@ msgstr "Mot de passe d’adhésion au domaine du client FOG"
 msgid "FOG Configuration"
 msgstr "Configuration FOG"
 
+msgid "FOG DNS (dnsmasq)"
+msgstr ""
+
 msgid "FOG Forums"
 msgstr "Forums FOG"
 
@@ -3628,6 +3666,17 @@ msgstr "Informations sur la version de FOG"
 msgid "FOG database you can do so using"
 msgstr "Vous pouvez le faire en utilisant la base de données FOG."
 
+msgid "FOG does not know the DHCP engine of this server."
+msgstr ""
+
+#, fuzzy
+msgid "FOG does not manage DHCP on this server."
+msgstr "attr n'est pas installé sur ce serveur"
+
+#, fuzzy
+msgid "FOG has no network settings for this server. Re-run the installer."
+msgstr "%s n'existe pas. Veuillez relancer le programme d'installation de FOG."
+
 #, fuzzy
 msgid "FOG host"
 msgstr "Forums FOG"
@@ -3641,6 +3690,9 @@ msgstr "FOG ne parvient pas à communiquer avec la base de données."
 
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr "FOG émet son propre certificat de serveur web. Si vous préférez qu'il utilise l'un de vos certificats (provenant d'un client ACME, de votre autorité de certification d'entreprise ou d'un certificat acheté), il existe trois façons de le spécifier ; les deux premières n'envoient jamais la clé privée à cette application web."
+
+msgid "FOG manages DHCP"
+msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
@@ -4108,6 +4160,9 @@ msgstr "Obtenir la taille de l'image pour"
 
 msgid "Getting snapin hash and size for"
 msgstr "Calcul de l'empreinte et de la taille du snapin pour"
+
+msgid "Give both ends of the IPv6 range, or neither."
+msgstr ""
 
 msgid "Give the token a name saying what it is for."
 msgstr "Donnez au jeton un nom indiquant sa fonction."
@@ -4668,6 +4723,9 @@ msgid "IPv6"
 msgstr ""
 
 msgid "IPv6 Router Advertisement"
+msgstr ""
+
+msgid "IPv6 router advertisements"
 msgstr ""
 
 msgid "Icon"
@@ -5911,6 +5969,10 @@ msgstr "Échec du chargement"
 msgid "Loading data to field"
 msgstr "Chargement des données dans le champ"
 
+#, fuzzy
+msgid "Local domain"
+msgstr "domaine"
+
 msgid "Local files"
 msgstr "Fichiers locaux"
 
@@ -6500,6 +6562,10 @@ msgstr "Imprimante réseau"
 msgid "Network Services"
 msgstr "Interface réseau"
 
+#, fuzzy
+msgid "Network Settings"
+msgstr "Interface réseau"
+
 msgid "Network interface name."
 msgstr "Nom de l'interface réseau."
 
@@ -7062,6 +7128,9 @@ msgstr "Rien à faire sur le nœud de stockage nommé"
 #, fuzzy
 msgid "Nothing to save."
 msgstr "Aucun élément à purger selon la durée de conservation"
+
+msgid "Nothing was saved. Fix the values marked below."
+msgstr ""
 
 msgid "Null when this is the last page."
 msgstr "Valeur nulle pour la dernière page."
@@ -7810,6 +7879,13 @@ msgstr "Préférable à une association directe à un rôle : le groupe d’uti
 msgid "Preferred over mapping straight to a role: the user group holds the roles, so policy stays in one place and the provider only decides who is in which bucket."
 msgstr "Préférable à une association directe à un rôle : le groupe d’utilisateurs détient les rôles, la politique reste donc centralisée et le fournisseur décide uniquement qui appartient à quel groupe."
 
+msgid "Prefix and router"
+msgstr ""
+
+#, fuzzy
+msgid "Prefix only"
+msgstr "lecture seule"
+
 msgid "Present"
 msgstr "Présent"
 
@@ -8105,6 +8181,10 @@ msgstr "Récent"
 msgid "Recent Tasks"
 msgstr "Tâches actives"
 
+#, fuzzy
+msgid "Recent requests"
+msgstr "cette demande"
+
 msgid "Record not found"
 msgstr "Enregistrement introuvable"
 
@@ -8350,6 +8430,10 @@ msgstr "Signalé"
 msgid "Reports"
 msgstr "Rapports"
 
+#, php-format
+msgid "Request %d is %s. It was made %s."
+msgstr ""
+
 #, fuzzy
 msgid "Request PIN"
 msgstr "Demandé"
@@ -8571,6 +8655,12 @@ msgstr "Racine importée"
 msgid "Root removed"
 msgstr "Racine supprimée"
 
+msgid "Router (IPv4)"
+msgstr ""
+
+msgid "Router advertisements need an IPv6 range or stateless DHCPv6."
+msgstr ""
+
 msgid "Row"
 msgstr "Ligne"
 
@@ -8702,11 +8792,18 @@ msgstr "Filtres enregistrés pour une grille"
 msgid "Saved. It takes effect the next time the installer runs."
 msgstr "Enregistré. Les modifications seront prises en compte lors de la prochaine exécution du programme d'installation."
 
+#, php-format
+msgid "Saved. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
 msgid "Saving data for"
 msgstr "Sauvegarde des données pour"
 
 msgid "Saving over a name you already used replaces that filter rather than adding a second one, which is what a Save button is expected to do. A private save never touches a global of the same name and the other way round. global:true requires savedfilter.create and answers 403 without it; everything else needs only a session. Values are capped at 64KB and refused rather than truncated."
 msgstr "Enregistrer un filtre sous un nom déjà utilisé remplace ce filtre, au lieu d’en créer un second, conformément au fonctionnement attendu d’un bouton « Enregistrer ». Un filtre privé ne remplace jamais un filtre global portant le même nom, et inversement. L’option global:true nécessite l’autorisation savedfilter.create ; sans elle, le serveur renvoie HTTP 403. Les autres opérations nécessitent seulement une session. Les valeurs sont limitées à 64 Ko : celles qui dépassent cette taille sont refusées, et non tronquées."
+
+msgid "Saving stores a request. The FOGNetworkServices service checks it again and applies it."
+msgstr ""
 
 #, fuzzy
 msgid "Saving the order failed!"
@@ -9033,6 +9130,10 @@ msgstr "Définir le groupe de stockage comme principal pour les snapins"
 
 msgid "Set as"
 msgstr "Définir comme"
+
+#, fuzzy
+msgid "Set by the installer"
+msgstr "Installateur intelligent"
 
 msgid "Set by the server when the object is created. Returned by the API but not settable."
 msgstr "Défini par le serveur lors de la création de l'objet. Renvoyé par l'API mais non modifiable."
@@ -9565,6 +9666,12 @@ msgstr ""
 msgid "State or province (ST)"
 msgstr "État ou province (ST)"
 
+msgid "Stateless DHCPv6"
+msgstr ""
+
+msgid "Stateless DHCPv6 and an IPv6 range cannot be used together."
+msgstr ""
+
 msgid "Status"
 msgstr "État"
 
@@ -9815,6 +9922,10 @@ msgstr "Opération réussie. Aucun objet ni message n’est renvoyé ; le corps 
 
 msgid "Successfully deleted"
 msgstr "Suppression réussie"
+
+#, fuzzy
+msgid "Superseded"
+msgstr "Réussi"
 
 #, php-format
 msgid "Supported here: %s."
@@ -10364,6 +10475,10 @@ msgstr "La taille ou le hachage ne correspond pas au manifeste"
 msgid "The effective software could not be loaded."
 msgstr "Impossible de lire l’archive."
 
+#, fuzzy
+msgid "The end of the range is before the start."
+msgstr "« Présent » signifie masqué dans la liste de l'interface utilisateur."
+
 msgid "The enrollment is no longer pending."
 msgstr "L'inscription n'est plus en attente."
 
@@ -10514,6 +10629,9 @@ msgstr "Identité SMBIOS et MAC courante, signalée par fog-agent."
 
 msgid "The live identity matches the certificate principal."
 msgstr "L'identité réelle correspond au titulaire du certificat."
+
+msgid "The local domain needs FOG DNS to be on."
+msgstr ""
 
 msgid "The local mail server accepted the email. Check the inbox. If it does not arrive, read the mail server log, for example: journalctl -u postfix"
 msgstr ""
@@ -10776,6 +10894,10 @@ msgstr "Le serveur refuse d'activer ce plugin, ou bien le plugin ne déclare auc
 msgid "The session was canceled, has finished, or has started and takes no one else."
 msgstr ""
 
+#, fuzzy
+msgid "The settings could not be encoded."
+msgstr "%s n'a pas pu être supprimé."
+
 msgid "The settings tend to be global which affects all hosts."
 msgstr "Les paramètres sont généralement globaux et affectent tous les hôtes."
 
@@ -10808,6 +10930,9 @@ msgstr "Le plugin préparé ne correspond plus à son manifeste."
 
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
+msgstr ""
+
+msgid "The subnet of the FOG interface is not known."
 msgstr ""
 
 msgid "The task finishes on the client with nobody at the keyboard"
@@ -10942,6 +11067,9 @@ msgstr "Ce compte est réservé à l'accès API et ne permet pas de se connecter
 msgid "This acts on the hosts that are in the group right now. It is a task, not a grant: a host added afterward is not affected."
 msgstr "Cette action s'applique aux hôtes actuellement membres du groupe. Il s'agit d'une tâche, et non d'une autorisation : un hôte ajouté ultérieurement ne sera pas concerné."
 
+msgid "This address is outside the subnet of the FOG interface."
+msgstr ""
+
 msgid "This cannot be undone."
 msgstr "Cela est irréversible."
 
@@ -11060,6 +11188,9 @@ msgstr "C'est particulièrement utile si vous avez plusieurs"
 msgid "This is not the master for this group"
 msgstr "Ce n'est pas le maître de ce groupe"
 
+msgid "This is not the master node. Change the network settings on the master node."
+msgstr ""
+
 msgid "This is not the primary group"
 msgstr "Il ne s'agit pas du groupe principal"
 
@@ -11165,11 +11296,18 @@ msgstr "Le certificat web de ce serveur est déjà résolu en dehors de l'infras
 msgid "This servers ip(s)"
 msgstr "Adresse(s) IP de ce serveur"
 
+msgid "This setting cannot be changed for this DHCP engine."
+msgstr ""
+
 msgid "This setting defines sending the"
 msgstr "Ce paramètre définit l'envoi du"
 
 msgid "This setting defines the number of items to display when listing/searching elements. The default value is 10."
 msgstr "Ce paramètre définit le nombre d'éléments à afficher lors de la recherche ou de l'affichage d'une liste. La valeur par défaut est 10."
+
+#, fuzzy
+msgid "This setting does not exist."
+msgstr "Le fichier n'existe pas."
 
 msgid "This setting only adds and removes printers that are managed by FOG. If the printer exists in printer management but is not assigned to a host, it will remove the printer if it exists on the unassigned host. It will add printers to the host that are assigned."
 msgstr "Ce paramètre ajoute et supprime uniquement les imprimantes gérées par FOG. Si l'imprimante est présente dans la gestion des imprimantes mais n'est pas attribuée à un hôte, elle sera supprimée si elle est présente sur l'hôte non attribué. Les imprimantes attribuées seront ajoutées à l'hôte."
@@ -11189,6 +11327,24 @@ msgstr "Un nœud de stockage existe déjà sous ce nom !"
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Cela indique au client de forcer les redémarrages pour le changement de nom d'hôte et l'intégration à Active Directory."
+
+msgid "This value has a character that is not allowed."
+msgstr ""
+
+msgid "This value is missing."
+msgstr ""
+
+#, fuzzy
+msgid "This value is not valid."
+msgstr "La valeur du mois est invalide"
+
+#, fuzzy
+msgid "This value is required."
+msgstr "%s est requis"
+
+#, fuzzy
+msgid "This value is too long."
+msgstr "Ce nom est trop long."
 
 msgid "This will allow you to configure how services"
 msgstr "Cela vous permettra de configurer le fonctionnement des services"
@@ -14046,9 +14202,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Module Associated"
 #~ msgstr "Aucun noeud associé"
-
-#~ msgid "Month value is not valid"
-#~ msgstr "La valeur du mois est invalide"
 
 #~ msgid "N/A"
 #~ msgstr "N / A"
