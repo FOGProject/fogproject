@@ -6158,6 +6158,9 @@ msgstr ""
 msgid "Manage iPXE menu entry"
 msgstr ""
 
+msgid "Manage the reservations on the Reservations page."
+msgstr ""
+
 msgid "Managed by"
 msgstr ""
 

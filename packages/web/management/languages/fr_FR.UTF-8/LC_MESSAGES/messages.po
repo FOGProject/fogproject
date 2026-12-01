@@ -6289,6 +6289,9 @@ msgstr "Définir comme principal"
 msgid "Manage iPXE menu entry"
 msgstr "Nouvelle entrée du menu iPXE"
 
+msgid "Manage the reservations on the Reservations page."
+msgstr ""
+
 #, fuzzy
 msgid "Managed by"
 msgstr "Déployée par"

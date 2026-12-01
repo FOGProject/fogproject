@@ -6293,6 +6293,9 @@ msgstr "プライマリに設定"
 msgid "Manage iPXE menu entry"
 msgstr "新しい iPXE メニューエントリを作成"
 
+msgid "Manage the reservations on the Reservations page."
+msgstr ""
+
 #, fuzzy
 msgid "Managed by"
 msgstr "イメージ処理実行者"

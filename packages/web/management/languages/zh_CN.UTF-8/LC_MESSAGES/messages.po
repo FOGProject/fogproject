@@ -7159,6 +7159,9 @@ msgstr "主MAC"
 msgid "Manage iPXE menu entry"
 msgstr "iPXE新的菜单项"
 
+msgid "Manage the reservations on the Reservations page."
+msgstr ""
+
 #, fuzzy
 msgid "Managed by"
 msgstr "成像"
