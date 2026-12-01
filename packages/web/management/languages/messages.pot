@@ -460,6 +460,9 @@ msgstr ""
 msgid "A LDAP setup already exists with this name!"
 msgstr ""
 
+msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
+msgstr ""
+
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr ""
 
@@ -636,6 +639,9 @@ msgstr ""
 
 #, php-format
 msgid "A request to move this computer object to %s may have run, or may still be running."
+msgstr ""
+
+msgid "A reservation keeps one address for one client. FOGNetworkServices checks each one again, writes the DHCP configuration, and shows the state here."
 msgstr ""
 
 msgid "A revoked token can never approve an enrollment again."
@@ -999,6 +1005,9 @@ msgid "Add pushbullet account failed!"
 msgstr ""
 
 msgid "Add registration profile failed!"
+msgstr ""
+
+msgid "Add reservation"
 msgstr ""
 
 msgid "Add role failed!"
@@ -2636,6 +2645,9 @@ msgstr ""
 msgid "DHCP Leases"
 msgstr ""
 
+msgid "DHCP Reservation"
+msgstr ""
+
 msgid "DHCP engine"
 msgstr ""
 
@@ -2643,6 +2655,18 @@ msgid "DHCP is not managed by FOG on this server"
 msgstr ""
 
 msgid "DHCP is not managed by FOG, leases removed"
+msgstr ""
+
+#, php-format
+msgid "DHCP is set to listen on %1$s, but %1$s does not have the FOG server address %2$s. Clients that boot from this DHCP server are sent to an address that this interface does not have."
+msgstr ""
+
+#, php-format
+msgid "DHCP is set to listen on %s, but that interface is down."
+msgstr ""
+
+#, php-format
+msgid "DHCP is set to listen on %s, but this server has no interface with that name. Run the installer again to choose the interface."
 msgstr ""
 
 msgid "DHCP range end (IPv4)"
@@ -2826,6 +2850,9 @@ msgstr ""
 msgid "Delete associated hosts"
 msgstr ""
 
+msgid "Delete reservation"
+msgstr ""
+
 msgid "Delete selected"
 msgstr ""
 
@@ -2954,6 +2981,9 @@ msgid "Directory rejoin result: true is required for verified."
 msgstr ""
 
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
+msgstr ""
+
+msgid "Disable"
 msgstr ""
 
 msgid "Disable on all hosts"
@@ -3195,6 +3225,9 @@ msgid "Email"
 msgstr ""
 
 msgid "Empty filename in upload"
+msgstr ""
+
+msgid "Enable"
 msgstr ""
 
 msgid "Enable Domain Joining"
@@ -3569,6 +3602,9 @@ msgid "FOG Client domain password"
 msgstr ""
 
 msgid "FOG Configuration"
+msgstr ""
+
+msgid "FOG DHCP runs as a proxy here and hands out no addresses, so nothing can be reserved."
 msgstr ""
 
 msgid "FOG DNS (dnsmasq)"
@@ -4644,10 +4680,20 @@ msgstr ""
 msgid "IPv4"
 msgstr ""
 
+#, php-format
+msgid "IPv4 pool %1$s to %2$s: %3$s of %4$s addresses leased (%5$d%%)."
+msgstr ""
+
+msgid "IPv4 pool usage"
+msgstr ""
+
 msgid "IPv6"
 msgstr ""
 
 msgid "IPv6 Router Advertisement"
+msgstr ""
+
+msgid "IPv6 reservations need a DHCPv6 range in the Network Settings."
 msgstr ""
 
 msgid "IPv6 router advertisements"
@@ -7254,6 +7300,9 @@ msgstr ""
 msgid "Optional. Leave empty to derive it from the type and address above. Examples:"
 msgstr ""
 
+msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
+msgstr ""
+
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
 msgstr ""
 
@@ -8335,6 +8384,15 @@ msgid "Requires the existing fog-agent client certificate, verified and bound to
 msgstr ""
 
 msgid "Requires the existing fog-agent client certificate, verified by the web server and bound to its host principal. Resolves the supplied live identity without check-in, inventory, AD or certificate writes. host_id is the resolved host only when the identity matched; otherwise it is 0."
+msgstr ""
+
+msgid "Reservation"
+msgstr ""
+
+msgid "Reservations"
+msgstr ""
+
+msgid "Reserve"
 msgstr ""
 
 msgid "Reset Encryption Data"
@@ -10141,6 +10199,9 @@ msgstr ""
 msgid "The CSR is not a usable P-256 request, or a required field is missing."
 msgstr ""
 
+msgid "The DHCP engine of this server has no IPv6 reservations."
+msgstr ""
+
 msgid "The Enroll Secure Boot task type does all of this for you: schedule it against a host or a group from Task Scheduling and the client boots FOS, which stages the request itself -- or enrolls outright with nothing to confirm, if the machine is in Setup Mode. The Enroll Secure Boot Key menu item stays for answering a pending request by hand, or for enrolling from local media on a machine FOS cannot boot."
 msgstr ""
 
@@ -10203,6 +10264,9 @@ msgid "The PIN."
 msgstr ""
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
+msgstr ""
+
+msgid "The address is no longer kept for this client."
 msgstr ""
 
 msgid "The address must be an IPv4 or IPv6 address, not a hostname"
@@ -10707,6 +10771,15 @@ msgstr ""
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr ""
 
+msgid "The reservation was deleted."
+msgstr ""
+
+msgid "The reservation was disabled."
+msgstr ""
+
+msgid "The reservation was enabled."
+msgstr ""
+
 msgid "The resource is not in a cancellable state."
 msgstr ""
 
@@ -10929,7 +11002,16 @@ msgstr ""
 msgid "This account is for API access only and cannot sign in."
 msgstr ""
 
+msgid "This action is not known."
+msgstr ""
+
 msgid "This acts on the hosts that are in the group right now. It is a task, not a grant: a host added afterward is not affected."
+msgstr ""
+
+msgid "This address is already reserved."
+msgstr ""
+
+msgid "This address is inside the DHCP range, which ISC DHCP does not allow for a reservation."
 msgstr ""
 
 msgid "This address is outside the subnet of the FOG interface."
@@ -10942,6 +11024,9 @@ msgid "This change would leave no user with administrator access."
 msgstr ""
 
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."
+msgstr ""
+
+msgid "This client already has a reservation."
 msgstr ""
 
 msgid "This deletes the power management schedules held by the hosts that are in this group right now. It does NOT touch this group's grants, and it also removes schedules those hosts were given individually."
@@ -11059,13 +11144,25 @@ msgstr ""
 msgid "This is not the primary group"
 msgstr ""
 
+msgid "This is the address of the FOG server."
+msgstr ""
+
+msgid "This is the address of the router."
+msgstr ""
+
 msgid "This is the amount of physical disk space"
+msgstr ""
+
+msgid "This is the broadcast address of the subnet."
 msgstr ""
 
 msgid "This is the catch-all site. Its members are in scope for everything, including hosts registered after they joined."
 msgstr ""
 
 msgid "This is the minimum space for the host this is deploying to."
+msgstr ""
+
+msgid "This is the network address of the subnet."
 msgstr ""
 
 msgid "This is the one route that sends a private key through this web application. It is written to disk by root and never kept here, but it does pass through for the length of one request. If the certificate is a wildcard it covers hosts other than this one, so prefer route 1 or 2 where your policy allows."
@@ -11121,6 +11218,9 @@ msgid "This page documents the FOG REST API, which is currently switched off. En
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+msgid "This reservation does not exist."
 msgstr ""
 
 #, php-format
@@ -12174,6 +12274,9 @@ msgid "You do not have permission to change boot files."
 msgstr ""
 
 msgid "You do not have permission to change provider group associations."
+msgstr ""
+
+msgid "You do not have permission to change reservations."
 msgstr ""
 
 msgid "You do not have permission to change site grants."

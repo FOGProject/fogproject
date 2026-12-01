@@ -425,6 +425,12 @@ return [
     // deleting the account must not delete it. The table is new, so there is
     // nothing to sweep.
     ['child' => 'networkSettingsRequests', 'column' => 'nsrRequestedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // A DHCP reservation (schema 490, #2267 phase 4b). SET NULL on both: the
+    // row is the reservation, and it stays when the FOG host it matched or
+    // the administrator who made it is deleted. The table is new, so there
+    // is nothing to sweep.
+    ['child' => 'networkReservations', 'column' => 'nrHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    ['child' => 'networkReservations', 'column' => 'nrCreatedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     ['child' => 'ldapUserGrant', 'column' => 'lugTargetID', 'parent' => '(lugTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.

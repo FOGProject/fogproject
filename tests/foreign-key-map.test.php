@@ -398,6 +398,10 @@ $expected = [
     // #2267). SET NULL: the row records the change, so deleting the account
     // must not delete it.
     'networkSettingsRequests.nsrRequestedBy',
+    // A DHCP reservation (schema 490, #2267 phase 4b). SET NULL on both: the
+    // row is the reservation, and it stays when the host or the account goes.
+    'networkReservations.nrHostID',
+    'networkReservations.nrCreatedBy',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',

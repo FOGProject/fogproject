@@ -1,0 +1,419 @@
+<?php
+/**
+ * Validates a DHCP reservation, and writes the text of /opt/fog/.fogreservations.
+ *
+ * PHP version 7.4+
+ *
+ * @category NetworkReservations
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Net;
+
+/**
+ * Validates a DHCP reservation, and writes the text of /opt/fog/.fogreservations.
+ *
+ * A reservation keeps one address for one client: a MAC address (IPv4) or a
+ * DHCP unique identifier, a DUID (IPv6). The page stores a validated row.
+ * FOGNetworkServices, a root daemon, validates the row again with this same
+ * function and writes the file, which the installer's generators read as DATA
+ * (#2267 phase 4b). So the threat is the one NetworkSettings names: a value
+ * becomes a line of a root-owned file that a root shell function turns into a
+ * DHCP daemon configuration. Nothing here sanitizes. A value is accepted whole,
+ * in one canonical form, or refused, and render() writes a line only when every
+ * field passes the contract pattern.
+ *
+ * validate() is pure: no database, no file, no clock. The caller passes the
+ * other rows, so the duplicate rules need no query.
+ *
+ * This class returns codes, never sentences. The page turns a code into a
+ * translated string.
+ *
+ * @category NetworkReservations
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class NetworkReservations
+{
+    /**
+     * The first line of the file.
+     *
+     * @var string
+     */
+    const HEADER = '# FOG DHCP reservations. Written by FOGNetworkServices. Do not edit.';
+    /**
+     * The contract patterns of the file's fields.
+     *
+     * @var string
+     */
+    const MAC = '/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/D';
+    const DUID = '/^([0-9a-f]{2}:){2,129}[0-9a-f]{2}$/D';
+    // A hostname starts with a letter: dnsmasq reads a bare dhcp-host field
+    // such as 600 or 10m as a lease time. ignore and infinite are its keywords.
+    const HOSTNAME = '/^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/D';
+    const RESERVED_NAMES = ['ignore', 'infinite'];
+    /**
+     * The longest text any field is read from, in bytes. A DUID of 130 bytes
+     * is 389 characters.
+     *
+     * @var int
+     */
+    const MAX_LENGTH = 400;
+    /**
+     * The editable fields of a row.
+     *
+     * @var array
+     */
+    const FIELDS = ['family', 'client', 'address', 'hostname'];
+    /**
+     * Why no reservation can be made on this server.
+     *
+     * @param array $config the installer's network settings (config())
+     *
+     * @return array field => code; [] when reservations can be made. The codes
+     *               are dhcp_not_managed, engine_unknown and proxy_mode.
+     */
+    public static function unavailable(array $config): array
+    {
+        $why = NetworkSettings::unavailable($config);
+        if ('dhcp_not_managed' === $why) {
+            return ['DHCP_enabled' => $why];
+        }
+        if ('' !== $why) {
+            return ['DHCP_engine' => $why];
+        }
+        // proxyDHCP hands out no address, so there is nothing to reserve.
+        if ('dnsmasq' === strtolower((string)($config['DHCP_engine'] ?? ''))
+            && 'yes' === (string)($config['DHCP_proxy'] ?? '')
+        ) {
+            return ['DHCP_proxy' => 'proxy_mode'];
+        }
+        return [];
+    }
+    /**
+     * Validates one row against this server and the other rows.
+     *
+     * @param array $row        family, client, address, hostname (optional)
+     * @param array $config     the installer's network settings
+     * @param array $others     the other rows, each with family, client and
+     *                          address; the row being edited is not one of them
+     * @param array $interfaces NetworkServices::interfaces(), for the subnet
+     *                          when .fognetwork has no usable server address
+     *
+     * @return array 'values' => the canonical row (family, client, address,
+     *               hostname), [] when there is an error; 'errors' => field =>
+     *               code. A field is one of family, client, address, hostname,
+     *               DHCP_enabled, DHCP_engine, DHCP_proxy. A code is one of:
+     *               dhcp_not_managed, engine_unknown, proxy_mode, missing,
+     *               invalid, too_long, v6_engine, v6_no_pool, subnet_unknown,
+     *               outside_subnet, network_address, broadcast_address,
+     *               server_address, router_address, in_pool_isc, dup_client,
+     *               dup_address.
+     */
+    public static function validate(
+        array $row,
+        array $config,
+        array $others,
+        array $interfaces = []
+    ): array {
+        $why = self::unavailable($config);
+        if ([] !== $why) {
+            return ['values' => [], 'errors' => $why];
+        }
+        $errors = [];
+        $in = [];
+        foreach (['family', 'client', 'address'] as $key) {
+            if (!array_key_exists($key, $row)) {
+                $errors[$key] = 'missing';
+            } elseif (!is_string($row[$key])) {
+                $errors[$key] = 'invalid';
+            } elseif (strlen($row[$key]) > self::MAX_LENGTH) {
+                $errors[$key] = 'too_long';
+            } else {
+                $in[$key] = $row[$key];
+            }
+        }
+        $host = $row['hostname'] ?? '';
+        if (!is_string($host)) {
+            $errors['hostname'] = 'invalid';
+        } elseif (strlen($host) > self::MAX_LENGTH) {
+            $errors['hostname'] = 'too_long';
+        }
+        if (isset($in['family']) && !in_array($in['family'], ['v4', 'v6'], true)) {
+            $errors['family'] = 'invalid';
+        }
+        if (isset($errors['family'])) {
+            // Nothing else can be checked without the family.
+            return ['values' => [], 'errors' => $errors];
+        }
+        $family = $in['family'];
+
+        $client = null;
+        if (isset($in['client'])) {
+            $client = 'v4' === $family
+                ? self::_mac($in['client'])
+                : self::_duid($in['client']);
+            if (null === $client) {
+                $errors['client'] = 'invalid';
+            }
+        }
+        $address = null;
+        if (isset($in['address'])) {
+            $address = 'v4' === $family
+                ? NetworkSettings::ipv4($in['address'])
+                : NetworkSettings::ipv6($in['address']);
+            if (null === $address) {
+                $errors['address'] = 'invalid';
+            }
+        }
+        $hostname = '';
+        if (is_string($host) && !isset($errors['hostname'])) {
+            $hostname = strtolower($host);
+            if ('' !== $hostname && !self::_hostnameOk($hostname)) {
+                $errors['hostname'] = 'invalid';
+            }
+        }
+
+        if (null !== $address && !isset($errors['address'])) {
+            $code = 'v4' === $family
+                ? self::_v4Rules($address, $config, $interfaces)
+                : self::_v6Rules($address, $config);
+            if (null !== $code) {
+                // A v6 engine or pool problem is about the family choice.
+                $errors['v6_engine' === $code || 'v6_no_pool' === $code
+                    ? 'family'
+                    : 'address'] = $code;
+            }
+        }
+
+        // Another row with the same client, or the same address. The
+        // database refuses it too (a unique key on each); this says which.
+        foreach ($others as $other) {
+            if ((string)($other['family'] ?? '') !== $family) {
+                continue;
+            }
+            if (null !== $client && !isset($errors['client'])
+                && strtolower((string)($other['client'] ?? '')) === $client
+            ) {
+                $errors['client'] = 'dup_client';
+            }
+            if (null !== $address && !isset($errors['address'])
+                && strtolower((string)($other['address'] ?? '')) === $address
+            ) {
+                $errors['address'] = 'dup_address';
+            }
+        }
+        if ([] !== $errors) {
+            return ['values' => [], 'errors' => $errors];
+        }
+        return [
+            'values' => [
+                'family' => $family,
+                'client' => (string)$client,
+                'address' => (string)$address,
+                'hostname' => $hostname,
+            ],
+            'errors' => [],
+        ];
+    }
+    /**
+     * The text of /opt/fog/.fogreservations for these rows.
+     *
+     * Pure. v4 lines first, then v6, each by address, so the same set of rows
+     * always gives the same bytes: the daemon compares the text with the file
+     * to decide whether anything changed. A row with a field that fails the
+     * contract pattern is left out, which is the second wall behind validate().
+     *
+     * @param array $rows each: family, client, address, hostname
+     *
+     * @return string the file text, one line each, ending in a line break
+     */
+    public static function render(array $rows): string
+    {
+        $lines = ['v4' => [], 'v6' => []];
+        foreach ($rows as $row) {
+            $family = (string)($row['family'] ?? '');
+            $client = (string)($row['client'] ?? '');
+            $address = (string)($row['address'] ?? '');
+            $name = (string)($row['hostname'] ?? '');
+            if ('' === $name) {
+                $name = '-';
+            }
+            $ip = 'v4' === $family
+                ? NetworkSettings::ipv4($address)
+                : ('v6' === $family ? NetworkSettings::ipv6($address) : null);
+            if (null === $ip || $ip !== $address
+                || 1 !== preg_match('v4' === $family ? self::MAC : self::DUID, $client)
+                || ('-' !== $name && !self::_hostnameOk($name))
+            ) {
+                continue;
+            }
+            // The sort key is the address in network byte order. It is a
+            // value and not an array key: a key of digits becomes an int.
+            $lines[$family][] = [
+                (string)inet_pton($address),
+                $family . ' ' . $client . ' ' . $address . ' ' . $name . "\n",
+            ];
+        }
+        $text = self::HEADER . "\n";
+        foreach ($lines as $set) {
+            usort(
+                $set,
+                function ($a, $b) {
+                    return strcmp($a[0], $b[0]);
+                }
+            );
+            foreach ($set as $line) {
+                $text .= $line[1];
+            }
+        }
+        return $text;
+    }
+    /**
+     * The rules of a v4 address that name the server's own addresses.
+     *
+     * @param string $address   the canonical address
+     * @param array  $config    the installer's network settings
+     * @param array  $interfaces NetworkServices::interfaces()
+     *
+     * @return string|null the code of the first rule it breaks, null for none
+     */
+    private static function _v4Rules(
+        string $address,
+        array $config,
+        array $interfaces
+    ): ?string {
+        $subnets = NetworkSettings::subnets($config, $interfaces);
+        if ([] === $subnets) {
+            return 'subnet_unknown';
+        }
+        if (!NetworkSettings::inAny($address, $subnets)) {
+            return 'outside_subnet';
+        }
+        $long = ip2long($address);
+        foreach ($subnets as $net) {
+            if (($long & $net[1]) !== $net[0]) {
+                continue;
+            }
+            // A /31 and a /32 have no network and no broadcast address.
+            if ((~$net[1] & 0xFFFFFFFF) > 1) {
+                if ($long === $net[0]) {
+                    return 'network_address';
+                }
+                if ($long === ($net[0] | (~$net[1] & 0xFFFFFFFF))) {
+                    return 'broadcast_address';
+                }
+            }
+        }
+        $server = NetworkSettings::ipv4(trim((string)($config['NET_fog_server_ip'] ?? '')));
+        if (null !== $server && $server === $address) {
+            return 'server_address';
+        }
+        // The router may be the installer's "#   No router" comment.
+        $router = NetworkSettings::ipv4(trim((string)($config['DHCP_router'] ?? '')));
+        if (null !== $router && $router === $address) {
+            return 'router_address';
+        }
+        // ISC dhcpd refuses a fixed address that is inside its dynamic pool.
+        if ('isc' === strtolower((string)($config['DHCP_engine'] ?? ''))) {
+            $start = NetworkSettings::ipv4(trim((string)($config['DHCP_range_start'] ?? '')));
+            $end = NetworkSettings::ipv4(trim((string)($config['DHCP_range_end'] ?? '')));
+            if (null !== $start && null !== $end
+                && $long >= ip2long($start) && $long <= ip2long($end)
+            ) {
+                return 'in_pool_isc';
+            }
+        }
+        return null;
+    }
+    /**
+     * The rules of a v6 address.
+     *
+     * The /64 is the one of the saved DHCPv6 range, not of an interface.
+     *
+     * @param string $address the canonical address
+     * @param array  $config  the installer's network settings
+     *
+     * @return string|null the code of the first rule it breaks, null for none
+     */
+    private static function _v6Rules(string $address, array $config): ?string
+    {
+        if ('isc' === strtolower((string)($config['DHCP_engine'] ?? ''))) {
+            return 'v6_engine';
+        }
+        $start = NetworkSettings::ipv6(trim((string)($config['DHCP6_range_start'] ?? '')));
+        $end = NetworkSettings::ipv6(trim((string)($config['DHCP6_range_end'] ?? '')));
+        if (null === $start || null === $end) {
+            return 'v6_no_pool';
+        }
+        if (substr((string)inet_pton($address), 0, 8)
+            !== substr((string)inet_pton($start), 0, 8)
+        ) {
+            return 'outside_subnet';
+        }
+        return null;
+    }
+    /**
+     * Whether a hostname passes the contract rule.
+     *
+     * @param string $name the name, lowercase
+     *
+     * @return bool
+     */
+    private static function _hostnameOk(string $name): bool
+    {
+        return 1 === preg_match(self::HOSTNAME, $name)
+            && !in_array($name, self::RESERVED_NAMES, true);
+    }
+    /**
+     * A MAC address in the contract form: lowercase, colons.
+     *
+     * @param string $text the text; upper or lower case, with ":" or "-"
+     *
+     * @return string|null the MAC, null when it is not one
+     */
+    private static function _mac(string $text): ?string
+    {
+        $mac = self::_hexBytes($text);
+        return null !== $mac && 1 === preg_match(self::MAC, $mac) ? $mac : null;
+    }
+    /**
+     * A DUID in the contract form: lowercase, colons, 3 to 130 bytes.
+     *
+     * @param string $text the text; upper or lower case, with ":" or "-"
+     *
+     * @return string|null the DUID, null when it is not one
+     */
+    private static function _duid(string $text): ?string
+    {
+        $duid = self::_hexBytes($text);
+        return null !== $duid && 1 === preg_match(self::DUID, $duid)
+            ? $duid
+            : null;
+    }
+    /**
+     * Hex bytes joined by one kind of separator, as lowercase with colons.
+     *
+     * @param string $text the text
+     *
+     * @return string|null null when the text mixes separators or has a
+     *                     character that is not a hex digit or a separator
+     */
+    private static function _hexBytes(string $text): ?string
+    {
+        foreach ([':', '-'] as $sep) {
+            if (1 === preg_match(
+                '/^[0-9A-Fa-f]{2}(' . $sep . '[0-9A-Fa-f]{2})+$/D',
+                $text
+            )) {
+                return strtolower(str_replace('-', ':', $text));
+            }
+        }
+        return null;
+    }
+}

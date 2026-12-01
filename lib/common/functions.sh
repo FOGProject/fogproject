@@ -9260,6 +9260,148 @@ loadNetworkSettings() {
     done < "$file"
     return 0
 }
+# Read the DHCP reservations file ($1, default $fogprogramdir/.fogreservations)
+# as DATA, the way loadNetworkSettings reads .fognetwork: never sourced, never
+# eval'd (#2267 phase 4b). FOGNetworkServices writes it. One line each:
+#   v4 <mac> <ipv4> <hostname>
+#   v6 <duid> <ipv6> <hostname>
+# The hostname "-" means none. A line that breaks a rule is skipped with a
+# warning that names the line number and never the content. A line that repeats
+# an earlier client or address is skipped too. At most 4096 lines are read.
+# The result is FOG_RES4 and FOG_RES6, one "client address hostname" per element.
+# A missing file or a file with no valid line leaves both empty.
+loadReservations() {
+    local file="${1:-$fogprogramdir/.fogreservations}" line n=0 count=0
+    local fam client addr host
+    local reLine='^(v4|v6) ([^ ]+) ([^ ]+) ([^ ]+)$' reBlank='^[[:space:]]*$'
+    local reMac='^([0-9a-f]{2}:){5}[0-9a-f]{2}$' reDuid='^([0-9a-f]{2}:){2,129}[0-9a-f]{2}$'
+    local reIp4='^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$'
+    # A hostname starts with a letter: dnsmasq reads a bare dhcp-host field such
+    # as 600 or 10m as a lease time, and ignore or infinite as a keyword.
+    local reHost='^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+    local -A seen=()
+    FOG_RES4=()
+    FOG_RES6=()
+    [[ -f $file && -r $file ]] || return 0
+    while IFS= read -r line || [[ -n $line ]]; do
+        n=$((n + 1))
+        [[ $line == '#'* || $line =~ $reBlank ]] && continue
+        count=$((count + 1))
+        if [[ $count -gt 4096 ]]; then
+            echo " * Warning: ${file} has more than 4096 reservations; the rest are skipped."
+            break
+        fi
+        if [[ ! $line =~ $reLine ]]; then
+            echo " * Warning: ${file} line ${n} is not a valid reservation; skipped."
+            continue
+        fi
+        fam="${BASH_REMATCH[1]}"
+        client="${BASH_REMATCH[2]}"
+        addr="${BASH_REMATCH[3]}"
+        host="${BASH_REMATCH[4]}"
+        if [[ $fam == v4 ]]; then
+            [[ $client =~ $reMac && $addr =~ $reIp4 && $(validip "$addr" 2>/dev/null) -eq 0 ]] || client=""
+        else
+            [[ $client =~ $reDuid && $addr =~ ^[0-9a-f:]+$ && $(validip6 "$addr") -eq 0 ]] || client=""
+        fi
+        [[ -n $client && ( $host == - || ( $host =~ $reHost && $host != ignore && $host != infinite ) ) ]] || {
+            echo " * Warning: ${file} line ${n} is not a valid reservation; skipped."
+            continue
+        }
+        if [[ -n ${seen["${fam} ${client}"]:-} || -n ${seen["${fam}@${addr}"]:-} ]]; then
+            echo " * Warning: ${file} line ${n} repeats an earlier client or address; skipped."
+            continue
+        fi
+        seen["${fam} ${client}"]=1
+        seen["${fam}@${addr}"]=1
+        if [[ $fam == v4 ]]; then
+            FOG_RES4+=("${client} ${addr} ${host}")
+        else
+            FOG_RES6+=("${client} ${addr} ${host}")
+        fi
+    done < "$file"
+    return 0
+}
+# $1 as a number, for an IPv4 address that already passed validip.
+_resIp4Int() {
+    local a b c d
+    IFS=. read -r a b c d <<< "$1"
+    echo $(( (a << 24) | (b << 16) | (c << 8) | d ))
+}
+# Sets FOG_RES4_USE to the FOG_RES4 rows a generator may write. A row is dropped,
+# with a warning, when its address is outside the FOG subnet, is this server's
+# address or is the router. With $1 = pool, a row inside DHCP_range_start to
+# DHCP_range_end is dropped too: ISC can hand a fixed address in its dynamic
+# range to another client. It must run in the caller's shell, not in $( ).
+_filterReservations4() {
+    local pool="${1:-}" row client addr host net router="" lo="" hi="" a
+    FOG_RES4_USE=()
+    net=$(mask2network "${NET_fog_server_ip}" "${NET_subnet_mask}")
+    [[ $(validip "${DHCP_router}" 2>/dev/null) -eq 0 ]] && router="${DHCP_router}"
+    if [[ $pool == pool && $(validip "${DHCP_range_start}" 2>/dev/null) -eq 0 && $(validip "${DHCP_range_end}" 2>/dev/null) -eq 0 ]]; then
+        lo=$(_resIp4Int "${DHCP_range_start}")
+        hi=$(_resIp4Int "${DHCP_range_end}")
+    fi
+    for row in ${FOG_RES4[@]+"${FOG_RES4[@]}"}; do
+        read -r client addr host <<< "$row"
+        if [[ $(mask2network "$addr" "${NET_subnet_mask}") != "$net" ]]; then
+            echo " * Warning: reservation ${addr} is outside the FOG subnet; skipped."
+        elif [[ $addr == "${NET_fog_server_ip}" ]]; then
+            echo " * Warning: reservation ${addr} is this server's address; skipped."
+        elif [[ -n $router && $addr == "$router" ]]; then
+            echo " * Warning: reservation ${addr} is the router's address; skipped."
+        else
+            a=$(_resIp4Int "$addr")
+            if [[ -n $lo && $a -ge $lo && $a -le $hi ]]; then
+                echo " * Warning: reservation ${addr} is inside the DHCP range; skipped."
+                continue
+            fi
+            FOG_RES4_USE+=("$row")
+        fi
+    done
+}
+# Sets FOG_RES6_USE to the FOG_RES6 rows inside the /64 of DHCP6_range_start. A
+# row outside it is dropped with a warning.
+_filterReservations6() {
+    local row client addr host pfx
+    FOG_RES6_USE=()
+    pfx=$(_ipv6Prefix64 "${DHCP6_range_start}")
+    for row in ${FOG_RES6[@]+"${FOG_RES6[@]}"}; do
+        read -r client addr host <<< "$row"
+        if [[ $(_ipv6Prefix64 "$addr") != "$pfx" ]]; then
+            echo " * Warning: reservation ${addr} is outside the DHCPv6 /64; skipped."
+            continue
+        fi
+        FOG_RES6_USE+=("$row")
+    done
+}
+# The Kea "reservations" member for the subnet, from a newline to the closing
+# bracket. The caller adds the comma that joins it to its neighbor. It prints
+# nothing with no row, so the config is byte-identical to one written before
+# reservations. $1 is v4 or v6.
+# It reads FOG_RES4_USE or FOG_RES6_USE, so the filter runs first.
+_keaReservations() {
+    local fam="$1" row client addr host out="" sep=""
+    local -a rows=()
+    if [[ $fam == v4 ]]; then
+        [[ ${#FOG_RES4_USE[@]} -gt 0 ]] && rows=("${FOG_RES4_USE[@]}")
+    else
+        [[ ${#FOG_RES6_USE[@]} -gt 0 ]] && rows=("${FOG_RES6_USE[@]}")
+    fi
+    [[ ${#rows[@]} -gt 0 ]] || return 0
+    for row in "${rows[@]}"; do
+        read -r client addr host <<< "$row"
+        if [[ $fam == v4 ]]; then
+            out="${out}${sep}                    { \"hw-address\": \"${client}\", \"ip-address\": \"${addr}\""
+        else
+            out="${out}${sep}                    { \"duid\": \"${client}\", \"ip-addresses\": [ \"${addr}\" ]"
+        fi
+        [[ $host != - ]] && out="${out}, \"hostname\": \"${host}\""
+        out="${out} }"
+        sep=$',\n'
+    done
+    printf '\n                "reservations": [\n%s\n                ]' "$out"
+}
 writeUpdateFile() {
     PKI_client_cert_dir="${PKI_client_cert_dir//\/$}"
     tmpDte=$(date +%c)
@@ -18833,7 +18975,7 @@ _writeKeaConfig() {
             {
                 "id": 1,
                 "subnet": "$network/$cidr",
-                "pools": [ { "pool": "${DHCP_range_start} - ${DHCP_range_end}" } ],
+                "pools": [ { "pool": "${DHCP_range_start} - ${DHCP_range_end}" } ],${resblock:-}
                 "option-data": [
 $optdata
                 ]
@@ -18862,6 +19004,11 @@ configureKeaDHCP() {
     [[ $(validip ${DHCP_router}) -eq 0 ]] && optdata="${optdata},
                 { \"name\": \"routers\", \"data\": \"${DHCP_router}\" }"
     optdata="${optdata}$(_keaListOptions)"
+    # The reservations (#2267), empty without any. _writeKeaConfig reads it.
+    local resblock
+    _filterReservations4
+    resblock=$(_keaReservations v4)
+    [[ -n $resblock ]] && resblock="${resblock},"
     local baseclasses
     baseclasses=$(_keaBaseClasses)
     local appleclass
@@ -19121,6 +19268,14 @@ configureDnsmasqDHCP() {
             [[ $ownaddrs == *" ${fc} "* ]] || fwd="$fwd $f"
         done
     fi
+    # The reservations (#2267). IPv4 ones need a pool, so proxy mode has none.
+    # IPv6 ones need a stateful range. The warnings print here, outside the
+    # redirect to the config file below.
+    local row client raddr rhost
+    FOG_RES4_USE=()
+    FOG_RES6_USE=()
+    [[ ${DHCP_proxy} != yes ]] && _filterReservations4
+    [[ -n $ip6 ]] && ! _dnsmasqStateless6 && _filterReservations6
     local includedir backup=""
     includedir=$(_dnsmasqIncludeDir)
     [[ -d $(dirname "$target") ]] || mkdir -p "$(dirname "$target")" >>$error_log 2>&1
@@ -19229,6 +19384,13 @@ configureDnsmasqDHCP() {
             [[ $dns -ne 1 && -n $dnslist ]] && echo "dhcp-option=option:dns-server,${dnslist}"
             [[ -n $ntplist ]] && echo "dhcp-option=option:ntp-server,${ntplist}"
             [[ -n $searchlist ]] && echo "dhcp-option=option:domain-search,${searchlist}"
+            if [[ ${#FOG_RES4_USE[@]} -gt 0 ]]; then
+                echo "# DHCP reservations, from the FOG web interface."
+                for row in "${FOG_RES4_USE[@]}"; do
+                    read -r client raddr rhost <<< "$row"
+                    echo "dhcp-host=${client},${raddr}$([[ $rhost != - ]] && echo ",${rhost}")"
+                done
+            fi
         fi
         echo "dhcp-boot=tag:fog-ipxe,default.ipxe,,${ip}"
         echo "dhcp-boot=tag:fog-bios,${notipxe}${bios},,${ip}"
@@ -19263,6 +19425,13 @@ configureDnsmasqDHCP() {
                     echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},slaac,64,${lease}"
                 else
                     echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},64,${lease}"
+                fi
+                if [[ ${#FOG_RES6_USE[@]} -gt 0 ]]; then
+                    echo "# DHCPv6 reservations, from the FOG web interface."
+                    for row in "${FOG_RES6_USE[@]}"; do
+                        read -r client raddr rhost <<< "$row"
+                        echo "dhcp-host=id:${client},[${raddr}]$([[ $rhost != - ]] && echo ",${rhost}")"
+                    done
                 fi
             fi
             if _dnsmasqSendsRa; then
@@ -19388,7 +19557,7 @@ _startDhcpService() {
 }
 configureDHCP() {
     DHCP_stopped_services=""
-    local rc rolledback="" lease dnslist ntplist searchlist
+    local rc rolledback="" lease dnslist ntplist searchlist resn resrow resmac resaddr reshost
     if [[ ${DHCP_enabled} == yes && ${DHCP_engine} == dnsmasq ]]; then
         # The lease directory needs its SELinux label before dnsmasq runs.
         # setSELinuxContext prints its own line, so it runs before dots.
@@ -19517,6 +19686,19 @@ configureDHCP() {
             [[ -n $ntplist ]] && echo "    option ntp-servers ${ntplist//,/, };" >> "$dhcptouse"
             [[ -n $searchlist ]] && echo "    option domain-search \"${searchlist//,/\", \"}\";" >> "$dhcptouse"
             echo "    next-server ${NET_fog_server_ip};" >> "$dhcptouse"
+            # The reservations (#2267). ISC can give a fixed address inside its
+            # dynamic range to another client, so the filter drops those rows.
+            _filterReservations4 pool
+            resn=0
+            for resrow in ${FOG_RES4_USE[@]+"${FOG_RES4_USE[@]}"}; do
+                read -r resmac resaddr reshost <<< "$resrow"
+                resn=$((resn + 1))
+                echo "    host fog-res-${resn} {" >> "$dhcptouse"
+                echo "        hardware ethernet ${resmac};" >> "$dhcptouse"
+                echo "        fixed-address ${resaddr};" >> "$dhcptouse"
+                [[ $reshost != - ]] && echo "        option host-name \"${reshost}\";" >> "$dhcptouse"
+                echo "    }" >> "$dhcptouse"
+            done
             echo "}" >> "$dhcptouse"
             # iPXE's own request gets default.ipxe, not a binary. After a firmware
             # PXEv6 boot iPXE autoboots the DHCPv4 file name, and a binary there
@@ -19796,7 +19978,7 @@ _writeKea6Config() {
                 "id": 1,
                 "subnet": "$(_ipv6Prefix64 "$2")::/64",
                 "interface": "${NET_interface}",
-                "pools": [ { "pool": "${DHCP6_range_start}-${DHCP6_range_end}" } ]${dns6}
+                "pools": [ { "pool": "${DHCP6_range_start}-${DHCP6_range_end}" } ]${dns6}${res6:-}
             }
         ]
     }
@@ -19850,6 +20032,11 @@ configureDHCP6() {
     fi
     [[ -d $(dirname "$target") ]] || mkdir -p "$(dirname "$target")" >>$error_log 2>&1
     [[ -f $target ]] && mv -fv "$target" "${target}.${timestamp}" >>$error_log 2>&1
+    # The reservations (#2267), empty without any. _writeKea6Config reads it.
+    local res6
+    _filterReservations6
+    res6=$(_keaReservations v6)
+    [[ -n $res6 ]] && res6=",${res6}"
     _writeKea6Config "$target" "$addr"
     if command -v kea-dhcp6 >/dev/null 2>&1; then
         if ! _keaValidate "$target" kea-dhcp6; then

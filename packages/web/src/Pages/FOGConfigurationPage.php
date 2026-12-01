@@ -33,10 +33,12 @@ use FOG\Managers\APITokenManager;
 use FOG\Managers\BootPinManager;
 use FOG\Managers\KeySequenceManager;
 use FOG\Managers\NetworkLeaseManager;
+use FOG\Managers\NetworkReservationManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Managers\OUIManager;
 use FOG\Managers\SettingManager;
 use FOG\Managers\UserManager;
+use FOG\Net\NetworkReservations;
 use FOG\Net\NetworkServices;
 use FOG\Net\NetworkSettings;
 use FOG\Router\HTTPResponseCodes;
@@ -4358,7 +4360,14 @@ class FOGConfigurationPage extends FOGPage
                 . '<td>' . $this->_netLines($if['ipv4']) . '</td>'
                 . '<td>' . $this->_netLines($if['ipv6']) . '</td></tr>';
         }
-        $body = $intro . '<div class="table-responsive">'
+        // A DHCP interface that cannot serve FOG clients, said once.
+        $problem = $ns->dhcpInterfaceProblem();
+        $warning = '' === $problem['code']
+            ? ''
+            : '<div class="alert alert-warning">' . \Initiator::e(
+                $this->_netInterfaceProblemText($problem)
+            ) . '</div>';
+        $body = $intro . $warning . '<div class="table-responsive">'
             . '<table class="table table-sm table-striped align-middle">'
             . '<thead><tr><th>' . _('Interface') . '</th><th>' . _('MAC')
             . '</th><th>' . _('State') . '</th><th>' . _('IPv4')
@@ -4398,6 +4407,41 @@ class FOGConfigurationPage extends FOGPage
             . '</th></tr></thead>'
             . '<tbody>' . $rows . '</tbody></table></div>';
         echo $this->_box(_('Services'), $body);
+    }
+    /**
+     * The translated text for a NetworkServices::dhcpInterfaceProblem() answer.
+     *
+     * @param array $p code, interface, ip
+     *
+     * @return string the text, '' when there is no problem
+     */
+    private function _netInterfaceProblemText(array $p)
+    {
+        switch ($p['code']) {
+            case NetworkServices::IF_MISSING:
+                return sprintf(
+                    _('DHCP is set to listen on %s, but this server has no '
+                        . 'interface with that name. Run the installer again '
+                        . 'to choose the interface.'),
+                    $p['interface']
+                );
+            case NetworkServices::IF_DOWN:
+                return sprintf(
+                    _('DHCP is set to listen on %s, but that interface is '
+                        . 'down.'),
+                    $p['interface']
+                );
+            case NetworkServices::IF_NO_FOG_IP:
+                return sprintf(
+                    _('DHCP is set to listen on %1$s, but %1$s does not have '
+                        . 'the FOG server address %2$s. Clients that boot '
+                        . 'from this DHCP server are sent to an address that '
+                        . 'this interface does not have.'),
+                    $p['interface'],
+                    $p['ip']
+                );
+        }
+        return '';
     }
     /**
      * The translated label for a NetworkServices service key.
@@ -4500,6 +4544,32 @@ class FOGConfigurationPage extends FOGPage
                 )
             ) . '</p>'
             : '';
+        // How full the IPv4 DHCP range is, when FOG hands out a range.
+        $pool = '';
+        $usage = NetworkServices::poolUsage(
+            (new NetworkServices())->config(),
+            (new NetworkLeaseManager())->activeAddresses('v4')
+        );
+        if ([] !== $usage) {
+            $pct = (int)$usage['percent'];
+            $bar = $pct >= 90 ? 'danger' : ($pct >= 75 ? 'warning' : 'success');
+            $pool = '<div id="poolUsage"><p>' . \Initiator::e(
+                sprintf(
+                    _('IPv4 pool %1$s to %2$s: %3$s of %4$s addresses leased '
+                        . '(%5$d%%).'),
+                    $usage['start'],
+                    $usage['end'],
+                    number_format($usage['used']),
+                    number_format($usage['size']),
+                    $pct
+                )
+            ) . '</p>'
+                . '<div class="progress mb-3" role="progressbar" aria-label="'
+                . \Initiator::e(_('IPv4 pool usage')) . '" aria-valuenow="'
+                . $pct . '" aria-valuemin="0" aria-valuemax="100">'
+                . '<div class="progress-bar bg-' . $bar . '" style="width: '
+                . $pct . '%"></div></div></div>';
+        }
 
         $this->headerData = [
             _('Server'),
@@ -4508,9 +4578,11 @@ class FOGConfigurationPage extends FOGPage
             _('MAC or DUID'),
             _('Client hostname'),
             _('Expires'),
-            _('FOG host')
+            _('FOG host'),
+            _('Reserve')
         ];
         $this->attributes = [
+            [],
             [],
             [],
             [],
@@ -4539,6 +4611,7 @@ class FOGConfigurationPage extends FOGPage
                 )
             )
             . '</p>'
+            . $pool
             . $capped
             . $this->process(
                 12,
@@ -4547,6 +4620,499 @@ class FOGConfigurationPage extends FOGPage
                 'display table table-bordered table-striped'
             )
         );
+        echo $this->_reservationsView();
+    }
+    /**
+     * Why a reservation cannot be saved on this server.
+     *
+     * @param array $config the installer's network settings
+     *
+     * @return string the translated reason, '' when it can be
+     */
+    private function _reservationsDisabled(array $config)
+    {
+        $reason = $this->_netSettingsDisabled($config);
+        if ('' !== $reason) {
+            return $reason;
+        }
+        foreach (NetworkReservations::unavailable($config) as $code) {
+            return $this->_netReservationError($code);
+        }
+        return '';
+    }
+    /**
+     * The translated text of a NetworkReservations error code.
+     *
+     * @param string $code the code
+     *
+     * @return string the text
+     */
+    private function _netReservationError($code)
+    {
+        switch ($code) {
+            case 'proxy_mode':
+                return _('FOG DHCP runs as a proxy here and hands out no '
+                    . 'addresses, so nothing can be reserved.');
+            case 'v6_engine':
+                return _('The DHCP engine of this server has no IPv6 '
+                    . 'reservations.');
+            case 'v6_no_pool':
+                return _('IPv6 reservations need a DHCPv6 range in the '
+                    . 'Network Settings.');
+            case 'network_address':
+                return _('This is the network address of the subnet.');
+            case 'broadcast_address':
+                return _('This is the broadcast address of the subnet.');
+            case 'server_address':
+                return _('This is the address of the FOG server.');
+            case 'router_address':
+                return _('This is the address of the router.');
+            case 'in_pool_isc':
+                return _('This address is inside the DHCP range, which ISC '
+                    . 'DHCP does not allow for a reservation.');
+            case 'dup_client':
+                return _('This client already has a reservation.');
+            case 'dup_address':
+                return _('This address is already reserved.');
+        }
+        return $this->_netSettingsError($code);
+    }
+    /**
+     * The label of a reservation field.
+     *
+     * @param string $key the field
+     *
+     * @return string the label
+     */
+    private function _netReservationLabel($key)
+    {
+        switch ($key) {
+            case 'family':
+                return _('Family');
+            case 'client':
+                return _('MAC or DUID');
+            case 'address':
+                return _('Address');
+            case 'hostname':
+                return _('Hostname');
+        }
+        return (string)$key;
+    }
+    /**
+     * The Reservations card of the DHCP Leases page, with its form.
+     *
+     * The rows are printed here, escaped, and the buttons carry the row in
+     * data attributes for fog.about.netleases.js. Reading follows the page
+     * (settings.view). The buttons exist only for a user who holds
+     * settings.edit on a server where a reservation can be saved, and
+     * netreservationsPost() checks both again.
+     *
+     * @return string
+     */
+    private function _reservationsView()
+    {
+        $e = ['Initiator', 'e'];
+        $config = (new NetworkServices())->config();
+        $reason = $this->_reservationsDisabled($config);
+        $canEdit = Authorization::can('settings.edit') && '' === $reason;
+        $families = ['v4' => _('IPv4'), 'v6' => _('IPv6')];
+
+        $rows = '';
+        foreach ((new NetworkReservationManager())->listing() as $r) {
+            $host = '&mdash;';
+            if ($r['hostID'] > 0) {
+                $host = '<a href="' . $e(
+                    '../management/index.php?node=host&sub=edit&id='
+                    . (int)$r['hostID']
+                ) . '">' . $e($r['hostName']) . '</a>';
+            } elseif ($r['hostHidden']) {
+                $host = $e(_('Not in your sites'));
+            }
+            $actions = '';
+            if ($canEdit) {
+                $actions = '<button type="button" class="btn btn-danger '
+                    . 'btn-sm reservation-delete">' . $e(_('Delete'))
+                    . '</button> '
+                    . '<button type="button" class="btn btn-secondary '
+                    . 'btn-sm reservation-edit">' . $e(_('Edit'))
+                    . '</button> '
+                    . '<button type="button" class="btn btn-warning '
+                    . 'btn-sm reservation-toggle">'
+                    . $e($r['enabled'] ? _('Disable') : _('Enable'))
+                    . '</button>';
+            }
+            $rows .= '<tr data-id="' . (int)$r['id'] . '"'
+                . ' data-family="' . $e($r['family']) . '"'
+                . ' data-client="' . $e($r['client']) . '"'
+                . ' data-address="' . $e($r['address']) . '"'
+                . ' data-hostname="' . $e($r['hostname']) . '"'
+                . ' data-enabled="' . ($r['enabled'] ? 1 : 0) . '">'
+                . '<td>' . $e($families[$r['family']] ?? $r['family']) . '</td>'
+                . '<td><code>' . $e($r['client']) . '</code></td>'
+                . '<td>' . $e($r['address']) . '</td>'
+                . '<td>' . ('' === $r['hostname']
+                    ? '&mdash;'
+                    : $e($r['hostname'])) . '</td>'
+                . '<td>' . $host . '</td>'
+                . '<td>' . $e($r['enabled'] ? _('Yes') : _('No')) . '</td>'
+                // A disabled row is not written, so it has no state to show.
+                . '<td>' . ($r['enabled']
+                    ? $e($this->_netStateLabel($r['state']))
+                    : '&mdash;') . '</td>'
+                . '<td>' . $e($r['message']) . '</td>'
+                . '<td>' . $actions . '</td></tr>';
+        }
+        $body = '';
+        if ('' !== $reason) {
+            $body .= '<div class="alert alert-warning">' . $e($reason)
+                . '</div>';
+        }
+        $body .= '<p>' . $e(
+            _('A reservation keeps one address for one client. '
+                . 'FOGNetworkServices checks each one again, writes the '
+                . 'DHCP configuration, and shows the state here.')
+        ) . '</p>'
+            . '<div class="table-responsive">'
+            . '<table class="table table-sm table-striped align-middle"'
+            . ' id="reservationsTable"><thead><tr>'
+            . '<th>' . $e(_('Family')) . '</th>'
+            . '<th>' . $e(_('MAC or DUID')) . '</th>'
+            . '<th>' . $e(_('Address')) . '</th>'
+            . '<th>' . $e(_('Hostname')) . '</th>'
+            . '<th>' . $e(_('FOG host')) . '</th>'
+            . '<th>' . $e(_('Enabled')) . '</th>'
+            . '<th>' . $e(_('State')) . '</th>'
+            . '<th>' . $e(_('Message')) . '</th>'
+            . '<th></th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
+        if ($canEdit) {
+            $body .= self::makeButton(
+                'reservationAdd',
+                _('Add reservation'),
+                'btn btn-primary float-end',
+                'type="button"'
+            ) . '<div class="clearfix"></div>';
+        }
+
+        $modals = '';
+        if ($canEdit) {
+            $field = function ($name, $control, $help = '') use ($e) {
+                return '<div class="mb-3"><label class="form-label" for="'
+                    . $e('reservation-' . $name) . '">'
+                    . $e($this->_netReservationLabel($name)) . '</label>'
+                    . $control
+                    . '<div class="invalid-feedback" data-field="'
+                    . $e($name) . '"></div>'
+                    . ('' !== $help
+                        ? '<div class="form-text">' . $e($help) . '</div>'
+                        : '')
+                    . '</div>';
+            };
+            $form = '<form id="reservation-form" autocomplete="off">'
+                . '<input type="hidden" name="action" id="reservation-action"'
+                . ' value="add"/>'
+                . '<input type="hidden" name="id" id="reservation-id"'
+                . ' value="0"/>'
+                . $field(
+                    'family',
+                    '<select class="form-select" name="family"'
+                    . ' id="reservation-family">'
+                    . '<option value="v4">' . $e(_('IPv4')) . '</option>'
+                    . '<option value="v6">' . $e(_('IPv6')) . '</option>'
+                    . '</select>'
+                )
+                . $field(
+                    'client',
+                    '<input type="text" class="form-control" name="client"'
+                    . ' id="reservation-client" maxlength="400"'
+                    . ' spellcheck="false"/>',
+                    _('A MAC address for IPv4, a DUID for IPv6, as hex '
+                        . 'bytes joined by ":" or "-".')
+                )
+                . $field(
+                    'address',
+                    '<input type="text" class="form-control" name="address"'
+                    . ' id="reservation-address" maxlength="45"'
+                    . ' spellcheck="false"/>'
+                )
+                . $field(
+                    'hostname',
+                    '<input type="text" class="form-control" name="hostname"'
+                    . ' id="reservation-hostname" maxlength="63"'
+                    . ' spellcheck="false"/>',
+                    _('Optional. Lowercase letters, digits and "-", starting with a letter.')
+                )
+                . '</form>';
+            $modals .= self::makeModal(
+                'reservationModal',
+                _('Reservation'),
+                $form,
+                self::makeButton(
+                    'reservationCancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'type="button" data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'reservationSave',
+                    _('Save'),
+                    'btn btn-primary float-end',
+                    'type="button"'
+                ),
+                '',
+                'default'
+            );
+            $modals .= self::makeModal(
+                'reservationDeleteModal',
+                _('Delete reservation'),
+                '<p>' . $e(
+                    _('The address is no longer kept for this client.')
+                ) . '</p>',
+                self::makeButton(
+                    'reservationDeleteCancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'type="button" data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'reservationDeleteConfirm',
+                    _('Delete'),
+                    'btn btn-danger float-end',
+                    'type="button"'
+                ),
+                '',
+                'danger'
+            );
+        }
+        return '<div id="reservations" data-can-edit="' . ($canEdit ? 1 : 0)
+            . '" data-reserve-label="' . $e(_('Reserve')) . '">'
+            . $this->_box(_('Reservations'), $body, ['footer' => $modals])
+            . '</div>';
+    }
+    /**
+     * Dispatch anchor for sub=netreservations. See netreservationsPost().
+     *
+     * A GET has nothing to show: the card lives on the DHCP Leases page.
+     *
+     * @return void
+     */
+    public function netreservations()
+    {
+        self::redirect('../management/index.php?node=about&sub=netleases');
+    }
+    /**
+     * Adds, changes, enables, disables or deletes one reservation.
+     *
+     * sub=netreservations on a POST resolves to settings.edit by the default
+     * rule (Authorization::resolvePagePermission()); Authorization is
+     * unchanged, and the permission is checked again here. The form is read as
+     * it was sent: the validator refuses an edge space instead of repairing
+     * it. The row is validated against the settings of now and the other rows,
+     * and stored; FOGNetworkServices checks it again and writes the file.
+     *
+     * @return void
+     */
+    public function netreservationsPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('DHCP Reservation');
+
+        if (!Authorization::can('settings.edit')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to change '
+                        . 'reservations.'),
+                    'title' => $title
+                ]
+            );
+        }
+        $ns = new NetworkServices();
+        $config = $ns->config();
+        $reason = $this->_reservationsDisabled($config);
+        if ('' !== $reason) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                ['error' => $reason, 'title' => $title]
+            );
+        }
+        $read = function ($name) {
+            $value = filter_input(INPUT_POST, $name, FILTER_UNSAFE_RAW);
+            return is_string($value) ? $value : '';
+        };
+        $action = $read('action');
+        $id = (int)$read('id');
+        $manager = new NetworkReservationManager();
+        $userId = (int)self::$FOGUser->get('id');
+        $audit = function ($type, $subject, $text) {
+            Audit::record(
+                [
+                    'type' => $type,
+                    'subjectType' => 'setting',
+                    'subjectID' => $subject,
+                    'subjectLabel' => 'dhcp reservation',
+                    'permission' => 'settings.edit',
+                    'text' => substr($text, 0, Audit::MAX_DETAIL),
+                    'renderable' => 1
+                ]
+            );
+        };
+
+        if (in_array($action, ['delete', 'toggle'], true)) {
+            $row = $manager->find($id);
+            if (null === $row) {
+                $this->_jsonExit(
+                    HTTPResponseCodes::HTTP_NOT_FOUND,
+                    [
+                        'error' => _('This reservation does not exist.'),
+                        'title' => $title
+                    ]
+                );
+            }
+            $what = $row['family'] . ' ' . $row['client'] . ' '
+                . $row['address'];
+            if ('delete' === $action) {
+                $manager->remove($id);
+                $audit('netreservation.deleted', $id, $what);
+                $this->_jsonExit(
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    ['msg' => _('The reservation was deleted.'), 'title' => $title]
+                );
+            }
+            $enable = '1' === $read('enabled');
+            $manager->setEnabled($id, $enable);
+            $audit(
+                $enable ? 'netreservation.enabled' : 'netreservation.disabled',
+                $id,
+                $what
+            );
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                [
+                    'msg' => $enable
+                        ? _('The reservation was enabled.')
+                        : _('The reservation was disabled.'),
+                    'title' => $title
+                ]
+            );
+        }
+        if (!in_array($action, ['add', 'edit'], true)) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                ['error' => _('This action is not known.'), 'title' => $title]
+            );
+        }
+        if ('edit' === $action && null === $manager->find($id)) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                [
+                    'error' => _('This reservation does not exist.'),
+                    'title' => $title
+                ]
+            );
+        }
+
+        // The row being changed is not "another row" to itself.
+        $others = [];
+        foreach ($manager->all() as $other) {
+            if ('edit' !== $action || $other['id'] !== $id) {
+                $others[] = $other;
+            }
+        }
+        $result = NetworkReservations::validate(
+            [
+                'family' => $read('family'),
+                'client' => $read('client'),
+                'address' => $read('address'),
+                'hostname' => $read('hostname')
+            ],
+            $config,
+            $others,
+            $ns->interfaces()
+        );
+        $errors = $result['errors'];
+        $values = $result['values'];
+        if ([] === $errors) {
+            // The FOG host the MAC belongs to, when the user may see it.
+            $hostID = 0;
+            if ('v4' === $values['family']) {
+                $hosts = (new NetworkLeaseManager())->hostsByMAC(
+                    [$values['client']]
+                );
+                $hostID = (int)($hosts[$values['client']]['id'] ?? 0);
+            }
+            try {
+                if ('add' === $action) {
+                    $id = $manager->add($values, $hostID, $userId);
+                } else {
+                    $manager->edit($id, $values, $hostID);
+                }
+            } catch (\Throwable $ex) {
+                // Two saves at once: the unique key refuses the second, and
+                // nothing is overwritten.
+                $field = NetworkReservationManager::duplicateField($ex);
+                if ('' === $field) {
+                    throw $ex;
+                }
+                $errors[$field] = 'client' === $field
+                    ? 'dup_client'
+                    : 'dup_address';
+            }
+        }
+        if ([] !== $errors) {
+            // One message for the toast, and one whole sentence for each
+            // field, which the form shows under the field.
+            $list = [];
+            foreach ($errors as $field => $code) {
+                $list[$field] = $this->_netReservationError($code);
+            }
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                [
+                    'error' => _('Nothing was saved. Fix the values marked below.'),
+                    'errors' => $list,
+                    'title' => $title
+                ]
+            );
+        }
+        $audit(
+            'add' === $action
+                ? 'netreservation.added'
+                : 'netreservation.changed',
+            $id,
+            $values['family'] . ' ' . $values['client'] . ' '
+            . $values['address']
+        );
+        $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            [
+                'msg' => sprintf(
+                    _('Saved. The FOGNetworkServices service applies it within '
+                        . '%d seconds.'),
+                    $every > 0 ? $every : NetworkServiceRunner::$sleepdefault
+                ),
+                'title' => $title
+            ]
+        );
+    }
+    /**
+     * The client the Reserve button prefills for a lease: the MAC for IPv4,
+     * the DUID for IPv6, else '' so the admin types it.
+     *
+     * An IPv6 lease is reserved by its DUID. Kea also records a MAC for it
+     * (from hwaddr), which a v6 reservation must never use: a 6-byte MAC
+     * passes the DUID rule and would save a reservation that never matches.
+     *
+     * @param string $family 'v4' or 'v6'
+     * @param string $mac    the lease's MAC, '' for none
+     * @param string $duid   the lease's DUID, '' for none
+     *
+     * @return string
+     */
+    public static function leaseClient($family, $mac, $duid)
+    {
+        return 'v6' === $family ? $duid : $mac;
     }
     /**
      * The DHCP Leases grid's rows, as DataTables JSON.
@@ -4575,10 +5141,18 @@ class FOGConfigurationPage extends FOGPage
                 // a hostname is chosen by the DHCP client.
                 'server' => $lease['server'],
                 'family' => $families[$lease['family']] ?? $lease['family'],
+                // v4 or v6, for the Reserve button's form.
+                'familyCode' => $lease['family'],
                 'address' => $lease['address'],
                 'client' => '' !== $lease['mac']
                     ? $lease['mac']
                     : $lease['duid'],
+                // What the Reserve button prefills (leaseClient()).
+                'reserveClient' => self::leaseClient(
+                    $lease['family'],
+                    $lease['mac'],
+                    $lease['duid']
+                ),
                 'hostname' => $lease['hostname'],
                 // Storage zone in the table; shown in the viewer's zone, as
                 // the Boot PINs list does.
