@@ -994,8 +994,6 @@ class NetworkManagement extends FOGPage
             case 'interface_in_range':
                 return _('An address of this interface is inside the DHCP '
                     . 'range.');
-            case 'interface_is_router':
-                return _('The router address is an address of this interface.');
             case 'too_many':
                 return _('The most scopes are already defined.');
         }

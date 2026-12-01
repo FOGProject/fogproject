@@ -219,7 +219,9 @@ $t->check('an interface with no IPv4 address is noaddress', 'noaddress' === $cod
 $t->check('an interface whose address is in another subnet is noaddress', 'noaddress' === $code($v($direct(['interface' => 'eth1'])), 'interface'));
 $t->check('an interface name of 15 characters is not refused for its length', 'nointerface' === $code($v($direct(['interface' => str_repeat('a', 15)])), 'interface'));
 $t->check('the interface address inside the range is interface_in_range', 'interface_in_range' === $code($v($direct(['rangeStart' => '198.51.100.1', 'rangeEnd' => '198.51.100.50'])), 'interface'));
-$t->check('the interface address that is the router is interface_is_router', 'interface_is_router' === $code($v($direct(['router' => '198.51.100.1'])), 'interface'));
+// On a direct network with no other router, the FOG server's own address on
+// the interface is the router the clients need.
+$t->check('the interface address may be the router', [] === $err($v($direct(['router' => '198.51.100.1']))));
 $t->check('a router that is not the interface address passes', [] === $err($v($direct(['router' => '198.51.100.254']))));
 $withTwo = $ifaces;
 $withTwo[1]['ipv4'] = ['198.51.100.1/24', '198.51.100.150/24'];

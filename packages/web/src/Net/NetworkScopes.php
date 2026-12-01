@@ -150,7 +150,7 @@ class NetworkScopes
      *               overlaps, islocal, outside_subnet, network_address,
      *               broadcast_address, range_order, in_range, nointerface,
      *               noaddress, primaryinterface, interface_in_range,
-     *               interface_is_router, too_many.
+     *               too_many.
      */
     public static function validate(
         array $input,
@@ -300,7 +300,7 @@ class NetworkScopes
         if (!isset($errors['interface']) && !isset($errors['kind'])) {
             $interface = $in['interface'];
             $code = 'direct' === $kind
-                ? self::_directRules($interface, $config, $interfaces, $net, $mask, $start, $end, $router)
+                ? self::_directRules($interface, $config, $interfaces, $net, $mask, $start, $end)
                 : self::_relayRules($interface, $interfaces, $net, $mask);
             // A relay network that is local is about the network. An overlap
             // already found is the better answer, so it stays.
@@ -548,6 +548,9 @@ class NetworkScopes
     /**
      * The rules of a direct scope's interface.
      *
+     * The router may be the interface's own address. On a direct network
+     * with no other router, the FOG server is the clients' gateway.
+     *
      * @param string   $interface  the interface name
      * @param array    $config     the installer's network settings
      * @param array    $interfaces NetworkServices::interfaces()
@@ -555,7 +558,6 @@ class NetworkScopes
      * @param int      $mask       the mask as int
      * @param int|null $start      the range start as int
      * @param int|null $end        the range end as int
-     * @param string   $routerText the canonical router, '' for none
      *
      * @return string|null the code of the first rule it breaks, null for none
      */
@@ -566,8 +568,7 @@ class NetworkScopes
         ?int $net,
         int $mask,
         ?int $start,
-        ?int $end,
-        string $routerText
+        ?int $end
     ): ?string {
         if ('' === $interface) {
             return 'missing';
@@ -598,9 +599,6 @@ class NetworkScopes
         foreach ($held as $long) {
             if (null !== $start && null !== $end && $long >= $start && $long <= $end) {
                 return 'interface_in_range';
-            }
-            if ('' !== $routerText && long2ip($long) === $routerText) {
-                return 'interface_is_router';
             }
         }
         return null;
