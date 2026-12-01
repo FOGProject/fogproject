@@ -13170,6 +13170,48 @@ $this->schema[] = [
 ];
 // 490
 $this->schema[] = [
+    // DHCP reservations (#2267 phase 4b): one address kept for one MAC (v4)
+    // or one DHCP unique identifier (v6). The page validates a row and stores
+    // it. FOGNetworkServices, the root daemon on the master node, validates
+    // it again and writes /opt/fog/.fogreservations from the enabled rows,
+    // then runs the installer script, so the web user never writes a DHCP
+    // file.
+    //
+    // nrClient is the MAC (lowercase, colons) or the DUID (lowercase, colons,
+    // up to 130 bytes: 389 characters), so varchar(390). Two unique keys: one
+    // client has one reservation, and one address is reserved once. The save
+    // is a plain INSERT and never ON DUPLICATE KEY UPDATE or REPLACE, so a
+    // duplicate is an error the page shows and cannot overwrite another
+    // row. nrState is varchar(16), not an enum (an enum stores an index, and
+    // an ALTER can invert it): pending, applied or failed. nrMessage is what
+    // the daemon says about a failure. nrHostID is the FOG host the MAC
+    // matched, optional, and NULL when that host is gone. nrCreatedBy is the
+    // administrator (users.uId), NULL when that account is gone. Both
+    // foreign keys are declared in commons/schema-constraints.php (group 15)
+    // with SET NULL. The keys on nrHostID and nrCreatedBy are explicit, so
+    // the foreign keys do not add indexes the manifest does not list.
+    "CREATE TABLE IF NOT EXISTS `networkReservations` ( "
+    . "`nrID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`nrFamily` char(2) NOT NULL, "
+    . "`nrClient` varchar(390) NOT NULL, "
+    . "`nrAddress` varchar(45) NOT NULL, "
+    . "`nrHostname` varchar(63) NOT NULL DEFAULT '', "
+    . "`nrHostID` int(11) DEFAULT NULL, "
+    . "`nrEnabled` tinyint(1) NOT NULL DEFAULT 1, "
+    . "`nrState` varchar(16) NOT NULL DEFAULT 'pending', "
+    . "`nrMessage` varchar(1024) NOT NULL DEFAULT '', "
+    . "`nrCreatedBy` int(11) DEFAULT NULL, "
+    . "`nrCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`nrUpdatedAt` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`nrID`), "
+    . "UNIQUE KEY `nrClient` (`nrFamily`,`nrClient`), "
+    . "UNIQUE KEY `nrAddress` (`nrFamily`,`nrAddress`), "
+    . "KEY `nrHostID` (`nrHostID`), "
+    . "KEY `nrCreatedBy` (`nrCreatedBy`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
+// 491
+$this->schema[] = [
     // The multicast session a task was created for (#2259, Retry incomplete
     // hosts). A host belongs to a session only through its
     // multicastSessionsAssoc row, and TaskManager::cancel() deletes that row

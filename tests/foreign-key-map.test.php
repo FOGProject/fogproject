@@ -398,7 +398,11 @@ $expected = [
     // #2267). SET NULL: the row records the change, so deleting the account
     // must not delete it.
     'networkSettingsRequests.nsrRequestedBy',
-    // The multicast session a task was created for (schema 490, #2259).
+    // A DHCP reservation (schema 490, #2267 phase 4b). SET NULL on both: the
+    // row is the reservation, and it stays when the host or the account goes.
+    'networkReservations.nrHostID',
+    'networkReservations.nrCreatedBy',
+    // The multicast session a task was created for (schema 491, #2259).
     // `work` and SET NULL: a deleted session must not delete the task.
     'tasks.taskMulticastSessionID',
     'agentWake.awTargetID',

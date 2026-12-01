@@ -4,7 +4,7 @@
  *
  * THE FEATURE. Start Now (#2258) and a per-host cancel delete the
  * multicastSessionsAssoc row of each canceled task, so a canceled host
- * vanished from its session. tasks.taskMulticastSessionID (schema 490) is the
+ * vanished from its session. tasks.taskMulticastSessionID (schema 491) is the
  * lasting link. MulticastSession::retryCandidates() lists the hosts whose
  * latest task in the session is Failed or Canceled, and retryHosts() tasks
  * the selected ones again: two or more as one new multicast session, one as a
@@ -168,7 +168,7 @@ function runRetry($m, $fn)
 //   10 host 110 Canceled, but the host no longer exists
 //   11 host 111 Failed, then 12 Queued (later): not a candidate
 //   13 host 101 Failed in ANOTHER session (11): not this session's
-//   14 host 114 Failed, association row only (made before schema 490)
+//   14 host 114 Failed, association row only (made before schema 491)
 $tasks = [
     ['id' => 1, 'host' => 101, 'state' => $failed, 'link' => 10, 'assoc' => true],
     ['id' => 2, 'host' => 102, 'state' => $canceled, 'link' => 10],
@@ -215,7 +215,7 @@ $t->check(
     && 'Canceled' === $byHost[102]['stateName']
 );
 $t->check(
-    'a task made before schema 490 (association row, no link) is still found',
+    'a task made before schema 491 (association row, no link) is still found',
     isset($byHost[114]) && 14 === $byHost[114]['taskID']
 );
 $t->check(

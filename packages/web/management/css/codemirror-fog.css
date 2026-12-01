@@ -1,0 +1,59 @@
+/**
+ * The iPXE menu script editor (#2260), styled to sit in a FOG form.
+ *
+ * CodeMirror ships a light theme only. These rules use the Bootstrap
+ * variables that data-bs-theme switches, so the editor follows FOG's light
+ * and dark toggle without a second theme file. codemirror.css loads first
+ * and stays unchanged.
+ */
+
+.CodeMirror {
+    height: 24em;
+    min-height: 6em;
+    resize: vertical;
+    border: var(--bs-border-width) solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius);
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    font-size: 0.875rem;
+}
+.CodeMirror-gutters {
+    background: var(--bs-tertiary-bg);
+    border-right: var(--bs-border-width) solid var(--bs-border-color);
+}
+.CodeMirror-linenumber {
+    color: var(--bs-secondary-color);
+}
+.CodeMirror-cursor {
+    border-left-color: var(--bs-body-color);
+}
+.CodeMirror-selected,
+.CodeMirror-focused .CodeMirror-selected {
+    background: rgba(var(--bs-primary-rgb), 0.25);
+}
+
+/* The marks the script check puts on a line. Translucent, so they read on
+   either theme. */
+.ipxe-line-error {
+    background: rgba(var(--bs-danger-rgb), 0.22);
+}
+.ipxe-line-first {
+    background: rgba(var(--bs-danger-rgb), 0.10);
+}
+.ipxe-line-warning {
+    background: rgba(var(--bs-warning-rgb), 0.22);
+}
+
+/* The panel under the editor. */
+.ipxe-script-check-list {
+    max-height: 12em;
+    overflow-y: auto;
+}
+.ipxe-script-check-item {
+    cursor: pointer;
+    padding: 0.125rem 0.25rem;
+    border-radius: var(--bs-border-radius-sm);
+}
+.ipxe-script-check-item.active {
+    background: var(--bs-secondary-bg);
+}

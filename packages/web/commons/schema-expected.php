@@ -843,6 +843,23 @@ return [
                 'nlSeen' => 'datetime NOT NULL DEFAULT current_timestamp()',
             ],
         ],
+        'networkReservations' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `networkReservations` ( `nrID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nrFamily` char(2) NOT NULL, `nrClient` varchar(390) NOT NULL, `nrAddress` varchar(45) NOT NULL, `nrHostname` varchar(63) NOT NULL DEFAULT \'\', `nrHostID` int(11) DEFAULT NULL, `nrEnabled` tinyint(1) NOT NULL DEFAULT 1, `nrState` varchar(16) NOT NULL DEFAULT \'pending\', `nrMessage` varchar(1024) NOT NULL DEFAULT \'\', `nrCreatedBy` int(11) DEFAULT NULL, `nrCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), `nrUpdatedAt` datetime DEFAULT NULL, PRIMARY KEY (`nrID`), UNIQUE KEY `nrClient` (`nrFamily`,`nrClient`), UNIQUE KEY `nrAddress` (`nrFamily`,`nrAddress`), KEY `nrHostID` (`nrHostID`), KEY `nrCreatedBy` (`nrCreatedBy`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'nrID' => 'int(10) unsigned NOT NULL',
+                'nrFamily' => 'char(2) NOT NULL',
+                'nrClient' => 'varchar(390) NOT NULL',
+                'nrAddress' => 'varchar(45) NOT NULL',
+                'nrHostname' => 'varchar(63) NOT NULL DEFAULT \'\'',
+                'nrHostID' => 'int(11) DEFAULT NULL',
+                'nrEnabled' => 'tinyint(1) NOT NULL DEFAULT 1',
+                'nrState' => 'varchar(16) NOT NULL DEFAULT \'pending\'',
+                'nrMessage' => 'varchar(1024) NOT NULL DEFAULT \'\'',
+                'nrCreatedBy' => 'int(11) DEFAULT NULL',
+                'nrCreatedAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
+                'nrUpdatedAt' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'networkSettingsRequests' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `networkSettingsRequests` ( `nsrID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nsrPayload` text NOT NULL, `nsrRequestedBy` int(11) DEFAULT NULL, `nsrRequestedAt` datetime NOT NULL DEFAULT current_timestamp(), `nsrState` varchar(16) NOT NULL DEFAULT \'pending\', `nsrMessage` varchar(1024) NOT NULL DEFAULT \'\', `nsrDoneAt` datetime DEFAULT NULL, PRIMARY KEY (`nsrID`), KEY `nsrState` (`nsrState`), KEY `nsrRequestedBy` (`nsrRequestedBy`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

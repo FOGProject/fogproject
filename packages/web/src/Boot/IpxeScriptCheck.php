@@ -95,8 +95,9 @@ class IpxeScriptCheck
      * @param string[] $knownLabels Labels defined outside the script.
      *
      * @return array ['errors' => [], 'warnings' => []], each entry
-     *               ['line' => int, 'message' => string]; a warning also
-     *               has 'kind', 'goto' or 'label'.
+     *               ['line' => int, 'message' => string]; a duplicate
+     *               label error also has 'first', the line of the first
+     *               definition; a warning also has 'kind', 'goto' or 'label'.
      */
     public static function check(string $script, array $knownLabels = []): array
     {
@@ -139,6 +140,9 @@ class IpxeScriptCheck
             if (isset($defined[$label])) {
                 $errors[] = [
                     'line' => $number,
+                    // The line of the first definition. The script editor
+                    // marks both lines (#2260).
+                    'first' => $defined[$label],
                     'message' => sprintf(
                         _('Line %d: label :%s is already defined on line %d.'),
                         $number,
@@ -373,6 +377,80 @@ class IpxeScriptCheck
     public static function menuLabel($name): string
     {
         return (string)preg_replace('#[\s]+#', '_', (string)$name);
+    }
+    /**
+     * The lines of a script that check a password themselves (#2260).
+     *
+     * Before the native menu password (#2270), a script asked for a password
+     * with `login` and compared it with `iseq ${password} <value>`. With the
+     * native password on, the technician is asked twice, and the compared
+     * value may sit in the script as plain text. The caller asks this only
+     * when the native password is on.
+     *
+     * Each finding is a warning, never an error: a script may ask on
+     * purpose. The message names the line and the command, never the line's
+     * text, because the text can hold the old password.
+     *
+     * @param string $script The item's params.
+     *
+     * @return array[] Each ['line' => int, 'kind' => 'password',
+     *                 'message' => string], in line order.
+     */
+    public static function legacyPassword(string $script): array
+    {
+        $found = [];
+        $lines = explode("\n", str_replace("\r\n", "\n", $script));
+        foreach ($lines as $index => $raw) {
+            $line = trim($raw);
+            if ($line === '' || $line[0] === '#' || $line[0] === ':') {
+                continue;
+            }
+            $tokens = preg_split('/\s+/', $line);
+            $count = count($tokens);
+            $login = false;
+            $compare = false;
+            // A command starts the line or follows && or ||.
+            for ($i = 0; $i < $count; $i++) {
+                if ($i > 0 && !in_array($tokens[$i - 1], ['&&', '||'], true)) {
+                    continue;
+                }
+                if ($tokens[$i] === 'login') {
+                    $login = true;
+                }
+                if ($tokens[$i] === 'iseq') {
+                    $operands = implode(' ', array_slice($tokens, $i + 1, 2));
+                    // Plain string search: ${ is iPXE syntax. Matches
+                    // ${password} and a typed ${password:string}.
+                    if (strpos($operands, '${password}') !== false
+                        || strpos($operands, '${password:') !== false
+                    ) {
+                        $compare = true;
+                    }
+                }
+            }
+            $number = $index + 1;
+            if ($login) {
+                $found[] = [
+                    'line' => $number,
+                    'kind' => 'password',
+                    'message' => sprintf(
+                        _('Line %d: login asks for a password in the script. The menu password is on, so the technician is asked twice.'),
+                        $number
+                    ),
+                ];
+            }
+            if ($compare) {
+                $found[] = [
+                    'line' => $number,
+                    'kind' => 'password',
+                    'message' => sprintf(
+                        _('Line %d: iseq checks a password in the script. The menu password replaces this check, and the value it compares with can be read as plain text.'),
+                        $number
+                    ),
+                ];
+            }
+        }
+        return $found;
     }
     /**
      * The label a ":label" line defines.

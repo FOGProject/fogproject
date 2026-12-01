@@ -478,6 +478,9 @@ msgstr "Nazwa użytkownika i hasło FOG."
 msgid "A LDAP setup already exists with this name!"
 msgstr "Konfiguracja LDAP o tej nazwie już istnieje!"
 
+msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
+msgstr ""
+
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr "Certyfikat PEM z kluczem albo plik PKCS#12 (.p12/.pfx) zawierający oba elementy. Można podać pełny łańcuch — najpierw certyfikat końcowy; certyfikaty pośrednie zostaną rozdzielone automatycznie."
 
@@ -657,6 +660,9 @@ msgstr "Wynik żądania przeniesienia obiektu komputera do %s jest nieznany. Spr
 #, php-format
 msgid "A request to move this computer object to %s may have run, or may still be running."
 msgstr "Żądanie przeniesienia obiektu komputera do %s mogło się wykonać albo nadal trwać."
+
+msgid "A reservation keeps one address for one client. FOGNetworkServices checks each one again, writes the DHCP configuration, and shows the state here."
+msgstr ""
 
 msgid "A revoked token can never approve an enrollment again."
 msgstr "Unieważnionego tokenu nie można ponownie użyć do zatwierdzenia rejestracji."
@@ -1021,6 +1027,9 @@ msgstr "Nie udało się dodać konta Pushbullet!"
 
 msgid "Add registration profile failed!"
 msgstr "Nie udało się dodać profilu rejestracji!"
+
+msgid "Add reservation"
+msgstr ""
 
 msgid "Add role failed!"
 msgstr "Nie udało się dodać: rola!"
@@ -2668,6 +2677,10 @@ msgstr "Bieżący stan katalogu nie jest zgodny z tym komputerem"
 msgid "DHCP Leases"
 msgstr ""
 
+#, fuzzy
+msgid "DHCP Reservation"
+msgstr "Rejestracja komputera"
+
 msgid "DHCP engine"
 msgstr ""
 
@@ -2861,6 +2874,10 @@ msgstr "Usuń zapisany filtr"
 msgid "Delete associated hosts"
 msgstr "Usuń powiązane komputery"
 
+#, fuzzy
+msgid "Delete reservation"
+msgstr "Wdróż po rejestracji"
+
 msgid "Delete selected"
 msgstr "Usuń zaznaczone"
 
@@ -2990,6 +3007,10 @@ msgstr "Wynik ponownego dołączenia do domeny: dla verified wymagana jest warto
 
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
 msgstr "Plan directory-task-operations-v1; brak lub null, gdy nie zaplanowano operacji."
+
+#, fuzzy
+msgid "Disable"
+msgstr "Wyłączono"
 
 msgid "Disable on all hosts"
 msgstr "Wyłącz na wszystkich komputerach"
@@ -3235,6 +3256,10 @@ msgstr "E-mail"
 msgid "Empty filename in upload"
 msgstr "Pusta nazwa pliku podczas przesyłania"
 
+#, fuzzy
+msgid "Enable"
+msgstr "Włączone"
+
 msgid "Enable Domain Joining"
 msgstr "Włącz dołączanie do domeny"
 
@@ -3354,6 +3379,10 @@ msgid "Error: Failed to sign the kernel for Secure Boot"
 msgstr "Błąd: nie udało się podpisać jądra dla Secure Boot"
 
 msgid "Errors"
+msgstr "Błędy"
+
+#, fuzzy, php-format
+msgid "Errors: %d"
 msgstr "Błędy"
 
 msgid "Event"
@@ -3619,6 +3648,9 @@ msgstr "Hasło domenowe klienta FOG"
 
 msgid "FOG Configuration"
 msgstr "Konfiguracja FOG"
+
+msgid "FOG DHCP runs as a proxy here and hands out no addresses, so nothing can be reserved."
+msgstr ""
 
 msgid "FOG DNS (dnsmasq)"
 msgstr ""
@@ -3959,6 +3991,10 @@ msgstr "Pierwsze zgłoszenie klienta"
 msgid "First Seen"
 msgstr "Pierwszy raz widziano"
 
+#, php-format
+msgid "First definition, line %d"
+msgstr ""
+
 msgid "First row is a header"
 msgstr "Pierwszy wiersz jest nagłówkiem"
 
@@ -4155,6 +4191,10 @@ msgstr "Zaktualizowano ustawienia globalne"
 
 msgid "Global settings updated!"
 msgstr "Zaktualizowano ustawienia globalne!"
+
+#, fuzzy, php-format
+msgid "Go to line %d"
+msgstr "Dołączono do kolejki o"
 
 msgid "Got in line at"
 msgstr "Dołączono do kolejki o"
@@ -4695,6 +4735,9 @@ msgid "IPv6"
 msgstr "IPv6"
 
 msgid "IPv6 Router Advertisement"
+msgstr ""
+
+msgid "IPv6 reservations need a DHCPv6 range in the Network Settings."
 msgstr ""
 
 msgid "IPv6 router advertisements"
@@ -5789,11 +5832,19 @@ msgid "Line %d: goto %s has no matching label in this item. It works only if the
 msgstr ""
 
 #, php-format
+msgid "Line %d: iseq checks a password in the script. The menu password replaces this check, and the value it compares with can be read as plain text."
+msgstr ""
+
+#, php-format
 msgid "Line %d: label :%s is already defined on line %d."
 msgstr ""
 
 #, php-format
 msgid "Line %d: label :%s is already defined on this menu, by the boot menu or another item. A goto %s jumps to the first one."
+msgstr ""
+
+#, php-format
+msgid "Line %d: login asks for a password in the script. The menu password is on, so the technician is asked twice."
 msgstr ""
 
 msgid "Lines"
@@ -6572,6 +6623,10 @@ msgstr "Następny numer"
 msgid "Next Run"
 msgstr "Następne uruchomienie"
 
+#, fuzzy
+msgid "Next problem"
+msgstr "Problem"
+
 msgid "No"
 msgstr "Nie"
 
@@ -6817,6 +6872,10 @@ msgstr "Brak drukarek przypisanych do tego komputera"
 
 msgid "No printers available to assign"
 msgstr "Brak drukarek dostępnych do przypisania"
+
+#, fuzzy
+msgid "No problems found."
+msgstr "Nie znaleziono elementów"
 
 msgid "No query passed"
 msgstr "Nie przekazano zapytania"
@@ -7321,6 +7380,9 @@ msgstr "Opcjonalnie. Deklaruje directory-join-target-v1, aby powiązać to żąd
 
 msgid "Optional. Leave empty to derive it from the type and address above. Examples:"
 msgstr "Opcjonalnie. Pozostaw puste, aby wyznaczyć wartość z typu i adresu powyżej. Przykłady:"
+
+msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
+msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
 msgstr "Opcjonalnie. Wybierz typ, aby wstępnie uzupełnić poniższe pola poleceń; później można je edytować. Pozycja Chocolatey oczekuje przesłanego pliku packages.config z listą pakietów do instalacji."
@@ -7859,6 +7921,10 @@ msgstr "Obecny oznacza uwzględniony w replikacji."
 
 msgid "Present means the snapin runs before the host's software."
 msgstr "Stan „present” oznacza, że pakiet zostanie uruchomiony przed oprogramowaniem przypisanym komputerowi."
+
+#, fuzzy
+msgid "Previous problem"
+msgstr "Problem"
 
 msgid "Primary"
 msgstr "Podstawowy"
@@ -8411,6 +8477,18 @@ msgstr "Wymagany jest istniejący certyfikat klienta fog-agent, zweryfikowany i 
 
 msgid "Requires the existing fog-agent client certificate, verified by the web server and bound to its host principal. Resolves the supplied live identity without check-in, inventory, AD or certificate writes. host_id is the resolved host only when the identity matched; otherwise it is 0."
 msgstr "Wymagany jest istniejący certyfikat klienta fog-agent, zweryfikowany przez serwer WWW i powiązany z tożsamością komputera. Rozwiązuje przekazaną aktywną tożsamość bez zapisu zgłoszenia, inwentaryzacji, AD ani certyfikatów. host_id wskazuje rozpoznany komputer wyłącznie przy zgodności tożsamości; w przeciwnym razie ma wartość 0."
+
+#, fuzzy
+msgid "Reservation"
+msgstr "Rejestracja komputera"
+
+#, fuzzy
+msgid "Reservations"
+msgstr "Powiązania użytkowników z rolami"
+
+#, fuzzy
+msgid "Reserve"
+msgstr "Usługa"
 
 msgid "Reset Encryption Data"
 msgstr "Zresetuj dane szyfrowania"
@@ -10236,6 +10314,9 @@ msgstr "Klucz prywatny CA znajduje się na tym serwerze"
 msgid "The CSR is not a usable P-256 request, or a required field is missing."
 msgstr "CSR nie jest prawidłowym żądaniem P-256 albo brakuje wymaganego pola."
 
+msgid "The DHCP engine of this server has no IPv6 reservations."
+msgstr ""
+
 msgid "The Enroll Secure Boot task type does all of this for you: schedule it against a host or a group from Task Scheduling and the client boots FOS, which stages the request itself -- or enrolls outright with nothing to confirm, if the machine is in Setup Mode. The Enroll Secure Boot Key menu item stays for answering a pending request by hand, or for enrolling from local media on a machine FOS cannot boot."
 msgstr "Zadanie „Enroll Secure Boot” wykonuje te kroki automatycznie: zaplanuj je dla komputera lub grupy, a klient uruchomi FOS i sam przygotuje żądanie — albo zarejestruje klucz bez potwierdzania, jeśli komputer jest w trybie Setup Mode. Pozycja „Enroll Secure Boot Key” w menu służy do ręcznej obsługi oczekujących żądań lub rejestracji z lokalnego nośnika, gdy FOS nie uruchamia się na komputerze."
 
@@ -10299,6 +10380,10 @@ msgstr "Kod PIN."
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Konto na węźle, którego FOG używa przez SSH do sprawdzania dostępności oraz przez FTP do przenoszenia obrazów i pakietów. Tworzone przez instalator, zwykle „fogproject”. To nie jest użytkownik panelu WWW FOG."
+
+#, fuzzy
+msgid "The address is no longer kept for this client."
+msgstr "Archiwum przekracza limit %s."
 
 msgid "The address must be an IPv4 or IPv6 address, not a hostname"
 msgstr "Adres musi być adresem IPv4 lub IPv6, a nie nazwą komputera"
@@ -10812,6 +10897,18 @@ msgstr "Treść żądania nie jest obiektem JSON."
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr "Żądanie deklaruje directory-join-target-v1 niezgodnie z zapisanym żądaniem dla tego klucza albo nie można już jednoznacznie przypisać tożsamości do komputera. Żądanie pozostaje bez zmian; agent rejestruje się ponownie z nowym kluczem."
 
+#, fuzzy
+msgid "The reservation was deleted."
+msgstr "Usunięto filtr."
+
+#, fuzzy
+msgid "The reservation was disabled."
+msgstr "Zapisano preferencję."
+
+#, fuzzy
+msgid "The reservation was enabled."
+msgstr "Wyczyszczono preferencję."
+
 msgid "The resource is not in a cancellable state."
 msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
 
@@ -10841,6 +10938,10 @@ msgstr "To samo wyszukiwanie z polami q i limit przesłanymi w formularzu zamias
 
 msgid "The saved filter."
 msgstr "Zapisany filtr."
+
+#, fuzzy
+msgid "The script check could not run."
+msgstr "Nie udało się odczytać archiwum."
 
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr "System operacyjny instancji agenta, np. windows lub linux. Puste dla instancji, w której nie zapisano systemu operacyjnego."
@@ -11032,8 +11133,19 @@ msgstr "To konto ma już token o nazwie „%s”. Wybierz inną nazwę."
 msgid "This account is for API access only and cannot sign in."
 msgstr "To konto służy wyłącznie do dostępu przez API i nie może logować się w panelu."
 
+#, fuzzy
+msgid "This action is not known."
+msgstr "Tej operacji nie można cofnąć."
+
 msgid "This acts on the hosts that are in the group right now. It is a task, not a grant: a host added afterward is not affected."
 msgstr "Operacja dotyczy komputerów należących do grupy w tej chwili. To zadanie, nie stały przydział — komputery dodane później nie zostaną objęte."
+
+#, fuzzy
+msgid "This address is already reserved."
+msgstr "Ta sesja została już uruchomiona"
+
+msgid "This address is inside the DHCP range, which ISC DHCP does not allow for a reservation."
+msgstr ""
 
 msgid "This address is outside the subnet of the FOG interface."
 msgstr ""
@@ -11046,6 +11158,10 @@ msgstr "Ta zmiana pozostawiłaby system bez użytkownika z uprawnieniami adminis
 
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."
 msgstr "Ta zmiana zablokowałaby Ci dostęp: Twój aktualny adres nie należy do sieci dozwolonych przez żadną z przypisanych Ci ról."
+
+#, fuzzy
+msgid "This client already has a reservation."
+msgstr "Ten węzeł magazynowania ma już taki adres"
 
 msgid "This deletes the power management schedules held by the hosts that are in this group right now. It does NOT touch this group's grants, and it also removes schedules those hosts were given individually."
 msgstr "Usunie harmonogramy zarządzania zasilaniem zapisane na komputerach obecnie należących do tej grupy. NIE zmieni przydziałów samej grupy, ale usunie także harmonogramy przypisane komputerom indywidualnie."
@@ -11165,14 +11281,28 @@ msgstr ""
 msgid "This is not the primary group"
 msgstr "To nie jest grupa główna"
 
+#, fuzzy
+msgid "This is the address of the FOG server."
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
+#, fuzzy
+msgid "This is the address of the router."
+msgstr "To nie jest węzeł główny tej grupy"
+
 msgid "This is the amount of physical disk space"
 msgstr "To ilość fizycznego miejsca na dysku"
+
+msgid "This is the broadcast address of the subnet."
+msgstr ""
 
 msgid "This is the catch-all site. Its members are in scope for everything, including hosts registered after they joined."
 msgstr "To lokalizacja domyślna. Jej członkowie należą do zakresu wszystkich operacji, także komputery rejestrowane po dołączeniu do grupy."
 
 msgid "This is the minimum space for the host this is deploying to."
 msgstr "To minimalna ilość miejsca na komputerze, na który wdrażany jest obraz."
+
+msgid "This is the network address of the subnet."
+msgstr ""
 
 msgid "This is the one route that sends a private key through this web application. It is written to disk by root and never kept here, but it does pass through for the length of one request. If the certificate is a wildcard it covers hosts other than this one, so prefer route 1 or 2 where your policy allows."
 msgstr "To jedyna metoda, która przesyła klucz prywatny przez aplikację WWW. Root zapisuje go na dysku i aplikacja go nie przechowuje, ale klucz przechodzi przez nią podczas jednego żądania. Certyfikat wildcard obejmuje również inne hosty, więc jeśli polityka na to pozwala, preferuj metodę 1 lub 2."
@@ -11230,6 +11360,10 @@ msgstr "Ta strona opisuje REST API FOG, które jest obecnie wyłączone. Włącz
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
+
+#, fuzzy
+msgid "This reservation does not exist."
+msgstr "Obraz nie istnieje."
 
 #, fuzzy, php-format
 msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
@@ -12053,6 +12187,10 @@ msgstr "Ostrzeżenie przed wylogowaniem"
 msgid "Warnings"
 msgstr "Ostrzeżenia"
 
+#, fuzzy, php-format
+msgid "Warnings: %d"
+msgstr "Ostrzeżenia"
+
 msgid "We are group ID"
 msgstr "Identyfikator naszej grupy"
 
@@ -12286,6 +12424,10 @@ msgstr "Nie masz uprawnienia do zmiany plików rozruchowych."
 
 msgid "You do not have permission to change provider group associations."
 msgstr "Nie masz uprawnienia do zmiany powiązań grup dostawcy."
+
+#, fuzzy
+msgid "You do not have permission to change reservations."
+msgstr "Nie masz uprawnienia do zmiany przydziałów lokalizacji."
 
 msgid "You do not have permission to change site grants."
 msgstr "Nie masz uprawnienia do zmiany przydziałów lokalizacji."
@@ -13548,9 +13690,6 @@ msgstr "{node}"
 
 #~ msgid "Host List"
 #~ msgstr "Lista komputerów"
-
-#~ msgid "Host Registration"
-#~ msgstr "Rejestracja komputera"
 
 #~ msgid "Hostname Changer"
 #~ msgstr "Zmiana nazwy hosta"

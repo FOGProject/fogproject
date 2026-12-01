@@ -489,6 +489,9 @@ msgstr ""
 msgid "A LDAP setup already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
+msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
+msgstr ""
+
 msgid "A PEM certificate with its key, or one PKCS#12 (.p12/.pfx) file carrying both. A full chain is fine -- put the leaf first -- and the intermediates are separated out for you."
 msgstr ""
 
@@ -691,6 +694,9 @@ msgstr ""
 
 #, php-format
 msgid "A request to move this computer object to %s may have run, or may still be running."
+msgstr ""
+
+msgid "A reservation keeps one address for one client. FOGNetworkServices checks each one again, writes the DHCP configuration, and shows the state here."
 msgstr ""
 
 msgid "A revoked token can never approve an enrollment again."
@@ -1132,6 +1138,9 @@ msgstr "Añadir nueva cuenta de usuario"
 #, fuzzy
 msgid "Add registration profile failed!"
 msgstr "Añadir fallidos SNAPin!"
+
+msgid "Add reservation"
+msgstr ""
 
 #, fuzzy
 msgid "Add role failed!"
@@ -3049,6 +3058,10 @@ msgstr ""
 msgid "DHCP Leases"
 msgstr ""
 
+#, fuzzy
+msgid "DHCP Reservation"
+msgstr "Lista de host"
+
 msgid "DHCP engine"
 msgstr ""
 
@@ -3273,6 +3286,10 @@ msgid "Delete associated hosts"
 msgstr "Eliminar seleccionado"
 
 #, fuzzy
+msgid "Delete reservation"
+msgstr "Lista de host"
+
+#, fuzzy
 msgid "Delete selected"
 msgstr "Eliminar seleccionado"
 
@@ -3420,6 +3437,10 @@ msgstr ""
 
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
 msgstr ""
+
+#, fuzzy
+msgid "Disable"
+msgstr "habilitado"
 
 #, fuzzy
 msgid "Disable on all hosts"
@@ -3705,6 +3726,10 @@ msgstr "Diariamente"
 msgid "Empty filename in upload"
 msgstr ""
 
+#, fuzzy
+msgid "Enable"
+msgstr "habilitado"
+
 msgid "Enable Domain Joining"
 msgstr ""
 
@@ -3834,6 +3859,10 @@ msgid "Error: Failed to sign the kernel for Secure Boot"
 msgstr "Error: No se pudo descargar kernel"
 
 msgid "Errors"
+msgstr "errores"
+
+#, fuzzy, php-format
+msgid "Errors: %d"
 msgstr "errores"
 
 #, fuzzy
@@ -4135,6 +4164,9 @@ msgstr "Contraseña de dominio"
 #, fuzzy
 msgid "FOG Configuration"
 msgstr "Configuración"
+
+msgid "FOG DHCP runs as a proxy here and hands out no addresses, so nothing can be reserved."
+msgstr ""
 
 msgid "FOG DNS (dnsmasq)"
 msgstr ""
@@ -4535,6 +4567,10 @@ msgstr ""
 msgid "First Seen"
 msgstr ""
 
+#, php-format
+msgid "First definition, line %d"
+msgstr ""
+
 msgid "First row is a header"
 msgstr ""
 
@@ -4754,6 +4790,10 @@ msgstr "actualización de servicio no pudo"
 #, fuzzy
 msgid "Global settings updated!"
 msgstr "información de LDAP actualizado!"
+
+#, fuzzy, php-format
+msgid "Go to line %d"
+msgstr "el usuario no pudo iniciar sesión"
 
 msgid "Got in line at"
 msgstr ""
@@ -5411,6 +5451,9 @@ msgid "IPv6"
 msgstr ""
 
 msgid "IPv6 Router Advertisement"
+msgstr ""
+
+msgid "IPv6 reservations need a DHCPv6 range in the Network Settings."
 msgstr ""
 
 msgid "IPv6 router advertisements"
@@ -6711,11 +6754,19 @@ msgid "Line %d: goto %s has no matching label in this item. It works only if the
 msgstr ""
 
 #, php-format
+msgid "Line %d: iseq checks a password in the script. The menu password replaces this check, and the value it compares with can be read as plain text."
+msgstr ""
+
+#, php-format
 msgid "Line %d: label :%s is already defined on line %d."
 msgstr ""
 
 #, php-format
 msgid "Line %d: label :%s is already defined on this menu, by the boot menu or another item. A goto %s jumps to the first one."
+msgstr ""
+
+#, php-format
+msgid "Line %d: login asks for a password in the script. The menu password is on, so the technician is asked twice."
 msgstr ""
 
 #, fuzzy
@@ -7631,6 +7682,10 @@ msgid "Next Run"
 msgstr ""
 
 #, fuzzy
+msgid "Next problem"
+msgstr "No un número"
+
+#, fuzzy
 msgid "No"
 msgstr "Modelo"
 
@@ -7913,6 +7968,10 @@ msgstr "No se ha definido de este alojamiento imagen"
 #, fuzzy
 msgid "No printers available to assign"
 msgstr "Anfitriones en tareas"
+
+#, fuzzy
+msgid "No problems found."
+msgstr "No se encontraron iconos"
 
 #, fuzzy
 msgid "No query passed"
@@ -8476,6 +8535,9 @@ msgid "Optional. Declares directory-join-target-v1 to bind this request to a liv
 msgstr ""
 
 msgid "Optional. Leave empty to derive it from the type and address above. Examples:"
+msgstr ""
+
+msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
@@ -9105,6 +9167,9 @@ msgid "Present means include in replication."
 msgstr "snapin replicador"
 
 msgid "Present means the snapin runs before the host's software."
+msgstr ""
+
+msgid "Previous problem"
 msgstr ""
 
 #, fuzzy
@@ -9749,6 +9814,18 @@ msgstr ""
 
 msgid "Requires the existing fog-agent client certificate, verified by the web server and bound to its host principal. Resolves the supplied live identity without check-in, inventory, AD or certificate writes. host_id is the resolved host only when the identity matched; otherwise it is 0."
 msgstr ""
+
+#, fuzzy
+msgid "Reservation"
+msgstr "Lista de host"
+
+#, fuzzy
+msgid "Reservations"
+msgstr "Asociación para la imagen"
+
+#, fuzzy
+msgid "Reserve"
+msgstr "Maestro servicio"
 
 msgid "Reset Encryption Data"
 msgstr ""
@@ -11908,6 +11985,9 @@ msgstr "No hay grupos en este servidor."
 msgid "The CSR is not a usable P-256 request, or a required field is missing."
 msgstr ""
 
+msgid "The DHCP engine of this server has no IPv6 reservations."
+msgstr ""
+
 msgid "The Enroll Secure Boot task type does all of this for you: schedule it against a host or a group from Task Scheduling and the client boots FOS, which stages the request itself -- or enrolls outright with nothing to confirm, if the machine is in Setup Mode. The Enroll Secure Boot Key menu item stays for answering a pending request by hand, or for enrolling from local media on a machine FOS cannot boot."
 msgstr ""
 
@@ -11972,6 +12052,9 @@ msgid "The PIN."
 msgstr ""
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
+msgstr ""
+
+msgid "The address is no longer kept for this client."
 msgstr ""
 
 msgid "The address must be an IPv4 or IPv6 address, not a hostname"
@@ -12519,6 +12602,18 @@ msgstr ""
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr ""
 
+#, fuzzy
+msgid "The reservation was deleted."
+msgstr "Ningún archivo fue subido"
+
+#, fuzzy
+msgid "The reservation was disabled."
+msgstr "Ancho por defecto"
+
+#, fuzzy
+msgid "The reservation was enabled."
+msgstr "Ningún archivo fue subido"
+
 msgid "The resource is not in a cancellable state."
 msgstr ""
 
@@ -12549,6 +12644,10 @@ msgstr ""
 #, fuzzy
 msgid "The saved filter."
 msgstr "actualización de la impresora ha fallado!"
+
+#, fuzzy
+msgid "The script check could not run."
+msgstr "No se pudo leer el archivo temporal"
 
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
@@ -12755,7 +12854,18 @@ msgstr ""
 msgid "This account is for API access only and cannot sign in."
 msgstr ""
 
+#, fuzzy
+msgid "This action is not known."
+msgstr "No se pudo leer el archivo temporal"
+
 msgid "This acts on the hosts that are in the group right now. It is a task, not a grant: a host added afterward is not affected."
+msgstr ""
+
+#, fuzzy
+msgid "This address is already reserved."
+msgstr "Impresora ya existe"
+
+msgid "This address is inside the DHCP range, which ISC DHCP does not allow for a reservation."
 msgstr ""
 
 msgid "This address is outside the subnet of the FOG interface."
@@ -12770,6 +12880,10 @@ msgstr ""
 
 msgid "This change would lock you out: your current address is not in the allowed networks of a role you hold."
 msgstr ""
+
+#, fuzzy
+msgid "This client already has a reservation."
+msgstr "Una imagen ya existe con este nombre!"
 
 msgid "This deletes the power management schedules held by the hosts that are in this group right now. It does NOT touch this group's grants, and it also removes schedules those hosts were given individually."
 msgstr ""
@@ -12886,13 +13000,26 @@ msgstr ""
 msgid "This is not the primary group"
 msgstr ""
 
+#, fuzzy
+msgid "This is the address of the FOG server."
+msgstr "No hay grupos en este servidor."
+
+msgid "This is the address of the router."
+msgstr ""
+
 msgid "This is the amount of physical disk space"
+msgstr ""
+
+msgid "This is the broadcast address of the subnet."
 msgstr ""
 
 msgid "This is the catch-all site. Its members are in scope for everything, including hosts registered after they joined."
 msgstr ""
 
 msgid "This is the minimum space for the host this is deploying to."
+msgstr ""
+
+msgid "This is the network address of the subnet."
 msgstr ""
 
 msgid "This is the one route that sends a private key through this web application. It is written to disk by root and never kept here, but it does pass through for the length of one request. If the certificate is a wildcard it covers hosts other than this one, so prefer route 1 or 2 where your policy allows."
@@ -12953,6 +13080,10 @@ msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
+
+#, fuzzy
+msgid "This reservation does not exist."
+msgstr "Método no existe"
 
 #, php-format
 msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in FOG Configuration, Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
@@ -13895,6 +14026,10 @@ msgstr ""
 msgid "Warnings"
 msgstr ""
 
+#, php-format
+msgid "Warnings: %d"
+msgstr ""
+
 msgid "We are group ID"
 msgstr ""
 
@@ -14150,6 +14285,10 @@ msgstr "Haga clic en el botón para exportar la base de datos."
 
 msgid "You do not have permission to change provider group associations."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to change reservations."
+msgstr "Haga clic en el botón para exportar la base de datos."
 
 msgid "You do not have permission to change site grants."
 msgstr ""
@@ -15958,10 +16097,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Host List"
 #~ msgstr "Hospedadores"
-
-#, fuzzy
-#~ msgid "Host Registration"
-#~ msgstr "Lista de host"
 
 #, fuzzy
 #~ msgid "Host Screen Resolution"

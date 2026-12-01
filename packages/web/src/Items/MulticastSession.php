@@ -710,7 +710,7 @@ class MulticastSession extends FOGController
      * A host qualifies when its latest task in this session is Failed or
      * Canceled. The tasks of the session are found by the lasting link
      * taskMulticastSessionID and by the association rows, so a task from
-     * before schema 490, and a task canceled by hand, are both found. A
+     * before schema 491, and a task canceled by hand, are both found. A
      * canceled task has lost its association row, which is why the column
      * exists. The latest task of a host is its highest task id: a host whose
      * latest task is Complete or still active is not a candidate.
