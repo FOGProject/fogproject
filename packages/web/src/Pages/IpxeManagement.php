@@ -1436,7 +1436,7 @@ class IpxeManagement extends FOGPage
                 'name' => self::_postedName(),
                 'parent' => $parent,
                 'params' => '',
-                'submenu' => 0,
+                'submenu' => (int)$submenu,
             ],
             $ownID
         );
