@@ -18,8 +18,12 @@
  * running them costs nothing and is the only thing that actually goes red when
  * a case is dropped or the degradation arm is removed.
  *
+ * _nodeExportStrings() is lifted and executed the same way: Export and Import
+ * used to be a fragment glued to a $foglang noun that had already been
+ * translated, so they vanished outside English.
+ *
  * The wiring in _buildSubMenuItems() cannot be executed the same way (it needs
- * self::$foglang and a booted class), so it is anchored as source: both the
+ * the hook manager and a booted class), so it is anchored as source: both the
  * call AND the guard that keeps the composed fallback reachable for plugins.
  * Anchoring the guard as well as the call is deliberate -- a change that keeps
  * the call but drops `if (!count($menu))` would silently take the fallback out
@@ -77,7 +81,7 @@ function liftMethod($text, $name)
 }
 
 $lifted = '';
-foreach (['_nodeMenuStrings', '_composeMenuLabel'] as $m) {
+foreach (['_nodeMenuStrings', '_nodeExportStrings', '_composeMenuLabel'] as $m) {
     $body = liftMethod($text, $m);
     if ('' === $body) {
         $fails[] = "FOGPage::$m() not found -- GH-435 wiring removed?";
@@ -112,6 +116,7 @@ if (!function_exists('_')) {
 
 eval('class MenuProbe { ' . $lifted . ' 
     public static function strings($n) { return self::_nodeMenuStrings($n); }
+    public static function exports($n) { return self::_nodeExportStrings($n); }
     public static function compose($f, $v) { return self::_composeMenuLabel($f, $v); }
 }');
 
@@ -157,6 +162,34 @@ foreach ($nodes as $node => $noun) {
  */
 if ([] !== MenuProbe::strings('helloworld')) {
     $fails[] = 'unknown node did not fall through to the composed form';
+}
+
+/*
+ * The nodes that got an Export / Import pair in English before the pair was
+ * written out, with the exact labels they showed. Each must keep the pair and
+ * the English text, so an existing catalog entry still matches. Nodes whose
+ * menu the switch in _buildSubMenuItems() replaces (home, task, report,
+ * plugin, client, service) are not here: their pair never showed.
+ */
+$exportNodes = [
+    'group' => 'Group', 'host' => 'Host', 'image' => 'Image',
+    'location' => 'Location', 'module' => 'Module', 'printer' => 'Printer',
+    'snapin' => 'Snapin', 'software' => 'Software',
+    'storagegroup' => 'Storage Group', 'storagenode' => 'Storage Node',
+    'user' => 'User',
+];
+foreach ($exportNodes as $node => $noun) {
+    $want = ['export' => 'Export ' . $noun, 'import' => 'Import ' . $noun];
+    if (MenuProbe::exports($node) !== $want) {
+        $fails[] = "node '$node' export pair is not " . json_encode($want);
+    }
+}
+// A node with no pair gets none, so a plugin or a read-only node does not
+// advertise an export it does not have.
+foreach (['helloworld', 'ipxe', 'about', 'usergroup', 'role', 'site'] as $node) {
+    if ([] !== MenuProbe::exports($node)) {
+        $fails[] = "node '$node' unexpectedly has an export pair";
+    }
 }
 
 /*
@@ -217,6 +250,9 @@ if ('' === $build) {
 } else {
     if (false === strpos($build, '_nodeMenuStrings(')) {
         $fails[] = '_buildSubMenuItems() no longer calls _nodeMenuStrings()';
+    }
+    if (false === strpos($build, '$menu = array_merge($menu, self::_nodeExportStrings($node));')) {
+        $fails[] = '_buildSubMenuItems() no longer merges _nodeExportStrings()';
     }
     if (false === strpos($build, 'if (!count($menu))')) {
         $fails[] = '_buildSubMenuItems() lost the fallback guard for plugin nodes';

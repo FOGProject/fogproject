@@ -175,13 +175,13 @@ class StorageGroupManagement extends FOGPage
                 ->set('trustedcidrs', $trustedcidrs);
             if (!$StorageGroup->save()) {
                 $serverFault = true;
-                throw new \Exception(self::$foglang['DBupfailed']);
+                throw new \Exception(_('Database Update Failed'));
             }
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = 'STORAGEGROUP_ADD_SUCCESS';
             $msg = json_encode(
                 [
-                    'msg' => self::$foglang['SGCreated'],
+                    'msg' => _('Storage Group Created'),
                     'title' => _('Storage Group Create Success')
                 ]
             );

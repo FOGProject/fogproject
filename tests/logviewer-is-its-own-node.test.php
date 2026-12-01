@@ -99,12 +99,12 @@ $results[] = [
 
 // Gone from the About tabs, in both copies of that list.
 $results[] = [
-    false === strpos($fogpage, "'logviewer' => self::\$foglang['LogViewer']"),
+    false === strpos($fogpage, "'logviewer' => _('Log Viewer')"),
     'it is gone from the About sub-menu in FOGPage',
 ];
 $submenu = (string)file_get_contents($web . 'src/Hooks/SubMenuData.php');
 $results[] = [
-    false === strpos($submenu, "'logviewer' => self::\$foglang['LogViewer']"),
+    false === strpos($submenu, "'logviewer' => _('Log Viewer')"),
     'and from the second copy in SubMenuData::subMenu()',
 ];
 

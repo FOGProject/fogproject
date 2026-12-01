@@ -337,7 +337,7 @@ fogproject/
 │       │   ├── base.inc.php    # Security headers, starts output buffering
 │       │   ├── init.php        # Initiator class: autoloader, session, sanitization
 │       │   ├── schema.php      # DB schema (CREATE TABLE as PHP arrays)
-│       │   └── text.php        # $foglang[] translation strings
+│       │   └── text.php        # language display names + 3 plugin-compat keys
 │       ├── src/                # ALL core classes: PSR-4, FOG\<Bucket>\<Class>
 │       │   ├── Items/          # 67 models (Host, Image, Snapin, ...)
 │       │   ├── Managers/       # 66 collection/query classes
@@ -546,7 +546,7 @@ reasoning and the rejected alternatives:
 - **Method chaining**: `Page` and `FOGPage` use fluent interface
 - **Class instantiation**: `new ClassName()` with a `use` import. `getClass()` is
   only for a class named by a **variable** (see below)
-- **Translation**: `_('string')` for inline gettext; `$foglang['Key']` for pre-defined strings from `text.php`
+- **Translation**: `_('string')` inline, with the whole phrase as one msgid. Never build a label from translated fragments. Do not read or add `$foglang` keys: `text.php` keeps only the language names and three keys old plugins read, and `tests/no-foglang-reads-in-core.test.php` refuses any other use
 - **Newer files**: `declare(strict_types=1)` at top; older files do not have this — don't add it retroactively
 - **`getManager()`**: still the way to reach a model's manager, unchanged
 

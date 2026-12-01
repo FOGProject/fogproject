@@ -86,18 +86,18 @@ class SubMenuData extends Hook
                 break;
             case 'about':
                 $arguments['menu'] = [
-                    'home' => self::$foglang['Home'],
-                    'license' => self::$foglang['License'],
-                    'kernel' => self::$foglang['KernelUpdate'],
-                    'initrd' => self::$foglang['InitRdUpdate'],
+                    'home' => _('Home'),
+                    'license' => _('License'),
+                    'kernel' => _('Kernel Update'),
+                    'initrd' => _('Initrd Update'),
                     // Sits beside the two things it acts on: Secure Boot
                     // signing is a property of the kernel this server serves.
                     'secureBoot' => _('Secure Boot'),
                     'certificates' => _('Certificates'),
-                    'pxemenu' => self::$foglang['PXEBootMenu'],
-                    'customizepxe' => self::$foglang['PXEConfiguration'],
-                    'newMenu' => self::$foglang['NewMenu'],
-                    'maclist' => self::$foglang['MACAddrList'],
+                    'pxemenu' => _('iPXE Menu Configuration'),
+                    'customizepxe' => _('iPXE Menu Item Settings'),
+                    'newMenu' => _('iPXE New Menu Entry'),
+                    'maclist' => _('MAC Address List'),
                     'netservices' => _('Network Services'),
                     'netleases' => _('DHCP Leases'),
                     // Beside FOG Settings, which is where the server-wide
@@ -105,24 +105,24 @@ class SubMenuData extends Hook
                     // credentials are found in one place.
                     'apitokens' => _('API Tokens'),
                     'bootpins' => _('Boot PINs'),
-                    'settings' => self::$foglang['FOGSettings'],
-                    'config' => self::$foglang['ConfigSave']
+                    'settings' => _('FOG Settings'),
+                    'config' => _('Configuration Save')
                 ];
                 break;
             case 'plugin':
                 $arguments['menu'] = [
-                    'home' => self::$foglang['Home'],
-                    'activate' => self::$foglang['ActivatePlugins'],
-                    'install' => self::$foglang['InstallPlugins'],
-                    'installed' => self::$foglang['InstalledPlugins']
+                    'home' => _('Home'),
+                    'activate' => _('Activate Plugins'),
+                    'install' => _('Install Plugins'),
+                    'installed' => _('Installed Plugins')
                 ];
                 break;
             case 'task':
                 $arguments['menu'] = [
-                    'active' => self::$foglang['ActiveTasks'],
-                    'activemulticast' => self::$foglang['ActiveMCTasks'],
-                    'activesnapins' => self::$foglang['ActiveSnapins'],
-                    'activescheduled' => self::$foglang['ScheduledTasks'],
+                    'active' => _('Active Tasks'),
+                    'activemulticast' => _('Active Multicast Tasks'),
+                    'activesnapins' => _('Active Snapin Tasks'),
+                    'activescheduled' => _('Scheduled Tasks'),
                 ];
                 break;
             case 'image':

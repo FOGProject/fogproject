@@ -286,7 +286,7 @@ class Printer extends FOGController
         $optionPrinter = '<select class="form-control" name="printertype" '
             . 'id="printertype">'
             . '<option value="">- '
-            . self::$foglang['PleaseSelect']
+            . _('Please select an option')
             . ' -</option>'
             . ob_get_clean()
             . '</select>';

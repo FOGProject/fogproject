@@ -943,14 +943,14 @@ class Group extends FOGController
                 $Image = new Image($lowestImageID);
             }
             if (!$Image->isValid()) {
-                throw new \Exception(self::$foglang['ImageNotValid']);
+                throw new \Exception(_('Image is not valid'));
             }
             if (!$Image->get('isEnabled')) {
                 throw new \Exception(_('Image is not enabled'));
             }
             $StorageGroup = $Image->getStorageGroup();
             if (!$StorageGroup->isValid()) {
-                throw new \Exception(self::$foglang['ImageGroupNotValid']);
+                throw new \Exception(_('The image storage group assigned is not valid'));
             }
             $StorageNode = $StorageGroup->getMasterStorageNode();
             if (!$StorageNode->isValid()) {

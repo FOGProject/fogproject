@@ -757,7 +757,7 @@ abstract class FOGController extends FOGBase
                         // Required *id must be integer >= 1
                         $validated = filter_var($val, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
                         if ($validated === false) {
-                            throw new \Exception(self::$foglang['RequiredDB'] . ": " . $key);
+                            throw new \Exception(_('Required database field is empty') . ": " . $key);
                         }
                         $val = (int)$validated;
                     } else {
@@ -817,7 +817,7 @@ abstract class FOGController extends FOGBase
                     $isEmpty = ($val === null) || (is_string($val) && trim($val) === '');
                     if ($isEmpty) {
                         if ($isRequired) {
-                            throw new \Exception(self::$foglang['RequiredDB'] . ": " . $key);
+                            throw new \Exception(_('Required database field is empty') . ": " . $key);
                         }
                         // GH-1245: '' is a value only a string column can
                         // hold. Everywhere else the server was coercing it;
@@ -1721,7 +1721,7 @@ abstract class FOGController extends FOGBase
                     && !isset($notInt[$key])
                 ) {
                     if (filter_var($val, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
-                        throw new \Exception(self::$foglang['RequiredDB'] . ": " . $key);
+                        throw new \Exception(_('Required database field is empty') . ": " . $key);
                     }
                     continue; // don't fall through to the generic empty-check
                 }
@@ -1729,7 +1729,7 @@ abstract class FOGController extends FOGBase
                 // Generic "required" check for non-ID fields:
                 // treat null / empty string as missing, but allow 0 / "0"
                 if ($val === null || (is_string($val) && trim($val) === '')) {
-                    throw new \Exception(self::$foglang['RequiredDB'] . ": " . $key);
+                    throw new \Exception(_('Required database field is empty') . ": " . $key);
                 }
             }
 

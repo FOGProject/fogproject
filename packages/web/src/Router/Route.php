@@ -6915,7 +6915,7 @@ class Route extends FOGBase
             // A missing required field is the client's error: 400. GH-1952.
             if (null === $val || (is_string($val) && '' === trim($val))) {
                 self::setErrorMessage(
-                    self::$foglang['RequiredDB'] . ": " . $key,
+                    _('Required database field is empty') . ": " . $key,
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }

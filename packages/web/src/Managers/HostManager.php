@@ -153,7 +153,7 @@ class HostManager extends FOGManagerController
             }
             if (count($MACHost ?? []) > 1 && count($macs ?? []) > 0) {
                 $hostIDCounts = [];
-                error_log(self::$foglang['ErrorMultipleHosts'].'.');
+                error_log(_('Error multiple hosts returned for list of mac addresses').'.');
                 foreach ($macs as $mac) {
 
                     // So we can loop and print the individual host IDs

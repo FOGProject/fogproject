@@ -456,7 +456,7 @@ class Task extends TaskType
                     '%s: %s: %s: hostID',
                     _('Failed'),
                     _('Error'),
-                    self::$foglang['RequiredDB']
+                    _('Required database field is empty')
                 )
             );
             return false;

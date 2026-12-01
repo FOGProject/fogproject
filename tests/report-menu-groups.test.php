@@ -196,7 +196,7 @@ $t->check(
 $t->check(
     'the section names are translatable',
     false !== strpos($page, "_('Lists')")
-    && false !== strpos($page, "self::\$foglang['Reports']")
+    && false !== strpos($page, "'#reports' => _('Reports')")
 );
 
 $t->finish();

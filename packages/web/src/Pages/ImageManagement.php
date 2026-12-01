@@ -2046,7 +2046,7 @@ class ImageManagement extends FOGPage
      */
     public function multicast()
     {
-        $this->title = self::$foglang['Multicast'];
+        $this->title = _('Multicast');
 
         // This is for the actual current tasks.
         $this->headerData = [

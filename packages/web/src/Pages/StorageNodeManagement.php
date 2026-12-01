@@ -51,10 +51,10 @@ class StorageNodeManagement extends FOGPage
         $this->name = _('Storage Node Management');
         parent::__construct($this->name);
         $this->headerData = [
-            self::$foglang['SN'],
-            self::$foglang['SG'],
-            self::$foglang['Enabled'],
-            self::$foglang['MasterNode'],
+            _('Storage Node'),
+            _('Storage Group'),
+            _('Enabled'),
+            _('Master Node'),
             _('Max Clients')
         ];
         $this->attributes = [
@@ -321,7 +321,7 @@ class StorageNodeManagement extends FOGPage
             self::makeLabel(
                 $labelClass,
                 'bandwidth',
-                self::$foglang['BandwidthReplication']
+                _('Replication Bandwidth')
                 . '<br/>('
                 . _('Kbps')
                 . ')'
@@ -1036,7 +1036,7 @@ class StorageNodeManagement extends FOGPage
             self::makeLabel(
                 $labelClass,
                 'bandwidth',
-                self::$foglang['BandwidthReplication']
+                _('Replication Bandwidth')
                 . '<br/>('
                 . _('Kbps')
                 . ')'
@@ -1374,7 +1374,7 @@ class StorageNodeManagement extends FOGPage
             (string)filter_input(INPUT_POST, 'helloInterval')
         );
         if (!$storagenode) {
-            throw new \Exception(self::$foglang['StorageNameRequired']);
+            throw new \Exception(_('Storage Node Name is required'));
         }
         $exists = (new StorageNodeManager())
             ->exists($storagenode, $this->obj->get('id'));

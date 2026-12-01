@@ -93,7 +93,9 @@ abstract class FOGBase
      */
     public static $useragent;
     /**
-     * Language variables brought in from text.php.
+     * The table from commons/text.php: native language names under
+     * 'Language', plus three keys kept for plugins that still read them.
+     * Core code calls _() inline instead.
      *
      * @var array
      */
@@ -1061,7 +1063,7 @@ abstract class FOGBase
             } else {
                 $msg = sprintf(
                     '%s %s',
-                    self::$foglang['InvalidMAC'],
+                    _('Invalid MAC Address!'),
                     $mac
                 );
             }

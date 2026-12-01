@@ -401,7 +401,7 @@ class FogTestHarness
 
         // FOGBase binds self::$foglang by reference to the global that
         // commons/text.php defines. base.inc.php requires it; init.php does
-        // not, and without it every message lookup warns on a null array.
+        // not, and without it the language-name lookup warns on a null array.
         //
         // `global` is not decoration: a require inside a METHOD evaluates the
         // included file in that method's scope, so text.php's $foglang would
