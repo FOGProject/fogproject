@@ -246,4 +246,95 @@ $t->check(
 );
 $t->check('history(3) returns three', 3 === count($mgr->history(3)));
 
+// ---- The daemon's half: pending(), claim(), finish() (phase 3c) -----------
+$row = function ($id) use ($pdo) {
+    return $pdo->query('SELECT * FROM `networkSettingsRequests` WHERE `nsrID` = ' . (int)$id)->fetch();
+};
+$newest = (int)$pdo->query('SELECT MAX(`nsrID`) FROM `networkSettingsRequests`')->fetchColumn();
+$p = $mgr->pending();
+$t->check(
+    'pending() is the one pending request, decoded',
+    null !== $p && $newest === $p['id'] && 'pending' === $p['state'] && ['DHCP_router' => '192.0.2.34'] === $p['payload']
+);
+// Two pending rows can only come from a writer that skips submit(); the daemon
+// takes the newest.
+$pdo->exec(
+    "INSERT INTO `networkSettingsRequests` (`nsrPayload`,`nsrRequestedAt`,`nsrState`)"
+    . " VALUES ('{\"a\":\"1\"}','2026-11-30 14:00:00','pending'),('{\"a\":\"2\"}','2026-11-30 14:00:01','pending')"
+);
+$both = $mgr->pending();
+$t->check('pending() takes the newest of two pending rows', ['a' => '2'] === $both['payload'] && $both['id'] > $newest + 1);
+$pdo->exec("UPDATE `networkSettingsRequests` SET `nsrState` = 'superseded' WHERE `nsrID` > " . $newest);
+$t->check('claim(): a pending request is taken, and is applying', true === $mgr->claim($newest) && 'applying' === $state($newest));
+$t->check('claim(): a second claim of the same request takes nothing', false === $mgr->claim($newest) && 'applying' === $state($newest));
+$t->check('claim(): a request that is not pending, or not there, takes nothing', false === $mgr->claim($id2) && false === $mgr->claim(999999));
+$t->check('pending() is null when none is pending', null === $mgr->pending());
+
+// A request replaced between the read and the claim is not taken.
+$idA = $mgr->submit(['DHCP_router' => '192.0.2.71'], 7, '2026-11-30 14:10:00');
+$seen = $mgr->pending();
+$idB = $mgr->submit(['DHCP_router' => '192.0.2.72'], 7, '2026-11-30 14:10:05');
+$t->check(
+    'claim(): a request that was superseded after it was read is skipped, and stays superseded',
+    $idA === $seen['id'] && false === $mgr->claim($idA) && 'superseded' === $state($idA)
+);
+$t->check('and the newer one is taken', true === $mgr->claim($idB) && 'applying' === $state($idB));
+
+$t->check(
+    'finish(): applying -> applied, with the message and a done time',
+    true === $mgr->finish($idB, 'applied', 'The settings were applied.', '2026-11-30 14:11:00')
+    && 'applied' === $state($idB) && 'The settings were applied.' === $row($idB)['nsrMessage']
+    && '2026-11-30 14:11:00' === $row($idB)['nsrDoneAt']
+);
+$t->check(
+    'finish(): a request that is finished is not rewritten',
+    false === $mgr->finish($idB, 'failed', 'later', '2026-11-30 14:12:00')
+    && 'applied' === $state($idB) && 'The settings were applied.' === $row($idB)['nsrMessage']
+    && '2026-11-30 14:11:00' === $row($idB)['nsrDoneAt']
+);
+$idC = $mgr->submit(['DHCP_router' => '192.0.2.73'], 7, '2026-11-30 14:13:00');
+$t->check(
+    'finish(): a request that was never claimed is not finished',
+    false === $mgr->finish($idC, 'applied', 'no', '2026-11-30 14:14:00') && 'pending' === $state($idC)
+    && null === $row($idC)['nsrDoneAt']
+);
+$mgr->claim($idC);
+$thrown = false;
+try {
+    $mgr->finish($idC, 'superseded', 'no');
+} catch (\InvalidArgumentException $e) {
+    $thrown = true;
+}
+$t->check('finish(): only applied or failed is a way to end, and a bad state changes nothing', $thrown && 'applying' === $state($idC));
+// Strict, so the database refuses a message that is too long instead of
+// cutting it. The cut has to be the manager's.
+$pdo->exec("SET SESSION sql_mode='STRICT_ALL_TABLES'");
+try {
+    $mgr->finish($idC, 'failed', str_repeat('a', 2000), '2026-11-30 14:15:00');
+} catch (\Throwable $e) {
+    // The check below reports it: the request is still applying.
+}
+$pdo->exec("SET SESSION sql_mode=''");
+$t->check(
+    'finish(): a message is cut to the 1024 characters of the column, and the state is failed',
+    'failed' === $state($idC) && 1024 === strlen($row($idC)['nsrMessage'])
+);
+// A run killed mid-apply leaves its request applying. On its first pass the
+// service closes every such request as failed; nothing else is touched.
+$idD = $mgr->submit(['DHCP_range_start' => '192.0.2.70'], 1, '2026-11-30 14:20:00');
+$mgr->claim($idD);
+$idE = $mgr->submit(['DHCP_range_start' => '192.0.2.80'], 1, '2026-11-30 14:21:00');
+$applying = (int)$pdo->query(
+    "SELECT COUNT(*) FROM `networkSettingsRequests` WHERE `nsrState` = 'applying'"
+)->fetchColumn();
+$marked = $mgr->failInterrupted('2026-11-30 14:22:00');
+$t->check(
+    'failInterrupted(): every applying request is marked failed with a reason; a pending one is left alone',
+    $applying >= 1 && $applying === $marked
+    && 'failed' === $state($idD) && 'pending' === $state($idE)
+    && false !== strpos((string)$row($idD)['nsrMessage'], 'stopped while it applied')
+    && '2026-11-30 14:22:00' === $row($idD)['nsrDoneAt']
+);
+$t->check('failInterrupted(): a second call finds nothing', 0 === $mgr->failInterrupted());
+
 $t->finish();

@@ -4810,6 +4810,10 @@ class FOGConfigurationPage extends FOGPage
                     . 'stateless DHCPv6.');
             case 'domain_needs_dns':
                 return _('The local domain needs FOG DNS to be on.');
+            case 'kea_v6_clear':
+                return _('Clearing the IPv6 range is not supported from this '
+                    . 'page when the DHCP engine is Kea. Turn off the '
+                    . 'kea-dhcp6 service by hand.');
         }
         return _('This value is not valid.');
     }

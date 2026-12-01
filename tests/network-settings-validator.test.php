@@ -336,6 +336,51 @@ $t->check('DNS off with no domain is accepted', [] === $res['errors']);
 $res = $run(['DHCP6_dns' => 'fd00::53', 'DHCP6_range_start' => '', 'DHCP6_range_end' => '', 'DHCP6_ra' => ''] + $good);
 $t->check('a DHCPv6 DNS list with no pool is accepted: the installer only warns', [] === $res['errors']);
 
+// Kea cannot drop a pool: configureDHCP6() returns 0 on an empty range and
+// kea-dhcp6 keeps the old one, so the request would read "applied".
+$kea = [
+    'DHCP_range_start' => '192.0.2.100', 'DHCP_range_end' => '192.0.2.200',
+    'DHCP_router' => '192.0.2.1', 'DHCP_dns_server_ip' => '192.0.2.2',
+    'DHCP6_range_start' => 'fd00::100', 'DHCP6_range_end' => 'fd00::1ff', 'DHCP6_dns' => '',
+];
+$keaSet = $config(['DHCP_engine' => 'kea', 'DHCP6_range_start' => 'fd00::100', 'DHCP6_range_end' => 'fd00::1ff']);
+$res = NetworkSettings::validate(['DHCP6_range_start' => '', 'DHCP6_range_end' => ''] + $kea, $keaSet, $ifaces);
+$t->check(
+    'kea: clearing a set IPv6 range is refused, on both keys, with kea_v6_clear',
+    'kea_v6_clear' === ($res['errors']['DHCP6_range_start'] ?? '') && 'kea_v6_clear' === ($res['errors']['DHCP6_range_end'] ?? '')
+    && [] === $res['values']
+);
+$res = NetworkSettings::validate($kea, $keaSet, $ifaces);
+$t->check('kea: keeping the range is accepted', [] === $res['errors']);
+$res = NetworkSettings::validate(['DHCP6_range_start' => 'fd00::110', 'DHCP6_range_end' => 'fd00::1f0'] + $kea, $keaSet, $ifaces);
+$t->check('kea: changing the range is accepted', [] === $res['errors']);
+$res = NetworkSettings::validate(
+    ['DHCP6_range_start' => '', 'DHCP6_range_end' => ''] + $kea,
+    $config(['DHCP_engine' => 'kea']),
+    $ifaces
+);
+$t->check('kea: an empty range submitted when none is set is accepted', [] === $res['errors']);
+$res = NetworkSettings::validate(
+    ['DHCP6_range_start' => '', 'DHCP6_range_end' => ''] + $kea,
+    $config(['DHCP_engine' => 'kea', 'DHCP6_range_start' => 'fd00::100']),
+    $ifaces
+);
+$t->check(
+    'kea: only the key that is set now and submitted empty is refused',
+    'kea_v6_clear' === ($res['errors']['DHCP6_range_start'] ?? '') && !isset($res['errors']['DHCP6_range_end'])
+);
+$res = NetworkSettings::validate(
+    ['DHCP6_range_start' => '', 'DHCP6_range_end' => '', 'DHCP6_stateless' => '', 'DHCP6_ra' => '', 'DHCP_dnsmasq_dns' => '', 'DHCP_dnsmasq_domain' => ''] + $kea,
+    $config(['DHCP6_range_start' => 'fd00::100', 'DHCP6_range_end' => 'fd00::1ff']),
+    $ifaces
+);
+$t->check('dnsmasq: clearing a set IPv6 range is accepted', [] === $res['errors']);
+$res = NetworkSettings::validate(['DHCP6_range_end' => ''] + $kea, $keaSet, $ifaces);
+$t->check(
+    'kea: half a range is still a v6_range_pair, not kea_v6_clear',
+    'v6_range_pair' === ($res['errors']['DHCP6_range_end'] ?? '')
+);
+
 // The installer's "off" is "", not "no": it tests DHCP6_stateless with -n, and
 // the stateless/pool block of bin/installfog.sh drops a saved pool when the
 // value is not empty. tests/dhcp-dnsmasq.test.sh runs that block with the value

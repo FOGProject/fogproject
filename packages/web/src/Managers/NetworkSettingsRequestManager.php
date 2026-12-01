@@ -21,7 +21,7 @@ use FOG\Base\FOGManagerController;
  * Two jobs. The Network Settings page stores a request with submit() and
  * reads the newest open one and the history with active() and history().
  * FOGNetworkServices (root, on the master node) takes the pending request
- * and updates its state; that half is a later change.
+ * with pending(), claims it with claim(), and ends it with finish().
  *
  * @category NetworkSettingsRequestManager
  * @package  FOGProject
@@ -143,6 +143,102 @@ class NetworkSettingsRequestManager extends FOGManagerController
             ->fetch('', 'fetch_all')
             ->get();
         return [] === $rows ? null : $this->_shape($rows[0]);
+    }
+    /**
+     * The newest pending request, which is the one the daemon applies.
+     *
+     * @return array|null the _shape() of it, null when there is none
+     */
+    public function pending()
+    {
+        $rows = (array)self::$DB
+            ->query(
+                self::SELECT
+                . " WHERE `r`.`nsrState` = 'pending'"
+                . ' ORDER BY `r`.`nsrID` DESC LIMIT 1'
+            )
+            ->fetch('', 'fetch_all')
+            ->get();
+        return [] === $rows ? null : $this->_shape($rows[0]);
+    }
+    /**
+     * Takes a pending request for the daemon: pending -> applying.
+     *
+     * One conditional UPDATE, so a request that was superseded or taken since
+     * pending() read it changes no row and the caller skips it.
+     *
+     * @param int $id the request id
+     *
+     * @return bool true when this call took it
+     */
+    public function claim($id)
+    {
+        $st = self::$DB->link()->prepare(
+            'UPDATE `networkSettingsRequests` SET `nsrState` = ?'
+            . ' WHERE `nsrID` = ? AND `nsrState` = ?'
+        );
+        $st->execute(['applying', (int)$id, 'pending']);
+        return 1 === $st->rowCount();
+    }
+    /**
+     * Ends a request the daemon took: applying -> applied or failed.
+     *
+     * The message is cut to the column's 1024 characters. Only a request that
+     * is applying changes, so a finished one is never rewritten.
+     *
+     * @param int    $id      the request id
+     * @param string $state   'applied' or 'failed'
+     * @param string $message what happened, for the page
+     * @param string $now     the storage-zone datetime; only a test passes it
+     *
+     * @return bool true when a request was updated
+     */
+    public function finish($id, $state, $message, $now = null)
+    {
+        if (!in_array($state, ['applied', 'failed'], true)) {
+            throw new \InvalidArgumentException('state');
+        }
+        $now = null === $now ? self::storageNow() : (string)$now;
+        $st = self::$DB->link()->prepare(
+            'UPDATE `networkSettingsRequests` SET `nsrState` = ?,'
+            . ' `nsrMessage` = ?, `nsrDoneAt` = ?'
+            . ' WHERE `nsrID` = ? AND `nsrState` = ?'
+        );
+        $st->execute(
+            [$state, substr((string)$message, 0, 1024), $now, (int)$id, 'applying']
+        );
+        return 1 === $st->rowCount();
+    }
+    /**
+     * Marks every applying request failed, as interrupted.
+     *
+     * Only FOGNetworkServices claims a request, and it finishes the request
+     * in the same pass. So a request still applying when the service starts
+     * was left by a run that was killed. Without this it would show
+     * "applying" forever.
+     *
+     * @param string|null $now the storage-zone time; now by default
+     *
+     * @return int how many were marked
+     */
+    public function failInterrupted($now = null)
+    {
+        $now = null === $now ? self::storageNow() : (string)$now;
+        $st = self::$DB->link()->prepare(
+            'UPDATE `networkSettingsRequests` SET `nsrState` = ?,'
+            . ' `nsrMessage` = ?, `nsrDoneAt` = ?'
+            . ' WHERE `nsrState` = ?'
+        );
+        $st->execute(
+            [
+                'failed',
+                'The service stopped while it applied this request. Check the'
+                . ' Network Services page, then save the settings again.',
+                $now,
+                'applying',
+            ]
+        );
+        return $st->rowCount();
     }
     /**
      * The newest requests, newest first.

@@ -243,7 +243,7 @@ class NetworkSettings
      *               not_editable, unknown_key, missing, invalid, too_long,
      *               bad_chars, required, range_order, outside_subnet,
      *               subnet_unknown, v6_range_pair, stateless_and_range,
-     *               ra_needs_pool, domain_needs_dns.
+     *               ra_needs_pool, domain_needs_dns, kea_v6_clear.
      */
     public static function validate(
         array $input,
@@ -374,6 +374,19 @@ class NetworkSettings
                     if ($last !== $first || !in_array($last, $nets, true)) {
                         $errors['DHCP6_range_end'] = 'outside_subnet';
                     }
+                }
+            }
+        }
+        // Kea cannot drop a pool. configureDHCP6() returns 0 and writes
+        // nothing when the range is empty, so kea-dhcp6 would keep serving
+        // the old pool while the request showed "applied". The administrator
+        // turns kea-dhcp6 off by hand.
+        if ('kea' === strtolower((string)($config['DHCP_engine'] ?? ''))) {
+            foreach (['DHCP6_range_start', 'DHCP6_range_end'] as $key) {
+                if ($ok($key) && '' === $get($key)
+                    && '' !== trim((string)($config[$key] ?? ''))
+                ) {
+                    $errors[$key] = 'kea_v6_clear';
                 }
             }
         }

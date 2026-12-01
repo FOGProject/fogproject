@@ -8882,6 +8882,13 @@ installUtilities() {
     # rm -rf above removed both trees, and root made them again. So no link in
     # them can steer this chmod.
     chmod -R go+rX "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
+    # cp -a also keeps the checkout's OWNER, so a sudo install from a
+    # user-owned clone left these trees writable by that user. Root runs
+    # them: FOGNetworkServices runs lib/common/apply-network.sh as root, and
+    # an admin runs the utils with sudo. A user who can write them can run
+    # code as root. Root owns them, and only root may write them. GH-2267.
+    chown -R root:root "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
+    chmod -R go-w "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
     find "$fogprogramdir/utils" "$fogprogramdir/lib" -type f -name '*.sh' \
         -exec chmod 755 {} \; >>$error_log 2>&1 || st=1
     errorStat $st
