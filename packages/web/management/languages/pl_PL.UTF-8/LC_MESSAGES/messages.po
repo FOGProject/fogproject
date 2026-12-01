@@ -143,6 +143,10 @@ msgid "%d hosts in this group are outside your sites and are not included."
 msgstr "%d komputerów w tej grupie znajduje się poza Twoimi lokalizacjami i nie zostało uwzględnionych."
 
 #, fuzzy, php-format
+msgid "%d menu items imported."
+msgstr "Nie przesłano żadnych pozycji menu."
+
+#, fuzzy, php-format
 msgid "%d min"
 msgstr "brakujące"
 
@@ -266,6 +270,10 @@ msgid "%s is in use as %s. Point that at another file first."
 msgstr "%s jest używany jako %s. Najpierw wskaż tam inny plik."
 
 #, php-format
+msgid "%s is inside a loop of submenus, or below one."
+msgstr ""
+
+#, php-format
 msgid "%s is maintained by the server and cannot be set"
 msgstr "%s jest utrzymywany przez serwer i nie można go ustawić ręcznie"
 
@@ -312,6 +320,10 @@ msgstr "%s jest ustawiane przez serwer; zignorowano zaimportowaną wartość"
 #, php-format
 msgid "%s line %d is not an OpenSSH public key"
 msgstr "%s, wiersz %d: nieprawidłowy klucz publiczny OpenSSH"
+
+#, fuzzy, php-format
+msgid "%s must be a whole number."
+msgstr "musi być liczbą całkowitą od 0 do 100"
 
 #, fuzzy, php-format
 msgid "%s must be text or a number, not a list or an object"
@@ -723,6 +735,9 @@ msgstr "Wymagany jest węzeł magazynowania"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "Węzeł magazynu musi należeć do grupy magazynu. Dodaj go do właściwej grupy; zostanie przeniesiony, a pozostawienie grupy bez węzłów jest dozwolone."
+
+msgid "A submenu cannot be the default item."
+msgstr ""
 
 msgid "A submenu cannot be the default item. It has no countdown, so the host would wait at the menu."
 msgstr ""
@@ -3891,6 +3906,10 @@ msgstr "Plik nie istnieje na węźle głównym, usuwanie"
 msgid "File downloaded!"
 msgstr "Pobrano plik!"
 
+#, fuzzy
+msgid "File format"
+msgstr "Format"
+
 msgid "File hash mismatch"
 msgstr "Niezgodny skrót pliku"
 
@@ -4748,6 +4767,10 @@ msgstr "Ignoruj klienta"
 msgid "Ignore Imaging"
 msgstr "Ignoruj obrazowanie"
 
+#, fuzzy, php-format
+msgid "Ignored unknown columns: %s"
+msgstr "Zignorowano nieznane kolumny nagłówka"
+
 msgid "Ignored unknown header columns"
 msgstr "Zignorowano nieznane kolumny nagłówka"
 
@@ -5060,6 +5083,10 @@ msgstr "Importuj nową wtyczkę"
 
 msgid "Import failed!"
 msgstr "Import nie powiódł się!"
+
+#, fuzzy
+msgid "Import iPXE Menu Items"
+msgstr "Ustawienia pozycji menu iPXE"
 
 msgid "Import known mac address makers"
 msgstr "Importuj znanych producentów adresów MAC"
@@ -7253,6 +7280,9 @@ msgstr "Jeden zapisany filtr."
 msgid "Online"
 msgstr "Dostępny"
 
+msgid "Only a CSV or JSON file can be imported."
+msgstr ""
+
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr "Anulować można tylko zadanie oczekujące lub w toku. Próba anulowania zadania zakończonego, anulowanego albo nieudanego zwraca 409, zamiast fałszywie zgłaszać sukces. Powodzenie zwraca 200 bez obiektu ani komunikatu."
 
@@ -8610,6 +8640,26 @@ msgstr "Usunięto certyfikat główny"
 msgid "Row"
 msgstr "Wiersz"
 
+#, php-format
+msgid "Row #%d: %s"
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s had a password on the source server. Set one here; it was imported without one."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s holds an address (%s) that may point at the source server."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s was the default item on the source server. This menu already has a default item, so it was imported as not the default."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s: "
+msgstr ""
+
 msgid "Row cap applied to a list request that omits start, asks for length=-1, or sends a negative length. An explicit non-negative start with a positive length is served verbatim."
 msgstr "Limit wierszy przy żądaniu listy bez start, z length=-1 albo ujemnym length. Jawnie podany nieujemny start i dodatni length nie podlegają temu limitowi."
 
@@ -9269,6 +9319,10 @@ msgstr "Pominięto nieznane %s: %s"
 #, php-format
 msgid "Skipped unknown association type \"%s\""
 msgstr "Pominięto nieznany typ powiązania „%s”"
+
+#, fuzzy, php-format
+msgid "Skipped, already on this server: %s"
+msgstr "1. Certyfikat znajdujący się już na tym serwerze"
 
 msgid "Skipped, checked in since the last cycle"
 msgstr "Pominięto; komputer zgłaszał się od ostatniego cyklu"
@@ -10419,6 +10473,10 @@ msgstr "Bieżący użytkownik jest nieprawidłowy."
 msgid "The database refused the update; nothing was changed"
 msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
 
+#, fuzzy
+msgid "The default item must be on the top menu."
+msgstr "Każde ID pozycji menu musi być liczbą całkowitą."
+
 msgid "The default item must be on the top menu. The countdown cannot open a submenu."
 msgstr ""
 
@@ -10440,12 +10498,22 @@ msgstr "Rejestracja nie jest już oczekująca."
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr "Pola przyjmowane przez zadanie w kolejce. Wake-on-LAN jest tym samym żądaniem z ustawionym wol, a nie osobną trasą."
 
+#, fuzzy
+msgid "The file has no rows to import."
+msgstr "Element nie jest aktywnym wpisem tego komputera."
+
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
 msgstr "Wartość miesiąca jest nieprawidłowa"
 
 msgid "The file itself."
 msgstr "Sam plik."
+
+msgid "The file must be CSV with a header row, or JSON."
+msgstr ""
+
+msgid "The file must be an iPXE menu export, CSV with a header row or JSON."
+msgstr ""
 
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
 msgstr "Stan filtra, nieinterpretowany. To własna serializacja DataTables SearchBuilder, której serwer nie analizuje."
@@ -10531,6 +10599,10 @@ msgstr "Obraz nie jest włączony."
 msgid "The image storage group assigned is not valid"
 msgstr "Przypisana grupa magazynowania obrazu jest nieprawidłowa"
 
+#, fuzzy
+msgid "The import failed. Nothing was imported."
+msgstr "Usunięto zaimportowany główny certyfikat CA."
+
 msgid "The imported root CA has been removed."
 msgstr "Usunięto zaimportowany główny certyfikat CA."
 
@@ -10605,8 +10677,20 @@ msgid "The menu item to clone does not exist."
 msgstr "Jedna z pozycji menu na liście nie istnieje."
 
 #, fuzzy, php-format
+msgid "The name %s is already in row #%d of the file."
+msgstr "Brak pozycji menu rozruchowego."
+
+#, fuzzy, php-format
+msgid "The name %s is longer than %d characters."
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
+
+#, fuzzy, php-format
 msgid "The name %s is used by the boot menu itself."
 msgstr "Brak pozycji menu rozruchowego."
+
+#, fuzzy
+msgid "The name is blank."
+msgstr "Nazwa użytkownika była pusta"
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
 msgstr ""
@@ -10653,6 +10737,10 @@ msgstr "Brakuje klucza os lub jego wartość nie jest ciągiem znaków."
 
 msgid "The other fields were saved. The next number was not."
 msgstr "Pozostałe pola zapisano. Następnego numeru nie zapisano."
+
+#, fuzzy, php-format
+msgid "The parent %s is not a submenu in the file or on this server."
+msgstr "attr nie jest zainstalowane na serwerze"
 
 #, fuzzy
 msgid "The parent menu is not valid."
@@ -10767,6 +10855,9 @@ msgstr "Zaimportowano główny certyfikat CA, ale nie udało się zaktualizować
 
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr "Wiersz zostaje usunięty, więc token nie będzie już pasować. Operacja zapisana w audycie jako agent.token."
+
+msgid "The row has more cells than the header."
+msgstr ""
 
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
 msgstr "Wiersz, którego dotyczy raport; przy wyniku ponownego dołączenia do domeny — własne ID komputera."
@@ -13068,6 +13159,10 @@ msgstr "zalecane"
 #, php-format
 msgid "recorded before or near the time this server moved to UTC; it can be in %s time or in UTC"
 msgstr "zapisano przed przejściem serwera na UTC lub w jego pobliżu; czas może być podany w %s albo UTC"
+
+#, fuzzy
+msgid "regMenu must be a whole number."
+msgstr "Każde ID pozycji menu musi być liczbą całkowitą."
 
 msgid "register this at your provider"
 msgstr "zarejestruj to u dostawcy"

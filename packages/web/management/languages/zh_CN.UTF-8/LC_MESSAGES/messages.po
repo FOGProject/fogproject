@@ -153,6 +153,10 @@ msgstr ""
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
+#, php-format
+msgid "%d menu items imported."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%d min"
 msgstr "版"
@@ -272,6 +276,10 @@ msgid "%s is in use as %s. Point that at another file first."
 msgstr ""
 
 #, php-format
+msgid "%s is inside a loop of submenus, or below one."
+msgstr ""
+
+#, php-format
 msgid "%s is maintained by the server and cannot be set"
 msgstr ""
 
@@ -318,6 +326,10 @@ msgstr ""
 #, php-format
 msgid "%s line %d is not an OpenSSH public key"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s must be a whole number."
+msgstr "事件必须是字符串"
 
 #, php-format
 msgid "%s must be text or a number, not a list or an object"
@@ -771,6 +783,9 @@ msgid "A storage node is required"
 msgstr "添加管理单元失败！"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
+msgstr ""
+
+msgid "A submenu cannot be the default item."
 msgstr ""
 
 msgid "A submenu cannot be the default item. It has no countdown, so the host would wait at the menu."
@@ -4436,6 +4451,10 @@ msgstr "方法不存在"
 msgid "File downloaded!"
 msgstr "没有文件被上传"
 
+#, fuzzy
+msgid "File format"
+msgstr "文件系统信息"
+
 msgid "File hash mismatch"
 msgstr ""
 
@@ -5434,6 +5453,10 @@ msgstr "客户"
 msgid "Ignore Imaging"
 msgstr "客户"
 
+#, php-format
+msgid "Ignored unknown columns: %s"
+msgstr ""
+
 msgid "Ignored unknown header columns"
 msgstr ""
 
@@ -5818,6 +5841,10 @@ msgstr "已安装的插件"
 #, fuzzy
 msgid "Import failed!"
 msgstr "图片更新"
+
+#, fuzzy
+msgid "Import iPXE Menu Items"
+msgstr "设置"
 
 msgid "Import known mac address makers"
 msgstr ""
@@ -8336,6 +8363,9 @@ msgstr "打印机更新失败！"
 msgid "Online"
 msgstr ""
 
+msgid "Only a CSV or JSON file can be imported."
+msgstr ""
+
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr ""
 
@@ -9899,6 +9929,26 @@ msgstr "去除"
 msgid "Row"
 msgstr "行"
 
+#, php-format
+msgid "Row #%d: %s"
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s had a password on the source server. Set one here; it was imported without one."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s holds an address (%s) that may point at the source server."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s was the default item on the source server. This menu already has a default item, so it was imported as not the default."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s: "
+msgstr ""
+
 msgid "Row cap applied to a list request that omits start, asks for length=-1, or sends a negative length. An explicit non-negative start with a positive length is served verbatim."
 msgstr ""
 
@@ -10661,6 +10711,10 @@ msgstr ""
 #, php-format
 msgid "Skipped unknown association type \"%s\""
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Skipped, already on this server: %s"
+msgstr "有此服务器上没有组。"
 
 msgid "Skipped, checked in since the last cycle"
 msgstr ""
@@ -12011,6 +12065,10 @@ msgstr "任务类型无效"
 msgid "The database refused the update; nothing was changed"
 msgstr ""
 
+#, fuzzy
+msgid "The default item must be on the top menu."
+msgstr "事件必须是字符串"
+
 msgid "The default item must be on the top menu. The countdown cannot open a submenu."
 msgstr ""
 
@@ -12035,11 +12093,21 @@ msgstr "不复存在"
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr ""
 
+#, fuzzy
+msgid "The file has no rows to import."
+msgstr "发现主机没有活动任务"
+
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
 msgstr "一个月值无效"
 
 msgid "The file itself."
+msgstr ""
+
+msgid "The file must be CSV with a header row, or JSON."
+msgstr ""
+
+msgid "The file must be an iPXE menu export, CSV with a header row or JSON."
 msgstr ""
 
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
@@ -12134,6 +12202,10 @@ msgstr "图片未启用"
 msgid "The image storage group assigned is not valid"
 msgstr "分配图像存储组无效"
 
+#, fuzzy
+msgid "The import failed. Nothing was imported."
+msgstr "无法读取临时文件"
+
 msgid "The imported root CA has been removed."
 msgstr ""
 
@@ -12212,8 +12284,20 @@ msgid "The menu item to clone does not exist."
 msgstr "方法不存在"
 
 #, fuzzy, php-format
+msgid "The name %s is already in row #%d of the file."
+msgstr "有此服务器上没有组。"
+
+#, php-format
+msgid "The name %s is longer than %d characters."
+msgstr ""
+
+#, fuzzy, php-format
 msgid "The name %s is used by the boot menu itself."
 msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "The name is blank."
+msgstr "用户名"
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
 msgstr ""
@@ -12262,6 +12346,10 @@ msgstr ""
 
 msgid "The other fields were saved. The next number was not."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The parent %s is not a submenu in the file or on this server."
+msgstr "有此服务器上没有snapins。"
 
 #, fuzzy
 msgid "The parent menu is not valid."
@@ -12383,6 +12471,9 @@ msgid "The root CA has been imported, but this host's system trust store could n
 msgstr ""
 
 msgid "The row goes, so the token can never match again. Audited as agent.token."
+msgstr ""
+
+msgid "The row has more cells than the header."
 msgstr ""
 
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
@@ -14951,6 +15042,10 @@ msgstr ""
 msgid "recorded before or near the time this server moved to UTC; it can be in %s time or in UTC"
 msgstr ""
 
+#, fuzzy
+msgid "regMenu must be a whole number."
+msgstr "事件必须是字符串"
+
 msgid "register this at your provider"
 msgstr ""
 
@@ -16141,10 +16236,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "There are no roles or user groups to map to yet."
 #~ msgstr "有此服务器上没有组。"
-
-#, fuzzy
-#~ msgid "There are no snapins on this server"
-#~ msgstr "有此服务器上没有snapins。"
 
 #, fuzzy
 #~ msgid "This host"

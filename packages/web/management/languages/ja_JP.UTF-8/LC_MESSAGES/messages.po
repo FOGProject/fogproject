@@ -142,6 +142,10 @@ msgstr ""
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
+#, php-format
+msgid "%d menu items imported."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%d min"
 msgstr "不足"
@@ -256,6 +260,10 @@ msgid "%s is in use as %s. Point that at another file first."
 msgstr "%s は %s として使用中です。先に参照先を別のファイルへ変更してください。"
 
 #, php-format
+msgid "%s is inside a loop of submenus, or below one."
+msgstr ""
+
+#, php-format
 msgid "%s is maintained by the server and cannot be set"
 msgstr "%s はサーバーによって管理されるため、設定できません"
 
@@ -302,6 +310,10 @@ msgstr ""
 #, php-format
 msgid "%s line %d is not an OpenSSH public key"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s must be a whole number."
+msgstr "0～100 の整数で指定してください"
 
 #, fuzzy, php-format
 msgid "%s must be text or a number, not a list or an object"
@@ -716,6 +728,9 @@ msgstr "ストレージグループは必須です！"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
 msgstr "ストレージノードは必ずストレージグループに所属する必要があります。移動先のグループにノードを追加してください。ノードがなくなったグループがあっても問題ありません。"
+
+msgid "A submenu cannot be the default item."
+msgstr ""
 
 msgid "A submenu cannot be the default item. It has no countdown, so the host would wait at the menu."
 msgstr ""
@@ -3928,6 +3943,10 @@ msgstr "マスターノードにファイルが存在しないため、削除し
 msgid "File downloaded!"
 msgstr "ファイルをダウンロードしました！"
 
+#, fuzzy
+msgid "File format"
+msgstr "フォーム"
+
 msgid "File hash mismatch"
 msgstr "ファイルのハッシュ値が一致しません"
 
@@ -4790,6 +4809,10 @@ msgstr "クライアント管理から除外"
 msgid "Ignore Imaging"
 msgstr "イメージ処理から除外"
 
+#, fuzzy, php-format
+msgid "Ignored unknown columns: %s"
+msgstr "不明なヘッダー列を無視しました"
+
 msgid "Ignored unknown header columns"
 msgstr "不明なヘッダー列を無視しました"
 
@@ -5106,6 +5129,10 @@ msgstr "新しいプラグインをインポート"
 
 msgid "Import failed!"
 msgstr "インポートに失敗しました！"
+
+#, fuzzy
+msgid "Import iPXE Menu Items"
+msgstr "iPXE メニュー項目設定"
 
 msgid "Import known mac address makers"
 msgstr "既知の MAC アドレスベンダー情報をインポート"
@@ -7329,6 +7356,9 @@ msgstr "保存済みフィルター 1 件。"
 msgid "Online"
 msgstr "オンライン"
 
+msgid "Only a CSV or JSON file can be imported."
+msgstr ""
+
 #, fuzzy
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr "キャンセルできるのは、キュー待ちまたは実行中のタスクだけです。既に完了・キャンセル・失敗したタスクを指定した場合、実行していない操作を成功と報告する代わりに 409 を返します。"
@@ -8714,6 +8744,26 @@ msgstr "ルート CA 証明書を削除しました"
 msgid "Row"
 msgstr "行"
 
+#, php-format
+msgid "Row #%d: %s"
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s had a password on the source server. Set one here; it was imported without one."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s holds an address (%s) that may point at the source server."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s was the default item on the source server. This menu already has a default item, so it was imported as not the default."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s: "
+msgstr ""
+
 msgid "Row cap applied to a list request that omits start, asks for length=-1, or sends a negative length. An explicit non-negative start with a positive length is served verbatim."
 msgstr "一覧取得で start を省略した場合、length=-1 を指定した場合、または負の length を指定した場合は、行数の上限が適用されます。0 以上の start と正の length を明示した場合は、指定どおりに処理されます。"
 
@@ -9380,6 +9430,10 @@ msgstr "不明な %s をスキップしました: %s"
 #, php-format
 msgid "Skipped unknown association type \"%s\""
 msgstr "不明な関連付けタイプ「%s」をスキップしました"
+
+#, fuzzy, php-format
+msgid "Skipped, already on this server: %s"
+msgstr "1. このサーバーに既にある証明書"
 
 msgid "Skipped, checked in since the last cycle"
 msgstr "前回の確認サイクル以降にチェックイン済みのため、スキップしました"
@@ -10552,6 +10606,10 @@ msgstr "現在のユーザーが無効です。"
 msgid "The database refused the update; nothing was changed"
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
+#, fuzzy
+msgid "The default item must be on the top menu."
+msgstr "ネストの階層数は数値で指定してください"
+
 msgid "The default item must be on the top menu. The countdown cannot open a submenu."
 msgstr ""
 
@@ -10575,12 +10633,22 @@ msgstr "この登録要求は既に保留中ではありません。"
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr "キューに登録するタスクで指定可能なフィールドです。Wake-on-LAN は専用ルートではなく、このリクエスト本文で wol を設定して実行します。"
 
+#, fuzzy
+msgid "The file has no rows to import."
+msgstr "この項目は対象ホストの有効なレコードではありません。"
+
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
 msgstr "月の値が無効です"
 
 msgid "The file itself."
 msgstr "ファイル本体。"
+
+msgid "The file must be CSV with a header row, or JSON."
+msgstr ""
+
+msgid "The file must be an iPXE menu export, CSV with a header row or JSON."
+msgstr ""
 
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
 msgstr "フィルターの状態を表す不透明なデータです。DataTables SearchBuilder 独自のシリアライズ形式であり、サーバーでは内容を解釈しません。"
@@ -10669,6 +10737,10 @@ msgstr "イメージが有効ではありません"
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
 
+#, fuzzy
+msgid "The import failed. Nothing was imported."
+msgstr "インポート済みのルート CA 証明書を削除しました。"
+
 msgid "The imported root CA has been removed."
 msgstr "インポート済みのルート CA 証明書を削除しました。"
 
@@ -10745,8 +10817,20 @@ msgid "The menu item to clone does not exist."
 msgstr "ファイルまたはパスが存在しません"
 
 #, fuzzy, php-format
+msgid "The name %s is already in row #%d of the file."
+msgstr "タスクを実行できるホストがありません"
+
+#, fuzzy, php-format
+msgid "The name %s is longer than %d characters."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy, php-format
 msgid "The name %s is used by the boot menu itself."
 msgstr "タスクを実行できるホストがありません"
+
+#, fuzzy
+msgid "The name is blank."
+msgstr "ユーザー名が空欄です"
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
 msgstr ""
@@ -10794,6 +10878,10 @@ msgstr ""
 
 msgid "The other fields were saved. The next number was not."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The parent %s is not a submenu in the file or on this server."
+msgstr "このサーバーには attr がインストールされていません"
 
 #, fuzzy
 msgid "The parent menu is not valid."
@@ -10910,6 +10998,9 @@ msgstr "ルート CA 証明書をインポートしましたが、このホス�
 
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr "該当レコードが削除されるため、このトークンが再び一致することはありません。監査ログには agent.token として記録されます。"
+
+msgid "The row has more cells than the header."
+msgstr ""
 
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
 msgstr ""
@@ -13231,6 +13322,10 @@ msgstr "推奨"
 #, fuzzy, php-format
 msgid "recorded before or near the time this server moved to UTC; it can be in %s time or in UTC"
 msgstr "このサーバーが UTC に移行する前の記録です。%s で記録されました"
+
+#, fuzzy
+msgid "regMenu must be a whole number."
+msgstr "ネストの階層数は数値で指定してください"
 
 msgid "register this at your provider"
 msgstr "これをプロバイダーに登録してください"
