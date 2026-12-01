@@ -38,6 +38,14 @@ $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
 $jsFiles = glob($web . '/management/js/fog/*/fog.*.export.js');
 
+// The server side of the table id: named after the node, not the class.
+$t->check(
+    'FOGPage::export() renders the table as <node>-export-table',
+    false !== strpos(
+        file_get_contents(dirname(__DIR__) . '/packages/web/src/Base/FOGPage.php'),
+        '$this->render(12, $this->node.\'-export-table\');'
+    )
+);
 $t->check(
     'the export pages were found',
     count($jsFiles) > 0
@@ -55,7 +63,11 @@ foreach ($jsFiles as $file) {
     $node = basename(dirname($file));
 
     $page = $pageClass->newInstanceWithoutConstructor();
-    $childClass->setValue($page, ucfirst($node));
+    // FOGPage::__construct() maps the ipxe node to PXEMenuOptions.
+    $childClass->setValue(
+        $page,
+        'ipxe' === $node ? 'PXEMenuOptions' : ucfirst($node)
+    );
     list(, , $columns) = $build->invoke($page);
     $server = [];
     foreach ($columns as $column) {
@@ -69,6 +81,17 @@ foreach ($jsFiles as $file) {
         $matches
     );
     $client = $matches[1];
+
+    // The table the server renders is "<node>-export-table" (FOGPage::
+    // export()). A script that selects any other id never draws the grid:
+    // ipxe did, because its class name is not its node name.
+    $t->check(
+        sprintf('%s export: the script selects #%s-export-table', $node, $node),
+        false !== strpos(
+            file_get_contents($file),
+            "$('#" . $node . "-export-table')"
+        )
+    );
 
     $t->check(
         sprintf(

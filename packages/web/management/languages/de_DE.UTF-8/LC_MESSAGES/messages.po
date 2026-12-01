@@ -4020,6 +4020,10 @@ msgid "Export Windows Keys"
 msgstr "Windows-Schlüssel exportieren"
 
 #, fuzzy
+msgid "Export iPXE Menu Items"
+msgstr "iPXE Menüeinstellungen"
+
+#, fuzzy
 msgid "Export the database"
 msgstr "Datenbank importieren"
 

@@ -3951,6 +3951,10 @@ msgid "Export Windows Keys"
 msgstr "Esporta chiavi Windows"
 
 #, fuzzy
+msgid "Export iPXE Menu Items"
+msgstr "Menu iPXE impostazioni"
+
+#, fuzzy
 msgid "Export the database"
 msgstr "Importa database"
 

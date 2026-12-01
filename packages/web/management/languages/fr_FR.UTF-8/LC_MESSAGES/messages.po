@@ -3562,6 +3562,10 @@ msgstr "Exporter les diffusions WOL"
 msgid "Export Windows Keys"
 msgstr "Exporter les clés Windows"
 
+#, fuzzy
+msgid "Export iPXE Menu Items"
+msgstr "Paramètres des éléments de menu iPXE"
+
 msgid "Export the database"
 msgstr "Exporter la base de données"
 

@@ -3559,6 +3559,10 @@ msgstr "WOL ブロードキャストをエクスポート"
 msgid "Export Windows Keys"
 msgstr "Windows キーをエクスポート"
 
+#, fuzzy
+msgid "Export iPXE Menu Items"
+msgstr "iPXE メニュー項目設定"
+
 msgid "Export the database"
 msgstr "データベースをエクスポート"
 

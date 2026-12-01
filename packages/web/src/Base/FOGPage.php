@@ -22,6 +22,7 @@ use FOG\Items\BootFile;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
+use FOG\Items\PxeMenuPassword;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\User;
@@ -1328,6 +1329,10 @@ abstract class FOGPage extends FOGBase
                 );
                 break;
             case 'ipxe':
+                // Export sits after 'add' and before 'order' (#2272). There
+                // is no $foglang['Ipxe'], so the generic export entry above
+                // never appears for this node. Gated on ipxe.view.
+                $menu['export'] = _('Export iPXE Menu Items');
                 // The page that sets the display order of the boot menu
                 // items (#2200). Gated on ipxe.edit by
                 // Authorization::SUB_OVERRIDES, so the link below the
@@ -7509,10 +7514,14 @@ abstract class FOGPage extends FOGBase
             $this->attributes[] = [];
         }
 
-        $this->title = sprintf(
-            _('Export %s'),
-            ucfirst(strtolower($this->childClass)) . 's'
-        );
+        // iPXE is the one node whose class name (PXEMenuOptions) is not its
+        // node name, so it would read "Export Pxemenuoptionss".
+        $this->title = 'PXEMenuOptions' == $this->childClass ?
+            _('Export iPXE Menu Items') :
+            sprintf(
+                _('Export %s'),
+                ucfirst(strtolower($this->childClass)) . 's'
+            );
 
         echo '<div class="card">';
         echo '<div class="card-header">';
@@ -7534,7 +7543,9 @@ abstract class FOGPage extends FOGBase
         );
         echo '</p>';
         echo $this->exportOptions();
-        $this->render(12, strtolower($this->childClass).'-export-table');
+        // Named after the node, which the page's script is named after too.
+        // The class name matches it on every node but ipxe.
+        $this->render(12, $this->node.'-export-table');
         echo '</div>';
         echo '</div>';
     }
@@ -7596,6 +7607,17 @@ abstract class FOGPage extends FOGBase
         // Setup our columns for the CSV.
         // Automatically removes the id column.
         $fkConfig = self::getFkConfig($this->childClass);
+        // An iPXE item's submenu parent is written by name, because ids
+        // differ between servers. Export only: in getFkConfig() the generic
+        // import would also read it, and an unresolved name there only
+        // warns and puts the item on the top menu. Without the mapping the
+        // generic import refuses the row (the parent is not valid).
+        if ($this->childClass == 'PXEMenuOptions') {
+            $fkConfig['parent'] = [
+                'class' => 'PXEMenuOptions',
+                'namefield' => 'name',
+            ];
+        }
         foreach ($dbcolumns as $common => &$real) {
             if ('id' == $common) {
                 $tableID = $real;
@@ -7645,6 +7667,30 @@ abstract class FOGPage extends FOGBase
                 },
                 'formatter' => function ($d, $row) use ($childClass) {
                     return self::buildAssociationString($childClass, $d);
+                }
+            ];
+        }
+        // Trailing haspassword flag for iPXE menu items (#2272). The hash and
+        // everything else in pxeMenuPasswords stays on the server: only
+        // "is there a password" leaves. Like the associations column it
+        // reuses the id column, which must stay in the query.
+        if ($this->childClass == 'PXEMenuOptions') {
+            $protected = null;
+            $columns[] = [
+                'db' => $tableID,
+                'dt' => 'haspassword',
+                // One read for the whole export, not one query per row.
+                'prime' => function ($rows) use (&$protected) {
+                    $protected = PxeMenuPassword::protectedIds();
+                },
+                'formatter' => function ($d, $row) use (&$protected) {
+                    // protectedIds() answers null when the read failed. An
+                    // unknown state must not read as "no password", so every
+                    // row reports '1', as PxeMenuPassword::has() does.
+                    if (null === $protected) {
+                        return '1';
+                    }
+                    return in_array((int)$d, $protected, true) ? '1' : '0';
                 }
             ];
         }
@@ -7723,7 +7769,11 @@ abstract class FOGPage extends FOGBase
         // "format=json" asks for the JSON document instead of the CSV. Any
         // other value, or none, keeps the CSV download exactly as it was.
         $asJson = self::requestParam('format', 'csv') === 'json';
-        $filename = strtolower($this->childClass).'s-'.date('Y-m-d')
+        // ipxe-menu-items-<date>, not pxemenuoptionss-<date>.
+        $filename = ('PXEMenuOptions' == $this->childClass ?
+            'ipxe-menu-items' :
+            strtolower($this->childClass).'s')
+            .'-'.date('Y-m-d')
             .($asJson ? '.json' : '.csv');
         // Drop the output-sanitising buffer so the file is written verbatim.
         while (ob_get_level()) {

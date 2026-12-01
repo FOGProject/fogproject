@@ -4020,6 +4020,10 @@ msgid "Export Windows Keys"
 msgstr "Windows 8"
 
 #, fuzzy
+msgid "Export iPXE Menu Items"
+msgstr "Configurações"
+
+#, fuzzy
 msgid "Export the database"
 msgstr "Encontro"
 
