@@ -1385,7 +1385,8 @@ class NetworkManagement extends FOGPage
                     $disabled
                 );
             }
-            $form = '<form method="post" action="'
+            // The id is what js/fog/network/fog.network.netsettings.js submits.
+            $form = '<form id="netsettings-form" method="post" action="'
                 . $e('?node=network&sub=netsettings') . '">'
                 . '<input type="hidden" name="_csrf" value="'
                 . $e(CSRF::token()) . '"/>'

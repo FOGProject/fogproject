@@ -169,6 +169,21 @@ $results[] = [
     !is_file($web . 'management/js/fog/about/fog.about.netleases.js'),
     'and is no longer at its old about/ path, where nothing would load it',
 ];
+// disableFormDefaults() blocks every form's own submit. Without its page
+// script, the Settings form's Save button posts nothing.
+$settingsJs = $web . 'management/js/fog/network/fog.network.netsettings.js';
+$results[] = [
+    is_file($settingsJs)
+        && false !== strpos(
+            (string)file_get_contents($settingsJs),
+            "\$('#netsettings-form').on('submit'"
+        ),
+    'the Settings page script submits #netsettings-form',
+];
+$results[] = [
+    false !== strpos($src, '<form id="netsettings-form"'),
+    'and the Settings form carries that id',
+];
 
 $failed = 0;
 foreach ($results as [$passed, $why]) {
