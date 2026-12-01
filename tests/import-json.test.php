@@ -22,6 +22,22 @@ FogTestHarness::boot('import-json');
 /**
  * Reaches the two protected statics with their real signatures.
  */
+/**
+ * Calls the real upload helper; built without the page constructor.
+ */
+class ImportUploadProbe extends \FOG\Base\FOGPage
+{
+    /**
+     * @param bool $fault
+     *
+     * @return array
+     */
+    public function open(&$fault)
+    {
+        return $this->openImportUpload($fault);
+    }
+}
+
 abstract class ImportJsonProbe extends \FOG\Base\FOGPage
 {
     /**
@@ -38,13 +54,24 @@ abstract class ImportJsonProbe extends \FOG\Base\FOGPage
 
     /**
      * @param string $text
-     * @param string $type
+     * @param string|string[] $type
      *
      * @return array
      */
-    public static function parse(string $text, string $type)
+    public static function parse(string $text, $type)
     {
         return self::parseJsonImport($text, $type);
+    }
+
+    /**
+     * @param string $mime
+     * @param string $ext
+     *
+     * @return bool
+     */
+    public static function importable($mime, $ext)
+    {
+        return self::isImportableUpload($mime, $ext);
     }
 
     /**
@@ -226,16 +253,25 @@ $t->check('unknown key: reaches the header and is reported', $unknown === ['bogu
 preg_match('/function importPost\(\).*?\n    \}\n/s', $src, $m);
 $body = $m[0] ?? '';
 $t->check('importPost() body found', $body !== '');
-$t->check('importPost() accepts application/json', strpos($body, "'application/json'") !== false);
+// The upload checks and the JSON sniff moved into two helpers that every
+// importPost() calls (the iPXE import too); pin the helpers and the calls.
+preg_match('/function openImportUpload\(.*?\n    \}\n/s', $src, $m);
+$upload = $m[0] ?? '';
+preg_match('/function isJsonImport\(.*?\n    \}\n/s', $src, $m);
+$sniff = $m[0] ?? '';
+$t->check('the upload and sniff helpers were found', $upload !== '' && $sniff !== '');
 $t->check(
-    'importPost() accepts the json extension',
-    strpos($body, "\$ext !== 'csv' && \$ext !== 'json'") !== false
+    'importPost() opens the upload and sniffs JSON through the helpers',
+    strpos($body, '$this->openImportUpload($serverFault)') !== false
+    && strpos($body, 'self::isJsonImport($fh, $ext)') !== false
 );
+// The mime and extension rule is behavior-tested below
+// (ImportJsonProbe::importable()).
 $t->check(
-    'importPost() reads JSON from the first byte or the extension',
-    strpos($body, "\$ch === '{' || \$ch === '['") !== false
-    && strpos($body, "\$isJson = \$lcExt === 'json';") !== false
-    && strpos($body, 'fseek($fh, $afterBom);') !== false
+    'isJsonImport() reads JSON from the first byte or the extension',
+    strpos($sniff, "\$ch === '{' || \$ch === '['") !== false
+    && strpos($sniff, "\$isJson = \$lcExt === 'json';") !== false
+    && strpos($sniff, 'fseek($fh, $afterBom);') !== false
 );
 $t->check(
     'importPost() forces header mode for JSON',
@@ -312,8 +348,64 @@ $t->check('type: a non-text type is refused as not valid',
 $t->check('export: invalid UTF-8 still gives a JSON document',
     is_array(json_decode(ImportJsonProbe::exportDoc('host', ['name'], [['name' => "bad\xC3("]]), true)));
 // A .csv is never sniffed as JSON: its first cell may start with "[".
-$t->check('importPost() sniffs JSON only when the extension is neither csv nor json',
-    false !== strpos($body, "if (!\$isJson && \$lcExt !== 'csv') {"));
+$t->check('isJsonImport() sniffs JSON only when the extension is neither csv nor json',
+    false !== strpos($sniff, "if (!\$isJson && \$lcExt !== 'csv') {"));
+
+// A file that is not CSV or JSON is refused with a message. It used to
+// redirect with a 308, and the browser resent the XHR POST in a loop.
+$t->check('upload: a CSV or JSON type or name is importable, a PDF is not',
+    ImportJsonProbe::importable('text/csv', 'txt')
+    && ImportJsonProbe::importable('application/json', 'txt')
+    && ImportJsonProbe::importable('application/pdf', 'csv')
+    && ImportJsonProbe::importable('application/octet-stream', 'JSON')
+    && !ImportJsonProbe::importable('application/pdf', 'pdf'));
+// Run the real openImportUpload() on a PDF upload: it must throw the
+// refusal (a 400 at the caller), not redirect and not flag a server fault.
+$upProbe = (new \ReflectionClass(ImportUploadProbe::class))->newInstanceWithoutConstructor();
+$savedFiles = $_FILES;
+$_FILES = ['file' => [
+    'name' => 'notes.pdf', 'type' => 'application/pdf',
+    'tmp_name' => __FILE__, 'error' => 0, 'size' => 1,
+]];
+$fault = false;
+$thrown = '';
+try {
+    $upProbe->open($fault);
+} catch (\Exception $e) {
+    $thrown = $e->getMessage();
+}
+$_FILES = $savedFiles;
+$t->check('upload: a PDF is refused with a message, not a server fault',
+    'Only a CSV or JSON file can be imported.' === $thrown && false === $fault);
+
+// parseJsonImport() takes one type or a list. The iPXE page accepts "ipxe"
+// and the "pxemenuoptions" files exported before the type became the node.
+$both = ['ipxe', 'pxemenuoptions'];
+$accepted = function (string $type, $accept) {
+    try {
+        ImportJsonProbe::parse(
+            json_encode(['type' => $type, 'version' => 1, 'rows' => [['name' => 'a']]]),
+            $accept
+        );
+        return '';
+    } catch (\Exception $e) {
+        return $e->getMessage();
+    }
+};
+$t->check('a list of types accepts "ipxe"', '' === $accepted('ipxe', $both));
+$t->check('a list of types accepts "pxemenuoptions"', '' === $accepted('pxemenuoptions', $both));
+$t->check(
+    'a list of types still refuses a "host" file, naming it',
+    'This file is a host export. Import it on the host page.' === $accepted('host', $both)
+);
+$t->check('a single type still imports its own file', '' === $accepted('host', 'host'));
+$t->check('a single type still refuses another page\'s file', '' !== $accepted('image', 'host'));
+// The export writes the page name as the type.
+$exportAll = (string)file_get_contents($web . '/src/Base/FOGPage.php');
+$t->check(
+    'exportAll() writes the node as the JSON type',
+    (bool)preg_match('/echo self::exportJsonDocument\(\s*\$this->node,/', $exportAll)
+);
 
 FogTestHarness::cleanup();
 $t->finish();

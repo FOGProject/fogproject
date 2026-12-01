@@ -312,6 +312,10 @@ const TABLE = [
     // Util for the same reason: the boot menu, the iPXE pages and
     // PXEMenuOptions::save() all use the one menu-order rule, and none owns it.
     'PxeMenuOrder' => 'Util',
+    // Util beside PxeMenuOrder: it plans an iPXE menu import from plain rows
+    // and a snapshot, with no database, so the plan is testable on its own.
+    // Not Items -- it is not a row; not Pages -- it renders nothing (#2272).
+    'IpxeImport' => 'Util',
     // Util for the same reason: the image task report and the FOG Settings
     // test email both send through it, and neither page owns it.
     'Mailer' => 'Util',

@@ -76,8 +76,9 @@ $t->check(
     && $posExport < array_search('order', $keys, true)
 );
 $t->check(
-    'ipxe submenu has no import entry',
-    !in_array('import', $keys, true)
+    'ipxe submenu has import right after export (' . implode(',', $keys) . ')',
+    false !== $posExport
+    && ($keys[$posExport + 1] ?? '') === 'import'
 );
 
 // ipxe.view alone is enough to see the export link.

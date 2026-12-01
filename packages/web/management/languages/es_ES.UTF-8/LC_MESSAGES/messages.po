@@ -151,6 +151,10 @@ msgstr ""
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
+#, php-format
+msgid "%d menu items imported."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%d min"
 msgstr "Versión"
@@ -270,6 +274,10 @@ msgid "%s is in use as %s. Point that at another file first."
 msgstr ""
 
 #, php-format
+msgid "%s is inside a loop of submenus, or below one."
+msgstr ""
+
+#, php-format
 msgid "%s is maintained by the server and cannot be set"
 msgstr ""
 
@@ -316,6 +324,10 @@ msgstr ""
 #, php-format
 msgid "%s line %d is not an OpenSSH public key"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s must be a whole number."
+msgstr "Evento debe ser una cadena"
 
 #, php-format
 msgid "%s must be text or a number, not a list or an object"
@@ -768,6 +780,9 @@ msgid "A storage node is required"
 msgstr "Añadir fallidos SNAPin!"
 
 msgid "A storage node must belong to a storage group. Add it to the group you want it in instead; that moves it, and a group with no nodes left is fine."
+msgstr ""
+
+msgid "A submenu cannot be the default item."
 msgstr ""
 
 msgid "A submenu cannot be the default item. It has no countdown, so the host would wait at the menu."
@@ -4483,6 +4498,10 @@ msgstr "Método no existe"
 msgid "File downloaded!"
 msgstr "Ningún archivo fue subido"
 
+#, fuzzy
+msgid "File format"
+msgstr "Presentar la información del sistema"
+
 msgid "File hash mismatch"
 msgstr ""
 
@@ -5499,6 +5518,10 @@ msgstr "Clientela"
 msgid "Ignore Imaging"
 msgstr "Clientela"
 
+#, php-format
+msgid "Ignored unknown columns: %s"
+msgstr ""
+
 msgid "Ignored unknown header columns"
 msgstr ""
 
@@ -5892,6 +5915,10 @@ msgstr "snapins"
 #, fuzzy
 msgid "Import failed!"
 msgstr "imagen actualizada"
+
+#, fuzzy
+msgid "Import iPXE Menu Items"
+msgstr "Configuración Tecla"
 
 msgid "Import known mac address makers"
 msgstr ""
@@ -8454,6 +8481,9 @@ msgstr "actualización de la impresora ha fallado!"
 msgid "Online"
 msgstr ""
 
+msgid "Only a CSV or JSON file can be imported."
+msgstr ""
+
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
 msgstr ""
 
@@ -10036,6 +10066,26 @@ msgstr "retirar"
 msgid "Row"
 msgstr "Fila"
 
+#, php-format
+msgid "Row #%d: %s"
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s had a password on the source server. Set one here; it was imported without one."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s holds an address (%s) that may point at the source server."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s was the default item on the source server. This menu already has a default item, so it was imported as not the default."
+msgstr ""
+
+#, php-format
+msgid "Row #%d: %s: "
+msgstr ""
+
 msgid "Row cap applied to a list request that omits start, asks for length=-1, or sends a negative length. An explicit non-negative start with a positive length is served verbatim."
 msgstr ""
 
@@ -10802,6 +10852,10 @@ msgstr ""
 #, php-format
 msgid "Skipped unknown association type \"%s\""
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Skipped, already on this server: %s"
+msgstr "No hay grupos en este servidor."
 
 msgid "Skipped, checked in since the last cycle"
 msgstr ""
@@ -12184,6 +12238,10 @@ msgstr "tipo de tarea no es válida"
 msgid "The database refused the update; nothing was changed"
 msgstr ""
 
+#, fuzzy
+msgid "The default item must be on the top menu."
+msgstr "Evento debe ser una cadena"
+
 msgid "The default item must be on the top menu. The countdown cannot open a submenu."
 msgstr ""
 
@@ -12207,11 +12265,21 @@ msgstr ""
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr ""
 
+#, fuzzy
+msgid "The file has no rows to import."
+msgstr "No se encontró Clase FOGPage para este nodo"
+
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
 msgstr "tipo de tarea no es válida"
 
 msgid "The file itself."
+msgstr ""
+
+msgid "The file must be CSV with a header row, or JSON."
+msgstr ""
+
+msgid "The file must be an iPXE menu export, CSV with a header row or JSON."
 msgstr ""
 
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
@@ -12307,6 +12375,10 @@ msgstr "La imagen no está habilitada"
 msgid "The image storage group assigned is not valid"
 msgstr "Marque aquí para ver los grupos no asignado esta imagen"
 
+#, fuzzy
+msgid "The import failed. Nothing was imported."
+msgstr "No se pudo leer el archivo temporal"
+
 msgid "The imported root CA has been removed."
 msgstr ""
 
@@ -12385,8 +12457,20 @@ msgid "The menu item to clone does not exist."
 msgstr "Método no existe"
 
 #, fuzzy, php-format
+msgid "The name %s is already in row #%d of the file."
+msgstr "No hay grupos en este servidor."
+
+#, php-format
+msgid "The name %s is longer than %d characters."
+msgstr ""
+
+#, fuzzy, php-format
 msgid "The name %s is used by the boot menu itself."
 msgstr "No hay grupos en este servidor."
+
+#, fuzzy
+msgid "The name is blank."
+msgstr "Nombre de usuario"
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
 msgstr ""
@@ -12435,6 +12519,10 @@ msgstr ""
 
 msgid "The other fields were saved. The next number was not."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The parent %s is not a submenu in the file or on this server."
+msgstr "No hay grupos en este servidor."
 
 #, fuzzy
 msgid "The parent menu is not valid."
@@ -12557,6 +12645,9 @@ msgid "The root CA has been imported, but this host's system trust store could n
 msgstr ""
 
 msgid "The row goes, so the token can never match again. Audited as agent.token."
+msgstr ""
+
+msgid "The row has more cells than the header."
 msgstr ""
 
 msgid "The row the report is about; for a directory rejoin result, the host's own id."
@@ -15126,6 +15217,10 @@ msgstr ""
 msgid "recorded before or near the time this server moved to UTC; it can be in %s time or in UTC"
 msgstr ""
 
+#, fuzzy
+msgid "regMenu must be a whole number."
+msgstr "Evento debe ser una cadena"
+
 msgid "register this at your provider"
 msgstr ""
 
@@ -16311,10 +16406,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "There are no roles or user groups to map to yet."
-#~ msgstr "No hay grupos en este servidor."
-
-#, fuzzy
-#~ msgid "There are no snapins on this server"
 #~ msgstr "No hay grupos en este servidor."
 
 #, fuzzy
