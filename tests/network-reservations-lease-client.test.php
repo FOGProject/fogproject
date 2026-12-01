@@ -43,5 +43,18 @@ $t->check(
         'client: row.reserveClient'
     )
 );
+// The address half: on ISC a lease address is in the pool, which ISC refuses
+// for a reservation. NetworkReservations::suggestV4() is pinned by the
+// validator test; this pins that the button actually uses it.
+$pageSrc = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/NetworkManagement.php');
+$jsSrc = (string)file_get_contents(dirname(__DIR__) . '/packages/web/management/js/fog/network/fog.network.netreservations.js');
+$t->check(
+    'getnetleases() prefills the address through suggestV4(), and the JS prefills from it and shows the note',
+    false !== strpos($pageSrc, 'NetworkReservations::suggestV4(')
+        && false !== strpos($pageSrc, "'reserveAddress' => \$reserveAddress")
+        && false !== strpos($pageSrc, 'id="reservation-address-note"')
+        && false !== strpos($jsSrc, 'address: row.reserveAddress || row.address')
+        && false !== strpos($jsSrc, "\$('#reservation-address-note').toggleClass('d-none', !row.addressMoved)")
+);
 
 $t->finish();

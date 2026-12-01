@@ -634,6 +634,17 @@ class NetworkManagement extends FOGPage
                     '<input type="text" class="form-control" name="address"'
                     . ' id="reservation-address" maxlength="45"'
                     . ' spellcheck="false"/>'
+                    // Shown by fog.network.netreservations.js when Reserve
+                    // prefills an address other than the lease's own.
+                    . '<div class="form-text d-none"'
+                    . ' id="reservation-address-note">' . $e(
+                        _('The lease address is inside the DHCP range, which '
+                            . 'ISC DHCP does not allow for a reservation. This is '
+                            . 'the free address nearest the range. FOG cannot see '
+                            . 'machines with a static address, so check that '
+                            . 'nothing uses it. The client moves to it when it '
+                            . 'renews its lease.')
+                    ) . '</div>'
                 )
                 . $field(
                     'hostname',
@@ -948,7 +959,28 @@ class NetworkManagement extends FOGPage
         ];
         $rows = [];
         $manager = new NetworkLeaseManager();
-        foreach ($manager->listing() as $lease) {
+        $leases = $manager->listing();
+        // What the Reserve button prefills for an IPv4 lease. On ISC DHCP a
+        // lease address is inside the pool, which ISC refuses for a
+        // reservation, so suggestV4() offers a free address outside it.
+        $ns = new NetworkServices();
+        $config = $ns->config();
+        $interfaces = $ns->interfaces();
+        $taken = array_column($leases, 'address');
+        foreach ((new NetworkReservationManager())->all() as $r) {
+            $taken[] = $r['address'];
+        }
+        $memo = [];
+        foreach ($leases as $lease) {
+            $reserveAddress = 'v4' === $lease['family']
+                ? NetworkReservations::suggestV4(
+                    $lease['address'],
+                    $config,
+                    $interfaces,
+                    $taken,
+                    $memo
+                )
+                : $lease['address'];
             $rows[] = [
                 'id' => $lease['id'],
                 // The grid escapes every column (fog.network.netleases.js):
@@ -958,6 +990,7 @@ class NetworkManagement extends FOGPage
                 // v4 or v6, for the Reserve button's form.
                 'familyCode' => $lease['family'],
                 'address' => $lease['address'],
+                'reserveAddress' => $reserveAddress,
                 'client' => '' !== $lease['mac']
                     ? $lease['mac']
                     : $lease['duid'],

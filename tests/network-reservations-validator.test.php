@@ -126,6 +126,40 @@ $t->check(
 $t->check('a /31 has no network or broadcast address', '' === $code(['address' => '192.0.2.8'], $config(['NET_fog_server_ip' => '192.0.2.9', 'NET_subnet_mask' => '255.255.255.254', 'DHCP_router' => '']))
     && '' === $code(['address' => '192.0.2.9'], $config(['NET_fog_server_ip' => '192.0.2.8', 'NET_subnet_mask' => '255.255.255.254', 'DHCP_router' => ''])));
 
+// ---- B2: suggestV4(), what Reserve on a lease prefills -------------------
+// Subnet 192.0.2.0/24: .0 network, .1 router, .10 server, pool .100-.200.
+// The memo check passes .201 as taken on the second call: a hit is not rescanned.
+$t->check('a pool address on dnsmasq is prefilled as it is', '192.0.2.150' === N::suggestV4('192.0.2.150', $config(), [], []));
+$t->check('a pool address on kea is prefilled as it is', '192.0.2.150' === N::suggestV4('192.0.2.150', $config(['DHCP_engine' => 'kea']), [], []));
+$t->check('an address outside the pool on isc is prefilled as it is', '192.0.2.50' === N::suggestV4('192.0.2.50', $isc, [], []));
+$t->check('a pool address on isc gets the first free address after the pool', '192.0.2.201' === N::suggestV4('192.0.2.150', $isc, [], []));
+$t->check('the pick passes validate() on isc', '' === $code(['address' => N::suggestV4('192.0.2.150', $isc, [], [])], $isc));
+$t->check(
+    'an address held by a reservation or a lease is skipped',
+    '192.0.2.203' === N::suggestV4('192.0.2.150', $isc, [], ['192.0.2.201', '192.0.2.202'])
+);
+$high = $isc;
+$high['DHCP_range_end'] = '192.0.2.254';
+$t->check(
+    'with nothing free after the pool, the nearest free address before it (not the router at .1)',
+    '192.0.2.99' === N::suggestV4('192.0.2.150', $high, [], [])
+);
+$full = $isc;
+$full['DHCP_range_start'] = '192.0.2.2';
+$full['DHCP_range_end'] = '192.0.2.254';
+// Outside .2-.254 are only the network, the router and the broadcast address.
+$t->check(
+    'with no free address the lease address stays, so the save names the rule',
+    '192.0.2.150' === N::suggestV4('192.0.2.150', $full, [], [])
+);
+$memo = [];
+N::suggestV4('192.0.2.150', $isc, [], [], $memo);
+$t->check(
+    'the memo keeps one pick per subnet, reused for the next pool lease',
+    1 === count($memo) && '192.0.2.201' === N::suggestV4('192.0.2.160', $isc, [], ['192.0.2.201'], $memo)
+);
+$t->check('a lease that is not IPv4 text is prefilled as it is', 'nope' === N::suggestV4('nope', $isc, [], []));
+
 // ---- C: the IPv6 address -----------------------------------------------
 $c6 = function (array $over, array $cfg = null, array $others = []) use ($v) {
     return $v(['family' => 'v6', 'client' => '00:01:02:03:04'] + $over, $cfg, $others)['errors'];

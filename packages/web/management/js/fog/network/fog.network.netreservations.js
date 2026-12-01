@@ -26,6 +26,9 @@
     $('#reservation-client').val(row.client || '');
     $('#reservation-address').val(row.address || '');
     $('#reservation-hostname').val(row.hostname || '');
+    // Only Reserve on a lease sets the note: its address was moved out of
+    // the ISC pool (NetworkReservations::suggestV4()).
+    $('#reservation-address-note').toggleClass('d-none', !row.addressMoved);
     modal.modal('show');
   }
 
@@ -89,7 +92,10 @@
     openForm('add', {
       family: row.familyCode,
       client: row.reserveClient,
-      address: row.address,
+      // On ISC DHCP a lease address is in the pool, which ISC refuses for a
+      // reservation; the server sends a free address outside it instead.
+      address: row.reserveAddress || row.address,
+      addressMoved: !!row.reserveAddress && row.reserveAddress !== row.address,
       hostname: row.hostID > 0 && row.hostName ? row.hostName : row.hostname
     });
   });
