@@ -97,7 +97,7 @@ grep -q '^is-enabled --quiet isc-dhcp-server' "$SYSTEMCTL_LOG" \
     && ok "the other engine is still queried" || bad "the other engine is still queried"
 grep -q '^disable isc-dhcp-server' "$SYSTEMCTL_LOG" \
     && bad "an absent unit is not disabled" || ok "an absent unit is not disabled"
-grep -q '^enable kea-dhcp4-server\|^is-enabled --quiet kea-dhcp4-server' "$SYSTEMCTL_LOG" \
+grep -q '^enable -- kea-dhcp4-server\|^is-enabled --quiet -- kea-dhcp4-server' "$SYSTEMCTL_LOG" \
     && ok "the chosen Kea unit is still handled" || bad "the chosen Kea unit is still handled"
 
 # ---- 2. sshd password authentication ---------------------------------------

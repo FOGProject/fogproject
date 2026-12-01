@@ -9070,6 +9070,126 @@ _normalizeBooleanSettings() {
         printf -v "$key" '%s' "$(_normalizeBool "${!key}")"
     done
 }
+# The keys that live in .fognetwork instead of .fogsettings (#2267), in the order
+# the file writes them. NET_interface is NOT one of them: .fogsettings owns it,
+# and .fognetwork carries a read-only copy for the web.
+#
+# Why a second file: .fogsettings is SOURCED by bash and holds the DB and FTP
+# passwords, so a value that a web-originated writer sets must never enter it.
+# .fognetwork is PARSED (loadNetworkSettings) and never sourced, so a malformed
+# or hostile line costs one skipped key and runs nothing.
+#
+# DHCP_enabled replaces dodhcp (Y/N) + bldhcp (1/0), which were one answer in two
+# encodings, both written from the same prompt. It holds yes, no or empty, as
+# the loader checks: _normalizeBooleanSettings converts the old encodings first.
+# DHCP_router replaces routeraddress + plainrouter, and DHCP_dns_server_ip had
+# the same wart: declining stored a literal "#   No router address added", which
+# is also what keeps the installer from asking again on an upgrade.
+# DHCP6_range_start/end/dns are DHCPv6 (--dhcp6-range, --dhcp6-dns), opt-in.
+# DHCP_proxy is "yes" or empty and is valid only with DHCP_engine=dnsmasq.
+# DHCP_dnsmasq_dns is "yes" or empty (--dnsmasq-dns), and DHCP_dnsmasq_domain is
+# the local domain it answers for (--dnsmasq-domain).
+# DHCP6_stateless is "yes" or empty (--dhcp6-stateless). DHCP6_ra is "prefix",
+# "router" or empty (--dhcp6-ra). DHCP6_slaac is "yes" or empty (--dhcp6-slaac).
+_networkSettingKeys() {
+    echo DHCP_enabled DHCP_engine DHCP_service_name DHCP_router DHCP_dns_server_ip \
+         DHCP_range_start DHCP_range_end DHCP6_range_start DHCP6_range_end DHCP6_dns \
+         DHCP_proxy DHCP_dnsmasq_dns DHCP_dnsmasq_domain \
+         DHCP6_stateless DHCP6_ra DHCP6_slaac
+}
+# The value type of one .fognetwork key. Fails for any other name, which makes it
+# the allow-list loadNetworkSettings checks a key against.
+_networkSettingType() {
+    case "$1" in
+        DHCP_enabled|DHCP_proxy|DHCP_dnsmasq_dns|DHCP6_stateless|DHCP6_slaac) echo yesno ;;
+        DHCP_engine)                          echo engine ;;
+        DHCP_service_name)                    echo service ;;
+        DHCP_router|DHCP_dns_server_ip)       echo ip4note ;;
+        DHCP_range_start|DHCP_range_end)      echo ip4 ;;
+        DHCP6_range_start|DHCP6_range_end)    echo ip6 ;;
+        DHCP6_dns)                            echo ip6list ;;
+        DHCP6_ra)                             echo ra ;;
+        DHCP_dnsmasq_domain)                  echo domain ;;
+        *) return 1 ;;
+    esac
+}
+# Succeeds when $2 is a legal value for .fognetwork key $1. Reuses validip,
+# validip6 and validhostname, the checks behind -s/-e, --dhcp6-range,
+# --dhcp6-dns and --dnsmasq-domain. Never evaluates the value.
+_networkValueValid() {
+    local key="$1" val="$2" item
+    local -a list=()
+    # No leading "-" (the name reaches systemctl and service as an argument)
+    # and at most 64 characters.
+    local reService='^[A-Za-z0-9@][A-Za-z0-9@._-]{0,63}$' reNote='^#[ A-Za-z0-9]*$'
+    case "$(_networkSettingType "$key")" in
+        yesno)   [[ -z $val || $val == yes || $val == no ]] ;;
+        engine)  [[ -z $val || $val == isc || $val == kea || $val == dnsmasq ]] ;;
+        service) [[ -z $val || $val =~ $reService ]] ;;
+        ip4)     [[ -z $val ]] || [[ $(validip "$val" 2>/dev/null) -eq 0 ]] ;;
+        # The "#   No router address added" placeholder is a state, not an
+        # address: it records that the admin declined, so the installer does not
+        # ask again. Letters, digits and spaces after the #, nothing else.
+        ip4note) [[ -z $val || $val =~ $reNote ]] || [[ $(validip "$val" 2>/dev/null) -eq 0 ]] ;;
+        ip6)     [[ -z $val ]] || [[ $(validip6 "$val") -eq 0 ]] ;;
+        ip6list)
+            [[ -z $val ]] && return 0
+            # The same shape --dhcp6-dns accepts. read -a drops an empty field,
+            # so empty entries are refused first.
+            [[ $val != ,* && $val != *, && $val != *,,* ]] || return 1
+            IFS=, read -ra list <<< "$val"
+            for item in "${list[@]}"; do
+                [[ $(validip6 "$item") -eq 0 ]] || return 1
+            done
+            ;;
+        ra)      [[ -z $val || $val == prefix || $val == router ]] ;;
+        # Lowercase letters, digits, hyphen and dot. validhostname() holds the
+        # label rules (1-63 each, no edge hyphen); the total is 253 at most.
+        domain)  [[ -z $val ]] || [[ ${#val} -le 253 && $val != *[!a-z0-9.-]* && $(validhostname "$val") -eq 0 ]] ;;
+        *) return 1 ;;
+    esac
+}
+# Read the .fognetwork file ($1, default $fogprogramdir/.fognetwork) as DATA.
+#
+# It is never sourced and never eval'd. Each line must be a comment, blank, or
+# exactly KEY='value' with no quote inside the value; the key must be one of
+# _networkSettingKeys and the value must pass its type check. Anything else is
+# skipped with a warning that names the key (never the value) or the line number,
+# and the variable keeps its earlier value. NET_interface is the web's read-only
+# copy of a .fogsettings key, so it is ignored here without a warning.
+loadNetworkSettings() {
+    local file="${1:-$fogprogramdir/.fognetwork}" line key val n=0
+    # The keys are DHCP_engine and the like, lowercase after the prefix, so the
+    # key class is [A-Za-z0-9_] (the allow-list below does the real check).
+    local re="^([A-Za-z0-9_]+)='([^']*)'\$" reBlank='^[[:space:]]*(#.*)?$'
+    [[ -f $file && -r $file ]] || return 0
+    while IFS= read -r line || [[ -n $line ]]; do
+        n=$((n + 1))
+        [[ $line =~ $reBlank ]] && continue
+        if [[ ! $line =~ $re ]]; then
+            # Name the key when the line starts like one. Never the value.
+            if [[ $line =~ ^([A-Za-z0-9_]+)= ]]; then
+                echo " * Warning: ${file} line ${n}: ${BASH_REMATCH[1]} is not KEY='value'; skipped."
+            else
+                echo " * Warning: ${file} line ${n} is not KEY='value'; skipped."
+            fi
+            continue
+        fi
+        key="${BASH_REMATCH[1]}"
+        val="${BASH_REMATCH[2]}"
+        [[ $key == NET_interface ]] && continue
+        if ! _networkSettingType "$key" >/dev/null; then
+            echo " * Warning: ${file} line ${n}: ${key} is not a network setting; skipped."
+            continue
+        fi
+        if ! _networkValueValid "$key" "$val"; then
+            echo " * Warning: ${file} line ${n}: the value for ${key} is not valid; skipped."
+            continue
+        fi
+        printf -v "$key" '%s' "$val"
+    done < "$file"
+    return 0
+}
 writeUpdateFile() {
     PKI_client_cert_dir="${PKI_client_cert_dir//\/$}"
     tmpDte=$(date +%c)
@@ -9205,44 +9325,9 @@ writeUpdateFile() {
         # --- NET_: this server's own network identity
         NET_interface NET_fog_server_ip NET_subnet_mask NET_hostname
 
-        # --- DHCP_: FOG acting AS a DHCP server
-        #
-        # DHCP_enabled replaces dodhcp (Y/N) + bldhcp (1/0), which were one
-        # answer in two encodings, both written from the same prompt. It carries
-        # bldhcp's 1/0 because every DECISION read that one; dodhcp was read only
-        # by the prompt loop that wrote it.
-        #
-        # DHCP_router replaces routeraddress + plainrouter. routeraddress doubled
-        # as a config-file comment -- declining a router stored the literal
-        # string "#   No router address added" -- so plainrouter existed purely
-        # to hold the clean value for display. One key now holds the clean value
-        # or nothing, and the config writers emit the comment. DHCP_dns_server_ip
-        # had the identical wart with no clean twin and gets the same treatment.
-        DHCP_enabled DHCP_engine DHCP_service_name DHCP_router DHCP_dns_server_ip
-        DHCP_range_start DHCP_range_end
-        # DHCPv6 (--dhcp6-range) is opt-in. The pool and the optional DNS list
-        # (--dhcp6-dns) are its only settings.
-        # configureDHCP6 (Kea) or configureDnsmasqDHCP rewrites it every run.
-        # Without these keys an upgrade drops the pool and the DNS list, and
-        # stops serving IPv6 clients.
-        DHCP6_range_start DHCP6_range_end DHCP6_dns
-        # DHCP_proxy is "yes" or empty. It is valid only with DHCP_engine=dnsmasq:
-        # FOG then answers PXE clients (proxyDHCP) and hands out no addresses.
-        # Persisted so an upgrade keeps proxy mode (--no-dhcp-proxy turns it off).
-        DHCP_proxy
-        # DHCP_dnsmasq_dns is "yes" or empty (--dnsmasq-dns): fog-dnsmasq also
-        # serves DNS. Persisted so an upgrade does not drop it.
-        DHCP_dnsmasq_dns
-        # DHCP_dnsmasq_domain is a domain name or empty (--dnsmasq-domain): the
-        # local domain fog-dnsmasq answers for. Only with DHCP_dnsmasq_dns.
-        DHCP_dnsmasq_domain
-        # DHCP6_stateless is "yes" or empty (--dhcp6-stateless): fog-dnsmasq
-        # serves DHCPv6 with no pool. DHCP6_ra is "prefix", "router" or empty
-        # (--dhcp6-ra): fog-dnsmasq also sends router advertisements.
-        # Persisted so an upgrade keeps both.
-        # DHCP6_slaac is "yes" or empty (--dhcp6-slaac): the stateful pool's
-        # router advertisement also carries the A flag.
-        DHCP6_stateless DHCP6_ra DHCP6_slaac
+        # --- DHCP_ and DHCP6_ are NOT here (#2267). They live in .fognetwork,
+        # which the installer parses as data and never sources. See
+        # _networkSettingKeys() above writeUpdateFile().
 
         # --- DB_: the database connection and its dump path
         #
@@ -9518,7 +9603,6 @@ writeUpdateFile() {
         case "$1" in
             FOG_install_type)         printf '\n## FOG -- install shape, OS records, update channel, install location\n' ;;
             NET_interface)            printf '\n## NET -- this server own network identity\n' ;;
-            DHCP_enabled)             printf '\n## DHCP -- FOG acting AS a DHCP server\n' ;;
             DB_name)                  printf '\n## DB -- the database connection and its dump path\n' ;;
             WEB_server_engine)        printf '\n## WEB -- the web server and the web-UI URL surface\n' ;;
             BOOT_url_proto)           printf '\n## BOOT -- the client netboot path: iPXE, TFTP, FOS kernels\n' ;;
@@ -9574,12 +9658,67 @@ writeUpdateFile() {
         fi
     }
 
+    # .fognetwork first: the moved keys leave .fogsettings below only when this
+    # write worked, so a failed write cannot lose them. Written beside the
+    # target and renamed into place, so a reader never sees half a file.
+    #
+    # No secret is in it (the same values go into the generated DHCP config,
+    # which is world-readable), so it is 0644 and the web user reads it. The
+    # NET_interface line is a copy for the web: .fogsettings owns the key and the
+    # loader ignores this line. Same KEY='value' format as .fogsettings, but it
+    # is parsed by loadNetworkSettings and never sourced.
+    local netWritten=0 nkey
+    {
+        echo "## Written by the FOG installer."
+        echo "## The DHCP, DNS and router advertisement settings."
+        echo "## Install time: $tmpDte"
+        echo "##"
+        echo "## This file is parsed as data and never sourced. One setting per line"
+        echo "## as KEY='value'. A line that does not match, a key that is not listed"
+        echo "## here, or a value of the wrong type is skipped with a warning."
+        echo "## .fogsettings holds the passwords and is not written from here."
+        echo
+        echo "## NET_interface is a copy published for the web. .fogsettings owns it"
+        echo "## and the installer ignores this line when it reads this file."
+        settingLine NET_interface
+        echo
+        for nkey in $(_networkSettingKeys); do
+            settingLine "$nkey"
+        done
+    } > "$fogprogramdir/.fognetwork.tmp" 2>>$error_log && {
+        # Ownership and mode are set as for .fogsettings: reported in the log,
+        # not fatal. Only the rename decides whether the keys may leave
+        # .fogsettings.
+        chown root:root "$fogprogramdir/.fognetwork.tmp" >>$error_log 2>&1
+        chmod 0644 "$fogprogramdir/.fognetwork.tmp" >>$error_log 2>&1
+        mv -f "$fogprogramdir/.fognetwork.tmp" "$fogprogramdir/.fognetwork" >>$error_log 2>&1 \
+            && netWritten=1
+    }
+    # .fognetwork replaces the phase 1 .fognetwork.pub. Remove a stale one.
+    rm -f "$fogprogramdir/.fognetwork.pub" >>$error_log 2>&1
+    if [[ $netWritten -ne 1 ]]; then
+        # This run's values must survive a failed write. Treat the moved keys
+        # as managed again: a fresh install (emitFogSettings), an in-place
+        # merge and the one-time rewrite all take their lines from managedKeys.
+        echo " * Warning: could not write $fogprogramdir/.fognetwork; the DHCP settings stay in .fogsettings this run."
+        echo "Warning: could not write $fogprogramdir/.fognetwork; the DHCP settings stay in .fogsettings this run." >>$error_log
+        managedKeys+=($(_networkSettingKeys))
+        # An older .fognetwork would load after .fogsettings on the next run
+        # and put back the values this run replaced. Remove it, so
+        # .fogsettings is the only copy until a write succeeds.
+        rm -f "$fogprogramdir/.fognetwork" >>$error_log 2>&1
+    fi
+
     local key
     if [[ -f $fogprogramdir/.fogsettings ]] && \
         { grep -q "^## Start of FOG Settings" "$fogprogramdir/.fogsettings" || grep -q "^## Version:" "$fogprogramdir/.fogsettings"; }; then
         local managedLines depList
         managedLines=$(for key in "${managedKeys[@]}"; do settingLine "$key"; done)
-        depList=$(printf '%s\n' "${deprecatedKeys[@]}")
+        # The moved keys strip like deprecated ones, but only once .fognetwork
+        # holds them. managedKeys no longer lists them, so without this a stale
+        # copy would sit in .fogsettings, sourced on the next run.
+        depList=$(printf '%s\n' "${deprecatedKeys[@]}"
+            if [[ $netWritten -eq 1 ]]; then _networkSettingKeys | tr ' ' '\n'; fi)
         if ! grep -qE "^(FOG|NET|DHCP|DB|WEB|PKI|BOOT|STORAGE|SVC)_[A-Za-z_]+=" "$fogprogramdir/.fogsettings"; then
             # ONE-TIME canonical rewrite: a recognizable file that still carries
             # only pre-GH-1120 spellings (GH-1120 renamed all 79 managed keys).
@@ -9699,25 +9838,6 @@ writeUpdateFile() {
     } > "$fogprogramdir/.fogsettings.pub" 2>>$error_log
     chown root:root "$fogprogramdir/.fogsettings.pub" >>$error_log 2>&1
     chmod 0644 "$fogprogramdir/.fogsettings.pub" >>$error_log 2>&1
-    # The network half, for the Network Services page (#2267). A second file
-    # and not more keys in .fogsettings.pub: that file is exactly the
-    # /api/whoami contract, pinned by tests/whoami-keys-in-step.test.php, and
-    # widening it would widen the route. None of these are secrets -- the same
-    # values are written into the generated DHCP config, which is
-    # world-readable -- so the web user may read them. Same format, same
-    # parse_ini_file() call.
-    {
-        echo "## Written by the FOG installer -- DO NOT EDIT."
-        echo "## The network subset of .fogsettings: the interface and the"
-        echo "## DHCP/DNS/RA choices the Network Services page reports."
-        echo "## Regenerated on every run. .fogsettings itself is 0600."
-        local netkey
-        for netkey in NET_interface DHCP_enabled DHCP_engine DHCP_proxy DHCP_dnsmasq_dns DHCP6_range_start DHCP6_range_end DHCP6_stateless DHCP6_ra; do
-            settingLine "$netkey"
-        done
-    } > "$fogprogramdir/.fognetwork.pub" 2>>$error_log
-    chown root:root "$fogprogramdir/.fognetwork.pub" >>$error_log 2>&1
-    chmod 0644 "$fogprogramdir/.fognetwork.pub" >>$error_log 2>&1
 }
 displayBanner() {
     echo
@@ -19126,15 +19246,15 @@ _stopDhcpService() {
     [[ -n $svc ]] || return 0
     _dhcpServiceRunning "$svc" && DHCP_stopped_services="${DHCP_stopped_services} ${svc}"
     if [[ $systemctl == yes ]]; then
-        systemctl is-active --quiet $svc && systemctl stop $svc >>$error_log 2>&1
+        systemctl is-active --quiet "$svc" && systemctl stop "$svc" >>$error_log 2>&1
         # GH-1945: stderr dropped on the query only. With Kea chosen the
         # ISC unit is usually not installed, and is-enabled prints
         # "Failed to get unit file state" for a missing unit even with
         # --quiet. The exit status is all this line reads.
-        systemctl is-enabled --quiet $svc 2>/dev/null && systemctl disable $svc >>$error_log 2>&1
+        systemctl is-enabled --quiet "$svc" 2>/dev/null && systemctl disable "$svc" >>$error_log 2>&1
     elif [[ ${FOG_os_id} == 3 ]]; then
-        rc-service $svc stop >>$error_log 2>&1
-        rc-update del $svc default >>$error_log 2>&1
+        rc-service "$svc" stop >>$error_log 2>&1
+        rc-update del "$svc" default >>$error_log 2>&1
     fi
     return 0
 }
@@ -19429,23 +19549,25 @@ configureDHCP() {
             done
             case $systemctl in
                 yes)
-                    systemctl is-enabled --quiet ${DHCP_service_name} && true || systemctl enable ${DHCP_service_name} >>$error_log 2>&1
-                    systemctl is-active --quiet ${DHCP_service_name} && systemctl stop ${DHCP_service_name} >>$error_log 2>&1 || false
-                    systemctl is-active --quiet ${DHCP_service_name} && true || systemctl start ${DHCP_service_name} >>$error_log 2>&1
-                    systemctl status ${DHCP_service_name} >>$error_log 2>&1
+                    # Quoted, and "--" ends the options: the name may come from
+                    # .fognetwork (#2267).
+                    systemctl is-enabled --quiet -- "${DHCP_service_name}" && true || systemctl enable -- "${DHCP_service_name}" >>$error_log 2>&1
+                    systemctl is-active --quiet -- "${DHCP_service_name}" && systemctl stop -- "${DHCP_service_name}" >>$error_log 2>&1 || false
+                    systemctl is-active --quiet -- "${DHCP_service_name}" && true || systemctl start -- "${DHCP_service_name}" >>$error_log 2>&1
+                    systemctl status -- "${DHCP_service_name}" >>$error_log 2>&1
                     ;;
                 *)
                     case ${FOG_os_id} in
                         1)
-                            chkconfig ${DHCP_service_name} on >>$error_log 2>&1
-                            service ${DHCP_service_name} stop >>$error_log 2>&1
-                            service ${DHCP_service_name} start >>$error_log 2>&1
-                            service ${DHCP_service_name} status >>$error_log 2>&1
+                            chkconfig -- "${DHCP_service_name}" on >>$error_log 2>&1
+                            service "${DHCP_service_name}" stop >>$error_log 2>&1
+                            service "${DHCP_service_name}" start >>$error_log 2>&1
+                            service "${DHCP_service_name}" status >>$error_log 2>&1
                             ;;
                         2)
-                            sysv-rc-conf ${DHCP_service_name} on >>$error_log 2>&1
-                            /etc/init.d/${DHCP_service_name} stop >>$error_log 2>&1
-                            /etc/init.d/${DHCP_service_name} start >>$error_log 2>&1
+                            sysv-rc-conf "${DHCP_service_name}" on >>$error_log 2>&1
+                            /etc/init.d/"${DHCP_service_name}" stop >>$error_log 2>&1
+                            /etc/init.d/"${DHCP_service_name}" start >>$error_log 2>&1
                             ;;
                         3)
                             # Alpine is Kea-only (see lib/alpine/config.sh), so
@@ -19454,10 +19576,10 @@ configureDHCP() {
                             # nothing and still reported OK -- an operator who
                             # asked FOG to own DHCP got a server that never
                             # answered a PXE client. See #863.
-                            rc-update add ${DHCP_service_name} default >>$error_log 2>&1
-                            rc-service ${DHCP_service_name} stop >>$error_log 2>&1
-                            rc-service ${DHCP_service_name} start >>$error_log 2>&1
-                            rc-service ${DHCP_service_name} status >>$error_log 2>&1
+                            rc-update add "${DHCP_service_name}" default >>$error_log 2>&1
+                            rc-service "${DHCP_service_name}" stop >>$error_log 2>&1
+                            rc-service "${DHCP_service_name}" start >>$error_log 2>&1
+                            rc-service "${DHCP_service_name}" status >>$error_log 2>&1
                             ;;
                     esac
                     ;;

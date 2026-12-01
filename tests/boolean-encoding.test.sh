@@ -128,6 +128,10 @@ arrayKeys() {
         | tr -s ' \n' '\n\n' | grep -vE '^$'
 }
 managed="$(arrayKeys managedKeys)"
+# The DHCP_/DHCP6_ keys moved to .fognetwork (#2267). writeUpdateFile still
+# normalizes DHCP_enabled before it writes that file, so those count as managed.
+managed="$managed
+$(_networkSettingKeys | tr ' ' '\n')"
 unmanaged=""
 for k in $boolKeys; do
     printf '%s\n' "$managed" | grep -qxF "$k" || unmanaged="$unmanaged $k"

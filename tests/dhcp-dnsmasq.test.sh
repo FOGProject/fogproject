@@ -386,7 +386,7 @@ for engine in isc kea dnsmasq; do
     esac
     configureDHCP >/dev/null 2>&1
     log=$(cat "$SYSLOG")
-    has "$log" "start $DHCP_service_name" "$engine: its own service is started"
+    has "$log" "start -- $DHCP_service_name" "$engine: its own service is started"
     # Every logged call ends in a service name; none may end in bare "dnsmasq".
     [[ -z $(grep -E ' dnsmasq$' "$SYSLOG") ]] && ok "$engine: the distro dnsmasq is never named" \
         || bad "$engine: the distro dnsmasq service was touched"
@@ -520,7 +520,7 @@ configureDHCP >/dev/null 2>&1
 has "$(cat "$SYSLOG")" "stop kea-dhcp6" "a running Kea DHCPv6 is stopped"
 has "$(cat "$SYSLOG")" "disable kea-dhcp6" "...and disabled"
 stopline=$(grep -n "stop kea-dhcp6" "$SYSLOG" | head -n1 | cut -d: -f1)
-startline=$(grep -nE "(re)?start fog-dnsmasq" "$SYSLOG" | head -n1 | cut -d: -f1)
+startline=$(grep -nE "(re)?start (-- )?fog-dnsmasq" "$SYSLOG" | head -n1 | cut -d: -f1)
 [[ -n $stopline && -n $startline && $stopline -lt $startline ]] && ok "...before fog-dnsmasq starts" \
     || bad "Kea DHCPv6 is not stopped before fog-dnsmasq starts (stop line '$stopline', start line '$startline')"
 kea6config="$WORK/kea-dhcp6.conf"
@@ -562,7 +562,9 @@ is "$(applydns dnsmasq "" yes)" "dns=yes" "a saved setting is kept"
 is "$(applydns dnsmasq no yes)" "dns=" "--no-dnsmasq-dns turns it off"
 is "$(applydns kea "" yes)" " * Note: FOG's DNS is dnsmasq only; clearing the saved --dnsmasq-dns setting.
 dns=" "switching away from dnsmasq clears a saved setting"
-persist=$(sed -n '/^        DHCP_proxy$/,+4p' "$FUNCS")
+# Persisted means written to .fognetwork (#2267), not .fogsettings: the DHCP_
+# keys moved there, and _networkSettingKeys is the list the writer walks.
+persist=$(sed -n '/^_networkSettingKeys() {/,/^}/p' "$FUNCS")
 has "$persist" "DHCP_dnsmasq_dns" "the setting is persisted across upgrades"
 
 echo "== --dnsmasq-dns: the config =="
@@ -733,7 +735,7 @@ has "$(apply6 kea "" "" fd00::100 "" prefix)" "clearing the saved setting" "swit
 has "$(apply6 dnsmasq no "" "" yes router)" "sl= ra= range=" "turning stateless off with no pool clears a saved RA too"
 is "$(apply6 dnsmasq "" no fd00::100 "" prefix)" "sl= ra= range=fd00::100" "--no-dhcp6-ra turns it off"
 is "$(apply6 dnsmasq "" "" fd00::100 "" router)" "sl= ra=router range=fd00::100" "a saved RA is kept"
-persist=$(sed -n '/local -a managedKeys=(/,/^    )/p' "$FUNCS")
+persist=$(sed -n '/^_networkSettingKeys() {/,/^}/p' "$FUNCS")
 has "$persist" "DHCP6_stateless DHCP6_ra" "both settings are persisted across upgrades"
 
 echo "== --dhcp6-ra / --dhcp6-stateless: the config =="
@@ -928,7 +930,7 @@ is "$(applydom "" lab.test)" "--dnsmasq-domain requires --dnsmasq-dns" "--dnsmas
 has "$(applydom "" "" lab.test)" "clearing the saved --dnsmasq-domain" "DNS turned off clears a saved domain"
 is "$(applydom yes "" lab.test)" "dom=lab.test" "a saved domain is kept"
 is "$(applydom yes no lab.test)" "dom=" "--no-dnsmasq-domain drops it"
-has "$(sed -n '/local -a managedKeys=(/,/^    )/p' "$FUNCS")" "DHCP_dnsmasq_domain" "the domain is persisted across upgrades"
+has "$(sed -n '/^_networkSettingKeys() {/,/^}/p' "$FUNCS")" "DHCP_dnsmasq_domain" "the domain is persisted across upgrades"
 eval "$(declare -f real_configureDnsmasqDHCP | sed '1s/^real_//')"
 DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""; DHCP6_range_start=""; DHCP6_range_end=""
 DHCP6_stateless=""; DHCP6_ra=""; DHCP_dnsmasq_dns=yes; DHCP_dns_server_ip=192.168.56.2
@@ -1030,8 +1032,8 @@ has "$(applys kea "" "" "" "" yes "" prefix fd00::100)" "clearing the saved --dh
 has "$(applys dnsmasq "" "" no "" yes "" prefix fd00::100)" "slaac= sl= ra= range=fd00::100" "--no-dhcp6-ra clears a saved slaac"
 is "$(applys dnsmasq no "" prefix "" yes "" prefix fd00::100)" "slaac= sl= ra=prefix range=fd00::100" "--no-dhcp6-slaac turns it off"
 is "$(applys dnsmasq "" "" "" "" yes "" prefix fd00::100)" "slaac=yes sl= ra=prefix range=fd00::100" "a saved slaac is kept"
-persist=$(sed -n '/local -a managedKeys=(/,/^    )/p' "$FUNCS")
-has "$persist" $'\n        DHCP6_stateless DHCP6_ra DHCP6_slaac\n' "DHCP6_slaac is persisted across upgrades"
+persist=$(sed -n '/^_networkSettingKeys() {/,/^}/p' "$FUNCS")
+has "$persist" "DHCP6_stateless DHCP6_ra DHCP6_slaac" "DHCP6_slaac is persisted across upgrades"
 ip() { [[ "$*" == *route* ]] && return 0
        echo '2: eth0    inet6 fd00:f06:0:1::1/64 scope global \       valid_lft forever preferred_lft forever'; }
 pgrep() { return 1; }

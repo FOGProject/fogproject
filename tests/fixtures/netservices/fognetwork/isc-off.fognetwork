@@ -1,3 +1,4 @@
+## .fognetwork fixture: DHCP off, other keys set
 NET_interface='eth0'
 DHCP_enabled=''
 DHCP_engine='isc'

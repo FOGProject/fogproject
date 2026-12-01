@@ -299,8 +299,28 @@ $t->check(
     NetworkServiceRunner::sources($none, $none) === []
 );
 $t->check(
-    'settings unknown (no .fognetwork.pub yet) has no source either',
+    'settings unknown (no .fognetwork yet) has no source either',
     NetworkServiceRunner::sources($unknown, $unknown) === []
+);
+// A missing .fognetwork (never written, or removed by a failed installer
+// write) is unknown, not "not managed": the pass keeps the rows.
+$t->check(
+    'settings unknown: the pass keeps the rows',
+    NetworkServiceRunner::settingsUnknown($unknown, $unknown)
+);
+$t->check(
+    'not managed is known: the pass empties the table',
+    !NetworkServiceRunner::settingsUnknown($none, $none)
+    && !NetworkServiceRunner::settingsUnknown($fog('kea'), $none)
+);
+$runSrc = (string)file_get_contents(
+    $root . '/packages/web/src/Service/NetworkServiceRunner.php'
+);
+$t->check(
+    'the pass returns on unknown settings before it can empty the table',
+    false !== ($u = strpos($runSrc, 'if (self::settingsUnknown('))
+    && false !== ($r = strpos($runSrc, '->replaceAll($server, [])'))
+    && $u < $r
 );
 $t->check(
     'an engine named on an answer that is not "fog" has no source',

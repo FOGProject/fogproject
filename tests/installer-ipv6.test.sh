@@ -736,8 +736,8 @@ sDHCP6_range_start=""; sDHCP6_range_end=""; DHCP6_range_start="a"; DHCP6_range_e
 eval "$apply"
 is "$DHCP6_range_start,$DHCP6_range_end" "a,b" "without the flag a recorded pool is kept"
 
-# Persistence: written to .fogsettings with the other DHCP keys.
-persist=$(sed -n '/DHCP_range_start DHCP_range_end$/,+6p' "$FUNCS")
+# Persistence: written to .fognetwork with the other DHCP keys (#2267).
+persist=$(sed -n '/^_networkSettingKeys() {/,/^}/p' "$FUNCS")
 has "$persist" "DHCP6_range_start DHCP6_range_end" "the DHCPv6 keys are persisted across upgrades"
 has "$persist" "DHCP6_dns" "the DHCPv6 DNS key is persisted across upgrades"
 

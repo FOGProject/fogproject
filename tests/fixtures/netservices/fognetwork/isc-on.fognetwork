@@ -1,3 +1,4 @@
+## .fognetwork fixture: ISC DHCP on
 NET_interface='eth0'
 DHCP_enabled='yes'
 DHCP_engine='isc'

@@ -121,6 +121,8 @@ uninstallFOG() {
     _ifPresent "$fogprogramdir/php.loc"
     _ifPresent "$fogprogramdir/.fogsettings"
     _ifPresent "$fogprogramdir/.fogsettings.pub"
+    _ifPresent "$fogprogramdir/.fognetwork"
+    _ifPresent "$fogprogramdir/.fognetwork.pub"
     _ifPresent "$webdirdest"
     _ifPresent "/etc/fog"
     _ifPresent "/var/log/fog"
@@ -246,7 +248,8 @@ uninstallFOG() {
         "$fogprogramdir/reporting" "$fogprogramdir/utils" \
         "$fogprogramdir/lib" >>$error_log 2>&1
     rm -f "$fogprogramdir/php.loc" "$fogprogramdir/.fogsettings" \
-        "$fogprogramdir/.fogsettings.pub" >>$error_log 2>&1
+        "$fogprogramdir/.fogsettings.pub" "$fogprogramdir/.fognetwork" \
+        "$fogprogramdir/.fognetwork.pub" >>$error_log 2>&1
     errorStat $?
 
     # $st accumulates the status of the removals that actually matter. Do NOT

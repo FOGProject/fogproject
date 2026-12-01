@@ -1,14 +1,21 @@
 <?php
 /**
- * The .fognetwork.pub writer and NetworkServices must name the same keys.
+ * The .fognetwork key list, its type table, and NetworkServices must agree.
  *
- * #2267. The installer publishes the non-secret network settings in
- * .fognetwork.pub, and the Network Services page reads them through
- * NetworkServices::config(). The two live in different languages (a shell
- * `for` loop in lib/common/functions.sh, a PHP class) and nothing else binds
- * them. If the class reads a key the installer does not write, the page
- * reports "Not managed by FOG" for a service FOG does manage, and nothing
- * errors: config() answers '' for a missing key.
+ * #2267. The installer keeps the DHCP, DNS and RA settings in .fognetwork
+ * (not .fogsettings), and the Network Services page reads them through
+ * NetworkServices::config(). The two live in different languages (shell
+ * functions in lib/common/functions.sh, a PHP class) and nothing else binds
+ * them. If the class reads a key the file never holds, the page reports "Not
+ * managed by FOG" for a service FOG does manage, and nothing errors: config()
+ * answers '' for a missing key.
+ *
+ * Three more things are pinned here, because each drifts quietly:
+ *  - _networkSettingKeys (what is written) and _networkSettingType (what the
+ *    loader accepts) name the same keys;
+ *  - none of those keys is also in managedKeys, which would write it into
+ *    .fogsettings, a file bash sources, a second time;
+ *  - the phase 1 .fognetwork.pub is no longer written.
  *
  * Static source check, modeled on whoami-keys-in-step.test.php: the shell
  * side is bash and cannot be executed here.
@@ -31,22 +38,76 @@ $class = file_get_contents($classFile);
 $funcs = file_get_contents($funcsFile);
 
 $expected = [
-    'NET_interface', 'DHCP_enabled', 'DHCP_engine', 'DHCP_proxy',
-    'DHCP_dnsmasq_dns', 'DHCP6_range_start', 'DHCP6_range_end',
-    'DHCP6_stateless', 'DHCP6_ra',
+    'DHCP_enabled', 'DHCP_engine', 'DHCP_service_name', 'DHCP_router',
+    'DHCP_dns_server_ip', 'DHCP_range_start', 'DHCP_range_end',
+    'DHCP6_range_start', 'DHCP6_range_end', 'DHCP6_dns', 'DHCP_proxy',
+    'DHCP_dnsmasq_dns', 'DHCP_dnsmasq_domain', 'DHCP6_stateless', 'DHCP6_ra',
+    'DHCP6_slaac',
 ];
 $fails = [];
 
-if (!preg_match('/for netkey in ([^;]+); do/', $funcs, $m)) {
-    fwrite(STDERR, "FAIL: could not find the .fognetwork.pub loop in functions.sh\n");
+if (!preg_match('/\n_networkSettingKeys\(\) \{\n    echo ([^}]+?)\n\}/', $funcs, $m)) {
+    fwrite(STDERR, "FAIL: could not find _networkSettingKeys in functions.sh\n");
     exit(1);
 }
-$shellKeys = preg_split('/\s+/', trim($m[1]), -1, PREG_SPLIT_NO_EMPTY);
+$shellKeys = preg_split(
+    '/[\s\\\\]+/',
+    trim($m[1]),
+    -1,
+    PREG_SPLIT_NO_EMPTY
+);
 
 if ($shellKeys !== $expected) {
-    $fails[] = 'the .fognetwork.pub loop is not the agreed key list.'
+    $fails[] = '_networkSettingKeys is not the agreed key list.'
         . ' shell: [' . implode(', ', $shellKeys) . ']'
         . ' expected: [' . implode(', ', $expected) . ']';
+}
+
+// The loader's allow-list is the type table: every written key needs a type,
+// and a type for a key that is never written is dead.
+if (!preg_match('/\n_networkSettingType\(\) \{\n(.*?)\n\}\n/s', $funcs, $mt)) {
+    fwrite(STDERR, "FAIL: could not find _networkSettingType in functions.sh\n");
+    exit(1);
+}
+preg_match_all('/^\s+([A-Za-z0-9_|]+)\)\s+echo\s+(\w+)/m', $mt[1], $tm, PREG_SET_ORDER);
+$typed = [];
+$shellTypes = [];
+foreach ($tm as $row) {
+    foreach (explode('|', $row[1]) as $k) {
+        $typed[] = $k;
+        $shellTypes[$k] = $row[2];
+    }
+}
+// The PHP side: NetworkServices::TYPES must be the same key => type map, plus
+// NET_interface. A change to one side without the other fails here.
+if (!preg_match('/const TYPES = \[(.*?)\n    \];/s', $class, $mp)) {
+    $fails[] = 'could not find NetworkServices::TYPES';
+    $phpTypes = [];
+} else {
+    preg_match_all("/'([A-Za-z0-9_]+)' => '(\w+)'/", $mp[1], $pm, PREG_SET_ORDER);
+    $phpTypes = [];
+    foreach ($pm as $row) {
+        $phpTypes[$row[1]] = $row[2];
+    }
+}
+$phpNoNet = $phpTypes;
+if (($phpNoNet['NET_interface'] ?? null) !== 'iface') {
+    $fails[] = "NetworkServices::TYPES must type NET_interface as 'iface'";
+}
+unset($phpNoNet['NET_interface']);
+ksort($phpNoNet);
+ksort($shellTypes);
+if ($phpNoNet !== $shellTypes) {
+    $fails[] = 'NetworkServices::TYPES and _networkSettingType disagree.'
+        . ' php: ' . json_encode($phpNoNet)
+        . ' shell: ' . json_encode($shellTypes);
+}
+foreach (array_diff($shellKeys, $typed) as $k) {
+    $fails[] = "'$k' is written to .fognetwork but has no type, so the loader"
+        . ' would reject it';
+}
+foreach (array_diff($typed, $shellKeys) as $k) {
+    $fails[] = "'$k' has a type but is never written to .fognetwork";
 }
 
 // Every key the class reads: a quoted NET_/DHCP_/DHCP6_ literal.
@@ -56,19 +117,11 @@ if (count($read) < 1) {
     $fails[] = 'NetworkServices names no config keys; this test has stopped'
         . ' testing anything and needs its pattern checked';
 }
+// NET_interface is the one extra: .fogsettings owns it, and .fognetwork
+// carries a copy for the web.
 foreach ($read as $k) {
-    if (!in_array($k, $shellKeys, true)) {
-        $fails[] = "NetworkServices reads '$k', which the installer does not"
-            . ' publish into .fognetwork.pub';
-    }
-}
-
-// The other direction: a key the installer publishes and nothing reads is a
-// value in a world-readable file for no reason.
-foreach ($shellKeys as $k) {
-    if (!in_array($k, $read, true)) {
-        $fails[] = "the installer publishes '$k' into .fognetwork.pub, but"
-            . ' NetworkServices never reads it';
+    if (!in_array($k, $shellKeys, true) && 'NET_interface' !== $k) {
+        $fails[] = "NetworkServices reads '$k', which .fognetwork does not hold";
     }
 }
 
@@ -79,7 +132,7 @@ foreach ($shellKeys as $k) {
     }
 }
 
-// Every published key must also be a managed key, or it is published empty.
+// The moved keys must NOT also be managed keys, and NET_interface must stay.
 if (preg_match('/local -a managedKeys=\((.*?)\n    \)/s', $funcs, $m3)) {
     $managed = preg_split(
         '/\s+/',
@@ -88,12 +141,29 @@ if (preg_match('/local -a managedKeys=\((.*?)\n    \)/s', $funcs, $m3)) {
         PREG_SPLIT_NO_EMPTY
     );
     foreach ($shellKeys as $k) {
-        if (!in_array($k, $managed, true)) {
-            $fails[] = "the pub file publishes '$k', which is not in managedKeys";
+        if (in_array($k, $managed, true)) {
+            $fails[] = "'$k' is in managedKeys, so it would be written into"
+                . ' .fogsettings as well as .fognetwork';
         }
+    }
+    if (!in_array('NET_interface', $managed, true)) {
+        $fails[] = 'NET_interface must stay in managedKeys: .fogsettings owns it';
     }
 } else {
     $fails[] = 'could not parse managedKeys out of functions.sh';
+}
+
+// The .fognetwork copy of NET_interface is published for the web.
+if (!preg_match('/settingLine NET_interface\n.*?_networkSettingKeys\)/s', $funcs)) {
+    $fails[] = 'writeUpdateFile no longer writes the NET_interface copy into'
+        . ' .fognetwork';
+}
+// Phase 1's file is replaced, not kept beside it.
+if (preg_match('/>\s*"\$fogprogramdir\/\.fognetwork\.pub"/', $funcs)) {
+    $fails[] = 'the installer still writes .fognetwork.pub';
+}
+if (false !== strpos($class, '.fognetwork.pub')) {
+    $fails[] = 'NetworkServices still names .fognetwork.pub';
 }
 
 if ($fails) {

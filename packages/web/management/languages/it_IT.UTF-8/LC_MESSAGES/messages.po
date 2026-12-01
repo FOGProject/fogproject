@@ -11936,6 +11936,9 @@ msgstr "Metodo non esiste"
 msgid "The name %s is used by the boot menu itself."
 msgstr "Non ci sono host a cui affidare compiti in questo gruppo"
 
+msgid "The network settings file is missing or gives no settings, so the leases are not updated"
+msgstr ""
+
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
 msgstr ""

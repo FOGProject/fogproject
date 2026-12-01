@@ -160,6 +160,9 @@ fi
 # empty, doOSSpecificIncludes is skipped, and $webdirdest below is empty --
 # which here would mean restoring the web tree into a relative path under bin/.
 migrateDeprecatedKeys
+# The DHCP keys live in .fognetwork now (#2267). The 1.5 spellings appended to
+# .fogsettings below read them, so load them here or 1.5 would get empty values.
+loadNetworkSettings "$fogprogramdir/.fognetwork"
 linuxReleaseName_lower="${FOG_os_name,,}"
 . ../lib/common/config.sh
 [[ -n ${FOG_os_id} ]] && doOSSpecificIncludes >/dev/null

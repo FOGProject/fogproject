@@ -1,3 +1,4 @@
+## .fognetwork fixture: half a DHCPv6 pool
 NET_interface='eth0'
 DHCP_enabled=''
 DHCP_engine='isc'
