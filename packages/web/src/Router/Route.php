@@ -3477,7 +3477,9 @@ class Route extends FOGBase
     }
     /**
      * The HTTP status for an agent-side RuntimeException: its code when it
-     * is one of the statuses these routes answer with, else 400.
+     * is one of the statuses these routes answer with, else 400. 500 is one
+     * of them: a result that could not be stored must not read as a bad
+     * request (forum 18340).
      *
      * @param \RuntimeException $e the exception
      *
@@ -3486,7 +3488,7 @@ class Route extends FOGBase
     private static function _agentErrorCode(\RuntimeException $e)
     {
         $code = (int)$e->getCode();
-        return in_array($code, [404, 409, 503], true) ? $code : HTTPResponseCodes::HTTP_BAD_REQUEST;
+        return in_array($code, [404, 409, 500, 503], true) ? $code : HTTPResponseCodes::HTTP_BAD_REQUEST;
     }
     /**
      * fog-agent's certificate renewal, over the certificate being renewed.

@@ -338,6 +338,31 @@ class Snapins extends FOGBase
     }
 
     /**
+     * An agent's exit code as the signed 32-bit number the columns hold.
+     *
+     * Forum 18340: Windows exit codes are DWORDs, so the agent reports -1 as
+     * 4294967295 and HRESULT 0x80070643 as 2147944003. `stReturnCode` and
+     * `sstReturnCode` are signed int(11); under strict sql_mode the save of
+     * a value past 2147483647 fails and the row was never written. Folding
+     * a DWORD into the signed range makes -1 and 4294967295 the same code,
+     * for the column and for a return-code table lookup alike. A value
+     * outside the 32-bit range is left as the int it casts to; there is no
+     * Windows exit code there.
+     *
+     * @param mixed $value the exit code as reported
+     *
+     * @return int the code, in the signed 32-bit range when it was a DWORD
+     */
+    public static function exitCode($value)
+    {
+        $value = (int)$value;
+        if ($value > 0x7FFFFFFF && $value <= 0xFFFFFFFF) {
+            return $value - 0x100000000;
+        }
+        return $value;
+    }
+
+    /**
      * Parses a `code=class` table, one per line (commas and semicolons
      * separate too). Classes not in the accepted list are skipped; an
      * empty table is the defaults given.
@@ -357,7 +382,9 @@ class Snapins extends FOGBase
             }
             $class = strtolower($m[2]);
             if (in_array($class, $classes, true)) {
-                $table[(int)$m[1]] = $class;
+                // Folded like a reported code, so 4294967295 and -1 in the
+                // table are the same entry (forum 18340).
+                $table[self::exitCode($m[1])] = $class;
             }
         }
         return count($table) > 0 ? $table : $defaults;
@@ -380,7 +407,7 @@ class Snapins extends FOGBase
             return self::OUTCOME_FAILED;
         }
         $table = self::returnCodes($Snapin);
-        $exitcode = (int)$exitcode;
+        $exitcode = self::exitCode($exitcode);
         if (isset($table[$exitcode])) {
             return $table[$exitcode];
         }
@@ -395,8 +422,8 @@ class Snapins extends FOGBase
      * the task back in the queue with its details kept. A reboot_rerun
      * does the same and counts it, up to MAX_REBOOT_RERUNS; past that it
      * is failed. Everything else completes the task. The task row keeps
-     * the raw code, the status (the outcome, or why the payload never
-     * ran) and the output.
+     * the code (folded by exitCode()), the status (the outcome, or why
+     * the payload never ran) and the output.
      *
      * @param Host       $Host       the principal
      * @param SnapinTask $SnapinTask a task ownTask() returned
@@ -422,7 +449,7 @@ class Snapins extends FOGBase
         if (!$Snapin->isValid()) {
             throw new \RuntimeException('no such snapin', 404);
         }
-        $exitcode = (int)$exitcode;
+        $exitcode = self::exitCode($exitcode);
         $details = substr(trim((string)$details), 0, self::MAX_DETAILS);
         $outcome = self::outcome($Snapin, $status, $exitcode);
         $date = self::niceDate()->format('Y-m-d H:i:s');
@@ -433,13 +460,16 @@ class Snapins extends FOGBase
             if ($reruns < self::MAX_REBOOT_RERUNS) {
                 // Back to the queue, like retry, and counted. The agent
                 // reboots and runs it again at its next poll.
-                $SnapinTask
+                if (!$SnapinTask
                     ->set('return', $exitcode)
                     ->set('details', $details)
                     ->set('status', $outcome)
                     ->set('reruns', $reruns + 1)
                     ->set('stateID', self::getQueuedState())
-                    ->save();
+                    ->save()
+                ) {
+                    throw new \RuntimeException('the result could not be stored', 500);
+                }
                 return $outcome;
             }
             // The cap: this answer fails the task, and the job continues
@@ -461,13 +491,21 @@ class Snapins extends FOGBase
         if (self::OUTCOME_RETRY === $outcome) {
             // Back to the queue, not complete: the next check-in runs it
             // again. The job stays open around it.
-            $SnapinTask->set('stateID', self::getQueuedState())->save();
+            if (!$SnapinTask->set('stateID', self::getQueuedState())->save()) {
+                throw new \RuntimeException('the result could not be stored', 500);
+            }
             return $outcome;
         }
-        $SnapinTask
+        // save() answers false when the database refuses the row. Say so to
+        // the agent rather than answer 200 for a result that was never
+        // stored (forum 18340).
+        if (!$SnapinTask
             ->set('stateID', self::getCompleteState())
             ->set('complete', $date)
-            ->save();
+            ->save()
+        ) {
+            throw new \RuntimeException('the result could not be stored', 500);
+        }
         self::$EventManager->notify(
             'HOST_SNAPINTASK_COMPLETE',
             [
@@ -542,6 +580,7 @@ class Snapins extends FOGBase
         if (!in_array($status, self::STATUSES, true)) {
             throw new \RuntimeException('unknown status', 400);
         }
+        // close() folds a Windows DWORD to the column's signed range.
         $exitcode = (int)($body['exit_code'] ?? 0);
         $details = (string)($body['details'] ?? '');
         $outcome = self::close($Host, $SnapinTask, $exitcode, $details, $status);

@@ -320,7 +320,7 @@ class SoftwareSet extends FOGBase
             (string)$Software->get('returnCodes'),
             self::DEFAULT_RETURN_CODES
         );
-        $exitcode = (int)$exitcode;
+        $exitcode = Snapins::exitCode($exitcode);
         if (isset($table[$exitcode])) {
             return $table[$exitcode];
         }
@@ -355,7 +355,9 @@ class SoftwareSet extends FOGBase
         if (!in_array($status, self::STATUSES, true)) {
             throw new \RuntimeException('unknown status', 400);
         }
-        $exitcode = (int)($body['exit_code'] ?? 0);
+        // A DWORD from Windows is folded to the column's signed range
+        // (forum 18340).
+        $exitcode = Snapins::exitCode($body['exit_code'] ?? 0);
         $version = substr(trim((string)($body['installed_version'] ?? '')), 0, 64);
         $details = substr(trim((string)($body['details'] ?? '')), 0, Snapins::MAX_DETAILS);
         $outcome = self::outcome($Software, $status, $exitcode);
@@ -373,7 +375,10 @@ class SoftwareSet extends FOGBase
             ['hostID' => $hostID, 'softwareID' => $softwareID]
         );
         $Status = new SoftwareStatus((int)($ids[0] ?? 0));
-        $Status
+        // save() answers false when the database refuses the row. Say so to
+        // the agent rather than answer 200 for a result that was never
+        // stored (forum 18340).
+        if (!$Status
             ->set('hostID', $hostID)
             ->set('softwareID', $softwareID)
             ->set('installedVersion', $version)
@@ -381,7 +386,10 @@ class SoftwareSet extends FOGBase
             ->set('return', $exitcode)
             ->set('details', $details)
             ->set('checked', self::niceDate()->format('Y-m-d H:i:s'))
-            ->save();
+            ->save()
+        ) {
+            throw new \RuntimeException('the result could not be stored', 500);
+        }
         // A converged heartbeat is not worth an audit row; an action or a
         // failure is.
         if (self::STATUS_CONVERGED !== $status) {
