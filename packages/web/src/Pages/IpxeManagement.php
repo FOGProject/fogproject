@@ -121,7 +121,10 @@ class IpxeManagement extends FOGPage
                 'params',
                 "echo hello world\nsleep 3",
                 'params',
-                $params
+                $params,
+                false,
+                false,
+                self::_scriptEditorAttr()
             ),
             self::makeLabel(
                 $labelClass,
@@ -900,7 +903,7 @@ class IpxeManagement extends FOGPage
                 $params,
                 false,
                 false,
-                '',
+                self::_scriptEditorAttr(),
                 $managed
             ),
             self::makeLabel(
@@ -1347,6 +1350,93 @@ class IpxeManagement extends FOGPage
                 'params' => (string)$item->get('params'),
                 'submenu' => (int)$item->get('submenu'),
             ]
+        );
+    }
+    /**
+     * The params textarea attribute that carries the script editor's text.
+     *
+     * fog.ipxe.script.js reads it to label the check panel (#2260). The JSON
+     * is escaped for the attribute; jQuery's data() decodes it.
+     *
+     * @return string
+     */
+    private static function _scriptEditorAttr()
+    {
+        $i18n = [
+            'none' => _('No problems found.'),
+            'errors' => _('Errors: %d'),
+            'warnings' => _('Warnings: %d'),
+            'previous' => _('Previous problem'),
+            'next' => _('Next problem'),
+            'gotoLine' => _('Go to line %d'),
+            'firstLine' => _('First definition, line %d'),
+            'failed' => _('The script check could not run.'),
+        ];
+        return 'data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '"';
+    }
+    /**
+     * Checks the script as it is typed. POST only (#2260).
+     *
+     * The dispatcher resolves the sub to a bare method before it adds the
+     * Post suffix, so this method has to exist. The permission is ipxe.view
+     * (Authorization::SUB_OVERRIDES).
+     *
+     * @return void
+     */
+    public function checkscript()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Answers the label and goto check for the posted params (#2260).
+     *
+     * The script editor calls this while the administrator types, and lists
+     * the errors and warnings with their lines. The labels the rest of the
+     * screen defines count, as on save: the stored items, without the one
+     * being edited, plus that item with its posted name and parent. The item
+     * id comes in the POST body as ownid, not as the page id, so the add
+     * page can call this too. Nothing is written.
+     *
+     * @return never
+     */
+    public function checkscriptPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $ownID = (int)filter_input(
+            INPUT_POST,
+            'ownid',
+            FILTER_VALIDATE_INT
+        );
+        $parent = (int)self::_postedParent();
+        $items = [];
+        foreach ((array)Route::getList('pxemenuoptions') as $stored) {
+            if ($ownID < 1 || (int)$stored->id !== $ownID) {
+                $items[] = $stored;
+            }
+        }
+        $items[] = (object)[
+            'id' => $ownID,
+            'name' => self::_postedName(),
+            'parent' => $parent,
+            'params' => '',
+            'submenu' => 0,
+        ];
+        // Not trimmed, unlike on save: a trim drops leading blank lines, and
+        // the line numbers would then not match the lines on screen.
+        $result = IpxeScriptCheck::check(
+            (string)filter_input(INPUT_POST, 'params'),
+            IpxeScriptCheck::labelsOnScreen($items, $parent, $ownID)
+        );
+        // A submenu's params are never emitted, so the save shows it no
+        // warnings (IpxeScriptCheck::_warningsByItem()). Its errors still
+        // block the save, so they stay.
+        if ((int)filter_input(INPUT_POST, 'submenu', FILTER_VALIDATE_INT)) {
+            $result['warnings'] = [];
+        }
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_OK,
+            (string)json_encode($result)
         );
     }
     /**

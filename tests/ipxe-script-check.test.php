@@ -62,6 +62,11 @@ $t->check(
     ($r['errors'][0]['message'] ?? '')
         === 'Line 3: label :one is already defined on line 1.'
 );
+// The editor marks the first definition too, so the error carries its line.
+$t->check(
+    'duplicate label error carries the first definition line',
+    ($r['errors'][0]['first'] ?? null) === 1
+);
 
 // A label's text ends at the first whitespace.
 $r = IpxeScriptCheck::check(":one first\n:one second");

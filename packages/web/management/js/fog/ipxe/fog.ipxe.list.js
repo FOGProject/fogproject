@@ -80,6 +80,13 @@
     }
 
     createnewModal.registerModal(Common.createModalShow, Common.createModalHide);
+    // The script editor in the create modal (#2260). The modal show resets
+    // the form, and an editor made while the modal is hidden has no size, so
+    // the editor takes the textarea's value again on every show.
+    var scriptEditor = createForm.find('[name="params"]').ipxeScriptEditor();
+    if (scriptEditor) {
+        createnewModal.on('shown.bs.modal', scriptEditor.reset);
+    }
     createnewBtn.on('click', function(e) {
         e.preventDefault();
         createnewModal.modal('show');

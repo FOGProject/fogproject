@@ -4406,7 +4406,8 @@ $.fn.processForm = function(cb, input) {
  * @param {Object} opts optional: {mode:'disable'|'clear', selector} where
  *                       selector is the processForm validate filter (printer
  *                       passes ':input:visible' so only the shown type-section
- *                       is validated).
+ *                       is validated). In 'clear' mode, opts.onSuccess runs
+ *                       after the clear (the iPXE script editor resets).
  * @return {jQuery} this
  */
 $.fn.wireCreateForm = function(opts) {
@@ -4422,6 +4423,9 @@ $.fn.wireCreateForm = function(opts) {
           return;
         }
         $(':input').val('');
+        if (typeof opts.onSuccess === 'function') {
+          opts.onSuccess();
+        }
       }, selector);
       return;
     }

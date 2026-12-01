@@ -95,8 +95,9 @@ class IpxeScriptCheck
      * @param string[] $knownLabels Labels defined outside the script.
      *
      * @return array ['errors' => [], 'warnings' => []], each entry
-     *               ['line' => int, 'message' => string]; a warning also
-     *               has 'kind', 'goto' or 'label'.
+     *               ['line' => int, 'message' => string]; a duplicate
+     *               label error also has 'first', the line of the first
+     *               definition; a warning also has 'kind', 'goto' or 'label'.
      */
     public static function check(string $script, array $knownLabels = []): array
     {
@@ -139,6 +140,9 @@ class IpxeScriptCheck
             if (isset($defined[$label])) {
                 $errors[] = [
                     'line' => $number,
+                    // The line of the first definition. The script editor
+                    // marks both lines (#2260).
+                    'first' => $defined[$label],
                     'message' => sprintf(
                         _('Line %d: label :%s is already defined on line %d.'),
                         $number,
