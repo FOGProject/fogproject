@@ -3318,6 +3318,10 @@ msgstr ""
 msgid "Errors"
 msgstr ""
 
+#, php-format
+msgid "Errors: %d"
+msgstr ""
+
 msgid "Event"
 msgstr ""
 
@@ -3901,6 +3905,10 @@ msgstr ""
 msgid "First Seen"
 msgstr ""
 
+#, php-format
+msgid "First definition, line %d"
+msgstr ""
+
 msgid "First row is a header"
 msgstr ""
 
@@ -4096,6 +4104,10 @@ msgid "Global Settings Update Success"
 msgstr ""
 
 msgid "Global settings updated!"
+msgstr ""
+
+#, php-format
+msgid "Go to line %d"
 msgstr ""
 
 msgid "Got in line at"
@@ -6483,6 +6495,9 @@ msgstr ""
 msgid "Next Run"
 msgstr ""
 
+msgid "Next problem"
+msgstr ""
+
 msgid "No"
 msgstr ""
 
@@ -6718,6 +6733,9 @@ msgid "No printers assigned to this host"
 msgstr ""
 
 msgid "No printers available to assign"
+msgstr ""
+
+msgid "No problems found."
 msgstr ""
 
 msgid "No query passed"
@@ -7750,6 +7768,9 @@ msgid "Present means include in replication."
 msgstr ""
 
 msgid "Present means the snapin runs before the host's software."
+msgstr ""
+
+msgid "Previous problem"
 msgstr ""
 
 msgid "Primary"
@@ -10672,6 +10693,9 @@ msgstr ""
 msgid "The saved filter."
 msgstr ""
 
+msgid "The script check could not run."
+msgstr ""
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -11862,6 +11886,10 @@ msgid "Warning Before Log Out"
 msgstr ""
 
 msgid "Warnings"
+msgstr ""
+
+#, php-format
+msgid "Warnings: %d"
 msgstr ""
 
 msgid "We are group ID"

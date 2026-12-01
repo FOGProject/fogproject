@@ -3384,6 +3384,10 @@ msgstr "エラー: Secure Boot 用のカーネル署名に失敗しました"
 msgid "Errors"
 msgstr "エラー"
 
+#, fuzzy, php-format
+msgid "Errors: %d"
+msgstr "エラー"
+
 msgid "Event"
 msgstr "イベント"
 
@@ -3996,6 +4000,10 @@ msgstr "初回チェックイン"
 msgid "First Seen"
 msgstr "初回検出日時"
 
+#, php-format
+msgid "First definition, line %d"
+msgstr ""
+
 msgid "First row is a header"
 msgstr "先頭行をヘッダーとして扱う"
 
@@ -4194,6 +4202,10 @@ msgstr "全体設定を更新しました"
 
 msgid "Global settings updated!"
 msgstr "全体設定を更新しました！"
+
+#, fuzzy, php-format
+msgid "Go to line %d"
+msgstr "キューに登録された時刻:"
 
 msgid "Got in line at"
 msgstr "キューに登録された時刻:"
@@ -6625,6 +6637,10 @@ msgstr "数値ではありません"
 msgid "Next Run"
 msgstr ""
 
+#, fuzzy
+msgid "Next problem"
+msgstr "数値ではありません"
+
 msgid "No"
 msgstr "いいえ"
 
@@ -6872,6 +6888,10 @@ msgstr "このホストに割り当てられたプリンターがありません
 
 msgid "No printers available to assign"
 msgstr "割り当て可能なプリンターがありません"
+
+#, fuzzy
+msgid "No problems found."
+msgstr "項目が見つかりません"
 
 msgid "No query passed"
 msgstr "クエリが渡されていません"
@@ -7936,6 +7956,9 @@ msgstr "「あり」の場合はレプリケーション対象に含めます。
 #, fuzzy
 msgid "Present means the snapin runs before the host's software."
 msgstr "「あり」の場合は UI の一覧から非表示になります。"
+
+msgid "Previous problem"
+msgstr ""
 
 msgid "Primary"
 msgstr "プライマリ"
@@ -10945,6 +10968,10 @@ msgstr ""
 msgid "The saved filter."
 msgstr "保存済みフィルター。"
 
+#, fuzzy
+msgid "The script check could not run."
+msgstr "アーカイブを読み取れませんでした。"
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -12154,6 +12181,10 @@ msgid "Warning Before Log Out"
 msgstr "ログアウト前の警告"
 
 msgid "Warnings"
+msgstr "警告"
+
+#, fuzzy, php-format
+msgid "Warnings: %d"
 msgstr "警告"
 
 msgid "We are group ID"

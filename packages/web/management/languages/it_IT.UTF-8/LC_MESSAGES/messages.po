@@ -3759,6 +3759,10 @@ msgstr "Errore: Impossibile scaricare il kernel"
 msgid "Errors"
 msgstr "Errori"
 
+#, fuzzy, php-format
+msgid "Errors: %d"
+msgstr "Errori"
+
 msgid "Event"
 msgstr "Evento"
 
@@ -4435,6 +4439,10 @@ msgstr ""
 msgid "First Seen"
 msgstr ""
 
+#, php-format
+msgid "First definition, line %d"
+msgstr ""
+
 msgid "First row is a header"
 msgstr ""
 
@@ -4650,6 +4658,10 @@ msgstr "Modifica Impostazioni completata"
 #, fuzzy
 msgid "Global settings updated!"
 msgstr "Posizione aggiornata!"
+
+#, fuzzy, php-format
+msgid "Go to line %d"
+msgstr "non è riuscito a effettuare il login"
 
 msgid "Got in line at"
 msgstr ""
@@ -7392,6 +7404,10 @@ msgid "Next Run"
 msgstr ""
 
 #, fuzzy
+msgid "Next problem"
+msgstr "Non è un numero"
+
+#, fuzzy
 msgid "No"
 msgstr "Nodo"
 
@@ -7661,6 +7677,10 @@ msgstr "Nessuna Imagine valida definita per questo host"
 #, fuzzy
 msgid "No printers available to assign"
 msgstr "Nessun host disponibile per task"
+
+#, fuzzy
+msgid "No problems found."
+msgstr "Nessun elemento trovato"
 
 msgid "No query passed"
 msgstr "Nessuna query inviata"
@@ -8829,6 +8849,9 @@ msgid "Present means include in replication."
 msgstr "Replica snapin"
 
 msgid "Present means the snapin runs before the host's software."
+msgstr ""
+
+msgid "Previous problem"
 msgstr ""
 
 #, fuzzy
@@ -12141,6 +12164,10 @@ msgstr ""
 msgid "The saved filter."
 msgstr "Aggiornamento della stampante non è riuscito!"
 
+#, fuzzy
+msgid "The script check could not run."
+msgstr "Impossibile leggere il file temporaneo"
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -13450,6 +13477,10 @@ msgid "Warning Before Log Out"
 msgstr ""
 
 msgid "Warnings"
+msgstr ""
+
+#, php-format
+msgid "Warnings: %d"
 msgstr ""
 
 msgid "We are group ID"

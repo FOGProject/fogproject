@@ -3819,6 +3819,10 @@ msgstr "错误：无法下载内核"
 msgid "Errors"
 msgstr "错误"
 
+#, fuzzy, php-format
+msgid "Errors: %d"
+msgstr "错误"
+
 #, fuzzy
 msgid "Event"
 msgstr "添加事件"
@@ -4511,6 +4515,10 @@ msgstr ""
 msgid "First Seen"
 msgstr ""
 
+#, php-format
+msgid "First definition, line %d"
+msgstr ""
+
 msgid "First row is a header"
 msgstr ""
 
@@ -4730,6 +4738,10 @@ msgstr "安装/升级成功！"
 #, fuzzy
 msgid "Global settings updated!"
 msgstr "更新位置"
+
+#, fuzzy, php-format
+msgid "Go to line %d"
+msgstr "登录失败"
 
 msgid "Got in line at"
 msgstr ""
@@ -7555,6 +7567,10 @@ msgid "Next Run"
 msgstr ""
 
 #, fuzzy
+msgid "Next problem"
+msgstr "不是一个数字"
+
+#, fuzzy
 msgid "No"
 msgstr "节点"
 
@@ -7830,6 +7846,10 @@ msgstr "没有找到主机定义图片"
 #, fuzzy
 msgid "No printers available to assign"
 msgstr "在任务主机"
+
+#, fuzzy
+msgid "No problems found."
+msgstr "发现没有图标"
 
 #, fuzzy
 msgid "No query passed"
@@ -9018,6 +9038,9 @@ msgid "Present means include in replication."
 msgstr "管理单元复制"
 
 msgid "Present means the snapin runs before the host's software."
+msgstr ""
+
+msgid "Previous problem"
 msgstr ""
 
 #, fuzzy
@@ -12410,6 +12433,10 @@ msgstr ""
 msgid "The saved filter."
 msgstr "打印机更新失败！"
 
+#, fuzzy
+msgid "The script check could not run."
+msgstr "无法读取临时文件"
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -13748,6 +13775,10 @@ msgid "Warning Before Log Out"
 msgstr ""
 
 msgid "Warnings"
+msgstr ""
+
+#, php-format
+msgid "Warnings: %d"
 msgstr ""
 
 msgid "We are group ID"

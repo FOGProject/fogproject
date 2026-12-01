@@ -3819,6 +3819,10 @@ msgstr "Error: Failed to download kernel"
 msgid "Errors"
 msgstr "Errors"
 
+#, fuzzy, php-format
+msgid "Errors: %d"
+msgstr "Errors"
+
 #, fuzzy
 msgid "Event"
 msgstr "Add Event"
@@ -4511,6 +4515,10 @@ msgstr ""
 msgid "First Seen"
 msgstr ""
 
+#, php-format
+msgid "First definition, line %d"
+msgstr ""
+
 msgid "First row is a header"
 msgstr ""
 
@@ -4730,6 +4738,10 @@ msgstr "Install / Update Successful!"
 #, fuzzy
 msgid "Global settings updated!"
 msgstr "Location Updated"
+
+#, fuzzy, php-format
+msgid "Go to line %d"
+msgstr "failed to login"
 
 msgid "Got in line at"
 msgstr ""
@@ -7568,6 +7580,10 @@ msgid "Next Run"
 msgstr ""
 
 #, fuzzy
+msgid "Next problem"
+msgstr "Not a number"
+
+#, fuzzy
 msgid "No"
 msgstr "Node"
 
@@ -7843,6 +7859,10 @@ msgstr "No Image defined for this host"
 #, fuzzy
 msgid "No printers available to assign"
 msgstr "Hosts in Task"
+
+#, fuzzy
+msgid "No problems found."
+msgstr "No icons found"
 
 #, fuzzy
 msgid "No query passed"
@@ -9031,6 +9051,9 @@ msgid "Present means include in replication."
 msgstr "Snapin Replicator"
 
 msgid "Present means the snapin runs before the host's software."
+msgstr ""
+
+msgid "Previous problem"
 msgstr ""
 
 #, fuzzy
@@ -12423,6 +12446,10 @@ msgstr ""
 msgid "The saved filter."
 msgstr "Printer update failed!"
 
+#, fuzzy
+msgid "The script check could not run."
+msgstr "Could not read temp file"
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -13759,6 +13786,10 @@ msgid "Warning Before Log Out"
 msgstr ""
 
 msgid "Warnings"
+msgstr ""
+
+#, php-format
+msgid "Warnings: %d"
 msgstr ""
 
 msgid "We are group ID"

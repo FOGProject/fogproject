@@ -3356,6 +3356,10 @@ msgstr "Błąd: nie udało się podpisać jądra dla Secure Boot"
 msgid "Errors"
 msgstr "Błędy"
 
+#, fuzzy, php-format
+msgid "Errors: %d"
+msgstr "Błędy"
+
 msgid "Event"
 msgstr "Zdarzenie"
 
@@ -3959,6 +3963,10 @@ msgstr "Pierwsze zgłoszenie klienta"
 msgid "First Seen"
 msgstr "Pierwszy raz widziano"
 
+#, php-format
+msgid "First definition, line %d"
+msgstr ""
+
 msgid "First row is a header"
 msgstr "Pierwszy wiersz jest nagłówkiem"
 
@@ -4155,6 +4163,10 @@ msgstr "Zaktualizowano ustawienia globalne"
 
 msgid "Global settings updated!"
 msgstr "Zaktualizowano ustawienia globalne!"
+
+#, fuzzy, php-format
+msgid "Go to line %d"
+msgstr "Dołączono do kolejki o"
 
 msgid "Got in line at"
 msgstr "Dołączono do kolejki o"
@@ -6566,6 +6578,10 @@ msgstr "Następny numer"
 msgid "Next Run"
 msgstr "Następne uruchomienie"
 
+#, fuzzy
+msgid "Next problem"
+msgstr "Problem"
+
 msgid "No"
 msgstr "Nie"
 
@@ -6807,6 +6823,10 @@ msgstr "Brak drukarek przypisanych do tego komputera"
 
 msgid "No printers available to assign"
 msgstr "Brak drukarek dostępnych do przypisania"
+
+#, fuzzy
+msgid "No problems found."
+msgstr "Nie znaleziono elementów"
 
 msgid "No query passed"
 msgstr "Nie przekazano zapytania"
@@ -7849,6 +7869,10 @@ msgstr "Obecny oznacza uwzględniony w replikacji."
 
 msgid "Present means the snapin runs before the host's software."
 msgstr "Stan „present” oznacza, że pakiet zostanie uruchomiony przed oprogramowaniem przypisanym komputerowi."
+
+#, fuzzy
+msgid "Previous problem"
+msgstr "Problem"
 
 msgid "Primary"
 msgstr "Podstawowy"
@@ -10802,6 +10826,10 @@ msgstr "To samo wyszukiwanie z polami q i limit przesłanymi w formularzu zamias
 msgid "The saved filter."
 msgstr "Zapisany filtr."
 
+#, fuzzy
+msgid "The script check could not run."
+msgstr "Nie udało się odczytać archiwum."
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr "System operacyjny instancji agenta, np. windows lub linux. Puste dla instancji, w której nie zapisano systemu operacyjnego."
 
@@ -12003,6 +12031,10 @@ msgid "Warning Before Log Out"
 msgstr "Ostrzeżenie przed wylogowaniem"
 
 msgid "Warnings"
+msgstr "Ostrzeżenia"
+
+#, fuzzy, php-format
+msgid "Warnings: %d"
 msgstr "Ostrzeżenia"
 
 msgid "We are group ID"
