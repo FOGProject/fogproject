@@ -345,6 +345,12 @@ class Authorization extends FOGBase
         'names' => 'view',
         'ids' => 'view',
         'active' => 'view',
+        // Export and import of a class's rows (#2279). The same actions the
+        // pages map: _subToAction() sends export* to view and import* to
+        // create. Named classexport and classimport because 'export' is the
+        // SQL dump route, which has its own permission.
+        'classexport' => 'view',
+        'classimport' => 'create',
         'create' => 'create',
         // POST /{class}/join makes net-new groups; PUT /{class}/join edits
         // existing objects in bulk, so it is an edit, not a create (GH-1950).

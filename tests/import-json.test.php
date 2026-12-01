@@ -250,9 +250,18 @@ $t->check('unknown key: reaches the header and is reported', $unknown === ['bogu
 /*
  * 9. importPost() wiring: pinned in the source because a row needs a database.
  */
+// importPost() reads the upload and hands the text to importText(), which the
+// REST API runs too (#2279). The row loop lives in importText().
 preg_match('/function importPost\(\).*?\n    \}\n/s', $src, $m);
+$postBody = $m[0] ?? '';
+$t->check('importPost() body found', $postBody !== '');
+preg_match('/function importText\(.*?\n    \}\n/s', $src, $m);
 $body = $m[0] ?? '';
-$t->check('importPost() body found', $body !== '');
+$t->check('importText() body found', $body !== '');
+$t->check(
+    'importPost() runs importText() on the upload text',
+    strpos($postBody, '$this->importText($text, $isJson)') !== false
+);
 // The upload checks and the JSON sniff moved into two helpers that every
 // importPost() calls (the iPXE import too); pin the helpers and the calls.
 preg_match('/function openImportUpload\(.*?\n    \}\n/s', $src, $m);
@@ -262,8 +271,8 @@ $sniff = $m[0] ?? '';
 $t->check('the upload and sniff helpers were found', $upload !== '' && $sniff !== '');
 $t->check(
     'importPost() opens the upload and sniffs JSON through the helpers',
-    strpos($body, '$this->openImportUpload($serverFault)') !== false
-    && strpos($body, 'self::isJsonImport($fh, $ext)') !== false
+    strpos($postBody, '$this->openImportUpload($serverFault)') !== false
+    && strpos($postBody, 'self::isJsonImport($fh, $ext)') !== false
 );
 // The mime and extension rule is behavior-tested below
 // (ImportJsonProbe::importable()).
@@ -274,28 +283,28 @@ $t->check(
     && strpos($sniff, 'fseek($fh, $afterBom);') !== false
 );
 $t->check(
-    'importPost() forces header mode for JSON',
+    'importText() forces header mode for JSON',
     strpos($body, '$forceHeader || $isJson') !== false
 );
 $t->check(
-    'importPost() skips an absent column only for a JSON row',
+    'importText() skips an absent column only for a JSON row',
     (bool)preg_match('/if \(\$isJson && !array_key_exists\(\$colIdx, \$data\)\) \{\s*continue;/', $body)
 );
 $t->check(
-    'importPost() fails a bad JSON row through the row error path',
+    'importText() fails a bad JSON row through the row error path',
     strpos($body, 'throw new \Exception($jsonErrors[$rowNum]);') !== false
 );
 $t->check(
-    'importPost() counts no header row for JSON',
+    'importText() counts no header row for JSON',
     strpos($body, '$rowNum = ($headerMode && !$isJson) ? 1 : 0;') !== false
 );
 
 /*
  * 10. CSV rows are read with no line-length limit.
  */
-$t->check('importPost() no longer reads CSV with a 1000 byte limit', strpos($body, 'fgetcsv($fh, 1000') === false);
-$t->check('importPost() reads CSV through one row source', substr_count($body, "fgetcsv(\$fh, 0, ',')") === 1);
-$t->check('importPost() takes every row from $nextRow()', substr_count($body, '$nextRow()') === 3);
+$t->check('importText() no longer reads CSV with a 1000 byte limit', strpos($body, 'fgetcsv($fh, 1000') === false);
+$t->check('importText() reads CSV through one row source', substr_count($body, "fgetcsv(\$fh, 0, ',')") === 1);
+$t->check('importText() takes every row from $nextRow()', substr_count($body, '$nextRow()') === 3);
 
 // What the limit did: a row over 1000 bytes split in two.
 $long = str_repeat('x', 1500);

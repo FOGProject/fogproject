@@ -1587,6 +1587,108 @@ class OpenAPI extends FOGBase
             )
         ];
 
+        // Export and import (#2279). Not the generic CRUD shape, and only the
+        // classes whose management page has Import/Export: the router answers
+        // 404 for the rest, so the document must not offer them. The list is
+        // Route::IMPORT_EXPORT_CLASSES, the one the router reads.
+        if (in_array($class, Route::IMPORT_EXPORT_CLASSES, true)) {
+            $paths['/' . $class . '/export'] = [
+                'get' => self::_op(
+                    $class,
+                    'classexport',
+                    sprintf(_('Export every %s as a fog-export document'), $class),
+                    _('The document "JSON (All)" writes on the Export page, '
+                        . 'with no search applied: the same columns, foreign '
+                        . 'keys by name, the associations column, and the '
+                        . 'same export hook. The body is the document itself, '
+                        . 'not the usual envelope. It never includes a '
+                        . 'password hash. Only the rows the caller\'s site '
+                        . 'scope allows, as the list. Up to 10,000 rows: '
+                        . '"truncated" is true, and the X-FOG-Truncated '
+                        . 'header is 1, when more exist. POST it back to '
+                        . '/import on this or another server.'),
+                    [
+                        '200' => [
+                            'description' => _('The fog-export document.'),
+                            'headers' => [
+                                'X-FOG-Truncated' => [
+                                    'description' => _('1 when the row cap '
+                                        . 'cut the export short. Absent '
+                                        . 'otherwise.'),
+                                    'schema' => ['type' => 'string']
+                                ]
+                            ],
+                            'content' => [
+                                'application/json' => [
+                                    'schema' => self::_exportDocumentSchema()
+                                ]
+                            ]
+                        ]
+                    ]
+                )
+            ];
+            $paths['/' . $class . '/import'] = [
+                'post' => self::_op(
+                    $class,
+                    'classimport',
+                    sprintf(_('Import %s from a fog-export document or a CSV'), $class),
+                    _('Does what the Import page does: a row that is already '
+                        . 'on the server is reported and skipped, and the '
+                        . 'rest are created. A JSON body is a fog-export '
+                        . 'document (or a list of row objects). A CSV body '
+                        . 'finds its header row by itself. The format is '
+                        . 'read from the Content-Type header, and sniffed '
+                        . 'for any other type. A success answers 202 with '
+                        . '"msg", or "warning" when a row had a problem, and '
+                        . 'a "title". The iPXE menu import is all or '
+                        . 'nothing.'),
+                    [
+                        '202' => [
+                            'description' => _('Imported. A "warning" in place '
+                                . 'of "msg" lists the rows that had a '
+                                . 'problem.'),
+                            'content' => [
+                                'application/json' => [
+                                    'schema' => self::_importResultSchema()
+                                ]
+                            ]
+                        ],
+                        '400' => [
+                            'description' => _('The body is empty, is not '
+                                . 'readable, or is a document for another '
+                                . 'class. The message says which.'),
+                            'content' => [
+                                'application/json' => [
+                                    'schema' => self::_importErrorSchema()
+                                ]
+                            ]
+                        ],
+                        '500' => [
+                            'description' => _('The import failed on the '
+                                . 'server.'),
+                            'content' => [
+                                'application/json' => [
+                                    'schema' => self::_importErrorSchema()
+                                ]
+                            ]
+                        ]
+                    ],
+                    [],
+                    [
+                        'required' => true,
+                        'content' => [
+                            'application/json' => [
+                                'schema' => self::_exportDocumentSchema()
+                            ],
+                            'text/csv' => [
+                                'schema' => ['type' => 'string']
+                            ]
+                        ]
+                    ]
+                )
+            ];
+        }
+
         if ($writable) {
             // Route::joining() does two unrelated things depending on the
             // method, and the document described neither of them correctly:
@@ -1857,6 +1959,8 @@ class OpenAPI extends FOGBase
             'task' => 'CreateTask',
             'cancel' => 'CancelTask',
             'active' => 'ListActive',
+            'classexport' => 'Export',
+            'classimport' => 'Import',
             // The fixed routes. Their names describe the thing rather than
             // the doing -- `whoami`, `bandwidth`, `logfiles` -- so left
             // alone every one of them would land in the generator's
@@ -2215,6 +2319,69 @@ class OpenAPI extends FOGBase
             'required' => true,
             'content' => [
                 'application/json' => ['schema' => ['$ref' => $ref]]
+            ]
+        ];
+    }
+
+    /**
+     * The fog-export document GET /{class}/export answers and
+     * POST /{class}/import takes.
+     *
+     * @return array
+     */
+    private static function _exportDocumentSchema()
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'format' => ['type' => 'string', 'enum' => ['fog-export']],
+                'version' => ['type' => 'integer'],
+                'type' => ['type' => 'string'],
+                'exported' => ['type' => 'string', 'format' => 'date-time'],
+                'truncated' => ['type' => 'boolean'],
+                'rows' => [
+                    'type' => 'array',
+                    'items' => [
+                        'type' => 'object',
+                        'additionalProperties' => true
+                    ]
+                ]
+            ],
+            'required' => ['format', 'version', 'type', 'rows']
+        ];
+    }
+
+    /**
+     * What POST /{class}/import answers when it imports: the object the
+     * Import page reads. "msg", or "warning" when a row had a problem.
+     *
+     * @return array
+     */
+    private static function _importResultSchema()
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'msg' => ['type' => 'string'],
+                'warning' => ['type' => 'string'],
+                'title' => ['type' => 'string']
+            ]
+        ];
+    }
+
+    /**
+     * What POST /{class}/import answers when it refuses or fails. Keyed on
+     * "error", never "msg": the UI draws a body with "msg" as a success.
+     *
+     * @return array
+     */
+    private static function _importErrorSchema()
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'error' => ['type' => 'string'],
+                'title' => ['type' => 'string']
             ]
         ];
     }

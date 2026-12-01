@@ -200,7 +200,7 @@ $t->check(
 // The import skip passes childClass ('Host'), so the list must answer for
 // that spelling, not only for 'host'.
 $t->check(
-    "serverOwnedFields('Host') holds sec_tok and sec_vouched, as importPost() asks",
+    "serverOwnedFields('Host') holds sec_tok and sec_vouched, as importText() asks",
     [] === array_diff(
         ['sec_tok', 'sec_vouched'],
         \FOG\Router\Route::serverOwnedFields('Host')
@@ -279,8 +279,9 @@ $t->check(
 );
 
 // CSV import used to write every field, sec_tok and sec_vouched included,
-// so a host.create holder could vouch for a key with no approval.
-$import = vouchMethod($page, 'importPost');
+// so a host.create holder could vouch for a key with no approval. The row
+// loop is importText() now, which the REST API runs too (#2279).
+$import = vouchMethod($page, 'importText');
 $loopAt = strpos($import, 'foreach ((array)$dbkeys as &$field) {');
 $skipAt = false === $loopAt ? false
     : strpos($import, "if (in_array(\$field, \$importServerOwned, true)) {\n", $loopAt);
