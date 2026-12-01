@@ -2154,9 +2154,6 @@ msgid "Clearing records your decision and undoes nothing. The move may have run.
 msgid_plural "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minutes after its last change, because the directory may still apply it."
 msgstr[0] ""
 
-msgid "Clearing the IPv6 range is not supported from this page when the DHCP engine is Kea. Turn off the kea-dhcp6 service by hand."
-msgstr ""
-
 msgid "Click"
 msgstr "クリック"
 
@@ -2737,7 +2734,7 @@ msgstr "DNF ログ"
 msgid "DNS"
 msgstr ""
 
-msgid "DNS server for DHCP clients (IPv4)"
+msgid "DNS servers for DHCP clients (IPv4, separated by commas, up to 4)"
 msgstr ""
 
 msgid "Daily"
@@ -3113,6 +3110,9 @@ msgid "Domain added!"
 msgstr "ドメインを追加しました！"
 
 msgid "Domain join skipped: it needs a FOG login that may create hosts."
+msgstr ""
+
+msgid "Domain search list for DHCP clients (separated by commas, up to 6)"
 msgstr ""
 
 msgid "Domain update failed!"
@@ -5772,6 +5772,9 @@ msgstr ""
 msgid "Latest secure channel check returned False"
 msgstr ""
 
+msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
+msgstr ""
+
 #, php-format
 msgid "Leases are read every %d seconds by the FOGNetworkServices service."
 msgstr ""
@@ -6520,6 +6523,9 @@ msgstr "注意"
 
 msgid "NOTE: Forums are the most command fastest method of getting help with any aspect of FOG."
 msgstr "注意: FOG に関するサポートを受けるには、フォーラムが最も一般的で迅速な方法です。"
+
+msgid "NTP servers for DHCP clients (IPv4, separated by commas, up to 4)"
+msgstr ""
 
 msgid "Name"
 msgstr "名前"
@@ -8778,6 +8784,18 @@ msgstr "Secure Boot 登録済み"
 
 msgid "SHA-256"
 msgstr "SHA-256"
+
+msgid "SLAAC (the A flag in router advertisements)"
+msgstr ""
+
+msgid "SLAAC cannot be used with stateless DHCPv6."
+msgstr ""
+
+msgid "SLAAC needs an IPv6 range."
+msgstr ""
+
+msgid "SLAAC needs router advertisements to be on."
+msgstr ""
 
 msgid "SMBIOS system UUID, system serial, board serial, chassis asset tag and the MAC list, as fog-agent identity prints them."
 msgstr "fog-agent identity コマンドで表示される SMBIOS システム UUID、システムシリアル番号、マザーボードシリアル番号、シャーシ資産タグ、MAC アドレス一覧。"

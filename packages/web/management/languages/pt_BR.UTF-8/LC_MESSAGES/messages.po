@@ -2416,9 +2416,6 @@ msgid_plural "Clearing records your decision and undoes nothing. The move may ha
 msgstr[0] ""
 msgstr[1] ""
 
-msgid "Clearing the IPv6 range is not supported from this page when the DHCP engine is Kea. Turn off the kea-dhcp6 service by hand."
-msgstr ""
-
 msgid "Click"
 msgstr "Clique"
 
@@ -3080,7 +3077,7 @@ msgstr ""
 msgid "DNS"
 msgstr ""
 
-msgid "DNS server for DHCP clients (IPv4)"
+msgid "DNS servers for DHCP clients (IPv4, separated by commas, up to 4)"
 msgstr ""
 
 msgid "Daily"
@@ -3518,6 +3515,9 @@ msgid "Domain added!"
 msgstr "Localização Nome"
 
 msgid "Domain join skipped: it needs a FOG login that may create hosts."
+msgstr ""
+
+msgid "Domain search list for DHCP clients (separated by commas, up to 6)"
 msgstr ""
 
 #, fuzzy
@@ -6584,6 +6584,9 @@ msgstr ""
 msgid "Latest secure channel check returned False"
 msgstr ""
 
+msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
+msgstr ""
+
 #, php-format
 msgid "Leases are read every %d seconds by the FOGNetworkServices service."
 msgstr ""
@@ -7436,6 +7439,9 @@ msgid "NOTE"
 msgstr "NÃO"
 
 msgid "NOTE: Forums are the most command fastest method of getting help with any aspect of FOG."
+msgstr ""
+
+msgid "NTP servers for DHCP clients (IPv4, separated by commas, up to 4)"
 msgstr ""
 
 msgid "Name"
@@ -9959,6 +9965,18 @@ msgid "SB Enrolled"
 msgstr ""
 
 msgid "SHA-256"
+msgstr ""
+
+msgid "SLAAC (the A flag in router advertisements)"
+msgstr ""
+
+msgid "SLAAC cannot be used with stateless DHCPv6."
+msgstr ""
+
+msgid "SLAAC needs an IPv6 range."
+msgstr ""
+
+msgid "SLAAC needs router advertisements to be on."
 msgstr ""
 
 msgid "SMBIOS system UUID, system serial, board serial, chassis asset tag and the MAC list, as fog-agent identity prints them."

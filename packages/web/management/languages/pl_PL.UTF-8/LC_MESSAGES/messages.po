@@ -2136,9 +2136,6 @@ msgstr[0] "Wyczyszczenie zapisuje Twoją decyzję i niczego nie cofa. Przeniesie
 msgstr[1] "Wyczyszczenie zapisuje Twoją decyzję i niczego nie cofa. Przeniesienie mogło już nastąpić. FOG może ponowić przeniesienie. Żądanie można wyczyścić dopiero po %d minutach od ostatniej zmiany, ponieważ katalog może nadal je przetwarzać."
 msgstr[2] "Wyczyszczenie zapisuje Twoją decyzję i niczego nie cofa. Przeniesienie mogło już nastąpić. FOG może ponowić przeniesienie. Żądanie można wyczyścić dopiero po %d minutach od ostatniej zmiany, ponieważ katalog może nadal je przetwarzać."
 
-msgid "Clearing the IPv6 range is not supported from this page when the DHCP engine is Kea. Turn off the kea-dhcp6 service by hand."
-msgstr ""
-
 msgid "Click"
 msgstr "Kliknij"
 
@@ -2711,7 +2708,7 @@ msgstr "Dziennik DNF"
 msgid "DNS"
 msgstr ""
 
-msgid "DNS server for DHCP clients (IPv4)"
+msgid "DNS servers for DHCP clients (IPv4, separated by commas, up to 4)"
 msgstr ""
 
 msgid "Daily"
@@ -3084,6 +3081,9 @@ msgstr "Dodano: domena!"
 
 msgid "Domain join skipped: it needs a FOG login that may create hosts."
 msgstr "Pominięto dołączenie do domeny: wymagane jest logowanie FOG z prawem tworzenia komputerów."
+
+msgid "Domain search list for DHCP clients (separated by commas, up to 6)"
+msgstr ""
 
 msgid "Domain update failed!"
 msgstr "Aktualizacja domeny nie powiodła się!"
@@ -5724,6 +5724,9 @@ msgstr "Ostatnie sprawdzenie bezpiecznego kanału było pomyślne; operacje kata
 msgid "Latest secure channel check returned False"
 msgstr "Ostatnie sprawdzenie bezpiecznego kanału zwróciło False"
 
+msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
+msgstr ""
+
 #, php-format
 msgid "Leases are read every %d seconds by the FOGNetworkServices service."
 msgstr ""
@@ -6463,6 +6466,9 @@ msgstr "UWAGA"
 
 msgid "NOTE: Forums are the most command fastest method of getting help with any aspect of FOG."
 msgstr "UWAGA: Forum to najszybszy sposób uzyskania pomocy dotyczącej FOG."
+
+msgid "NTP servers for DHCP clients (IPv4, separated by commas, up to 4)"
+msgstr ""
 
 msgid "Name"
 msgstr "Nazwa"
@@ -8673,6 +8679,18 @@ msgstr "Secure Boot zarejestrowany"
 
 msgid "SHA-256"
 msgstr "SHA-256"
+
+msgid "SLAAC (the A flag in router advertisements)"
+msgstr ""
+
+msgid "SLAAC cannot be used with stateless DHCPv6."
+msgstr ""
+
+msgid "SLAAC needs an IPv6 range."
+msgstr ""
+
+msgid "SLAAC needs router advertisements to be on."
+msgstr ""
 
 msgid "SMBIOS system UUID, system serial, board serial, chassis asset tag and the MAC list, as fog-agent identity prints them."
 msgstr "UUID systemu SMBIOS, numer seryjny systemu, numer seryjny płyty, znacznik zasobu obudowy i lista MAC — takie jak pokazuje polecenie fog-agent identity."
