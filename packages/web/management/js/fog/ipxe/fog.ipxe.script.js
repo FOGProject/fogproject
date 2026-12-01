@@ -171,7 +171,19 @@
             });
         }
         function check() {
-            var mine = ++sequence;
+            var mine = ++sequence,
+                data = {
+                    params: cm.getValue(),
+                    ownid: Common.id || 0,
+                    ipxe: form.find('[name="ipxe"]').val() || '',
+                    parentmenu: form.find('[name="parentmenu"]').val() || ''
+                };
+            // A submenu's params are never emitted, so the save shows it no
+            // warnings; the check does the same. Sent as the form sends the
+            // checkbox: present only when ticked.
+            if (form.find('[name="submenu"]').is(':checked')) {
+                data.submenu = 1;
+            }
             if (request) {
                 request.abort();
             }
@@ -179,15 +191,7 @@
                 type: 'POST',
                 url: CHECK_URL,
                 dataType: 'json',
-                data: {
-                    params: cm.getValue(),
-                    ownid: Common.id || 0,
-                    ipxe: form.find('[name="ipxe"]').val() || '',
-                    parentmenu: form.find('[name="parentmenu"]').val() || '',
-                    // A submenu's params are never emitted, so the save
-                    // shows it no warnings; the check does the same.
-                    submenu: form.find('[name="submenu"]').is(':checked') ? 1 : 0
-                },
+                data: data,
                 success: function(result) {
                     if (mine === sequence) {
                         draw(result || {});
