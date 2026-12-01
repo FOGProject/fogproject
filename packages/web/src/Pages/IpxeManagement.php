@@ -1553,7 +1553,7 @@ class IpxeManagement extends FOGPage
         ];
     }
     /**
-     * Imports menu items from an uploaded file, all or nothing (#2272).
+     * Imports menu items from CSV or JSON text, all or nothing (#2272).
      *
      * The generic import writes row by row and cannot name a parent. This one
      * checks the whole file first (IpxeImport::plan()) and writes nothing when
@@ -1563,18 +1563,23 @@ class IpxeManagement extends FOGPage
      * the whole import. A name that is on the server is skipped. The password
      * of an item is never imported.
      *
-     * @return void
+     * The same text-in, result-out shape as FOGPage::importText(), which this
+     * replaces for the iPXE menu. FOGPage::importPost() reads the upload and
+     * calls it, and so does the REST API for POST /pxemenuoptions/import
+     * (#2279).
+     *
+     * @param string $text   The file contents.
+     * @param bool   $isJson True for a JSON document, false for a CSV.
+     *
+     * @return array [int $httpStatus, array $body]
      */
-    public function importPost()
+    public function importText(string $text, bool $isJson): array
     {
-        self::checkAuthAndCSRF();
-        header('Content-type: application/json');
-        self::$HookManager->processEvent('IMPORT_POST');
         $serverFault = false;
         try {
-            list($fh, $ext) = $this->openImportUpload($serverFault);
+            $fh = self::importStream($text);
             try {
-                $read = self::readImportRows($fh, (string)$ext);
+                $read = self::readImportRows($fh, $isJson ? 'json' : 'csv');
             } finally {
                 fclose($fh);
             }
@@ -1704,31 +1709,19 @@ class IpxeManagement extends FOGPage
             $warned = $plan['warned'] || count($gotos) > 0;
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'IMPORT_SUCCESS';
-            $msg = json_encode(
-                [
-                    $warned ? 'warning' : 'msg' => implode(
-                        "\n",
-                        array_merge($lines, $warnings)
-                    ),
-                    'title' => $warned
-                        ? _('Import Succeeded With Warnings')
-                        : _('Import Succeeded'),
-                ]
-            );
+            $body = [
+                $warned ? 'warning' : 'msg' => implode(
+                    "\n",
+                    array_merge($lines, $warnings)
+                ),
+                'title' => $warned
+                    ? _('Import Succeeded With Warnings')
+                    : _('Import Succeeded'),
+            ];
         } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            list($code, $body) = self::importFailure($e, $serverFault);
             $hook = 'IMPORT_FAILED';
-            $msg = json_encode(
-                [
-                    'error' => $e->getMessage(),
-                    'title' => _('Import Failed')
-                ]
-            );
         }
-        $this->jsonSend($code, $msg);
+        return [$code, $body];
     }
 }

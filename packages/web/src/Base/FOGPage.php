@@ -5385,6 +5385,9 @@ abstract class FOGPage extends FOGBase
     /**
      * Perform the import based on the uploaded file
      *
+     * Reads the upload, then runs importText(), the same code the REST API
+     * runs for POST /{class}/import (#2279).
+     *
      * @return void
      */
     public function importPost()
@@ -5397,11 +5400,79 @@ abstract class FOGPage extends FOGBase
         $serverFault = false;
         try {
             list($fh, $ext) = $this->openImportUpload($serverFault);
+            $isJson = self::isJsonImport($fh, $ext);
+            $text = (string)stream_get_contents($fh);
+            fclose($fh);
+        } catch (\Exception $e) {
+            list($code, $body) = self::importFailure($e, $serverFault);
+            $this->jsonSend($code, json_encode($body));
+        }
+        list($code, $body) = $this->importText($text, $isJson);
+        $this->jsonSend($code, json_encode($body));
+    }
+    /**
+     * The answer for an import that was refused or failed.
+     *
+     * @param \Exception $e           What stopped the import.
+     * @param bool       $serverFault True when the server is at fault (500).
+     *
+     * @return array [int $httpStatus, array $body]
+     */
+    protected static function importFailure(\Exception $e, bool $serverFault): array
+    {
+        return [
+            $serverFault ?
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            [
+                'error' => $e->getMessage(),
+                'title' => _('Import Failed')
+            ]
+        ];
+    }
+    /**
+     * Opens import text as a stream, past any BOM.
+     *
+     * The row loops read a handle. An upload and an API body both arrive as
+     * text, so both go through here.
+     *
+     * @param string $text The file contents.
+     *
+     * @return resource
+     */
+    protected static function importStream(string $text)
+    {
+        $fh = fopen('php://temp', 'w+b');
+        fwrite($fh, $text);
+        rewind($fh);
+        self::skipUtf8Bom($fh);
+        return $fh;
+    }
+    /**
+     * Imports a CSV or JSON text into this page's class.
+     *
+     * The one import both the Import page (importPost()) and the REST API
+     * (POST /{class}/import) run, so they cannot answer differently. It reads
+     * nothing from the request except the page's "csvheader" box: the caller
+     * reads the upload or the body, decides the format, and sends the answer.
+     *
+     * A CSV finds its header row by itself unless the page posted the
+     * "csvheader" box.
+     *
+     * @param string $text   The file contents.
+     * @param bool   $isJson True for a JSON document, false for a CSV.
+     *
+     * @return array [int $httpStatus, array $body], the body holding
+     *               msg|warning|error and title.
+     */
+    public function importText(string $text, bool $isJson): array
+    {
+        $fh = self::importStream($text);
+        try {
             $childClass = self::qualify($this->childClass);
             $Item = new $childClass();
             $numSuccess = $numFailed = $numAlreadExist = 0;
             $uploadErrors = '';
-            $isJson = self::isJsonImport($fh, $ext);
             $jsonRows = [];
             $jsonErrors = [];
             $jsonHeader = [];
@@ -5823,40 +5894,28 @@ abstract class FOGPage extends FOGBase
             // surface $uploadErrors whenever it has content, not just when a
             // whole row failed.
             $hasWarnings = trim($uploadErrors) !== '';
-            $msg = json_encode(
-                [
-                    $hasWarnings ? 'warning' : 'msg' => (
+            $body = [
+                $hasWarnings ? 'warning' : 'msg' => (
+                    $hasWarnings ?
+                    $uploadErrors :
+                    _('All items imported successfully')
+                ),
+                'title' => (
+                    $numFailed > 0 ?
+                    _('Import Partially Succeeded') :
+                    (
                         $hasWarnings ?
-                        $uploadErrors :
-                        _('All items imported successfully')
-                    ),
-                    'title' => (
-                        $numFailed > 0 ?
-                        _('Import Partially Succeeded') :
-                        (
-                            $hasWarnings ?
-                            _('Import Succeeded With Warnings') :
-                            _('Import Succeeded')
-                        )
+                        _('Import Succeeded With Warnings') :
+                        _('Import Succeeded')
                     )
-                ]
-            );
+                )
+            ];
         } catch (\Exception $e) {
-            $error = $e->getMessage();
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            // Every refusal in this import is the caller's: 400.
+            list($code, $body) = self::importFailure($e, false);
             $hook = 'IMPORT_FAILED';
-            $msg = json_encode(
-                [
-                    'error' => $error,
-                    'title' => _('Import Failed')
-                ]
-            );
         }
-        $this->jsonSend($code, $msg);
+        return [$code, $body];
     }
     /**
      * Build select form in generic form.
@@ -7910,22 +7969,13 @@ abstract class FOGPage extends FOGBase
      */
     public function exportAll()
     {
-        list($table, $tableID, $columns, $sqlstr, $filterstr, $totalstr)
-            = $this->_buildExportColumns($this->exportSecretsToKeep());
-        $request = self::_exportRequest(
-            (string) file_get_contents('php://input'),
-            $_GET
+        list($headers, $data) = $this->_exportRows(
+            self::_exportRequest(
+                (string) file_get_contents('php://input'),
+                $_GET
+            ),
+            $this->exportSecretsToKeep()
         );
-        $result = FOGManagerController::simple(
-            $request,
-            $table,
-            $tableID,
-            $columns,
-            $sqlstr,
-            $filterstr,
-            $totalstr
-        );
-        $headers = FOGManagerController::pluck($columns, 'dt');
         // "format=json" asks for the JSON document instead of the CSV. Any
         // other value, or none, keeps the CSV download exactly as it was.
         $asJson = self::requestParam('format', 'csv') === 'json';
@@ -7949,7 +7999,7 @@ abstract class FOGPage extends FOGBase
             echo self::exportJsonDocument(
                 $this->node,
                 $headers,
-                ($result['data'] ?: [])
+                $data
             );
             exit;
         }
@@ -7958,7 +8008,7 @@ abstract class FOGPage extends FOGBase
         // UTF-8 BOM so spreadsheet apps read accented characters correctly.
         fwrite($fh, "\xEF\xBB\xBF");
         fputcsv($fh, $headers);
-        foreach (($result['data'] ?: []) as $row) {
+        foreach ($data as $row) {
             $line = [];
             foreach ($headers as $key) {
                 $line[] = isset($row[$key]) ? $row[$key] : '';
@@ -7967,6 +8017,100 @@ abstract class FOGPage extends FOGBase
         }
         fclose($fh);
         exit;
+    }
+    /**
+     * The export columns and rows for one DataTables request.
+     *
+     * The query exportAll() and exportJson() share, so the page and the API
+     * write the same columns, foreign keys, associations column and
+     * {CLASS}_EXPORT_ITEMS hook.
+     *
+     * @param array $request     The DataTables request (search, order, start,
+     *                           length).
+     * @param array $keepSecrets Sensitive keys to keep anyway.
+     * @param string $scopeClass  The route class whose site scope narrows
+     *                            the query, or '' for none. When set, each
+     *                            row also carries its object id under the
+     *                            key `id`, which is not a header, for the
+     *                            Route::siteScopedRows() backstop.
+     *
+     * @return array [string[] $headers, array $data, bool $truncated]
+     */
+    private function _exportRows(
+        array $request,
+        array $keepSecrets,
+        string $scopeClass = ''
+    ) {
+        list($table, $tableID, $columns, $sqlstr, $filterstr, $totalstr)
+            = $this->_buildExportColumns($keepSecrets);
+        $headers = FOGManagerController::pluck($columns, 'dt');
+        // The site boundary goes into the SQL, as GET /{class}/list does
+        // (Route::listem), so the row cap, the counts and "truncated" all
+        // describe the rows the caller may see. Filtering after the query
+        // let the cap fall on out-of-scope rows and drop in-scope ones.
+        $scopeWhere = null;
+        if ('' !== $scopeClass) {
+            $columns[] = ['db' => $tableID, 'dt' => 'id'];
+            $scopeWhere = Authorization::scopedObjectWhere(
+                $scopeClass,
+                sprintf('`%s`.`%s`', $table, $tableID)
+            );
+        }
+        $result = FOGManagerController::complex(
+            $request,
+            $table,
+            $tableID,
+            $columns,
+            $sqlstr,
+            $filterstr,
+            $totalstr,
+            null,
+            $scopeWhere
+        );
+        return [
+            $headers,
+            ($result['data'] ?: []),
+            !empty($result['truncated'])
+        ];
+    }
+    /**
+     * The JSON export document for every row of this page's class.
+     *
+     * What GET /{class}/export answers (#2279): the document "JSON (All)"
+     * writes on the Export page with no search typed. No row is left out and
+     * no password hash is kept; the page's "Include password hashes" box has
+     * no API equivalent.
+     *
+     * The page's own export does not call this. The API does, and passes
+     * $scopeClass, which narrows the rows to the caller's site scope in the
+     * query, by the rule GET /{class}/list applies. Route::siteScopedRows()
+     * then runs as the list's fail-closed backstop; it removes nothing when
+     * the query held the boundary.
+     *
+     * Rows stop at the query's row cap, counted over the in-scope rows. When
+     * more exist the document carries "truncated": true.
+     *
+     * @param string $scopeClass The route class to scope the rows as.
+     * @param bool   $truncated  Set true when the row cap cut the export.
+     *
+     * @return string
+     */
+    public function exportJson(
+        string $scopeClass,
+        bool &$truncated
+    ): string {
+        list($headers, $data, $truncated) = $this->_exportRows(
+            ['start' => 0, 'length' => -1],
+            [],
+            $scopeClass
+        );
+        $data = Route::siteScopedRows($scopeClass, $data);
+        return self::exportJsonDocument(
+            $this->node,
+            $headers,
+            $data,
+            $truncated
+        );
     }
     /**
      * The JSON export document: an envelope around the rows.
@@ -7980,13 +8124,17 @@ abstract class FOGPage extends FOGBase
      * @param string $type    The lowercased class name.
      * @param array  $headers The column keys, as the CSV header row.
      * @param array  $data    The rows from FOGManagerController::simple().
+     * @param bool   $truncated True when the row cap cut the rows short. The
+     *                          envelope then says so; the importer ignores
+     *                          the key.
      *
      * @return string
      */
     protected static function exportJsonDocument(
         string $type,
         array $headers,
-        array $data
+        array $data,
+        bool $truncated = false
     ) {
         $rows = [];
         foreach ($data as $row) {
@@ -7999,14 +8147,18 @@ abstract class FOGPage extends FOGBase
         // A byte that is not UTF-8 is replaced, not fatal: without the flag
         // json_encode() returns false for the whole file and the download
         // is empty, while the CSV writes the same row.
+        $envelope = [
+            'format' => 'fog-export',
+            'version' => 1,
+            'type' => $type,
+            'exported' => gmdate('c'),
+        ];
+        if ($truncated) {
+            $envelope['truncated'] = true;
+        }
+        $envelope['rows'] = $rows;
         return (string)json_encode(
-            [
-                'format' => 'fog-export',
-                'version' => 1,
-                'type' => $type,
-                'exported' => gmdate('c'),
-                'rows' => $rows,
-            ],
+            $envelope,
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
             | JSON_INVALID_UTF8_SUBSTITUTE
         );

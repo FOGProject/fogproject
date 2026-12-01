@@ -641,8 +641,18 @@ $t->check(
 $src = (string)file_get_contents(
     __DIR__ . '/../packages/web/src/Pages/IpxeManagement.php'
 );
-preg_match('/function importPost\(\).*?\n    \}\n/s', $src, $m);
+// FOGPage::importPost() reads the upload and calls importText(), which the
+// iPXE page overrides with the all-or-nothing import. The REST API runs the
+// same importText() (#2279).
+preg_match('/function importText\(.*?\n    \}\n/s', $src, $m);
 $body = $m[0] ?? '';
+$t->check(
+    'the iPXE page has no importPost of its own: the page runs FOGPage::importPost()',
+    'FOG\\Base\\FOGPage'
+        === (new \ReflectionMethod('FOG\\Pages\\IpxeManagement', 'importPost'))->class
+    && 'FOG\\Pages\\IpxeManagement'
+        === (new \ReflectionMethod('FOG\\Pages\\IpxeManagement', 'importText'))->class
+);
 $posPlan = strpos($body, 'IpxeImport::plan(');
 $posRefuse = strpos($body, 'count($plan[\'errors\']) > 0');
 $posBegin = strpos($body, 'IpxeImport::inTransaction(');
@@ -659,8 +669,8 @@ $t->check(
     && false === strpos($body, '->rollBack()')
 );
 $t->check(
-    'importPost uses the shared upload helper and fires the per-item hook',
-    false !== strpos($body, '$this->openImportUpload($serverFault)')
+    'importText reads its text through the shared stream helper and fires the per-item hook',
+    false !== strpos($body, 'self::importStream($text)')
     && false !== strpos($body, "'PXEMENUOPTIONS_IMPORT'")
 );
 // The page reads "warned" from the plan; the plan decides it.
@@ -675,8 +685,8 @@ $t->check(
     && false === strpos($body, '_applyPassword')
 );
 $t->check(
-    'importPost answers 400 for a refusal and sets the server fault for a PDO error',
-    false !== strpos($body, 'HTTP_BAD_REQUEST')
+    'importText answers a refusal as 400 and sets the server fault for a PDO error',
+    false !== strpos($body, 'self::importFailure($e, $serverFault)')
     && false !== strpos($body, '$e instanceof \PDOException')
 );
 

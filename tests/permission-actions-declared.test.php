@@ -118,6 +118,12 @@ foreach (FOG\Router\Route::writableClasses() as $class) {
 foreach (FOG\Router\Route::$validTaskingClasses as $class) {
     $pairs[] = ['task', $class];
 }
+// Export and import (#2279) are routed over every class but answer 404 for
+// all except these, so only these are operations.
+foreach (FOG\Router\Route::IMPORT_EXPORT_CLASSES as $class) {
+    $pairs[] = ['classexport', $class];
+    $pairs[] = ['classimport', $class];
+}
 foreach (FOG\Router\Route::$validActiveTasks as $class) {
     $pairs[] = ['cancel', $class];
     $pairs[] = ['active', $class];
