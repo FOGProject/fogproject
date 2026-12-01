@@ -4375,20 +4375,8 @@ parameters:
 			path: packages/web/src/Service/FOGService.php
 
 		-
-			message: '#^Method FOG\\Service\\FOGService\:\:killAll\(\) with return type void returns false but should not return anything\.$#'
-			identifier: return.void
-			count: 1
-			path: packages/web/src/Service/FOGService.php
-
-		-
 			message: '#^Negated boolean expression is always true\.$#'
 			identifier: booleanNot.alwaysTrue
-			count: 1
-			path: packages/web/src/Service/FOGService.php
-
-		-
-			message: '#^Parameter \#1 \$pid of method FOG\\Service\\FOGService\:\:killAll\(\) expects int, string given\.$#'
-			identifier: argument.type
 			count: 1
 			path: packages/web/src/Service/FOGService.php
 
