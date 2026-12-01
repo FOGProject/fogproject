@@ -591,16 +591,8 @@ $t->check(
 $db->responder = null;
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 \FOG\Auth\SiteScope::forgetCaches();
-// The page's own export keeps its rows: it never asks for a scope.
-$pageSrc = (string)file_get_contents(
-    __DIR__ . '/../packages/web/src/Base/FOGPage.php'
-);
-preg_match('/public function exportAll\(\).*?\n    \}\n/s', $pageSrc, $m);
-$t->check(
-    "the page's exportAll() does not site-scope its rows",
-    '' !== ($m[0] ?? '') && false === strpos($m[0], 'siteScopedRows')
-    && false === strpos($m[0], 'exportJson(')
-);
+// The page's own export is scoped too (#2282); its behavior is pinned in
+// tests/export-page-site-scope.test.php.
 
 // --- 10. A cut-short export says so ---------------------------------------
 $db->pdo->countValue = 10001;

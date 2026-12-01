@@ -7928,6 +7928,8 @@ abstract class FOGPage extends FOGBase
     /**
      * Present the export list (paged JSON for the on-screen table).
      *
+     * The rows carry the list page's site scope (#2282).
+     *
      * @return void
      */
     public function getExportList()
@@ -7940,15 +7942,19 @@ abstract class FOGPage extends FOGBase
         );
         list($table, $tableID, $columns, $sqlstr, $filterstr, $totalstr)
             = $this->_buildExportColumns();
+        // The list page's site boundary, in the query, so the on-screen
+        // export table shows the rows the list shows (#2282).
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            FOGManagerController::simple(
+            FOGManagerController::complex(
                 $pass_vars,
                 $table,
                 $tableID,
                 $columns,
                 $sqlstr,
                 $filterstr,
-                $totalstr
+                $totalstr,
+                null,
+                self::_exportScopeWhere($this->_pageScopes(), $table, $tableID)
             )
         ));
     }
@@ -7959,7 +7965,8 @@ abstract class FOGPage extends FOGBase
      * replays the DataTables request (POSTed in the body) with no row
      * limit, so every matching record is written. The active search and sort
      * are honored because the request is passed straight to
-     * FOGManagerController::simple(); forcing length=-1 drops the SQL LIMIT.
+     * FOGManagerController::complex(); forcing length=-1 drops the SQL LIMIT.
+     * The rows carry the list page's site scope (#2282).
      *
      * The header row uses the friendly column keys, which are exactly the
      * tokens the CSV importer recognizes, so the file round-trips through
@@ -7969,12 +7976,15 @@ abstract class FOGPage extends FOGBase
      */
     public function exportAll()
     {
+        // Scoped as the list page scopes its grid, so a site-limited role
+        // downloads only the rows its list shows (#2282).
         list($headers, $data) = $this->_exportRows(
             self::_exportRequest(
                 (string) file_get_contents('php://input'),
                 $_GET
             ),
-            $this->exportSecretsToKeep()
+            $this->exportSecretsToKeep(),
+            $this->_pageScopes()
         );
         // "format=json" asks for the JSON document instead of the CSV. Any
         // other value, or none, keeps the CSV download exactly as it was.
@@ -8028,18 +8038,19 @@ abstract class FOGPage extends FOGBase
      * @param array $request     The DataTables request (search, order, start,
      *                           length).
      * @param array $keepSecrets Sensitive keys to keep anyway.
-     * @param string $scopeClass  The route class whose site scope narrows
-     *                            the query, or '' for none. When set, each
-     *                            row also carries its object id under the
-     *                            key `id`, which is not a header, for the
-     *                            Route::siteScopedRows() backstop.
+     * @param string[] $scopes   The scope names whose boundaries narrow the
+     *                           query (see _exportScopeWhere()), or [] for
+     *                           none. When set, each row also carries its
+     *                           object id under the key `id`, which is not
+     *                           a header, for the Route::siteScopedRows()
+     *                           backstop.
      *
      * @return array [string[] $headers, array $data, bool $truncated]
      */
     private function _exportRows(
         array $request,
         array $keepSecrets,
-        string $scopeClass = ''
+        array $scopes = []
     ) {
         list($table, $tableID, $columns, $sqlstr, $filterstr, $totalstr)
             = $this->_buildExportColumns($keepSecrets);
@@ -8049,12 +8060,9 @@ abstract class FOGPage extends FOGBase
         // describe the rows the caller may see. Filtering after the query
         // let the cap fall on out-of-scope rows and drop in-scope ones.
         $scopeWhere = null;
-        if ('' !== $scopeClass) {
+        if ($scopes) {
             $columns[] = ['db' => $tableID, 'dt' => 'id'];
-            $scopeWhere = Authorization::scopedObjectWhere(
-                $scopeClass,
-                sprintf('`%s`.`%s`', $table, $tableID)
-            );
+            $scopeWhere = self::_exportScopeWhere($scopes, $table, $tableID);
         }
         $result = FOGManagerController::complex(
             $request,
@@ -8074,6 +8082,48 @@ abstract class FOGPage extends FOGBase
         ];
     }
     /**
+     * The site boundary of every named scope, ANDed, as a WHERE fragment.
+     *
+     * Each name is a key Authorization::scopedObjectWhere() accepts. Either
+     * may narrow, neither may widen. null when no name applies a boundary.
+     *
+     * @param string[] $scopes  The scope names.
+     * @param string   $table   The export table.
+     * @param string   $tableID The table's id column.
+     *
+     * @return ?string
+     */
+    private static function _exportScopeWhere(
+        array $scopes,
+        string $table,
+        string $tableID
+    ) {
+        $parts = [];
+        foreach (array_unique($scopes) as $scope) {
+            $where = Authorization::scopedObjectWhere(
+                $scope,
+                sprintf('`%s`.`%s`', $table, $tableID)
+            );
+            if (null !== $where) {
+                $parts[] = '(' . $where . ')';
+            }
+        }
+        return $parts ? implode(' AND ', $parts) : null;
+    }
+    /**
+     * The scope names the list page applies to this page's grid.
+     *
+     * The list scopes by the class (Route::listem()) and again by the page
+     * node. They differ only for the iPXE page (pxemenuoptions and ipxe),
+     * where a plugin may bound either.
+     *
+     * @return string[]
+     */
+    private function _pageScopes()
+    {
+        return [strtolower($this->childClass), $this->node];
+    }
+    /**
      * The JSON export document for every row of this page's class.
      *
      * What GET /{class}/export answers (#2279): the document "JSON (All)"
@@ -8081,9 +8131,10 @@ abstract class FOGPage extends FOGBase
      * no password hash is kept; the page's "Include password hashes" box has
      * no API equivalent.
      *
-     * The page's own export does not call this. The API does, and passes
-     * $scopeClass, which narrows the rows to the caller's site scope in the
-     * query, by the rule GET /{class}/list applies. Route::siteScopedRows()
+     * The page's own export does not call this; it scopes by its list's
+     * scopes through _exportRows(). The API passes $scopeClass, which
+     * narrows the rows to the caller's site scope in the query, by the rule
+     * GET /{class}/list applies. Route::siteScopedRows()
      * then runs as the list's fail-closed backstop; it removes nothing when
      * the query held the boundary.
      *
@@ -8102,7 +8153,7 @@ abstract class FOGPage extends FOGBase
         list($headers, $data, $truncated) = $this->_exportRows(
             ['start' => 0, 'length' => -1],
             [],
-            $scopeClass
+            [$scopeClass]
         );
         $data = Route::siteScopedRows($scopeClass, $data);
         return self::exportJsonDocument(
