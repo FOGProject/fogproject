@@ -21,6 +21,7 @@ use FOG\Items\PxeMenuPassword;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\IpxeImport;
 use FOG\Util\PxeMenuOrder;
 
 /**
@@ -1442,5 +1443,292 @@ class IpxeManagement extends FOGPage
                 }
             }
         );
+    }
+    /**
+     * The import page title (#2272). The generic one names the class.
+     *
+     * @return string
+     */
+    protected function importTitle(): string
+    {
+        return _('Import iPXE Menu Items');
+    }
+    /**
+     * The import needs a header row, so the page has no header box.
+     *
+     * @return bool
+     */
+    protected function importHeaderOption(): bool
+    {
+        return false;
+    }
+    /**
+     * The file format the iPXE import takes.
+     *
+     * @return string
+     */
+    protected function importFormatNote(): string
+    {
+        return _('The file must be an iPXE menu export, CSV with a header row or JSON.');
+    }
+    /**
+     * Reads the rows of an uploaded CSV or JSON file (#2272).
+     *
+     * Unlike the generic import, the CSV must have a header row, because a
+     * menu item names its parent and an order of columns would be a guess.
+     * The CSV row number counts the header as row 1, as a spreadsheet shows
+     * it. The JSON row #1 is the first object. A file is JSON by
+     * FOGPage::isJsonImport().
+     *
+     * @param resource $fh  The open file, past any BOM (openImportUpload()).
+     * @param string   $ext The extension of the uploaded name.
+     *
+     * @throws \Exception When no row can be read from the file, or when the
+     *                    header has no name column.
+     *
+     * @return array ['header' => string[], 'rows' => array[], 'errors' =>
+     *               string[]]: the lowercase columns, row number => column =>
+     *               text, and row number => message for a row that cannot be
+     *               read.
+     */
+    protected static function readImportRows($fh, string $ext): array
+    {
+        $header = [];
+        $rows = [];
+        $errors = [];
+        if (self::isJsonImport($fh, $ext)) {
+            // "ipxe" is the type the export writes. Files exported before
+            // that say "pxemenuoptions" (#2276).
+            list($header, $positional, $errors) = self::parseJsonImport(
+                (string)stream_get_contents($fh),
+                ['ipxe', 'pxemenuoptions']
+            );
+            foreach ($positional as $n => $cells) {
+                $rows[$n] = [];
+                foreach ($cells as $idx => $value) {
+                    $rows[$n][$header[$idx]] = $value;
+                }
+            }
+        } else {
+            $first = fgetcsv($fh, 0, ',');
+            if (false === $first) {
+                throw new \Exception(_('The file has no rows to import.'));
+            }
+            foreach ($first as $idx => $cell) {
+                $cell = strtolower(trim((string)$cell));
+                if ('' !== $cell && !in_array($cell, $header, true)) {
+                    $header[$idx] = $cell;
+                }
+            }
+            $n = 1;
+            while (false !== ($data = fgetcsv($fh, 0, ','))) {
+                $n++;
+                // A blank line reads as one null cell.
+                if ([null] === $data) {
+                    continue;
+                }
+                if (count($data) > count($first)) {
+                    $errors[$n] = _('The row has more cells than the header.');
+                    $rows[$n] = [];
+                    continue;
+                }
+                $rows[$n] = [];
+                foreach ($header as $idx => $col) {
+                    $rows[$n][$col] = isset($data[$idx]) ? (string)$data[$idx] : '';
+                }
+            }
+            if ([] === $rows) {
+                throw new \Exception(_('The file has no rows to import.'));
+            }
+        }
+        if (!in_array('name', $header, true)) {
+            throw new \Exception(
+                sprintf(_('Header is missing the required "%s" column'), 'name')
+            );
+        }
+        return [
+            'header' => array_values($header),
+            'rows' => $rows,
+            'errors' => $errors,
+        ];
+    }
+    /**
+     * Imports menu items from an uploaded file, all or nothing (#2272).
+     *
+     * The generic import writes row by row and cannot name a parent. This one
+     * checks the whole file first (IpxeImport::plan()) and writes nothing when
+     * a row has an error. Otherwise it creates the items in one transaction,
+     * a submenu before the items inside it, each through
+     * PXEMenuOptions::save(), so the model rules apply. A refusal rolls back
+     * the whole import. A name that is on the server is skipped. The password
+     * of an item is never imported.
+     *
+     * @return void
+     */
+    public function importPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        self::$HookManager->processEvent('IMPORT_POST');
+        $serverFault = false;
+        try {
+            list($fh, $ext) = $this->openImportUpload($serverFault);
+            try {
+                $read = self::readImportRows($fh, (string)$ext);
+            } finally {
+                fclose($fh);
+            }
+            // The server now: name => id, submenu flag and depth, and the
+            // default. The depth is how many submenus hold the item, bounded
+            // at MAX_DEPTH like PXEMenuOptions::ancestors().
+            $stored = (array)Route::getList('pxemenuoptions');
+            $parentOf = [];
+            foreach ($stored as $item) {
+                $parentOf[(int)$item->id] = (int)($item->parent ?? 0);
+            }
+            $existing = [];
+            $hasDefault = false;
+            foreach ($stored as $item) {
+                $depth = 0;
+                $up = (int)($item->parent ?? 0);
+                while ($up > 0 && $depth < PXEMenuOptions::MAX_DEPTH) {
+                    $depth++;
+                    $up = $parentOf[$up] ?? 0;
+                }
+                $existing[(string)$item->name] = [
+                    'id' => (int)$item->id,
+                    'submenu' => (int)($item->submenu ?? 0),
+                    'depth' => $depth,
+                ];
+                $hasDefault = $hasDefault || (int)($item->default ?? 0) > 0;
+            }
+            $plan = IpxeImport::plan(
+                $read['rows'],
+                $read['header'],
+                $existing,
+                $hasDefault,
+                $read['errors']
+            );
+            if (count($plan['errors']) > 0) {
+                throw new \InvalidArgumentException(
+                    implode("\n", $plan['errors'])
+                );
+            }
+            $current = null;
+            $ids = [];
+            $gotos = [];
+            try {
+                // One transaction: a refusal rolls back every item before it.
+                IpxeImport::inTransaction(
+                    self::$DB->link(),
+                    function () use ($plan, $read, $stored, &$current, &$ids, &$gotos) {
+                        $after = $stored;
+                        foreach ($plan['plan'] as $step) {
+                            $current = $step;
+                            $parent = $step['parentRow'] > 0
+                                ? $ids[$step['parentRow']]
+                                : $step['parentID'];
+                            $new = new PXEMenuOptions();
+                            foreach ($step['fields'] as $field => $value) {
+                                $new->set($field, $value);
+                            }
+                            $new->set('name', $step['name']);
+                            if ($parent > 0) {
+                                $new->set('parent', $parent);
+                            }
+                            if (!$new->save()) {
+                                throw new \Exception(_('Add menu failed!'));
+                            }
+                            $ids[$step['row']] = (int)$new->get('id');
+                            // The hook the generic import fires per item.
+                            // Here 'data' is keyed by column name, not by
+                            // position: this import always has a header.
+                            $rowValues = $read['rows'][$step['row']];
+                            self::$HookManager->processEvent(
+                                'PXEMENUOPTIONS_IMPORT',
+                                [
+                                    'data' => &$rowValues,
+                                    'PXEMenuOptions' => &$new
+                                ]
+                            );
+                            $after[] = (object)[
+                                'id' => $ids[$step['row']],
+                                'name' => $step['name'],
+                                'parent' => $parent,
+                                'params' => $step['fields']['params'],
+                                'submenu' => $step['fields']['submenu'],
+                            ];
+                        }
+                        $current = null;
+                        // The goto warnings the edit form shows, for every
+                        // new item.
+                        $gotos = IpxeScriptCheck::changeWarnings(
+                            $stored,
+                            $after,
+                            array_values($ids)
+                        );
+                    }
+                );
+            } catch (\Throwable $e) {
+                $where = null === $current ? '' : sprintf(
+                    _('Row #%d: %s: '),
+                    $current['row'],
+                    $current['name']
+                );
+                // A driver message names tables and columns: the page gets
+                // the plain one.
+                if ($e instanceof \PDOException) {
+                    $serverFault = true;
+                    throw new \Exception(
+                        $where . _('The import failed. Nothing was imported.')
+                    );
+                }
+                if (!($e instanceof \InvalidArgumentException)) {
+                    $serverFault = true;
+                }
+                throw new \Exception($where . $e->getMessage());
+            }
+            $warnings = array_merge($plan['warnings'], $gotos);
+            $lines = [
+                sprintf(_('%d menu items imported.'), count($ids))
+            ];
+            // A skipped name is a warning: the file did not all land.
+            if (count($plan['skipped']) > 0) {
+                $lines[] = sprintf(
+                    _('Skipped, already on this server: %s'),
+                    implode(', ', $plan['skipped'])
+                );
+            }
+            // The plan's warnings and skips, and the goto warnings the
+            // writes found.
+            $warned = $plan['warned'] || count($gotos) > 0;
+            $code = HTTPResponseCodes::HTTP_ACCEPTED;
+            $hook = 'IMPORT_SUCCESS';
+            $msg = json_encode(
+                [
+                    $warned ? 'warning' : 'msg' => implode(
+                        "\n",
+                        array_merge($lines, $warnings)
+                    ),
+                    'title' => $warned
+                        ? _('Import Succeeded With Warnings')
+                        : _('Import Succeeded'),
+                ]
+            );
+        } catch (\Exception $e) {
+            $code = (
+                $serverFault ?
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+            $hook = 'IMPORT_FAILED';
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Import Failed')
+                ]
+            );
+        }
+        $this->jsonSend($code, $msg);
     }
 }

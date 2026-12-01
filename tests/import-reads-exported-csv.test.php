@@ -119,11 +119,19 @@ $src = (string)file_get_contents($web . '/src/Base/FOGPage.php');
 preg_match('/function importPost\(\).*?\n    \}\n/s', $src, $m);
 $body = $m[0] ?? '';
 $t->check('importPost() body found', $body !== '');
+// The open moved into openImportUpload(), which every importPost() calls.
+preg_match('/function openImportUpload\(.*?\n    \}\n/s', $src, $m);
+$upload = $m[0] ?? '';
+$t->check('openImportUpload() body found', $upload !== '');
 $t->check(
-    'importPost() calls skipUtf8Bom() on the handle it opened',
+    'importPost() opens the upload through openImportUpload()',
+    strpos($body, '$this->openImportUpload($serverFault)') !== false
+);
+$t->check(
+    'openImportUpload() calls skipUtf8Bom() on the handle it opened',
     (bool)preg_match(
         '/\$fh = fopen\(\$file, \'rb\'\);\s*self::skipUtf8Bom\(\$fh\);/',
-        $body
+        $upload
     )
 );
 

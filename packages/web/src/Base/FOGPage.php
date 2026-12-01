@@ -1333,6 +1333,9 @@ abstract class FOGPage extends FOGBase
                 // is no $foglang['Ipxe'], so the generic export entry above
                 // never appears for this node. Gated on ipxe.view.
                 $menu['export'] = _('Export iPXE Menu Items');
+                // The import maps to ipxe.create (Authorization), and
+                // IpxeManagement::importPost() is all or nothing.
+                $menu['import'] = _('Import iPXE Menu Items');
                 // The page that sets the display order of the boot menu
                 // items (#2200). Gated on ipxe.edit by
                 // Authorization::SUB_OVERRIDES, so the link below the
@@ -4133,17 +4136,48 @@ abstract class FOGPage extends FOGBase
         (new WakeOnLan(implode('|', $macs)))->send();
     }
     /**
+     * The title of the import page. A page with its own noun overrides it.
+     *
+     * @return string
+     */
+    protected function importTitle(): string
+    {
+        return _('Import')
+            . ' '
+            . $this->childClass
+            . ' '
+            . _('List');
+    }
+    /**
+     * Whether the import page offers the "First row is a header" box.
+     *
+     * A page whose import needs a header row returns false: the box is
+     * replaced by a note.
+     *
+     * @return bool
+     */
+    protected function importHeaderOption(): bool
+    {
+        return true;
+    }
+    /**
+     * The note shown in place of the header box when importHeaderOption()
+     * is false. The page that needs the header names its own file format.
+     *
+     * @return string
+     */
+    protected function importFormatNote(): string
+    {
+        return _('The file must be CSV with a header row, or JSON.');
+    }
+    /**
      * Presents the importer elements
      *
      * @return void
      */
     public function import()
     {
-        $this->title = _('Import')
-            . ' '
-            . $this->childClass
-            . ' '
-            . _('List');
+        $this->title = $this->importTitle();
 
         $fields = [
             self::makeLabel(
@@ -4184,11 +4218,13 @@ abstract class FOGPage extends FOGBase
                 true
             )
             . '</div>',
-            self::makeLabel(
+        ];
+        if ($this->importHeaderOption()) {
+            $fields[self::makeLabel(
                 'col-sm-3 col-form-label',
                 'csvheader',
                 _('First row is a header')
-            ) => self::makeInput(
+            )] = self::makeInput(
                 '',
                 'csvheader',
                 '',
@@ -4203,8 +4239,16 @@ abstract class FOGPage extends FOGBase
                 . 'Header rows are auto-detected even when unticked; '
                 . 'leave the file header-less to import by column order.'
             )
-            . '</span>'
-        ];
+            . '</span>';
+        } else {
+            $fields[self::makeLabel(
+                'col-sm-3 col-form-label',
+                '',
+                _('File format')
+            )] = '<span class="form-text">'
+            . $this->importFormatNote()
+            . '</span>';
+        }
         $buttons = self::makeButton(
             'import-send',
             _('Import'),
@@ -5060,14 +5104,16 @@ abstract class FOGPage extends FOGBase
      * under its 1-based row number, so the row loop fails that row alone.
      *
      * @param string $text The file contents, with any BOM removed.
-     * @param string $type The lowercased class name of this page.
+     * @param string|string[] $type The lowercased type this page imports, or
+     *                              the list of types it accepts.
      *
      * @throws \Exception for a file no row can be read from.
      *
      * @return array [header, rows, errors]
      */
-    protected static function parseJsonImport(string $text, string $type)
+    protected static function parseJsonImport(string $text, $type)
     {
+        $types = array_map('strtolower', (array)$type);
         try {
             $doc = json_decode($text, true, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
@@ -5096,7 +5142,7 @@ abstract class FOGPage extends FOGBase
                     );
                 }
                 $other = strtolower((string)$doc['type']);
-                if ($other !== $type) {
+                if (!in_array($other, $types, true)) {
                     throw new \Exception(
                         sprintf(
                             _('This file is a %s export. Import it on the %s page.'),
@@ -5176,6 +5222,86 @@ abstract class FOGPage extends FOGBase
         return [$header, $prepared, $errors];
     }
     /**
+     * Checks the uploaded import file and opens it, past any BOM.
+     *
+     * Shared by every importPost(). A file with neither a CSV or JSON mime
+     * type nor extension redirects. An upload error is the server's fault,
+     * so it sets $serverFault, and the caller answers 500 for it and 400 for
+     * every other refusal.
+     *
+     * @param bool $serverFault Set true for an upload error.
+     *
+     * @throws \Exception For an upload error or a missing temp file.
+     *
+     * @return array [resource $fh, string $ext]
+     */
+    protected function openImportUpload(&$serverFault)
+    {
+        $mimes = [
+            'text/csv',
+            'text/anytext',
+            'text/comma-separated-values',
+            'application/csv',
+            'application/excel',
+            'application/vnd.msexcel',
+            'application/vnd.ms-excel',
+            'application/json',
+        ];
+        $fileinfo = pathinfo($_FILES['file']['name']);
+        $ext = $fileinfo['extension'] ?? '';
+        $mime = $_FILES['file']['type'];
+        if (!in_array($mime, $mimes)) {
+            if ($ext !== 'csv' && $ext !== 'json') {
+                self::redirect($this->formAction);
+            }
+        }
+        if ($_FILES['file']['error'] > 0) {
+            $serverFault = true;
+            throw new \Exception($_FILES['file']['error']);
+        }
+        $tmpf = pathinfo($_FILES['file']['tmp_name']);
+        $file = sprintf(
+            '%s%s%s',
+            $tmpf['dirname'],
+            DS,
+            $tmpf['basename']
+        );
+        if (!file_exists($file)) {
+            throw new \Exception(_('Could not find temp filename'));
+        }
+        $fh = fopen($file, 'rb');
+        self::skipUtf8Bom($fh);
+        return [$fh, $ext];
+    }
+    /**
+     * Whether an import file is JSON, read from a handle just after the BOM.
+     *
+     * JSON when the name says so. With neither name, JSON when the
+     * first non-blank byte opens an object or an array. A .csv is
+     * never sniffed: its first cell may start with "[", for example
+     * an image named "[Lab] base". Rewind to just after the BOM so a
+     * CSV is read from its start.
+     *
+     * @param resource $fh  The handle, at the start of the data.
+     * @param string   $ext The extension of the uploaded name.
+     *
+     * @return bool
+     */
+    protected static function isJsonImport($fh, $ext): bool
+    {
+        $afterBom = ftell($fh);
+        $lcExt = strtolower((string)$ext);
+        $isJson = $lcExt === 'json';
+        if (!$isJson && $lcExt !== 'csv') {
+            do {
+                $ch = fgetc($fh);
+            } while ($ch !== false && ctype_space($ch));
+            $isJson = $ch === '{' || $ch === '[';
+            fseek($fh, $afterBom);
+        }
+        return $isJson;
+    }
+    /**
      * Perform the import based on the uploaded file
      *
      * @return void
@@ -5189,59 +5315,12 @@ abstract class FOGPage extends FOGBase
         );
         $serverFault = false;
         try {
-            $mimes = [
-                'text/csv',
-                'text/anytext',
-                'text/comma-separated-values',
-                'application/csv',
-                'application/excel',
-                'application/vnd.msexcel',
-                'application/vnd.ms-excel',
-                'application/json',
-            ];
-            $fileinfo = pathinfo($_FILES['file']['name']);
-            $ext = $fileinfo['extension'];
+            list($fh, $ext) = $this->openImportUpload($serverFault);
             $childClass = self::qualify($this->childClass);
             $Item = new $childClass();
-            $mime = $_FILES['file']['type'];
-            if (!in_array($mime, $mimes)) {
-                if ($ext !== 'csv' && $ext !== 'json') {
-                    self::redirect($this->formAction);
-                }
-            }
-            if ($_FILES['file']['error'] > 0) {
-                $serverFault = true;
-                throw new \Exception($_FILES['file']['error']);
-            }
-            $tmpf = pathinfo($_FILES['file']['tmp_name']);
-            $file = sprintf(
-                '%s%s%s',
-                $tmpf['dirname'],
-                DS,
-                $tmpf['basename']
-            );
-            if (!file_exists($file)) {
-                throw new \Exception(_('Could not find temp filename'));
-            }
             $numSuccess = $numFailed = $numAlreadExist = 0;
             $uploadErrors = '';
-            $fh = fopen($file, 'rb');
-            self::skipUtf8Bom($fh);
-            // JSON when the name says so. With neither name, JSON when the
-            // first non-blank byte opens an object or an array. A .csv is
-            // never sniffed: its first cell may start with "[", for example
-            // an image named "[Lab] base". Rewind to just after the BOM so a
-            // CSV is read from its start.
-            $afterBom = ftell($fh);
-            $lcExt = strtolower((string)$ext);
-            $isJson = $lcExt === 'json';
-            if (!$isJson && $lcExt !== 'csv') {
-                do {
-                    $ch = fgetc($fh);
-                } while ($ch !== false && ctype_space($ch));
-                $isJson = $ch === '{' || $ch === '[';
-                fseek($fh, $afterBom);
-            }
+            $isJson = self::isJsonImport($fh, $ext);
             $jsonRows = [];
             $jsonErrors = [];
             $jsonHeader = [];
@@ -7784,8 +7863,10 @@ abstract class FOGPage extends FOGBase
         if ($asJson) {
             // No BOM: JSON is UTF-8 by definition and a BOM breaks parsers.
             header('Content-Type: application/json; charset=UTF-8');
+            // The page name: "ipxe" for the iPXE menu, which is not its
+            // class name. Every other node is its lowercased class name.
             echo self::exportJsonDocument(
-                strtolower($this->childClass),
+                $this->node,
                 $headers,
                 ($result['data'] ?: [])
             );
