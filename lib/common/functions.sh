@@ -7128,6 +7128,19 @@ configureSnapins() {
     # packages/selinux/fog.te.
     setSELinuxContext "$snapindir" fog_share_t
 }
+# Print the sudoers drop-in that lets the web user run one root helper.
+#
+# The second line exists for fogproject#2303. The web tier calls each helper
+# with "sudo -n" from a request, which has no TTY. A hardened server (CIS, STIG)
+# sets "Defaults requiretty". sudo then refuses every helper with "sorry, you
+# must have a tty to run sudo". The exemption names the helper only, so
+# requiretty still applies to everything else the web user might run.
+_webSudoersRule() {
+    local helper="$1"
+    echo "${apacheuser} ALL=(root) NOPASSWD: ${helper}"
+    echo "Defaults!${helper} !requiretty"
+}
+
 # Install the node-certificate signing helper and the sudoers rule that lets
 # the web tier reach it.
 #
@@ -7221,7 +7234,7 @@ _installNodeCertSigner() {
 
     # Validate before installing: a malformed sudoers drop-in breaks sudo for
     # the whole machine, which is far worse than no node certificate issuance.
-    echo "${apacheuser} ALL=(root) NOPASSWD: ${helper}" > "${sudoersfile}.tmp"
+    _webSudoersRule "$helper" > "${sudoersfile}.tmp"
     chmod 0440 "${sudoersfile}.tmp" >>$error_log 2>&1
     if visudo -cqf "${sudoersfile}.tmp" >>$error_log 2>&1; then
         mv -f "${sudoersfile}.tmp" "$sudoersfile" >>$error_log 2>&1
@@ -7379,7 +7392,7 @@ _installPkiAdminHelper() {
     # Validate before installing: a malformed sudoers drop-in breaks sudo for
     # the whole machine, which is far worse than a Certificates page that can
     # only read.
-    echo "${apacheuser} ALL=(root) NOPASSWD: ${helper}" > "${sudoersfile}.tmp"
+    _webSudoersRule "$helper" > "${sudoersfile}.tmp"
     chmod 0440 "${sudoersfile}.tmp" >>$error_log 2>&1
     if visudo -cqf "${sudoersfile}.tmp" >>$error_log 2>&1; then
         mv -f "${sudoersfile}.tmp" "$sudoersfile" >>$error_log 2>&1
@@ -17064,7 +17077,7 @@ _installSecureBootSigner() {
 
     # Validate before installing: a malformed sudoers drop-in breaks sudo for
     # the whole machine, which is a far worse outcome than no signing.
-    echo "${apacheuser} ALL=(root) NOPASSWD: ${helper}" > "${sudoersfile}.tmp"
+    _webSudoersRule "$helper" > "${sudoersfile}.tmp"
     chmod 0440 "${sudoersfile}.tmp" >>$error_log 2>&1
     if visudo -cqf "${sudoersfile}.tmp" >>$error_log 2>&1; then
         mv -f "${sudoersfile}.tmp" "$sudoersfile" >>$error_log 2>&1
