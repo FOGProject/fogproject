@@ -1400,6 +1400,12 @@ checkServerAddress() {
         fi
     fi
     [[ $newip == "${NET_fog_server_ip}" && $newif == "${NET_interface}" ]] && return 0
+    # A new address the Web CA does not permit stops here, before any change.
+    # The leaf carries the new primary and the new NIC's other IPv4 addresses
+    # (see PKI_san_ip_addresses below), so the check covers all of them.
+    # A fresh install has no Web CA yet, so the check passes.
+    [[ $newip != "${NET_fog_server_ip}" ]] \
+        && _requireWebCAcoversNewIp "$newip" $(_globalAddresses "$newif" | grep -vxF "$newip")
     serverIpWas=${NET_fog_server_ip}
     serverIfWas=${NET_interface}
     echo " * Server address: ${serverIpWas:-none} on ${serverIfWas:-none} -> ${newip} on ${newif}"
@@ -10478,8 +10484,8 @@ EOF
 # and the shell tests point it at a scratch directory the same way they already
 # point $fogprogramdir.
 _pkiRootDir() {
-    local root="${PKI_root_dir:-/etc/fog/pki}"
-    root="${root%/}"
+    local root
+    root=$(_pkiRootPath)
     # The migration is driven from HERE, not from a call site early in the
     # install, because getting that ordering wrong is not a visible failure: a
     # zone accessor answering /etc/fog/pki while the real material still sits
@@ -11400,7 +11406,13 @@ _rootCACanIssue() {
 _resolveRootCAPath() {
     _resolveSslPath
     [[ ! -d ${PKI_client_cert_dir}/CA ]] && mkdir -p "${PKI_client_cert_dir}/CA" >>$error_log 2>&1
-
+    _rootCAPathDefaults
+}
+# The path half of _resolveRootCAPath, with no side effect on disk. It sets only
+# ${PKI_root_ca_cert} and ${PKI_root_ca_key}. It needs ${PKI_client_cert_dir}
+# set (_resolveSslPath). _requireWebCAcoversNewIp runs it in a subshell, to find
+# the root before the install has created or moved anything.
+_rootCAPathDefaults() {
     if [[ -z ${PKI_root_ca_cert} ]]; then
         if [[ -f ${PKI_client_cert_dir}/CA/.fogCA.pem ]]; then
             PKI_root_ca_cert="${PKI_client_cert_dir}/CA/.fogCA.pem"
@@ -11965,10 +11977,15 @@ createAgentIntermediateCA() {
 # the same canonical filenames the generator uses. See the call site in
 # createWebIntermediateCA for what regenerating the chain from the wrong root
 # costs.
+#
+# $1 and $2 are optional: the root and the Web CA to test. They default to
+# ${PKI_root_ca_cert} and ${PKI_web_ca_cert}. _requireWebCAcoversNewIp passes
+# its own, because it runs before those variables are settled.
 _rootIssuedWebCA() {
-    [[ -n ${PKI_root_ca_cert} && -s ${PKI_root_ca_cert} ]] || return 1
-    [[ -n ${PKI_web_ca_cert} && -s ${PKI_web_ca_cert} ]] || return 1
-    openssl verify -trusted "${PKI_root_ca_cert}" "${PKI_web_ca_cert}" >/dev/null 2>&1
+    local root="${1:-${PKI_root_ca_cert}}" web="${2:-${PKI_web_ca_cert}}"
+    [[ -n $root && -s $root ]] || return 1
+    [[ -n $web && -s $web ]] || return 1
+    openssl verify -trusted "$root" "$web" >/dev/null 2>&1
 }
 # Do $1 and $2 name the same file? Symlinks and repeated slashes resolved,
 # and neither file has to exist. Portable to busybox, which has no
@@ -12033,6 +12050,115 @@ _webCAcoversIp6() {
     done
     return 0
 }
+# IPv4 address $1 as one integer. 10.0.0.1 -> 167772161.
+_ipv4Int() {
+    local a b c d
+    IFS=. read -r a b c d <<< "$1"
+    echo $(( (a << 24) | (b << 16) | (c << 8) | d ))
+}
+# Does the name-constraints extension of CA certificate $1 permit IPv4
+# address $2? A CA with no IP permitted subtree permits anything. Else the
+# address must sit inside one IPv4 subtree (address/netmask). OpenSSL rejects
+# an IPv4 address when the CA lists IP subtrees and none contains it. That
+# includes a CA that lists only IPv6 subtrees. A CA keeps the subtrees it was
+# issued with, so a CA narrowed with --internal-subnet, or an old CA that
+# permitted only the server's own /32, fails a leaf for a new address. The
+# test reads the certificate text, as _caCoversIp6 does. Only the permitted
+# list counts. The installer never writes an excluded subtree.
+_caCoversIp4() {
+    local text subs sub net mask ip
+    text=$(openssl x509 -in "$1" -noout -text 2>/dev/null)
+    [[ $text == *"Name Constraints"* ]] || return 0
+    subs=$(printf '%s\n' "$text" \
+        | awk '/Permitted:/{p=1;next} /Excluded:|X509v3 [A-Z]|Signature Algorithm/{p=0} p' \
+        | sed -n 's/.*IP:\([^ ,]*\).*/\1/p')
+    [[ -n $subs ]] || return 0
+    ip=$(_ipv4Int "$2")
+    for sub in $subs; do
+        [[ $sub == *:* ]] && continue
+        net=$(_ipv4Int "${sub%%/*}")
+        mask=$(_ipv4Int "${sub#*/}")
+        (( (ip & mask) == (net & mask) )) && return 0
+    done
+    return 1
+}
+# Does CA certificate $1 permit every IPv4 address in ${PKI_san_ip_addresses}?
+# These are the addresses the web leaf carries as SANs.
+_webCAcoversIp4() {
+    local ip
+    for ip in ${PKI_san_ip_addresses}; do
+        [[ $ip == *:* ]] && continue
+        _caCoversIp4 "$1" "$ip" || return 1
+    done
+    return 0
+}
+# The PKI root path alone: ${PKI_root_dir} or the default, with no trailing
+# slash. No side effect. _pkiRootDir and _pkiZonePath both start from it, so the
+# default lives in one place.
+_pkiRootPath() {
+    local root="${PKI_root_dir:-/etc/fog/pki}"
+    echo "${root%/}"
+}
+# A PKI zone's directory, spelled out from _pkiRootPath. Unlike _pkiZoneDir it
+# never adopts or migrates the tree, so a check that runs before the admin
+# confirms the run, or before the tree settles, can call it safely.
+_pkiZonePath() {
+    echo "$(_pkiRootPath)/$1"
+}
+# Called by checkServerAddress when --server-ip moves the server. $@ are the
+# IPv4 addresses the web leaf will carry after the move: the new primary, then
+# the other IPv4 addresses on the new NIC. Stops the install, before anything
+# changes, when the existing Web CA does not permit one of them. The leaf would
+# fail verification against that CA, the web-tier check would fail with curl 60,
+# and the schema deploy would stop with a half-moved install.
+#
+# --reissue-web-ca fixes that only when a re-issue can succeed: the root CA
+# issued the Web CA and its key is on this server. Then the flag lets the run
+# go on, and createWebIntermediateCA re-issues the CA. In every other case
+# (admin-supplied CA, offline root key) the flag cannot help, so the run stops
+# with the fix that does.
+#
+# It runs before _resolveRootCA, so it finds the Web CA and the root the way
+# createWebIntermediateCA does, with no side effect. It does nothing when this
+# run imports (--web-ca-cert, --external-ca) or recreates (--recreate-CA) the
+# Web CA: later steps validate those CAs themselves. No Web CA yet, or a CA
+# that permits every address, is no reason to stop.
+_requireWebCAcoversNewIp() {
+    local webca ip missing="" rootca rootkey paths pron=it
+    [[ ${externalca:-no} == yes || ${recreateCA:-no} == yes ]] && return 0
+    # _pkiZonePath, not _pkiZoneDir: this runs before the admin confirms the
+    # run, and _pkiZoneDir can migrate the PKI tree. A tree not migrated yet
+    # has no Web CA at these paths, so the check stands aside.
+    webca="$(_pkiZonePath web)/ca/.fogWebCA.pem"
+    [[ -s $webca ]] || webca="$(_pkiZonePath web)/.fogWebCA.pem"
+    [[ -s $webca ]] || return 0
+    for ip in "$@"; do
+        _caCoversIp4 "$webca" "$ip" || missing="${missing:+${missing}, }${ip}"
+    done
+    [[ -n $missing ]] || return 0
+    [[ $missing == *,* ]] && pron=them
+    # The same root the install will use. The key is offline when no key file
+    # sits at the canonical path or at the path the certificate names.
+    paths=$( _resolveSslPath; _rootCAPathDefaults
+        rootkey="$(_pkiZonePath root)/ca/.fogCA.key"
+        [[ -f $rootkey ]] || rootkey=${PKI_root_ca_key}
+        printf '%s\n%s\n' "${PKI_root_ca_cert}" "$rootkey" )
+    rootca=$(sed -n 1p <<< "$paths")
+    rootkey=$(sed -n 2p <<< "$paths")
+    # createWebIntermediateCA re-issues the CA in this run, and reports it.
+    [[ ${reissueWebCA:-0} -eq 1 && -f $rootkey ]] && _rootIssuedWebCA "$rootca" "$webca" && return 0
+    echo " * The FOG Web CA does not permit ${missing}, so a certificate for ${pron} would not verify."
+    if ! _rootIssuedWebCA "$rootca" "$webca"; then
+        echo "   It is admin-supplied, or it does not verify, so the installer cannot re-issue it."
+        echo "   Supply a Web CA that permits ${missing} (--web-ca-cert), then run the installer again."
+    elif [[ ! -f $rootkey ]]; then
+        echo "   The Root CA private key is not on this server, so it cannot re-issue the CA."
+        echo "   Restore ${rootkey} and run the installer again with --reissue-web-ca."
+    else
+        echo "   Run the installer again with --reissue-web-ca as well."
+    fi
+    exit 9
+}
 # Leaves out of the certificate request files each IPv6 address the Web CA
 # cannot cover. Run after the Web zone step, once the CA that will sign the
 # leaf is known. A CA cannot be re-issued when the root key is offline. An
@@ -12089,10 +12215,14 @@ createWebIntermediateCA() {
     PKI_web_ca_cert="${cadir}/.fogWebCA.pem"
     # A Web CA keeps the name constraints it was issued with. A CA minted
     # before this server had IPv6 permits no IPv6 address. It cannot sign a
-    # leaf that carries one. Re-issue it, under the same root, when it lacks
-    # this server's IPv6 addresses. The new certificate uses the same CA key, so
+    # leaf that carries one. The same holds for IPv4: a CA narrowed with
+    # --internal-subnet, or an old CA that permitted only the server's own /32,
+    # cannot sign a leaf for a new address that --server-ip moved the server to.
+    # Re-issue it, under the same root, when it lacks any of this server's IPv6
+    # or IPv4 addresses. The new certificate uses the same CA key, so
     # anything that pinned that key stays valid. Only the old certificate is
-    # kept, beside the new one.
+    # kept, beside the new one. The new CA gets _nameConstraints, as every
+    # Web CA does, so it permits the addresses in ${PKI_san_ip_addresses}.
     #
     # The installer does this only when the admin passes --reissue-web-ca. On a
     # server that builds iPXE with its own CA, an unasked re-issue forces an
@@ -12104,19 +12234,20 @@ createWebIntermediateCA() {
     # (--web-ca-cert or --external-ca) is theirs and is never touched.
     # The leaf follows by itself, because _createWebLeaf stamps the CA's
     # fingerprint.
-    if [[ ${reissueWebCA:-0} -eq 1 && -f ${PKI_web_ca_cert} && -n $(_serverIp6List) ]]; then
+    if [[ ${reissueWebCA:-0} -eq 1 && -f ${PKI_web_ca_cert} ]] \
+        && { [[ -n $(_serverIp6List) ]] || ! _webCAcoversIp4 "${PKI_web_ca_cert}"; }; then
         if ! _rootIssuedWebCA; then
             echo " * The FOG Web CA is not one this server's root CA can re-issue."
             echo "   It is admin-supplied, or it does not verify. The installer did not re-issue it."
-        elif _webCAcoversIp6 "${PKI_web_ca_cert}"; then
-            echo " * The FOG Web CA already permits this server's IPv6 addresses."
+        elif _webCAcoversIp6 "${PKI_web_ca_cert}" && _webCAcoversIp4 "${PKI_web_ca_cert}"; then
+            echo " * The FOG Web CA already permits this server's addresses."
         elif [[ ${rootCAKeyOffline:-0} -eq 1 ]]; then
-            echo " * The FOG Web CA does not permit this server's IPv6 addresses."
+            echo " * The FOG Web CA does not permit this server's addresses."
             echo "   The Root CA private key is not on this server, so it cannot re-issue the CA."
             echo "   Restore ${PKI_root_ca_key} and run the installer again."
         else
             [[ -s ${PKI_web_ca_key} ]] && keepkey=keep
-            echo " * The FOG Web CA does not permit this server's IPv6 addresses."
+            echo " * The FOG Web CA does not permit this server's addresses."
             if [[ -n $keepkey ]]; then
                 echo "   Re-issuing it with the same key."
             else
@@ -12847,7 +12978,8 @@ _warnNoWebIntermediate() {
 # _warnNoWebIntermediate because the cause and the remedy both differ: nothing
 # is missing, so pointing the admin at ACME chain files is wrong. For FOG's own
 # Web CA the usual cause is its name constraints, fixed when it was minted and
-# not re-issued for a name or IPv4 change, against a leaf that now carries one.
+# not re-issued for a name change, or for an address change without
+# --reissue-web-ca, against a leaf that now carries one.
 _warnWebIssuerRejected() {
     local issuer
     issuer=$(openssl x509 -in "${PKI_web_vhost_cert}" -noout -issuer -nameopt RFC2253 2>/dev/null)
@@ -12861,8 +12993,12 @@ _warnWebIssuerRejected() {
         echo "   The leaf carries a name or address outside the CA's name"
         echo "   constraints -- this server was renamed, changed address, or"
         echo "   gained an --extra-server-name after the CA was created."
-        echo "   A name or IPv4 change never re-issues the CA, so remove it and re-run"
-        echo "   (add --internal-domain <domain> if the name needs permitting):"
+        # --reissue-web-ca now covers an address the CA misses, but only for a
+        # CA this root issued. A name change, or a CA it cannot re-issue,
+        # still needs the zone removed so a new CA is minted.
+        echo "   For a new address, re-run with --reissue-web-ca."
+        echo "   For a new name, or a CA this root cannot re-issue, remove it and"
+        echo "   re-run (add --internal-domain <domain> if the name needs permitting):"
         echo "     rm -rf $(_pkiZoneDir web)"
     fi
 }
@@ -13035,7 +13171,8 @@ _createWebLeaf() {
     # Prove the certificate we just signed actually verifies under the CA that
     # signed it. The failure this catches is specific and otherwise silent: the
     # Web CA's name constraints are fixed at the moment it is issued and the CA
-    # is not re-minted for a name or IPv4 change, so renaming this server, or adding an
+    # is not re-minted for a name change (an address change needs
+    # --reissue-web-ca), so renaming this server, or adding an
     # --extra-server-name outside the permitted domains, produces a perfectly
     # well-formed certificate that no client will accept. Left undetected it
     # surfaces as a browser error days later with nothing connecting it to the
@@ -13076,7 +13213,7 @@ _createWebLeaf() {
             echo "  #                                                                 #"
             echo "  # This server uses an external CA, so check that the leaf, the    #"
             echo "  # intermediate and the root you supplied really belong together:  #"
-            echo "  #   --web-ca-cert / --web-ca-key / --web-ca-root                   #"
+            echo "  #   --web-ca-cert / --web-ca-key / --web-ca-root                  #"
             echo "  # Nothing under the FOG PKI tree needs removing for this.         #"
         else
             echo "  # The usual cause is a name outside that CA's name constraints    #"
@@ -13085,7 +13222,9 @@ _createWebLeaf() {
             echo "  #                                                                 #"
             echo "  # Re-run with the name permitted:                                 #"
             echo "  #   --internal-domain <domain>                                    #"
-            echo "  # A name or IPv4 change never re-issues the CA, so also remove it #"
+            # See _warnWebIssuerRejected: an address is now --reissue-web-ca's.
+            echo "  # A new address: re-run with --reissue-web-ca instead.            #"
+            echo "  # A name change never re-issues the CA, so also remove it         #"
             echo "  # so the new constraints take effect:                             #"
             echo "  #   rm -rf $(_pkiZoneDir web)"
         fi
@@ -13404,18 +13543,18 @@ _resolveVhostNames() {
 # was then missing from the check, the leaf read as foreign, and the canonical
 # path was pointed outside the zone. Only files that exist are passed: openssl
 # refuses to run on a missing -untrusted file. Signatures are still checked, so
-# a CA that did not sign the leaf adds nothing. The zone path is spelled out
-# rather than asked of _pkiZoneDir, which can migrate the PKI tree as a side
-# effect.
+# a CA that did not sign the leaf adds nothing. The zone path comes from
+# _pkiZonePath rather than _pkiZoneDir, which can migrate the PKI tree as a
+# side effect.
 #
 # -trusted, not -CAfile, and the leaf passed as its own -untrusted source: see
 # arm 3 of _detectExternalCertManagement for both.
 _leafChainsToFogRoot() {
-    local leaf="$1" webca webzone="${PKI_root_dir:-/etc/fog/pki}"
+    local leaf="$1" webca webzone
     local -a webcas=()
     [[ -n $leaf && -f $leaf && -n ${PKI_root_ca_cert} && -f ${PKI_root_ca_cert} ]] || return 2
     command -v openssl >/dev/null 2>&1 || return 2
-    webzone="${webzone%/}/web"
+    webzone=$(_pkiZonePath web)
     for webca in "${PKI_web_ca_cert}" "${webzone}/ca/.fogWebCA.pem" "${webzone}/.fogWebCA.pem"; do
         [[ -n $webca && -s $webca ]] && webcas+=(-untrusted "$webca")
     done
