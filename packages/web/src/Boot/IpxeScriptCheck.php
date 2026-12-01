@@ -79,6 +79,20 @@ class IpxeScriptCheck
         );
     }
     /**
+     * A script's lines, as every line number in this class counts them.
+     *
+     * Public so a caller that maps a reported line back to its text splits
+     * the script the same way (#2260).
+     *
+     * @param string $script The script.
+     *
+     * @return string[] The lines, untrimmed; index 0 is line 1.
+     */
+    public static function lines(string $script): array
+    {
+        return explode("\n", str_replace("\r\n", "\n", $script));
+    }
+    /**
      * Checks the labels and gotos of one item script.
      *
      * A duplicate label is an error, because iPXE jumps to the first one and
@@ -103,10 +117,7 @@ class IpxeScriptCheck
     {
         $errors = [];
         $warnings = [];
-        $lines = explode(
-            "\n",
-            str_replace("\r\n", "\n", $script)
-        );
+        $lines = self::lines($script);
         // First pass: every label, so a goto may point forward.
         $defined = [];
         foreach ($lines as $index => $raw) {
@@ -399,7 +410,7 @@ class IpxeScriptCheck
     public static function legacyPassword(string $script): array
     {
         $found = [];
-        $lines = explode("\n", str_replace("\r\n", "\n", $script));
+        $lines = self::lines($script);
         foreach ($lines as $index => $raw) {
             $line = trim($raw);
             if ($line === '' || $line[0] === '#' || $line[0] === ':') {

@@ -658,19 +658,17 @@ class IpxeManagement extends FOGPage
             return $legacy;
         }
         $kept = self::_lineTexts(
-            $storedScript,
+            (string)$storedScript,
             IpxeScriptCheck::legacyPassword((string)$storedScript)
         );
-        $lines = self::_splitLines($script);
-        return array_values(
-            array_filter(
-                $legacy,
-                function ($entry) use ($lines, $kept) {
-                    $text = trim((string)($lines[$entry['line'] - 1] ?? ''));
-                    return !in_array($text, $kept, true);
-                }
-            )
-        );
+        $texts = self::_lineTexts((string)$script, $legacy);
+        $new = [];
+        foreach ($legacy as $index => $entry) {
+            if (!in_array($texts[$index], $kept, true)) {
+                $new[] = $entry;
+            }
+        }
+        return $new;
     }
     /**
      * The trimmed text of each entry's line.
@@ -682,23 +680,12 @@ class IpxeManagement extends FOGPage
      */
     private static function _lineTexts($script, array $found)
     {
-        $lines = self::_splitLines($script);
+        $lines = IpxeScriptCheck::lines((string)$script);
         $texts = [];
         foreach ($found as $entry) {
             $texts[] = trim((string)($lines[$entry['line'] - 1] ?? ''));
         }
         return $texts;
-    }
-    /**
-     * A script's lines, split as IpxeScriptCheck numbers them.
-     *
-     * @param string $script The script.
-     *
-     * @return array
-     */
-    private static function _splitLines($script)
-    {
-        return explode("\n", str_replace("\r\n", "\n", (string)$script));
     }
     /**
      * The refusal _confirmLegacyPassword() throws, or '' to save.
@@ -1701,20 +1688,21 @@ class IpxeManagement extends FOGPage
         // A password check left in the script while the menu password is on
         // (#2260). The editor posts newpassword when the password field has
         // a value, never the value itself.
-        if (self::_passwordOn(
+        // The same gate the save runs, so the two agree.
+        $legacy = self::_legacyPasswordFound(
             $ownID,
+            $script,
+            $submenu,
             null !== filter_input(INPUT_POST, 'newpassword')
-        )) {
-            $legacy = IpxeScriptCheck::legacyPassword($script);
-            $result['warnings'] = array_merge($result['warnings'], $legacy);
-            // Whether the save would ask for the keep box: the editor shows
-            // the box only then (#2260).
-            $result['confirm'] = !$submenu && (bool)self::_undecidedLegacyPassword(
-                $ownID,
-                $script,
-                $legacy
-            );
-        }
+        );
+        $result['warnings'] = array_merge($result['warnings'], $legacy);
+        // Whether the save would ask for the keep box: the editor shows the
+        // box only then (#2260).
+        $result['confirm'] = (bool)self::_undecidedLegacyPassword(
+            $ownID,
+            $script,
+            $legacy
+        );
         // A submenu's params are never emitted, so the save shows it no
         // warnings (IpxeScriptCheck::_warningsByItem()). Its errors still
         // block the save, so they stay.

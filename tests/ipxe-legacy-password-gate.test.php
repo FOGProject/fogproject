@@ -18,14 +18,29 @@ require __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('ipxe-legacy-password-gate');
 $db = FogTestHarness::fakeDb();
 
+use FOG\Items\PXEMenuOptions;
 use FOG\Items\User;
 
 $t = new FogChecks();
 
-// Item 5 has a password; item 6 does not.
-$db->responder = function ($sql, $params) {
+// Item 5 has a password; item 6 does not. $storedParams is item 5's
+// stored script, for the read of the stored item.
+$storedParams = '';
+// Every pxeMenu column, from the model's own field list, so a load fills
+// each field.
+$fields = new \ReflectionProperty(PXEMenuOptions::class, 'databaseFields');
+$fields->setAccessible(true);
+$pxeColumns = array_fill_keys(array_values($fields->getValue(new PXEMenuOptions())), '');
+$db->responder = function ($sql, $params) use (&$storedParams, $pxeColumns) {
     if (false !== strpos($sql, 'pxeMenuPasswords')) {
         return [['pmpMenuID' => 5]];
+    }
+    // FOGController::load() fetches one row, not a list of rows.
+    if (false !== strpos($sql, 'pxeMenu')) {
+        return array_merge(
+            $pxeColumns,
+            ['pxeID' => 5, 'pxeName' => 'item5', 'pxeParams' => $storedParams]
+        );
     }
     return null;
 };
@@ -78,7 +93,9 @@ $t->check(
 /**
  * Run the save decision as an editor: the checks found, then the refusal.
  *
- * Item 5 has a password; item 6 does not.
+ * Item 5 has a password; item 6 does not. The stored-password flag and the
+ * stored script are passed in here; storedDecision() below runs the store
+ * read itself.
  *
  * @param string $script       the posted params
  * @param bool   $submenu      whether the item is a submenu
@@ -181,6 +198,38 @@ $t->check(
 $t->check(
     'turning the password on asks, even when the script is unchanged',
     '' !== legacyRefusal($legacy, false, false, 6, true, $legacy)
+);
+/**
+ * Run _undecidedLegacyPassword(), which reads the store, as an editor.
+ *
+ * @param int    $ownID  the item
+ * @param string $script the posted params
+ *
+ * @return array the checks that need a decision
+ */
+function storedDecision($ownID, $script)
+{
+    FogTestHarness::setStatic('Authorization', '_permCache', [7 => ['ipxe.edit']]);
+    $found = FogTestHarness::callStatic(
+        'IpxeManagement',
+        '_legacyPasswordFound',
+        [$ownID, $script, false, false]
+    );
+    return FogTestHarness::callStatic(
+        'IpxeManagement',
+        '_undecidedLegacyPassword',
+        [$ownID, $script, $found]
+    );
+}
+$storedParams = $legacy;
+$t->check(
+    'the store read: item 5 already keeps this check, so nothing to decide',
+    [] === storedDecision(5, $legacy)
+);
+$storedParams = "goto MENU\n";
+$t->check(
+    'the store read: item 5 does not keep it yet, so both lines need a decision',
+    [1, 3] === array_column(storedDecision(5, $legacy), 'line')
 );
 $t->check(
     'a script with no password check is not refused',
