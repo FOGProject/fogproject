@@ -1214,25 +1214,156 @@ abstract class FOGService extends FOGBase
         }
     }
     /**
-     * Kills all child processes
+     * Signals a process and every descendant, parent first
      *
-     * @param int   $pid the pid to scan
+     * The tree is read from /proc once, then signaled by _signalTree().
+     * $pid itself is always signaled, even when /proc has no entry for it.
+     *
+     * @param int   $pid the root of the tree
      * @param mixed $sig the signal to kill with
      *
      * @return void
      */
     public function killAll($pid, $sig)
     {
-        exec("ps -ef|awk '\$3 == '$pid' {print \$2}'", $output, $ret);
-        if ($ret) {
-            return false;
+        $pid = (int)$pid;
+        $tree = $this->_procTree($pid);
+        $this->_signalTree($tree, $sig);
+        // The pid itself is always signaled, even if it was not in /proc.
+        if (!isset($tree[$pid])) {
+            posix_kill($pid, $sig);
         }
-        foreach ((array)$output as $t) {
-            if ($t != $pid) {
-                $this->killAll($t, $sig);
+    }
+    /**
+     * Signals every live process of a snapshot, parent first.
+     *
+     * Parent first is deliberate: the parent is an sh chaining one
+     * udp-sender per partition, and killing a sender first would let sh
+     * start the next one. A pid that is gone or recycled is skipped, so a
+     * stranger that inherited the number is never signaled.
+     *
+     * @param array $tree pid => start time, from _procTree().
+     * @param mixed $sig  The signal to send.
+     *
+     * @return void
+     */
+    private function _signalTree(array $tree, $sig)
+    {
+        foreach ($tree as $pid => $start) {
+            if (!$this->_pidGone($pid, $start)) {
+                posix_kill($pid, $sig);
             }
         }
-        posix_kill($pid, $sig);
+    }
+    /**
+     * Reads one pid's state, parent and start time from /proc.
+     *
+     * The comm field is parenthesized and may hold spaces and parens, so the
+     * rest of the line is parsed from the LAST ')'. No shell is involved.
+     *
+     * @param int $pid The pid to read.
+     *
+     * @return array|null ['state', 'ppid', 'start'], or null when it is gone.
+     */
+    private function _procStat($pid)
+    {
+        $stat = @file_get_contents(sprintf('/proc/%d/stat', (int)$pid));
+        if (false === $stat || '' === $stat) {
+            return null;
+        }
+        $end = strrpos($stat, ')');
+        if (false === $end) {
+            return null;
+        }
+        // After ')' field 3 (state) is index 0, so ppid is 1 and the
+        // start time (field 22) is index 19.
+        $fields = preg_split('/\s+/', trim(substr($stat, $end + 1)));
+        if (count($fields) < 20) {
+            return null;
+        }
+        return [
+            'state' => $fields[0],
+            'ppid' => (int)$fields[1],
+            'start' => $fields[19]
+        ];
+    }
+    /**
+     * Snapshots a process and every descendant of it.
+     *
+     * Taken BEFORE anything is signaled: once the parent dies its children
+     * are reparented to pid 1 and can no longer be found by walking down.
+     * The start time is kept so a recycled pid is not mistaken for the
+     * original.
+     *
+     * @param int $pid The root pid.
+     *
+     * @return array pid => start time, parent before child. Empty when the
+     *               root is already gone.
+     */
+    private function _procTree($pid)
+    {
+        $pid = (int)$pid;
+        $root = $pid > 0 ? $this->_procStat($pid) : null;
+        if (null === $root) {
+            return [];
+        }
+        $kids = [];
+        $start = [$pid => $root['start']];
+        foreach ((array)glob('/proc/[0-9]*', GLOB_ONLYDIR) as $dir) {
+            $child = (int)substr($dir, 6);
+            $stat = $this->_procStat($child);
+            if (null === $stat || $child === $pid) {
+                continue;
+            }
+            $kids[$stat['ppid']][] = $child;
+            $start[$child] = $stat['start'];
+        }
+        $tree = [$pid => $root['start']];
+        $queue = [$pid];
+        while (null !== ($cur = array_shift($queue))) {
+            foreach ((array)($kids[$cur] ?? []) as $childPid) {
+                if (isset($tree[$childPid])) {
+                    continue;
+                }
+                $tree[$childPid] = $start[$childPid];
+                $queue[] = $childPid;
+            }
+        }
+        return $tree;
+    }
+    /**
+     * Is a snapshotted process gone?
+     *
+     * Gone is: no /proc entry, a zombie (holds no port), or a different
+     * start time (the pid was recycled by something else).
+     *
+     * @param int    $pid   The pid.
+     * @param string $start Its start time at snapshot.
+     *
+     * @return bool
+     */
+    private function _pidGone($pid, $start)
+    {
+        $stat = $this->_procStat($pid);
+        return null === $stat
+            || 'Z' === $stat['state']
+            || $stat['start'] !== $start;
+    }
+    /**
+     * Is every process in a snapshot gone?
+     *
+     * @param array $tree pid => start time, from _procTree().
+     *
+     * @return bool
+     */
+    private function _treeGone(array $tree)
+    {
+        foreach ($tree as $pid => $start) {
+            if (!$this->_pidGone($pid, $start)) {
+                return false;
+            }
+        }
+        return true;
     }
     /**
      * Is a pid still present, and still running what we started?
@@ -1269,22 +1400,23 @@ abstract class FOGService extends FOGBase
         );
     }
     /**
-     * Waits, bounded, for a process to exit.
+     * Waits, bounded, for a handle to exit and its whole tree to go.
      *
      * @param resource $procRef The proc_open() handle.
+     * @param array    $tree    pid => start time snapshot of its tree.
      * @param int      $tenths  How many tenths of a second to wait.
      *
-     * @return bool True if it exited within the window.
+     * @return bool True if everything is gone within the window.
      */
-    private function _waitForExit($procRef, $tenths = 30)
+    private function _waitForTree($procRef, array $tree, $tenths = 30)
     {
         for ($i = 0; $i < $tenths; $i++) {
-            if (!$this->isRunning($procRef)) {
+            if (!$this->isRunning($procRef) && $this->_treeGone($tree)) {
                 return true;
             }
             usleep(100000);
         }
-        return !$this->isRunning($procRef);
+        return !$this->isRunning($procRef) && $this->_treeGone($tree);
     }
     /**
      * Terminates a process tree and reports whether it is actually gone.
@@ -1316,18 +1448,21 @@ abstract class FOGService extends FOGBase
             return true;
         }
         $pid = (int)$this->getPID($procRef);
-        if ($pid > 0) {
-            $this->killAll($pid, SIGTERM);
-        }
+        // Snapshot the whole tree before any signal. The handle is an sh
+        // chaining one udp-sender per partition; sh dies on SIGTERM at once,
+        // so waiting on the handle alone said "gone" while a sender that
+        // ignored SIGTERM lived on as an orphan holding its port base.
+        $tree = $this->_procTree($pid);
+        $this->_signalTree($tree, SIGTERM);
         proc_terminate($procRef, SIGTERM);
-        if (!$this->_waitForExit($procRef)) {
-            if ($pid > 0) {
-                $this->killAll($pid, SIGKILL);
-            }
+        $gone = $this->_waitForTree($procRef, $tree);
+        if (!$gone) {
+            $this->_signalTree($tree, SIGKILL);
             proc_terminate($procRef, SIGKILL);
-            $this->_waitForExit($procRef);
+            $gone = $this->_waitForTree($procRef, $tree);
         }
-        if ($this->isRunning($procRef)) {
+        // The wait re-checks the handle and every snapshotted pid last.
+        if (!$gone) {
             return false;
         }
         proc_close($procRef);

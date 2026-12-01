@@ -47,13 +47,6 @@ if (!defined('SIGTERM') || !defined('SIGKILL')) {
     fwrite(STDERR, "SKIP: ext-pcntl signal constants unavailable\n");
     exit(0);
 }
-// killAll() shells out to ps to walk the process tree, and returns without
-// signaling anything if it is missing.
-exec('command -v ps', $psOut, $psRet);
-if (0 !== $psRet) {
-    fwrite(STDERR, "SKIP: no ps on PATH\n");
-    exit(0);
-}
 
 /**
  * Stand-in for the real base class.
