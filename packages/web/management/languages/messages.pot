@@ -32,6 +32,12 @@ msgid " | Unable to find image path"
 msgstr ""
 
 #, php-format
+msgid "%1$d host already had a task and was left out: %2$s."
+msgid_plural "%1$d hosts already had a task and were left out: %2$s."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%1$d of %2$d complete"
 msgstr ""
 
@@ -305,6 +311,10 @@ msgstr ""
 
 #, php-format
 msgid "%s replaced. Install it to apply any new database steps."
+msgstr ""
+
+#, php-format
+msgid "%s retry"
 msgstr ""
 
 #, php-format
@@ -2603,6 +2613,18 @@ msgstr ""
 msgid "Created Time"
 msgstr ""
 
+#, php-format
+msgid "Created a deploy task for %d host."
+msgid_plural "Created deploy tasks for %d hosts."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "Created a new multicast session for %d host."
+msgid_plural "Created a new multicast session for %d hosts."
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "Created by"
 msgstr ""
 
@@ -3395,6 +3417,9 @@ msgid "Every menu item id must be a whole number."
 msgstr ""
 
 msgid "Every preference belonging to the CALLING user, as a key/value map. There is no user in the path and no way to name one: the id comes from the session, so this cannot read anybody else's. Values are opaque strings the server does not interpret."
+msgstr ""
+
+msgid "Every selected host already has a task."
 msgstr ""
 
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
@@ -6665,6 +6690,9 @@ msgstr ""
 msgid "No groups are being created or selected"
 msgstr ""
 
+msgid "No host can be retried."
+msgstr ""
+
 msgid "No host has joined this session yet."
 msgstr ""
 
@@ -6852,6 +6880,9 @@ msgstr ""
 msgid "No such host, or the host has no seat for that OS."
 msgstr ""
 
+msgid "No such host."
+msgstr ""
+
 msgid "No such image."
 msgstr ""
 
@@ -6934,6 +6965,9 @@ msgid "None"
 msgstr ""
 
 msgid "None -- top level"
+msgstr ""
+
+msgid "None of the selected hosts can be retried."
 msgstr ""
 
 msgid "Normal Snapin"
@@ -7226,6 +7260,9 @@ msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 m
 msgstr ""
 
 msgid "Open VNC Connection To"
+msgstr ""
+
+msgid "Open the new session"
 msgstr ""
 
 msgid "OpenID Connect"
@@ -8430,6 +8467,12 @@ msgid "Retention sweep failed"
 msgstr ""
 
 msgid "Retry"
+msgstr ""
+
+msgid "Retry Failed"
+msgstr ""
+
+msgid "Retry incomplete hosts"
 msgstr ""
 
 msgid "Return Code"
@@ -10442,6 +10485,9 @@ msgstr ""
 msgid "The hostname mask needs at least one * for the host number."
 msgstr ""
 
+msgid "The hosts changed. Reload the page and try again."
+msgstr ""
+
 msgid "The id as \"row_<id>\", for DataTables."
 msgstr ""
 
@@ -11421,6 +11467,9 @@ msgstr ""
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr ""
 
+msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
+msgstr ""
+
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr ""
 
@@ -11468,6 +11517,9 @@ msgid "Unable to determine the suspected true host"
 msgstr ""
 
 msgid "Unable to find master Storage Node"
+msgstr ""
+
+msgid "Unable to find the Deploy task type"
 msgstr ""
 
 msgid "Unable to move the captured image into place"
