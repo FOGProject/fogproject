@@ -16,10 +16,9 @@
  * except two:
  *
  * - any use of the `Language` map (`$foglang['Language']`), which holds
- *   native language names. That is data, not a translation, so a read or a
- *   write of it is not what this test guards against. It is what is left in
- *   text.php besides the keys kept for plugins built before they stopped
- *   reading the table;
+ *   native language names. That is data, not a translation. The test does
+ *   not guard it. It is what is left in text.php besides the keys kept for
+ *   plugins built before they stopped reading the table;
  * - the three wiring statements in FOGBase.php that publish the table as
  *   self::$foglang, which plugins still reach.
  *
@@ -59,8 +58,11 @@ $scanned = 0;
 /**
  * Whether the $foglang token at $i sits inside one of the wiring statements.
  *
- * Tokens compare by their text, so `&` matches on PHP 7.4 (a bare '&') and
- * on 8.1+ (an array token whose text is '&').
+ * Tokens compare by their text. PHP 7.4 returns `&` as a bare string. PHP
+ * 8.1+ returns it as an array token whose text is '&'.
+ *
+ * A closure, not a named function, so it cannot collide with a helper of
+ * the same name if tests ever share one process.
  *
  * @param array $tokens tokens without whitespace or comments
  * @param int   $i      index of the $foglang token
@@ -68,16 +70,18 @@ $scanned = 0;
  *
  * @return bool
  */
-function isWiring($tokens, $i, $shapes)
-{
+$isWiring = function ($tokens, $i, $shapes) {
     foreach ($shapes as $shape) {
         foreach (array_keys($shape, '$foglang', true) as $at) {
             $start = $i - $at;
-            $match = $start >= 0;
+            if ($start < 0) {
+                continue;
+            }
+            $match = true;
             foreach ($shape as $k => $want) {
                 $tok = $tokens[$start + $k] ?? null;
                 $text = is_array($tok) ? $tok[1] : $tok;
-                if (!$match || 0 !== strcasecmp((string)$text, $want)) {
+                if (0 !== strcasecmp((string)$text, $want)) {
                     $match = false;
                     break;
                 }
@@ -88,7 +92,7 @@ function isWiring($tokens, $i, $shapes)
         }
     }
     return false;
-}
+};
 
 foreach ($dirs as $dir) {
     if (!is_dir($dir)) {
@@ -140,7 +144,7 @@ foreach ($dirs as $dir) {
             if ($isLanguageMap) {
                 continue;
             }
-            if ($path === $wiring && isWiring($tokens, $i, $wiringShapes)) {
+            if ($path === $wiring && $isWiring($tokens, $i, $wiringShapes)) {
                 continue;
             }
             $fails[] = $rel . ':' . $t[2] . ': $foglang used outside the Language map';
