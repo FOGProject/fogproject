@@ -664,7 +664,8 @@ class NetworkServiceRunner extends FOGService
             );
             // One entry at a time, so a directory that cannot be read part
             // way through still leaves the paths already listed in the
-            // refusal log. The key is the full path.
+            // refusal log. The key is the full path. (A foreach would keep
+            // them too; this form has no unused value variable.)
             for ($it->rewind(); $it->valid(); $it->next()) {
                 $out[] = (string)$it->key();
             }
