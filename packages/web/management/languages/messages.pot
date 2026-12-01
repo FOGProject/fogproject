@@ -5727,11 +5727,19 @@ msgid "Line %d: goto %s has no matching label in this item. It works only if the
 msgstr ""
 
 #, php-format
+msgid "Line %d: iseq checks a password in the script. The menu password replaces this check, and the value it compares with can be read as plain text."
+msgstr ""
+
+#, php-format
 msgid "Line %d: label :%s is already defined on line %d."
 msgstr ""
 
 #, php-format
 msgid "Line %d: label :%s is already defined on this menu, by the boot menu or another item. A goto %s jumps to the first one."
+msgstr ""
+
+#, php-format
+msgid "Line %d: login asks for a password in the script. The menu password is on, so the technician is asked twice."
 msgstr ""
 
 msgid "Lines"

@@ -36,7 +36,7 @@
     /**
      * Makes the editor on the first matched textarea.
      *
-     * @return {Object|null} {reset()} or null without CodeMirror
+     * @return {Object|null} {recheck(), reset()} or null without CodeMirror
      */
     $.fn.ipxeScriptEditor = function() {
         var textarea = this.first();
@@ -184,6 +184,11 @@
             if (form.find('[name="submenu"]').is(':checked')) {
                 data.submenu = 1;
             }
+            // A new menu password turns on the warning for a password check
+            // left in the script. Only the flag goes, never the password.
+            if (form.find('[name="menupassword"]').val()) {
+                data.newpassword = 1;
+            }
             if (request) {
                 request.abort();
             }
@@ -235,6 +240,8 @@
         // defines around this item; the submenu box decides the warnings.
         form.find('[name="ipxe"], [name="parentmenu"], [name="submenu"]')
             .on('change', schedule);
+        // The password field decides the legacy password warning (#2260).
+        form.find('[name="menupassword"]').on('input', schedule);
         prevBtn.on('click', function() {
             select(current < 0 ? problems.length - 1 : current - 1);
         });
@@ -254,6 +261,9 @@
         }
 
         return {
+            // Checks again now: a save can set or remove the stored menu
+            // password, which decides the legacy password warning.
+            recheck: schedule,
             // Takes the textarea's value again, after a form reset or a clear.
             reset: function() {
                 cm.setValue(textarea.val());

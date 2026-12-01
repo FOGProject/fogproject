@@ -495,17 +495,61 @@ class IpxeManagement extends FOGPage
      */
     private static function _withWarnings($msg, $ownID = 0)
     {
-        return self::_messageWithWarnings(
+        $submenu = null !== filter_input(INPUT_POST, 'submenu');
+        $msg = self::_messageWithWarnings(
             $msg,
             (object)[
                 'id' => (int)$ownID,
                 'name' => self::_postedName(),
                 'parent' => (int)self::_postedParent(),
                 'params' => self::_postedParams(),
-                'submenu' => null !== filter_input(INPUT_POST, 'submenu') ? 1 : 0,
+                'submenu' => $submenu ? 1 : 0,
             ],
             $ownID
         );
+        // A password check left in the script while the menu password is on
+        // (#2260). A submenu's params never run, so it gets none.
+        $newPassword = '' !== (string)self::rawRequestParam('menupassword', '');
+        if (!$submenu && self::_passwordOn($ownID, $newPassword)) {
+            // The untrimmed post, as the editor checks it, so the line
+            // numbers match the lines on screen.
+            $legacy = IpxeScriptCheck::legacyPassword(
+                (string)filter_input(INPUT_POST, 'params')
+            );
+            $msg = trim(
+                $msg . ' ' . implode(' ', array_column($legacy, 'message'))
+            );
+        }
+        return $msg;
+    }
+    /**
+     * Whether the menu password is on for an item after this request.
+     *
+     * Only a user who may edit passwords gets an answer other than false:
+     * the page shows the password field and its state to no one else, and
+     * _postedPassword() ignores the field for anyone else, so the script
+     * check must not tell them either (#2260). For that user, a posted
+     * clearpassword turns it off, first, as _applyPassword() lets a removal
+     * win over a typed password. A new password turns it on. Otherwise the
+     * stored state counts.
+     *
+     * @param int  $ownID       The item's id, 0 for a new item.
+     * @param bool $newPassword True when the form carries a new password.
+     *
+     * @return bool
+     */
+    private static function _passwordOn($ownID, $newPassword)
+    {
+        if (!Authorization::can('ipxe.edit')) {
+            return false;
+        }
+        if (null !== filter_input(INPUT_POST, 'clearpassword')) {
+            return false;
+        }
+        if ($newPassword) {
+            return true;
+        }
+        return (int)$ownID > 0 && PxeMenuPassword::has((int)$ownID);
     }
     /**
      * A message with the warnings one planned item adds (#2254).
@@ -1442,10 +1486,23 @@ class IpxeManagement extends FOGPage
         );
         // Not trimmed, unlike on save: a trim drops leading blank lines, and
         // the line numbers would then not match the lines on screen.
+        $script = (string)filter_input(INPUT_POST, 'params');
         $result = IpxeScriptCheck::check(
-            (string)filter_input(INPUT_POST, 'params'),
+            $script,
             IpxeScriptCheck::labelsOnScreen($items, $parent, $ownID)
         );
+        // A password check left in the script while the menu password is on
+        // (#2260). The editor posts newpassword when the password field has
+        // a value, never the value itself.
+        if (self::_passwordOn(
+            $ownID,
+            null !== filter_input(INPUT_POST, 'newpassword')
+        )) {
+            $result['warnings'] = array_merge(
+                $result['warnings'],
+                IpxeScriptCheck::legacyPassword($script)
+            );
+        }
         // A submenu's params are never emitted, so the save shows it no
         // warnings (IpxeScriptCheck::_warningsByItem()). Its errors still
         // block the save, so they stay.
