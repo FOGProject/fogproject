@@ -5753,6 +5753,15 @@ abstract class FOGPage extends FOGBase
                                     User::isStoredHash($pw)
                                 );
                             }
+                        } elseif ($Item instanceof Snapin
+                            && 'rerunLimit' === $field
+                        ) {
+                            // The same range check as the form and the API. A
+                            // bad value throws and fails this row only.
+                            $Item->set(
+                                $field,
+                                Snapin::parseRerunLimit($rowVals[$lc])
+                            );
                         } else {
                             $Item->set($field, $rowVals[$lc]);
                         }

@@ -6755,6 +6755,11 @@ class Route extends FOGBase
     {
         // Before any field is set (#2295).
         self::_assertEditReferences($class, $classname, $classVars, $vars);
+        // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
+        // set() would store any value. An empty value becomes the default.
+        if ('snapin' === $classname && isset($vars->rerunLimit)) {
+            $vars->rerunLimit = Snapin::parseRerunLimit($vars->rerunLimit);
+        }
         $serverOwned = self::serverOwnedFields($classname);
         foreach ($classVars['databaseFields'] as &$key) {
             $key = $class->key($key);
@@ -7257,6 +7262,11 @@ class Route extends FOGBase
      */
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
+        // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
+        // set() would store any value. An empty value becomes the default.
+        if ('snapin' === $classname && isset($vars->rerunLimit)) {
+            $vars->rerunLimit = Snapin::parseRerunLimit($vars->rerunLimit);
+        }
         $serverOwned = self::serverOwnedFields($classname);
         foreach ($classVars['databaseFields'] as &$key) {
             $key = $class->key($key);

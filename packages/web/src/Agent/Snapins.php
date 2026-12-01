@@ -75,13 +75,6 @@ class Snapins extends FOGBase
     const SNAPIN_OUTCOMES = ['success', 'reboot', 'retry', 'reboot_rerun', 'failed'];
 
     /**
-     * How many times one task may be sent again after a reboot it asked
-     * for. The next reboot_rerun answer fails the task, so an installer
-     * that always asks for a reboot cannot loop forever.
-     */
-    const MAX_REBOOT_RERUNS = 5;
-
-    /**
      * The return-code table a snapin gets when its own is empty: Intune's
      * defaults for installer exit codes. 3010 and 1641 are the two MSI
      * "installed, reboot to finish" answers, 1618 is "another install is
@@ -440,10 +433,11 @@ class Snapins extends FOGBase
      *
      * The outcome comes from the snapin's return-code table. A retry puts
      * the task back in the queue with its details kept. A reboot_rerun
-     * does the same and counts it, up to MAX_REBOOT_RERUNS; past that it
-     * is failed. Everything else completes the task. The task row keeps
-     * the code (folded by exitCode()), the status (the outcome, or why
-     * the payload never ran) and the output.
+     * does the same and counts it, up to the snapin's own limit
+     * (Snapin::rerunLimit()); past that it is failed. Everything else
+     * completes the task. The task row keeps the code (folded by
+     * exitCode()), the status (the outcome, or why the payload never ran)
+     * and the output.
      *
      * @param Host       $Host       the principal
      * @param SnapinTask $SnapinTask a task ownTask() returned
@@ -477,7 +471,8 @@ class Snapins extends FOGBase
         $SnapinJob = $Host->get('snapinjob');
         if (self::OUTCOME_REBOOT_RERUN === $outcome) {
             $reruns = (int)$SnapinTask->get('reruns');
-            if ($reruns < self::MAX_REBOOT_RERUNS) {
+            $limit = $Snapin->rerunLimit();
+            if ($reruns < $limit) {
                 // Back to the queue, like retry, and counted. The agent
                 // reboots and runs it again at its next poll.
                 self::requireStored(
@@ -497,7 +492,7 @@ class Snapins extends FOGBase
             $details = substr(
                 sprintf(
                     _('Reboot and run again limit (%d) reached.'),
-                    self::MAX_REBOOT_RERUNS
+                    $limit
                 ) . "\n" . $details,
                 0,
                 self::MAX_DETAILS

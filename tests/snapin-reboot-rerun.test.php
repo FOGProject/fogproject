@@ -5,9 +5,9 @@
  * An installer that answers "not complete, reboot needed" (11641 from
  * Siemens TIA Portal, -125071 from NI Package Manager) needs the host to
  * reboot and then run the same task again. The class reboot_rerun puts the
- * task back in the queue and counts it. Past Snapins::MAX_REBOOT_RERUNS the
- * next answer fails the task, so an installer that always asks for a reboot
- * cannot loop forever.
+ * task back in the queue and counts it. Past the snapin's limit (default
+ * Snapin::REBOOT_RERUNS_DEFAULT) the next answer fails the task, so an
+ * installer that always asks for a reboot cannot loop forever.
  *
  * Pinned by driving the real Snapins::close() and Snapins::parseReturnCodes()
  * with in-memory objects, not by reading the source:
@@ -151,14 +151,14 @@ $t->check('the job is not completed', [] === $Job->saved);
  */
 list($Host, $Job, $SnapinTask) = rerunFixture(
     '11641=reboot_rerun',
-    Snapins::MAX_REBOOT_RERUNS - 1
+    Snapin::REBOOT_RERUNS_DEFAULT - 1
 );
 $outcome = Snapins::close($Host, $SnapinTask, 11641, 'reboot needed');
 $row = end($SnapinTask->saved);
 $t->check('one below the cap still goes again', 'reboot_rerun' === $outcome);
 $t->check(
     'the count reaches the cap',
-    Snapins::MAX_REBOOT_RERUNS === ($row['reruns'] ?? null)
+    Snapin::REBOOT_RERUNS_DEFAULT === ($row['reruns'] ?? null)
 );
 
 /*
@@ -166,7 +166,7 @@ $t->check(
  */
 list($Host, $Job, $SnapinTask) = rerunFixture(
     '11641=reboot_rerun',
-    Snapins::MAX_REBOOT_RERUNS
+    Snapin::REBOOT_RERUNS_DEFAULT
 );
 $outcome = Snapins::close($Host, $SnapinTask, 11641, 'reboot needed');
 $row = end($SnapinTask->saved);
@@ -182,7 +182,7 @@ $t->check(
     false !== strpos((string)($row['details'] ?? ''), 'reboot needed')
 );
 $t->check('at the cap the task has a complete date', '' !== ($row['complete'] ?? ''));
-$t->check('at the cap the count is not raised', Snapins::MAX_REBOOT_RERUNS === ($row['reruns'] ?? null));
+$t->check('at the cap the count is not raised', Snapin::REBOOT_RERUNS_DEFAULT === ($row['reruns'] ?? null));
 $t->check('at the cap the last task completes the job', [$complete] === $Job->saved);
 
 /*

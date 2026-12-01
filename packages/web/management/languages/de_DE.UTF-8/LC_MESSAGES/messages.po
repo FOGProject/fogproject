@@ -201,6 +201,10 @@ msgstr[0] "Snapin"
 msgstr[1] "Snapin"
 
 #, php-format
+msgid "%d to %d"
+msgstr ""
+
+#, php-format
 msgid "%d token(s) disabled."
 msgstr ""
 
@@ -7240,6 +7244,16 @@ msgstr "Maximale Clients"
 msgid "Max Size"
 msgstr "Max. Größe"
 
+msgid "Max reboot re-runs"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Max reboot re-runs must be a whole number from %d to %d."
+msgstr "Neuer Schlüsselname muss eine Zeichenfolge sein."
+
+msgid "Max reboot re-runs: how many times a task may reboot the host and run again on a reboot_rerun answer."
+msgstr ""
+
 #, fuzzy
 msgid "Max wait"
 msgstr "Maximale Clients"
@@ -8435,7 +8449,7 @@ msgid "One per line, code=class. Classes: success, reboot (installed, reboot to 
 msgstr ""
 
 #, php-format
-msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), reboot_rerun (reboot, then run this snapin again; at most %d times), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
+msgid "One per line, code=class. Classes: success, reboot (installed, reboot to finish), retry (try again next check-in), reboot_rerun (reboot, then run this snapin again; the Max reboot re-runs field sets how many times, default %d), failed. Empty uses the defaults shown; any code not listed is failed. The defaults are Windows codes: Linux and macOS keep only the low 8 bits of an exit status, so list the code the program can return."
 msgstr ""
 
 msgid "One preference."

@@ -40,6 +40,16 @@ class Snapin extends FOGController
      */
     const OSES = ['', 'windows', 'linux', 'darwin'];
     /**
+     * How many times one task may be sent again after a reboot it asked
+     * for (reboot_rerun), when the snapin sets no limit of its own, and the
+     * range a snapin's own limit (its Max reboot re-runs field) may take.
+     * The next reboot_rerun answer past the limit fails the task, so an
+     * installer that always asks for a reboot cannot loop forever.
+     */
+    const REBOOT_RERUNS_DEFAULT = 5;
+    const REBOOT_RERUNS_MIN = 1;
+    const REBOOT_RERUNS_MAX = 20;
+    /**
      * A posted "Run on" value, or '' (any OS) when it is not in OSES.
      *
      * @param mixed $os the posted value
@@ -87,7 +97,10 @@ class Snapin extends FOGController
         'packtype' => 'sPackType',
         'hash' => 'sHash',
         'size' => 'sSize',
-        'anon3' => 'sAnon3'
+        'anon3' => 'sAnon3',
+        // How many reboot_rerun answers the snapin may get (schema 493).
+        // Last, so a headerless CSV keeps the positions it had.
+        'rerunLimit' => 'sRerunLimit'
     ];
     /**
      * The required fields.
@@ -481,6 +494,7 @@ class Snapin extends FOGController
         $args = trim((string)($post['args'] ?? ''));
         $timeout = trim((string)($post['timeout'] ?? ''));
         $returnCodes = trim((string)($post['returnCodes'] ?? ''));
+        $rerunLimit = self::parseRerunLimit($post['rerunLimit'] ?? '');
 
         if ((new SnapinManager())->exists($snapin)) {
             throw new \InvalidArgumentException(
@@ -584,12 +598,70 @@ class Snapin extends FOGController
             ->set('os', $os)
             ->set('timeout', $timeout)
             ->set('returnCodes', $returnCodes)
+            ->set('rerunLimit', $rerunLimit)
             ->addGroup($storagegroup);
         if (!$Snapin->save()) {
             throw new SnapinSaveException(_('Add snapin failed!'));
         }
         self::setPrimaryGroup($storagegroup, $Snapin->get('id'));
         return $Snapin;
+    }
+    /**
+     * Validates a Max reboot re-runs value. The one check for the create
+     * form, the edit form and the REST create and edit.
+     *
+     * @param mixed $value the posted value; empty means the default
+     *
+     * @throws \InvalidArgumentException 400 when it is not a whole number
+     *                                   in REBOOT_RERUNS_MIN..MAX
+     *
+     * @return int the limit
+     */
+    public static function parseRerunLimit($value)
+    {
+        $refusal = new \InvalidArgumentException(
+            sprintf(
+                _('Max reboot re-runs must be a whole number from %d to %d.'),
+                self::REBOOT_RERUNS_MIN,
+                self::REBOOT_RERUNS_MAX
+            ),
+            400
+        );
+        if (null === $value) {
+            return self::REBOOT_RERUNS_DEFAULT;
+        }
+        if (!is_scalar($value) || is_bool($value)) {
+            throw $refusal;
+        }
+        $value = trim((string)$value);
+        if ('' === $value) {
+            return self::REBOOT_RERUNS_DEFAULT;
+        }
+        if (!preg_match('/^[0-9]+$/', $value)
+            || (int)$value < self::REBOOT_RERUNS_MIN
+            || (int)$value > self::REBOOT_RERUNS_MAX
+        ) {
+            throw $refusal;
+        }
+        return (int)$value;
+    }
+    /**
+     * How many times a task of this snapin may go again after a reboot.
+     * The column default gives the default to a row that predates the field.
+     * A stored value outside the range (a hand-edited row) is held to it.
+     *
+     * @return int REBOOT_RERUNS_MIN to REBOOT_RERUNS_MAX
+     */
+    public function rerunLimit()
+    {
+        $limit = (int)$this->get('rerunLimit');
+        if ($limit <= 0) {
+            return self::REBOOT_RERUNS_DEFAULT;
+        }
+        return max(
+            self::REBOOT_RERUNS_MIN,
+            min(self::REBOOT_RERUNS_MAX, $limit)
+        );
     }
     /**
      * Rejects reserved snapin filenames and returns a filesystem-safe

@@ -13,7 +13,6 @@
 
 namespace FOG\Pages;
 
-use FOG\Agent\Snapins;
 use FOG\Base\FOGPage;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
@@ -329,6 +328,8 @@ class SnapinManagement extends FOGPage
         $args = filter_input(INPUT_POST, 'args');
         $timeout = filter_input(INPUT_POST, 'timeout');
         $returnCodes = filter_input(INPUT_POST, 'returnCodes');
+        $rerunLimit = filter_input(INPUT_POST, 'rerunLimit')
+            ?: Snapin::REBOOT_RERUNS_DEFAULT;
         if ($storagegroup > 0) {
             $sgID = $storagegroup;
         } else {
@@ -611,21 +612,47 @@ class SnapinManagement extends FOGPage
                 'rows="5"'
             )
             . '<p class="form-text">'
-            // The cap comes from Snapins, so the text cannot drift from it.
+            // The default comes from Snapin, so the text cannot drift from it.
             . sprintf(
                 _(
                     'One per line, code=class. Classes: success, reboot '
                     . '(installed, reboot to finish), retry (try again next '
                     . 'check-in), reboot_rerun (reboot, then run this snapin '
-                    . 'again; at most %d times), failed. Empty uses the '
+                    . 'again; the Max reboot re-runs field sets how many '
+                    . 'times, default %d), failed. Empty uses the '
                     . 'defaults shown; any '
                     . 'code not listed is failed. The defaults are Windows '
                     . 'codes: Linux and macOS keep only the low 8 bits of an '
                     . 'exit status, so list the code the program can return.'
                 ),
-                Snapins::MAX_REBOOT_RERUNS
+                Snapin::REBOOT_RERUNS_DEFAULT
             )
             . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'rerunLimit',
+                _('Max reboot re-runs')
+                . '<br/>('
+                . sprintf(
+                    _('%d to %d'),
+                    Snapin::REBOOT_RERUNS_MIN,
+                    Snapin::REBOOT_RERUNS_MAX
+                )
+                . ')'
+            ) => self::makeInput(
+                'form-control snapinrerunlimit-input',
+                'rerunLimit',
+                (string)Snapin::REBOOT_RERUNS_DEFAULT,
+                'number',
+                'rerunLimit',
+                $rerunLimit,
+                false,
+                false,
+                -1,
+                -1,
+                'min="' . Snapin::REBOOT_RERUNS_MIN . '" '
+                . 'max="' . Snapin::REBOOT_RERUNS_MAX . '"'
+            ),
             self::makeLabel(
                 $labelClass,
                 'noaction',
@@ -881,6 +908,11 @@ class SnapinManagement extends FOGPage
         $returnCodes = (
             filter_input(INPUT_POST, 'returnCodes') ?:
             $this->obj->get('returnCodes')
+        );
+        $rerunLimit = (
+            filter_input(INPUT_POST, 'rerunLimit') ?:
+            $this->obj->get('rerunLimit') ?:
+            Snapin::REBOOT_RERUNS_DEFAULT
         );
 
         $selectFiles = '<select class='
@@ -1160,21 +1192,47 @@ class SnapinManagement extends FOGPage
                 'rows="5"'
             )
             . '<p class="form-text">'
-            // The cap comes from Snapins, so the text cannot drift from it.
+            // The default comes from Snapin, so the text cannot drift from it.
             . sprintf(
                 _(
                     'One per line, code=class. Classes: success, reboot '
                     . '(installed, reboot to finish), retry (try again next '
                     . 'check-in), reboot_rerun (reboot, then run this snapin '
-                    . 'again; at most %d times), failed. Empty uses the '
+                    . 'again; the Max reboot re-runs field sets how many '
+                    . 'times, default %d), failed. Empty uses the '
                     . 'defaults shown; any '
                     . 'code not listed is failed. The defaults are Windows '
                     . 'codes: Linux and macOS keep only the low 8 bits of an '
                     . 'exit status, so list the code the program can return.'
                 ),
-                Snapins::MAX_REBOOT_RERUNS
+                Snapin::REBOOT_RERUNS_DEFAULT
             )
             . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'rerunLimit',
+                _('Max reboot re-runs')
+                . '<br/>('
+                . sprintf(
+                    _('%d to %d'),
+                    Snapin::REBOOT_RERUNS_MIN,
+                    Snapin::REBOOT_RERUNS_MAX
+                )
+                . ')'
+            ) => self::makeInput(
+                'form-control snapinrerunlimit-input',
+                'rerunLimit',
+                (string)Snapin::REBOOT_RERUNS_DEFAULT,
+                'number',
+                'rerunLimit',
+                $rerunLimit,
+                false,
+                false,
+                -1,
+                -1,
+                'min="' . Snapin::REBOOT_RERUNS_MIN . '" '
+                . 'max="' . Snapin::REBOOT_RERUNS_MAX . '"'
+            ),
             self::makeLabel(
                 $labelClass,
                 'noaction',
@@ -1305,6 +1363,11 @@ class SnapinManagement extends FOGPage
         $snapinOS = Snapin::cleanOS(filter_input(INPUT_POST, 'os'));
         $timeout = trim((string)filter_input(INPUT_POST, 'timeout'));
         $returnCodes = trim((string)filter_input(INPUT_POST, 'returnCodes'));
+        // Same check as the create and the REST paths; a bad value reaches
+        // the page's own error path like any other validation error.
+        $rerunLimit = Snapin::parseRerunLimit(
+            filter_input(INPUT_POST, 'rerunLimit')
+        );
         $action = trim((string)filter_input(INPUT_POST, 'action'));
         $args = trim((string)filter_input(INPUT_POST, 'args'));
 
@@ -1467,7 +1530,8 @@ class SnapinManagement extends FOGPage
             ->set('beforeSoftware', $beforeSoftware)
             ->set('os', $snapinOS)
             ->set('timeout', $timeout)
-            ->set('returnCodes', $returnCodes);
+            ->set('returnCodes', $returnCodes)
+            ->set('rerunLimit', $rerunLimit);
     }
     /**
      * Display snapin storage groups.
