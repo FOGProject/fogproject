@@ -1,5 +1,5 @@
-  constraints declared and applicable here: 110
-  constraints actually present:             108
+  constraints declared and applicable here: 111
+  constraints actually present:             109
   MISSING:                                  2
     fk_hostMAC_hmHostID                      CASCADE     orphan rows: 0
     fk_nfsGroupMembers_ngmGroupID            RESTRICT    orphan rows: 1

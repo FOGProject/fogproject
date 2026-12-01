@@ -643,6 +643,20 @@ class TaskManagement extends FOGPage
                 . '../management/index.php?node=task&amp;sub=startnow"'
                 . ($info['waiting'] ? '' : ' disabled')
             );
+            // Retry incomplete hosts (#2259) is a genuinely different
+            // operation from Start Now, and neither is the card's primary
+            // commit, so it is warning beside Start Now's success rather than
+            // a second blue. Emitted after Start Now: the footer is a block
+            // container, so the first float-end lands rightmost and this one
+            // sits to its left. Enabled only while a host can be retried.
+            echo self::makeButton(
+                'multicast-session-retry',
+                _('Retry incomplete hosts'),
+                'btn btn-warning float-end',
+                'type="button" method="post" action="'
+                . '../management/index.php?node=task&amp;sub=retryhosts"'
+                . ($data['retryable'] > 0 ? '' : ' disabled')
+            );
             echo '</div>';
         }
         echo '</div>';
@@ -718,6 +732,39 @@ class TaskManagement extends FOGPage
                 '',
                 'success'
             );
+            // The Retry incomplete hosts list (#2259). The rows are written
+            // by the script on open from the latest payload, so they are
+            // current. Every row starts checked: the admin unchecks a host
+            // that must not be retried.
+            echo self::makeModal(
+                'multicast-session-retry-modal',
+                '<h4 class="card-title">'
+                . \Initiator::e(_('Retry incomplete hosts'))
+                . '</h4>',
+                '<p>' . \Initiator::e($i18n['retryHint']) . '</p>'
+                . '<table class="table table-sm mb-0">'
+                . '<thead><tr><th></th><th>'
+                . \Initiator::e(_('Host'))
+                . '</th><th>'
+                . \Initiator::e(_('State'))
+                . '</th></tr></thead>'
+                . '<tbody id="multicast-session-retry-list"></tbody>'
+                . '</table>',
+                self::makeButton(
+                    'multicast-session-retry-close',
+                    _('Close'),
+                    'btn btn-outline-secondary float-start',
+                    'type="button" data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'multicast-session-retry-go',
+                    _('Retry incomplete hosts'),
+                    'btn btn-primary float-end',
+                    'type="button"'
+                ),
+                '',
+                'warning'
+            );
         }
     }
     /**
@@ -744,7 +791,14 @@ class TaskManagement extends FOGPage
             'startConfirm' => _(
                 'Start the transfer now with the hosts that have joined? '
                 . 'Every host that has not joined is canceled.'
-            )
+            ),
+            // Retry incomplete hosts (#2259).
+            'retryHint' => _(
+                'Two or more hosts get one new multicast session. '
+                . 'One host gets a unicast deploy.'
+            ),
+            'retryNone' => _('No host can be retried.'),
+            'retryOpen' => _('Open the new session')
         ];
     }
     /**
@@ -919,6 +973,162 @@ class TaskManagement extends FOGPage
                 [
                     'error' => $e->getMessage(),
                     'title' => _('Start Now Failed')
+                ]
+            );
+        }
+        $this->jsonSend($code, $msg);
+    }
+    /**
+     * Dispatch anchor for sub=retryhosts. A GET never does the work.
+     *
+     * Same reason as startnow(): the base method has to exist, or a GET
+     * falls through to the node's default page and answers 200.
+     *
+     * @return void
+     */
+    public function retryhosts()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            json_encode(
+                [
+                    'error' => _('This endpoint only accepts POST.'),
+                    'title' => _('Retry Failed')
+                ]
+            )
+        );
+    }
+    /**
+     * Retries the selected incomplete hosts of a multicast session (#2259).
+     *
+     * The route-level permission is task.task (Authorization::SUB_OVERRIDES).
+     * The session and every selected host are looked up through the site
+     * scope, and a host out of scope answers 404 for the whole request. The
+     * task type permission follows what will be created: Multi-Cast for two
+     * or more hosts, Deploy for one. MulticastSession::retryHosts() does the
+     * work and checks no permission itself.
+     *
+     * @return void
+     */
+    public function retryhostsPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            // "sessionid", not "id": on node=task the constructor reads id
+            // as a Task id and 404s before this sub runs.
+            $id = (int)filter_input(INPUT_POST, 'sessionid', FILTER_VALIDATE_INT);
+            // Site scope: a session this user cannot see is one that does
+            // not exist, the same answer Start Now gives.
+            if (!BootPin::sessionInScope($id)) {
+                throw new \Exception(
+                    _('No such multicast session.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $selected = filter_input(
+                INPUT_POST,
+                'hostids',
+                FILTER_VALIDATE_INT,
+                FILTER_REQUIRE_ARRAY
+            );
+            // A value that is not an int is false, and a missing field is
+            // null. Both leave nothing to filter on.
+            $hostIDs = array_values(
+                array_unique(
+                    array_filter(
+                        array_map('intval', (array)$selected),
+                        function ($hostID) {
+                            return $hostID > 0;
+                        }
+                    )
+                )
+            );
+            // An empty id list must never reach a filter: it could match
+            // all rows. Nothing selected has nothing to retry.
+            if (count($hostIDs) < 1) {
+                throw new \Exception(
+                    _('None of the selected hosts can be retried.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            // Every selected host must be visible to this user. Route::getIds
+            // applies the site scope, so a host outside it is not returned,
+            // and one hidden host refuses the whole request.
+            $visible = array_map(
+                'intval',
+                (array)Route::getIds('host', ['id' => $hostIDs])
+            );
+            if (count(array_diff($hostIDs, $visible)) > 0) {
+                throw new \Exception(
+                    _('No such host.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $session = new MulticastSession($id);
+            // Decided after the scope filter and from the hosts the retry
+            // would really task, so the permission matches what is created.
+            $mode = $session->retryPlan($visible)['mode'];
+            Authorization::assertTaskType(
+                'multicast' === $mode ? TaskType::MULTICAST : TaskType::DEPLOY,
+                'multicastsession',
+                $id
+            );
+            $result = $session->retryHosts(
+                $visible,
+                (string)self::$FOGUser->get('name'),
+                $mode
+            );
+            $tasked = count($result['retried']);
+            $text = 'multicast' === $result['mode']
+                ? sprintf(
+                    ngettext(
+                        'Created a new multicast session for %d host.',
+                        'Created a new multicast session for %d hosts.',
+                        $tasked
+                    ),
+                    $tasked
+                )
+                : sprintf(
+                    ngettext(
+                        'Created a deploy task for %d host.',
+                        'Created deploy tasks for %d hosts.',
+                        $tasked
+                    ),
+                    $tasked
+                );
+            $left = count($result['leftOut']);
+            if ($left > 0) {
+                $text .= ' ' . sprintf(
+                    ngettext(
+                        '%1$d host already had a task and was left out: %2$s.',
+                        '%1$d hosts already had a task and were left out: %2$s.',
+                        $left
+                    ),
+                    $left,
+                    implode(', ', $result['leftOut'])
+                );
+            }
+            $code = HTTPResponseCodes::HTTP_CREATED;
+            $msg = json_encode(
+                [
+                    'msg' => $text,
+                    'title' => _('Retry incomplete hosts'),
+                    'mode' => $result['mode'],
+                    'sessionid' => $result['sessionID'],
+                    'leftOut' => $result['leftOut']
+                ]
+            );
+        } catch (\Exception $e) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            }
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Retry Failed')
                 ]
             );
         }
@@ -1980,7 +2190,22 @@ class TaskManagement extends FOGPage
                 'taskID'
             )
         );
-        $taskIDs = array_values(array_unique($assocTaskIDs));
+        // The tasks the session ever had (#2259). The association row is
+        // deleted when a task is canceled, so a host canceled by Start Now or
+        // by hand would vanish from the table. taskMulticastSessionID is never
+        // cleared, so those hosts stay listed, as Canceled. The association
+        // rows are still read, for a task made before the column existed and
+        // for the Expected count below.
+        $linkedTaskIDs = array_map(
+            'intval',
+            (array)Route::getIds(
+                'task',
+                ['multicastSessionID' => $id]
+            )
+        );
+        $taskIDs = array_values(
+            array_unique(array_merge($assocTaskIDs, $linkedTaskIDs))
+        );
         // An empty id list must never reach a filter: it could match all rows.
         $tasks = count($taskIDs) > 0
             ? (array)Route::getList('task', ['id' => $taskIDs])
@@ -2058,6 +2283,10 @@ class TaskManagement extends FOGPage
                 return strnatcasecmp($a['hostname'], $b['hostname']);
             }
         );
+        // The hosts Retry incomplete hosts would offer (#2259). The same
+        // method the retry itself uses, so the list and the retry cannot
+        // disagree.
+        $candidates = (new MulticastSession($id))->retryCandidates();
         // The raw association row count, as the grid uses, so the page and
         // the grid agree even when a row is duplicated.
         return [
@@ -2095,7 +2324,12 @@ class TaskManagement extends FOGPage
             ],
             'counts' => self::multicastClientCounts($taskStateIDs),
             'progress' => self::multicastSessionProgress($progressRows),
-            'clients' => $clients
+            'clients' => $clients,
+            // How many hosts can be retried, and who they are. The JS
+            // enables the button from the count and fills the modal from the
+            // rows, so both are as current as the table.
+            'retryable' => count($candidates),
+            'candidates' => $candidates
         ];
     }
     /**

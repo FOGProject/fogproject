@@ -1365,7 +1365,9 @@ class Host extends FOGController
     /**
      * Creates tasking for the host based on the type
      *
-     * @param int    $TaskType        the task type
+     * @param object $TaskType        the task type, as
+     *                                Route::getItem('tasktype') returns it
+     *                                (#2259: it was documented as an int)
      * @param string $taskName        the name of the task
      * @param bool   $shutdown        whether to shutdown or reboot
      * @param bool   $debug           is this a debug task
@@ -1932,6 +1934,8 @@ class Host extends FOGController
                         $serverFault = true;
                         throw new \Exception(_('Unable to create association'));
                     }
+                    // The lasting link to the session (#2259) is written by
+                    // MulticastSessionAssociation::save() on the task row.
                 }
             }
             if ($TaskType->id == 14) {

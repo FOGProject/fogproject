@@ -47,209 +47,8 @@ $t = new FogChecks();
 /** @var string the message of the last startNow() refusal */
 $startNowMessage = '';
 
-/**
- * A tiny model of the three tables startNow() touches.
- *
- * Answers the statements the code under test issues, in the shape the real
- * query builder emits them: `col` = :p and `col` IN (:p0,:p1) joined by
- * AND, for SELECT, DELETE and UPDATE. An INSERT is counted, not applied:
- * FOGController::save() writes an upsert, and startNow() must not use it.
- */
-class StartNowTables
-{
-    /** @var array table name => list of rows */
-    public $rows = [];
-
-    /** @var array every UPDATE as [table, set, hits] */
-    public $updates = [];
-
-    /** @var int how many INSERT statements arrived */
-    public $inserts = 0;
-
-    /**
-     * Rows of $table matching the WHERE clause of $sql.
-     *
-     * @param string $table  The table.
-     * @param string $sql    The statement.
-     * @param array  $params The bound values.
-     *
-     * @return array row indexes
-     */
-    public function match($table, $sql, $params)
-    {
-        $conds = [];
-        if (preg_match('/WHERE (.+?)(ORDER BY|LIMIT|$)/s', $sql, $m)) {
-            preg_match_all(
-                '/(?:`\w+`\.)?`(\w+)`\s*(=|IN)\s*\(?([:\w,]+)\)?/',
-                $m[1],
-                $parts,
-                PREG_SET_ORDER
-            );
-            foreach ($parts as $p) {
-                $vals = [];
-                foreach (explode(',', $p[3]) as $name) {
-                    $vals[] = self::param($params, $name);
-                }
-                $conds[$p[1]] = $vals;
-            }
-        }
-        $out = [];
-        foreach ($this->rows[$table] ?? [] as $i => $row) {
-            foreach ($conds as $col => $vals) {
-                if (!in_array($row[$col] ?? null, $vals)) {
-                    continue 2;
-                }
-            }
-            $out[] = $i;
-        }
-        return $out;
-    }
-
-    /**
-     * A bound value, whichever way the builder keyed it.
-     *
-     * @param array  $params The bound values.
-     * @param string $name   The placeholder, with or without its colon.
-     *
-     * @return mixed
-     */
-    public static function param($params, $name)
-    {
-        $bare = ltrim($name, ':');
-        return $params[$bare] ?? $params[':' . $bare] ?? null;
-    }
-
-    /**
-     * The fake database's responder.
-     *
-     * @param string $sql    The statement.
-     * @param array  $params The bound values.
-     *
-     * @return array|null
-     */
-    public function answer($sql, $params)
-    {
-        if (!preg_match(
-            '/^\s*(SELECT|DELETE|UPDATE|INSERT)\b.*?`(multicastSessionsAssoc|multicastSessions|tasks)`/s',
-            $sql,
-            $m
-        )) {
-            return null;
-        }
-        $table = $m[2];
-        if ('INSERT' === $m[1]) {
-            $this->inserts++;
-            return [];
-        }
-        $hits = $this->match($table, $sql, $params);
-        switch ($m[1]) {
-            case 'DELETE':
-                foreach ($hits as $i) {
-                    unset($this->rows[$table][$i]);
-                }
-                return [];
-            case 'UPDATE':
-                preg_match('/SET (.+?) WHERE/s', $sql, $s);
-                $set = [];
-                preg_match_all(
-                    '/`(\w+)`\s*=\s*:(\w+)/',
-                    $s[1],
-                    $f,
-                    PREG_SET_ORDER
-                );
-                foreach ($f as $pair) {
-                    $set[$pair[1]] = self::param($params, $pair[2]);
-                }
-                foreach ($hits as $i) {
-                    $this->rows[$table][$i] = array_merge(
-                        $this->rows[$table][$i],
-                        $set
-                    );
-                }
-                $this->updates[] = [$table, $set, $hits];
-                return [];
-        }
-        if (preg_match('/SELECT\s+COUNT/i', $sql)) {
-            return [['total' => count($hits)]];
-        }
-        // The single-row loader selects `table`.* and reads ONE row.
-        if (false !== strpos($sql, '.*')) {
-            return $hits ? $this->rows[$table][$hits[0]] : [];
-        }
-        $cols = FogFakePdo::selectedColumns($sql);
-        $rows = [];
-        foreach ($hits as $i) {
-            $rows[] = array_intersect_key(
-                $this->rows[$table][$i],
-                array_flip($cols)
-            );
-        }
-        return $rows;
-    }
-
-    /**
-     * The task ids that still have an association row in a session.
-     *
-     * @param int $msID The session.
-     *
-     * @return array
-     */
-    public function assocTasks($msID)
-    {
-        $out = [];
-        foreach ($this->rows['multicastSessionsAssoc'] as $row) {
-            if ($row['msID'] == $msID) {
-                $out[] = $row['tID'];
-            }
-        }
-        sort($out);
-        return $out;
-    }
-
-    /**
-     * A task's state now.
-     *
-     * @param int $id The task.
-     *
-     * @return int
-     */
-    public function taskState($id)
-    {
-        foreach ($this->rows['tasks'] as $row) {
-            if ($row['taskID'] == $id) {
-                return (int)$row['taskStateID'];
-            }
-        }
-        return -1;
-    }
-
-    /**
-     * A session's sessclients now.
-     *
-     * @param int $msID The session.
-     *
-     * @return int
-     */
-    public function sessClients($msID)
-    {
-        foreach ($this->rows['multicastSessions'] as $row) {
-            if ($row['msID'] == $msID) {
-                return (int)$row['msSessClients'];
-            }
-        }
-        return -1;
-    }
-
-    /**
-     * Every row as one string, to prove a refusal changed nothing.
-     *
-     * @return string
-     */
-    public function snapshot()
-    {
-        return json_encode($this->rows) . count($this->updates) . $this->inserts;
-    }
-}
+// The in-memory model of the session tables, shared with the retry test.
+require __DIR__ . '/lib/multicast-session-tables.php';
 
 $queued = (int)TaskState::getQueuedState();
 $checkedIn = (int)TaskState::getCheckedInState();
@@ -268,7 +67,7 @@ $canceled = (int)TaskState::getCancelledState();
  * @param string|null $transferStart msTransferStart.
  * @param array|null  $taskStates    task id => state, overriding the above.
  *
- * @return StartNowTables
+ * @return MulticastSessionTables
  */
 function startTables($sized, $sessionState, $transferStart, $taskStates = null)
 {
@@ -279,7 +78,7 @@ function startTables($sized, $sessionState, $transferStart, $taskStates = null)
         3 => $progress,
         4 => $queued
     ];
-    $m = new StartNowTables();
+    $m = new MulticastSessionTables();
     $m->rows['multicastSessionsAssoc'] = [];
     $m->rows['tasks'] = [];
     $n = 0;
@@ -317,7 +116,7 @@ function startTables($sized, $sessionState, $transferStart, $taskStates = null)
 /**
  * Runs startNow() on session 10.
  *
- * @param StartNowTables $m The tables.
+ * @param MulticastSessionTables $m The tables.
  *
  * @return array [canceled count or null, exception code or null]
  */

@@ -13168,3 +13168,33 @@ $this->schema[] = [
     . "KEY `nsrRequestedBy` (`nsrRequestedBy`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 490
+$this->schema[] = [
+    // The multicast session a task was created for (#2259, Retry incomplete
+    // hosts). A host belongs to a session only through its
+    // multicastSessionsAssoc row, and TaskManager::cancel() deletes that row
+    // when the task is canceled -- the daemon's host count depends on that.
+    // So after Start Now or a per-host cancel, nothing recorded which session
+    // a canceled host had been in, and the session page could not list it or
+    // offer a retry. This column is the lasting record. It is set when the
+    // task is put in a session and is never cleared on cancel or complete.
+    //
+    // taskMulticastSessionID has the type of multicastSessions.msID, int(11),
+    // because a foreign key needs both sides to match. NULL means the task is
+    // in no session. The key is explicit, as pmpSetBy's is, so the foreign
+    // key does not add an index the manifest does not list. The foreign key
+    // is declared in commons/schema-constraints.php (group 15) with SET NULL:
+    // a session row may be deleted, and the task history must survive it.
+    "ALTER TABLE `tasks` "
+    . "ADD COLUMN `taskMulticastSessionID` int(11) DEFAULT NULL, "
+    . "ADD KEY `taskMulticastSessionID` (`taskMulticastSessionID`)",
+    // Backfill from the rows that still exist, so a session that is running
+    // when the server updates keeps the hosts it has. A task that was already
+    // canceled has lost its row and cannot be recovered. The join on
+    // multicastSessions keeps the foreign key from meeting a dangling id.
+    "UPDATE `tasks` t "
+    . "JOIN `multicastSessionsAssoc` a ON a.`tID` = t.`taskID` "
+    . "JOIN `multicastSessions` s ON s.`msID` = a.`msID` "
+    . "SET t.`taskMulticastSessionID` = a.`msID` "
+    . "WHERE t.`taskMulticastSessionID` IS NULL",
+];

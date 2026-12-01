@@ -74,6 +74,9 @@ $mustCheck = [
     'src/Boot/IpxeBootMenu.php' => ['verifyCreds'],
     'src/Boot/Registration.php' => ['_deployHost'],
     'src/Base/FOGPageRender.php' => ['renderQuickTaskActions', 'taskTypeAccordion'],
+    // Retry incomplete hosts (#2259): Multi-Cast for two or more hosts,
+    // Deploy for one, asserted before MulticastSession::retryHosts() runs.
+    'src/Pages/TaskManagement.php' => ['retryhostsPost'],
 ];
 foreach ($mustCheck as $file => $methods) {
     $src = (string)file_get_contents($webroot . '/' . $file);
@@ -98,6 +101,9 @@ foreach ($mustCheck as $file => $methods) {
 $known = [
     'src/Items/Host.php',      // the definition, and its own internal calls
     'src/Items/Group.php',     // the definition
+    // Retry incomplete hosts (#2259): its one caller checks the task type
+    // (retryhostsPost(), above) and passes the mode it checked.
+    'src/Items/MulticastSession.php',
     'src/Pages/HostManagement.php',
     'src/Pages/GroupManagement.php',
     'src/Router/Route.php',

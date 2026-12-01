@@ -72,7 +72,13 @@ class Task extends TaskType
         'mac' => 'taskMAC',
         // sha256 of the single-use boot token. Server-owned: only
         // BootToken sets it, and it never leaves the server.
-        'tokenHash' => 'taskTokenHash'
+        'tokenHash' => 'taskTokenHash',
+        // The multicast session the task was created for (#2259). Written
+        // wherever a multicastSessionsAssoc row is, and never cleared on
+        // cancel or complete: the assoc row is deleted then, and this is
+        // what lets the session page list the host and retry it. NULL for a
+        // task in no session.
+        'multicastSessionID' => 'taskMulticastSessionID'
     ];
     /**
      * The required fields.

@@ -106,7 +106,8 @@ class BootToken extends FOGBase
             // A multicast join is found by its session through this row:
             // TaskQueue::checkIn() throws "Invalid Multicast Session" for a
             // multicast task without one. A registered host gets the same
-            // row from Host::createImagePackage().
+            // row from Host::createImagePackage(). Its save() also writes the
+            // task's lasting session link (#2259).
             if ($mc && $mc->isValid()) {
                 $saved = (new MulticastSessionAssociation())
                     ->set('msID', $mc->get('id'))

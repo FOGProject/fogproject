@@ -192,7 +192,12 @@ class Authorization extends FOGBase
             // anchored on the base method like requestpin. task.task on both
             // verbs: it cancels the hosts that have not joined, which is the
             // same power as the Cancel button beside it.
-            'startnow' => 'task.task'
+            'startnow' => 'task.task',
+            // Retry the hosts of a session that failed or were canceled
+            // (#2259). POST only, anchored on the base method like startnow.
+            // task.task on both verbs: it creates new tasks, the same power
+            // as tasking a group. The task type is checked in the handler.
+            'retryhosts' => 'task.task'
         ],
         'host' => [
             // Bulk group membership from the host list. group.EDIT, not
