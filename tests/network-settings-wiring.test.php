@@ -281,6 +281,30 @@ $t->check(
     && false !== strpos($confSrc, 'This is not the master node.')
     && false !== strpos($view, "\$disabled = '' !== \$reason;")
 );
+// Every editable key has its own label, and every code the validator can
+// return has its own message: a missing one shows the key name or the generic
+// "This value is not valid." instead.
+$labels = methodBody($confSrc, '_netSettingsLabel');
+$missing = [];
+foreach (array_keys(\FOG\Net\NetworkSettings::FIELDS) as $key) {
+    if (false === strpos($labels, "case '$key':")) {
+        $missing[] = $key;
+    }
+}
+$t->check('every editable key has a label' . ($missing ? ' (missing: ' . implode(', ', $missing) . ')' : ''), [] === $missing);
+$messages = methodBody($confSrc, '_netSettingsError');
+$codes = [
+    'dhcp_not_managed', 'engine_unknown', 'not_editable', 'unknown_key', 'missing', 'too_long', 'bad_chars',
+    'required', 'range_order', 'outside_subnet', 'subnet_unknown', 'v6_range_pair', 'stateless_and_range',
+    'ra_needs_pool', 'domain_needs_dns', 'slaac_needs_pool', 'slaac_needs_ra', 'slaac_and_stateless',
+];
+$missing = [];
+foreach ($codes as $code) {
+    if (false === strpos($messages, "case '$code':")) {
+        $missing[] = $code;
+    }
+}
+$t->check('every validator code has a message' . ($missing ? ' (missing: ' . implode(', ', $missing) . ')' : ''), [] === $missing);
 $t->check(
     'the history is the last 20 requests',
     20 === (new \ReflectionClass(\FOG\Managers\NetworkSettingsRequestManager::class))->getConstant('HISTORY')

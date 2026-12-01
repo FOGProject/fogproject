@@ -1629,7 +1629,9 @@ _offerDhcpRefresh() {
     DHCP_range_start=${sDHCP_range_start}
     DHCP_range_end=${sDHCP_range_end}
     strSuggestedRoute=$(ip -4 route show default dev "${NET_interface}" 2>/dev/null | awk '{print $3; exit}')
-    strSuggestedDNS=${DHCP_dns_server_ip}
+    # The saved DNS may be a list. The question takes one address, so it
+    # suggests the first.
+    strSuggestedDNS=${DHCP_dns_server_ip%%,*}
     # ${resolvconf} is a seam for tests/server-address-moves.test.sh, whose
     # host resolv.conf would otherwise always supply an answer.
     [[ $(validip "$strSuggestedDNS") -eq 0 ]] || strSuggestedDNS=$(awk '/^nameserver/ && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {print $2; exit}' "${resolvconf:-/etc/resolv.conf}" 2>/dev/null)
@@ -9098,11 +9100,15 @@ _normalizeBooleanSettings() {
 # the local domain it answers for (--dnsmasq-domain).
 # DHCP6_stateless is "yes" or empty (--dhcp6-stateless). DHCP6_ra is "prefix",
 # "router" or empty (--dhcp6-ra). DHCP6_slaac is "yes" or empty (--dhcp6-slaac).
+# DHCP_dns_server_ip is a list of up to four addresses, or the placeholder.
+# DHCP_lease_time (seconds), DHCP_ntp_servers and DHCP_domain_search are
+# optional. Empty keeps the engine's own default and adds no option line.
 _networkSettingKeys() {
     echo DHCP_enabled DHCP_engine DHCP_service_name DHCP_router DHCP_dns_server_ip \
          DHCP_range_start DHCP_range_end DHCP6_range_start DHCP6_range_end DHCP6_dns \
          DHCP_proxy DHCP_dnsmasq_dns DHCP_dnsmasq_domain \
-         DHCP6_stateless DHCP6_ra DHCP6_slaac
+         DHCP6_stateless DHCP6_ra DHCP6_slaac \
+         DHCP_lease_time DHCP_ntp_servers DHCP_domain_search
 }
 # The value type of one .fognetwork key. Fails for any other name, which makes it
 # the allow-list loadNetworkSettings checks a key against.
@@ -9111,7 +9117,11 @@ _networkSettingType() {
         DHCP_enabled|DHCP_proxy|DHCP_dnsmasq_dns|DHCP6_stateless|DHCP6_slaac) echo yesno ;;
         DHCP_engine)                          echo engine ;;
         DHCP_service_name)                    echo service ;;
-        DHCP_router|DHCP_dns_server_ip)       echo ip4note ;;
+        DHCP_router)                          echo ip4note ;;
+        DHCP_dns_server_ip)                   echo ip4notelist ;;
+        DHCP_ntp_servers)                     echo ip4list ;;
+        DHCP_lease_time)                      echo seconds ;;
+        DHCP_domain_search)                   echo domainlist ;;
         DHCP_range_start|DHCP_range_end)      echo ip4 ;;
         DHCP6_range_start|DHCP6_range_end)    echo ip6 ;;
         DHCP6_dns)                            echo ip6list ;;
@@ -9119,6 +9129,50 @@ _networkSettingType() {
         DHCP_dnsmasq_domain)                  echo domain ;;
         *) return 1 ;;
     esac
+}
+# Succeeds when $1 is 1 to $2 IPv4 addresses, comma separated. An empty entry
+# ("a,,b", ",a", "a,") and a repeated address fail. The empty string fails.
+# The DNS and NTP lists, and the emitters that test them, share this check.
+_ip4ListValid() { _listValid _ip4Item 4 "$1"; }
+# Succeeds when $1 is 1 to 6 domains, comma separated, each as the single
+# domain rule below (DHCP_dnsmasq_domain). No empty entry and no repeat.
+_domainListValid() { _listValid _domainItem 6 "$1"; }
+_ip4Item() { [[ $(validip "$1" 2>/dev/null) -eq 0 ]]; }
+_domainItem() { [[ ${#1} -le 253 && $1 != *[!a-z0-9.-]* && $(validhostname "$1") -eq 0 ]]; }
+# The one list check: $3 is 1 to $2 comma separated items, each passing the
+# function named by $1. No empty entry (",a", "a,", "a,,b") and no repeat.
+_listValid() {
+    local check="$1" max="$2" val="$3" item seen=" "
+    local -a list=()
+    # read stops at a newline, so refuse one here or the rest would go unchecked.
+    [[ -n $val && $val != *$'\n'* && $val != ,* && $val != *, && $val != *,,* ]] || return 1
+    IFS=, read -ra list <<< "$val"
+    [[ ${#list[@]} -ge 1 && ${#list[@]} -le $max ]] || return 1
+    for item in "${list[@]}"; do
+        "$check" "$item" || return 1
+        [[ $seen != *" ${item} "* ]] || return 1
+        seen="${seen}${item} "
+    done
+}
+# Succeeds when $1 is a lease time: 300 to 2592000 seconds (30 days), decimal,
+# no sign, no leading zero. The empty string fails.
+_leaseTimeValid() {
+    [[ $1 =~ ^[1-9][0-9]{2,6}$ ]] && [[ $1 -ge 300 && $1 -le 2592000 ]]
+}
+# The DHCP values the generators write. Each prints its variable when the value
+# passes the check the loader uses, and prints nothing (and fails) otherwise, so
+# an emitter never writes a value that was not validated. An empty variable keeps
+# the engine's own default: no line, or the old fixed lease time.
+_dhcpDnsList()    { _ip4ListValid "${DHCP_dns_server_ip}" && printf '%s' "${DHCP_dns_server_ip}"; }
+_dhcpNtpList()    { _ip4ListValid "${DHCP_ntp_servers}" && printf '%s' "${DHCP_ntp_servers}"; }
+_dhcpSearchList() { _domainListValid "${DHCP_domain_search}" && printf '%s' "${DHCP_domain_search}"; }
+_dhcpLeaseTime()  { _leaseTimeValid "${DHCP_lease_time}" && printf '%s' "${DHCP_lease_time}"; }
+# DHCP_dns_server_ip may hold text around the addresses (the placeholder, or a
+# hand edit). Keep a valid list as it is. Otherwise keep the IPv4 addresses
+# found in it, comma separated, which is empty for the placeholder.
+_dhcpDnsNormalize() {
+    _ip4ListValid "${DHCP_dns_server_ip}" && return 0
+    DHCP_dns_server_ip=$(printf '%s\n' "${DHCP_dns_server_ip}" | grep -oE "\b([0-9]{1,3}\.){3}[0-9]{1,3}\b" | paste -sd, -)
 }
 # Succeeds when $2 is a legal value for .fognetwork key $1. Reuses validip,
 # validip6 and validhostname, the checks behind -s/-e, --dhcp6-range,
@@ -9138,6 +9192,12 @@ _networkValueValid() {
         # address: it records that the admin declined, so the installer does not
         # ask again. Letters, digits and spaces after the #, nothing else.
         ip4note) [[ -z $val || $val =~ $reNote ]] || [[ $(validip "$val" 2>/dev/null) -eq 0 ]] ;;
+        # The placeholder alone, or 1 to 4 addresses. Never both: the
+        # placeholder fails _ip4ListValid and an address fails $reNote.
+        ip4notelist) [[ -z $val || $val =~ $reNote ]] || _ip4ListValid "$val" ;;
+        ip4list)     [[ -z $val ]] || _ip4ListValid "$val" ;;
+        domainlist)  [[ -z $val ]] || _domainListValid "$val" ;;
+        seconds)     [[ -z $val ]] || _leaseTimeValid "$val" ;;
         ip6)     [[ -z $val ]] || [[ $(validip6 "$val") -eq 0 ]] ;;
         ip6list)
             [[ -z $val ]] && return 0
@@ -9152,7 +9212,7 @@ _networkValueValid() {
         ra)      [[ -z $val || $val == prefix || $val == router ]] ;;
         # Lowercase letters, digits, hyphen and dot. validhostname() holds the
         # label rules (1-63 each, no edge hyphen); the total is 253 at most.
-        domain)  [[ -z $val ]] || [[ ${#val} -le 253 && $val != *[!a-z0-9.-]* && $(validhostname "$val") -eq 0 ]] ;;
+        domain)  [[ -z $val ]] || _domainItem "$val" ;;
         *) return 1 ;;
     esac
 }
@@ -18741,16 +18801,30 @@ _keaValidate() {
         su -s /bin/sh -c "$daemon -t '$1'" "$runas" >>$error_log 2>&1
     fi
 }
+# The Kea option-data entries for the DNS servers, the NTP servers and the search
+# domains, each with the ",\n" that joins it to the entry before. An unset or
+# invalid value adds nothing. Kea wants a list as "a, b".
+_keaListOptions() {
+    local l
+    l=$(_dhcpDnsList) && printf ',\n                { "name": "domain-name-servers", "data": "%s" }' "${l//,/, }"
+    l=$(_dhcpNtpList) && printf ',\n                { "name": "ntp-servers", "data": "%s" }' "${l//,/, }"
+    l=$(_dhcpSearchList) && printf ',\n                { "name": "domain-search", "data": "%s" }' "${l//,/, }"
+    return 0
+}
 _writeKeaConfig() {
     # $1 = target file, $2 = client-classes block. Reads ${NET_interface}, ${NET_fog_server_ip},
     # $network, $cidr, ${DHCP_range_start}, ${DHCP_range_end} and $optdata from the caller's scope.
+    # A DHCP_lease_time sets valid-lifetime, and twice that is max-valid-lifetime.
+    # Without one the lifetimes stay 21600 and 43200 (6 hours and 12 hours).
+    local lease validlife=21600 maxlife=43200
+    lease=$(_dhcpLeaseTime) && { validlife=$lease; maxlife=$((lease * 2)); }
     cat > "$1" <<EOFKEA
 {
     "Dhcp4": {
         "interfaces-config": { "interfaces": [ "${NET_interface}" ] },
         "lease-database": { "type": "memfile", "lfc-interval": 3600 },
-        "valid-lifetime": 21600,
-        "max-valid-lifetime": 43200,
+        "valid-lifetime": ${validlife},
+        "max-valid-lifetime": ${maxlife},
         "next-server": "${NET_fog_server_ip}",
         "option-data": [
             { "name": "tftp-server-name", "data": "${NET_fog_server_ip}" }
@@ -18787,8 +18861,7 @@ configureKeaDHCP() {
     local optdata="                { \"name\": \"subnet-mask\", \"data\": \"${NET_subnet_mask}\" }"
     [[ $(validip ${DHCP_router}) -eq 0 ]] && optdata="${optdata},
                 { \"name\": \"routers\", \"data\": \"${DHCP_router}\" }"
-    [[ $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && optdata="${optdata},
-                { \"name\": \"domain-name-servers\", \"data\": \"${DHCP_dns_server_ip}\" }"
+    optdata="${optdata}$(_keaListOptions)"
     local baseclasses
     baseclasses=$(_keaBaseClasses)
     local appleclass
@@ -18862,8 +18935,7 @@ writeKeaSample() {
     local optdata="                { \"name\": \"subnet-mask\", \"data\": \"${NET_subnet_mask}\" }"
     [[ $(validip ${DHCP_router}) -eq 0 ]] && optdata="${optdata},
                 { \"name\": \"routers\", \"data\": \"${DHCP_router}\" }"
-    [[ $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && optdata="${optdata},
-                { \"name\": \"domain-name-servers\", \"data\": \"${DHCP_dns_server_ip}\" }"
+    optdata="${optdata}$(_keaListOptions)"
     # Full reference: base classes + Apple BSDP, plus the commented-out
     # boot-file fallbacks. The admin can trim as needed.
     _writeKeaConfig "$target" "$(_keaBaseClasses),
@@ -19024,6 +19096,10 @@ configureDnsmasqDHCP() {
     # Two DNS servers on one address answer the same clients differently.
     # Checked before the old file is moved aside, so a refusal keeps it.
     local dns=0 holders name ip6dns fwd="" f fc ownaddrs
+    # The validated lists, empty when unset. The lease time is 6h without one.
+    local dnslist ntplist searchlist lease
+    dnslist=$(_dhcpDnsList); ntplist=$(_dhcpNtpList); searchlist=$(_dhcpSearchList)
+    lease=$(_dhcpLeaseTime) || lease=6h
     if _dnsmasqServesDns; then
         dns=1
         holders=$(_port53Holders)
@@ -19039,7 +19115,7 @@ configureDnsmasqDHCP() {
         # Forwarders: the client DNS servers, minus any address of this server.
         # A server= pointing at fog-dnsmasq itself would loop.
         ownaddrs=" ${ip} $(_ifaceAddrList | tr '\n' ' ')"
-        for f in $([[ $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && echo "${DHCP_dns_server_ip}") ${DHCP6_dns//,/ }; do
+        for f in $(_dhcpDnsList | tr ',' ' ') ${DHCP6_dns//,/ }; do
             fc=$f
             [[ $f == *:* ]] && fc=$(_ipv6Canonical "$f")
             [[ $ownaddrs == *" ${fc} "* ]] || fwd="$fwd $f"
@@ -19146,10 +19222,13 @@ configureDnsmasqDHCP() {
             echo "pxe-service=${notipxe}9,\"Boot to FOG UEFI\",${x64},${ip}"
             echo "pxe-service=${notipxe}11,\"Boot to FOG ARM64\",${arm64},${ip}"
         else
-            echo "dhcp-range=${DHCP_range_start},${DHCP_range_end},${NET_subnet_mask},6h"
+            # The lease time is DHCP_lease_time in seconds, or 6h without one.
+            echo "dhcp-range=${DHCP_range_start},${DHCP_range_end},${NET_subnet_mask},${lease}"
             [[ $(validip ${DHCP_router}) -eq 0 ]] && echo "dhcp-option=option:router,${DHCP_router}"
             # With --dnsmasq-dns there is no line: dnsmasq then sends its own address.
-            [[ $dns -ne 1 && $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && echo "dhcp-option=option:dns-server,${DHCP_dns_server_ip}"
+            [[ $dns -ne 1 && -n $dnslist ]] && echo "dhcp-option=option:dns-server,${dnslist}"
+            [[ -n $ntplist ]] && echo "dhcp-option=option:ntp-server,${ntplist}"
+            [[ -n $searchlist ]] && echo "dhcp-option=option:domain-search,${searchlist}"
         fi
         echo "dhcp-boot=tag:fog-ipxe,default.ipxe,,${ip}"
         echo "dhcp-boot=tag:fog-bios,${notipxe}${bios},,${ip}"
@@ -19181,9 +19260,9 @@ configureDnsmasqDHCP() {
                 if [[ ${DHCP6_slaac} == yes ]]; then
                     echo "# slaac (--dhcp6-slaac): the router advertisement also carries the A flag."
                     echo "# Clients take a DHCPv6 address and a SLAAC address (M, O and A)."
-                    echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},slaac,64,6h"
+                    echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},slaac,64,${lease}"
                 else
-                    echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},64,6h"
+                    echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},64,${lease}"
                 fi
             fi
             if _dnsmasqSendsRa; then
@@ -19309,7 +19388,7 @@ _startDhcpService() {
 }
 configureDHCP() {
     DHCP_stopped_services=""
-    local rc rolledback=""
+    local rc rolledback="" lease dnslist ntplist searchlist
     if [[ ${DHCP_enabled} == yes && ${DHCP_engine} == dnsmasq ]]; then
         # The lease directory needs its SELinux label before dnsmasq runs.
         # setSELinuxContext prints its own line, so it runs before dots.
@@ -19360,7 +19439,7 @@ configureDHCP() {
                     [[ $(validip ${DHCP_range_end}) -ne 0 ]] && DHCP_range_end=$(subtract1fromAddress $(mask2broadcast $network ${NET_subnet_mask}))
                 fi
                 [[ ! $(validip ${DHCP_router}) -eq 0 ]] && DHCP_router=$(echo ${DHCP_router} | grep -oE "\b([0-9]{1,3}\.){3}[0-9]{1,3}\b")
-                [[ ! $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && DHCP_dns_server_ip=$(echo ${DHCP_dns_server_ip} | grep -oE "\b([0-9]{1,3}\.){3}[0-9]{1,3}\b")
+                _dhcpDnsNormalize
             fi
             if [[ ${DHCP_engine} == kea ]]; then
                 if ! configureKeaDHCP; then
@@ -19417,12 +19496,26 @@ configureDHCP() {
             echo "subnet $network netmask ${NET_subnet_mask}{" >> "$dhcptouse"
             echo "    option subnet-mask ${NET_subnet_mask};" >> "$dhcptouse"
             echo "    range dynamic-bootp ${DHCP_range_start} ${DHCP_range_end};" >> "$dhcptouse"
-            echo "    default-lease-time 21600;" >> "$dhcptouse"
-            echo "    max-lease-time 43200;" >> "$dhcptouse"
+            # DHCP_lease_time sets the default, and twice that is the maximum.
+            # Without one they stay 21600 and 43200 (6 hours and 12 hours).
+            ntplist=$(_dhcpNtpList); searchlist=$(_dhcpSearchList)
+            if lease=$(_dhcpLeaseTime); then
+                echo "    default-lease-time ${lease};" >> "$dhcptouse"
+                echo "    max-lease-time $((lease * 2));" >> "$dhcptouse"
+            else
+                echo "    default-lease-time 21600;" >> "$dhcptouse"
+                echo "    max-lease-time 43200;" >> "$dhcptouse"
+            fi
             [[ ! $(validip ${DHCP_router}) -eq 0 ]] && DHCP_router=$(echo ${DHCP_router} | grep -oE "\b([0-9]{1,3}\.){3}[0-9]{1,3}\b")
-            [[ ! $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && DHCP_dns_server_ip=$(echo ${DHCP_dns_server_ip} | grep -oE "\b([0-9]{1,3}\.){3}[0-9]{1,3}\b")
+            _dhcpDnsNormalize
             [[ $(validip ${DHCP_router}) -eq 0 ]] && echo "    option routers ${DHCP_router};" >> "$dhcptouse" || echo "    #option routers 0.0.0.0" >> "$dhcptouse"
-            [[ $(validip ${DHCP_dns_server_ip}) -eq 0 ]] && echo "    option domain-name-servers ${DHCP_dns_server_ip};" >> "$dhcptouse" || echo "    #option domain-name-servers 0.0.0.0" >> "$dhcptouse"
+            # The DNS list is read after _dhcpDnsNormalize.
+            dnslist=$(_dhcpDnsList)
+            [[ -n $dnslist ]] && echo "    option domain-name-servers ${dnslist//,/, };" >> "$dhcptouse" || echo "    #option domain-name-servers 0.0.0.0" >> "$dhcptouse"
+            # The NTP servers and the search domains, only when set. ISC quotes
+            # each domain: option domain-search "a", "b";
+            [[ -n $ntplist ]] && echo "    option ntp-servers ${ntplist//,/, };" >> "$dhcptouse"
+            [[ -n $searchlist ]] && echo "    option domain-search \"${searchlist//,/\", \"}\";" >> "$dhcptouse"
             echo "    next-server ${NET_fog_server_ip};" >> "$dhcptouse"
             echo "}" >> "$dhcptouse"
             # iPXE's own request gets default.ipxe, not a binary. After a firmware
@@ -19655,6 +19748,10 @@ _ipv6Prefix64() {
 # _keaBaseClasses. iPXE (user class "iPXE") gets default.ipxe. UEFI firmware gets the boot file the IPv4 config
 # names. iPXE also sends option 61, so the UEFI classes exclude it.
 _writeKea6Config() {
+    # A DHCP_lease_time sets valid-lifetime, and three quarters of it (whole
+    # seconds) is preferred-lifetime. Without one they stay 3000 and 4000.
+    local lease preflife=3000 validlife=4000
+    lease=$(_dhcpLeaseTime) && { validlife=$lease; preflife=$((lease * 3 / 4)); }
     # Empty without ${DHCP6_dns}, so the config stays the same as before.
     local dns6=""
     [[ -n ${DHCP6_dns} ]] && dns6=",
@@ -19668,8 +19765,9 @@ _writeKea6Config() {
             "service-sockets-retry-wait-time": 1000
         },
         "lease-database": { "type": "memfile", "lfc-interval": 3600 },
-        "preferred-lifetime": 3000,
-        "valid-lifetime": 4000,
+        "preferred-lifetime": ${preflife},
+        "valid-lifetime": ${validlife},
+        "user-context": { "generated-by": "FOG" },
         "client-classes": [
             {
                 "name": "ipxe",
@@ -19707,12 +19805,41 @@ EOFKEA6
     # Same reason as _writeKeaConfig: the service account has to read it.
     chmod 0644 "$1" >>$error_log 2>&1
 }
+# The one place the Kea DHCPv6 config path is decided: configureDHCP6 and
+# _clearKeaDhcp6 both use it.
+_kea6ConfigPath() { echo "${kea6config:-/etc/kea/kea-dhcp6.conf}"; }
+# The IPv6 range is empty. Under Kea nothing else stops kea-dhcp6, so it would
+# keep serving the old pool from the config on disk. When that config carries
+# FOG's marker (written by _writeKea6Config), stop and disable kea-dhcp6 and move
+# the config aside, as the other generators do. A config without the marker is
+# not FOG's: leave it, and say so only when kea-dhcp6 is running (a distro
+# default config with the service stopped is silent). Other engines have
+# nothing to clear here.
+_clearKeaDhcp6() {
+    [[ ${DHCP_enabled} == yes && ${DHCP_engine} == kea ]] || return 0
+    local target
+    target=$(_kea6ConfigPath)
+    [[ -f $target ]] || return 0
+    if ! grep -qF '"generated-by": "FOG"' "$target" 2>/dev/null; then
+        _dhcpServiceRunning "$kea6service" \
+            && echo " * Note: ${target} is not FOG's, so ${kea6service} is left as it is."
+        return 0
+    fi
+    dots "Turning off DHCP Server (Kea, IPv6)"
+    _stopDhcpService "$kea6service"
+    mv -f "$target" "${target}.${timestamp}" >>$error_log 2>&1
+    errorStat $?
+}
 configureDHCP6() {
-    [[ -n ${DHCP6_range_start} && -n ${DHCP6_range_end} ]] || return 0
+    if [[ -z ${DHCP6_range_start} || -z ${DHCP6_range_end} ]]; then
+        _clearKeaDhcp6
+        return 0
+    fi
     # configureDHCP already put DHCPv6 in fog-dnsmasq and stopped Kea DHCPv6.
     _dnsmasqServesDhcp6 && return 0
     dots "Setting up and starting DHCP Server (Kea, IPv6)"
-    local target="${kea6config:-/etc/kea/kea-dhcp6.conf}" addr=""
+    local target addr=""
+    target=$(_kea6ConfigPath)
     addr=$(_bootServerIp6)
     if [[ -z $addr ]]; then
         echo "Failed"

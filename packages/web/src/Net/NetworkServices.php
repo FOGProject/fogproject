@@ -55,7 +55,7 @@ class NetworkServices
         'DHCP_engine' => 'engine',
         'DHCP_service_name' => 'service',
         'DHCP_router' => 'ip4note',
-        'DHCP_dns_server_ip' => 'ip4note',
+        'DHCP_dns_server_ip' => 'ip4notelist',
         'DHCP_range_start' => 'ip4',
         'DHCP_range_end' => 'ip4',
         'DHCP6_range_start' => 'ip6',
@@ -67,6 +67,9 @@ class NetworkServices
         'DHCP6_stateless' => 'yesno',
         'DHCP6_ra' => 'ra',
         'DHCP6_slaac' => 'yesno',
+        'DHCP_lease_time' => 'seconds',
+        'DHCP_ntp_servers' => 'ip4list',
+        'DHCP_domain_search' => 'domainlist',
     ];
     /**
      * Where the kernel lists the interfaces.
@@ -175,6 +178,29 @@ class NetworkServices
             return 1 === preg_match('/^[0-9A-Fa-f:]+$/', $v)
                 && false !== filter_var($v, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6);
         };
+        // 1 to $max items, comma separated, each passing $check: no empty
+        // entry, no repeat (_listValid in lib/common/functions.sh).
+        $list = function ($v, $max, $check) {
+            if (1 === preg_match('/^,|,$|,,/', $v)) {
+                return false;
+            }
+            $items = explode(',', $v);
+            if (count($items) > $max || count($items) !== count(array_unique($items))) {
+                return false;
+            }
+            foreach ($items as $item) {
+                if (!$check($item)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        $domain = function ($v) {
+            return strlen($v) <= 253 && 1 === preg_match(
+                '/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/',
+                $v
+            );
+        };
         if ('' === $value && 'iface' !== $type) {
             return true;
         }
@@ -191,6 +217,16 @@ class NetworkServices
                 return $ip4($value);
             case 'ip4note':
                 return 1 === preg_match('/^#[ A-Za-z0-9]*$/', $value) || $ip4($value);
+            case 'ip4notelist':
+                // The placeholder alone, or one to four addresses.
+                return 1 === preg_match('/^#[ A-Za-z0-9]*$/', $value) || $list($value, 4, $ip4);
+            case 'ip4list':
+                return $list($value, 4, $ip4);
+            case 'domainlist':
+                return $list($value, 6, $domain);
+            case 'seconds':
+                return 1 === preg_match('/^[1-9][0-9]{2,6}$/D', $value)
+                    && (int)$value >= 300 && (int)$value <= 2592000;
             case 'ip6':
                 return $ip6($value);
             case 'ip6list':
@@ -204,10 +240,7 @@ class NetworkServices
                 }
                 return true;
             case 'domain':
-                return strlen($value) <= 253 && 1 === preg_match(
-                    '/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/',
-                    $value
-                );
+                return $domain($value);
             case 'iface':
                 return 1 === preg_match('/^[A-Za-z0-9._@-]+$/', $value);
         }

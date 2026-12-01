@@ -46,10 +46,11 @@ OUT="$WORK/loader.out"
 
 KEYS="DHCP_enabled DHCP_engine DHCP_service_name DHCP_router DHCP_dns_server_ip
 DHCP_range_start DHCP_range_end DHCP6_range_start DHCP6_range_end DHCP6_dns
-DHCP_proxy DHCP_dnsmasq_dns DHCP_dnsmasq_domain DHCP6_stateless DHCP6_ra DHCP6_slaac"
+DHCP_proxy DHCP_dnsmasq_dns DHCP_dnsmasq_domain DHCP6_stateless DHCP6_ra DHCP6_slaac
+DHCP_lease_time DHCP_ntp_servers DHCP_domain_search"
 
 echo "== the key list =="
-is "$(_networkSettingKeys | tr ' ' '\n' | grep -c .)" "16" "_networkSettingKeys names 16 keys"
+is "$(_networkSettingKeys | tr ' ' '\n' | grep -c .)" "19" "_networkSettingKeys names 19 keys"
 is "$(_networkSettingKeys | tr ' ' '\n' | sort | tr '\n' ' ')" \
    "$(echo $KEYS | tr ' ' '\n' | sort | tr '\n' ' ')" "and they are exactly the DHCP_/DHCP6_ keys of the old managed list"
 for k in $KEYS; do
@@ -61,12 +62,14 @@ _networkSettingType NET_interface >/dev/null && bad "NET_interface must not be a
 # --- fixtures ---------------------------------------------------------------
 GOOD_VALUES=(
     "DHCP_enabled=yes" "DHCP_engine=dnsmasq" "DHCP_service_name=fog-dnsmasq.service"
-    "DHCP_router=10.0.0.1" "DHCP_dns_server_ip=10.0.0.2"
+    "DHCP_router=10.0.0.1" "DHCP_dns_server_ip=10.0.0.2,8.8.8.8"
     "DHCP_range_start=10.0.0.100" "DHCP_range_end=10.0.0.200"
     "DHCP6_range_start=fd00::100" "DHCP6_range_end=fd00::1ff"
     "DHCP6_dns=fd00::53,fd00::54" "DHCP_proxy=no" "DHCP_dnsmasq_dns=yes"
     "DHCP_dnsmasq_domain=fogmobile.test" "DHCP6_stateless=yes" "DHCP6_ra=prefix"
     "DHCP6_slaac=yes"
+    "DHCP_lease_time=3600" "DHCP_ntp_servers=10.0.0.3,10.0.0.4"
+    "DHCP_domain_search=fogmobile.test,example.org"
 )
 valof() { printf '%s' "${!1}"; }   # the value of the variable NAMED by $1
 clearNetVars() { local k; for k in $KEYS; do printf -v "$k" '%s' ""; done; }
@@ -162,6 +165,54 @@ is "$DHCP6_ra" "" "an empty DHCP6_ra loads"
 is "$DHCP_dnsmasq_domain" "a-b.c1.test" "a domain with a hyphen and a digit loads"
 is "$(cat "$OUT")" "" "and none of them warned"
 
+echo "== the DNS list, the lease time, the NTP servers and the search list (#2267 phase 4a) =="
+# The loader skips a bad value, keeps the old one and warns without the value.
+inject "a fifth DNS server" "DHCP_dns_server_ip='1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4,1.1.1.5'" DHCP_dns_server_ip 10.0.0.2 "1.1.1.5"
+inject "a repeated DNS server" "DHCP_dns_server_ip='8.8.8.8,8.8.8.8'" DHCP_dns_server_ip 10.0.0.2 "8.8.8.8,8"
+inject "the placeholder with an address" "DHCP_dns_server_ip='#   No dns added,8.8.8.8'" DHCP_dns_server_ip 10.0.0.2 "No dns"
+inject "a DNS list with a trailing comma" "DHCP_dns_server_ip='8.8.8.8,'" DHCP_dns_server_ip 10.0.0.2 "8.8.8.8,"
+inject "a lease time of 299" "DHCP_lease_time='299'" DHCP_lease_time 3600 "299"
+inject "a lease time of 2592001" "DHCP_lease_time='2592001'" DHCP_lease_time 3600 "2592001"
+inject "a lease time with a leading zero" "DHCP_lease_time='0300'" DHCP_lease_time 3600 "0300"
+inject "a lease time with a sign" "DHCP_lease_time='+300'" DHCP_lease_time 3600 "+300"
+inject "a lease time with a unit" "DHCP_lease_time='6h'" DHCP_lease_time 3600 "6h"
+inject "five NTP servers" "DHCP_ntp_servers='10.0.0.1,10.0.0.2,10.0.0.3,10.0.0.4,10.0.0.5'" DHCP_ntp_servers 10.0.0.3 "10.0.0.5"
+inject "a repeated NTP server" "DHCP_ntp_servers='10.0.0.1,10.0.0.1'" DHCP_ntp_servers 10.0.0.3 "10.0.0.1,10"
+inject "an NTP host name" "DHCP_ntp_servers='pool.ntp.org'" DHCP_ntp_servers 10.0.0.3 "pool.ntp"
+inject "an NTP list with an empty entry" "DHCP_ntp_servers='10.0.0.1,,10.0.0.2'" DHCP_ntp_servers 10.0.0.3 "10.0.0.1,,"
+inject "seven search domains" "DHCP_domain_search='a.test,b.test,c.test,d.test,e.test,f.test,g.test'" DHCP_domain_search keep.example "g.test"
+inject "a repeated search domain" "DHCP_domain_search='a.test,b.test,a.test'" DHCP_domain_search keep.example "b.test,a"
+inject "an uppercase search domain" "DHCP_domain_search='Fog.Test'" DHCP_domain_search keep.example "Fog.Test"
+inject "a search list with a trailing comma" "DHCP_domain_search='a.test,'" DHCP_domain_search keep.example "a.test,"
+inject "a search domain with a bad label" "DHCP_domain_search='a.test,-b.test'" DHCP_domain_search keep.example "-b.test"
+inject "a search domain with shell syntax" "DHCP_domain_search='\$(touch $SENTINEL)'" DHCP_domain_search keep.example "touch"
+# valid <key> <value> <yes|no>: the type check alone, at the boundaries.
+valid() {
+    local want="$3" got=no
+    _networkValueValid "$1" "$2" && got=yes
+    is "$got" "$want" "$1='$2' is $([[ $want == yes ]] && echo accepted || echo refused)"
+}
+for v in "" 300 301 3600 86400 2592000; do valid DHCP_lease_time "$v" yes; done
+for v in 0 1 299 2592001 9999999 0300 +300 -300 3e2 3.5 " 300" "300 " 6h; do valid DHCP_lease_time "$v" no; done
+for v in "" 1.1.1.1 1.1.1.1,8.8.8.8 1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4; do valid DHCP_ntp_servers "$v" yes; done
+for v in 1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4,1.1.1.5 1.1.1.1,1.1.1.1 ,1.1.1.1 1.1.1.1, 1.1.1.1,,1.1.1.2 fd00::1 a.test 1.1.1.256 "1.1.1.1, 1.1.1.2"; do valid DHCP_ntp_servers "$v" no; done
+for v in "" "#   No dns added" "# No dns" "#" 10.0.0.2 10.0.0.2,8.8.8.8 1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4; do valid DHCP_dns_server_ip "$v" yes; done
+for v in "#   No dns added,8.8.8.8" "10.0.0.2,#" 1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4,1.1.1.5 8.8.8.8,8.8.8.8 8.8.8.8, ,8.8.8.8; do valid DHCP_dns_server_ip "$v" no; done
+# A newline hides the rest of the list from `read`, so the list checks refuse it.
+_ip4ListValid $'1.1.1.1\nX' && bad "_ip4ListValid accepted a list with a newline" || ok "_ip4ListValid refuses 1.1.1.1<newline>X"
+_domainListValid $'a.test\nb' && bad "_domainListValid accepted a list with a newline" || ok "_domainListValid refuses a.test<newline>b"
+valid DHCP_router "#   No router address added" yes
+valid DHCP_router "10.0.0.1,10.0.0.2" no
+for v in "" a.test a.test,b.test a.test,b.test,c.test,d.test,e.test,f.test; do valid DHCP_domain_search "$v" yes; done
+for v in a.test,b.test,c.test,d.test,e.test,f.test,g.test a.test,a.test A.test a.test, ,a.test a.test,,b.test a.test,-b.test a.test,b_c.test "a.test, b.test"; do valid DHCP_domain_search "$v" no; done
+# A good value for each new key loads, and a bad one printed no value.
+printf '%s\n' "DHCP_lease_time='300'" "DHCP_ntp_servers='10.0.0.3'" "DHCP_domain_search='a.test,b.test'" "DHCP_dns_server_ip='#   No dns added'" > "$WORK/lists.fognetwork"
+DHCP_lease_time=""; DHCP_ntp_servers=""; DHCP_domain_search=""; DHCP_dns_server_ip="x"
+loadNetworkSettings "$WORK/lists.fognetwork" > "$OUT" 2>&1
+is "$DHCP_lease_time|$DHCP_ntp_servers|$DHCP_domain_search" "300|10.0.0.3|a.test,b.test" "the loader accepts the lease time, NTP list and search list"
+is "$DHCP_dns_server_ip" "#   No dns added" "the loader still accepts the DNS placeholder"
+is "$(cat "$OUT")" "" "and none of them warned"
+
 echo "== the loader never sources or evaluates =="
 body=$(sed -n '/^loadNetworkSettings() {/,/^}$/p' "$FUNCS")
 [[ -n $body ]] || bad "could not extract loadNetworkSettings"
@@ -181,7 +232,7 @@ writeUpdateFile >/dev/null 2>&1
 NETF="$fogprogramdir/.fognetwork"
 [[ -f $NETF ]] && ok "writeUpdateFile wrote .fognetwork" || bad "writeUpdateFile wrote no .fognetwork"
 is "$(stat -c %a "$NETF" 2>/dev/null)" "644" ".fognetwork is mode 0644"
-is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "19" ".fognetwork holds 16 settings and the three NET_ copies"
+is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "22" ".fognetwork holds 19 settings and the three NET_ copies"
 grep -q "^NET_interface='eth0'$" "$NETF" && ok "the NET_interface copy is there" || bad "the NET_interface copy is missing"
 grep -q "^NET_fog_server_ip='10.0.0.5'$" "$NETF" && ok "the NET_fog_server_ip copy is there" || bad "the NET_fog_server_ip copy is missing"
 grep -q "^NET_subnet_mask='255.255.255.0'$" "$NETF" && ok "the NET_subnet_mask copy is there" || bad "the NET_subnet_mask copy is missing"

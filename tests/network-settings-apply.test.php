@@ -70,11 +70,23 @@ $t->check(
     && 'fog-dnsmasq.service' === $merged['DHCP_service_name']
 );
 $t->check(
-    'merge: exactly the 16 DHCP_ and DHCP6_ keys, no NET_ copy, a missing key as empty',
-    16 === count($merged) && array_keys($merged) === R::SETTING_KEYS
+    'merge: exactly the 19 DHCP_ and DHCP6_ keys, no NET_ copy, a missing key as empty',
+    19 === count($merged) && array_keys($merged) === R::SETTING_KEYS
     && !isset($merged['NET_interface']) && '' === $merged['DHCP6_dns']
+    && '' === $merged['DHCP_lease_time'] && '' === $merged['DHCP_ntp_servers'] && '' === $merged['DHCP_domain_search']
 );
 $t->check('merge: a slaac setting that can work is kept', 'yes' === $merged['DHCP6_slaac']);
+$t->check(
+    'merge: the validated slaac value is carried, on and off',
+    'yes' === R::mergeSettings(['DHCP6_slaac' => ''] + $cfg, ['DHCP6_slaac' => 'yes'])['DHCP6_slaac']
+    && '' === R::mergeSettings($cfg, ['DHCP6_slaac' => ''])['DHCP6_slaac']
+);
+$t->check(
+    'merge: the new keys are carried from the validated values',
+    '7200' === R::mergeSettings($cfg, ['DHCP_lease_time' => '7200'])['DHCP_lease_time']
+    && '192.0.2.3' === R::mergeSettings($cfg, ['DHCP_ntp_servers' => '192.0.2.3'])['DHCP_ntp_servers']
+    && 'a.test,b.test' === R::mergeSettings($cfg, ['DHCP_domain_search' => 'a.test,b.test'])['DHCP_domain_search']
+);
 $slaac = function (array $over) use ($cfg) {
     return R::mergeSettings($over + $cfg, [])['DHCP6_slaac'];
 };
@@ -172,6 +184,7 @@ $full = [
     'DHCP_range_end' => '192.0.2.99', 'DHCP6_range_start' => 'fd00::100', 'DHCP6_range_end' => 'fd00::1ff',
     'DHCP6_dns' => 'fd00::53,fd00::54', 'DHCP_proxy' => '', 'DHCP_dnsmasq_dns' => 'yes',
     'DHCP_dnsmasq_domain' => 'fog.test', 'DHCP6_stateless' => '', 'DHCP6_ra' => 'prefix', 'DHCP6_slaac' => 'yes',
+    'DHCP_lease_time' => '7200', 'DHCP_ntp_servers' => '192.0.2.3,192.0.2.4', 'DHCP_domain_search' => 'fog.test,example.org',
 ];
 $text = R::networkFileText($netCfg, $full, '2026-11-30 12:00:00 UTC', 7);
 file_put_contents($work . '/roundtrip', $text);
@@ -188,12 +201,12 @@ $t->check(
     }) === $expect
 );
 $t->check(
-    'and every one of the 16 keys, and the three NET_ copies, is a line of the file',
-    16 + 3 === preg_match_all("/^[A-Za-z0-9_]+='[^']*'\$/m", $text)
+    'and every one of the 19 keys, and the three NET_ copies, is a line of the file',
+    19 + 3 === preg_match_all("/^[A-Za-z0-9_]+='[^']*'\$/m", $text)
 );
 
 // The installer's writer, run for real in a bash subprocess against a
-// temporary fogprogramdir, with the same 16 values and the same NET_ copies.
+// temporary fogprogramdir, with the same 19 values and the same NET_ copies.
 // Only the comment lines may differ: the setting lines must be identical,
 // in the same order, with the same quoting. The writer is inline in
 // writeUpdateFile(), which can be called alone on a temporary tree (as
@@ -227,8 +240,8 @@ $settingLines = function ($text) {
 $theirs = (string)@file_get_contents($par . '/opt/fog/.fognetwork');
 $mine = $settingLines($text);
 $t->check(
-    'parity: the installer writer ran, and wrote the 3 NET_ copies and the 16 settings',
-    19 === count($settingLines($theirs))
+    'parity: the installer writer ran, and wrote the 3 NET_ copies and the 19 settings',
+    22 === count($settingLines($theirs))
 );
 $t->check(
     'parity: the daemon writer\'s setting lines are the installer writer\'s, in the same order and quoting',
@@ -336,9 +349,10 @@ $base = $netCfg + [
 // The payload the page stores: every editable key, the placeholder kept.
 $payload = [
     'DHCP_range_start' => '192.0.2.50', 'DHCP_range_end' => '192.0.2.99', 'DHCP_router' => $ph,
-    'DHCP_dns_server_ip' => '192.0.2.2', 'DHCP6_range_start' => '', 'DHCP6_range_end' => '',
-    'DHCP6_dns' => '', 'DHCP6_stateless' => '', 'DHCP6_ra' => '', 'DHCP_dnsmasq_dns' => '',
-    'DHCP_dnsmasq_domain' => '',
+    'DHCP_dns_server_ip' => '192.0.2.2', 'DHCP_lease_time' => '', 'DHCP_ntp_servers' => '',
+    'DHCP_domain_search' => '', 'DHCP6_range_start' => '', 'DHCP6_range_end' => '',
+    'DHCP6_dns' => '', 'DHCP6_stateless' => '', 'DHCP6_ra' => '', 'DHCP6_slaac' => '',
+    'DHCP_dnsmasq_dns' => '', 'DHCP_dnsmasq_domain' => '',
 ];
 R::$fogProgramDir = $tree;
 // fog.conf's directory is in the temporary tree, and the ancestor walk stops

@@ -4810,10 +4810,12 @@ class FOGConfigurationPage extends FOGPage
                     . 'stateless DHCPv6.');
             case 'domain_needs_dns':
                 return _('The local domain needs FOG DNS to be on.');
-            case 'kea_v6_clear':
-                return _('Clearing the IPv6 range is not supported from this '
-                    . 'page when the DHCP engine is Kea. Turn off the '
-                    . 'kea-dhcp6 service by hand.');
+            case 'slaac_needs_pool':
+                return _('SLAAC needs an IPv6 range.');
+            case 'slaac_needs_ra':
+                return _('SLAAC needs router advertisements to be on.');
+            case 'slaac_and_stateless':
+                return _('SLAAC cannot be used with stateless DHCPv6.');
         }
         return _('This value is not valid.');
     }
@@ -4834,7 +4836,15 @@ class FOGConfigurationPage extends FOGPage
             case 'DHCP_router':
                 return _('Router (IPv4)');
             case 'DHCP_dns_server_ip':
-                return _('DNS server for DHCP clients (IPv4)');
+                return _('DNS servers for DHCP clients (IPv4, separated by commas, up to 4)');
+            case 'DHCP_lease_time':
+                return _('Lease time (seconds, 300 to 2592000, empty for the default)');
+            case 'DHCP_ntp_servers':
+                return _('NTP servers for DHCP clients (IPv4, separated by commas, up to 4)');
+            case 'DHCP_domain_search':
+                return _('Domain search list for DHCP clients (separated by commas, up to 6)');
+            case 'DHCP6_slaac':
+                return _('SLAAC (the A flag in router advertisements)');
             case 'DHCP6_range_start':
                 return _('DHCPv6 range start (IPv6)');
             case 'DHCP6_range_end':

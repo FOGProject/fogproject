@@ -140,6 +140,9 @@ class NetworkServiceRunner extends FOGService
         'DHCP6_stateless',
         'DHCP6_ra',
         'DHCP6_slaac',
+        'DHCP_lease_time',
+        'DHCP_ntp_servers',
+        'DHCP_domain_search',
     ];
     /**
      * The NET_ lines of .fognetwork. They are copies for the web; the
@@ -513,13 +516,14 @@ class NetworkServiceRunner extends FOGService
      * The settings .fognetwork holds after a request: the current file, with
      * the validated values on top.
      *
-     * Pure. Only the 16 DHCP_ and DHCP6_ keys are carried; the NET_ copies are
-     * written from the current file separately. DHCP6_slaac is not editable,
-     * so a change here can strand it. bin/installfog.sh drops a saved slaac
-     * setting that cannot work (engine other than dnsmasq, stateless on, no
-     * v6 pool, no router advertisement), and the same rule runs here: the
-     * service would otherwise be configured with a flag the installer
-     * refuses.
+     * Pure. Only the 19 DHCP_ and DHCP6_ keys are carried; the NET_ copies are
+     * written from the current file separately. DHCP6_slaac is editable on
+     * dnsmasq, and the validator refuses a slaac value that cannot work. A
+     * change to another key can still strand a saved one. bin/installfog.sh
+     * drops a saved slaac setting that cannot work (engine other than
+     * dnsmasq, stateless on, no v6 pool, no router advertisement), and the
+     * same rule runs here as a safety net: the service would otherwise be
+     * configured with a flag the installer refuses.
      *
      * @param array $config the current settings, NetworkServices::config()
      * @param array $values the validated values (NetworkSettings::validate())

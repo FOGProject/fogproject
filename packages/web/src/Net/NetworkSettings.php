@@ -65,12 +65,16 @@ class NetworkSettings
         'DHCP_range_start' => 'ipv4',
         'DHCP_range_end' => 'ipv4',
         'DHCP_router' => 'ipv4',
-        'DHCP_dns_server_ip' => 'ipv4',
+        'DHCP_dns_server_ip' => 'ipv4list',
+        'DHCP_lease_time' => 'seconds',
+        'DHCP_ntp_servers' => 'ipv4list',
+        'DHCP_domain_search' => 'domainlist',
         'DHCP6_range_start' => 'ipv6',
         'DHCP6_range_end' => 'ipv6',
         'DHCP6_dns' => 'ipv6list',
         'DHCP6_stateless' => 'yesno',
         'DHCP6_ra' => 'ra',
+        'DHCP6_slaac' => 'yesno',
         'DHCP_dnsmasq_dns' => 'yesno',
         'DHCP_dnsmasq_domain' => 'domain',
     ];
@@ -86,11 +90,15 @@ class NetworkSettings
             'DHCP_range_end',
             'DHCP_router',
             'DHCP_dns_server_ip',
+            'DHCP_lease_time',
+            'DHCP_ntp_servers',
+            'DHCP_domain_search',
             'DHCP6_range_start',
             'DHCP6_range_end',
             'DHCP6_dns',
             'DHCP6_stateless',
             'DHCP6_ra',
+            'DHCP6_slaac',
             'DHCP_dnsmasq_dns',
             'DHCP_dnsmasq_domain',
         ],
@@ -99,6 +107,9 @@ class NetworkSettings
             'DHCP_range_end',
             'DHCP_router',
             'DHCP_dns_server_ip',
+            'DHCP_lease_time',
+            'DHCP_ntp_servers',
+            'DHCP_domain_search',
             'DHCP6_range_start',
             'DHCP6_range_end',
             'DHCP6_dns',
@@ -108,6 +119,9 @@ class NetworkSettings
             'DHCP_range_end',
             'DHCP_router',
             'DHCP_dns_server_ip',
+            'DHCP_lease_time',
+            'DHCP_ntp_servers',
+            'DHCP_domain_search',
         ],
     ];
     /**
@@ -137,9 +151,10 @@ class NetworkSettings
      */
     const READ_ONLY = ['DHCP_enabled', 'DHCP_engine', 'NET_interface'];
     /**
-     * The keys of the IPv4 pool, router and DNS. proxyDHCP hands out no
-     * addresses and has no pool, router or DNS to set
-     * (_offerDhcpRefresh in lib/common/functions.sh).
+     * The keys of the IPv4 pool, router, DNS, lease time, NTP servers and
+     * search domains. proxyDHCP hands out no addresses and has none of these
+     * to set (_offerDhcpRefresh in lib/common/functions.sh). Only editableKeys()
+     * reads this list: the checks between two fields test editableKeys().
      *
      * @var array
      */
@@ -148,6 +163,9 @@ class NetworkSettings
         'DHCP_range_end',
         'DHCP_router',
         'DHCP_dns_server_ip',
+        'DHCP_lease_time',
+        'DHCP_ntp_servers',
+        'DHCP_domain_search',
     ];
     /**
      * The longest value of any key. The longest legal value is a domain at
@@ -243,7 +261,8 @@ class NetworkSettings
      *               not_editable, unknown_key, missing, invalid, too_long,
      *               bad_chars, required, range_order, outside_subnet,
      *               subnet_unknown, v6_range_pair, stateless_and_range,
-     *               ra_needs_pool, domain_needs_dns, kea_v6_clear.
+     *               ra_needs_pool, domain_needs_dns, slaac_needs_pool,
+     *               slaac_needs_ra, slaac_and_stateless.
      */
     public static function validate(
         array $input,
@@ -377,19 +396,6 @@ class NetworkSettings
                 }
             }
         }
-        // Kea cannot drop a pool. configureDHCP6() returns 0 and writes
-        // nothing when the range is empty, so kea-dhcp6 would keep serving
-        // the old pool while the request showed "applied". The administrator
-        // turns kea-dhcp6 off by hand.
-        if ('kea' === strtolower((string)($config['DHCP_engine'] ?? ''))) {
-            foreach (['DHCP6_range_start', 'DHCP6_range_end'] as $key) {
-                if ($ok($key) && '' === $get($key)
-                    && '' !== trim((string)($config[$key] ?? ''))
-                ) {
-                    $errors[$key] = 'kea_v6_clear';
-                }
-            }
-        }
         $stateless = 'yes' === $get('DHCP6_stateless');
         // A pool and stateless are two answers to one question
         // (bin/installfog.sh, "--dhcp6-stateless and --dhcp6-range cannot be
@@ -402,6 +408,26 @@ class NetworkSettings
         // --dhcp6-stateless"). Only dnsmasq has the key, so the engine is met.
         if ($ok('DHCP6_ra') && '' !== $get('DHCP6_ra') && !$v6 && !$stateless) {
             $errors['DHCP6_ra'] = 'ra_needs_pool';
+        }
+        // SLAAC adds the A flag to the router advertisement of a stateful
+        // pool (bin/installfog.sh, --dhcp6-slaac). It needs a pool, a router
+        // advertisement, and no stateless DHCPv6. Only dnsmasq has the key, so
+        // the engine is met. A rule runs only when the keys it reads passed
+        // their own check.
+        if ($ok('DHCP6_slaac') && 'yes' === $get('DHCP6_slaac')) {
+            $rangeBad = isset($errors['DHCP6_range_start'])
+                || isset($errors['DHCP6_range_end']);
+            if ($stateless && $ok('DHCP6_stateless')) {
+                $errors['DHCP6_slaac'] = 'slaac_and_stateless';
+            } elseif (!$rangeBad) {
+                // A bad range has its own error, so the rules on the range
+                // and on RA say nothing more about slaac.
+                if (!$v6) {
+                    $errors['DHCP6_slaac'] = 'slaac_needs_pool';
+                } elseif ('' === $get('DHCP6_ra') && !isset($errors['DHCP6_ra'])) {
+                    $errors['DHCP6_slaac'] = 'slaac_needs_ra';
+                }
+            }
         }
         // The local domain lives in fog-dnsmasq's DNS (bin/installfog.sh,
         // "--dnsmasq-domain requires --dnsmasq-dns").
@@ -439,6 +465,36 @@ class NetworkSettings
                 }
                 $ip = self::_ipv4($raw);
                 return null === $ip ? ['', 'invalid'] : [$ip, null];
+            case 'ipv4list':
+                if ('' === $raw) {
+                    return ['', null];
+                }
+                // One to four addresses (the installer's _ip4ListValid).
+                $out = self::_list($raw, 4, function ($one) {
+                    return self::_ipv4($one);
+                });
+                return null === $out ? ['', 'invalid'] : [$out, null];
+            case 'domainlist':
+                if ('' === $raw) {
+                    return ['', null];
+                }
+                // One to six domains, each as 'domain' (the installer's
+                // _domainListValid).
+                $out = self::_list($raw, 6, function ($one) {
+                    $dom = self::_clean('domain', $one);
+                    return null === $dom[1] && '' !== $dom[0] ? $dom[0] : null;
+                });
+                return null === $out ? ['', 'invalid'] : [$out, null];
+            case 'seconds':
+                if ('' === $raw) {
+                    return ['', null];
+                }
+                // A lease time: 300 to 2592000 (30 days), decimal digits, no
+                // sign and no leading zero (the installer's _leaseTimeValid).
+                return 1 === preg_match('/^[1-9][0-9]{2,6}$/D', $raw)
+                    && (int)$raw >= 300 && (int)$raw <= 2592000
+                    ? [$raw, null]
+                    : ['', 'invalid'];
             case 'ipv6':
                 if ('' === $raw) {
                     return ['', null];
@@ -485,6 +541,34 @@ class NetworkSettings
                     : ['', 'invalid'];
         }
         return ['', 'invalid'];
+    }
+    /**
+     * A comma separated list of 1 to $max items, each canonical form unique.
+     *
+     * Refuses a leading, trailing or doubled comma (an empty item), an item
+     * the check refuses, a repeat, and more than $max items.
+     *
+     * @param string   $raw  the list text
+     * @param int      $max  the most items
+     * @param callable $item takes one item, returns its canonical text or null
+     *
+     * @return string|null the canonical list, null when it is not valid
+     */
+    private static function _list(string $raw, int $max, callable $item): ?string
+    {
+        $items = explode(',', $raw);
+        if (count($items) > $max) {
+            return null;
+        }
+        $out = [];
+        foreach ($items as $one) {
+            $canon = '' === $one ? null : $item($one);
+            if (null === $canon || in_array($canon, $out, true)) {
+                return null;
+            }
+            $out[] = $canon;
+        }
+        return implode(',', $out);
     }
     /**
      * One IPv4 address in its only accepted form: four decimal numbers, no
