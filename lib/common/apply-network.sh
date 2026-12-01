@@ -9,7 +9,7 @@
 # NetworkServiceRunner.php), as root, from $fogprogramdir/lib/common, the copy
 # that installUtilities puts there on every install and upgrade. It is not an
 # administrator tool: the administrator's way to change these settings is the
-# installer or FOG Configuration -> Network Settings.
+# installer or Network -> Settings.
 #
 # WHY A SCRIPT, AND WHY THIS ONE. The Network Settings page stores a request.
 # The root daemon validates it, writes .fognetwork, and then something has to

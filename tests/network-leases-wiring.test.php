@@ -47,8 +47,8 @@ $src = function ($rel) use ($web) {
     return (string)file_get_contents($web . '/' . $rel);
 };
 $schema = $src('commons/schema.php');
-$confSrc = $src('src/Pages/FOGConfigurationPage.php');
-$js = $src('management/js/fog/about/fog.about.netleases.js');
+$pageSrc = $src('src/Pages/NetworkManagement.php');
+$js = $src('management/js/fog/network/fog.network.netleases.js');
 
 /**
  * The body of one method, from its signature to the closing brace at the
@@ -74,13 +74,13 @@ function methodBody($source, $name)
 // ---- 1. Permissions, through the real resolvers ----------------------
 foreach (['netleases', 'getnetleases'] as $sub) {
     $t->check(
-        "FOG Configuration sub $sub on a GET needs settings.view",
-        'settings.view' === Authorization::resolvePagePermission('about', $sub, false)
+        "Network sub $sub on a GET needs settings.view",
+        'settings.view' === Authorization::resolvePagePermission('network', $sub, false)
     );
 }
 $t->check(
     'a name without the get prefix would NOT stay on view for a POST (why the data sub is get*)',
-    'settings.edit' === Authorization::resolvePagePermission('about', 'netleaselist', true)
+    'settings.edit' === Authorization::resolvePagePermission('network', 'netleaselist', true)
 );
 $authSrc = $src('src/Auth/Authorization.php');
 $t->check(
@@ -89,11 +89,11 @@ $t->check(
 );
 $t->check(
     'the data sub is public getnetleases() on the page',
-    '' !== methodBody($confSrc, 'getnetleases')
+    '' !== methodBody($pageSrc, 'getnetleases')
 );
 $t->check(
     'and the page sub is public netleases()',
-    '' !== methodBody($confSrc, 'netleases')
+    '' !== methodBody($pageSrc, 'netleases')
 );
 
 // ---- 2. The menu entries ----------------------------------------------
@@ -102,7 +102,7 @@ foreach (['src/Base/FOGPage.php', 'src/Hooks/SubMenuData.php'] as $file) {
     $t->check(
         "$file lists netleases right after netservices",
         1 === preg_match(
-            "/'netservices' => _\('Network Services'\),\s*'netleases' => _\('DHCP Leases'\),/",
+            "/'netservices' => _\('Services'\),\s*'netleases' => _\('DHCP Leases'\),/",
             $s
         )
     );
@@ -217,7 +217,7 @@ $t->check(
     && false !== strpos(methodBody($mgr, 'replaceAll'), '$db->commit()')
     && false !== strpos(methodBody($mgr, 'replaceAll'), '$db->rollBack()')
 );
-$page = methodBody($confSrc, 'netleases');
+$page = methodBody($pageSrc, 'netleases');
 $t->check(
     'the page shows the read interval and the last read time, escaped',
     false !== strpos($page, 'FOGNetworkServices service')
@@ -248,7 +248,7 @@ $t->check(
 );
 
 // ---- 6. The cap does not truncate silently ----------------------------
-$data = methodBody($confSrc, 'getnetleases');
+$data = methodBody($pageSrc, 'getnetleases');
 $t->check(
     'recordsTotal is the real count, from total()',
     false !== strpos($data, "'recordsTotal' => \$manager->total()")

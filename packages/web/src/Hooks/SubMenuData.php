@@ -98,9 +98,6 @@ class SubMenuData extends Hook
                     'customizepxe' => _('iPXE Menu Item Settings'),
                     'newMenu' => _('iPXE New Menu Entry'),
                     'maclist' => _('MAC Address List'),
-                    'netservices' => _('Network Services'),
-                    'netleases' => _('DHCP Leases'),
-                    'netsettings' => _('Network Settings'),
                     // Beside FOG Settings, which is where the server-wide
                     // fog-api-token lives -- so both halves of API
                     // credentials are found in one place.
@@ -108,6 +105,15 @@ class SubMenuData extends Hook
                     'bootpins' => _('Boot PINs'),
                     'settings' => _('FOG Settings'),
                     'config' => _('Configuration Save')
+                ];
+                break;
+                // Moved out of the 'about' list above. Kept in step with the
+                // 'network' case in FOGPage, which is the copy that runs.
+            case 'network':
+                $arguments['menu'] = [
+                    'netservices' => _('Services'),
+                    'netleases' => _('DHCP Leases'),
+                    'netsettings' => _('Settings')
                 ];
                 break;
             case 'plugin':

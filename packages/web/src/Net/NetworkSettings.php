@@ -1,7 +1,7 @@
 <?php
 /**
  * Validates the DHCP, DNS and router advertisement values an administrator
- * edits on FOG Configuration -> Network Settings.
+ * edits on Network -> Settings.
  *
  * PHP version 7.4+
  *
@@ -16,7 +16,7 @@ namespace FOG\Net;
 
 /**
  * Validates the DHCP, DNS and router advertisement values an administrator
- * edits on FOG Configuration -> Network Settings.
+ * edits on Network -> Settings.
  *
  * THE THREAT. A validated value is stored as a request. FOGNetworkServices, a
  * root daemon, validates it again, writes it into a file the installer parses,

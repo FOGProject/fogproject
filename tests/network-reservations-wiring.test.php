@@ -34,7 +34,7 @@ $web = dirname(__DIR__) . '/packages/web';
 $src = function ($rel) use ($web) {
     return (string)file_get_contents($web . '/' . $rel);
 };
-$confSrc = $src('src/Pages/FOGConfigurationPage.php');
+$pageSrc = $src('src/Pages/NetworkManagement.php');
 
 /**
  * The body of one method, from its signature to the closing brace at the
@@ -60,11 +60,11 @@ function methodBody($source, $name)
 // ---- Permissions, through the real resolvers ---------------------------
 $t->check(
     'sub netreservations on a POST needs settings.edit',
-    'settings.edit' === Authorization::resolvePagePermission('about', 'netreservations', true)
+    'settings.edit' === Authorization::resolvePagePermission('network', 'netreservations', true)
 );
 $t->check(
     'and on a GET settings.view',
-    'settings.view' === Authorization::resolvePagePermission('about', 'netreservations', false)
+    'settings.view' === Authorization::resolvePagePermission('network', 'netreservations', false)
 );
 $t->check(
     'Authorization.php does not name the sub, so no override was added',
@@ -87,7 +87,7 @@ $t->check(
 );
 
 // ---- The save and the page -----------------------------------------------
-$post = methodBody($confSrc, 'netreservationsPost');
+$post = methodBody($pageSrc, 'netreservationsPost');
 $t->check('the write checks authorization and CSRF first', 1 === preg_match('/^\s*self::checkAuthAndCSRF\(\);/', $post));
 $t->check(
     'the write checks settings.edit itself, before it reads anything',
@@ -101,7 +101,7 @@ $t->check(
     && false !== strpos($post, '$manager->add($values,')
     && false !== strpos($post, '$manager->edit($id, $values,')
 );
-$view = methodBody($confSrc, '_reservationsView');
+$view = methodBody($pageSrc, '_reservationsView');
 $t->check(
     'every value of a row goes through $e(): client, address, hostname, family, host name, message, state',
     false !== strpos($view, "\$e(\$r['client'])")

@@ -85,7 +85,14 @@ class Authorization extends FOGBase
         // would have been a widening or a narrowing depending on who holds
         // what. Compare `audit`, which DOES have its own node -- that was a
         // deliberate access decision (ADR 0021), and this is not one.
-        'logviewer' => 'settings'
+        'logviewer' => 'settings',
+        // The Network pages (services, DHCP leases, settings) moved out of
+        // the About page into their own node. Same reasoning as the log
+        // viewer: they map onto the SAME gate `about` does, so relocating
+        // pages in the sidebar changes nobody's access. A permission node of
+        // its own would be a new grantable permission, which is an access
+        // decision and not part of a move.
+        'network' => 'settings'
     ];
     /**
      * Report class => registry node (or full permission), for reports whose

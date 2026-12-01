@@ -8,7 +8,7 @@
 # X-Interactive: true
 # Short-Description: Start/Stop FOGNetworkServices
 # Long-Description: Reads the DHCP lease files of this server into the
-# database, for FOG Configuration -> DHCP Leases.
+# database, for Network -> DHCP Leases.
 ### END INIT INFO
 
 name=FOGNetworkServices

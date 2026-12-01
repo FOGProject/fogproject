@@ -18,7 +18,7 @@
  * @link     https://fogproject.org
  */
 
-use FOG\Pages\FOGConfigurationPage as P;
+use FOG\Pages\NetworkManagement as P;
 
 require __DIR__ . '/lib/fog-test-harness.php';
 
@@ -36,10 +36,10 @@ $t->check('a v4 lease with no MAC prefills nothing', '' === P::leaseClient('v4',
 $t->check(
     'getnetleases() builds the Reserve prefill through leaseClient(), and the JS prefills from it',
     false !== strpos(
-        (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/FOGConfigurationPage.php'),
+        (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/NetworkManagement.php'),
         "'reserveClient' => self::leaseClient("
     ) && false !== strpos(
-        (string)file_get_contents(dirname(__DIR__) . '/packages/web/management/js/fog/about/fog.about.netleases.js'),
+        (string)file_get_contents(dirname(__DIR__) . '/packages/web/management/js/fog/network/fog.network.netleases.js'),
         'client: row.reserveClient'
     )
 );
