@@ -591,7 +591,11 @@ class IpxeManagement extends FOGPage
     private static function _confirmLegacyPassword($ownID)
     {
         $refusal = self::_legacyPasswordRefusal(
-            self::_postedLegacyPassword($ownID),
+            self::_undecidedLegacyPassword(
+                $ownID,
+                (string)filter_input(INPUT_POST, 'params'),
+                self::_postedLegacyPassword($ownID)
+            ),
             null !== filter_input(INPUT_POST, 'keeplegacypassword')
         );
         if ('' !== $refusal) {
@@ -599,9 +603,107 @@ class IpxeManagement extends FOGPage
         }
     }
     /**
+     * The found checks that still need a decision, read against the store.
+     *
+     * A decision is asked once, when the conflict is new, not on every
+     * save: a question asked every time is clicked through by habit. So the
+     * stored item is the record of the last decision. Every check needs one
+     * on a new item and when the menu password is turned on; otherwise only
+     * a check line that the stored script does not have.
+     *
+     * Reaches the store only when a check was found, which needs ipxe.edit
+     * (_passwordOn()), so it tells no one else anything.
+     *
+     * @param int    $ownID  The item's id, 0 for a new item.
+     * @param string $script The posted params, untrimmed.
+     * @param array  $legacy _legacyPasswordFound() entries for $script.
+     *
+     * @return array The entries that need a decision.
+     */
+    private static function _undecidedLegacyPassword($ownID, $script, array $legacy)
+    {
+        if (!$legacy) {
+            return [];
+        }
+        $ownID = (int)$ownID;
+        $stored = $ownID > 0 && PxeMenuPassword::has($ownID);
+        return self::_newLegacyChecks(
+            $script,
+            $legacy,
+            $stored,
+            $stored ? (string)(new PXEMenuOptions($ownID))->get('params') : ''
+        );
+    }
+    /**
+     * The found checks that the stored item did not already keep.
+     *
+     * The inputs are arguments, so a test can drive the decision. A line is
+     * compared by its trimmed text, so a move or an indent is not new; the
+     * text is compared only, never shown.
+     *
+     * @param string $script         The posted params, untrimmed.
+     * @param array  $legacy         _legacyPasswordFound() entries.
+     * @param bool   $passwordStored True when the item has a stored password.
+     * @param string $storedScript   The stored params.
+     *
+     * @return array The entries that need a decision.
+     */
+    private static function _newLegacyChecks(
+        $script,
+        array $legacy,
+        $passwordStored,
+        $storedScript
+    ) {
+        if (!$passwordStored) {
+            return $legacy;
+        }
+        $kept = self::_lineTexts(
+            $storedScript,
+            IpxeScriptCheck::legacyPassword((string)$storedScript)
+        );
+        $lines = self::_splitLines($script);
+        return array_values(
+            array_filter(
+                $legacy,
+                function ($entry) use ($lines, $kept) {
+                    $text = trim((string)($lines[$entry['line'] - 1] ?? ''));
+                    return !in_array($text, $kept, true);
+                }
+            )
+        );
+    }
+    /**
+     * The trimmed text of each entry's line.
+     *
+     * @param string $script The script.
+     * @param array  $found  Entries with a 1-based 'line'.
+     *
+     * @return array
+     */
+    private static function _lineTexts($script, array $found)
+    {
+        $lines = self::_splitLines($script);
+        $texts = [];
+        foreach ($found as $entry) {
+            $texts[] = trim((string)($lines[$entry['line'] - 1] ?? ''));
+        }
+        return $texts;
+    }
+    /**
+     * A script's lines, split as IpxeScriptCheck numbers them.
+     *
+     * @param string $script The script.
+     *
+     * @return array
+     */
+    private static function _splitLines($script)
+    {
+        return explode("\n", str_replace("\r\n", "\n", (string)$script));
+    }
+    /**
      * The refusal _confirmLegacyPassword() throws, or '' to save.
      *
-     * @param array $legacy    _legacyPasswordFound() entries.
+     * @param array $legacy    _undecidedLegacyPassword() entries.
      * @param bool  $confirmed True when the keep box is ticked.
      *
      * @return string
@@ -1603,9 +1705,14 @@ class IpxeManagement extends FOGPage
             $ownID,
             null !== filter_input(INPUT_POST, 'newpassword')
         )) {
-            $result['warnings'] = array_merge(
-                $result['warnings'],
-                IpxeScriptCheck::legacyPassword($script)
+            $legacy = IpxeScriptCheck::legacyPassword($script);
+            $result['warnings'] = array_merge($result['warnings'], $legacy);
+            // Whether the save would ask for the keep box: the editor shows
+            // the box only then (#2260).
+            $result['confirm'] = !$submenu && (bool)self::_undecidedLegacyPassword(
+                $ownID,
+                $script,
+                $legacy
             );
         }
         // A submenu's params are never emitted, so the save shows it no

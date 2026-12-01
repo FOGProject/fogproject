@@ -80,26 +80,38 @@ $t->check(
  *
  * Item 5 has a password; item 6 does not.
  *
- * @param string $script      the posted params
- * @param bool   $submenu     whether the item is a submenu
- * @param bool   $confirmed   whether the keep box is ticked
- * @param int    $ownID       the item, 0 for a new one
- * @param bool   $newPassword whether the form carries a new password
+ * @param string $script       the posted params
+ * @param bool   $submenu      whether the item is a submenu
+ * @param bool   $confirmed    whether the keep box is ticked
+ * @param int    $ownID        the item, 0 for a new one
+ * @param bool   $newPassword  whether the form carries a new password
+ * @param string $storedScript the item's stored params (item 5 only)
  *
  * @return string the refusal, or '' to save
  */
-function legacyRefusal($script, $submenu, $confirmed, $ownID = 5, $newPassword = false)
-{
+function legacyRefusal(
+    $script,
+    $submenu,
+    $confirmed,
+    $ownID = 5,
+    $newPassword = false,
+    $storedScript = ''
+) {
     FogTestHarness::setStatic('Authorization', '_permCache', [7 => ['ipxe.edit']]);
     $found = FogTestHarness::callStatic(
         'IpxeManagement',
         '_legacyPasswordFound',
         [$ownID, $script, $submenu, $newPassword]
     );
+    $undecided = FogTestHarness::callStatic(
+        'IpxeManagement',
+        '_newLegacyChecks',
+        [$script, $found, 5 === $ownID, $storedScript]
+    );
     return FogTestHarness::callStatic(
         'IpxeManagement',
         '_legacyPasswordRefusal',
-        [$found, $confirmed]
+        [$undecided, $confirmed]
     );
 }
 
@@ -145,6 +157,30 @@ $t->check(
         legacyRefusal('login && iseq ${password} x && goto a || goto b', false, false),
         'on line 1,'
     )
+);
+// The decision is asked once, when the conflict is new: the stored item is
+// the record of the last decision.
+$t->check(
+    'a kept check saved again unchanged is not asked again',
+    '' === legacyRefusal($legacy, false, false, 5, false, $legacy)
+);
+$t->check(
+    'a kept check moved or indented is not new',
+    '' === legacyRefusal("\n  " . $legacy, false, false, 5, false, $legacy)
+);
+$moreLegacy = $legacy . 'iseq ${password} other && goto MENU1' . "\n";
+$addedRefusal = legacyRefusal($moreLegacy, false, false, 5, false, $legacy);
+$t->check(
+    'a check line added to a kept script is asked, and only it is named',
+    false !== strpos($addedRefusal, 'on line 4,')
+);
+$t->check(
+    'a check on an item with a password, but not in its stored script, is asked',
+    '' !== legacyRefusal($legacy, false, false, 5, false, "goto MENU\n")
+);
+$t->check(
+    'turning the password on asks, even when the script is unchanged',
+    '' !== legacyRefusal($legacy, false, false, 6, true, $legacy)
 );
 $t->check(
     'a script with no password check is not refused',

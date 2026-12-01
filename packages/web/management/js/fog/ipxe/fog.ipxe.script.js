@@ -11,8 +11,9 @@
  * definition, and both lines are marked. Previous and Next step through the
  * list. The panel stays until the script is correct.
  *
- * A password check left in the script, with the menu password on, also
- * shows a box: the save is refused until the box is ticked (#2260).
+ * A password check left in the script, with the menu password on, is
+ * warned about. When it is new against the stored item, a box shows too:
+ * the save is refused until the box is ticked (#2260).
  *
  * The textarea stays in the form and posts as before: every change is
  * copied back to it, because processForm() reads the form with FormData and
@@ -130,15 +131,13 @@
                 warnings = result.warnings || [];
             unmark();
             list.empty();
-            // No password check left in the script: nothing to keep, so
-            // the box is cleared and a later one is a new decision.
-            var hasLegacy = $.grep(warnings, function(p) {
-                return p.kind === 'password';
-            }).length > 0;
-            if (!hasLegacy) {
+            // The server says whether the save would ask: a password check
+            // that is new against the stored item. Otherwise the box is
+            // cleared, so a later one is a new decision.
+            if (!result.confirm) {
                 keepBox.prop('checked', false);
             }
-            keep.toggle(hasLegacy);
+            keep.toggle(!!result.confirm);
             problems = $.map(errors, function(p) {
                 return $.extend({kind: 'error'}, p);
             }).concat($.map(warnings, function(p) {
