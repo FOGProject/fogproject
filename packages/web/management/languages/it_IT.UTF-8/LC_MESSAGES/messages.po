@@ -7455,6 +7455,10 @@ msgstr "Nuova chiave deve essere una stringa"
 msgid "Nested group search failed"
 msgstr "Aggiornamento utente non riuscita"
 
+#, fuzzy
+msgid "Network"
+msgstr "stampante di rete"
+
 msgid "Network Information"
 msgstr "Informationi di rete"
 
@@ -10413,6 +10417,9 @@ msgstr "Impostazione chiave"
 #, fuzzy
 msgid "Setting the password failed!"
 msgstr "Aggiornamento della stampante non è riuscito!"
+
+msgid "Settings"
+msgstr "impostazioni"
 
 msgid "Settings Update Fail"
 msgstr "Aggiornamento Impostazioni non riuscito"
@@ -16207,9 +16214,6 @@ msgstr ""
 
 #~ msgid "Session timeout"
 #~ msgstr "Timeout della sessione"
-
-#~ msgid "Settings"
-#~ msgstr "impostazioni"
 
 #~ msgid "Site Association"
 #~ msgstr "Associazione Sito"

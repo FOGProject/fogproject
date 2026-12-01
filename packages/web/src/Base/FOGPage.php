@@ -638,6 +638,13 @@ abstract class FOGPage extends FOGBase
                 _('iPXE Menu'),
                 'fas fa-list-ol'
             ],
+            // The network pages (services, DHCP leases, settings) moved out of
+            // FOG Configuration into a node of their own. Authorization::
+            // NODE_ALIASES maps `network` onto the same gate as `about`.
+            'network' => [
+                _('Network'),
+                'fas fa-network-wired'
+            ],
             'about' => [
                 _('FOG Configuration'),
                 'fas fa-wrench'
@@ -1343,9 +1350,6 @@ abstract class FOGPage extends FOGBase
                     'certificates' => _('Certificates'),
                     'pxemenu' => _('iPXE Menu Configuration'),
                     'maclist' => _('MAC Address List'),
-                    'netservices' => _('Network Services'),
-                    'netleases' => _('DHCP Leases'),
-                    'netsettings' => _('Network Settings'),
                     // Beside FOG Settings, which is where the server-wide
                     // fog-api-token lives -- so both halves of API
                     // credentials are found in one place.
@@ -1360,6 +1364,15 @@ abstract class FOGPage extends FOGBase
                     'bootpins' => _('Boot PINs'),
                     'settings' => _('FOG Settings'),
                     'config' => _('Configuration Save')
+                ];
+                break;
+                // Moved out of the 'about' list above. Kept in step with the
+                // 'network' case in SubMenuData::subMenu().
+            case 'network':
+                $menu = [
+                    'netservices' => _('Services'),
+                    'netleases' => _('DHCP Leases'),
+                    'netsettings' => _('Settings')
                 ];
                 break;
             case 'plugin':
@@ -1795,6 +1808,94 @@ abstract class FOGPage extends FOGBase
             . '</h4>';
         echo $body;
         echo '</div>';
+    }
+    /**
+     * Builds a standard AdminLTE card: header, body and optional footer.
+     *
+     * Replaces a hand-echoed card-header/card-body/card-footer skeleton.
+     * Returns a string so callers can compose it (e.g. wrap in a <form>).
+     *
+     * Used by the FOG Configuration and Network pages. It lives here, not on
+     * FOGConfigurationPage, because the Network pages moved out of that
+     * class and need the same card.
+     *
+     * @param string $title The box title (already translated/escaped).
+     * @param string $body  The card-body HTML.
+     * @param array  $opts  color, collapse, help, footer, id, bodyId,
+     *                      bodyClass, bodyAttrs.
+     *
+     * @return string
+     */
+    protected function _box($title, $body, array $opts = [])
+    {
+        $color     = $opts['color']     ?? 'solid';
+        $collapse  = $opts['collapse']  ?? false;
+        $help      = $opts['help']      ?? '';
+        $footer    = $opts['footer']    ?? '';
+        $id        = $opts['id']        ?? '';
+        $bodyId    = $opts['bodyId']    ?? '';
+        $bodyClass = $opts['bodyClass'] ?? '';
+        $bodyAttrs = $opts['bodyAttrs'] ?? '';
+
+        $o = '';
+        if ($id !== '') {
+            $o .= '<div id="' . $id . '">';
+        }
+        $cardClass = ($color === 'solid' || $color === '')
+            ? 'card'
+            : 'card card-' . $color . ' card-outline';
+        $o .= '<div class="' . $cardClass . '">';
+        // A card inside a tab pane carries no title of its own -- the tab is
+        // the title -- and an empty header renders as a bare bar above the
+        // content. Nothing else can suppress it, so an empty title with
+        // nothing else to put up there means no header at all.
+        $hasHeader = ($title !== '' || $help !== '' || $collapse);
+        if ($hasHeader) {
+            $o .= '<div class="card-header">';
+            if ($collapse) {
+                $o .= '<div class="card-tools float-end">'
+                    . self::$FOGCollapseBox
+                    . '</div>';
+            }
+            $o .= '<h4 class="card-title">' . $title . '</h4>';
+            if ($help !== '') {
+                $o .= '<p class="form-text">' . $help . '</p>';
+            }
+            $o .= '</div>';
+        }
+        $o .= '<div class="card-body'
+            . ($bodyClass !== '' ? ' ' . $bodyClass : '')
+            . '"'
+            . ($bodyId !== '' ? ' id="' . $bodyId . '"' : '')
+            . ($bodyAttrs !== '' ? ' ' . $bodyAttrs : '')
+            . '>';
+        $o .= $body;
+        $o .= '</div>';
+        if ($footer !== '') {
+            $o .= '<div class="card-footer">' . $footer . '</div>';
+        }
+        $o .= '</div>';
+        if ($id !== '') {
+            $o .= '</div>';
+        }
+        return $o;
+    }
+    /**
+     * Emits a JSON response and exits. Centralizes the content-type header +
+     * status code + json_encode + exit pattern repeated by the *Post methods.
+     *
+     * Lives here for the same reason as _box(): FOGConfigurationPage and
+     * NetworkManagement both use it.
+     *
+     * @param int   $code    HTTP status code.
+     * @param array $payload Data to JSON-encode.
+     *
+     * @return never
+     */
+    protected function _jsonExit($code, array $payload)
+    {
+        header('Content-type: application/json');
+        $this->jsonSend($code, json_encode($payload));
     }
     /**
      * Makes a button element for us.

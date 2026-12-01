@@ -28,7 +28,7 @@ use FOG\Net\NetworkSettings;
  * keeps /var/lib/kea at 0750 for its own user, and an SELinux host in
  * enforcing mode stops httpd_t from reading the dhcpd and dnsmasq state
  * files. So this daemon reads them and replaces the whole networkLeases
- * table, and FOG Configuration -> DHCP Leases reads the table. It runs on
+ * table, and Network -> DHCP Leases reads the table. It runs on
  * the master node only: a storage node's database account cannot write.
  *
  * It is named for network services, not for leases, because it also applies

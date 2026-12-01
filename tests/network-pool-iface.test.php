@@ -210,7 +210,7 @@ $t->check(
 
 // ---- wiring ---------------------------------------------------------------
 $web = dirname(__DIR__) . '/packages/web';
-$page = (string)file_get_contents($web . '/src/Pages/FOGConfigurationPage.php');
+$page = (string)file_get_contents($web . '/src/Pages/NetworkManagement.php');
 /**
  * The body of one method of the page source.
  *

@@ -13082,7 +13082,7 @@ $this->schema[] = [
 ];
 // 488
 $this->schema[] = [
-    // DHCP leases for FOG Configuration -> DHCP Leases (#2267 phase 2).
+    // DHCP leases for Network -> DHCP Leases (#2267 phase 2).
     // The lease files belong to the DHCP server and the web user often
     // cannot read them (Kea keeps its directory at 0750, and SELinux blocks
     // httpd_t from the dhcpd and dnsmasq state files). So FOGNetworkServices,
@@ -13138,7 +13138,7 @@ $this->schema[] = [
 ];
 // 489
 $this->schema[] = [
-    // Network Settings requests for FOG Configuration -> Network Settings
+    // Network Settings requests for Network -> Settings
     // (#2267 phase 3). The page validates the values and stores a REQUEST.
     // FOGNetworkServices, the root daemon on the master node, validates it
     // again and applies it, so the web user never writes a DHCP file.

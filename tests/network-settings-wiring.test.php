@@ -45,7 +45,7 @@ $src = function ($rel) use ($web) {
     return (string)file_get_contents($web . '/' . $rel);
 };
 $schema = $src('commons/schema.php');
-$confSrc = $src('src/Pages/FOGConfigurationPage.php');
+$pageSrc = $src('src/Pages/NetworkManagement.php');
 
 /**
  * The body of one method, from its signature to the closing brace at the
@@ -70,12 +70,12 @@ function methodBody($source, $name)
 
 // ---- 1. Permissions, through the real resolvers ----------------------
 $t->check(
-    'FOG Configuration sub netsettings on a GET needs settings.view',
-    'settings.view' === Authorization::resolvePagePermission('about', 'netsettings', false)
+    'Network sub netsettings on a GET needs settings.view',
+    'settings.view' === Authorization::resolvePagePermission('network', 'netsettings', false)
 );
 $t->check(
     'and on a POST (the save, netsettingsPost) it needs settings.edit',
-    'settings.edit' === Authorization::resolvePagePermission('about', 'netsettings', true)
+    'settings.edit' === Authorization::resolvePagePermission('network', 'netsettings', true)
 );
 $t->check(
     'Authorization.php does not name the sub, so no override was added',
@@ -83,17 +83,17 @@ $t->check(
 );
 $t->check(
     'the page sub is public netsettings() and the save is public netsettingsPost()',
-    '' !== methodBody($confSrc, 'netsettings')
-    && '' !== methodBody($confSrc, 'netsettingsPost')
-    && 1 === preg_match('/public function netsettingsPost\(/', $confSrc)
-    && 1 === preg_match('/public function netsettings\(/', $confSrc)
+    '' !== methodBody($pageSrc, 'netsettings')
+    && '' !== methodBody($pageSrc, 'netsettingsPost')
+    && 1 === preg_match('/public function netsettingsPost\(/', $pageSrc)
+    && 1 === preg_match('/public function netsettings\(/', $pageSrc)
 );
 
 $t->check(
     'the form prefills from NetworkServices::config() alone: no request history feeds it',
-    false !== strpos(methodBody($confSrc, 'netsettings'), '(new NetworkServices())->config()')
-    && false !== strpos(methodBody($confSrc, 'netsettings'), 'NetworkSettings::currentValues($config)')
-    && false === strpos(methodBody($confSrc, 'netsettings'), 'NetworkSettingsRequestManager')
+    false !== strpos(methodBody($pageSrc, 'netsettings'), '(new NetworkServices())->config()')
+    && false !== strpos(methodBody($pageSrc, 'netsettings'), 'NetworkSettings::currentValues($config)')
+    && false === strpos(methodBody($pageSrc, 'netsettings'), 'NetworkSettingsRequestManager')
     && false === strpos($src('src/Managers/NetworkSettingsRequestManager.php'), 'lastApplied')
 );
 
@@ -102,7 +102,7 @@ foreach (['src/Base/FOGPage.php', 'src/Hooks/SubMenuData.php'] as $file) {
     $t->check(
         "$file lists netsettings right after netleases",
         1 === preg_match(
-            "/'netleases' => _\('DHCP Leases'\),\s*'netsettings' => _\('Network Settings'\),/",
+            "/'netleases' => _\('DHCP Leases'\),\s*'netsettings' => _\('Settings'\)/",
             $src($file)
         )
     );
@@ -177,7 +177,7 @@ $t->check(
 );
 
 // ---- 5. The save and the page -------------------------------------------
-$post = methodBody($confSrc, 'netsettingsPost');
+$post = methodBody($pageSrc, 'netsettingsPost');
 $t->check('the save checks authorization and CSRF first', 1 === preg_match('/^\s*self::checkAuthAndCSRF\(\);/', $post));
 $t->check(
     'the save reads the form with filter_input_array(INPUT_POST, FILTER_UNSAFE_RAW): the boot sanitizer would trim a value and strip a NUL',
@@ -193,8 +193,8 @@ $t->check(
 );
 $t->check(
     'each message has one home: the page carries each DHCP-unavailable message once',
-    1 === substr_count($confSrc, "'FOG does not manage DHCP on this server.'")
-    && 1 === substr_count($confSrc, "'FOG does not know the DHCP engine of this server.'")
+    1 === substr_count($pageSrc, "'FOG does not manage DHCP on this server.'")
+    && 1 === substr_count($pageSrc, "'FOG does not know the DHCP engine of this server.'")
 );
 $t->check(
     'the save validates with NetworkSettings::validate() and stores only result[values]',
@@ -238,7 +238,7 @@ $t->check(
     && false !== strpos($submit, "execute(['superseded', \$now, 'pending'])")
     && 0 === preg_match('/execute\([^)]*\$values/', $submit)
 );
-$view = methodBody($confSrc, '_netSettingsView') . methodBody($confSrc, '_netSettingsRow');
+$view = methodBody($pageSrc, '_netSettingsView') . methodBody($pageSrc, '_netSettingsRow');
 $t->check(
     'the form carries the CSRF token as a hidden _csrf field',
     false !== strpos($view, 'name="_csrf"') && false !== strpos($view, 'CSRF::token()')
@@ -277,14 +277,14 @@ $t->check(
 );
 $t->check(
     'the form is disabled, with the reason, when the page is not on the master node or DHCP is not managed',
-    false !== strpos($confSrc, "'FOG does not manage DHCP on this server.'")
-    && false !== strpos($confSrc, 'This is not the master node.')
+    false !== strpos($pageSrc, "'FOG does not manage DHCP on this server.'")
+    && false !== strpos($pageSrc, 'This is not the master node.')
     && false !== strpos($view, "\$disabled = '' !== \$reason;")
 );
 // Every editable key has its own label, and every code the validator can
 // return has its own message: a missing one shows the key name or the generic
 // "This value is not valid." instead.
-$labels = methodBody($confSrc, '_netSettingsLabel');
+$labels = methodBody($pageSrc, '_netSettingsLabel');
 $missing = [];
 foreach (array_keys(\FOG\Net\NetworkSettings::FIELDS) as $key) {
     if (false === strpos($labels, "case '$key':")) {
@@ -292,7 +292,7 @@ foreach (array_keys(\FOG\Net\NetworkSettings::FIELDS) as $key) {
     }
 }
 $t->check('every editable key has a label' . ($missing ? ' (missing: ' . implode(', ', $missing) . ')' : ''), [] === $missing);
-$messages = methodBody($confSrc, '_netSettingsError');
+$messages = methodBody($pageSrc, '_netSettingsError');
 $codes = [
     'dhcp_not_managed', 'engine_unknown', 'not_editable', 'unknown_key', 'missing', 'too_long', 'bad_chars',
     'required', 'range_order', 'outside_subnet', 'subnet_unknown', 'v6_range_pair', 'stateless_and_range',

@@ -1,5 +1,5 @@
 (function($) {
-  // The DHCP Leases list under FOG Configuration. Auto-loaded by the
+  // The DHCP Leases list under Network. Auto-loaded by the
   // js/fog/<node>/fog.<node>.<sub>.js convention, so nothing registers this
   // file. Driven by registerTable() like the Boot PINs grid, because the rows
   // come from sub=getnetleases, not from sub=list.
@@ -14,7 +14,7 @@
   var canEdit = $('#reservations').data('canEdit') === 1,
     // The translated label, printed by the server beside the permission flag.
     reserveLabel = String($('#reservations').data('reserveLabel') || ''),
-    url = '../management/index.php?node=about&sub=netreservations',
+    url = '../management/index.php?node=network&sub=netreservations',
     modal = $('#reservationModal'),
     delModal = $('#reservationDeleteModal'),
     deleteId = 0;
@@ -23,7 +23,7 @@
     order: [[0, 'asc'], [1, 'asc'], [2, 'asc']],
     rowId: 'id',
     ajax: {
-      url: '../management/index.php?node=about&sub=getnetleases',
+      url: '../management/index.php?node=network&sub=getnetleases',
       type: 'get'
     },
     columns: [

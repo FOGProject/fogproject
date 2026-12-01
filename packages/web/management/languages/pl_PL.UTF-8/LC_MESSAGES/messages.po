@@ -6639,6 +6639,10 @@ msgstr "Głębokość grup zagnieżdżonych musi być od 1 do 100"
 msgid "Nested group search failed"
 msgstr "Wyszukiwanie grup zagnieżdżonych nie powiodło się"
 
+#, fuzzy
+msgid "Network"
+msgstr "Sieć (MB/s)"
+
 msgid "Network Information"
 msgstr "Informacje o sieci"
 
@@ -9284,6 +9288,9 @@ msgstr "Klucz ustawienia"
 #, fuzzy
 msgid "Setting the password failed!"
 msgstr "Nie udało się zapisać kolejności!"
+
+msgid "Settings"
+msgstr "Ustawienia"
 
 msgid "Settings Update Fail"
 msgstr "Aktualizacja ustawień nie powiodła się"
@@ -13956,9 +13963,6 @@ msgstr "{node}"
 
 #~ msgid "Session timeout"
 #~ msgstr "Upłynął czas sesji"
-
-#~ msgid "Settings"
-#~ msgstr "Ustawienia"
 
 #~ msgid "Snapin Client"
 #~ msgstr "Klient pakietów"
