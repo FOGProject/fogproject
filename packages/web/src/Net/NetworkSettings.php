@@ -747,4 +747,46 @@ class NetworkSettings
         }
         return false;
     }
+    /**
+     * The public doors of the checks above, for NetworkReservations: an
+     * address is checked by the same rules as the settings. Each takes the
+     * arguments and gives the answer of its private twin.
+     *
+     * @param string $text the text
+     *
+     * @return string|null the address, null when it is not one
+     */
+    public static function ipv4(string $text): ?string
+    {
+        return self::_ipv4($text);
+    }
+    /**
+     * @param string $text the text
+     *
+     * @return string|null the canonical address, null when it is not one
+     */
+    public static function ipv6(string $text): ?string
+    {
+        return self::_ipv6($text);
+    }
+    /**
+     * @param array $config     the installer's network settings
+     * @param array $interfaces NetworkServices::interfaces()
+     *
+     * @return array each [network as int, mask as int]; [] when there is none
+     */
+    public static function subnets(array $config, array $interfaces): array
+    {
+        return self::_subnets($config, $interfaces);
+    }
+    /**
+     * @param string $ip      a canonical IPv4 address
+     * @param array  $subnets subnets()
+     *
+     * @return bool
+     */
+    public static function inAny(string $ip, array $subnets): bool
+    {
+        return self::_inAny($ip, $subnets);
+    }
 }

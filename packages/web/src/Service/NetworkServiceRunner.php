@@ -14,8 +14,10 @@
 namespace FOG\Service;
 
 use FOG\Managers\NetworkLeaseManager;
+use FOG\Managers\NetworkReservationManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Net\LeaseParser;
+use FOG\Net\NetworkReservations;
 use FOG\Net\NetworkServices;
 use FOG\Net\NetworkSettings;
 
@@ -39,6 +41,12 @@ use FOG\Net\NetworkSettings;
  * puts the installer's own configureDHCP() and configureDHCP6() to work. A
  * failure restores the old file and runs the script once more, so the DHCP
  * service is not left on a configuration that did not start.
+ *
+ * RESERVATIONS (#2267 phase 4b). Each pass, after the request, the enabled
+ * rows of the DHCP Leases page are checked again and written to
+ * /opt/fog/.fogreservations, which apply-network.sh and the installer read.
+ * The script runs only when the text changed, with the same backup, atomic
+ * write and rollback as a request (reconcileReservations()).
  *
  * THE THREAT, AGAIN. A web-originated value ends up in a file that a root
  * shell function turns into a daemon configuration. So: the payload is
@@ -165,6 +173,14 @@ class NetworkServiceRunner extends FOGService
      * @var int
      */
     const MAX_MESSAGE = 1000;
+    /**
+     * The start of the message of a reservation that failed the second check.
+     * The next pass tries such a row again; a row that failed in the script
+     * waits for an edit.
+     *
+     * @var string
+     */
+    const REFUSED = 'The reservation was refused when it was checked again';
     /**
      * The install directory, null for FOG_BASE_DIR. A seam for tests.
      *
@@ -706,7 +722,9 @@ class NetworkServiceRunner extends FOGService
      *
      * - the install directory, lib/ and everything under it, recursively
      *   (the script, functions.sh, every config.sh root sources)
-     * - .fogsettings, which root sources, and .fognetwork, which it parses
+     * - .fogsettings, which root sources, and .fognetwork and
+     *   .fogreservations, which it parses (.fogreservations only when it
+     *   exists)
      * - the directory of fog.conf, and fog.conf, which root sources
      * - every ancestor directory of the install directory and of the fog.conf
      *   directory, up to $trustStopAt ('/' in production)
@@ -737,6 +755,12 @@ class NetworkServiceRunner extends FOGService
                 self::_walk($real . '/lib'),
                 self::_ancestors($real)
             );
+            // .fogreservations is a file the installer script reads as root.
+            // The daemon creates it on the first apply, so a file that is not
+            // there is not refused: trustDecision() refuses a missing path.
+            if (false !== @lstat($real . '/.fogreservations')) {
+                $paths[] = $real . '/.fogreservations';
+            }
         } else {
             $paths = [$fogDir];
         }
@@ -938,6 +962,59 @@ class NetworkServiceRunner extends FOGService
             );
         }
 
+        $text = self::networkFileText(
+            $config,
+            $settings,
+            gmdate('Y-m-d H:i:s') . ' UTC',
+            (int)($request['id'] ?? 0)
+        );
+        $done = self::guardedWrite($fogDir, $file, $text, true, 'settings', $log);
+        if (!$done['ok']) {
+            return $fail($done['message']);
+        }
+        return ['state' => 'applied', 'message' => 'The settings were applied.'];
+    }
+    /**
+     * The guarded write path of a file the installer script reads as root:
+     * the trust check, a .bak copy, an atomic write, the script, and on a
+     * failure of the script the old file back and the script once more.
+     * apply() writes .fognetwork through it and reconcileReservations()
+     * writes .fogreservations.
+     *
+     * @param string        $fogDir  the install directory
+     * @param string        $file    the file to replace
+     * @param string        $text    its new text
+     * @param bool          $existed whether $file exists now. A file that did
+     *                               not exist is deleted again on a rollback.
+     * @param string        $noun    what the file holds, in the messages:
+     *                               'settings' or 'reservations'
+     * @param callable|null $log     called with one line per step
+     *
+     * @return array ok (bool); message (what to store when not ok, cut to
+     *               MAX_MESSAGE); script (true when the failure is the
+     *               script's: the same text would fail again, so a caller
+     *               must not write it on every pass)
+     */
+    public static function guardedWrite(
+        string $fogDir,
+        string $file,
+        string $text,
+        bool $existed,
+        string $noun,
+        ?callable $log = null
+    ): array {
+        $say = function ($line) use ($log) {
+            if (null !== $log) {
+                $log($line);
+            }
+        };
+        $fail = function ($message, $script = false) {
+            return [
+                'ok' => false,
+                'message' => self::tailText((string)$message, self::MAX_MESSAGE),
+                'script' => $script,
+            ];
+        };
         // The guard comes before the first write.
         $refused = self::trustDecision(
             self::trustEntries($fogDir),
@@ -945,10 +1022,10 @@ class NetworkServiceRunner extends FOGService
         );
         if (null !== $refused) {
             $why = $refused['path'] . ' is ' . $refused['reason'];
-            // The reason is logged as well as stored with the request.
+            // The reason is logged as well as stored.
             $say('refused: ' . $why);
             return $fail(
-                'The settings were not applied: ' . $why
+                'The ' . $noun . ' were not applied: ' . $why
                 . '. Run the FOG installer again to reset the file owners.'
             );
         }
@@ -957,68 +1034,280 @@ class NetworkServiceRunner extends FOGService
 
         $bak = $file . '.bak';
         $tmp = $file . '.tmp';
-        if (!@copy($file, $bak) || !@chmod($bak, 0644)) {
-            return $fail('The current settings file could not be copied to ' . $bak . ', so nothing was changed.');
+        if ($existed && (!@copy($file, $bak) || !@chmod($bak, 0644))) {
+            return $fail(
+                'The current ' . $noun . ' file could not be copied to ' . $bak
+                . ', so nothing was changed.'
+            );
         }
         $say('backup written');
-        $text = self::networkFileText(
-            $config,
-            $settings,
-            gmdate('Y-m-d H:i:s') . ' UTC',
-            (int)($request['id'] ?? 0)
-        );
         if (false === @file_put_contents($tmp, $text, LOCK_EX)
             || !@chmod($tmp, 0644)
             || !@rename($tmp, $file)
         ) {
             @unlink($tmp);
-            return $fail('The settings file could not be written, and nothing was changed.');
+            return $fail(
+                'The ' . $noun . ' file could not be written, and nothing was changed.'
+            );
         }
-        $say('settings file written');
+        $say($noun . ' file written');
 
         $say('running the installer script');
         $began = microtime(true);
         $run = self::runScript($script, (int)self::$scriptTimeout);
         // A timeout always has code -1, so the code alone says "applied".
         if (0 === $run['code']) {
-            return ['state' => 'applied', 'message' => 'The settings were applied.'];
+            return ['ok' => true, 'message' => '', 'script' => false];
         }
 
         // Put the old file back, and run the script on it, so the service
         // is on the configuration it had before.
-        $say('the script failed; restoring the previous settings');
-        $head = $run['timedOut']
-            ? 'The installer script timed out. '
-            : 'The installer script failed (exit ' . $run['code'] . '). ';
-        if (!@rename($bak, $file)) {
+        $say('the script failed; restoring the previous ' . $noun);
+        $head = self::_failHead($run);
+        $restored = $existed ? @rename($bak, $file) : @unlink($file);
+        if (!$restored) {
             return $fail(
-                $head . 'The previous settings file could not be put back, so '
-                . $file . ' holds the new settings. Output: '
-                . self::tailText($run['output'], self::MAX_MESSAGE - strlen($head) - 120)
+                $head . 'The previous ' . $noun . ' file could not be put back, so '
+                . $file . ' holds the new ' . $noun . '. Output: '
+                . self::tailText($run['output'], self::MAX_MESSAGE - strlen($head) - 120),
+                true
             );
         }
-        // The installer names the backup of a config <config>.<timestamp>
-        // with a one-second timestamp, and the generators mv over it. A
-        // second run in the same second as the first would overwrite the
-        // backup of the original config with the new one. So the rollback
-        // starts in a later second than the first run: at least one second
-        // after it started, and past the end of the second it ended in.
+        $again = self::_rerun($began, $script);
+        $back = self::_backText($again, $noun);
+        $say($back);
+        return $fail(self::_failText($head, $back, $run), true);
+    }
+    /**
+     * The first sentence of a failed script run.
+     *
+     * @param array $run runScript()
+     *
+     * @return string
+     */
+    private static function _failHead(array $run): string
+    {
+        return $run['timedOut']
+            ? 'The installer script timed out. '
+            : 'The installer script failed (exit ' . $run['code'] . '). ';
+    }
+    /**
+     * Runs the installer script again, after the previous file is back.
+     *
+     * The installer names the backup of a config <config>.<timestamp>
+     * with a one-second timestamp, and the generators mv over it. A
+     * second run in the same second as the first would overwrite the
+     * backup of the original config with the new one. So the rollback
+     * starts in a later second than the first run: at least one second
+     * after it started, and past the end of the second it ended in.
+     *
+     * @param float  $began  microtime(true) when the first run started
+     * @param string $script the script path
+     *
+     * @return array runScript()
+     */
+    private static function _rerun(float $began, string $script): array
+    {
         $wait = max($began + 1.0, floor(microtime(true)) + 1.0) - microtime(true);
         if ($wait > 0) {
             usleep((int)ceil($wait * 1000000));
         }
-        $again = self::runScript($script, (int)self::$scriptTimeout);
-        $back = 0 === $again['code']
-            ? 'The previous settings were put back and applied again (rollback succeeded). '
-            : 'The previous settings were put back, but applying them again also failed (rollback failed). ';
-        $say($back);
-        return $fail(
-            $head . $back . 'Output: '
+        return self::runScript($script, (int)self::$scriptTimeout);
+    }
+    /**
+     * What the rerun of the previous file says.
+     *
+     * @param array  $again runScript() of the rerun
+     * @param string $what  'settings' or 'reservations'
+     *
+     * @return string
+     */
+    private static function _backText(array $again, string $what): string
+    {
+        return 0 === $again['code']
+            ? 'The previous ' . $what . ' were put back and applied again (rollback succeeded). '
+            : 'The previous ' . $what . ' were put back, but applying them again also failed (rollback failed). ';
+    }
+    /**
+     * The message of a failed run: the sentences, then the end of the output.
+     *
+     * @param string $head _failHead()
+     * @param string $back _backText()
+     * @param array  $run  runScript() of the failed run
+     *
+     * @return string
+     */
+    private static function _failText(string $head, string $back, array $run): string
+    {
+        return $head . $back . 'Output: '
             . self::tailText(
                 $run['output'],
                 max(100, self::MAX_MESSAGE - strlen($head) - strlen($back) - 10)
-            )
+            );
+    }
+    /**
+     * The message for a reservation refused when it is checked again: the
+     * REFUSED prefix, then each field with its error code, cut to fit
+     * nrMessage.
+     *
+     * @param array $errors field => error code
+     *
+     * @return string
+     */
+    private static function _refusedText(array $errors): string
+    {
+        $parts = [];
+        foreach ($errors as $key => $code) {
+            $parts[] = $key . ' (' . $code . ')';
+        }
+        return self::tailText(
+            self::REFUSED . ', and it is not written: ' . implode(', ', $parts),
+            self::MAX_MESSAGE
         );
+    }
+    /**
+     * Writes /opt/fog/.fogreservations from the enabled reservations, and runs
+     * the installer script when the text changed (#2267 phase 4b).
+     *
+     * The rows are checked again, by the function the page used, against the
+     * settings of now (a range or a router may have changed since the row was
+     * saved). A row that fails is marked failed and left out. The text is then
+     * compared with the file: the same bytes mean nothing to apply. Otherwise
+     * the same guarded write as apply() (guardedWrite()). Where nothing can be
+     * reserved (DHCP not managed, or proxyDHCP) every enabled row is marked
+     * failed with the reason, and proxy mode also applies the empty file when
+     * the file still holds lines. Where FOG manages no DHCP the script is not
+     * run.
+     *
+     * Everything here is the file system and the script. The database is the
+     * caller's, so a test can run this against a temporary tree.
+     *
+     * @param array         $rows the enabled rows: id, family, client,
+     *                            address, hostname, state
+     * @param callable|null $log  called with one line per step
+     *
+     * @return array id => ['state' => applied|failed|pending, 'message' =>
+     *               ...] for every row that is to be recorded; a row already
+     *               applied that stays applied is not listed
+     */
+    public static function reconcileReservations(
+        array $rows,
+        ?callable $log = null
+    ): array {
+        $say = function ($line) use ($log) {
+            if (null !== $log) {
+                $log($line);
+            }
+        };
+        $fogDir = self::fogDir();
+        $file = $fogDir . '/.fogreservations';
+        $svc = new NetworkServices('/sys/class/net', '/proc/net', $fogDir . '/.fognetwork');
+        $config = $svc->config();
+        $why = NetworkReservations::unavailable($config);
+        if ([] !== $why) {
+            // Nothing can be reserved here: every enabled row says so.
+            $message = self::_refusedText($why);
+            $states = [];
+            foreach ($rows as $row) {
+                $states[(int)$row['id']] = ['state' => 'failed', 'message' => $message];
+            }
+            // proxyDHCP serves no address, but the file may still hold the
+            // lines of an earlier mode, and the installer would write them
+            // into the configuration. So the empty file is applied. Where
+            // FOG manages no DHCP at all the script is not run.
+            if (isset($why['DHCP_proxy'])) {
+                $held = is_file($file) ? @file_get_contents($file) : false;
+                if (false !== $held && self::_hasReservationLines($held)) {
+                    $say('proxy mode: removing the old reservations');
+                    $done = self::guardedWrite(
+                        $fogDir,
+                        $file,
+                        NetworkReservations::render([]),
+                        true,
+                        'reservations',
+                        $log
+                    );
+                    if (!$done['ok']) {
+                        $say('the old reservations were not removed: ' . $done['message']);
+                    }
+                }
+            }
+            return $states;
+        }
+        $interfaces = $svc->interfaces();
+        $states = [];
+        $valid = [];
+        $good = [];
+        foreach ($rows as $row) {
+            $id = (int)$row['id'];
+            $result = NetworkReservations::validate($row, $config, $valid, $interfaces);
+            if ([] !== $result['errors']) {
+                $states[$id] = [
+                    'state' => 'failed',
+                    'message' => self::_refusedText($result['errors']),
+                ];
+                continue;
+            }
+            // A row whose apply failed waits for an edit or a toggle. Written
+            // again each pass, it would restart the DHCP service each pass. A
+            // row refused by the check above is tried again, since the
+            // settings it failed against may have changed.
+            if ('failed' === (string)($row['state'] ?? '')
+                && 0 !== strpos((string)($row['message'] ?? ''), self::REFUSED)
+            ) {
+                continue;
+            }
+            $valid[] = $result['values'];
+            $good[$id] = $row;
+        }
+        $text = NetworkReservations::render($valid);
+        $current = is_file($file) ? @file_get_contents($file) : null;
+        if (false === $current) {
+            $current = null;
+        }
+        // The rows that are not applied yet take the verdict of this pass.
+        $mark = function ($state, $message) use (&$states, $good) {
+            foreach ($good as $id => $row) {
+                if ('applied' !== (string)($row['state'] ?? '')) {
+                    $states[$id] = ['state' => $state, 'message' => $message];
+                }
+            }
+        };
+        // No file and no rows is the same as an empty file. Nothing to write.
+        if ($current === $text || (null === $current && [] === $valid)) {
+            $mark('applied', '');
+            return $states;
+        }
+
+        $done = self::guardedWrite($fogDir, $file, $text, null !== $current, 'reservations', $log);
+        if ($done['ok']) {
+            $mark('applied', '');
+            return $states;
+        }
+        // Only a failure of the script makes a row failed, and so keeps it
+        // out of the file until an edit. A trust refusal, a backup that
+        // cannot be copied and a write error are fixed outside the rows, so
+        // the rows stay pending with the message and the next pass tries
+        // again once the cause is gone.
+        $mark($done['script'] ? 'failed' : 'pending', $done['message']);
+        return $states;
+    }
+    /**
+     * Whether the text of a reservations file holds a reservation line.
+     *
+     * @param string $text the file's text
+     *
+     * @return bool
+     */
+    private static function _hasReservationLines(string $text): bool
+    {
+        foreach (explode("\n", $text) as $line) {
+            $line = trim($line);
+            if ('' !== $line && '#' !== $line[0]) {
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * Applies the newest pending request, if there is one.
@@ -1082,6 +1371,55 @@ class NetworkServiceRunner extends FOGService
         }
     }
     /**
+     * Writes the reservations file from the enabled rows, and records the
+     * state of each row. See reconcileReservations().
+     *
+     * @return void
+     */
+    private function _reconcileReservations()
+    {
+        try {
+            $manager = new NetworkReservationManager();
+            $rows = $manager->enabled();
+            $log = function ($line) {
+                $this->_logChange('DHCP reservations: ' . $line);
+            };
+            $states = self::reconcileReservations($rows, $log);
+            // Only a row whose state or message changed is written, so a
+            // pass that changes nothing writes nothing.
+            $byId = [];
+            foreach ($rows as $row) {
+                $byId[$row['id']] = $row;
+            }
+            $changed = [];
+            foreach ($states as $id => $one) {
+                $was = $byId[$id] ?? null;
+                if (null === $was
+                    || $was['state'] !== $one['state']
+                    || $was['message'] !== $one['message']
+                ) {
+                    // The time the row had when this pass read it: an edit
+                    // made since then keeps its pending state.
+                    $changed[$id] = $one + ['updatedAt' => $was['updatedAt'] ?? null];
+                }
+            }
+            if ([] !== $changed) {
+                $manager->setStates($changed);
+                $this->_logChange(
+                    sprintf('DHCP reservations recorded: %d', count($changed))
+                );
+            }
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    'Applying the DHCP reservations failed',
+                    $e->getMessage()
+                )
+            );
+        }
+    }
+    /**
      * Logs a line, throttled to one per REPEAT while it does not change.
      *
      * @param string $line the line
@@ -1125,6 +1463,9 @@ class NetworkServiceRunner extends FOGService
         // Before the leases are read, so that a pass which changed the DHCP
         // settings reads the leases of the configuration it just applied.
         $this->_applyPending();
+        // After the settings request, so a pass that changed the DHCP
+        // settings checks the reservations against the settings it applied.
+        $this->_reconcileReservations();
         $server = (string)gethostname();
         if ('' === $server) {
             $this->_logChange(_('This server has no hostname'));
