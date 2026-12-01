@@ -5231,7 +5231,8 @@ abstract class FOGPage extends FOGBase
      *
      * @param bool $serverFault Set true for an upload error.
      *
-     * @throws \Exception For an upload error or a missing temp file.
+     * @throws \Exception For a file that is not CSV or JSON, an upload
+     *                    error, or a missing temp file.
      *
      * @return array [resource $fh, string $ext]
      */
@@ -5288,7 +5289,7 @@ abstract class FOGPage extends FOGBase
             'application/json',
         ];
         return in_array($mime, $mimes, true)
-            || in_array(strtolower((string)$ext), ['csv', 'json'], true);
+            || in_array(strtolower($ext), ['csv', 'json'], true);
     }
     /**
      * Whether an import file is JSON, read from a handle just after the BOM.

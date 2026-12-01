@@ -22,6 +22,22 @@ FogTestHarness::boot('import-json');
 /**
  * Reaches the two protected statics with their real signatures.
  */
+/**
+ * Calls the real upload helper; built without the page constructor.
+ */
+class ImportUploadProbe extends \FOG\Base\FOGPage
+{
+    /**
+     * @param bool $fault
+     *
+     * @return array
+     */
+    public function open(&$fault)
+    {
+        return $this->openImportUpload($fault);
+    }
+}
+
 abstract class ImportJsonProbe extends \FOG\Base\FOGPage
 {
     /**
@@ -343,10 +359,24 @@ $t->check('upload: a CSV or JSON type or name is importable, a PDF is not',
     && ImportJsonProbe::importable('application/pdf', 'csv')
     && ImportJsonProbe::importable('application/octet-stream', 'JSON')
     && !ImportJsonProbe::importable('application/pdf', 'pdf'));
-preg_match('/function openImportUpload\(.*?\n    \}\n/s', $src, $m);
-$t->check('upload: a refused file throws, it does not redirect',
-    isset($m[0]) && false === strpos($m[0], 'redirect(')
-    && false !== strpos($m[0], "Only a CSV or JSON file can be imported."));
+// Run the real openImportUpload() on a PDF upload: it must throw the
+// refusal (a 400 at the caller), not redirect and not flag a server fault.
+$upProbe = (new \ReflectionClass(ImportUploadProbe::class))->newInstanceWithoutConstructor();
+$savedFiles = $_FILES;
+$_FILES = ['file' => [
+    'name' => 'notes.pdf', 'type' => 'application/pdf',
+    'tmp_name' => __FILE__, 'error' => 0, 'size' => 1,
+]];
+$fault = false;
+$thrown = '';
+try {
+    $upProbe->open($fault);
+} catch (\Exception $e) {
+    $thrown = $e->getMessage();
+}
+$_FILES = $savedFiles;
+$t->check('upload: a PDF is refused with a message, not a server fault',
+    'Only a CSV or JSON file can be imported.' === $thrown && false === $fault);
 
 // parseJsonImport() takes one type or a list. The iPXE page accepts "ipxe"
 // and the "pxemenuoptions" files exported before the type became the node.
