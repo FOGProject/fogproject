@@ -222,6 +222,95 @@ class NetworkReservations
         ];
     }
     /**
+     * The IPv4 address the Reserve button on a lease prefills.
+     *
+     * The lease's own address, unless ISC DHCP refuses it for being inside
+     * the pool. Every lease address comes from the pool, so on ISC the
+     * button would always fail. Then it is the free address of the same
+     * subnet nearest the pool (_freeV4()) that passes every rule and that no
+     * reservation or lease holds.
+     * The client moves to that address when it renews its lease.
+     *
+     * @param string $address    the lease address
+     * @param array  $config     the installer's network settings
+     * @param array  $interfaces NetworkServices::interfaces()
+     * @param array  $taken      the addresses held by a reservation or a lease
+     * @param array  $memo       the pick per subnet, kept by the caller across
+     *                           the leases of one listing: every pool lease of
+     *                           a subnet gets the same pick, so the subnet is
+     *                           scanned once, not once per lease
+     *
+     * @return string the address to prefill; the lease address when no free
+     *                one exists, so the save names the rule it breaks
+     */
+    public static function suggestV4(
+        string $address,
+        array $config,
+        array $interfaces,
+        array $taken,
+        array &$memo = []
+    ): string {
+        $canon = NetworkSettings::ipv4($address);
+        if (null === $canon
+            || 'in_pool_isc' !== self::_v4Rules($canon, $config, $interfaces)
+        ) {
+            return $address;
+        }
+        $long = ip2long($canon);
+        foreach (NetworkSettings::subnets($config, $interfaces) as $net) {
+            if (($long & $net[1]) !== $net[0]) {
+                continue;
+            }
+            $key = $net[0] . '/' . $net[1];
+            if (!array_key_exists($key, $memo)) {
+                $memo[$key] = self::_freeV4($net, $config, $interfaces, $taken);
+            }
+            return $memo[$key] ?? $address;
+        }
+        return $address;
+    }
+    /**
+     * The free address nearest the pool: up from just after its end, then
+     * down from just before its start. Not the lowest of the subnet, which
+     * is where a router or a static machine usually sits, and FOG cannot
+     * see those.
+     *
+     * @param array $net        a subnets() entry: network, mask
+     * @param array $config     the installer's network settings
+     * @param array $interfaces NetworkServices::interfaces()
+     * @param array $taken      the addresses held by a reservation or a lease
+     *
+     * @return string|null null when every address is taken or refused
+     */
+    private static function _freeV4(
+        array $net,
+        array $config,
+        array $interfaces,
+        array $taken
+    ): ?string {
+        $held = array_flip(array_map('strtolower', $taken));
+        $last = $net[0] | (~$net[1] & 0xFFFFFFFF);
+        // suggestV4() calls this only for in_pool_isc, so both are valid.
+        $start = ip2long((string)NetworkSettings::ipv4(trim((string)$config['DHCP_range_start'])));
+        $end = ip2long((string)NetworkSettings::ipv4(trim((string)$config['DHCP_range_end'])));
+        $free = function ($ip) use ($held, $config, $interfaces) {
+            $text = long2ip($ip);
+            return !isset($held[$text])
+                && null === self::_v4Rules($text, $config, $interfaces);
+        };
+        for ($ip = max($end + 1, $net[0]); $ip <= $last; $ip++) {
+            if ($free($ip)) {
+                return long2ip($ip);
+            }
+        }
+        for ($ip = min($start - 1, $last); $ip >= $net[0]; $ip--) {
+            if ($free($ip)) {
+                return long2ip($ip);
+            }
+        }
+        return null;
+    }
+    /**
      * The text of /opt/fog/.fogreservations for these rows.
      *
      * Pure. v4 lines first, then v6, each by address, so the same set of rows
