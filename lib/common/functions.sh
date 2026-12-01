@@ -7135,10 +7135,26 @@ configureSnapins() {
 # sets "Defaults requiretty". sudo then refuses every helper with "sorry, you
 # must have a tty to run sudo". The exemption names the helper only, so
 # requiretty still applies to everything else the web user might run.
+#
+# sudo-rs, the default sudo on Ubuntu 26.04, has no requiretty setting. Its
+# visudo rejects the line, and the caller would then refuse the whole drop-in.
+# So the line goes in only when this server's visudo accepts it. sudo-rs never
+# asks for a TTY, so it needs no exemption.
 _webSudoersRule() {
     local helper="$1"
+    local exempt="Defaults!${helper} !requiretty"
+    local probe
     echo "${apacheuser} ALL=(root) NOPASSWD: ${helper}"
-    echo "Defaults!${helper} !requiretty"
+    # Without a probe file, leave the line out: the grant still installs.
+    probe="$(mktemp)" || {
+        echo "Could not probe visudo for requiretty; ${helper} not exempted" >>$error_log
+        return 0
+    }
+    echo "$exempt" > "$probe"
+    if visudo -cqf "$probe" >/dev/null 2>&1; then
+        echo "$exempt"
+    fi
+    rm -f "$probe"
 }
 
 # Install the node-certificate signing helper and the sudoers rule that lets

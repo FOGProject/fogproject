@@ -10,8 +10,11 @@
 # helper with "sorry, you must have a tty to run sudo". The Kernel Update page
 # then could not sign a kernel. Each drop-in now carries
 # "Defaults!<helper> !requiretty", scoped to that helper alone.
+# _webSudoersRule leaves the line out where visudo rejects it. sudo-rs (Ubuntu
+# 26.04) has no requiretty.
 #
-# Static, plus the real _webSudoersRule: no install, no network, no root.
+# Static, plus the real _webSudoersRule with visudo stubbed on PATH, plus the
+# host's real visudo when present. No install, no network, no root.
 #
 # Exit status 0 = pass, 1 = fail.
 
@@ -31,14 +34,34 @@ eval "$fn"
 
 apacheuser=apache
 helper=/opt/fog/bin/fog-sign-kernel
-out="$(_webSudoersRule "$helper")"
-expected="apache ALL=(root) NOPASSWD: ${helper}
-Defaults!${helper} !requiretty"
-if [[ $out == "$expected" ]]; then
-    ok "_webSudoersRule grants the helper and exempts only it from requiretty"
+grant="apache ALL=(root) NOPASSWD: ${helper}"
+exempt="Defaults!${helper} !requiretty"
+
+# _webSudoersRule asks visudo whether it knows requiretty. Two stubs stand in
+# for the two answers. Classic sudo accepts the line. The sudo-rs visudo
+# (Ubuntu 26.04) rejects it.
+stubs="$(mktemp -d)"
+trap 'rm -rf "$stubs"' EXIT
+mkdir -p "$stubs/sudo" "$stubs/sudo-rs"
+printf '#!/bin/sh\nexit 0\n' > "$stubs/sudo/visudo"
+# The file is visudo's last argument.
+printf '#!/bin/sh\nfor f; do :; done\ngrep -q requiretty "$f" && exit 1\nexit 0\n' > "$stubs/sudo-rs/visudo"
+chmod +x "$stubs/sudo/visudo" "$stubs/sudo-rs/visudo"
+
+out="$(PATH="$stubs/sudo:$PATH" _webSudoersRule "$helper")"
+if [[ $out == "$grant"$'\n'"$exempt" ]]; then
+    ok "classic sudo: grants the helper and exempts only it from requiretty"
 else
-    fail "_webSudoersRule printed:
+    fail "classic sudo: _webSudoersRule printed:
 $out"
+fi
+
+rsout="$(PATH="$stubs/sudo-rs:$PATH" _webSudoersRule "$helper")"
+if [[ $rsout == "$grant" ]]; then
+    ok "sudo-rs: grants the helper and leaves out the line its visudo rejects"
+else
+    fail "sudo-rs: _webSudoersRule printed:
+$rsout"
 fi
 
 # A global or per-user exemption ("Defaults !requiretty",
@@ -61,14 +84,16 @@ else
     fail "found $nopasswd NOPASSWD line(s) (want 1) and $bypass drop-in write(s) that skip _webSudoersRule (want 0)"
 fi
 
-# visudo rejects a bad line; check the real syntax when visudo is present.
+# The installer refuses a drop-in that visudo rejects. So the real function,
+# run against the real visudo, must print a drop-in that visudo accepts.
 if command -v visudo >/dev/null 2>&1; then
     tmp="$(mktemp)"
-    printf '%s\n' "$out" > "$tmp"
+    _webSudoersRule "$helper" > "$tmp"
     if visudo -cqf "$tmp" >/dev/null 2>&1; then
-        ok "visudo accepts the drop-in"
+        ok "this host's visudo accepts the drop-in"
     else
-        fail "visudo rejects the drop-in"
+        fail "this host's visudo rejects the drop-in:
+$(cat "$tmp")"
     fi
     rm -f "$tmp"
 else
