@@ -9681,6 +9681,10 @@ msgid "Reboot"
 msgstr "Reiniciar"
 
 #, fuzzy
+msgid "Reboot After Deploy"
+msgstr "Deben estar cifrados"
+
+#, fuzzy
 msgid "Reboot after deploy"
 msgstr "Deben estar cifrados"
 
@@ -10918,8 +10922,28 @@ msgid "Shutdown"
 msgstr "Apagar"
 
 #, fuzzy
+msgid "Shutdown After Deploy"
+msgstr "Deben estar cifrados"
+
+#, fuzzy
+msgid "Shutdown Change Failed"
+msgstr "Apagar"
+
+#, fuzzy
 msgid "Shutdown after deploy"
 msgstr "Deben estar cifrados"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d host."
+msgid_plural "Shutdown after deploy changed for %d hosts."
+msgstr[0] "creado por el usuario"
+msgstr[1] "creado por el usuario"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d task."
+msgid_plural "Shutdown after deploy changed for %d tasks."
+msgstr[0] "Deben estar cifrados"
+msgstr[1] "Deben estar cifrados"
 
 #, fuzzy
 msgid "Shutdown all"
