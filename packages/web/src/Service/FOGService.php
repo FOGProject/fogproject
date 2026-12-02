@@ -1198,8 +1198,9 @@ abstract class FOGService extends FOGBase
             if (!empty($includeFile)) {
                 $script .= self::_lftpQuote($includeFile) . ' ';
             }
-            $script .= '--ignore-time -vvv --exclude '
-                . self::_lftpQuote(SyncPath::EXCLUDED_REGEX) . ' ';
+            // The --exclude is SyncPath::EXCLUDED_REGEX, which the listings of
+            // a sync item skip too.
+            $script .= "--ignore-time -vvv --exclude \".srvprivate\" ";
             // Sync items never copy a symlink or a key file. The master's
             // ssl/CA holds links into /opt/fog/pki. The options are fixed
             // text, never built from item data. A snapin file may have any

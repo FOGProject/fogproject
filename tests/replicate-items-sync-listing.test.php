@@ -316,6 +316,11 @@ $t->check(
         && false !== strpos($script, '--exclude ".srvprivate"')
 );
 
+$t->check(
+    'the lftp --exclude is the regex the listings skip (SyncPath::EXCLUDED_REGEX)',
+    false !== strpos($script, '--exclude "' . \FOG\Items\SyncPath::EXCLUDED_REGEX . '"')
+);
+
 // ---------------------------------------------------------------------------
 // ssl/CA against a target that holds everything vsftpd can show for it. Only
 // the two real files compare; nothing else is listed as missing or as only on
