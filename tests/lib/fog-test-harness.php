@@ -243,6 +243,7 @@ class FogFakeDb
 
     public function query($sql, $a = [], $params = [])
     {
+        self::assertBindable($sql, $params);
         $this->log[] = $sql;
         // A new statement clears what the last fetch() recorded, as PDODB
         // does. Only in fetch-error mode: other tests set ->error by hand.
@@ -272,6 +273,45 @@ class FogFakeDb
         }
         $this->_result = [];
         return $this;
+    }
+
+    /**
+     * Refuses what a native prepare refuses. PDODB turns emulation off, so
+     * a :name used twice, or a :name with no value, is HY093 on a real
+     * server, and PDODB::query() logs it and carries on. This stub never
+     * prepares anything, so without this check such a write passes every
+     * test and silently does nothing in production.
+     *
+     * @param string $sql    the statement
+     * @param array  $params the named values
+     *
+     * @throws \LogicException naming the placeholder
+     *
+     * @return void
+     */
+    public static function assertBindable($sql, array $params)
+    {
+        // Quoted text is not a placeholder: '10:30', 'a:b'.
+        $code = preg_replace('/\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"/s', "''", (string)$sql);
+        preg_match_all('/(?<![:\w]):([A-Za-z_]\w*)/', $code, $m);
+        if (empty($m[1]) && empty($params)) {
+            return;
+        }
+        foreach (array_count_values($m[1]) as $name => $n) {
+            if ($n > 1) {
+                throw new \LogicException(
+                    sprintf('placeholder :%s is used %d times; native prepares refuse that (HY093): %s', $name, $n, $sql)
+                );
+            }
+            if (!array_key_exists(':' . $name, $params) && !array_key_exists($name, $params)) {
+                throw new \LogicException(sprintf('placeholder :%s has no value: %s', $name, $sql));
+            }
+        }
+        foreach (array_keys($params) as $key) {
+            if (is_string($key) && !in_array(ltrim($key, ':'), $m[1], true)) {
+                throw new \LogicException(sprintf('value %s has no placeholder (HY093): %s', $key, $sql));
+            }
+        }
     }
 
     public function fetch($mode = null, $type = '')
