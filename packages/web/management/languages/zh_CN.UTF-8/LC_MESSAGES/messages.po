@@ -1524,6 +1524,12 @@ msgstr ""
 msgid "Also confirm that the database is indeed running"
 msgstr "检查数据库运行"
 
+msgid "Also download the matching initrd from this release"
+msgstr ""
+
+msgid "Also download the matching kernel from this release"
+msgstr ""
+
 msgid "Also reachable as /active."
 msgstr ""
 
@@ -7813,6 +7819,13 @@ msgstr ""
 msgid "Name"
 msgstr "名称"
 
+msgid "Name for the new initrd"
+msgstr ""
+
+#, fuzzy
+msgid "Name for the new kernel"
+msgstr "更新打印机"
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -12941,6 +12954,9 @@ msgstr "无法读取临时文件"
 msgid "The imported root CA has been removed."
 msgstr ""
 
+msgid "The initrd list could not be loaded. Only the kernel will download."
+msgstr ""
+
 #, fuzzy
 msgid "The installers for the fog client"
 msgstr "此设置定义使用SSH客户端的用户名。"
@@ -12960,6 +12976,9 @@ msgstr ""
 #, fuzzy
 msgid "The item is not a live row of this host."
 msgstr "发现主机没有活动任务"
+
+msgid "The kernel list could not be loaded. Only the initrd will download."
+msgstr ""
 
 msgid "The key will be assigned to registered hosts when a"
 msgstr ""
@@ -13871,6 +13890,12 @@ msgid "This page documents the FOG REST API, which is currently switched off. En
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+msgid "This release has no matching initrd."
+msgstr ""
+
+msgid "This release has no matching kernel."
 msgstr ""
 
 #, fuzzy

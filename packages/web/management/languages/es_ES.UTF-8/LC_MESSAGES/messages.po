@@ -1532,6 +1532,12 @@ msgstr ""
 msgid "Also confirm that the database is indeed running"
 msgstr "Compruebe que la base de datos se está ejecutando"
 
+msgid "Also download the matching initrd from this release"
+msgstr ""
+
+msgid "Also download the matching kernel from this release"
+msgstr ""
+
 msgid "Also reachable as /active."
 msgstr ""
 
@@ -7883,6 +7889,13 @@ msgstr ""
 msgid "Name"
 msgstr "Nombre"
 
+msgid "Name for the new initrd"
+msgstr ""
+
+#, fuzzy
+msgid "Name for the new kernel"
+msgstr "Actualizar impresora"
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -13041,6 +13054,9 @@ msgstr "No se pudo leer el archivo temporal"
 msgid "The imported root CA has been removed."
 msgstr ""
 
+msgid "The initrd list could not be loaded. Only the kernel will download."
+msgstr ""
+
 #, fuzzy
 msgid "The installers for the fog client"
 msgstr "Este ajuste define el nombre de usuario utilizado para el cliente ssh."
@@ -13060,6 +13076,9 @@ msgstr ""
 #, fuzzy
 msgid "The item is not a live row of this host."
 msgstr "No se encontró Clase FOGPage para este nodo"
+
+msgid "The kernel list could not be loaded. Only the initrd will download."
+msgstr ""
 
 msgid "The key will be assigned to registered hosts when a"
 msgstr ""
@@ -13969,6 +13988,12 @@ msgid "This page documents the FOG REST API, which is currently switched off. En
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+msgid "This release has no matching initrd."
+msgstr ""
+
+msgid "This release has no matching kernel."
 msgstr ""
 
 #, fuzzy

@@ -1381,6 +1381,12 @@ msgstr "Vous utilisez déjà le compte d'un autre utilisateur ; terminez d'abord
 msgid "Also confirm that the database is indeed running"
 msgstr "Vérifiez également que la base de données est bien en cours d'exécution."
 
+msgid "Also download the matching initrd from this release"
+msgstr ""
+
+msgid "Also download the matching kernel from this release"
+msgstr ""
+
 msgid "Also reachable as /active."
 msgstr "Également accessible via /active."
 
@@ -6891,6 +6897,13 @@ msgstr ""
 msgid "Name"
 msgstr "Nom"
 
+msgid "Name for the new initrd"
+msgstr ""
+
+#, fuzzy
+msgid "Name for the new kernel"
+msgstr "Utiliser le noyau par défaut"
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -11462,6 +11475,9 @@ msgstr "L'autorité de certification racine importée a été supprimée."
 msgid "The imported root CA has been removed."
 msgstr "L'autorité de certification racine importée a été supprimée."
 
+msgid "The initrd list could not be loaded. Only the kernel will download."
+msgstr ""
+
 msgid "The installers for the fog client"
 msgstr "Les installateurs pour le client FOG"
 
@@ -11479,6 +11495,9 @@ msgstr "L'émetteur doit être une URL complète"
 
 msgid "The item is not a live row of this host."
 msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
+
+msgid "The kernel list could not be loaded. Only the initrd will download."
+msgstr ""
 
 msgid "The key will be assigned to registered hosts when a"
 msgstr "La clé sera attribuée aux hôtes enregistrés lorsqu'un"
@@ -12365,6 +12384,13 @@ msgid "This page documents the FOG REST API, which is currently switched off. En
 msgstr "Cette page décrit l'API REST de FOG, actuellement désactivée. Activez-la dans Configuration FOG > Paramètres FOG > Système API, puis revenez ici."
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+#, fuzzy
+msgid "This release has no matching initrd."
+msgstr "Ce module ne comporte aucun paramètre à configurer."
+
+msgid "This release has no matching kernel."
 msgstr ""
 
 #, fuzzy
