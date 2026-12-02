@@ -13412,3 +13412,25 @@ $this->schema[] = [
     . "Case does not matter.','',"
     . "'General Settings')",
 ];
+// 500
+$this->schema[] = [
+    // The storage group that holds the one authoritative copy of the FOS
+    // post-download and post-init scripts (#2322). The web editor reads and
+    // writes the scripts only on that group's master node. The image
+    // replicator on that master copies the script directories to the master
+    // of every other group, and each master copies them within its group as
+    // before. One group is the source so that two edits on two nodes cannot
+    // overwrite each other.
+    //
+    // The row starts as the lowest storage group id, the group FOG creates
+    // first and the one an image belongs to when it has no group of its own.
+    // COALESCE keeps the row valid when no group exists yet. INSERT IGNORE
+    // keeps an administrator's choice if the step runs again.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`,`settingDesc`,`settingValue`,`settingCategory`) "
+    . "SELECT 'FOG_SCRIPTS_STORAGE_GROUP','The storage group whose master "
+    . "node holds the post-download and post-init scripts. The web editor "
+    . "changes the scripts on that node, and image replication copies them "
+    . "to every other storage group.',COALESCE(MIN(`ngID`),1),"
+    . "'FOG Storage Nodes' FROM `nfsGroups`",
+];

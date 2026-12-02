@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Util\DebugSshKeys;
+use FOG\Util\ScriptsGroupSetting;
 
 /**
  * The global settings class.
@@ -54,32 +55,55 @@ class Setting extends FOGController
         'name'
     ];
     /**
-     * Saves the setting. FOG_DEBUG_SSH_KEYS is validated and audited first.
+     * Saves the setting, after the checks two settings need.
      *
      * The REST create and edit routes save through here. The FOG Settings
-     * page writes with insertBatch() and does the same two steps itself.
-     * The setting gives root SSH on every machine in a debug task (#2193).
+     * page writes with insertBatch() and runs the same checks itself.
      *
-     * @throws \InvalidArgumentException code 400 when the keys do not parse
+     * - FOG_SCRIPTS_STORAGE_GROUP needs postdownload.edit to change (#2322).
+     *   The stored name and the new name both count, because the edit route
+     *   can rename a row: renaming the row away, changing it, and renaming
+     *   it back would otherwise pass as "unchanged".
+     * - FOG_DEBUG_SSH_KEYS is normalized and every change is audited. It
+     *   gives root SSH on every machine in a debug task (#2193).
+     *
+     * @throws \InvalidArgumentException code 400 when the debug keys do not
+     *                                   parse, or the scripts group change is
+     *                                   refused
      *
      * @return bool|object false, or $this as parent::save() returns it
      */
     public function save()
     {
-        if (DebugSshKeys::SETTING !== trim((string)$this->get('name'))) {
+        $id = (int)$this->get('id');
+        // The row as stored: this object already holds the new values.
+        $stored = $id > 0 ? new self($id) : null;
+        $storedName = $stored ? trim((string)$stored->get('name')) : '';
+        $storedValue = $stored ? (string)$stored->get('value') : '';
+        $newName = trim((string)$this->get('name'));
+        // An exact match is enough: settingKey is unique under a
+        // case-insensitive collation, and the REST routes refuse a name that
+        // collides with another row (409) before save() runs.
+        if (ScriptsGroupSetting::SETTING === $newName) {
+            // A rename onto the key is a new value: compare with nothing.
+            ScriptsGroupSetting::check(
+                ScriptsGroupSetting::SETTING === $storedName ? $storedValue : '',
+                (string)$this->get('value')
+            );
+        } elseif (ScriptsGroupSetting::SETTING === $storedName) {
+            // A rename away takes the scripts group away.
+            ScriptsGroupSetting::requireEdit();
+        }
+        if (DebugSshKeys::SETTING !== $newName) {
             return parent::save();
         }
         $this->set('value', DebugSshKeys::normalize((string)$this->get('value')));
-        $id = (int)$this->get('id');
-        // The value before, read from the table: this object already holds
-        // the new one.
-        $old = $id > 0 ? (string)(new self($id))->get('value') : '';
         $saved = parent::save();
         if (!$saved) {
             return false;
         }
         DebugSshKeys::recordChange(
-            DebugSshKeys::normalizeStored($old),
+            DebugSshKeys::normalizeStored($storedValue),
             (string)$this->get('value'),
             $id > 0 ? 'settings.edit' : 'settings.create'
         );

@@ -56,6 +56,9 @@ class ImageReplicator extends FOGReplicator
                 'postdownloadscripts',
                 'dev/postinitscripts'
             ],
+            // The scripts have one source group (#2322): its master copies
+            // them to every other group's master.
+            'extraPathsAllGroups' => true,
             'msg' => [
                 'disabled' => _(' * Image replication is globally disabled'),
                 'starting' => _('Starting Image Replication'),

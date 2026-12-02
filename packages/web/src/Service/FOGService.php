@@ -610,6 +610,8 @@ abstract class FOGService extends FOGBase
      * @param object $Obj              that is trying to send data
      * @param bool   $master           master->master or master->nodes
      * @param mixed  $fileOverride     file override.
+     * @param bool   $deleteTargetOnlyFiles delete a file that exists only on
+     *                                      the target; false keeps it (#2322).
      *
      * @return void
      */
@@ -618,7 +620,8 @@ abstract class FOGService extends FOGBase
         $myStorageNodeID,
         $Obj,
         $master = false,
-        $fileOverride = false
+        $fileOverride = false,
+        $deleteTargetOnlyFiles = true
     ) {
         $unique = function ($item) {
             return array_keys(array_flip(array_filter($item)));
@@ -915,6 +918,24 @@ abstract class FOGService extends FOGBase
                     );
                     continue;
                 } elseif (!is_int($lindex)) {
+                    if (!$deleteTargetOnlyFiles) {
+                        // A file that exists only on the target stays in
+                        // place (#2322). A same-named file is still replaced
+                        // by the source copy. There is nothing local to
+                        // compare, so skip the rest.
+                        self::outall(
+                            sprintf(
+                                '  # %s: %s',
+                                $name,
+                                sprintf(
+                                    _('File exists only on the target, keeping it: %s on %s'),
+                                    $filename,
+                                    $nodename
+                                )
+                            )
+                        );
+                        continue;
+                    }
                     self::outall(
                         '  # '
                         . $name

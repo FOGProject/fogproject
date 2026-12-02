@@ -258,6 +258,12 @@ class Authorization extends FOGBase
             // and a role that may create but not edit would lose the check.
             'checkscript' => 'ipxe.view'
         ],
+        // The post-download script editor checks the script as it is typed
+        // (#2322). The check writes nothing. Left to the default, the POST
+        // would resolve to postdownload.edit and a viewer would lose it.
+        'postdownload' => [
+            'checkscript' => 'postdownload.view'
+        ],
         'image' => [
             'sessioncreate' => 'image.task',
             'sessioncancel' => 'image.task',
@@ -751,6 +757,11 @@ class Authorization extends FOGBase
             'storagenode' => ['view', 'create', 'edit', 'delete'],
             'storagegroup' => ['view', 'create', 'edit', 'delete'],
             'ipxe' => ['view', 'create', 'edit', 'delete'],
+            // The post-download and post-init script editor (#2322). A script
+            // runs as root in FOS on every host that deploys, so
+            // postdownload.edit equals admin. No schema step seeds it, so
+            // only '*' holders get it until an administrator grants it.
+            'postdownload' => ['view', 'edit'],
             // create/edit/delete are here because they are REACHABLE, not
             // because anything new was opened up. Eleven classes map onto
             // this node -- task, tasklog, taskstate, tasktype, snapinjob,

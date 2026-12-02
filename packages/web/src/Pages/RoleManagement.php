@@ -78,6 +78,7 @@ class RoleManagement extends FOGPage
             'storagenode' => _('Storage Nodes'),
             'storagegroup' => _('Storage Groups'),
             'ipxe' => _('iPXE Menu'),
+            'postdownload' => _('Post-download Scripts (runs as root on every deploy)'),
             'task' => _('Tasks'),
             'service' => _('Client Settings'),
             'settings' => _('FOG Settings'),

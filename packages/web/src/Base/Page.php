@@ -160,7 +160,10 @@ class Page extends FOGBase
         'js/swagger-ui-bundle.js',
         // Defines the CodeMirror global and touches nothing until an editor
         // is made from it (#2260).
-        'js/codemirror.min.js'
+        'js/codemirror.min.js',
+        // The shell mode of the post-download script editor (#2322). It
+        // registers on the CodeMirror global above, so it follows it.
+        'js/codemirror-mode-shell.min.js'
     ];
     /**
      * Javascripts that are common to every page.
@@ -266,7 +269,8 @@ class Page extends FOGBase
         }
         // The iPXE menu script editor (#2260), on the node's pages only. The
         // FOG overlay after it follows the dark mode toggle.
-        if ('ipxe' === $node) {
+        // The post-download script editor (#2322) uses the same editor.
+        if ('ipxe' === $node || 'postdownload' === $node) {
             $this->addCSS('css/codemirror.css');
             $this->addCSS('css/codemirror-fog.css');
         }
@@ -393,6 +397,14 @@ class Page extends FOGBase
             if ('ipxe' === $node) {
                 $files[] = 'js/codemirror.min.js';
                 $files[] = 'js/fog/ipxe/fog.ipxe.script.js';
+            }
+            // The post-download script editor (#2322): CodeMirror, its shell
+            // mode, then the node's editor script. Node scoped like the
+            // iPXE editor above.
+            if ('postdownload' === $node) {
+                $files[] = 'js/codemirror.min.js';
+                $files[] = 'js/codemirror-mode-shell.min.js';
+                $files[] = 'js/fog/postdownload/fog.postdownload.js';
             }
             if ('report' === $node) {
                 $files[] = 'js/Chart/chart.umd.min.js';

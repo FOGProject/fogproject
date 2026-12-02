@@ -638,6 +638,11 @@ abstract class FOGPage extends FOGBase
                 _('iPXE Menu'),
                 'fas fa-list-ol'
             ],
+            // The post-download and post-init script editor (#2322).
+            'postdownload' => [
+                _('Post-download Scripts'),
+                'fas fa-file-code'
+            ],
             // The network pages (services, DHCP leases, settings) moved out of
             // FOG Configuration into a node of their own. Authorization::
             // NODE_ALIASES maps `network` onto the same gate as `about`.

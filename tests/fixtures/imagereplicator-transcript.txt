@@ -18,6 +18,10 @@ log=/var/log/fogcustom/fogreplicator.log dev=/dev/tty1 zzz=600
    * Starting Image Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
+   | Replicating postdownloadscripts
+  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=postdownloadscripts]
+   | Replicating postinitscripts
+  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=dev/postinitscripts]
    * Attempting to perform Group -> Group image replication.
   [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
    | There are no images available!.
@@ -30,6 +34,10 @@ log=/var/log/fogcustom/fogreplicator.log dev=/dev/tty1 zzz=600
    * Starting Image Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
+   | Replicating postdownloadscripts
+  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=postdownloadscripts]
+   | Replicating postinitscripts
+  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=dev/postinitscripts]
    * Attempting to perform Group -> Group image replication.
   [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getCount imageassociation find={"storagegroupID":3,"imageID":[11,22]}]
@@ -44,15 +52,15 @@ log=/var/log/fogcustom/fogreplicator.log dev=/dev/tty1 zzz=600
    * Starting Image Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
+   | Replicating postdownloadscripts
+  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=postdownloadscripts]
+   | Replicating postinitscripts
+  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=dev/postinitscripts]
    * Attempting to perform Group -> Group image replication.
   [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getCount imageassociation find={"storagegroupID":3,"imageID":[11,22]}]
   [getIds imageassociation field=imageID find={"storagegroupID":3,"imageID":[11,22]}]
   [getList image]
-   | Replicating postdownloadscripts
-  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=postdownloadscripts]
-   | Replicating postinitscripts
-  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=dev/postinitscripts]
   [replicateItems group=3 node=7 item=FOG\Image#11 primary=yes path=-]
    | Not syncing Image: item22
    | This is not the primary group.
@@ -68,15 +76,15 @@ log=/var/log/fogcustom/custom-name.log dev=/dev/tty9 zzz=600
    * Starting Image Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
+   | Replicating postdownloadscripts
+  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=postdownloadscripts]
+   | Replicating postinitscripts
+  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=dev/postinitscripts]
    * Attempting to perform Group -> Group image replication.
   [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getCount imageassociation find={"storagegroupID":3,"imageID":[11]}]
   [getIds imageassociation field=imageID find={"storagegroupID":3,"imageID":[11]}]
   [getList image]
-   | Replicating postdownloadscripts
-  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=postdownloadscripts]
-   | Replicating postinitscripts
-  [replicateItems group=3 node=7 item=FOG\Image#0 primary=no path=dev/postinitscripts]
   [replicateItems group=3 node=7 item=FOG\Image#11 primary=yes path=-]
    * Attempting to perform Group -> Nodes image replication.
   [replicateItems group=3 node=7 item=FOG\Image#11 primary=no path=-]

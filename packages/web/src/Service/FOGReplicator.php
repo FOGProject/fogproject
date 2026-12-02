@@ -12,6 +12,7 @@
  */
 namespace FOG\Service;
 
+use FOG\Base\FOGController;
 use FOG\Router\Route;
 
 /**
@@ -67,6 +68,9 @@ abstract class FOGReplicator extends FOGService
      *   assocField  association field holding the item id
      *   model       model class name, unqualified
      *   extraPaths  paths replicated alongside the items
+     *   extraPathsAllGroups  bool, also copy extraPaths master-to-master to
+     *               every other group, from the FOG_SCRIPTS_STORAGE_GROUP
+     *               master only (#2322)
      *   msg         disabled, starting, kind, none, associate, notSyncing
      *
      * @return array
@@ -220,6 +224,100 @@ abstract class FOGReplicator extends FOGService
         }
     }
     /**
+     * Pushes the extra paths, to the other groups and then within the group.
+     *
+     * The within-group push is the long-standing one: this master copies each
+     * extra path to the other nodes of its own group.
+     *
+     * A replicator whose descriptor sets extraPathsAllGroups (the image
+     * replicator, for the post-download and post-init scripts, #2322) does
+     * one more thing, and only on the master of the storage group named by
+     * FOG_SCRIPTS_STORAGE_GROUP: it first copies each path master-to-master
+     * to every other group. The web editor writes the scripts on that one
+     * node, so that node is the source. Each receiving master then copies the
+     * path within its own group by the same loop, as before.
+     *
+     * The group list names EVERY group, this one included. replicateItems()
+     * wants two masters in the list in master mode (itself and one target),
+     * and skips its own group when it sends. A list of the other groups only
+     * would report "no members to sync to" for a site with two groups.
+     *
+     * For the scripts, neither copy deletes a file that exists only on the
+     * target node: it stays in place, and a same-named file is replaced.
+     *
+     * A failure of the cross-group copy is logged and does not stop the
+     * within-group copy that follows it.
+     *
+     * @param int $myStorageGroupID The group of the node we master.
+     * @param int $myStorageNodeID  The node we master.
+     *
+     * @return void
+     */
+    private function _replicateExtraPaths($myStorageGroupID, $myStorageNodeID)
+    {
+        $toAllGroups = false;
+        // The scripts (extraPathsAllGroups) never delete a file that exists
+        // only on a target, inside the group or across groups: a node's own
+        // script stays in place (#2322). replicateItems() takes "delete
+        // target-only files", the negation of the flag. ssl/CA keeps the
+        // long-standing mirror.
+        $deleteTargetOnlyFiles = !$this->_d('extraPathsAllGroups');
+        if ($this->_d('extraPathsAllGroups')) {
+            // Read here, every pass: getSetting() honors the daemon settings
+            // TTL, so a changed source group is noticed without a restart.
+            $toAllGroups = (int)self::getSetting('FOG_SCRIPTS_STORAGE_GROUP')
+                === (int)$myStorageGroupID;
+        }
+        foreach ($this->_d('extraPaths') as $path) {
+            self::outall(
+                sprintf(
+                    ' | %s %s',
+                    _('Replicating'),
+                    basename($path)
+                )
+            );
+            if ($toAllGroups) {
+                $groupIDs = array_map(
+                    'intval',
+                    (array)Route::getIds('storagegroup', false)
+                );
+                // With one group there is no other master to copy to.
+                if (count($groupIDs) > 1) {
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('Copying %s to the other storage groups'),
+                            basename($path)
+                        )
+                    );
+                    try {
+                        $Obj = $this->_newItem();
+                        $Obj->set('storagegroups', $groupIDs);
+                        $this->replicateItems(
+                            $myStorageGroupID,
+                            $myStorageNodeID,
+                            $Obj,
+                            true,
+                            $path,
+                            $deleteTargetOnlyFiles
+                        );
+                    } catch (\Exception $e) {
+                        self::outall(
+                            sprintf(' * %s', $e->getMessage())
+                        );
+                    }
+                }
+            }
+            $this->replicateItems(
+                $myStorageGroupID,
+                $myStorageNodeID,
+                $this->_newItem(),
+                false,
+                $path,
+                $deleteTargetOnlyFiles
+            );
+        }
+    }
+    /**
      * Replicates everything one storage group owns.
      *
      * @param object $StorageNode The node we are master of.
@@ -277,6 +375,10 @@ abstract class FOGReplicator extends FOGService
                 $StorageNode->name
             )
         );
+        // Extra paths do not depend on items. Before #2322 a group with no
+        // replicable image never copied its scripts, so this runs before the
+        // empty-list return below.
+        $this->_replicateExtraPaths($myStorageGroupID, $myStorageNodeID);
         $itemIDs = $this->_itemsToReplicate($myStorageGroupID);
         if (!$itemIDs) {
             return;
@@ -285,22 +387,6 @@ abstract class FOGReplicator extends FOGService
             $this->_d('route'),
             ['id' => $itemIDs]
         );
-        foreach ($this->_d('extraPaths') as $path) {
-            self::outall(
-                sprintf(
-                    ' | %s %s',
-                    _('Replicating'),
-                    basename($path)
-                )
-            );
-            $this->replicateItems(
-                $myStorageGroupID,
-                $myStorageNodeID,
-                $this->_newItem(),
-                false,
-                $path
-            );
-        }
         foreach ($Items as $Item) {
             $model = $this->_modelClass();
             if (!$model::getPrimaryGroup($myStorageGroupID, $Item->id)) {

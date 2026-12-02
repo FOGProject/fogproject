@@ -37,6 +37,7 @@ use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
+use FOG\Util\ScriptsGroupSetting;
 use FOG\Util\Mailer;
 
 /**
@@ -3552,6 +3553,12 @@ class FOGConfigurationPage extends FOGPage
                 if ($val == $set) {
                     continue;
                 }
+                // This saver stores any posted setting key, so the scripts
+                // group must pass the same check here as on the FOG Settings
+                // page (#2322).
+                if (ScriptsGroupSetting::SETTING === $name) {
+                    ScriptsGroupSetting::check($val, $set);
+                }
                 if (isset($checkbox[$name])) {
                     $set = intval($set) < 1 ? 0 : 1;
                 } elseif (isset($needstobenumeric[$name])) {
@@ -5011,9 +5018,10 @@ class FOGConfigurationPage extends FOGPage
      *
      * @return string
      */
-    private static function _selectInput($id, $key, $value, array $vals)
+    private static function _selectInput($id, $key, $value, array $vals, $disabled = false)
     {
         $html = '<select '
+            . ($disabled ? 'disabled ' : '')
             . 'class="form-control" name="'
             . $id
             . '" autocomplete="off" id="'
@@ -5204,6 +5212,25 @@ class FOGConfigurationPage extends FOGPage
                     $row['settingKey'],
                     $row['settingValue'],
                     $vals
+                );
+                break;
+            case 'FOG_SCRIPTS_STORAGE_GROUP':
+                // Schema 500 (#2322). The setting holds a storage group id,
+                // so offer the groups by name instead of a typed number.
+                $vals = [];
+                foreach (Route::getList('storagegroup') as $Group) {
+                    $vals[$Group->name] = $Group->id;
+                }
+                // The group decides which copy of the root-run scripts
+                // replication pushes to every node, so changing it is a
+                // script change: disabled without postdownload.edit.
+                // ScriptsGroupSetting::check() refuses it on save as well.
+                $input = self::_selectInput(
+                    $row['settingID'],
+                    $row['settingKey'],
+                    $row['settingValue'],
+                    $vals,
+                    !Authorization::can('postdownload.edit')
                 );
                 break;
             case 'FOG_HOST_IDENTIFY_SMBIOS_IGNORE':
@@ -5759,6 +5786,12 @@ class FOGConfigurationPage extends FOGPage
                                 $name . ' ' . _('must be 0, 1 or 2')
                             );
                         }
+                        break;
+                    case ScriptsGroupSetting::SETTING:
+                        // Schema 500 (#2322): an existing group, and
+                        // postdownload.edit to change it.
+                        $set = $set ?? '';
+                        ScriptsGroupSetting::check((string)$val, $set);
                         break;
                     case 'FOG_AGENT_UPDATE_RINGS':
                         $rings = \FOG\Agent\Releases::parseRings($set ?? '');
