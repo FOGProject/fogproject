@@ -31,10 +31,12 @@
 # that CA -- there is no recovery short of reinstalling every client by hand.
 # Its certificate lived in $fogprogramdir/snapins/ssl/CA until #2336, so a naive
 # `rm -rf $fogprogramdir` destroyed it as a side effect, and so did
-# --purge-snapins. It lives in the PKI tree's root zone now (/etc/fog/pki,
-# which nothing here removes). $fogprogramdir is still never removed
-# wholesale; its subdirectories are removed individually and snapins/ is left
-# behind unless purged.
+# --purge-snapins. It lives in the PKI tree now, $(_pkiRootPath), normally
+# /etc/fog/pki, with every other FOG CA and key. A plain uninstall keeps that
+# whole tree, also when the rest of /etc/fog is removed (_removeEtcFog). Only
+# --purge-ssl removes it. $fogprogramdir is still never removed wholesale; its
+# subdirectories are removed individually and snapins/ is left behind unless
+# purged.
 #
 # Packages (mariadb, nginx, nfs-kernel-server, php-*) are never touched. They
 # are routinely shared with other workloads and the installer does not record
@@ -88,36 +90,69 @@ _ifPresent() {
     [[ -e $p || -L $p ]] && echo "     ${label:-$p}"
 }
 
-# --purge-ssl. It used to be one `rm -rf ${PKI_client_cert_dir}`, because that
-# directory was $snapindir/ssl and held the root certificate, its serial,
-# root.cnf and the client compat links. #2336 moved the first three to the root
-# zone and the links to the client zone, so this removes the same files at
-# their new paths:
+# --purge-ssl removes the whole PKI tree, $(_pkiRootPath): every zone's CA
+# certificates and private keys, the leaves and the client compat links (#2336).
+# A reinstall then mints a fresh root. Removing only the certificates would
+# leave the root key, and the next install would stop rather than mint over it.
+# Also removed:
 #
-#  - the root certificate, serial and root.cnf in the root zone's ca/. The root
-#    PRIVATE key beside them was never removed by this flag, and is not now.
-#  - the .srvprivate.key and .srvpublic.crt links, when ${PKI_client_cert_dir}
-#    is the client zone. Only the links: the zone's leaf/ holds the real
-#    keypair, which this flag never removed. An admin's -c/--ssl-path
-#    directory is removed whole, as before.
+#  - the $fogprogramdir/pki compat symlink. Only the link: rm never follows it.
+#  - an admin's -c/--ssl-path directory, as before.
 #  - $snapindir/ssl, if an install from before #2336 still has it.
 _purgeSslCA() {
-    local zoneca f st=0
-    zoneca="$(_pkiZonePath root)/ca"
-    for f in .fogCA.pem .fogCA.srl root.cnf; do
-        rm -f "${zoneca}/${f}" >>$error_log 2>&1 || st=1
-    done
-    if _isClientZoneDir; then
-        for f in .srvprivate.key .srvpublic.crt; do
-            [[ -L "${PKI_client_cert_dir}/${f}" ]] \
-                && { rm -f "${PKI_client_cert_dir}/${f}" >>$error_log 2>&1 || st=1; }
-        done
-    elif [[ -n ${PKI_client_cert_dir} ]]; then
+    local st=0
+    # Asked before the tree goes: either spelling of the client zone is in it.
+    if ! _isClientZoneDir && [[ -n ${PKI_client_cert_dir} ]]; then
         rm -rf "${PKI_client_cert_dir:?}" >>$error_log 2>&1 || st=1
+    fi
+    rm -rf "$(_pkiRootPath)" >>$error_log 2>&1 || st=1
+    if [[ -L ${fogprogramdir%/}/pki ]]; then
+        rm -f "${fogprogramdir%/}/pki" >>$error_log 2>&1 || st=1
     fi
     if [[ -d "$(_snapinSslDir)" ]]; then
         rm -rf "$(_snapinSslDir)" >>$error_log 2>&1 || st=1
     fi
+    return $st
+}
+
+# Remove $1, /etc/fog, except the PKI tree, $(_pkiRootPath), which normally
+# lives inside it as /etc/fog/pki (#2336). The tree holds the root CA every
+# fog-client pinned, so a plain uninstall keeps it, and a reinstall picks the
+# same root back up. Everything else in /etc/fog goes, as before.
+#
+# A symlinked /etc/fog (1.5 made one) is removed as a link, as before, unless
+# the tree is reached through it: then the link stays too.
+_removeEtcFog() {
+    local etc="${1%/}" keep
+    keep="$(_pkiRootPath)"
+    if [[ -L $etc ]]; then
+        [[ $keep == "$etc"/* ]] && return 0
+        rm -f "$etc" >>$error_log 2>&1
+        return
+    fi
+    [[ -d $etc ]] || return 0
+    keep="$(readlink -m "$keep")"
+    etc="$(readlink -m "$etc")"
+    if [[ $keep != "$etc"/* ]]; then
+        rm -rf "$etc" >>$error_log 2>&1
+        return
+    fi
+    _removeAllBut "$etc" "$keep"
+}
+# Remove every entry of directory $1 except path $2 and the directories that
+# lead to it. rm -rf on a symlink removes the link, never its target.
+_removeAllBut() {
+    local dir="$1" keep="$2" e st=0
+    for e in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+        [[ -e $e || -L $e ]] || continue
+        if [[ $e == "$keep" ]]; then
+            continue
+        elif [[ $keep == "$e"/* && -d $e && ! -L $e ]]; then
+            _removeAllBut "$e" "$keep" || st=1
+        else
+            rm -rf "$e" >>$error_log 2>&1 || st=1
+        fi
+    done
     return $st
 }
 
@@ -163,7 +198,11 @@ uninstallFOG() {
     _ifPresent "$fogprogramdir/.fogscopes"
     _ifPresent "$fogprogramdir/.fogscopes.bak"
     _ifPresent "$webdirdest"
-    _ifPresent "/etc/fog"
+    if [[ "$(readlink -m "$(_pkiRootPath)")" == "$(readlink -m /etc/fog)"/* ]]; then
+        _ifPresent "/etc/fog" "/etc/fog, except the PKI tree $(_pkiRootPath)"
+    else
+        _ifPresent "/etc/fog"
+    fi
     _ifPresent "/var/log/fog"
     _ifPresent "/etc/cron.d/fog_reporting"
     _ifPresent "/etc/nfs.conf.d/fog-nfs.conf"
@@ -201,7 +240,7 @@ uninstallFOG() {
     printf '     %-42s %s\n' "database '${DB_name}'" "$plan_db"
     printf '     %-42s %s\n' "images in ${STORAGE_image_share_path}" "$plan_images"
     printf '     %-42s %s\n' "snapins in $snapindir" "$plan_snapins"
-    printf '     %-42s %s\n' "SSL CA certificate in $(_pkiZonePath root)/ca" "$plan_ssl"
+    printf '     %-42s %s\n' "CA certificates and keys in $(_pkiRootPath)" "$plan_ssl"
     printf '     %-42s %s\n' "Linux account '${SVC_user}'" "$plan_user"
     echo
     if [[ $plan_ssl == DELETED ]]; then
@@ -309,7 +348,7 @@ uninstallFOG() {
 
     dots "Removing FOG system entries"
     st=0
-    rm -rf /etc/fog >>$error_log 2>&1 || st=1
+    _removeEtcFog /etc/fog || st=1
     if [[ -L /var/log/fog ]]; then
         rm -f /var/log/fog >>$error_log 2>&1 || st=1
     fi
@@ -386,7 +425,7 @@ uninstallFOG() {
     echo
     [[ $plan_db == KEPT ]] && echo "   Database '${DB_name}' was kept."
     [[ $plan_images == KEPT ]] && echo "   Images in ${STORAGE_image_share_path} were kept."
-    [[ $plan_ssl == KEPT ]] && echo "   The SSL CA in $(_pkiZonePath root)/ca was kept."
+    [[ $plan_ssl == KEPT ]] && echo "   The CA certificates and keys in $(_pkiRootPath) were kept."
     echo "   Reinstalling over what remains will pick it all back up."
     echo
     echo "   Packages were not removed. Restart or reconfigure your webserver,"

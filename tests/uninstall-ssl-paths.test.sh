@@ -1,24 +1,31 @@
 #!/bin/bash
 #
-# What --purge-snapins and --purge-ssl remove after #2336.
+# What an uninstall keeps and removes of FOG's PKI after #2336.
 #
 #   tests/uninstall-ssl-paths.test.sh
 #
 # The root certificate used to live in $snapindir/ssl/CA, so --purge-snapins
-# deleted it with the snapins, and --purge-ssl was one `rm -rf` of that
-# directory. #2336 moved the certificate, its serial and root.cnf to the root
-# zone, and the client compat links to the client zone. So:
+# deleted it with the snapins, and a plain uninstall kept it there. #2336
+# moved it into the PKI tree, $(_pkiRootPath), normally /etc/fog/pki -- and a
+# plain uninstall removes /etc/fog. So:
 #
-#   1. --purge-snapins keeps the root certificate.
-#   2. --purge-ssl removes the root certificate, serial and root.cnf, and the
-#      two compat links -- the same files it removed before, at their new
-#      paths. It does not remove the root PRIVATE key or the client leaf
-#      keypair, which it never removed.
+#   1. A plain uninstall keeps the whole PKI tree, every CA and key, and
+#      removes the rest of /etc/fog. A reinstall picks the same root back up,
+#      so every fog-client's pin still holds.
+#   2. --purge-snapins keeps the PKI tree.
+#   3. --purge-ssl removes the whole PKI tree, keys included, the
+#      $fogprogramdir/pki link and any $snapindir/ssl. A reinstall mints a new
+#      root, with the tree inside /etc/fog or outside it. (Removing only the
+#      certificate would leave the root key, and the reinstall would stop at
+#      the guard that refuses to mint over it.)
 #
 # Runs the real uninstallFOG() on a scratch tree, with --force. It names a few
 # system paths outright (/etc/fog, /etc/cron.d/fog_reporting), so `rm` is
 # wrapped: a call naming any path outside the scratch tree is refused and
-# recorded, never run.
+# recorded, never run. uninstallFOG() passes the literal /etc/fog to
+# _removeEtcFog(), so that step is driven directly, on the scratch etc/fog.
+# The reinstall is the root step of createSSLCA: _resolveSslPath and
+# _resolveRootCA, with the records a fresh install starts from.
 #
 # Needs openssl. No network, no root, no install.
 #
@@ -39,6 +46,7 @@ PASS=0
 FAIL=0
 ok()  { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
+is()  { [[ "$1" == "$2" ]] && ok "$3" || bad "$3 (expected '$2', got '$1')"; }
 there()   { [[ -e $1 || -L $1 ]] && ok "$2" || bad "$2 (missing: ${1#$WORK/})"; }
 gone()    { [[ ! -e $1 && ! -L $1 ]] && ok "$2" || bad "$2 (still there: ${1#$WORK/})"; }
 
@@ -52,6 +60,8 @@ error_log="$WORK/error.log"
 dots() { :; }
 errorStat() { :; }
 _caTrustLayout() { return 1; }
+apacheuser="$(id -un)"
+sum() { sha256sum < "$1" 2>/dev/null; }
 # Anything outside the scratch tree is refused, the whole call with it.
 rm() {
     local a
@@ -65,76 +75,129 @@ rm() {
     command rm "$@"
 }
 
-# A migrated server, the way createSSLCA leaves it after #2336.
+# A migrated server, the way createSSLCA leaves it after #2336. $2 is the PKI
+# tree; the default is $t/etc/fog/pki, the real layout.
 newserver() {
-    local t="$WORK/$1"
-    fogprogramdir="$t/opt/fog"
-    PKI_root_dir="$t/etc/fog/pki"
+    T="$WORK/$1"
+    fogprogramdir="$T/opt/fog"
+    PKI_root_dir="${2:-$T/etc/fog/pki}"
+    ETC="$T/etc/fog"
     snapindir="$fogprogramdir/snapins"
     PKI_client_cert_dir="$fogprogramdir/pki/client"
-    servicedst="$t/opt/fog/service"
-    servicelogs="$t/opt/fog/log"
-    WEB_docroot="$t/var/www/"
-    webdirdest="$t/var/www/fog/"
-    STORAGE_image_share_path="$t/images"
-    DB_backup_path="$t/no-backups"
+    PKI_root_ca_cert=""
+    PKI_root_ca_key=""
+    servicedst="$T/opt/fog/service"
+    servicelogs="$T/opt/fog/log"
+    WEB_docroot="$T/var/www/"
+    webdirdest="$T/var/www/fog/"
+    STORAGE_image_share_path="$T/images"
+    DB_backup_path="$T/no-backups"
     serviceList=""
     systemctl="no"
-    initdpath="$t/init.d"
+    initdpath="$T/init.d"
     etcconf=""
     nfsconfig=""; ftpconfig=""; dhcpconfig=""; tftpdirdst=""
     dnsmasqservice=""; dnsmasqconfig=""; dnsmasqunit=""; dnsmasqinit=""; dnsmasqleasedir=""
     uninstallforce=1
     uninstalldryrun=0
     purgedb=0; purgeimages=0; purgesnapins=0; purgessl=0; purgeuser=0
+    recreateCA=""
     timestamp="test"
     ROOT="$PKI_root_dir/root/ca"
     LEAF="$PKI_root_dir/client/leaf"
-    mkdir -p "$ROOT" "$LEAF" "$snapindir/a-snapin" "$servicedst" "$webdirdest"
+    mkdir -p "$ROOT" "$LEAF" "$PKI_root_dir/web/ca" "$snapindir/a-snapin" "$servicedst" \
+        "$webdirdest" "$ETC/other"
     ln -s "$PKI_root_dir" "$fogprogramdir/pki"
     openssl req -x509 -new -nodes -newkey rsa:2048 -days 1 -subj "/CN=FOG Server CA" \
+        -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
         -keyout "$ROOT/.fogCA.key" -out "$ROOT/.fogCA.pem" >>"$error_log" 2>&1
     echo 1001 > "$ROOT/.fogCA.srl"
     echo "[ req ]" > "$ROOT/root.cnf"
     echo key > "$LEAF/.srvprivate.key"
     echo crt > "$LEAF/.srvpublic.crt"
+    echo webkey > "$PKI_root_dir/web/ca/.fogWebCA.key"
     ln -s "$LEAF/.srvprivate.key" "$PKI_root_dir/client/.srvprivate.key"
     ln -s "$LEAF/.srvpublic.crt" "$PKI_root_dir/client/.srvpublic.crt"
+    echo "fog.conf" > "$ETC/fog.conf"
+    echo "other" > "$ETC/other/file"
     echo "a snapin" > "$snapindir/a-snapin/setup.exe"
     echo "# fixture" > "$fogprogramdir/.fogsettings"
+    rootsum=$(sum "$ROOT/.fogCA.pem")
+    keysum=$(sum "$ROOT/.fogCA.key")
+}
+# The root step of a reinstall, from the records a fresh install starts with
+# (uninstall removed .fogsettings). In a subshell: the orphan-key guard exits.
+reinstall() {
+    ( PKI_root_ca_cert=""; PKI_root_ca_key=""; PKI_client_cert_dir=""; recreateCA=""
+      _resolveSslPath; _resolveRootCA ) > "$WORK/reinstall.out" 2>&1
+    rc=$?
 }
 
 echo "uninstall ssl paths:"
 
-# --- 1. --purge-snapins keeps the root ---------------------------------------
+# --- 1. a plain uninstall keeps the PKI tree ---------------------------------
+newserver plain
+( uninstallFOG ) > "$WORK/plain.out" 2>&1
+_removeEtcFog "$ETC"
+there "$ROOT/.fogCA.pem" "plain: the root certificate is kept"
+is "$(sum "$ROOT/.fogCA.pem")" "$rootsum" "plain: ...with the same bytes"
+is "$(sum "$ROOT/.fogCA.key")" "$keysum" "plain: the root key is kept, the same bytes"
+there "$LEAF/.srvprivate.key" "plain: the client leaf key is kept"
+there "$PKI_root_dir/web/ca/.fogWebCA.key" "plain: the Web CA key is kept"
+gone "$ETC/fog.conf" "plain: the rest of /etc/fog is removed (a file)"
+gone "$ETC/other" "plain: the rest of /etc/fog is removed (a directory)"
+there "$fogprogramdir/pki" "plain: the \$fogprogramdir/pki link is kept"
+grep -q "CA certificates and keys in $PKI_root_dir .*KEPT" "$WORK/plain.out" \
+    && ok "plain: the plan says the PKI tree is kept" \
+    || bad "plain: the plan does not say the PKI tree is kept"
+grep -q "The CA certificates and keys in $PKI_root_dir were kept" "$WORK/plain.out" \
+    && ok "plain: the summary says the PKI tree was kept" \
+    || bad "plain: the summary does not say the PKI tree was kept"
+reinstall
+is "$rc" "0" "plain, reinstall: the root step completes"
+is "$(sum "$ROOT/.fogCA.pem")" "$rootsum" "plain, reinstall: the same root, so the pin holds"
+is "$(sum "$ROOT/.fogCA.key")" "$keysum" "plain, reinstall: the same root key"
+
+# --- 2. --purge-snapins keeps the PKI tree -----------------------------------
 newserver snapins
 purgesnapins=1
 ( uninstallFOG ) > "$WORK/snapins.out" 2>&1
 gone "$snapindir" "--purge-snapins: the snapin folder is removed"
-there "$ROOT/.fogCA.pem" "--purge-snapins: the root certificate is kept"
-there "$ROOT/.fogCA.key" "--purge-snapins: the root key is kept"
+is "$(sum "$ROOT/.fogCA.pem")" "$rootsum" "--purge-snapins: the root certificate is kept"
+is "$(sum "$ROOT/.fogCA.key")" "$keysum" "--purge-snapins: the root key is kept"
 there "$PKI_root_dir/client/.srvprivate.key" "--purge-snapins: the client compat link is kept"
-grep -q "SSL CA in $ROOT was kept" "$WORK/snapins.out" \
-    && ok "--purge-snapins: the summary says the CA was kept" \
-    || bad "--purge-snapins: the summary does not name the kept CA"
 
-# --- 2. --purge-ssl removes what it removed before, at the new paths --------
+# --- 3. --purge-ssl removes the PKI tree ------------------------------------
 newserver ssl
 purgessl=1
 mkdir -p "$snapindir/ssl/CA"
 echo old > "$snapindir/ssl/CA/.fogCA.pem"
 ( uninstallFOG ) > "$WORK/ssl.out" 2>&1
-gone "$ROOT/.fogCA.pem" "--purge-ssl: the root certificate is removed"
-gone "$ROOT/.fogCA.srl" "--purge-ssl: the serial is removed"
-gone "$ROOT/root.cnf" "--purge-ssl: root.cnf is removed"
-gone "$PKI_root_dir/client/.srvprivate.key" "--purge-ssl: the .srvprivate.key link is removed"
-gone "$PKI_root_dir/client/.srvpublic.crt" "--purge-ssl: the .srvpublic.crt link is removed"
+gone "$PKI_root_dir" "--purge-ssl: the PKI tree is removed, keys included"
+gone "$fogprogramdir/pki" "--purge-ssl: the \$fogprogramdir/pki link is removed"
 gone "$snapindir/ssl" "--purge-ssl: a leftover \$snapindir/ssl is removed"
-there "$ROOT/.fogCA.key" "--purge-ssl: the root key stays, as it did before"
-there "$LEAF/.srvprivate.key" "--purge-ssl: the client leaf key stays, as it did before"
 there "$snapindir/a-snapin/setup.exe" "--purge-ssl: the snapins stay"
+grep -q "CA certificates and keys in $PKI_root_dir .*DELETED" "$WORK/ssl.out" \
+    && ok "--purge-ssl: the plan says the PKI tree is deleted" \
+    || bad "--purge-ssl: the plan does not say the PKI tree is deleted"
+reinstall
+is "$rc" "0" "--purge-ssl, reinstall: the root step completes"
+[[ -f $ROOT/.fogCA.pem && $(sum "$ROOT/.fogCA.pem") != "$rootsum" ]] \
+    && ok "--purge-ssl, reinstall: a new root is minted" \
+    || bad "--purge-ssl, reinstall: no new root"
 
-# --- 3. the sandbox held ----------------------------------------------------
+# --- 4. --purge-ssl with the PKI tree outside /etc/fog ----------------------
+newserver outside "$WORK/outside/srv/pki"
+purgessl=1
+( uninstallFOG ) > "$WORK/outside.out" 2>&1
+gone "$PKI_root_dir" "outside, --purge-ssl: the PKI tree is removed, keys included"
+reinstall
+is "$rc" "0" "outside, --purge-ssl, reinstall: the root step completes"
+[[ -f $ROOT/.fogCA.pem && $(sum "$ROOT/.fogCA.pem") != "$rootsum" ]] \
+    && ok "outside, --purge-ssl, reinstall: a new root is minted" \
+    || bad "outside, --purge-ssl, reinstall: no new root ($(head -3 "$WORK/reinstall.out"))"
+
+# --- 5. the sandbox held ----------------------------------------------------
 if [[ -s $WORK/refused.log ]]; then
     ok "the rm wrapper refused the system paths ($(wc -l < "$WORK/refused.log") calls)"
 else
