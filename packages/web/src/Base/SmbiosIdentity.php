@@ -167,7 +167,11 @@ final class SmbiosIdentity
                         [self::class, 'canonicalize'],
                         preg_split('/\R/', $raw) ?: []
                     ),
-                    'strlen'
+                    // Not 'strlen': array_filter() wants a bool, and
+                    // PHPStan refuses the int that strlen() returns.
+                    function ($v) {
+                        return $v !== '';
+                    }
                 )
             );
         }
