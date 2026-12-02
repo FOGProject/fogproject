@@ -272,6 +272,94 @@ $t->check(
         return false !== stripos($q[0], 'auditLog');
     }))
 );
+// Renames: the stored row decides the audit, not only the new name.
+/**
+ * The audit INSERT parameters, joined, for each audit row since the reset.
+ *
+ * @return string[]
+ */
+function debugKeyAuditTexts()
+{
+    $texts = [];
+    foreach (debugKeyQueries() as $q) {
+        if (false !== stripos($q[0], 'auditLog') && 0 === stripos(ltrim($q[0]), 'INSERT')) {
+            $texts[] = implode(' ', array_map('strval', (array)$q[1]));
+        }
+    }
+    return $texts;
+}
+/**
+ * Make the fake database hold one stored globalSettings row.
+ *
+ * @param int    $id    the row id
+ * @param string $name  the stored name
+ * @param string $value the stored value
+ *
+ * @return void
+ */
+function debugKeyStoredRow($id, $name, $value)
+{
+    global $db;
+    $db->responder = function ($sql, $params) use ($id, $name, $value) {
+        debugKeyQueries([$sql, $params]);
+        // load() reads ONE row, which the fake hands back as it was given:
+        // so a flat row here, not the list of rows a listing query takes.
+        if (false !== stripos($sql, '`globalSettings`.*')) {
+            return [
+                'settingID' => $id,
+                'settingKey' => $name,
+                'settingDesc' => '',
+                'settingValue' => $value,
+                'settingCategory' => 'Security',
+            ];
+        }
+        return null;
+    };
+    debugKeyQueries(null, true);
+}
+$edPrint = DebugSshKeys::fingerprints($ed)[0];
+$ecPrint = DebugSshKeys::fingerprints($ec)[0];
+
+debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', "$ed\n$ec");
+$saved = (new Setting())->set('id', 7)->set('name', 'FOG_RENAMED')->set('value', "$ed\n$ec")->save();
+$texts = debugKeyAuditTexts();
+$t->check('renaming the key row away saves', $saved instanceof Setting);
+$t->check('renaming the key row away writes one audit row', 1 === count($texts));
+$t->check(
+    'the rename-away audit row removes every key and adds none',
+    1 === count($texts)
+        && false !== strpos($texts[0], 'setting.debugsshkeys')
+        && false !== strpos($texts[0], 'settings.edit')
+        && false !== strpos($texts[0], "removed $edPrint $ecPrint")
+        && false === strpos($texts[0], 'added')
+);
+
+debugKeyStoredRow(8, 'FOG_OTHER', "$ec");
+$saved = (new Setting())->set('id', 8)->set('name', 'FOG_DEBUG_SSH_KEYS')->set('value', "  $ed  \n")->save();
+$texts = debugKeyAuditTexts();
+$t->check('a row renamed onto the key name stores the normalized value', $saved && $saved->get('value') === $ed);
+$t->check(
+    'a row renamed onto the key name audits from no keys, not that row\'s old value',
+    1 === count($texts)
+        && false !== strpos($texts[0], "added $edPrint")
+        && false === strpos($texts[0], 'removed')
+        && false === strpos($texts[0], $ecPrint)
+);
+
+debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', $ed);
+(new Setting())->set('id', 7)->set('name', 'FOG_DEBUG_SSH_KEYS')->set('value', $ec)->save();
+$texts = debugKeyAuditTexts();
+$t->check(
+    'a plain value edit audits the swap from the stored keys',
+    1 === count($texts)
+        && false !== strpos($texts[0], "added $ecPrint")
+        && false !== strpos($texts[0], "removed $edPrint")
+);
+
+debugKeyStoredRow(8, 'FOG_OTHER', 'a');
+(new Setting())->set('id', 8)->set('name', 'FOG_OTHER')->set('value', 'command="x" anything')->save();
+(new Setting())->set('id', 8)->set('name', 'FOG_OTHER_RENAMED')->set('value', 'b')->save();
+$t->check('a non-key setting edit or rename never audits', array() === debugKeyAuditTexts());
 $db->responder = null;
 
 // ---- The FOG Settings page: the other writer -------------------------------

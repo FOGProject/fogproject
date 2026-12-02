@@ -66,14 +66,36 @@ class Setting extends FOGController
      */
     public function save()
     {
+        $id = (int)$this->get('id');
+        // The stored row, read from the table: this object already holds the
+        // new name and value. A rename changes which row is the key setting,
+        // so the name before matters as well as the value.
+        $stored = $id > 0 ? new self($id) : null;
+        $storedIsKeys = null !== $stored
+            && DebugSshKeys::SETTING === trim((string)$stored->get('name'));
         if (DebugSshKeys::SETTING !== trim((string)$this->get('name'))) {
-            return parent::save();
+            if (!$storedIsKeys) {
+                return parent::save();
+            }
+            // The key row is renamed away: the keys stop working, so audit
+            // the removal of every one. The REST edit route allows this.
+            $saved = parent::save();
+            if (!$saved) {
+                return false;
+            }
+            DebugSshKeys::recordChange(
+                DebugSshKeys::normalizeStored((string)$stored->get('value')),
+                '',
+                'settings.edit'
+            );
+            return $saved;
         }
         $this->set('value', DebugSshKeys::normalize((string)$this->get('value')));
-        $id = (int)$this->get('id');
-        // The value before, read from the table: this object already holds
-        // the new one.
-        $old = $id > 0 ? (string)(new self($id))->get('value') : '';
+        // A row renamed ONTO the key name starts from no keys: its stored
+        // value belonged to another setting, so it is not "old keys". (The
+        // REST edit route answers 409 for a name that already exists, so
+        // this is only reachable through a direct save().)
+        $old = $storedIsKeys ? (string)$stored->get('value') : '';
         $saved = parent::save();
         if (!$saved) {
             return false;
