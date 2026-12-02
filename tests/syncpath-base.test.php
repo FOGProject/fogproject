@@ -87,7 +87,8 @@ $t->check(
 );
 $t->check(
     'the bases are ftppath and snapinpath, and no other',
-    ['ftppath', 'snapinpath'] === FOG\Items\SyncPath::BASES
+    ['ftppath', 'snapinpath']
+        === (new \ReflectionClassConstant('FOG\Items\SyncPath', 'BASES'))->getValue()
 );
 
 // ---------------------------------------------------------------------------

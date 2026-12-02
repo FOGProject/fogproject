@@ -163,7 +163,7 @@ register_shutdown_function(function () use ($work) {
  *
  * @return array [started lftp commands, log lines]
  */
-function run($item)
+function runItem($item)
 {
     global $dirs;
     $mk = function ($id, $master, $ftp, $snap) {
@@ -216,7 +216,7 @@ $t->check(
 );
 
 // replicateItems(), end to end.
-list($started, $out) = run($sp('snapinpath'));
+list($started, $out) = runItem($sp('snapinpath'));
 $t->check(
     'base snapinpath: one transfer starts, to the target snapinpath ssl/CA',
     1 === count($started)
@@ -227,7 +227,7 @@ $post = new \FOGTest\Item('SyncPath', [
     'name' => 'Post-download scripts', 'path' => 'postdownloadscripts',
     'base' => 'ftppath', 'storagegroups' => [1, 2]
 ]);
-list($started, $out) = run($post);
+list($started, $out) = runItem($post);
 $t->check(
     'base ftppath: one transfer starts, to the target ftppath postdownloadscripts',
     1 === count($started)
@@ -238,7 +238,7 @@ $bad = new \FOGTest\Item('SyncPath', [
     'name' => 'Bad', 'path' => 'postdownloadscripts',
     'base' => 'bogus', 'storagegroups' => [1, 2]
 ]);
-list($started, $out) = run($bad);
+list($started, $out) = runItem($bad);
 $t->check(
     'an unknown base starts no transfer, and says why',
     [] === $started
@@ -247,7 +247,7 @@ $t->check(
 $img = new \FOGTest\Item('Image', [
     'name' => 'img', 'path' => 'img', 'storagegroups' => [1, 2]
 ]);
-list($started, $out) = run($img);
+list($started, $out) = runItem($img);
 $t->check(
     'an image still goes to the target ftppath',
     1 === count($started)
@@ -261,9 +261,9 @@ $noLinks = '--no-symlinks --exclude-glob "*.key"';
 $snapin = new \FOGTest\Item('Snapin', [
     'name' => 's', 'file' => 'ssl/CA', 'storagegroups' => [1, 2]
 ]);
-list($startedSnapin) = run($snapin);
-list($startedSync) = run($sp('snapinpath'));
-list($startedImg) = run($img);
+list($startedSnapin) = runItem($snapin);
+list($startedSync) = runItem($sp('snapinpath'));
+list($startedImg) = runItem($img);
 $t->check(
     'a sync path transfer carries --no-symlinks and --exclude-glob "*.key"',
     1 === count($startedSync) && false !== strpos($startedSync[0], $noLinks)
