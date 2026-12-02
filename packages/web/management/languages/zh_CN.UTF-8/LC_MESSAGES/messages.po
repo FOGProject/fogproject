@@ -253,6 +253,10 @@ msgstr ""
 msgid "%s already has a token called \"%s\". Names have to be unique per user so a token can be told apart from its neighbors when it comes time to revoke one."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%s at %s"
+msgstr "列表中的所有%s"
+
 #, php-format
 msgid "%s can only be run on one host at a time"
 msgstr ""
@@ -2683,6 +2687,9 @@ msgstr "打印机型号"
 msgid "Computer Search Base"
 msgstr "搜索"
 
+msgid "Computer account FOG binds this host to"
+msgstr ""
+
 #, fuzzy
 msgid "Config File"
 msgstr "打印机配置文件"
@@ -2741,6 +2748,10 @@ msgstr "错误：无法下载内核"
 
 #, fuzzy
 msgid "Confirmed"
+msgstr "任务无效"
+
+#, fuzzy
+msgid "Confirmed by"
 msgstr "任务无效"
 
 msgid "Converged"
@@ -8014,6 +8025,9 @@ msgid "No Report"
 msgstr "报告"
 
 msgid "No access is allowed"
+msgstr ""
+
+msgid "No account confirmed. A Deploy rebinds to the same-named account without confirmation."
 msgstr ""
 
 #, fuzzy

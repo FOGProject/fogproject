@@ -249,6 +249,10 @@ msgstr "%s ajouté. Installez-le pour initialiser sa base de données."
 msgid "%s already has a token called \"%s\". Names have to be unique per user so a token can be told apart from its neighbors when it comes time to revoke one."
 msgstr "%s possède déjà un jeton nommé « %s ». Chaque jeton doit avoir un nom unique pour un même utilisateur afin de pouvoir l’identifier lors de sa révocation."
 
+#, fuzzy, php-format
+msgid "%s at %s"
+msgstr "Liste %s"
+
 #, php-format
 msgid "%s can only be run on one host at a time"
 msgstr "%s ne peut être exécuté que sur un seul hôte à la fois."
@@ -2418,6 +2422,9 @@ msgstr "SID de l'ordinateur"
 msgid "Computer Search Base"
 msgstr "Base de recherche des ordinateurs"
 
+msgid "Computer account FOG binds this host to"
+msgstr ""
+
 msgid "Config File"
 msgstr "Fichier de configuration"
 
@@ -2468,6 +2475,10 @@ msgstr "Confirmez que vous souhaitez télécharger un nouveau noyau"
 
 #, fuzzy
 msgid "Confirmed"
+msgstr "Confirmer"
+
+#, fuzzy
+msgid "Confirmed by"
 msgstr "Confirmer"
 
 msgid "Converged"
@@ -7077,6 +7088,9 @@ msgstr "Rapport"
 
 msgid "No access is allowed"
 msgstr "L'accès est interdit."
+
+msgid "No account confirmed. A Deploy rebinds to the same-named account without confirmation."
+msgstr ""
 
 msgid "No active task found for this host"
 msgstr "Aucune tâche active trouvée pour cet hôte"

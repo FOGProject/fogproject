@@ -253,6 +253,10 @@ msgstr ""
 msgid "%s already has a token called \"%s\". Names have to be unique per user so a token can be told apart from its neighbors when it comes time to revoke one."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%s at %s"
+msgstr "Elencare tutti %s"
+
 #, php-format
 msgid "%s can only be run on one host at a time"
 msgstr ""
@@ -2637,6 +2641,9 @@ msgstr "Modello di computer"
 msgid "Computer Search Base"
 msgstr "Cerca Base DN"
 
+msgid "Computer account FOG binds this host to"
+msgstr ""
+
 msgid "Config File"
 msgstr "File di configurazione"
 
@@ -2693,6 +2700,10 @@ msgstr "Errore: Impossibile scaricare il kernel"
 
 #, fuzzy
 msgid "Confirmed"
+msgstr "Conferma il task"
+
+#, fuzzy
+msgid "Confirmed by"
 msgstr "Conferma il task"
 
 msgid "Converged"
@@ -7852,6 +7863,9 @@ msgstr "rapporto"
 
 msgid "No access is allowed"
 msgstr "Nessun accesso è consentito"
+
+msgid "No account confirmed. A Deploy rebinds to the same-named account without confirmation."
+msgstr ""
 
 #, fuzzy
 msgid "No active task found for this host"
