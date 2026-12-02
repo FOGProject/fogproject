@@ -1509,6 +1509,12 @@ msgstr ""
 msgid "Also confirm that the database is indeed running"
 msgstr "Überprüfen Sie auch, ob die Datenbank tatsächlich ausgeführt wird"
 
+msgid "Also download the matching initrd from this release"
+msgstr ""
+
+msgid "Also download the matching kernel from this release"
+msgstr ""
+
 msgid "Also reachable as /active."
 msgstr ""
 
@@ -7790,6 +7796,13 @@ msgstr ""
 msgid "Name"
 msgstr "Name"
 
+msgid "Name for the new initrd"
+msgstr ""
+
+#, fuzzy
+msgid "Name for the new kernel"
+msgstr "Standarddrucker aktualisieren"
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -12900,6 +12913,9 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "The imported root CA has been removed."
 msgstr ""
 
+msgid "The initrd list could not be loaded. Only the kernel will download."
+msgstr ""
+
 #, fuzzy
 msgid "The installers for the fog client"
 msgstr "Die Installer für den FOG Client"
@@ -12919,6 +12935,9 @@ msgstr ""
 #, fuzzy
 msgid "The item is not a live row of this host."
 msgstr "Keinen aktiven Task gefunden für Host"
+
+msgid "The kernel list could not be loaded. Only the initrd will download."
+msgstr ""
 
 msgid "The key will be assigned to registered hosts when a"
 msgstr "Der Schlüssel wird registrierten Hosts zugewiesen, wenn"
@@ -13815,6 +13834,12 @@ msgid "This page is read-only. The names come from the settings the installer la
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+msgid "This release has no matching initrd."
+msgstr ""
+
+msgid "This release has no matching kernel."
 msgstr ""
 
 #, fuzzy

@@ -1356,6 +1356,12 @@ msgstr "Trwa już podszywanie się pod innego użytkownika; najpierw zakończ bi
 msgid "Also confirm that the database is indeed running"
 msgstr "Sprawdź również, czy baza danych działa"
 
+msgid "Also download the matching initrd from this release"
+msgstr ""
+
+msgid "Also download the matching kernel from this release"
+msgstr ""
+
 msgid "Also reachable as /active."
 msgstr "Dostępne również jako /active."
 
@@ -6817,6 +6823,13 @@ msgstr ""
 msgid "Name"
 msgstr "Nazwa"
 
+msgid "Name for the new initrd"
+msgstr ""
+
+#, fuzzy
+msgid "Name for the new kernel"
+msgstr "Użyj domyślnego jądra"
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -11308,6 +11321,9 @@ msgstr "Usunięto zaimportowany główny certyfikat CA."
 msgid "The imported root CA has been removed."
 msgstr "Usunięto zaimportowany główny certyfikat CA."
 
+msgid "The initrd list could not be loaded. Only the kernel will download."
+msgstr ""
+
 msgid "The installers for the fog client"
 msgstr "Instalatory klienta FOG"
 
@@ -11325,6 +11341,9 @@ msgstr "Wystawca musi być pełnym adresem URL"
 
 msgid "The item is not a live row of this host."
 msgstr "Element nie jest aktywnym wpisem tego komputera."
+
+msgid "The kernel list could not be loaded. Only the initrd will download."
+msgstr ""
 
 msgid "The key will be assigned to registered hosts when a"
 msgstr "Klucz zostanie przypisany zarejestrowanym komputerom, gdy"
@@ -12192,6 +12211,13 @@ msgid "This page is read-only. The names come from the settings the installer la
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+#, fuzzy
+msgid "This release has no matching initrd."
+msgstr "Ten moduł nie ma ustawień do skonfigurowania."
+
+msgid "This release has no matching kernel."
 msgstr ""
 
 #, fuzzy

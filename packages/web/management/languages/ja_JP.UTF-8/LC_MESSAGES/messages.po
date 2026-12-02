@@ -1358,6 +1358,12 @@ msgstr "既に別のユーザーとして操作しています。先に現在の
 msgid "Also confirm that the database is indeed running"
 msgstr "データベースが実際に稼働していることも確認してください"
 
+msgid "Also download the matching initrd from this release"
+msgstr ""
+
+msgid "Also download the matching kernel from this release"
+msgstr ""
+
 msgid "Also reachable as /active."
 msgstr "/active からもアクセスできます。"
 
@@ -6871,6 +6877,13 @@ msgstr ""
 msgid "Name"
 msgstr "名前"
 
+msgid "Name for the new initrd"
+msgstr ""
+
+#, fuzzy
+msgid "Name for the new kernel"
+msgstr "既定のカーネルを使用"
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -11436,6 +11449,9 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 msgid "The imported root CA has been removed."
 msgstr "インポート済みのルート CA 証明書を削除しました。"
 
+msgid "The initrd list could not be loaded. Only the kernel will download."
+msgstr ""
+
 msgid "The installers for the fog client"
 msgstr "FOG クライアント用インストーラー"
 
@@ -11453,6 +11469,9 @@ msgstr "発行者は完全な URL で指定してください"
 
 msgid "The item is not a live row of this host."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
+
+msgid "The kernel list could not be loaded. Only the initrd will download."
+msgstr ""
 
 msgid "The key will be assigned to registered hosts when a"
 msgstr "このキーは、次の場合に登録済みホストへ割り当てられます"
@@ -12326,6 +12345,13 @@ msgid "This page is read-only. The names come from the settings the installer la
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+#, fuzzy
+msgid "This release has no matching initrd."
+msgstr "このモジュールには設定可能な項目がありません。"
+
+msgid "This release has no matching kernel."
 msgstr ""
 
 #, fuzzy
