@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\StorageGroup;
+use FOG\Managers\StorageScriptRevisionManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\ShellScriptCheck;
 use FOG\Exception\StorageScriptConflict;
@@ -107,8 +108,86 @@ class PostDownloadManagement extends FOGPage
             'confirmDelete' => _('Delete the script %s? This cannot be undone.'),
             'loadFailed' => _('The script could not be loaded.'),
             'unsaved' => _('Unsaved changes'),
+            'historyEmpty' => _('No versions are stored for this script yet.'),
+            'historyLoadFailed' => _('The history could not be loaded.'),
+            'historyPick' => _('Select a version to compare it with the editor.'),
+            'tooLarge' => _('Too large to compare.'),
+            'same' => _('This version is the same as the text in the editor.'),
+            'confirmRestore' => _(
+                'Restore this version of %s? The script on the storage node '
+                . 'is replaced, and any unsaved changes in the editor are lost.'
+            ),
+            'confirmPurgeOne' => _(
+                'Delete this version of %s from the history? This cannot be undone.'
+            ),
+            'confirmPurgeAll' => _(
+                'Delete all history of %s in this storage group? This cannot be undone.'
+            ),
+            'actions' => [
+                'baseline' => _('Before the first recorded save'),
+                'save' => _('Saved'),
+                'create' => _('Created'),
+                'restore' => _('Restored'),
+                'delete' => _('Deleted'),
+            ],
         ];
         return 'data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '"';
+    }
+    /**
+     * Writes the history card of a tab. It starts hidden.
+     *
+     * The list of versions and the diff are filled by the page script. The
+     * buttons that restore or delete a version are written only for a user
+     * with postdownload.edit. The server refuses them for anyone else.
+     *
+     * @param bool $editable Whether the user holds postdownload.edit.
+     *
+     * @return void
+     */
+    private static function _historyCard($editable)
+    {
+        echo '<div class="card postdownload-history d-none mt-3">';
+        echo '<div class="card-header">' . \Initiator::e(_('History'))
+            . '</div>';
+        echo '<div class="card-body"><div class="row">';
+        echo '<div class="col-md-5 mb-3">';
+        echo '<div class="list-group postdownload-revisions"></div>';
+        echo '<div class="form-text postdownload-history-status"></div>';
+        echo '</div>';
+        echo '<div class="col-md-7">';
+        echo '<pre class="postdownload-diff border rounded p-2 mb-0'
+            . ' font-monospace small"></pre>';
+        echo '</div>';
+        echo '</div></div>';
+        echo '<div class="card-footer clearfix">';
+        echo self::makeButton(
+            '',
+            _('Close'),
+            'btn btn-outline-secondary float-start me-2 postdownload-history-close',
+            'type="button"'
+        );
+        if ($editable) {
+            echo self::makeButton(
+                '',
+                _('Delete this version'),
+                'btn btn-danger float-start me-2 postdownload-purge-one',
+                'type="button" disabled'
+            );
+            echo self::makeButton(
+                '',
+                _('Delete all history'),
+                'btn btn-danger float-start postdownload-purge-all',
+                'type="button"'
+            );
+            echo self::makeButton(
+                '',
+                _('Restore this version'),
+                'btn btn-primary float-end postdownload-restore',
+                'type="button" disabled'
+            );
+        }
+        echo '</div>';
+        echo '</div>';
     }
     /**
      * Shows the editor.
@@ -246,8 +325,8 @@ class PostDownloadManagement extends FOGPage
                 . ' data-root="' . $root . '" ' . $attr
                 . ($editable ? '' : ' readonly')
                 . ' rows="16" spellcheck="false"></textarea>';
+            echo '<div class="mt-3 clearfix">';
             if ($editable) {
-                echo '<div class="mt-3 clearfix">';
                 echo self::makeButton(
                     '',
                     _('Delete'),
@@ -260,8 +339,18 @@ class PostDownloadManagement extends FOGPage
                     'btn btn-primary float-end postdownload-save',
                     'type="button"'
                 );
-                echo '</div>';
             }
+            // The history is for every viewer. It is a secondary action, so
+            // it is emitted after Save and lands left of it. The editor
+            // enables it when a script is open.
+            echo self::makeButton(
+                '',
+                _('History'),
+                'btn btn-secondary float-end me-2 postdownload-history-open',
+                'type="button" disabled'
+            );
+            echo '</div>';
+            self::_historyCard($editable);
             echo '</div>';
             echo '</div>';
             echo '</div>';
@@ -327,7 +416,8 @@ class PostDownloadManagement extends FOGPage
         ];
     }
     /**
-     * The HTTP status of a failure: 409 conflict, 403 refused group, else 400.
+     * The HTTP status of a failure: 409 conflict, 403 refused group, 404 for
+     * a missing history row, else 400.
      *
      * @param \Exception $e The exception.
      *
@@ -337,6 +427,11 @@ class PostDownloadManagement extends FOGPage
     {
         if ($e instanceof StorageScriptConflict) {
             return HTTPResponseCodes::HTTP_CONFLICT;
+        }
+        // A history row that does not exist (getrevision, restorescript,
+        // purgehistory).
+        if (HTTPResponseCodes::HTTP_NOT_FOUND === $e->getCode()) {
+            return HTTPResponseCodes::HTTP_NOT_FOUND;
         }
         return HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode()
             ? HTTPResponseCodes::HTTP_FORBIDDEN
@@ -352,6 +447,105 @@ class PostDownloadManagement extends FOGPage
     private static function _short($hash)
     {
         return substr((string)$hash, 0, 12);
+    }
+    /**
+     * Stores one revision of a script, after its write succeeded.
+     *
+     * The write to the node is done, so a failure here must not turn the
+     * save into an error. It returns false, and the caller names it in the
+     * audit detail.
+     *
+     * @param string       $root    The root.
+     * @param string       $name    The script.
+     * @param StorageGroup $group   The group written.
+     * @param string       $action  baseline, save, create, restore or delete.
+     * @param string       $content The stored text, '' for a delete.
+     * @param string       $hash    Its hash, '' for a delete.
+     *
+     * @return bool Whether the row was stored.
+     */
+    private static function _record($root, $name, $group, $action, $content, $hash)
+    {
+        try {
+            return (new StorageScriptRevisionManager())->record(
+                $root,
+                $name,
+                (int)$group->get('id'),
+                $action,
+                $content,
+                $hash
+            );
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+    /**
+     * The audit detail ending of a write whose revision was not stored.
+     *
+     * @param bool $stored Whether every revision of the write was stored.
+     *
+     * @return string
+     */
+    private static function _historyNote($stored)
+    {
+        return $stored ? '' : '; history not recorded';
+    }
+    /**
+     * A stored time as the viewer reads it.
+     *
+     * @param string $time The datetime of the storage zone.
+     *
+     * @return string
+     */
+    private static function _displayTime($time)
+    {
+        try {
+            return self::toDisplay((string)$time)->format('Y-m-d H:i:s');
+        } catch (\Throwable $e) {
+            return (string)$time;
+        }
+    }
+    /**
+     * The revision a request names, and the group it was read for.
+     *
+     * The row is found by id, so its root and group are the row's own. The
+     * request's group must pass the editor's rule for the row's root, and
+     * must be the group the row was written in. So a user cannot read, or
+     * restore, or delete a version of a group the picker refuses, and
+     * cannot reach the version of one group through another.
+     *
+     * @param mixed $id        The posted or queried id.
+     * @param mixed $requested The posted or queried group id.
+     *
+     * @throws \Exception 400, 403 or 404, with a message for the user.
+     *
+     * @return array The row of StorageScriptRevisionManager::one() and the
+     *               StorageGroup.
+     */
+    private static function _revisionFor($id, $requested)
+    {
+        $raw = trim((string)$id);
+        if ('' === $raw || !ctype_digit($raw) || (int)$raw < 1) {
+            throw new \Exception(
+                _('Choose a version.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $row = (new StorageScriptRevisionManager())->one((int)$raw);
+        if (null === $row) {
+            throw new \Exception(
+                _('That version does not exist.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        $group = StorageScripts::requireGroup((string)$row['ssrRoot'], $requested);
+        if ((int)$row['ssrStorageGroupID'] !== (int)$group->get('id')) {
+            throw new \Exception(
+                _('That version belongs to another storage group.'),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
+        }
+        return [$row, $group];
     }
     /**
      * Sends the answer of a write, and records its outcome.
@@ -566,17 +760,53 @@ class PostDownloadManagement extends FOGPage
                 $root,
                 filter_input(INPUT_POST, 'group')
             );
-            $new = (new StorageScripts($node))->write($root, $name, $content, $old);
+            $scripts = new StorageScripts($node);
+            // A script with no revision yet is kept as it is on disk now,
+            // so the first save after the upgrade can be undone. The row is
+            // stored after the write, so a refused save leaves no row.
+            $baseline = null;
+            if (!(new StorageScriptRevisionManager())->hasAny(
+                $root,
+                $name,
+                (int)$group->get('id')
+            )) {
+                try {
+                    $baseline = $scripts->read($root, $name);
+                } catch (\Exception $e) {
+                    $baseline = null;
+                }
+            }
+            $new = $scripts->write($root, $name, $content, $old);
+            $stored = true;
+            if (null !== $baseline) {
+                $stored = self::_record(
+                    $root,
+                    $name,
+                    $group,
+                    'baseline',
+                    $baseline['content'],
+                    $baseline['hash']
+                );
+            }
+            $stored = self::_record(
+                $root,
+                $name,
+                $group,
+                'save',
+                StorageScripts::normalize($content),
+                $new
+            ) && $stored;
             self::_sendDone(
                 $root,
                 $name,
                 sprintf(
-                    '%s: sha256 %s -> %s in group %s on %s',
+                    '%s: sha256 %s -> %s in group %s on %s%s',
                     $name,
                     self::_short($old),
                     self::_short($new),
                     (string)$group->get('name'),
-                    (string)$node->get('name')
+                    (string)$node->get('name'),
+                    self::_historyNote($stored)
                 ),
                 _('Script saved!'),
                 _('Script Save Success'),
@@ -610,21 +840,24 @@ class PostDownloadManagement extends FOGPage
                 $root,
                 filter_input(INPUT_POST, 'group')
             );
+            $header = "#!/bin/bash\n";
             $new = (new StorageScripts($node))->write(
                 $root,
                 $name,
-                "#!/bin/bash\n",
+                $header,
                 null
             );
+            $stored = self::_record($root, $name, $group, 'create', $header, $new);
             self::_sendDone(
                 $root,
                 $name,
                 sprintf(
-                    '%s: created, sha256 %s in group %s on %s',
+                    '%s: created, sha256 %s in group %s on %s%s',
                     $name,
                     self::_short($new),
                     (string)$group->get('name'),
-                    (string)$node->get('name')
+                    (string)$node->get('name'),
+                    self::_historyNote($stored)
                 ),
                 _('Script created!'),
                 _('Script Create Success'),
@@ -660,15 +893,19 @@ class PostDownloadManagement extends FOGPage
                 filter_input(INPUT_POST, 'group')
             );
             (new StorageScripts($node))->delete($root, $name, $old);
+            // No content and no hash: the version before it is the last one
+            // that can be restored.
+            $stored = self::_record($root, $name, $group, 'delete', '', '');
             self::_sendDone(
                 $root,
                 $name,
                 sprintf(
-                    '%s: sha256 %s -> deleted in group %s on %s',
+                    '%s: sha256 %s -> deleted in group %s on %s%s',
                     $name,
                     self::_short($old),
                     (string)$group->get('name'),
-                    (string)$node->get('name')
+                    (string)$node->get('name'),
+                    self::_historyNote($stored)
                 ),
                 _('Script deleted!'),
                 _('Script Delete Success'),
@@ -676,6 +913,286 @@ class PostDownloadManagement extends FOGPage
             );
         } catch (\Exception $e) {
             self::_sendFail($e, _('Script Delete Fail'));
+        }
+    }
+    /**
+     * Answers the history of one script in one group, newest first.
+     *
+     * The permission is postdownload.view (the get prefix). The group is
+     * checked against the picker rule, and only the rows of that root, name
+     * and group are listed. The list holds no content.
+     *
+     * @return void
+     */
+    public function gethistory()
+    {
+        header('Content-type: application/json');
+        $root = (string)filter_input(INPUT_GET, 'root');
+        $name = (string)filter_input(INPUT_GET, 'name');
+        try {
+            if (!StorageScripts::validRoot($root) || !StorageScripts::validName($name)) {
+                throw new \Exception(_('The script root or name is not valid.'));
+            }
+            $group = StorageScripts::requireGroup(
+                $root,
+                filter_input(INPUT_GET, 'group')
+            );
+            $rows = (new StorageScriptRevisionManager())->history(
+                $root,
+                $name,
+                (int)$group->get('id')
+            );
+        } catch (\Exception $e) {
+            self::jsonSend(
+                self::_failCode($e),
+                (string)json_encode(
+                    ['error' => $e->getMessage(), 'title' => _('History Load Fail')]
+                )
+            );
+        }
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = [
+                'id' => (int)$row['ssrID'],
+                'action' => (string)$row['ssrAction'],
+                'hash' => self::_short($row['ssrHash']),
+                'user' => (string)$row['ssrCreatedBy'],
+                'time' => self::_displayTime($row['ssrCreatedTime'])
+            ];
+        }
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_OK,
+            (string)json_encode(['revisions' => $out])
+        );
+    }
+    /**
+     * Answers one stored version with its content.
+     *
+     * The permission is postdownload.view (the get prefix). The row's root
+     * must pass the picker rule for the requested group, and the row must
+     * have been written in that group.
+     *
+     * @return void
+     */
+    public function getrevision()
+    {
+        header('Content-type: application/json');
+        try {
+            [$row] = self::_revisionFor(
+                filter_input(INPUT_GET, 'id'),
+                filter_input(INPUT_GET, 'group')
+            );
+        } catch (\Exception $e) {
+            self::jsonSend(
+                self::_failCode($e),
+                (string)json_encode(
+                    ['error' => $e->getMessage(), 'title' => _('History Load Fail')]
+                )
+            );
+        }
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_OK,
+            (string)json_encode(
+                [
+                    'id' => (int)$row['ssrID'],
+                    'root' => (string)$row['ssrRoot'],
+                    'name' => (string)$row['ssrName'],
+                    'action' => (string)$row['ssrAction'],
+                    'content' => (string)$row['ssrContent'],
+                    'hash' => (string)$row['ssrHash'],
+                    'user' => (string)$row['ssrCreatedBy'],
+                    'time' => self::_displayTime($row['ssrCreatedTime'])
+                ]
+            )
+        );
+    }
+    /**
+     * Restores a stored version. POST only.
+     *
+     * @return void
+     */
+    public function restorescript()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Writes a stored version back, when the posted hash still matches.
+     *
+     * It is the same hash-locked write as a save, so a file that changed on
+     * the node since the editor opened it is refused with 409. The restore
+     * is a revision of its own (action restore). A delete version holds no
+     * content and is refused. A stored copy whose hash no longer matches its
+     * content is refused too: a script must never be written from a damaged
+     * copy, whatever damaged it (the column holds the bytes as written).
+     *
+     * @return void
+     */
+    public function restorescriptPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            [$row, $group] = self::_revisionFor(
+                filter_input(INPUT_POST, 'id'),
+                filter_input(INPUT_POST, 'group')
+            );
+            $root = (string)$row['ssrRoot'];
+            $name = (string)$row['ssrName'];
+            if ('delete' === $row['ssrAction'] || '' === (string)$row['ssrHash']) {
+                throw new \Exception(
+                    _('A deleted version has no content to restore.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            $content = (string)$row['ssrContent'];
+            if (!hash_equals((string)$row['ssrHash'], StorageScripts::hash($content))) {
+                throw new \Exception(
+                    _('The stored copy of this version is damaged. It cannot be restored.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            $old = (string)filter_input(INPUT_POST, 'hash');
+            $node = StorageScripts::sourceNode($group);
+            $new = (new StorageScripts($node))->write($root, $name, $content, $old);
+            // write() stores the normalized text and returns its hash, so the
+            // restore row holds those same bytes. The raw copy (a CRLF
+            // baseline, say) would not match $new and could never be
+            // restored again.
+            $stored = self::_record(
+                $root,
+                $name,
+                $group,
+                'restore',
+                StorageScripts::normalize($content),
+                $new
+            );
+            self::_sendDone(
+                $root,
+                $name,
+                sprintf(
+                    '%s: sha256 %s -> %s restored from revision %d in group %s on %s%s',
+                    $name,
+                    self::_short($old),
+                    self::_short($new),
+                    (int)$row['ssrID'],
+                    (string)$group->get('name'),
+                    (string)$node->get('name'),
+                    self::_historyNote($stored)
+                ),
+                _('Script restored!'),
+                _('Script Restore Success'),
+                $new
+            );
+        } catch (\Exception $e) {
+            self::_sendFail($e, _('Script Restore Fail'));
+        }
+    }
+    /**
+     * Deletes stored versions. POST only.
+     *
+     * @return void
+     */
+    public function purgehistory()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Deletes one stored version, or all of one script's in one group.
+     *
+     * The history keeps a full copy of every version, so deleting is the
+     * only way to remove a secret that was once in a script. The audit row is
+     * written FIRST, and the delete is refused when that row is not stored
+     * (ADR 0021 Decision 10, as Retention does). The row names the revision
+     * ids and their short hashes, never content. The delete is cut to the
+     * highest id the row names, so a version saved after the row was written
+     * is never removed unrecorded.
+     *
+     * One version: POST id and group. All of a script's: POST root, name,
+     * group and all=1.
+     *
+     * @return void
+     */
+    public function purgehistoryPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('History Delete Fail');
+        try {
+            $id = filter_input(INPUT_POST, 'id');
+            $revisions = new StorageScriptRevisionManager();
+            if (null !== $id && false !== $id && '' !== trim((string)$id)) {
+                [$row, $group] = self::_revisionFor(
+                    $id,
+                    filter_input(INPUT_POST, 'group')
+                );
+                $root = (string)$row['ssrRoot'];
+                $name = (string)$row['ssrName'];
+                $only = (int)$row['ssrID'];
+            } elseif ('1' === (string)filter_input(INPUT_POST, 'all')) {
+                [$root, $name] = self::_postedTarget();
+                $group = StorageScripts::requireGroup(
+                    $root,
+                    filter_input(INPUT_POST, 'group')
+                );
+                $only = null;
+            } else {
+                throw new \Exception(
+                    _('Choose a version, or all versions.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            $gid = (int)$group->get('id');
+            $targets = $revisions->purgeTargets($root, $name, $gid, $only);
+            if (count($targets) < 1) {
+                throw new \Exception(
+                    _('There is no history to delete.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $list = [];
+            foreach ($targets as $target) {
+                $list[] = (int)$target['ssrID'] . ':' . ('' === (string)$target['ssrHash']
+                    ? 'none'
+                    : self::_short($target['ssrHash']));
+            }
+            $detail = sprintf(
+                '%s: deleted history revisions %s in group %s',
+                $name,
+                implode(',', $list),
+                (string)$group->get('name')
+            );
+            // Audited first. No row, no delete.
+            $audit = Audit::record(
+                [
+                    'type' => 'storagescript.history.purge',
+                    'subjectType' => 'storagescript',
+                    'subjectLabel' => "$root/$name",
+                    'permission' => 'postdownload.edit',
+                    'affectedCount' => count($targets),
+                    'text' => $detail
+                ]
+            );
+            if (!$audit) {
+                throw new \Exception(
+                    _('The history was not deleted, because the audit record could not be written.')
+                );
+            }
+            $maxId = (int)end($targets)['ssrID'];
+            if (!$revisions->purge($root, $name, $gid, $maxId, $only)) {
+                throw new \Exception(_('The history could not be deleted.'));
+            }
+            self::jsonSend(
+                HTTPResponseCodes::HTTP_ACCEPTED,
+                (string)json_encode(
+                    [
+                        'msg' => _('History deleted!'),
+                        'title' => _('History Delete Success'),
+                        'count' => count($targets)
+                    ]
+                )
+            );
+        } catch (\Exception $e) {
+            self::_sendFail($e, $title);
         }
     }
 }

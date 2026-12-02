@@ -55,6 +55,21 @@ $t->check(
     && 'postdownload.edit' === $page('removescript', true)
 );
 
+// The script history (phase 2). Reading a version needs only view. Restoring
+// one writes a root-run script, and purging one removes the record of what ran,
+// so both are POSTs that need edit. Neither name starts with a prefix that
+// _subToAction() maps to another action.
+$t->check(
+    'the history list and one version need postdownload.view',
+    'postdownload.view' === $page('gethistory', false)
+    && 'postdownload.view' === $page('getrevision', false)
+);
+$t->check(
+    'restore and purge of history each need postdownload.edit',
+    'postdownload.edit' === $page('restorescript', true)
+    && 'postdownload.edit' === $page('purgehistory', true)
+);
+
 // can(): a user with the permissions of an operator cannot edit.
 FogTestHarness::setStatic(
     'Authorization',

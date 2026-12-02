@@ -138,6 +138,14 @@ class Retention extends FOGBase
                 'date' => 'husStartedAt',
                 'id' => 'husID',
             ],
+            // The script editor's history (schema 504, #2322). Each row holds
+            // a full copy of a root-run script, so an administrator may want
+            // it to age out. The count cap of 50 per script holds either way.
+            'storageScriptRevisions' => [
+                'setting' => 'FOG_STORAGESCRIPT_HISTORY_RETENTION_DAYS',
+                'date' => 'ssrCreatedTime',
+                'id' => 'ssrID',
+            ],
         ];
     }
     /**
