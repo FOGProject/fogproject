@@ -131,6 +131,9 @@ class NetworkManagement extends FOGPage
             $rows .= '<tr><td>' . \Initiator::e($if['name']) . $badge . '</td>'
                 . '<td><code>' . \Initiator::e($if['mac']) . '</code></td>'
                 . '<td>' . $state . '</td>'
+                . '<td>' . \Initiator::e($this->_netLinkText($if['operstate'])) . '</td>'
+                . '<td>' . \Initiator::e($this->_netSpeedText($if['speed'])) . '</td>'
+                . '<td>' . \Initiator::e($this->_netDuplexText($if['duplex'])) . '</td>'
                 . '<td>' . $this->_netLines($if['ipv4']) . '</td>'
                 . '<td>' . $this->_netLines($if['ipv6']) . '</td></tr>';
         }
@@ -144,7 +147,9 @@ class NetworkManagement extends FOGPage
         $body = $intro . $warning . '<div class="table-responsive">'
             . '<table class="table table-sm table-striped align-middle">'
             . '<thead><tr><th>' . _('Interface') . '</th><th>' . _('MAC')
-            . '</th><th>' . _('State') . '</th><th>' . _('IPv4')
+            . '</th><th>' . _('State') . '</th><th>' . _('Link')
+            . '</th><th>' . _('Speed') . '</th><th>' . _('Duplex')
+            . '</th><th>' . _('IPv4')
             . '</th><th>' . _('IPv6') . '</th></tr></thead>'
             . '<tbody>' . $rows . '</tbody></table></div>';
         echo $this->_box(_('Network Interfaces'), $body);
@@ -181,6 +186,59 @@ class NetworkManagement extends FOGPage
             . '</th></tr></thead>'
             . '<tbody>' . $rows . '</tbody></table></div>';
         echo $this->_box(_('Services'), $body);
+    }
+    /**
+     * The translated link state of an interface (its operstate).
+     *
+     * @param string $operstate the kernel's text, '' when unknown
+     *
+     * @return string the label
+     */
+    private function _netLinkText($operstate)
+    {
+        switch ($operstate) {
+            case 'up':
+                return _('Up');
+            case 'down':
+                return _('Down');
+            case 'lowerlayerdown':
+                return _('Lower layer down');
+            case 'dormant':
+                return _('Dormant');
+            case 'notpresent':
+                return _('Not present');
+        }
+        return _('Unknown');
+    }
+    /**
+     * The translated link speed of an interface.
+     *
+     * @param int|null $speed Mb/s, null when unknown
+     *
+     * @return string the text
+     */
+    private function _netSpeedText($speed)
+    {
+        return null === $speed
+            ? _('Unknown')
+            : sprintf(_('%d Mb/s'), $speed);
+    }
+    /**
+     * The translated duplex of an interface.
+     *
+     * @param string $duplex full, half or ''
+     *
+     * @return string the label
+     */
+    private function _netDuplexText($duplex)
+    {
+        switch ($duplex) {
+            case 'full':
+                return _('Full');
+            case 'half':
+                return _('Half');
+        }
+        return _('Unknown');
     }
     /**
      * The translated text for a NetworkServices::dhcpInterfaceProblem() answer.

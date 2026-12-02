@@ -602,9 +602,30 @@ class NetworkServices
         return $bits;
     }
     /**
+     * One file the kernel keeps for an interface, as trimmed text.
+     *
+     * @param string $name the interface name, already checked as a plain name
+     * @param string $leaf the file: address, operstate, speed or duplex
+     *
+     * @return string the text, '' when the file is missing or unreadable
+     */
+    private function _sysValue(string $name, string $leaf): string
+    {
+        $file = $this->_sysNet . '/' . $name . '/' . $leaf;
+        if (!is_readable($file)) {
+            return '';
+        }
+        return trim((string)@file_get_contents($file));
+    }
+    /**
      * This server's interfaces, loopback excluded.
      *
-     * @return array each: name, mac, up, ipv4, ipv6, fog
+     * operstate is the kernel's text (up, down, unknown, ...), '' when the
+     * file is missing. speed is Mb/s, null when it is missing or not positive
+     * (the kernel gives -1 when it does not know). duplex is full, half or ''.
+     *
+     * @return array each: name, mac, up, operstate, speed, duplex, ipv4, ipv6,
+     *               fog
      */
     public function interfaces(): array
     {
@@ -619,11 +640,14 @@ class NetworkServices
             if (!preg_match('/^[A-Za-z0-9._@-]+$/', $name)) {
                 continue;
             }
-            $mac = '';
-            $file = $this->_sysNet . '/' . $name . '/address';
-            if (is_readable($file)) {
-                $mac = trim((string)@file_get_contents($file));
-            }
+            $mac = $this->_sysValue($name, 'address');
+            // The link facts the kernel keeps beside the address (#2313). A
+            // virtual interface, or a link that is down, has no speed or
+            // duplex, and the read fails: that is "unknown", not an error.
+            $speed = $this->_sysValue($name, 'speed');
+            $speed = ctype_digit($speed) && (int)$speed > 0 ? (int)$speed : null;
+            $duplex = strtolower($this->_sysValue($name, 'duplex'));
+            $duplex = in_array($duplex, ['full', 'half'], true) ? $duplex : '';
             $v4 = [];
             $v6 = [];
             foreach (($info['unicast'] ?? []) as $entry) {
@@ -645,6 +669,9 @@ class NetworkServices
                 'name' => $name,
                 'mac' => $mac,
                 'up' => !empty($info['up']),
+                'operstate' => strtolower($this->_sysValue($name, 'operstate')),
+                'speed' => $speed,
+                'duplex' => $duplex,
                 'ipv4' => $v4,
                 'ipv6' => $v6,
                 'fog' => ('' !== $fogIf && $fogIf === $name),
