@@ -360,6 +360,21 @@ $t->check(
     'applied' === $state($res, 7) && $head . "v4 aa:bb:cc:dd:ee:07 172.18.0.50 sc-1\n" === $read($tree . '/.fogreservations')
 );
 
+// A DHCPv6 row in the /64 of an enabled IPv6 scope (#2313).
+$s6 = ['id' => 8, 'family' => 'v6', 'client' => '00:01:02:03:04', 'address' => '2001:db8:50::77', 'hostname' => '', 'state' => 'pending', 'message' => ''];
+$scope6 = ['id' => 3, 'name' => 'six', 'family' => 'v6', 'network' => '2001:db8:50::', 'prefix' => 64,
+    'rangeStart' => '2001:db8:50::100', 'rangeEnd' => '2001:db8:50::200', 'router' => '', 'state' => 'applied'];
+// The primary DHCPv6 range must exist, as for any IPv6 reservation.
+$base6 = ['DHCP6_range_start' => 'fd00::100', 'DHCP6_range_end' => 'fd00::1ff'] + $base;
+makeTree($tree, $base6);
+$res = R::reconcileReservations([$s6], $log, [$scope]);
+$t->check('IPv6 scope row, only an IPv4 scope passed: the row is refused and not written', 'failed' === $state($res, 8) && 0 === $runs($tree));
+$res = R::reconcileReservations([$s6], $log, [$scope6]);
+$t->check(
+    'IPv6 scope row, the IPv6 scope passed: the row is written and applied',
+    'applied' === $state($res, 8) && $head . "v6 00:01:02:03:04 2001:db8:50::77 -\n" === $read($tree . '/.fogreservations')
+);
+
 // ---- the class's own text -------------------------------------------------------------------------
 $t->check('the file text the daemon writes is the validator\'s render()', $text12 === NetworkReservations::render([$r1, $r2]));
 

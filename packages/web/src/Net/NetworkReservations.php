@@ -190,7 +190,7 @@ class NetworkReservations
         if (null !== $address && !isset($errors['address'])) {
             $code = 'v4' === $family
                 ? self::_v4Rules($address, $config, $interfaces, $scopes, $detail)
-                : self::_v6Rules($address, $config);
+                : self::_v6Rules($address, $config, $scopes, $interfaces, $detail);
             if (null !== $code) {
                 // A v6 engine or pool problem is about the family choice.
                 $errors['v6_engine' === $code || 'v6_no_pool' === $code
@@ -491,7 +491,12 @@ class NetworkReservations
         array $subnets
     ): array {
         if ('v4' !== $family) {
-            return ['kind' => 'v6', 'name' => ''];
+            // An IPv6 address in the /64 of an IPv6 scope is in that scope
+            // (a disabled one too). Any other is in no network of the list.
+            $scope = NetworkScopes::scopeForAddress($address, $scopes);
+            return null === $scope
+                ? ['kind' => 'v6', 'name' => '']
+                : ['kind' => 'scope', 'name' => (string)($scope['name'] ?? '')];
         }
         $scope = NetworkScopes::scopeForAddress($address, $scopes);
         if (null !== $scope) {
@@ -579,15 +584,29 @@ class NetworkReservations
     /**
      * The rules of a v6 address.
      *
-     * The /64 is the one of the saved DHCPv6 range, not of an interface.
+     * The /64 is the one of the saved DHCPv6 range, not of an interface, or
+     * the /64 of an enabled IPv6 scope (#2313). In a scope the network
+     * address and an address that this server holds are refused, as in an
+     * IPv4 scope.
      *
-     * @param string $address the canonical address
-     * @param array  $config  the installer's network settings
+     * @param string $address    the canonical address
+     * @param array  $config     the installer's network settings
+     * @param array  $scopes     the ENABLED scopes: family, network, prefix
+     * @param array  $interfaces NetworkServices::interfaces(): the addresses
+     *                           this server holds
+     * @param array  $detail     set to the primary /64 for outside_subnet
+     *                           (subnet); [] for any other code
      *
      * @return string|null the code of the first rule it breaks, null for none
      */
-    private static function _v6Rules(string $address, array $config): ?string
-    {
+    private static function _v6Rules(
+        string $address,
+        array $config,
+        array $scopes = [],
+        array $interfaces = [],
+        array &$detail = []
+    ): ?string {
+        $detail = [];
         if ('isc' === strtolower((string)($config['DHCP_engine'] ?? ''))) {
             return 'v6_engine';
         }
@@ -596,10 +615,31 @@ class NetworkReservations
         if (null === $start || null === $end) {
             return 'v6_no_pool';
         }
-        if (substr((string)inet_pton($address), 0, 8)
-            !== substr((string)inet_pton($start), 0, 8)
-        ) {
+        $bin = (string)inet_pton($address);
+        if (substr($bin, 0, 8) === substr((string)inet_pton($start), 0, 8)) {
+            return null;
+        }
+        $scope = [] === $scopes
+            ? null
+            : NetworkScopes::scopeForAddress($address, $scopes);
+        if (null === $scope) {
+            // The message names the primary /64.
+            $detail = ['subnet' => (string)inet_ntop(
+                substr((string)inet_pton($start), 0, 8) . "\0\0\0\0\0\0\0\0"
+            ) . '/64'];
             return 'outside_subnet';
+        }
+        if ("\0\0\0\0\0\0\0\0" === substr($bin, 8)) {
+            // The subnet-router anycast address of the /64.
+            return 'network_address';
+        }
+        foreach ($interfaces as $if) {
+            foreach ((array)($if['ipv6'] ?? []) as $cidr) {
+                $held = NetworkSettings::ipv6(explode('/', (string)$cidr, 2)[0]);
+                if (null !== $held && $held === $address) {
+                    return 'server_address';
+                }
+            }
         }
         return null;
     }

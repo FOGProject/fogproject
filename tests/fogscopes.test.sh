@@ -733,6 +733,26 @@ else
     skip "dnsmasq is not installed"
 fi
 
+echo "== IPv6 scopes: reservations in a scope /64 (#2313) =="
+RES6=("00:01:02:03:04 fd00:f06:0:1::50 hp" "00:01:02:03:05 2001:db8:50::77 hs" "00:01:02:03:06 2001:db8:20::88 -" "00:01:02:03:07 2001:db8:99::5 -" "00:01:02:03:08 2001:db8:50:: -")
+writesc "$R6K" "$D6K"; loadScopes "$sf" > "$WORK/load.out" 2>&1
+FOG_RES6=("${RES6[@]}")
+gen6 "$WORK/res6"
+rsub() {   # <file> <subnet>: the duids that Kea has in that subnet6
+    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))["Dhcp6"]["subnet6"]; print(",".join(r["duid"] for s in d if s["subnet"]==sys.argv[2] for r in s.get("reservations",[])))' "$1" "$2"
+}
+jsonok "$WORK/res6/kea6.conf" && ok "Kea with scope reservations: valid JSON" || bad "Kea with scope reservations: not valid JSON"
+if command -v python3 >/dev/null 2>&1; then
+    is "$(rsub "$WORK/res6/kea6.conf" fd00:f06:0:1::/64)" "00:01:02:03:04" "Kea: the primary subnet6 has only the row inside it"
+    is "$(rsub "$WORK/res6/kea6.conf" 2001:db8:50::/64)" "00:01:02:03:05" "Kea: the relay scope subnet6 has its own row"
+    is "$(rsub "$WORK/res6/kea6.conf" 2001:db8:20::/64)" "00:01:02:03:06" "Kea: the direct scope subnet6 has its own row"
+fi
+has "$(cat "$WORK/res6/kea6.out")" "reservation 2001:db8:99::5 is outside the DHCPv6 /64; skipped" "a row in no /64 is skipped with a warning"
+has "$(cat "$WORK/res6/kea6.out")" "reservation 2001:db8:50:: is the network address of its scope; skipped" "the network address of a scope /64 is skipped with a warning"
+hasnt "$(cat "$WORK/res6/kea6.conf")" "2001:db8:99::5" "...and is not in the file"
+hasnt "$(cat "$WORK/res6/kea6.conf")" '"ip-addresses": [ "2001:db8:50::" ]' "...nor the network address"
+has "$(cat "$WORK/res6/dnsmasq6.conf")" "dhcp-host=id:00:01:02:03:06,[2001:db8:20::88]" "dnsmasq: a row in the direct scope /64 is written"
+FOG_RES6=(); unset FOG_RES6_USE
 echo "== IPv6 scopes: no v6 scope leaves every file as the old one =="
 base6_src=$(git -C "$REPO" show "${FOG_TEST_BASE6:-HEAD}:lib/common/functions.sh" 2>/dev/null)
 if [[ -n $base6_src ]] && ! grep -q '^_filterScopes6()' <<<"$base6_src"; then

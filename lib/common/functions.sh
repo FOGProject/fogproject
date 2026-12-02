@@ -9578,16 +9578,32 @@ _filterReservations4() {
         fi
     done
 }
-# Sets FOG_RES6_USE to the FOG_RES6 rows inside the /64 of DHCP6_range_start. A
-# row outside it is dropped with a warning.
+# Sets FOG_RES6_USE to the FOG_RES6 rows inside the /64 of DHCP6_range_start or
+# the /64 of a served IPv6 scope (FOG_SCOPES6_USE, so _filterScopes6 runs
+# first, #2313). A row outside them, or the network address of a scope /64, is
+# dropped with a warning.
 _filterReservations6() {
-    local row client addr host pfx
+    local row client addr host pfx apfx s sid snet _rest found
     FOG_RES6_USE=()
     pfx=$(_ipv6Prefix64 "${DHCP6_range_start}")
     for row in ${FOG_RES6[@]+"${FOG_RES6[@]}"}; do
         read -r client addr host <<< "$row"
-        if [[ $(_ipv6Prefix64 "$addr") != "$pfx" ]]; then
+        apfx=$(_ipv6Prefix64 "$addr")
+        if [[ $apfx == "$pfx" ]]; then
+            FOG_RES6_USE+=("$row")
+            continue
+        fi
+        found=""
+        for s in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
+            read -r sid snet _rest <<< "$s"
+            [[ $(_ipv6Prefix64 "$snet") == "$apfx" ]] && found=1 && break
+        done
+        if [[ -z $found ]]; then
             echo " * Warning: reservation ${addr} is outside the DHCPv6 /64; skipped."
+            continue
+        fi
+        if [[ $(_ip6Low64 "$addr") == 0000000000000000 ]]; then
+            echo " * Warning: reservation ${addr} is the network address of its scope; skipped."
             continue
         fi
         FOG_RES6_USE+=("$row")
@@ -9614,7 +9630,13 @@ _keaReservations() {
             _resInNet "$addr" "$snet" "$spfx" && rows+=("$row")
         done
     else
-        [[ ${#FOG_RES6_USE[@]} -gt 0 ]] && rows=("${FOG_RES6_USE[@]}")
+        # For v6, $2 is the /64 prefix of the subnet6 (as _ipv6Prefix64
+        # prints it), or empty for the primary one (#2313).
+        [[ -z $snet ]] && snet=$(_ipv6Prefix64 "${DHCP6_range_start}")
+        for row in ${FOG_RES6_USE[@]+"${FOG_RES6_USE[@]}"}; do
+            read -r client addr host <<< "$row"
+            [[ $(_ipv6Prefix64 "$addr") == "$snet" ]] && rows+=("$row")
+        done
     fi
     [[ ${#rows[@]} -gt 0 ]] || return 0
     for row in "${rows[@]}"; do
@@ -9956,15 +9978,18 @@ _scopeServerIp6() {
 # one written before IPv6 scopes. The boot file URL comes from the global client
 # classes of _writeKea6Config, which name the primary address of this server.
 _keaScopes6() {
-    local row id net pfx start end dns lease iface
+    local row id net pfx start end dns lease iface res
     for row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
         read -r id net pfx start end dns lease iface <<< "$row"
         [[ $dns == - ]] && dns="${DHCP6_dns}"
+        # Kea uses a reservation only in the subnet6 that holds its address.
+        res=$(_keaReservations v6 "$(_ipv6Prefix64 "$net")")
         printf ',\n            {\n                "id": %s,\n                "subnet": "%s/%s",\n' "$((id + 1))" "$net" "$pfx"
         [[ $iface != - ]] && printf '                "interface": "%s",\n' "$iface"
         printf '                "pools": [ { "pool": "%s-%s" } ]' "$start" "$end"
         [[ $lease != - ]] && printf ',\n                "valid-lifetime": %s,\n                "preferred-lifetime": %s' "$lease" "$((lease * 3 / 4))"
         [[ -n $dns ]] && printf ',\n                "option-data": [ { "name": "dns-servers", "data": "%s" } ]' "${dns//,/, }"
+        [[ -n $res ]] && printf ',%s' "$res"
         printf '\n            }'
     done
     return 0
@@ -20253,7 +20278,6 @@ configureDnsmasqDHCP() {
     FOG_SCOPES4_USE=()
     [[ ${DHCP_proxy} != yes ]] && _filterScopes4
     [[ ${DHCP_proxy} != yes ]] && _filterReservations4
-    [[ -n $ip6 ]] && ! _dnsmasqStateless6 && _filterReservations6
     [[ ${#FOG_SCOPES4_USE[@]} -gt 0 ]] && ptag="tag:fog-primary,"
     # The extra IPv6 scopes (#2313). With one, the primary DHCPv6 range is
     # tagged below: an untagged DNS option would reach every scope. A direct
@@ -20262,6 +20286,8 @@ configureDnsmasqDHCP() {
     local s6row s6id s6net s6pfx s6start s6end s6dns s6lease s6if s6dnsl s6addr p6tag="" ex6="" s6want
     FOG_SCOPES6_USE=()
     [[ -n $ip6 ]] && ! _dnsmasqStateless6 && _filterScopes6
+    # The IPv6 reservations, after the scopes: one may sit in a scope /64.
+    [[ -n $ip6 ]] && ! _dnsmasqStateless6 && _filterReservations6
     [[ ${#FOG_SCOPES6_USE[@]} -gt 0 ]] && p6tag="tag:fog-primary6,"
     local -A s6srv=()
     for s6row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
@@ -21087,13 +21113,15 @@ configureDHCP6() {
     # interfaces).
     local scope6block scope6ifaces="" scope6if
     _filterScopes6
+    # The reservations (#2267), empty without any. _writeKea6Config reads it.
+    # Filtered after the scopes, because one may sit in a scope /64, and
+    # before _keaScopes6, which writes each scope's own rows (#2313).
+    local res6
+    _filterReservations6
     scope6block=$(_keaScopes6)
     while read -r scope6if; do
         [[ -n $scope6if ]] && scope6ifaces="${scope6ifaces}, \"${scope6if}\""
     done < <(_scopeIfaces6)
-    # The reservations (#2267), empty without any. _writeKea6Config reads it.
-    local res6
-    _filterReservations6
     res6=$(_keaReservations v6)
     [[ -n $res6 ]] && res6=",${res6}"
     _writeKea6Config "$target" "$addr"
