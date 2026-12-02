@@ -507,7 +507,7 @@ abstract class FOGService extends FOGBase
             }
             if (null === $nextrun) {
                 $this->serviceRun();
-                $nextrun = $this->scheduleNextRun();
+                $nextrun = $this->nextRunAfterPass($this->scheduleNextRun());
             }
             if (self::niceDate() < $nextrun) {
                 $this->waitUntilDue($nextrun);
@@ -515,7 +515,23 @@ abstract class FOGService extends FOGBase
             }
             $nextrun = $this->scheduleNextRun();
             $this->serviceRun();
+            $nextrun = $this->nextRunAfterPass($nextrun);
         }
+    }
+    /**
+     * The next run, once the pass is over. The interval is taken from the
+     * START of a pass (scheduleNextRun() runs before serviceRun()), so a
+     * pass cannot use scheduleNextRun() to bring the next one forward on
+     * what it just found. A service that must bring the next run forward
+     * overrides this. The default changes nothing.
+     *
+     * @param \DateTime $nextrun the run scheduled before the pass
+     *
+     * @return \DateTime
+     */
+    protected function nextRunAfterPass($nextrun)
+    {
+        return $nextrun;
     }
     /**
      * Idle until the next pass is due, reaping transfers while any are live.

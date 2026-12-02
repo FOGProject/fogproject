@@ -69,6 +69,9 @@ $notAReference = [
     // varchar(1) until schema step 409 made it the tinyint(1) it had always
     // held, which is what brought it into this check's sights.
     'moduleStatusByHost.msState',
+    // The 802.1Q VLAN id, 1 to 4094, as written on the switch. A number the
+    // administrator types, not a row id (schema 501, #2313).
+    'networkVlans.nvVID',
 ];
 
 $validActions = ['CASCADE', 'RESTRICT', 'SET NULL', 'none'];
@@ -412,7 +415,10 @@ $expected = [
     // and CASCADE both ways.
     'pxeMenuScopes.pmsMenuID',
     'pxeMenuScopes.pmsScopeID',
-    // The storage groups a sync item copies between (schema 501, #2322).
+    // The administrator who asked for a VLAN interface (schema 501, #2313).
+    // SET NULL: the row stays when the account is deleted.
+    'networkVlans.nvCreatedBy',
+    // The storage groups a sync item copies between (schema 502, #2322).
     // `junction` and CASCADE both ways.
     'syncPathGroupAssoc.spgaSyncPathID',
     'syncPathGroupAssoc.spgaStorageGroupID',

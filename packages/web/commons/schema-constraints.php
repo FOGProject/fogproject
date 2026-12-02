@@ -450,7 +450,11 @@ return [
     // sweep.
     ['child' => 'pxeMenuScopes', 'column' => 'pmsMenuID', 'parent' => 'pxeMenu', 'pcolumn' => 'pxeID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     ['child' => 'pxeMenuScopes', 'column' => 'pmsScopeID', 'parent' => 'networkScopes', 'pcolumn' => 'nsID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
-    // The storage groups a sync item copies between (schema 501, #2322). Same
+    // The administrator who asked for a VLAN interface (schema 501, #2313).
+    // SET NULL: the row is the interface, and it stays when the account is
+    // deleted, naming none.
+    ['child' => 'networkVlans', 'column' => 'nvCreatedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // The storage groups a sync item copies between (schema 502, #2322). Same
     // shape as imageGroupAssoc: `junction` and CASCADE both ways. The tables
     // are new, so there is nothing to sweep.
     ['child' => 'syncPathGroupAssoc', 'column' => 'spgaSyncPathID', 'parent' => 'syncPaths', 'pcolumn' => 'spID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],

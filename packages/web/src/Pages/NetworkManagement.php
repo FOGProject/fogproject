@@ -21,10 +21,12 @@ use FOG\Managers\NetworkLeaseManager;
 use FOG\Managers\NetworkReservationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
+use FOG\Managers\NetworkVlanManager;
 use FOG\Net\NetworkReservations;
 use FOG\Net\NetworkScopes;
 use FOG\Net\NetworkServices;
 use FOG\Net\NetworkSettings;
+use FOG\Net\NetworkVlans;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\NetworkServiceRunner;
@@ -43,6 +45,8 @@ use FOG\Service\NetworkServiceRunner;
  * getnetleases, netsettings) are kept so resolvePagePermission() returns the
  * identical permission for each: a GET is settings.view and a POST is
  * settings.edit. netscopes (DHCP Scopes, #2313) is new, and takes the same.
+ * netvlans (VLANs, #2313) is the exception: its GET and its POST both need
+ * network.vlan (Authorization::SUB_OVERRIDES).
  *
  * @category NetworkManagement
  * @package  FOGProject
@@ -58,6 +62,12 @@ class NetworkManagement extends FOGPage
      * @var string
      */
     public $node = 'network';
+    /**
+     * The requests the VLANs page takes.
+     *
+     * @var array
+     */
+    const VLAN_ACTIONS = ['add', 'remove', 'confirm'];
     /**
      * Initializes the network page.
      *
@@ -269,6 +279,119 @@ class NetworkManagement extends FOGPage
             return '&mdash;';
         }
         return implode('<br>', array_map(['Initiator', 'e'], $values));
+    }
+    /**
+     * The DNS Names page: the server name, aliases and addresses the
+     * installer configured, and the names the served certificate carries.
+     * Read-only; it changes nothing.
+     *
+     * A name or address the certificate does not carry is marked, because a
+     * client that uses it gets a TLS name error. No permission override:
+     * sub=netdns resolves to network -> settings, and a GET to settings.view
+     * (Authorization::_subToAction()).
+     *
+     * @return void
+     */
+    public function netdns()
+    {
+        $this->title = _('DNS Names');
+        $ns = new NetworkServices();
+        $names = $ns->serverNames();
+        // What a client is served, not a file: see servedCertificate().
+        $pem = NetworkServices::servedCertificate($names['hostname']);
+        $cert = null === $pem ? null : NetworkServices::certificateNames($pem);
+
+        $body = '<p class="form-text">' . \Initiator::e(
+            _(
+                'This page is read-only. The names come from the settings '
+                . 'the installer last wrote. The certificate names come '
+                . 'from the certificate this server serves over HTTPS.'
+            )
+        ) . '</p>';
+        if (!$names['present']) {
+            $body .= '<div class="alert alert-info">' . \Initiator::e(
+                _('Run the FOG installer once to show these names.')
+            ) . '</div>';
+        } else {
+            $rows = '';
+            if ('' !== $names['hostname']) {
+                $rows .= $this->_dnsRow(
+                    _('Server name'),
+                    [$names['hostname']],
+                    $cert
+                );
+            }
+            $rows .= $this->_dnsRow(_('Aliases'), $names['aliases'], $cert);
+            $rows .= $this->_dnsRow(_('IPv4 addresses'), $names['ipv4'], $cert);
+            if (count($names['ipv6'])) {
+                $rows .= $this->_dnsRow(
+                    _('IPv6 addresses'),
+                    $names['ipv6'],
+                    $cert
+                );
+            }
+            $body .= '<div class="table-responsive">'
+                . '<table class="table table-sm table-striped align-middle">'
+                . '<tbody>' . $rows . '</tbody></table></div>';
+        }
+        echo $this->_box(_('DNS Names'), $body);
+
+        if (null === $cert) {
+            $inner = '<p class="mb-0">' . \Initiator::e(
+                _('The certificate names are not available: nothing answered HTTPS on this server.')
+            ) . '</p>';
+        } else {
+            // No certificate is passed: these ARE the certificate's names, so
+            // no row gets a badge.
+            $rows = $this->_dnsRow(
+                _('Common name'),
+                '' === $cert['cn'] ? [] : [$cert['cn']],
+                null
+            )
+                . $this->_dnsRow(_('DNS names'), $cert['dns'], null)
+                . $this->_dnsRow(_('IPv4 addresses'), $cert['ipv4'], null);
+            if (count($cert['ipv6'])) {
+                $rows .= $this->_dnsRow(
+                    _('IPv6 addresses'),
+                    $cert['ipv6'],
+                    null
+                );
+            }
+            $inner = '<div class="table-responsive">'
+                . '<table class="table table-sm table-striped align-middle">'
+                . '<tbody>' . $rows . '</tbody></table></div>';
+        }
+        echo $this->_box(_('Certificate Names'), $inner);
+    }
+    /**
+     * One row of the DNS Names table: a label, and each value with a badge
+     * when the certificate does not carry it.
+     *
+     * @param string     $label the row label
+     * @param array      $items the names or addresses
+     * @param array|null $cert  certificateNames() output, null when unknown
+     *
+     * @return string the row, with an escaped value
+     */
+    private function _dnsRow($label, array $items, $cert)
+    {
+        $lines = [];
+        foreach ($items as $item) {
+            $line = '<code>' . \Initiator::e($item) . '</code>';
+            // Mark only when the certificate is known: with no answer over
+            // HTTPS, nothing is known about any name.
+            if (null !== $cert) {
+                if (!NetworkServices::certificateCovers($cert, $item)) {
+                    $line .= ' <span class="badge text-bg-warning">'
+                        . \Initiator::e(_('not in the certificate'))
+                        . '</span>';
+                }
+            }
+            $lines[] = $line;
+        }
+        return '<tr><th scope="row">' . \Initiator::e($label) . '</th><td>'
+            . (count($lines) ? implode('<br>', $lines) : '&mdash;')
+            . '</td></tr>';
     }
     /**
      * The DHCP Leases page: the leases FOGNetworkServices read from this
@@ -994,6 +1117,9 @@ class NetworkManagement extends FOGPage
             case 'interface_in_range':
                 return _('An address of this interface is inside the DHCP '
                     . 'range.');
+            case 'vlan_unconfirmed':
+                return _('This VLAN is not confirmed yet. Confirm it on the '
+                    . 'VLANs page first.');
             case 'too_many':
                 return _('The most scopes are already defined.');
         }
@@ -1494,7 +1620,8 @@ class NetworkManagement extends FOGPage
             $input,
             $config,
             $others,
-            $ns->interfaces()
+            $ns->interfaces(),
+            (new NetworkVlanManager())->listing()
         );
         // The registration profile is not DHCP data, so the daemon never
         // sees it and validate() does not check it (#2313).
@@ -1557,6 +1684,791 @@ class NetworkManagement extends FOGPage
                 ),
                 'title' => $title
             ]
+        );
+    }
+    /**
+     * Whether this server can make a VLAN: it has netplan or NetworkManager.
+     *
+     * The root script's test (lib/common/apply-vlan.sh), as far as the web
+     * user can make it without running anything: netplan needs its binary,
+     * systemd-run, systemctl and /etc/netplan; NetworkManager needs nmcli
+     * and a running NetworkManager (/run/NetworkManager exists only while it
+     * runs). A server with an /etc/netplan directory but no netplan, or with
+     * nmcli installed but NetworkManager stopped, is not supported. Without
+     * either, the page shows a message and no Add button, and an add is
+     * refused.
+     *
+     * @return bool
+     */
+    public static function vlanSupported()
+    {
+        $any = function (array $paths) {
+            foreach ($paths as $p) {
+                if (is_executable($p)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        $netplan = is_dir('/etc/netplan')
+            && $any(['/usr/sbin/netplan', '/usr/bin/netplan', '/sbin/netplan'])
+            && $any(['/usr/bin/systemd-run', '/bin/systemd-run'])
+            && $any(['/usr/bin/systemctl', '/bin/systemctl']);
+        $nm = $any(['/usr/bin/nmcli', '/bin/nmcli'])
+            && is_dir('/run/NetworkManager');
+        return $netplan || $nm;
+    }
+    /**
+     * The interfaces that can carry a new VLAN: the physical ones.
+     *
+     * A VLAN device, or a name NetworkVlans would refuse as a parent, is left
+     * out so the select offers only a value that can pass.
+     *
+     * @param array $interfaces NetworkServices::interfaces()
+     * @param array $devices    NetworkVlans::vlanDevices()
+     *
+     * @return array each: name, ipv4
+     */
+    public static function vlanParents(array $interfaces, array $devices)
+    {
+        $out = [];
+        foreach ($interfaces as $if) {
+            $name = (string)($if['name'] ?? '');
+            if (in_array($name, $devices, true)
+                || 1 !== preg_match(NetworkVlans::PARENT, $name)
+            ) {
+                continue;
+            }
+            $out[] = ['name' => $name, 'ipv4' => (array)($if['ipv4'] ?? [])];
+        }
+        return $out;
+    }
+    /**
+     * Decides one VLAN request. It reads nothing and writes nothing, so a test
+     * can drive every refusal.
+     *
+     * add: NetworkVlans::validate(). remove: the row must be confirmed, the
+     * administrator must have typed the interface name exactly, the address of
+     * this request must not be on the interface, and validate() runs the
+     * default route and ownership rules. confirm: the row must be awaiting.
+     *
+     * @param string $action 'add', 'remove' or 'confirm'
+     * @param array  $input  id, parent, vid, address, typed; all text
+     * @param array  $rows   NetworkVlanManager::listing()
+     * @param array  $env    supported (bool), interfaces, scopes, routes (the
+     *                       text of /proc/net/route, null when unreadable),
+     *                       vlanConfig (text), serverAddress
+     *
+     * @return array status (HTTP code, 200 to go ahead), errors (field =>
+     *               code), values (an add), row (the row of a remove or a
+     *               confirm)
+     */
+    public static function vlanRequest($action, array $input, array $rows, array $env)
+    {
+        $out = ['status' => HTTPResponseCodes::HTTP_SUCCESS, 'errors' => [], 'values' => [], 'row' => null];
+        // A refusal carries the row it was about, once it is found, so the
+        // audit row names the interface.
+        $row = null;
+        $fail = function ($errors, $status = null) use ($out, &$row) {
+            $out['row'] = $row;
+            $out['errors'] = $errors;
+            $out['status'] = $status ?? HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY;
+            return $out;
+        };
+        if (!in_array($action, self::VLAN_ACTIONS, true)) {
+            return $fail(['action' => 'invalid'], HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
+        $devices = NetworkVlans::vlanDevices((string)($env['vlanConfig'] ?? ''));
+        $text = function ($key) use ($input) {
+            return isset($input[$key]) && is_string($input[$key]) ? $input[$key] : '';
+        };
+        if ('add' === $action) {
+            if (empty($env['supported'])) {
+                return $fail(['vlans' => 'unsupported']);
+            }
+            $result = NetworkVlans::validate(
+                'add',
+                ['parent' => $text('parent'), 'vid' => $text('vid'), 'address' => $text('address')],
+                (array)$env['interfaces'],
+                (array)$env['scopes'],
+                $rows,
+                [],
+                '',
+                $devices
+            );
+            if ([] !== $result['errors']) {
+                return $fail($result['errors']);
+            }
+            $out['values'] = $result['values'];
+            return $out;
+        }
+        foreach ($rows as $one) {
+            if ((int)$one['id'] === (int)$text('id')) {
+                $row = $one;
+                break;
+            }
+        }
+        if (null === $row) {
+            return $fail(['id' => 'notfound'], HTTPResponseCodes::HTTP_NOT_FOUND);
+        }
+        $out['row'] = $row;
+        if ('confirm' === $action) {
+            if ('awaiting' !== $row['state']) {
+                return $fail(['id' => 'not_awaiting']);
+            }
+            return $out;
+        }
+        // A removal is allowed on a row that is confirmed and has no removal
+        // asked for. Anything else is a change that is not finished.
+        if ('confirmed' !== $row['state'] || 'add' !== $row['action']) {
+            return $fail(['id' => 'not_confirmed']);
+        }
+        $name = NetworkVlans::interfaceName($row['parent'], (int)$row['vid']);
+        if ($text('typed') !== $name) {
+            return $fail(['typed' => 'name_mismatch']);
+        }
+        // Without these two, the refusals below cannot be checked: refuse.
+        if (null === $env['routes']) {
+            return $fail(['vid' => 'route_unknown']);
+        }
+        if ('' === (string)$env['serverAddress']) {
+            return $fail(['vid' => 'request_unknown']);
+        }
+        $result = NetworkVlans::validate(
+            'remove',
+            ['id' => $row['id'], 'parent' => $row['parent'], 'vid' => $row['vid']],
+            (array)$env['interfaces'],
+            (array)$env['scopes'],
+            $rows,
+            NetworkVlans::defaultRouteInterfaces((string)$env['routes']),
+            (string)$env['serverAddress'],
+            $devices
+        );
+        if ([] !== $result['errors']) {
+            return $fail($result['errors']);
+        }
+        return $out;
+    }
+    /**
+     * What the VLAN request checks read from this server and this request.
+     *
+     * @return array vlanRequest()'s $env
+     */
+    private function _vlanEnv()
+    {
+        $config = @file_get_contents(
+            NetworkServiceRunner::VLAN_CONFIG_FILE,
+            false,
+            null,
+            0,
+            65536
+        );
+        return [
+            'supported' => self::vlanSupported(),
+            'interfaces' => (new NetworkServices())->interfaces(),
+            'scopes' => (new NetworkScopeManager())->all(),
+            'routes' => NetworkServiceRunner::defaultRoutes(),
+            'vlanConfig' => false === $config ? '' : $config,
+            'serverAddress' => self::vlanRequestIpv4(
+                filter_input(INPUT_SERVER, 'SERVER_ADDR')
+            )
+        ];
+    }
+    /**
+     * An address of this request, as the IPv4 address the interface list
+     * uses. It serves both the address the request arrived on (SERVER_ADDR)
+     * and the address it came from (REMOTE_ADDR).
+     *
+     * The interface check compares IPv4 only, so an IPv6 address gives ''
+     * and a removal from an IPv6 session is refused (request_unknown).
+     *
+     * @param mixed $raw SERVER_ADDR or REMOTE_ADDR; null or false when the
+     *                   server gives none
+     *
+     * @return string the IPv4 address, '' when there is none or it is not IPv4
+     */
+    public static function vlanRequestIpv4($raw)
+    {
+        $address = is_string($raw) ? $raw : '';
+        // A dual-stack socket reports an IPv4 address as ::ffff:a.b.c.d.
+        if (1 === preg_match('/^::ffff:([0-9]{1,3}(?:\.[0-9]{1,3}){3})$/Di', $address, $m)) {
+            $address = $m[1];
+        }
+        return false === filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+            ? ''
+            : $address;
+    }
+    /**
+     * The translated text of a VLAN request error code.
+     *
+     * @param string $code the code
+     *
+     * @return string the text
+     */
+    private function _netVlanError($code)
+    {
+        switch ($code) {
+            case 'missing':
+                return _('This value is required.');
+            case 'invalid':
+                return _('This value is not valid.');
+            case 'exists':
+                return _('This interface already exists.');
+            case 'nointerface':
+                return _('This server has no interface with this name.');
+            case 'parent_too_long':
+                return _('This interface name is too long to carry a VLAN.');
+            case 'parent_is_vlan':
+                return _('This interface is a VLAN. A VLAN cannot carry '
+                    . 'another VLAN.');
+            case 'network_address':
+                return _('This is the network address of the subnet. Use a '
+                    . 'host address.');
+            case 'broadcast_address':
+                return _('This is the broadcast address of the subnet. Use a '
+                    . 'host address.');
+            case 'overlaps_local':
+                return _('This subnet overlaps a network on a local interface '
+                    . 'of this server.');
+            case 'overlaps_scope':
+                return _('This subnet overlaps a DHCP scope.');
+            case 'overlaps_vlan':
+                return _('This subnet overlaps another VLAN of FOG.');
+            case 'in_flight':
+                return _('Another VLAN change is not finished. Wait until it '
+                    . 'is confirmed or undone.');
+            case 'too_many':
+                return _('The most VLANs are already defined.');
+            case 'not_owned':
+                return _('FOG removes only a confirmed VLAN that FOG made.');
+            case 'default_route':
+                return _('This interface carries the default route of this '
+                    . 'server.');
+            case 'request_interface':
+                return _('Your request arrived on this interface. Removing it '
+                    . 'cuts you off from FOG.');
+            case 'notfound':
+                return _('This VLAN does not exist.');
+            case 'name_mismatch':
+                return _('The name does not match the interface. Type the '
+                    . 'name exactly.');
+            case 'not_confirmed':
+                return _('Only a confirmed VLAN can be removed.');
+            case 'not_awaiting':
+                return _('This VLAN is not waiting for a confirmation.');
+            case 'expired':
+                return _('The time to confirm is over. The server undoes the '
+                    . 'change.');
+            case 'route_unknown':
+                return _('The default route of this server cannot be read, so '
+                    . 'the removal is refused.');
+            case 'request_unknown':
+                return _('The IPv4 address of this request is not known, so '
+                    . 'the removal is refused. Connect over IPv4 to remove a '
+                    . 'VLAN.');
+            case 'unsupported':
+                return _('VLANs are not supported on this system: FOG manages '
+                    . 'VLANs with netplan or NetworkManager.');
+        }
+        return _('This value is not valid.');
+    }
+    /**
+     * The translated state of a VLAN row.
+     *
+     * @param array $row state, action
+     *
+     * @return string
+     */
+    private function _vlanStateLabel(array $row)
+    {
+        switch ($row['state']) {
+            case 'pending':
+                return _('Pending');
+            case 'applying':
+                return _('Applying');
+            case 'awaiting':
+                return _('Waiting for confirmation');
+            case 'confirmed':
+                return 'remove' === $row['action']
+                    ? _('Removal requested')
+                    : _('Confirmed');
+            case 'removing':
+                return _('Removing');
+            case 'rolledback':
+                return _('Rolled back');
+            case 'failed':
+                return _('Failed');
+            case 'removed':
+                return _('Removed');
+        }
+        return (string)$row['state'];
+    }
+    /**
+     * The rows of the VLANs grid, escaped. The page and the poll print the
+     * same markup, so the poll swaps the whole body and no second renderer
+     * can drift from this one.
+     *
+     * @param array $vlans NetworkVlanManager::listing()
+     *
+     * @return string the table rows
+     */
+    private function _vlanRows(array $vlans)
+    {
+        $e = ['Initiator', 'e'];
+        $rows = '';
+        foreach ($vlans as $r) {
+            $name = NetworkVlans::interfaceName($r['parent'], (int)$r['vid']);
+            $left = '&mdash;';
+            $actions = '';
+            if ('awaiting' === $r['state']) {
+                $secs = 0;
+                if (null !== $r['deadline']) {
+                    try {
+                        $secs = max(
+                            0,
+                            (new \DateTime($r['deadline'], self::storageTimeZone()))
+                                ->getTimestamp() - time()
+                        );
+                    } catch (\Exception $ex) {
+                        $secs = 0;
+                    }
+                }
+                $left = '<span class="vlan-left" data-left="' . (int)$secs
+                    . '">' . (int)$secs . '</span>';
+                $actions = '<button type="button" class="btn btn-primary '
+                    . 'btn-sm vlan-confirm">' . $e(_('Confirm'))
+                    . '</button>';
+            } elseif ('confirmed' === $r['state'] && 'add' === $r['action']) {
+                $actions = '<button type="button" class="btn btn-danger '
+                    . 'btn-sm vlan-remove">' . $e(_('Remove'))
+                    . '</button>';
+            }
+            $rows .= '<tr data-id="' . (int)$r['id'] . '"'
+                . ' data-name="' . $e($name) . '">'
+                . '<td>' . $e($name) . '</td>'
+                . '<td>' . $e($r['parent']) . '</td>'
+                . '<td>' . (int)$r['vid'] . '</td>'
+                . '<td>' . $e($r['address']) . '</td>'
+                . '<td>' . $e($this->_vlanStateLabel($r)) . '</td>'
+                . '<td>' . ('' === $r['message']
+                    ? '&mdash;'
+                    : $e($r['message'])) . '</td>'
+                . '<td>' . $left . '</td>'
+                . '<td>' . $actions . '</td></tr>';
+        }
+        return $rows;
+    }
+    /**
+     * The VLANs page: the grid, the Add button and the two modals. With the
+     * query ?list=1 it answers the grid's rows as JSON, for the poll.
+     *
+     * Both need network.vlan, and the permission is checked again here. The
+     * page only reads. A change is a request that netvlansPost() stores and
+     * the root daemon applies.
+     *
+     * @return void
+     */
+    public function netvlans()
+    {
+        $this->title = _('VLANs');
+        $e = ['Initiator', 'e'];
+        $list = '1' === filter_input(INPUT_GET, 'list');
+        if ($list) {
+            self::checkAuthAndCSRF();
+            header('Content-type: application/json');
+        }
+        if (!Authorization::can('network.vlan')) {
+            $text = _('You do not have permission to manage VLANs.');
+            if ($list) {
+                $this->_jsonExit(
+                    HTTPResponseCodes::HTTP_FORBIDDEN,
+                    ['error' => $text, 'title' => _('VLANs')]
+                );
+            }
+            echo $this->_box(
+                _('VLANs'),
+                '<div class="alert alert-warning">' . $e($text) . '</div>'
+            );
+            return;
+        }
+        $vlans = (new NetworkVlanManager())->listing();
+        $pending = false;
+        foreach ($vlans as $r) {
+            $pending = $pending || NetworkVlans::inFlight($r);
+        }
+        if ($list) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                ['html' => $this->_vlanRows($vlans), 'pending' => $pending]
+            );
+        }
+        $supported = self::vlanSupported();
+        $body = '';
+        if (!$supported) {
+            $body .= '<div class="alert alert-warning">'
+                . $e($this->_netVlanError('unsupported')) . '</div>';
+        }
+        $body .= '<p>' . $e(
+            _('FOG makes a VLAN interface with its own address. FOG never '
+                . 'changes the parent interface.')
+        ) . '</p><p>' . $e(
+            _('After the change applies, click Confirm. If you do not, the '
+                . 'server undoes the change by itself.')
+        ) . '</p>'
+            . '<div class="table-responsive">'
+            . '<table class="table table-sm table-striped align-middle"'
+            . ' id="vlansTable" data-pending="' . ($pending ? 1 : 0) . '"'
+            . ' data-poll-error="' . $e(
+                _('The list could not be refreshed. FOG tries again.')
+            ) . '"><thead><tr>'
+            . '<th>' . $e(_('Interface')) . '</th>'
+            . '<th>' . $e(_('Parent')) . '</th>'
+            . '<th>' . $e(_('VLAN ID')) . '</th>'
+            . '<th>' . $e(_('Address')) . '</th>'
+            . '<th>' . $e(_('State')) . '</th>'
+            . '<th>' . $e(_('Message')) . '</th>'
+            . '<th>' . $e(_('Seconds left to confirm')) . '</th>'
+            . '<th></th></tr></thead><tbody>' . $this->_vlanRows($vlans)
+            . '</tbody></table></div>'
+            . '<div class="form-text d-none" id="vlansPollNote"></div>';
+        $modals = $this->_vlanRemoveModal();
+        if ($supported) {
+            $body .= self::makeButton(
+                'vlanAdd',
+                _('Add VLAN'),
+                'btn btn-primary float-end',
+                'type="button"'
+            ) . '<div class="clearfix"></div>';
+            $modals .= $this->_vlanAddModal();
+        }
+        echo '<div id="vlans">'
+            . $this->_box(_('VLANs'), $body, ['footer' => $modals])
+            . '</div>';
+    }
+    /**
+     * The add modal: the form, and the red flags the checks cannot see.
+     *
+     * @return string the markup
+     */
+    private function _vlanAddModal()
+    {
+        $e = ['Initiator', 'e'];
+        $env = $this->_vlanEnv();
+        $devices = NetworkVlans::vlanDevices((string)$env['vlanConfig']);
+        $options = '<option value="">' . $e(_('Choose an interface'))
+            . '</option>';
+        foreach (self::vlanParents($env['interfaces'], $devices) as $if) {
+            $options .= '<option value="' . $e($if['name']) . '">'
+                . $e(
+                    $if['name'] . ([] === $if['ipv4']
+                        ? ''
+                        : ' (' . implode(', ', $if['ipv4']) . ')')
+                ) . '</option>';
+        }
+        $field = function ($name, $label, $control, $help = '') use ($e) {
+            return '<div class="mb-3"><label class="form-label" for="'
+                . $e('vlan-' . $name) . '">' . $e($label) . '</label>'
+                . $control
+                . '<div class="invalid-feedback" data-field="' . $e($name)
+                . '"></div>'
+                . ('' !== $help
+                    ? '<div class="form-text">' . $e($help) . '</div>'
+                    : '')
+                . '</div>';
+        };
+        $form = '<form id="vlan-form" autocomplete="off">'
+            . '<div class="alert alert-danger">'
+            . '<p><strong>' . $e(_('Check before you apply:'))
+            . '</strong></p><ul>'
+            . '<li>' . $e(
+                _('The switch port must be a trunk that carries this VLAN.')
+            ) . '</li>'
+            . '<li>' . $e(
+                _('An untrusted port can expose FOG to that network.')
+            ) . '</li>'
+            . '<li>' . $this->_vlanClientWarning(
+                self::vlanRequestIpv4(filter_input(INPUT_SERVER, 'REMOTE_ADDR'))
+            ) . '</li>'
+            . '<li>' . $e(
+                _('The native or untagged VLAN of the switch port must stay '
+                    . 'the same, or the untagged traffic of this server '
+                    . 'stops.')
+            ) . '</li>'
+            . '<li>' . $e(
+                _('A DHCP scope on this interface starts serving as soon as '
+                    . 'the VLAN is confirmed.')
+            ) . '</li></ul><p class="mb-0">' . $e(
+                _('If FOG cannot be reached on its own address after the '
+                    . 'change, do nothing: the server undoes the change by '
+                    . 'itself.')
+            ) . '</p></div>'
+            . '<div class="alert alert-danger d-none" id="vlan-error"></div>'
+            . '<input type="hidden" name="action" value="add"/>'
+            . $field(
+                'parent',
+                _('Parent interface'),
+                '<select class="form-select" name="parent" id="vlan-parent">'
+                . $options . '</select>'
+            )
+            . $field(
+                'vid',
+                _('VLAN ID (1 to 4094)'),
+                '<input type="text" class="form-control" name="vid"'
+                . ' id="vlan-vid" maxlength="4" autocomplete="off"'
+                . ' spellcheck="false"/>'
+            )
+            . $field(
+                'address',
+                _('Address of FOG on the VLAN, with the prefix length'),
+                '<input type="text" class="form-control" name="address"'
+                . ' id="vlan-address" maxlength="18" autocomplete="off"'
+                . ' spellcheck="false"/>',
+                _('Example: 192.168.20.2/24')
+            )
+            . '</form>';
+        return self::makeModal(
+            'vlanModal',
+            _('Add VLAN'),
+            $form,
+            self::makeButton(
+                'vlanCancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'vlanSave',
+                _('Apply'),
+                'btn btn-primary float-end',
+                'type="button"'
+            ),
+            '',
+            'default'
+        );
+    }
+    /**
+     * The red flag about the administrator's own address, escaped.
+     *
+     * A new subnet that holds this address sends the replies to the
+     * administrator out of the new VLAN, so the confirmation cannot arrive.
+     * That is a warning, not a refusal: the administrator may reach FOG
+     * through a router, and the rollback covers the bad case.
+     *
+     * @param string $client vlanRequestIpv4() of REMOTE_ADDR, '' when unknown
+     *                       or IPv6
+     *
+     * @return string the escaped text
+     */
+    private function _vlanClientWarning($client)
+    {
+        $e = ['Initiator', 'e'];
+        if ('' === $client) {
+            return $e(
+                _('If the new subnet contains the address you connect from, '
+                    . 'the server replies to you can leave through the new '
+                    . 'VLAN and your session can drop. The change then rolls '
+                    . 'back, because you cannot confirm it. Confirm from a '
+                    . 'computer on another subnet.')
+            );
+        }
+        return $e(
+            sprintf(
+                _('You are connected from %s. If the new subnet contains '
+                    . 'this address, the server replies to you can leave '
+                    . 'through the new VLAN and your session can drop. The '
+                    . 'change then rolls back, because you cannot confirm '
+                    . 'it. Confirm from a computer on another subnet.'),
+                $client
+            )
+        );
+    }
+    /**
+     * The remove modal. The administrator types the interface name.
+     *
+     * @return string the markup
+     */
+    private function _vlanRemoveModal()
+    {
+        $e = ['Initiator', 'e'];
+        $body = '<div class="alert alert-danger d-none" id="vlan-remove-error">'
+            . '</div><p>' . $e(
+                _('FOG removes this interface and its address. A DHCP scope '
+                    . 'on it stops serving.')
+            ) . '</p><p>' . $e(_('Type the name of the interface to confirm:'))
+            . ' <code id="vlan-remove-name"></code></p>'
+            . '<input type="text" class="form-control" id="vlan-typed"'
+            . ' maxlength="15" autocomplete="off" spellcheck="false"/>';
+        return self::makeModal(
+            'vlanRemoveModal',
+            _('Remove VLAN'),
+            $body,
+            self::makeButton(
+                'vlanRemoveCancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'vlanRemoveConfirm',
+                _('Remove'),
+                'btn btn-danger float-end',
+                'type="button" disabled'
+            ),
+            '',
+            'danger'
+        );
+    }
+    /**
+     * Requests a VLAN change: add, remove or confirm. Nothing here changes
+     * the server. The row is stored, and the root daemon applies it.
+     *
+     * sub=netvlans on a POST resolves to network.vlan (Authorization), and
+     * the permission is checked again here. The checks are in vlanRequest().
+     *
+     * @return void
+     */
+    public function netvlansPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('VLANs');
+
+        if (!Authorization::can('network.vlan')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to manage '
+                        . 'VLANs.'),
+                    'title' => $title
+                ]
+            );
+        }
+        $read = function ($name) {
+            $value = filter_input(INPUT_POST, $name, FILTER_UNSAFE_RAW);
+            return is_string($value) ? $value : '';
+        };
+        $input = [];
+        foreach (['id', 'parent', 'vid', 'address', 'typed'] as $field) {
+            $input[$field] = $read($field);
+        }
+        $action = $read('action');
+        $manager = new NetworkVlanManager();
+        $userId = (int)self::$FOGUser->get('id');
+        $audit = function ($type, $row, $text, $outcome) {
+            Audit::record(
+                [
+                    'type' => $type,
+                    'subjectType' => 'networkVlan',
+                    'subjectID' => (int)($row['id'] ?? 0),
+                    'subjectLabel' => isset($row['parent'])
+                        ? NetworkVlans::interfaceName($row['parent'], (int)$row['vid'])
+                        : '',
+                    'permission' => 'network.vlan',
+                    'outcome' => $outcome,
+                    'affectedCount' => 1,
+                    'text' => substr($text, 0, Audit::MAX_DETAIL),
+                    'renderable' => 1
+                ]
+            );
+        };
+        $result = self::vlanRequest(
+            $action,
+            $input,
+            $manager->listing(),
+            $this->_vlanEnv()
+        );
+        $errors = $result['errors'];
+        $row = $result['row'];
+        if ([] === $errors) {
+            try {
+                if ('add' === $action) {
+                    $values = $result['values'];
+                    $id = $manager->add($values, $userId);
+                    $row = ['id' => $id, 'parent' => $values['parent'], 'vid' => $values['vid']];
+                } elseif ('remove' === $action) {
+                    // The row moved since it was read: say so.
+                    if (!$manager->requestRemove($row['id'])) {
+                        $errors['id'] = 'not_confirmed';
+                    }
+                } elseif (!$manager->requestConfirm($row['id'])) {
+                    $errors['id'] = 'expired';
+                }
+            } catch (\Throwable $ex) {
+                // Two adds at once: the unique key refuses the second, and
+                // nothing is overwritten.
+                $field = NetworkVlanManager::duplicateField($ex);
+                if ('' === $field) {
+                    throw $ex;
+                }
+                $errors[$field] = 'exists';
+            }
+        }
+        if ([] === $errors) {
+            // One row for every request: the verb, the interface, and for an
+            // add its address.
+            $audit(
+                Audit::VLAN_REQUESTED,
+                $row,
+                $action . ' ' . NetworkVlans::interfaceName($row['parent'], (int)$row['vid'])
+                    . ('add' === $action ? ' ' . $result['values']['address'] : ''),
+                Audit::ALLOWED
+            );
+        }
+        if ([] !== $errors) {
+            $list = [];
+            foreach ($errors as $field => $code) {
+                $list[$field] = 'action' === $field
+                    ? _('This action is not known.')
+                    : $this->_netVlanError($code);
+            }
+            // The text of a refusal holds codes and the interface of a row
+            // that exists, never a value the administrator typed.
+            $audit(
+                Audit::VLAN_REFUSED,
+                null === $row ? [] : $row,
+                (in_array($action, self::VLAN_ACTIONS, true) ? $action : 'invalid')
+                . ' refused: ' . implode(
+                    ', ',
+                    array_map(
+                        function ($field, $code) {
+                            return $field . '=' . $code;
+                        },
+                        array_keys($errors),
+                        $errors
+                    )
+                ),
+                Audit::DENIED
+            );
+            // A refusal keeps the status of the decision. A row that moved
+            // after it was read is a plain 422.
+            $this->_jsonExit(
+                [] !== $result['errors']
+                    ? $result['status']
+                    : HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                [
+                    'error' => 'add' === $action
+                        ? _('Nothing was requested. Fix the values marked below.')
+                        : reset($list),
+                    'errors' => $list,
+                    'title' => $title
+                ]
+            );
+        }
+        $seconds = NetworkVlans::confirmSeconds(
+            self::getSetting('FOG_VLAN_CONFIRM_SECONDS')
+        );
+        if ('confirm' === $action) {
+            $msg = _('The confirmation was sent. The server keeps the change.');
+        } else {
+            $msg = sprintf(
+                _('Requested. The FOGNetworkServices service applies it. '
+                    . 'Then you have %d seconds to click Confirm.'),
+                $seconds
+            );
+        }
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            ['msg' => $msg, 'title' => $title]
         );
     }
     /**

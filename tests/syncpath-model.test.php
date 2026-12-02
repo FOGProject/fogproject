@@ -1,6 +1,6 @@
 <?php
 /**
- * The sync path model (#2322, schema step 501).
+ * The sync path model (#2322, schema step 502).
  *
  * A sync path is an opt-in group-to-group item with the model of an image:
  * it has storage groups, one of them primary. This pins three things. The
@@ -95,23 +95,23 @@ $t->check(
 );
 
 $schema = file_get_contents($root . '/packages/web/commons/schema.php');
-$step = substr($schema, strpos($schema, "// 501\n"));
+$step = substr($schema, strpos($schema, "// 502\n"));
 $step = substr($step, 0, strpos($step, "\n];") + 3);
 $t->check(
-    'step 501 creates both tables and seeds the two paths',
+    'step 502 creates both tables and seeds the two paths',
     false !== strpos($step, 'CREATE TABLE IF NOT EXISTS `syncPaths`')
     && false !== strpos($step, 'CREATE TABLE IF NOT EXISTS `syncPathGroupAssoc`')
     && false !== strpos($step, "'Post-download scripts','postdownloadscripts',1,1,0")
     && false !== strpos($step, "'Post-init scripts','dev/postinitscripts',1,1,0")
 );
 $t->check(
-    'step 501 associates the seed with the lowest group only, as primary',
+    'step 502 associates the seed with the lowest group only, as primary',
     false !== strpos($step, 'MIN(`ngID`)')
     && false !== strpos($step, 'IS NOT NULL')
     && false !== strpos($step, ',1 FROM `syncPaths`')
 );
 $t->check(
-    'step 501 no longer writes the one-group setting',
+    'step 502 no longer writes the one-group setting',
     false === strpos($step, 'FOG_SCRIPTS_STORAGE_GROUP')
 );
 

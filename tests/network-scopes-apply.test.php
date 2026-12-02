@@ -345,6 +345,18 @@ chmod($file, 0644);
 $res = R::reconcileScopes([['message' => 'The scopes were not applied: x'] + $r1], $log);
 $t->check('trust: with the file fixed the same rows are written', 'applied' === $state($res, 1) && 1 === $runs($tree));
 
+// ---- the VLAN rows reach the second check (#2313) --------------------------------------------
+// A direct scope on an unconfirmed FOG VLAN is refused by NetworkScopes::validate(), which
+// tests/network-scopes-validator.test.php runs. The daemon has to hand it the rows.
+$runnerSrc = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Service/NetworkServiceRunner.php');
+$t->check(
+    'the daemon hands the VLAN rows to the second check of a scope',
+    false !== strpos($runnerSrc, 'NetworkScopes::validate($row, $config, $valid, $interfaces, $vlans)')
+    && false !== strpos($runnerSrc, 'self::reconcileScopes($rows, $log, (new NetworkVlanManager())->listing())')
+);
+$res = R::reconcileScopes([$r1], $log, [['id' => 9, 'parent' => 'eth0', 'vid' => 30, 'address' => '172.30.0.2/24', 'state' => 'awaiting', 'action' => 'add']]);
+$t->check('and a relay scope is not judged by them', 'applied' === $state($res, 1));
+
 // ---- the class's own text ---------------------------------------------------------------------
 $t->check('the file text the daemon writes is the validator\'s render()', $text12 === NetworkScopes::render([$r1, $r2]));
 

@@ -66,19 +66,40 @@ class MachineIdentity extends FOGBase
      */
     public static function resolve(array $identity, $allowPending = false)
     {
-        foreach (array_keys(Enrollment::IDENTITY_MAP) as $key) {
-            if (isset($identity[$key]) && (!is_string($identity[$key]) || strlen($identity[$key]) > 256)) {
+        foreach (Enrollment::IDENTITY_MAP as $key => $field) {
+            if (!isset($identity[$key])) {
+                continue;
+            }
+            // memory_serials is a list; every other field is one string.
+            if (SmbiosIdentity::MEMORY_FIELD === $field) {
+                // The first entries only: a 96-slot machine, or an agent
+                // that sends every slot, is not refused. This is the one
+                // shape check; reportedValue() relies on it.
+                $list = self::memoryList($identity[$key]);
+                if (null === $list) {
+                    return ['status' => 'conflict', 'host_id' => 0];
+                }
+                $identity[$key] = $list;
+            } elseif (!is_string($identity[$key]) || strlen($identity[$key]) > 256) {
                 return ['status' => 'conflict', 'host_id' => 0];
             }
         }
         $ids = [];
         if ('off' !== self::getSetting('FOG_HOST_IDENTIFY_SMBIOS')) {
             foreach (Enrollment::IDENTITY_MAP as $key => $field) {
-                $ids[$field] = SmbiosIdentity::canonicalize($identity[$key] ?? '');
+                $ids[$field] = self::reportedValue($identity, $key, $field);
             }
         }
         $filter = SmbiosIdentity::usable($ids);
         $rows = empty($filter) ? [] : (array)Route::getList('inventory', $filter, 'OR');
+        // A host found only through moved memory modules is no candidate,
+        // so it must not make the answer ambiguous (#2329).
+        $rows = array_values(array_filter(
+            $rows,
+            function ($row) use ($filter) {
+                return !SmbiosIdentity::onlyMovedModules($filter, $row);
+            }
+        ));
         $smbios = SmbiosIdentity::pick($filter, $rows);
         $macHosts = self::macHostIDs($identity['macs'] ?? []);
         if (null === $macHosts) {
@@ -112,6 +133,73 @@ class MachineIdentity extends FOGBase
             }
         }
         return $answer;
+    }
+
+    /**
+     * The entries of a memory_serials value that the server reads, or null
+     * when the value is malformed.
+     *
+     * Only the first SmbiosIdentity::MEMORY_INSTANCES entries count, so the
+     * rest are cut BEFORE the shape check. A malformed value is anything
+     * that is not a list, an entry that is not a string, or an entry over
+     * 256 bytes, within those first entries.
+     *
+     * @param mixed $value the value the agent sent
+     *
+     * @return array|null
+     */
+    public static function memoryList($value)
+    {
+        if (!is_array($value)) {
+            return null;
+        }
+        $list = array_slice($value, 0, SmbiosIdentity::MEMORY_INSTANCES, true);
+        return self::_validSerialList($list) ? $list : null;
+    }
+
+    /**
+     * Is a value a list of strings of at most 256 bytes each?
+     *
+     * @param array $list the entries, already cut to the ones that count
+     *
+     * @return bool
+     */
+    private static function _validSerialList(array $list)
+    {
+        // array_is_list() is PHP 8.1; the floor here is 7.4.
+        if (array_keys($list) !== ($list ? range(0, count($list) - 1) : [])) {
+            return false;
+        }
+        foreach ($list as $serial) {
+            if (!is_string($serial) || strlen($serial) > 256) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * One identity field of a request, in the form the identity code
+     * compares: canonicalized, and for memory_serials the fingerprint of the
+     * list (SmbiosIdentity::reported()). Every IDENTITY_MAP read goes
+     * through here, so an array never reaches canonicalize() or a string
+     * cast.
+     *
+     * @param array  $identity the identity block from the request
+     * @param string $key      the agent JSON key
+     * @param string $field    the SmbiosIdentity::FIELDS name
+     *
+     * @return string
+     */
+    public static function reportedValue(array $identity, $key, $field)
+    {
+        $raw = $identity[$key] ?? '';
+        // The memory list was checked by memoryList() already: resolve() and
+        // Enrollment::handle() both run it before any read.
+        if (SmbiosIdentity::MEMORY_FIELD !== $field) {
+            $raw = (string)$raw;
+        }
+        return SmbiosIdentity::canonicalize(SmbiosIdentity::reported($field, $raw));
     }
 
     /**
@@ -209,7 +297,13 @@ class MachineIdentity extends FOGBase
             if (empty($meta['required'])) {
                 return 'upgrade_blocked';
             }
-            foreach (array_keys(Enrollment::IDENTITY_MAP) as $key) {
+            foreach (Enrollment::IDENTITY_MAP as $key => $field) {
+                // Memory is replaced and upgraded: a changed or newly sent
+                // list is not a different machine, and a row saved before
+                // the agent sent the list has none to compare (#2329).
+                if (SmbiosIdentity::MEMORY_FIELD === $field) {
+                    continue;
+                }
                 if (($saved[$key] ?? null) !== ($incoming[$key] ?? null)) {
                     return 'upgrade_blocked';
                 }

@@ -298,6 +298,10 @@ class Authorization extends FOGBase
             // self-evidently "may decide what this server trusts", and SIX
             // page nodes already map onto settings.edit (GH-1121).
             'certificates' => ['GET' => 'settings.view', 'POST' => 'system.pki'],
+            // Network -> VLANs (#2313). Adding or removing an interface is
+            // not a setting, so neither the page nor its writes resolve to
+            // settings.view or settings.edit: both verbs take network.vlan.
+            'netvlans' => ['GET' => 'network.vlan', 'POST' => 'network.vlan'],
             /**
              * The Local files tab's actions. Viewing the tab is reading
              * server configuration and stays on settings.view through
@@ -908,6 +912,16 @@ class Authorization extends FOGBase
             // settings.edit and nothing else LOSES nothing it ever had,
             // because the page could not do any of this before.
             'system' => ['export', 'pki'],
+            // Making and removing a VLAN interface on this server (#2313).
+            // It changes the server's own network, so it is not a settings
+            // grant: "may edit a setting" is not "may add an interface that
+            // the daemon applies as root", and SIX page nodes already map
+            // onto settings.edit. One action, held for both the page's read
+            // and its writes, because the page lists the interfaces and the
+            // addresses of the host. Deny by default, as `system.pki` was:
+            // no schema step seeds it, so only a holder of '*' has it until
+            // an administrator grants it.
+            'network' => ['vlan'],
             // Impersonation (ADR 0033). ONE action, and it is `start` --
             // there is deliberately no `impersonate.end`, because ending is
             // never checked against anything. A user holding no roles is a

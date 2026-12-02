@@ -33,6 +33,7 @@ use FOG\Net\NetworkScopes as N;
 require __DIR__ . '/lib/fog-test-harness.php';
 require dirname(__DIR__) . '/packages/web/src/Net/NetworkSettings.php';
 require dirname(__DIR__) . '/packages/web/src/Net/NetworkScopes.php';
+require dirname(__DIR__) . '/packages/web/src/Net/NetworkVlans.php';
 
 $t = new FogChecks();
 
@@ -298,5 +299,38 @@ foreach ([
 }
 $t->check('render() drops only the bad row', 1 === substr_count(N::render([['id' => 5, 'prefix' => 99] + $rowsOut[1], $rowsOut[0]]), "\nv4 "));
 $t->check('render() writes the line even when the row carries extra keys', 1 === $line(['name' => 'x', 'state' => 'pending']));
+
+// ---- a direct scope may not name a FOG VLAN that is not confirmed (#2313) ----
+// The fifth argument is the VLAN rows. The page and the daemon both pass them.
+$ifVlan = array_merge($ifaces, [
+    ['name' => 'eth1.40', 'mac' => '', 'up' => true, 'ipv4' => ['198.51.100.1/24'], 'ipv6' => [], 'fog' => false],
+]);
+$vlanScope = $direct(['interface' => 'eth1.40']);
+$vrow = function ($state) {
+    return ['id' => 3, 'parent' => 'eth1', 'vid' => 40, 'address' => '198.51.100.1/24', 'state' => $state, 'action' => 'add'];
+};
+// A failed row is not back to what it was: it still owns the name.
+foreach (['pending', 'applying', 'awaiting', 'removing', 'failed'] as $state) {
+    $r = N::validate($vlanScope, $config(), [], $ifVlan, [$vrow($state)]);
+    $t->check("a direct scope on a VLAN that is $state is refused (vlan_unconfirmed)", 'vlan_unconfirmed' === $code($r, 'interface'));
+}
+// A row rolled back or removed no longer owns the name. The interface, if it
+// is there, exists outside FOG, and the scope is judged like any other.
+foreach (['rolledback', 'removed'] as $state) {
+    $r = N::validate($vlanScope, $config(), [], $ifVlan, [$vrow($state)]);
+    $t->check("a direct scope on an interface whose FOG VLAN row is $state is not refused as vlan_unconfirmed", 'vlan_unconfirmed' !== $code($r, 'interface'));
+}
+$t->check(
+    'a direct scope on a VLAN that is confirmed passes',
+    [] === N::validate($vlanScope, $config(), [], $ifVlan, [$vrow('confirmed')])['errors']
+);
+$t->check(
+    'with no VLAN rows given, an interface that is no FOG VLAN is not judged',
+    [] === N::validate($vlanScope, $config(), [], $ifVlan)['errors']
+);
+$t->check(
+    'a relay scope is not judged by the VLAN rows',
+    [] === N::validate($relay(), $config(), [], $ifVlan, [$vrow('awaiting')])['errors']
+);
 
 $t->finish();

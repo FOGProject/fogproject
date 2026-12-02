@@ -182,7 +182,12 @@ try {
             $value = SmbiosIdentity::canonicalize($value);
         }
         // The column holds the fingerprint of the posted serials (#2329).
+        // An empty fingerprint (no usable serial, or no sysfs to read) never
+        // clears a stored one, the rule the iPXE boot path follows.
         if ($field === 'memserials') {
+            if ($memSerials === '') {
+                continue;
+            }
             $value = $memSerials;
         }
         $Inventory->set($field, $value);

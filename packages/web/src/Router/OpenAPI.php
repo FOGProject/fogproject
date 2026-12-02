@@ -3294,6 +3294,7 @@ class OpenAPI extends FOGBase
                                         'board_serial' => ['type' => 'string'],
                                         'chassis_asset' => ['type' => 'string'],
                                         'smbios_version' => ['type' => 'string'],
+                                        'memory_serials' => ['type' => 'array', 'items' => ['type' => 'string']],
                                         'macs' => ['type' => 'array', 'items' => ['type' => 'string']],
                                         'warnings' => ['type' => 'array', 'items' => ['type' => 'string']]
                                     ]
