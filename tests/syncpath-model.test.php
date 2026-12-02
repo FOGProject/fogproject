@@ -17,7 +17,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
-require_once __DIR__ . '/lib/sync-path-assoc-where.php';
+require_once __DIR__ . '/lib/assoc-where.php';
 
 FogTestHarness::boot('syncpath-model');
 $db = FogTestHarness::fakeDb();
@@ -168,7 +168,7 @@ $db->responder = function ($sql, $params) use ($store) {
         return null;
     }
     $match = function ($row) use ($sql, $params) {
-        return SyncPathAssocWhere::matches($row, $sql, $params);
+        return AssocWhere::matches($row, $sql, $params);
     };
     if (0 === strpos($sql, 'INSERT')) {
         ++$store->inserts;
@@ -201,7 +201,7 @@ $db->responder = function ($sql, $params) use ($store) {
                 ];
             }
             $one = [];
-            foreach (SyncPathAssocWhere::COLS as $col => $key) {
+            foreach (AssocWhere::COLS as $col => $key) {
                 if (false !== strpos($c[1], "`$col`")) {
                     $one[$col] = $row[$key];
                 }

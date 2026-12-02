@@ -454,6 +454,10 @@ return [
     // SET NULL: the row is the interface, and it stays when the account is
     // deleted, naming none.
     ['child' => 'networkVlans', 'column' => 'nvCreatedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // The administrator who asked for a server name to be added or removed
+    // (schema 503, #2313). SET NULL: the row records the request, and it
+    // stays when the account is deleted, naming none.
+    ['child' => 'networkNameRequests', 'column' => 'nnrRequestedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     // The storage groups a sync item copies between (schema 502, #2322). Same
     // shape as imageGroupAssoc: `junction` and CASCADE both ways. The tables
     // are new, so there is nothing to sweep.

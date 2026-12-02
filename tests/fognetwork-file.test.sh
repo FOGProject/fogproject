@@ -235,7 +235,7 @@ writeUpdateFile >/dev/null 2>&1
 NETF="$fogprogramdir/.fognetwork"
 [[ -f $NETF ]] && ok "writeUpdateFile wrote .fognetwork" || bad "writeUpdateFile wrote no .fognetwork"
 is "$(stat -c %a "$NETF" 2>/dev/null)" "644" ".fognetwork is mode 0644"
-is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "25" ".fognetwork holds 19 settings and the six copies"
+is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "27" ".fognetwork holds 19 settings and the eight copies"
 grep -q "^NET_hostname='fog.example.org'$" "$NETF" && ok "the NET_hostname copy is there" || bad "the NET_hostname copy is missing"
 grep -q "^PKI_san_dns_names='fog-alias.example.org docs.example.org'$" "$NETF" && ok "the PKI_san_dns_names copy is there" || bad "the PKI_san_dns_names copy is missing"
 grep -q "^PKI_san_ip_addresses='10.0.0.5 2001:db8::5'$" "$NETF" && ok "the PKI_san_ip_addresses copy is there, IPv6 included" || bad "the PKI_san_ip_addresses copy is missing"

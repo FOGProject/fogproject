@@ -122,10 +122,22 @@ fi
 
 # L. Both web servers derive from ONE helper. They used to compute this
 #    separately, which is how they drifted apart in the first place.
-if [[ $(grep -c '_resolveVhostNames$' "$FUNCS") -eq 1 ]]; then
-    ok "L: the name split is computed once, for both web servers"
+#    Two callers use the helper: createSSLCA (an install) and
+#    _rewriteVhostNames (Network -> DNS Names adding a name, #2313). A third
+#    caller in functions.sh is a new path to review here. (apply-names.sh
+#    calls _rewriteVhostNames, never the helper itself.) Any call form counts (bare,
+#    tab-indented, "|| return", "$( )", "; ..."); comments and the
+#    definition itself do not.
+calls=$(grep -nE '(^|[^A-Za-z0-9_])_resolveVhostNames([^A-Za-z0-9_(]|$)' "$FUNCS" \
+    | grep -vE '^[0-9]+:[[:space:]]*#' | cut -d: -f1)
+owners=""
+for line in $calls; do
+    owners+="$(head -n "$line" "$FUNCS" | grep -E '^[A-Za-z_][A-Za-z0-9_]*\(\) *\{' | tail -1 | cut -d'(' -f1) "
+done
+if [[ $owners == "_rewriteVhostNames createSSLCA " ]]; then
+    ok "L: the name split comes from one helper, called by createSSLCA and _rewriteVhostNames only"
 else
-    bad "L: more than one call site computes the name split"
+    bad "L: _resolveVhostNames is called from: ${owners:-nowhere} (expected _rewriteVhostNames createSSLCA)"
 fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

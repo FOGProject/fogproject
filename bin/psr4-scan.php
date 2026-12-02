@@ -185,6 +185,10 @@ const TABLE = [
     'Ping' => 'Net',
     'FOGRollingURL' => 'Net',
     'NetworkServices' => 'Net',
+    // The DNS Names validator and CA-constraint reader (#2313): static, no
+    // parent, so no RULES ancestry rule can place it. Net, beside
+    // NetworkServices, which reads its list rule.
+    'NetworkNames' => 'Net',
     // The validator for the Network Settings page (#2267 phase 3): static, no
     // parent, so no RULES ancestry rule can place it. Net, beside
     // NetworkServices.

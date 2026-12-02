@@ -15,11 +15,13 @@ namespace FOG\Service;
 
 use FOG\Audit\Audit;
 use FOG\Managers\NetworkLeaseManager;
+use FOG\Managers\NetworkNameRequestManager;
 use FOG\Managers\NetworkReservationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Managers\NetworkVlanManager;
 use FOG\Net\LeaseParser;
+use FOG\Net\NetworkNames;
 use FOG\Net\NetworkReservations;
 use FOG\Net\NetworkScopes;
 use FOG\Net\NetworkServices;
@@ -75,6 +77,15 @@ use FOG\Net\NetworkVlans;
  * next pass runs $vlanPoll seconds later instead of after the usual sleep, so
  * a confirmation does not wait a full pass, and the scopes, the settings and
  * the leases keep running in between.
+ *
+ * SERVER NAMES (#2313). Each pass, after the settings request, takes the
+ * oldest pending request of the DNS Names page (add a name, or remove one the
+ * page added), checks it again with NetworkNames::validate(), writes the new
+ * list as NET_extra_server_names in /opt/fog/.fognetwork, and runs
+ * lib/common/apply-names.sh, which issues the web leaf again and puts the
+ * names in the vhost (namesApply()). The same guarded write as a settings
+ * request: a failure puts the old file back and runs the script once more.
+ * The installer reads the same key, so a later install keeps the names.
  *
  * THE THREAT, AGAIN. A web-originated value ends up in a file that a root
  * shell function turns into a daemon configuration. So: the payload is
@@ -182,7 +193,9 @@ class NetworkServiceRunner extends FOGService
     ];
     /**
      * The NET_ and PKI_ lines of .fognetwork. They are copies for the web;
-     * the installer ignores them when it reads the file.
+     * the installer ignores them when it reads the file. The one exception is
+     * the last, NET_extra_server_names: the DNS Names page's list, which this
+     * daemon writes (namesApply()) and the installer reads.
      *
      * @var array
      */
@@ -191,6 +204,9 @@ class NetworkServiceRunner extends FOGService
         // The DNS Names page's copies. Kept so a Network Settings save does
         // not drop them; the installer writes them, in this order.
         'NET_hostname', 'PKI_san_dns_names', 'PKI_san_ip_addresses',
+        'PKI_web_leaf_external',
+        // Kept by a Network Settings save, and changed by a names request.
+        'NET_extra_server_names',
     ];
     /**
      * The most output of the installer script that is kept, in bytes. The end
@@ -308,6 +324,13 @@ class NetworkServiceRunner extends FOGService
      * @var bool
      */
     private static $_interruptedChecked = false;
+    /**
+     * Whether this process has closed the server name requests a killed run
+     * left applying. Done once, on the first pass.
+     *
+     * @var bool
+     */
+    private static $_namesChecked = false;
     /**
      * Whether this process has closed the VLAN rows a killed run left
      * applying. Done once, on the first pass.
@@ -694,6 +717,7 @@ class NetworkServiceRunner extends FOGService
      * @param array  $settings mergeSettings()
      * @param string $when     the time written, for the header
      * @param int    $id       the request id, for the header
+     * @param string $by       what asked for the change, for the header
      *
      * @return string
      */
@@ -701,11 +725,12 @@ class NetworkServiceRunner extends FOGService
         array $config,
         array $settings,
         string $when,
-        int $id
+        int $id,
+        string $by = 'Network Settings request'
     ): string {
         $text = "## Written by FOGNetworkServices from the Network Settings page, not by the installer.\n"
             . "## The DHCP, DNS and router advertisement settings.\n"
-            . "## Last changed: $when by Network Settings request $id\n"
+            . "## Last changed: $when by $by $id\n"
             . "##\n"
             . "## This file is parsed as data and never sourced. One setting per line\n"
             . "## as KEY='value'. A line that does not match, a key that is not listed\n"
@@ -713,7 +738,8 @@ class NetworkServiceRunner extends FOGService
             . "## .fogsettings holds the passwords and is not written from here.\n"
             . "\n"
             . "## The NET_ and PKI_ lines are copies published for the web. .fogsettings owns\n"
-            . "## them and the installer ignores them when it reads this file.\n";
+            . "## them and the installer ignores them when it reads this file. The exception is\n"
+            . "## NET_extra_server_names: FOGNetworkServices writes it and the installer reads it.\n";
         foreach (self::NET_COPIES as $key) {
             $text .= $key . "='" . (string)($config[$key] ?? '') . "'\n";
         }
@@ -1079,6 +1105,127 @@ class NetworkServiceRunner extends FOGService
         return ['state' => 'applied', 'message' => 'The settings were applied.'];
     }
     /**
+     * Applies one server name request: validates it again, writes the new
+     * list as NET_extra_server_names in .fognetwork, runs apply-names.sh, and
+     * puts the old file back when the script fails (#2313).
+     *
+     * The file system and the script only. The database is the caller's, so a
+     * test can run this against a temporary tree. $io holds one callable:
+     *
+     *   chain()   the certificates the server sends over HTTPS, PEM texts with
+     *             the leaf first, null when nothing answers. The Web CA's
+     *             nameConstraints are read from the CA certificates in it.
+     *
+     * @param array         $request the request: id, action, name
+     * @param array         $io      the callable above
+     * @param callable|null $log     called with one line per step
+     *
+     * @return array state ('applied' or 'failed'), message
+     */
+    public static function namesApply(array $request, array $io, ?callable $log = null): array
+    {
+        $say = function ($line) use ($log) {
+            if (null !== $log) {
+                $log($line);
+            }
+        };
+        $fail = function ($message) use ($say) {
+            $say('failed');
+            return [
+                'state' => 'failed',
+                'message' => self::tailText((string)$message, self::MAX_MESSAGE),
+            ];
+        };
+        $fogDir = self::fogDir();
+        $file = $fogDir . '/.fognetwork';
+        $svc = new NetworkServices('/sys/class/net', '/proc/net', $file);
+        $config = $svc->config();
+        if ([] === $config) {
+            return $fail('FOG has no network settings for this server, so nothing was changed.');
+        }
+
+        // The request is checked again, by the function that checked it on
+        // the page, against the file as it is now. The values written are the
+        // validator's: a name that passes is already in one canonical form.
+        $action = (string)($request['action'] ?? '');
+        $name = (string)($request['name'] ?? '');
+        $names = $svc->serverNames();
+        // This request is the open one, so it is not "busy".
+        $context = NetworkNames::context($names, $io['chain'](), false);
+        $errors = NetworkNames::validate($action, $name, $context);
+        $sets = (array)$context['constraints'];
+        if (($errors['name'] ?? '') === 'ca_forbids') {
+            // The same words as the page and apply-names.sh: the name, why,
+            // and what the CA permits.
+            return $fail(
+                'Nothing was changed. '
+                . NetworkNames::caForbidsText($name, NetworkNames::permittedBases($sets))
+            );
+        }
+        if ([] !== $errors) {
+            return $fail(
+                'The name was refused when it was checked again, and nothing was changed: '
+                . self::_codes($errors)
+            );
+        }
+        $say('checked');
+        $list = $names['extra'];
+        if ('add' === $action) {
+            $list[] = $name;
+        } else {
+            $list = array_values(
+                array_filter(
+                    $list,
+                    function ($n) use ($name) {
+                        return 0 !== strcasecmp($n, $name);
+                    }
+                )
+            );
+        }
+        $config['NET_extra_server_names'] = implode(' ', $list);
+        $bad = self::valueGuard($config);
+        if (null !== $bad) {
+            return $fail(
+                'The value of ' . $bad . ' cannot be written to the settings file, and nothing was changed.'
+            );
+        }
+        $text = self::networkFileText(
+            $config,
+            self::mergeSettings($config, []),
+            gmdate('Y-m-d H:i:s') . ' UTC',
+            (int)($request['id'] ?? 0),
+            'DNS Names request'
+        );
+        // Exits 4 and 5 are refusals that changed nothing, so the file goes
+        // back and the script is not run again. 4: the web certificate is not
+        // FOG's. 5: the Web CA does not permit a name; the script's own line
+        // names the name and the permitted bases (an empty message keeps it).
+        // The daemon reaches 5 when its own check had no constraints to read,
+        // for example when nothing answered HTTPS.
+        $done = self::guardedWrite(
+            $fogDir,
+            $file,
+            $text,
+            true,
+            'server names',
+            $log,
+            'apply-names.sh',
+            [
+                4 => 'FOG does not issue this server\'s web certificate. Add the name to that certificate instead.',
+                5 => '',
+            ]
+        );
+        if (!$done['ok']) {
+            return $fail($done['message']);
+        }
+        return [
+            'state' => 'applied',
+            'message' => 'add' === $action
+                ? 'The name was added to the certificate and the vhost.'
+                : 'The name was removed from the certificate and the vhost.',
+        ];
+    }
+    /**
      * The trust check of the install directory, before a root write.
      *
      * @param string $fogDir the install directory
@@ -1135,8 +1282,21 @@ class NetworkServiceRunner extends FOGService
      * @param bool          $existed whether $file exists now. A file that did
      *                               not exist is deleted again on a rollback.
      * @param string        $noun    what the file holds, in the messages:
-     *                               'settings', 'reservations' or 'scopes'
+     *                               'settings', 'reservations', 'scopes' or
+     *                               'server names'
      * @param callable|null $log     called with one line per step
+     * @param string        $scriptName the script in lib/common to run:
+     *                               apply-names.sh for the server names
+     * @param array         $refusals exit code => message, for a script that
+     *                               refuses and changed nothing (apply-names.sh
+     *                               exit 4: the leaf is not FOG's). The old
+     *                               file is put back and the script is NOT run
+     *                               again: a second run would refuse again and
+     *                               the message would say "rollback failed"
+     *                               for a change that never happened. An
+     *                               empty message stores the script's own
+     *                               output (apply-names.sh exit 5 names the
+     *                               refused name itself).
      *
      * @return array ok (bool); message (what to store when not ok, cut to
      *               MAX_MESSAGE); script (true when the failure is the
@@ -1149,7 +1309,9 @@ class NetworkServiceRunner extends FOGService
         string $text,
         bool $existed,
         string $noun,
-        ?callable $log = null
+        ?callable $log = null,
+        string $scriptName = 'apply-network.sh',
+        array $refusals = []
     ): array {
         $say = function ($line) use ($log) {
             if (null !== $log) {
@@ -1163,8 +1325,16 @@ class NetworkServiceRunner extends FOGService
                 'script' => $script,
             ];
         };
-        // The guard comes before the first write.
-        $why = self::_trustRefusal($fogDir);
+        // The guard comes before the first write. A script other than the
+        // default is named as well: the walk of lib/ lists a script that is
+        // there, and does not notice one that is not (runVlan() does the same).
+        $real = realpath($fogDir);
+        $why = self::_trustRefusal(
+            $fogDir,
+            'apply-network.sh' === $scriptName
+                ? []
+                : [(false === $real ? $fogDir : $real) . '/lib/common/' . $scriptName]
+        );
         if (null !== $why) {
             // The reason is logged as well as stored.
             $say('refused: ' . $why);
@@ -1174,7 +1344,7 @@ class NetworkServiceRunner extends FOGService
             );
         }
         $say('installer files trusted');
-        $script = (string)realpath($fogDir . '/lib/common/apply-network.sh');
+        $script = (string)realpath($fogDir . '/lib/common/' . $scriptName);
 
         $bak = $file . '.bak';
         if ($existed && (!@copy($file, $bak) || !@chmod($bak, 0644))) {
@@ -1201,9 +1371,21 @@ class NetworkServiceRunner extends FOGService
 
         // Put the old file back, and run the script on it, so the service
         // is on the configuration it had before.
-        $say('the script failed; restoring the previous ' . $noun);
+        $refusal = $run['timedOut'] ? null : ($refusals[$run['code']] ?? null);
+        $say(null !== $refusal
+            ? 'the script refused; restoring the previous ' . $noun . ' without a rerun'
+            : 'the script failed; restoring the previous ' . $noun);
         $head = self::_failHead($run);
         $restored = $existed ? @rename($bak, $file) : @unlink($file);
+        if (null !== $refusal && $restored) {
+            // $fail cuts the text to MAX_MESSAGE. A script that refused with
+            // no output still gets a reason.
+            $output = trim((string)$run['output']);
+            return $fail(
+                '' !== $refusal ? $refusal : ('' !== $output ? $output : $head . 'The script refused.'),
+                true
+            );
+        }
         if (!$restored) {
             return $fail(
                 $head . 'The previous ' . $noun . ' file could not be put back, so '
@@ -2043,6 +2225,116 @@ class NetworkServiceRunner extends FOGService
         }
     }
     /**
+     * The certificates this server sends over HTTPS, leaf first, null when
+     * nothing answers. A method of its own so that a test can answer for the
+     * web server (tests/network-names-loop.test.php).
+     *
+     * @param string $hostname the server name, sent as SNI
+     *
+     * @return array|null the PEM texts
+     */
+    protected function servedChain(string $hostname): ?array
+    {
+        return NetworkServices::servedCertificates($hostname);
+    }
+    /**
+     * Applies the oldest pending server name request, if there is one. See
+     * namesApply().
+     *
+     * One request a pass: submit() lets only one be open, so there is no
+     * second. The request is claimed with one conditional UPDATE and finished
+     * in the same pass, so a request still applying when the service starts
+     * was left by a run that was killed, and the first pass closes it.
+     *
+     * @return void
+     */
+    private function _applyNames()
+    {
+        try {
+            $manager = new NetworkNameRequestManager();
+            if (!self::$_namesChecked) {
+                self::$_namesChecked = true;
+                $stale = $manager->failInterrupted();
+                if ($stale > 0) {
+                    $this->_logChange(
+                        sprintf('%d interrupted server name request(s) marked failed', $stale)
+                    );
+                }
+            }
+            $request = $manager->pending();
+            if (null === $request) {
+                return;
+            }
+            $id = $request['id'];
+            if (!$manager->claim($id)) {
+                $this->_logChange(
+                    sprintf('Server name request %d was taken, so it is skipped', $id)
+                );
+                return;
+            }
+            $log = function ($line) use ($id) {
+                $this->_logChange(
+                    sprintf('Server name request %d: %s', $id, $line)
+                );
+            };
+            $log('applying');
+            // The same words for the log and the audit row: what was asked.
+            $what = $request['action'] . ' ' . $request['name'];
+            try {
+                $result = self::namesApply(
+                    $request,
+                    [
+                        'chain' => function () {
+                            $names = (new NetworkServices(
+                                '/sys/class/net',
+                                '/proc/net',
+                                self::fogDir() . '/.fognetwork'
+                            ))->serverNames();
+                            return $this->servedChain($names['hostname']);
+                        },
+                    ],
+                    $log
+                );
+            } catch (\Throwable $e) {
+                self::outall(' * ' . $e->getMessage());
+                $result = [
+                    'state' => 'failed',
+                    'message' => 'The server name could not be applied: ' . self::shortName($e),
+                ];
+            }
+            $manager->finish($id, $result['state'], $result['message']);
+            $log($result['state']);
+            // A write that fails is not the change's failure: the row and the
+            // log still say what happened.
+            try {
+                Audit::record(
+                    [
+                        'type' => 'applied' === $result['state'] ? Audit::DNS_APPLIED : Audit::DNS_FAILED,
+                        'subjectType' => 'networkNameRequest',
+                        'subjectID' => $id,
+                        'subjectLabel' => $request['name'],
+                        'permission' => 'network.dns',
+                        'outcome' => 'applied' === $result['state'] ? Audit::ALLOWED : Audit::DENIED,
+                        'affectedCount' => 1,
+                        'text' => substr($what . ': ' . $result['message'], 0, Audit::MAX_DETAIL),
+                        'createdBy' => Audit::MACHINE_ACTOR,
+                        'authSource' => 'network-services',
+                    ]
+                );
+            } catch (\Throwable $e) {
+                self::outall(' * ' . 'The server name audit row was not stored: ' . $e->getMessage());
+            }
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    'Applying the server name request failed',
+                    $e->getMessage()
+                )
+            );
+        }
+    }
+    /**
      * Writes the reservations file from the enabled rows, and records the
      * state of each row. See reconcileReservations().
      *
@@ -2336,6 +2628,10 @@ class NetworkServiceRunner extends FOGService
         // Before the leases are read, so that a pass which changed the DHCP
         // settings reads the leases of the configuration it just applied.
         $this->_applyPending();
+        // After the settings request: both rewrite .fognetwork, one after the
+        // other, and the second reads what the first wrote. Independent of
+        // DHCP, so nothing below waits on it.
+        $this->_applyNames();
         // After the settings request, so a pass that changed the DHCP
         // settings checks the scopes against the settings it applied.
         // Before the reservations: they may later depend on a scope, and a

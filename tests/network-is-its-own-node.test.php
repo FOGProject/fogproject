@@ -93,14 +93,16 @@ $results[] = [
 // coreRegistry() holds the grantable permission nodes. The move to its own
 // node grants nothing of its own: the pages still gate on `about`'s
 // permission. The one `network` node there is the VLAN permission of #2313
-// (network.vlan, pinned by tests/network-vlan-permission.test.php), and it
-// has no other action. A view or edit action under `network` would be a new
-// way into the pages that this move did not intend.
+// (network.vlan, pinned by tests/network-vlan-permission.test.php) and the
+// DNS Names write of #2313 (network.dns, pinned by
+// tests/network-dns-permission.test.php), and it has no other action. A view
+// or edit action under `network` would be a new way into the pages that this
+// move did not intend.
 preg_match('#function\s+coreRegistry\(\)\s*\{(.*?)\n    \}\n#s', $auth, $registry);
 preg_match('#\'network\'\s*=>\s*\[([^\]]*)\]#', $registry[1] ?? '', $netActions);
 $results[] = [
-    !empty($registry[1]) && isset($netActions[1]) && "'vlan'" === trim($netActions[1]),
-    "and network is a key of coreRegistry() with the one action 'vlan', so the move gave the pages no permission of their own",
+    !empty($registry[1]) && isset($netActions[1]) && "'vlan', 'dns'" === trim($netActions[1]),
+    "and network is a key of coreRegistry() with only the actions 'vlan' and 'dns', so the move gave the pages no permission of their own",
 ];
 
 $fogpage = (string)file_get_contents($web . 'src/Base/FOGPage.php');

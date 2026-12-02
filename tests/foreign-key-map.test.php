@@ -418,6 +418,9 @@ $expected = [
     // The administrator who asked for a VLAN interface (schema 501, #2313).
     // SET NULL: the row stays when the account is deleted.
     'networkVlans.nvCreatedBy',
+    // The administrator who asked for a server name to be added or removed
+    // (schema 503, #2313). SET NULL: the row stays when the account goes.
+    'networkNameRequests.nnrRequestedBy',
     // The storage groups a sync item copies between (schema 502, #2322).
     // `junction` and CASCADE both ways.
     'syncPathGroupAssoc.spgaSyncPathID',

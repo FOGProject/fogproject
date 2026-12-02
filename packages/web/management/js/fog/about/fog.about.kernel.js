@@ -20,20 +20,40 @@
         };
         var downloadModal = $('#downloadModal'),
           confirmDownloadBtn = $('#confirmDownload'),
+          // The row button reuses the server-rendered label of the button
+          // under the table, so it carries the same translation.
+          rowButtonLabel = $.escapeHtml(downloadSelected.text()),
           table = $('#dataTable').registerTable(onSelect, {
             data: rows,
             select: {
-              style: 'single'
+              style: 'single',
+              // A click on the row's own Download button must not toggle
+              // the row's selection.
+              selector: 'td:not(.fog-row-action)'
             },
             order: [
               [0, 'desc']
             ],
             columns: [
               {data: 'tag_name'},
-              {data: 'version'},
-              {data: 'arch'},
+              // Version and arch stay beside the row's Download button on a
+              // narrow screen: they say what the button downloads.
+              {data: 'version', responsivePriority: 2},
+              {data: 'arch', responsivePriority: 2},
               {data: 'type'},
-              {data: 'date'}
+              {data: 'date'},
+              // Per-row Download (#2340). Highest responsive priority, so a
+              // narrow screen collapses the other columns before this one.
+              {
+                data: null,
+                orderable: false,
+                searchable: false,
+                className: 'fog-row-action',
+                responsivePriority: 1,
+                defaultContent: '<button type="button" '
+                  + 'class="btn btn-primary btn-sm fog-row-download">'
+                  + rowButtonLabel + '</button>'
+              }
             ],
             rowId: 'download',
             buttons: [],
@@ -47,22 +67,39 @@
         var downloadurl,
           downloadparts,
           parts = {};
-        downloadSelected.on('click', function(e) {
-          e.preventDefault();
-          downloadModal.modal('show');
-          downloadurl = table.rows({selected: true}).ids();
-          rowData = table.rows({selected: true}).data();
-          downloadparts = getQueryParams(downloadurl[0]);
+        // Open the confirm modal for one release. Both the button under the
+        // table (the selected row) and each row's own button land here, so
+        // the confirm and install flow is the same for both.
+        function openDownload(row) {
+          var rowData = row.data(),
+            val;
+          downloadurl = row.id();
+          downloadparts = getQueryParams(downloadurl);
           parts = {
             node: downloadparts['node'],
             sub: downloadparts['sub'],
             url: downloadparts['file'],
             arch: downloadparts['arch'],
-            buildroot: rowData[0].version,
-            tag_name: rowData[0].tag_name
+            buildroot: rowData.version,
+            tag_name: rowData.tag_name
           };
           val = parts.arch == 32 ? 'bzImage32' : (parts.arch == 'arm64' ? 'arm_Image' : 'bzImage');
           $('#kernel-name').prop('placeholder', val).prop('value', val);
+          downloadModal.modal('show');
+        }
+        downloadSelected.on('click', function(e) {
+          e.preventDefault();
+          openDownload(table.row({selected: true}));
+        });
+        $('#dataTable').on('click', '.fog-row-download', function(e) {
+          e.preventDefault();
+          // Responsive moves a collapsed cell into a child row; its data
+          // row is the one just before it.
+          var tr = $(this).closest('tr');
+          if (tr.hasClass('child')) {
+            tr = tr.prev();
+          }
+          openDownload(table.row(tr));
         });
         confirmDownloadBtn.on('click', function(e) {
           e.preventDefault();
