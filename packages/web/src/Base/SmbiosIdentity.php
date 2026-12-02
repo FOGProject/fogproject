@@ -33,10 +33,11 @@ final class SmbiosIdentity
 {
     /**
      * The inventory fields a booting machine can be identified by, and the
-     * order they are reported in. iPXE reads all four straight out of SMBIOS
-     * (${uuid}, ${serial}, ${board-serial}, ${asset}) and FOS stores the
-     * same four from dmidecode, so a value seen at boot and a value stored
-     * from inventory are the same bytes once canonicalized.
+     * order they are reported in. iPXE reads the first four straight out of
+     * SMBIOS (${uuid}, ${serial}, ${board-serial}, ${asset}) and FOS stores
+     * the same four from dmidecode, so a value seen at boot and a value
+     * stored from inventory are the same bytes once canonicalized. The fifth
+     * field, `memserials`, is built from several values (see below).
      *
      * `caseasset` is the CHASSIS asset tag (SMBIOS type 3). That is what
      * iPXE's ${asset} reads, not the baseboard tag FOS stores as `mbasset`.
@@ -45,14 +46,28 @@ final class SmbiosIdentity
      * firmware, which is why it is scored at all: it is the human-settable
      * tiebreaker for machines whose other three fields are placeholders.
      *
+     * `memserials` is the fifth field. It is a fingerprint of the SMBIOS
+     * type 17 memory-device serial numbers, computed by the server, see
+     * memoryFingerprint() (#2329). No client sends it as one value: iPXE
+     * sends the serials one by one (memserial0 ...), and FOS sends them one
+     * per line.
+     *
      * @var array
      */
     const FIELDS = [
         'sysuuid',
         'sysserial',
         'mbserial',
-        'caseasset'
+        'caseasset',
+        'memserials'
     ];
+    /**
+     * How many SMBIOS type 17 (memory device) instances iPXE sends, as
+     * memserial0 .. memserial7 (#2329).
+     *
+     * @var int
+     */
+    const MEMORY_INSTANCES = 8;
     /**
      * The fields that say whether a booting machine is the stored host,
      * in rank order (see contradicts()).
@@ -110,6 +125,8 @@ final class SmbiosIdentity
         'Asset Tag',
         'No Asset Tag',
         'No Asset Information',
+        // A well-known empty memory slot value (#2329).
+        'NO DIMM',
         // A firmware default chassis asset tag, seen on many machines (#2323).
         'Asset-1234567890',
         '.PCIE2'
@@ -223,6 +240,64 @@ final class SmbiosIdentity
             return false;
         }
         return true;
+    }
+    /**
+     * A reported value, converted to what the identity code compares.
+     *
+     * Every field arrives as the value to compare, except `memserials`. A
+     * client sends that one as the memory serials, so it becomes their
+     * fingerprint. This is the one place that conversion is written (#2329).
+     *
+     * @param string       $field the SmbiosIdentity::FIELDS name
+     * @param array|string $raw   the value as the client sent it
+     *
+     * @return array|string the fingerprint for `memserials`, else $raw
+     */
+    public static function reported($field, $raw)
+    {
+        return $field === 'memserials' ? self::memoryFingerprint($raw) : $raw;
+    }
+    /**
+     * The fingerprint of a machine's memory-module serial numbers (#2329).
+     *
+     * Each serial is canonicalized, and the ones isUsable() rejects are
+     * dropped. The rest are de-duplicated without regard to case and sorted,
+     * so the order the slots are read in does not matter. The fingerprint is
+     * the SHA-1 of the serials joined with newlines. A machine with no usable
+     * serial has no fingerprint.
+     *
+     * The input contract, for iPXE, FOS and the agent alike: one serial per
+     * entry (a string holds one serial per line), the SMBIOS type 17
+     * structures in table order. Only the first MEMORY_INSTANCES entries
+     * count, and they are counted BEFORE the unusable ones are dropped, so a
+     * list of 12 slots gives the same fingerprint as the 8 iPXE reads. Extra
+     * entries are ignored. A byte outside 0x20-0x7E becomes '.', as dmidecode
+     * prints it, so the raw byte iPXE sends and the text FOS reads agree.
+     *
+     * @param array|string $serials raw serials, or one serial per line
+     *
+     * @return string 40 lowercase hex characters, or '' for none
+     */
+    public static function memoryFingerprint($serials)
+    {
+        if (!is_array($serials)) {
+            $serials = preg_split('/\R/', (string)$serials) ?: [];
+        }
+        $keep = [];
+        foreach (array_slice(array_values($serials), 0, self::MEMORY_INSTANCES) as $serial) {
+            $serial = self::canonicalize(
+                preg_replace('/[^\x20-\x7E]/', '.', (string)$serial)
+            );
+            if (self::isUsable($serial)) {
+                $keep[strtoupper($serial)] = true;
+            }
+        }
+        if (!$keep) {
+            return '';
+        }
+        $keep = array_map('strval', array_keys($keep));
+        usort($keep, 'strcmp');
+        return sha1(implode("\n", $keep));
     }
     /**
      * Canonicalize the identifiers a machine reported and drop the ones
@@ -381,13 +456,18 @@ final class SmbiosIdentity
     {
         $keep = [];
         foreach (self::usable($ids) as $field => $value) {
-            $ok = $field === 'sysuuid'
-                ? preg_match(
+            if ($field === 'sysuuid') {
+                $ok = preg_match(
                     '/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-'
                     . '[0-9A-F]{12}$/i',
                     $value
-                )
-                : preg_match('/^[\x20-\x7E]{1,250}$/', $value);
+                );
+            } elseif ($field === 'memserials') {
+                // A fingerprint is a SHA-1 in lowercase hex (#2329).
+                $ok = preg_match('/^[0-9a-f]{40}$/', $value);
+            } else {
+                $ok = preg_match('/^[\x20-\x7E]{1,250}$/', $value);
+            }
             if ($ok) {
                 $keep[$field] = $value;
             }
@@ -450,6 +530,9 @@ final class SmbiosIdentity
      *    tag that two hosts hold is a firmware default or a site-wide value.
      *    An example is a company name typed into every machine. Such a tag
      *    cannot tell machines apart, so it scores nothing (#2323).
+     *  - The memory fingerprint is a firmware field. It scores one point like
+     *    a serial and can identify a host alone. A set that two hosts share
+     *    is a tie (#2329).
      *
      * @param array $filter field => canonical value, from usable()
      * @param array $rows   inventory rows: each an array with hostID and the
