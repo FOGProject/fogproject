@@ -7,8 +7,9 @@
  * A test keeps its rows as [id, path, group, primary] and asks matches()
  * whether one row passes the WHERE of a statement.
  *
- * Reads `col` = :name and `col` IN (:a, :b), in the shape the real query
- * builder emits them. A value arrives named `where_0` or as `:id`.
+ * Reads `col` = :name, `col` IN (:a, :b), and an UPDATE's
+ * `table`.`col`=:name, in the shape the real query builder emits them.
+ * A value arrives named `where_0` or as `:id`.
  *
  * Included, never run: run-all.sh globs tests/*.test.php at the top level
  * only, so a helper in tests/lib/ is invisible to it.

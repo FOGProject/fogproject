@@ -220,6 +220,21 @@ $t->check(
     [] === StorageScripts::picker('postdownload')['allowed']
         && false !== strpos($message, 'Pick a central group under Storage Sync')
 );
+// The page asks for picker()['default'], which is 0 when nothing is allowed,
+// so the "no group" check must come before the malformed-id check.
+$messageFor = function ($requested) {
+    try {
+        StorageScripts::requireGroup('postdownload', $requested);
+    } catch (\Exception $e) {
+        return $e->getCode() . ':' . $e->getMessage();
+    }
+    return 'accepted';
+};
+$t->check(
+    'with no group allowed, a default of 0 or an empty id gets the Storage Sync message',
+    0 === strpos($messageFor('0'), '400:No storage group can be edited')
+        && 0 === strpos($messageFor(''), '400:No storage group can be edited')
+);
 $assoc = $kept;
 
 // The rule follows the rows: opting group 4 in excludes it on the next call.

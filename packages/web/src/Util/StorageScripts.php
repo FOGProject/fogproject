@@ -29,11 +29,10 @@ use FOG\Router\Route;
  * group at a time, chosen per request. The allowed groups follow the sync
  * path (picker(), by the rule of allowedFrom()): its primary group, which
  * holds the central copy, and every group that is not associated with it. A
- * group that is associated
- * and not primary has its copy replaced by the central one, so an edit there
- * would be lost, and it is not allowed. This class reads and writes the
- * scripts over SFTP on the chosen group's master node, the way
- * SnapinManagement writes a snapin. That master copies them to its own nodes,
+ * group that is associated and not primary has its copy replaced by the
+ * central one, so an edit there would be lost, and it is not allowed. This
+ * class reads and writes the scripts over SFTP on the chosen group's master
+ * node, the way SnapinManagement writes a snapin. That master copies them to its own nodes,
  * so the web server never has to reach more than one node.
  *
  * Every public instance method checks the root and the file name first. A
@@ -248,8 +247,11 @@ final class StorageScripts
      * The storage group a request names, checked against the picker rule.
      *
      * Every read and write of the editor calls this, so the browser's choice
-     * is never trusted. The exception code is the HTTP status: 400 for a
-     * missing or malformed group, 403 for a group the rule excludes.
+     * is never trusted. The exception code is the HTTP status: 400 when the
+     * rule allows no group at all (checked first, so the message says to pick
+     * a central group under Storage Sync), 400 for a missing or malformed
+     * group, 403 for a group the rule excludes, and 400 for a group deleted
+     * since the rule was read.
      *
      * @param string $root      The root key.
      * @param mixed  $requested The posted or queried group id.

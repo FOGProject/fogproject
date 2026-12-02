@@ -167,9 +167,6 @@ $db->responder = function ($sql, $params) use ($store) {
     if (false === strpos($sql, 'syncPathGroupAssoc')) {
         return null;
     }
-    $colOf = SyncPathAssocWhere::COLS;
-    // `col` = :where_N, `col` IN (:where_N_0, ...), or `table`.`col`=:name
-    // for an UPDATE.
     $match = function ($row) use ($sql, $params) {
         return SyncPathAssocWhere::matches($row, $sql, $params);
     };
@@ -204,7 +201,7 @@ $db->responder = function ($sql, $params) use ($store) {
                 ];
             }
             $one = [];
-            foreach ($colOf as $col => $key) {
+            foreach (SyncPathAssocWhere::COLS as $col => $key) {
                 if (false !== strpos($c[1], "`$col`")) {
                     $one[$col] = $row[$key];
                 }
