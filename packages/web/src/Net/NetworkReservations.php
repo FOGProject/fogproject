@@ -222,7 +222,6 @@ class NetworkReservations
             return [
                 'values' => [],
                 'errors' => $errors,
-                // _v4Rules() sets it only for the codes that name something.
                 'detail' => isset($errors['address']) ? $detail : [],
             ];
         }
