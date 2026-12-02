@@ -11716,9 +11716,9 @@ _snapinSslDir() {
 # ${PKI_root_dir}. revertfog.sh and the uninstaller ask this to tell the
 # installer's default from an admin's -c/--ssl-path directory.
 _isClientZoneDir() {
-    local d
-    d="$(readlink -m "${1-${PKI_client_cert_dir}}")"
-    [[ -n ${1-${PKI_client_cert_dir}} ]] || return 1
+    local d="${1-${PKI_client_cert_dir}}"
+    [[ -n $d ]] || return 1
+    d="$(readlink -m "$d")"
     [[ $d == "$(readlink -m "${fogprogramdir:-/opt/fog}/pki/client")" \
         || $d == "$(readlink -m "$(_pkiZonePath client)")" ]]
 }
@@ -11810,7 +11810,7 @@ _adoptSnapinSslRoot() {
 #
 # The root certificate itself moved earlier in the run, in _adoptSnapinSslRoot.
 _retireSnapinSsl() {
-    local legacy f pkitree target
+    local legacy f pkitree target var path
     legacy="$(_snapinSslDir)"
     if [[ -z ${PKI_client_cert_dir} \
         || "$(readlink -m "${PKI_client_cert_dir}")" == "$(readlink -m "$legacy")" ]]; then
@@ -11818,14 +11818,15 @@ _retireSnapinSsl() {
         _resolveSslPath
     fi
     [[ -d $legacy && ! -L $legacy ]] || return 0
-    # The link's own directory, not its target, says where the link is.
-    [[ -L ${PKI_root_ca_cert} \
-        && "$(readlink -m "$(dirname "${PKI_root_ca_cert}")")/" == "$(readlink -m "$legacy")"/* ]] \
-        && PKI_root_ca_cert="$(readlink -m "${PKI_root_ca_cert}")"
-    [[ -L ${PKI_root_ca_key} \
-        && "$(readlink -m "$(dirname "${PKI_root_ca_key}")")/" == "$(readlink -m "$legacy")"/* ]] \
-        && PKI_root_ca_key="$(readlink -m "${PKI_root_ca_key}")"
-    pkitree="$(readlink -m "$(_pkiZonePath root)/..")"
+    # The link's own directory, not its target, says where the link is. The
+    # directory gets a trailing / so the pattern matches $legacy itself as well
+    # as its subdirectories (CA/).
+    for var in PKI_root_ca_cert PKI_root_ca_key; do
+        path="${!var}"
+        [[ -L $path && "$(readlink -m "$(dirname "$path")")/" == "$(readlink -m "$legacy")"/* ]] \
+            && printf -v "$var" '%s' "$(readlink -m "$path")"
+    done
+    pkitree="$(readlink -m "$(_pkiRootPath)")"
     for f in .srvprivate.key .srvpublic.crt CA/.fogCA.pem CA/.fogCA.key \
         CA/.fogWebCA.key CA/.fogWebCA.pem CA/web/.fogWebCA.key CA/web/.fogWebCA.pem; do
         [[ -L "${legacy}/${f}" ]] || continue
