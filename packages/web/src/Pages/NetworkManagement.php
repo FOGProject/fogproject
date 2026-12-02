@@ -1514,6 +1514,10 @@ class NetworkManagement extends FOGPage
                 return _('A scope with this name already exists.');
             case 'notnetwork':
                 return _('This is not the network address for this prefix.');
+            case 'notglobal':
+                return _('An IPv6 scope needs a global address (2000::/3) or a '
+                    . 'unique local address (fc00::/7). The unspecified, '
+                    . 'link-local, and multicast networks are not allowed.');
             case 'subnet_unknown':
                 return _('The subnet of the FOG server is not known.');
             case 'overlapsprimary':
@@ -1615,7 +1619,9 @@ class NetworkManagement extends FOGPage
                 array_filter(
                     (array)($if['ipv6'] ?? []),
                     function ($cidr) {
-                        return 0 !== stripos((string)$cidr, 'fe80:');
+                        $addr = NetworkSettings::ipv6(explode('/', (string)$cidr, 2)[0]);
+                        return null !== $addr
+                            && !NetworkSettings::isLinkLocal6((string)inet_pton($addr));
                     }
                 )
             );

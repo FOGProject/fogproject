@@ -172,7 +172,7 @@ class NetworkScopes
      *               broadcast_address, range_order, in_range, nointerface,
      *               noaddress, primaryinterface, interface_in_range,
      *               vlan_unconfirmed, too_many, prefix64, v6_engine,
-     *               v6_no_pool, v6_relay_engine.
+     *               v6_no_pool, v6_relay_engine, notglobal.
      */
     public static function validate(
         array $input,
@@ -226,7 +226,7 @@ class NetworkScopes
             // dnsmasq and Kea serve IPv6 scopes. ISC DHCP has no IPv6 here.
             // The primary DHCPv6 pool must exist: the scopes ride on the same
             // DHCPv6 service, and name its server address in the boot URL.
-            $code = self::_v6Available($config);
+            $code = self::v6Available($config);
             if (null !== $code) {
                 $errors['family'] = $code;
             }
@@ -402,7 +402,7 @@ class NetworkScopes
      * @return string|null v6_engine (ISC DHCP has no IPv6 here), v6_no_pool
      *                     (no primary DHCPv6 range), or null
      */
-    private static function _v6Available(array $config): ?string
+    public static function v6Available(array $config): ?string
     {
         if ('isc' === strtolower((string)($config['DHCP_engine'] ?? ''))) {
             return 'v6_engine';
@@ -456,7 +456,12 @@ class NetworkScopes
                 $errors['network'] = 'invalid';
             } else {
                 $net = (string)inet_pton($network);
-                if ("\0\0\0\0\0\0\0\0" !== substr($net, 8)) {
+                if (!NetworkSettings::isScopeable6($net)) {
+                    // ::/64, fe80::/64 and ff00::/64 would let a client on
+                    // the loopback or the local link match the scope.
+                    $errors['network'] = 'notglobal';
+                    $net = null;
+                } elseif (!NetworkSettings::isNetwork64($net)) {
                     $errors['network'] = 'notnetwork';
                     $net = null;
                 }
@@ -577,41 +582,22 @@ class NetworkScopes
         array $interfaces,
         array $others
     ): ?string {
-        $head = substr($net, 0, 8);
+        $head = NetworkSettings::head64($net);
         $primary = NetworkSettings::subnets6($config, $interfaces);
         $pool = NetworkSettings::ipv6(trim((string)($config['DHCP6_range_start'] ?? '')));
         if (null !== $pool) {
-            $primary[] = substr((string)inet_pton($pool), 0, 8);
+            $primary[] = NetworkSettings::head64((string)inet_pton($pool));
         }
         if (in_array($head, $primary, true)) {
             return 'overlapsprimary';
         }
         foreach ($others as $other) {
             $addr = NetworkSettings::ipv6((string)($other['network'] ?? ''));
-            if (null !== $addr && substr((string)inet_pton($addr), 0, 8) === $head) {
+            if (null !== $addr && NetworkSettings::head64((string)inet_pton($addr)) === $head) {
                 return 'overlaps';
             }
         }
         return null;
-    }
-    /**
-     * The addresses of an interface that are inside a /64.
-     *
-     * @param array  $if  one NetworkServices::interfaces() entry
-     * @param string $net the /64 as binary (the first 8 bytes count)
-     *
-     * @return array each an address as 16 bytes of binary
-     */
-    private static function _addressesIn6(array $if, string $net): array
-    {
-        $found = [];
-        foreach ((array)($if['ipv6'] ?? []) as $cidr) {
-            $addr = NetworkSettings::ipv6(explode('/', (string)$cidr, 2)[0]);
-            if (null !== $addr && substr((string)inet_pton($addr), 0, 8) === substr($net, 0, 8)) {
-                $found[] = (string)inet_pton($addr);
-            }
-        }
-        return $found;
     }
     /**
      * The rules of a direct IPv6 scope's interface.
@@ -655,7 +641,7 @@ class NetworkScopes
         if (null === $net) {
             return null;
         }
-        $held = self::_addressesIn6($found, $net);
+        $held = NetworkSettings::addressesIn64($found, $net);
         if ([] === $held) {
             return 'noaddress';
         }
@@ -689,7 +675,7 @@ class NetworkScopes
             return null;
         }
         foreach ($interfaces as $if) {
-            if (is_array($if) && [] !== self::_addressesIn6($if, $net)) {
+            if (is_array($if) && [] !== NetworkSettings::addressesIn64($if, $net)) {
                 return 'islocal';
             }
         }
@@ -801,7 +787,7 @@ class NetworkScopes
             foreach ($rows as $row) {
                 $addr = NetworkSettings::ipv6((string)($row['network'] ?? ''));
                 if (null !== $addr && self::PREFIX6 === (int)($row['prefix'] ?? 0)
-                    && substr((string)inet_pton($addr), 0, 8) === substr($bin, 0, 8)
+                    && NetworkSettings::head64((string)inet_pton($addr)) === NetworkSettings::head64($bin)
                 ) {
                     return $row;
                 }
@@ -963,7 +949,8 @@ class NetworkScopes
             || (string)self::PREFIX6 !== (string)($row['prefix'] ?? '')
             || 1 !== preg_match(self::IPV6, $network)
             || NetworkSettings::ipv6($network) !== $network
-            || "\0\0\0\0\0\0\0\0" !== substr((string)inet_pton($network), 8)
+            || !NetworkSettings::isNetwork64((string)inet_pton($network))
+            || !NetworkSettings::isScopeable6((string)inet_pton($network))
             || 1 !== preg_match(self::IPV6, $start)
             || NetworkSettings::ipv6($start) !== $start
             || 1 !== preg_match(self::IPV6, $end)

@@ -390,6 +390,12 @@ $t->check('a prefix other than 64 is the code prefix64', 'prefix64' === $code($v
 $t->check('an IPv6 prefix given as int 64 passes', [] === $v6($relay6(['prefix' => 64]))['errors']);
 $t->check('a network with host bits is notnetwork', 'notnetwork' === $code($v6($relay6(['network' => '2001:db8:50::1'])), 'network'));
 $t->check('a /48 written as a network is notnetwork', 'notnetwork' === $code($v6($relay6(['network' => '2001:db8:50:1::5'])), 'network'));
+foreach (['::', 'fe80::', 'fe80:0:0:1::', 'febf::', 'ff00::', 'ff02::', '::1', '1000::', '4000::', 'fbff::', 'fe00::'] as $n) {
+    $t->check('the network ' . $n . ' is not global or unique local: notglobal', 'notglobal' === $code($v6($relay6(['network' => $n])), 'network'));
+}
+foreach (['2000::', '2001:db8:50::', '3fff::', 'fc00::', 'fd00:1:2:3::'] as $n) {
+    $t->check('the network ' . $n . ' is global or unique local: no notglobal', 'notglobal' !== ($code($v6($relay6(['network' => $n])), 'network') ?? ''));
+}
 foreach (['192.0.2.0', 'zz::', '2001:db8:50::/64', '[2001:db8:50::]', '2001:db8:50::%eth0', '::ffff:192.0.2.0', ''] as $n) {
     $t->check("an IPv6 network of '$n' is invalid", 'invalid' === $code($v6($relay6(['network' => $n])), 'network'));
 }
@@ -475,6 +481,9 @@ foreach ([
     'an interface with a semicolon' => ['interface' => 'eth0;x'],
 ] as $what => $over) {
     $t->check("render() drops a v6 row with $what", 0 === $line6($over));
+}
+foreach (['::', 'fe80::', 'ff00::'] as $n) {
+    $t->check('render() writes no v6 line for the network ' . $n, 0 === $line6(['network' => $n, 'rangeStart' => $n . '1', 'rangeEnd' => $n . '2']));
 }
 $t->check('render() writes no v6 line for an IPv4 row that has a v6 network', 0 === substr_count(N::render([['family' => 'v4'] + $row6]), "\nv6 "));
 $t->check('render() of a row with no family is still v4', 1 === substr_count(N::render([$rowsOut[1]]), "\nv4 "));

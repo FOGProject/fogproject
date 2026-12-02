@@ -602,21 +602,19 @@ class NetworkReservations
     private static function _v6Rules(
         string $address,
         array $config,
-        array $scopes = [],
-        array $interfaces = [],
-        array &$detail = []
+        array $scopes,
+        array $interfaces,
+        array &$detail
     ): ?string {
         $detail = [];
-        if ('isc' === strtolower((string)($config['DHCP_engine'] ?? ''))) {
-            return 'v6_engine';
+        // The engine and the primary range: the same rule as an IPv6 scope.
+        $code = NetworkScopes::v6Available($config);
+        if (null !== $code) {
+            return $code;
         }
-        $start = NetworkSettings::ipv6(trim((string)($config['DHCP6_range_start'] ?? '')));
-        $end = NetworkSettings::ipv6(trim((string)($config['DHCP6_range_end'] ?? '')));
-        if (null === $start || null === $end) {
-            return 'v6_no_pool';
-        }
+        $start = (string)inet_pton((string)NetworkSettings::ipv6(trim((string)$config['DHCP6_range_start'])));
         $bin = (string)inet_pton($address);
-        if (substr($bin, 0, 8) === substr((string)inet_pton($start), 0, 8)) {
+        if (NetworkSettings::head64($bin) === NetworkSettings::head64($start)) {
             return null;
         }
         $scope = [] === $scopes
@@ -625,20 +623,17 @@ class NetworkReservations
         if (null === $scope) {
             // The message names the primary /64.
             $detail = ['subnet' => (string)inet_ntop(
-                substr((string)inet_pton($start), 0, 8) . "\0\0\0\0\0\0\0\0"
+                NetworkSettings::head64($start) . "\0\0\0\0\0\0\0\0"
             ) . '/64'];
             return 'outside_subnet';
         }
-        if ("\0\0\0\0\0\0\0\0" === substr($bin, 8)) {
+        if (NetworkSettings::isNetwork64($bin)) {
             // The subnet-router anycast address of the /64.
             return 'network_address';
         }
         foreach ($interfaces as $if) {
-            foreach ((array)($if['ipv6'] ?? []) as $cidr) {
-                $held = NetworkSettings::ipv6(explode('/', (string)$cidr, 2)[0]);
-                if (null !== $held && $held === $address) {
-                    return 'server_address';
-                }
+            if (in_array($bin, NetworkSettings::addressesIn64((array)$if, $bin), true)) {
+                return 'server_address';
             }
         }
         return null;

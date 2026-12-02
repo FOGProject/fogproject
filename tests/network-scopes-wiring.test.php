@@ -274,7 +274,7 @@ $t->check(
     false !== strpos($formSrc, "' data-v4=\"'") && false !== strpos($formSrc, "' data-v6=\"'")
 );
 $ifSrc = methodBody($pageSrc, '_scopeInterfaces');
-$t->check('_scopeInterfaces() leaves out an IPv6 link-local address', false !== strpos($ifSrc, "'fe80:'"));
+$t->check('_scopeInterfaces() leaves out an IPv6 link-local address', false !== strpos($ifSrc, 'NetworkSettings::isLinkLocal6(') && false === strpos($ifSrc, "stripos("));
 $err = new \ReflectionMethod(NetworkManagement::class, '_netScopeError');
 $err->setAccessible(true);
 $t->check(
@@ -282,6 +282,10 @@ $t->check(
     false !== strpos($err->invoke($page, 'noaddress', 'v6'), 'IPv6')
     && false !== strpos($err->invoke($page, 'noaddress', 'v4'), 'IPv4')
     && false !== strpos($err->invoke($page, 'noaddress'), 'IPv4')
+);
+$t->check(
+    'notglobal is a whole sentence',
+    1 === preg_match('/^An IPv6 scope needs .*are not allowed\.$/', $err->invoke($page, 'notglobal'))
 );
 $listSrc = methodBody($pageSrc, 'netscopes');
 $t->check(
