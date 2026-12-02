@@ -109,6 +109,7 @@ if [[ $systemctl == yes ]]; then
     initdIRfullname="FOGImageReplicator.service"
     initdSDfullname="FOGScheduler.service"
     initdSRfullname="FOGSnapinReplicator.service"
+    initdSYfullname="FOGSyncReplicator.service"
     initdSHfullname="FOGSnapinHash.service"
     initdPHfullname="FOGPingHosts.service"
     initdISfullname="FOGImageSize.service"
@@ -150,6 +151,7 @@ else
     initdIRfullname="FOGImageReplicator"
     initdSDfullname="FOGScheduler"
     initdSRfullname="FOGSnapinReplicator"
+    initdSYfullname="FOGSyncReplicator"
     initdSHfullname="FOGSnapinHash"
     initdPHfullname="FOGPingHosts"
     initdISfullname="FOGImageSize"
@@ -170,7 +172,7 @@ else
             ;;
     esac
 fi
-serviceList="$initdMCfullname $initdIRfullname $initdSRfullname $initdSDfullname $initdPHfullname $initdSHfullname $initdISfullname $initdFDfullname $initdPRfullname $initdRTfullname $initdARfullname $initdNSfullname"
+serviceList="$initdMCfullname $initdIRfullname $initdSRfullname $initdSYfullname $initdSDfullname $initdPHfullname $initdSHfullname $initdISfullname $initdFDfullname $initdPRfullname $initdRTfullname $initdARfullname $initdNSfullname"
 # GH-964 sibling: port windows the installer both configures a service to use
 # and opens in the firewall. They live here, together, because the two have to
 # agree -- a passive range pinned in vsftpd.conf but not opened, or opened but

@@ -455,9 +455,14 @@ return [
     // deleted, naming none.
     ['child' => 'networkVlans', 'column' => 'nvCreatedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     // The administrator who asked for a server name to be added or removed
-    // (schema 502, #2313). SET NULL: the row records the request, and it
+    // (schema 503, #2313). SET NULL: the row records the request, and it
     // stays when the account is deleted, naming none.
     ['child' => 'networkNameRequests', 'column' => 'nnrRequestedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // The storage groups a sync item copies between (schema 502, #2322). Same
+    // shape as imageGroupAssoc: `junction` and CASCADE both ways. The tables
+    // are new, so there is nothing to sweep.
+    ['child' => 'syncPathGroupAssoc', 'column' => 'spgaSyncPathID', 'parent' => 'syncPaths', 'pcolumn' => 'spID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    ['child' => 'syncPathGroupAssoc', 'column' => 'spgaStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     ['child' => 'ldapUserGrant', 'column' => 'lugTargetID', 'parent' => '(lugTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.

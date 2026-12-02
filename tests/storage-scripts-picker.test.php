@@ -1,0 +1,247 @@
+<?php
+/**
+ * The storage group picker rule of the script editor (#2322).
+ *
+ * The editor may write the primary group of the sync path and every group
+ * that is not associated with it. A group that is associated and not primary
+ * has its copy replaced by the primary's, so an edit there would be lost.
+ * With associations and no primary, only the unassociated groups are allowed.
+ * With no association at all every group is allowed.
+ *
+ * This runs the shipped functions, StorageScripts::allowedFrom() (the rule),
+ * picker() (the rule over the sync path's rows) and requireGroup()
+ * (the check every handler of PostDownloadManagement calls before it reads or
+ * writes), against a fake database holding the two seeded sync paths.
+ *
+ * Usage: php tests/storage-scripts-picker.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/sync-path-assoc-where.php';
+
+FogTestHarness::boot('storage-scripts-picker');
+$db = FogTestHarness::fakeDb();
+
+$t = new FogChecks();
+
+use FOG\Util\StorageScripts;
+
+// ---------------------------------------------------------------------------
+// The rule, from plain ids.
+// ---------------------------------------------------------------------------
+$t->check(
+    'the primary and the unassociated groups are listed',
+    [1, 2, 4] === StorageScripts::allowedFrom([1, 2, 3, 4], [2, 3], 2)
+);
+$t->check(
+    'an associated group that is not primary is excluded',
+    !in_array(3, StorageScripts::allowedFrom([1, 2, 3, 4], [2, 3], 2), true)
+);
+$t->check(
+    'with no association every group is allowed',
+    [1, 2, 3, 4] === StorageScripts::allowedFrom([4, 3, 2, 1], [], 0)
+);
+$t->check(
+    'a primary that is not associated does not add a group',
+    [1, 4] === StorageScripts::allowedFrom([1, 2, 3, 4], [2, 3], 9)
+        && [1, 4] === StorageScripts::allowedFrom([1, 2, 3, 4], [2, 3], 0)
+);
+
+// ---------------------------------------------------------------------------
+// The rule over the rows, and the check the handlers call.
+//
+// Sync path 7 is postdownloadscripts: groups 2 (primary) and 3 take part.
+// Sync path 8 is dev/postinitscripts: no association. Groups 1 to 4 exist.
+// ---------------------------------------------------------------------------
+$assoc = [
+    ['id' => 1, 'path' => 7, 'group' => 3, 'primary' => 0],
+    ['id' => 2, 'path' => 7, 'group' => 2, 'primary' => 1],
+];
+$db->responder = function ($sql, $params) use (&$assoc) {
+    if (false !== strpos($sql, 'syncPathGroupAssoc')) {
+        if (0 !== strpos($sql, 'SELECT')) {
+            return null;
+        }
+        preg_match('/^SELECT\s+(.*?)\s+FROM/', $sql, $c);
+        $out = [];
+        foreach ($assoc as $row) {
+            if (!SyncPathAssocWhere::matches($row, $sql, $params)) {
+                continue;
+            }
+            $one = [];
+            foreach (SyncPathAssocWhere::COLS as $col => $k) {
+                if (false !== strpos($c[1], "`$col`")) {
+                    $one[$col] = $row[$k];
+                }
+            }
+            $out[] = $one;
+        }
+        return $out;
+    }
+    if (false !== strpos($sql, '`syncPaths`')) {
+        $paths = [
+            7 => 'postdownloadscripts',
+            8 => 'dev/postinitscripts',
+        ];
+        $row = function ($id) use ($paths) {
+            return [
+                'spID' => $id,
+                'spName' => 'item ' . $id,
+                'spPath' => $paths[$id],
+                'spIsEnabled' => 1,
+                'spToReplicate' => 1,
+                'spDeleteOnTarget' => 0,
+                'spCreatedTime' => '2026-12-02 00:00:00',
+                'spCreatedBy' => '',
+            ];
+        };
+        if (preg_match('/WHERE `spID`/', $sql)) {
+            $id = (int)reset($params);
+            return isset($paths[$id]) ? $row($id) : null;
+        }
+        // The by-path lookup of syncPathFor().
+        $id = (int)array_search((string)reset($params), $paths, true);
+        return $id ? [['spID' => $id]] : [];
+    }
+    if (false !== strpos($sql, '`nfsGroups`')) {
+        if (preg_match('/WHERE `ngID`/', $sql)) {
+            $id = (int)reset($params);
+            return ($id >= 1 && $id <= 4)
+                ? [
+                    'ngID' => $id,
+                    'ngName' => 'group ' . $id,
+                    'ngDesc' => '',
+                    'ngTrustedCIDRs' => '',
+                ]
+                : null;
+        }
+        return [
+            ['ngID' => 1], ['ngID' => 2], ['ngID' => 3], ['ngID' => 4],
+        ];
+    }
+    return null;
+};
+
+$picker = StorageScripts::picker('postdownload');
+$t->check(
+    'picker() lists the primary and the unassociated groups',
+    [1, 2, 4] === $picker['allowed']
+);
+$t->check(
+    'picker() excludes an opted-in group that is not primary',
+    !in_array(3, $picker['allowed'], true)
+);
+$t->check(
+    'picker() allows every group for a sync path with no association',
+    [1, 2, 3, 4] === StorageScripts::picker('postinit')['allowed']
+);
+$t->check(
+    'the default is the primary group',
+    2 === $picker['default'] && 2 === $picker['primary']
+);
+$picker = StorageScripts::picker('postinit');
+$t->check(
+    'with no primary the default is the lowest allowed group',
+    1 === $picker['default'] && 0 === $picker['primary']
+);
+
+$outcome = function ($root, $requested) {
+    try {
+        return 'ok:' . StorageScripts::requireGroup($root, $requested)->get('id');
+    } catch (\Exception $e) {
+        return 'refused:' . $e->getCode();
+    }
+};
+$t->check(
+    'requireGroup() accepts the primary group',
+    'ok:2' === $outcome('postdownload', '2')
+);
+$t->check(
+    'requireGroup() accepts a group that is not associated',
+    'ok:4' === $outcome('postdownload', '4')
+);
+$t->check(
+    'requireGroup() refuses an opted-in group that is not primary with 403',
+    'refused:403' === $outcome('postdownload', '3')
+);
+$t->check(
+    'requireGroup() refuses a missing or malformed group with 400',
+    'refused:400' === $outcome('postdownload', '')
+        && 'refused:400' === $outcome('postdownload', null)
+        && 'refused:400' === $outcome('postdownload', 'abc')
+        && 'refused:400' === $outcome('postdownload', '0')
+        && 'refused:400' === $outcome('postdownload', '-2')
+);
+$t->check(
+    'requireGroup() refuses a group that does not exist with 403',
+    'refused:403' === $outcome('postinit', '99')
+);
+$t->check(
+    'requireGroup() refuses an unknown root',
+    'refused:0' === $outcome('../etc', '2')
+);
+
+// Associations but no primary (the primary group was deleted or removed):
+// nothing is promoted. Only the unassociated groups are allowed.
+$kept = $assoc;
+$assoc = [
+    ['id' => 1, 'path' => 7, 'group' => 3, 'primary' => 0],
+    ['id' => 2, 'path' => 7, 'group' => 2, 'primary' => 0],
+];
+$picker = StorageScripts::picker('postdownload');
+$t->check(
+    'with associations and no primary, the picker has no primary and defaults to the lowest allowed',
+    [1, 4] === $picker['allowed'] && 0 === $picker['primary']
+        && 1 === $picker['default']
+);
+$t->check(
+    'with associations and no primary, requireGroup() refuses both associated groups',
+    'refused:403' === $outcome('postdownload', '2')
+        && 'refused:403' === $outcome('postdownload', '3')
+        && 'ok:1' === $outcome('postdownload', '1')
+);
+// Every group associated and none primary: no group can be edited, and the
+// refusal says where to fix it rather than "Choose a storage group."
+$assoc = [
+    ['id' => 1, 'path' => 7, 'group' => 1, 'primary' => 0],
+    ['id' => 2, 'path' => 7, 'group' => 2, 'primary' => 0],
+    ['id' => 3, 'path' => 7, 'group' => 3, 'primary' => 0],
+    ['id' => 4, 'path' => 7, 'group' => 4, 'primary' => 0],
+];
+$message = '';
+try {
+    StorageScripts::requireGroup('postdownload', '1');
+} catch (\Exception $e) {
+    $message = $e->getMessage();
+}
+$t->check(
+    'with every group associated and no primary, the refusal points at Storage Sync',
+    [] === StorageScripts::picker('postdownload')['allowed']
+        && false !== strpos($message, 'Pick a central group under Storage Sync')
+);
+// The page asks for picker()['default'], which is 0 when nothing is allowed,
+// so the "no group" check must come before the malformed-id check.
+$messageFor = function ($requested) {
+    try {
+        StorageScripts::requireGroup('postdownload', $requested);
+    } catch (\Exception $e) {
+        return $e->getCode() . ':' . $e->getMessage();
+    }
+    return 'accepted';
+};
+$t->check(
+    'with no group allowed, a default of 0 or an empty id gets the Storage Sync message',
+    0 === strpos($messageFor('0'), '400:No storage group can be edited')
+        && 0 === strpos($messageFor(''), '400:No storage group can be edited')
+);
+$assoc = $kept;
+
+// The rule follows the rows: opting group 4 in excludes it on the next call.
+$assoc[] = ['id' => 3, 'path' => 7, 'group' => 4, 'primary' => 0];
+$t->check(
+    'a group that opts in is refused on the next request',
+    'refused:403' === $outcome('postdownload', '4')
+);
+
+$t->finish();

@@ -1,6 +1,6 @@
 <?php
 /**
- * NetworkNameRequestManager against a real database: schema step 502 runs
+ * NetworkNameRequestManager against a real database: schema step 503 runs
  * (twice), one request is open at a time, and the states move only the ways the
  * page and the daemon may move them.
  *
@@ -96,8 +96,8 @@ $pdo->exec("INSERT INTO `users` (`uId`,`uName`) VALUES (7,'alice')");
 
 // The schema step, run as the installer runs it: every statement in order.
 $schema = (string)file_get_contents(dirname(__DIR__) . '/packages/web/commons/schema.php');
-if (!preg_match('/\n\/\/ 502\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
-    fwrite(STDERR, "FAIL: step 502 not found in schema.php\n");
+if (!preg_match('/\n\/\/ 503\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
+    fwrite(STDERR, "FAIL: step 503 not found in schema.php\n");
     exit(1);
 }
 $statements = eval('return ' . $m[1] . ';');

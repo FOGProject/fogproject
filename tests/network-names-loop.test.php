@@ -109,8 +109,8 @@ $t = new FogChecks();
 $pdo->exec('CREATE TABLE `users` (`uId` int(11) NOT NULL AUTO_INCREMENT, `uName` varchar(40) NOT NULL, PRIMARY KEY (`uId`))');
 $pdo->exec("INSERT INTO `users` (`uId`,`uName`) VALUES (7,'alice')");
 $schema = (string)file_get_contents(dirname(__DIR__) . '/packages/web/commons/schema.php');
-if (!preg_match('/\n\/\/ 502\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
-    fwrite(STDERR, "FAIL: step 502 not found in schema.php\n");
+if (!preg_match('/\n\/\/ 503\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
+    fwrite(STDERR, "FAIL: step 503 not found in schema.php\n");
     exit(1);
 }
 foreach (eval('return ' . $m[1] . ';') as $sql) {

@@ -65,13 +65,17 @@ class SnapinReplicator extends FOGReplicator
             'extraPaths' => [
                 'ssl/CA'
             ],
+            'nodesInEveryGroup' => false,
+            'deleteField' => null,
             'msg' => [
                 'disabled' => _(' * Snapin replication is globally disabled'),
                 'starting' => _('Starting Snapin Replication'),
                 'kind' => _('snapin replication'),
                 'none' => _('There are no snapins available!'),
                 'associate' => _('snapins to a storage group'),
-                'notSyncing' => _('Not syncing Snapin')
+                'notSyncing' => _('Not syncing Snapin'),
+                // Not read: a snapin group always takes the branch below.
+                'notAssociated' => ''
             ]
         ];
     }
