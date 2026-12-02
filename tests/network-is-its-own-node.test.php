@@ -136,10 +136,10 @@ foreach (['src/Base/FOGPage.php' => $fogpage, 'src/Hooks/SubMenuData.php' => $su
     ];
     $results[] = [
         (bool)preg_match(
-            "#'netservices'\s*=>\s*_\('Services'\),\s*'netleases'\s*=>\s*_\('DHCP Leases'\),\s*'netreservations'\s*=>\s*_\('Reservations'\),\s*'netscopes'\s*=>\s*_\('DHCP Scopes'\),\s*'netsettings'\s*=>\s*_\('Settings'\)#",
+            "#'netservices'\s*=>\s*_\('Services'\),\s*'netleases'\s*=>\s*_\('DHCP Leases'\),\s*'netreservations'\s*=>\s*_\('Reservations'\),\s*'netscopes'\s*=>\s*_\('DHCP Scopes'\),\s*'netvlans'\s*=>\s*_\('VLANs'\),\s*'netsettings'\s*=>\s*_\('Settings'\)#",
             $network
         ),
-        "$file: the Network sub-menu lists Services, DHCP Leases, Reservations, DHCP Scopes and Settings",
+        "$file: the Network sub-menu lists Services, DHCP Leases, Reservations, DHCP Scopes, VLANs and Settings",
     ];
 }
 
