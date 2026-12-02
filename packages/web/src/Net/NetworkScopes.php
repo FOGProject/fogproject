@@ -99,7 +99,23 @@ class NetworkScopes
     const FIELDS = [
         'name', 'description', 'vlan', 'kind', 'interface', 'network',
         'prefix', 'rangeStart', 'rangeEnd', 'router', 'dns', 'leaseTime',
+        'family',
     ];
+    /**
+     * An IPv6 scope is a /64: dnsmasq and Kea hand out addresses from one.
+     *
+     * @var int
+     */
+    const PREFIX6 = 64;
+    /**
+     * The contract patterns of an IPv6 file field: canonical lower case.
+     * validate() and render() also check the address with
+     * NetworkSettings::ipv6(), so the pattern is only the first wall.
+     *
+     * @var string
+     */
+    const IPV6 = '/^[0-9a-f:]{2,39}$/D';
+    const DNS6 = '/^[0-9a-f:]{2,39}(,[0-9a-f:]{2,39}){0,3}$/D';
     /**
      * Why no scope can be made on this server.
      *
@@ -144,16 +160,19 @@ class NetworkScopes
      *
      * @return array 'values' => the canonical row (name, description, vlan
      *               int|null, kind, interface, network, prefix int,
-     *               rangeStart, rangeEnd, router, dns, leaseTime int|null),
-     *               [] when there is an error; 'errors' => field => code. A
-     *               field is one of FIELDS, scopes, DHCP_enabled, DHCP_engine,
-     *               DHCP_proxy. A code is one of: dhcp_not_managed,
+     *               rangeStart, rangeEnd, router, dns, leaseTime int|null,
+     *               family v4|v6; an input with no family is v4), [] when
+     *               there is an error. An IPv6 scope is a /64, has no router,
+     *               and its DNS list holds IPv6 addresses. 'errors' => field
+     *               => code. A field is one of FIELDS, scopes, DHCP_enabled,
+     *               DHCP_engine, DHCP_proxy. A code is one of: dhcp_not_managed,
      *               engine_unknown, proxy_mode, missing, invalid, too_long,
      *               duplicate, notnetwork, subnet_unknown, overlapsprimary,
      *               overlaps, islocal, outside_subnet, network_address,
      *               broadcast_address, range_order, in_range, nointerface,
      *               noaddress, primaryinterface, interface_in_range,
-     *               vlan_unconfirmed, too_many.
+     *               vlan_unconfirmed, too_many, prefix64, v6_engine,
+     *               v6_no_pool.
      */
     public static function validate(
         array $input,
@@ -195,6 +214,23 @@ class NetworkScopes
         if (count($others) >= self::MAX_SCOPES) {
             $errors['scopes'] = 'too_many';
         }
+        // No family means IPv4: a row from before step 505 has none.
+        $family = isset($errors['family']) ? '' : (string)($in['family'] ?? '');
+        if ('' === $family && !isset($errors['family'])) {
+            $family = 'v4';
+        }
+        if (!in_array($family, ['v4', 'v6'], true) && !isset($errors['family'])) {
+            $errors['family'] = 'invalid';
+        }
+        if ('v6' === $family) {
+            // dnsmasq and Kea serve IPv6 scopes. ISC DHCP has no IPv6 here.
+            // The primary DHCPv6 pool must exist: the scopes ride on the same
+            // DHCPv6 service, and name its server address in the boot URL.
+            $code = self::_v6Available($config);
+            if (null !== $code) {
+                $errors['family'] = $code;
+            }
+        }
 
         // ---- the text and the numbers -------------------------------------
         $name = isset($in['name']) && !isset($errors['name']) ? trim($in['name']) : '';
@@ -231,7 +267,7 @@ class NetworkScopes
             $errors['kind'] = 'invalid';
         }
         $prefix = null;
-        if (!isset($errors['prefix'])) {
+        if (!isset($errors['prefix']) && 'v4' === $family) {
             $prefix = self::_number($in['prefix'], self::PREFIX_MIN, self::PREFIX_MAX);
             if (null === $prefix) {
                 $errors['prefix'] = 'invalid';
@@ -243,6 +279,24 @@ class NetworkScopes
             if (null === $lease) {
                 $errors['leaseTime'] = 'invalid';
             }
+        }
+        // An IPv6 scope has its own address rules (#2313).
+        if ('v6' === $family) {
+            return self::_validateV6(
+                $in,
+                $errors,
+                [
+                    'name' => $name,
+                    'description' => $description,
+                    'vlan' => $vlan,
+                    'kind' => $kind,
+                    'leaseTime' => $lease,
+                ],
+                $config,
+                $others,
+                $interfaces,
+                $vlans
+            );
         }
 
         // ---- the addresses ------------------------------------------------
@@ -335,9 +389,323 @@ class NetworkScopes
                 'router' => $router,
                 'dns' => $dns,
                 'leaseTime' => $lease,
+                'family' => 'v4',
             ],
             'errors' => [],
         ];
+    }
+    /**
+     * Whether an IPv6 scope can be served on this server.
+     *
+     * @param array $config the installer's network settings
+     *
+     * @return string|null v6_engine (ISC DHCP has no IPv6 here), v6_no_pool
+     *                     (no primary DHCPv6 range), or null
+     */
+    private static function _v6Available(array $config): ?string
+    {
+        if ('isc' === strtolower((string)($config['DHCP_engine'] ?? ''))) {
+            return 'v6_engine';
+        }
+        $start = NetworkSettings::ipv6(trim((string)($config['DHCP6_range_start'] ?? '')));
+        $end = NetworkSettings::ipv6(trim((string)($config['DHCP6_range_end'] ?? '')));
+        return null === $start || null === $end ? 'v6_no_pool' : null;
+    }
+    /**
+     * The IPv6 half of validate(): the prefix, the addresses, the overlap, the
+     * DNS list and the kind.
+     *
+     * @param array $in      the raw fields
+     * @param array $errors  the errors so far
+     * @param array $common  the checked fields that both families share: name,
+     *                       description, vlan, kind, leaseTime
+     * @param array $config     the installer's network settings
+     * @param array $others     the other scopes
+     * @param array $interfaces NetworkServices::interfaces()
+     * @param array $vlans      the VLAN rows
+     *
+     * @return array the result of validate()
+     */
+    private static function _validateV6(
+        array $in,
+        array $errors,
+        array $common,
+        array $config,
+        array $others,
+        array $interfaces,
+        array $vlans
+    ): array {
+        $kind = $common['kind'];
+        if (!isset($errors['prefix']) && (string)self::PREFIX6 !== $in['prefix']) {
+            $errors['prefix'] = 'prefix64';
+        }
+        // The network is the /64 in canonical form, with the host bits zero.
+        $network = null;
+        $net = null;
+        if (!isset($errors['network'])) {
+            $network = NetworkSettings::ipv6($in['network']);
+            if (null === $network) {
+                $errors['network'] = 'invalid';
+            } else {
+                $net = (string)inet_pton($network);
+                if ("\0\0\0\0\0\0\0\0" !== substr($net, 8)) {
+                    $errors['network'] = 'notnetwork';
+                    $net = null;
+                }
+            }
+        }
+        if (null !== $net) {
+            $code = self::_overlap6($net, $config, $interfaces, $others);
+            if (null !== $code) {
+                $errors['network'] = $code;
+            }
+        }
+        $start = self::_member6('rangeStart', $in, $errors, $net);
+        $end = self::_member6('rangeEnd', $in, $errors, $net);
+        if (null !== $start && null !== $end && strcmp($start, $end) > 0) {
+            $errors['rangeEnd'] = 'range_order';
+        }
+        // The router advertisements name the router, so there is no field.
+        if (!isset($errors['router']) && '' !== $in['router']) {
+            $errors['router'] = 'invalid';
+        }
+        $dns = '';
+        if (!isset($errors['dns']) && '' !== $in['dns']) {
+            $dns = self::_dnsList6($in['dns']);
+            if (null === $dns) {
+                $errors['dns'] = 'invalid';
+                $dns = '';
+            }
+        }
+        $interface = '';
+        if (!isset($errors['interface']) && !isset($errors['kind'])) {
+            $interface = $in['interface'];
+            $code = 'direct' === $kind
+                ? self::_directRules6($interface, $config, $interfaces, $net, $start, $end)
+                : self::_relayRules6($interface, $interfaces, $net);
+            if (null === $code && 'direct' === $kind) {
+                $code = NetworkVlans::scopeInterfaceRefusal($interface, $vlans);
+            }
+            $field = 'islocal' === $code ? 'network' : 'interface';
+            if (null !== $code && !isset($errors[$field])) {
+                $errors[$field] = $code;
+            }
+        }
+        if ([] !== $errors) {
+            return ['values' => [], 'errors' => $errors];
+        }
+        return [
+            'values' => [
+                'name' => $common['name'],
+                'description' => $common['description'],
+                'vlan' => $common['vlan'],
+                'kind' => $kind,
+                'interface' => $interface,
+                'network' => (string)$network,
+                'prefix' => self::PREFIX6,
+                'rangeStart' => (string)inet_ntop((string)$start),
+                'rangeEnd' => (string)inet_ntop((string)$end),
+                'router' => '',
+                'dns' => $dns,
+                'leaseTime' => $common['leaseTime'],
+                'family' => 'v6',
+            ],
+            'errors' => [],
+        ];
+    }
+    /**
+     * An IPv6 range end that must be in the scope's /64.
+     *
+     * @param string      $key    rangeStart or rangeEnd
+     * @param array       $in     the raw fields
+     * @param array       $errors the errors so far, by reference
+     * @param string|null $net    the /64 as 16 bytes of binary, null when not
+     *                            known
+     *
+     * @return string|null the address as 16 bytes of binary, null when there
+     *                     is an error or the /64 is not known
+     */
+    private static function _member6(
+        string $key,
+        array $in,
+        array &$errors,
+        ?string $net
+    ): ?string {
+        if (isset($errors[$key])) {
+            return null;
+        }
+        $ip = NetworkSettings::ipv6($in[$key]);
+        if (null === $ip) {
+            $errors[$key] = 'invalid';
+            return null;
+        }
+        if (null === $net) {
+            return null;
+        }
+        $bin = (string)inet_pton($ip);
+        if (substr($bin, 0, 8) !== substr($net, 0, 8)) {
+            $errors[$key] = 'outside_subnet';
+        } elseif ($bin === $net) {
+            // The subnet-router anycast address.
+            $errors[$key] = 'network_address';
+        } else {
+            return $bin;
+        }
+        return null;
+    }
+    /**
+     * The /64 rules that name the other /64s.
+     *
+     * @param string $net        the /64 as 16 bytes of binary
+     * @param array  $config     the installer's network settings
+     * @param array  $interfaces NetworkServices::interfaces()
+     * @param array  $others     the other scopes (network)
+     *
+     * @return string|null overlapsprimary, overlaps, or null
+     */
+    private static function _overlap6(
+        string $net,
+        array $config,
+        array $interfaces,
+        array $others
+    ): ?string {
+        $head = substr($net, 0, 8);
+        $primary = NetworkSettings::subnets6($config, $interfaces);
+        $pool = NetworkSettings::ipv6(trim((string)($config['DHCP6_range_start'] ?? '')));
+        if (null !== $pool) {
+            $primary[] = substr((string)inet_pton($pool), 0, 8);
+        }
+        if (in_array($head, $primary, true)) {
+            return 'overlapsprimary';
+        }
+        foreach ($others as $other) {
+            $addr = NetworkSettings::ipv6((string)($other['network'] ?? ''));
+            if (null !== $addr && substr((string)inet_pton($addr), 0, 8) === $head) {
+                return 'overlaps';
+            }
+        }
+        return null;
+    }
+    /**
+     * The addresses of an interface that are inside a /64.
+     *
+     * @param array  $if  one NetworkServices::interfaces() entry
+     * @param string $net the /64 as binary (the first 8 bytes count)
+     *
+     * @return array each an address as 16 bytes of binary
+     */
+    private static function _addressesIn6(array $if, string $net): array
+    {
+        $found = [];
+        foreach ((array)($if['ipv6'] ?? []) as $cidr) {
+            $addr = NetworkSettings::ipv6(explode('/', (string)$cidr, 2)[0]);
+            if (null !== $addr && substr((string)inet_pton($addr), 0, 8) === substr($net, 0, 8)) {
+                $found[] = (string)inet_pton($addr);
+            }
+        }
+        return $found;
+    }
+    /**
+     * The rules of a direct IPv6 scope's interface.
+     *
+     * @param string      $interface  the interface name
+     * @param array       $config     the installer's network settings
+     * @param array       $interfaces NetworkServices::interfaces()
+     * @param string|null $net        the /64 as binary, null when not known
+     * @param string|null $start      the range start as binary
+     * @param string|null $end        the range end as binary
+     *
+     * @return string|null the code of the first rule it breaks, null for none
+     */
+    private static function _directRules6(
+        string $interface,
+        array $config,
+        array $interfaces,
+        ?string $net,
+        ?string $start,
+        ?string $end
+    ): ?string {
+        if ('' === $interface) {
+            return 'missing';
+        }
+        if (1 !== preg_match(self::INTERFACE, $interface)) {
+            return 'invalid';
+        }
+        if ($interface === (string)($config['NET_interface'] ?? '')) {
+            return 'primaryinterface';
+        }
+        $found = null;
+        foreach ($interfaces as $if) {
+            if (is_array($if) && (string)($if['name'] ?? '') === $interface) {
+                $found = $if;
+                break;
+            }
+        }
+        if (null === $found) {
+            return 'nointerface';
+        }
+        if (null === $net) {
+            return null;
+        }
+        $held = self::_addressesIn6($found, $net);
+        if ([] === $held) {
+            return 'noaddress';
+        }
+        foreach ($held as $bin) {
+            if (null !== $start && null !== $end
+                && strcmp($bin, $start) >= 0 && strcmp($bin, $end) <= 0
+            ) {
+                return 'interface_in_range';
+            }
+        }
+        return null;
+    }
+    /**
+     * The rules of a relay IPv6 scope's interface and network.
+     *
+     * @param string      $interface  the interface name; must be empty
+     * @param array       $interfaces NetworkServices::interfaces()
+     * @param string|null $net        the /64 as binary, null when not known
+     *
+     * @return string|null the code of the first rule it breaks, null for none
+     */
+    private static function _relayRules6(
+        string $interface,
+        array $interfaces,
+        ?string $net
+    ): ?string {
+        if ('' !== $interface) {
+            return 'invalid';
+        }
+        if (null === $net) {
+            return null;
+        }
+        foreach ($interfaces as $if) {
+            if (is_array($if) && [] !== self::_addressesIn6($if, $net)) {
+                return 'islocal';
+            }
+        }
+        return null;
+    }
+    /**
+     * A DNS list in the contract form: 1 to 4 IPv6 addresses, no repeat,
+     * canonical, comma separated, no space.
+     *
+     * @param string $text the text; spaces around a comma are allowed
+     *
+     * @return string|null null when it is not one
+     */
+    private static function _dnsList6(string $text): ?string
+    {
+        $out = [];
+        foreach (explode(',', $text) as $one) {
+            $ip = NetworkSettings::ipv6(trim($one));
+            if (null === $ip || in_array($ip, $out, true)) {
+                return null;
+            }
+            $out[] = $ip;
+        }
+        return count($out) <= self::DNS_MAX ? implode(',', $out) : null;
     }
     /**
      * Checks the registration profile a scope names (#2313).
@@ -491,8 +859,10 @@ class NetworkScopes
      * decide whether anything changed. A row with a field that fails the
      * contract pattern is left out, which is the second wall behind validate().
      *
-     * @param array $rows each: id, network, prefix, rangeStart, rangeEnd,
-     *                    router, dns, leaseTime, interface
+     * @param array $rows each: id, family (v4 when absent), network, prefix,
+     *                    rangeStart, rangeEnd, router, dns, leaseTime,
+     *                    interface. An IPv6 row has no router. IPv4 lines
+     *                    come first, then IPv6, each ordered by id.
      *
      * @return string the file text, one line each, ending in a line break
      */
@@ -500,6 +870,15 @@ class NetworkScopes
     {
         $lines = [];
         foreach ($rows as $row) {
+            if ('v6' === (string)($row['family'] ?? 'v4')) {
+                $line = self::_renderV6($row);
+                if (null !== $line) {
+                    // After every v4 line (an id has 9 digits at the most),
+                    // then by id.
+                    $lines[] = [10000000000 + (int)$row['id'], $line];
+                }
+                continue;
+            }
             $id = (string)($row['id'] ?? '');
             $network = (string)($row['network'] ?? '');
             $prefix = (string)($row['prefix'] ?? '');
@@ -542,6 +921,45 @@ class NetworkScopes
             $text .= $line[1];
         }
         return $text;
+    }
+    /**
+     * The line of an IPv6 scope, or null when a field fails its contract.
+     *
+     * @param array $row id, network, prefix, rangeStart, rangeEnd, dns,
+     *                   leaseTime, interface
+     *
+     * @return string|null
+     */
+    private static function _renderV6(array $row): ?string
+    {
+        $id = (string)($row['id'] ?? '');
+        $network = (string)($row['network'] ?? '');
+        $start = (string)($row['rangeStart'] ?? '');
+        $end = (string)($row['rangeEnd'] ?? '');
+        $dns = (string)($row['dns'] ?? '');
+        $lease = isset($row['leaseTime']) ? (string)$row['leaseTime'] : '';
+        $iface = (string)($row['interface'] ?? '');
+        if (1 !== preg_match(self::ID, $id)
+            || (string)self::PREFIX6 !== (string)($row['prefix'] ?? '')
+            || 1 !== preg_match(self::IPV6, $network)
+            || NetworkSettings::ipv6($network) !== $network
+            || "\0\0\0\0\0\0\0\0" !== substr((string)inet_pton($network), 8)
+            || 1 !== preg_match(self::IPV6, $start)
+            || NetworkSettings::ipv6($start) !== $start
+            || 1 !== preg_match(self::IPV6, $end)
+            || NetworkSettings::ipv6($end) !== $end
+            || ('' !== $dns && (1 !== preg_match(self::DNS6, $dns)
+                || self::_dnsList6($dns) !== $dns))
+            || ('' !== $lease && (1 !== preg_match(self::LEASE, $lease)
+                || (int)$lease < self::LEASE_MIN || (int)$lease > self::LEASE_MAX))
+            || ('' !== $iface && 1 !== preg_match(self::INTERFACE, $iface))
+        ) {
+            return null;
+        }
+        return 'v6 ' . $id . ' ' . $network . ' ' . self::PREFIX6 . ' ' . $start
+            . ' ' . $end . ' ' . ('' === $dns ? '-' : $dns)
+            . ' ' . ('' === $lease ? '-' : $lease)
+            . ' ' . ('' === $iface ? '-' : $iface) . "\n";
     }
     /**
      * Whether a text passes the contract rule for a name or a description.

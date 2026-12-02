@@ -780,6 +780,17 @@ class NetworkSettings
         return self::_subnets($config, $interfaces);
     }
     /**
+     * @param array $config     the installer's network settings
+     * @param array $interfaces NetworkServices::interfaces()
+     *
+     * @return array each the first 8 bytes of a global IPv6 address of the
+     *               FOG interface, as binary; [] when there is none
+     */
+    public static function subnets6(array $config, array $interfaces): array
+    {
+        return self::_subnets6($config, $interfaces);
+    }
+    /**
      * @param string $ip      a canonical IPv4 address
      * @param array  $subnets subnets()
      *

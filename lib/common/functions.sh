@@ -9668,6 +9668,45 @@ _scopeRowOk() {
     [[ $iface == - || $iface =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || return 1
     return 0
 }
+_ip6Item() { [[ $(validip6 "$1") -eq 0 ]]; }
+# The low 64 bits of IPv6 address $1 as 16 lower case hex digits. Two of them
+# compare as text, which a 64 bit number in bash does not (it is signed).
+_ip6Low64() {
+    local canon g out=""
+    local -a groups=()
+    canon=$(_ipv6Canonical "$1")
+    IFS=: read -ra groups <<< "$canon"
+    for g in "${groups[@]:4:4}"; do
+        out="${out}$(printf '%04x' "$((16#$g))")"
+    done
+    echo "$out"
+}
+# Succeeds when the eight fields of one IPv6 DHCP scope line are legal (#2313),
+# with the checks FOGNetworkServices makes before it writes the file. A field is
+# "-" when it is not set. The arguments are:
+#   id network prefix start end dns lease iface
+# An IPv6 scope is a /64 (dnsmasq and Kea hand out addresses from one).
+_scopeRowOk6() {
+    local id="$1" net="$2" pfx="$3" start="$4" end="$5" dns="$6" lease="$7" iface="$8"
+    local item lo hi
+    [[ $id =~ ^[1-9][0-9]{0,8}$ && $pfx == 64 ]] || return 1
+    for item in "$net" "$start" "$end"; do
+        [[ $item =~ ^[0-9A-Fa-f:]{2,39}$ && $(validip6 "$item") -eq 0 ]] || return 1
+    done
+    # The network has no host bits. The range is inside it and in order.
+    [[ $(_ip6Low64 "$net") == 0000000000000000 ]] || return 1
+    [[ $(_ipv6Prefix64 "$start") == "$(_ipv6Prefix64 "$net")" \
+        && $(_ipv6Prefix64 "$end") == "$(_ipv6Prefix64 "$net")" ]] || return 1
+    lo=$(_ip6Low64 "$start")
+    hi=$(_ip6Low64 "$end")
+    [[ $lo != 0000000000000000 && ! $lo > $hi ]] || return 1
+    if [[ $dns != - ]]; then
+        [[ $dns =~ ^[0-9A-Fa-f:,]+$ ]] && _listValid _ip6Item 4 "$dns" || return 1
+    fi
+    [[ $lease == - ]] || _leaseTimeValid "$lease" || return 1
+    [[ $iface == - || $iface =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || return 1
+    return 0
+}
 # Read the DHCP scopes file ($1, default $fogprogramdir/.fogscopes) as DATA, the
 # way loadReservations reads .fogreservations: never sourced, never eval'd
 # (#2313). FOGNetworkServices writes it. One line each:
@@ -9677,13 +9716,21 @@ _scopeRowOk() {
 # number and never the content. A line that repeats an earlier id or network is
 # skipped too. At most 256 lines are read.
 # The result is FOG_SCOPES4, one line without the "v4 " per element.
-# A missing file or a file with no valid line leaves it empty.
+# An IPv6 scope is a line of eight fields (#2313):
+#   v6 <id> <network> 64 <start> <end> <dns|-> <lease|-> <iface|->
+# It has no router. The result is FOG_SCOPES6, one line without the "v6 " per
+# element. The id is shared by both families (the Kea subnet id is id + 1), so
+# a v6 line that repeats a v4 id is skipped too. An older installer reads only
+# the v4 lines and skips a v6 line.
+# A missing file or a file with no valid line leaves both empty.
 loadScopes() {
     local file="${1:-$fogprogramdir/.fogscopes}" line n=0 count=0
-    local id net pfx start end router dns lease iface
+    local id net pfx start end router dns lease iface raw
     local reLine='^v4 ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+)$' reBlank='^[[:space:]]*$'
+    local reLine6='^v6 ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+)$'
     local -A seen=()
     FOG_SCOPES4=()
+    FOG_SCOPES6=()
     [[ -f $file && -r $file ]] || return 0
     while IFS= read -r line || [[ -n $line ]]; do
         n=$((n + 1))
@@ -9692,6 +9739,33 @@ loadScopes() {
         if [[ $count -gt 256 ]]; then
             echo " * Warning: ${file} has more than 256 scopes; the rest are skipped."
             break
+        fi
+        if [[ $line =~ $reLine6 ]]; then
+            id="${BASH_REMATCH[1]}"
+            net="${BASH_REMATCH[2]}"
+            raw="$net"
+            pfx="${BASH_REMATCH[3]}"
+            start="${BASH_REMATCH[4]}"
+            end="${BASH_REMATCH[5]}"
+            dns="${BASH_REMATCH[6]}"
+            lease="${BASH_REMATCH[7]}"
+            iface="${BASH_REMATCH[8]}"
+            if ! _scopeRowOk6 "$id" "$net" "$pfx" "$start" "$end" "$dns" "$lease" "$iface"; then
+                echo " * Warning: ${file} line ${n} is not a valid scope; skipped."
+                continue
+            fi
+            # The network is kept in the lower case form _ipv6Prefix64 gives, so
+            # two spellings of one /64 are the same key.
+            net=$(_ipv6Canonical "$net")
+            net="${net,,}"
+            if [[ -n ${seen["id ${id}"]:-} || -n ${seen["net6 ${net}"]:-} ]]; then
+                echo " * Warning: ${file} line ${n} repeats an earlier id or network; skipped."
+                continue
+            fi
+            seen["id ${id}"]=1
+            seen["net6 ${net}"]=1
+            FOG_SCOPES6+=("${id} ${raw} ${pfx} ${start} ${end} ${dns} ${lease} ${iface}")
+            continue
         fi
         if [[ ! $line =~ $reLine ]]; then
             echo " * Warning: ${file} line ${n} is not a valid scope; skipped."
@@ -9776,6 +9850,64 @@ _filterScopes4() {
         keep+=("$row")
     done
     FOG_SCOPES4_USE=(${keep[@]+"${keep[@]}"})
+}
+# Succeeds when interface $1 exists and holds a global IPv6 address inside the
+# /64 $2 (the first four groups, as _ipv6Prefix64 prints them). A direct IPv6
+# scope needs one. The test overrides this function.
+_scopeIfaceHasAddr6() {
+    local iface="$1" want="$2" addr
+    while read -r addr; do
+        [[ -n $addr ]] || continue
+        [[ $(_ipv6Prefix64 "$addr") == "$want" ]] && return 0
+    done < <(ip -6 -o addr show dev "$iface" scope global 2>/dev/null | awk '$3 == "inet6" { split($4, a, "/"); print a[1] }')
+    return 1
+}
+# Sets FOG_SCOPES6_USE to the FOG_SCOPES6 rows a generator may write (#2313). A
+# row is dropped, with a warning, when the engine is ISC (no IPv6 there), when
+# there is no primary DHCPv6 range (the scopes ride on that service), when its
+# /64 is the primary /64 or an earlier scope's, or when it is direct and its
+# interface is missing or holds no address in the /64. It must run in the
+# caller's shell, not in $( ).
+_filterScopes6() {
+    local row id net pfx start end dns lease iface want pprefix="" k kid knet kept
+    local -a keep=()
+    FOG_SCOPES6_USE=()
+    [[ ${#FOG_SCOPES6[@]} -gt 0 ]] || return 0
+    if [[ ${DHCP_engine} == isc ]]; then
+        echo " * Warning: ${#FOG_SCOPES6[@]} IPv6 scope(s) skipped: ISC DHCP does not serve IPv6 here."
+        return 0
+    fi
+    if [[ -z ${DHCP6_range_start} || -z ${DHCP6_range_end} ]]; then
+        echo " * Warning: ${#FOG_SCOPES6[@]} IPv6 scope(s) skipped: there is no DHCPv6 range (--dhcp6-range)."
+        return 0
+    fi
+    pprefix=$(_ipv6Prefix64 "${DHCP6_range_start}")
+    for row in "${FOG_SCOPES6[@]}"; do
+        read -r id net pfx start end dns lease iface <<< "$row"
+        want=$(_ipv6Prefix64 "$net")
+        if [[ $want == "$pprefix" ]]; then
+            echo " * Warning: scope ${id} (${net}/${pfx}) overlaps the FOG IPv6 subnet; skipped."
+            continue
+        fi
+        kept=""
+        for k in ${keep[@]+"${keep[@]}"}; do
+            read -r kid knet _ <<< "$k"
+            if [[ $(_ipv6Prefix64 "$knet") == "$want" ]]; then
+                kept="$kid"
+                break
+            fi
+        done
+        if [[ -n $kept ]]; then
+            echo " * Warning: scope ${id} (${net}/${pfx}) overlaps scope ${kept}; skipped."
+            continue
+        fi
+        if [[ $iface != - ]] && ! _scopeIfaceHasAddr6 "$iface" "$want"; then
+            echo " * Warning: scope ${id}: interface ${iface} is missing or has no IPv6 address in ${net}/${pfx}; skipped."
+            continue
+        fi
+        keep+=("$row")
+    done
+    FOG_SCOPES6_USE=(${keep[@]+"${keep[@]}"})
 }
 # Prints each direct scope interface of FOG_SCOPES4_USE once, one per line.
 _scopeIfaces() {

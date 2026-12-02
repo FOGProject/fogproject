@@ -72,7 +72,7 @@ class NetworkScopeManager extends FOGManagerController
     const COLUMNS = '`nsID`,`nsName`,`nsDescription`,`nsVLAN`,`nsKind`,'
         . '`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,`nsRangeEnd`,'
         . '`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsEnabled`,`nsState`,'
-        . '`nsMessage`,`nsUpdatedAt`,`nsRegProfileID`';
+        . '`nsMessage`,`nsUpdatedAt`,`nsRegProfileID`,`nsFamily`';
     /**
      * Turns a table row into the shape the page and the daemon read.
      *
@@ -81,7 +81,8 @@ class NetworkScopeManager extends FOGManagerController
      * @return array id, name, description, vlan (null for none), kind,
      *               interface, network, prefix, rangeStart, rangeEnd, router,
      *               dns, leaseTime (null for none), enabled, state, message,
-     *               updatedAt (null for none), regProfileID (null for none)
+     *               updatedAt (null for none), regProfileID (null for none),
+     *               family (v4 or v6)
      */
     private function _shape(array $r)
     {
@@ -110,6 +111,7 @@ class NetworkScopeManager extends FOGManagerController
             'regProfileID' => null === $r['nsRegProfileID']
                 ? null
                 : (int)$r['nsRegProfileID'],
+            'family' => (string)($r['nsFamily'] ?? 'v4'),
         ];
     }
     /**
@@ -122,7 +124,7 @@ class NetworkScopeManager extends FOGManagerController
      *
      * @return array name, description, vlan, kind, interface, network, prefix,
      *               rangeStart, rangeEnd, router, dns, leaseTime,
-     *               regProfileID
+     *               regProfileID, family (v4 when the row has none)
      */
     private function _bind(array $values)
     {
@@ -140,6 +142,7 @@ class NetworkScopeManager extends FOGManagerController
             (string)$values['dns'],
             null === $values['leaseTime'] ? null : (int)$values['leaseTime'],
             empty($values['regProfileID']) ? null : (int)$values['regProfileID'],
+            'v6' === ($values['family'] ?? 'v4') ? 'v6' : 'v4',
         ];
     }
     /**
@@ -162,7 +165,7 @@ class NetworkScopeManager extends FOGManagerController
             'INSERT INTO `networkScopes` (`nsName`,`nsDescription`,`nsVLAN`,'
             . '`nsKind`,`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,'
             . '`nsRangeEnd`,`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsRegProfileID`,'
-            . '`nsCreatedBy`,`nsCreatedAt`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+            . '`nsFamily`,`nsCreatedBy`,`nsCreatedAt`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
         )->execute(
             array_merge(
                 $this->_bind($values),
@@ -191,7 +194,7 @@ class NetworkScopeManager extends FOGManagerController
             . '`nsVLAN` = ?,`nsKind` = ?,`nsInterface` = ?,`nsNetwork` = ?,'
             . '`nsPrefix` = ?,`nsRangeStart` = ?,`nsRangeEnd` = ?,'
             . '`nsRouter` = ?,`nsDNS` = ?,`nsLeaseTime` = ?,'
-            . '`nsRegProfileID` = ?,`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
+            . '`nsRegProfileID` = ?,`nsFamily` = ?,`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
             . self::NEXT_UPDATE . ' WHERE `nsID` = ?'
         )->execute(
             array_merge(

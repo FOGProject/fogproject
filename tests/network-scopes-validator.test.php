@@ -99,12 +99,12 @@ $code = function (array $r, string $field) {
 $ok = $v($relay());
 $t->check('a good relay scope passes and has no error', [] === $err($ok));
 $t->check(
-    'the canonical row has the twelve keys, the numbers as int, the DNS list without spaces',
+    'the canonical row has the thirteen keys, the numbers as int, the DNS list without spaces, the family v4',
     [
         'name' => 'Branch', 'description' => 'Branch office', 'vlan' => 20, 'kind' => 'relay',
         'interface' => '', 'network' => '10.20.0.0', 'prefix' => 24, 'rangeStart' => '10.20.0.100',
         'rangeEnd' => '10.20.0.200', 'router' => '10.20.0.1', 'dns' => '10.20.0.2,10.20.0.3',
-        'leaseTime' => 3600,
+        'leaseTime' => 3600, 'family' => 'v4',
     ] === $ok['values']
 );
 $okd = $v($direct());
@@ -332,5 +332,147 @@ $t->check(
     'a relay scope is not judged by the VLAN rows',
     [] === N::validate($relay(), $config(), [], $ifVlan, [$vrow('awaiting')])['errors']
 );
+
+// ---- J: an IPv6 scope (#2313) -------------------------------------------
+// The server holds fd00:f06:0:1::1 on eth0 and serves the pool in that /64.
+// eth0.20 holds an address in 2001:db8:20::/64.
+$config6 = function (array $over = []) use ($config) {
+    return $over + $config() + [
+        'DHCP6_range_start' => 'fd00:f06:0:1::100',
+        'DHCP6_range_end' => 'fd00:f06:0:1::200',
+    ];
+};
+$if6 = [
+    ['name' => 'eth0', 'mac' => '', 'up' => true, 'ipv4' => ['192.0.2.10/24'], 'ipv6' => ['fd00:f06:0:1::1/64', 'fe80::1/64'], 'fog' => true],
+    ['name' => 'eth0.20', 'mac' => '', 'up' => true, 'ipv4' => [], 'ipv6' => ['2001:db8:20::1/64'], 'fog' => false],
+    ['name' => 'eth0.30', 'mac' => '', 'up' => true, 'ipv4' => [], 'ipv6' => [], 'fog' => false],
+];
+$relay6 = function (array $over = []) {
+    return $over + [
+        'family' => 'v6', 'name' => 'Branch 6', 'description' => '', 'vlan' => '',
+        'kind' => 'relay', 'interface' => '', 'network' => '2001:db8:50::',
+        'prefix' => '64', 'rangeStart' => '2001:db8:50::100', 'rangeEnd' => '2001:DB8:50::200',
+        'router' => '', 'dns' => '2001:db8:ffff::53, 2001:db8:ffff::54', 'leaseTime' => '3600',
+    ];
+};
+$direct6 = function (array $over = []) {
+    return $over + [
+        'family' => 'v6', 'name' => 'Lab 6', 'description' => '', 'vlan' => '',
+        'kind' => 'direct', 'interface' => 'eth0.20', 'network' => '2001:db8:20::',
+        'prefix' => '64', 'rangeStart' => '2001:db8:20::100', 'rangeEnd' => '2001:db8:20::200',
+        'router' => '', 'dns' => '', 'leaseTime' => '',
+    ];
+};
+$v6 = function (array $in, array $cfg = null, array $others = [], array $if = null) use ($config6, $if6) {
+    return N::validate($in, null === $cfg ? $config6() : $cfg, $others, null === $if ? $if6 : $if);
+};
+$r = $v6($relay6());
+$t->check('a good IPv6 relay scope passes', [] === $r['errors']);
+$t->check(
+    'its canonical row: family v6, prefix 64, lower case addresses, the DNS list without spaces, no router',
+    [
+        'name' => 'Branch 6', 'description' => '', 'vlan' => null, 'kind' => 'relay',
+        'interface' => '', 'network' => '2001:db8:50::', 'prefix' => 64,
+        'rangeStart' => '2001:db8:50::100', 'rangeEnd' => '2001:db8:50::200', 'router' => '',
+        'dns' => '2001:db8:ffff::53,2001:db8:ffff::54', 'leaseTime' => 3600, 'family' => 'v6',
+    ] === $r['values']
+);
+$t->check('a good IPv6 direct scope passes', [] === $v6($direct6())['errors']);
+$t->check('a network written in full is read in canonical form', '2001:db8:50::' === $v6($relay6(['network' => '2001:0db8:0050:0000:0000:0000:0000:0000']))['values']['network']);
+$t->check('no family is IPv4: the IPv4 relay row still passes with no family key', [] === $v($relay())['errors']);
+$t->check('a family of v5 is refused', 'invalid' === $code($v6($relay6(['family' => 'v5'])), 'family'));
+$t->check('an empty family is IPv4', 'v4' === $v($relay(['family' => '']))['values']['family']);
+foreach (['56', '48', '65', '128', '', '064'] as $p) {
+    $t->check("an IPv6 prefix of '$p' is refused", in_array($code($v6($relay6(['prefix' => $p])), 'prefix'), ['prefix64', 'invalid'], true));
+}
+$t->check('a prefix other than 64 is the code prefix64', 'prefix64' === $code($v6($relay6(['prefix' => '48'])), 'prefix'));
+$t->check('an IPv6 prefix given as int 64 passes', [] === $v6($relay6(['prefix' => 64]))['errors']);
+$t->check('a network with host bits is notnetwork', 'notnetwork' === $code($v6($relay6(['network' => '2001:db8:50::1'])), 'network'));
+$t->check('a /48 written as a network is notnetwork', 'notnetwork' === $code($v6($relay6(['network' => '2001:db8:50:1::5'])), 'network'));
+foreach (['192.0.2.0', 'zz::', '2001:db8:50::/64', '[2001:db8:50::]', '2001:db8:50::%eth0', '::ffff:192.0.2.0', ''] as $n) {
+    $t->check("an IPv6 network of '$n' is invalid", 'invalid' === $code($v6($relay6(['network' => $n])), 'network'));
+}
+$t->check('a network that is the primary /64 overlaps the primary', 'overlapsprimary' === $code($v6($relay6(['network' => 'fd00:f06:0:1::', 'rangeStart' => 'fd00:f06:0:1::500', 'rangeEnd' => 'fd00:f06:0:1::600'])), 'network'));
+$t->check('the primary /64 is also the /64 of the saved pool when the interface holds no address', 'overlapsprimary' === $code($v6($relay6(['network' => 'fd00:f06:0:1::']), $config6(), [], [['name' => 'eth0', 'ipv4' => [], 'ipv6' => []]]), 'network'));
+$others6 = [['name' => 'Other', 'network' => '2001:db8:50::', 'prefix' => 64, 'family' => 'v6']];
+$t->check('a second scope on the same /64 overlaps', 'overlaps' === $code($v6($relay6(['name' => 'Two']), null, $others6), 'network'));
+$t->check('a /64 that differs passes beside another scope', [] === $v6($relay6(['name' => 'Two', 'network' => '2001:db8:51::', 'rangeStart' => '2001:db8:51::100', 'rangeEnd' => '2001:db8:51::200']), null, $others6)['errors']);
+$t->check('an IPv4 scope with the same name is a duplicate name', 'duplicate' === $code($v6($relay6(['name' => 'branch']), null, [['name' => 'Branch', 'network' => '10.20.0.0', 'prefix' => 24, 'family' => 'v4']]), 'name'));
+$t->check('an IPv4 scope beside an IPv6 one is not an overlap', [] === $v($relay(), null, $others6)['errors']);
+$t->check('a range start outside the /64', 'outside_subnet' === $code($v6($relay6(['rangeStart' => '2001:db8:51::100'])), 'rangeStart'));
+$t->check('a range end outside the /64', 'outside_subnet' === $code($v6($relay6(['rangeEnd' => '2001:db8:51::200'])), 'rangeEnd'));
+$t->check('a range start on the network address', 'network_address' === $code($v6($relay6(['rangeStart' => '2001:db8:50::'])), 'rangeStart'));
+$t->check('a range start after its end', 'range_order' === $code($v6($relay6(['rangeStart' => '2001:db8:50::300'])), 'rangeEnd'));
+$t->check('a range of one address passes', [] === $v6($relay6(['rangeStart' => '2001:db8:50::100', 'rangeEnd' => '2001:db8:50::100']))['errors']);
+$t->check('a range written with an IPv4 address is invalid', 'invalid' === $code($v6($relay6(['rangeStart' => '10.0.0.1'])), 'rangeStart'));
+$t->check('the range is compared in the low 64 bits, whatever the text length', [] === $v6($relay6(['rangeStart' => '2001:db8:50::9', 'rangeEnd' => '2001:db8:50::a']))['errors']);
+$t->check('an IPv6 scope has no router', 'invalid' === $code($v6($relay6(['router' => '2001:db8:50::1'])), 'router'));
+foreach ([
+    'a v4 address in the list' => '192.0.2.1',
+    'five addresses' => '2001:db8::1,2001:db8::2,2001:db8::3,2001:db8::4,2001:db8::5',
+    'a repeated address' => '2001:db8::1,2001:DB8::1',
+    'an empty entry' => '2001:db8::1,,2001:db8::2',
+    'a name' => 'dns.example',
+] as $what => $dnsText) {
+    $t->check("an IPv6 DNS list with $what is refused", 'invalid' === $code($v6($relay6(['dns' => $dnsText])), 'dns'));
+}
+$t->check('four IPv6 DNS servers pass', [] === $v6($relay6(['dns' => '2001:db8::1,2001:db8::2,2001:db8::3,2001:db8::4']))['errors']);
+$t->check('an IPv4 DNS list is refused on an IPv6 scope', 'invalid' === $code($v6($relay6(['dns' => '1.1.1.1'])), 'dns'));
+$t->check('an IPv6 DNS list is refused on an IPv4 scope', 'invalid' === $code($v($relay(['dns' => '2001:db8::1'])), 'dns'));
+$t->check('ISC DHCP is refused (v6_engine) on the family', 'v6_engine' === $code($v6($relay6(), $config6(['DHCP_engine' => 'isc'])), 'family'));
+$t->check('Kea is accepted', [] === $v6($relay6(), $config6(['DHCP_engine' => 'kea']))['errors']);
+$t->check('no DHCPv6 range is v6_no_pool on the family', 'v6_no_pool' === $code($v6($relay6(), $config6(['DHCP6_range_start' => '', 'DHCP6_range_end' => ''])), 'family'));
+$t->check('an IPv4 scope needs no DHCPv6 range', [] === $v($relay(), $config())['errors']);
+$t->check('an IPv4 scope is accepted on ISC as before', [] === $v($relay(), $config(['DHCP_engine' => 'isc']))['errors']);
+$t->check('proxy mode refuses an IPv6 scope as it refuses an IPv4 one', 'proxy_mode' === ($v6($relay6(), $config6(['DHCP_proxy' => 'yes']))['errors']['DHCP_proxy'] ?? ''));
+// A relay scope: no interface, and no local /64.
+$t->check('a relay IPv6 scope with an interface is invalid', 'invalid' === $code($v6($relay6(['interface' => 'eth0.20'])), 'interface'));
+$t->check('a relay IPv6 scope in a /64 that an interface holds is islocal', 'islocal' === $code($v6($relay6(['network' => '2001:db8:20::', 'rangeStart' => '2001:db8:20::100', 'rangeEnd' => '2001:db8:20::200'])), 'network'));
+// A direct scope: the interface.
+$t->check('a direct IPv6 scope with no interface is missing', 'missing' === $code($v6($direct6(['interface' => ''])), 'interface'));
+$t->check('a direct IPv6 scope on the primary interface', 'primaryinterface' === $code($v6($direct6(['interface' => 'eth0'])), 'interface'));
+$t->check('a direct IPv6 scope on an interface that does not exist', 'nointerface' === $code($v6($direct6(['interface' => 'eth9'])), 'interface'));
+$t->check('a direct IPv6 scope on an interface with no IPv6 address', 'noaddress' === $code($v6($direct6(['interface' => 'eth0.30'])), 'interface'));
+$t->check('a direct IPv6 scope on an interface with only an IPv4 address in an IPv4 /24 is noaddress', 'noaddress' === $code($v6($direct6(['interface' => 'eth0.30']), null, [], [['name' => 'eth0', 'ipv4' => [], 'ipv6' => []], ['name' => 'eth0.30', 'ipv4' => ['2001:db8::1/24'], 'ipv6' => []]]), 'interface'));
+$t->check('a direct IPv6 scope whose interface address is in the range', 'interface_in_range' === $code($v6($direct6(['rangeStart' => '2001:db8:20::1', 'rangeEnd' => '2001:db8:20::200'])), 'interface'));
+$t->check('the interface address is outside the range when the range starts above it', [] === $v6($direct6(['rangeStart' => '2001:db8:20::2']))['errors']);
+$t->check('a direct IPv6 scope names a VLAN that is not confirmed (vlan_unconfirmed)', 'vlan_unconfirmed' === $code(N::validate($direct6(['interface' => 'eth0.20']), $config6(), [], $if6, [['id' => 3, 'parent' => 'eth0', 'vid' => 20, 'address' => '2001:db8:20::1/64', 'state' => 'awaiting', 'action' => 'add']]), 'interface'));
+
+// ---- K: render() of an IPv6 scope --------------------------------------------
+$row6 = ['id' => 7, 'family' => 'v6', 'network' => '2001:db8:50::', 'prefix' => 64, 'rangeStart' => '2001:db8:50::100', 'rangeEnd' => '2001:db8:50::200', 'router' => '', 'dns' => '2001:db8:ffff::53', 'leaseTime' => 3600, 'interface' => ''];
+$t->check(
+    'render() writes a v6 line with eight fields, after the v4 lines, whatever the ids',
+    N::HEADER . "\n"
+    . "v4 9 198.51.100.0 24 198.51.100.100 198.51.100.200 - - - eth0.20\n"
+    . "v6 7 2001:db8:50:: 64 2001:db8:50::100 2001:db8:50::200 2001:db8:ffff::53 3600 -\n"
+    === N::render([$row6, ['id' => 9] + $rowsOut[0]])
+);
+$t->check('a v6 line with an empty DNS list, lease and interface has the "-" fields', "v6 7 2001:db8:50:: 64 2001:db8:50::100 2001:db8:50::200 - - -\n" === substr(N::render([['dns' => '', 'leaseTime' => null] + $row6]), strlen(N::HEADER) + 1));
+$t->check('a v6 line orders by id as numbers', 1 === preg_match('/v6 9 .*\nv6 10 /s', N::render([['id' => 10] + $row6, ['id' => 9, 'network' => '2001:db8:51::', 'rangeStart' => '2001:db8:51::1', 'rangeEnd' => '2001:db8:51::2'] + $row6])));
+$line6 = function (array $over) use ($row6) {
+    return substr_count(N::render([$over + $row6]), "\nv6 ");
+};
+$t->check('render() keeps a good v6 row', 1 === $line6([]));
+foreach ([
+    'an id of 0' => ['id' => 0],
+    'a prefix of 48' => ['prefix' => 48],
+    'a network with host bits' => ['network' => '2001:db8:50::1'],
+    'an upper case network' => ['network' => '2001:DB8:50::'],
+    'a network that is not canonical' => ['network' => '2001:db8:50:0::'],
+    'a network that is IPv4' => ['network' => '10.20.0.0'],
+    'a start that is not an address' => ['rangeStart' => '2001:db8:50::zz'],
+    'a start that is not canonical' => ['rangeStart' => '2001:0db8:50::100'],
+    'an end with a line break' => ['rangeEnd' => "2001:db8:50::200\nv6 9 x"],
+    'a DNS list with an IPv4 address' => ['dns' => '1.1.1.1'],
+    'a DNS list with a space' => ['dns' => '2001:db8::1, 2001:db8::2'],
+    'a DNS list of five' => ['dns' => '2001:db8::1,2001:db8::2,2001:db8::3,2001:db8::4,2001:db8::5'],
+    'a DNS list that repeats' => ['dns' => '2001:db8::1,2001:db8::1'],
+    'a lease of 299' => ['leaseTime' => 299],
+    'an interface with a semicolon' => ['interface' => 'eth0;x'],
+] as $what => $over) {
+    $t->check("render() drops a v6 row with $what", 0 === $line6($over));
+}
+$t->check('render() writes no v6 line for an IPv4 row that has a v6 network', 0 === substr_count(N::render([['family' => 'v4'] + $row6]), "\nv6 "));
+$t->check('render() of a row with no family is still v4', 1 === substr_count(N::render([$rowsOut[1]]), "\nv4 "));
 
 $t->finish();

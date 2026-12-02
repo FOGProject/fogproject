@@ -1483,11 +1483,21 @@ class NetworkManagement extends FOGPage
      *
      * @param string $code the code
      *
+     * @param string $family v4 or v6, for the codes that read differently
+     *
      * @return string the text
      */
-    private function _netScopeError($code)
+    private function _netScopeError($code, $family = 'v4')
     {
         switch ($code) {
+            case 'prefix64':
+                return _('An IPv6 scope must be a /64.');
+            case 'v6_engine':
+                return _('The DHCP engine of this server does not serve IPv6 '
+                    . 'scopes. Use dnsmasq or Kea.');
+            case 'v6_no_pool':
+                return _('An IPv6 scope needs a DHCPv6 range in the Network '
+                    . 'Settings. The scopes use the same DHCPv6 service.');
             case 'proxy_mode':
                 return _('FOG DHCP runs as a proxy here and hands out no '
                     . 'addresses, so a scope cannot serve any.');
@@ -1524,7 +1534,9 @@ class NetworkManagement extends FOGPage
             case 'nointerface':
                 return _('This server has no interface with this name.');
             case 'noaddress':
-                return _('This interface has no IPv4 address in this network.');
+                return 'v6' === $family
+                    ? _('This interface has no IPv6 address in this network.')
+                    : _('This interface has no IPv4 address in this network.');
             case 'primaryinterface':
                 return _('This is the interface of the primary network.');
             case 'interface_in_range':
@@ -2296,7 +2308,7 @@ class NetworkManagement extends FOGPage
             // field, which the form shows under the field.
             $list = [];
             foreach ($errors as $field => $code) {
-                $list[$field] = $this->_netScopeError($code);
+                $list[$field] = $this->_netScopeError($code, (string)$input['family']);
             }
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
