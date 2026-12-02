@@ -107,7 +107,9 @@ class SyncPath extends FOGController
                 400
             );
         }
-        $stored = (string)(new self($id))->get('path');
+        // One load of the stored row serves the path and the base.
+        $storedRow = new self($id);
+        $stored = (string)$storedRow->get('path');
         if ($stored !== (string)$this->get('path')) {
             throw new \InvalidArgumentException(
                 _('The path of a sync path cannot be changed.'),
@@ -122,7 +124,7 @@ class SyncPath extends FOGController
                 400
             );
         }
-        $storedBase = (string)(new self($id))->get('base');
+        $storedBase = (string)$storedRow->get('base');
         if ($storedBase !== (string)$this->get('base')) {
             throw new \InvalidArgumentException(
                 _('The base folder of a sync path cannot be changed.'),
@@ -162,10 +164,13 @@ class SyncPath extends FOGController
      *
      * @param string $base one of BASES
      *
-     * @return string
+     * @return string A value outside BASES is named as invalid.
      */
     public static function baseLabel($base)
     {
+        if (!in_array($base, self::BASES, true)) {
+            return _('Not a valid folder');
+        }
         return 'snapinpath' === $base
             ? _('Snapin folder')
             : _('Storage folder');

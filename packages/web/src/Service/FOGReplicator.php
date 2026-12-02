@@ -67,7 +67,6 @@ abstract class FOGReplicator extends FOGService
      *   assocRoute  route class for the group association
      *   assocField  association field holding the item id
      *   model       model class name, unqualified
-     *   extraPaths  paths replicated alongside the items
      *   nodesInEveryGroup  bool, the group-to-node pass covers every enabled
      *               item in every group this node masters, associated with
      *               the group or not. The group-to-group pass still covers
@@ -230,38 +229,6 @@ abstract class FOGReplicator extends FOGService
         }
     }
     /**
-     * Pushes the extra paths to the other nodes of this group.
-     *
-     * This master copies each extra path to the other nodes of its own group,
-     * and deletes a file on a node that is not on the master. No descriptor
-     * lists an extra path now: ssl/CA moved to the sync replicator (#2336).
-     * The extra paths never cross a group.
-     *
-     * @param int $myStorageGroupID The group of the node we master.
-     * @param int $myStorageNodeID  The node we master.
-     *
-     * @return void
-     */
-    private function _replicateExtraPaths($myStorageGroupID, $myStorageNodeID)
-    {
-        foreach ($this->_d('extraPaths') as $path) {
-            self::outall(
-                sprintf(
-                    ' | %s %s',
-                    _('Replicating'),
-                    basename($path)
-                )
-            );
-            $this->replicateItems(
-                $myStorageGroupID,
-                $myStorageNodeID,
-                $this->_newItem(),
-                false,
-                $path
-            );
-        }
-    }
-    /**
      * Whether a copy of one item deletes a file that exists only on a target.
      *
      * Images and snapins always do. An item with a deleteField (the sync
@@ -338,10 +305,6 @@ abstract class FOGReplicator extends FOGService
                 $StorageNode->name
             )
         );
-        // Extra paths do not depend on items. Before #2322 a group with no
-        // replicable image never copied its scripts, so this runs before the
-        // empty-list return below.
-        $this->_replicateExtraPaths($myStorageGroupID, $myStorageNodeID);
         $itemIDs = $this->_itemsToReplicate($myStorageGroupID);
         // A replicator with nodesInEveryGroup (the sync paths, #2322) copies
         // every enabled item to this group's nodes, whether or not the group

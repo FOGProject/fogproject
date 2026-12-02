@@ -160,5 +160,23 @@ $t->check(
     'Snapin folder' === FOG\Items\SyncPath::baseLabel('snapinpath')
         && 'Storage folder' === FOG\Items\SyncPath::baseLabel('ftppath')
 );
+$t->check(
+    'a value outside the list is labelled invalid, never as the storage folder',
+    'Not a valid folder' === FOG\Items\SyncPath::baseLabel('bogus')
+        && 'Not a valid folder' === FOG\Items\SyncPath::baseLabel('')
+);
+// save() reads the stored row once for the path and the base together.
+$loaded = new FOG\Items\SyncPath(9);
+$loaded->set('base', 'ftppath');
+$db->log = [];
+try {
+    $loaded->save();
+} catch (\InvalidArgumentException $e) {
+    // the refusal under test
+}
+$t->check(
+    'save() loads the stored row once',
+    1 === count(preg_grep('/FROM `syncPaths`\s+WHERE `spID`/', $db->log))
+);
 
 $t->finish();

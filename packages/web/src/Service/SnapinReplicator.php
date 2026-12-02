@@ -64,9 +64,6 @@ class SnapinReplicator extends FOGReplicator
             // certificate itself, public trust material a node legitimately
             // holds, and the sync replicator carries it now as the sync path
             // 'SSL CA certificate' (base snapinpath, schema step 505).
-            // Nothing else uses extraPaths. The mechanism stays, because the
-            // image replicator may need it later.
-            'extraPaths' => [],
             'nodesInEveryGroup' => false,
             'deleteField' => null,
             'msg' => [

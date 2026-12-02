@@ -52,7 +52,6 @@ class ImageReplicator extends FOGReplicator
             'assocRoute' => 'imageassociation',
             'assocField' => 'imageID',
             'model' => 'Image',
-            'extraPaths' => [],
             'nodesInEveryGroup' => false,
             'deleteField' => null,
             'msg' => [
