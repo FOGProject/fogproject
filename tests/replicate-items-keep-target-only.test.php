@@ -90,7 +90,7 @@ $svcBody = lift($service, 'replicateItems')
 $ftpBody = str_replace(
     'FOGCore::',
     'Svc::',
-    lift($ftp, 'listrecursive')
+    lift($ftp, 'listrecursive') . lift($ftp, '_listFrom')
 );
 
 $harness = "namespace FOGTest;\n"
@@ -194,7 +194,7 @@ function run($deleteTargetOnly)
     \FOGTest\Svc::$FOGURLRequests = new \FOGTest\UrlRequests();
     \FOGTest\Svc::$out = [];
     $svc = new \FOGTest\Svc();
-    $svc->replicateItems(1, 1, new \FOGTest\Item(), false, false, $deleteTargetOnly);
+    $svc->replicateItems(1, 1, new \FOGTest\Item(), false, $deleteTargetOnly);
     return [$ftp->deleted, $svc->started, \FOGTest\Svc::$out];
 }
 

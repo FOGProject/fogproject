@@ -18,7 +18,7 @@
  *  - A disabled item, or one with toReplicate off, is skipped (the router is
  *    asked only for enabled, replicable items).
  *  - The image replicator no longer touches the script directories, and the
- *    snapin replicator no longer mirrors ssl/CA (#2336: it is a sync path).
+ *    snapin replicator no longer mirrors ssl/CA (#2336: it is not replicated).
  *
  * Usage: php tests/replicator-sync-paths.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -274,7 +274,6 @@ abstract class FOGService
      * @param int    $nodeID  The node.
      * @param object $item    The item.
      * @param bool   $primary Group-to-group rather than group-to-nodes.
-     * @param mixed  $path    An extra path, when not an item.
      * @param bool   $delete  Delete a file that exists only on a target.
      *
      * @return void
@@ -284,13 +283,11 @@ abstract class FOGService
         $nodeID,
         $item,
         $primary = false,
-        $path = '',
         $delete = true
     ) {
         World::$calls[] = [
             'item' => (int)$item->id,
             'groupToGroup' => (bool)$primary,
-            'path' => $path ?: '',
             'delete' => $delete
         ];
     }
@@ -371,7 +368,7 @@ function phase(array $calls, $groupToGroup)
 {
     $out = [];
     foreach ($calls as $call) {
-        if ($call['groupToGroup'] === $groupToGroup && '' === $call['path']) {
+        if ($call['groupToGroup'] === $groupToGroup) {
             $out[$call['item']] = $call['delete'];
         }
     }
@@ -460,9 +457,9 @@ check(
     [] === pass('ImageReplicator', 2)
 );
 
-// The snapin replicator no longer copies ssl/CA: the sync replicator carries
-// it as a sync path with the snapinpath base (#2336). It had made the one
-// call of this pass, so a pass with no snapin to copy makes none.
+// ssl/CA is not replicated at all (#2336). The snapin replicator's entry for
+// it had made the one call of this pass, so a pass with no snapin to copy
+// makes none.
 check(
     'the snapin replicator makes no ssl/CA copy',
     [] === pass('SnapinReplicator', 2)

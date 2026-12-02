@@ -143,15 +143,13 @@ abstract class FOGReplicator extends FOGService
     /**
      * A model instance for this item type.
      *
-     * @param int $id The item to load, 0 for an empty one.
+     * @param int $id The item to load.
      *
      * @return FOGController
      */
-    private function _newItem($id = 0)
+    private function _newItem($id)
     {
-        return $id
-            ? self::getClass($this->_modelClass(), $id)
-            : self::getClass($this->_modelClass());
+        return self::getClass($this->_modelClass(), $id);
     }
     /**
      * Initializes the replicator.
@@ -344,7 +342,6 @@ abstract class FOGReplicator extends FOGService
                 $myStorageNodeID,
                 $Obj,
                 true,
-                false,
                 $this->_deleteTargetOnlyFiles($Obj)
             );
         }
@@ -363,7 +360,6 @@ abstract class FOGReplicator extends FOGService
                 $myStorageGroupID,
                 $myStorageNodeID,
                 $Obj,
-                false,
                 false,
                 $this->_deleteTargetOnlyFiles($Obj)
             );

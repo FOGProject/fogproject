@@ -79,7 +79,13 @@ $base = $root . '/Base/FOGBase.php';
 
 $svcBody = lift($service, 'replicateItems')
     . lift($service, 'globrecursive')
-    . lift($service, 'syncLocalFiles')
+    // syncLocalFiles() with a call counter, so a runaway recursion ends in an
+    // exception the checks can report, and not in a stack overflow.
+    . str_replace(
+        "{\n        \$dir =",
+        "{\n        if (++self::\$syncCalls > 50) { throw new \\RuntimeException('runaway recursion'); }\n        \$dir =",
+        lift($service, 'syncLocalFiles')
+    )
     . lift($service, '_lftpQuote')
     . lift($base, 'fastmerge')
     . lift($base, 'getFilesize')
@@ -90,6 +96,7 @@ $ftpBody = str_replace(
     'FOGCore::',
     'Svc::',
     lift($root . '/Net/FOGFTP.php', 'listrecursive')
+    . lift($root . '/Net/FOGFTP.php', '_listFrom')
 );
 
 $harness = "namespace FOGTest;\n"
@@ -149,6 +156,7 @@ $harness = "namespace FOGTest;\n"
     . "    public static \$FOGFTP;\n"
     . "    public static \$FOGURLRequests;\n"
     . "    public static \$out = [];\n"
+    . "    public static \$syncCalls = 0;\n"
     . "    public \$procRef = [];\n"
     . "    public \$started = [];\n"
     . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
@@ -188,6 +196,13 @@ file_put_contents($ca . '/x.key', 'x');
 file_put_contents($ca . '/.srvprivate.crt', 'x');
 file_put_contents($ca . '/sub/.sub.pem', 'x');
 file_put_contents($ca . '/sub/y.key', 'x');
+// A folder that cannot be read. root reads everything, so it is skipped there.
+$isRoot = 0 === posix_geteuid();
+if (!$isRoot) {
+    mkdir($ca . '/sub/locked');
+    file_put_contents($ca . '/sub/locked/.hidden.pem', 'x');
+    chmod($ca . '/sub/locked', 0000);
+}
 file_put_contents($work . '/elsewhere/outside.key', 'secret');
 file_put_contents($work . '/elsewhere/outside.pem', 'x');
 file_put_contents($work . '/elsewhere/inner.pem', 'x');
@@ -203,7 +218,8 @@ symlink($work . '/elsewhere/outside.pem', $work . '/m-ftp/ssl/link.pem');
 file_put_contents($work . '/m-ftp/img/i.img', 'x');
 file_put_contents($work . '/m-ftp/img/.hidden', 'x');
 symlink($work . '/elsewhere/outside.pem', $work . '/m-ftp/img/ln.img');
-register_shutdown_function(function () use ($work) {
+register_shutdown_function(function () use ($work, $ca) {
+    @chmod($ca . '/sub/locked', 0755);
     // unlink() a symlink and a file, rmdir() a directory; a link is not entered.
     $tree = new \RecursiveIteratorIterator(
         new \RecursiveDirectoryIterator($work, \FilesystemIterator::SKIP_DOTS),
@@ -249,7 +265,12 @@ function runItem($item, $tree = [])
     \FOGTest\Svc::$FOGURLRequests = new \FOGTest\UrlRequests();
     \FOGTest\Svc::$out = [];
     $svc = new \FOGTest\Svc();
-    @$svc->replicateItems(1, 1, $item, false, false, false);
+    \FOGTest\Svc::$syncCalls = 0;
+    try {
+        @$svc->replicateItems(1, 1, $item, false, false);
+    } catch (\Throwable $e) {
+        \FOGTest\Svc::$out[] = 'EXCEPTION: ' . $e->getMessage();
+    }
     return [$svc->started, \FOGTest\Svc::$out, $ftp];
 }
 
@@ -289,6 +310,15 @@ $t->check(
     1 === count($started)
         && ['.fogCA.pem', 'sub/.sub.pem'] === missing($out)
 );
+if ($isRoot) {
+    echo "note: running as root, so the unreadable-folder check is skipped\n";
+} else {
+    $t->check(
+        'ssl/CA: an unreadable folder is logged once and ends the walk, no runaway recursion',
+        [] === preg_grep('/^EXCEPTION/', $out)
+            && 1 === count(preg_grep('/Cannot read the folder .*sub\/locked/', $out))
+    );
+}
 $t->check(
     'ssl/CA: a non-key file symlink is never listed',
     !in_array('.fogWebCA.pem', missing($out), true)

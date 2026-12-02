@@ -49,12 +49,12 @@ log=/var/log/fogcustom/fogsnapinrep.log dev=/dev/tty4 zzz=600
   [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
   [getIds snapingroupassociation field=snapinID find={"storagegroupID":3,"snapinID":[11,22]}]
   [getList snapin]
-  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes path=-]
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes]
    | Not syncing Snapin: item22
    | This is not the primary group.
    * Attempting to perform Group -> Nodes snapin replication.
-  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no path=-]
-  [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=no path=-]
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no]
+  [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=no]
   [serviceRun end]
 
 === SnapinReplicator :: one item deletes target-only files ===
@@ -69,11 +69,11 @@ log=/var/log/fogcustom/fogsnapinrep.log dev=/dev/tty4 zzz=600
   [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
   [getIds snapingroupassociation field=snapinID find={"storagegroupID":3,"snapinID":[11,22]}]
   [getList snapin]
-  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes path=-]
-  [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=yes path=-]
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes]
+  [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=yes]
    * Attempting to perform Group -> Nodes snapin replication.
-  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no path=-]
-  [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=no path=-]
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no]
+  [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=no]
   [serviceRun end]
 
 === SnapinReplicator :: log path and console device configured ===
@@ -88,8 +88,8 @@ log=/var/log/fogcustom/custom-name.log dev=/dev/tty9 zzz=600
   [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11]}]
   [getIds snapingroupassociation field=snapinID find={"storagegroupID":3,"snapinID":[11]}]
   [getList snapin]
-  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes path=-]
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes]
    * Attempting to perform Group -> Nodes snapin replication.
-  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no path=-]
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no]
   [serviceRun end]
 

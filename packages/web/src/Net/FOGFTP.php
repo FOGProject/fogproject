@@ -275,16 +275,25 @@ class FOGFTP
      *                         SyncPath::isExcluded() names, the same as the
      *                         lftp options. The default keeps the listing of
      *                         images and snapins.
-     * @param mixed  $root     The folder the listing started from. Only the
-     *                         recursion sets it.
      *
      * @return array
      */
-    public function listrecursive($path, $syncItem = false, $root = null)
+    public function listrecursive($path, $syncItem = false)
     {
-        if (null === $root) {
-            $root = $path;
-        }
+        return $this->_listFrom($path, $syncItem, $path);
+    }
+    /**
+     * The recursion of listrecursive().
+     *
+     * @param string $path     The folder to list.
+     * @param bool   $syncItem See listrecursive().
+     * @param string $root     The folder the listing started from, so a
+     *                         sync item can test the path below it.
+     *
+     * @return array
+     */
+    private function _listFrom($path, $syncItem, $root)
+    {
         $lines = $this->rawlist($syncItem ? "-a $path" : $path);
         $rawlist = join("\n", $lines);
         // A symlink line starts with l. Only a sync item reads it, to skip it.
@@ -317,7 +326,7 @@ class FOGFTP
                 }
                 $result = FOGCore::fastmerge(
                     $result,
-                    $this->listrecursive($filepath, $syncItem, $root)
+                    $this->_listFrom($filepath, $syncItem, $root)
                 );
             } else {
                 $result[] = $filepath;

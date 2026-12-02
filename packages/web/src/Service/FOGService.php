@@ -636,7 +636,20 @@ abstract class FOGService extends FOGBase
     {
         $dir = $rel === '' ? $path : "$path/$rel";
         $files = [];
-        foreach ((array)scandir($dir) as $name) {
+        $names = @scandir($dir);
+        if (false === $names) {
+            // An unreadable folder has no files to list. Casting false to an
+            // array would give [false], which names "$dir/" again: the same
+            // folder, for ever.
+            self::outall(
+                ' | ' . sprintf(
+                    _('Cannot read the folder %s, so it is not listed.'),
+                    $dir
+                )
+            );
+            return $files;
+        }
+        foreach ($names as $name) {
             if (in_array($name, ['.', '..'], true)) {
                 continue;
             }
@@ -663,7 +676,6 @@ abstract class FOGService extends FOGBase
      * @param int    $myStorageNodeID  this servers nodeid
      * @param object $Obj              that is trying to send data
      * @param bool   $master           master->master or master->nodes
-     * @param mixed  $fileOverride     file override.
      * @param bool   $deleteTargetOnlyFiles delete a file that exists only on
      *                                      the target; false keeps it (#2322).
      *
@@ -674,7 +686,6 @@ abstract class FOGService extends FOGBase
         $myStorageNodeID,
         $Obj,
         $master = false,
-        $fileOverride = false,
         $deleteTargetOnlyFiles = true
     ) {
         $unique = function ($item) {
@@ -749,9 +760,9 @@ abstract class FOGService extends FOGBase
                 _($itemType) . 's'
             )
         );
-        $nfilename = ($fileOverride ?: $Obj->get('name'));
+        $nfilename = $Obj->get('name');
         self::outall(
-            ' | ' . ($fileOverride ? _('File') : _($objType))
+            ' | ' . _($objType)
             . ' ' . _('Name') . ': ' . $nfilename
         );
         $pathField = 'ftppath';
@@ -761,7 +772,7 @@ abstract class FOGService extends FOGBase
             $fileField = 'file';
         }
         $myDir = '/' . trim($myStorageNode->{$pathField}, '/') . '/';
-        $myFile = ($fileOverride ?: $Obj->get($fileField));
+        $myFile = $Obj->get($fileField);
         $myAdd = "{$myDir}{$myFile}";
         if ($isSyncItem
             && (is_link($myAdd) || SyncPath::isExcluded((string)$myFile))
@@ -817,10 +828,6 @@ abstract class FOGService extends FOGBase
             }
             $name = $Obj->get('name');
             $randind = $i;
-            if ($fileOverride) {
-                $name = $fileOverride;
-                $randind = "abcdef$i";
-            }
             // Skip an item whose transfer is still going. Without this the
             // checks below see the half-copied remote file, delete it for a
             // size mismatch, and killTasking() restarts lftp from nothing.
@@ -838,7 +845,7 @@ abstract class FOGService extends FOGBase
                     . ' ' . _('between') . ' ' . _($itemType) . 's'
                 );
                 self::outall(
-                    ' | ' . ($fileOverride ? _('File') : _($objType))
+                    ' | ' . _($objType)
                     . ' ' . _('Name') . ': ' . $name
                 );
                 self::outall(
