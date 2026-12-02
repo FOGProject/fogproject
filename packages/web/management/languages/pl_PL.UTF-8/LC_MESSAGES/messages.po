@@ -241,8 +241,16 @@ msgid "%s already has a token called \"%s\". Names have to be unique per user so
 msgstr "%s ma już token o nazwie „%s”. Nazwy tokenów użytkownika muszą być unikatowe, aby można je było rozróżnić podczas unieważniania."
 
 #, php-format
+msgid "%s can be changed only by a user who can edit the post-download scripts."
+msgstr ""
+
+#, php-format
 msgid "%s can only be run on one host at a time"
 msgstr "%s można uruchomić tylko na jednym komputerze naraz"
+
+#, php-format
+msgid "%s cannot be deleted. FOS runs it on every deploy."
+msgstr ""
 
 #, php-format
 msgid "%s cannot be used as %s."
@@ -327,6 +335,10 @@ msgstr "%s, wiersz %d: nieprawidłowy klucz publiczny OpenSSH"
 #, fuzzy, php-format
 msgid "%s must be a whole number."
 msgstr "musi być liczbą całkowitą od 0 do 100"
+
+#, fuzzy, php-format
+msgid "%s must be an existing storage group"
+msgstr "Musisz mieć co najmniej jedną grupę magazynu"
 
 #, fuzzy, php-format
 msgid "%s must be text or a number, not a list or an object"
@@ -548,6 +560,10 @@ msgstr "Plik"
 
 msgid "A file must be uploaded via the \"snapinfile\" multipart field"
 msgstr "Plik należy przesłać w polu formularza wieloczęściowego „snapinfile”"
+
+#, fuzzy
+msgid "A file with that name already exists."
+msgstr "Komputer o tej nazwie już istnieje"
 
 msgid "A filename is required!"
 msgstr "Wymagana nazwa pliku!"
@@ -2365,6 +2381,10 @@ msgstr "Skopiuj teraz. Ta wartość nie jest przechowywana i nie będzie ponowni
 msgid "Copy this token now"
 msgstr "Skopiuj ten token teraz"
 
+#, fuzzy, php-format
+msgid "Copying %s to the other storage groups"
+msgstr "pakiety do grupy magazynu"
+
 #, php-format
 msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
 msgstr ""
@@ -2385,6 +2405,10 @@ msgstr "Prawa autorskie"
 #, php-format
 msgid "Could not apply %s: %s"
 msgstr "Nie udało się zastosować %s: %s"
+
+#, fuzzy
+msgid "Could not create a temporary file."
+msgstr "Nie udało się utworzyć pliku tymczasowego."
 
 msgid "Could not create the catch-all site"
 msgstr "Nie udało się utworzyć lokalizacji domyślnej"
@@ -2980,6 +3004,10 @@ msgstr "Usuń zaznaczone"
 
 msgid "Delete selected"
 msgstr "Usuń zaznaczone"
+
+#, fuzzy, php-format
+msgid "Delete the script %s? This cannot be undone."
+msgstr "Tej operacji nie można cofnąć."
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -3864,6 +3892,9 @@ msgstr "Jądra FOS na tym serwerze są podpisane dla UEFI Secure Boot"
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr "FOS nie przesłał raportu w ciągu 24 godzin; środowisko init starsze od tego serwera nie raportuje stanu niezarejestrowanego komputera"
 
+msgid "FOS sources this script, so exit stops the task before FOG marks it complete. Use return."
+msgstr ""
+
 msgid "FTP Connection Failed"
 msgstr "Połączenie FTP nie powiodło się"
 
@@ -4058,6 +4089,10 @@ msgstr "Plik nie istnieje na węźle głównym, usuwanie"
 
 msgid "File downloaded!"
 msgstr "Pobrano plik!"
+
+#, php-format
+msgid "File exists only on the target, keeping it: %s on %s"
+msgstr ""
 
 #, fuzzy
 msgid "File format"
@@ -6685,6 +6720,9 @@ msgstr ""
 msgid "Name"
 msgstr "Nazwa"
 
+msgid "Name of the new script"
+msgstr ""
+
 msgid "Name. Must be unique."
 msgstr "Nazwa. Musi być unikatowa."
 
@@ -6786,6 +6824,10 @@ msgstr "Nowy adres"
 
 msgid "New key must be a string"
 msgstr "Nowy klucz musi być łańcuchem znaków"
+
+#, fuzzy
+msgid "New script"
+msgstr "Opis"
 
 msgid "News"
 msgstr "Aktualności"
@@ -8046,6 +8088,19 @@ msgstr "Pozycja"
 msgid "Post-Logout Redirect URI"
 msgstr "Adres URI przekierowania po wylogowaniu"
 
+#, fuzzy
+msgid "Post-download"
+msgstr "Pobierz"
+
+msgid "Post-download Scripts"
+msgstr ""
+
+msgid "Post-download Scripts (runs as root on every deploy)"
+msgstr ""
+
+msgid "Post-init"
+msgstr ""
+
 msgid "Postfix requires an action of login"
 msgstr "Postfix wymaga działania logowania"
 
@@ -9144,6 +9199,45 @@ msgstr "Zakres"
 msgid "Scopes"
 msgstr "Zakresy uprawnień"
 
+#, fuzzy
+msgid "Script Create Fail"
+msgstr "Nie udało się utworzyć: lokalizacja"
+
+#, fuzzy
+msgid "Script Create Success"
+msgstr "Pomyślnie utworzono: lokalizacja"
+
+#, fuzzy
+msgid "Script Delete Fail"
+msgstr "Błąd usuwania"
+
+#, fuzzy
+msgid "Script Delete Success"
+msgstr "Usunięto pomyślnie"
+
+#, fuzzy
+msgid "Script Load Fail"
+msgstr "Nie udało się rozpocząć pobierania"
+
+#, fuzzy
+msgid "Script Save Fail"
+msgstr "Nie udało się utworzyć: lokalizacja"
+
+#, fuzzy
+msgid "Script Save Success"
+msgstr "Pomyślnie utworzono: lokalizacja"
+
+#, fuzzy
+msgid "Script created!"
+msgstr "Utworzono sesję!"
+
+#, fuzzy
+msgid "Script deleted!"
+msgstr "Zaktualizowano: lokalizacja!"
+
+msgid "Script saved!"
+msgstr ""
+
 msgid "Search"
 msgstr "Szukaj"
 
@@ -9392,6 +9486,9 @@ msgstr "Anulowano sesje!"
 
 msgid "Sessions open right now, as last reported by each host's agent. A host that has not checked in recently may have logged its user off since."
 msgstr "Sesje otwarte obecnie według ostatnich zgłoszeń agentów komputerów. Użytkownik mógł się już wylogować, jeśli komputer nie zgłaszał się od dłuższego czasu."
+
+msgid "Set FOG_SCRIPTS_STORAGE_GROUP in FOG Configuration."
+msgstr ""
 
 msgid "Set Printer as Default for Hosts"
 msgstr "Ustaw drukarkę jako domyślną dla komputerów"
@@ -10062,6 +10159,10 @@ msgstr "Grupy magazynowania"
 msgid "Storage Node"
 msgstr "Węzeł magazynowania"
 
+#, fuzzy, php-format
+msgid "Storage Node %s: SSH Connection has failed."
+msgstr "Połączenie SSH nie powiodło się"
+
 msgid "Storage Node Create Fail"
 msgstr "Nie udało się utworzyć: węzeł magazynowania"
 
@@ -10508,6 +10609,10 @@ msgstr "Ten certyfikat nie jest dostępny na serwerze."
 msgid "That certificate was refused"
 msgstr "Ten certyfikat został odrzucony"
 
+#, fuzzy
+msgid "That file does not exist."
+msgstr "Obraz nie istnieje."
+
 msgid "That file is too large to be a certificate"
 msgstr "Plik jest zbyt duży, aby był certyfikatem"
 
@@ -10516,6 +10621,22 @@ msgstr "Plik jest zbyt duży, aby był certyfikatem lub kluczem"
 
 msgid "That file is too large to be a root CA certificate"
 msgstr "Plik jest zbyt duży, aby był certyfikatem głównego CA"
+
+#, fuzzy
+msgid "That file is too large to check here."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+#, fuzzy
+msgid "That file is too large to edit here."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+#, fuzzy
+msgid "That file is too large to save here."
+msgstr "Filtr jest zbyt duży, aby go zapisać"
+
+#, fuzzy
+msgid "That file name is not valid."
+msgstr "Wartość miesiąca jest nieprawidłowa"
 
 msgid "That filter is too large to save"
 msgstr "Filtr jest zbyt duży, aby go zapisać"
@@ -10549,6 +10670,10 @@ msgstr "Nie można już dołączyć do tej sesji multicast."
 
 msgid "That name is too long"
 msgstr "Ta nazwa jest zbyt długa"
+
+#, fuzzy
+msgid "That script type is not valid."
+msgstr "Typ zadania jest nieprawidłowy"
 
 msgid "That session has already started"
 msgstr "Ta sesja została już uruchomiona"
@@ -10819,6 +10944,10 @@ msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, 
 msgstr "Pola przyjmowane przez zadanie w kolejce. Wake-on-LAN jest tym samym żądaniem z ustawionym wol, a nie osobną trasą."
 
 #, fuzzy
+msgid "The file could not be deleted."
+msgstr "Nie udało się rozpakować archiwum."
+
+#, fuzzy
 msgid "The file has no rows to import."
 msgstr "Element nie jest aktywnym wpisem tego komputera."
 
@@ -11013,6 +11142,10 @@ msgstr ""
 msgid "The manual enrollment steps below are unaffected."
 msgstr "Poniższe kroki ręcznej rejestracji pozostają bez zmian."
 
+#, php-format
+msgid "The master node of storage group %s is not available. The scripts can be changed only on the master."
+msgstr ""
+
 #, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "Jedna z pozycji menu na liście nie istnieje."
@@ -11036,6 +11169,9 @@ msgstr "Brak pozycji menu rozruchowego."
 #, fuzzy
 msgid "The name is blank."
 msgstr "Nazwa użytkownika była pusta"
+
+msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
+msgstr ""
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
 msgstr ""
@@ -11268,6 +11404,36 @@ msgstr[0] ""
 msgstr[1] ""
 msgstr[2] ""
 
+#, fuzzy
+msgid "The script could not be loaded."
+msgstr "Nie udało się usunąć instancji agenta."
+
+#, fuzzy
+msgid "The script could not be written to a temporary file on this server."
+msgstr "attr nie jest zainstalowane na serwerze"
+
+#, fuzzy
+msgid "The script directory does not exist and cannot be created."
+msgstr "nie istnieje i nie można utworzyć"
+
+#, fuzzy
+msgid "The script root or name is not valid."
+msgstr "Bieżący użytkownik jest nieprawidłowy."
+
+#, fuzzy, php-format
+msgid "The script store is not available: %s"
+msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
+
+msgid "The scripts storage group does not exist. Set it in FOG Configuration."
+msgstr ""
+
+#, fuzzy
+msgid "The scripts storage group has no master node."
+msgstr "grupa nie ma włączonego węzła głównego"
+
+msgid "The scripts storage group is not set. Set it in FOG Configuration."
+msgstr ""
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr "System operacyjny instancji agenta, np. windows lub linux. Puste dla instancji, w której nie zapisano systemu operacyjnego."
 
@@ -11333,6 +11499,10 @@ msgstr ""
 #, fuzzy
 msgid "The subnet of the FOG server is not known."
 msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
+#, fuzzy
+msgid "The syntax check did not finish."
+msgstr "Nie udało się odczytać archiwum."
 
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "Zadanie kończy się na kliencie bez udziału osoby przy klawiaturze"
@@ -11452,6 +11622,10 @@ msgstr "Te komputery mają już zadanie i nie zostały uwzględnione. Wybierz, c
 msgid "These plugins are still installed on disk, so forgetting them would achieve nothing: %s. Uninstall them instead."
 msgstr "Te wtyczki nadal znajdują się na dysku, więc ich zapomnienie niczego nie zmieni: %s. Zamiast tego odinstaluj je."
 
+#, php-format
+msgid "These scripts are on %s (%s), the master of storage group %s. Image replication copies them to every storage node."
+msgstr ""
+
 msgid "This FOG server"
 msgstr "Ten serwer FOG"
 
@@ -11515,6 +11689,9 @@ msgid "This endpoint only accepts POST."
 msgstr "Ten endpoint obsługuje tylko POST."
 
 msgid "This export was made by a newer FOG. Update FOG to import it."
+msgstr ""
+
+msgid "This file changed on the storage node after you opened it. Reload it, then make your change again."
 msgstr ""
 
 #, php-format
@@ -11738,6 +11915,12 @@ msgstr "Ten harmonogram nie przewiduje żadnego uruchomienia w ciągu pięciu la
 #, fuzzy
 msgid "This scope does not exist."
 msgstr "Obraz nie istnieje."
+
+msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
+msgstr ""
+
+msgid "This script has unsaved changes. Discard them?"
+msgstr ""
 
 msgid "This section allows you to update"
 msgstr "Ta sekcja umożliwia aktualizację"
@@ -13006,6 +13189,9 @@ msgstr "wykres przepustowości i multicast, jeśli nie można ustalić interfejs
 
 msgid "based task."
 msgstr "zadanie oparte na"
+
+msgid "bash was not found on this server, so the syntax was not checked."
+msgstr ""
 
 msgid "before me on this node"
 msgstr "przede mną na tym węźle"
@@ -14279,9 +14465,6 @@ msgstr "{node}"
 #~ msgid "Task Reboot"
 #~ msgstr "Restart po zadaniu"
 
-#~ msgid "Task Type is not valid"
-#~ msgstr "Typ zadania jest nieprawidłowy"
-
 #~ msgid "Text"
 #~ msgstr "Tekst"
 
@@ -14314,9 +14497,6 @@ msgstr "{node}"
 
 #~ msgid "User Tracker"
 #~ msgstr "Śledzenie użytkowników"
-
-#~ msgid "You must have at least one Storage Group"
-#~ msgstr "Musisz mieć co najmniej jedną grupę magazynu"
 
 #~ msgid "all current storage nodes"
 #~ msgstr "wszystkie bieżące węzły magazynu"

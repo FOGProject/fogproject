@@ -246,7 +246,15 @@ msgid "%s already has a token called \"%s\". Names have to be unique per user so
 msgstr ""
 
 #, php-format
+msgid "%s can be changed only by a user who can edit the post-download scripts."
+msgstr ""
+
+#, php-format
 msgid "%s can only be run on one host at a time"
+msgstr ""
+
+#, php-format
+msgid "%s cannot be deleted. FOS runs it on every deploy."
 msgstr ""
 
 #, php-format
@@ -332,6 +340,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s must be a whole number."
 msgstr "Evento deve ser uma string"
+
+#, fuzzy, php-format
+msgid "%s must be an existing storage group"
+msgstr "Você deve ter pelo menos um grupo de armazenamento"
 
 #, php-format
 msgid "%s must be text or a number, not a list or an object"
@@ -566,6 +578,10 @@ msgstr "Arquivo"
 
 msgid "A file must be uploaded via the \"snapinfile\" multipart field"
 msgstr ""
+
+#, fuzzy
+msgid "A file with that name already exists."
+msgstr "Um nome de host com esse nome já existe."
 
 #, fuzzy
 msgid "A filename is required!"
@@ -2667,6 +2683,10 @@ msgstr ""
 msgid "Copy this token now"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Copying %s to the other storage groups"
+msgstr "Snapin grupo de armazenamento"
+
 #, php-format
 msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
 msgstr ""
@@ -2687,6 +2707,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Could not apply %s: %s"
 msgstr "Falha ao atualizar"
+
+#, fuzzy
+msgid "Could not create a temporary file."
+msgstr "Não foi possível ler o arquivo tmp."
 
 #, fuzzy
 msgid "Could not create the catch-all site"
@@ -3372,6 +3396,10 @@ msgstr "Delete Selected"
 #, fuzzy
 msgid "Delete selected"
 msgstr "Delete Selected"
+
+#, fuzzy, php-format
+msgid "Delete the script %s? This cannot be undone."
+msgstr "Não foi possível ler arquivo temporário"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -4360,6 +4388,9 @@ msgstr ""
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
 
+msgid "FOS sources this script, so exit stops the task before FOG marks it complete. Use return."
+msgstr ""
+
 #, fuzzy
 msgid "FTP Connection Failed"
 msgstr "Conexão FTP falhou"
@@ -4595,6 +4626,10 @@ msgstr "O método não existe"
 #, fuzzy
 msgid "File downloaded!"
 msgstr "Nenhum arquivo foi transferido"
+
+#, php-format
+msgid "File exists only on the target, keeping it: %s on %s"
+msgstr ""
 
 #, fuzzy
 msgid "File format"
@@ -7654,6 +7689,9 @@ msgstr ""
 msgid "Name"
 msgstr "Nome"
 
+msgid "Name of the new script"
+msgstr ""
+
 #, fuzzy
 msgid "Name. Must be unique."
 msgstr "Você deve digitar um nome"
@@ -7768,6 +7806,10 @@ msgstr "Endereço de IP"
 #, fuzzy
 msgid "New key must be a string"
 msgstr "Evento deve ser uma string"
+
+#, fuzzy
+msgid "New script"
+msgstr "Descrição"
 
 msgid "News"
 msgstr ""
@@ -9209,6 +9251,19 @@ msgid "Post-Logout Redirect URI"
 msgstr ""
 
 #, fuzzy
+msgid "Post-download"
+msgstr "Falha no download"
+
+msgid "Post-download Scripts"
+msgstr ""
+
+msgid "Post-download Scripts (runs as root on every deploy)"
+msgstr ""
+
+msgid "Post-init"
+msgstr ""
+
+#, fuzzy
 msgid "Postfix requires an action of login"
 msgstr "Postfix requer uma ação de login, logout, ou começar a operar"
 
@@ -10447,6 +10502,45 @@ msgstr ""
 msgid "Scopes"
 msgstr ""
 
+#, fuzzy
+msgid "Script Create Fail"
+msgstr "atualização da impressora falhou!"
+
+#, fuzzy
+msgid "Script Create Success"
+msgstr "Impressora já existe"
+
+#, fuzzy
+msgid "Script Delete Fail"
+msgstr "Apagar dados de arquivo"
+
+#, fuzzy
+msgid "Script Delete Success"
+msgstr "usuário criado"
+
+#, fuzzy
+msgid "Script Load Fail"
+msgstr "Falha no download"
+
+#, fuzzy
+msgid "Script Save Fail"
+msgstr "atualização da impressora falhou!"
+
+#, fuzzy
+msgid "Script Save Success"
+msgstr "Impressora já existe"
+
+#, fuzzy
+msgid "Script created!"
+msgstr "Nome da sessão"
+
+#, fuzzy
+msgid "Script deleted!"
+msgstr "Impressora atualizado!"
+
+msgid "Script saved!"
+msgstr ""
+
 msgid "Search"
 msgstr "Pesquisa"
 
@@ -10726,6 +10820,9 @@ msgid "Sessions canceled!"
 msgstr "foi atualizado com sucesso"
 
 msgid "Sessions open right now, as last reported by each host's agent. A host that has not checked in recently may have logged its user off since."
+msgstr ""
+
+msgid "Set FOG_SCRIPTS_STORAGE_GROUP in FOG Configuration."
 msgstr ""
 
 msgid "Set Printer as Default for Hosts"
@@ -11517,6 +11614,10 @@ msgstr "Grupo de armazenamento"
 msgid "Storage Node"
 msgstr "Nó de armazenamento"
 
+#, fuzzy, php-format
+msgid "Storage Node %s: SSH Connection has failed."
+msgstr "Conexão FTP falhou"
+
 #, fuzzy
 msgid "Storage Node Create Fail"
 msgstr "Nó de Armazenamento Criado"
@@ -12059,6 +12160,10 @@ msgid "That certificate was refused"
 msgstr "Nenhum arquivo foi transferido"
 
 #, fuzzy
+msgid "That file does not exist."
+msgstr "O método não existe"
+
+#, fuzzy
 msgid "That file is too large to be a certificate"
 msgstr "não foi capaz de salvar"
 
@@ -12069,6 +12174,22 @@ msgstr "não foi capaz de salvar"
 #, fuzzy
 msgid "That file is too large to be a root CA certificate"
 msgstr "não foi capaz de salvar"
+
+#, fuzzy
+msgid "That file is too large to check here."
+msgstr "não foi capaz de salvar"
+
+#, fuzzy
+msgid "That file is too large to edit here."
+msgstr "não foi capaz de salvar"
+
+#, fuzzy
+msgid "That file is too large to save here."
+msgstr "não foi capaz de salvar"
+
+#, fuzzy
+msgid "That file name is not valid."
+msgstr "valor do mês não é válido"
 
 #, fuzzy
 msgid "That filter is too large to save"
@@ -12108,6 +12229,10 @@ msgstr " não existe mais"
 
 msgid "That name is too long"
 msgstr ""
+
+#, fuzzy
+msgid "That script type is not valid."
+msgstr "Tipo de tarefa não é válido"
 
 #, fuzzy
 msgid "That session has already started"
@@ -12394,6 +12519,10 @@ msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, 
 msgstr ""
 
 #, fuzzy
+msgid "The file could not be deleted."
+msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
 msgid "The file has no rows to import."
 msgstr "Nenhuma tarefa ativa encontrada para o Host"
 
@@ -12599,6 +12728,10 @@ msgstr "chave privada não pode ser lido"
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, php-format
+msgid "The master node of storage group %s is not available. The scripts can be changed only on the master."
+msgstr ""
+
 #, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "O método não existe"
@@ -12622,6 +12755,9 @@ msgstr "Não existem grupos neste servidor."
 #, fuzzy
 msgid "The name is blank."
 msgstr "Nome de usuário"
+
+msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
+msgstr ""
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
 msgstr ""
@@ -12864,6 +13000,36 @@ msgid_plural "The script checks a password itself, on lines %1$s, and the menu p
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy
+msgid "The script could not be loaded."
+msgstr "foi atualizado com sucesso"
+
+#, fuzzy
+msgid "The script could not be written to a temporary file on this server."
+msgstr "Não há snapins neste servidor."
+
+#, fuzzy
+msgid "The script directory does not exist and cannot be created."
+msgstr "A imagem está protegida e não pode ser excluído"
+
+#, fuzzy
+msgid "The script root or name is not valid."
+msgstr "tipo de tarefa não é válido"
+
+#, fuzzy, php-format
+msgid "The script store is not available: %s"
+msgstr "Não existem grupos neste servidor."
+
+msgid "The scripts storage group does not exist. Set it in FOG Configuration."
+msgstr ""
+
+#, fuzzy
+msgid "The scripts storage group has no master node."
+msgstr "Grupo de armazenamento Atualizado"
+
+msgid "The scripts storage group is not set. Set it in FOG Configuration."
+msgstr ""
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -12933,6 +13099,10 @@ msgstr ""
 #, fuzzy
 msgid "The subnet of the FOG server is not known."
 msgstr "Não há snapins neste servidor."
+
+#, fuzzy
+msgid "The syntax check did not finish."
+msgstr "Não foi possível ler arquivo temporário"
 
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
@@ -13063,6 +13233,10 @@ msgstr ""
 msgid "These plugins are still installed on disk, so forgetting them would achieve nothing: %s. Uninstall them instead."
 msgstr ""
 
+#, php-format
+msgid "These scripts are on %s (%s), the master of storage group %s. Image replication copies them to every storage node."
+msgstr ""
+
 msgid "This FOG server"
 msgstr ""
 
@@ -13126,6 +13300,9 @@ msgid "This endpoint only accepts POST."
 msgstr ""
 
 msgid "This export was made by a newer FOG. Update FOG to import it."
+msgstr ""
+
+msgid "This file changed on the storage node after you opened it. Reload it, then make your change again."
 msgstr ""
 
 #, php-format
@@ -13349,6 +13526,12 @@ msgstr ""
 #, fuzzy
 msgid "This scope does not exist."
 msgstr "O método não existe"
+
+msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
+msgstr ""
+
+msgid "This script has unsaved changes. Discard them?"
+msgstr ""
 
 msgid "This section allows you to update"
 msgstr ""
@@ -14782,6 +14965,9 @@ msgid "bandwidth graph, and multicast when the interface cannot be derived from 
 msgstr ""
 
 msgid "based task."
+msgstr ""
+
+msgid "bash was not found on this server, so the syntax was not checked."
 msgstr ""
 
 msgid "before me on this node"
@@ -16878,9 +17064,6 @@ msgstr ""
 #~ msgid "Task Reboot"
 #~ msgstr "Reiniciar tarefa"
 
-#~ msgid "Task Type is not valid"
-#~ msgstr "Tipo de tarefa não é válido"
-
 #, fuzzy
 #~ msgid "Task run time"
 #~ msgstr "Tarefa Checkin Tempo"
@@ -17023,9 +17206,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "You have version"
 #~ msgstr "Última versão"
-
-#~ msgid "You must have at least one Storage Group"
-#~ msgstr "Você deve ter pelo menos um grupo de armazenamento"
 
 #, fuzzy
 #~ msgid "Your system PHP Version is not sufficient"

@@ -229,8 +229,16 @@ msgid "%s already has a token called \"%s\". Names have to be unique per user so
 msgstr "%s には既に「%s」という名前のトークンがあります。トークンを失効させる際に区別できるよう、トークン名はユーザーごとに一意である必要があります。"
 
 #, php-format
+msgid "%s can be changed only by a user who can edit the post-download scripts."
+msgstr ""
+
+#, php-format
 msgid "%s can only be run on one host at a time"
 msgstr "%s は一度に 1 台のホストでしか実行できません"
+
+#, php-format
+msgid "%s cannot be deleted. FOS runs it on every deploy."
+msgstr ""
 
 #, php-format
 msgid "%s cannot be used as %s."
@@ -315,6 +323,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s must be a whole number."
 msgstr "0～100 の整数で指定してください"
+
+#, fuzzy, php-format
+msgid "%s must be an existing storage group"
+msgstr "少なくとも 1 つのストレージグループが必要です"
 
 #, fuzzy, php-format
 msgid "%s must be text or a number, not a list or an object"
@@ -534,6 +546,10 @@ msgstr "ファイル"
 
 msgid "A file must be uploaded via the \"snapinfile\" multipart field"
 msgstr "「snapinfile」マルチパートフィールドを使用してファイルをアップロードする必要があります"
+
+#, fuzzy
+msgid "A file with that name already exists."
+msgstr "その名前のホストは既に存在します"
 
 msgid "A filename is required!"
 msgstr "ファイル名は必須です！"
@@ -2388,6 +2404,10 @@ msgstr "今すぐコピーしてください。保存されないため、再表
 msgid "Copy this token now"
 msgstr "このトークンを今すぐコピー"
 
+#, fuzzy, php-format
+msgid "Copying %s to the other storage groups"
+msgstr "スナップインをストレージグループへ"
+
 #, php-format
 msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
 msgstr ""
@@ -2408,6 +2428,10 @@ msgstr "著作権"
 #, php-format
 msgid "Could not apply %s: %s"
 msgstr "%s を適用できませんでした: %s"
+
+#, fuzzy
+msgid "Could not create a temporary file."
+msgstr "一時ファイルを作成できませんでした。"
 
 msgid "Could not create the catch-all site"
 msgstr "キャッチオールサイトを作成できませんでした"
@@ -2999,6 +3023,10 @@ msgstr "選択項目を削除"
 
 msgid "Delete selected"
 msgstr "選択項目を削除"
+
+#, fuzzy, php-format
+msgid "Delete the script %s? This cannot be undone."
+msgstr "この操作は元に戻せません。"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -3891,6 +3919,9 @@ msgstr "このサーバー上の FOS カーネルは UEFI Secure Boot 用に署�
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
 
+msgid "FOS sources this script, so exit stops the task before FOG marks it complete. Use return."
+msgstr ""
+
 msgid "FTP Connection Failed"
 msgstr "FTP 接続に失敗しました"
 
@@ -4090,6 +4121,10 @@ msgstr "マスターノードにファイルが存在しないため、削除し
 
 msgid "File downloaded!"
 msgstr "ファイルをダウンロードしました！"
+
+#, php-format
+msgid "File exists only on the target, keeping it: %s on %s"
+msgstr ""
 
 #, fuzzy
 msgid "File format"
@@ -6737,6 +6772,9 @@ msgstr ""
 msgid "Name"
 msgstr "名前"
 
+msgid "Name of the new script"
+msgstr ""
+
 msgid "Name. Must be unique."
 msgstr "名前。他と重複しない値を指定してください。"
 
@@ -6839,6 +6877,10 @@ msgstr "アドレス"
 
 msgid "New key must be a string"
 msgstr "新しいキーは文字列である必要があります"
+
+#, fuzzy
+msgid "New script"
+msgstr "説明"
 
 msgid "News"
 msgstr "ニュース"
@@ -8128,6 +8170,19 @@ msgstr "説明"
 msgid "Post-Logout Redirect URI"
 msgstr "ログアウト後のリダイレクト URI"
 
+#, fuzzy
+msgid "Post-download"
+msgstr "ダウンロード済み"
+
+msgid "Post-download Scripts"
+msgstr ""
+
+msgid "Post-download Scripts (runs as root on every deploy)"
+msgstr ""
+
+msgid "Post-init"
+msgstr ""
+
 msgid "Postfix requires an action of login"
 msgstr "Postfix では login アクションが必要です"
 
@@ -9250,6 +9305,45 @@ msgstr "スコープ"
 msgid "Scopes"
 msgstr "スコープ"
 
+#, fuzzy
+msgid "Script Create Fail"
+msgstr "サイトの作成に失敗しました"
+
+#, fuzzy
+msgid "Script Create Success"
+msgstr "サイトを作成しました"
+
+#, fuzzy
+msgid "Script Delete Fail"
+msgstr "削除に失敗しました"
+
+#, fuzzy
+msgid "Script Delete Success"
+msgstr "削除しました"
+
+#, fuzzy
+msgid "Script Load Fail"
+msgstr "ダウンロードの開始に失敗しました"
+
+#, fuzzy
+msgid "Script Save Fail"
+msgstr "サイトの作成に失敗しました"
+
+#, fuzzy
+msgid "Script Save Success"
+msgstr "サイトを作成しました"
+
+#, fuzzy
+msgid "Script created!"
+msgstr "セッションを作成しました！"
+
+#, fuzzy
+msgid "Script deleted!"
+msgstr "サイトを更新しました！"
+
+msgid "Script saved!"
+msgstr ""
+
 msgid "Search"
 msgstr "検索"
 
@@ -9498,6 +9592,9 @@ msgstr "セッションをキャンセルしました！"
 
 msgid "Sessions open right now, as last reported by each host's agent. A host that has not checked in recently may have logged its user off since."
 msgstr "現在開いているセッションを、各ホストのエージェントが最後に報告した情報に基づいて表示します。最近チェックインしていないホストでは、その後ユーザーがログオフしている可能性があります。"
+
+msgid "Set FOG_SCRIPTS_STORAGE_GROUP in FOG Configuration."
+msgstr ""
 
 msgid "Set Printer as Default for Hosts"
 msgstr "ホストの既定のプリンターに設定"
@@ -10173,6 +10270,10 @@ msgstr "ストレージグループ"
 msgid "Storage Node"
 msgstr "ストレージノード"
 
+#, fuzzy, php-format
+msgid "Storage Node %s: SSH Connection has failed."
+msgstr "SSH 接続に失敗しました"
+
 msgid "Storage Node Create Fail"
 msgstr "ストレージノードの作成に失敗しました"
 
@@ -10622,6 +10723,10 @@ msgstr "その証明書はこのサーバーで利用できません。"
 msgid "That certificate was refused"
 msgstr "その証明書は拒否されました"
 
+#, fuzzy
+msgid "That file does not exist."
+msgstr "ファイルが存在しません"
+
 msgid "That file is too large to be a certificate"
 msgstr "そのファイルは証明書としてはサイズが大きすぎます"
 
@@ -10630,6 +10735,22 @@ msgstr "そのファイルは証明書または鍵としてはサイズが大き
 
 msgid "That file is too large to be a root CA certificate"
 msgstr "そのファイルはルート CA 証明書としてはサイズが大きすぎます"
+
+#, fuzzy
+msgid "That file is too large to check here."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+#, fuzzy
+msgid "That file is too large to edit here."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+#, fuzzy
+msgid "That file is too large to save here."
+msgstr "そのフィルターはサイズが大きすぎて保存できません"
+
+#, fuzzy
+msgid "That file name is not valid."
+msgstr "月の値が無効です"
 
 msgid "That filter is too large to save"
 msgstr "そのフィルターはサイズが大きすぎて保存できません"
@@ -10666,6 +10787,10 @@ msgstr "これ以上参加できません"
 
 msgid "That name is too long"
 msgstr "その名前は長すぎます"
+
+#, fuzzy
+msgid "That script type is not valid."
+msgstr "タスクタイプが無効です"
 
 msgid "That session has already started"
 msgstr "そのセッションは既に開始されています"
@@ -10943,6 +11068,10 @@ msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, 
 msgstr "キューに登録するタスクで指定可能なフィールドです。Wake-on-LAN は専用ルートではなく、このリクエスト本文で wol を設定して実行します。"
 
 #, fuzzy
+msgid "The file could not be deleted."
+msgstr "アーカイブを展開できませんでした。"
+
+#, fuzzy
 msgid "The file has no rows to import."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
@@ -11141,6 +11270,10 @@ msgstr "リリースマニフェストを読み取れません"
 msgid "The manual enrollment steps below are unaffected."
 msgstr "以下の手動登録手順には影響しません。"
 
+#, php-format
+msgid "The master node of storage group %s is not available. The scripts can be changed only on the master."
+msgstr ""
+
 #, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "ファイルまたはパスが存在しません"
@@ -11164,6 +11297,9 @@ msgstr "タスクを実行できるホストがありません"
 #, fuzzy
 msgid "The name is blank."
 msgstr "ユーザー名が空欄です"
+
+msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
+msgstr ""
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
 msgstr ""
@@ -11397,6 +11533,36 @@ msgid "The script checks a password itself, on line %1$s, and the menu password 
 msgid_plural "The script checks a password itself, on lines %1$s, and the menu password is on. Remove those lines, or tick \"%2$s\" and save again."
 msgstr[0] ""
 
+#, fuzzy
+msgid "The script could not be loaded."
+msgstr "%s を削除できませんでした。"
+
+#, fuzzy
+msgid "The script could not be written to a temporary file on this server."
+msgstr "このサーバーには attr がインストールされていません"
+
+#, fuzzy
+msgid "The script directory does not exist and cannot be created."
+msgstr "存在せず、作成することもできません"
+
+#, fuzzy
+msgid "The script root or name is not valid."
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy, php-format
+msgid "The script store is not available: %s"
+msgstr "対象のリソースはキャンセル可能な状態ではありません。"
+
+msgid "The scripts storage group does not exist. Set it in FOG Configuration."
+msgstr ""
+
+#, fuzzy
+msgid "The scripts storage group has no master node."
+msgstr "グループに有効なマスターノードがありません"
+
+msgid "The scripts storage group is not set. Set it in FOG Configuration."
+msgstr ""
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -11462,6 +11628,10 @@ msgstr ""
 #, fuzzy
 msgid "The subnet of the FOG server is not known."
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
+#, fuzzy
+msgid "The syntax check did not finish."
+msgstr "アーカイブを読み取れませんでした。"
 
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "端末の前に操作する人がいなくても、タスクはクライアント側で完了します"
@@ -11582,6 +11752,10 @@ msgstr ""
 msgid "These plugins are still installed on disk, so forgetting them would achieve nothing: %s. Uninstall them instead."
 msgstr "次のプラグインはまだディスク上にインストールされているため、登録情報を削除しても意味がありません: %s。代わりにアンインストールしてください。"
 
+#, php-format
+msgid "These scripts are on %s (%s), the master of storage group %s. Image replication copies them to every storage node."
+msgstr ""
+
 msgid "This FOG server"
 msgstr "この FOG サーバー"
 
@@ -11645,6 +11819,9 @@ msgid "This endpoint only accepts POST."
 msgstr "このエンドポイントは POST のみ受け付けます。"
 
 msgid "This export was made by a newer FOG. Update FOG to import it."
+msgstr ""
+
+msgid "This file changed on the storage node after you opened it. Reload it, then make your change again."
 msgstr ""
 
 #, php-format
@@ -11869,6 +12046,12 @@ msgstr ""
 #, fuzzy
 msgid "This scope does not exist."
 msgstr "ファイルが存在しません"
+
+msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
+msgstr ""
+
+msgid "This script has unsaved changes. Discard them?"
+msgstr ""
 
 msgid "This section allows you to update"
 msgstr "このセクションでは更新を行えます"
@@ -13156,6 +13339,9 @@ msgstr "帯域幅グラフ、およびルーティングテーブルからイン
 
 msgid "based task."
 msgstr "ベースのタスク。"
+
+msgid "bash was not found on this server, so the syntax was not checked."
+msgstr ""
 
 msgid "before me on this node"
 msgstr "このノードで自分より前に"
@@ -16257,9 +16443,6 @@ msgstr "{node}"
 #~ msgid "Task Type General"
 #~ msgstr "タスクタイプ全般"
 
-#~ msgid "Task Type is not valid"
-#~ msgstr "タスクタイプが無効です"
-
 #~ msgid "Task forced to start"
 #~ msgstr "タスクを強制開始しました"
 
@@ -16616,9 +16799,6 @@ msgstr "{node}"
 
 #~ msgid "You have version"
 #~ msgstr "現在のバージョン"
-
-#~ msgid "You must have at least one Storage Group"
-#~ msgstr "少なくとも 1 つのストレージグループが必要です"
 
 #~ msgid "Your Location Here"
 #~ msgstr "ここにロケーションを入力"

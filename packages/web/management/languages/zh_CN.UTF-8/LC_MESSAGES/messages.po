@@ -246,7 +246,15 @@ msgid "%s already has a token called \"%s\". Names have to be unique per user so
 msgstr ""
 
 #, php-format
+msgid "%s can be changed only by a user who can edit the post-download scripts."
+msgstr ""
+
+#, php-format
 msgid "%s can only be run on one host at a time"
+msgstr ""
+
+#, php-format
+msgid "%s cannot be deleted. FOS runs it on every deploy."
 msgstr ""
 
 #, php-format
@@ -332,6 +340,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s must be a whole number."
 msgstr "事件必须是字符串"
+
+#, fuzzy, php-format
+msgid "%s must be an existing storage group"
+msgstr "您必须至少有一个存储组"
 
 #, php-format
 msgid "%s must be text or a number, not a list or an object"
@@ -566,6 +578,10 @@ msgstr "文件"
 
 msgid "A file must be uploaded via the \"snapinfile\" multipart field"
 msgstr ""
+
+#, fuzzy
+msgid "A file with that name already exists."
+msgstr "使用此名称的主机名已经存在。"
 
 #, fuzzy
 msgid "A filename is required!"
@@ -2667,6 +2683,10 @@ msgstr ""
 msgid "Copy this token now"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Copying %s to the other storage groups"
+msgstr "管理单元存储组"
+
 #, php-format
 msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
 msgstr ""
@@ -2687,6 +2707,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Could not apply %s: %s"
 msgstr "无法更新"
+
+#, fuzzy
+msgid "Could not create a temporary file."
+msgstr "无法读取tmp文件。"
 
 #, fuzzy
 msgid "Could not create the catch-all site"
@@ -3372,6 +3396,10 @@ msgstr "删除所选"
 #, fuzzy
 msgid "Delete selected"
 msgstr "删除所选"
+
+#, fuzzy, php-format
+msgid "Delete the script %s? This cannot be undone."
+msgstr "无法读取临时文件"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -4360,6 +4388,9 @@ msgstr ""
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
 
+msgid "FOS sources this script, so exit stops the task before FOG marks it complete. Use return."
+msgstr ""
+
 #, fuzzy
 msgid "FTP Connection Failed"
 msgstr "FTP连接失败"
@@ -4595,6 +4626,10 @@ msgstr "方法不存在"
 #, fuzzy
 msgid "File downloaded!"
 msgstr "没有文件被上传"
+
+#, php-format
+msgid "File exists only on the target, keeping it: %s on %s"
+msgstr ""
 
 #, fuzzy
 msgid "File format"
@@ -7654,6 +7689,9 @@ msgstr ""
 msgid "Name"
 msgstr "名称"
 
+msgid "Name of the new script"
+msgstr ""
+
 #, fuzzy
 msgid "Name. Must be unique."
 msgstr "您必须输入一个名称"
@@ -7768,6 +7806,10 @@ msgstr "IP地址"
 #, fuzzy
 msgid "New key must be a string"
 msgstr "事件必须是字符串"
+
+#, fuzzy
+msgid "New script"
+msgstr "描述"
 
 msgid "News"
 msgstr ""
@@ -9209,6 +9251,19 @@ msgid "Post-Logout Redirect URI"
 msgstr ""
 
 #, fuzzy
+msgid "Post-download"
+msgstr "下载失败"
+
+msgid "Post-download Scripts"
+msgstr ""
+
+msgid "Post-download Scripts (runs as root on every deploy)"
+msgstr ""
+
+msgid "Post-init"
+msgstr ""
+
+#, fuzzy
 msgid "Postfix requires an action of login"
 msgstr "Postfix的需要登录的一个动作，注销，或开始工作"
 
@@ -10447,6 +10502,45 @@ msgstr ""
 msgid "Scopes"
 msgstr ""
 
+#, fuzzy
+msgid "Script Create Fail"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Script Create Success"
+msgstr "打印机已经存在"
+
+#, fuzzy
+msgid "Script Delete Fail"
+msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Script Delete Success"
+msgstr "用户创建"
+
+#, fuzzy
+msgid "Script Load Fail"
+msgstr "下载失败"
+
+#, fuzzy
+msgid "Script Save Fail"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Script Save Success"
+msgstr "打印机已经存在"
+
+#, fuzzy
+msgid "Script created!"
+msgstr "会话名称"
+
+#, fuzzy
+msgid "Script deleted!"
+msgstr "打印机更新！"
+
+msgid "Script saved!"
+msgstr ""
+
 msgid "Search"
 msgstr "搜索"
 
@@ -10726,6 +10820,9 @@ msgid "Sessions canceled!"
 msgstr "已成功更新"
 
 msgid "Sessions open right now, as last reported by each host's agent. A host that has not checked in recently may have logged its user off since."
+msgstr ""
+
+msgid "Set FOG_SCRIPTS_STORAGE_GROUP in FOG Configuration."
 msgstr ""
 
 msgid "Set Printer as Default for Hosts"
@@ -11517,6 +11614,10 @@ msgstr "存储组"
 msgid "Storage Node"
 msgstr "存储节点"
 
+#, fuzzy, php-format
+msgid "Storage Node %s: SSH Connection has failed."
+msgstr "FTP连接失败"
+
 #, fuzzy
 msgid "Storage Node Create Fail"
 msgstr "存储节点创建"
@@ -12059,6 +12160,10 @@ msgid "That certificate was refused"
 msgstr "没有文件被上传"
 
 #, fuzzy
+msgid "That file does not exist."
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "That file is too large to be a certificate"
 msgstr "未能保存"
 
@@ -12069,6 +12174,22 @@ msgstr "未能保存"
 #, fuzzy
 msgid "That file is too large to be a root CA certificate"
 msgstr "未能保存"
+
+#, fuzzy
+msgid "That file is too large to check here."
+msgstr "未能保存"
+
+#, fuzzy
+msgid "That file is too large to edit here."
+msgstr "未能保存"
+
+#, fuzzy
+msgid "That file is too large to save here."
+msgstr "未能保存"
+
+#, fuzzy
+msgid "That file name is not valid."
+msgstr "一个月值无效"
 
 #, fuzzy
 msgid "That filter is too large to save"
@@ -12108,6 +12229,10 @@ msgstr "不复存在"
 
 msgid "That name is too long"
 msgstr ""
+
+#, fuzzy
+msgid "That script type is not valid."
+msgstr "任务类型是无效"
 
 #, fuzzy
 msgid "That session has already started"
@@ -12394,6 +12519,10 @@ msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, 
 msgstr ""
 
 #, fuzzy
+msgid "The file could not be deleted."
+msgstr "无法读取临时文件"
+
+#, fuzzy
 msgid "The file has no rows to import."
 msgstr "发现主机没有活动任务"
 
@@ -12599,6 +12728,10 @@ msgstr "私钥不可读"
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, php-format
+msgid "The master node of storage group %s is not available. The scripts can be changed only on the master."
+msgstr ""
+
 #, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "方法不存在"
@@ -12622,6 +12755,9 @@ msgstr "有此服务器上没有组。"
 #, fuzzy
 msgid "The name is blank."
 msgstr "用户名"
+
+msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
+msgstr ""
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
 msgstr ""
@@ -12864,6 +13000,36 @@ msgid_plural "The script checks a password itself, on lines %1$s, and the menu p
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy
+msgid "The script could not be loaded."
+msgstr "已成功更新"
+
+#, fuzzy
+msgid "The script could not be written to a temporary file on this server."
+msgstr "有此服务器上没有snapins。"
+
+#, fuzzy
+msgid "The script directory does not exist and cannot be created."
+msgstr "图像被保护，不能被删除"
+
+#, fuzzy
+msgid "The script root or name is not valid."
+msgstr "任务类型无效"
+
+#, fuzzy, php-format
+msgid "The script store is not available: %s"
+msgstr "有此服务器上没有组。"
+
+msgid "The scripts storage group does not exist. Set it in FOG Configuration."
+msgstr ""
+
+#, fuzzy
+msgid "The scripts storage group has no master node."
+msgstr "存储组更新"
+
+msgid "The scripts storage group is not set. Set it in FOG Configuration."
+msgstr ""
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -12933,6 +13099,10 @@ msgstr ""
 #, fuzzy
 msgid "The subnet of the FOG server is not known."
 msgstr "有此服务器上没有snapins。"
+
+#, fuzzy
+msgid "The syntax check did not finish."
+msgstr "无法读取临时文件"
 
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
@@ -13063,6 +13233,10 @@ msgstr ""
 msgid "These plugins are still installed on disk, so forgetting them would achieve nothing: %s. Uninstall them instead."
 msgstr ""
 
+#, php-format
+msgid "These scripts are on %s (%s), the master of storage group %s. Image replication copies them to every storage node."
+msgstr ""
+
 msgid "This FOG server"
 msgstr ""
 
@@ -13126,6 +13300,9 @@ msgid "This endpoint only accepts POST."
 msgstr ""
 
 msgid "This export was made by a newer FOG. Update FOG to import it."
+msgstr ""
+
+msgid "This file changed on the storage node after you opened it. Reload it, then make your change again."
 msgstr ""
 
 #, php-format
@@ -13349,6 +13526,12 @@ msgstr ""
 #, fuzzy
 msgid "This scope does not exist."
 msgstr "方法不存在"
+
+msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
+msgstr ""
+
+msgid "This script has unsaved changes. Discard them?"
+msgstr ""
 
 msgid "This section allows you to update"
 msgstr ""
@@ -14782,6 +14965,9 @@ msgid "bandwidth graph, and multicast when the interface cannot be derived from 
 msgstr ""
 
 msgid "based task."
+msgstr ""
+
+msgid "bash was not found on this server, so the syntax was not checked."
 msgstr ""
 
 msgid "before me on this node"
@@ -16878,9 +17064,6 @@ msgstr ""
 #~ msgid "Task Reboot"
 #~ msgstr "任务重新启动"
 
-#~ msgid "Task Type is not valid"
-#~ msgstr "任务类型是无效"
-
 #, fuzzy
 #~ msgid "Task run time"
 #~ msgstr "任务登录时间"
@@ -17023,9 +17206,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "You have version"
 #~ msgstr "最新版本"
-
-#~ msgid "You must have at least one Storage Group"
-#~ msgstr "您必须至少有一个存储组"
 
 #, fuzzy
 #~ msgid "Your system PHP Version is not sufficient"
