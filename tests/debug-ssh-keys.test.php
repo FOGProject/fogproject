@@ -215,19 +215,7 @@ function debugKeyQueries($query = null, $reset = false)
     return $queries;
 }
 debugKeyQueries(null, true);
-$db->responder = function ($sql, $params) {
-    debugKeyQueries([$sql, $params]);
-    if (false !== stripos($sql, 'FROM `globalSettings`')) {
-        return [[
-            'settingID' => 7,
-            'settingKey' => 'FOG_DEBUG_SSH_KEYS',
-            'settingDesc' => '',
-            'settingValue' => '',
-            'settingCategory' => 'Security',
-        ]];
-    }
-    return null;
-};
+debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', '');
 $refused = null;
 try {
     (new Setting())
@@ -252,10 +240,8 @@ $saved = (new Setting())
     ->set('value', "  $ed  \n\n")
     ->save();
 $print = DebugSshKeys::fingerprints($ed)[0];
-$audit = array_values(array_filter(debugKeyQueries(), function ($q) {
-    return false !== stripos($q[0], 'auditLog') && 0 === stripos(ltrim($q[0]), 'INSERT');
-}));
-$auditText = $audit ? implode(' ', array_map('strval', (array)$audit[0][1])) : '';
+$audit = debugKeyAuditTexts();
+$auditText = $audit ? $audit[0] : '';
 $t->check('save() of good keys returns the saved object', $saved instanceof Setting);
 $t->check('save() stores the normalized value', $saved && $saved->get('value') === $ed);
 $t->check('save() writes one audit row', 1 === count($audit));
@@ -355,6 +341,21 @@ $t->check(
         && false !== strpos($texts[0], "added $ecPrint")
         && false !== strpos($texts[0], "removed $edPrint")
 );
+
+// A padded name is not the key: the reader matches settingKey exactly.
+debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', "$ed\n$ec");
+(new Setting())->set('id', 7)->set('name', ' FOG_DEBUG_SSH_KEYS')->set('value', "$ed\n$ec")->save();
+$texts = debugKeyAuditTexts();
+$t->check(
+    'renaming the key row to a padded name audits the removal of every key',
+    1 === count($texts)
+        && false !== strpos($texts[0], "removed $edPrint $ecPrint")
+        && false === strpos($texts[0], 'added')
+);
+
+debugKeyStoredRow(0, '', '');
+(new Setting())->set('name', ' FOG_DEBUG_SSH_KEYS')->set('value', $ed)->save();
+$t->check('creating a row with a padded key name writes no audit row', array() === debugKeyAuditTexts());
 
 debugKeyStoredRow(8, 'FOG_OTHER', 'a');
 (new Setting())->set('id', 8)->set('name', 'FOG_OTHER')->set('value', 'command="x" anything')->save();

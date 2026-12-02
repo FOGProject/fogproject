@@ -54,7 +54,9 @@ class Setting extends FOGController
         'name'
     ];
     /**
-     * Saves the setting. FOG_DEBUG_SSH_KEYS is validated and audited first.
+     * Saves the setting. The FOG_DEBUG_SSH_KEYS value is validated before the
+     * write. The audit runs after a successful write, and it covers a rename
+     * onto or away from that name.
      *
      * The REST create and edit routes save through here. The FOG Settings
      * page writes with insertBatch() and does the same two steps itself.
@@ -71,38 +73,34 @@ class Setting extends FOGController
         // new name and value. A rename changes which row is the key setting,
         // so the name before matters as well as the value.
         $stored = $id > 0 ? new self($id) : null;
+        // The names are compared EXACTLY, with no trim: the reader
+        // (FOGBase::getSetting) matches the stored settingKey exactly, so a
+        // padded name is not the key setting. Renaming the key row to one
+        // removes every key, and a new padded row adds none.
+        $isKeys = DebugSshKeys::SETTING === (string)$this->get('name');
         $storedIsKeys = null !== $stored
-            && DebugSshKeys::SETTING === trim((string)$stored->get('name'));
-        if (DebugSshKeys::SETTING !== trim((string)$this->get('name'))) {
-            if (!$storedIsKeys) {
-                return parent::save();
-            }
-            // The key row is renamed away: the keys stop working, so audit
-            // the removal of every one. The REST edit route allows this.
-            $saved = parent::save();
-            if (!$saved) {
-                return false;
-            }
-            DebugSshKeys::recordChange(
-                DebugSshKeys::normalizeStored((string)$stored->get('value')),
-                '',
-                'settings.edit'
-            );
-            return $saved;
+            && DebugSshKeys::SETTING === (string)$stored->get('name');
+        if (!$isKeys && !$storedIsKeys) {
+            return parent::save();
         }
-        $this->set('value', DebugSshKeys::normalize((string)$this->get('value')));
+        if ($isKeys) {
+            $this->set('value', DebugSshKeys::normalize((string)$this->get('value')));
+        }
         // A row renamed ONTO the key name starts from no keys: its stored
-        // value belonged to another setting, so it is not "old keys". (The
-        // REST edit route answers 409 for a name that already exists, so
-        // this is only reachable through a direct save().)
-        $old = $storedIsKeys ? (string)$stored->get('value') : '';
+        // value belonged to another setting, so it is not "old keys". REST
+        // reaches this once no row holds the name (after a rename away),
+        // and a direct save() reaches it at any time.
+        $old = $storedIsKeys
+            ? DebugSshKeys::normalizeStored((string)$stored->get('value'))
+            : '';
+        $new = $isKeys ? (string)$this->get('value') : '';
         $saved = parent::save();
         if (!$saved) {
             return false;
         }
         DebugSshKeys::recordChange(
-            DebugSshKeys::normalizeStored($old),
-            (string)$this->get('value'),
+            $old,
+            $new,
             $id > 0 ? 'settings.edit' : 'settings.create'
         );
         return $saved;
