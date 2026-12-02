@@ -1173,6 +1173,15 @@ abstract class FOGService extends FOGBase
                 $script .= self::_lftpQuote($includeFile) . ' ';
             }
             $script .= "--ignore-time -vvv --exclude \".srvprivate\" ";
+            // Sync items never copy a symlink or a *.key file. The master's
+            // ssl/CA holds links into /opt/fog/pki, the Web CA private key
+            // (.fogWebCA.key) among them. The two options are fixed text,
+            // never built from item data. A snapin file may have any name,
+            // so only a sync path gets them.
+            if ('SyncPath' === $objType) {
+                $script .= '--no-symlinks --exclude-glob '
+                    . self::_lftpQuote('*.key') . ' ';
+            }
             $script .= self::_lftpQuote($myAddItem)
                 . ' '
                 . self::_lftpQuote($remItem)

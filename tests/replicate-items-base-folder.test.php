@@ -254,4 +254,31 @@ $t->check(
         && false !== strpos($started[0], $dirs['tftp'] . '/img')
 );
 
+// Sync items never copy a symlink or a *.key file: the master's ssl/CA holds
+// links into /opt/fog/pki, the Web CA private key among them. Images and
+// snapins keep the old options, as a snapin file may have any name.
+$noLinks = '--no-symlinks --exclude-glob "*.key"';
+$snapin = new \FOGTest\Item('Snapin', [
+    'name' => 's', 'file' => 'ssl/CA', 'storagegroups' => [1, 2]
+]);
+list($startedSnapin) = run($snapin);
+list($startedSync) = run($sp('snapinpath'));
+list($startedImg) = run($img);
+$t->check(
+    'a sync path transfer carries --no-symlinks and --exclude-glob "*.key"',
+    1 === count($startedSync) && false !== strpos($startedSync[0], $noLinks)
+);
+$t->check(
+    'an image transfer carries neither option',
+    1 === count($startedImg)
+        && false === strpos($startedImg[0], '--no-symlinks')
+        && false === strpos($startedImg[0], '--exclude-glob')
+);
+$t->check(
+    'a snapin transfer carries neither option',
+    1 === count($startedSnapin)
+    && false === strpos(implode(' ', $startedSnapin), '--no-symlinks')
+        && false === strpos(implode(' ', $startedSnapin), '--exclude-glob')
+);
+
 $t->finish();
