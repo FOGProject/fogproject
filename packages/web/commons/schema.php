@@ -13395,3 +13395,20 @@ $this->schema[] = [
     . "KEY `pmsScopeID` (`pmsScopeID`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 499
+$this->schema[] = [
+    // The administrator's own SMBIOS placeholder values (#2323). FOG ships
+    // the values it knows in SmbiosIdentity::PLACEHOLDERS. A site that meets
+    // a new one adds it here and FOG ignores it on the next request. The
+    // row starts empty: the shipped list stays in code, so a release adds
+    // to it without a schema step.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`,`settingDesc`,`settingValue`,`settingCategory`) "
+    . "VALUES "
+    . "('FOG_HOST_IDENTIFY_SMBIOS_IGNORE','Extra SMBIOS values that FOG "
+    . "ignores when it identifies a machine, one value per line. Add a "
+    . "value that many machines share, such as a firmware default serial "
+    . "or asset tag. FOG already ignores the common firmware defaults. "
+    . "Case does not matter.','',"
+    . "'General Settings')",
+];
