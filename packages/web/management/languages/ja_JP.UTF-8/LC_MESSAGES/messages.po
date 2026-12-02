@@ -639,6 +639,10 @@ msgstr "ここで許可したモジュールは、後から追加されたホス
 msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
+#, fuzzy
+msgid "A name must be a string"
+msgstr "クラス名は文字列で指定してください"
+
 msgid "A name must be defined if using the \"name\" property"
 msgstr "\"name\" プロパティを使用する場合は、名前を定義する必要があります"
 

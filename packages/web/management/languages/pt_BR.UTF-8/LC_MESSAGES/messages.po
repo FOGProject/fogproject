@@ -681,6 +681,10 @@ msgstr ""
 msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
+#, fuzzy
+msgid "A name must be a string"
+msgstr "Evento deve ser uma string"
+
 msgid "A name must be defined if using the \"name\" property"
 msgstr ""
 
