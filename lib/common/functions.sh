@@ -9970,6 +9970,41 @@ _scopeIfacesBoth() {
 _scopeServerIp6() {
     _ip6AddrIn64 "$1" "$2" usable
 }
+# Prints the two names Kea uses for "classes evaluated only for a chosen subnet":
+# the list key of a subnet6 and the flag key of a class. Kea 2.6 renamed them.
+# Kea 2.5 and older know only require-client-classes and only-if-required, and
+# Kea 3.0 still accepts those as deprecated. A missing kea-dhcp6 gets the new
+# names, which every Kea that ships today reads (Kea ARM 3.0, section
+# "Client Classification", "Classification Steps" and "Configuring Classes").
+_keaAddlKeys() {
+    local v
+    v=$(kea-dhcp6 -V 2>/dev/null | head -n 1)
+    if [[ $v =~ ^([0-9]+)\.([0-9]+) ]] && (( BASH_REMATCH[1] < 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] < 6) )); then
+        echo "require-client-classes only-if-required"
+    else
+        echo "evaluate-additional-classes only-in-additional-list"
+    fi
+}
+# The Kea client classes of each DIRECT scope in FOG_SCOPES6_USE (#2313), each with
+# the ",\n" that joins it to the class before. The global classes name the primary
+# address of this server, which a client on the link of a direct scope cannot
+# reach. So a direct scope has its own three classes, which name the address of
+# this server on that /64 (_scopeServerIp6). $1 is the flag key (_keaAddlKeys).
+# A direct scope with no usable address of its own gets none, and so keeps the
+# primary classes, as dnsmasq does. It prints nothing without a direct scope.
+_keaScopeClasses6() {
+    local flag="$1" row id net pfx start end dns lease iface addr
+    for row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
+        read -r id net pfx start end dns lease iface <<< "$row"
+        [[ $iface != - ]] || continue
+        addr=$(_scopeServerIp6 "$iface" "$(_ipv6Prefix64 "$net")") || continue
+        [[ -n $addr ]] || continue
+        printf ',\n            {\n                "name": "fog-scope6-%s-ipxe",\n                "test": "substring(option[15].hex,2,4) == '"'iPXE'"'",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/default.ipxe" }\n                ]\n            }' "$id" "$flag" "$addr"
+        printf ',\n            {\n                "name": "fog-scope6-%s-efi-x64",\n                "test": "not member('"'fog-scope6-%s-ipxe'"') and option[61].hex == 0x0007",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/%s" }\n                ]\n            }' "$id" "$id" "$flag" "$addr" "$(_uefiBootFile x64)"
+        printf ',\n            {\n                "name": "fog-scope6-%s-efi-arm64",\n                "test": "not member('"'fog-scope6-%s-ipxe'"') and option[61].hex == 0x000b",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/%s" }\n                ]\n            }' "$id" "$id" "$flag" "$addr" "$(_uefiBootFile arm64)"
+    done
+    return 0
+}
 # The Kea subnet6 entry for each row of FOG_SCOPES6_USE, each with the ",\n" that
 # joins it to the entry before. The subnet id is the scope id + 1, because the
 # primary is 1. A direct scope names its interface. A relay scope names none:
@@ -9977,18 +10012,32 @@ _scopeServerIp6() {
 # set only for a scope with its own lease, and preferred-lifetime is three
 # quarters of it, as for the primary. The DNS list is the scope's or else
 # ${DHCP6_dns}. It prints nothing with no row, so the config is byte-identical to
-# one written before IPv6 scopes. The boot file URL comes from the global client
-# classes of _writeKea6Config, which name the primary address of this server.
+# one written before IPv6 scopes. The boot file URL comes from the client classes
+# the subnet names in its list (the list key is in ${addl6listkey}). With a direct
+# scope the global classes are "additional" ones, so each subnet6 lists its own:
+# a direct scope its three classes of _keaScopeClasses6 (the address of this
+# server on its link), any other scope the global three (the primary address).
 _keaScopes6() {
-    local row id net pfx start end dns lease iface res
+    local row id net pfx start end dns lease iface res addl="" addr
     for row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
         read -r id net pfx start end dns lease iface <<< "$row"
         [[ $dns == - ]] && dns="${DHCP6_dns}"
+        addl=""
+        if [[ -n ${scope6classes:-} ]]; then
+            addr=""
+            [[ $iface != - ]] && addr=$(_scopeServerIp6 "$iface" "$(_ipv6Prefix64 "$net")")
+            if [[ -n $addr ]]; then
+                addl=$(printf '"fog-scope6-%s-ipxe", "fog-scope6-%s-efi-x64", "fog-scope6-%s-efi-arm64"' "$id" "$id" "$id")
+            else
+                addl='"ipxe", "efi-x64", "efi-arm64"'
+            fi
+            addl=$',\n                "'"${addl6listkey}"'": [ '"${addl}"' ]'
+        fi
         # Kea uses a reservation only in the subnet6 that holds its address.
         res=$(_keaReservations v6 "$(_ipv6Prefix64 "$net")")
         printf ',\n            {\n                "id": %s,\n                "subnet": "%s/%s",\n' "$((id + 1))" "$net" "$pfx"
         [[ $iface != - ]] && printf '                "interface": "%s",\n' "$iface"
-        printf '                "pools": [ { "pool": "%s-%s" } ]' "$start" "$end"
+        printf '                "pools": [ { "pool": "%s-%s" } ]%s' "$start" "$end" "$addl"
         [[ $lease != - ]] && printf ',\n                "valid-lifetime": %s,\n                "preferred-lifetime": %s' "$lease" "$((lease * 3 / 4))"
         [[ -n $dns ]] && printf ',\n                "option-data": [ { "name": "dns-servers", "data": "%s" } ]' "${dns//,/, }"
         [[ -n $res ]] && printf ',%s' "$res"
@@ -21032,32 +21081,32 @@ _writeKea6Config() {
         "client-classes": [
             {
                 "name": "ipxe",
-                "test": "substring(option[15].hex,2,4) == 'iPXE'",
+                "test": "substring(option[15].hex,2,4) == 'iPXE'",${addl6flag:-}
                 "option-data": [
                     { "name": "bootfile-url", "data": "tftp://[$2]/default.ipxe" }
                 ]
             },
             {
                 "name": "efi-x64",
-                "test": "not member('ipxe') and option[61].hex == 0x0007",
+                "test": "not member('ipxe') and option[61].hex == 0x0007",${addl6flag:-}
                 "option-data": [
                     { "name": "bootfile-url", "data": "tftp://[$2]/$(_uefiBootFile x64)" }
                 ]
             },
             {
                 "name": "efi-arm64",
-                "test": "not member('ipxe') and option[61].hex == 0x000b",
+                "test": "not member('ipxe') and option[61].hex == 0x000b",${addl6flag:-}
                 "option-data": [
                     { "name": "bootfile-url", "data": "tftp://[$2]/$(_uefiBootFile arm64)" }
                 ]
-            }
+            }${scope6classes:-}
         ],
         "subnet6": [
             {
                 "id": 1,
                 "subnet": "$(_ipv6Prefix64 "$2")::/64",
                 "interface": "${NET_interface}",
-                "pools": [ { "pool": "${DHCP6_range_start}-${DHCP6_range_end}" } ]${dns6}${res6:-}
+                "pools": [ { "pool": "${DHCP6_range_start}-${DHCP6_range_end}" } ]${addl6list:-}${dns6}${res6:-}
             }${scope6block:-}
         ]
     }
@@ -21121,6 +21170,17 @@ configureDHCP6() {
     # before _keaScopes6, which writes each scope's own rows (#2313).
     local res6
     _filterReservations6
+    # A direct scope names its own boot file address (#2313). Then the global
+    # classes only apply where a subnet6 lists them, so the primary and every
+    # other scope list them. Without a direct scope nothing here is set, and
+    # the config is the one written before.
+    local addl6flagkey addl6listkey addl6flag="" addl6list="" scope6classes=""
+    read -r addl6listkey addl6flagkey <<< "$(_keaAddlKeys)"
+    scope6classes=$(_keaScopeClasses6 "$addl6flagkey")
+    if [[ -n $scope6classes ]]; then
+        addl6flag=$'\n                "'"${addl6flagkey}"'": true,'
+        addl6list=$',\n                "'"${addl6listkey}"'": [ "ipxe", "efi-x64", "efi-arm64" ]'
+    fi
     scope6block=$(_keaScopes6)
     while read -r scope6if; do
         [[ -n $scope6if ]] && scope6ifaces="${scope6ifaces}, \"${scope6if}\""

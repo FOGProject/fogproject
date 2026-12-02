@@ -680,11 +680,44 @@ else
     skip "python3 is not installed"
 fi
 kb6=$(cat "$WORK/both/kea6.conf")
-has "$kb6" $'            },\n            {\n                "id": 8,\n                "subnet": "2001:db8:50::/64",\n                "pools": [ { "pool": "2001:db8:50::100-2001:db8:50::200" } ],\n                "valid-lifetime": 3600,\n                "preferred-lifetime": 2700,\n                "option-data": [ { "name": "dns-servers", "data": "2001:db8:ffff::53, 2001:db8:ffff::54" } ]\n            },' "both: the relay subnet6, with its lease, its three-quarter preferred lifetime and its DNS"
-has "$kb6" $'                "id": 9,\n                "subnet": "2001:db8:20::/64",\n                "interface": "eth0.20",\n                "pools": [ { "pool": "2001:db8:20::100-2001:db8:20::200" } ],\n                "option-data": [ { "name": "dns-servers", "data": "fd00:f06:0:1::53" } ]\n            }\n        ]' "both: the direct subnet6 has its interface, no lifetime of its own, and the primary's DNS"
-has "$kb6" '"bootfile-url", "data": "tftp://[fd00:f06:0:1::1]/default.ipxe"' "both: the boot file URL names the primary address of this server"
-# Everything before the scope entries is the file with no scope.
-is "$(sed -n '1,/"subnet6"/p' "$WORK/both/kea6.conf" | sed 's/, "eth0.20"//')" "$(sed -n '1,/"subnet6"/p' "$WORK/none/kea6.conf")" "both: the part of the file before the subnets is the same, apart from the interface"
+has "$kb6" $'            },\n            {\n                "id": 8,\n                "subnet": "2001:db8:50::/64",\n                "pools": [ { "pool": "2001:db8:50::100-2001:db8:50::200" } ],\n                "evaluate-additional-classes": [ "ipxe", "efi-x64", "efi-arm64" ],\n                "valid-lifetime": 3600,\n                "preferred-lifetime": 2700,\n                "option-data": [ { "name": "dns-servers", "data": "2001:db8:ffff::53, 2001:db8:ffff::54" } ]\n            },' "both: the relay subnet6, with its lease, its three-quarter preferred lifetime and its DNS"
+has "$kb6" $'                "id": 9,\n                "subnet": "2001:db8:20::/64",\n                "interface": "eth0.20",\n                "pools": [ { "pool": "2001:db8:20::100-2001:db8:20::200" } ],\n                "evaluate-additional-classes": [ "fog-scope6-8-ipxe", "fog-scope6-8-efi-x64", "fog-scope6-8-efi-arm64" ],\n                "option-data": [ { "name": "dns-servers", "data": "fd00:f06:0:1::53" } ]\n            }\n        ]' "both: the direct subnet6 has its interface, no lifetime of its own, the primary's DNS and its own boot file classes"
+# A direct scope boots from the address of this server on its own link (#2313).
+# Kea 2.6 and later: the classes are "additional" ones (only-in-additional-list)
+# and each subnet6 lists its own, so no class from the global list reaches a
+# subnet that did not list it.
+if command -v python3 >/dev/null 2>&1; then
+    kclass() {   # <file> <class> <field>
+        python3 -I -c 'import json,sys; c={x["name"]:x for x in json.load(open(sys.argv[1]))["Dhcp6"]["client-classes"]}[sys.argv[2]]; print(c["option-data"][0]["data"] if sys.argv[3] == "url" else c[sys.argv[3]])' "$1" "$2" "$3"
+    }
+    ksub() {     # <file> <subnet id> <key>
+        python3 -I -c 'import json,sys; s={x["id"]:x for x in json.load(open(sys.argv[1]))["Dhcp6"]["subnet6"]}[int(sys.argv[2])]; print(",".join(s.get(sys.argv[3],[])))' "$1" "$2" "$3"
+    }
+    is "$(kclass "$WORK/both/kea6.conf" fog-scope6-8-ipxe url)" "tftp://[2001:db8:20::1]/default.ipxe" "both: the direct scope iPXE class names the address of this server on that link"
+    is "$(kclass "$WORK/both/kea6.conf" fog-scope6-8-efi-x64 url)" "tftp://[2001:db8:20::1]/$(_uefiBootFile x64)" "both: ...and so does its x64 firmware class"
+    is "$(kclass "$WORK/both/kea6.conf" fog-scope6-8-efi-arm64 url)" "tftp://[2001:db8:20::1]/$(_uefiBootFile arm64)" "both: ...and its arm64 firmware class"
+    is "$(kclass "$WORK/both/kea6.conf" ipxe url)" "tftp://[fd00:f06:0:1::1]/default.ipxe" "both: the global iPXE class still names the primary address"
+    is "$(kclass "$WORK/both/kea6.conf" fog-scope6-8-ipxe only-in-additional-list)" "True" "both: each scope class is evaluated only where a subnet lists it"
+    is "$(kclass "$WORK/both/kea6.conf" ipxe only-in-additional-list)" "True" "both: so are the global classes, or they would win over the subnet's (class options of normal classification come before additional ones)"
+    is "$(ksub "$WORK/both/kea6.conf" 1 evaluate-additional-classes)" "ipxe,efi-x64,efi-arm64" "both: the primary subnet6 lists the global classes"
+    is "$(ksub "$WORK/both/kea6.conf" 8 evaluate-additional-classes)" "ipxe,efi-x64,efi-arm64" "both: the relay scope keeps the primary address (the global classes)"
+    is "$(ksub "$WORK/both/kea6.conf" 9 evaluate-additional-classes)" "fog-scope6-8-ipxe,fog-scope6-8-efi-x64,fog-scope6-8-efi-arm64" "both: the direct scope lists its own classes"
+    is "$(python3 -I -c 'import json,sys; print([c["name"] for c in json.load(open(sys.argv[1]))["Dhcp6"]["client-classes"]])' "$WORK/both/kea6.conf")" "['ipxe', 'efi-x64', 'efi-arm64', 'fog-scope6-8-ipxe', 'fog-scope6-8-efi-x64', 'fog-scope6-8-efi-arm64']" "both: the class list is the three global ones, then the three of the scope"
+    is "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["Dhcp6"]["client-classes"]))' "$WORK/direct6/kea6.conf")" "6" "direct only: the same six classes"
+    is "$(grep -c additional "$WORK/relay6/kea6.conf")" "0" "relay only: no additional-class key is written, the global classes act as before"
+fi
+# Everything before the scope entries is the file with no scope, when no scope is direct.
+is "$(sed -n '1,/"subnet6"/p' "$WORK/relay6/kea6.conf")" "$(sed -n '1,/"subnet6"/p' "$WORK/none/kea6.conf")" "relay only: the part of the file before the subnets is the same as with no scope"
+is "$(sed -n '1,/"subnet6"/p' "$WORK/both/kea6.conf" | sed 's/, "eth0.20"//' | grep -v 'additional-list\|^$' | head -n 12 | md5sum)" "$(sed -n '1,/"subnet6"/p' "$WORK/none/kea6.conf" | head -n 12 | md5sum)" "both: the start of the file is the same, apart from the interface"
+# Kea 2.5 and older know only the old names.
+kea-dhcp6() { echo "2.4.1"; }
+is "$(_keaAddlKeys)" "require-client-classes only-if-required" "Kea 2.4: the old key names"
+kea-dhcp6() { echo "2.6.0"; }
+is "$(_keaAddlKeys)" "evaluate-additional-classes only-in-additional-list" "Kea 2.6: the new key names"
+kea-dhcp6() { echo "3.0.3"; }
+is "$(_keaAddlKeys)" "evaluate-additional-classes only-in-additional-list" "Kea 3.0.3 (the ubuntu26 lab): the new key names"
+unset -f kea-dhcp6
+is "$(_keaAddlKeys)" "evaluate-additional-classes only-in-additional-list" "no kea-dhcp6: the new key names"
 if command -v kea-dhcp6 >/dev/null 2>&1; then
     kea-dhcp6 -t "$WORK/both/kea6.conf" >/dev/null 2>&1 && ok "kea-dhcp6 -t accepts the both config" || bad "kea-dhcp6 -t rejects it"
 else
