@@ -3548,6 +3548,14 @@ class FOGConfigurationPage extends FOGPage
                     continue;
                 }
                 $name = trim($Service->name);
+                // The form posts setting IDs, so the posted key says nothing
+                // about which setting it is. This form owns only the settings
+                // in $ServicesToSee: any other ID, such as the one for
+                // FOG_DEBUG_SSH_KEYS, would be written here unnormalized and
+                // unaudited.
+                if (!in_array($name, $ServicesToSee, true)) {
+                    continue;
+                }
                 $val = trim($Service->value);
                 if ($val == $set) {
                     continue;
