@@ -13659,3 +13659,16 @@ $this->schema[] = [
     . "the default. Shortening this window is recorded in the audit trail "
     . "before it takes effect.','0','Logging Settings')",
 ];
+// 505
+$this->schema[] = [
+    // The storage node SSL path leaves the snapin folder (#2336). The
+    // installer now keeps the .srvprivate.key and .srvpublic.crt links in the
+    // client zone, /opt/fog/pki/client, and retires /opt/fog/snapins/ssl.
+    // FOGBase::certDecrypt() opens <ngmSSLPath>/.srvprivate.key, so a row that
+    // names the old default would point at a directory that no longer holds
+    // the key. Only that default is rewritten, with or without a trailing
+    // slash (step 212 wrote it bare, the node form wrote it with one). A path
+    // an admin set is left as it is.
+    "UPDATE `nfsGroupMembers` SET `ngmSSLPath`='/opt/fog/pki/client' "
+    . "WHERE TRIM(TRAILING '/' FROM `ngmSSLPath`)='/opt/fog/snapins/ssl'",
+];

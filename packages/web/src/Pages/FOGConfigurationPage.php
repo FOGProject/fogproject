@@ -395,10 +395,10 @@ class FOGConfigurationPage extends FOGPage
      * set 0400 and a web tier that can nonetheless open the file is precisely
      * the failure worth surfacing, and it is invisible from anywhere else.
      *
-     * That failure is not hypothetical. The client zone lives under
-     * $snapindir, and configureSnapins() used to chown the whole tree to the
-     * web user at 775 -- after the certificates were created, so it silently
-     * undid them.
+     * That failure is not hypothetical. The client SSL path used to live
+     * under $snapindir, and configureSnapins() used to chown the whole tree to
+     * the web user at 775 -- after the certificates were created, so it
+     * silently undid them.
      *
      * The key PATHS now come from the helper. They used to be built here from
      * the storage-node record as $sslpath/CA/.fogCA.key, and the zoned PKI
