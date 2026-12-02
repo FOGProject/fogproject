@@ -147,10 +147,10 @@ there "$PKI_root_dir/web/ca/.fogWebCA.key" "plain: the Web CA key is kept"
 gone "$ETC/fog.conf" "plain: the rest of /etc/fog is removed (a file)"
 gone "$ETC/other" "plain: the rest of /etc/fog is removed (a directory)"
 there "$fogprogramdir/pki" "plain: the \$fogprogramdir/pki link is kept"
-grep -q "CA certificates and keys in $PKI_root_dir .*KEPT" "$WORK/plain.out" \
+grep -q "PKI tree in $PKI_root_dir .*KEPT" "$WORK/plain.out" \
     && ok "plain: the plan says the PKI tree is kept" \
     || bad "plain: the plan does not say the PKI tree is kept"
-grep -q "The CA certificates and keys in $PKI_root_dir were kept" "$WORK/plain.out" \
+grep -q "The PKI tree in $PKI_root_dir, every CA certificate and key, was kept" "$WORK/plain.out" \
     && ok "plain: the summary says the PKI tree was kept" \
     || bad "plain: the summary does not say the PKI tree was kept"
 reinstall
@@ -177,7 +177,7 @@ gone "$PKI_root_dir" "--purge-ssl: the PKI tree is removed, keys included"
 gone "$fogprogramdir/pki" "--purge-ssl: the \$fogprogramdir/pki link is removed"
 gone "$snapindir/ssl" "--purge-ssl: a leftover \$snapindir/ssl is removed"
 there "$snapindir/a-snapin/setup.exe" "--purge-ssl: the snapins stay"
-grep -q "CA certificates and keys in $PKI_root_dir .*DELETED" "$WORK/ssl.out" \
+grep -q "PKI tree in $PKI_root_dir .*DELETED" "$WORK/ssl.out" \
     && ok "--purge-ssl: the plan says the PKI tree is deleted" \
     || bad "--purge-ssl: the plan does not say the PKI tree is deleted"
 reinstall
@@ -197,7 +197,60 @@ is "$rc" "0" "outside, --purge-ssl, reinstall: the root step completes"
     && ok "outside, --purge-ssl, reinstall: a new root is minted" \
     || bad "outside, --purge-ssl, reinstall: no new root ($(head -3 "$WORK/reinstall.out"))"
 
-# --- 5. the sandbox held ----------------------------------------------------
+# --- 5. the PKI tree IS /etc/fog ---------------------------------------------
+newserver etcistree "$WORK/etcistree/etc/fog"
+_pkiTreeInEtcFog "$ETC"
+is "$?" "2" "tree is /etc/fog: the shared predicate says equal"
+_removeEtcFog "$ETC"
+is "$(sum "$ROOT/.fogCA.pem")" "$rootsum" "tree is /etc/fog: the root certificate is kept"
+is "$(sum "$ROOT/.fogCA.key")" "$keysum" "tree is /etc/fog: the root key is kept"
+there "$ETC/fog.conf" "tree is /etc/fog: nothing in it is removed"
+
+# --- 6. --purge-ssl refuses a path that is not a PKI tree --------------------
+# Each case: the guard refuses, nothing is removed, and no rm is even tried.
+for bad_tree in / /etc FOGPROGRAMDIR NOROOT; do
+    newserver "refuse-${bad_tree//\//_}"
+    mkdir -p "$snapindir/ssl"
+    case $bad_tree in
+        FOGPROGRAMDIR) PKI_root_dir="$fogprogramdir" ;;
+        NOROOT) PKI_root_dir="$T/srv/empty"; mkdir -p "$PKI_root_dir/somedir" ;;
+        *) PKI_root_dir="$bad_tree" ;;
+    esac
+    refusedBefore=$(cat "$WORK/refused.log" 2>/dev/null | wc -l)
+    _purgeSslCA > "$WORK/refuse.out" 2>&1
+    rc=$?
+    [[ $rc -ne 0 ]] && ok "refuse $bad_tree: --purge-ssl returns non-zero" \
+        || bad "refuse $bad_tree: --purge-ssl returned 0"
+    grep -q "Refusing to remove" "$WORK/refuse.out" && ok "refuse $bad_tree: ...and says why" \
+        || bad "refuse $bad_tree: no refusal line ($(cat "$WORK/refuse.out"))"
+    is "$(cat "$WORK/refused.log" 2>/dev/null | wc -l)" "$refusedBefore" \
+        "refuse $bad_tree: no rm outside the scratch tree was tried"
+    there "$fogprogramdir/.fogsettings" "refuse $bad_tree: \$fogprogramdir is untouched"
+    there "$snapindir/ssl" "refuse $bad_tree: \$snapindir/ssl is untouched"
+    there "$T/etc/fog/pki/root/ca/.fogCA.key" "refuse $bad_tree: the real tree is untouched"
+done
+
+# --- 7. a real, unmigrated $fogprogramdir/pki -------------------------------
+newserver unmigrated
+command rm -f "$fogprogramdir/pki"
+mkdir -p "$fogprogramdir/pki/root/ca"
+openssl req -x509 -new -nodes -newkey rsa:2048 -days 1 -subj "/CN=Old Root" \
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -keyout "$fogprogramdir/pki/root/ca/.fogCA.key" -out "$fogprogramdir/pki/root/ca/.fogCA.pem" \
+    >>"$error_log" 2>&1
+oldsum=$(sum "$fogprogramdir/pki/root/ca/.fogCA.pem")
+purgessl=1
+( uninstallFOG ) > "$WORK/unmigrated.out" 2>&1
+gone "$fogprogramdir/pki" "unmigrated: --purge-ssl removes the real \$fogprogramdir/pki"
+gone "$PKI_root_dir" "unmigrated: ...and the PKI tree"
+reinstall
+is "$rc" "0" "unmigrated, reinstall: the root step completes"
+newsum=$(sum "$ROOT/.fogCA.pem")
+[[ -n $newsum && $newsum != "$oldsum" && $newsum != "$rootsum" ]] \
+    && ok "unmigrated, reinstall: a new root is minted, not the old one" \
+    || bad "unmigrated, reinstall: the old root came back or none was minted"
+
+# --- 8. the sandbox held ----------------------------------------------------
 if [[ -s $WORK/refused.log ]]; then
     ok "the rm wrapper refused the system paths ($(wc -l < "$WORK/refused.log") calls)"
 else

@@ -97,17 +97,35 @@ _ifPresent() {
 # Also removed:
 #
 #  - the $fogprogramdir/pki compat symlink. Only the link: rm never follows it.
+#    A REAL $fogprogramdir/pki directory (a tree the installer has not moved
+#    to /etc/fog/pki yet) goes too: the next install would move it back, and
+#    the old root with it.
 #  - an admin's -c/--ssl-path directory, as before.
 #  - $snapindir/ssl, if an install from before #2336 still has it.
+#
+# ${PKI_root_dir} is the admin's to set, so every PKI tree removal goes
+# through _pkiTreeRemovable first. When the tree fails it, nothing is removed.
 _purgeSslCA() {
-    local st=0
+    local st=0 tree progpki
+    tree="$(_pkiRootPath)"
+    progpki="${fogprogramdir%/}/pki"
+    # A tree that is already gone has nothing to check.
+    if [[ -e $tree || -L $tree || -z $tree ]]; then
+        _pkiTreeRemovable "$tree" allow-etc-fog || return 1
+    fi
     # Asked before the tree goes: either spelling of the client zone is in it.
     if ! _isClientZoneDir && [[ -n ${PKI_client_cert_dir} ]]; then
         rm -rf "${PKI_client_cert_dir:?}" >>$error_log 2>&1 || st=1
     fi
-    rm -rf "$(_pkiRootPath)" >>$error_log 2>&1 || st=1
-    if [[ -L ${fogprogramdir%/}/pki ]]; then
-        rm -f "${fogprogramdir%/}/pki" >>$error_log 2>&1 || st=1
+    [[ -n $tree ]] && { rm -rf "$tree" >>$error_log 2>&1 || st=1; }
+    if [[ -L $progpki ]]; then
+        rm -f "$progpki" >>$error_log 2>&1 || st=1
+    elif [[ -d $progpki ]]; then
+        if _pkiTreeRemovable "$progpki"; then
+            rm -rf "$progpki" >>$error_log 2>&1 || st=1
+        else
+            st=1
+        fi
     fi
     if [[ -d "$(_snapinSslDir)" ]]; then
         rm -rf "$(_snapinSslDir)" >>$error_log 2>&1 || st=1
@@ -115,29 +133,90 @@ _purgeSslCA() {
     return $st
 }
 
+# Whether $1 is a path --purge-ssl may remove as a PKI tree. Prints one line
+# and returns 1 when it is not:
+#
+#  - empty, or /, /etc, /opt, /usr, /var, /home, or $fogprogramdir;
+#  - an ancestor of /etc/fog or of $fogprogramdir;
+#  - /etc/fog itself, unless $2 is allow-etc-fog (the tree may BE /etc/fog);
+#  - a directory with no root/ in it, which is not a FOG PKI tree.
+_pkiTreeRemovable() {
+    local p="${1%/}" r d prog
+    if [[ -z $p ]]; then
+        echo " * Refusing to remove the PKI tree: its path is empty or /."
+        return 1
+    fi
+    r="$(readlink -m "$p")"
+    prog="$(readlink -m "${fogprogramdir:-/opt/fog}")"
+    for d in / /etc /opt /usr /var /home "$prog"; do
+        if [[ $r == "$d" ]]; then
+            echo " * Refusing to remove ${p} as the PKI tree: it is ${d}."
+            return 1
+        fi
+    done
+    for d in "$(readlink -m /etc/fog)" "$prog"; do
+        if [[ $d == "$r"/* ]]; then
+            echo " * Refusing to remove ${p} as the PKI tree: it holds ${d}."
+            return 1
+        fi
+    done
+    if [[ $r == "$(readlink -m /etc/fog)" && $2 != allow-etc-fog ]]; then
+        echo " * Refusing to remove ${p}: it is /etc/fog."
+        return 1
+    fi
+    if [[ ! -d $r/root ]]; then
+        echo " * Refusing to remove ${p}: it has no root/ directory, so it is not a FOG PKI tree."
+        return 1
+    fi
+    return 0
+}
+
+# Where the PKI tree, $(_pkiRootPath), is relative to $1 (/etc/fog): 0 inside
+# it, 2 equal to it, 1 neither. By the paths as written and by the paths fully
+# resolved, so a symlinked /etc/fog gives the same answer both ways. The plan
+# and _removeEtcFog both ask this, so they cannot disagree.
+_pkiTreeInEtcFog() {
+    local etc="${1%/}" keep rk re
+    keep="$(_pkiRootPath)"
+    [[ -n $keep && -n $etc ]] || return 1
+    rk="$(readlink -m "$keep")"
+    re="$(readlink -m "$etc")"
+    [[ $keep == "$etc" || $rk == "$re" ]] && return 2
+    [[ $keep == "$etc"/* || $rk == "$re"/* ]] && return 0
+    return 1
+}
+
 # Remove $1, /etc/fog, except the PKI tree, $(_pkiRootPath), which normally
 # lives inside it as /etc/fog/pki (#2336). The tree holds the root CA every
 # fog-client pinned, so a plain uninstall keeps it, and a reinstall picks the
-# same root back up. Everything else in /etc/fog goes, as before.
+# same root back up. Everything else in /etc/fog goes, as before. When the
+# tree IS /etc/fog, nothing in it is removed.
 #
 # A symlinked /etc/fog (1.5 made one) is removed as a link, as before, unless
 # the tree is reached through it: then the link stays too.
 _removeEtcFog() {
-    local etc="${1%/}" keep
+    local etc="${1%/}" keep where
     keep="$(_pkiRootPath)"
+    _pkiTreeInEtcFog "$etc"
+    where=$?
+    [[ $where -eq 2 ]] && return 0
     if [[ -L $etc ]]; then
-        [[ $keep == "$etc"/* ]] && return 0
+        [[ $where -eq 0 ]] && return 0
         rm -f "$etc" >>$error_log 2>&1
         return
     fi
     [[ -d $etc ]] || return 0
-    keep="$(readlink -m "$keep")"
-    etc="$(readlink -m "$etc")"
-    if [[ $keep != "$etc"/* ]]; then
+    if [[ $where -ne 0 ]]; then
         rm -rf "$etc" >>$error_log 2>&1
         return
     fi
-    _removeAllBut "$etc" "$keep"
+    # By the paths as written when that is how the tree is inside, so a
+    # symlinked pki/ is kept as the link; otherwise by the resolved paths.
+    if [[ $keep == "$etc"/* ]]; then
+        _removeAllBut "$etc" "$keep"
+    else
+        _removeAllBut "$(readlink -m "$etc")" "$(readlink -m "$keep")"
+    fi
 }
 # Remove every entry of directory $1 except path $2 and the directories that
 # lead to it. rm -rf on a symlink removes the link, never its target.
@@ -198,11 +277,12 @@ uninstallFOG() {
     _ifPresent "$fogprogramdir/.fogscopes"
     _ifPresent "$fogprogramdir/.fogscopes.bak"
     _ifPresent "$webdirdest"
-    if [[ "$(readlink -m "$(_pkiRootPath)")" == "$(readlink -m /etc/fog)"/* ]]; then
-        _ifPresent "/etc/fog" "/etc/fog, except the PKI tree $(_pkiRootPath)"
-    else
-        _ifPresent "/etc/fog"
-    fi
+    _pkiTreeInEtcFog /etc/fog
+    case $? in
+        0) _ifPresent "/etc/fog" "/etc/fog, except the PKI tree $(_pkiRootPath)" ;;
+        2) ;;
+        *) _ifPresent "/etc/fog" ;;
+    esac
     _ifPresent "/var/log/fog"
     _ifPresent "/etc/cron.d/fog_reporting"
     _ifPresent "/etc/nfs.conf.d/fog-nfs.conf"
@@ -240,11 +320,17 @@ uninstallFOG() {
     printf '     %-42s %s\n' "database '${DB_name}'" "$plan_db"
     printf '     %-42s %s\n' "images in ${STORAGE_image_share_path}" "$plan_images"
     printf '     %-42s %s\n' "snapins in $snapindir" "$plan_snapins"
-    printf '     %-42s %s\n' "CA certificates and keys in $(_pkiRootPath)" "$plan_ssl"
+    printf '     %-42s %s\n' "PKI tree in $(_pkiRootPath)" "$plan_ssl"
     printf '     %-42s %s\n' "Linux account '${SVC_user}'" "$plan_user"
     echo
+    echo "   The PKI tree holds every CA certificate and key."
+    _pkiTreeInEtcFog /etc/fog
+    if [[ $? -eq 2 && $plan_ssl == KEPT ]]; then
+        echo "   /etc/fog is the PKI tree, so /etc/fog is kept whole."
+    fi
+    echo
     if [[ $plan_ssl == DELETED ]]; then
-        echo "   ** Removing the SSL CA permanently breaks every deployed"
+        echo "   ** Removing the PKI tree permanently breaks every deployed"
         echo "   ** fog-client and every PXE binary signed against it. There"
         echo "   ** is no recovery; each client must be reinstalled by hand."
         echo
@@ -394,7 +480,7 @@ uninstallFOG() {
         errorStat $?
     fi
     if [[ $purgessl == 1 ]]; then
-        dots "Removing SSL CA"
+        dots "Removing the PKI tree: every CA certificate and key"
         _purgeSslCA
         errorStat $?
         # Tied to purge-ssl rather than run unconditionally: the anchor is only
@@ -425,7 +511,9 @@ uninstallFOG() {
     echo
     [[ $plan_db == KEPT ]] && echo "   Database '${DB_name}' was kept."
     [[ $plan_images == KEPT ]] && echo "   Images in ${STORAGE_image_share_path} were kept."
-    [[ $plan_ssl == KEPT ]] && echo "   The CA certificates and keys in $(_pkiRootPath) were kept."
+    [[ $plan_ssl == KEPT ]] && echo "   The PKI tree in $(_pkiRootPath), every CA certificate and key, was kept."
+    _pkiTreeInEtcFog /etc/fog
+    [[ $? -eq 2 && $plan_ssl == KEPT ]] && echo "   /etc/fog is the PKI tree, so /etc/fog was kept whole."
     echo "   Reinstalling over what remains will pick it all back up."
     echo
     echo "   Packages were not removed. Restart or reconfigure your webserver,"

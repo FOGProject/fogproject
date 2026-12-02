@@ -317,7 +317,7 @@ usage() {
     echo -e "\t      --purge-db\t\tAlso drop the FOG database"
     echo -e "\t      --purge-images\t\tAlso delete the image storage"
     echo -e "\t      --purge-snapins\t\tAlso delete the snapins"
-    echo -e "\t      --purge-ssl\t\tAlso delete the PKI tree: every CA and key. This permanently"
+    echo -e "\t      --purge-ssl\t\tAlso delete the PKI tree: every CA certificate and key. This permanently"
     echo -e "\t               \t\t\t\tbreaks every deployed fog-client"
     echo -e "\t      --purge-user\t\tAlso delete the fog Linux account"
     echo -e "\t      --purge-all\t\tAll of the --purge-* options above"
