@@ -23,6 +23,7 @@ use FOG\Managers\NetworkReservationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Managers\NetworkVlanManager;
+use FOG\Net\NetworkCounts;
 use FOG\Net\NetworkNames;
 use FOG\Net\NetworkReservations;
 use FOG\Net\NetworkScopes;
@@ -1599,6 +1600,116 @@ class NetworkManagement extends FOGPage
             . substr_count(decbin($m), '1');
     }
     /**
+     * The /64 of the DHCPv6 range of the primary network.
+     *
+     * @param array $config the installer's network settings
+     *
+     * @return string network/64, '' when there is no valid DHCPv6 range start
+     */
+    private function _primarySubnet6(array $config)
+    {
+        $start = NetworkSettings::ipv6((string)($config['DHCP6_range_start'] ?? ''));
+        if (null === $start) {
+            return '';
+        }
+        return (string)inet_ntop(
+            NetworkSettings::head64((string)inet_pton($start)) . str_repeat("\0", 8)
+        ) . '/64';
+    }
+    /**
+     * The counts of the DHCP Scopes table (#2313).
+     *
+     * Three reads, whatever the number of hosts or leases: the registered
+     * address of each host the user may see, the active leases of both
+     * families, and the host of each active task. NetworkCounts does the
+     * counting. No Host object is built.
+     *
+     * @param array  $config        the installer's network settings
+     * @param string $primarySubnet network/prefix of the primary IPv4 network
+     * @param string $primary6      network/64 of the primary DHCPv6 range
+     * @param array  $scopes        NetworkScopeManager::listing()
+     *
+     * @return array primary4, primary6 and scope<id> => the NetworkCounts row
+     */
+    private function _scopeCounts(
+        array $config,
+        $primarySubnet,
+        $primary6,
+        array $scopes
+    ) {
+        $networks = [];
+        if ('' !== $primarySubnet) {
+            list($net, $bits) = explode('/', $primarySubnet, 2);
+            $row = ['key' => 'primary4', 'network' => $net, 'prefix' => (int)$bits];
+            // A proxy, or DHCP that FOG does not serve, hands out no address.
+            if ('yes' === (string)($config['DHCP_enabled'] ?? '')
+                && !('dnsmasq' === strtolower((string)($config['DHCP_engine'] ?? ''))
+                    && 'yes' === (string)($config['DHCP_proxy'] ?? ''))
+            ) {
+                $row['rangeStart'] = (string)($config['DHCP_range_start'] ?? '');
+                $row['rangeEnd'] = (string)($config['DHCP_range_end'] ?? '');
+            }
+            $networks[] = $row;
+        }
+        if ('' !== $primary6) {
+            list($net, $bits) = explode('/', $primary6, 2);
+            $networks[] = [
+                'key' => 'primary6',
+                'network' => $net,
+                'prefix' => (int)$bits,
+                'rangeStart' => (string)($config['DHCP6_range_start'] ?? ''),
+                'rangeEnd' => (string)($config['DHCP6_range_end'] ?? ''),
+            ];
+        }
+        foreach ($scopes as $r) {
+            $networks[] = [
+                'key' => 'scope' . (int)$r['id'],
+                'network' => $r['network'],
+                'prefix' => (int)$r['prefix'],
+                'rangeStart' => $r['rangeStart'],
+                'rangeEnd' => $r['rangeEnd'],
+            ];
+        }
+        $leases = new NetworkLeaseManager();
+        return NetworkCounts::count(
+            $leases->hostAddresses(),
+            $leases->activeTaskHostIDs(),
+            $leases->activeAddresses('v4'),
+            $leases->activeAddresses('v6'),
+            $networks
+        );
+    }
+    /**
+     * The four count cells of a DHCP Scopes row.
+     *
+     * @param array|null $c the NetworkCounts row, null when there is none
+     *
+     * @return string four td cells
+     */
+    private function _scopeCountCells($c)
+    {
+        if (null === $c) {
+            return str_repeat('<td>&mdash;</td>', 4);
+        }
+        $pool = '&mdash;';
+        if (null !== $c['percent']) {
+            $pool = \Initiator::e(
+                sprintf(
+                    _('%1$s of %2$s (%3$d%%)'),
+                    number_format($c['pool']),
+                    number_format($c['size']),
+                    $c['percent']
+                )
+            );
+        } elseif (null !== $c['pool']) {
+            $pool = \Initiator::e(number_format($c['pool']));
+        }
+        return '<td>' . number_format($c['hosts']) . '</td>'
+            . '<td>' . number_format($c['leases']) . '</td>'
+            . '<td>' . $pool . '</td>'
+            . '<td>' . number_format($c['tasks']) . '</td>';
+    }
+    /**
      * The local interfaces a Direct scope can use: those that hold an IPv4 or
      * a global IPv6 address, other than the FOG interface. Read-only
      * discovery.
@@ -1661,6 +1772,17 @@ class NetworkManagement extends FOGPage
         $kinds = ['relay' => _('Relay'), 'direct' => _('Direct')];
         $primarySubnet = $this->_primarySubnet($config);
         $profiles = $this->_regProfiles();
+        $scopeManager = new NetworkScopeManager();
+        $scopeRows = $scopeManager->listing();
+        $primarySubnet6 = $this->_primarySubnet6($config);
+        // Hosts, leases, pool and tasks of each network, in one pass over
+        // three reads (the visible hosts, the leases, the active tasks).
+        $counts = $this->_scopeCounts(
+            $config,
+            $primarySubnet,
+            $primarySubnet6,
+            $scopeRows
+        );
 
         // The primary network is set by the installer and the Network
         // Settings page, so its row has no buttons.
@@ -1686,13 +1808,36 @@ class NetworkManagement extends FOGPage
                 : $e($config['DHCP_router'])) . '</td>'
             . '<td>&mdash;</td>'
             . '<td>&mdash;</td>'
+            . $this->_scopeCountCells($counts['primary4'] ?? null)
             . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
             . $e(_('Network → Settings')) . '</a></td>'
             . '<td>&mdash;</td><td></td></tr>';
-        $scopeManager = new NetworkScopeManager();
+        // The DHCPv6 range of the primary network has its own row.
+        if ('' !== $primarySubnet6) {
+            $rows .= '<tr id="scopePrimary6">'
+                . '<td>' . $e(_('Primary')) . '</td>'
+                . '<td>&mdash;</td>'
+                . '<td>&mdash;</td>'
+                . '<td>' . $e(_('IPv6')) . '</td>'
+                . '<td>' . ('' === (string)($config['NET_interface'] ?? '')
+                    ? '&mdash;'
+                    : $e($config['NET_interface'])) . '</td>'
+                . '<td>' . $e($primarySubnet6) . '</td>'
+                . '<td>' . $e(
+                    $config['DHCP6_range_start'] . ' - '
+                    . ($config['DHCP6_range_end'] ?? '')
+                ) . '</td>'
+                . '<td>&mdash;</td>'
+                . '<td>&mdash;</td>'
+                . '<td>&mdash;</td>'
+                . $this->_scopeCountCells($counts['primary6'] ?? null)
+                . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
+                . $e(_('Network → Settings')) . '</a></td>'
+                . '<td>&mdash;</td><td></td></tr>';
+        }
         // One query for every row: the iPXE menu entries limited to a scope.
         $menuCounts = $scopeManager->menuCounts();
-        foreach ($scopeManager->listing() as $r) {
+        foreach ($scopeRows as $r) {
             $actions = '';
             if ($canEdit) {
                 $actions = '<button type="button" class="btn btn-danger '
@@ -1754,6 +1899,7 @@ class NetworkManagement extends FOGPage
                     ? $e($profiles[(int)$r['regProfileID']]['name'])
                     : '&mdash;') . '</td>'
                 . '<td>' . (int)($menuCounts[(int)$r['id']] ?? 0) . '</td>'
+                . $this->_scopeCountCells($counts['scope' . (int)$r['id']] ?? null)
                 . '<td>' . $state . '</td>'
                 . '<td>' . $e($r['enabled'] ? _('Yes') : _('No')) . '</td>'
                 . '<td>' . $actions . '</td></tr>';
@@ -1803,6 +1949,10 @@ class NetworkManagement extends FOGPage
             . '<th>' . $e(_('Router')) . '</th>'
             . '<th>' . $e(_('Registration profile')) . '</th>'
             . '<th>' . $e(_('Limited menu entries')) . '</th>'
+            . '<th>' . $e(_('Hosts')) . '</th>'
+            . '<th>' . $e(_('Leases')) . '</th>'
+            . '<th>' . $e(_('Pool')) . '</th>'
+            . '<th>' . $e(_('Tasks')) . '</th>'
             . '<th>' . $e(_('State')) . '</th>'
             . '<th>' . $e(_('Enabled')) . '</th>'
             . '<th></th></tr></thead><tbody>' . $rows
