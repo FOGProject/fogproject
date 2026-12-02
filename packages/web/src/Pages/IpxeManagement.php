@@ -937,21 +937,24 @@ class IpxeManagement extends FOGPage
         );
     }
     /**
-     * Refuses a change to the name or params of a managed menu entry.
+     * Refuses a change to the name, params or boot options of a managed
+     * menu entry.
      *
-     * @param PXEMenuOptions $item   the stored entry
-     * @param string         $name   the name the form posted
-     * @param string         $params the params the form posted
+     * @param PXEMenuOptions $item    the stored entry
+     * @param string         $name    the name the form posted
+     * @param string         $params  the params the form posted
+     * @param string         $options the boot options the form posted
      *
      * @throws \Exception when a registration profile owns the entry and the
-     *                    form changes its name or params
+     *                    form changes its name, params or boot options
      *
      * @return void
      */
     private static function _refuseManagedEdit(
         PXEMenuOptions $item,
         $name,
-        $params
+        $params,
+        $options
     ) {
         $owners = self::_ownerNames([(int)$item->get('id')]);
         if (!count($owners)) {
@@ -963,11 +966,12 @@ class IpxeManagement extends FOGPage
             || $params !== trim(
                 str_replace("\r\n", "\n", (string)$item->get('params'))
             )
+            || $options !== trim((string)$item->get('args'))
         ) {
             throw new \Exception(
                 self::_managedNote(reset($owners))
                 . '. '
-                . _('Change the name and params on the profile.')
+                . _('Change the name and boot options on the profile.')
             );
         }
     }
@@ -1059,8 +1063,9 @@ class IpxeManagement extends FOGPage
      */
     public function ipxeGeneral()
     {
-        // A registration profile that owns this entry keeps its name and
-        // params, so the form shows the stored values read-only.
+        // A registration profile that owns this entry keeps its name,
+        // params and boot options, so the form shows the stored values
+        // read-only.
         $owners = self::_ownerNames([(int)$this->obj->get('id')]);
         $managed = count($owners) > 0;
         $ipxe = (
@@ -1075,14 +1080,15 @@ class IpxeManagement extends FOGPage
             filter_input(INPUT_POST, 'params') ?:
             ($this->obj->get('params') ?: '')
         );
-        if ($managed) {
-            $ipxe = (string)$this->obj->get('name');
-            $params = (string)$this->obj->get('params');
-        }
         $options = (
             filter_input(INPUT_POST, 'options') ?:
             ($this->obj->get('args') ?: '')
         );
+        if ($managed) {
+            $ipxe = (string)$this->obj->get('name');
+            $params = (string)$this->obj->get('params');
+            $options = (string)$this->obj->get('args');
+        }
         $regmenu = (
             filter_input(INPUT_POST, 'regmenu') ?:
             ($this->obj->get('regMenu') ?? '')
@@ -1170,7 +1176,13 @@ class IpxeManagement extends FOGPage
                 'debug loglevel=7 isdebug=yes',
                 'text',
                 'options',
-                $options
+                $options,
+                false,
+                false,
+                -1,
+                -1,
+                '',
+                $managed
             ),
             self::makeLabel(
                 $labelClass,
@@ -1326,8 +1338,9 @@ class IpxeManagement extends FOGPage
         $order = self::_postedOrder();
         $submenu = null !== filter_input(INPUT_POST, 'submenu');
         $parent = self::_postedParent();
-        // A profile that owns this entry decides its name and params.
-        self::_refuseManagedEdit($this->obj, $ipxe, $params);
+        // A profile that owns this entry decides its name, params and boot
+        // options.
+        self::_refuseManagedEdit($this->obj, $ipxe, $params, $options);
         $exists = (new PXEMenuOptionsManager())
             ->exists($ipxe);
         if ($this->obj->get('name') != $ipxe && $exists) {

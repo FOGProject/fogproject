@@ -13339,3 +13339,16 @@ $this->schema[] = [
     . "PRIMARY KEY (`ssStep`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 496
+$this->schema[] = [
+    // A registration profile's managed menu entry wrote its kernel arguments
+    // to pxeParams. The boot menu emits pxeParams as iPXE script lines, so
+    // the entry ran `mode=autoreg regprofile=<slug>` as a command and did not
+    // boot. Move the value to pxeArgs, where fog.reg keeps `mode=autoreg`.
+    // Only an entry the profile owns, and only while it still holds the
+    // exact line the profile wrote.
+    "UPDATE `pxeMenu` `p` "
+    . "JOIN `regProfiles` `r` ON `r`.`rpMenuID` = `p`.`pxeID` "
+    . "SET `p`.`pxeArgs` = `p`.`pxeParams`, `p`.`pxeParams` = '' "
+    . "WHERE `p`.`pxeParams` = CONCAT('mode=autoreg regprofile=', `r`.`rpSlug`)",
+];
