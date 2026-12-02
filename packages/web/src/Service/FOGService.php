@@ -760,10 +760,10 @@ abstract class FOGService extends FOGBase
                 _($itemType) . 's'
             )
         );
-        $nfilename = $Obj->get('name');
+        $name = $Obj->get('name');
         self::outall(
             ' | ' . _($objType)
-            . ' ' . _('Name') . ': ' . $nfilename
+            . ' ' . _('Name') . ': ' . $name
         );
         $pathField = 'ftppath';
         $fileField = 'path';
@@ -783,7 +783,7 @@ abstract class FOGService extends FOGBase
             self::outall(
                 ' * ' . sprintf(
                     _('Not syncing sync path %s: it is a symlink or a key file.'),
-                    $nfilename
+                    $name
                 )
             );
             return;
@@ -826,12 +826,10 @@ abstract class FOGService extends FOGBase
                 );
                 continue;
             }
-            $name = $Obj->get('name');
-            $randind = $i;
             // Skip an item whose transfer is still going. Without this the
             // checks below see the half-copied remote file, delete it for a
             // size mismatch, and killTasking() restarts lftp from nothing.
-            $running = $this->_transferRunning($itemType, $name, $randind);
+            $running = $this->_transferRunning($itemType, $name, $i);
             if (null !== $running) {
                 self::outall(
                     ' | ' . _('Replication already running with PID')
@@ -1163,14 +1161,14 @@ abstract class FOGService extends FOGBase
                 continue;
             }
             $logname = rtrim(substr(static::$log, 0, -4), '.')
-                . '.' . basename($nfilename) . '.transfer.' . $nodename . '.log';
+                . '.' . basename($name) . '.transfer.' . $nodename . '.log';
             if (!$i) {
                 self::outall(
                     ' * ' . _('Starting Sync Actions')
                 );
             }
             $this->killTasking(
-                $randind,
+                $i,
                 $itemType,
                 $name
             );
@@ -1244,7 +1242,7 @@ abstract class FOGService extends FOGBase
             $this->startTasking(
                 $cmd,
                 $logname,
-                $randind,
+                $i,
                 $itemType,
                 $name
             );
@@ -1256,7 +1254,7 @@ abstract class FOGService extends FOGBase
                 . ' '
                 . $name
                 . ' - '
-                . print_r($this->procRef[$itemType][$name][$randind], true)
+                . print_r($this->procRef[$itemType][$name][$i], true)
             );
             unset($StorageNode);
         }
