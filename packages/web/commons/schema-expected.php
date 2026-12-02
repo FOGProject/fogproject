@@ -1481,7 +1481,7 @@ return [
             ],
         ],
         'syncPaths' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `syncPaths` ( `spID` int(11) NOT NULL AUTO_INCREMENT, `spName` varchar(250) NOT NULL, `spPath` varchar(250) NOT NULL, `spIsEnabled` tinyint(1) NOT NULL DEFAULT 1, `spToReplicate` tinyint(1) NOT NULL DEFAULT 1, `spDeleteOnTarget` tinyint(1) NOT NULL DEFAULT 0, `spCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `spCreatedBy` varchar(40) NOT NULL DEFAULT \'\', PRIMARY KEY (`spID`), UNIQUE KEY `spName` (`spName`), UNIQUE KEY `spPath` (`spPath`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `syncPaths` ( `spID` int(11) NOT NULL AUTO_INCREMENT, `spName` varchar(250) NOT NULL, `spPath` varchar(250) NOT NULL, `spIsEnabled` tinyint(1) NOT NULL DEFAULT 1, `spToReplicate` tinyint(1) NOT NULL DEFAULT 1, `spDeleteOnTarget` tinyint(1) NOT NULL DEFAULT 0, `spCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `spCreatedBy` varchar(40) NOT NULL DEFAULT \'\', `spBase` varchar(16) NOT NULL DEFAULT \'ftppath\', PRIMARY KEY (`spID`), UNIQUE KEY `spName` (`spName`), UNIQUE KEY `spPath` (`spPath`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'spID' => 'int(11) NOT NULL',
                 'spName' => 'varchar(250) NOT NULL',
@@ -1491,6 +1491,7 @@ return [
                 'spDeleteOnTarget' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'spCreatedTime' => 'datetime NOT NULL DEFAULT current_timestamp()',
                 'spCreatedBy' => 'varchar(40) NOT NULL DEFAULT \'\'',
+                'spBase' => 'varchar(16) NOT NULL DEFAULT \'ftppath\'',
             ],
         ],
         'taskLog' => [

@@ -702,6 +702,7 @@ syncpath	6	spToReplicate	toReplicate	-	-
 syncpath	7	spDeleteOnTarget	deleteOnTarget	-	-
 syncpath	8	spCreatedTime	createdTime	f	-
 syncpath	9	spCreatedBy	createdBy	-	-
+syncpath	10	spBase	base	-	-
 syncpathassociation	0	spgaID	id	-	-
 syncpathassociation	1	spgaID	DT_RowId	f	-
 syncpathassociation	2	spgaSyncPathID	syncpathID	-	-

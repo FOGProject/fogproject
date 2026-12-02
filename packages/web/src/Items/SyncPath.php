@@ -19,7 +19,8 @@ use FOG\Router\Route;
 /**
  * The sync path object.
  *
- * A sync path is a directory under a storage node's ftppath that FOG copies
+ * A sync path is a directory under a storage node's ftppath (or its
+ * snapinpath, see BASES) that FOG copies
  * from the primary storage group to the other groups it is associated with
  * (#2322). It has the model of an image: a name, an enabled flag, a
  * replicate flag and a list of storage groups with one primary.
@@ -32,6 +33,17 @@ use FOG\Router\Route;
  */
 class SyncPath extends FOGController
 {
+    /**
+     * The node path fields a sync path can be relative to (#2336).
+     *
+     * ftppath is the storage node's image root, where the post-download and
+     * post-init scripts live. snapinpath is its snapin root, where ssl/CA
+     * lives. Any other value is refused: the base names which directory of a
+     * node FOG writes into.
+     *
+     * @var array
+     */
+    const BASES = ['ftppath', 'snapinpath'];
     /**
      * The sync path table
      *
@@ -54,7 +66,11 @@ class SyncPath extends FOGController
         // 1 removes a file on a target that is not on the source. 0 keeps it.
         'deleteOnTarget' => 'spDeleteOnTarget',
         'createdTime' => 'spCreatedTime',
-        'createdBy' => 'spCreatedBy'
+        'createdBy' => 'spCreatedBy',
+        // The node path field the path is relative to, one of BASES. Fixed
+        // by the schema step that seeds the row, like the path. Last, in the
+        // order of the column the ALTER of step 505 adds.
+        'base' => 'spBase'
     ];
     /**
      * The required fields
@@ -98,6 +114,21 @@ class SyncPath extends FOGController
                 400
             );
         }
+        // The base picks the node directory FOG writes into, so it is held
+        // to the same rule as the path: one of BASES, and never changed.
+        if (!in_array((string)$this->get('base'), self::BASES, true)) {
+            throw new \InvalidArgumentException(
+                _('The base folder of a sync path is not valid.'),
+                400
+            );
+        }
+        $storedBase = (string)(new self($id))->get('base');
+        if ($storedBase !== (string)$this->get('base')) {
+            throw new \InvalidArgumentException(
+                _('The base folder of a sync path cannot be changed.'),
+                400
+            );
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either.
         if (!parent::save()) {
@@ -125,6 +156,19 @@ class SyncPath extends FOGController
             }
         }
         return $this->load();
+    }
+    /**
+     * The name an administrator sees for a base folder.
+     *
+     * @param string $base one of BASES
+     *
+     * @return string
+     */
+    public static function baseLabel($base)
+    {
+        return 'snapinpath' === $base
+            ? _('Snapin folder')
+            : _('Storage folder');
     }
     /**
      * Loads the storage groups of this sync path.

@@ -94,6 +94,7 @@ $db->responder = function ($sql, $params) use (&$assoc) {
                 'spDeleteOnTarget' => 0,
                 'spCreatedTime' => '2026-12-02 00:00:00',
                 'spCreatedBy' => '',
+                'spBase' => 'ftppath',
             ];
         };
         if (preg_match('/WHERE `spID`/', $sql)) {

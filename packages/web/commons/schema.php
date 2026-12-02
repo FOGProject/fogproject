@@ -13659,3 +13659,36 @@ $this->schema[] = [
     . "the default. Shortening this window is recorded in the audit trail "
     . "before it takes effect.','0','Logging Settings')",
 ];
+// 505
+$this->schema[] = [
+    // The CA certificate directory (ssl/CA) moves from the snapin replicator
+    // onto the Storage Sync model (#2336, step 1). A sync path was always a
+    // directory under a node's ftppath. The CA directory lives under the
+    // node's snapinpath, so each row now names the node path field it is
+    // relative to: spBase, `ftppath` or `snapinpath`. The list is fixed in
+    // SyncPath::BASES, and SyncPath::save() refuses another value and a
+    // changed one, as it refuses a changed spPath. The default keeps the two
+    // rows of step 502 on ftppath. VARCHAR, not an enum: an enum stores an
+    // index, and an ALTER can invert it.
+    "ALTER TABLE `syncPaths` "
+    . "ADD COLUMN `spBase` varchar(16) NOT NULL DEFAULT 'ftppath'",
+    // The seed has the settings of the two rows of step 502: enabled,
+    // replicate on, and spDeleteOnTarget 0, so a file on a node that is not
+    // on its group master stays. The snapin replicator used to delete it.
+    // INSERT IGNORE keeps the row, and an administrator's change to it, if
+    // the step runs again.
+    "INSERT IGNORE INTO `syncPaths` "
+    . "(`spName`,`spPath`,`spBase`,`spIsEnabled`,`spToReplicate`,`spDeleteOnTarget`) "
+    . "VALUES "
+    . "('SSL CA certificate','ssl/CA','snapinpath',1,1,0)",
+    // Opt-in, like step 502: the item belongs to the lowest storage group
+    // only, as primary. Each group's master copies it to its own nodes, as
+    // the snapin replicator did. Nothing crosses a group until an
+    // administrator adds one. No group yet means no association row.
+    "INSERT IGNORE INTO `syncPathGroupAssoc` "
+    . "(`spgaSyncPathID`,`spgaStorageGroupID`,`spgaPrimary`) "
+    . "SELECT `sp`.`spID`,`g`.`firstGroup`,1 FROM `syncPaths` `sp` "
+    . "JOIN (SELECT MIN(`ngID`) AS `firstGroup` FROM `nfsGroups`) `g` "
+    . "WHERE `g`.`firstGroup` IS NOT NULL "
+    . "AND `sp`.`spPath` = 'ssl/CA'",
+];
