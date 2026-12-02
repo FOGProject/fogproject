@@ -2330,6 +2330,10 @@ msgid "Cannot read the directory"
 msgstr "No se pudo crear Complemento de empleo"
 
 #, php-format
+msgid "Cannot read the folder %s, so it is not listed."
+msgstr ""
+
+#, php-format
 msgid "Cannot select %s field(s): %s"
 msgstr ""
 
@@ -8788,6 +8792,10 @@ msgstr ""
 msgid "Not syncing Sync Path"
 msgstr ""
 
+#, php-format
+msgid "Not syncing sync path %s: it is a symlink or a key file."
+msgstr ""
+
 msgid "Not yet seen"
 msgstr ""
 
@@ -10392,10 +10400,6 @@ msgstr "¿Reproducir exactamente?"
 
 #, fuzzy
 msgid "Replicates"
-msgstr "¿Reproducir exactamente?"
-
-#, fuzzy
-msgid "Replicating"
 msgstr "¿Reproducir exactamente?"
 
 msgid "Replication Bandwidth"
@@ -17737,6 +17741,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove Selected"
 #~ msgstr "Remoto"
+
+#, fuzzy
+#~ msgid "Replicating"
+#~ msgstr "¿Reproducir exactamente?"
 
 #, fuzzy
 #~ msgid "Report"

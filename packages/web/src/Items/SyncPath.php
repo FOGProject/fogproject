@@ -33,6 +33,39 @@ use FOG\Router\Route;
 class SyncPath extends FOGController
 {
     /**
+     * A file name that ends in this is never copied by a sync item: a key
+     * file. FOGService::replicateItems() passes it to lftp as
+     * --exclude-glob "*<suffix>", and the two listings (the local one and
+     * FOGFTP::listrecursive()) skip it through isExcluded(), so the compare
+     * and the transfer agree.
+     *
+     * @var string
+     */
+    const EXCLUDED_SUFFIX = '.key';
+    /**
+     * The regex of the --exclude that lftp gets for every item, the private
+     * server files. isExcluded() reads the same value.
+     *
+     * @var string
+     */
+    const EXCLUDED_REGEX = '.srvprivate';
+    /**
+     * Whether a sync item leaves a path out of its copy.
+     *
+     * The two listings of a sync item call this, so a file that lftp never
+     * copies is never "missing" on the target.
+     *
+     * @param string $relativePath The path, relative to the sync folder.
+     *
+     * @return bool
+     */
+    public static function isExcluded($relativePath)
+    {
+        $suffix = self::EXCLUDED_SUFFIX;
+        return 1 === preg_match('~' . self::EXCLUDED_REGEX . '~', $relativePath)
+            || $suffix === substr($relativePath, -strlen($suffix));
+    }
+    /**
      * The sync path table
      *
      * @var string

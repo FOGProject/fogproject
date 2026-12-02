@@ -60,7 +60,6 @@ class SyncReplicator extends FOGReplicator
             'assocRoute' => 'syncpathassociation',
             'assocField' => 'syncpathID',
             'model' => 'SyncPath',
-            'extraPaths' => [],
             'nodesInEveryGroup' => true,
             'deleteField' => 'deleteOnTarget',
             'msg' => [

@@ -292,7 +292,6 @@ abstract class FOGService
      * @param int    $nodeID  The node.
      * @param object $item    The item.
      * @param bool   $primary Group-to-group rather than group-to-nodes.
-     * @param string $path    An extra path, when not an item.
      * @param bool   $delete  Delete a file that exists only on a target.
      *
      * @return void
@@ -302,17 +301,15 @@ abstract class FOGService
         $nodeID,
         $item,
         $primary = false,
-        $path = '',
         $delete = true
     ) {
         Scenario::$out[] = sprintf(
-            '[replicateItems group=%d node=%d item=%s#%d primary=%s path=%s%s]',
+            '[replicateItems group=%d node=%d item=%s#%d primary=%s%s]',
             $groupID,
             $nodeID,
             get_class($item),
             (int)($item->id ?? 0),
             $primary ? 'yes' : 'no',
-            $path ? $path : '-',
             // Printed only when it is off, so the image and snapin
             // transcripts that predate the flag stay as they were.
             $delete ? '' : ' keepTargetOnly=yes'
