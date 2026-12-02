@@ -411,4 +411,105 @@ $t->check(
         && 2 === count(explode("\n", trim(html_entity_decode($m[1]))))
 );
 
+// ---- REST delete: Route::deletemass() is a raw DELETE ----------------------
+// Route::delete() hands off to deletemass(), which deletes the rows with SQL
+// and never reaches Setting::save(). Run the REAL deletemass() for the
+// setting class over the fake database, which holds one key row (id 7) and
+// one other setting (id 8). The audit row must name every key as removed.
+/**
+ * Drive Route::deletemass('setting', ...) over a fake table.
+ *
+ * @param array $ids     the setting ids the delete matches
+ * @param bool  $failSql make the database refuse the DELETE
+ *
+ * @return array{0: string[], 1: bool} the audit texts, and whether a DELETE ran
+ */
+function debugKeyRestDelete(array $ids, $failSql = false)
+{
+    global $db, $ed, $ec;
+    $rows = [
+        7 => ['settingID' => 7, 'settingKey' => 'FOG_DEBUG_SSH_KEYS',
+            'settingDesc' => '', 'settingValue' => "$ed\n$ec",
+            'settingCategory' => 'Security'],
+        8 => ['settingID' => 8, 'settingKey' => 'FOG_OTHER',
+            'settingDesc' => '', 'settingValue' => 'a',
+            'settingCategory' => 'General'],
+    ];
+    $db->responder = function ($sql, $params) use ($rows, $ids, $failSql, $db) {
+        debugKeyQueries([$sql, $params]);
+        $flat = preg_replace('/\s+/', ' ', trim($sql));
+        if (0 === stripos($flat, 'DELETE')) {
+            if ($failSql) {
+                $db->error = 'simulated refusal';
+            }
+            return null;
+        }
+        // Only the id lookups: every other SELECT (the settings cache) gets
+        // no rows.
+        if (0 !== stripos($flat, 'SELECT `settingID` FROM `globalSettings`')
+            && false === stripos($flat, '`globalSettings`.*')
+        ) {
+            return null;
+        }
+        // load() by id reads one flat row.
+        if (false !== stripos($flat, '`globalSettings`.*')) {
+            return $rows[(int)reset($params)] ?? null;
+        }
+        // The id lookups: the matched ids, narrowed by the name filter.
+        $out = [];
+        foreach ($ids as $id) {
+            if (false !== stripos($flat, '`settingKey` = ')
+                && 'FOG_DEBUG_SSH_KEYS' !== $rows[$id]['settingKey']
+            ) {
+                continue;
+            }
+            $out[] = ['settingID' => $id];
+        }
+        return $out;
+    };
+    debugKeyQueries(null, true);
+    $db->error = false;
+    try {
+        \FOG\Router\Route::asValue(
+            function () use ($ids) {
+                \FOG\Router\Route::deletemass('setting', ['id' => $ids]);
+            }
+        );
+    } catch (\Throwable $e) {
+        // A refused or failed delete is the point of one case.
+    }
+    $deleted = false;
+    foreach (debugKeyQueries() as $q) {
+        if (0 === stripos(ltrim($q[0]), 'DELETE')) {
+            $deleted = true;
+        }
+    }
+    $db->responder = null;
+    $db->error = false;
+    return [debugKeyAuditTexts(), $deleted];
+}
+$admin = (new \FOG\Items\User())->set('id', 1)->set('name', 'fog');
+foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+    FogTestHarness::setStatic($cls, 'FOGUser', $admin);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+
+list($texts, $deleted) = debugKeyRestDelete([7]);
+$t->check('REST delete of the key row runs the DELETE', $deleted);
+$t->check('REST delete of the key row writes one audit row', 1 === count($texts));
+$t->check(
+    'the REST delete audit row removes every key and adds none',
+    1 === count($texts)
+        && false !== strpos($texts[0], "removed $edPrint $ecPrint")
+        && false === strpos($texts[0], 'added')
+        && false !== strpos($texts[0], 'settings.delete')
+);
+list($texts, $deleted) = debugKeyRestDelete([7, 8]);
+$t->check('a mass delete that includes the key row writes one audit row', 1 === count($texts));
+list($texts, $deleted) = debugKeyRestDelete([8]);
+$t->check('REST delete of another setting runs the DELETE and writes no audit row', $deleted && array() === $texts);
+list($texts, $deleted) = debugKeyRestDelete([7], true);
+$t->check('a REST delete the database refuses runs the DELETE', $deleted);
+$t->check('a REST delete the database refuses writes no audit row', array() === $texts);
+
 $t->finish();
