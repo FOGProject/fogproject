@@ -252,6 +252,9 @@ class FogFakeDb
         }
         if (null !== $this->responder) {
             $answer = call_user_func($this->responder, $sql, $params);
+            if ($this->_throwing && false !== $this->error) {
+                throw new \PDOException((string)$this->error);
+            }
             if (null !== $answer) {
                 $this->_result = $answer;
                 return $this;
@@ -313,6 +316,35 @@ class FogFakeDb
             }
         }
     }
+
+    /**
+     * PDODB::transaction(), recorded in ->log: START TRANSACTION, then
+     * COMMIT, or ROLLBACK when $work throws. The real one is driven against
+     * a server in tests/pdodb-transaction-and-faults-db.test.php.
+     *
+     * @param callable $work the writes
+     *
+     * @return mixed what $work returns
+     */
+    public function transaction(callable $work)
+    {
+        $this->query('START TRANSACTION');
+        // As in PDODB, a refused statement inside throws.
+        $this->_throwing = true;
+        try {
+            $result = $work();
+        } catch (\Throwable $e) {
+            $this->_throwing = false;
+            $this->query('ROLLBACK');
+            throw $e;
+        }
+        $this->_throwing = false;
+        $this->query('COMMIT');
+        return $result;
+    }
+
+    /** @var bool whether a refused statement throws (inside transaction()) */
+    private $_throwing = false;
 
     public function fetch($mode = null, $type = '')
     {

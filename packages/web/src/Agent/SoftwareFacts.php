@@ -104,8 +104,7 @@ class SoftwareFacts extends FOGBase
         // reported identities, needs a NOT IN carrying all 2800 of them.
         // Nothing observes the intermediate "everything removed" state
         // because both halves are one transaction.
-        self::$DB->query('START TRANSACTION');
-        try {
+        $before = self::$DB->transaction(function () use ($hostID, $os, $incoming, $now) {
             // Rows with no OS are legacy only while no seat on this host
             // has an empty OS. When one does, those rows are that seat's
             // own, and a named seat must leave them alone.
@@ -116,11 +115,8 @@ class SoftwareFacts extends FOGBase
             }
             self::_closeAll($hostID, $os, $legacy, $now);
             self::_upsert($hostID, $os, $incoming, $now);
-            self::$DB->query('COMMIT');
-        } catch (\Exception $e) {
-            self::$DB->query('ROLLBACK');
-            throw $e;
-        }
+            return $before;
+        });
 
         $added = count(array_diff_key($incoming, $before));
         $removed = count(array_diff_key($before, $incoming));

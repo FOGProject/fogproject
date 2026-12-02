@@ -834,8 +834,7 @@ class Releases extends FOGBase
      */
     private static function _index(array $files, $now)
     {
-        self::$DB->query('START TRANSACTION');
-        try {
+        self::$DB->transaction(function () use ($files, $now) {
             self::$DB->query(
                 'UPDATE `agentReleaseArtifacts` SET `araInManifest`=:unlisted',
                 [],
@@ -872,11 +871,7 @@ class Releases extends FOGBase
                     ]
                 );
             }
-            self::$DB->query('COMMIT');
-        } catch (\Exception $e) {
-            self::$DB->query('ROLLBACK');
-            throw $e;
-        }
+        });
     }
 
     /**

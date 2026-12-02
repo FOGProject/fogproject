@@ -10831,6 +10831,16 @@ msgstr "作成されたオブジェクト。"
 msgid "The current user is invalid."
 msgstr "現在のユーザーが無効です。"
 
+msgid "The database did not store the change. The FOG fault log has the details."
+msgstr ""
+
+msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
+msgstr ""
+
+#, fuzzy
+msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
+
 msgid "The database refused the update; nothing was changed"
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
@@ -12106,6 +12116,10 @@ msgstr "スキーマを更新できません"
 
 msgid "Unable to update task"
 msgstr "タスクを更新できません"
+
+#, fuzzy
+msgid "Unable to update the catch-all site"
+msgstr "キャッチオールサイトを作成できませんでした"
 
 msgid "Unassigned"
 msgstr "未割り当て"

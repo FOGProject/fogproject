@@ -2776,19 +2776,21 @@ class Route extends FOGBase
         }
         $body = self::_jsonBody();
         $global = !empty($body['global']);
-        list($ok, $error) = $manager->store(
+        list($ok, $error, $status) = $manager->store(
             $userID,
             (string)($body['table'] ?? ''),
             (string)($body['name'] ?? ''),
             (string)($body['value'] ?? ''),
             $global,
             self::_mayManageGlobalFilters('create')
-        );
+        ) + [2 => null];
         if (!$ok) {
             self::sendResponse(
-                $global && !self::_mayManageGlobalFilters('create')
-                    ? HTTPResponseCodes::HTTP_FORBIDDEN
-                    : HTTPResponseCodes::HTTP_BAD_REQUEST,
+                null !== $status
+                    ? $status
+                    : ($global && !self::_mayManageGlobalFilters('create')
+                        ? HTTPResponseCodes::HTTP_FORBIDDEN
+                        : HTTPResponseCodes::HTTP_BAD_REQUEST),
                 json_encode(['error' => $error])
             );
 
@@ -2850,13 +2852,13 @@ class Route extends FOGBase
             return;
         }
         if ('DELETE' === $method) {
-            list($ok, $error) = $manager->remove(
+            list($ok, $error, $status) = $manager->remove(
                 (int)$id,
                 $userID,
                 self::_mayManageGlobalFilters('delete')
-            );
+            ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error);
+                self::_filterDenied($error, $status);
 
                 return;
             }
@@ -2872,27 +2874,27 @@ class Route extends FOGBase
         // it. Reading them the same way would make renaming a filter silently
         // unshare it.
         if (array_key_exists('name', $body)) {
-            list($ok, $error) = $manager->rename(
+            list($ok, $error, $status) = $manager->rename(
                 (int)$id,
                 $userID,
                 (string)$body['name'],
                 $mayGlobal
-            );
+            ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error);
+                self::_filterDenied($error, $status);
 
                 return;
             }
         }
         if (array_key_exists('shares', $body)) {
-            list($ok, $error) = $manager->setShares(
+            list($ok, $error, $status) = $manager->setShares(
                 (int)$id,
                 $userID,
                 (array)$body['shares'],
                 $mayGlobal
-            );
+            ) + [2 => null];
             if (!$ok) {
-                self::_filterDenied($error);
+                self::_filterDenied($error, $status);
 
                 return;
             }
@@ -2958,12 +2960,12 @@ class Route extends FOGBase
      *
      * @return void
      */
-    private static function _filterDenied($error)
+    private static function _filterDenied($error, $status = null)
     {
         self::sendResponse(
-            false === stripos($error, 'everyone')
+            null !== $status ? $status : (false === stripos($error, 'everyone')
                 ? HTTPResponseCodes::HTTP_NOT_FOUND
-                : HTTPResponseCodes::HTTP_FORBIDDEN,
+                : HTTPResponseCodes::HTTP_FORBIDDEN),
             json_encode(['error' => $error])
         );
     }
@@ -3487,6 +3489,11 @@ class Route extends FOGBase
      */
     private static function _agentErrorCode(\RuntimeException $e)
     {
+        // A refused statement is the server's fault and worth retrying, not
+        // a bad request. Its code is a SQLSTATE ('23000'), never an HTTP one.
+        if ($e instanceof \PDOException) {
+            return HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE;
+        }
         $code = (int)$e->getCode();
         return in_array($code, [404, 409, 500, 503], true) ? $code : HTTPResponseCodes::HTTP_BAD_REQUEST;
     }

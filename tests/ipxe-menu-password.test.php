@@ -45,6 +45,8 @@ class MenuPwWorld
 {
     /** @var array menu id => the stored hash */
     public $hashes = [];
+    /** @var string|null when set, the hash read's fetch() fails with it */
+    public $hashFetchError = null;
     /** @var array bpfKey => ['count' => int, 'until' => ?string] */
     public $fails = [];
     /** @var array the bound values of each audit row */
@@ -114,6 +116,9 @@ $db->responder = function ($sql, $p) use ($world, $db) {
     }
     if (0 === strpos($sql, 'SELECT `pmpMenuID`,`pmpHash` FROM `pxeMenuPasswords`')) {
         $world->kinds[] = 'hashread';
+        if (null !== $world->hashFetchError) {
+            $db->fetchError = $world->hashFetchError;
+        }
         $rows = [];
         foreach ($p as $id) {
             if (isset($world->hashes[$id])) {
@@ -326,16 +331,28 @@ $t->check('verifyPath(): one wrong of two is wrong, counted once',
     'wrong' === $verify([5, 9], [5 => 'five', 9 => 'nope'])['result']
     && 3 === count($world->failureKeys));
 // A read that fails in fetch(), after query() answered, leaves get() empty.
-// Every item would then look "removed since drawn" and open.
+// Every item would then look "removed since drawn" and open. Only the hash
+// read fails here: a lockout read that fails answers locked, before this
+// read is reached (see the next check).
 $reset();
-$db->fetchError = 'server has gone away';
+$world->hashFetchError = 'server has gone away';
 $fetchFailed = $verify([5, 9], [5 => 'anything', 9 => 'at all']);
+$world->hashFetchError = null;
 $db->fetchError = false;
 $db->error = false;
 $t->check('verifyPath(): a failed fetch refuses, and counts nothing',
     'wrong' === $fetchFailed['result'] && [] === $world->failureKeys);
 $t->check('verifyPath(): and reads again once the fetch works',
     'ok' === $verify([5, 9], [5 => 'five', 9 => 'nine'])['result']);
+// The lockout read failing must not read as "not locked": that would be
+// unlimited guesses for as long as the table cannot be read.
+$reset();
+$db->fetchError = 'server has gone away';
+$lockFailed = $verify([5, 9], [5 => 'five', 9 => 'nine']);
+$db->fetchError = false;
+$db->error = false;
+$t->check('verifyPath(): a failed lockout read answers locked, even to a right password, and counts nothing',
+    'locked' === $lockFailed['result'] && [] === $world->failureKeys);
 $t->check('verifyPath(): no PIN key was written',
     !array_filter($world->failureKeys, function ($k) {
         return 0 !== strpos($k, 'menupw:');

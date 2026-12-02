@@ -62,3 +62,4 @@ Status is summarized here and stated in full in each file.
 | 0042 | [The filesystem is the inventory; the database records judgments about it](0042-the-filesystem-is-the-inventory-the-database-records-judgments.md) | accepted |
 | 0043 | [A class is named at the call site, not fetched by string](0043-a-class-is-named-at-the-call-site-not-fetched-by-string.md) | accepted |
 | 0044 | [A hostless task is authorized by a boot token](0044-a-hostless-task-is-authorized-by-a-boot-token.md) | accepted |
+| 0045 | [A refused statement is always logged, and throws only inside a transaction](0045-a-refused-statement-is-always-logged-and-throws-only-in-a-transaction.md) | accepted |

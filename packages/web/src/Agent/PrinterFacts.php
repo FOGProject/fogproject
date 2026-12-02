@@ -115,8 +115,7 @@ class PrinterFacts extends FOGBase
         // rather than closed: a printer that is gone is gone, and "which
         // hosts had this queue in March" is not a question anyone asks.
         // The removal itself is in the audit line below.
-        self::$DB->query('START TRANSACTION');
-        try {
+        $before = self::$DB->transaction(function () use ($hostID, $incoming, $now, $block) {
             $before = self::_currentNames($hostID);
             self::$DB->query(
                 'DELETE FROM `hostPrinter` WHERE `hpHostID`=:host',
@@ -125,11 +124,8 @@ class PrinterFacts extends FOGBase
             );
             self::_insert($hostID, $incoming, $now);
             self::_spooler($hostID, (string)($block['subsystem'] ?? ''), $now);
-            self::$DB->query('COMMIT');
-        } catch (\Exception $e) {
-            self::$DB->query('ROLLBACK');
-            throw $e;
-        }
+            return $before;
+        });
 
         $added = array_diff(array_keys($incoming), $before);
         $removed = array_diff($before, array_keys($incoming));

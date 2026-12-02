@@ -15,6 +15,7 @@ namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
 use FOG\Items\SavedFilter;
+use FOG\Router\HTTPResponseCodes;
 
 /**
  * Saved grid filter manager class.
@@ -234,7 +235,8 @@ class SavedFilterManager extends FOGManagerController
      * without a per-row conflict story.
      *
      * Deleting first and inserting after is safe here because both statements
-     * are scoped to one filter that only this caller may reach.
+     * are scoped to one filter that only this caller may reach, and they run
+     * in one transaction.
      *
      * @param int   $id              The filter.
      * @param int   $userID          The acting user.
@@ -268,6 +270,54 @@ class SavedFilterManager extends FOGManagerController
                 'roles', 'rID'
             ]
         ];
+        // One transaction: each set is a delete and then inserts, so a
+        // refused insert must not leave the filter shared with nobody.
+        try {
+            self::$DB->transaction(function () use ($sets, $targets, $id) {
+                $this->_replaceShares($sets, $targets, $id);
+            });
+        } catch (\PDOException $e) {
+            return $this->_written($e->getMessage());
+        }
+
+        return [true, ''];
+    }
+
+    /**
+     * The result of a write, for the [ok, error] answers above.
+     *
+     * A refusal comes back with a third element, the HTTP status, so the
+     * route answers 500 rather than reading it as a denial (404/403). The
+     * server's own message is in the fault log, not in this one.
+     *
+     * @param string|false $error PDODB's ->error after the write
+     *
+     * @return array [true, ''] or [false, message, 500]
+     */
+    private function _written($error)
+    {
+        if (false === $error) {
+            return [true, ''];
+        }
+        return [
+            false,
+            _('The database did not store the change. The FOG fault log has the details.'),
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+        ];
+    }
+
+    /**
+     * Replaces each share set of a filter. Runs inside setShares()'s
+     * transaction.
+     *
+     * @param array $sets    the set specs
+     * @param array $targets the wanted ids per set
+     * @param int   $id      the filter
+     *
+     * @return void
+     */
+    private function _replaceShares(array $sets, array $targets, $id)
+    {
         foreach ($sets as $key => $spec) {
             list($table, $filterCol, $targetCol, $parent, $parentCol) = $spec;
             $wanted = array_values(array_unique(array_filter(array_map(
@@ -322,8 +372,6 @@ class SavedFilterManager extends FOGManagerController
                 );
             }
         }
-
-        return [true, ''];
     }
 
     /**
@@ -427,37 +475,31 @@ class SavedFilterManager extends FOGManagerController
             ->get();
 
         if ($existing && !empty($existing['sfID'])) {
-            return [
-                (bool)self::$DB->query(
-                    'UPDATE `savedFilters`'
-                    . ' SET `sfValue` = :val, `sfModifiedTime` = NOW()'
-                    . ' WHERE `sfID` = :id',
-                    [],
-                    [':val' => $value, ':id' => (int)$existing['sfID']]
-                ),
-                ''
-            ];
+            return $this->_written(self::$DB->query(
+                'UPDATE `savedFilters`'
+                . ' SET `sfValue` = :val, `sfModifiedTime` = NOW()'
+                . ' WHERE `sfID` = :id',
+                [],
+                [':val' => $value, ':id' => (int)$existing['sfID']]
+            )->error);
         }
 
-        return [
-            (bool)self::$DB->query(
-                'INSERT INTO `savedFilters`'
-                . ' (`sfUserID`, `sfCreatorID`, `sfTable`, `sfName`,'
-                . ' `sfValue`, `sfModifiedTime`)'
-                . ' VALUES (:owner, :creator, :table, :name, :val, NOW())',
-                [],
-                [
-                    // NULL, not 0: 0 has no row in users, so the foreign key
-                    // added at schema 394 would refuse it.
-                    ':owner' => $global ? null : $userID,
-                    ':creator' => $userID,
-                    ':table' => $table,
-                    ':name' => $name,
-                    ':val' => $value
-                ]
-            ),
-            ''
-        ];
+        return $this->_written(self::$DB->query(
+            'INSERT INTO `savedFilters`'
+            . ' (`sfUserID`, `sfCreatorID`, `sfTable`, `sfName`,'
+            . ' `sfValue`, `sfModifiedTime`)'
+            . ' VALUES (:owner, :creator, :table, :name, :val, NOW())',
+            [],
+            [
+                // NULL, not 0: 0 has no row in users, so the foreign key
+                // added at schema 394 would refuse it.
+                ':owner' => $global ? null : $userID,
+                ':creator' => $userID,
+                ':table' => $table,
+                ':name' => $name,
+                ':val' => $value
+            ]
+        )->error);
     }
 
     /**
@@ -484,16 +526,13 @@ class SavedFilterManager extends FOGManagerController
             return [false, $error];
         }
 
-        return [
-            (bool)self::$DB->query(
-                'UPDATE `savedFilters`'
-                . ' SET `sfName` = :name, `sfModifiedTime` = NOW()'
-                . ' WHERE `sfID` = :id',
-                [],
-                [':name' => $name, ':id' => (int)$id]
-            ),
-            ''
-        ];
+        return $this->_written(self::$DB->query(
+            'UPDATE `savedFilters`'
+            . ' SET `sfName` = :name, `sfModifiedTime` = NOW()'
+            . ' WHERE `sfID` = :id',
+            [],
+            [':name' => $name, ':id' => (int)$id]
+        )->error);
     }
 
     /**
@@ -512,14 +551,11 @@ class SavedFilterManager extends FOGManagerController
             return [false, $error];
         }
 
-        return [
-            (bool)self::$DB->query(
-                'DELETE FROM `savedFilters` WHERE `sfID` = :id',
-                [],
-                [':id' => (int)$id]
-            ),
-            ''
-        ];
+        return $this->_written(self::$DB->query(
+            'DELETE FROM `savedFilters` WHERE `sfID` = :id',
+            [],
+            [':id' => (int)$id]
+        )->error);
     }
 
     /**

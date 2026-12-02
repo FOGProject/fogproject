@@ -10705,6 +10705,16 @@ msgstr "Utworzony obiekt."
 msgid "The current user is invalid."
 msgstr "Bieżący użytkownik jest nieprawidłowy."
 
+msgid "The database did not store the change. The FOG fault log has the details."
+msgstr ""
+
+msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
+msgstr ""
+
+#, fuzzy
+msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
+msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
+
 msgid "The database refused the update; nothing was changed"
 msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
 
@@ -11970,6 +11980,10 @@ msgstr "Nie można zaktualizować schematu"
 
 msgid "Unable to update task"
 msgstr "Nie można zaktualizować zadania"
+
+#, fuzzy
+msgid "Unable to update the catch-all site"
+msgstr "Nie udało się utworzyć lokalizacji domyślnej"
 
 msgid "Unassigned"
 msgstr "Nieprzypisany"
