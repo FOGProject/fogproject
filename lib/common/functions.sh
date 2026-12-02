@@ -9877,11 +9877,18 @@ _filterScopes4() {
 # /64 $2 (the first four groups, as _ipv6Prefix64 prints them). A direct IPv6
 # scope needs one. The test overrides this function.
 _scopeIfaceHasAddr6() {
-    local iface="$1" want="$2" addr
+    _ip6AddrIn64 "$1" "$2" > /dev/null
+}
+# Prints the first global IPv6 address of interface $1 that is inside the /64 $2
+# (as _ipv6Prefix64 prints it), and succeeds. It fails and prints nothing when
+# there is none. With $3 = usable, an address that is tentative, deprecated or
+# temporary is skipped: a client cannot reach this server at it.
+_ip6AddrIn64() {
+    local iface="$1" want="$2" usable="${3:-}" addr
     while read -r addr; do
         [[ -n $addr ]] || continue
-        [[ $(_ipv6Prefix64 "$addr") == "$want" ]] && return 0
-    done < <(ip -6 -o addr show dev "$iface" scope global 2>/dev/null | awk '$3 == "inet6" { split($4, a, "/"); print a[1] }')
+        [[ $(_ipv6Prefix64 "$addr") == "$want" ]] && { echo "$addr"; return 0; }
+    done < <(ip -6 -o addr show dev "$iface" scope global 2>/dev/null | awk -v usable="$usable" '$3 == "inet6" && !(usable == "usable" && / (tentative|deprecated|temporary) /) { split($4, a, "/"); print a[1] }')
     return 1
 }
 # Sets FOG_SCOPES6_USE to the FOG_SCOPES6 rows a generator may write (#2313). A
@@ -9951,22 +9958,17 @@ _scopeIfaces6() {
 # an IPv4 and an IPv6 scope is one interface.
 _scopeIfacesBoth() {
     local f seen=" "
-    for f in $(_scopeIfaces) $(_scopeIfaces6); do
-        [[ $seen != *" ${f} "* ]] || continue
+    while read -r f; do
+        [[ -n $f && $seen != *" ${f} "* ]] || continue
         seen="${seen}${f} "
         echo "$f"
-    done
+    done < <(_scopeIfaces; _scopeIfaces6)
 }
 # The address of interface $1 inside the /64 $2 (as _ipv6Prefix64 prints it), the
 # address a client on that link reaches this server at. Prints nothing when there
 # is none. The test overrides this function.
 _scopeServerIp6() {
-    local iface="$1" want="$2" addr
-    while read -r addr; do
-        [[ -n $addr ]] || continue
-        [[ $(_ipv6Prefix64 "$addr") == "$want" ]] && { echo "$addr"; return 0; }
-    done < <(ip -6 -o addr show dev "$iface" scope global 2>/dev/null | awk '$3 == "inet6" && !/ (tentative|deprecated|temporary) / { split($4, a, "/"); print a[1] }')
-    return 1
+    _ip6AddrIn64 "$1" "$2" usable
 }
 # The Kea subnet6 entry for each row of FOG_SCOPES6_USE, each with the ",\n" that
 # joins it to the entry before. The subnet id is the scope id + 1, because the
@@ -20507,10 +20509,11 @@ configureDnsmasqDHCP() {
                 # dnsmasq advertises the prefix of every range on its interface.
                 # A scope is not a network this server routes, so it never
                 # becomes the default route there.
-                for sif in $(_scopeIfaces6); do
+                while read -r sif; do
+                    [[ -n $sif ]] || continue
                     echo "# Router lifetime 0 on the interface of a direct IPv6 scope."
                     echo "ra-param=${sif},0,0"
-                done
+                done < <(_scopeIfaces6)
             fi
             echo "# Option 61 is the client architecture. Option 59 is the boot file URL."
             # dnsmasq has no type for option 61, so a bare 7 matches any byte.
