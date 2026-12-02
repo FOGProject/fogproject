@@ -176,6 +176,13 @@ runrevert --yes
 is "$(cat "$LEG/CA/.fogCA.pem")" "the admin's own" "B. an existing CA/.fogCA.pem is not replaced"
 [[ -L $LEG/.srvprivate.key ]] && ok "B. the missing names are still linked" \
     || bad "B. .srvprivate.key was not linked"
+# The summary says what was linked and what was kept, not all three linked.
+[[ $out == *"linked .srvprivate.key, .srvpublic.crt in $LEG"* ]] \
+    && ok "B. the summary names the two names linked" \
+    || bad "B. the summary does not name exactly the two names linked"
+[[ $out == *"kept CA/.fogCA.pem in $LEG"* ]] \
+    && ok "B. the summary names the name kept" \
+    || bad "B. the summary does not name CA/.fogCA.pem as kept"
 
 # --- C. an admin's own -c/--ssl-path is written as it is --------------------
 rm -rf "$LEG"

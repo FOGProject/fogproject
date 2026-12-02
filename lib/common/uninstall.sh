@@ -107,8 +107,7 @@ _purgeSslCA() {
     for f in .fogCA.pem .fogCA.srl root.cnf; do
         rm -f "${zoneca}/${f}" >>$error_log 2>&1 || st=1
     done
-    if [[ "$(readlink -m "${PKI_client_cert_dir}")" == "$(readlink -m "$(_pkiZonePath client)")" \
-        || "$(readlink -m "${PKI_client_cert_dir}")" == "$(readlink -m "${fogprogramdir%/}/pki/client")" ]]; then
+    if _isClientZoneDir; then
         for f in .srvprivate.key .srvpublic.crt; do
             [[ -L "${PKI_client_cert_dir}/${f}" ]] \
                 && { rm -f "${PKI_client_cert_dir}/${f}" >>$error_log 2>&1 || st=1; }

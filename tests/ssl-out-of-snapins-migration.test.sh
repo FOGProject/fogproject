@@ -23,6 +23,14 @@
 #   7. A fresh install creates nothing under the snapin folder.
 #   8. A storage node whose certificate does not pair with its key is warned,
 #      and nothing is re-issued.
+#   9. A run that stopped after the move, with .fogsettings still naming the
+#      old path, finds the moved root. It does not mint a new one.
+#  10. An admin's symlink in $snapindir/ssl/CA to a root elsewhere is kept, and
+#      the record names the link's target.
+#  11. A root key with no root certificate anywhere stops the install. Only
+#      --recreate-CA mints over it.
+#  12. A -c/--ssl-path inside $snapindir gives up its root to the root zone. A
+#      -c path outside $snapindir keeps its root.
 #
 # Drives the helpers in the order createSSLCA calls them, as
 # tests/client-zone-migration.test.sh does.
@@ -129,6 +137,15 @@ runPass() {
 pass() {
     runPass > "$WORK/out.txt" 2>&1
     out=$(cat "$WORK/out.txt")
+}
+# runPass in a subshell, for a case where the run may stop the install with
+# exit. $rc is its status, $out its output, $rec the root record it ended on.
+subpass() {
+    rm -f "$WORK/rec"
+    ( runPass; printf '%s' "${PKI_root_ca_cert}" > "$WORK/rec" ) > "$WORK/out.txt" 2>&1
+    rc=$?
+    out=$(cat "$WORK/out.txt")
+    rec=$(cat "$WORK/rec" 2>/dev/null)
 }
 
 echo "ssl out of snapins migration:"
@@ -288,6 +305,100 @@ is "$(sum "$ZCLIENT/leaf/.srvpublic.crt")" "$certsum" "node: the certificate is 
 [[ -z $(compgen -G "$ZCLIENT/leaf/.srvpublic.crt.*") ]] \
     && ok "node: nothing was moved aside for a re-issue" \
     || bad "node: the certificate was moved aside"
+
+# --- J. stopped after the move, before .fogsettings was written --------------
+# Run 1 moves the root. The record on disk still names $snapindir/ssl/CA,
+# because writeUpdateFile never ran. Run 2 must find the moved root.
+newtree stopped
+seedLegacy
+rootsum=$(sum "$LEG/CA/.fogCA.pem")
+keysum=$(sum "$ZROOT/.fogCA.key")
+pass
+PKI_root_ca_cert="$LEG/CA/.fogCA.pem"
+PKI_client_cert_dir="$LEG"
+subpass
+is "$rc" "0" "stopped: the second run completes"
+is "$rec" "$ZROOT/.fogCA.pem" "stopped: the record names the moved root"
+is "$(sum "$ZROOT/.fogCA.key")" "$keysum" "stopped: the root key is not replaced"
+is "$(sum "$ZROOT/.fogCA.pem")" "$rootsum" "stopped: the root certificate is not replaced"
+
+# --- K. an admin's link in $snapindir/ssl/CA to a root elsewhere -------------
+newtree adminlink
+seedLegacy
+ADM="$WORK/adminlink/etc/pki"
+mkdir -p "$ADM"
+mv "$LEG/CA/.fogCA.pem" "$ADM/root.pem"
+ln -s "$ADM/root.pem" "$LEG/CA/.fogCA.pem"
+rootsum=$(sum "$ADM/root.pem")
+keysum=$(sum "$ZROOT/.fogCA.key")
+pass
+is "${PKI_root_ca_cert}" "$ADM/root.pem" "admin link: the record names the link's target"
+[[ -L $LEG/CA/.fogCA.pem ]] && ok "admin link: the admin's link is kept" \
+    || bad "admin link: the admin's link was removed"
+has "$out" "CA/.fogCA.pem" "admin link: ...and the run names it"
+subpass
+is "$rc" "0" "admin link: the second run completes"
+is "$rec" "$ADM/root.pem" "admin link: the second run keeps the record"
+is "$(sum "$ZROOT/.fogCA.key")" "$keysum" "admin link: the root key is not replaced"
+is "$(sum "$ADM/root.pem")" "$rootsum" "admin link: the admin's root is untouched"
+
+# --- L. a root key with no root certificate anywhere -------------------------
+newtree orphankey
+mkdir -p "$ZROOT"
+openssl genrsa -out "$ZROOT/.fogCA.key" 2048 >>"$error_log" 2>&1
+keysum=$(sum "$ZROOT/.fogCA.key")
+subpass
+[[ $rc -ne 0 ]] && ok "orphan key: the install stops" || bad "orphan key: the install went on (rc 0)"
+has "$out" "$ZROOT/.fogCA.key" "orphan key: the message names the key"
+has "$out" "--recreate-CA" "orphan key: ...and --recreate-CA"
+is "$(sum "$ZROOT/.fogCA.key")" "$keysum" "orphan key: the key bytes are unchanged"
+[[ ! -e $ZROOT/.fogCA.pem ]] && ok "orphan key: no root is minted" \
+    || bad "orphan key: a root was minted"
+recreateCA=yes
+subpass
+is "$rc" "0" "orphan key, --recreate-CA: the run completes"
+[[ -f $ZROOT/.fogCA.pem ]] && ok "orphan key, --recreate-CA: a new root is minted" \
+    || bad "orphan key, --recreate-CA: no root was minted"
+[[ $(sum "$ZROOT/.fogCA.key") != "$keysum" ]] && ok "orphan key, --recreate-CA: the key is new" \
+    || bad "orphan key, --recreate-CA: the key was not replaced"
+
+# --- M. a -c/--ssl-path inside $snapindir -----------------------------------
+newtree insidec
+seedLegacy
+C="$snapindir/my-ssl"
+mkdir -p "$C/CA"
+mv "$LEG/CA/.fogCA.pem" "$LEG/CA/.fogCA.srl" "$LEG/CA/root.cnf" "$C/CA/"
+rm -f "$ZROOT/.fogCA.pem"
+ln -s "$C/CA/.fogCA.pem" "$ZROOT/.fogCA.pem"
+rootsum=$(sum "$C/CA/.fogCA.pem")
+PKI_root_ca_cert="$C/CA/.fogCA.pem"
+PKI_client_cert_dir="$C"
+pass
+[[ -f $ZROOT/.fogCA.pem && ! -L $ZROOT/.fogCA.pem ]] \
+    && ok "inside -c: the root is a real file in the root zone" \
+    || bad "inside -c: the root is not a real file in pki/root/ca"
+is "$(sum "$ZROOT/.fogCA.pem")" "$rootsum" "inside -c: the root bytes are IDENTICAL"
+is "${PKI_root_ca_cert}" "$ZROOT/.fogCA.pem" "inside -c: the record names the root zone"
+is "$(cat "$ZROOT/.fogCA.srl" 2>/dev/null)" "1000" "inside -c: the serial moved with the root"
+[[ ! -e $C/CA ]] && ok "inside -c: nothing is left in its CA/" \
+    || bad "inside -c: $C/CA is still there"
+
+# --- M2. a -c/--ssl-path outside $snapindir keeps its root -------------------
+newtree outsidec
+seedLegacy
+C="$WORK/outsidec/srv/fog-ssl"
+mkdir -p "$C/CA"
+mv "$LEG/CA/.fogCA.pem" "$C/CA/"
+rm -f "$ZROOT/.fogCA.pem"
+ln -s "$C/CA/.fogCA.pem" "$ZROOT/.fogCA.pem"
+rootsum=$(sum "$C/CA/.fogCA.pem")
+PKI_root_ca_cert="$C/CA/.fogCA.pem"
+PKI_client_cert_dir="$C"
+pass
+is "${PKI_root_ca_cert}" "$C/CA/.fogCA.pem" "outside -c: the record is kept"
+is "$(sum "$C/CA/.fogCA.pem")" "$rootsum" "outside -c: the root stays where it was"
+[[ -L $ZROOT/.fogCA.pem ]] && ok "outside -c: the canonical name is a link to it" \
+    || bad "outside -c: the canonical name is not a link"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1

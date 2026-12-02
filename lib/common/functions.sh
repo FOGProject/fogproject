@@ -11711,12 +11711,26 @@ _snapinSslDir() {
     local d="${snapindir:-${fogprogramdir:-/opt/fog}/snapins}"
     echo "${d%/}/ssl"
 }
+# Whether $1 (default ${PKI_client_cert_dir}) is the client zone, by either
+# spelling: $fogprogramdir/pki/client, or the zone's physical path under
+# ${PKI_root_dir}. revertfog.sh and the uninstaller ask this to tell the
+# installer's default from an admin's -c/--ssl-path directory.
+_isClientZoneDir() {
+    local d
+    d="$(readlink -m "${1-${PKI_client_cert_dir}}")"
+    [[ -n ${1-${PKI_client_cert_dir}} ]] || return 1
+    [[ $d == "$(readlink -m "${fogprogramdir:-/opt/fog}/pki/client")" \
+        || $d == "$(readlink -m "$(_pkiZonePath client)")" ]]
+}
 # Move FOG's own root certificate, its serial and root.cnf from
 # $snapindir/ssl/CA into the root zone's ca/ directory, $1 (#2336).
 #
 # Only when ${PKI_root_ca_cert} names that file, by either spelling: the old
 # path itself, or the root zone's compat symlink to it. A root the admin keeps
-# anywhere else stays where it is.
+# anywhere else stays where it is. A -c/--ssl-path directory inside $snapindir
+# is treated the same way: its CA/ is still in the folder snapins are uploaded
+# to, so the root in it moves too. A -c directory outside $snapindir keeps its
+# root.
 #
 # Every fog-client pinned this certificate, so its bytes must not change. It is
 # copied, the sha256 of the copy is compared with the original, and only then is
@@ -11725,14 +11739,20 @@ _snapinSslDir() {
 # real file already at the zone path means two roots. Which one is live is not
 # the installer's call, so nothing moves and the run says so.
 _adoptSnapinSslRoot() {
-    local cadir="$1" legacy src dst srcsum dstsum f
-    legacy="$(_snapinSslDir)/CA"
+    local cadir="$1" legacy="" src dst srcsum dstsum f d snapins
+    snapins="$(readlink -m "${snapindir:-${fogprogramdir:-/opt/fog}/snapins}")"
+    [[ -n ${PKI_root_ca_cert} ]] || return 0
+    for d in "$(_snapinSslDir)/CA" "${PKI_client_cert_dir:+${PKI_client_cert_dir%/}/CA}"; do
+        [[ -n $d && "$(readlink -m "$d")" == "$snapins"/* ]] || continue
+        [[ -f $d/.fogCA.pem && ! -L $d/.fogCA.pem ]] || continue
+        [[ "$(readlink -f "${PKI_root_ca_cert}" 2>/dev/null)" == "$(readlink -f "$d/.fogCA.pem" 2>/dev/null)" ]] \
+            || continue
+        legacy="$d"
+        break
+    done
+    [[ -n $legacy ]] || return 0
     src="${legacy}/.fogCA.pem"
     dst="${cadir}/.fogCA.pem"
-    [[ -f $src && ! -L $src ]] || return 0
-    [[ -n ${PKI_root_ca_cert} \
-        && "$(readlink -f "${PKI_root_ca_cert}" 2>/dev/null)" == "$(readlink -f "$src" 2>/dev/null)" ]] \
-        || return 0
     srcsum=$(sha256sum < "$src" 2>/dev/null)
     if [[ -f $dst && ! -L $dst ]]; then
         dstsum=$(sha256sum < "$dst" 2>/dev/null)
@@ -11767,6 +11787,8 @@ _adoptSnapinSslRoot() {
         [[ -f ${legacy}/${f} && ! -L ${legacy}/${f} && ! -e ${cadir}/${f} ]] \
             && mv "${legacy}/${f}" "${cadir}/${f}" >>$error_log 2>&1
     done
+    # Only when empty: anything else in it is the admin's.
+    rmdir "$legacy" >/dev/null 2>&1
     return 0
 }
 # Retire $snapindir/ssl (#2336). createSSLCA calls this on a master and on a
@@ -11776,15 +11798,19 @@ _adoptSnapinSslRoot() {
 #  - ${PKI_client_cert_dir} moves to the client zone when it names the old
 #    directory, which is the default every earlier version recorded. A path
 #    the admin gave with -c/--ssl-path is kept.
+#  - A ${PKI_root_ca_cert} or ${PKI_root_ca_key} that names a symlink in the
+#    old directory is resolved to the link's target first, so the record never
+#    names a link this removes.
 #  - FOG's own symlinks there are removed: the client compat links, the Web CA
-#    links, and the root links that revertfog.sh makes. Only a SYMLINK is
-#    removed.
+#    links, and the root links that revertfog.sh makes. Only a SYMLINK whose
+#    target is inside the PKI tree is removed. A link to a file elsewhere is
+#    the admin's, and it stays.
 #  - Empty directories are removed. Anything left is the admin's. It stays,
 #    and the run names it, because FOG no longer reads it.
 #
 # The root certificate itself moved earlier in the run, in _adoptSnapinSslRoot.
 _retireSnapinSsl() {
-    local legacy f
+    local legacy f pkitree target
     legacy="$(_snapinSslDir)"
     if [[ -z ${PKI_client_cert_dir} \
         || "$(readlink -m "${PKI_client_cert_dir}")" == "$(readlink -m "$legacy")" ]]; then
@@ -11792,9 +11818,19 @@ _retireSnapinSsl() {
         _resolveSslPath
     fi
     [[ -d $legacy && ! -L $legacy ]] || return 0
+    # The link's own directory, not its target, says where the link is.
+    [[ -L ${PKI_root_ca_cert} \
+        && "$(readlink -m "$(dirname "${PKI_root_ca_cert}")")/" == "$(readlink -m "$legacy")"/* ]] \
+        && PKI_root_ca_cert="$(readlink -m "${PKI_root_ca_cert}")"
+    [[ -L ${PKI_root_ca_key} \
+        && "$(readlink -m "$(dirname "${PKI_root_ca_key}")")/" == "$(readlink -m "$legacy")"/* ]] \
+        && PKI_root_ca_key="$(readlink -m "${PKI_root_ca_key}")"
+    pkitree="$(readlink -m "$(_pkiZonePath root)/..")"
     for f in .srvprivate.key .srvpublic.crt CA/.fogCA.pem CA/.fogCA.key \
         CA/.fogWebCA.key CA/.fogWebCA.pem CA/web/.fogWebCA.key CA/web/.fogWebCA.pem; do
-        [[ -L "${legacy}/${f}" ]] && rm -f "${legacy}/${f}" >>$error_log 2>&1
+        [[ -L "${legacy}/${f}" ]] || continue
+        target="$(readlink -m "${legacy}/${f}")"
+        [[ $target == "$pkitree"/* ]] && rm -f "${legacy}/${f}" >>$error_log 2>&1
     done
     rmdir "${legacy}/CA/web" "${legacy}/CA" "$legacy" >/dev/null 2>&1
     [[ -d $legacy ]] || return 0
@@ -12059,6 +12095,15 @@ _resolveRootCAPath() {
 _rootCAPathDefaults() {
     local zoneroot legacy
     zoneroot="$(_pkiZonePath root)/ca/.fogCA.pem"
+    # A record that names a file that is gone, while the root zone holds a
+    # root: a run that moved the root (_adoptSnapinSslRoot) and then stopped
+    # before writeUpdateFile, or a link the admin removed. The zone's root is
+    # the one to use. Without this the next run finds no root and mints a new
+    # one over the root key.
+    if [[ -n ${PKI_root_ca_cert} && ! -f ${PKI_root_ca_cert} && -f $zoneroot ]]; then
+        PKI_root_ca_cert="$zoneroot"
+        [[ -f ${PKI_root_ca_key} ]] || PKI_root_ca_key="${zoneroot%.pem}.key"
+    fi
     if [[ -z ${PKI_root_ca_cert} ]]; then
         if [[ -f $zoneroot ]]; then
             PKI_root_ca_cert="$zoneroot"
@@ -12119,6 +12164,22 @@ _resolveRootCA() {
         [[ -f ${PKI_root_ca_key} ]] || rootCAKeyOffline=1
         _rootCACanIssue
         return 0
+    fi
+
+    # The mint below writes the root key with -keyout. A key already there with
+    # no certificate found anywhere means the record lost its root, not that
+    # there is none: minting would replace the key every client's root depends
+    # on. Only --recreate-CA asks for that, and it removed the key above.
+    if [[ -f ${PKI_root_ca_key} ]]; then
+        echo
+        echo " * The root CA private key exists, but no root CA certificate was found."
+        echo "     key:      ${PKI_root_ca_key}"
+        echo "     expected: ${PKI_root_ca_cert}"
+        echo "   FOG will not create a new root over this key. Put the certificate"
+        echo "   back at that path and run the installer again. To replace the"
+        echo "   root and every certificate beneath it, run it with --recreate-CA."
+        echo
+        exit 1
     fi
 
     dots "Creating FOG Server CA"

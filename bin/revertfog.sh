@@ -480,11 +480,7 @@ command -v mysqldump >/dev/null 2>&1 && canpredump=1
 # there as symlinks. A -c/--ssl-path directory of the admin's own is written
 # as it is.
 legacySslPath="${PKI_client_cert_dir}"
-case "$(readlink -m "${PKI_client_cert_dir}")" in
-    "$(readlink -m "${fogprogramdir}/pki/client")"|"$(readlink -m "$(_pkiZonePath client)")")
-        legacySslPath="$(_snapinSslDir)"
-        ;;
-esac
+_isClientZoneDir && legacySslPath="$(_snapinSslDir)"
 
 # ---------------------------------------------------------------------------
 # THE PLAN. Printed in full, in order, before the admin is asked anything --
@@ -760,15 +756,24 @@ if [[ $legacySslPath != "${PKI_client_cert_dir}" ]]; then
         note "would link .srvprivate.key, .srvpublic.crt and CA/.fogCA.pem in ${legacySslPath}"
     else
         sslstat=0
+        ssllinked=""
+        sslkept=""
         mkdir -p "${legacySslPath}/CA" >>$error_log 2>&1 || sslstat=1
         for pair in ".srvprivate.key=${PKI_client_encrypt_key}" \
             ".srvpublic.crt=${PKI_client_encrypt_cert}" \
             "CA/.fogCA.pem=${PKI_root_ca_cert}"; do
             name="${legacySslPath}/${pair%%=*}"
             target="${pair#*=}"
-            [[ -e $name || -L $name ]] && continue
+            if [[ -e $name || -L $name ]]; then
+                sslkept="${sslkept:+${sslkept}, }${pair%%=*}"
+                continue
+            fi
             [[ -n $target && -e $target ]] || { sslstat=1; continue; }
-            ln -s "$target" "$name" >>$error_log 2>&1 || sslstat=1
+            if ln -s "$target" "$name" >>$error_log 2>&1; then
+                ssllinked="${ssllinked:+${ssllinked}, }${pair%%=*}"
+            else
+                sslstat=1
+            fi
         done
         if [[ $sslstat -ne 0 ]]; then
             echo "Failed"
@@ -776,8 +781,9 @@ if [[ $legacySslPath != "${PKI_client_cert_dir}" ]]; then
             skip "one or more 1.5 SSL names in ${legacySslPath}; link them by hand"
         else
             errorStat 0
-            note "linked .srvprivate.key, .srvpublic.crt and CA/.fogCA.pem in ${legacySslPath}"
         fi
+        [[ -n $ssllinked ]] && note "linked ${ssllinked} in ${legacySslPath}"
+        [[ -n $sslkept ]] && note "kept ${sslkept} in ${legacySslPath}: already there, not replaced"
     fi
 fi
 
