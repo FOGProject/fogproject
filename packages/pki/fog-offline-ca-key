@@ -84,7 +84,6 @@ elif [[ -r /etc/fog/fog.conf ]]; then
     [[ -r "${fogprogramdir}/.fogsettings" ]] && . "${fogprogramdir}/.fogsettings"
 fi
 : "${fogprogramdir:=/opt/fog}"
-: "${sslpath:=${fogprogramdir}/snapins/ssl}"
 # Where the four-zone tree physically lives. .fogsettings records it
 # (PKI_root_dir); a file written before the tree moved to /etc/fog/pki has no
 # such line, and the historic name is a symlink to the new one, so the fallback
@@ -93,12 +92,18 @@ fi
 
 case "$zone" in
     root)
-        # $rootCAKey is never persisted to .fogsettings -- installfog.sh
-        # re-derives it fresh every run -- so this standalone script always
-        # falls to the default. The certificate is deliberately not moved by
-        # the pki/ split (see createSSLCA's _resolveRootCA), only the key.
-        key="${rootCAKey:-${pkiroot}/root/ca/.fogCA.key}"
-        cert="${rootCAPem:-${sslpath}/CA/.fogCA.pem}"
+        # The root as the installer records it (PKI_root_ca_cert,
+        # PKI_root_ca_key), then the root zone, then $snapindir/ssl/CA for a
+        # server not yet upgraded past #2336, which moved the certificate into
+        # the root zone beside the key. The old rootCAPem/sslpath/rootCAKey keys
+        # are not read: GH-1120 renamed them, so on a current .fogsettings they
+        # are empty and named a path that had stopped existing.
+        key="${PKI_root_ca_key:-${pkiroot}/root/ca/.fogCA.key}"
+        for cert in "${PKI_root_ca_cert:-}" "${pkiroot}/root/ca/.fogCA.pem" \
+            "${fogprogramdir}/snapins/ssl/CA/.fogCA.pem"; do
+            [[ -n $cert && -f $cert ]] && break
+        done
+        [[ -f $cert ]] || cert="${pkiroot}/root/ca/.fogCA.pem"
         label="FOG Server CA"
         ;;
     secureboot)

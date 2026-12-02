@@ -472,6 +472,19 @@ webaside="${DB_backup_path%/}/fog_web_pre-revert_${timestamp}"
 predump="${dbbackupdir}/fog_sql_pre-revert_${version}_${timestamp}.sql"
 canpredump=0
 command -v mysqldump >/dev/null 2>&1 && canpredump=1
+# #2336 moved PKI_client_cert_dir from $snapindir/ssl to the client zone, and
+# retired $snapindir/ssl. 1.5 reads `sslpath` as the directory holding
+# .srvprivate.key, .srvpublic.crt and CA/.fogCA.pem, and the restored 1.5
+# database names $snapindir/ssl as every storage node's SSL path. So step 5
+# writes `sslpath` as $snapindir/ssl again, and step 5b puts those names back
+# there as symlinks. A -c/--ssl-path directory of the admin's own is written
+# as it is.
+legacySslPath="${PKI_client_cert_dir}"
+case "$(readlink -m "${PKI_client_cert_dir}")" in
+    "$(readlink -m "${fogprogramdir}/pki/client")"|"$(readlink -m "$(_pkiZonePath client)")")
+        legacySslPath="$(_snapinSslDir)"
+        ;;
+esac
 
 # ---------------------------------------------------------------------------
 # THE PLAN. Printed in full, in order, before the admin is asked anything --
@@ -512,6 +525,9 @@ else
 fi
 echo "   5. add the pre-1.6 key spellings back to ${fogprogramdir}/.fogsettings"
 echo "      (a copy of the current file is kept alongside it)"
+if [[ $legacySslPath != "${PKI_client_cert_dir}" ]]; then
+    echo "      and link the 1.5 SSL names in ${legacySslPath}"
+fi
 if [[ -n $kernelgen ]]; then
     echo "   6. restore FOS kernel generation ${kernelGeneration} via restorekernel.sh"
 else
@@ -675,6 +691,9 @@ fi
 # (it seeds an old value onto a new key only when the new key is empty, so the
 # new spelling still wins if this server ends up back on 1.6). Nothing is
 # rewritten and nothing is removed.
+#
+# One key is not a plain copy: `sslpath` is written from $legacySslPath, set
+# above the plan.
 fogsettingsBak="${fogprogramdir}/.fogsettings.pre-revert_${timestamp}"
 dots "Restoring the pre-1.6 .fogsettings key spellings"
 if [[ $dryRun -eq 1 ]]; then
@@ -712,7 +731,7 @@ else
                 httpsRedirect=WEB_https_redirect \
                 storageLocation=STORAGE_image_share_path blexports=STORAGE_rebuild_nfs_exports \
                 username=SVC_user password=SVC_password fwconfigure=SVC_firewall_control \
-                sslpath=PKI_client_cert_dir; do
+                sslpath=legacySslPath; do
                 oldkey="${pair%%=*}"
                 newkey="${pair#*=}"
                 printf "%s='%s'\n" "$oldkey" "${!newkey}"
@@ -726,6 +745,39 @@ else
     else
         errorStat 0
         note "copied .fogsettings to ${fogsettingsBak} and appended the pre-1.6 key spellings"
+    fi
+fi
+
+# --- 5b. the 1.5 SSL names --------------------------------------------------
+# Only when step 5 pointed `sslpath` back at $snapindir/ssl. Symlinks, never
+# copies, so a server that goes forward to 1.6 again has one copy of each file,
+# and _retireSnapinSsl removes the links. A name that already exists is left
+# alone. The root private key stays in the root zone.
+if [[ $legacySslPath != "${PKI_client_cert_dir}" ]]; then
+    dots "Recreating the 1.5 SSL path names in ${legacySslPath}"
+    if [[ $dryRun -eq 1 ]]; then
+        echo "Skipped (dry run)"
+        note "would link .srvprivate.key, .srvpublic.crt and CA/.fogCA.pem in ${legacySslPath}"
+    else
+        sslstat=0
+        mkdir -p "${legacySslPath}/CA" >>$error_log 2>&1 || sslstat=1
+        for pair in ".srvprivate.key=${PKI_client_encrypt_key}" \
+            ".srvpublic.crt=${PKI_client_encrypt_cert}" \
+            "CA/.fogCA.pem=${PKI_root_ca_cert}"; do
+            name="${legacySslPath}/${pair%%=*}"
+            target="${pair#*=}"
+            [[ -e $name || -L $name ]] && continue
+            [[ -n $target && -e $target ]] || { sslstat=1; continue; }
+            ln -s "$target" "$name" >>$error_log 2>&1 || sslstat=1
+        done
+        if [[ $sslstat -ne 0 ]]; then
+            echo "Failed"
+            echo " * Could not recreate every 1.5 SSL name in ${legacySslPath}. See $error_log."
+            skip "one or more 1.5 SSL names in ${legacySslPath}; link them by hand"
+        else
+            errorStat 0
+            note "linked .srvprivate.key, .srvpublic.crt and CA/.fogCA.pem in ${legacySslPath}"
+        fi
     fi
 fi
 

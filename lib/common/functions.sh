@@ -7178,17 +7178,24 @@ configureSnapins() {
     dots "Setting up FOG Snapins"
     mkdir -p $snapindir >>$error_log 2>&1
     if [[ -d $snapindir ]]; then
-        # ${PKI_client_cert_dir} lives under $snapindir, so these two lines used to hand the
+        # ${PKI_client_cert_dir} used to live under $snapindir, so these two lines used to hand the
         # CA private key to the web user at mode 775 -- and, running AFTER
         # createSSLCA in the install sequence, they undid whatever permissions
         # certificate creation had just set. Pruning that subtree is what makes
         # the key isolation in _hardenPkiPermissions actually survive a run.
         #
+        # It is the client zone by default now (#2336), but -c/--ssl-path can
+        # still put it here. $snapindir/ssl is pruned as well: what is left in
+        # it after _retireSnapinSsl is the admin's, and it was never handed to
+        # the web user before.
+        #
         # -path, not -name: ${PKI_client_cert_dir} is an absolute path, and prune has to
         # match the directory itself for its contents to be skipped.
         _resolveSslPath
-        find "$snapindir" -path "${PKI_client_cert_dir}" -prune -o -exec chmod 775 {} + >>$error_log 2>&1
-        find "$snapindir" -path "${PKI_client_cert_dir}" -prune -o -exec chown ${SVC_user}:$apacheuser {} + >>$error_log 2>&1
+        find "$snapindir" \( -path "${PKI_client_cert_dir}" -o -path "$(_snapinSslDir)" \) -prune \
+            -o -exec chmod 775 {} + >>$error_log 2>&1
+        find "$snapindir" \( -path "${PKI_client_cert_dir}" -o -path "$(_snapinSslDir)" \) -prune \
+            -o -exec chown ${SVC_user}:$apacheuser {} + >>$error_log 2>&1
     fi
     errorStat $?
     # GH-964: same usr_t problem as the cache directory, and here the write is
@@ -8676,11 +8683,17 @@ _hardenPkiPermissions() {
     # reaches here either. Re-assert it, or SELinux denies the web tier the
     # read the mode above just granted.
     #
+    # Only when the directory is under $snapindir, which now means an admin's
+    # -c/--ssl-path (#2336). The default is the client zone under the PKI tree,
+    # which this relabel never covered: the real key has lived in pki/client/leaf
+    # since the zone split, and fog_share_t is the snapin folder's label.
+    #
     # After errorStat, never before: setSELinuxContext prints its own
     # dots()/OK pair, so calling it inside this function's dots window left
     # "Restricting private key access......" with nothing closing it and our
     # OK stranded on the following line.
-    setSELinuxContext "${PKI_client_cert_dir}" fog_share_t
+    [[ ${PKI_client_cert_dir} == "${snapindir%/}"/* ]] \
+        && setSELinuxContext "${PKI_client_cert_dir}" fog_share_t
     mkdir -p "${fogprogramdir}/bin" >>$error_log 2>&1
     install -o root -g root -m 0755 ../packages/pki/fog-offline-ca-key \
         "${fogprogramdir}/bin/fog-offline-ca-key" >>$error_log 2>&1
@@ -10200,9 +10213,10 @@ writeUpdateFile() {
         # in a file written before the move means the same thing as the default,
         # because that name still resolves.
         PKI_root_dir
-        # Where the client-communication leaf and the uploaded snapin SSL
-        # material live. NOT where FOG's CAs live any more, which is the whole
-        # reason the old name (sslpath) had to go.
+        # Where the .srvprivate.key and .srvpublic.crt compat links live: the
+        # directory the storage-node record names and certDecrypt() opens. The
+        # client zone by default; $snapindir/ssl before #2336. NOT where FOG's
+        # CAs live, which is the whole reason the old name (sslpath) had to go.
         PKI_client_cert_dir
         # Where the admin drops certificates and keys they brought themselves:
         # /etc/fog/customizations/pki, a SIBLING of PKI_root_dir rather than a
@@ -10640,7 +10654,7 @@ isCACert() {
 validateExternalCA() {
     # Zone-parameterised. No argument means the historic flat behavior, so
     # every existing caller keeps working untouched -- the flat zone imports to
-    # ${PKI_client_cert_dir}/CA, exactly as before.
+    # the root zone's ca/ directory.
     #
     # Both zones now read ONE set of import inputs, $importWebCACert /
     # $importWebCAKey / $importWebCARoot, which --ca-cert/--ca-key/--ca-root and
@@ -11449,9 +11463,9 @@ _customPkiPair() {
 # Single source of truth for the PKI layout, one directory per zone under
 # _pkiRootDir, each split by its callers into ca/ (the zone's own CA) and leaf/
 # (what that CA issues for this server to serve/sign with).
-# Independent of ${PKI_client_cert_dir} -- unlike ${PKI_client_cert_dir}, which also holds admin-uploaded
-# snapin SSL material and the client-communication leaf, this tree holds only
-# FOG's own PKI, so it can move without dragging that other content along.
+# Independent of ${PKI_client_cert_dir}. That directory was $snapindir/ssl, beside
+# admin-uploaded snapin material, until #2336 made it the client zone; this tree
+# holds only FOG's own PKI, so it can move without dragging other content along.
 # Which is exactly what it did: the tree lives at /etc/fog/pki now, reachable
 # at its historic $fogprogramdir/pki name through a symlink.
 _pkiZoneDir() {
@@ -11526,9 +11540,9 @@ _ensureBootPinKey() {
 # straight back beside the keypair, which is the thing being fixed.
 #
 # The rest of what used to sit in that directory moves too, but not all into
-# this zone -- see _relocatePkiConf. Only the legacy CA/ tree stays behind: the
-# root certificate genuinely lives there (pki/root/ca/.fogCA.pem is a symlink to
-# it) and the web UI reads it to report offline-key state.
+# this zone -- see _relocatePkiConf. The root certificate in its CA/ tree moves
+# into the root zone (_adoptSnapinSslRoot), and since #2336 the compat links
+# themselves live in the client zone: _retireSnapinSsl retires $snapindir/ssl.
 _resolveClientLeafPaths() {
     local leafdir f
     leafdir="$(_pkiZoneDir client)/leaf"
@@ -11677,11 +11691,120 @@ _externallyManagedLeaf() {
 }
 # ${PKI_client_cert_dir} is normally settled inside createSSLCA(), but the Secure Boot zone
 # is reached from downloadfiles() before that runs, so both places have to be
-# able to ask. Idempotent, and matches createSSLCA()'s own default exactly.
+# able to ask. Idempotent, and createSSLCA() uses it for its own default.
+#
+# The default is the client zone, under its $fogprogramdir/pki name (#2336). It
+# used to be $snapindir/ssl, which put per-server PKI material inside the folder
+# that snapins are uploaded to and copied from. The directory holds only the
+# .srvprivate.key and .srvpublic.crt compat links; the real files are in leaf/.
+# An install that recorded the old default is moved by _retireSnapinSsl().
 _resolveSslPath() {
     [[ -n ${PKI_client_cert_dir} ]] && { PKI_client_cert_dir=${PKI_client_cert_dir%/}; return 0; }
-    PKI_client_cert_dir="${snapindir:-${fogprogramdir:-/opt/fog}/snapins}/ssl"
-    PKI_client_cert_dir=${PKI_client_cert_dir%/}
+    PKI_client_cert_dir="${fogprogramdir:-/opt/fog}"
+    PKI_client_cert_dir="${PKI_client_cert_dir%/}/pki/client"
+}
+# $snapindir/ssl: the directory FOG used before #2336 for the client compat
+# links, the root certificate and its serial. Named for the migration, for the
+# fallbacks that find a root not yet moved, and for revertfog.sh. Nothing
+# writes here any more.
+_snapinSslDir() {
+    local d="${snapindir:-${fogprogramdir:-/opt/fog}/snapins}"
+    echo "${d%/}/ssl"
+}
+# Move FOG's own root certificate, its serial and root.cnf from
+# $snapindir/ssl/CA into the root zone's ca/ directory, $1 (#2336).
+#
+# Only when ${PKI_root_ca_cert} names that file, by either spelling: the old
+# path itself, or the root zone's compat symlink to it. A root the admin keeps
+# anywhere else stays where it is.
+#
+# Every fog-client pinned this certificate, so its bytes must not change. It is
+# copied, the sha256 of the copy is compared with the original, and only then is
+# the original removed. When they differ the copy is removed, the record keeps
+# the old path, and the run goes on with the root where it was. A different
+# real file already at the zone path means two roots. Which one is live is not
+# the installer's call, so nothing moves and the run says so.
+_adoptSnapinSslRoot() {
+    local cadir="$1" legacy src dst srcsum dstsum f
+    legacy="$(_snapinSslDir)/CA"
+    src="${legacy}/.fogCA.pem"
+    dst="${cadir}/.fogCA.pem"
+    [[ -f $src && ! -L $src ]] || return 0
+    [[ -n ${PKI_root_ca_cert} \
+        && "$(readlink -f "${PKI_root_ca_cert}" 2>/dev/null)" == "$(readlink -f "$src" 2>/dev/null)" ]] \
+        || return 0
+    srcsum=$(sha256sum < "$src" 2>/dev/null)
+    if [[ -f $dst && ! -L $dst ]]; then
+        dstsum=$(sha256sum < "$dst" 2>/dev/null)
+        if [[ $dstsum != "$srcsum" ]]; then
+            echo " * Two different root certificates exist:"
+            echo "     ${src}"
+            echo "     ${dst}"
+            echo "   FOG goes on using the first. Remove the one that is not your"
+            echo "   root, then run the installer again."
+            return 0
+        fi
+    else
+        # The compat symlink _resolveRootCA made on an earlier run. When the
+        # copy fails, _resolveRootCA's _linkCanonical puts it back.
+        rm -f "$dst" >>$error_log 2>&1
+        cp "$src" "$dst" >>$error_log 2>&1
+        dstsum=$(sha256sum < "$dst" 2>/dev/null)
+        if [[ -z $srcsum || $dstsum != "$srcsum" ]]; then
+            rm -f "$dst" >>$error_log 2>&1
+            echo " * Could not copy the root certificate to ${dst}."
+            echo "   It stays at ${src}."
+            return 0
+        fi
+    fi
+    # 0644 in the 0700 ca/ directory, the same as the Web and Secure Boot CAs.
+    chmod 0644 "$dst" >>$error_log 2>&1
+    rm -f "$src" >>$error_log 2>&1
+    PKI_root_ca_cert="$dst"
+    # -CAcreateserial keeps the serial beside the CA certificate, so it moves
+    # with it. Kept where it is when the zone already has one.
+    for f in .fogCA.srl root.cnf; do
+        [[ -f ${legacy}/${f} && ! -L ${legacy}/${f} && ! -e ${cadir}/${f} ]] \
+            && mv "${legacy}/${f}" "${cadir}/${f}" >>$error_log 2>&1
+    done
+    return 0
+}
+# Retire $snapindir/ssl (#2336). createSSLCA calls this on a master and on a
+# storage node, after every step that still reads the old directory and before
+# _linkClientLeafCompat makes the compat links.
+#
+#  - ${PKI_client_cert_dir} moves to the client zone when it names the old
+#    directory, which is the default every earlier version recorded. A path
+#    the admin gave with -c/--ssl-path is kept.
+#  - FOG's own symlinks there are removed: the client compat links, the Web CA
+#    links, and the root links that revertfog.sh makes. Only a SYMLINK is
+#    removed.
+#  - Empty directories are removed. Anything left is the admin's. It stays,
+#    and the run names it, because FOG no longer reads it.
+#
+# The root certificate itself moved earlier in the run, in _adoptSnapinSslRoot.
+_retireSnapinSsl() {
+    local legacy f
+    legacy="$(_snapinSslDir)"
+    if [[ -z ${PKI_client_cert_dir} \
+        || "$(readlink -m "${PKI_client_cert_dir}")" == "$(readlink -m "$legacy")" ]]; then
+        PKI_client_cert_dir=""
+        _resolveSslPath
+    fi
+    [[ -d $legacy && ! -L $legacy ]] || return 0
+    for f in .srvprivate.key .srvpublic.crt CA/.fogCA.pem CA/.fogCA.key \
+        CA/.fogWebCA.key CA/.fogWebCA.pem CA/web/.fogWebCA.key CA/web/.fogWebCA.pem; do
+        [[ -L "${legacy}/${f}" ]] && rm -f "${legacy}/${f}" >>$error_log 2>&1
+    done
+    rmdir "${legacy}/CA/web" "${legacy}/CA" "$legacy" >/dev/null 2>&1
+    [[ -d $legacy ]] || return 0
+    echo " * ${legacy} still holds files that FOG did not put there:"
+    # No find -printf: BusyBox find (Alpine) does not have it.
+    find "$legacy" -mindepth 1 ! -type d 2>/dev/null | while read -r f; do
+        echo "     ${f#"${legacy}"/}"
+    done
+    echo "   They are kept. FOG no longer reads this directory."
+    return 0
 }
 # The permitted subtrees written into both intermediates' nameConstraints.
 #
@@ -11921,26 +12044,37 @@ _rootCACanIssue() {
 # missing.
 _resolveRootCAPath() {
     _resolveSslPath
-    [[ ! -d ${PKI_client_cert_dir}/CA ]] && mkdir -p "${PKI_client_cert_dir}/CA" >>$error_log 2>&1
     _rootCAPathDefaults
 }
 # The path half of _resolveRootCAPath, with no side effect on disk. It sets only
 # ${PKI_root_ca_cert} and ${PKI_root_ca_key}. It needs ${PKI_client_cert_dir}
 # set (_resolveSslPath). _requireWebCAcoversNewIp runs it in a subshell, to find
 # the root before the install has created or moved anything.
+#
+# The root's home is the root zone, pki/root/ca/.fogCA.pem (#2336). The two
+# legacy paths come next, so a root that _adoptSnapinSslRoot() has not moved
+# yet is still found: ${PKI_client_cert_dir}/CA, and $snapindir/ssl/CA for a
+# record that already names the new client directory. _pkiZonePath, not
+# _pkiZoneDir, because _pkiZoneDir can migrate the PKI tree.
 _rootCAPathDefaults() {
+    local zoneroot legacy
+    zoneroot="$(_pkiZonePath root)/ca/.fogCA.pem"
     if [[ -z ${PKI_root_ca_cert} ]]; then
-        if [[ -f ${PKI_client_cert_dir}/CA/.fogCA.pem ]]; then
+        if [[ -f $zoneroot ]]; then
+            PKI_root_ca_cert="$zoneroot"
+        elif [[ -f ${PKI_client_cert_dir}/CA/.fogCA.pem ]]; then
             PKI_root_ca_cert="${PKI_client_cert_dir}/CA/.fogCA.pem"
             PKI_root_ca_key="${PKI_client_cert_dir}/CA/.fogCA.key"
+        elif legacy="$(_snapinSslDir)/CA/.fogCA.pem" && [[ -f $legacy ]]; then
+            PKI_root_ca_cert="$legacy"
+            PKI_root_ca_key="${legacy%.pem}.key"
         elif [[ -n ${PKI_web_ca_cert} && -f ${PKI_web_ca_cert} ]]; then
             # A pre-existing install whose admin relocated the CA before the
             # canonical symlink existed to follow.
             PKI_root_ca_cert="${PKI_web_ca_cert}"
             PKI_root_ca_key="${PKI_web_ca_key}"
         else
-            PKI_root_ca_cert="${PKI_client_cert_dir}/CA/.fogCA.pem"
-            PKI_root_ca_key="${PKI_client_cert_dir}/CA/.fogCA.key"
+            PKI_root_ca_cert="$zoneroot"
         fi
     fi
     [[ -z ${PKI_root_ca_key} ]] && PKI_root_ca_key="${PKI_root_ca_cert%.pem}.key"
@@ -11951,22 +12085,27 @@ _resolveRootCA() {
     # The private key moves out of ${PKI_client_cert_dir} -- that tree is shared with
     # admin-uploaded snapin SSL material and the client-communication leaf,
     # which have no reason to sit next to the one key that can mint a new CA.
-    # ${PKI_root_ca_cert} is left exactly where _resolveRootCAPath found it: an
-    # existing install already has things pointing at it (fog-client's
-    # pinned root), and moving a PUBLIC certificate buys nothing a symlink
-    # doesn't already give. One-time and idempotent: once the key exists at
-    # the new path, every later call just re-points ${PKI_root_ca_key} at it without
-    # touching the filesystem again.
+    # The certificate, its serial and root.cnf follow it when they are FOG's own
+    # files in $snapindir/ssl/CA (#2336); see _adoptSnapinSslRoot. A root the
+    # admin keeps anywhere else stays where ${PKI_root_ca_cert} names it, and
+    # the canonical name is a symlink to it. One-time and idempotent: once the
+    # key exists at the new path, every later call just re-points
+    # ${PKI_root_ca_key} at it without touching the filesystem again.
     local cadir="$(_pkiZoneDir root)/ca"
     mkdir -p "$cadir" >>$error_log 2>&1
     chmod 0700 "$cadir" >>$error_log 2>&1
+    _adoptSnapinSslRoot "$cadir"
     local canonicalRootKey="${cadir}/.fogCA.key"
     if [[ ${PKI_root_ca_key} != "$canonicalRootKey" ]]; then
         [[ ! -f $canonicalRootKey && -f ${PKI_root_ca_key} ]] && \
             mv "${PKI_root_ca_key}" "$canonicalRootKey" >>$error_log 2>&1
         PKI_root_ca_key="$canonicalRootKey"
     fi
-    _linkCanonical "${PKI_root_ca_cert}" "${cadir}/.fogCA.pem"
+    # Never over a real file. Since #2336 the canonical name is FOG's own root
+    # certificate, not only a link, and ln -sf would replace it with a link to
+    # whatever the record names (see the two-roots case in _adoptSnapinSslRoot).
+    [[ -f ${cadir}/.fogCA.pem && ! -L ${cadir}/.fogCA.pem ]] \
+        || _linkCanonical "${PKI_root_ca_cert}" "${cadir}/.fogCA.pem"
 
     if [[ $recreateCA == yes ]]; then
         # Explicit and destructive. Everything beneath the old root is orphaned
@@ -11983,7 +12122,7 @@ _resolveRootCA() {
     fi
 
     dots "Creating FOG Server CA"
-    cat > "${PKI_client_cert_dir}/CA/root.cnf" << EOF
+    cat > "${cadir}/root.cnf" << EOF
 [ req ]
 distinguished_name = req_dn
 prompt             = no
@@ -12012,7 +12151,7 @@ EOF
     # intermediate beneath it and re-pinning every client -- nothing like the
     # cheap, routine rotation a leaf gets.
     openssl req -x509 -new -sha512 -nodes -newkey rsa:4096 -days 10950 \
-        -config "${PKI_client_cert_dir}/CA/root.cnf" -keyout "${PKI_root_ca_key}" -out "${PKI_root_ca_cert}" \
+        -config "${cadir}/root.cnf" -keyout "${PKI_root_ca_key}" -out "${PKI_root_ca_cert}" \
         >>$error_log 2>&1
     local st=$?
     chmod 0600 "${PKI_root_ca_key}" >>$error_log 2>&1
@@ -14185,9 +14324,13 @@ _detectExternalCertManagement() {
     #    run, that its own leaf was managed outside FOG (forum 18297). The
     #    literal is _pkiRootDir()'s own default; that function is not called
     #    here because it can run the tree migration.
+    #
+    #    $snapindir/ssl counts too. It was ${PKI_client_cert_dir} before #2336,
+    #    so a vhost written then can still name it.
     pkiroot="${PKI_root_dir:-/etc/fog/pki}"
     vhostcert=$(_vhostCertPath)
     if [[ -n $vhostcert && -n ${PKI_client_cert_dir} && $vhostcert != "${PKI_client_cert_dir}"* \
+        && $vhostcert != "$(_snapinSslDir)/"* \
         && $vhostcert != "${fogprogramdir%/}/pki/"* && $vhostcert != "${pkiroot%/}/"* ]]; then
         echo "the vhost serves $vhostcert, outside FOG's ${PKI_client_cert_dir} and PKI tree"
         return 0
@@ -14344,12 +14487,12 @@ createSSLCA() {
     # so a custom -W/--webroot installed the files somewhere the web server was
     # never told to serve.
     normalizeWebroot
-    if [[ -z ${PKI_client_cert_dir} ]]; then
-        PKI_client_cert_dir="$snapindir/ssl"
-    fi
-    PKI_client_cert_dir=${PKI_client_cert_dir//\/$}
-    [[ ! -d ${PKI_client_cert_dir} ]] && mkdir -p ${PKI_client_cert_dir} >>$error_log 2>&1
-    [[ ! -d ${PKI_client_cert_dir}/CA ]] && mkdir -p ${PKI_client_cert_dir}/CA >>$error_log 2>&1
+    # No mkdir here any more. On an upgrade the recorded directory may still be
+    # $snapindir/ssl, which the steps below read and _retireSnapinSsl retires.
+    # On a fresh install it is the client zone, and creating it before
+    # _pkiZoneDir has settled the $fogprogramdir/pki symlink would make that
+    # name a real directory. _linkClientLeafCompat creates it.
+    _resolveSslPath
     # Before anything reads or writes req.cnf/ca.cnf -- which is both zones'
     # issuance below -- so an upgrade finds them where this run expects them and
     # a fresh install has the directory to write into.
@@ -14490,11 +14633,13 @@ createSSLCA() {
     # re-issued, adopted, or left exactly as it was.
     _warnClientRepin
 
-    # The compat links at the canonical $snapindir/ssl names, now that the
-    # keypair definitely exists. FOGBase's _decryptCheck() builds
+    # The compat links at the canonical ${PKI_client_cert_dir} names, now that
+    # the keypair definitely exists. FOGBase::certDecrypt() builds
     # `<sslpath>/.srvprivate.key` from the storage-node record with the filename
     # hardcoded, so those two names have to keep resolving whatever the layout
-    # underneath them is.
+    # underneath them is. _retireSnapinSsl first: it moves the record off
+    # $snapindir/ssl, so the links are made in the client zone and not there.
+    _retireSnapinSsl
     _linkClientLeafCompat
 
     _retireRootLeafLinks
@@ -14549,16 +14694,11 @@ createSSLCA() {
     # longer a relocatable pointer to the web key but the comm key itself, and
     # linking it at a relocated web key is what used to make an ACME renewal
     # break client authentication.
-    _linkCanonical "${PKI_web_ca_key}"   "${PKI_client_cert_dir}/CA/.fogWebCA.key"
-    _linkCanonical "${PKI_web_ca_cert}"   "${PKI_client_cert_dir}/CA/.fogWebCA.pem"
-    # An install that already ran the CA/web layout (the canonical location
-    # one restructuring ago) keeps that path resolving too. Guarded on the
-    # directory already existing -- nothing creates it fresh any more, so a
-    # new install has no reason to grow it just for this symlink.
-    if [[ -d ${PKI_client_cert_dir}/CA/web ]]; then
-        _linkCanonical "${PKI_web_ca_key}" "${PKI_client_cert_dir}/CA/web/.fogWebCA.key"
-        _linkCanonical "${PKI_web_ca_cert}" "${PKI_client_cert_dir}/CA/web/.fogWebCA.pem"
-    fi
+    #
+    # The Web CA links that used to be made here, at CA/.fogWebCA.key and
+    # CA/.fogWebCA.pem under the snapin folder, are gone (#2336): they put a
+    # path to the Web CA private key inside the folder snapins are copied
+    # from, and nothing read them. _retireSnapinSsl removes the old ones.
     mkdir -p $webdirdest/management/other/ssl >>$error_log 2>&1
     # srvpublic.crt is what fog-client fetches as the server's encryption
     # certificate, so it is the COMM leaf. The vhost serves ${PKI_web_vhost_cert}, which

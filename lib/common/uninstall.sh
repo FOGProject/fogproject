@@ -26,13 +26,15 @@
 # surviving data. That doubles as a genuinely useful "rebuild the server, keep
 # my hosts" path.
 #
-# The SSL CA deserves specific mention: it lives at ${PKI_client_cert_dir}, which is under
-# $fogprogramdir/snapins. That means a naive `rm -rf $fogprogramdir` destroys
-# it as a side effect, and losing .fogCA.key/.fogCA.pem permanently breaks
-# every deployed fog-client and every PXE binary pinned to that CA -- there is
-# no recovery short of reinstalling every client by hand. So $fogprogramdir is
-# never removed wholesale; its subdirectories are removed individually and
-# snapins/ is left behind unless purged.
+# The SSL CA deserves specific mention: losing .fogCA.key/.fogCA.pem
+# permanently breaks every deployed fog-client and every PXE binary pinned to
+# that CA -- there is no recovery short of reinstalling every client by hand.
+# Its certificate lived in $fogprogramdir/snapins/ssl/CA until #2336, so a naive
+# `rm -rf $fogprogramdir` destroyed it as a side effect, and so did
+# --purge-snapins. It lives in the PKI tree's root zone now (/etc/fog/pki,
+# which nothing here removes). $fogprogramdir is still never removed
+# wholesale; its subdirectories are removed individually and snapins/ is left
+# behind unless purged.
 #
 # Packages (mariadb, nginx, nfs-kernel-server, php-*) are never touched. They
 # are routinely shared with other workloads and the installer does not record
@@ -84,6 +86,40 @@ _ifPresent() {
     local p="$1" label="$2"
     [[ -z $p ]] && return 0
     [[ -e $p || -L $p ]] && echo "     ${label:-$p}"
+}
+
+# --purge-ssl. It used to be one `rm -rf ${PKI_client_cert_dir}`, because that
+# directory was $snapindir/ssl and held the root certificate, its serial,
+# root.cnf and the client compat links. #2336 moved the first three to the root
+# zone and the links to the client zone, so this removes the same files at
+# their new paths:
+#
+#  - the root certificate, serial and root.cnf in the root zone's ca/. The root
+#    PRIVATE key beside them was never removed by this flag, and is not now.
+#  - the .srvprivate.key and .srvpublic.crt links, when ${PKI_client_cert_dir}
+#    is the client zone. Only the links: the zone's leaf/ holds the real
+#    keypair, which this flag never removed. An admin's -c/--ssl-path
+#    directory is removed whole, as before.
+#  - $snapindir/ssl, if an install from before #2336 still has it.
+_purgeSslCA() {
+    local zoneca f st=0
+    zoneca="$(_pkiZonePath root)/ca"
+    for f in .fogCA.pem .fogCA.srl root.cnf; do
+        rm -f "${zoneca}/${f}" >>$error_log 2>&1 || st=1
+    done
+    if [[ "$(readlink -m "${PKI_client_cert_dir}")" == "$(readlink -m "$(_pkiZonePath client)")" \
+        || "$(readlink -m "${PKI_client_cert_dir}")" == "$(readlink -m "${fogprogramdir%/}/pki/client")" ]]; then
+        for f in .srvprivate.key .srvpublic.crt; do
+            [[ -L "${PKI_client_cert_dir}/${f}" ]] \
+                && { rm -f "${PKI_client_cert_dir}/${f}" >>$error_log 2>&1 || st=1; }
+        done
+    elif [[ -n ${PKI_client_cert_dir} ]]; then
+        rm -rf "${PKI_client_cert_dir:?}" >>$error_log 2>&1 || st=1
+    fi
+    if [[ -d "$(_snapinSslDir)" ]]; then
+        rm -rf "$(_snapinSslDir)" >>$error_log 2>&1 || st=1
+    fi
+    return $st
 }
 
 uninstallFOG() {
@@ -166,7 +202,7 @@ uninstallFOG() {
     printf '     %-42s %s\n' "database '${DB_name}'" "$plan_db"
     printf '     %-42s %s\n' "images in ${STORAGE_image_share_path}" "$plan_images"
     printf '     %-42s %s\n' "snapins in $snapindir" "$plan_snapins"
-    printf '     %-42s %s\n' "SSL CA in ${PKI_client_cert_dir}" "$plan_ssl"
+    printf '     %-42s %s\n' "SSL CA certificate in $(_pkiZonePath root)/ca" "$plan_ssl"
     printf '     %-42s %s\n' "Linux account '${SVC_user}'" "$plan_user"
     echo
     if [[ $plan_ssl == DELETED ]]; then
@@ -245,7 +281,7 @@ uninstallFOG() {
 
     dots "Removing FOG program files"
     # Individually, never `rm -rf $fogprogramdir` -- see the note at the top of
-    # this file about the CA living under snapins/.
+    # this file about the CA that used to live under snapins/.
     # utils/ and lib/ are the utility scripts installUtilities() copies in
     # (GH-314); they are installer-owned like everything else on this line.
     rm -rf "$servicedst" "$servicelogs" "$fogprogramdir/cache" \
@@ -321,7 +357,7 @@ uninstallFOG() {
     fi
     if [[ $purgessl == 1 ]]; then
         dots "Removing SSL CA"
-        rm -rf "${PKI_client_cert_dir:?}" >>$error_log 2>&1
+        _purgeSslCA
         errorStat $?
         # Tied to purge-ssl rather than run unconditionally: the anchor is only
         # stale once the CA it names is actually gone. A plain uninstall keeps
@@ -351,7 +387,7 @@ uninstallFOG() {
     echo
     [[ $plan_db == KEPT ]] && echo "   Database '${DB_name}' was kept."
     [[ $plan_images == KEPT ]] && echo "   Images in ${STORAGE_image_share_path} were kept."
-    [[ $plan_ssl == KEPT ]] && echo "   The SSL CA in ${PKI_client_cert_dir} was kept."
+    [[ $plan_ssl == KEPT ]] && echo "   The SSL CA in $(_pkiZonePath root)/ca was kept."
     echo "   Reinstalling over what remains will pick it all back up."
     echo
     echo "   Packages were not removed. Restart or reconfigure your webserver,"
