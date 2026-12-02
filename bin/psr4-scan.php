@@ -189,6 +189,9 @@ const TABLE = [
     // parent, so no RULES ancestry rule can place it. Net, beside
     // NetworkServices, which reads its list rule.
     'NetworkNames' => 'Net',
+    // The checks of the Routing and Relay page (#2313): static, no parent, so
+    // no RULES ancestry rule can place it. Net, beside NetworkServices.
+    'RelayDiagnostics' => 'Net',
     // The validator for the Network Settings page (#2267 phase 3): static, no
     // parent, so no RULES ancestry rule can place it. Net, beside
     // NetworkServices.
