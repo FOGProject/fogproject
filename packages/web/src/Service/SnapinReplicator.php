@@ -60,11 +60,7 @@ class SnapinReplicator extends FOGReplicator
             // certificate by the master's Web CA. The installer also moved
             // that file into pki/client/leaf/ with the rest of the client
             // leaf's material, so this entry named a path that no longer
-            // exists. 'ssl/CA' stays: that is the CA certificate itself,
-            // public trust material a node legitimately holds.
-            'extraPaths' => [
-                'ssl/CA'
-            ],
+            // exists.
             'nodesInEveryGroup' => false,
             'deleteField' => null,
             'msg' => [

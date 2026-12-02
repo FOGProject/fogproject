@@ -18,7 +18,7 @@
  *  - A disabled item, or one with toReplicate off, is skipped (the router is
  *    asked only for enabled, replicable items).
  *  - The image replicator no longer touches the script directories, and the
- *    snapin replicator still mirrors ssl/CA within its group.
+ *    snapin replicator no longer mirrors ssl/CA (#2336: it is not replicated).
  *
  * Usage: php tests/replicator-sync-paths.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -274,7 +274,6 @@ abstract class FOGService
      * @param int    $nodeID  The node.
      * @param object $item    The item.
      * @param bool   $primary Group-to-group rather than group-to-nodes.
-     * @param mixed  $path    An extra path, when not an item.
      * @param bool   $delete  Delete a file that exists only on a target.
      *
      * @return void
@@ -284,13 +283,11 @@ abstract class FOGService
         $nodeID,
         $item,
         $primary = false,
-        $path = '',
         $delete = true
     ) {
         World::$calls[] = [
             'item' => (int)$item->id,
             'groupToGroup' => (bool)$primary,
-            'path' => $path ?: '',
             'delete' => $delete
         ];
     }
@@ -371,7 +368,7 @@ function phase(array $calls, $groupToGroup)
 {
     $out = [];
     foreach ($calls as $call) {
-        if ($call['groupToGroup'] === $groupToGroup && '' === $call['path']) {
+        if ($call['groupToGroup'] === $groupToGroup) {
             $out[$call['item']] = $call['delete'];
         }
     }
@@ -448,29 +445,9 @@ check(
 );
 World::$enabled['syncpath'] = [1, 2];
 
-// The sync replicator copies no extra path.
-check(
-    'the sync replicator makes no extra-path copy',
-    [] === array_filter(
-        pass('SyncReplicator', 1),
-        function ($c) {
-            return '' !== $c['path'];
-        }
-    )
-);
-
 // The image replicator no longer touches the script directories, and its
 // node pass stays opt-in: group 2 holds no image, so it copies none.
 $calls = pass('ImageReplicator', 1);
-check(
-    'the image replicator copies no extra path',
-    [] === array_filter(
-        $calls,
-        function ($c) {
-            return '' !== $c['path'];
-        }
-    )
-);
 check(
     'the image replicator copies its associated image, deleting target-only files',
     [5 => true] === phase($calls, true) && [5 => true] === phase($calls, false)
@@ -480,11 +457,12 @@ check(
     [] === pass('ImageReplicator', 2)
 );
 
-// The snapin replicator still mirrors ssl/CA within its group, deleting.
-$calls = pass('SnapinReplicator', 2);
+// ssl/CA is not replicated at all (#2336). The snapin replicator's entry for
+// it had made the one call of this pass, so a pass with no snapin to copy
+// makes none.
 check(
-    'the snapin replicator still copies ssl/CA within the group, deleting target-only files',
-    [['item' => 0, 'groupToGroup' => false, 'path' => 'ssl/CA', 'delete' => true]] === $calls
+    'the snapin replicator makes no ssl/CA copy',
+    [] === pass('SnapinReplicator', 2)
 );
 
 if (count(Tally::$failures)) {

@@ -49,12 +49,12 @@ log=/var/log/fogcustom/fogreplicator.log dev=/dev/tty1 zzz=600
   [getCount imageassociation find={"storagegroupID":3,"imageID":[11,22]}]
   [getIds imageassociation field=imageID find={"storagegroupID":3,"imageID":[11,22]}]
   [getList image]
-  [replicateItems group=3 node=7 item=FOG\Image#11 primary=yes path=-]
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=yes]
    | Not syncing Image: item22
    | This is not the primary group.
    * Attempting to perform Group -> Nodes image replication.
-  [replicateItems group=3 node=7 item=FOG\Image#11 primary=no path=-]
-  [replicateItems group=3 node=7 item=FOG\Image#22 primary=no path=-]
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=no]
+  [replicateItems group=3 node=7 item=FOG\Image#22 primary=no]
   [serviceRun end]
 
 === ImageReplicator :: one item deletes target-only files ===
@@ -69,11 +69,11 @@ log=/var/log/fogcustom/fogreplicator.log dev=/dev/tty1 zzz=600
   [getCount imageassociation find={"storagegroupID":3,"imageID":[11,22]}]
   [getIds imageassociation field=imageID find={"storagegroupID":3,"imageID":[11,22]}]
   [getList image]
-  [replicateItems group=3 node=7 item=FOG\Image#11 primary=yes path=-]
-  [replicateItems group=3 node=7 item=FOG\Image#22 primary=yes path=-]
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=yes]
+  [replicateItems group=3 node=7 item=FOG\Image#22 primary=yes]
    * Attempting to perform Group -> Nodes image replication.
-  [replicateItems group=3 node=7 item=FOG\Image#11 primary=no path=-]
-  [replicateItems group=3 node=7 item=FOG\Image#22 primary=no path=-]
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=no]
+  [replicateItems group=3 node=7 item=FOG\Image#22 primary=no]
   [serviceRun end]
 
 === ImageReplicator :: log path and console device configured ===
@@ -88,8 +88,8 @@ log=/var/log/fogcustom/custom-name.log dev=/dev/tty9 zzz=600
   [getCount imageassociation find={"storagegroupID":3,"imageID":[11]}]
   [getIds imageassociation field=imageID find={"storagegroupID":3,"imageID":[11]}]
   [getList image]
-  [replicateItems group=3 node=7 item=FOG\Image#11 primary=yes path=-]
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=yes]
    * Attempting to perform Group -> Nodes image replication.
-  [replicateItems group=3 node=7 item=FOG\Image#11 primary=no path=-]
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=no]
   [serviceRun end]
 

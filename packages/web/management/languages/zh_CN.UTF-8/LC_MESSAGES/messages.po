@@ -1581,6 +1581,21 @@ msgstr ""
 msgid "An HTML anchor to the related object."
 msgstr ""
 
+msgid "An IPv6 scope is a /64 network. A direct IPv6 scope needs an interface that already has an IPv6 address in the network."
+msgstr ""
+
+msgid "An IPv6 scope is a /64 network. Enter the network as its prefix, such as 2001:db8:50::."
+msgstr ""
+
+msgid "An IPv6 scope must be a /64."
+msgstr ""
+
+msgid "An IPv6 scope needs a DHCPv6 range in the Network Settings. The scopes use the same DHCPv6 service."
+msgstr ""
+
+msgid "An IPv6 scope needs a global address (2000::/3) or a unique local address (fc00::/7). The unspecified, link-local, and multicast networks are not allowed."
+msgstr ""
+
 #, fuzzy
 msgid "An LDAP server already exists with this name!"
 msgstr "图像已经存在具有此名称！"
@@ -2302,6 +2317,10 @@ msgstr "无法连接到节点。"
 #, fuzzy
 msgid "Cannot read the directory"
 msgstr "无法创建管理单元工作"
+
+#, php-format
+msgid "Cannot read the folder %s, so it is not listed."
+msgstr ""
 
 #, php-format
 msgid "Cannot select %s field(s): %s"
@@ -5773,6 +5792,10 @@ msgstr "IP"
 msgid "IP Passed is incorrect"
 msgstr "IP传递是不正确"
 
+#, fuzzy
+msgid "IP version"
+msgstr "版"
+
 msgid "IPv4"
 msgstr ""
 
@@ -8696,6 +8719,10 @@ msgstr "无连接来获取管理单元"
 msgid "Not syncing Sync Path"
 msgstr "无连接来获取管理单元"
 
+#, php-format
+msgid "Not syncing sync path %s: it is a symlink or a key file."
+msgstr ""
+
 msgid "Not yet seen"
 msgstr ""
 
@@ -10289,10 +10316,6 @@ msgstr "复制？"
 
 #, fuzzy
 msgid "Replicates"
-msgstr "复制？"
-
-#, fuzzy
-msgid "Replicating"
 msgstr "复制？"
 
 msgid "Replication Bandwidth"
@@ -12771,6 +12794,9 @@ msgstr "有此服务器上没有组。"
 msgid "The CSR is not a usable P-256 request, or a required field is missing."
 msgstr ""
 
+msgid "The DHCP engine of this server does not serve IPv6 scopes. Use dnsmasq or Kea."
+msgstr ""
+
 msgid "The DHCP engine of this server has no IPv6 reservations."
 msgstr ""
 
@@ -13967,6 +13993,10 @@ msgstr "有此服务器上没有组。"
 msgid "This interface has no IPv4 address in this network."
 msgstr ""
 
+#, fuzzy
+msgid "This interface has no IPv6 address in this network."
+msgstr "|这不是主节点"
+
 msgid "This interface is a VLAN. A VLAN cannot carry another VLAN."
 msgstr ""
 
@@ -14143,6 +14173,9 @@ msgid "This page cannot see the router or the firewall. If clients still get no 
 msgstr ""
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
+msgstr ""
+
+msgid "This page does not check an IPv6 relay scope. It lists IPv4 relay scopes only."
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
@@ -15388,6 +15421,9 @@ msgstr ""
 msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: upstream's signed iPXE cannot trust that CA and stops at the boot menu with \"Permission denied\". Point the boot filename at"
 msgstr ""
 
+msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
+msgstr ""
+
 msgid "Within 30 days"
 msgstr ""
 
@@ -15781,6 +15817,12 @@ msgstr "目录"
 #, fuzzy
 msgid "disabled"
 msgstr "启用"
+
+msgid "dnsmasq does not serve a relayed IPv6 scope. Use the Direct kind, or switch the DHCP engine to Kea."
+msgstr ""
+
+msgid "dnsmasq serves direct IPv6 scopes only. Use Kea to serve a relayed IPv6 scope."
+msgstr ""
 
 #, fuzzy
 msgid "does not exist and cannot be created"
@@ -17600,6 +17642,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove Selected"
 #~ msgstr "删除选定snapins"
+
+#, fuzzy
+#~ msgid "Replicating"
+#~ msgstr "复制？"
 
 #~ msgid "Report"
 #~ msgstr "报告"

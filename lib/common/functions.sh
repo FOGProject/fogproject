@@ -9591,16 +9591,32 @@ _filterReservations4() {
         fi
     done
 }
-# Sets FOG_RES6_USE to the FOG_RES6 rows inside the /64 of DHCP6_range_start. A
-# row outside it is dropped with a warning.
+# Sets FOG_RES6_USE to the FOG_RES6 rows inside the /64 of DHCP6_range_start or
+# the /64 of a served IPv6 scope (FOG_SCOPES6_USE, so _filterScopes6 runs
+# first, #2313). A row outside them, or the network address of a scope /64, is
+# dropped with a warning.
 _filterReservations6() {
-    local row client addr host pfx
+    local row client addr host pfx apfx s sid snet _rest found
     FOG_RES6_USE=()
     pfx=$(_ipv6Prefix64 "${DHCP6_range_start}")
     for row in ${FOG_RES6[@]+"${FOG_RES6[@]}"}; do
         read -r client addr host <<< "$row"
-        if [[ $(_ipv6Prefix64 "$addr") != "$pfx" ]]; then
+        apfx=$(_ipv6Prefix64 "$addr")
+        if [[ $apfx == "$pfx" ]]; then
+            FOG_RES6_USE+=("$row")
+            continue
+        fi
+        found=""
+        for s in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
+            read -r sid snet _rest <<< "$s"
+            [[ $(_ipv6Prefix64 "$snet") == "$apfx" ]] && found=1 && break
+        done
+        if [[ -z $found ]]; then
             echo " * Warning: reservation ${addr} is outside the DHCPv6 /64; skipped."
+            continue
+        fi
+        if [[ $(_ip6Low64 "$addr") == 0000000000000000 ]]; then
+            echo " * Warning: reservation ${addr} is the network address of its scope; skipped."
             continue
         fi
         FOG_RES6_USE+=("$row")
@@ -9627,7 +9643,13 @@ _keaReservations() {
             _resInNet "$addr" "$snet" "$spfx" && rows+=("$row")
         done
     else
-        [[ ${#FOG_RES6_USE[@]} -gt 0 ]] && rows=("${FOG_RES6_USE[@]}")
+        # For v6, $2 is the /64 prefix of the subnet6 (as _ipv6Prefix64
+        # prints it), or empty for the primary one (#2313).
+        [[ -z $snet ]] && snet=$(_ipv6Prefix64 "${DHCP6_range_start}")
+        for row in ${FOG_RES6_USE[@]+"${FOG_RES6_USE[@]}"}; do
+            read -r client addr host <<< "$row"
+            [[ $(_ipv6Prefix64 "$addr") == "$snet" ]] && rows+=("$row")
+        done
     fi
     [[ ${#rows[@]} -gt 0 ]] || return 0
     for row in "${rows[@]}"; do
@@ -9681,6 +9703,45 @@ _scopeRowOk() {
     [[ $iface == - || $iface =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || return 1
     return 0
 }
+_ip6Item() { [[ $(validip6 "$1") -eq 0 ]]; }
+# The low 64 bits of IPv6 address $1 as 16 lower case hex digits. Two of them
+# compare as text, which a 64 bit number in bash does not (it is signed).
+_ip6Low64() {
+    local canon g out=""
+    local -a groups=()
+    canon=$(_ipv6Canonical "$1")
+    IFS=: read -ra groups <<< "$canon"
+    for g in "${groups[@]:4:4}"; do
+        out="${out}$(printf '%04x' "$((16#$g))")"
+    done
+    echo "$out"
+}
+# Succeeds when the eight fields of one IPv6 DHCP scope line are legal (#2313),
+# with the checks FOGNetworkServices makes before it writes the file. A field is
+# "-" when it is not set. The arguments are:
+#   id network prefix start end dns lease iface
+# An IPv6 scope is a /64 (dnsmasq and Kea hand out addresses from one).
+_scopeRowOk6() {
+    local id="$1" net="$2" pfx="$3" start="$4" end="$5" dns="$6" lease="$7" iface="$8"
+    local item lo hi
+    [[ $id =~ ^[1-9][0-9]{0,8}$ && $pfx == 64 ]] || return 1
+    for item in "$net" "$start" "$end"; do
+        [[ $item =~ ^[0-9A-Fa-f:]{2,39}$ && $(validip6 "$item") -eq 0 ]] || return 1
+    done
+    # The network has no host bits. The range is inside it and in order.
+    [[ $(_ip6Low64 "$net") == 0000000000000000 ]] || return 1
+    [[ $(_ipv6Prefix64 "$start") == "$(_ipv6Prefix64 "$net")" \
+        && $(_ipv6Prefix64 "$end") == "$(_ipv6Prefix64 "$net")" ]] || return 1
+    lo=$(_ip6Low64 "$start")
+    hi=$(_ip6Low64 "$end")
+    [[ $lo != 0000000000000000 && ! $lo > $hi ]] || return 1
+    if [[ $dns != - ]]; then
+        [[ $dns =~ ^[0-9A-Fa-f:,]+$ ]] && _listValid _ip6Item 4 "$dns" || return 1
+    fi
+    [[ $lease == - ]] || _leaseTimeValid "$lease" || return 1
+    [[ $iface == - || $iface =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || return 1
+    return 0
+}
 # Read the DHCP scopes file ($1, default $fogprogramdir/.fogscopes) as DATA, the
 # way loadReservations reads .fogreservations: never sourced, never eval'd
 # (#2313). FOGNetworkServices writes it. One line each:
@@ -9690,13 +9751,21 @@ _scopeRowOk() {
 # number and never the content. A line that repeats an earlier id or network is
 # skipped too. At most 256 lines are read.
 # The result is FOG_SCOPES4, one line without the "v4 " per element.
-# A missing file or a file with no valid line leaves it empty.
+# An IPv6 scope is a line of eight fields (#2313):
+#   v6 <id> <network> 64 <start> <end> <dns|-> <lease|-> <iface|->
+# It has no router. The result is FOG_SCOPES6, one line without the "v6 " per
+# element. The id is shared by both families (the Kea subnet id is id + 1), so
+# a v6 line that repeats a v4 id is skipped too. An older installer reads only
+# the v4 lines and skips a v6 line.
+# A missing file or a file with no valid line leaves both empty.
 loadScopes() {
     local file="${1:-$fogprogramdir/.fogscopes}" line n=0 count=0
-    local id net pfx start end router dns lease iface
+    local id net pfx start end router dns lease iface raw
     local reLine='^v4 ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+)$' reBlank='^[[:space:]]*$'
+    local reLine6='^v6 ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+)$'
     local -A seen=()
     FOG_SCOPES4=()
+    FOG_SCOPES6=()
     [[ -f $file && -r $file ]] || return 0
     while IFS= read -r line || [[ -n $line ]]; do
         n=$((n + 1))
@@ -9705,6 +9774,33 @@ loadScopes() {
         if [[ $count -gt 256 ]]; then
             echo " * Warning: ${file} has more than 256 scopes; the rest are skipped."
             break
+        fi
+        if [[ $line =~ $reLine6 ]]; then
+            id="${BASH_REMATCH[1]}"
+            net="${BASH_REMATCH[2]}"
+            raw="$net"
+            pfx="${BASH_REMATCH[3]}"
+            start="${BASH_REMATCH[4]}"
+            end="${BASH_REMATCH[5]}"
+            dns="${BASH_REMATCH[6]}"
+            lease="${BASH_REMATCH[7]}"
+            iface="${BASH_REMATCH[8]}"
+            if ! _scopeRowOk6 "$id" "$net" "$pfx" "$start" "$end" "$dns" "$lease" "$iface"; then
+                echo " * Warning: ${file} line ${n} is not a valid scope; skipped."
+                continue
+            fi
+            # The network is kept in the lower case form _ipv6Prefix64 gives, so
+            # two spellings of one /64 are the same key.
+            net=$(_ipv6Canonical "$net")
+            net="${net,,}"
+            if [[ -n ${seen["id ${id}"]:-} || -n ${seen["net6 ${net}"]:-} ]]; then
+                echo " * Warning: ${file} line ${n} repeats an earlier id or network; skipped."
+                continue
+            fi
+            seen["id ${id}"]=1
+            seen["net6 ${net}"]=1
+            FOG_SCOPES6+=("${id} ${raw} ${pfx} ${start} ${end} ${dns} ${lease} ${iface}")
+            continue
         fi
         if [[ ! $line =~ $reLine ]]; then
             echo " * Warning: ${file} line ${n} is not a valid scope; skipped."
@@ -9789,6 +9885,204 @@ _filterScopes4() {
         keep+=("$row")
     done
     FOG_SCOPES4_USE=(${keep[@]+"${keep[@]}"})
+}
+# Succeeds when interface $1 exists and holds a global IPv6 address inside the
+# /64 $2 (the first four groups, as _ipv6Prefix64 prints them). A direct IPv6
+# scope needs one. The test overrides this function.
+_scopeIfaceHasAddr6() {
+    _ip6AddrIn64 "$1" "$2" > /dev/null
+}
+# Prints the first global IPv6 address of interface $1 that is inside the /64 $2
+# (as _ipv6Prefix64 prints it), and succeeds. It fails and prints nothing when
+# there is none. With $3 = usable, an address that is tentative, deprecated or
+# temporary is skipped: a client cannot reach this server at it.
+_ip6AddrIn64() {
+    local iface="$1" want="$2" usable="${3:-}" addr list
+    # The usable filter is _globalAddresses6's own, so the two cannot drift.
+    if [[ $usable == usable ]]; then
+        list=$(_globalAddresses6 "$iface")
+    else
+        list=$(ip -6 -o addr show dev "$iface" scope global 2>/dev/null | awk '$3 == "inet6" { split($4, a, "/"); print a[1] }')
+    fi
+    while read -r addr; do
+        [[ -n $addr ]] || continue
+        [[ $(_ipv6Prefix64 "$addr") == "$want" ]] && { echo "$addr"; return 0; }
+    done <<< "$list"
+    return 1
+}
+# Sets FOG_SCOPES6_USE to the FOG_SCOPES6 rows a generator may write (#2313). A
+# row is dropped, with a warning, when the engine is ISC (no IPv6 there), when
+# there is no primary DHCPv6 range (the scopes ride on that service), when its
+# /64 is the primary /64 or an earlier scope's, or when it is direct and its
+# interface is missing or holds no address in the /64. It must run in the
+# caller's shell, not in $( ).
+_filterScopes6() {
+    local row id net pfx start end dns lease iface want pprefix="" k kid knet kept
+    local -a keep=()
+    FOG_SCOPES6_USE=()
+    [[ ${#FOG_SCOPES6[@]} -gt 0 ]] || return 0
+    if [[ ${DHCP_engine} == isc ]]; then
+        echo " * Warning: ${#FOG_SCOPES6[@]} IPv6 scope(s) skipped: ISC DHCP does not serve IPv6 here."
+        return 0
+    fi
+    if [[ -z ${DHCP6_range_start} || -z ${DHCP6_range_end} ]]; then
+        echo " * Warning: ${#FOG_SCOPES6[@]} IPv6 scope(s) skipped: there is no DHCPv6 range (--dhcp6-range)."
+        return 0
+    fi
+    pprefix=$(_ipv6Prefix64 "${DHCP6_range_start}")
+    for row in "${FOG_SCOPES6[@]}"; do
+        read -r id net pfx start end dns lease iface <<< "$row"
+        want=$(_ipv6Prefix64 "$net")
+        if [[ $want == "$pprefix" ]]; then
+            echo " * Warning: scope ${id} (${net}/${pfx}) overlaps the FOG IPv6 subnet; skipped."
+            continue
+        fi
+        kept=""
+        for k in ${keep[@]+"${keep[@]}"}; do
+            read -r kid knet _ <<< "$k"
+            if [[ $(_ipv6Prefix64 "$knet") == "$want" ]]; then
+                kept="$kid"
+                break
+            fi
+        done
+        if [[ -n $kept ]]; then
+            echo " * Warning: scope ${id} (${net}/${pfx}) overlaps scope ${kept}; skipped."
+            continue
+        fi
+        # dnsmasq has no proven way to serve a relayed DHCPv6 request for a /64
+        # that no local interface holds (#2313). Kea does.
+        if [[ $iface == - && ${DHCP_engine} == dnsmasq ]]; then
+            echo " * Warning: scope ${id} (${net}/${pfx}) is an IPv6 relay scope, which dnsmasq does not serve here; skipped."
+            continue
+        fi
+        if [[ $iface != - ]] && ! _scopeIfaceHasAddr6 "$iface" "$want"; then
+            echo " * Warning: scope ${id}: interface ${iface} is missing or has no IPv6 address in ${net}/${pfx}; skipped."
+            continue
+        fi
+        keep+=("$row")
+    done
+    FOG_SCOPES6_USE=(${keep[@]+"${keep[@]}"})
+}
+# Prints each direct scope interface of FOG_SCOPES6_USE once, one per line.
+_scopeIfaces6() {
+    local row id net pfx start end dns lease iface seen=" "
+    for row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
+        read -r id net pfx start end dns lease iface <<< "$row"
+        [[ $iface != - && $seen != *" ${iface} "* ]] || continue
+        seen="${seen}${iface} "
+        echo "$iface"
+    done
+}
+# The direct scope interfaces of both families, once each, v4 first. A VLAN with
+# an IPv4 and an IPv6 scope is one interface.
+_scopeIfacesBoth() {
+    local f seen=" "
+    while read -r f; do
+        [[ -n $f && $seen != *" ${f} "* ]] || continue
+        seen="${seen}${f} "
+        echo "$f"
+    done < <(_scopeIfaces; _scopeIfaces6)
+}
+# The address of interface $1 inside the /64 $2 (as _ipv6Prefix64 prints it), the
+# address a client on that link reaches this server at. Prints nothing when there
+# is none. The test overrides this function.
+_scopeServerIp6() {
+    _ip6AddrIn64 "$1" "$2" usable
+}
+# Succeeds when FOG_SCOPES6_USE has a relay scope (no interface).
+_hasRelayScope6() {
+    local row id net pfx start end dns lease iface
+    for row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
+        read -r id net pfx start end dns lease iface <<< "$row"
+        [[ $iface == - ]] && return 0
+    done
+    return 1
+}
+# Prints the address of this server that the Kea classes of the scope row $1
+# name: its usable address on the link of a direct scope. It prints nothing for
+# a relay scope, or a direct scope with no usable address, which keep the global
+# classes. _keaScopeClasses6 and _keaScopes6 both ask this, so a subnet6 never
+# lists a class that was not written.
+_keaScope6Addr() {
+    local id net pfx start end dns lease iface
+    read -r id net pfx start end dns lease iface <<< "$1"
+    [[ $iface != - ]] || return 0
+    _scopeServerIp6 "$iface" "$(_ipv6Prefix64 "$net")"
+    return 0
+}
+# Prints the two names Kea uses for "classes evaluated only for a chosen subnet":
+# the list key of a subnet6 and the flag key of a class. The 2.7 development
+# series renamed them, so Kea 3.0 is the first stable release with the new
+# names. Kea 2.x reads only require-client-classes and only-if-required: Kea
+# 2.6.3 (Debian 13) refuses "only-in-additional-list" at `kea-dhcp6 -t`. Kea
+# 3.0.3 accepts both and warns that the old names are deprecated. A missing
+# kea-dhcp6 gets the new names (Kea ARM 3.0, "Client Classification").
+_keaAddlKeys() {
+    local v
+    v=$(kea-dhcp6 -V 2>/dev/null | head -n 1)
+    if [[ $v =~ ^([0-9]+)\. ]] && (( BASH_REMATCH[1] < 3 )); then
+        echo "require-client-classes only-if-required"
+    else
+        echo "evaluate-additional-classes only-in-additional-list"
+    fi
+}
+# The Kea client classes of each DIRECT scope in FOG_SCOPES6_USE (#2313), each with
+# the ",\n" that joins it to the class before. The global classes name the primary
+# address of this server, which a client on the link of a direct scope cannot
+# reach. So a direct scope has its own three classes, which name the address of
+# this server on that /64 (_scopeServerIp6). $1 is the flag key (_keaAddlKeys).
+# A direct scope with no usable address of its own gets none, and so keeps the
+# primary classes, as dnsmasq does. It prints nothing without a direct scope.
+_keaScopeClasses6() {
+    local flag="$1" row id net pfx start end dns lease iface addr
+    for row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
+        read -r id net pfx start end dns lease iface <<< "$row"
+        addr=$(_keaScope6Addr "$row")
+        [[ -n $addr ]] || continue
+        printf ',\n            {\n                "name": "fog-scope6-%s-ipxe",\n                "test": "substring(option[15].hex,2,4) == '"'iPXE'"'",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/default.ipxe" }\n                ]\n            }' "$id" "$flag" "$addr"
+        printf ',\n            {\n                "name": "fog-scope6-%s-efi-x64",\n                "test": "not member('"'fog-scope6-%s-ipxe'"') and option[61].hex == 0x0007",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/%s" }\n                ]\n            }' "$id" "$id" "$flag" "$addr" "$(_uefiBootFile x64)"
+        printf ',\n            {\n                "name": "fog-scope6-%s-efi-arm64",\n                "test": "not member('"'fog-scope6-%s-ipxe'"') and option[61].hex == 0x000b",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/%s" }\n                ]\n            }' "$id" "$id" "$flag" "$addr" "$(_uefiBootFile arm64)"
+    done
+    return 0
+}
+# The Kea subnet6 entry for each row of FOG_SCOPES6_USE, each with the ",\n" that
+# joins it to the entry before. The subnet id is the scope id + 1, because the
+# primary is 1. A direct scope names its interface. A relay scope names none:
+# Kea picks its subnet6 from the link-address of the relay. valid-lifetime is
+# set only for a scope with its own lease, and preferred-lifetime is three
+# quarters of it, as for the primary. The DNS list is the scope's or else
+# ${DHCP6_dns}. It prints nothing with no row, so the config is byte-identical to
+# one written before IPv6 scopes. The boot file URL comes from the client classes
+# the subnet names in its list (the list key is in ${addl6listkey}). With a direct
+# scope the global classes are "additional" ones, so each subnet6 lists its own:
+# a direct scope its three classes of _keaScopeClasses6 (the address of this
+# server on its link), any other scope the global three (the primary address).
+_keaScopes6() {
+    local row id net pfx start end dns lease iface res addl="" addr
+    for row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
+        read -r id net pfx start end dns lease iface <<< "$row"
+        [[ $dns == - ]] && dns="${DHCP6_dns}"
+        addl=""
+        if [[ -n ${scope6classes:-} ]]; then
+            addr=$(_keaScope6Addr "$row")
+            if [[ -n $addr ]]; then
+                addl=$(printf '"fog-scope6-%s-ipxe", "fog-scope6-%s-efi-x64", "fog-scope6-%s-efi-arm64"' "$id" "$id" "$id")
+            else
+                addl='"ipxe", "efi-x64", "efi-arm64"'
+            fi
+            addl=$',\n                "'"${addl6listkey}"'": [ '"${addl}"' ]'
+        fi
+        # Kea uses a reservation only in the subnet6 that holds its address.
+        res=$(_keaReservations v6 "$(_ipv6Prefix64 "$net")")
+        printf ',\n            {\n                "id": %s,\n                "subnet": "%s/%s",\n' "$((id + 1))" "$net" "$pfx"
+        [[ $iface != - ]] && printf '                "interface": "%s",\n' "$iface"
+        printf '                "pools": [ { "pool": "%s-%s" } ]%s' "$start" "$end" "$addl"
+        [[ $lease != - ]] && printf ',\n                "valid-lifetime": %s,\n                "preferred-lifetime": %s' "$lease" "$((lease * 3 / 4))"
+        [[ -n $dns ]] && printf ',\n                "option-data": [ { "name": "dns-servers", "data": "%s" } ]' "${dns//,/, }"
+        [[ -n $res ]] && printf ',%s' "$res"
+        printf '\n            }'
+    done
+    return 0
 }
 # Prints each direct scope interface of FOG_SCOPES4_USE once, one per line.
 _scopeIfaces() {
@@ -20263,8 +20557,27 @@ configureDnsmasqDHCP() {
     FOG_SCOPES4_USE=()
     [[ ${DHCP_proxy} != yes ]] && _filterScopes4
     [[ ${DHCP_proxy} != yes ]] && _filterReservations4
-    [[ -n $ip6 ]] && ! _dnsmasqStateless6 && _filterReservations6
     [[ ${#FOG_SCOPES4_USE[@]} -gt 0 ]] && ptag="tag:fog-primary,"
+    # The extra IPv6 scopes (#2313). With one, the primary DHCPv6 range is
+    # tagged below: an untagged DNS option would reach every scope. A direct
+    # scope names this server by its own address in that /64 in the boot file
+    # URL, so the global boot file lines leave that scope out (ex6).
+    local s6row s6id s6net s6pfx s6start s6end s6dns s6lease s6if s6dnsl s6addr p6tag="" ex6="" s6want
+    FOG_SCOPES6_USE=()
+    [[ -n $ip6 ]] && ! _dnsmasqStateless6 && _filterScopes6
+    # The IPv6 reservations, after the scopes: one may sit in a scope /64.
+    [[ -n $ip6 ]] && ! _dnsmasqStateless6 && _filterReservations6
+    [[ ${#FOG_SCOPES6_USE[@]} -gt 0 ]] && p6tag="tag:fog-primary6,"
+    local -A s6srv=()
+    for s6row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
+        read -r s6id s6net s6pfx s6start s6end s6dns s6lease s6if <<< "$s6row"
+        [[ $s6if != - ]] || continue
+        s6want=$(_ipv6Prefix64 "$s6net")
+        s6addr=$(_scopeServerIp6 "$s6if" "$s6want")
+        [[ -n $s6addr ]] || continue
+        s6srv[$s6id]="$s6addr"
+        ex6="${ex6}tag:!fog-scope6-${s6id},"
+    done
     local includedir backup=""
     includedir=$(_dnsmasqIncludeDir)
     [[ -d $(dirname "$target") ]] || mkdir -p "$(dirname "$target")" >>$error_log 2>&1
@@ -20313,7 +20626,7 @@ configureDnsmasqDHCP() {
         # Each direct scope listens on its own interface too.
         while read -r sif; do
             [[ -n $sif ]] && echo "interface=${sif}"
-        done < <(_scopeIfaces)
+        done < <(_scopeIfacesBoth)
         echo "bind-interfaces"
         echo "log-dhcp"
         echo "# This instance has its own lease database, apart from the distro dnsmasq's."
@@ -20428,9 +20741,9 @@ configureDnsmasqDHCP() {
                 if [[ ${DHCP6_slaac} == yes ]]; then
                     echo "# slaac (--dhcp6-slaac): the router advertisement also carries the A flag."
                     echo "# Clients take a DHCPv6 address and a SLAAC address (M, O and A)."
-                    echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},slaac,64,${lease}"
+                    echo "dhcp-range=${p6tag:+set:fog-primary6,}${DHCP6_range_start},${DHCP6_range_end},slaac,64,${lease}"
                 else
-                    echo "dhcp-range=${DHCP6_range_start},${DHCP6_range_end},64,${lease}"
+                    echo "dhcp-range=${p6tag:+set:fog-primary6,}${DHCP6_range_start},${DHCP6_range_end},64,${lease}"
                 fi
                 if [[ ${#FOG_RES6_USE[@]} -gt 0 ]]; then
                     echo "# DHCPv6 reservations, from the FOG web interface."
@@ -20439,6 +20752,26 @@ configureDnsmasqDHCP() {
                         echo "dhcp-host=id:${client},[${raddr}]$([[ $rhost != - ]] && echo ",${rhost}")"
                     done
                 fi
+                # Each extra IPv6 scope has its own range and DNS list, tagged so
+                # that they reach that scope only. A scope takes the primary's
+                # DNS list and lease time when it has none of its own. A router
+                # advertisement is not part of a scope (see ra-param below).
+                for s6row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
+                    read -r s6id s6net s6pfx s6start s6end s6dns s6lease s6if <<< "$s6row"
+                    [[ $s6lease == - ]] && s6lease="$lease"
+                    s6dnsl="$s6dns"
+                    [[ $s6dns == - ]] && s6dnsl="${DHCP6_dns}"
+                    echo "# DHCPv6 scope ${s6id} (${s6net}/${s6pfx}), from the FOG web interface."
+                    echo "dhcp-range=set:fog-scope6-${s6id},${s6start},${s6end},64,${s6lease}"
+                    [[ $dns -ne 1 && -n $s6dnsl ]] && echo "dhcp-option=tag:fog-scope6-${s6id},option6:dns-server,[${s6dnsl//,/],[}]"
+                    # The boot file of a direct scope names this server by its
+                    # address on that link, which the clients can reach.
+                    if [[ -n ${s6srv[$s6id]:-} ]]; then
+                        echo "dhcp-option=tag:fog-scope6-${s6id},tag:fog6-ipxe,option6:bootfile-url,tftp://[${s6srv[$s6id]}]/default.ipxe"
+                        echo "dhcp-option=tag:fog-scope6-${s6id},tag:fog6-x64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[${s6srv[$s6id]}]/${x64}"
+                        echo "dhcp-option=tag:fog-scope6-${s6id},tag:fog6-arm64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[${s6srv[$s6id]}]/${arm64}"
+                    fi
+                done
             fi
             if _dnsmasqSendsRa; then
                 echo "# Router advertisements (--dhcp6-ra ${DHCP6_ra})."
@@ -20450,6 +20783,14 @@ configureDnsmasqDHCP() {
                 else
                     echo "# router: clients take this server as their IPv6 default route."
                 fi
+                # dnsmasq advertises the prefix of every range on its interface.
+                # A scope is not a network this server routes, so it never
+                # becomes the default route there.
+                while read -r sif; do
+                    [[ -n $sif ]] || continue
+                    echo "# Router lifetime 0 on the interface of a direct IPv6 scope."
+                    echo "ra-param=${sif},0,0"
+                done < <(_scopeIfaces6)
             fi
             echo "# Option 61 is the client architecture. Option 59 is the boot file URL."
             # dnsmasq has no type for option 61, so a bare 7 matches any byte.
@@ -20460,13 +20801,13 @@ configureDnsmasqDHCP() {
             echo "# iPXE sends user class iPXE and option 61 too."
             echo "# It gets the iPXE script, and the firmware lines exclude it."
             echo "dhcp-userclass=set:fog6-ipxe,iPXE"
-            echo "dhcp-option=tag:fog6-ipxe,option6:bootfile-url,tftp://[${ip6}]/default.ipxe"
-            echo "dhcp-option=tag:fog6-x64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[${ip6}]/${x64}"
-            echo "dhcp-option=tag:fog6-arm64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[${ip6}]/${arm64}"
+            echo "dhcp-option=${ex6}tag:fog6-ipxe,option6:bootfile-url,tftp://[${ip6}]/default.ipxe"
+            echo "dhcp-option=${ex6}tag:fog6-x64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[${ip6}]/${x64}"
+            echo "dhcp-option=${ex6}tag:fog6-arm64,tag:!fog6-ipxe,option6:bootfile-url,tftp://[${ip6}]/${arm64}"
             # dnsmasq wants each IPv6 address in brackets: [a],[b].
             # With --dnsmasq-dns these servers are forwarders instead, and dnsmasq
             # sends its own address, as for IPv4.
-            [[ $dns -ne 1 && -n ${DHCP6_dns} ]] && echo "dhcp-option=option6:dns-server,[${DHCP6_dns//,/],[}]"
+            [[ $dns -ne 1 && -n ${DHCP6_dns} ]] && echo "dhcp-option=${p6tag}option6:dns-server,[${DHCP6_dns//,/],[}]"
             # --dnsmasq-domain: DHCPv4 gets the domain from domain=. DHCPv6 needs
             # option 24 (DNS search list), which Windows requests. Without a domain, none.
             [[ $dns -eq 1 && -n ${DHCP_dnsmasq_domain} ]] && echo "dhcp-option=option6:domain-search,${DHCP_dnsmasq_domain}"
@@ -20957,7 +21298,7 @@ _writeKea6Config() {
 {
     "Dhcp6": {
         "interfaces-config": {
-            "interfaces": [ "${NET_interface}" ],
+            "interfaces": [ "${kea6primaryif:-${NET_interface}}"${scope6ifaces:-} ],
             "service-sockets-max-retries": 30,
             "service-sockets-retry-wait-time": 1000
         },
@@ -20968,33 +21309,33 @@ _writeKea6Config() {
         "client-classes": [
             {
                 "name": "ipxe",
-                "test": "substring(option[15].hex,2,4) == 'iPXE'",
+                "test": "substring(option[15].hex,2,4) == 'iPXE'",${addl6flag:-}
                 "option-data": [
                     { "name": "bootfile-url", "data": "tftp://[$2]/default.ipxe" }
                 ]
             },
             {
                 "name": "efi-x64",
-                "test": "not member('ipxe') and option[61].hex == 0x0007",
+                "test": "not member('ipxe') and option[61].hex == 0x0007",${addl6flag:-}
                 "option-data": [
                     { "name": "bootfile-url", "data": "tftp://[$2]/$(_uefiBootFile x64)" }
                 ]
             },
             {
                 "name": "efi-arm64",
-                "test": "not member('ipxe') and option[61].hex == 0x000b",
+                "test": "not member('ipxe') and option[61].hex == 0x000b",${addl6flag:-}
                 "option-data": [
                     { "name": "bootfile-url", "data": "tftp://[$2]/$(_uefiBootFile arm64)" }
                 ]
-            }
+            }${scope6classes:-}
         ],
         "subnet6": [
             {
                 "id": 1,
                 "subnet": "$(_ipv6Prefix64 "$2")::/64",
                 "interface": "${NET_interface}",
-                "pools": [ { "pool": "${DHCP6_range_start}-${DHCP6_range_end}" } ]${dns6}${res6:-}
-            }
+                "pools": [ { "pool": "${DHCP6_range_start}-${DHCP6_range_end}" } ]${addl6list:-}${dns6}${res6:-}
+            }${scope6block:-}
         ]
     }
 }
@@ -21047,9 +21388,39 @@ configureDHCP6() {
     fi
     [[ -d $(dirname "$target") ]] || mkdir -p "$(dirname "$target")" >>$error_log 2>&1
     [[ -f $target ]] && mv -fv "$target" "${target}.${timestamp}" >>$error_log 2>&1
+    # The extra IPv6 DHCP scopes (#2313), empty without any. _writeKea6Config
+    # reads scope6block (the subnet6 entries) and scope6ifaces (the direct
+    # interfaces).
+    local scope6block scope6ifaces="" scope6if
+    _filterScopes6
     # The reservations (#2267), empty without any. _writeKea6Config reads it.
+    # Filtered after the scopes, because one may sit in a scope /64, and
+    # before _keaScopes6, which writes each scope's own rows (#2313).
     local res6
     _filterReservations6
+    # A direct scope names its own boot file address (#2313). Then the global
+    # classes only apply where a subnet6 lists them, so the primary and every
+    # other scope list them. Without a direct scope nothing here is set, and
+    # the config is the one written before.
+    local addl6flagkey addl6listkey addl6flag="" addl6list="" scope6classes=""
+    read -r addl6listkey addl6flagkey <<< "$(_keaAddlKeys)"
+    scope6classes=$(_keaScopeClasses6 "$addl6flagkey")
+    if [[ -n $scope6classes ]]; then
+        addl6flag=$'\n                "'"${addl6flagkey}"'": true,'
+        addl6list=$',\n                "'"${addl6listkey}"'": [ "ipxe", "efi-x64", "efi-arm64" ]'
+    fi
+    scope6block=$(_keaScopes6)
+    # A relay sends to a global address of this server, but Kea opens a unicast
+    # socket only for an interface written as "iface/address". Without one it
+    # listens on link-local and ff02::1:2 only, and a relayed request gets no
+    # answer. So with a relay scope the FOG interface is named with the boot
+    # server address ($addr), which is the relay destination. Kea allows one
+    # unicast address per interface. Without a relay scope nothing changes.
+    local kea6primaryif=""
+    [[ -n $addr ]] && _hasRelayScope6 && kea6primaryif="${NET_interface}/${addr}"
+    while read -r scope6if; do
+        [[ -n $scope6if ]] && scope6ifaces="${scope6ifaces}, \"${scope6if}\""
+    done < <(_scopeIfaces6)
     res6=$(_keaReservations v6)
     [[ -n $res6 ]] && res6=",${res6}"
     _writeKea6Config "$target" "$addr"

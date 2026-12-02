@@ -5,7 +5,7 @@
  * The installer moved the default storage-node SSL path from
  * /opt/fog/snapins/ssl to the client zone, /opt/fog/pki/client, and retires
  * the old directory. A storage-node row can still name the old path: schema
- * step 505 rewrites only the default, and a node's row changes only when the
+ * step 506 rewrites only the default, and a node's row changes only when the
  * node is installed again. certDecrypt() used to take the first row whose
  * DIRECTORY was readable and then fail on the key inside it.
  *

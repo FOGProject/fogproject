@@ -138,6 +138,18 @@ if (!preg_match('/\n\/\/ 497\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m4
 foreach (eval('return ' . $m497[1] . ';') as $sql) {
     $pdo->exec($sql);
 }
+// Step 505 adds nsFamily and widens the address columns (IPv6 scopes). Its
+// statements run in order, as an upgrade runs them.
+if (!preg_match('/\n\/\/ 505\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m505)) {
+    fwrite(STDERR, "FAIL: step 505 not found in schema.php\n");
+    exit(1);
+}
+$step505 = eval('return ' . $m505[1] . ';');
+foreach ($step505 as $sql) {
+    $pdo->exec($sql);
+}
+// The first statement of the step is repeatable, as the updater may run it twice.
+$pdo->exec($step505[0]);
 
 $cols = $pdo->query(
     'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE` FROM `information_schema`.`COLUMNS`'
@@ -147,7 +159,14 @@ $byName = array_column($cols, null, 'COLUMN_NAME');
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $t->check(
     'the table has the columns the manifest lists, in its order',
-    array_keys($manifest['tables']['networkScopes']['columns']) === array_keys($byName) && 20 === count($cols)
+    array_keys($manifest['tables']['networkScopes']['columns']) === array_keys($byName) && 21 === count($cols)
+);
+$t->check(
+    'step 505: nsFamily is char(2) NOT NULL default v4, and the address columns hold an IPv6 address',
+    'char(2)' === $byName['nsFamily']['COLUMN_TYPE'] && 'NO' === $byName['nsFamily']['IS_NULLABLE']
+    && 'varchar(45)' === $byName['nsNetwork']['COLUMN_TYPE'] && 'varchar(45)' === $byName['nsRangeStart']['COLUMN_TYPE']
+    && 'varchar(45)' === $byName['nsRangeEnd']['COLUMN_TYPE'] && 'varchar(45)' === $byName['nsRouter']['COLUMN_TYPE']
+    && 'varchar(255)' === $byName['nsDNS']['COLUMN_TYPE']
 );
 $t->check(
     'no ENUM; the prefix is tinyint unsigned; the VLAN, the lease and the author are nullable',
@@ -212,6 +231,38 @@ $t->check(
     'add(): no VLAN, no lease and no author are stored as NULL',
     null === $r['nsVLAN'] && null === $r['nsLeaseTime'] && null === $r['nsCreatedBy'] && 'eth0.20' === $r['nsInterface']
 );
+
+// ---- IPv6 scopes (step 505) -------------------------------------------------------------
+$t->check('add(): a row with no family is stored as v4, and find() says v4', 'v4' === $row($id1)['nsFamily'] && 'v4' === $mgr->find($id1)['family']);
+$v6row = [
+    'name' => 'Branch 6', 'description' => '', 'vlan' => null, 'kind' => 'relay', 'interface' => '',
+    'network' => '2001:db8:50::', 'prefix' => 64, 'rangeStart' => '2001:db8:50::100',
+    'rangeEnd' => '2001:db8:50::200', 'router' => '', 'family' => 'v6', 'leaseTime' => null,
+    'dns' => '2001:db8:ffff:0:0:0:0:53,2001:db8:ffff:0:0:0:0:54,2001:db8:ffff:0:0:0:0:55,2001:db8:ffff:0:0:0:0:56',
+];
+$id6 = $mgr->add($v6row, 7, '2026-12-01 10:02:00');
+$r = $row($id6);
+$t->check(
+    'add(): a v6 row is stored with its family, its IPv6 addresses and a DNS list of four',
+    'v6' === $r['nsFamily'] && '2001:db8:50::' === $r['nsNetwork'] && 64 === (int)$r['nsPrefix']
+    && '2001:db8:50::100' === $r['nsRangeStart'] && $v6row['dns'] === $r['nsDNS']
+);
+$t->check('find() and enabled() read the family back', 'v6' === $mgr->find($id6)['family'] && in_array('v6', array_column($mgr->enabled(), 'family'), true));
+$wide = ['name' => 'Wide 6', 'network' => 'ffff:ffff:ffff:ffff::', 'rangeStart' => 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe', 'rangeEnd' => 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe'] + $v6row;
+$id6b = $mgr->add($wide, 7, '2026-12-01 10:03:00');
+$t->check('add(): a 39 character IPv6 address fits the columns', 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe' === $row($id6b)['nsRangeEnd']);
+$threw = '';
+try {
+    $mgr->add(['name' => 'Again 6'] + $v6row, 1);
+} catch (\Throwable $e) {
+    $threw = NetworkScopeManager::duplicateField($e);
+}
+$t->check('add(): the same IPv6 network and prefix is refused as network', 'network' === $threw);
+$mgr->edit($id6, ['name' => 'Branch 6b', 'family' => 'v6'] + $v6row, '2026-12-01 12:00:00');
+$t->check('edit(): keeps the family', 'v6' === $row($id6)['nsFamily'] && 'Branch 6b' === $row($id6)['nsName']);
+$mgr->remove($id6);
+$mgr->remove($id6b);
+$t->check('remove(): the v6 rows are gone', 2 === $count());
 
 // ---- a duplicate is an error, and overwrites nothing --------------------------------
 $before = $row($id1);

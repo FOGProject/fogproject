@@ -37,8 +37,8 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    | This group is not associated with any sync path. It copies its own files to its nodes only.
   [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
    * Attempting to perform Group -> Nodes sync path replication.
-  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no path=- keepTargetOnly=yes]
-  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no path=- keepTargetOnly=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no keepTargetOnly=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no keepTargetOnly=yes]
   [serviceRun end]
 
 === SyncReplicator :: two items, one primary to this group ===
@@ -54,12 +54,12 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
   [getIds syncpathassociation field=syncpathID find={"storagegroupID":3,"syncpathID":[11,22]}]
   [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getList syncpath]
-  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=yes path=- keepTargetOnly=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=yes keepTargetOnly=yes]
    | Not syncing Sync Path: item22
    | This is not the primary group.
    * Attempting to perform Group -> Nodes sync path replication.
-  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no path=- keepTargetOnly=yes]
-  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no path=- keepTargetOnly=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no keepTargetOnly=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no keepTargetOnly=yes]
   [serviceRun end]
 
 === SyncReplicator :: one item deletes target-only files ===
@@ -75,11 +75,11 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
   [getIds syncpathassociation field=syncpathID find={"storagegroupID":3,"syncpathID":[11,22]}]
   [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getList syncpath]
-  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=yes path=-]
-  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=yes path=- keepTargetOnly=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=yes keepTargetOnly=yes]
    * Attempting to perform Group -> Nodes sync path replication.
-  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no path=-]
-  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no path=- keepTargetOnly=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no keepTargetOnly=yes]
   [serviceRun end]
 
 === SyncReplicator :: log path and console device configured ===
@@ -95,8 +95,8 @@ log=/var/log/fogcustom/custom-name.log dev=/dev/tty9 zzz=600
   [getIds syncpathassociation field=syncpathID find={"storagegroupID":3,"syncpathID":[11]}]
   [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getList syncpath]
-  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=yes path=- keepTargetOnly=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=yes keepTargetOnly=yes]
    * Attempting to perform Group -> Nodes sync path replication.
-  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no path=- keepTargetOnly=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no keepTargetOnly=yes]
   [serviceRun end]
 
