@@ -358,7 +358,7 @@ $res = R::reconcileScopes([$r1], $log, [['id' => 9, 'parent' => 'eth0', 'vid' =>
 $t->check('and a relay scope is not judged by them', 'applied' === $state($res, 1));
 
 // ---- F: an IPv6 scope in the file (#2313) ----------------------------------------------------
-$base6 = ['DHCP6_range_start' => 'fd00:f06:0:1::100', 'DHCP6_range_end' => 'fd00:f06:0:1::200'] + $base;
+$base6 = ['DHCP_engine' => 'kea', 'DHCP6_range_start' => 'fd00:f06:0:1::100', 'DHCP6_range_end' => 'fd00:f06:0:1::200'] + $base;
 $s6 = [
     'id' => 7, 'name' => 'Branch 6', 'description' => '', 'vlan' => null, 'family' => 'v6',
     'kind' => 'relay', 'interface' => '', 'network' => '2001:db8:50::', 'prefix' => 64,

@@ -1498,6 +1498,9 @@ class NetworkManagement extends FOGPage
             case 'v6_no_pool':
                 return _('An IPv6 scope needs a DHCPv6 range in the Network '
                     . 'Settings. The scopes use the same DHCPv6 service.');
+            case 'v6_relay_engine':
+                return _('dnsmasq does not serve a relayed IPv6 scope. Use the '
+                    . 'Direct kind, or switch the DHCP engine to Kea.');
             case 'proxy_mode':
                 return _('FOG DHCP runs as a proxy here and hands out no '
                     . 'addresses, so a scope cannot serve any.');

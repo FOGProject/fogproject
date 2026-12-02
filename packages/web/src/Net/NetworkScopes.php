@@ -172,7 +172,7 @@ class NetworkScopes
      *               broadcast_address, range_order, in_range, nointerface,
      *               noaddress, primaryinterface, interface_in_range,
      *               vlan_unconfirmed, too_many, prefix64, v6_engine,
-     *               v6_no_pool.
+     *               v6_no_pool, v6_relay_engine.
      */
     public static function validate(
         array $input,
@@ -436,6 +436,14 @@ class NetworkScopes
         array $vlans
     ): array {
         $kind = $common['kind'];
+        // dnsmasq has no proven way to serve a relayed DHCPv6 request for a /64
+        // that no local interface holds: its documentation does not say so,
+        // and a relayed request got no reply in the lab. Kea does serve one.
+        if (!isset($errors['kind']) && 'relay' === $kind
+            && 'dnsmasq' === strtolower((string)($config['DHCP_engine'] ?? ''))
+        ) {
+            $errors['kind'] = 'v6_relay_engine';
+        }
         if (!isset($errors['prefix']) && (string)self::PREFIX6 !== $in['prefix']) {
             $errors['prefix'] = 'prefix64';
         }

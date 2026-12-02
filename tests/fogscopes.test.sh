@@ -585,10 +585,16 @@ echo "== IPv6 scopes: _filterScopes6 =="
 _scopeIfaceHasAddr6() { [[ $1 == eth0.20 && $2 == "2001:db8:20:0" ]]; }
 DHCP6_range_start=fd00:f06:0:1::100; DHCP6_range_end=fd00:f06:0:1::200
 filt6() { load; _filterScopes6 > "$WORK/filt.out" 2>&1; FILTOUT=$(<"$WORK/filt.out"); }
+DHCP_engine=kea
 writesc "$R6" "$D6"
 filt6
-is "${#FOG_SCOPES6_USE[@]}" "2" "a relay scope and a direct scope with an address are kept"
+is "${#FOG_SCOPES6_USE[@]}" "2" "Kea: a relay scope and a direct scope with an address are kept"
 is "$FILTOUT" "" "...silently"
+DHCP_engine=dnsmasq
+filt6
+is "${#FOG_SCOPES6_USE[@]}" "1" "dnsmasq: the direct scope is kept and the relay scope is not"
+has "$FILTOUT" "scope 7 (2001:db8:50::/64) is an IPv6 relay scope, which dnsmasq does not serve here; skipped" "...with a warning"
+DHCP_engine=kea
 writesc "v6 7 fd00:f06:0:1:: 64 fd00:f06:0:1::500 fd00:f06:0:1::600 - - -" "$D6"
 filt6
 is "${#FOG_SCOPES6_USE[@]}" "1" "a scope in the primary /64 is skipped"
@@ -616,6 +622,134 @@ has "$FILTOUT" "there is no DHCPv6 range" "...with a warning"
 writesc "$RELAY"
 filt6
 is "$FILTOUT" "" "no IPv6 scope: _filterScopes6 is silent"
+env_setup
+
+echo "== IPv6 scopes: the generators (#2313) =="
+_scopeIfaceHasAddr6() { [[ $1 == eth0.20 && $2 == "2001:db8:20:0" ]]; }
+_scopeServerIp6() { [[ $1 == eth0.20 && $2 == "2001:db8:20:0" ]] && echo 2001:db8:20::1; }
+# gen6 <outdir>: DHCPv6 with the primary pool, by dnsmasq and by Kea, from $sf.
+gen6() {
+    local out="$1"
+    mkdir -p "$out/lease" "$WORK/k6dir"
+    DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"; DHCP6_dns="fd00:f06:0:1::53"
+    DHCP_engine=dnsmasq
+    dnsmasqconfig="$out/dnsmasq6.conf"; dnsmasqleasedir="$out/lease"
+    configureDnsmasqDHCP > "$out/dnsmasq6.out" 2>&1
+    DHCP_engine=kea
+    kea6config="$out/kea6.conf"
+    configureDHCP6 > "$out/kea6.out" 2>&1
+    DHCP6_range_start=""; DHCP6_range_end=""; DHCP6_dns=""
+    DHCP_engine=dnsmasq
+    sed -i "s|${out}|@OUT@|g" "$out/dnsmasq6.conf" "$out/kea6.conf" 2>/dev/null
+}
+kea6summary() {   # <file>: the subnet ids and the interfaces of a Dhcp6 config
+    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))["Dhcp6"]; print(",".join(str(s["id"]) for s in d["subnet6"]), ",".join(d["interfaces-config"]["interfaces"]))' "$1"
+}
+scen6() {   # scen6 <name> <line>...
+    local name="$1"; shift
+    writesc "$@"
+    loadScopes "$sf" > "$WORK/load.out" 2>&1
+    gen6 "$WORK/$name"
+}
+R6K='v6 7 2001:db8:50:: 64 2001:db8:50::100 2001:db8:50::200 2001:db8:ffff::53,2001:db8:ffff::54 3600 -'
+D6K='v6 8 2001:db8:20:: 64 2001:db8:20::100 2001:db8:20::200 - - eth0.20'
+scen6 none "# no scope"
+scen6 both "$R6K" "$D6K"
+scen6 relay6 "$R6K"
+scen6 direct6 "$D6K"
+kn=$(cat "$WORK/none/kea6.conf")
+hasnt "$kn" "2001:db8" "no scope: the Kea file names no scope"
+has "$kn" '"interfaces": [ "eth0" ],' "no scope: Kea listens on the primary interface only"
+dn=$(cat "$WORK/none/dnsmasq6.conf")
+has "$dn" $'\ndhcp-range=fd00:f06:0:1::100,fd00:f06:0:1::1ff,64,6h\n' "no scope: the primary DHCPv6 range is not tagged"
+hasnt "$dn" "fog-primary6" "no scope: no primary tag"
+hasnt "$dn" "fog-scope6" "no scope: no scope tag"
+has "$dn" $'\ndhcp-option=tag:fog6-ipxe,option6:bootfile-url,tftp://[fd00:f06:0:1::1]/default.ipxe\n' "no scope: the boot file line has no exclusion tag"
+has "$dn" $'\ndhcp-option=option6:dns-server,[fd00:f06:0:1::53]\n' "no scope: the DNS option has no tag"
+hasnt "$dn" "ra-param" "no scope: no ra-param"
+
+echo "== IPv6 scopes: Kea =="
+jsonok "$WORK/both/kea6.conf" && ok "both: valid JSON" || bad "both: not valid JSON"
+jsonok "$WORK/none/kea6.conf" && ok "no scope: valid JSON" || bad "no scope: not valid JSON"
+if command -v python3 >/dev/null 2>&1; then
+    is "$(kea6summary "$WORK/both/kea6.conf")" "1,8,9 eth0,eth0.20" "both: ids 1, 8 and 9 (id + 1) and the direct interface"
+    is "$(kea6summary "$WORK/relay6/kea6.conf")" "1,8 eth0" "relay: id 8 and no extra interface"
+    is "$(kea6summary "$WORK/none/kea6.conf")" "1 eth0" "no scope: id 1 and one interface"
+    is "$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))["Dhcp6"]["subnet6"]; print([s.get("interface","-") for s in d])' "$WORK/both/kea6.conf")" "['eth0', '-', 'eth0.20']" "both: the primary and the direct subnet name their interface; the relay subnet names none"
+else
+    skip "python3 is not installed"
+fi
+kb6=$(cat "$WORK/both/kea6.conf")
+has "$kb6" $'            },\n            {\n                "id": 8,\n                "subnet": "2001:db8:50::/64",\n                "pools": [ { "pool": "2001:db8:50::100-2001:db8:50::200" } ],\n                "valid-lifetime": 3600,\n                "preferred-lifetime": 2700,\n                "option-data": [ { "name": "dns-servers", "data": "2001:db8:ffff::53, 2001:db8:ffff::54" } ]\n            },' "both: the relay subnet6, with its lease, its three-quarter preferred lifetime and its DNS"
+has "$kb6" $'                "id": 9,\n                "subnet": "2001:db8:20::/64",\n                "interface": "eth0.20",\n                "pools": [ { "pool": "2001:db8:20::100-2001:db8:20::200" } ],\n                "option-data": [ { "name": "dns-servers", "data": "fd00:f06:0:1::53" } ]\n            }\n        ]' "both: the direct subnet6 has its interface, no lifetime of its own, and the primary's DNS"
+has "$kb6" '"bootfile-url", "data": "tftp://[fd00:f06:0:1::1]/default.ipxe"' "both: the boot file URL names the primary address of this server"
+# Everything before the scope entries is the file with no scope.
+is "$(sed -n '1,/"subnet6"/p' "$WORK/both/kea6.conf" | sed 's/, "eth0.20"//')" "$(sed -n '1,/"subnet6"/p' "$WORK/none/kea6.conf")" "both: the part of the file before the subnets is the same, apart from the interface"
+if command -v kea-dhcp6 >/dev/null 2>&1; then
+    kea-dhcp6 -t "$WORK/both/kea6.conf" >/dev/null 2>&1 && ok "kea-dhcp6 -t accepts the both config" || bad "kea-dhcp6 -t rejects it"
+else
+    skip "kea-dhcp6 is not installed"
+fi
+# On ISC nothing is written (and the caller never reaches Kea).
+DHCP_engine=isc; FOG_SCOPES6_USE=(stale); _filterScopes6 > "$WORK/isc6.out" 2>&1; DHCP_engine=dnsmasq
+is "${#FOG_SCOPES6_USE[@]}" "0" "ISC: no scope is written"
+
+echo "== IPv6 scopes: dnsmasq =="
+db=$(cat "$WORK/direct6/dnsmasq6.conf")
+has "$db" $'\ndhcp-range=set:fog-primary6,fd00:f06:0:1::100,fd00:f06:0:1::1ff,64,6h\n' "direct: the primary range is tagged"
+has "$db" $'\ndhcp-option=tag:fog-primary6,option6:dns-server,[fd00:f06:0:1::53]\n' "direct: the primary DNS is tagged"
+has "$db" $'\n# DHCPv6 scope 8 (2001:db8:20::/64), from the FOG web interface.\ndhcp-range=set:fog-scope6-8,2001:db8:20::100,2001:db8:20::200,64,6h\ndhcp-option=tag:fog-scope6-8,option6:dns-server,[fd00:f06:0:1::53]\n' "direct: the scope range, with the primary's lease and DNS"
+has "$db" $'\ndhcp-option=tag:fog-scope6-8,tag:fog6-ipxe,option6:bootfile-url,tftp://[2001:db8:20::1]/default.ipxe\n' "direct: the boot file of the scope names the address of this server on that link"
+has "$db" $'\ndhcp-option=tag:!fog-scope6-8,tag:fog6-ipxe,option6:bootfile-url,tftp://[fd00:f06:0:1::1]/default.ipxe\n' "direct: the global boot file lines leave the scope out"
+has "$db" $'\ninterface=eth0\ninterface=eth0.20\nbind-interfaces\n' "direct: the interface line follows the primary's"
+hasnt "$db" $'\ndhcp-option=option6:dns-server' "direct: no untagged DNS option is left"
+hasnt "$db" "ra-param" "direct: no router advertisement settings without --dhcp6-ra"
+DHCP6_ra=router
+scen6 ra6 "$D6K"
+DHCP6_ra=""
+has "$(cat "$WORK/ra6/dnsmasq6.conf")" $'\nra-param=eth0.20,0,0\n' "direct, with --dhcp6-ra: this server is no default route on the scope"
+rb=$(cat "$WORK/relay6/dnsmasq6.conf")
+hasnt "$rb" "fog-scope6" "relay: dnsmasq writes no IPv6 relay scope"
+hasnt "$rb" "fog-primary6" "relay: ...so the primary stays untagged"
+has "$(cat "$WORK/relay6/dnsmasq6.out")" "IPv6 relay scope, which dnsmasq does not serve here; skipped" "relay: the warning prints, not in the file"
+is "$(grep -v '^#' "$WORK/relay6/dnsmasq6.conf")" "$(grep -v '^#' "$WORK/none/dnsmasq6.conf")" "relay: the file is the file with no scope"
+bb=$(cat "$WORK/both/dnsmasq6.conf")
+is "$(grep -c '^interface=' <<<"$bb")" "2" "both: one interface line each (the direct one once)"
+hasnt "$(cat "$WORK/both/dnsmasq6.conf")" "Warning" "a warning never lands in the dnsmasq file"
+# A VLAN with an IPv4 and an IPv6 scope is one interface= line.
+writesc "$DIRECT" "$D6K"
+loadScopes "$sf" > /dev/null 2>&1
+_filterScopes4 >/dev/null 2>&1; DHCP_engine=dnsmasq; DHCP6_range_start=fd00:f06:0:1::100; DHCP6_range_end=fd00:f06:0:1::1ff
+_filterScopes6 >/dev/null 2>&1
+is "$(_scopeIfacesBoth | tr '\n' ' ')" "eth0.20 " "a VLAN with both families is listed once"
+is "$(_scopeIfaces | tr '\n' ' ')" "eth0.20 " "the v4 list is still the v4 interfaces"
+FOG_SCOPES6_USE=(); FOG_SCOPES4_USE=(); DHCP6_range_start=""; DHCP6_range_end=""
+if have_dnsmasq; then
+    dnstest6() { sed "s|@OUT@|$WORK/$1|g" "$WORK/$1/$2" > "$WORK/$1/test-$2"; dnsmasq --test --conf-file="$WORK/$1/test-$2" 2>&1; }
+    for n in none direct6 both; do
+        res=$(dnstest6 "$n" dnsmasq6.conf) && ok "dnsmasq --test accepts the $n config" || bad "dnsmasq --test rejects the $n config: $res"
+    done
+else
+    skip "dnsmasq is not installed"
+fi
+
+echo "== IPv6 scopes: no v6 scope leaves every file as the old one =="
+base6_src=$(git -C "$REPO" show "${FOG_TEST_BASE6:-HEAD}:lib/common/functions.sh" 2>/dev/null)
+if [[ -n $base6_src ]] && ! grep -q '^_filterScopes6()' <<<"$base6_src"; then
+    printf '%s\n' "$base6_src" > "$WORK/old6-functions.sh"
+    ( . "$WORK/old6-functions.sh" >/dev/null 2>&1; env_setup; writesc "$RELAY" "$DIRECT"; loadScopes "$sf" >/dev/null 2>&1; gen6 "$WORK/old6" )
+    writesc "$RELAY" "$DIRECT"; loadScopes "$sf" >/dev/null 2>&1
+    gen6 "$WORK/new6"
+    for f in dnsmasq6.conf kea6.conf; do
+        if [[ -s $WORK/old6/$f ]] && cmp -s "$WORK/old6/$f" "$WORK/new6/$f"; then
+            ok "$f is byte for byte the old file ($(wc -c < "$WORK/new6/$f") bytes), with IPv4 scopes and no v6 scope"
+        else
+            bad "$f differs from the old file: $(diff "$WORK/old6/$f" "$WORK/new6/$f" 2>&1 | head -n 5)"
+        fi
+    done
+else
+    skip "the code at ${FOG_TEST_BASE6:-HEAD} already has _filterScopes6; set FOG_TEST_BASE6 to a commit before the IPv6 scopes to compare"
+fi
 env_setup
 
 echo

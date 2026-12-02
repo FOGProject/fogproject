@@ -337,7 +337,8 @@ $t->check(
 // The server holds fd00:f06:0:1::1 on eth0 and serves the pool in that /64.
 // eth0.20 holds an address in 2001:db8:20::/64.
 $config6 = function (array $over = []) use ($config) {
-    return $over + $config() + [
+    // Kea by default: dnsmasq serves no relayed IPv6 scope (v6_relay_engine).
+    return $over + ['DHCP_engine' => 'kea'] + $config() + [
         'DHCP6_range_start' => 'fd00:f06:0:1::100',
         'DHCP6_range_end' => 'fd00:f06:0:1::200',
     ];
@@ -421,10 +422,13 @@ $t->check('an IPv4 DNS list is refused on an IPv6 scope', 'invalid' === $code($v
 $t->check('an IPv6 DNS list is refused on an IPv4 scope', 'invalid' === $code($v($relay(['dns' => '2001:db8::1'])), 'dns'));
 $t->check('ISC DHCP is refused (v6_engine) on the family', 'v6_engine' === $code($v6($relay6(), $config6(['DHCP_engine' => 'isc'])), 'family'));
 $t->check('Kea is accepted', [] === $v6($relay6(), $config6(['DHCP_engine' => 'kea']))['errors']);
+$t->check('dnsmasq refuses an IPv6 relay scope (v6_relay_engine) on the kind', 'v6_relay_engine' === $code($v6($relay6(), $config6(['DHCP_engine' => 'dnsmasq'])), 'kind'));
+$t->check('dnsmasq accepts an IPv6 direct scope', [] === $v6($direct6(), $config6(['DHCP_engine' => 'dnsmasq']))['errors']);
+$t->check('dnsmasq accepts an IPv4 relay scope as before', [] === $v($relay(), $config(['DHCP_engine' => 'dnsmasq']))['errors']);
 $t->check('no DHCPv6 range is v6_no_pool on the family', 'v6_no_pool' === $code($v6($relay6(), $config6(['DHCP6_range_start' => '', 'DHCP6_range_end' => ''])), 'family'));
 $t->check('an IPv4 scope needs no DHCPv6 range', [] === $v($relay(), $config())['errors']);
 $t->check('an IPv4 scope is accepted on ISC as before', [] === $v($relay(), $config(['DHCP_engine' => 'isc']))['errors']);
-$t->check('proxy mode refuses an IPv6 scope as it refuses an IPv4 one', 'proxy_mode' === ($v6($relay6(), $config6(['DHCP_proxy' => 'yes']))['errors']['DHCP_proxy'] ?? ''));
+$t->check('proxy mode refuses an IPv6 scope as it refuses an IPv4 one', 'proxy_mode' === ($v6($relay6(), $config6(['DHCP_proxy' => 'yes', 'DHCP_engine' => 'dnsmasq']))['errors']['DHCP_proxy'] ?? ''));
 // A relay scope: no interface, and no local /64.
 $t->check('a relay IPv6 scope with an interface is invalid', 'invalid' === $code($v6($relay6(['interface' => 'eth0.20'])), 'interface'));
 $t->check('a relay IPv6 scope in a /64 that an interface holds is islocal', 'islocal' === $code($v6($relay6(['network' => '2001:db8:20::', 'rangeStart' => '2001:db8:20::100', 'rangeEnd' => '2001:db8:20::200'])), 'network'));
