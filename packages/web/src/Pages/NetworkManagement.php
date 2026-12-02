@@ -1000,6 +1000,26 @@ class NetworkManagement extends FOGPage
         return $this->_netSettingsError($code);
     }
     /**
+     * The registration profiles a scope can name (#2313).
+     *
+     * @return array id => ['name' => text, 'enabled' => bool], by name
+     */
+    private function _regProfiles()
+    {
+        $rows = (array)self::$DB->query(
+            'SELECT `rpID`,`rpName`,`rpEnabled` FROM `regProfiles` '
+            . 'ORDER BY `rpName`'
+        )->fetch('', 'fetch_all')->get();
+        $profiles = [];
+        foreach ($rows as $row) {
+            $profiles[(int)$row['rpID']] = [
+                'name' => (string)$row['rpName'],
+                'enabled' => 1 === (int)$row['rpEnabled'],
+            ];
+        }
+        return $profiles;
+    }
+    /**
      * The network and prefix of the primary network, read from the installer's
      * settings.
      *
@@ -1064,6 +1084,7 @@ class NetworkManagement extends FOGPage
         $canEdit = Authorization::can('settings.edit') && '' === $reason;
         $kinds = ['relay' => _('Relay'), 'direct' => _('Direct')];
         $primarySubnet = $this->_primarySubnet($config);
+        $profiles = $this->_regProfiles();
 
         // The primary network is set by the installer and the Network
         // Settings page, so its row has no buttons.
@@ -1086,6 +1107,7 @@ class NetworkManagement extends FOGPage
             . '<td>' . ('' === (string)($config['DHCP_router'] ?? '')
                 ? '&mdash;'
                 : $e($config['DHCP_router'])) . '</td>'
+            . '<td>&mdash;</td>'
             . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
             . $e(_('Network → Settings')) . '</a></td>'
             . '<td>&mdash;</td><td></td></tr>';
@@ -1126,6 +1148,9 @@ class NetworkManagement extends FOGPage
                 . ' data-dns="' . $e($r['dns']) . '"'
                 . ' data-leasetime="'
                 . $e(null === $r['leaseTime'] ? '' : $r['leaseTime']) . '"'
+                . ' data-regprofileid="'
+                . (null === $r['regProfileID'] ? '' : (int)$r['regProfileID'])
+                . '"'
                 . ' data-enabled="' . ($r['enabled'] ? 1 : 0) . '">'
                 . '<td>' . $e($r['name']) . '</td>'
                 . '<td>' . (null === $r['vlan']
@@ -1141,6 +1166,9 @@ class NetworkManagement extends FOGPage
                 . '<td>' . ('' === $r['router']
                     ? '&mdash;'
                     : $e($r['router'])) . '</td>'
+                . '<td>' . (isset($profiles[(int)$r['regProfileID']])
+                    ? $e($profiles[(int)$r['regProfileID']]['name'])
+                    : '&mdash;') . '</td>'
                 . '<td>' . $state . '</td>'
                 . '<td>' . $e($r['enabled'] ? _('Yes') : _('No')) . '</td>'
                 . '<td>' . $actions . '</td></tr>';
@@ -1171,6 +1199,7 @@ class NetworkManagement extends FOGPage
             . '<th>' . $e(_('Subnet')) . '</th>'
             . '<th>' . $e(_('Range')) . '</th>'
             . '<th>' . $e(_('Router')) . '</th>'
+            . '<th>' . $e(_('Registration profile')) . '</th>'
             . '<th>' . $e(_('State')) . '</th>'
             . '<th>' . $e(_('Enabled')) . '</th>'
             . '<th></th></tr></thead><tbody>' . $rows
@@ -1183,7 +1212,7 @@ class NetworkManagement extends FOGPage
                 'btn btn-primary float-end',
                 'type="button"'
             ) . '<div class="clearfix"></div>';
-            $modals = $this->_scopeModals($config);
+            $modals = $this->_scopeModals($config, $profiles);
         }
         echo '<div id="scopes" data-can-edit="' . ($canEdit ? 1 : 0) . '">'
             . $this->_box(_('DHCP Scopes'), $body, ['footer' => $modals])
@@ -1193,11 +1222,12 @@ class NetworkManagement extends FOGPage
      * The two scope modals: the add and edit form, and the delete
      * confirmation.
      *
-     * @param array $config the installer's network settings
+     * @param array $config   the installer's network settings
+     * @param array $profiles _regProfiles(), already read for the table
      *
      * @return string the markup
      */
-    private function _scopeModals(array $config)
+    private function _scopeModals(array $config, array $profiles)
     {
         $e = ['Initiator', 'e'];
         $labels = [
@@ -1212,7 +1242,8 @@ class NetworkManagement extends FOGPage
             'rangeEnd' => _('Range end'),
             'router' => _('Router'),
             'dns' => _('DNS servers (up to 4, separated by commas)'),
-            'leaseTime' => _('Lease time (seconds, 300 to 2592000)')
+            'leaseTime' => _('Lease time (seconds, 300 to 2592000)'),
+            'regProfileID' => _('Registration profile')
         ];
         $field = function ($name, $control, $help = '', $row = '') use (
             $e,
@@ -1238,6 +1269,15 @@ class NetworkManagement extends FOGPage
         foreach ($this->_scopeInterfaces($config) as $name => $label) {
             $options .= '<option value="' . $e($name) . '">' . $e($label)
                 . '</option>';
+        }
+        $profileOptions = '<option value="">' . $e(_('(none)')) . '</option>';
+        foreach ($profiles as $id => $profile) {
+            $profileOptions .= '<option value="' . (int)$id . '">'
+                . $e(
+                    $profile['enabled']
+                        ? $profile['name']
+                        : sprintf(_('%s (disabled)'), $profile['name'])
+                ) . '</option>';
         }
         $form = '<form id="scope-form" autocomplete="off">'
             . '<div class="alert alert-danger d-none" id="scope-error"></div>'
@@ -1271,6 +1311,13 @@ class NetworkManagement extends FOGPage
             . $field('router', $text('router', 15))
             . $field('dns', $text('dns', 63))
             . $field('leaseTime', $text('leaseTime', 7))
+            . $field(
+                'regProfileID',
+                '<select class="form-select" name="regProfileID"'
+                . ' id="scope-regProfileID">' . $profileOptions . '</select>',
+                _('An unregistered client on this network registers with this '
+                    . 'profile. A client on any other network cannot use it.')
+            )
             . '</form>';
         return self::makeModal(
             'scopeModal',
@@ -1443,8 +1490,17 @@ class NetworkManagement extends FOGPage
             $others,
             $ns->interfaces()
         );
+        // The registration profile is not DHCP data, so the daemon never
+        // sees it and validate() does not check it (#2313).
+        $reg = NetworkScopes::regProfile(
+            $read('regProfileID'),
+            array_keys($this->_regProfiles())
+        );
         $errors = $result['errors'];
-        $values = $result['values'];
+        if ('' !== $reg['error']) {
+            $errors['regProfileID'] = $reg['error'];
+        }
+        $values = $result['values'] + ['regProfileID' => $reg['id']];
         if ([] === $errors) {
             try {
                 if ('add' === $action) {

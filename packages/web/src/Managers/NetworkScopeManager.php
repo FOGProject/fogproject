@@ -66,7 +66,7 @@ class NetworkScopeManager extends FOGManagerController
     const COLUMNS = '`nsID`,`nsName`,`nsDescription`,`nsVLAN`,`nsKind`,'
         . '`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,`nsRangeEnd`,'
         . '`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsEnabled`,`nsState`,'
-        . '`nsMessage`,`nsUpdatedAt`';
+        . '`nsMessage`,`nsUpdatedAt`,`nsRegProfileID`';
     /**
      * Turns a table row into the shape the page and the daemon read.
      *
@@ -75,7 +75,7 @@ class NetworkScopeManager extends FOGManagerController
      * @return array id, name, description, vlan (null for none), kind,
      *               interface, network, prefix, rangeStart, rangeEnd, router,
      *               dns, leaseTime (null for none), enabled, state, message,
-     *               updatedAt (null for none)
+     *               updatedAt (null for none), regProfileID (null for none)
      */
     private function _shape(array $r)
     {
@@ -101,16 +101,22 @@ class NetworkScopeManager extends FOGManagerController
             'updatedAt' => null === $r['nsUpdatedAt']
                 ? null
                 : (string)$r['nsUpdatedAt'],
+            'regProfileID' => null === $r['nsRegProfileID']
+                ? null
+                : (int)$r['nsRegProfileID'],
         ];
     }
     /**
      * The values of a write, in the order of the placeholders of add() and
      * edit().
      *
-     * @param array $values the VALIDATED row, NetworkScopes::validate()
+     * @param array $values the VALIDATED row, NetworkScopes::validate(),
+     *                      and regProfileID (NetworkScopes::regProfile());
+     *                      a row with no regProfileID names no profile
      *
      * @return array name, description, vlan, kind, interface, network, prefix,
-     *               rangeStart, rangeEnd, router, dns, leaseTime
+     *               rangeStart, rangeEnd, router, dns, leaseTime,
+     *               regProfileID
      */
     private function _bind(array $values)
     {
@@ -127,6 +133,7 @@ class NetworkScopeManager extends FOGManagerController
             (string)$values['router'],
             (string)$values['dns'],
             null === $values['leaseTime'] ? null : (int)$values['leaseTime'],
+            empty($values['regProfileID']) ? null : (int)$values['regProfileID'],
         ];
     }
     /**
@@ -148,8 +155,8 @@ class NetworkScopeManager extends FOGManagerController
         $db->prepare(
             'INSERT INTO `networkScopes` (`nsName`,`nsDescription`,`nsVLAN`,'
             . '`nsKind`,`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,'
-            . '`nsRangeEnd`,`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsCreatedBy`,'
-            . '`nsCreatedAt`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+            . '`nsRangeEnd`,`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsRegProfileID`,'
+            . '`nsCreatedBy`,`nsCreatedAt`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
         )->execute(
             array_merge(
                 $this->_bind($values),
@@ -178,7 +185,7 @@ class NetworkScopeManager extends FOGManagerController
             . '`nsVLAN` = ?,`nsKind` = ?,`nsInterface` = ?,`nsNetwork` = ?,'
             . '`nsPrefix` = ?,`nsRangeStart` = ?,`nsRangeEnd` = ?,'
             . '`nsRouter` = ?,`nsDNS` = ?,`nsLeaseTime` = ?,'
-            . '`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
+            . '`nsRegProfileID` = ?,`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
             . self::NEXT_UPDATE . ' WHERE `nsID` = ?'
         )->execute(
             array_merge(
@@ -260,6 +267,20 @@ class NetworkScopeManager extends FOGManagerController
     public function enabled()
     {
         return $this->_select('WHERE `nsEnabled` = 1', NetworkScopes::MAX_SCOPES);
+    }
+    /**
+     * The scopes that name a registration profile, enabled or not. A
+     * disabled scope still counts: the binding is about the profile.
+     *
+     * @return array each the _shape() of a row, at most
+     *               NetworkScopes::MAX_SCOPES
+     */
+    public function bound()
+    {
+        return $this->_select(
+            'WHERE `nsRegProfileID` IS NOT NULL',
+            NetworkScopes::MAX_SCOPES
+        );
     }
     /**
      * Every scope, for the page.

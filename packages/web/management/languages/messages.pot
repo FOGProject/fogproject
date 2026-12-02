@@ -206,6 +206,10 @@ msgid "%s %s log (%s)"
 msgstr ""
 
 #, php-format
+msgid "%s (disabled)"
+msgstr ""
+
+#, php-format
 msgid "%s (unregistered)"
 msgstr ""
 
@@ -1355,6 +1359,9 @@ msgid "An unpaged list of values."
 msgstr ""
 
 msgid "An unpaged list."
+msgstr ""
+
+msgid "An unregistered client on this network registers with this profile. A client on any other network cannot use it."
 msgstr ""
 
 msgid "An unspecified address cannot be a storage node address"
@@ -8328,8 +8335,15 @@ msgstr ""
 msgid "Registration Profiles"
 msgstr ""
 
+msgid "Registration profile"
+msgstr ""
+
 #, php-format
 msgid "Registration profile \"%s\" does not exist or is disabled."
+msgstr ""
+
+#, php-format
+msgid "Registration profile \"%s\" is not available on this network."
 msgstr ""
 
 msgid "Registration profile added!"

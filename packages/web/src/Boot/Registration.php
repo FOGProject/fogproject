@@ -26,6 +26,8 @@ use FOG\Items\RegProfile;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
+use FOG\Managers\NetworkScopeManager;
+use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 
 /**
@@ -859,6 +861,9 @@ class Registration extends FOGBase
         // like base64, and a slug such as "lab" does.
         $slug = trim((string) self::requestParam('regprofile', ''));
         $profile = null;
+        // The scopes that name a profile (#2313), matched on the address of
+        // this request: the FOS client holds a lease on its own network.
+        $bound = (new NetworkScopeManager())->bound();
         if ('' !== $slug) {
             $profile = self::_profileForSlug($slug);
             if (null === $profile) {
@@ -872,8 +877,39 @@ class Registration extends FOGBase
                 );
                 return;
             }
-        } elseif (!self::getSetting('FOG_QUICKREG_AUTOPOP')) {
-            $this->_quickReg();
+            // A profile that a scope names is for the clients of that scope.
+            // Any client can post any slug, so the menu is not the control.
+            if (!NetworkScopes::profileAllowed(
+                (int) $profile->get('id'),
+                (string) self::$remoteaddr,
+                $bound
+            )) {
+                Audit::markOutcome(
+                    Audit::FAILED,
+                    'registration profile not available on this network'
+                );
+                echo sprintf(
+                    _('Registration profile "%s" is not available on this network.'),
+                    \Initiator::e($slug)
+                );
+                return;
+            }
+        } else {
+            // No slug: the scope of this address may name the profile. A
+            // disabled profile is skipped, as a disabled slug is not used.
+            $scope = NetworkScopes::scopeForAddress(
+                (string) self::$remoteaddr,
+                $bound
+            );
+            if (null !== $scope) {
+                $named = new RegProfile((int) $scope['regProfileID']);
+                if ($named->isValid() && $named->get('enabled')) {
+                    $profile = $named;
+                }
+            }
+            if (null === $profile && !self::getSetting('FOG_QUICKREG_AUTOPOP')) {
+                $this->_quickReg();
+            }
         }
         try {
             $stripped = self::stripAndDecode($_POST);

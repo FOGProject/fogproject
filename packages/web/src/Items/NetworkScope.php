@@ -67,7 +67,11 @@ class NetworkScope extends FOGController
         'message' => 'nsMessage',
         'createdBy' => 'nsCreatedBy',
         'createdAt' => 'nsCreatedAt',
-        'updatedAt' => 'nsUpdatedAt'
+        'updatedAt' => 'nsUpdatedAt',
+        // The registration profile an unregistered client on this network
+        // registers with. NULL names none. Not DHCP data: the daemon and
+        // .fogscopes ignore it (#2313).
+        'regProfileID' => 'nsRegProfileID'
     ];
     /**
      * The required fields. They keep the date test

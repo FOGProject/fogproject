@@ -405,6 +405,9 @@ $expected = [
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',
+    // The registration profile a scope names (schema 497, #2313). SET NULL:
+    // the scope stays when the profile is deleted.
+    'networkScopes.nsRegProfileID',
     // The multicast session a task was created for (schema 491, #2259).
     // `work` and SET NULL: a deleted session must not delete the task.
     'tasks.taskMulticastSessionID',

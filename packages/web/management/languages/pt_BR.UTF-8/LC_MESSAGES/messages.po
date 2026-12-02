@@ -230,6 +230,10 @@ msgid "%s %s log (%s)"
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%s (disabled)"
+msgstr "ativado"
+
+#, fuzzy, php-format
 msgid "%s (unregistered)"
 msgstr "Registrado"
 
@@ -1544,6 +1548,9 @@ msgid "An unpaged list of values."
 msgstr ""
 
 msgid "An unpaged list."
+msgstr ""
+
+msgid "An unregistered client on this network registers with this profile. A client on any other network cannot use it."
 msgstr ""
 
 msgid "An unspecified address cannot be a storage node address"
@@ -9678,9 +9685,17 @@ msgstr "Instalar / Atualizar sucesso!"
 msgid "Registration Profiles"
 msgstr "Registro de acolhimento"
 
+#, fuzzy
+msgid "Registration profile"
+msgstr "Registro de acolhimento"
+
 #, php-format
 msgid "Registration profile \"%s\" does not exist or is disabled."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Registration profile \"%s\" is not available on this network."
+msgstr "Não existem grupos neste servidor."
 
 msgid "Registration profile added!"
 msgstr ""
