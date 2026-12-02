@@ -213,6 +213,10 @@ msgid "%s %s log (%s)"
 msgstr "%s %s ログ（%s）"
 
 #, fuzzy, php-format
+msgid "%s (disabled)"
+msgstr "無効"
+
+#, fuzzy, php-format
 msgid "%s (unregistered)"
 msgstr "登録済み"
 
@@ -1385,6 +1389,9 @@ msgstr "ページ分割されていない値の一覧。"
 
 msgid "An unpaged list."
 msgstr "ページ分割されていない一覧。"
+
+msgid "An unregistered client on this network registers with this profile. A client on any other network cannot use it."
+msgstr ""
 
 msgid "An unspecified address cannot be a storage node address"
 msgstr ""
@@ -8546,9 +8553,17 @@ msgstr "ロールを更新しました"
 msgid "Registration Profiles"
 msgstr "ホスト登録"
 
+#, fuzzy
+msgid "Registration profile"
+msgstr "ホスト登録"
+
 #, php-format
 msgid "Registration profile \"%s\" does not exist or is disabled."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Registration profile \"%s\" is not available on this network."
+msgstr "その証明書はこのサーバーで利用できません。"
 
 msgid "Registration profile added!"
 msgstr ""

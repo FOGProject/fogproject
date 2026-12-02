@@ -224,6 +224,10 @@ msgstr "%s „%s” już istnieje"
 msgid "%s %s log (%s)"
 msgstr "Dziennik %s %s (%s)"
 
+#, fuzzy, php-format
+msgid "%s (disabled)"
+msgstr "wyłączone"
+
 #, php-format
 msgid "%s (unregistered)"
 msgstr "%s (niezarejestrowany)"
@@ -1382,6 +1386,9 @@ msgstr "Lista wartości bez stronicowania."
 
 msgid "An unpaged list."
 msgstr "Lista bez stronicowania."
+
+msgid "An unregistered client on this network registers with this profile. A client on any other network cannot use it."
+msgstr ""
 
 msgid "An unspecified address cannot be a storage node address"
 msgstr "Adres nieokreślony nie może być adresem węzła magazynowania"
@@ -8456,8 +8463,16 @@ msgstr "Pomyślnie zaktualizowano profil rejestracji"
 msgid "Registration Profiles"
 msgstr "Profile rejestracji"
 
+#, fuzzy
+msgid "Registration profile"
+msgstr "Profile rejestracji"
+
 #, php-format
 msgid "Registration profile \"%s\" does not exist or is disabled."
+msgstr "Profil rejestracji „%s” nie istnieje lub jest wyłączony."
+
+#, fuzzy, php-format
+msgid "Registration profile \"%s\" is not available on this network."
 msgstr "Profil rejestracji „%s” nie istnieje lub jest wyłączony."
 
 msgid "Registration profile added!"

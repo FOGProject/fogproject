@@ -226,6 +226,10 @@ msgid "%s %s log (%s)"
 msgstr "Journal %s %s (%s)"
 
 #, fuzzy, php-format
+msgid "%s (disabled)"
+msgstr "désactivé"
+
+#, fuzzy, php-format
 msgid "%s (unregistered)"
 msgstr "Inscrit"
 
@@ -1395,6 +1399,9 @@ msgstr "Liste de valeurs non paginée."
 
 msgid "An unpaged list."
 msgstr "Une liste non paginée."
+
+msgid "An unregistered client on this network registers with this profile. A client on any other network cannot use it."
+msgstr ""
 
 msgid "An unspecified address cannot be a storage node address"
 msgstr ""
@@ -8530,9 +8537,17 @@ msgstr "Installation / Mise à jour réussie!"
 msgid "Registration Profiles"
 msgstr "Enregistrement de l'hôte"
 
+#, fuzzy
+msgid "Registration profile"
+msgstr "Enregistrement de l'hôte"
+
 #, php-format
 msgid "Registration profile \"%s\" does not exist or is disabled."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Registration profile \"%s\" is not available on this network."
+msgstr "Ce certificat n'est pas disponible sur ce serveur."
 
 msgid "Registration profile added!"
 msgstr ""
