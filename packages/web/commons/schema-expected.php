@@ -1063,6 +1063,13 @@ return [
                 'pmpSetAt' => 'datetime DEFAULT NULL',
             ],
         ],
+        'pxeMenuScopes' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `pxeMenuScopes` ( `pmsMenuID` mediumint(9) NOT NULL, `pmsScopeID` int(10) unsigned NOT NULL, PRIMARY KEY (`pmsMenuID`,`pmsScopeID`), KEY `pmsScopeID` (`pmsScopeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'pmsMenuID' => 'mediumint(9) NOT NULL',
+                'pmsScopeID' => 'int(10) unsigned NOT NULL',
+            ],
+        ],
         'regProfileGroups' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `regProfileGroups` ( `rpgID` int(10) unsigned NOT NULL AUTO_INCREMENT, `rpgProfileID` int(10) unsigned NOT NULL, `rpgGroupID` int(11) NOT NULL, PRIMARY KEY (`rpgID`), UNIQUE KEY `rpgProfileGroup` (`rpgProfileID`,`rpgGroupID`), KEY `rpgGroupID` (`rpgGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

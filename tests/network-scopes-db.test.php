@@ -83,7 +83,13 @@ $fake = new RealLinkDb();
 $fake->real = $pdo;
 FogTestHarness::setStatic('FOGBase', 'DB', $fake);
 FogTestHarness::setStatic('DatabaseManager', 'DB', $fake);
-$fake->responder = function ($sql) use ($pdo) {
+$fake->responder = function ($sql, $params) use ($pdo) {
+    // The menu scopes (#2313) bind named values.
+    if (false !== strpos($sql, 'pxeMenuScopes')) {
+        $st = $pdo->prepare($sql);
+        $st->execute((array)$params);
+        return 0 === stripos(ltrim($sql), 'SELECT') ? $st->fetchAll() : [];
+    }
     return false === strpos($sql, 'networkScopes')
         ? null
         : $pdo->query($sql)->fetchAll();
@@ -310,6 +316,57 @@ $mgr->remove($readNull);
 // ---- remove ---------------------------------------------------------------------------------
 $gone = [$mgr->remove($id3), $mgr->remove($id3)];
 $t->check('remove(): the row is deleted, once', [true, false] === $gone && 2 === $count());
+
+// ---- the networks a menu entry is limited to (step 498, #2313) -----------------------------------
+if (!preg_match('/\n\/\/ 498\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m498)) {
+    fwrite(STDERR, "FAIL: step 498 not found in schema.php\n");
+    exit(1);
+}
+foreach (eval('return ' . $m498[1] . ';') as $sql) {
+    $pdo->exec($sql);
+}
+$msCols = $pdo->query(
+    'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`COLUMN_KEY` FROM `information_schema`.`COLUMNS`'
+    . ' WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = \'pxeMenuScopes\' ORDER BY `ORDINAL_POSITION`'
+)->fetchAll();
+$t->check(
+    'pxeMenuScopes has the columns the manifest lists, with the types of pxeMenu.pxeID and networkScopes.nsID',
+    array_keys($manifest['tables']['pxeMenuScopes']['columns']) === array_column($msCols, 'COLUMN_NAME')
+    && 'mediumint(9)' === $msCols[0]['COLUMN_TYPE'] && 'int(10) unsigned' === $msCols[1]['COLUMN_TYPE']
+);
+$msKeys = $pdo->query(
+    'SELECT `INDEX_NAME`,`NON_UNIQUE`,GROUP_CONCAT(`COLUMN_NAME` ORDER BY `SEQ_IN_INDEX`) AS `c`'
+    . ' FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = \'pxeMenuScopes\''
+    . ' GROUP BY `INDEX_NAME`'
+)->fetchAll();
+$msKeyMap = [];
+foreach ($msKeys as $k) {
+    $msKeyMap[$k['INDEX_NAME']] = [(int)$k['NON_UNIQUE'], $k['c']];
+}
+$t->check(
+    'pxeMenuScopes: the primary key is the pair, and pmsScopeID has its own key',
+    [0, 'pmsMenuID,pmsScopeID'] === ($msKeyMap['PRIMARY'] ?? null) && [1, 'pmsScopeID'] === ($msKeyMap['pmsScopeID'] ?? null)
+);
+$sA = $mgr->add(['name' => 'Staff', 'network' => '10.9.8.0', 'prefix' => 24] + $v1, 1);
+$sB = $mgr->add(['name' => 'Student', 'network' => '10.9.9.0', 'prefix' => 24] + $v1, 1);
+$mgr->setMenuScopes(11, [$sA, $sB]);
+$mgr->setMenuScopes(12, [$sB]);
+$t->check('setMenuScopes(): the rows are stored', [$sA, $sB] === $mgr->menuScopeIDs(11) && [$sB] === $mgr->menuScopeIDs(12));
+$mgr->setMenuScopes(11, [$sA]);
+$t->check('setMenuScopes(): a second save replaces the rows', [$sA] === $mgr->menuScopeIDs(11) && [$sB] === $mgr->menuScopeIDs(12));
+$lim = $mgr->menuLimits();
+usort($lim, function ($a, $b) {
+    return (int)$a['menuID'] <=> (int)$b['menuID'];
+});
+$t->check(
+    'menuLimits(): one row for each pair, with the network and prefix of the scope',
+    2 === count($lim) && 11 === (int)$lim[0]['menuID'] && '10.9.8.0' === $lim[0]['network'] && 24 === (int)$lim[0]['prefix']
+    && 12 === (int)$lim[1]['menuID'] && '10.9.9.0' === $lim[1]['network']
+);
+$t->check('copyMenuScopes(): the copy is limited to the same scopes', $mgr->copyMenuScopes(11, 13) && [$sA] === $mgr->menuScopeIDs(13));
+$t->check('copyMenuScopes(): an entry with no rows copies none', $mgr->copyMenuScopes(99, 14) && [] === $mgr->menuScopeIDs(14));
+$mgr->setMenuScopes(11, []);
+$t->check('setMenuScopes(): an empty list clears the entry', [] === $mgr->menuScopeIDs(11));
 
 // ---- no upsert, ever -----------------------------------------------------------------------------
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkScopeManager.php');

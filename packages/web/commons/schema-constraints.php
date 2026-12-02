@@ -444,6 +444,12 @@ return [
     // (#2313). SET NULL: the row is the scope, and it stays when the profile
     // is deleted, naming none.
     ['child' => 'networkScopes', 'column' => 'nsRegProfileID', 'parent' => 'regProfiles', 'pcolumn' => 'rpID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // The networks a menu entry is limited to (schema 498, #2313). `junction`
+    // and CASCADE both ways: a row links an entry to a scope, and means
+    // nothing once either is gone. The table is new, so there is nothing to
+    // sweep.
+    ['child' => 'pxeMenuScopes', 'column' => 'pmsMenuID', 'parent' => 'pxeMenu', 'pcolumn' => 'pxeID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    ['child' => 'pxeMenuScopes', 'column' => 'pmsScopeID', 'parent' => 'networkScopes', 'pcolumn' => 'nsID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     ['child' => 'ldapUserGrant', 'column' => 'lugTargetID', 'parent' => '(lugTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.

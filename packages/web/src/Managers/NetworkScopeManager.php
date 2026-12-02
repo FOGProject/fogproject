@@ -50,6 +50,13 @@ class NetworkScopeManager extends FOGManagerController
      */
     const MAX_MESSAGE = 1024;
     /**
+     * The most rows menuLimits() reads: an entry is limited to a scope once,
+     * so this is far above any real count.
+     *
+     * @var int
+     */
+    const MAX_MENU_LIMITS = 10000;
+    /**
      * The new nsUpdatedAt of an edit, with two placeholders, both the time of
      * the edit. It is always later than the old value, even for a second edit
      * in the same second, so setStates() can tell that the row changed since
@@ -280,6 +287,102 @@ class NetworkScopeManager extends FOGManagerController
         return $this->_select(
             'WHERE `nsRegProfileID` IS NOT NULL',
             NetworkScopes::MAX_SCOPES
+        );
+    }
+    /**
+     * The networks each limited menu entry is limited to (#2313), enabled
+     * scopes or not: the limit is about the network, as bound() is.
+     *
+     * @return array each menuID, network and prefix; [] when no entry is
+     *               limited, at most MAX_MENU_LIMITS rows
+     */
+    public function menuLimits()
+    {
+        return (array)self::$DB
+            ->query(
+                'SELECT `pmsMenuID` AS `menuID`,`nsNetwork` AS `network`,'
+                . '`nsPrefix` AS `prefix` FROM `pxeMenuScopes` '
+                . 'INNER JOIN `networkScopes` ON `nsID` = `pmsScopeID` '
+                . 'ORDER BY `pmsMenuID`,`pmsScopeID` LIMIT '
+                . self::MAX_MENU_LIMITS
+            )
+            ->fetch('', 'fetch_all')
+            ->get();
+    }
+    /**
+     * The ids of the scopes a menu entry is limited to.
+     *
+     * @param int $menuID the menu entry id
+     *
+     * @return int[] ascending; [] for every network
+     */
+    public function menuScopeIDs($menuID)
+    {
+        $rows = (array)self::$DB
+            ->query(
+                'SELECT `pmsScopeID` FROM `pxeMenuScopes` '
+                . 'WHERE `pmsMenuID` = :menu ORDER BY `pmsScopeID`',
+                [],
+                [':menu' => (int)$menuID]
+            )
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+            ->get();
+        return array_map(
+            function ($row) {
+                return (int)$row['pmsScopeID'];
+            },
+            $rows
+        );
+    }
+    /**
+     * Limits a menu entry to the scopes another entry is limited to.
+     *
+     * @param int $fromID the entry to copy from
+     * @param int $toID   the entry to limit
+     *
+     * @return bool false when the write failed; true also when the original
+     *              is limited to none
+     */
+    public function copyMenuScopes($fromID, $toID)
+    {
+        $result = self::$DB->query(
+            'INSERT INTO `pxeMenuScopes` (`pmsMenuID`,`pmsScopeID`) '
+            . 'SELECT :to, `pmsScopeID` FROM `pxeMenuScopes` '
+            . 'WHERE `pmsMenuID` = :from',
+            [],
+            [':to' => (int)$toID, ':from' => (int)$fromID]
+        );
+        return false === $result->error;
+    }
+    /**
+     * Replaces the scopes a menu entry is limited to, in one transaction.
+     *
+     * @param int   $menuID the menu entry id
+     * @param int[] $ids    the scope ids, from NetworkScopes::menuScopes();
+     *                      [] limits it to none
+     *
+     * @throws \Throwable when a write failed; nothing is changed then
+     *
+     * @return void
+     */
+    public function setMenuScopes($menuID, array $ids)
+    {
+        self::$DB->transaction(
+            function () use ($menuID, $ids) {
+                self::$DB->query(
+                    'DELETE FROM `pxeMenuScopes` WHERE `pmsMenuID` = :menu',
+                    [],
+                    [':menu' => (int)$menuID]
+                );
+                foreach ($ids as $id) {
+                    self::$DB->query(
+                        'INSERT INTO `pxeMenuScopes` (`pmsMenuID`,`pmsScopeID`)'
+                        . ' VALUES (:menu, :scope)',
+                        [],
+                        [':menu' => (int)$menuID, ':scope' => (int)$id]
+                    );
+                }
+            }
         );
     }
     /**

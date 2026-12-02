@@ -124,6 +124,9 @@ class Audit extends FOGBase
     const IPXEMENU_REJECTED = 'ipxemenu.rejected';
     const IPXEMENU_PASSWORD_SET = 'ipxemenu.password.set';
     const IPXEMENU_PASSWORD_CLEARED = 'ipxemenu.password.cleared';
+    // An administrator changed the networks a menu item is limited to
+    // (#2313). Recorded as the item and the scope ids it now names.
+    const IPXEMENU_NETWORKS_SET = 'ipxemenu.networks.set';
     /**
      * How much of a failure reason markOutcome() stores.
      */

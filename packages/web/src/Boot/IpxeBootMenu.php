@@ -1925,7 +1925,9 @@ class IpxeBootMenu extends BootMenuBase
         // The same rule as the matching item, against its own row. Refused
         // before the PIN is looked at, so a host that may not see the item
         // cannot use it to guess.
-        if ($this->_refuseUnregistered($itemName)) {
+        if ($this->_refuseNotVisible($itemName)
+            || $this->_refuseUnregistered($itemName)
+        ) {
             return null;
         }
         // The menu gate of the item, before the PIN is looked at (#2254).
@@ -2678,7 +2680,9 @@ class IpxeBootMenu extends BootMenuBase
         }
         // The key is the answer to the fog.keyreg item, so its password
         // gates this write too (#2254).
-        if ($this->_refuseMenuPassword('fog.keyreg')) {
+        if ($this->_refuseNotVisible('fog.keyreg')
+            || $this->_refuseMenuPassword('fog.keyreg')
+        ) {
             return;
         }
         // Aisle 029: boot.php is unauthenticated and the request is neither escaped
@@ -2869,7 +2873,9 @@ class IpxeBootMenu extends BootMenuBase
         // no counted check, and no answer that tells a right guess from a
         // wrong one.
         foreach (self::_credentialItems((bool)$advLogin) as $itemName) {
-            if ($this->_refuseMenuPassword($itemName)) {
+            if ($this->_refuseNotVisible($itemName)
+                || $this->_refuseMenuPassword($itemName)
+            ) {
                 return;
             }
         }
@@ -2892,7 +2898,8 @@ class IpxeBootMenu extends BootMenuBase
             } elseif (self::hasRequestParam('qihost') && self::requestParam('qihost')) {
                 // Refused before any Task or token exists: the menu does not
                 // show Deploy Image to this host, so it may not post it.
-                if ($this->_refuseUnregistered('fog.deployimage')
+                if ($this->_refuseNotVisible('fog.deployimage')
+                    || $this->_refuseUnregistered('fog.deployimage')
                     || $this->_refuseMenuPassword('fog.deployimage')
                 ) {
                     return;
@@ -2905,7 +2912,8 @@ class IpxeBootMenu extends BootMenuBase
                 $this->setTasking(self::requestParam('imageID', ''));
             } elseif (self::hasRequestParam('sessionJoin') && self::requestParam('sessionJoin')) {
                 // Same refusal as qihost, for the join item.
-                if ($this->_refuseUnregistered('fog.multijoin')
+                if ($this->_refuseNotVisible('fog.multijoin')
+                    || $this->_refuseUnregistered('fog.multijoin')
                     || $this->_refuseMenuPassword('fog.multijoin')
                 ) {
                     return;
@@ -3397,7 +3405,9 @@ class IpxeBootMenu extends BootMenuBase
     public function sbEnroll()
     {
         // The item's password gates the request it posts (#2254).
-        if ($this->_refuseMenuPassword('fog.enrollsecureboot')) {
+        if ($this->_refuseNotVisible('fog.enrollsecureboot')
+            || $this->_refuseMenuPassword('fog.enrollsecureboot')
+        ) {
             return;
         }
         $refusal = $this->_enrollSecureBootRefusal();
@@ -3632,6 +3642,55 @@ class IpxeBootMenu extends BootMenuBase
         }
         // Ints, so the refusal can compare strictly.
         return array_map('intval', array_values($RegArrayOfStuff));
+    }
+    /**
+     * Refuses a request for a menu item that a network rule hides from this
+     * client (#2313), whatever kind of host it is.
+     *
+     * A client can post an item's name without ever drawing the item, so
+     * every handler that acts on an item by name asks here, before any
+     * side effect. The rows of that name go through the two network filters
+     * of _visibleMenus() (a limited entry, a bound profile's entry). The
+     * request passes when one of them is left and every submenu above it is
+     * left too. A name with no row is not refused: that is not a network
+     * decision, and the handlers keep their own answer for it. The other
+     * reasons _visibleMenus() hides an entry are not asked here, so no
+     * handler changes for an install that limits no entry.
+     *
+     * @param string $itemName the pxemenuoptions name of the item
+     *
+     * @return bool true when it said no, so the caller must stop
+     */
+    private function _refuseNotVisible($itemName)
+    {
+        // Nothing is limited and no profile is bound: no network rule can
+        // hide the item, so the rows are not read.
+        $scopes = new NetworkScopeManager();
+        if ([] === $scopes->menuLimits() && [] === $scopes->bound()) {
+            return false;
+        }
+        $all =Route::getList('pxemenuoptions', [], 'AND', 'id');
+        $named = array_filter(
+            (array)$all,
+            function ($Menu) use ($itemName) {
+                return $Menu->name === $itemName;
+            }
+        );
+        if ([] === $named) {
+            return false;
+        }
+        $shown = self::_byID(
+            $this->_dropLimitedMenus($this->_dropBoundProfileMenus((array)$all))
+        );
+        foreach ($named as $Menu) {
+            if (isset($shown[(int)$Menu->id])
+                && self::_parentsVisible($Menu, $shown)
+            ) {
+                return false;
+            }
+        }
+        $this->_menuRefused();
+        return true;
     }
     /**
      * Refuses a deploy or join the menu does not show an unregistered host.
@@ -4396,7 +4455,47 @@ class IpxeBootMenu extends BootMenuBase
         // returns: order ascending, no order last, ties by id. Sorted before
         // the filter, which keeps the relative order of what it leaves.
         $Menus = PxeMenuOrder::sort($Menus);
-        return $this->_dropBoundProfileMenus($this->_filterMenus($Menus));
+        return $this->_dropLimitedMenus(
+            $this->_dropBoundProfileMenus($this->_filterMenus($Menus))
+        );
+    }
+    /**
+     * Drops the menu entries that are limited to networks (#2313) when this
+     * client is in none of them.
+     *
+     * An entry with no pxeMenuScopes row shows on every network. It runs
+     * inside _visibleMenus(), so the drawn menu and the refusal in menuItem()
+     * agree, for a registered host as for an unregistered one. The address
+     * is REMOTE_ADDR, as for a profile's scopes. One query, and none of the
+     * work when no entry is limited.
+     *
+     * @param array $Menus the rows the earlier filters kept
+     *
+     * @return array
+     */
+    private function _dropLimitedMenus(array $Menus)
+    {
+        $limits = (new NetworkScopeManager())->menuLimits();
+        if ([] === $limits) {
+            return $Menus;
+        }
+        $byMenu = [];
+        foreach ($limits as $row) {
+            $byMenu[(int)$row['menuID']][] = $row;
+        }
+        return array_values(
+            array_filter(
+                $Menus,
+                function ($Menu) use ($byMenu) {
+                    $scopes = $byMenu[(int)$Menu->id] ?? null;
+                    return null === $scopes
+                        || null !== NetworkScopes::scopeForAddress(
+                            (string)self::$remoteaddr,
+                            $scopes
+                        );
+                }
+            )
+        );
     }
     /**
      * Drops the menu entry of a registration profile that a network scope
