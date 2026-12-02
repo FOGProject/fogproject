@@ -119,4 +119,35 @@ $t->check(
     '' !== joinExisting(['group.create'], $exact, ' lab ')
 );
 
+// A name that is not a string refuses the whole request before the first
+// save: a 400 after "newlab" was created would tell the client nothing
+// happened.
+$none = new class {
+    public function exists($name)
+    {
+        return false;
+    }
+};
+FogTestHarness::setStatic('Authorization', '_permCache', [7 => ['group.create']]);
+$db = FogTestHarness::fakeDb();
+$status = 0;
+try {
+    Route::asValue(
+        function () use ($none) {
+            FogTestHarness::callStatic(
+                'Route',
+                '_joiningCreate',
+                ['group', $none, (object)['names' => ['newlab', ['x']], 'hosts' => []]]
+            );
+        }
+    );
+} catch (\Throwable $e) {
+    $status = (int)$e->getCode();
+}
+$writes = array_filter($db->log, function ($sql) {
+    return 1 === preg_match('/^\s*INSERT/i', (string)$sql);
+});
+$t->check('a non-string name in the list answers 400', 400 === $status);
+$t->check('a non-string name in the list writes no group', array() === $writes);
+
 $t->finish();

@@ -11939,12 +11939,16 @@ class Route extends FOGBase
     {
         // Before any group is created (#2295).
         self::_assertListsInScope($vars);
+        // Every name as the writer stores it (see _requestName()), all of
+        // them before the first save, so a bad name refuses the request with
+        // nothing written. " lab" is saved as "lab", so an untrimmed lookup
+        // would miss the existing group and skip the group.edit check below.
+        $names = [];
+        foreach ($vars->names as $raw) {
+            $names[] = self::_requestName($raw);
+        }
         $ids = [];
-        foreach ($vars->names as &$name) {
-            // The name the writer stores (see _requestName()): " lab" is
-            // saved as "lab", so an untrimmed lookup would miss the existing
-            // group and skip the group.edit check below.
-            $name = self::_requestName($name);
+        foreach ($names as &$name) {
             $exists = $classman->exists($name);
             $id = Route::getIds(
                 $classname,
