@@ -2085,6 +2085,10 @@ msgid "Cannot read the directory"
 msgstr "Impossible de lire le répertoire"
 
 #, php-format
+msgid "Cannot read the folder %s, so it is not listed."
+msgstr ""
+
+#, php-format
 msgid "Cannot select %s field(s): %s"
 msgstr "Impossible de sélectionner le(s) champ(s) %s : %s"
 
@@ -7706,6 +7710,10 @@ msgstr "Snapin non synchronisé"
 msgid "Not syncing Sync Path"
 msgstr "Snapin non synchronisé"
 
+#, php-format
+msgid "Not syncing sync path %s: it is a symlink or a key file."
+msgstr ""
+
 msgid "Not yet seen"
 msgstr "Pas encore vu"
 
@@ -9129,9 +9137,6 @@ msgstr "Réplique"
 
 msgid "Replicates"
 msgstr "Réplique"
-
-msgid "Replicating"
-msgstr "Réplication"
 
 msgid "Replication Bandwidth"
 msgstr "Bande passante de réplication"
@@ -15843,6 +15848,9 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Remove Selected"
 #~ msgstr "Retirer snapins sélectionnés"
+
+#~ msgid "Replicating"
+#~ msgstr "Réplication"
 
 #~ msgid "Report"
 #~ msgstr "Rapport"

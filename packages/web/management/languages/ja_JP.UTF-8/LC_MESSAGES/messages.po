@@ -2078,6 +2078,10 @@ msgstr "ルートを再定義できません"
 msgid "Cannot read the directory"
 msgstr "ディレクトリを読み取れません"
 
+#, fuzzy, php-format
+msgid "Cannot read the folder %s, so it is not listed."
+msgstr "イメージが有効ではないためタスクを作成できません"
+
 #, php-format
 msgid "Cannot select %s field(s): %s"
 msgstr "%s 件のフィールドを選択できません: %s"
@@ -7720,6 +7724,10 @@ msgstr "スナップインを同期していません"
 msgid "Not syncing Sync Path"
 msgstr "スナップインを同期していません"
 
+#, php-format
+msgid "Not syncing sync path %s: it is a symlink or a key file."
+msgstr ""
+
 msgid "Not yet seen"
 msgstr "未確認"
 
@@ -9146,9 +9154,6 @@ msgstr "レプリケーションする"
 
 msgid "Replicates"
 msgstr "レプリケーションする"
-
-msgid "Replicating"
-msgstr "レプリケーション中"
 
 msgid "Replication Bandwidth"
 msgstr "レプリケーション帯域幅"
@@ -15292,9 +15297,6 @@ msgstr "{node}"
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "FTP サーバーに接続できません"
 
-#~ msgid "Cannot create tasking as image is not enabled"
-#~ msgstr "イメージが有効ではないためタスクを作成できません"
-
 #~ msgid "Cannot set tasking to invalid hosts"
 #~ msgstr "無効なホストにタスクを設定できません"
 
@@ -16828,6 +16830,9 @@ msgstr "{node}"
 
 #~ msgid "Replay from journal"
 #~ msgstr "ジャーナルから再実行"
+
+#~ msgid "Replicating"
+#~ msgstr "レプリケーション中"
 
 #~ msgid "Report"
 #~ msgstr "レポート"

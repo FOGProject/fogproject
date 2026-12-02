@@ -2060,6 +2060,10 @@ msgid "Cannot read the directory"
 msgstr "Nie można odczytać katalogu"
 
 #, php-format
+msgid "Cannot read the folder %s, so it is not listed."
+msgstr ""
+
+#, php-format
 msgid "Cannot select %s field(s): %s"
 msgstr "Nie można wybrać pól %s: %s"
 
@@ -7647,6 +7651,10 @@ msgstr "Brak synchronizacji pakietu"
 msgid "Not syncing Sync Path"
 msgstr "Brak synchronizacji pakietu"
 
+#, php-format
+msgid "Not syncing sync path %s: it is a symlink or a key file."
+msgstr ""
+
 msgid "Not yet seen"
 msgstr "Jeszcze niewidziany"
 
@@ -9047,9 +9055,6 @@ msgstr "Replikuje"
 
 msgid "Replicates"
 msgstr "Replikuje"
-
-msgid "Replicating"
-msgstr "Replikowanie"
 
 msgid "Replication Bandwidth"
 msgstr "Przepustowość replikacji"
@@ -15110,6 +15115,9 @@ msgstr "{node}"
 
 #~ msgid "Printer"
 #~ msgstr "Drukarka"
+
+#~ msgid "Replicating"
+#~ msgstr "Replikowanie"
 
 #~ msgid "Report"
 #~ msgstr "Raport"

@@ -2303,6 +2303,10 @@ msgid "Cannot read the directory"
 msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
 
 #, php-format
+msgid "Cannot read the folder %s, so it is not listed."
+msgstr ""
+
+#, php-format
 msgid "Cannot select %s field(s): %s"
 msgstr ""
 
@@ -8701,6 +8705,10 @@ msgstr "Snapin wird nicht synchronisiert"
 msgid "Not syncing Sync Path"
 msgstr "Snapin wird nicht synchronisiert"
 
+#, php-format
+msgid "Not syncing sync path %s: it is a symlink or a key file."
+msgstr ""
+
 msgid "Not yet seen"
 msgstr ""
 
@@ -10297,10 +10305,6 @@ msgstr "Replizieren"
 
 #, fuzzy
 msgid "Replicates"
-msgstr "Replizieren"
-
-#, fuzzy
-msgid "Replicating"
 msgstr "Replizieren"
 
 msgid "Replication Bandwidth"
@@ -17641,6 +17645,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove Selected"
 #~ msgstr "Ausgewählte entfernen?"
+
+#, fuzzy
+#~ msgid "Replicating"
+#~ msgstr "Replizieren"
 
 #~ msgid "Replicating ssl less private key"
 #~ msgstr "Replizieren von SSL-freiem privatem Schlüssel"
