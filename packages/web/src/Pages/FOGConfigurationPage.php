@@ -5206,6 +5206,17 @@ class FOGConfigurationPage extends FOGPage
                     $vals
                 );
                 break;
+            case 'FOG_HOST_IDENTIFY_SMBIOS_IGNORE':
+                // Schema 499. One value per line, so a textarea
+                // (SmbiosIdentity::ignoreFrom()).
+                $input = self::makeTextarea(
+                    'form-control',
+                    $row['settingID'],
+                    '',
+                    $row['settingKey'],
+                    $row['settingValue']
+                );
+                break;
             case 'FOG_TABLE_SCROLL_MODE':
                 $vals = [
                     _('Infinite scroll') => 'infinite',

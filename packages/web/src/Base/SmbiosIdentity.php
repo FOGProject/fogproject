@@ -110,8 +110,73 @@ final class SmbiosIdentity
         'Asset Tag',
         'No Asset Tag',
         'No Asset Information',
+        // A firmware default chassis asset tag, seen on many machines (#2323).
+        'Asset-1234567890',
         '.PCIE2'
     ];
+    /**
+     * Where the administrator's own placeholder list comes from, or null.
+     *
+     * PLACEHOLDERS holds only the values FOG has seen. A site can meet a
+     * new one before FOG ships it (#2323). The setting
+     * FOG_HOST_IDENTIFY_SMBIOS_IGNORE lets the administrator add it at
+     * once. LoadGlobals registers the reader here, so this class still reads
+     * no database. The boot-menu harness registers nothing and sees only
+     * PLACEHOLDERS.
+     *
+     * @var callable|null
+     */
+    private static $_ignoreSource = null;
+    /**
+     * The administrator's list, read once per request. Null until read.
+     *
+     * @var array|null
+     */
+    private static $_ignore = null;
+    /**
+     * Register the reader of the administrator's placeholder list.
+     *
+     * The reader returns the raw setting: one value per line. It runs on
+     * the first isUsable() call, not here, so a request that never checks
+     * an identity reads no setting. Null removes the reader.
+     *
+     * @param callable|null $source returns the raw list as a string
+     *
+     * @return void
+     */
+    public static function ignoreFrom($source)
+    {
+        self::$_ignoreSource = $source;
+        self::$_ignore = null;
+    }
+    /**
+     * The administrator's placeholder values, canonicalized, empty lines
+     * dropped.
+     *
+     * @return array
+     */
+    private static function _ignored()
+    {
+        if (null === self::$_ignore) {
+            $raw = self::$_ignoreSource
+                ? (string)call_user_func(self::$_ignoreSource)
+                : '';
+            self::$_ignore = array_values(
+                array_filter(
+                    array_map(
+                        [self::class, 'canonicalize'],
+                        preg_split('/\R/', $raw) ?: []
+                    ),
+                    // Not 'strlen': array_filter() wants a bool, and
+                    // PHPStan refuses the int that strlen() returns.
+                    function ($v) {
+                        return $v !== '';
+                    }
+                )
+            );
+        }
+        return self::$_ignore;
+    }
     /**
      * Canonicalize a hardware identifier so a value read by iPXE and the
      * value stored from dmidecode compare reliably.
@@ -135,6 +200,8 @@ final class SmbiosIdentity
      * Empty, a known placeholder, or a single character repeated (with the
      * UUID's dashes and Dell's slashes removed first, so '00000000-0000-...'
      * and '/0000000/' both fall out) are all "the firmware did not say".
+     * A known placeholder is one in PLACEHOLDERS or in the administrator's
+     * list (ignoreFrom()).
      *
      * @param string $value the CANONICALIZED value
      *
@@ -146,7 +213,7 @@ final class SmbiosIdentity
         if ($value === '') {
             return false;
         }
-        foreach (self::PLACEHOLDERS as $bad) {
+        foreach (array_merge(self::PLACEHOLDERS, self::_ignored()) as $bad) {
             if (strcasecmp($value, $bad) === 0) {
                 return false;
             }
@@ -379,10 +446,16 @@ final class SmbiosIdentity
      *  - The asset tag cannot win on its own. It is set by people, so it is
      *    the tiebreaker between hosts that already share a firmware field,
      *    never an identity by itself.
+     *  - The asset tag breaks a tie only when one stored host holds it. A
+     *    tag that two hosts hold is a firmware default or a site-wide value.
+     *    An example is a company name typed into every machine. Such a tag
+     *    cannot tell machines apart, so it scores nothing (#2323).
      *
      * @param array $filter field => canonical value, from usable()
      * @param array $rows   inventory rows: each an array with hostID and the
-     *                      identity fields (objects are accepted too)
+     *                      identity fields (objects are accepted too). The
+     *                      callers search every field with OR, so the rows
+     *                      hold every host that has the reported asset tag.
      *
      * @return int|null the host id, or null for none or ambiguous
      */
@@ -392,6 +465,19 @@ final class SmbiosIdentity
             return null;
         }
         $want = array_map('strtolower', $filter);
+        if (isset($want['caseasset'])) {
+            $tagHosts = [];
+            foreach ($rows as $row) {
+                $row = (array)$row;
+                $tag = strtolower(self::canonicalize($row['caseasset'] ?? ''));
+                if ($tag === $want['caseasset']) {
+                    $tagHosts[(int)($row['hostID'] ?? 0)] = true;
+                }
+            }
+            if (count($tagHosts) > 1) {
+                unset($want['caseasset']);
+            }
+        }
         $best = 0;
         $bestHost = null;
         $holders = 0;

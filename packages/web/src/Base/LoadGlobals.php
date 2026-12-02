@@ -129,6 +129,17 @@ class LoadGlobals extends FOGBase
         // dispatches exactly these three to their real handlers
         // (FOGPage::requestClientInfo() and friends). Removed rather than
         // commented so the trap cannot be sprung by tidying it.
+
+        // The administrator's own SMBIOS placeholder values (#2323). The
+        // reader runs only when a request checks an identity. Nothing here
+        // depends on the order. But "SmbiosIdentity::" contains "Identity::",
+        // and tests/role-allowed-networks.test.php finds the first
+        // "Identity::" by substring. So this call stays after Identity::bind().
+        SmbiosIdentity::ignoreFrom(
+            function () {
+                return (string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS_IGNORE');
+            }
+        );
         self::$_loadedglobals = true;
     }
     /**

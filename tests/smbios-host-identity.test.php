@@ -65,6 +65,8 @@ foreach ([
     'N/A',
     'Default string',
     'No Asset Tag',
+    'Asset-1234567890',
+    'asset-1234567890',
 ] as $bad) {
     $t->check(
         "placeholder rejected: '$bad'",
@@ -84,6 +86,24 @@ foreach ([
         SmbiosIdentity::isUsable($good)
     );
 }
+// The administrator's list (FOG_HOST_IDENTIFY_SMBIOS_IGNORE, #2323). The
+// reader runs on first use, not on registration.
+$reads = 0;
+SmbiosIdentity::ignoreFrom(function () use (&$reads) {
+    $reads++;
+    return "Site-Default\r\n   ACME  CORP  \n\n";
+});
+$t->check('admin list: not read on registration', $reads === 0);
+$t->check('admin list: value rejected', !SmbiosIdentity::isUsable('Site-Default'));
+$t->check('admin list: case ignored', !SmbiosIdentity::isUsable('SITE-DEFAULT'));
+$t->check(
+    'admin list: entry canonicalized',
+    !SmbiosIdentity::isUsable(SmbiosIdentity::canonicalize('acme corp'))
+);
+$t->check('admin list: other values still usable', SmbiosIdentity::isUsable('ABC1234'));
+$t->check('admin list: read once per request', $reads === 1);
+SmbiosIdentity::ignoreFrom(null);
+$t->check('admin list: removed reader, value usable again', SmbiosIdentity::isUsable('Site-Default'));
 
 // 2. Canonicalization and case.
 $filter = SmbiosIdentity::usable([
@@ -181,6 +201,36 @@ $t->check(
         $uuidOnly + ['caseasset' => 'TAG-B'],
         $tagged
     ) === 11
+);
+// #2323: some firmware ships 'Asset-1234567890' as the chassis asset tag on
+// many machines. Hosts that share a firmware field and that default tag must
+// stay a tie. The tag must not break the tie toward one of them.
+$amiTagged = $tie;
+$amiTagged[0]['caseasset'] = 'Asset-1234567890';
+$t->check(
+    'a firmware-default asset tag does not break a tie (#2323)',
+    SmbiosIdentity::pick(
+        SmbiosIdentity::usable($uuidOnly + ['caseasset' => 'Asset-1234567890']),
+        $amiTagged
+    ) === null
+);
+// A tag that two stored hosts hold cannot tell machines apart, even when it
+// is on no list. Host 30 matches no firmware field; it is in the rows
+// because the callers search the asset tag with OR.
+$siteTagged = $tie;
+$siteTagged[0]['caseasset'] = 'ACME-IT';
+$siteTagged[] = ['hostID' => 30, 'sysuuid' => '', 'sysserial' => '',
+    'mbserial' => '', 'caseasset' => 'acme-it'];
+$t->check(
+    'an asset tag two hosts hold does not break a tie',
+    SmbiosIdentity::pick($uuidOnly + ['caseasset' => 'ACME-IT'], $siteTagged) === null
+);
+$t->check(
+    'the same tag on one host still breaks the tie',
+    SmbiosIdentity::pick(
+        $uuidOnly + ['caseasset' => 'ACME-IT'],
+        array_slice($siteTagged, 0, 2)
+    ) === 10
 );
 
 // 6. Registration gating.
