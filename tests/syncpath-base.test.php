@@ -161,7 +161,7 @@ $t->check(
         && 'Storage folder' === FOG\Items\SyncPath::baseLabel('ftppath')
 );
 $t->check(
-    'a value outside the list is labelled invalid, never as the storage folder',
+    'a value outside the list is labeled invalid, never as the storage folder',
     'Not a valid folder' === FOG\Items\SyncPath::baseLabel('bogus')
         && 'Not a valid folder' === FOG\Items\SyncPath::baseLabel('')
 );
