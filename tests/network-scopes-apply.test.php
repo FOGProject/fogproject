@@ -52,6 +52,9 @@ register_shutdown_function(function () use ($work) {
 function makeTree($dir, array $cfg)
 {
     exec('rm -rf ' . escapeshellarg($dir));
+    // rm runs outside PHP, so PHP's stat cache still reports the old files.
+    // PHP 7.4 then sees is_file() true for a deleted `runs` file.
+    clearstatcache();
     mkdir($dir . '/lib/common', 0755, true);
     mkdir($dir . '/lib/ubuntu', 0755, true);
     foreach ([$dir, $dir . '/lib', $dir . '/lib/common', $dir . '/lib/ubuntu'] as $d) {
