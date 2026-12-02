@@ -207,6 +207,8 @@ class Svc
 
     public static function outall($s) { self::$out[] = $s; }
     public static function shortName($o) { return 'Snapin'; }
+    // The path field is not under test here: a snapin is under snapinpath.
+    public static function nodePathField($o) { return 'snapinpath'; }
     public static function byteconvert($v) { return 0; }
     public static function globrecursive($p, $f = 0) { return []; }
     // Merges for real: the method needs the local file to stay in the list.

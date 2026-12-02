@@ -139,6 +139,8 @@ $harness = "namespace FOGTest;\n"
     . "    public \$started = [];\n"
     . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
     . "    public static function shortName(\$o) { return 'Image'; }\n"
+    // The path field is not under test here: an image is under ftppath.
+    . "    public static function nodePathField(\$o) { return 'ftppath'; }\n"
     . "    public function _transferRunning(\$t, \$n, \$i) { return null; }\n"
     . "    public function getPID(\$p) { return 0; }\n"
     . "    public function killTasking(\$i, \$t, \$n) { }\n"
