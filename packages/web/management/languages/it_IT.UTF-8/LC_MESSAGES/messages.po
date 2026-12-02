@@ -2290,9 +2290,6 @@ msgstr ""
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
-msgid "Change the profile instead: its slug sets the name and boot options."
-msgstr ""
-
 #, fuzzy
 msgid "Change these with the installer."
 msgstr "chiave privata non leggibile"
@@ -2377,6 +2374,10 @@ msgstr ""
 #, fuzzy
 msgid "Choose an interface"
 msgstr "Interfaccia"
+
+#, fuzzy
+msgid "Choose the networks from the list."
+msgstr "Questo non è il gruppo primario"
 
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr ""
@@ -2615,6 +2616,13 @@ msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
 msgid "Copy this token now"
+msgstr ""
+
+#, php-format
+msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
+msgstr ""
+
+msgid "Copying the networks failed, so the clone was removed."
 msgstr ""
 
 #, php-format
@@ -3307,9 +3315,6 @@ msgstr "Cancella selezionato"
 msgid "Delete selected"
 msgstr "Cancella selezionato"
 
-msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
-msgstr ""
-
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr ""
@@ -3739,6 +3744,9 @@ msgid "Email"
 msgstr "E-mail"
 
 msgid "Empty filename in upload"
+msgstr ""
+
+msgid "Empty shows the entry on every network."
 msgstr ""
 
 #, fuzzy
@@ -6665,6 +6673,9 @@ msgstr "Mezzanotte"
 msgid "Limited by"
 msgstr "Creato da"
 
+msgid "Limited menu entries"
+msgstr ""
+
 msgid "Line"
 msgstr "linea"
 
@@ -7071,6 +7082,18 @@ msgstr "Imaged by"
 #, fuzzy, php-format
 msgid "Managed by registration profile %s"
 msgstr "Aggiunta nodo di archiviazione fallita!"
+
+#, php-format
+msgid "Managed by registration profile %s. Change the profile instead: its slug sets the name and boot options."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Managed by registration profile %s. Change the scopes of the profile instead."
+msgstr "Aggiunta nodo di archiviazione fallita!"
+
+#, php-format
+msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
+msgstr ""
 
 msgid "Management Login"
 msgstr "Gestione Accesso"
@@ -7554,6 +7577,10 @@ msgstr "Installazione via rete"
 #, fuzzy
 msgid "Network interface name."
 msgstr "Installazione via rete"
+
+#, fuzzy
+msgid "Networks"
+msgstr "stampante di rete"
 
 msgid "Never"
 msgstr ""
@@ -12304,6 +12331,10 @@ msgid "The name is blank."
 msgstr "Nome utente"
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
+msgstr ""
+
+#, php-format
+msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
 #, php-format

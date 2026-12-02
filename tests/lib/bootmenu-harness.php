@@ -1723,12 +1723,23 @@ class PXEMenuOptions extends StubModel
 }
 
 /**
- * Network scope manager. No scope names a registration profile here, so
- * IpxeBootMenu::_dropBoundProfileMenus() (#2313) keeps every menu entry and
- * runs no query. tests/network-scope-regprofile.test.php drives the real one.
+ * Network scope manager. No scope names a registration profile and no entry
+ * is limited to a network here, so IpxeBootMenu::_dropBoundProfileMenus() and
+ * _dropLimitedMenus() (#2313) keep every menu entry and run no query.
+ * tests/network-scope-regprofile.test.php and
+ * tests/network-menu-scopes.test.php drive the real one.
  */
 class NetworkScopeManager
 {
+    /**
+     * The networks the menu entries are limited to.
+     *
+     * @return array
+     */
+    public function menuLimits()
+    {
+        return [];
+    }
     /**
      * The scopes that name a registration profile.
      *

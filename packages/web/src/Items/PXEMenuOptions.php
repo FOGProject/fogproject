@@ -13,8 +13,10 @@
 
 namespace FOG\Items;
 
+use FOG\Audit\Audit;
 use FOG\Base\FOGController;
 use FOG\Boot\IpxeScriptCheck;
+use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -287,7 +289,57 @@ class PXEMenuOptions extends FOGController
             throw new \Exception(_('Clone menu failed!'));
         }
         $this->_copyPassword($copy, $userID);
+        $this->_copyNetworks($copy);
         return $copy;
+    }
+    /**
+     * Limits the copy to the networks of this item (#2313), or removes it.
+     *
+     * The networks are in their own table, so the row copy does not carry
+     * them. A copy of a limited item must not show on every network.
+     *
+     * @param PXEMenuOptions $copy The saved copy.
+     *
+     * @throws \Exception When the networks could not be copied.
+     *
+     * @return void
+     */
+    private function _copyNetworks(PXEMenuOptions $copy)
+    {
+        $copied = (new NetworkScopeManager())->copyMenuScopes(
+            (int)$this->get('id'),
+            (int)$copy->get('id')
+        );
+        if (false !== $copied) {
+            // An original with no networks gives the copy none: nothing to
+            // record.
+            if ($copied > 0) {
+                PxeMenuPassword::audit(
+                    Audit::IPXEMENU_NETWORKS_SET,
+                    (int)$copy->get('id'),
+                    sprintf(
+                        'networks copied from item %d',
+                        (int)$this->get('id')
+                    ),
+                    ['permission' => 'ipxe.create']
+                );
+            }
+            return;
+        }
+        $removed = false;
+        try {
+            $removed = (bool)$copy->destroy();
+        } catch (\Exception $e) {
+            $removed = false;
+        }
+        throw new \Exception(
+            $removed
+                ? _('Copying the networks failed, so the clone was removed.')
+                : sprintf(
+                    _('Copying the networks failed, and removing the copy failed too. Limit %s to its networks now.'),
+                    (string)$copy->get('name')
+                )
+        );
     }
     /**
      * Gives the copy this item's password, or removes the copy (#2254).

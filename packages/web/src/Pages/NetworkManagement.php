@@ -1108,10 +1108,14 @@ class NetworkManagement extends FOGPage
                 ? '&mdash;'
                 : $e($config['DHCP_router'])) . '</td>'
             . '<td>&mdash;</td>'
+            . '<td>&mdash;</td>'
             . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
             . $e(_('Network → Settings')) . '</a></td>'
             . '<td>&mdash;</td><td></td></tr>';
-        foreach ((new NetworkScopeManager())->listing() as $r) {
+        $scopeManager = new NetworkScopeManager();
+        // One query for every row: the iPXE menu entries limited to a scope.
+        $menuCounts = $scopeManager->menuCounts();
+        foreach ($scopeManager->listing() as $r) {
             $actions = '';
             if ($canEdit) {
                 $actions = '<button type="button" class="btn btn-danger '
@@ -1169,6 +1173,7 @@ class NetworkManagement extends FOGPage
                 . '<td>' . (isset($profiles[(int)$r['regProfileID']])
                     ? $e($profiles[(int)$r['regProfileID']]['name'])
                     : '&mdash;') . '</td>'
+                . '<td>' . (int)($menuCounts[(int)$r['id']] ?? 0) . '</td>'
                 . '<td>' . $state . '</td>'
                 . '<td>' . $e($r['enabled'] ? _('Yes') : _('No')) . '</td>'
                 . '<td>' . $actions . '</td></tr>';
@@ -1200,6 +1205,7 @@ class NetworkManagement extends FOGPage
             . '<th>' . $e(_('Range')) . '</th>'
             . '<th>' . $e(_('Router')) . '</th>'
             . '<th>' . $e(_('Registration profile')) . '</th>'
+            . '<th>' . $e(_('Limited menu entries')) . '</th>'
             . '<th>' . $e(_('State')) . '</th>'
             . '<th>' . $e(_('Enabled')) . '</th>'
             . '<th></th></tr></thead><tbody>' . $rows

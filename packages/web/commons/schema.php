@@ -13372,3 +13372,26 @@ $this->schema[] = [
     "ALTER TABLE `networkScopes` "
     . "ADD KEY `nsRegProfileID` (`nsRegProfileID`)",
 ];
+// 498
+$this->schema[] = [
+    // The networks a menu entry is limited to (#2313). A row says the entry
+    // pmsMenuID shows only to a client whose address is in the scope
+    // pmsScopeID. An entry with no row shows on every network, as before.
+    // IpxeBootMenu::_visibleMenus() applies it, so the drawn menu and the
+    // refusal of an entry asked for by name agree.
+    //
+    // The primary key is the pair: an entry names a scope once. The key on
+    // pmsScopeID serves the foreign key and the delete of a scope. The types
+    // are those of pxeMenu.pxeID, mediumint(9), and networkScopes.nsID,
+    // int(10) unsigned, because a foreign key needs both sides to match. Both
+    // foreign keys are declared in commons/schema-constraints.php (group 15)
+    // with CASCADE: a deleted entry or a deleted scope takes its rows with
+    // it, and an entry whose last scope goes shows everywhere again. The
+    // table is new, so there is nothing to sweep.
+    "CREATE TABLE IF NOT EXISTS `pxeMenuScopes` ( "
+    . "`pmsMenuID` mediumint(9) NOT NULL, "
+    . "`pmsScopeID` int(10) unsigned NOT NULL, "
+    . "PRIMARY KEY (`pmsMenuID`,`pmsScopeID`), "
+    . "KEY `pmsScopeID` (`pmsScopeID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];

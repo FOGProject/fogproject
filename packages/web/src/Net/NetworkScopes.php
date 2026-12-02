@@ -358,6 +358,40 @@ class NetworkScopes
         return ['id' => (int)$text, 'error' => ''];
     }
     /**
+     * Checks the networks a menu entry is limited to (#2313).
+     *
+     * Pure: the caller passes the ids of the scopes that exist.
+     *
+     * @param mixed $value    the posted value; null and [] limit it to none
+     * @param array $existing the ids of the scopes that exist
+     *
+     * @return array 'ids' => the distinct scope ids, ascending (empty for
+     *               every network), 'error' => '' or 'invalid' (the value is
+     *               not a list of ids of scopes that exist)
+     */
+    public static function menuScopes($value, array $existing): array
+    {
+        if (null === $value) {
+            return ['ids' => [], 'error' => ''];
+        }
+        if (!is_array($value)) {
+            return ['ids' => [], 'error' => 'invalid'];
+        }
+        $known = array_map('intval', $existing);
+        $ids = [];
+        foreach ($value as $one) {
+            if (!is_string($one)
+                || 1 !== preg_match('/^[1-9][0-9]{0,9}$/D', $one)
+                || !in_array((int)$one, $known, true)
+            ) {
+                return ['ids' => [], 'error' => 'invalid'];
+            }
+            $ids[(int)$one] = (int)$one;
+        }
+        sort($ids);
+        return ['ids' => $ids, 'error' => ''];
+    }
+    /**
      * The scope that holds an address, enabled or not.
      *
      * Only IPv4 matches. An IPv4-mapped IPv6 address (::ffff:a.b.c.d) is the

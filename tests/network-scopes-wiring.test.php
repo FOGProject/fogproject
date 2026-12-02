@@ -119,6 +119,13 @@ $t->check(
     && false === strpos($page, 'redirect(')
 );
 $t->check(
+    'the limited-entry count of each row comes from ONE menuCounts() read, taken before the rows',
+    1 === substr_count($page, '->menuCounts()')
+    && strpos($page, '->menuCounts()') < strpos($page, '->listing()')
+    && false !== strpos($page, "(int)(\$menuCounts[(int)\$r['id']] ?? 0)")
+    && false !== strpos($page, "\$e(_('Limited menu entries'))")
+);
+$t->check(
     'every value of a row goes through $e()',
     false !== strpos($page, "\$e(\$r['name'])")
     && false !== strpos($page, "\$e(\$r['description'])")
@@ -141,7 +148,7 @@ $t->check(
 );
 $t->check(
     'the primary network is the first row, read-only, with a link to Network Settings',
-    strpos($page, 'id="scopePrimary"') < strpos($page, 'foreach ((new NetworkScopeManager())->listing()')
+    strpos($page, 'id="scopePrimary"') < strpos($page, 'foreach ($scopeManager->listing()')
     && false !== strpos($page, '?node=network&sub=netsettings')
 );
 $t->check(

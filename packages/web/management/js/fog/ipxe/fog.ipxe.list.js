@@ -23,7 +23,10 @@
             {data: 'default'},
             {data: 'regMenuText'},
             {data: 'hotkey'},
-            {data: 'keysequence'}
+            {data: 'keysequence'},
+            // The networks the entry is limited to, or All (#2313). Scope
+            // names are user data, so the cell is text.
+            {data: 'networks', orderable: false, render: $.fn.dataTable.render.text()}
         ],
         rowId: 'id',
         columnDefs: [

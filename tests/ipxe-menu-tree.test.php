@@ -70,6 +70,8 @@ class TreeWorld
     public $passwords = [];
     /** @var array the bound values of each password copy */
     public $copies = [];
+    /** @var array the bound values of each network copy (#2313) */
+    public $networkCopies = [];
     /** @var bool whether the password copy fails */
     public $copyFails = false;
     /** @var bool whether the DELETE of a pxeMenu row fails */
@@ -205,6 +207,17 @@ $db->responder = function ($sql, $p) use ($world, $db) {
         $world->copies[] = $p;
         $db->error = $world->copyFails ? 'copy failed' : false;
         $db->affected = $world->copyFails ? 0 : 1;
+        return [];
+    }
+    // The networks an item is limited to (#2313): Clone's copy.
+    if (0 === strpos($sql, 'INSERT INTO `pxeMenuScopes`')) {
+        $world->networkCopies[] = $p;
+        $db->error = false;
+        $db->affected = 1;
+        return [];
+    }
+    // The audit row of the network copy.
+    if (false !== strpos($sql, 'INSERT INTO `auditLog`')) {
         return [];
     }
     if (0 === strpos($sql, 'DELETE FROM `pxeMenu`')) {
@@ -579,6 +592,10 @@ $copy = (new PXEMenuOptions(7))->cloneItem();
 $w = $world->written[0] ?? [];
 $t->check('clone: exactly one item is written (no child, no password)',
     1 === count($world->written) && 0 === count($world->other));
+$t->check('clone: the networks are copied from the original, to the copy',
+    1 === count($world->networkCopies)
+    && 7 === ($world->networkCopies[0][':from'] ?? null)
+    && (int)$copy->get('id') === ($world->networkCopies[0][':to'] ?? null));
 $t->check('clone: the name is <name>_copy',
     'tool_copy' === ($w[':pxeName_insert'] ?? null));
 $t->check('clone: description, params, regMenu, args, hotkey, keysequence are copied',

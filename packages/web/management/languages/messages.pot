@@ -2027,9 +2027,6 @@ msgstr ""
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
-msgid "Change the profile instead: its slug sets the name and boot options."
-msgstr ""
-
 msgid "Change these with the installer."
 msgstr ""
 
@@ -2107,6 +2104,9 @@ msgid "Choose a user"
 msgstr ""
 
 msgid "Choose an interface"
+msgstr ""
+
+msgid "Choose the networks from the list."
 msgstr ""
 
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
@@ -2325,6 +2325,13 @@ msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
 msgid "Copy this token now"
+msgstr ""
+
+#, php-format
+msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
+msgstr ""
+
+msgid "Copying the networks failed, so the clone was removed."
 msgstr ""
 
 #, php-format
@@ -2925,9 +2932,6 @@ msgstr ""
 msgid "Delete selected"
 msgstr ""
 
-msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
-msgstr ""
-
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr ""
@@ -3297,6 +3301,9 @@ msgid "Email"
 msgstr ""
 
 msgid "Empty filename in upload"
+msgstr ""
+
+msgid "Empty shows the entry on every network."
 msgstr ""
 
 msgid "Enable"
@@ -5858,6 +5865,9 @@ msgstr ""
 msgid "Limited by"
 msgstr ""
 
+msgid "Limited menu entries"
+msgstr ""
+
 msgid "Line"
 msgstr ""
 
@@ -6221,6 +6231,18 @@ msgstr ""
 
 #, php-format
 msgid "Managed by registration profile %s"
+msgstr ""
+
+#, php-format
+msgid "Managed by registration profile %s. Change the profile instead: its slug sets the name and boot options."
+msgstr ""
+
+#, php-format
+msgid "Managed by registration profile %s. Change the scopes of the profile instead."
+msgstr ""
+
+#, php-format
+msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
 
 msgid "Management Login"
@@ -6635,6 +6657,9 @@ msgid "Network Settings"
 msgstr ""
 
 msgid "Network interface name."
+msgstr ""
+
+msgid "Networks"
 msgstr ""
 
 msgid "Never"
@@ -10816,6 +10841,10 @@ msgid "The name is blank."
 msgstr ""
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
+msgstr ""
+
+#, php-format
+msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
 #, php-format

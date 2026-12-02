@@ -13,12 +13,15 @@
 
 namespace FOG\Pages;
 
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Boot\IpxeScriptCheck;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\PxeMenuPassword;
+use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PXEMenuOptionsManager;
+use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\IpxeImport;
@@ -42,6 +45,13 @@ class IpxeManagement extends FOGPage
      */
     public $node = 'ipxe';
     /**
+     * The scope ids the posted form limits the entry to, for editPost() to
+     * write once the entry saved. null means the form changes nothing.
+     *
+     * @var int[]|null
+     */
+    private $_networks = null;
+    /**
      * Initializes the ipxe class.
      *
      * @param string $name The name to load this as.
@@ -58,9 +68,11 @@ class IpxeManagement extends FOGPage
             _('Default'),
             _('Display With'),
             _('Hot Key Enabled'),
-            _('Hot Key')
+            _('Hot Key'),
+            _('Networks')
         ];
         $this->attributes = [
+            [],
             [],
             [],
             [],
@@ -969,11 +981,138 @@ class IpxeManagement extends FOGPage
             || $options !== trim((string)$item->get('args'))
         ) {
             throw new \Exception(
-                self::_managedNote(reset($owners))
-                . '. '
-                . _('Change the profile instead: its slug sets the name and boot options.')
+                sprintf(
+                    _('Managed by registration profile %s. Change the profile instead: its slug sets the name and boot options.'),
+                    reset($owners)
+                )
             );
         }
+    }
+    /**
+     * The Networks field of the edit form (#2313).
+     *
+     * Empty shows the entry on every network. A managed entry shows the
+     * field read-only: the scopes of its registration profile decide where
+     * it shows, so a disabled field posts nothing.
+     *
+     * @param string      $labelClass the label column class
+     * @param int[]       $selected   the scope ids the entry is limited to
+     * @param string|null $owner      the owning profile's name, null when
+     *                                none owns the entry
+     *
+     * @return array label => field
+     */
+    private static function _networkFields($labelClass, array $selected, $owner)
+    {
+        $options = '';
+        foreach ((new NetworkScopeManager())->listing() as $scope) {
+            $options .= sprintf(
+                '<option value="%d"%s>%s</option>',
+                (int)$scope['id'],
+                in_array((int)$scope['id'], $selected, true) ? ' selected' : '',
+                \Initiator::e($scope['name'])
+            );
+        }
+        $help = null === $owner
+            ? _('Empty shows the entry on every network.')
+            : sprintf(
+                _('The networks of registration profile %s decide where this entry shows.'),
+                $owner
+            );
+        return [
+            self::makeLabel(
+                $labelClass,
+                'networks',
+                _('Networks')
+            ) => '<select name="networks[]" id="networks" '
+            . 'class="form-control" multiple="multiple" autocomplete="off"'
+            . (null === $owner ? '' : ' disabled') . '>'
+            . $options
+            . '</select>'
+            . '<small class="form-text text-muted">'
+            . \Initiator::e($help)
+            . '</small>'
+        ];
+    }
+    /**
+     * Reads and checks the networks the form limits an entry to (#2313).
+     *
+     * Nothing is written here: editPost() writes after the entry saved. A
+     * field that is not posted limits the entry to none, so it shows on
+     * every network. A managed entry posts no field, and a post that names
+     * networks for it must name the stored ones.
+     *
+     * @param PXEMenuOptions $item the stored entry
+     *
+     * @throws \Exception when a scope id is not a scope, or the form changes
+     *                    the networks of a managed entry
+     *
+     * @return int[]|null the scope ids to store, null for no change
+     */
+    private static function _postedNetworks(PXEMenuOptions $item)
+    {
+        $manager = new NetworkScopeManager();
+        $existing = array_map(
+            function ($scope) {
+                return (int)$scope['id'];
+            },
+            $manager->listing()
+        );
+        // null when absent, false when it is not an array.
+        $raw = filter_input(
+            INPUT_POST,
+            'networks',
+            FILTER_DEFAULT,
+            FILTER_REQUIRE_ARRAY
+        );
+        $posted = NetworkScopes::menuScopes($raw, $existing);
+        $owners = self::_ownerNames([(int)$item->get('id')]);
+        if (count($owners)) {
+            if (null !== $raw
+                && ('' !== $posted['error']
+                || $posted['ids'] !== $manager->menuScopeIDs((int)$item->get('id')))
+            ) {
+                throw new \Exception(
+                    sprintf(
+                        _('Managed by registration profile %s. Change the scopes of the profile instead.'),
+                        reset($owners)
+                    )
+                );
+            }
+            return null;
+        }
+        if ('' !== $posted['error']) {
+            throw new \Exception(_('Choose the networks from the list.'));
+        }
+        return $posted['ids'];
+    }
+    /**
+     * Writes the networks an entry is limited to, and audits a change.
+     *
+     * @param int $menuID the saved entry
+     *
+     * @throws \Throwable when the write failed
+     *
+     * @return void
+     */
+    private function _applyNetworks($menuID)
+    {
+        if (null === $this->_networks) {
+            return;
+        }
+        $manager = new NetworkScopeManager();
+        if ($manager->menuScopeIDs($menuID) === $this->_networks) {
+            return;
+        }
+        $manager->setMenuScopes($menuID, $this->_networks);
+        PxeMenuPassword::audit(
+            Audit::IPXEMENU_NETWORKS_SET,
+            $menuID,
+            [] === $this->_networks
+                ? 'shown on every network'
+                : 'limited to networks ' . implode(',', $this->_networks),
+            ['permission' => 'ipxe.edit']
+        );
     }
     /**
      * Refuses to delete a managed menu entry.
@@ -989,11 +1128,9 @@ class IpxeManagement extends FOGPage
         $owners = self::_ownerNames($ids);
         if (count($owners)) {
             throw new \Exception(
-                self::_managedNote(reset($owners))
-                . '. '
-                . _(
-                    'Delete the profile, or clear its '
-                    . '"Manage iPXE menu entry" box, instead.'
+                sprintf(
+                    _('Managed by registration profile %s. Delete the profile, or clear its "Manage iPXE menu entry" box, instead.'),
+                    reset($owners)
                 )
             );
         }
@@ -1253,6 +1390,11 @@ class IpxeManagement extends FOGPage
             ),
             (int)$this->obj->get('id')
         );
+        $fields += self::_networkFields(
+            $labelClass,
+            (new NetworkScopeManager())->menuScopeIDs((int)$this->obj->get('id')),
+            $managed ? reset($owners) : null
+        );
         // Asked once for the whole render: the field and the button both
         // read the answers.
         $canPassword = Authorization::can('ipxe.edit');
@@ -1341,6 +1483,9 @@ class IpxeManagement extends FOGPage
         // A profile that owns this entry decides its name, params and boot
         // options.
         self::_refuseManagedEdit($this->obj, $ipxe, $params, $options);
+        // The networks are checked with the rest, and written by editPost()
+        // once the entry saved.
+        $this->_networks = self::_postedNetworks($this->obj);
         $exists = (new PXEMenuOptionsManager())
             ->exists($ipxe);
         if ($this->obj->get('name') != $ipxe && $exists) {
@@ -1818,6 +1963,7 @@ class IpxeManagement extends FOGPage
                     throw new \Exception(_('Menu update failed!'));
                 }
                 self::_applyPassword((int)$this->obj->get('id'), $password);
+                $this->_applyNetworks((int)$this->obj->get('id'));
                 if ($this->obj->get('default')) {
                     self::_makeSoleDefault($this->obj);
                 }

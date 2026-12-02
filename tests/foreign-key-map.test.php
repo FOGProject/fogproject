@@ -408,6 +408,10 @@ $expected = [
     // The registration profile a scope names (schema 497, #2313). SET NULL:
     // the scope stays when the profile is deleted.
     'networkScopes.nsRegProfileID',
+    // The networks a menu entry is limited to (schema 498, #2313). `junction`
+    // and CASCADE both ways.
+    'pxeMenuScopes.pmsMenuID',
+    'pxeMenuScopes.pmsScopeID',
     // The multicast session a task was created for (schema 491, #2259).
     // `work` and SET NULL: a deleted session must not delete the task.
     'tasks.taskMulticastSessionID',
