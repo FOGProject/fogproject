@@ -20,6 +20,8 @@
  */
 
 use FOG\Net\NetworkCounts as C;
+use FOG\Net\NetworkScopes as N;
+use FOG\Net\NetworkSettings as S;
 
 require __DIR__ . '/lib/fog-test-harness.php';
 require dirname(__DIR__) . '/packages/web/src/Net/NetworkSettings.php';
@@ -97,5 +99,81 @@ $t->check(
 );
 $t->check('no data gives zero rows, not an error', 0 === C::count([], [], [], [], $nets)['p4']['hosts']);
 $t->check('no networks gives no rows', [] === C::count($hosts, $tasks, $leases4, $leases6, []));
+
+// ---- A hostIP that varchar(25) may have cut short ----------------------------
+$net6 = [['key' => 'a', 'network' => '2001:db8:1::', 'prefix' => 64]];
+$h24 = '2001:db8:1::aaaa:bbbb:cc';
+$h25 = '2001:db8:1::aaaa:bbbb:ccc';
+$t->check('the test addresses are 24 and 25 characters', 24 === strlen($h24) && 25 === strlen($h25));
+$t->check('an IPv6 hostIP of 24 characters counts', 1 === C::count([1 => $h24], [], [], [], $net6)['a']['hosts']);
+$t->check('an IPv6 hostIP of 25 characters may be cut, so it counts nowhere', 0 === C::count([1 => $h25], [], [], [], $net6)['a']['hosts']);
+$t->check(
+    'a longer one counts nowhere, and its task goes with it',
+    0 === C::count([1 => $h25 . 'dd'], [1], [], [], $net6)['a']['hosts']
+    && 0 === C::count([1 => $h25 . 'dd'], [1], [], [], $net6)['a']['tasks']
+);
+$t->check(
+    'an IPv4 hostIP is never cut by the 25-character rule (padded to 25 still counts)',
+    1 === C::count([1 => '10.0.0.5' . str_repeat(' ', 17)], [], [], [], [['key' => 'a', 'network' => '10.0.0.0', 'prefix' => 24]])['a']['hosts']
+);
+
+// ---- The one binary reader both functions use ---------------------------------
+$t->check(
+    'addressBinary unwraps an IPv4-mapped address, keeps IPv6, and refuses junk',
+    "\x0a\x00\x00\x09" === N::addressBinary('::ffff:10.0.0.9')
+    && 16 === strlen((string)N::addressBinary('2001:db8::1'))
+    && null === N::addressBinary('nope')
+    && null === N::addressBinary('')
+);
+
+// ---- The Primary subnet comes from NetworkSettings::subnets() -----------------
+$eth0 = ['name' => 'eth0', 'mac' => '', 'up' => true, 'fog' => true, 'ipv4' => ['192.0.2.10/24'], 'ipv6' => []];
+$sub = function (array $config) use ($eth0) {
+    return C::primarySubnet4(S::subnets($config, [$eth0]));
+};
+$t->check(
+    'a valid server address and mask give the subnet',
+    '198.51.100.0/24' === $sub(['NET_fog_server_ip' => '198.51.100.7', 'NET_subnet_mask' => '255.255.255.0', 'NET_interface' => 'eth0'])
+);
+$t->check(
+    'a missing NET_subnet_mask falls back to the FOG interface address',
+    '192.0.2.0/24' === $sub(['NET_fog_server_ip' => '192.0.2.10', 'NET_interface' => 'eth0'])
+);
+$t->check(
+    'a mask that is not contiguous falls back to the FOG interface address too',
+    '192.0.2.0/24' === $sub(['NET_fog_server_ip' => '192.0.2.10', 'NET_subnet_mask' => '255.0.255.0', 'NET_interface' => 'eth0'])
+);
+$t->check('no mask and no interface gives no subnet', '' === $sub(['NET_fog_server_ip' => '192.0.2.10', 'NET_interface' => 'nope']));
+$t->check('no subnets gives an empty string', '' === C::primarySubnet4([]));
+$t->check(
+    'the Primary IPv6 subnet is the /64 of the DHCPv6 range start, and empty without one',
+    '2001:db8:1::/64' === C::primarySubnet6(['DHCP6_range_start' => '2001:db8:1::100'])
+    && '' === C::primarySubnet6(['DHCP6_range_start' => '']) && '' === C::primarySubnet6([])
+);
+
+// ---- networks(): the order and the pool gate ----------------------------------
+$cfg = [
+    'DHCP_enabled' => 'yes', 'DHCP_range_start' => '10.0.0.100', 'DHCP_range_end' => '10.0.0.199',
+    'DHCP6_range_start' => '2001:db8:1::100', 'DHCP6_range_end' => '2001:db8:1::1ff',
+];
+$subnets = [[ip2long('10.0.0.0'), ip2long('255.255.255.0')]];
+$scopes = [
+    ['id' => 7, 'network' => '10.0.1.0', 'prefix' => 24, 'rangeStart' => '10.0.1.10', 'rangeEnd' => '10.0.1.19'],
+    ['id' => 3, 'network' => '2001:db8:2::', 'prefix' => 64, 'rangeStart' => '2001:db8:2::10', 'rangeEnd' => '2001:db8:2::1f'],
+];
+$rows = C::networks($cfg, $subnets, $scopes);
+$t->check('networks(): Primary IPv4, Primary IPv6, then the scopes in their order', ['primary4', 'primary6', 'scope7', 'scope3'] === array_column($rows, 'key'));
+$t->check('networks(): the Primary IPv4 row has the subnet and the DHCP range', '10.0.0.0' === $rows[0]['network'] && 24 === $rows[0]['prefix'] && '10.0.0.100' === $rows[0]['rangeStart'] && '10.0.0.199' === $rows[0]['rangeEnd']);
+$t->check('networks(): the Primary IPv6 row is the /64 with its range', '2001:db8:1::' === $rows[1]['network'] && 64 === $rows[1]['prefix'] && '2001:db8:1::100' === $rows[1]['rangeStart']);
+$t->check('networks(): a scope row carries its own network and range', '10.0.1.0' === $rows[2]['network'] && '10.0.1.19' === $rows[2]['rangeEnd']);
+$gate = function (array $over) use ($cfg, $subnets) {
+    return C::networks(array_merge($cfg, $over), $subnets, [])[0];
+};
+$t->check('gate: DHCP not enabled gives no pool range', !isset($gate(['DHCP_enabled' => 'no'])['rangeStart']));
+$t->check('gate: DHCP_enabled missing gives no pool range', !isset(C::networks(['DHCP_range_start' => '10.0.0.1'], $subnets, [])[0]['rangeStart']));
+$t->check('gate: a dnsmasq proxy gives no pool range', !isset($gate(['DHCP_engine' => 'dnsmasq', 'DHCP_proxy' => 'yes'])['rangeStart']));
+$t->check('gate: dnsmasq serving DHCP (no proxy) keeps the range', '10.0.0.100' === ($gate(['DHCP_engine' => 'DNSMASQ', 'DHCP_proxy' => 'no'])['rangeStart'] ?? ''));
+$t->check('gate: kea with the proxy flag set still keeps the range', '10.0.0.100' === ($gate(['DHCP_engine' => 'kea', 'DHCP_proxy' => 'yes'])['rangeStart'] ?? ''));
+$t->check('networks(): no subnet and no DHCPv6 range leaves only the scopes', ['scope7', 'scope3'] === array_column(C::networks([], [], $scopes), 'key'));
 
 $t->finish();

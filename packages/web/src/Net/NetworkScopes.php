@@ -762,6 +762,26 @@ class NetworkScopes
         return ['ids' => $ids, 'error' => ''];
     }
     /**
+     * An address as binary: 4 bytes for IPv4, 16 for IPv6. An IPv4-mapped IPv6
+     * address (::ffff:a.b.c.d) is the IPv4 address it wraps, as a dual-stack
+     * web server reports it.
+     *
+     * @param string $ip the text
+     *
+     * @return string|null null when the text is no address
+     */
+    public static function addressBinary(string $ip): ?string
+    {
+        $bin = @inet_pton($ip);
+        if (false === $bin) {
+            return null;
+        }
+        if (16 === strlen($bin) && "\0\0\0\0\0\0\0\0\0\0\xff\xff" === substr($bin, 0, 12)) {
+            $bin = substr($bin, 12);
+        }
+        return $bin;
+    }
+    /**
      * The scope that holds an address, enabled or not.
      *
      * An IPv4 address matches an IPv4 scope. An IPv4-mapped IPv6 address
@@ -776,12 +796,9 @@ class NetworkScopes
      */
     public static function scopeForAddress(string $ip, array $rows): ?array
     {
-        $bin = @inet_pton($ip);
-        if (false === $bin) {
+        $bin = self::addressBinary($ip);
+        if (null === $bin) {
             return null;
-        }
-        if (16 === strlen($bin) && "\0\0\0\0\0\0\0\0\0\0\xff\xff" === substr($bin, 0, 12)) {
-            $bin = substr($bin, 12);
         }
         if (16 === strlen($bin)) {
             foreach ($rows as $row) {

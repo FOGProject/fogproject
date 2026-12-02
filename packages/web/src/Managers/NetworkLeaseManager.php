@@ -125,7 +125,7 @@ class NetworkLeaseManager extends FOGManagerController
      *
      * @return array|null host ID => true, null for a user who sees every host
      */
-    protected function _visibleHostIds()
+    private function _visibleHostIds()
     {
         if (Authorization::isUnrestricted()) {
             return null;
@@ -154,28 +154,6 @@ class NetworkLeaseManager extends FOGManagerController
                 $out[$id] = (string)$r['hostIP'];
             }
         }
-        $stmt->closeCursor();
-        return $out;
-    }
-    /**
-     * The host ID of each active task (queued, checked in or in progress),
-     * in one query. Not scoped: the caller counts only the hosts it may see.
-     *
-     * @return array one host ID per task
-     */
-    public function activeTaskHostIDs()
-    {
-        $states = array_merge(
-            self::getQueuedStates(),
-            [self::getProgressState()]
-        );
-        $stmt = self::$DB->link()->prepare(
-            'SELECT `taskHostID` FROM `tasks` WHERE `taskState` IN ('
-            . implode(',', array_fill(0, count($states), '?')) . ')'
-            . ' AND `taskHostID` IS NOT NULL'
-        );
-        $stmt->execute(array_map('intval', $states));
-        $out = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
         $stmt->closeCursor();
         return $out;
     }

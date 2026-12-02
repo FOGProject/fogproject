@@ -75,7 +75,16 @@ final class NetworkCounts
         }
         $hostKey = [];
         foreach ($hosts as $id => $ip) {
-            $row = NetworkScopes::scopeForAddress(trim((string)$ip), $rows);
+            $ip = trim((string)$ip);
+            // hosts.hostIP is varchar(25) and a full IPv6 address can be
+            // longer, so a stored address of 25 or more characters may have
+            // been cut short. A cut address can still parse, into the wrong
+            // /64. Such a host is counted nowhere rather than in a wrong
+            // network.
+            if (strlen($ip) >= 25 && false !== strpos($ip, ':')) {
+                continue;
+            }
+            $row = NetworkScopes::scopeForAddress($ip, $rows);
             if (null === $row) {
                 continue;
             }
@@ -129,22 +138,97 @@ final class NetworkCounts
         return $out;
     }
     /**
-     * An address as binary, 4 bytes for IPv4 and 16 for IPv6. An IPv4-mapped
-     * IPv6 address is the IPv4 address it wraps, as scopeForAddress() reads it.
+     * The network rows count() takes, in the order a tie is decided: the
+     * Primary IPv4 network, the Primary IPv6 /64, then each scope.
+     *
+     * @param array $config  the installer's network settings
+     * @param array $subnets NetworkSettings::subnets(): [network, mask] as
+     *                       ints. The first is the Primary IPv4 network.
+     * @param array $scopes  NetworkScopeManager::listing()
+     *
+     * @return array each: key (primary4, primary6 or scope<id>), network,
+     *               prefix, and rangeStart and rangeEnd where a pool exists
+     */
+    public static function networks(array $config, array $subnets, array $scopes): array
+    {
+        $rows = [];
+        $primary4 = self::primarySubnet4($subnets);
+        if ('' !== $primary4) {
+            list($net, $bits) = explode('/', $primary4, 2);
+            $row = ['key' => 'primary4', 'network' => $net, 'prefix' => (int)$bits];
+            // A proxy, or DHCP that FOG does not serve, hands out no address.
+            if ('yes' === (string)($config['DHCP_enabled'] ?? '')
+                && !('dnsmasq' === strtolower((string)($config['DHCP_engine'] ?? ''))
+                    && 'yes' === (string)($config['DHCP_proxy'] ?? ''))
+            ) {
+                $row['rangeStart'] = (string)($config['DHCP_range_start'] ?? '');
+                $row['rangeEnd'] = (string)($config['DHCP_range_end'] ?? '');
+            }
+            $rows[] = $row;
+        }
+        $primary6 = self::primarySubnet6($config);
+        if ('' !== $primary6) {
+            list($net, $bits) = explode('/', $primary6, 2);
+            $rows[] = [
+                'key' => 'primary6',
+                'network' => $net,
+                'prefix' => (int)$bits,
+                'rangeStart' => (string)($config['DHCP6_range_start'] ?? ''),
+                'rangeEnd' => (string)($config['DHCP6_range_end'] ?? ''),
+            ];
+        }
+        foreach ($scopes as $r) {
+            $rows[] = [
+                'key' => 'scope' . (int)$r['id'],
+                'network' => $r['network'],
+                'prefix' => (int)$r['prefix'],
+                'rangeStart' => $r['rangeStart'],
+                'rangeEnd' => $r['rangeEnd'],
+            ];
+        }
+        return $rows;
+    }
+    /**
+     * The Primary IPv4 network as text.
+     *
+     * @param array $subnets NetworkSettings::subnets()
+     *
+     * @return string network/prefix of the first subnet, '' when there is none
+     */
+    public static function primarySubnet4(array $subnets): string
+    {
+        if ([] === $subnets) {
+            return '';
+        }
+        list($net, $mask) = array_values($subnets[0]);
+        return long2ip((int)$net) . '/' . substr_count(decbin((int)$mask), '1');
+    }
+    /**
+     * The /64 of the DHCPv6 range of the primary network.
+     *
+     * @param array $config the installer's network settings
+     *
+     * @return string network/64, '' when there is no valid DHCPv6 range start
+     */
+    public static function primarySubnet6(array $config): string
+    {
+        $start = NetworkSettings::ipv6((string)($config['DHCP6_range_start'] ?? ''));
+        if (null === $start) {
+            return '';
+        }
+        return (string)inet_ntop(
+            NetworkSettings::head64((string)inet_pton($start)) . str_repeat("\0", 8)
+        ) . '/64';
+    }
+    /**
+     * An address as binary, or null when the text is no address.
      *
      * @param string $ip the text
      *
-     * @return string|null null when the text is no address
+     * @return string|null
      */
     private static function _bin(string $ip): ?string
     {
-        $bin = @inet_pton(trim($ip));
-        if (false === $bin) {
-            return null;
-        }
-        if (16 === strlen($bin) && "\0\0\0\0\0\0\0\0\0\0\xff\xff" === substr($bin, 0, 12)) {
-            $bin = substr($bin, 12);
-        }
-        return $bin;
+        return NetworkScopes::addressBinary(trim($ip));
     }
 }

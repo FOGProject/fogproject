@@ -23,6 +23,7 @@ use FOG\Managers\NetworkReservationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Managers\NetworkVlanManager;
+use FOG\Managers\TaskManager;
 use FOG\Net\NetworkCounts;
 use FOG\Net\NetworkNames;
 use FOG\Net\NetworkReservations;
@@ -1637,44 +1638,6 @@ class NetworkManagement extends FOGPage
         return $profiles;
     }
     /**
-     * The network and prefix of the primary network, read from the installer's
-     * settings.
-     *
-     * @param array $config the installer's network settings
-     *
-     * @return string network/prefix, '' when the settings do not give it
-     */
-    private function _primarySubnet(array $config)
-    {
-        $ip = (string)($config['NET_fog_server_ip'] ?? '');
-        $mask = (string)($config['NET_subnet_mask'] ?? '');
-        if (false === filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
-            || false === filter_var($mask, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
-        ) {
-            return '';
-        }
-        $m = ip2long($mask) & 0xFFFFFFFF;
-        return long2ip(ip2long($ip) & $m) . '/'
-            . substr_count(decbin($m), '1');
-    }
-    /**
-     * The /64 of the DHCPv6 range of the primary network.
-     *
-     * @param array $config the installer's network settings
-     *
-     * @return string network/64, '' when there is no valid DHCPv6 range start
-     */
-    private function _primarySubnet6(array $config)
-    {
-        $start = NetworkSettings::ipv6((string)($config['DHCP6_range_start'] ?? ''));
-        if (null === $start) {
-            return '';
-        }
-        return (string)inet_ntop(
-            NetworkSettings::head64((string)inet_pton($start)) . str_repeat("\0", 8)
-        ) . '/64';
-    }
-    /**
      * The counts of the DHCP Scopes table (#2313).
      *
      * Three reads, whatever the number of hosts or leases: the registered
@@ -1682,59 +1645,21 @@ class NetworkManagement extends FOGPage
      * families, and the host of each active task. NetworkCounts does the
      * counting. No Host object is built.
      *
-     * @param array  $config        the installer's network settings
-     * @param string $primarySubnet network/prefix of the primary IPv4 network
-     * @param string $primary6      network/64 of the primary DHCPv6 range
-     * @param array  $scopes        NetworkScopeManager::listing()
+     * @param array $config  the installer's network settings
+     * @param array $subnets NetworkSettings::subnets(), the Primary network
+     * @param array $scopes  NetworkScopeManager::listing()
      *
      * @return array primary4, primary6 and scope<id> => the NetworkCounts row
      */
-    private function _scopeCounts(
-        array $config,
-        $primarySubnet,
-        $primary6,
-        array $scopes
-    ) {
-        $networks = [];
-        if ('' !== $primarySubnet) {
-            list($net, $bits) = explode('/', $primarySubnet, 2);
-            $row = ['key' => 'primary4', 'network' => $net, 'prefix' => (int)$bits];
-            // A proxy, or DHCP that FOG does not serve, hands out no address.
-            if ('yes' === (string)($config['DHCP_enabled'] ?? '')
-                && !('dnsmasq' === strtolower((string)($config['DHCP_engine'] ?? ''))
-                    && 'yes' === (string)($config['DHCP_proxy'] ?? ''))
-            ) {
-                $row['rangeStart'] = (string)($config['DHCP_range_start'] ?? '');
-                $row['rangeEnd'] = (string)($config['DHCP_range_end'] ?? '');
-            }
-            $networks[] = $row;
-        }
-        if ('' !== $primary6) {
-            list($net, $bits) = explode('/', $primary6, 2);
-            $networks[] = [
-                'key' => 'primary6',
-                'network' => $net,
-                'prefix' => (int)$bits,
-                'rangeStart' => (string)($config['DHCP6_range_start'] ?? ''),
-                'rangeEnd' => (string)($config['DHCP6_range_end'] ?? ''),
-            ];
-        }
-        foreach ($scopes as $r) {
-            $networks[] = [
-                'key' => 'scope' . (int)$r['id'],
-                'network' => $r['network'],
-                'prefix' => (int)$r['prefix'],
-                'rangeStart' => $r['rangeStart'],
-                'rangeEnd' => $r['rangeEnd'],
-            ];
-        }
+    private function _scopeCounts(array $config, array $subnets, array $scopes)
+    {
         $leases = new NetworkLeaseManager();
         return NetworkCounts::count(
             $leases->hostAddresses(),
-            $leases->activeTaskHostIDs(),
+            (new TaskManager())->activeTaskHostIDs(),
             $leases->activeAddresses('v4'),
             $leases->activeAddresses('v6'),
-            $networks
+            NetworkCounts::networks($config, $subnets, $scopes)
         );
     }
     /**
@@ -1828,19 +1753,20 @@ class NetworkManagement extends FOGPage
         $reason = $this->_scopesDisabled($config);
         $canEdit = Authorization::can('settings.edit') && '' === $reason;
         $kinds = ['relay' => _('Relay'), 'direct' => _('Direct')];
-        $primarySubnet = $this->_primarySubnet($config);
+        // The Primary network is the one the rest of the module uses: the
+        // server address and a valid mask, else the FOG interface.
+        $subnets = NetworkSettings::subnets(
+            $config,
+            (new NetworkServices())->interfaces()
+        );
+        $primarySubnet = NetworkCounts::primarySubnet4($subnets);
         $profiles = $this->_regProfiles();
         $scopeManager = new NetworkScopeManager();
         $scopeRows = $scopeManager->listing();
-        $primarySubnet6 = $this->_primarySubnet6($config);
+        $primarySubnet6 = NetworkCounts::primarySubnet6($config);
         // Hosts, leases, pool and tasks of each network, in one pass over
         // three reads (the visible hosts, the leases, the active tasks).
-        $counts = $this->_scopeCounts(
-            $config,
-            $primarySubnet,
-            $primarySubnet6,
-            $scopeRows
-        );
+        $counts = $this->_scopeCounts($config, $subnets, $scopeRows);
 
         // The primary network is set by the installer and the Network
         // Settings page, so its row has no buttons.
@@ -1882,7 +1808,7 @@ class NetworkManagement extends FOGPage
                     : $e($config['NET_interface'])) . '</td>'
                 . '<td>' . $e($primarySubnet6) . '</td>'
                 . '<td>' . $e(
-                    $config['DHCP6_range_start'] . ' - '
+                    ($config['DHCP6_range_start'] ?? '') . ' - '
                     . ($config['DHCP6_range_end'] ?? '')
                 ) . '</td>'
                 . '<td>&mdash;</td>'

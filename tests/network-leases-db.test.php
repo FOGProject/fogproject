@@ -31,6 +31,7 @@
 
 use FOG\Items\User;
 use FOG\Managers\NetworkLeaseManager;
+use FOG\Managers\TaskManager;
 
 $dsn = getenv('FOG_TEST_DSN');
 if (!$dsn) {
@@ -138,14 +139,22 @@ $t->check(
 );
 $pdo->exec(
     'CREATE TABLE `hosts` (`hostID` int NOT NULL AUTO_INCREMENT, '
-    . '`hostName` varchar(255) NOT NULL, PRIMARY KEY (`hostID`))'
+    . '`hostName` varchar(255) NOT NULL, `hostIP` varchar(25) NOT NULL DEFAULT \'\', '
+    . 'PRIMARY KEY (`hostID`))'
+);
+$pdo->exec(
+    'CREATE TABLE `tasks` (`taskID` int NOT NULL AUTO_INCREMENT, '
+    . '`taskHostID` int NOT NULL, `taskState` int NOT NULL, '
+    . 'PRIMARY KEY (`taskID`), KEY `taskState` (`taskState`))'
 );
 $pdo->exec(
     'CREATE TABLE `hostMAC` (`hmID` int NOT NULL AUTO_INCREMENT, '
     . '`hmHostID` int NOT NULL, `hmMAC` varchar(59) NOT NULL, '
     . 'PRIMARY KEY (`hmID`))'
 );
-$pdo->exec("INSERT INTO `hosts` (`hostName`) VALUES ('labpc01'),('labpc02')");
+$pdo->exec(
+    "INSERT INTO `hosts` (`hostName`,`hostIP`) VALUES ('labpc01','10.0.0.5'),('labpc02','10.0.0.6'),('noip','')"
+);
 $pdo->exec(
     "INSERT INTO `hostMAC` (`hmHostID`,`hmMAC`) VALUES "
     . "(1,'02:00:00:aa:bb:01'),(2,'02:00:00:AA:BB:02')"
@@ -285,7 +294,26 @@ $t->check(
     $by['192.0.2.50']['hostHidden'] && 0 === $by['192.0.2.50']['hostID'] && '' === $by['192.0.2.50']['hostName']
     && !$by['192.0.2.52']['hostHidden']
 );
+// The DHCP Scopes counts read the same decision (#2313). The scoped user gets
+// no host address: Route::getIds() allows none here.
+$t->check('a scoped user: hostAddresses() returns no host', [] === $mgr->hostAddresses());
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+$t->check(
+    'an unrestricted user: hostAddresses() returns each host with an address, not the one without',
+    [1 => '10.0.0.5', 2 => '10.0.0.6'] === $mgr->hostAddresses()
+);
+
+// activeTaskHostIDs(): states 0 to 3 count (queued, checked in, in progress);
+// complete, failed and canceled do not.
+$pdo->exec(
+    'INSERT INTO `tasks` (`taskHostID`,`taskState`) VALUES (1,0),(1,2),(2,3),(2,4),(2,5),(2,6),(1,1)'
+);
+$active = (new TaskManager())->activeTaskHostIDs();
+sort($active);
+$t->check(
+    'activeTaskHostIDs(): one host ID per task in a state 0 to 3, none for a finished one',
+    [1, 1, 1, 2] === $active
+);
 
 // activeAddresses(): the pool usage count. A lease with no expiry and a lease
 // that expires after $now count; one that has expired and one of the other

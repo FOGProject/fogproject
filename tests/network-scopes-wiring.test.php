@@ -345,10 +345,15 @@ $t->check(
     && str_repeat('<td>&mdash;</td>', 4) === $cells('_scopeCountCells', [null])
 );
 $t->check(
-    'the primary IPv6 subnet is the /64 of the DHCPv6 range start, and empty without one',
-    '2001:db8:1::/64' === $cells('_primarySubnet6', [['DHCP6_range_start' => '2001:db8:1::100']])
-    && '' === $cells('_primarySubnet6', [['DHCP6_range_start' => '']])
-    && '' === $cells('_primarySubnet6', [[]])
+    'the Primary IPv4 subnet is NetworkSettings::subnets(), the one the rest of the module uses, not a copy of its rule',
+    false !== strpos($scopesPage, 'NetworkSettings::subnets(')
+    && false !== strpos($scopesPage, 'NetworkCounts::primarySubnet4($subnets)')
+    && false === strpos($pageSrc, '_primarySubnet(')
+    && false === strpos($scopesPage, "NET_subnet_mask")
+);
+$t->check(
+    'the Primary IPv6 range start is read with the same ?? guard as its end',
+    false !== strpos($scopesPage, "(\$config['DHCP6_range_start'] ?? '') . ' - '")
 );
 $t->check(
     'the count loader builds no Host object per row',
