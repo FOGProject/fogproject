@@ -11921,6 +11921,11 @@ class Route extends FOGBase
         self::_assertListsInScope($vars);
         $ids = [];
         foreach ($vars->names as &$name) {
+            // The name the writer stores, as in _assertEditName(): " lab"
+            // is saved as "lab", so an untrimmed lookup would miss the
+            // existing group, skip the group.edit check below, and write
+            // over that row through the unique name index.
+            $name = trim((string)$name);
             $exists = $classman->exists($name);
             $id = Route::getIds(
                 $classname,
