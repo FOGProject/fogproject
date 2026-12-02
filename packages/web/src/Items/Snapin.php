@@ -202,9 +202,15 @@ class Snapin extends FOGController
         $this
             ->assocSetter('Snapin', 'host')
             ->assocSetter('SnapinGroup', 'storagegroup');
+        // Restore the flag only for a group that is still associated.
+        // setPrimaryGroup() inserts a missing row, so it would put back a
+        // primary group that the admin just removed.
         if (count($primary) > 0) {
-            $primary = array_shift($primary);
-            self::setPrimaryGroup($primary, $this->get('id'));
+            $primary = (int)array_shift($primary);
+            $kept = array_map('intval', (array)$this->get('storagegroups'));
+            if (in_array($primary, $kept, true)) {
+                self::setPrimaryGroup($primary, $this->get('id'));
+            }
         }
         return $this->load();
     }

@@ -1,11 +1,17 @@
 <?php
 /**
- * The WHERE of a syncPathGroupAssoc statement, for a fake database.
+ * The WHERE of an association-table statement, for a fake database.
  *
- * Shared by tests/syncpath-model.test.php and
- * tests/storage-scripts-picker.test.php (#2322), which each carried a copy.
- * A test keeps its rows as [id, path, group, primary] and asks matches()
- * whether one row passes the WHERE of a statement.
+ * Shared by tests/syncpath-model.test.php,
+ * tests/storage-scripts-picker.test.php (#2322), and
+ * tests/primary-group-removal.test.php. Each carried a copy.
+ * A test keeps its rows as arrays and asks matches() whether one row
+ * passes the WHERE of a statement.
+ *
+ * The default column map is the syncPathGroupAssoc table: rows of
+ * [id, path, group, primary]. A test for another table passes its own
+ * map as the fourth argument (imageGroupAssoc, snapinGroupAssoc).
+ * A column that is not in the map is skipped.
  *
  * Reads `col` = :name, `col` IN (:a, :b), and an UPDATE's
  * `table`.`col`=:name, in the shape the real query builder emits them.
@@ -26,9 +32,9 @@
 /**
  * The matcher.
  */
-class SyncPathAssocWhere
+class AssocWhere
 {
-    /** @var array column name => key of a test row */
+    /** @var array default column map: column name => key of a test row */
     public const COLS = [
         'spgaID' => 'id',
         'spgaSyncPathID' => 'path',
@@ -42,31 +48,39 @@ class SyncPathAssocWhere
      * @param array  $row    The test row.
      * @param string $sql    The statement.
      * @param array  $params The bound values.
+     * @param array  $cols   Column name => key of a test row.
      *
      * @return bool
      */
-    public static function matches(array $row, string $sql, array $params): bool
-    {
+    public static function matches(
+        array $row,
+        string $sql,
+        array $params,
+        array $cols = self::COLS
+    ): bool {
         preg_match_all(
-            '/`(spga\w+)`\s*(?:=\s*:(\w+)|IN\s*\(([^)]*)\))/',
+            '/`(\w+)`\s*(?:=\s*:(\w+)|IN\s*\(([^)]*)\))/',
             substr($sql, (int)strpos($sql, 'WHERE')),
             $m,
             PREG_SET_ORDER
         );
         foreach ($m as $cond) {
+            if (!isset($cols[$cond[1]])) {
+                continue;
+            }
             if (!empty($cond[3])) {
                 preg_match_all('/:(\w+)/', $cond[3], $names);
                 $wants = [];
                 foreach ($names[1] as $name) {
                     $wants[] = (int)($params[$name] ?? $params[':' . $name] ?? -1);
                 }
-                if (!in_array((int)$row[self::COLS[$cond[1]]], $wants, true)) {
+                if (!in_array((int)$row[$cols[$cond[1]]], $wants, true)) {
                     return false;
                 }
                 continue;
             }
             $want = $params[$cond[2]] ?? $params[':' . $cond[2]] ?? null;
-            if ((int)$row[self::COLS[$cond[1]]] !== (int)$want) {
+            if ((int)$row[$cols[$cond[1]]] !== (int)$want) {
                 return false;
             }
         }
