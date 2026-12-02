@@ -556,7 +556,7 @@ class NetworkScopes
             return null;
         }
         $bin = (string)inet_pton($ip);
-        if (substr($bin, 0, 8) !== substr($net, 0, 8)) {
+        if (NetworkSettings::head64($bin) !== NetworkSettings::head64($net)) {
             $errors[$key] = 'outside_subnet';
         } elseif ($bin === $net) {
             // The subnet-router anycast address.

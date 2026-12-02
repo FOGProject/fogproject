@@ -9884,11 +9884,17 @@ _scopeIfaceHasAddr6() {
 # there is none. With $3 = usable, an address that is tentative, deprecated or
 # temporary is skipped: a client cannot reach this server at it.
 _ip6AddrIn64() {
-    local iface="$1" want="$2" usable="${3:-}" addr
+    local iface="$1" want="$2" usable="${3:-}" addr list
+    # The usable filter is _globalAddresses6's own, so the two cannot drift.
+    if [[ $usable == usable ]]; then
+        list=$(_globalAddresses6 "$iface")
+    else
+        list=$(ip -6 -o addr show dev "$iface" scope global 2>/dev/null | awk '$3 == "inet6" { split($4, a, "/"); print a[1] }')
+    fi
     while read -r addr; do
         [[ -n $addr ]] || continue
         [[ $(_ipv6Prefix64 "$addr") == "$want" ]] && { echo "$addr"; return 0; }
-    done < <(ip -6 -o addr show dev "$iface" scope global 2>/dev/null | awk -v usable="$usable" '$3 == "inet6" && !(usable == "usable" && / (tentative|deprecated|temporary) /) { split($4, a, "/"); print a[1] }')
+    done <<< "$list"
     return 1
 }
 # Sets FOG_SCOPES6_USE to the FOG_SCOPES6 rows a generator may write (#2313). A
@@ -9970,16 +9976,29 @@ _scopeIfacesBoth() {
 _scopeServerIp6() {
     _ip6AddrIn64 "$1" "$2" usable
 }
+# Prints the address of this server that the Kea classes of the scope row $1
+# name: its usable address on the link of a direct scope. It prints nothing for
+# a relay scope, or a direct scope with no usable address, which keep the global
+# classes. _keaScopeClasses6 and _keaScopes6 both ask this, so a subnet6 never
+# lists a class that was not written.
+_keaScope6Addr() {
+    local id net pfx start end dns lease iface
+    read -r id net pfx start end dns lease iface <<< "$1"
+    [[ $iface != - ]] || return 0
+    _scopeServerIp6 "$iface" "$(_ipv6Prefix64 "$net")"
+    return 0
+}
 # Prints the two names Kea uses for "classes evaluated only for a chosen subnet":
-# the list key of a subnet6 and the flag key of a class. Kea 2.6 renamed them.
-# Kea 2.5 and older know only require-client-classes and only-if-required, and
-# Kea 3.0 still accepts those as deprecated. A missing kea-dhcp6 gets the new
-# names, which every Kea that ships today reads (Kea ARM 3.0, section
-# "Client Classification", "Classification Steps" and "Configuring Classes").
+# the list key of a subnet6 and the flag key of a class. The 2.7 development
+# series renamed them, so Kea 3.0 is the first stable release with the new
+# names. Kea 2.x reads only require-client-classes and only-if-required: Kea
+# 2.6.3 (Debian 13) refuses "only-in-additional-list" at `kea-dhcp6 -t`. Kea
+# 3.0.3 accepts both and warns that the old names are deprecated. A missing
+# kea-dhcp6 gets the new names (Kea ARM 3.0, "Client Classification").
 _keaAddlKeys() {
     local v
     v=$(kea-dhcp6 -V 2>/dev/null | head -n 1)
-    if [[ $v =~ ^([0-9]+)\.([0-9]+) ]] && (( BASH_REMATCH[1] < 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] < 6) )); then
+    if [[ $v =~ ^([0-9]+)\. ]] && (( BASH_REMATCH[1] < 3 )); then
         echo "require-client-classes only-if-required"
     else
         echo "evaluate-additional-classes only-in-additional-list"
@@ -9996,8 +10015,7 @@ _keaScopeClasses6() {
     local flag="$1" row id net pfx start end dns lease iface addr
     for row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
         read -r id net pfx start end dns lease iface <<< "$row"
-        [[ $iface != - ]] || continue
-        addr=$(_scopeServerIp6 "$iface" "$(_ipv6Prefix64 "$net")") || continue
+        addr=$(_keaScope6Addr "$row")
         [[ -n $addr ]] || continue
         printf ',\n            {\n                "name": "fog-scope6-%s-ipxe",\n                "test": "substring(option[15].hex,2,4) == '"'iPXE'"'",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/default.ipxe" }\n                ]\n            }' "$id" "$flag" "$addr"
         printf ',\n            {\n                "name": "fog-scope6-%s-efi-x64",\n                "test": "not member('"'fog-scope6-%s-ipxe'"') and option[61].hex == 0x0007",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/%s" }\n                ]\n            }' "$id" "$id" "$flag" "$addr" "$(_uefiBootFile x64)"
@@ -10024,8 +10042,7 @@ _keaScopes6() {
         [[ $dns == - ]] && dns="${DHCP6_dns}"
         addl=""
         if [[ -n ${scope6classes:-} ]]; then
-            addr=""
-            [[ $iface != - ]] && addr=$(_scopeServerIp6 "$iface" "$(_ipv6Prefix64 "$net")")
+            addr=$(_keaScope6Addr "$row")
             if [[ -n $addr ]]; then
                 addl=$(printf '"fog-scope6-%s-ipxe", "fog-scope6-%s-efi-x64", "fog-scope6-%s-efi-arm64"' "$id" "$id" "$id")
             else

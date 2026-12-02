@@ -709,11 +709,13 @@ fi
 # Everything before the scope entries is the file with no scope, when no scope is direct.
 is "$(sed -n '1,/"subnet6"/p' "$WORK/relay6/kea6.conf")" "$(sed -n '1,/"subnet6"/p' "$WORK/none/kea6.conf")" "relay only: the part of the file before the subnets is the same as with no scope"
 is "$(sed -n '1,/"subnet6"/p' "$WORK/both/kea6.conf" | sed 's/, "eth0.20"//' | grep -v 'additional-list\|^$' | head -n 12 | md5sum)" "$(sed -n '1,/"subnet6"/p' "$WORK/none/kea6.conf" | head -n 12 | md5sum)" "both: the start of the file is the same, apart from the interface"
-# Kea 2.5 and older know only the old names.
+# Kea 2.x knows only the old names: 2.6.3 refuses the new ones at `kea-dhcp6 -t`.
 kea-dhcp6() { echo "2.4.1"; }
 is "$(_keaAddlKeys)" "require-client-classes only-if-required" "Kea 2.4: the old key names"
-kea-dhcp6() { echo "2.6.0"; }
-is "$(_keaAddlKeys)" "evaluate-additional-classes only-in-additional-list" "Kea 2.6: the new key names"
+kea-dhcp6() { echo "2.6.3"; }
+is "$(_keaAddlKeys)" "require-client-classes only-if-required" "Kea 2.6.3 (Debian 13): the old key names"
+kea-dhcp6() { echo "2.7.9"; }
+is "$(_keaAddlKeys)" "require-client-classes only-if-required" "Kea 2.7 (development series): the old key names, which it still reads"
 kea-dhcp6() { echo "3.0.3"; }
 is "$(_keaAddlKeys)" "evaluate-additional-classes only-in-additional-list" "Kea 3.0.3 (the ubuntu26 lab): the new key names"
 unset -f kea-dhcp6
