@@ -9797,9 +9797,11 @@ _iscLeaseLines() {
 # The ISC subnet block for each row of FOG_SCOPES4_USE, on stdout. It prints
 # nothing with no row. A scope without its own lease, DNS list or router takes
 # the primary's lease and DNS list. The NTP servers and the search domains are
-# the primary's. It reads FOG_SCOPES4_USE, so the filter runs first.
+# the primary's. Each block also holds the host blocks of FOG_RES4_USE rows in
+# its subnet. It reads FOG_SCOPES4_USE and FOG_RES4_USE, so the filters run first.
 _iscScopes() {
     local row id net pfx start end router dns lease iface mask ntplist searchlist plist please
+    local resrow resmac resaddr reshost resn="${FOG_RES4_ISC_NEXT:-1}"
     ntplist=$(_dhcpNtpList); searchlist=$(_dhcpSearchList)
     plist=$(_dhcpDnsList)
     please=$(_dhcpLeaseTime) || please=""
@@ -9818,6 +9820,18 @@ _iscScopes() {
         [[ -n $ntplist ]] && echo "    option ntp-servers ${ntplist//,/, };"
         [[ -n $searchlist ]] && echo "    option domain-search \"${searchlist//,/\", \"}\";"
         echo "    next-server ${NET_fog_server_ip};"
+        # The reservations in this scope's subnet (#2313), the same shape and
+        # naming as the primary's, numbered on from the primary's.
+        for resrow in ${FOG_RES4_USE[@]+"${FOG_RES4_USE[@]}"}; do
+            read -r resmac resaddr reshost <<< "$resrow"
+            _resInNet "$resaddr" "$net" "$pfx" || continue
+            echo "    host fog-res-${resn} {"
+            echo "        hardware ethernet ${resmac};"
+            echo "        fixed-address ${resaddr};"
+            [[ $reshost != - ]] && echo "        option host-name \"${reshost}\";"
+            echo "    }"
+            resn=$((resn + 1))
+        done
         echo "}"
     done
     return 0
@@ -20468,13 +20482,16 @@ configureDHCP() {
             # The reservations (#2267). ISC can give a fixed address inside its
             # dynamic range to another client, so the filter drops those rows.
             # A row in a scope subnet needs the scope filter to run first
-            # (#2313). Its host block stays in the primary block: a host
-            # declaration is global in effect.
+            # (#2313). Only the primary rows are written here: a host inside
+            # the primary block inherits its router and DNS, so a scope row's
+            # host block goes in the scope's own block (_iscScopes), numbered
+            # on from FOG_RES4_ISC_NEXT.
             _filterScopes4
             _filterReservations4 pool
             resn=0
             for resrow in ${FOG_RES4_USE[@]+"${FOG_RES4_USE[@]}"}; do
                 read -r resmac resaddr reshost <<< "$resrow"
+                _resInNet "$resaddr" "$(mask2network "${NET_fog_server_ip}" "${NET_subnet_mask}")" "$(mask2cidr "${NET_subnet_mask}")" || continue
                 resn=$((resn + 1))
                 echo "    host fog-res-${resn} {" >> "$dhcptouse"
                 echo "        hardware ethernet ${resmac};" >> "$dhcptouse"
@@ -20482,6 +20499,7 @@ configureDHCP() {
                 [[ $reshost != - ]] && echo "        option host-name \"${reshost}\";" >> "$dhcptouse"
                 echo "    }" >> "$dhcptouse"
             done
+            FOG_RES4_ISC_NEXT=$((resn + 1))
             echo "}" >> "$dhcptouse"
             # The extra DHCP scopes (#2313): one subnet block each, and the
             # Debian-family INTERFACESv4 for the direct ones. The scopes were

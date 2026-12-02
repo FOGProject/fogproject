@@ -565,25 +565,36 @@ loadScopes "$scf" > /dev/null 2>&1
 _filterScopes4 > /dev/null 2>&1
 writeres "v4 $SM1 172.18.0.50 sc1" "v4 $SM5 172.18.0.150 inrange" "v4 $M1 192.168.56.50 prim"
 load
-isc > "$WORK/isc.out" 2>&1
+# The primary block (the eval'd extract), then the scope blocks (_iscScopes).
+# The scope host blocks sit in the scope's own block, so they inherit its
+# router and DNS and not the primary's.
+iscfull() {
+    {
+        echo "subnet 192.168.56.0 netmask 255.255.255.0 {"
+        echo "    range dynamic-bootp 192.168.56.101 192.168.56.200;"
+        dhcptouse="$WORK/isc-body.conf"; : > "$dhcptouse"; eval "$isc_block"; cat "$dhcptouse"
+        _iscScopes
+    } 2>&1
+}
+iscfull > "$WORK/isc.out"
 out=$(<"$WORK/isc.out")
-has "$out" $'        hardware ethernet '"$SM1"$';\n        fixed-address 172.18.0.50;' "ISC: the scope row is a host block"
+# Each block, by its opening line: from "subnet N" to the first line "}".
+prim=$(awk '/^subnet 192\.168\.56\.0 /{p=1} p{print} p&&/^}/{exit}' <<<"$out")
+scp=$(awk '/^subnet 172\.18\.0\.0 /{p=1} p{print} p&&/^}/{exit}' <<<"$out")
+has "$scp" $'    host fog-res-2 {\n        hardware ethernet '"$SM1"$';\n        fixed-address 172.18.0.50;\n        option host-name "sc1";\n    }\n}' "ISC: the scope row's host block is inside the scope's own subnet block, before its closing brace"
+hasnt "$prim" "172.18.0.50" "ISC: the primary block holds no scope row"
+has "$prim" $'    host fog-res-1 {\n        hardware ethernet '"$M1"$';\n        fixed-address 192.168.56.50;' "ISC: the primary block keeps its own row, numbered from 1"
+is "$(grep -c 'host fog-res-' <<<"$out")" "2" "ISC: two host blocks in all"
+is "$(grep -o 'host fog-res-[0-9]*' <<<"$out" | sort | uniq -d | wc -l)" "0" "ISC: no host name repeats across the blocks"
 hasnt "$out" "fixed-address 172.18.0.150;" "ISC: an address in the scope's range is not written"
 has "$out" "reservation 172.18.0.150 is inside the DHCP range of scope 2; skipped" "ISC: ...with a warning"
 {
     echo "option arch code 93 = unsigned integer 16;"
     echo "use-host-decl-names on;"
-    echo "subnet 192.168.56.0 netmask 255.255.255.0 {"
-    echo "    option subnet-mask 255.255.255.0;"
-    echo "    range dynamic-bootp 192.168.56.101 192.168.56.200;"
-    echo "    next-server 192.168.56.1;"
-    dhcptouse="$WORK/isc-body.conf"; : > "$dhcptouse"; eval "$isc_block"; cat "$dhcptouse"
-    echo "subnet 172.18.0.0 netmask 255.255.255.0 {"
-    echo "    range dynamic-bootp 172.18.0.100 172.18.0.200;"
-    echo "}"
+    grep -v '^ \* Warning' "$WORK/isc.out"
 } > "$WORK/dhcpd-scope.conf" 2>/dev/null
 if command -v dhcpd >/dev/null 2>&1; then
-    dhcpd -t -cf "$WORK/dhcpd-scope.conf" >/dev/null 2>&1 && ok "dhcpd -t accepts a scope row in the primary block" || bad "dhcpd -t rejects it: $(dhcpd -t -cf "$WORK/dhcpd-scope.conf" 2>&1)"
+    dhcpd -t -cf "$WORK/dhcpd-scope.conf" >/dev/null 2>&1 && ok "dhcpd -t accepts the scope host block" || bad "dhcpd -t rejects it: $(dhcpd -t -cf "$WORK/dhcpd-scope.conf" 2>&1)"
 else
     echo "  SKIP  dhcpd is not installed"
 fi
