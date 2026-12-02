@@ -296,6 +296,11 @@ class Authorization extends FOGBase
             // not a setting, so neither the page nor its writes resolve to
             // settings.view or settings.edit: both verbs take network.vlan.
             'netvlans' => ['GET' => 'network.vlan', 'POST' => 'network.vlan'],
+            // Network -> DNS Names (#2313). Reading the names stays with the
+            // rest of the page, on settings.view. Adding or removing a name
+            // issues the web certificate again and rewrites the vhost, as
+            // root, so the POST is not a setting: it takes network.dns.
+            'netdns' => ['GET' => 'settings.view', 'POST' => 'network.dns'],
             /**
              * The Local files tab's actions. Viewing the tab is reading
              * server configuration and stays on settings.view through
@@ -898,7 +903,11 @@ class Authorization extends FOGBase
             // addresses of the host. Deny by default, as `system.pki` was:
             // no schema step seeds it, so only a holder of '*' has it until
             // an administrator grants it.
-            'network' => ['vlan'],
+            // `dns` joins it (#2313): adding or removing a server name issues
+            // the web certificate again and rewrites the vhost. The page read
+            // stays on settings.view; only the write takes it. Deny by default
+            // in the same way: no schema step seeds it.
+            'network' => ['vlan', 'dns'],
             // Impersonation (ADR 0033). ONE action, and it is `start` --
             // there is deliberately no `impersonate.end`, because ending is
             // never checked against anything. A user holding no roles is a

@@ -13483,3 +13483,38 @@ $this->schema[] = [
     . "it. Value is in seconds, from 60 to 600. (Default 120)','120',"
     . "'FOG Service')",
 ];
+// 502
+$this->schema[] = [
+    // The server names the DNS Names page adds and removes (#2313). The page
+    // validates a name (NetworkNames::validate()) and stores one request here.
+    // The root daemon, FOGNetworkServices, validates it again, writes
+    // NET_extra_server_names in /opt/fog/.fognetwork, and runs
+    // lib/common/apply-names.sh, which issues the web leaf again and puts the
+    // name in the vhost. The web user never writes a file and never runs a
+    // tool.
+    //
+    // One request is open at a time (NetworkNameRequestManager::submit()
+    // refuses a second while one is pending or applying), so the table is a
+    // short history and not a queue. nnrAction is add or remove, nnrName the
+    // name in lowercase (253 characters at the most, the DNS limit). nnrState
+    // is varchar, not an enum (an enum stores an index, and an ALTER can
+    // invert it): pending, applying, applied or failed. nnrMessage is what the
+    // daemon says about the request. nnrRequestedBy is the administrator
+    // (users.uId), NULL when that account is gone. The foreign key is declared
+    // in commons/schema-constraints.php (group 15) with SET NULL. The key on
+    // nnrRequestedBy is explicit, so the foreign key does not add an index the
+    // manifest does not list.
+    "CREATE TABLE IF NOT EXISTS `networkNameRequests` ( "
+    . "`nnrID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`nnrAction` varchar(8) NOT NULL DEFAULT 'add', "
+    . "`nnrName` varchar(253) NOT NULL, "
+    . "`nnrRequestedBy` int(11) DEFAULT NULL, "
+    . "`nnrRequestedAt` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`nnrState` varchar(16) NOT NULL DEFAULT 'pending', "
+    . "`nnrMessage` varchar(1024) NOT NULL DEFAULT '', "
+    . "`nnrDoneAt` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`nnrID`), "
+    . "KEY `nnrState` (`nnrState`), "
+    . "KEY `nnrRequestedBy` (`nnrRequestedBy`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];

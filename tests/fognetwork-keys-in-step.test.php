@@ -88,6 +88,14 @@ $netCopies = [
     'NET_hostname' => 'host',
     'PKI_san_dns_names' => 'hostlist',
     'PKI_san_ip_addresses' => 'iplist',
+    // The installer's answer to _externallyManagedLeaf (#2313), also a copy.
+    'PKI_web_leaf_external' => 'yesno',
+    // The one name key .fognetwork OWNS (#2313): FOGNetworkServices writes it
+    // and the loader reads it. It is listed here because it is not one of the
+    // DHCP keys. The loader check below pins that it is read, not ignored.
+    // Its own PHP type, 'extranames': the installer refuses the whole list on
+    // an uppercase or wildcard entry, so the page uses NetworkNames::validList().
+    'NET_extra_server_names' => 'extranames',
 ];
 if (!preg_match('/const TYPES = \[(.*?)\n    \];/s', $class, $mp)) {
     $fails[] = 'could not find NetworkServices::TYPES';
@@ -171,8 +179,18 @@ if (!preg_match('/settingLine NET_interface\n.*?_networkSettingKeys\)/s', $funcs
 }
 // The DNS Names copies (names and addresses) are written for the web, never
 // copied from the web, and the loader ignores them.
-if (!preg_match('/\n\s+NET_hostname\|PKI_san_dns_names\|PKI_san_ip_addresses\) continue ;;/', $funcs)) {
+if (!preg_match('/\n\s+NET_hostname\|PKI_san_dns_names\|PKI_san_ip_addresses\|PKI_web_leaf_external\) continue ;;/', $funcs)) {
     $fails[] = 'loadNetworkSettings no longer ignores the DNS Names copies';
+}
+// NET_extra_server_names is the exception: the loader READS it, behind the
+// name-list check, and the installer writes it back so a rewrite keeps it.
+if (!preg_match('/\n\s+NET_extra_server_names\)\n\s+if ! _extraServerNamesValid "\$val"; then/', $funcs)
+    || !preg_match('/printf -v "\$key" \'%s\' "\$val"\n\s+continue\n\s+;;/', $funcs)
+) {
+    $fails[] = 'loadNetworkSettings no longer reads NET_extra_server_names behind _extraServerNamesValid';
+}
+if (!preg_match('/settingLine NET_extra_server_names\n.*?_networkSettingKeys\)/s', $funcs)) {
+    $fails[] = 'writeUpdateFile no longer writes NET_extra_server_names back into .fognetwork';
 }
 $settingsText = (string)file_get_contents($repo . '/packages/web/src/Net/NetworkSettings.php');
 foreach (['NET_hostname', 'PKI_san_dns_names', 'PKI_san_ip_addresses'] as $k) {

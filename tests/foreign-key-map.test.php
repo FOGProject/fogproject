@@ -418,6 +418,9 @@ $expected = [
     // The administrator who asked for a VLAN interface (schema 501, #2313).
     // SET NULL: the row stays when the account is deleted.
     'networkVlans.nvCreatedBy',
+    // The administrator who asked for a server name to be added or removed
+    // (schema 502, #2313). SET NULL: the row stays when the account goes.
+    'networkNameRequests.nnrRequestedBy',
     // The multicast session a task was created for (schema 491, #2259).
     // `work` and SET NULL: a deleted session must not delete the task.
     'tasks.taskMulticastSessionID',

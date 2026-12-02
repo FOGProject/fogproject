@@ -844,6 +844,19 @@ return [
                 'nlSeen' => 'datetime NOT NULL DEFAULT current_timestamp()',
             ],
         ],
+        'networkNameRequests' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `networkNameRequests` ( `nnrID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nnrAction` varchar(8) NOT NULL DEFAULT \'add\', `nnrName` varchar(253) NOT NULL, `nnrRequestedBy` int(11) DEFAULT NULL, `nnrRequestedAt` datetime NOT NULL DEFAULT current_timestamp(), `nnrState` varchar(16) NOT NULL DEFAULT \'pending\', `nnrMessage` varchar(1024) NOT NULL DEFAULT \'\', `nnrDoneAt` datetime DEFAULT NULL, PRIMARY KEY (`nnrID`), KEY `nnrState` (`nnrState`), KEY `nnrRequestedBy` (`nnrRequestedBy`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'nnrID' => 'int(10) unsigned NOT NULL',
+                'nnrAction' => 'varchar(8) NOT NULL DEFAULT \'add\'',
+                'nnrName' => 'varchar(253) NOT NULL',
+                'nnrRequestedBy' => 'int(11) DEFAULT NULL',
+                'nnrRequestedAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
+                'nnrState' => 'varchar(16) NOT NULL DEFAULT \'pending\'',
+                'nnrMessage' => 'varchar(1024) NOT NULL DEFAULT \'\'',
+                'nnrDoneAt' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'networkReservations' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `networkReservations` ( `nrID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nrFamily` char(2) NOT NULL, `nrClient` varchar(390) NOT NULL, `nrAddress` varchar(45) NOT NULL, `nrHostname` varchar(63) NOT NULL DEFAULT \'\', `nrHostID` int(11) DEFAULT NULL, `nrEnabled` tinyint(1) NOT NULL DEFAULT 1, `nrState` varchar(16) NOT NULL DEFAULT \'pending\', `nrMessage` varchar(1024) NOT NULL DEFAULT \'\', `nrCreatedBy` int(11) DEFAULT NULL, `nrCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), `nrUpdatedAt` datetime DEFAULT NULL, PRIMARY KEY (`nrID`), UNIQUE KEY `nrClient` (`nrFamily`,`nrClient`), UNIQUE KEY `nrAddress` (`nrFamily`,`nrAddress`), KEY `nrHostID` (`nrHostID`), KEY `nrCreatedBy` (`nrCreatedBy`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

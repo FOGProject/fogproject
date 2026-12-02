@@ -63,6 +63,15 @@ class NetworkServices
         'NET_hostname' => 'host',
         'PKI_san_dns_names' => 'hostlist',
         'PKI_san_ip_addresses' => 'iplist',
+        // Whether FOG issues the served leaf (#2313): the installer's copy of
+        // _externallyManagedLeaf. Read only.
+        'PKI_web_leaf_external' => 'yesno',
+        // The names the DNS Names page added. The one name key the DAEMON
+        // writes, and the installer reads (loadNetworkSettings). Its own type:
+        // the installer refuses the whole list on an uppercase or wildcard
+        // entry, so the page uses the same rule (NetworkNames::validList()),
+        // not the looser 'hostlist' of the installer's own copies.
+        'NET_extra_server_names' => 'extranames',
         'DHCP_enabled' => 'yesno',
         'DHCP_engine' => 'engine',
         'DHCP_service_name' => 'service',
@@ -243,6 +252,8 @@ class NetworkServices
                 return $host($value);
             case 'hostlist':
                 return $spaced($value, $host);
+            case 'extranames':
+                return NetworkNames::validList($value);
             case 'iplist':
                 return $spaced(
                     $value,
@@ -310,11 +321,15 @@ class NetworkServices
      * The names this server answers to, as the installer last configured them.
      *
      * From the read-only copies in .fognetwork (NET_hostname,
-     * PKI_san_dns_names, PKI_san_ip_addresses). The web never reads
-     * .fogsettings, which holds the passwords.
+     * PKI_san_dns_names, PKI_san_ip_addresses, PKI_web_leaf_external) and the
+     * names the DNS Names page added (NET_extra_server_names). The web never
+     * reads .fogsettings, which holds the passwords.
      *
      * @return array present (any copy in the file), hostname, aliases
-     *               (the extra names, without the server name), ipv4, ipv6
+     *               (the extra names the installer set, without the server
+     *               name), extra (the names the page added: the only ones it
+     *               removes), external (true when FOG does not issue the
+     *               served leaf), ipv4, ipv6
      */
     public function serverNames(): array
     {
@@ -343,10 +358,28 @@ class NetworkServices
                 $ipv4[] = $ip;
             }
         }
+        // Added by the page. A name the installer also lists stays an
+        // installer alias: the page does not remove what the installer owns.
+        $extra = array_values(
+            array_filter(
+                $split('NET_extra_server_names'),
+                function ($n) use ($hostname, $aliases) {
+                    return 0 !== strcasecmp($n, $hostname)
+                        && [] === array_filter(
+                            $aliases,
+                            function ($a) use ($n) {
+                                return 0 === strcasecmp($a, $n);
+                            }
+                        );
+                }
+            )
+        );
         return [
             'present' => $present,
             'hostname' => $hostname,
             'aliases' => $aliases,
+            'extra' => $extra,
+            'external' => 'yes' === ($cfg['PKI_web_leaf_external'] ?? ''),
             'ipv4' => $ipv4,
             'ipv6' => $ipv6,
         ];
@@ -372,9 +405,34 @@ class NetworkServices
         string $host = '127.0.0.1',
         int $port = 443
     ): ?string {
+        $all = self::servedCertificates($sni, $host, $port);
+        return null === $all ? null : $all[0];
+    }
+    /**
+     * Every certificate this server's HTTPS port sends, as PEM text, the leaf
+     * first. The same connection as servedCertificate(), keeping the chain.
+     *
+     * The DNS Names page reads the Web CA's nameConstraints from the CA
+     * certificates in it: the web user cannot read the CA directory, and the
+     * server sends the CA with the leaf. A server that sends the leaf alone
+     * gives a list of one.
+     *
+     * @param string $sni  the server name to ask for
+     * @param string $host the address to connect to
+     * @param int    $port the HTTPS port
+     *
+     * @return array|null the PEM texts, leaf first; null when nothing
+     *                    answers TLS there
+     */
+    public static function servedCertificates(
+        string $sni,
+        string $host = '127.0.0.1',
+        int $port = 443
+    ): ?array {
         $ctx = stream_context_create([
             'ssl' => [
                 'capture_peer_cert' => true,
+                'capture_peer_cert_chain' => true,
                 'verify_peer' => false,
                 'verify_peer_name' => false,
                 'SNI_enabled' => '' !== $sni,
@@ -396,7 +454,15 @@ class NetworkServices
         if (!$peer || !openssl_x509_export($peer, $pem)) {
             return null;
         }
-        return $pem;
+        $out = [$pem];
+        // The chain starts with the leaf again. Only what follows is a CA.
+        $chain = (array)($params['options']['ssl']['peer_certificate_chain'] ?? []);
+        foreach (array_slice($chain, 1) as $ca) {
+            if ($ca && openssl_x509_export($ca, $caPem)) {
+                $out[] = $caPem;
+            }
+        }
+        return $out;
     }
     /**
      * The names a certificate carries: its CN, DNS SANs and IP SANs.

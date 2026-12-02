@@ -140,6 +140,17 @@ class Audit extends FOGBase
     const VLAN_ROLLEDBACK = 'vlan.rolledback';
     const VLAN_REFUSED = 'vlan.refused';
     const VLAN_REMOVED = 'vlan.removed';
+    /*
+     * Server names (#2313). An administrator asks for a name to be added to
+     * the web certificate and the vhost, or removed (requested, or refused when
+     * the page checked it). The daemon, which applies it as root, records that
+     * it was applied or that it failed. The subject is the request; the text
+     * names the action and the name, and never a credential.
+     */
+    const DNS_REQUESTED = 'dns.requested';
+    const DNS_REFUSED = 'dns.refused';
+    const DNS_APPLIED = 'dns.applied';
+    const DNS_FAILED = 'dns.failed';
     /**
      * How much of a failure reason markOutcome() stores.
      */
