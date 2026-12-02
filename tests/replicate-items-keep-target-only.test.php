@@ -19,55 +19,9 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
-$root = dirname(__DIR__) . '/packages/web/src';
+require_once __DIR__ . '/lib/fog-test-harness.php';
 
-/**
- * Lifts one method out of a source file by brace matching.
- *
- * @param string $file   Source file.
- * @param string $name   Method name.
- *
- * @return string The method, made public.
- */
-function lift($file, $name)
-{
-    $code = file_get_contents($file);
-    if (false === $code) {
-        fwrite(STDERR, "cannot read $file\n");
-        exit(1);
-    }
-    if (!preg_match(
-        '/^    (?:public |protected |private )?(?:static )?function '
-        . preg_quote($name, '/') . '\(/m',
-        $code,
-        $m,
-        PREG_OFFSET_CAPTURE
-    )) {
-        fwrite(STDERR, "$name() not found in $file\n");
-        exit(1);
-    }
-    $start = $m[0][1];
-    $open = strpos($code, '{', $start);
-    $depth = 0;
-    $end = null;
-    for ($i = $open, $n = strlen($code); $i < $n; $i++) {
-        if ('{' === $code[$i]) {
-            $depth++;
-        } elseif ('}' === $code[$i]) {
-            $depth--;
-            if (0 === $depth) {
-                $end = $i;
-                break;
-            }
-        }
-    }
-    if (null === $end) {
-        fwrite(STDERR, "could not brace-match $name()\n");
-        exit(1);
-    }
-    $text = substr($code, $start, $end - $start + 1);
-    return preg_replace('/^    (?:protected|private) /', '    public ', $text);
-}
+$root = dirname(__DIR__) . '/packages/web/src';
 
 if (!function_exists('_')) {
     function _($s)
