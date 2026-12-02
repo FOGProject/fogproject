@@ -281,6 +281,119 @@ class NetworkManagement extends FOGPage
         return implode('<br>', array_map(['Initiator', 'e'], $values));
     }
     /**
+     * The DNS Names page: the server name, aliases and addresses the
+     * installer configured, and the names the served certificate carries.
+     * Read-only; it changes nothing.
+     *
+     * A name or address the certificate does not carry is marked, because a
+     * client that uses it gets a TLS name error. No permission override:
+     * sub=netdns resolves to network -> settings, and a GET to settings.view
+     * (Authorization::_subToAction()).
+     *
+     * @return void
+     */
+    public function netdns()
+    {
+        $this->title = _('DNS Names');
+        $ns = new NetworkServices();
+        $names = $ns->serverNames();
+        // What a client is served, not a file: see servedCertificate().
+        $pem = NetworkServices::servedCertificate($names['hostname']);
+        $cert = null === $pem ? null : NetworkServices::certificateNames($pem);
+
+        $body = '<p class="form-text">' . \Initiator::e(
+            _(
+                'This page is read-only. The names come from the settings '
+                . 'the installer last wrote. The certificate names come '
+                . 'from the certificate this server serves over HTTPS.'
+            )
+        ) . '</p>';
+        if (!$names['present']) {
+            $body .= '<div class="alert alert-info">' . \Initiator::e(
+                _('Run the FOG installer once to show these names.')
+            ) . '</div>';
+        } else {
+            $rows = '';
+            if ('' !== $names['hostname']) {
+                $rows .= $this->_dnsRow(
+                    _('Server name'),
+                    [$names['hostname']],
+                    $cert
+                );
+            }
+            $rows .= $this->_dnsRow(_('Aliases'), $names['aliases'], $cert);
+            $rows .= $this->_dnsRow(_('IPv4 addresses'), $names['ipv4'], $cert);
+            if (count($names['ipv6'])) {
+                $rows .= $this->_dnsRow(
+                    _('IPv6 addresses'),
+                    $names['ipv6'],
+                    $cert
+                );
+            }
+            $body .= '<div class="table-responsive">'
+                . '<table class="table table-sm table-striped align-middle">'
+                . '<tbody>' . $rows . '</tbody></table></div>';
+        }
+        echo $this->_box(_('DNS Names'), $body);
+
+        if (null === $cert) {
+            $inner = '<p class="mb-0">' . \Initiator::e(
+                _('The certificate names are not available: nothing answered HTTPS on this server.')
+            ) . '</p>';
+        } else {
+            // No certificate is passed: these ARE the certificate's names, so
+            // no row gets a badge.
+            $rows = $this->_dnsRow(
+                _('Common name'),
+                '' === $cert['cn'] ? [] : [$cert['cn']],
+                null
+            )
+                . $this->_dnsRow(_('DNS names'), $cert['dns'], null)
+                . $this->_dnsRow(_('IPv4 addresses'), $cert['ipv4'], null);
+            if (count($cert['ipv6'])) {
+                $rows .= $this->_dnsRow(
+                    _('IPv6 addresses'),
+                    $cert['ipv6'],
+                    null
+                );
+            }
+            $inner = '<div class="table-responsive">'
+                . '<table class="table table-sm table-striped align-middle">'
+                . '<tbody>' . $rows . '</tbody></table></div>';
+        }
+        echo $this->_box(_('Certificate Names'), $inner);
+    }
+    /**
+     * One row of the DNS Names table: a label, and each value with a badge
+     * when the certificate does not carry it.
+     *
+     * @param string     $label the row label
+     * @param array      $items the names or addresses
+     * @param array|null $cert  certificateNames() output, null when unknown
+     *
+     * @return string the row, with an escaped value
+     */
+    private function _dnsRow($label, array $items, $cert)
+    {
+        $lines = [];
+        foreach ($items as $item) {
+            $line = '<code>' . \Initiator::e($item) . '</code>';
+            // Mark only when the certificate is known: with no answer over
+            // HTTPS, nothing is known about any name.
+            if (null !== $cert) {
+                if (!NetworkServices::certificateCovers($cert, $item)) {
+                    $line .= ' <span class="badge text-bg-warning">'
+                        . \Initiator::e(_('not in the certificate'))
+                        . '</span>';
+                }
+            }
+            $lines[] = $line;
+        }
+        return '<tr><th scope="row">' . \Initiator::e($label) . '</th><td>'
+            . (count($lines) ? implode('<br>', $lines) : '&mdash;')
+            . '</td></tr>';
+    }
+    /**
      * The DHCP Leases page: the leases FOGNetworkServices read from this
      * FOG server's DHCP service, each matched to a FOG host by MAC.
      *

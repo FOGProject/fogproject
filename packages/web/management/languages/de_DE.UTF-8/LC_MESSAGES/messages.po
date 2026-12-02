@@ -1373,6 +1373,9 @@ msgstr ""
 msgid "Ago must be boolean"
 msgstr "Ago muss boolean sein"
 
+msgid "Aliases"
+msgstr ""
+
 msgid "All"
 msgstr "Alle"
 
@@ -2285,6 +2288,10 @@ msgstr "Neuen Standort erstellen"
 msgid "Certificate Expires"
 msgstr "Neuen Standort erstellen"
 
+#, fuzzy
+msgid "Certificate Names"
+msgstr "Neuen Standort erstellen"
+
 msgid "Certificate SHA-1"
 msgstr ""
 
@@ -2557,6 +2564,10 @@ msgstr ""
 #, fuzzy
 msgid "Command"
 msgstr "Befehl"
+
+#, fuzzy
+msgid "Common name"
+msgstr "Domänen-Benutzername"
 
 msgid "Common name (CN)"
 msgstr ""
@@ -3176,6 +3187,14 @@ msgstr ""
 
 msgid "DNS"
 msgstr ""
+
+#, fuzzy
+msgid "DNS Names"
+msgstr "Sitename"
+
+#, fuzzy
+msgid "DNS names"
+msgstr "Domänen-Benutzername"
 
 msgid "DNS servers (up to 4, separated by commas)"
 msgstr ""
@@ -5522,6 +5541,10 @@ msgstr "IP ist inkorrekt"
 msgid "IPv4"
 msgstr ""
 
+#, fuzzy
+msgid "IPv4 addresses"
+msgstr "IP-Adresse"
+
 #, php-format
 msgid "IPv4 pool %1$s to %2$s: %3$s of %4$s addresses leased (%5$d%%)."
 msgstr ""
@@ -5534,6 +5557,10 @@ msgstr ""
 
 msgid "IPv6 Router Advertisement"
 msgstr ""
+
+#, fuzzy
+msgid "IPv6 addresses"
+msgstr "IP-Adresse"
 
 msgid "IPv6 reservations need a DHCPv6 range in the Network Settings."
 msgstr ""
@@ -10255,6 +10282,9 @@ msgstr ""
 msgid "Run on"
 msgstr ""
 
+msgid "Run the FOG installer once to show these names."
+msgstr ""
+
 #, fuzzy
 msgid "Running"
 msgstr "Laufende Version"
@@ -10634,6 +10664,10 @@ msgid "Server is only configured to run %d multicast task"
 msgid_plural "Server is only configured to run %d multicast tasks"
 msgstr[0] "Service-Konfiguration"
 msgstr[1] "Service-Konfiguration"
+
+#, fuzzy
+msgid "Server name"
+msgstr "LDAP-Server hinzugefügt!"
 
 msgid "Server paging bounds. Also published as x-fog-paging at the root of this document."
 msgstr ""
@@ -12329,6 +12363,10 @@ msgstr ""
 msgid "The certificate management helper is not installed on this server, so this page can only show what it can read for itself. Re-run the installer to enable it. On a storage node this is expected: a node has no CA of its own."
 msgstr ""
 
+#, fuzzy
+msgid "The certificate names are not available: nothing answered HTTPS on this server."
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
 msgid "The certificate this server publishes for clients does not pair with the private key it decrypts with, so no client can authenticate. Reset Encryption Data does not fix this. Compare the two keys; installfog.sh --recreate-keys issues a new matching pair. If only this host shows it, check the From address."
 msgstr ""
 
@@ -13337,6 +13375,9 @@ msgid "This page allows you to upload a CSV file into fog."
 msgstr "In diesem Abschnitt können Sie benutzerdefinierte "
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
+msgstr ""
+
+msgid "This page is read-only. The names come from the settings the installer last wrote. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
@@ -15385,6 +15426,10 @@ msgstr ""
 msgid "not found on this node"
 msgstr "auf diesem Knoten nicht gefunden"
 
+#, fuzzy
+msgid "not in the certificate"
+msgstr "Tmp-Datei konnte nicht gelesen werden."
+
 msgid "not in the winget source"
 msgstr ""
 
@@ -16150,10 +16195,6 @@ msgstr ""
 #~ msgstr "Standort senden aktivieren"
 
 #, fuzzy
-#~ msgid "Domain name"
-#~ msgstr "Domänen-Benutzername"
-
-#, fuzzy
 #~ msgid "Domain username"
 #~ msgstr "Domänen-Benutzername"
 
@@ -16456,9 +16497,6 @@ msgstr ""
 
 #~ msgid "Hour value is not valid"
 #~ msgstr "Stundenwert ist nicht gültig"
-
-#~ msgid "IP Address"
-#~ msgstr "IP-Adresse"
 
 #~ msgid "Icon File not found"
 #~ msgstr "Icon-Datei nicht gefunden"

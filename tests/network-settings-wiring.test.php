@@ -100,9 +100,9 @@ $t->check(
 // ---- 2. The menu entries ----------------------------------------------
 foreach (['src/Base/FOGPage.php', 'src/Hooks/SubMenuData.php'] as $file) {
     $t->check(
-        "$file lists netsettings after netscopes and netvlans",
+        "$file lists netsettings right after netdns, which follows netscopes and netvlans",
         1 === preg_match(
-            "/'netscopes' => _\('DHCP Scopes'\),\s*'netvlans' => _\('VLANs'\),\s*'netsettings' => _\('Settings'\)/",
+            "/'netscopes' => _\('DHCP Scopes'\),\s*'netvlans' => _\('VLANs'\),\s*'netdns' => _\('DNS Names'\),\s*'netsettings' => _\('Settings'\)/",
             $src($file)
         )
     );

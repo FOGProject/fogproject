@@ -181,12 +181,17 @@ class NetworkServiceRunner extends FOGService
         'DHCP_domain_search',
     ];
     /**
-     * The NET_ lines of .fognetwork. They are copies for the web; the
-     * installer ignores them when it reads the file.
+     * The NET_ and PKI_ lines of .fognetwork. They are copies for the web;
+     * the installer ignores them when it reads the file.
      *
      * @var array
      */
-    const NET_COPIES = ['NET_interface', 'NET_fog_server_ip', 'NET_subnet_mask'];
+    const NET_COPIES = [
+        'NET_interface', 'NET_fog_server_ip', 'NET_subnet_mask',
+        // The DNS Names page's copies. Kept so a Network Settings save does
+        // not drop them; the installer writes them, in this order.
+        'NET_hostname', 'PKI_san_dns_names', 'PKI_san_ip_addresses',
+    ];
     /**
      * The most output of the installer script that is kept, in bytes. The end
      * is kept: that is where a failure is.
@@ -707,7 +712,7 @@ class NetworkServiceRunner extends FOGService
             . "## here, or a value of the wrong type is skipped with a warning.\n"
             . "## .fogsettings holds the passwords and is not written from here.\n"
             . "\n"
-            . "## The NET_ lines are copies published for the web. .fogsettings owns\n"
+            . "## The NET_ and PKI_ lines are copies published for the web. .fogsettings owns\n"
             . "## them and the installer ignores them when it reads this file.\n";
         foreach (self::NET_COPIES as $key) {
             $text .= $key . "='" . (string)($config[$key] ?? '') . "'\n";

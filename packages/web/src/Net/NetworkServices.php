@@ -58,6 +58,11 @@ class NetworkServices
         'NET_interface' => 'iface',
         'NET_fog_server_ip' => 'ip4',
         'NET_subnet_mask' => 'ip4',
+        // The DNS Names page's copies (names and addresses). Read only: the
+        // web never writes them.
+        'NET_hostname' => 'host',
+        'PKI_san_dns_names' => 'hostlist',
+        'PKI_san_ip_addresses' => 'iplist',
         'DHCP_enabled' => 'yesno',
         'DHCP_engine' => 'engine',
         'DHCP_service_name' => 'service',
@@ -208,10 +213,43 @@ class NetworkServices
                 $v
             );
         };
+        // A DNS name as the installer stores it: letters, digits, dot and
+        // hyphen, an optional leading "*." for a wildcard, 253 at most.
+        $host = function ($v) {
+            return strlen($v) <= 253 && 1 === preg_match(
+                '/^(\*\.)?[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/D',
+                $v
+            );
+        };
+        // Whitespace separated, split by _words(). One bad entry still
+        // rejects the whole value.
+        $spaced = function ($v, $check) {
+            $items = self::_words($v);
+            if (!$items) {
+                return false;
+            }
+            foreach ($items as $item) {
+                if (!$check($item)) {
+                    return false;
+                }
+            }
+            return true;
+        };
         if ('' === $value && 'iface' !== $type) {
             return true;
         }
         switch ($type) {
+            case 'host':
+                return $host($value);
+            case 'hostlist':
+                return $spaced($value, $host);
+            case 'iplist':
+                return $spaced(
+                    $value,
+                    function ($v) use ($ip4, $ip6) {
+                        return $ip4($v) || $ip6($v);
+                    }
+                );
             case 'yesno':
                 return 'yes' === $value || 'no' === $value;
             case 'engine':
@@ -252,6 +290,219 @@ class NetworkServices
                 return 1 === preg_match('/^[A-Za-z0-9._@-]+$/', $value);
         }
         return false;
+    }
+    /**
+     * A space-separated list split as bash word splitting splits it. The
+     * installer reads these lists that way, and its free-text prompt can
+     * leave a double or trailing space. The validator and the reader both
+     * use this, so they cannot disagree on what one entry is.
+     *
+     * @param string $v the list
+     *
+     * @return array the entries, none empty
+     */
+    private static function _words(string $v): array
+    {
+        // Bash's default IFS: space, tab, newline. No other whitespace.
+        return preg_split('/[ \t\n]+/', trim($v, " \t\n"), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    }
+    /**
+     * The names this server answers to, as the installer last configured them.
+     *
+     * From the read-only copies in .fognetwork (NET_hostname,
+     * PKI_san_dns_names, PKI_san_ip_addresses). The web never reads
+     * .fogsettings, which holds the passwords.
+     *
+     * @return array present (any copy in the file), hostname, aliases
+     *               (the extra names, without the server name), ipv4, ipv6
+     */
+    public function serverNames(): array
+    {
+        $cfg = $this->config();
+        $present = isset($cfg['NET_hostname'])
+            || isset($cfg['PKI_san_dns_names'])
+            || isset($cfg['PKI_san_ip_addresses']);
+        $split = function ($key) use ($cfg) {
+            return array_values(array_unique(self::_words((string)($cfg[$key] ?? ''))));
+        };
+        $hostname = (string)($cfg['NET_hostname'] ?? '');
+        $aliases = array_values(
+            array_filter(
+                $split('PKI_san_dns_names'),
+                function ($n) use ($hostname) {
+                    return 0 !== strcasecmp($n, $hostname);
+                }
+            )
+        );
+        $ipv4 = [];
+        $ipv6 = [];
+        foreach ($split('PKI_san_ip_addresses') as $ip) {
+            if (false !== filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+                $ipv6[] = $ip;
+            } elseif (false !== filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                $ipv4[] = $ip;
+            }
+        }
+        return [
+            'present' => $present,
+            'hostname' => $hostname,
+            'aliases' => $aliases,
+            'ipv4' => $ipv4,
+            'ipv6' => $ipv6,
+        ];
+    }
+    /**
+     * The certificate this server's HTTPS port serves, as PEM text.
+     *
+     * Read the way a client reads it: a TLS connection to this server, with
+     * the server name as SNI, keeping the peer certificate. Not from a file:
+     * the installer keeps the served certificate in a root-only directory
+     * beside its key, and an ACME or external certificate lives elsewhere
+     * again. The connection is to this server only, with no request input;
+     * the certificate is not trusted for anything, only its names are read.
+     *
+     * @param string $sni  the server name to ask for
+     * @param string $host the address to connect to
+     * @param int    $port the HTTPS port
+     *
+     * @return string|null null when nothing answers TLS there
+     */
+    public static function servedCertificate(
+        string $sni,
+        string $host = '127.0.0.1',
+        int $port = 443
+    ): ?string {
+        $ctx = stream_context_create([
+            'ssl' => [
+                'capture_peer_cert' => true,
+                'verify_peer' => false,
+                'verify_peer_name' => false,
+                'SNI_enabled' => '' !== $sni,
+                'peer_name' => $sni,
+            ],
+        ]);
+        $target = sprintf(
+            'ssl://%s:%d',
+            false !== strpos($host, ':') ? '[' . $host . ']' : $host,
+            $port
+        );
+        $sock = @stream_socket_client($target, $errno, $errstr, 3, STREAM_CLIENT_CONNECT, $ctx);
+        if (false === $sock) {
+            return null;
+        }
+        $params = stream_context_get_params($sock);
+        fclose($sock);
+        $peer = $params['options']['ssl']['peer_certificate'] ?? null;
+        if (!$peer || !openssl_x509_export($peer, $pem)) {
+            return null;
+        }
+        return $pem;
+    }
+    /**
+     * The names a certificate carries: its CN, DNS SANs and IP SANs.
+     *
+     * @param string $pem the certificate, PEM text (the first one is parsed)
+     *
+     * @return array|null cn, dns, ipv4, ipv6 (IPs in canonical text form),
+     *                    or null when the text is not a certificate
+     */
+    public static function certificateNames(string $pem): ?array
+    {
+        if ('' === $pem) {
+            return null;
+        }
+        $x = @openssl_x509_parse($pem);
+        if (!is_array($x)) {
+            return null;
+        }
+        $cn = $x['subject']['CN'] ?? '';
+        $out = [
+            'cn' => is_array($cn) ? (string)reset($cn) : (string)$cn,
+            'dns' => [],
+            'ipv4' => [],
+            'ipv6' => [],
+        ];
+        $san = (string)($x['extensions']['subjectAltName'] ?? '');
+        foreach (preg_split('/,\s*/', $san, -1, PREG_SPLIT_NO_EMPTY) as $entry) {
+            if (0 === strpos($entry, 'DNS:')) {
+                $out['dns'][] = substr($entry, 4);
+            } elseif (0 === strpos($entry, 'IP Address:')) {
+                $bin = @inet_pton(substr($entry, 11));
+                if (false === $bin) {
+                    continue;
+                }
+                $out[4 === strlen($bin) ? 'ipv4' : 'ipv6'][] = inet_ntop($bin);
+            }
+        }
+        return $out;
+    }
+    /**
+     * Whether a certificate covers a name OR an address, decided per value:
+     * a server name or an alias may be an address, and an address is matched
+     * only against IP SANs, as a client matches it.
+     *
+     * @param array  $cert certificateNames() output
+     * @param string $item a DNS name or an IP address
+     *
+     * @return bool
+     */
+    public static function certificateCovers(array $cert, string $item): bool
+    {
+        return false !== filter_var($item, FILTER_VALIDATE_IP)
+            ? self::certificateCoversIp($cert, $item)
+            : self::certificateCoversName($cert, $item);
+    }
+    /**
+     * Whether a certificate's names cover a DNS name. As a client checks it:
+     * the DNS SANs when there are any, else the CN. A "*." entry covers one
+     * label. Case does not matter.
+     *
+     * @param array  $cert certificateNames() output
+     * @param string $name the name a client uses
+     *
+     * @return bool
+     */
+    public static function certificateCoversName(array $cert, string $name): bool
+    {
+        $name = strtolower($name);
+        $have = count($cert['dns']) ? $cert['dns'] : [$cert['cn']];
+        foreach ($have as $entry) {
+            $entry = strtolower((string)$entry);
+            if ('' === $entry) {
+                continue;
+            }
+            if ($entry === $name) {
+                return true;
+            }
+            if (0 === strpos($entry, '*.')) {
+                $dot = strpos($name, '.');
+                if (false !== $dot && substr($name, $dot) === substr($entry, 1)
+                    && $dot > 0
+                ) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    /**
+     * Whether a certificate carries an IP address as an IP SAN. A client
+     * checks an address against the IP SANs only, never the CN.
+     *
+     * @param array  $cert certificateNames() output
+     * @param string $ip   an IPv4 or IPv6 address
+     *
+     * @return bool
+     */
+    public static function certificateCoversIp(array $cert, string $ip): bool
+    {
+        $bin = @inet_pton($ip);
+        if (false === $bin) {
+            return false;
+        }
+        $canon = inet_ntop($bin);
+        return in_array($canon, $cert['ipv4'], true)
+            || in_array($canon, $cert['ipv6'], true);
     }
     /**
      * The interface table, in net_get_interfaces() shape. A seam for tests.

@@ -1245,6 +1245,9 @@ msgstr "Les mises à jour des agents sont désactivées et aucun hôte ni aucune
 msgid "Ago must be boolean"
 msgstr "Le champ « ago » doit être un booléen."
 
+msgid "Aliases"
+msgstr ""
+
 msgid "All"
 msgstr "Tout"
 
@@ -2047,6 +2050,10 @@ msgstr "Certificat"
 msgid "Certificate Expires"
 msgstr "Certificats"
 
+#, fuzzy
+msgid "Certificate Names"
+msgstr "Certificats"
+
 msgid "Certificate SHA-1"
 msgstr "Empreinte SHA-1 du certificat"
 
@@ -2298,6 +2305,10 @@ msgstr "Jetons de fonctionnalités de protocole séparés par des virgules annon
 
 msgid "Command"
 msgstr "Commande"
+
+#, fuzzy
+msgid "Common name"
+msgstr "Nom commun (CN)"
 
 msgid "Common name (CN)"
 msgstr "Nom commun (CN)"
@@ -2841,6 +2852,14 @@ msgstr "Journal DNF"
 
 msgid "DNS"
 msgstr ""
+
+#, fuzzy
+msgid "DNS Names"
+msgstr "Nom du site"
+
+#, fuzzy
+msgid "DNS names"
+msgstr "Domaine Nom d'utilisateur"
 
 msgid "DNS servers (up to 4, separated by commas)"
 msgstr ""
@@ -4883,6 +4902,10 @@ msgstr "Adresse IP fournie incorrecte"
 msgid "IPv4"
 msgstr ""
 
+#, fuzzy
+msgid "IPv4 addresses"
+msgstr "Adresse IP"
+
 #, php-format
 msgid "IPv4 pool %1$s to %2$s: %3$s of %4$s addresses leased (%5$d%%)."
 msgstr ""
@@ -4895,6 +4918,10 @@ msgstr ""
 
 msgid "IPv6 Router Advertisement"
 msgstr ""
+
+#, fuzzy
+msgid "IPv6 addresses"
+msgstr "Adresse IP"
 
 msgid "IPv6 reservations need a DHCPv6 range in the Network Settings."
 msgstr ""
@@ -9052,6 +9079,9 @@ msgstr "Exécutez bin/fk-orphan-scan.php pour trouver les lignes."
 msgid "Run on"
 msgstr ""
 
+msgid "Run the FOG installer once to show these names."
+msgstr ""
+
 #, fuzzy
 msgid "Running"
 msgstr "Exécution sous Windows"
@@ -9393,6 +9423,10 @@ msgid "Server is only configured to run %d multicast task"
 msgid_plural "Server is only configured to run %d multicast tasks"
 msgstr[0] "Le serveur est configuré pour exécuter au maximum %d tâche multicast"
 msgstr[1] "Le serveur est configuré pour exécuter au maximum %d tâches multicast"
+
+#, fuzzy
+msgid "Server name"
+msgstr "Nom du serveur LDAP"
 
 msgid "Server paging bounds. Also published as x-fog-paging at the root of this document."
 msgstr "Limites de pagination du serveur. Également publié sous le nom x-fog-paging à la racine de ce document."
@@ -10845,6 +10879,10 @@ msgstr "Le certificat est installé et enregistré. Rechargez le serveur web pou
 msgid "The certificate management helper is not installed on this server, so this page can only show what it can read for itself. Re-run the installer to enable it. On a storage node this is expected: a node has no CA of its own."
 msgstr "L'assistant de gestion des certificats n'est pas installé sur ce serveur ; cette page ne peut donc afficher que les informations qu'elle peut lire. Relancez le programme d'installation pour l'activer. Sur un nœud de stockage, ce comportement est normal : un nœud ne possède pas d'autorité de certification propre."
 
+#, fuzzy
+msgid "The certificate names are not available: nothing answered HTTPS on this server."
+msgstr "Ce certificat n'est pas disponible sur ce serveur."
+
 msgid "The certificate this server publishes for clients does not pair with the private key it decrypts with, so no client can authenticate. Reset Encryption Data does not fix this. Compare the two keys; installfog.sh --recreate-keys issues a new matching pair. If only this host shows it, check the From address."
 msgstr "Le certificat que ce serveur publie pour les clients ne correspond pas à la clé privée utilisée pour le déchiffrement ; aucun client ne peut donc s'authentifier. La réinitialisation des données de chiffrement ne résout pas ce problème. Comparez les deux clés ; la commande `installfog.sh --recreate-keys` génère une nouvelle paire compatible. Si seul cet hôte affiche le certificat, vérifiez l'adresse d'envoi."
 
@@ -11820,6 +11858,9 @@ msgstr "Cette page permet d'importer un fichier CSV dans FOG."
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "Cette page décrit l'API REST de FOG, actuellement désactivée. Activez-la dans Configuration FOG > Paramètres FOG > Système API, puis revenez ici."
+
+msgid "This page is read-only. The names come from the settings the installer last wrote. The certificate names come from the certificate this server serves over HTTPS."
+msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
@@ -13646,6 +13687,10 @@ msgstr "pas encore construit"
 msgid "not found on this node"
 msgstr "introuvable sur ce nœud"
 
+#, fuzzy
+msgid "not in the certificate"
+msgstr "Installez le certificat signé"
+
 msgid "not in the winget source"
 msgstr ""
 
@@ -14369,10 +14414,6 @@ msgstr "{node}"
 #~ msgstr "Nom de domaine"
 
 #, fuzzy
-#~ msgid "Domain name"
-#~ msgstr "Domaine Nom d'utilisateur"
-
-#, fuzzy
 #~ msgid "Domain username"
 #~ msgstr "Domaine Nom d'utilisateur"
 
@@ -14662,9 +14703,6 @@ msgstr "{node}"
 
 #~ msgid "Hour value is not valid"
 #~ msgstr "Valeur de l'heure invalide"
-
-#~ msgid "IP Address"
-#~ msgstr "Adresse IP"
 
 #~ msgid "Icon File not found"
 #~ msgstr "Icône Fichier introuvable"

@@ -116,6 +116,7 @@ class SubMenuData extends Hook
                     'netreservations' => _('Reservations'),
                     'netscopes' => _('DHCP Scopes'),
                     'netvlans' => _('VLANs'),
+                    'netdns' => _('DNS Names'),
                     'netsettings' => _('Settings')
                 ];
                 break;
