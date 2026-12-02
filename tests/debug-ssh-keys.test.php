@@ -214,20 +214,57 @@ function debugKeyQueries($query = null, $reset = false)
     }
     return $queries;
 }
-debugKeyQueries(null, true);
-$db->responder = function ($sql, $params) {
-    debugKeyQueries([$sql, $params]);
-    if (false !== stripos($sql, 'FROM `globalSettings`')) {
-        return [[
-            'settingID' => 7,
-            'settingKey' => 'FOG_DEBUG_SSH_KEYS',
-            'settingDesc' => '',
-            'settingValue' => '',
-            'settingCategory' => 'Security',
-        ]];
+/**
+ * The audit INSERT parameters, joined, for each audit row since the reset.
+ *
+ * @return string[]
+ */
+function debugKeyAuditTexts()
+{
+    $texts = [];
+    foreach (debugKeyQueries() as $q) {
+        if (false !== stripos($q[0], 'auditLog') && 0 === stripos(ltrim($q[0]), 'INSERT')) {
+            $texts[] = implode(' ', array_map('strval', (array)$q[1]));
+        }
     }
-    return null;
-};
+    return $texts;
+}
+/**
+ * Make the fake database hold one stored globalSettings row.
+ *
+ * @param int    $id    the row id
+ * @param string $name  the stored name
+ * @param string $value the stored value
+ *
+ * @return void
+ */
+function debugKeyStoredRow($id, $name, $value)
+{
+    global $db;
+    $db->responder = function ($sql, $params) use ($id, $name, $value) {
+        debugKeyQueries([$sql, $params]);
+        // load() reads ONE row, which the fake hands back as it was given:
+        // so a flat row here, not the list of rows a listing query takes.
+        if (false !== stripos($sql, '`globalSettings`.*')) {
+            return [
+                'settingID' => $id,
+                'settingKey' => $name,
+                'settingDesc' => '',
+                'settingValue' => $value,
+                'settingCategory' => 'Security',
+            ];
+        }
+        // Setting::storedDebugSshKeys() looks the key row up by name: this
+        // row is found only when it holds the key name.
+        if (0 === stripos(ltrim($sql), 'SELECT `settingID` FROM `globalSettings`')) {
+            return 'FOG_DEBUG_SSH_KEYS' === $name ? [['settingID' => $id]] : [];
+        }
+        return null;
+    };
+    debugKeyQueries(null, true);
+}
+debugKeyQueries(null, true);
+debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', '');
 $refused = null;
 try {
     (new Setting())
@@ -252,10 +289,8 @@ $saved = (new Setting())
     ->set('value', "  $ed  \n\n")
     ->save();
 $print = DebugSshKeys::fingerprints($ed)[0];
-$audit = array_values(array_filter(debugKeyQueries(), function ($q) {
-    return false !== stripos($q[0], 'auditLog') && 0 === stripos(ltrim($q[0]), 'INSERT');
-}));
-$auditText = $audit ? implode(' ', array_map('strval', (array)$audit[0][1])) : '';
+$audit = debugKeyAuditTexts();
+$auditText = $audit ? $audit[0] : '';
 $t->check('save() of good keys returns the saved object', $saved instanceof Setting);
 $t->check('save() stores the normalized value', $saved && $saved->get('value') === $ed);
 $t->check('save() writes one audit row', 1 === count($audit));
@@ -272,6 +307,83 @@ $t->check(
         return false !== stripos($q[0], 'auditLog');
     }))
 );
+$edPrint = DebugSshKeys::fingerprints($ed)[0];
+$ecPrint = DebugSshKeys::fingerprints($ec)[0];
+
+// Renames: the stored row decides the audit, not only the new name.
+debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', "$ed\n$ec");
+$saved = (new Setting())->set('id', 7)->set('name', 'FOG_RENAMED')->set('value', "$ed\n$ec")->save();
+$texts = debugKeyAuditTexts();
+$t->check('renaming the key row away saves', $saved instanceof Setting);
+$t->check('renaming the key row away writes one audit row', 1 === count($texts));
+$t->check(
+    'the rename-away audit row removes every key and adds none',
+    1 === count($texts)
+        && false !== strpos($texts[0], 'setting.debugsshkeys')
+        && false !== strpos($texts[0], 'settings.edit')
+        && false !== strpos($texts[0], "removed $edPrint $ecPrint")
+        && false === strpos($texts[0], 'added')
+);
+
+debugKeyStoredRow(8, 'FOG_OTHER', "$ec");
+$saved = (new Setting())->set('id', 8)->set('name', 'FOG_DEBUG_SSH_KEYS')->set('value', "  $ed  \n")->save();
+$texts = debugKeyAuditTexts();
+$t->check('a row renamed onto the key name stores the normalized value', $saved && $saved->get('value') === $ed);
+$t->check(
+    'a row renamed onto the key name audits from no keys, not that row\'s old value',
+    1 === count($texts)
+        && false !== strpos($texts[0], "added $edPrint")
+        && false === strpos($texts[0], 'removed')
+        && false === strpos($texts[0], $ecPrint)
+);
+
+debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', $ed);
+(new Setting())->set('id', 7)->set('name', 'FOG_DEBUG_SSH_KEYS')->set('value', $ec)->save();
+$texts = debugKeyAuditTexts();
+$t->check(
+    'a plain value edit audits the swap from the stored keys',
+    1 === count($texts)
+        && false !== strpos($texts[0], "added $ecPrint")
+        && false !== strpos($texts[0], "removed $edPrint")
+);
+
+// A padded name IS the key: parent::save() trims it before the write.
+debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', $ed);
+$saved = (new Setting())->set('id', 7)->set('name', ' FOG_DEBUG_SSH_KEYS')->set('value', "  $ec ")->save();
+$texts = debugKeyAuditTexts();
+$t->check(
+    'a padded key name is validated and audited as the key',
+    $saved && $saved->get('value') === $ec
+        && 1 === count($texts)
+        && false !== strpos($texts[0], "added $ecPrint")
+        && false !== strpos($texts[0], "removed $edPrint")
+);
+
+$refused = null;
+try {
+    (new Setting())->set('name', ' FOG_DEBUG_SSH_KEYS')->set('value', "command=\"x\" $evil")->save();
+} catch (\InvalidArgumentException $e) {
+    $refused = $e;
+}
+$t->check('a padded key name is refused a bad value', $refused && 400 === $refused->getCode());
+
+// A create under the key name lands on the existing key row (settingKey is
+// unique), so the keys it replaces are that row's.
+debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', $ed);
+(new Setting())->set('name', 'FOG_DEBUG_SSH_KEYS')->set('value', $ec)->save();
+$texts = debugKeyAuditTexts();
+$t->check(
+    'a create under the key name audits the keys it replaces',
+    1 === count($texts)
+        && false !== strpos($texts[0], "added $ecPrint")
+        && false !== strpos($texts[0], "removed $edPrint")
+        && false !== strpos($texts[0], 'settings.create')
+);
+
+debugKeyStoredRow(8, 'FOG_OTHER', 'a');
+(new Setting())->set('id', 8)->set('name', 'FOG_OTHER')->set('value', 'command="x" anything')->save();
+(new Setting())->set('id', 8)->set('name', 'FOG_OTHER_RENAMED')->set('value', 'b')->save();
+$t->check('a non-key setting edit or rename never audits', array() === debugKeyAuditTexts());
 $db->responder = null;
 
 // ---- The FOG Settings page: the other writer -------------------------------
@@ -321,5 +433,106 @@ $t->check(
     1 === preg_match('#<textarea[^>]*id="FOG_DEBUG_SSH_KEYS"[^>]*>([^<]*)</textarea>#', $html, $m)
         && 2 === count(explode("\n", trim(html_entity_decode($m[1]))))
 );
+
+// ---- REST delete: Route::deletemass() is a raw DELETE ----------------------
+// Route::delete() hands off to deletemass(), which deletes the rows with SQL
+// and never reaches Setting::save(). Run the REAL deletemass() for the
+// setting class over the fake database, which holds one key row (id 7) and
+// one other setting (id 8). The audit row must name every key as removed.
+/**
+ * Drive Route::deletemass('setting', ...) over a fake table.
+ *
+ * @param array $ids     the setting ids the delete matches
+ * @param bool  $failSql make the database refuse the DELETE
+ *
+ * @return array{0: string[], 1: bool} the audit texts, and whether a DELETE ran
+ */
+function debugKeyRestDelete(array $ids, $failSql = false)
+{
+    global $db, $ed, $ec;
+    $rows = [
+        7 => ['settingID' => 7, 'settingKey' => 'FOG_DEBUG_SSH_KEYS',
+            'settingDesc' => '', 'settingValue' => "$ed\n$ec",
+            'settingCategory' => 'Security'],
+        8 => ['settingID' => 8, 'settingKey' => 'FOG_OTHER',
+            'settingDesc' => '', 'settingValue' => 'a',
+            'settingCategory' => 'General'],
+    ];
+    $db->responder = function ($sql, $params) use ($rows, $ids, $failSql, $db) {
+        debugKeyQueries([$sql, $params]);
+        $flat = preg_replace('/\s+/', ' ', trim($sql));
+        if (0 === stripos($flat, 'DELETE')) {
+            if ($failSql) {
+                $db->error = 'simulated refusal';
+            }
+            return null;
+        }
+        // Only the id lookups: every other SELECT (the settings cache) gets
+        // no rows.
+        if (0 !== stripos($flat, 'SELECT `settingID` FROM `globalSettings`')
+            && false === stripos($flat, '`globalSettings`.*')
+        ) {
+            return null;
+        }
+        // load() by id reads one flat row.
+        if (false !== stripos($flat, '`globalSettings`.*')) {
+            return $rows[(int)reset($params)] ?? null;
+        }
+        // The id lookups: the matched ids, narrowed by the name filter.
+        $out = [];
+        foreach ($ids as $id) {
+            if (false !== stripos($flat, '`settingKey` = ')
+                && 'FOG_DEBUG_SSH_KEYS' !== $rows[$id]['settingKey']
+            ) {
+                continue;
+            }
+            $out[] = ['settingID' => $id];
+        }
+        return $out;
+    };
+    debugKeyQueries(null, true);
+    $db->error = false;
+    try {
+        \FOG\Router\Route::asValue(
+            function () use ($ids) {
+                \FOG\Router\Route::deletemass('setting', ['id' => $ids]);
+            }
+        );
+    } catch (\Throwable $e) {
+        // A refused or failed delete is the point of one case.
+    }
+    $deleted = false;
+    foreach (debugKeyQueries() as $q) {
+        if (0 === stripos(ltrim($q[0]), 'DELETE')) {
+            $deleted = true;
+        }
+    }
+    $db->responder = null;
+    $db->error = false;
+    return [debugKeyAuditTexts(), $deleted];
+}
+$admin = (new \FOG\Items\User())->set('id', 1)->set('name', 'fog');
+foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+    FogTestHarness::setStatic($cls, 'FOGUser', $admin);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+
+list($texts, $deleted) = debugKeyRestDelete([7]);
+$t->check('REST delete of the key row runs the DELETE', $deleted);
+$t->check('REST delete of the key row writes one audit row', 1 === count($texts));
+$t->check(
+    'the REST delete audit row removes every key and adds none',
+    1 === count($texts)
+        && false !== strpos($texts[0], "removed $edPrint $ecPrint")
+        && false === strpos($texts[0], 'added')
+        && false !== strpos($texts[0], 'settings.delete')
+);
+list($texts, $deleted) = debugKeyRestDelete([7, 8]);
+$t->check('a mass delete that includes the key row writes one audit row', 1 === count($texts));
+list($texts, $deleted) = debugKeyRestDelete([8]);
+$t->check('REST delete of another setting runs the DELETE and writes no audit row', $deleted && array() === $texts);
+list($texts, $deleted) = debugKeyRestDelete([7], true);
+$t->check('a REST delete the database refuses runs the DELETE', $deleted);
+$t->check('a REST delete the database refuses writes no audit row', array() === $texts);
 
 $t->finish();

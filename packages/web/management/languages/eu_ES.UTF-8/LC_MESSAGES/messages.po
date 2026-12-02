@@ -682,6 +682,10 @@ msgstr ""
 msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
+#, fuzzy
+msgid "A name must be a string"
+msgstr "Klassenname muss eine Zeichenfolge sein."
+
 msgid "A name must be defined if using the \"name\" property"
 msgstr ""
 

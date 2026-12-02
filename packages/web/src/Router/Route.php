@@ -37,6 +37,7 @@ use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\Plugin;
 use FOG\Items\Schema;
+use FOG\Items\Setting;
 use FOG\Items\Snapin;
 use FOG\Items\SnapinJob;
 use FOG\Items\StorageGroup;
@@ -53,6 +54,7 @@ use FOG\Managers\SnapinJobManager;
 use FOG\Managers\TaskManager;
 use FOG\Managers\UserPrefManager;
 use FOG\Net\Ping;
+use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
 
 class Route extends FOGBase
@@ -6537,6 +6539,28 @@ class Route extends FOGBase
         }
     }
     /**
+     * A request name as the writer stores it, or a 400 for a non-scalar.
+     *
+     * FOGController::save() trims every string before it writes, so " x" is
+     * stored as "x" and would overwrite that row through the unique name
+     * index. A duplicate check must test the trimmed name. An array or an
+     * object is refused: (string) turns an array into "Array".
+     *
+     * @param mixed $value the name from the decoded request body
+     *
+     * @return string the trimmed name
+     */
+    private static function _requestName($value)
+    {
+        if (null !== $value && !is_scalar($value)) {
+            self::setErrorMessage(
+                _('A name must be a string'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return trim((string)$value);
+    }
+    /**
      * Refuses an edit whose `name` is empty or already taken.
      *
      * Two separate refusals, and the second one is narrower than it looks.
@@ -6559,10 +6583,12 @@ class Route extends FOGBase
         $exists = false;
         $var_name = false;
         if (property_exists($vars, 'name')) {
+            // The name the writer stores (see _requestName()).
+            $name = self::_requestName($vars->name);
             $exists = self::getClass($classname)
                 ->getManager()
-                ->exists($vars->name);
-            $var_name = strtolower($vars->name);
+                ->exists($name);
+            $var_name = strtolower($name);
             if (!$var_name) {
                 self::setErrorMessage(
                     _('A name must be defined if using the "name" property'),
@@ -7283,9 +7309,10 @@ class Route extends FOGBase
     {
         $exists = false;
         if (property_exists($vars, 'name')) {
+            // The name the writer stores (see _requestName()).
             $exists = self::getClass($classname)
                 ->getManager()
-                ->exists($vars->name);
+                ->exists(self::_requestName($vars->name));
         }
         $uniqueNames = !in_array($classname, self::$nonUniqueNameClasses);
         if ($exists && $uniqueNames) {
@@ -11166,6 +11193,14 @@ class Route extends FOGBase
             }
             self::$_deleteDepth++;
 
+            // Deleting the FOG_DEBUG_SSH_KEYS row removes every debug SSH key,
+            // and _deleteRows() is a raw DELETE that never reaches
+            // Setting::save(). Read the keys now, while the row exists, so the
+            // audit row below can name the fingerprints that were removed.
+            $debugKeys = 'setting' === $classname
+                ? Setting::storedDebugSshKeys((array)$itemIDs)
+                : null;
+
             self::_fireDestroyEvents($classname, $itemIDs);
             $removeItems = self::_removeItemsFor($classname, $itemIDs);
 
@@ -11195,12 +11230,18 @@ class Route extends FOGBase
                 unset($vals);
             }
 
-            return self::_deleteRows(
+            $deleted = self::_deleteRows(
                 $classVars,
                 $whereItems,
                 $operator,
                 $orderby
             );
+            // After the delete: _deleteRows() throws when the DELETE fails,
+            // so an audit row is written only for a change that landed.
+            if (null !== $debugKeys) {
+                DebugSshKeys::recordChange($debugKeys, '', 'settings.delete');
+            }
+            return $deleted;
         } catch (\Exception $e) {
             self::_sendCaught($e);
         } finally {
@@ -11898,8 +11939,16 @@ class Route extends FOGBase
     {
         // Before any group is created (#2295).
         self::_assertListsInScope($vars);
+        // Every name as the writer stores it (see _requestName()), all of
+        // them before the first save, so a bad name refuses the request with
+        // nothing written. " lab" is saved as "lab", so an untrimmed lookup
+        // would miss the existing group and skip the group.edit check below.
+        $names = [];
+        foreach ($vars->names as $raw) {
+            $names[] = self::_requestName($raw);
+        }
         $ids = [];
-        foreach ($vars->names as &$name) {
+        foreach ($names as &$name) {
             $exists = $classman->exists($name);
             $id = Route::getIds(
                 $classname,

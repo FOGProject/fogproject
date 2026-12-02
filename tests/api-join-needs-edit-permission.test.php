@@ -67,22 +67,23 @@ $existing = new class {
  * Run _joiningCreate() for one existing group name with the given grants.
  *
  * @param array  $perms    the permissions user 7 holds
- * @param object $existing a manager whose exists() always answers true
+ * @param object $existing a manager whose exists() says which names are taken
+ * @param string $name     the group name the request sends
  *
  * @return string the refusal message, or '' when the permission check passed
  */
-function joinExisting(array $perms, $existing)
+function joinExisting(array $perms, $existing, $name = 'lab')
 {
     FogTestHarness::setStatic('Authorization', '_permCache', [7 => $perms]);
     try {
         // asValue() turns sendResponse()'s exit into a throw, so a request
         // that gets past the check and fails later on the fake DB returns.
         Route::asValue(
-            function () use ($existing) {
+            function () use ($existing, $name) {
                 FogTestHarness::callStatic(
                     'Route',
                     '_joiningCreate',
-                    ['group', $existing, (object)['names' => ['lab'], 'hosts' => []]]
+                    ['group', $existing, (object)['names' => [$name], 'hosts' => []]]
                 );
             }
         );
@@ -102,5 +103,51 @@ $t->check(
     'existing group with group.create and group.edit: allowed',
     '' === joinExisting(['group.create', 'group.edit'], $existing)
 );
+
+// The writer trims the name, so " lab " is stored as "lab" and lands on the
+// existing group. The lookup must use the trimmed name, or the group.edit
+// check never runs. This manager answers exactly as bound, as the database
+// does for a leading space.
+$exact = new class {
+    public function exists($name)
+    {
+        return 'lab' === $name;
+    }
+};
+$t->check(
+    'existing group sent padded, with only group.create: refused',
+    '' !== joinExisting(['group.create'], $exact, ' lab ')
+);
+
+// A name that is not a string refuses the whole request before the first
+// save: a 400 after "newlab" was created would tell the client nothing
+// happened.
+$none = new class {
+    public function exists($name)
+    {
+        return false;
+    }
+};
+FogTestHarness::setStatic('Authorization', '_permCache', [7 => ['group.create']]);
+$db = FogTestHarness::fakeDb();
+$status = 0;
+try {
+    Route::asValue(
+        function () use ($none) {
+            FogTestHarness::callStatic(
+                'Route',
+                '_joiningCreate',
+                ['group', $none, (object)['names' => ['newlab', ['x']], 'hosts' => []]]
+            );
+        }
+    );
+} catch (\Throwable $e) {
+    $status = (int)$e->getCode();
+}
+$writes = array_filter($db->log, function ($sql) {
+    return 1 === preg_match('/^\s*INSERT/i', (string)$sql);
+});
+$t->check('a non-string name in the list answers 400', 400 === $status);
+$t->check('a non-string name in the list writes no group', array() === $writes);
 
 $t->finish();
