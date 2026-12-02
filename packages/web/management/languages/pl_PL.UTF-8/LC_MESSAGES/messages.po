@@ -94,6 +94,14 @@ msgstr "Zapisano %1$s (ID %2$s)"
 msgid "%1$s (as of %2$s)"
 msgstr "%1$s (stan na %2$s)"
 
+#, php-format
+msgid "%1$s is inside the range %2$s - %3$s of the scope %4$s. ISC DHCP needs a reserved address outside the range."
+msgstr ""
+
+#, php-format
+msgid "%1$s is outside the FOG subnet %2$s and outside every enabled DHCP scope. Use an address in one of them."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
 msgstr "%1$s na %2$s"
