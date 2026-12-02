@@ -107,8 +107,13 @@ dotfile (`ls -a`):
 
 ```
 root/ca/.fogCA.{key,pem}          the anchor. Key never regenerated, 0400 root:root.
-                                   .fogCA.pem is a symlink to wherever the
-                                   certificate already lived before this split.
+                                   .fogCA.pem is a real file, 0644. An upgrade
+                                   moves it here from $snapindir/ssl/CA with the
+                                   same bytes (#2336). A root the admin keeps
+                                   elsewhere stays there, and .fogCA.pem is a
+                                   symlink to it.
+root/ca/.fogCA.srl, root.cnf      the root's serial and the config it was
+                                   minted from. They move with the certificate.
 conf/req.cnf                      the CSR subject and SANs, and the v3 extensions
 conf/ca.cnf                        written into a signed certificate. SHARED --
                                    both issuing zones read them, so the two can
@@ -120,8 +125,9 @@ client/leaf/.srvpublic.crt         registered fog-client pins. The REAL files.
                                    the web tier has to read the key on every
                                    handshake, so this is the one leaf/ that is
                                    not 0700 root:root.
-                                   $PKI_client_cert_dir/.srvprivate.key and
-                                   .srvpublic.crt are symlinks to these.
+client/.srvprivate.key            symlinks to the two files above, at the names
+client/.srvpublic.crt              FOGBase::certDecrypt() opens. This directory
+                                   is $PKI_client_cert_dir by default.
 client/leaf/fog.csr               the comm leaf's own CSR, kept with the leaf it
                                    requested.
 web/ca/.fogWebCA.{key,pem}        signs the vhost's certificate and node certificates
@@ -174,11 +180,18 @@ pins" were the same operation on the same directory, and the second is invisible
 until hosts stop checking in.
 
 They now live in their own zone at `pki/client/leaf/`, with a **symlink per file**
-left at the historic names. Per file rather than a directory symlink on purpose:
+at the historic names. Per file rather than a directory symlink on purpose:
 symlinking `$snapindir/ssl` itself would put snapin uploads straight back beside
-the keypair. The names have to keep resolving because `FOGBase::_decryptCheck()`
+the keypair. The names have to keep resolving because `FOGBase::certDecrypt()`
 builds `<sslpath>/.srvprivate.key` with the filename hardcoded, taking the
 directory from the storage-node database record rather than from `.fogsettings`.
+
+Since #2336 those symlinks are in `pki/client/`, the default
+`$PKI_client_cert_dir`, and not in `$snapindir/ssl`. Schema step 505 rewrites a
+storage-node SSL path that names the old default to `/opt/fog/pki/client`. A
+path an admin set stays as it is. `certDecrypt()` tries each storage node's
+path, then `FOG_BASE_DIR/pki/client`, and uses the first one where
+`.srvprivate.key` is readable.
 
 The rest of that directory moved too, and not all to the same place — where a
 file went says what it is:
@@ -202,15 +215,20 @@ leaf's name set changed. Moving it without touching its contents leaves the stam
 valid, so no server re-issues its web certificate over this. Verified on a live
 upgrade: identical stamp, identical web-leaf and comm-leaf fingerprints.
 
-Only the legacy `CA/` tree stays behind. The root certificate genuinely lives
-there — `pki/root/ca/.fogCA.pem` is a symlink to it — and the web UI reads it to
-report offline-key state.
+The legacy `CA/` tree went last (#2336). The root certificate, its serial and
+`root.cnf` move into `pki/root/ca/`; the installer compares the certificate's
+sha256 before it removes the original, and leaves the root where it was if the
+copy differs. Then `$snapindir/ssl` is retired, on a master and on a storage
+node: FOG's own symlinks there (the client compat links and the old
+`CA/.fogWebCA.*` links) are removed, and the empty directories with them.
+Anything else in it is the admin's, so it stays, and the installer lists it.
+A fresh install creates nothing under the snapin folder.
 
 `SnapinReplicator` no longer replicates `ssl/fog.csr` to storage nodes. It is the
 *master's* client-communication CSR, a request fulfilled long ago, and a node has
 no use for it: a node generates its own keypair and its own CSR and is issued a
-certificate by the master's Web CA (below). `ssl/CA` still replicates — that is
-the CA certificate, public trust material a node legitimately holds.
+certificate by the master's Web CA (below). FOG puts no SSL material under the
+snapin folder any more.
 
 ## Storage node certificates
 
@@ -249,14 +267,15 @@ links.
 An install that already ran an earlier layout (flat `CA/.fogCA.*` directly
 under `$PKI_client_cert_dir`, or the intermediate one-level-down `CA/web/.fogWebCA.*`
 split) migrates its key/cert material into the new tree in place on the next
-run — no re-issuing, and the old paths keep resolving via symlink where
-anything might still reference them directly.
+run — no re-issuing. The old paths under `$snapindir/ssl` do not keep
+resolving since #2336; `bin/revertfog.sh` puts the ones 1.5 reads back as
+symlinks when a server goes back to 1.5.
 
 ## What an upgrade does and does not change
 
 | | |
 |---|---|
-| `pki/root/ca/.fogCA.pem` | **unchanged**, byte for byte |
+| `pki/root/ca/.fogCA.pem` | **unchanged**, byte for byte (moved from `snapins/ssl/CA`, the same bytes) |
 | `ca.cert.der` | **unchanged** — no client re-pins |
 | `.srvprivate.key` | **same bytes** — moved into `pki/client/leaf/`, with a symlink left at the old path. Client authentication is unaffected |
 | `srvpublic.crt` | the same certificate, adopted rather than re-issued |
@@ -267,7 +286,7 @@ The only endpoint-visible change is Secure Boot.
 
 ## Private key protection
 
-The CA private key used to be readable by the web user. `$PKI_client_cert_dir` lives under
+The CA private key used to be readable by the web user. `$PKI_client_cert_dir` lived under
 `$snapindir`, and `configureSnapins()` chowned that whole tree to
 `${SVC_user}:$apacheuser` at mode 775 — so a remote code execution in the PHP
 application could read the key the entire installation trusts. It also ran
@@ -275,8 +294,8 @@ application could read the key the entire installation trusts. It also ran
 `createSSLCA` had no effect at all: they were overwritten later in the same
 install.
 
-`$PKI_client_cert_dir` is now excluded from that recursion and the permissions are applied
-afterward, from `_hardenPkiPermissions`:
+`$PKI_client_cert_dir` and `$snapindir/ssl` are now excluded from that recursion, and the
+permissions are applied afterward, from `_hardenPkiPermissions`:
 
 | File | Mode | Why |
 |---|---|---|

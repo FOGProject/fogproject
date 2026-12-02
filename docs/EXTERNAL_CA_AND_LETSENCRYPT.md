@@ -80,7 +80,7 @@ The same swap does not have this problem for iPXE — see next section.
 > `codeSigning`-only cert used to Authenticode-sign the FOS kernel/initrd so
 > Secure Boot firmware trusts them. It shares nothing with `.fogCA.key`/
 > `.fogCA.pem` above — different key, different cert, generated separately,
-> stored separately (`$fogprogramdir/secureboot/` vs. `$PKI_client_cert_dir/CA/`). Nothing
+> stored separately (`pki/secureboot/` vs. `pki/root/ca/`). Nothing
 > here (`--external-ca`, a Let's Encrypt cert, or anything else in this doc)
 > touches Secure Boot signing, and nothing about Secure Boot touches the CA
 > this document is about. This split is recent — Secure Boot support was added

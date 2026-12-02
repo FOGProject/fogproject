@@ -35,7 +35,8 @@ reads it.** That is what settles the multi-category cases: the storage-node
 MySQL password is `DB_password`, not a `STORAGE_` key — it is a database
 credential, and the fact that a node also uses it is carried by
 `FOG_install_type='S'`. Same rule puts `PKI_client_cert_dir` under `PKI_` (it
-holds the client-communication leaf) and `DB_backup_path` under `DB_`.
+holds the links to the client-communication leaf, and is the client zone
+`/opt/fog/pki/client` by default) and `DB_backup_path` under `DB_`.
 
 **`WEB_` and `BOOT_` look like one category and are not.** ADR 0015's whole
 point is that "the web UI uses HTTPS" says nothing about the netboot transport.
