@@ -119,6 +119,36 @@ $t->check(
     && false !== strpos($view, "'' === \$r['hostname']")
 );
 
+// ---- A reservation in a scope's subnet (#2313) -----------------------------
+$t->check(
+    'the save validates against the ENABLED scopes, so a disabled scope holds no reservation',
+    1 === preg_match('/NetworkReservations::validate\(.*?\(new NetworkScopeManager\(\)\)->enabled\(\)\s*\);/s', $post)
+);
+$t->check(
+    'the page shows a Network column, derived from the address by scopeForAddress()',
+    false !== strpos($view, '_reservationNetwork(')
+    && false !== strpos($view, "\$e(_('Network'))")
+    && false !== strpos(methodBody($pageSrc, '_reservationNetwork'), 'NetworkReservations::networkOf(')
+);
+$errText = methodBody($pageSrc, '_netReservationError');
+$t->check(
+    'outside_subnet names the address and the primary subnet; in_pool_isc_scope names the scope and its range; the primary in_pool_isc text is unchanged',
+    false !== strpos($errText, "'%1\$s is outside the FOG subnet %2\$s and outside every '")
+    && false !== strpos($errText, "'%1\$s is inside the range %2\$s - %3\$s of the scope %4\$s. '")
+    && false !== strpos($errText, "'This address is inside the DHCP range, which ISC '")
+);
+$t->check(
+    'the save hands the address messages their detail',
+    false !== strpos($post, "\$result['detail']") && false !== strpos($post, "'address' === \$field ? \$detail : []")
+);
+$daemon = methodBody($src('src/Service/NetworkServiceRunner.php'), '_reconcileReservations');
+$t->check(
+    'the daemon hands reconcileReservations() the enabled scopes that did not fail',
+    false !== strpos($daemon, '(new NetworkScopeManager())->enabled()')
+    && false !== strpos($daemon, "'failed' !== ")
+    && false !== strpos($daemon, 'self::reconcileReservations($rows, $log, $scopes)')
+);
+
 // ---- Reservations is its own page; Reserve still works on the leases page ---
 $resPage = methodBody($pageSrc, 'netreservations');
 $t->check(

@@ -29,6 +29,7 @@ use FOG\Net\NetworkReservations as N;
 
 require __DIR__ . '/lib/fog-test-harness.php';
 require dirname(__DIR__) . '/packages/web/src/Net/NetworkSettings.php';
+require dirname(__DIR__) . '/packages/web/src/Net/NetworkScopes.php';
 require dirname(__DIR__) . '/packages/web/src/Net/NetworkReservations.php';
 
 $t = new FogChecks();
@@ -116,6 +117,61 @@ $t->check('an address inside the pool is in_pool_isc on isc', 'in_pool_isc' === 
 $t->check('the first address of the pool is in_pool_isc on isc', 'in_pool_isc' === $code(['address' => '192.0.2.100'], $isc));
 $t->check('the last address of the pool is in_pool_isc on isc', 'in_pool_isc' === $code(['address' => '192.0.2.200'], $isc));
 $t->check('just outside the pool is fine on isc', '' === $code(['address' => '192.0.2.201'], $isc) && '' === $code(['address' => '192.0.2.99'], $isc));
+// A reservation in the subnet of an enabled scope (#2313).
+$scopeRow = ['id' => 2, 'name' => 'lab-a-net', 'network' => '172.18.0.0', 'prefix' => 24,
+    'rangeStart' => '172.18.0.100', 'rangeEnd' => '172.18.0.200', 'router' => '172.18.0.1'];
+$sv = function (array $over, array $cfg = null, array $scopes = null) use ($row, $config, $scopeRow) {
+    return N::validate(
+        $row($over),
+        null === $cfg ? $config() : $cfg,
+        [],
+        [],
+        null === $scopes ? [$scopeRow] : $scopes
+    )['errors']['address'] ?? '';
+};
+$t->check('a scope address is accepted', '' === $sv(['address' => '172.18.0.50']));
+$t->check('a scope address is outside_subnet when no scope is passed', 'outside_subnet' === $sv(['address' => '172.18.0.50'], null, []));
+$t->check('an address in neither subnet is outside_subnet with a scope', 'outside_subnet' === $sv(['address' => '198.51.100.5']));
+$t->check('the scope network address is network_address', 'network_address' === $sv(['address' => '172.18.0.0']));
+$t->check('the scope broadcast address is broadcast_address', 'broadcast_address' === $sv(['address' => '172.18.0.255']));
+$t->check('the scope router is router_address', 'router_address' === $sv(['address' => '172.18.0.1']));
+$t->check('the server address is server_address in a scope too', 'server_address' === $sv(['address' => '172.18.0.50'], $config(['NET_fog_server_ip' => '172.18.0.50'])));
+$t->check('a scope range address is fine on dnsmasq', '' === $sv(['address' => '172.18.0.150']));
+$t->check('a scope range address is fine on kea', '' === $sv(['address' => '172.18.0.150'], $config(['DHCP_engine' => 'kea'])));
+$t->check('a scope range address is in_pool_isc_scope on isc', 'in_pool_isc_scope' === $sv(['address' => '172.18.0.150'], $isc));
+$t->check('the scope range ends are in_pool_isc_scope on isc', 'in_pool_isc_scope' === $sv(['address' => '172.18.0.100'], $isc) && 'in_pool_isc_scope' === $sv(['address' => '172.18.0.200'], $isc));
+$full = function (array $over, array $cfg = null, array $scopes = null) use ($row, $config, $scopeRow) {
+    return N::validate($row($over), null === $cfg ? $config() : $cfg, [], [], null === $scopes ? [$scopeRow] : $scopes);
+};
+$t->check(
+    'in_pool_isc_scope names the scope and its range',
+    ['scope' => 'lab-a-net', 'start' => '172.18.0.100', 'end' => '172.18.0.200'] === $full(['address' => '172.18.0.150'], $isc)['detail']
+);
+$t->check('the primary in_pool_isc keeps its code and names nothing', 'in_pool_isc' === $code(['address' => '192.0.2.150'], $isc) && [] === $full(['address' => '192.0.2.150'], $isc)['detail']);
+$t->check('outside_subnet names the primary subnet', ['subnet' => '192.0.2.0/24'] === $full(['address' => '198.51.100.5'])['detail']);
+$t->check('a good row has no detail', [] === $full(['address' => '172.18.0.50'])['detail']);
+// A disabled scope is not in the list the save and the daemon pass (the
+// manager's enabled(), pinned in network-scopes-db.test.php), so its address
+// is refused while another scope stays usable.
+$other = ['id' => 3, 'name' => 'lab-b-net', 'network' => '172.19.0.0', 'prefix' => 24,
+    'rangeStart' => '172.19.0.100', 'rangeEnd' => '172.19.0.200', 'router' => ''];
+$t->check(
+    'an address of a disabled scope (not in the list) is outside_subnet, another scope still works',
+    'outside_subnet' === $sv(['address' => '172.18.0.50'], null, [$other]) && '' === $sv(['address' => '172.19.0.50'], null, [$other])
+);
+// The Network column (networkOf): the primary only inside the primary subnet.
+$subnets = [[ip2long('192.0.2.0'), 0xFFFFFF00]];
+$net = function (string $family, string $addr, array $scopes) use ($subnets) {
+    return N::networkOf($family, $addr, $scopes, $subnets);
+};
+$t->check('network column: an address in the primary subnet is primary', 'primary' === $net('v4', '192.0.2.50', [$scopeRow])['kind']);
+$t->check('network column: an address in a scope is the scope, by name', ['kind' => 'scope', 'name' => 'lab-a-net'] === $net('v4', '172.18.0.50', [$scopeRow]));
+$t->check('network column: a disabled scope in the list still names its rows', 'scope' === $net('v4', '172.18.0.50', [$scopeRow + ['enabled' => false]])['kind']);
+$t->check('network column: a deleted scope leaves none, not primary', 'none' === $net('v4', '172.18.0.50', [])['kind']);
+$t->check('network column: a v6 row has no network', 'v6' === $net('v6', 'fd00::150', [$scopeRow])['kind']);
+$t->check('just outside the scope range is fine on isc', '' === $sv(['address' => '172.18.0.201'], $isc) && '' === $sv(['address' => '172.18.0.99'], $isc));
+$t->check('a scope with no router refuses no router address', '' === $sv(['address' => '172.18.0.1'], null, [['router' => ''] + $scopeRow]));
+$t->check('the primary rules are unchanged beside a scope', 'router_address' === $sv(['address' => '192.0.2.1']) && '' === $sv(['address' => '192.0.2.50']));
 $nosub = $config(['NET_fog_server_ip' => '', 'NET_subnet_mask' => '', 'NET_interface' => 'nope']);
 $t->check('with no known subnet the address is subnet_unknown', 'subnet_unknown' === $code([], $nosub));
 $ifc = [['name' => 'eth0', 'mac' => '', 'up' => true, 'ipv4' => ['192.0.2.10/24'], 'ipv6' => [], 'fog' => true]];
@@ -269,5 +325,23 @@ $bad = [
     ['family' => 'v7', 'client' => 'aa:bb:cc:dd:ee:01', 'address' => '192.0.2.50', 'hostname' => 'x'],
 ];
 $t->check('the second wall: a field that fails the contract writes no line at all', $head === N::render($bad));
+
+// A server with two addresses holds 10.0.1.255 in both 10.0.0.0/16 and
+// 10.0.1.0/24. It is the broadcast address of the /24, so it is refused even
+// though the /16, listed first, holds it as an ordinary address.
+$multiCfg = [
+    'NET_interface' => 'eth0', 'NET_fog_server_ip' => '10.0.1.5', 'NET_subnet_mask' => '',
+    'DHCP_enabled' => 'yes', 'DHCP_engine' => 'dnsmasq', 'DHCP_proxy' => '', 'DHCP_router' => '',
+    'DHCP_range_start' => '10.0.2.100', 'DHCP_range_end' => '10.0.2.200',
+];
+$multiIfs = [['name' => 'eth0', 'ipv4' => ['10.0.0.5/16', '10.0.1.5/24'], 'ipv6' => []]];
+$multi = N::validate(
+    ['family' => 'v4', 'client' => 'aa:bb:cc:dd:ee:01', 'address' => '10.0.1.255', 'hostname' => 'x'],
+    $multiCfg,
+    [],
+    $multiIfs,
+    []
+);
+$t->check('a broadcast address of any subnet that holds the address is refused, not only the first', 'broadcast_address' === ($multi['errors']['address'] ?? null));
 
 $t->finish();

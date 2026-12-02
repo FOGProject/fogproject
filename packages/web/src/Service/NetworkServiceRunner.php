@@ -1517,9 +1517,13 @@ class NetworkServiceRunner extends FOGService
      * Everything here is the file system and the script. The database is the
      * caller's, so a test can run this against a temporary tree.
      *
-     * @param array         $rows the enabled rows: id, family, client,
-     *                            address, hostname, state
-     * @param callable|null $log  called with one line per step
+     * @param array         $rows   the enabled rows: id, family, client,
+     *                              address, hostname, state
+     * @param callable|null $log    called with one line per step
+     * @param array         $scopes the enabled scopes that are served
+     *                              (network, prefix, rangeStart, rangeEnd,
+     *                              router): a v4 address in one is allowed
+     *                              (#2313)
      *
      * @return array id => ['state' => applied|failed|pending, 'message' =>
      *               ...] for every row that is to be recorded; a row already
@@ -1527,7 +1531,8 @@ class NetworkServiceRunner extends FOGService
      */
     public static function reconcileReservations(
         array $rows,
-        ?callable $log = null
+        ?callable $log = null,
+        array $scopes = []
     ): array {
         return self::_reconcileFile(
             $rows,
@@ -1536,7 +1541,9 @@ class NetworkServiceRunner extends FOGService
             'reservations',
             self::REFUSED,
             false,
-            $log
+            $log,
+            [],
+            $scopes
         );
     }
     /**
@@ -1555,6 +1562,7 @@ class NetworkServiceRunner extends FOGService
      * @param bool          $withId        whether a rendered row carries its id
      * @param callable|null $log           called with one line per step
      * @param array         $vlans         the VLAN rows (scopes only)
+     * @param array         $scopes        the enabled scopes (reservations only)
      *
      * @phpstan-param class-string<NetworkReservations>|class-string<NetworkScopes> $class
      *
@@ -1569,7 +1577,8 @@ class NetworkServiceRunner extends FOGService
         string $refusedPrefix,
         bool $withId,
         ?callable $log,
-        array $vlans = []
+        array $vlans = [],
+        array $scopes = []
     ): array {
         $fogDir = self::fogDir();
         $file = $fogDir . '/' . $fileName;
@@ -1598,7 +1607,7 @@ class NetworkServiceRunner extends FOGService
             // A direct scope may not name a FOG VLAN that is not confirmed.
             $result = NetworkScopes::class === $class
                 ? NetworkScopes::validate($row, $config, $valid, $interfaces, $vlans)
-                : $class::validate($row, $config, $valid, $interfaces);
+                : $class::validate($row, $config, $valid, $interfaces, $scopes);
             if ([] !== $result['errors']) {
                 $states[$id] = [
                     'state' => 'failed',
@@ -2347,7 +2356,18 @@ class NetworkServiceRunner extends FOGService
             function () {
                 return new NetworkReservationManager();
             },
-            [self::class, 'reconcileReservations']
+            function ($rows, $log) {
+                // The scopes the pass above wrote to .fogscopes: an enabled
+                // scope that failed its own check is not in the file, so a
+                // reservation in it would be dropped by the installer.
+                $scopes = [];
+                foreach ((new NetworkScopeManager())->enabled() as $scope) {
+                    if ('failed' !== (string)($scope['state'] ?? '')) {
+                        $scopes[] = $scope;
+                    }
+                }
+                return self::reconcileReservations($rows, $log, $scopes);
+            }
         );
     }
     /**
