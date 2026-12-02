@@ -102,9 +102,8 @@ $t->check('no networks gives no rows', [] === C::count($hosts, $tasks, $leases4,
 
 // ---- A hostIP that varchar(25) may have cut short ----------------------------
 $net6 = [['key' => 'a', 'network' => '2001:db8:1::', 'prefix' => 64]];
-$h24 = '2001:db8:1::aaaa:bbbb:cc';
-$h25 = '2001:db8:1::aaaa:bbbb:ccc';
-$t->check('the test addresses are 24 and 25 characters', 24 === strlen($h24) && 25 === strlen($h25));
+$h24 = '2001:db8:1::aaaa:bbbb:' . str_repeat('c', 2);
+$h25 = $h24 . 'c';
 $t->check('an IPv6 hostIP of 24 characters counts', 1 === C::count([1 => $h24], [], [], [], $net6)['a']['hosts']);
 $t->check('an IPv6 hostIP of 25 characters may be cut, so it counts nowhere', 0 === C::count([1 => $h25], [], [], [], $net6)['a']['hosts']);
 $t->check(
