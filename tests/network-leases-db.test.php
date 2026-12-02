@@ -14,8 +14,8 @@
  *   php tests/network-leases-db.test.php
  *
  * It makes its own scratch database and drops it. Only the tables the
- * manager reads are made: networkLeases from the schema step itself, and a
- * minimal hosts and hostMAC.
+ * manager reads are made: networkLeases from the schema step itself, and
+ * hosts, hostMAC and tasks from the schema manifest.
  *
  * Usage: php tests/network-leases-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -144,11 +144,7 @@ $t->check(
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $pdo->exec($manifest['tables']['hosts']['create']);
 $pdo->exec($manifest['tables']['tasks']['create']);
-$pdo->exec(
-    'CREATE TABLE `hostMAC` (`hmID` int NOT NULL AUTO_INCREMENT, '
-    . '`hmHostID` int NOT NULL, `hmMAC` varchar(59) NOT NULL, '
-    . 'PRIMARY KEY (`hmID`))'
-);
+$pdo->exec($manifest['tables']['hostMAC']['create']);
 $pdo->exec(
     "INSERT INTO `hosts` (`hostName`,`hostIP`) VALUES ('labpc01','10.0.0.5'),('labpc02','10.0.0.6'),('noip','')"
 );
