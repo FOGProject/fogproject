@@ -225,7 +225,11 @@ function pdhChild()
     foreach (['FOGBase', 'Authorization'] as $cls) {
         FogTestHarness::setStatic($cls, 'FOGUser', $admin);
     }
-    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+    FogTestHarness::setStatic(
+        'Authorization',
+        '_permCache',
+        [1 => $state['perms'] ?? ['*']]
+    );
     $_SESSION = [FOG\Auth\CSRF::SESSION_KEY => 'tok'];
 
     register_shutdown_function(function () use ($outFile, $ssh, $store, $db, &$auditParams) {
@@ -577,5 +581,39 @@ $res = pdhReq('POST', 'purgehistoryPost', ['id' => '1', 'group' => '2'], ['rows'
 $t->check('purge without the CSRF token is 403 and deletes nothing', 403 === $res['status'] && 5 === count($res['rows']));
 $res = pdhReq('GET', 'purgehistory', ['id' => '1', 'group' => '2'], ['rows' => $prows, 'nextId' => 6]);
 $t->check('purgehistory by GET is 405 and deletes nothing', 405 === $res['status'] && 5 === count($res['rows']));
+
+// ---------------------------------------------------------------------------
+// The page: the History card for every viewer, the write buttons for edit only.
+// ---------------------------------------------------------------------------
+$res = pdhReq('GET', 'index', [], ['files' => $files, 'perms' => ['*']]);
+$html = $res['raw'];
+$t->check(
+    'the editor page has a History button (disabled until a script opens) and a hidden History card',
+    false !== strpos($html, 'postdownload-history-open') && false !== strpos($html, 'disabled>History')
+        && 1 === preg_match('/class="card postdownload-history d-none/', $html)
+);
+$t->check(
+    'an editor gets Restore this version, Delete this version and Delete all history',
+    false !== strpos($html, 'postdownload-restore') && false !== strpos($html, 'postdownload-purge-one')
+        && false !== strpos($html, 'postdownload-purge-all')
+);
+$t->check(
+    'Restore is the primary button on the right, the delete buttons are danger on the left, Close is outline on the left',
+    1 === preg_match('/btn btn-primary float-end postdownload-restore/', $html)
+        && 1 === preg_match('/btn btn-danger float-start me-2 postdownload-purge-one/', $html)
+        && 1 === preg_match('/btn btn-danger float-start postdownload-purge-all/', $html)
+        && 1 === preg_match('/btn btn-outline-secondary float-start me-2 postdownload-history-close/', $html)
+);
+$res = pdhReq('GET', 'index', [], ['files' => $files, 'perms' => ['postdownload.view']]);
+$html = $res['raw'];
+$t->check(
+    'a viewer gets the History button and card and none of the restore or delete buttons',
+    false !== strpos($html, 'postdownload-history-open')
+        && false !== strpos($html, 'postdownload-history d-none')
+        && false === strpos($html, 'postdownload-restore')
+        && false === strpos($html, 'postdownload-purge-one')
+        && false === strpos($html, 'postdownload-purge-all')
+        && false === strpos($html, 'postdownload-save')
+);
 
 $t->finish();

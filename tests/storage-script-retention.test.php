@@ -21,8 +21,9 @@ $db = FogTestHarness::fakeDb();
 $t = new FogChecks();
 
 $days = '30';
-$rows = [];
-$sequence = [];
+// $fresh() below sets the real rows before each case.
+$rows = [['ssrID' => 0, 'ssrCreatedTime' => '2000-01-01 00:00:00']];
+$sequence = [''];
 $db->responder = function ($sql, $params) use (&$days, &$rows, &$sequence, $db) {
     if (false !== strpos($sql, 'FROM `globalSettings`')) {
         return [['settingKey' => 'FOG_STORAGESCRIPT_HISTORY_RETENTION_DAYS', 'settingValue' => $days]];
@@ -36,11 +37,11 @@ $db->responder = function ($sql, $params) use (&$days, &$rows, &$sequence, $db) 
     }
     // The fake ages rows by ssrCreatedTime only, so a registry entry that
     // names another column finds nothing.
-    $old = array_values(array_filter($rows, function ($r) use ($params, $sql) {
+    $old = array_filter($rows, function ($r) use ($params, $sql) {
         return false !== strpos($sql, '`ssrCreatedTime` < :cutoff')
             && $r['ssrCreatedTime'] < $params[':cutoff']
             && (!isset($params[':maxid']) || $r['ssrID'] <= $params[':maxid']);
-    }));
+    });
     if (0 === strpos($sql, 'SELECT COUNT(*)')) {
         return [
             'c' => count($old),
@@ -50,9 +51,9 @@ $db->responder = function ($sql, $params) use (&$days, &$rows, &$sequence, $db) 
     if (0 === strpos($sql, 'DELETE')) {
         $sequence[] = 'delete';
         $gone = array_column($old, 'ssrID');
-        $rows = array_values(array_filter($rows, function ($r) use ($gone) {
+        $rows = array_filter($rows, function ($r) use ($gone) {
             return !in_array($r['ssrID'], $gone, true);
-        }));
+        });
         $db->affected = count($gone);
         return [];
     }

@@ -113,7 +113,7 @@ $t->check(
 $store = new RevisionStore();
 $store->install($db);
 $mgr = new \FOG\Managers\StorageScriptRevisionManager();
-$t->check('the keep count is 50', 50 === \FOG\Managers\StorageScriptRevisionManager::KEEP);
+$t->check('the keep count is 50', 50 === (new \ReflectionClass($mgr))->getConstant('KEEP'));
 
 $t->check(
     'record stores one row with the content, hash, user and time',

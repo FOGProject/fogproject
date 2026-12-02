@@ -108,8 +108,86 @@ class PostDownloadManagement extends FOGPage
             'confirmDelete' => _('Delete the script %s? This cannot be undone.'),
             'loadFailed' => _('The script could not be loaded.'),
             'unsaved' => _('Unsaved changes'),
+            'historyEmpty' => _('No versions are stored for this script yet.'),
+            'historyLoadFailed' => _('The history could not be loaded.'),
+            'historyPick' => _('Select a version to compare it with the editor.'),
+            'tooLarge' => _('Too large to compare.'),
+            'same' => _('This version is the same as the text in the editor.'),
+            'confirmRestore' => _(
+                'Restore this version of %s? The script on the storage node '
+                . 'is replaced, and any unsaved changes in the editor are lost.'
+            ),
+            'confirmPurgeOne' => _(
+                'Delete this version of %s from the history? This cannot be undone.'
+            ),
+            'confirmPurgeAll' => _(
+                'Delete all history of %s in this storage group? This cannot be undone.'
+            ),
+            'actions' => [
+                'baseline' => _('Before the first recorded save'),
+                'save' => _('Saved'),
+                'create' => _('Created'),
+                'restore' => _('Restored'),
+                'delete' => _('Deleted'),
+            ],
         ];
         return 'data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '"';
+    }
+    /**
+     * Writes the history card of a tab. It starts hidden.
+     *
+     * The list of versions and the diff are filled by the page script. The
+     * buttons that restore or delete a version are written only for a user
+     * with postdownload.edit. The server refuses them for anyone else.
+     *
+     * @param bool $editable Whether the user holds postdownload.edit.
+     *
+     * @return void
+     */
+    private static function _historyCard($editable)
+    {
+        echo '<div class="card postdownload-history d-none mt-3">';
+        echo '<div class="card-header">' . \Initiator::e(_('History'))
+            . '</div>';
+        echo '<div class="card-body"><div class="row">';
+        echo '<div class="col-md-5 mb-3">';
+        echo '<div class="list-group postdownload-revisions"></div>';
+        echo '<div class="form-text postdownload-history-status"></div>';
+        echo '</div>';
+        echo '<div class="col-md-7">';
+        echo '<pre class="postdownload-diff border rounded p-2 mb-0'
+            . ' font-monospace small"></pre>';
+        echo '</div>';
+        echo '</div></div>';
+        echo '<div class="card-footer clearfix">';
+        echo self::makeButton(
+            '',
+            _('Close'),
+            'btn btn-outline-secondary float-start me-2 postdownload-history-close',
+            'type="button"'
+        );
+        if ($editable) {
+            echo self::makeButton(
+                '',
+                _('Delete this version'),
+                'btn btn-danger float-start me-2 postdownload-purge-one',
+                'type="button" disabled'
+            );
+            echo self::makeButton(
+                '',
+                _('Delete all history'),
+                'btn btn-danger float-start postdownload-purge-all',
+                'type="button"'
+            );
+            echo self::makeButton(
+                '',
+                _('Restore this version'),
+                'btn btn-primary float-end postdownload-restore',
+                'type="button" disabled'
+            );
+        }
+        echo '</div>';
+        echo '</div>';
     }
     /**
      * Shows the editor.
@@ -247,8 +325,8 @@ class PostDownloadManagement extends FOGPage
                 . ' data-root="' . $root . '" ' . $attr
                 . ($editable ? '' : ' readonly')
                 . ' rows="16" spellcheck="false"></textarea>';
+            echo '<div class="mt-3 clearfix">';
             if ($editable) {
-                echo '<div class="mt-3 clearfix">';
                 echo self::makeButton(
                     '',
                     _('Delete'),
@@ -261,8 +339,18 @@ class PostDownloadManagement extends FOGPage
                     'btn btn-primary float-end postdownload-save',
                     'type="button"'
                 );
-                echo '</div>';
             }
+            // The history is for every viewer. It is a secondary action, so
+            // it is emitted after Save and lands left of it. The editor
+            // enables it when a script is open.
+            echo self::makeButton(
+                '',
+                _('History'),
+                'btn btn-secondary float-end me-2 postdownload-history-open',
+                'type="button" disabled'
+            );
+            echo '</div>';
+            self::_historyCard($editable);
             echo '</div>';
             echo '</div>';
             echo '</div>';
