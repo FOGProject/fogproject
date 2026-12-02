@@ -235,8 +235,12 @@ class Registration extends FOGBase
         foreach (SmbiosIdentity::FIELDS as $field) {
             $raw = (string)(filter_input(INPUT_POST, $field) ?: '');
             $decoded = base64_decode(str_replace(' ', '+', $raw), true);
+            // `memserials` is the memory serials, one per line (#2329).
             $smbios[$field] = SmbiosIdentity::canonicalize(
-                $decoded === false ? $raw : $decoded
+                SmbiosIdentity::reported(
+                    $field,
+                    $decoded === false ? $raw : $decoded
+                )
             );
         }
         return $smbios;

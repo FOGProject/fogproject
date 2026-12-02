@@ -317,5 +317,73 @@ $t->check('storable: a serial is kept', ($kept['sysserial'] ?? null) === '4BQ5KM
 $t->check('storable: a control character drops the field', !isset($kept['mbserial']));
 $t->check('storable: a placeholder is dropped', !isset($kept['caseasset']));
 $t->check('storable: a UUID is kept', isset(SmbiosIdentity::storable($laptop)['sysuuid']));
+$fp = SmbiosIdentity::memoryFingerprint(['A1B2C3D4', 'E5F6A7B8']);
+$t->check('storable: a 40-hex fingerprint is kept', (SmbiosIdentity::storable(['memserials' => $fp])['memserials'] ?? null) === $fp);
+foreach ([
+    'a serial', 'not hex', substr($fp, 0, 39), $fp . '0', strtoupper($fp), str_repeat('g', 40),
+] as $bad) {
+    $t->check('storable: memserials rejects "' . $bad . '"', !isset(SmbiosIdentity::storable(['memserials' => $bad])['memserials']));
+}
+
+// 11. The memory-module fingerprint (#2329).
+$t->check('memoryFingerprint: 40 hex characters', (bool)preg_match('/^[0-9a-f]{40}$/', $fp));
+$t->check('memoryFingerprint: order does not matter', $fp === SmbiosIdentity::memoryFingerprint(['E5F6A7B8', 'A1B2C3D4']));
+$t->check('memoryFingerprint: case does not matter', $fp === SmbiosIdentity::memoryFingerprint(['a1b2c3d4', 'e5f6a7b8']));
+$t->check('memoryFingerprint: a repeat counts once', $fp === SmbiosIdentity::memoryFingerprint(['A1B2C3D4', 'a1b2c3d4', 'E5F6A7B8']));
+$t->check('memoryFingerprint: another set, another value', $fp !== SmbiosIdentity::memoryFingerprint(['A1B2C3D4', '99887766']));
+$t->check(
+    'memoryFingerprint: placeholders and empty slots are dropped',
+    $fp === SmbiosIdentity::memoryFingerprint(['A1B2C3D4', 'Not Specified', '00000000', 'NO DIMM', '', ' ', 'E5F6A7B8'])
+);
+$t->check('memoryFingerprint: all placeholders, no fingerprint', '' === SmbiosIdentity::memoryFingerprint(['Not Specified', '00000000', 'NO DIMM', '']));
+$t->check('memoryFingerprint: no serials, no fingerprint', '' === SmbiosIdentity::memoryFingerprint([]));
+$t->check('memoryFingerprint: a string with CRLF lines', $fp === SmbiosIdentity::memoryFingerprint("A1B2C3D4\r\nE5F6A7B8\r\n"));
+$t->check('memoryFingerprint: a string with LF lines', $fp === SmbiosIdentity::memoryFingerprint("E5F6A7B8\nA1B2C3D4"));
+$t->check('memoryFingerprint: an empty string', '' === SmbiosIdentity::memoryFingerprint(''));
+$eight = ['A1', 'B2', 'C3', 'D4', 'E5', 'F6', 'G7', 'H8'];
+$t->check(
+    'memoryFingerprint: 12 entries hash the same as their first 8',
+    SmbiosIdentity::memoryFingerprint($eight) === SmbiosIdentity::memoryFingerprint(array_merge($eight, ['I9', 'J10', 'K11', 'L12']))
+);
+$t->check(
+    'memoryFingerprint: the cap counts entries before the unusable are dropped',
+    SmbiosIdentity::memoryFingerprint(['Not Specified', 'A1', 'B2', 'C3', 'D4', 'E5', 'F6', 'G7', 'H8'])
+        === SmbiosIdentity::memoryFingerprint(['Not Specified', 'A1', 'B2', 'C3', 'D4', 'E5', 'F6', 'G7'])
+);
+$t->check('memoryFingerprint: a string of 12 lines is capped too', SmbiosIdentity::memoryFingerprint($eight) === SmbiosIdentity::memoryFingerprint(implode("\n", array_merge($eight, ['I9', 'J10', 'K11', 'L12']))));
+$t->check(
+    'memoryFingerprint: a non-printable byte and a dot hash the same',
+    SmbiosIdentity::memoryFingerprint(["AB\x01CD"]) === SmbiosIdentity::memoryFingerprint(['AB.CD'])
+        && SmbiosIdentity::memoryFingerprint(["AB\xC3\xA9"]) === SmbiosIdentity::memoryFingerprint(['AB..'])
+);
+$t->check('reported: memserials becomes the fingerprint', $fp === SmbiosIdentity::reported('memserials', ['A1B2C3D4', 'E5F6A7B8']));
+$t->check('reported: memserials from a string', $fp === SmbiosIdentity::reported('memserials', "A1B2C3D4\nE5F6A7B8"));
+$t->check('reported: another field is unchanged', ' ab ' === SmbiosIdentity::reported('sysserial', ' ab '));
+
+// 12. A fingerprint scores like a serial.
+$other = SmbiosIdentity::memoryFingerprint(['99887766']);
+$rows = [
+    ['hostID' => 1, 'memserials' => $fp],
+    ['hostID' => 2, 'memserials' => $other],
+];
+$t->check('pick: a unique fingerprint identifies a host alone', 1 === SmbiosIdentity::pick(SmbiosIdentity::usable(['memserials' => $fp]), $rows));
+$shared = [['hostID' => 1, 'memserials' => $fp], ['hostID' => 2, 'memserials' => strtoupper($fp)]];
+$t->check(
+    'pick: a fingerprint two hosts share is a tie',
+    null === SmbiosIdentity::pick(SmbiosIdentity::usable(['memserials' => $fp]), $shared)
+);
+// Positive control for the tie: the same rows, one host holds the fingerprint.
+$shared[1]['memserials'] = $other;
+$t->check(
+    'pick: the same rows, one holder of the fingerprint, picks that host',
+    1 === SmbiosIdentity::pick(SmbiosIdentity::usable(['memserials' => $fp]), $shared)
+);
+$uuidA = '4C4C4544-0042-3510-8051-B4C04F4B4D32';
+$rows = [
+    ['hostID' => 1, 'sysuuid' => $uuidA],
+    ['hostID' => 2, 'sysuuid' => $uuidA, 'memserials' => $fp],
+];
+$t->check('pick: the UUID alone is a tie', null === SmbiosIdentity::pick(SmbiosIdentity::usable(['sysuuid' => $uuidA]), $rows));
+$t->check('pick: fingerprint plus UUID beats the UUID alone', 2 === SmbiosIdentity::pick(SmbiosIdentity::usable(['sysuuid' => $uuidA, 'memserials' => $fp]), $rows));
 
 $t->finish();

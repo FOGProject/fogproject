@@ -226,7 +226,9 @@ bootme_line=$(printf '%s\n' "$written" | grep -n 'goto bootme' | head -1 | cut -
 #     is the BASEBOARD serial; `asset` is the CHASSIS tag), and above the
 #     short-circuiting NIC chain.
 for p in 'param sysuuid ${uuid}' 'param sysserial ${serial}' \
-         'param mbserial ${board-serial}' 'param caseasset ${asset}'; do
+         'param mbserial ${board-serial}' 'param caseasset ${asset}' \
+         'param memserial0 ${smbios/0.17.24.0}' \
+         'param memserial7 ${smbios/7.17.24.0}'; do
     has "$written" "$p" "O4: default.ipxe sends $p"
     p_line=$(printf '%s\n' "$written" | grep -nF "$p" | cut -d: -f1)
     if [[ -n $p_line && -n $bootme_line && $p_line -lt $bootme_line ]]; then

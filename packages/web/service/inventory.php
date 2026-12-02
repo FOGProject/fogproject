@@ -62,13 +62,32 @@ try {
     // contradicts the serial of that host, the firmware decides the host.
     // If the firmware names no host, nothing is written. The inventory of
     // one machine must not replace the inventory of another.
+    // The memory serials, one per line (#2329). FOS base64-encodes them. They
+    // are read raw here, as Registration does: stripAndDecode() above
+    // HTML-escapes what it decodes, so a serial with & < or " would hash
+    // differently on the two paths. The fingerprint is computed once.
+    $memSerials = null;
+    if (FOGCore::hasRequestParam('memserials')) {
+        $rawMem = (string)(
+            filter_input(INPUT_POST, 'memserials')
+            ?: filter_input(INPUT_GET, 'memserials')
+            ?: ''
+        );
+        $decodedMem = base64_decode(str_replace(' ', '+', $rawMem), true);
+        $memSerials = SmbiosIdentity::reported(
+            'memserials',
+            $decodedMem === false ? $rawMem : $decodedMem
+        );
+    }
     $smbiosMode = strtolower(
         trim((string)FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
     );
     if ($smbiosMode === 'register') {
         $posted = [];
         foreach (SmbiosIdentity::FIELDS as $field) {
-            $posted[$field] = (string)FOGCore::requestParam($field, '');
+            $posted[$field] = $field === 'memserials'
+                ? (string)$memSerials
+                : (string)FOGCore::requestParam($field, '');
         }
         $macID = (int)FOGCore::$Host->get('id');
         $clash = MachineIdentity::serialClash($macID, $posted);
@@ -146,6 +165,7 @@ try {
         'casever',
         'caseserial',
         'caseasset',
+        'memserials',
         'gpuvendors',
         'gpuproducts',
     ];
@@ -160,6 +180,10 @@ try {
         $value = FOGCore::requestParam($field);
         if (in_array($field, $identifierFields, true)) {
             $value = SmbiosIdentity::canonicalize($value);
+        }
+        // The column holds the fingerprint of the posted serials (#2329).
+        if ($field === 'memserials') {
+            $value = $memSerials;
         }
         $Inventory->set($field, $value);
     }
