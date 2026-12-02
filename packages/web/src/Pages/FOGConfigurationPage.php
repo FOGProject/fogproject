@@ -3117,9 +3117,12 @@ class FOGConfigurationPage extends FOGPage
             _('Version'),
             _('Architecture'),
             _('Type'),
-            _('Date')
+            _('Date'),
+            // Per-row Download (#2340). The button under the table sits below
+            // the fold at 25 rows, so each release carries its own.
+            _('Action')
         ];
-        $this->attributes = [[], [], [], [], []];
+        $this->attributes = [[], [], [], [], [], []];
 
         $buttons = self::makeButton(
             'download-send',
