@@ -152,7 +152,9 @@ $harness = "namespace FOGTest;\n"
 
 eval($harness);
 
-$work = '/images/claude-lab/issue-2322/rik-' . getmypid();
+// Two source files of a few bytes each, so the system temp directory is
+// fine, and it exists on every machine the suite runs on (CI included).
+$work = sys_get_temp_dir() . '/fog-rik-' . getmypid();
 $srcDir = $work . '/img';
 if (!is_dir($srcDir) && !mkdir($srcDir, 0777, true)) {
     fwrite(STDERR, "cannot create $srcDir\n");
