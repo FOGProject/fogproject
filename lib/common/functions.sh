@@ -2243,6 +2243,43 @@ verifySchemaDeploy() {
     [[ -z $exitFail ]] && exit 1
     return 1
 }
+# Print the warnings for the step check line the schema page returns:
+#   FOG_SCHEMA_STEPS changed=494,490 ahead=496 count=495
+# A step in "changed" is in this database, but it was applied from different
+# code than this release's step of the same number. A step in "ahead" is
+# recorded in this database, but this release has fewer steps. An empty list
+# has nothing after the "=". The page never refuses an update for this. The
+# installer writes its own English here so the grep does not depend on the
+# language of the server. The line is data from a server: bash parameter
+# expansion reads it, nothing runs it, and only digits reach the output.
+# $1: the line. Empty or clean prints nothing.
+printSchemaStepWarnings() {
+    local stepcheck="${1:-}"
+    [[ -z $stepcheck ]] && return 0
+    local changed="${stepcheck#*changed=}"
+    changed="${changed%% *}"
+    local ahead="${stepcheck#*ahead=}"
+    ahead="${ahead%% *}"
+    local stepcount="${stepcheck#*count=}"
+    stepcount="${stepcount%% *}"
+    [[ $stepcount =~ ^[0-9]+$ ]] || stepcount="?"
+    local -a changedsteps=() aheadsteps=()
+    IFS=',' read -ra changedsteps <<< "$changed"
+    IFS=',' read -ra aheadsteps <<< "$ahead"
+    local step printed=0
+    for step in ${changedsteps[@]+"${changedsteps[@]}"}; do
+        [[ $step =~ ^[0-9]+$ ]] || continue
+        echo " * WARNING: schema step ${step} in this database was applied from different code than step ${step} here. A data, index or type change in it may be missing."
+        printed=1
+    done
+    for step in ${aheadsteps[@]+"${aheadsteps[@]}"}; do
+        [[ $step =~ ^[0-9]+$ ]] || continue
+        echo " * WARNING: schema step ${step} is recorded in this database, but this code has only ${stepcount} steps. The database ran newer or unmerged code."
+        printed=1
+    done
+    [[ $printed -eq 1 ]] && echo " * See https://docs.fogproject.org/kb/troubleshooting/schema-step-applied-from-different-code"
+    return 0
+}
 updateDB() {
     # Every URL below -- the POST, the failure messages and the browser
     # instructions -- addresses the server by the name its certificate
@@ -2313,6 +2350,13 @@ updateDB() {
             schemacode=$(curl -X POST -H "X-Fog-Install-Token: ${installToken}" -d "schemaupdate=1" --noproxy '*' "${selfCacertOpts[@]}" -sSL -w '%{http_code}' -o "$schemabody" ${WEB_url_proto}://${selfName}${WEB_root}management/index.php?node=schema 2>>$error_log)
             local schemarc=$?
             { cat "$schemabody"; echo; } >>$error_log 2>&1
+            # A database step whose code differs from this release's step of
+            # the same number (a lab database that ran an unmerged branch) is
+            # reported by the schema page, never refused. The page returns one
+            # untranslated FOG_SCHEMA_STEPS line. Keep it to print after the
+            # status, where the operator sees it.
+            local stepcheck
+            stepcheck=$(grep -o 'FOG_SCHEMA_STEPS [^"\\]*' "$schemabody" 2>/dev/null | head -n 1)
             rm -f "$schemabody"
             if [[ $schemarc -eq 0 && ${schemacode:-0} -ge 400 ]]; then
                 {
@@ -2361,6 +2405,9 @@ updateDB() {
                     ;;
             esac
             errorStat $schemarc
+            if [[ -n $stepcheck ]]; then
+                printSchemaStepWarnings "$stepcheck"
+            fi
             ;;
         *)
             echo

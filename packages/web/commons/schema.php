@@ -13319,3 +13319,23 @@ $this->schema[] = [
     . "KEY `nsCreatedBy` (`nsCreatedBy`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 495
+$this->schema[] = [
+    // One row for each schema step this database has applied: the step's
+    // `// N` label and a sha256 of its source text in this file, without
+    // comments and whitespace. schemaVersion.vValue is only a count. A lab
+    // database that ran an unmerged branch's step N, and later meets a
+    // different step N from dev-branch, skips it without a sign. The updater
+    // now compares the stored hash with the hash of the code it holds. It
+    // warns when they differ, or when the database holds a step that this
+    // code does not have. It never refuses an update. A changed step is
+    // stored again with its current hash, so it is reported once. A step
+    // ahead of the code is reported on every run while the database stays
+    // ahead. ssAppliedAt is the time of the last write.
+    "CREATE TABLE IF NOT EXISTS `schemaSteps` ( "
+    . "`ssStep` int(10) unsigned NOT NULL, "
+    . "`ssHash` char(64) NOT NULL, "
+    . "`ssAppliedAt` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "PRIMARY KEY (`ssStep`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];

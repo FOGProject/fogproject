@@ -1190,6 +1190,14 @@ return [
                 'stCancelSnapins' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
+        'schemaSteps' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `schemaSteps` ( `ssStep` int(10) unsigned NOT NULL, `ssHash` char(64) NOT NULL, `ssAppliedAt` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`ssStep`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ssStep' => 'int(10) unsigned NOT NULL',
+                'ssHash' => 'char(64) NOT NULL',
+                'ssAppliedAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
+            ],
+        ],
         'schemaVersion' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `schemaVersion` ( `vID` int(11) NOT NULL AUTO_INCREMENT, `vValue` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`vID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

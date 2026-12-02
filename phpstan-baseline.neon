@@ -3716,7 +3716,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property FOG\\Pages\\SchemaUpdaterPage\:\:\$schema\.$#'
 			identifier: property.notFound
-			count: 4
+			count: 5
 			path: packages/web/src/Pages/SchemaUpdaterPage.php
 
 		-

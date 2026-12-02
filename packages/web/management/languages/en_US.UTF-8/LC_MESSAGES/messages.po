@@ -10390,6 +10390,17 @@ msgstr "Printer update failed!"
 msgid "Schema shape repaired"
 msgstr "Printer update failed!"
 
+#, php-format
+msgid "Schema step %d in this database was applied from different code than step %d here. A data, index or type change in it may be missing."
+msgstr ""
+
+#, php-format
+msgid "Schema step %d is recorded in this database, but this code has only %d steps. The database ran newer or unmerged code."
+msgstr ""
+
+msgid "Schema steps that differ from this code"
+msgstr ""
+
 msgid "Schema sweep"
 msgstr ""
 
