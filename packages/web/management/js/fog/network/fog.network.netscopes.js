@@ -9,9 +9,9 @@
   var url = '../management/index.php?node=network&sub=netscopes',
     modal = $('#scopeModal'),
     delModal = $('#scopeDeleteModal'),
-    fields = ['name', 'description', 'vlan', 'kind', 'interface', 'network',
-      'prefix', 'rangeStart', 'rangeEnd', 'router', 'dns', 'leaseTime',
-      'regProfileID'],
+    fields = ['name', 'description', 'family', 'vlan', 'kind', 'interface',
+      'network', 'prefix', 'rangeStart', 'rangeEnd', 'router', 'dns',
+      'leaseTime', 'regProfileID'],
     deleteId = 0;
 
   function clearErrors() {
@@ -28,6 +28,27 @@
       $('#scope-interface').val('');
     }
   }
+  // An IPv6 scope is a /64 with no router field, and its interface must hold
+  // an IPv6 address. An IPv4 scope keeps its own fields. The server checks
+  // every value again.
+  function showFamily() {
+    var v6 = $('#scope-family').val() === 'v6',
+      iface = $('#scope-interface');
+    $('#scope-router-row').toggleClass('d-none', v6);
+    $('#scope-prefix').prop('readonly', v6);
+    if (v6) {
+      $('#scope-router').val('');
+      $('#scope-prefix').val('64');
+    }
+    iface.find('option[data-v4]').each(function() {
+      var opt = $(this),
+        ok = opt.attr(v6 ? 'data-v6' : 'data-v4') === '1';
+      opt.prop('hidden', !ok).prop('disabled', !ok);
+      if (!ok && opt.is(':selected')) {
+        iface.val('');
+      }
+    });
+  }
   function openForm(action, row) {
     clearErrors();
     $('#scope-action').val(action);
@@ -38,6 +59,10 @@
     if (!row.kind) {
       $('#scope-kind').val('relay');
     }
+    if (!row.family) {
+      $('#scope-family').val('v4');
+    }
+    showFamily();
     showKind();
     modal.modal('show');
   }
@@ -50,6 +75,7 @@
   }
 
   $('#scope-kind').on('change', showKind);
+  $('#scope-family').on('change', showFamily);
   $('#scopeAdd').on('click', function(e) {
     e.preventDefault();
     openForm('add', {});

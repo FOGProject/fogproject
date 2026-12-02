@@ -357,6 +357,41 @@ $t->check(
 $res = R::reconcileScopes([$r1], $log, [['id' => 9, 'parent' => 'eth0', 'vid' => 30, 'address' => '172.30.0.2/24', 'state' => 'awaiting', 'action' => 'add']]);
 $t->check('and a relay scope is not judged by them', 'applied' === $state($res, 1));
 
+// ---- F: an IPv6 scope in the file (#2313) ----------------------------------------------------
+$base6 = ['DHCP_engine' => 'kea', 'DHCP6_range_start' => 'fd00:f06:0:1::100', 'DHCP6_range_end' => 'fd00:f06:0:1::200'] + $base;
+$s6 = [
+    'id' => 7, 'name' => 'Branch 6', 'description' => '', 'vlan' => null, 'family' => 'v6',
+    'kind' => 'relay', 'interface' => '', 'network' => '2001:db8:50::', 'prefix' => 64,
+    'rangeStart' => '2001:db8:50::100', 'rangeEnd' => '2001:db8:50::200', 'router' => '',
+    'dns' => '2001:db8:ffff::53', 'leaseTime' => 3600, 'enabled' => 1,
+    'state' => 'pending', 'message' => '', 'updatedAt' => null,
+];
+$line6 = "v6 7 2001:db8:50:: 64 2001:db8:50::100 2001:db8:50::200 2001:db8:ffff::53 3600 -\n";
+makeTree($tree, $base6);
+$res = R::reconcileScopes([$s6, $r1], $log);
+$t->check('an IPv6 scope: the file holds the v4 line, then the v6 line', $head . $line1 . $line6 === $read($file));
+$t->check('an IPv6 scope: both rows are applied, and the script ran once', 'applied' === $state($res, 1) && 'applied' === $state($res, 7) && 1 === $runs($tree));
+$bad6 = ['prefix' => 48] + $s6;
+$res = R::reconcileScopes([$bad6, $mkApplied($r1)], $log);
+$t->check(
+    'an IPv6 scope that fails the second check is failed, and out of the file',
+    'failed' === $state($res, 7) && 0 === strpos($res[7]['message'], R::REFUSED_SCOPE) && false !== strpos($res[7]['message'], 'prefix (prefix64)')
+    && $head . $line1 === $read($file)
+);
+makeTree($tree, ['DHCP_engine' => 'isc'] + $base6);
+$res = R::reconcileScopes([$s6, $r1], $log);
+$t->check(
+    'ISC DHCP: the IPv6 scope is failed with v6_engine and the IPv4 scope is written',
+    'failed' === $state($res, 7) && false !== strpos($res[7]['message'], 'family (v6_engine)')
+    && 'applied' === $state($res, 1) && $head . $line1 === $read($file)
+);
+makeTree($tree, $base);
+$res = R::reconcileScopes([$s6, $r1], $log);
+$t->check(
+    'no DHCPv6 range: the IPv6 scope is failed with v6_no_pool',
+    'failed' === $state($res, 7) && false !== strpos($res[7]['message'], 'family (v6_no_pool)') && $head . $line1 === $read($file)
+);
+
 // ---- the class's own text ---------------------------------------------------------------------
 $t->check('the file text the daemon writes is the validator\'s render()', $text12 === NetworkScopes::render([$r1, $r2]));
 
