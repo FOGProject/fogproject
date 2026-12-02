@@ -143,7 +143,11 @@ done
 # instead -- it cannot go stale, and it is right on a server whose .fogsettings
 # was lost. Skipped under -Y as well: the defaults (this server's own domain,
 # all RFC1918 ranges) are what an unattended install should get.
-fogRootCAPath="${PKI_root_ca_cert:-${PKI_client_cert_dir:-$snapindir/ssl}/CA/.fogCA.pem}"
+#
+# The path comes from _rootCAPathDefaults, the installer's own lookup, in a
+# subshell so nothing is set here: the root zone first, then the paths a root
+# not yet moved out of $snapindir/ssl can still be at (#2336).
+fogRootCAPath="$( _resolveSslPath; _rootCAPathDefaults; echo "${PKI_root_ca_cert}" )"
 if [[ -z $autoaccept && ! -f $fogRootCAPath && -z ${PKI_allowed_domain_names} && -z ${PKI_internal_subnets} ]]; then
     echo
     echo "  FOG issues its own certificates from two CAs -- one for web servers,"

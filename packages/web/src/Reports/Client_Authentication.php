@@ -186,9 +186,10 @@ class Client_Authentication extends ReportManagement
      * at once. One host alone showing it is a request that did not come
      * from a working client.
      *
-     * That key is the .srvprivate.key under the first storage node's SSL
-     * path that is readable here, which is usually, but not always, the one
-     * the installer paired with the published certificate. A plain
+     * That key is the first readable .srvprivate.key under a storage node's
+     * SSL path, or under FOG_BASE_DIR/pki/client when no node's path has one.
+     * That is usually, but not always, the one the installer paired with the
+     * published certificate. A plain
      * installer re-run keeps a certificate that chains to the current CA,
      * so the advice names --recreate-keys, which issues a new pair.
      *

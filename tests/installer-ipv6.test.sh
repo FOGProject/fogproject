@@ -476,7 +476,8 @@ echo "== Web CA: a fresh install with IPv6 needs no flag =="
 ) >/dev/null 2>&1
 freshleaf="$WORK/fresh/opt/fog/pki/web/leaf/.webLeaf.pem"
 freshca="$WORK/fresh/opt/fog/pki/web/ca/.fogWebCA.pem"
-freshroot="$WORK/fresh/opt/fog/snapins/ssl/CA/.fogCA.pem"
+# A fresh install mints the root in the root zone, not under the snapin folder (#2336).
+freshroot="$WORK/fresh/opt/fog/pki/root/ca/.fogCA.pem"
 [[ -s $freshca && -s $freshleaf ]] || bad "fresh install: no Web CA or leaf was created"
 has "$(openssl x509 -in "$freshleaf" -noout -text 2>/dev/null)" "IP Address:2001:DB8:0:1:0:0:0:5" "fresh install: the leaf carries the IPv6 SAN without the flag"
 _caCoversIp6 "$freshca" 2001:db8:0:1::5 && ok "fresh install: the Web CA permits the IPv6 address" \

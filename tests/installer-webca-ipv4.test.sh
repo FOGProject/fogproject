@@ -342,9 +342,12 @@ mv "$WORK/webca.keep" "$webca"
 echo "== the root CA path: relocated pre-symlink layout =="
 
 # An install whose admin relocated the CA before the canonical symlink existed:
-# no pki .fogCA.pem under CA/, and ${PKI_web_ca_cert} names the root.
-save_vars=$(declare -p PKI_client_cert_dir PKI_root_ca_cert PKI_root_ca_key PKI_web_ca_cert PKI_web_ca_key)
+# no pki .fogCA.pem under CA/, and ${PKI_web_ca_cert} names the root. No root
+# in the root zone either: _rootCAPathDefaults reads that first (#2336), so the
+# shared fixture's root must not be visible here.
+save_vars=$(declare -p PKI_client_cert_dir PKI_root_ca_cert PKI_root_ca_key PKI_web_ca_cert PKI_web_ca_key PKI_root_dir)
 {
+    PKI_root_dir="$WORK/reloc/pki"
     PKI_client_cert_dir="$WORK/reloc/snapins/ssl"
     mkdir -p "$PKI_client_cert_dir/CA"
     PKI_root_ca_cert=""; PKI_root_ca_key=""

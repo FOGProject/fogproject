@@ -3262,8 +3262,23 @@ abstract class FOGBase
             [],
             'sslpath'
         );
+        /**
+         * The client zone is the last candidate (#2336). The installer moved
+         * the default SSL path out of the snapin folder, and a storage-node
+         * row can still name the old path, which no longer holds the key.
+         *
+         * The test is on the key file itself, not the directory: a row whose
+         * directory exists but holds no readable key used to win, and then
+         * failed below while a later candidate held the key.
+         */
+        $sslfile[] = FOG_BASE_DIR . '/pki/client';
         foreach ($sslfile as &$path) {
-            if (!file_exists($path) || !is_readable($path)) {
+            $keyfile = sprintf(
+                '%s%s.srvprivate.key',
+                str_replace(['\\', '/'], [DS, DS], $path),
+                DS
+            );
+            if (!is_readable($keyfile)) {
                 continue;
             }
             $tmpssl[] = $path;
