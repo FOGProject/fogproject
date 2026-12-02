@@ -13,7 +13,7 @@
  * branch of the sequence once.
  *
  * Usage: php tests/lib/replicator-transcript.php <class> [<dir>]
- *   class  ImageReplicator | SnapinReplicator
+ *   class  ImageReplicator | SnapinReplicator | SyncReplicator
  *   dir    directory holding the *.class.php files, for running an older
  *          copy of the daemon against the same stubs
  */
@@ -50,6 +50,17 @@ class Scenario
     public static $devSetting = '';
     public static $logSetting = '';
     public static $out = [];
+}
+
+/**
+ * The deleteOnTarget value of each item, by id.
+ *
+ * Its own class, not a Scenario property: scanner-transcript.php declares a
+ * different FOG\Scenario, and phpstan reads whichever it meets first.
+ */
+class DeleteFlags
+{
+    public static $byItem = [];
 }
 
 /**
@@ -143,6 +154,17 @@ class Image
         $this->id = $id;
     }
     /**
+     * Reads a field of the item. Only deleteOnTarget is scripted.
+     *
+     * @param string $key The field.
+     *
+     * @return int
+     */
+    public function get($key)
+    {
+        return (int)(DeleteFlags::$byItem[$this->id] ?? 0);
+    }
+    /**
      * Is the group primary for this item?
      *
      * @param int $groupID The group.
@@ -160,6 +182,13 @@ class Image
  * Stands in for the Snapin model.
  */
 class Snapin extends Image
+{
+}
+
+/**
+ * Stands in for the SyncPath model.
+ */
+class SyncPath extends Image
 {
 }
 
@@ -264,6 +293,7 @@ abstract class FOGService
      * @param object $item    The item.
      * @param bool   $primary Group-to-group rather than group-to-nodes.
      * @param string $path    An extra path, when not an item.
+     * @param bool   $delete  Delete a file that exists only on a target.
      *
      * @return void
      */
@@ -272,16 +302,20 @@ abstract class FOGService
         $nodeID,
         $item,
         $primary = false,
-        $path = ''
+        $path = '',
+        $delete = true
     ) {
         Scenario::$out[] = sprintf(
-            '[replicateItems group=%d node=%d item=%s#%d primary=%s path=%s]',
+            '[replicateItems group=%d node=%d item=%s#%d primary=%s path=%s%s]',
             $groupID,
             $nodeID,
             get_class($item),
             (int)($item->id ?? 0),
             $primary ? 'yes' : 'no',
-            '' === $path || null === $path ? '-' : $path
+            $path ? $path : '-',
+            // Printed only when it is off, so the image and snapin
+            // transcripts that predate the flag stay as they were.
+            $delete ? '' : ' keepTargetOnly=yes'
         );
     }
     /**
@@ -333,6 +367,14 @@ $scenarios = [
         'assocCount' => 2,
         'primary' => [11]
     ],
+    // Only the sync replicator reads the flag: item 11 deletes a file that
+    // exists only on a target, item 22 keeps it.
+    'one item deletes target-only files' => [
+        'itemIDs' => [11, 22],
+        'assocCount' => 2,
+        'primary' => [11, 22],
+        'deleteOnTarget' => [11 => 1]
+    ],
     // The admin has set both, so the built-in defaults must NOT win. This
     // scenario exists because a log path built from the wrong variable
     // still lands in the right place when logpath and FOG_LOG_DIR happen
@@ -353,10 +395,15 @@ foreach ($scenarios as $name => $state) {
     Scenario::$itemIDs = [];
     Scenario::$assocCount = 0;
     Scenario::$primary = [];
+    DeleteFlags::$byItem = [];
     Scenario::$devSetting = '';
     Scenario::$logSetting = '';
     Scenario::$out = [];
     foreach ($state as $key => $value) {
+        if ('deleteOnTarget' === $key) {
+            DeleteFlags::$byItem = $value;
+            continue;
+        }
         Scenario::${$key} = $value;
     }
     // Bucketed first, flat as the fallback: Move 2 put the daemons in

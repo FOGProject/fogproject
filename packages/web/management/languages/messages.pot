@@ -19,6 +19,9 @@ msgstr ""
 msgid " * Snapin replication is globally disabled"
 msgstr ""
 
+msgid " * Sync path replication is globally disabled"
+msgstr ""
+
 msgid " * Task Scheduler is globally disabled"
 msgstr ""
 
@@ -206,6 +209,10 @@ msgid "%s %s log (%s)"
 msgstr ""
 
 #, php-format
+msgid "%s (central)"
+msgstr ""
+
+#, php-format
 msgid "%s (disabled)"
 msgstr ""
 
@@ -223,6 +230,10 @@ msgstr ""
 
 #, php-format
 msgid "%s can only be run on one host at a time"
+msgstr ""
+
+#, php-format
+msgid "%s cannot be deleted. FOS runs it on every deploy."
 msgstr ""
 
 #, php-format
@@ -532,6 +543,9 @@ msgstr ""
 msgid "A file must be uploaded via the \"snapinfile\" multipart field"
 msgstr ""
 
+msgid "A file with that name already exists."
+msgstr ""
+
 msgid "A filename is required!"
 msgstr ""
 
@@ -702,6 +716,9 @@ msgstr ""
 msgid "A scope with this name already exists."
 msgstr ""
 
+msgid "A script is saved on the master node of the storage group you choose. That master copies it to the other nodes of its group. A storage group that receives the central copy in Storage Sync is not listed. It is not editable here."
+msgstr ""
+
 msgid "A selected role no longer exists"
 msgstr ""
 
@@ -761,6 +778,12 @@ msgid "A subnet group already exists with this name!"
 msgstr ""
 
 msgid "A subnet group is already using this group."
+msgstr ""
+
+msgid "A sync path cannot be created here."
+msgstr ""
+
+msgid "A sync path cannot be deleted. The set is fixed."
 msgstr ""
 
 msgid "A task state already exists with this name!"
@@ -2130,6 +2153,9 @@ msgstr ""
 msgid "Chocolatey Package Source"
 msgstr ""
 
+msgid "Choose a storage group."
+msgstr ""
+
 msgid "Choose a user"
 msgstr ""
 
@@ -2382,6 +2408,9 @@ msgstr ""
 
 #, php-format
 msgid "Could not apply %s: %s"
+msgstr ""
+
+msgid "Could not create a temporary file."
 msgstr ""
 
 msgid "Could not create the catch-all site"
@@ -2972,6 +3001,10 @@ msgid "Delete scope"
 msgstr ""
 
 msgid "Delete selected"
+msgstr ""
+
+#, php-format
+msgid "Delete the script %s? This cannot be undone."
 msgstr ""
 
 #, php-format
@@ -3843,6 +3876,9 @@ msgstr ""
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
 
+msgid "FOS sources this script, so exit stops the task before FOG marks it complete. Use return."
+msgstr ""
+
 msgid "FTP Connection Failed"
 msgstr ""
 
@@ -4038,6 +4074,10 @@ msgstr ""
 msgid "File downloaded!"
 msgstr ""
 
+#, php-format
+msgid "File exists only on the target, keeping it: %s on %s"
+msgstr ""
+
 msgid "File format"
 msgstr ""
 
@@ -4063,6 +4103,15 @@ msgid "File uploaded to storage node!"
 msgstr ""
 
 msgid "Files Deleted List"
+msgstr ""
+
+msgid "Files only on a target node"
+msgstr ""
+
+msgid "Files only on a target node are kept"
+msgstr ""
+
+msgid "Files only on a target node are removed"
 msgstr ""
 
 msgid "Filesize"
@@ -6359,6 +6408,10 @@ msgstr ""
 msgid "Master Node"
 msgstr ""
 
+#, php-format
+msgid "Master node: %s (%s)"
+msgstr ""
+
 msgid "Matches the term against the class name field. Returns the same envelope as a list. Takes no filter -- the match is the whole query."
 msgstr ""
 
@@ -6653,6 +6706,9 @@ msgstr ""
 msgid "Name"
 msgstr ""
 
+msgid "Name of the new script"
+msgstr ""
+
 msgid "Name. Must be unique."
 msgstr ""
 
@@ -6747,6 +6803,9 @@ msgid "New Address"
 msgstr ""
 
 msgid "New key must be a string"
+msgstr ""
+
+msgid "New script"
 msgstr ""
 
 msgid "News"
@@ -7047,6 +7106,12 @@ msgstr ""
 msgid "No status reported"
 msgstr ""
 
+msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
+msgstr ""
+
+msgid "No storage groups take part in this sync path"
+msgstr ""
+
 msgid "No storage node can serve the file."
 msgstr ""
 
@@ -7259,6 +7324,9 @@ msgid "Not syncing Image"
 msgstr ""
 
 msgid "Not syncing Snapin"
+msgstr ""
+
+msgid "Not syncing Sync Path"
 msgstr ""
 
 msgid "Not yet seen"
@@ -7561,6 +7629,9 @@ msgstr ""
 msgid "Other Secondary"
 msgstr ""
 
+msgid "Other Storage Groups"
+msgstr ""
+
 msgid "Other Tag #1"
 msgstr ""
 
@@ -7658,6 +7729,9 @@ msgid "Password"
 msgstr ""
 
 msgid "Password reset requires a user account"
+msgstr ""
+
+msgid "Path"
 msgstr ""
 
 msgid "Path Name"
@@ -7998,6 +8072,18 @@ msgid "Position"
 msgstr ""
 
 msgid "Post-Logout Redirect URI"
+msgstr ""
+
+msgid "Post-download"
+msgstr ""
+
+msgid "Post-download Scripts"
+msgstr ""
+
+msgid "Post-download Scripts (runs as root on every deploy)"
+msgstr ""
+
+msgid "Post-init"
 msgstr ""
 
 msgid "Postfix requires an action of login"
@@ -8597,6 +8683,9 @@ msgstr ""
 msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate of yours -- is a migration rather than a setting. It changes the certificate every registered fog-client pins, so every one of them stops authenticating until it is re-pinned. That is not something a web form should be able to do in one click, so it is not on this page."
 msgstr ""
 
+msgid "Replicate"
+msgstr ""
+
 msgid "Replicates"
 msgstr ""
 
@@ -9097,6 +9186,36 @@ msgid "Scope"
 msgstr ""
 
 msgid "Scopes"
+msgstr ""
+
+msgid "Script Create Fail"
+msgstr ""
+
+msgid "Script Create Success"
+msgstr ""
+
+msgid "Script Delete Fail"
+msgstr ""
+
+msgid "Script Delete Success"
+msgstr ""
+
+msgid "Script Load Fail"
+msgstr ""
+
+msgid "Script Save Fail"
+msgstr ""
+
+msgid "Script Save Success"
+msgstr ""
+
+msgid "Script created!"
+msgstr ""
+
+msgid "Script deleted!"
+msgstr ""
+
+msgid "Script saved!"
 msgstr ""
 
 msgid "Search"
@@ -9900,6 +10019,9 @@ msgstr ""
 msgid "Starting Sync Actions"
 msgstr ""
 
+msgid "Starting Sync Path Replication"
+msgstr ""
+
 msgid "Starting download"
 msgstr ""
 
@@ -10005,7 +10127,14 @@ msgstr ""
 msgid "Storage Groups"
 msgstr ""
 
+msgid "Storage Groups That Take Part"
+msgstr ""
+
 msgid "Storage Node"
+msgstr ""
+
+#, php-format
+msgid "Storage Node %s: SSH Connection has failed."
 msgstr ""
 
 msgid "Storage Node Create Fail"
@@ -10093,6 +10222,31 @@ msgid "Storage Nodes"
 msgstr ""
 
 msgid "Storage Report"
+msgstr ""
+
+msgid "Storage Sync"
+msgstr ""
+
+msgid "Storage Sync (decides which storage groups receive the root-run scripts)"
+msgstr ""
+
+msgid "Storage Sync Update Fail"
+msgstr ""
+
+msgid "Storage Sync Update Success"
+msgstr ""
+
+msgid "Storage Sync update failed!"
+msgstr ""
+
+msgid "Storage Sync updated!"
+msgstr ""
+
+msgid "Storage group"
+msgstr ""
+
+#, php-format
+msgid "Storage group %s has no master node."
 msgstr ""
 
 msgid "Storage nodes"
@@ -10188,6 +10342,18 @@ msgstr ""
 
 #, php-format
 msgid "Supported here: %s."
+msgstr ""
+
+msgid "Sync Enabled"
+msgstr ""
+
+msgid "Sync Path Replicator"
+msgstr ""
+
+msgid "Sync Path Transfer Log"
+msgstr ""
+
+msgid "Sync Replicate"
 msgstr ""
 
 msgid "Sync finished - "
@@ -10449,6 +10615,9 @@ msgstr ""
 msgid "That certificate was refused"
 msgstr ""
 
+msgid "That file does not exist."
+msgstr ""
+
 msgid "That file is too large to be a certificate"
 msgstr ""
 
@@ -10456,6 +10625,18 @@ msgid "That file is too large to be a certificate or a key"
 msgstr ""
 
 msgid "That file is too large to be a root CA certificate"
+msgstr ""
+
+msgid "That file is too large to check here."
+msgstr ""
+
+msgid "That file is too large to edit here."
+msgstr ""
+
+msgid "That file is too large to save here."
+msgstr ""
+
+msgid "That file name is not valid."
 msgstr ""
 
 msgid "That filter is too large to save"
@@ -10491,7 +10672,16 @@ msgstr ""
 msgid "That name is too long"
 msgstr ""
 
+msgid "That script type is not valid."
+msgstr ""
+
 msgid "That session has already started"
+msgstr ""
+
+msgid "That storage group cannot be edited here. It receives the central copy of these scripts."
+msgstr ""
+
+msgid "That storage group does not exist."
 msgstr ""
 
 msgid "That upload did not arrive intact"
@@ -10593,6 +10783,9 @@ msgid "The PIN works for any number of hosts until it expires or is revoked. It 
 msgstr ""
 
 msgid "The PIN."
+msgstr ""
+
+msgid "The Storage Sync item of these scripts does not exist."
 msgstr ""
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
@@ -10763,6 +10956,9 @@ msgid "The enrollment is no longer pending."
 msgstr ""
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
+msgstr ""
+
+msgid "The file could not be deleted."
 msgstr ""
 
 msgid "The file has no rows to import."
@@ -10958,6 +11154,10 @@ msgstr ""
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, php-format
+msgid "The master node of storage group %s is not available. The scripts can be changed only on the master."
+msgstr ""
+
 msgid "The menu item to clone does not exist."
 msgstr ""
 
@@ -10983,6 +11183,9 @@ msgid "The name does not match the interface. Type the name exactly."
 msgstr ""
 
 msgid "The name is blank."
+msgstr ""
+
+msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
 msgstr ""
 
 msgid "The native or untagged VLAN of the switch port must stay the same, or the untagged traffic of this server stops."
@@ -11052,6 +11255,9 @@ msgstr ""
 msgid "The password can be at most %d bytes."
 msgstr ""
 
+msgid "The path of a sync path cannot be changed."
+msgstr ""
+
 msgid "The path requested is already in use by another image!"
 msgstr ""
 
@@ -11094,7 +11300,13 @@ msgstr ""
 msgid "The previous operation may have changed this computer or its directory account. Clearing records your decision; it does not undo anything. The agent may still hold a local review marker until its own review."
 msgstr ""
 
+msgid "The primary group holds the central copy. The other groups receive it and their own copy is replaced. A group that is not listed here keeps its own files."
+msgstr ""
+
 msgid "The primary mac associated is"
+msgstr ""
+
+msgid "The primary storage group must be one of the listed groups."
 msgstr ""
 
 msgid "The profile was saved. Its menu entry was not."
@@ -11209,6 +11421,22 @@ msgid_plural "The script checks a password itself, on lines %1$s, and the menu p
 msgstr[0] ""
 msgstr[1] ""
 
+msgid "The script could not be loaded."
+msgstr ""
+
+msgid "The script could not be written to a temporary file on this server."
+msgstr ""
+
+msgid "The script directory does not exist and cannot be created."
+msgstr ""
+
+msgid "The script root or name is not valid."
+msgstr ""
+
+#, php-format
+msgid "The script store is not available: %s"
+msgstr ""
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -11274,6 +11502,9 @@ msgid "The subnet of the FOG server is not known."
 msgstr ""
 
 msgid "The switch port must be a trunk that carries this VLAN."
+msgstr ""
+
+msgid "The syntax check did not finish."
 msgstr ""
 
 msgid "The task finishes on the client with nobody at the keyboard"
@@ -11361,6 +11592,9 @@ msgid "There are no members to sync to"
 msgstr ""
 
 msgid "There are no snapins available!"
+msgstr ""
+
+msgid "There are no sync paths available!"
 msgstr ""
 
 msgid "There are open slots"
@@ -11467,11 +11701,17 @@ msgstr ""
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
 
+msgid "This file changed on the storage node after you opened it. Reload it, then make your change again."
+msgstr ""
+
 #, php-format
 msgid "This file is a %s export. Import it on the %s page."
 msgstr ""
 
 msgid "This group has no hosts you can edit"
+msgstr ""
+
+msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
 msgstr ""
 
 #, php-format
@@ -11693,6 +11933,12 @@ msgid "This schedule has no run time within five years"
 msgstr ""
 
 msgid "This scope does not exist."
+msgstr ""
+
+msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
+msgstr ""
+
+msgid "This script has unsaved changes. Discard them?"
 msgstr ""
 
 msgid "This section allows you to update"
@@ -12987,6 +13233,9 @@ msgstr ""
 msgid "based task."
 msgstr ""
 
+msgid "bash was not found on this server, so the syntax was not checked."
+msgstr ""
+
 msgid "before me on this node"
 msgstr ""
 
@@ -13730,6 +13979,12 @@ msgstr ""
 
 #, php-format
 msgid "supports FOG up to %s; this server is %s"
+msgstr ""
+
+msgid "sync path replication"
+msgstr ""
+
+msgid "sync paths to a storage group"
 msgstr ""
 
 msgid "task found"

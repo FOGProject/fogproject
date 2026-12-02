@@ -33,6 +33,10 @@ msgstr " * スナップインハッシュ機能は全体設定で無効になっ
 msgid " * Snapin replication is globally disabled"
 msgstr " * スナップインレプリケーションは全体設定で無効になっています"
 
+#, fuzzy
+msgid " * Sync path replication is globally disabled"
+msgstr " * スナップインレプリケーションは全体設定で無効になっています"
+
 msgid " * Task Scheduler is globally disabled"
 msgstr " * タスクスケジューラは全体設定で無効になっています"
 
@@ -212,6 +216,10 @@ msgstr "このホストは既に存在します"
 msgid "%s %s log (%s)"
 msgstr "%s %s ログ（%s）"
 
+#, php-format
+msgid "%s (central)"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%s (disabled)"
 msgstr "無効"
@@ -231,6 +239,10 @@ msgstr "%s には既に「%s」という名前のトークンがあります。�
 #, php-format
 msgid "%s can only be run on one host at a time"
 msgstr "%s は一度に 1 台のホストでしか実行できません"
+
+#, php-format
+msgid "%s cannot be deleted. FOS runs it on every deploy."
+msgstr ""
 
 #, php-format
 msgid "%s cannot be used as %s."
@@ -538,6 +550,10 @@ msgstr "ファイル"
 msgid "A file must be uploaded via the \"snapinfile\" multipart field"
 msgstr "「snapinfile」マルチパートフィールドを使用してファイルをアップロードする必要があります"
 
+#, fuzzy
+msgid "A file with that name already exists."
+msgstr "その名前のホストは既に存在します"
+
 msgid "A filename is required!"
 msgstr "ファイル名は必須です！"
 
@@ -716,6 +732,9 @@ msgstr "スケジュール時刻は必須です"
 msgid "A scope with this name already exists."
 msgstr "この名前のロールは既に存在します！"
 
+msgid "A script is saved on the master node of the storage group you choose. That master copies it to the other nodes of its group. A storage group that receives the central copy in Storage Sync is not listed. It is not editable here."
+msgstr ""
+
 msgid "A selected role no longer exists"
 msgstr "選択したロールは既に存在しません"
 
@@ -778,6 +797,13 @@ msgstr "この名前のサブネットグループは既に存在します！"
 
 msgid "A subnet group is already using this group."
 msgstr "このグループは既にサブネットグループで使用されています。"
+
+#, fuzzy
+msgid "A sync path cannot be created here."
+msgstr "ファイルまたはパスにアクセスできません"
+
+msgid "A sync path cannot be deleted. The set is fixed."
+msgstr ""
 
 msgid "A task state already exists with this name!"
 msgstr "この名前のタスク状態は既に存在します！"
@@ -2183,6 +2209,10 @@ msgstr "Chocolatey インストールスクリプト"
 msgid "Chocolatey Package Source"
 msgstr "Chocolatey パッケージソース"
 
+#, fuzzy
+msgid "Choose a storage group."
+msgstr "イメージをストレージグループへ"
+
 msgid "Choose a user"
 msgstr "ユーザーを選択してください"
 
@@ -2449,6 +2479,10 @@ msgstr "著作権"
 #, php-format
 msgid "Could not apply %s: %s"
 msgstr "%s を適用できませんでした: %s"
+
+#, fuzzy
+msgid "Could not create a temporary file."
+msgstr "一時ファイルを作成できませんでした。"
 
 msgid "Could not create the catch-all site"
 msgstr "キャッチオールサイトを作成できませんでした"
@@ -3048,6 +3082,10 @@ msgstr "選択項目を削除"
 
 msgid "Delete selected"
 msgstr "選択項目を削除"
+
+#, fuzzy, php-format
+msgid "Delete the script %s? This cannot be undone."
+msgstr "この操作は元に戻せません。"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -3952,6 +3990,9 @@ msgstr "このサーバー上の FOS カーネルは UEFI Secure Boot 用に署�
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
 
+msgid "FOS sources this script, so exit stops the task before FOG marks it complete. Use return."
+msgstr ""
+
 msgid "FTP Connection Failed"
 msgstr "FTP 接続に失敗しました"
 
@@ -4152,6 +4193,10 @@ msgstr "マスターノードにファイルが存在しないため、削除し
 msgid "File downloaded!"
 msgstr "ファイルをダウンロードしました！"
 
+#, php-format
+msgid "File exists only on the target, keeping it: %s on %s"
+msgstr ""
+
 #, fuzzy
 msgid "File format"
 msgstr "フォーム"
@@ -4179,6 +4224,16 @@ msgstr "ファイルをストレージノードへアップロードしました
 
 msgid "Files Deleted List"
 msgstr "削除済みファイル一覧"
+
+#, fuzzy
+msgid "Files only on a target node"
+msgstr "ファイルをストレージノードへアップロードしました！"
+
+msgid "Files only on a target node are kept"
+msgstr ""
+
+msgid "Files only on a target node are removed"
+msgstr ""
 
 msgid "Filesize"
 msgstr "ファイルサイズ"
@@ -6514,6 +6569,10 @@ msgstr "マスター"
 msgid "Master Node"
 msgstr "マスターノード"
 
+#, fuzzy, php-format
+msgid "Master node: %s (%s)"
+msgstr "マスターノード"
+
 msgid "Matches the term against the class name field. Returns the same envelope as a list. Takes no filter -- the match is the whole query."
 msgstr "検索語をクラスの名前フィールドと照合します。レスポンスは一覧取得と同じ形式で返されます。フィルターは受け付けず、検索語そのものが照合条件になります。"
 
@@ -6812,6 +6871,9 @@ msgstr ""
 msgid "Name"
 msgstr "名前"
 
+msgid "Name of the new script"
+msgstr ""
+
 msgid "Name. Must be unique."
 msgstr "名前。他と重複しない値を指定してください。"
 
@@ -6914,6 +6976,10 @@ msgstr "アドレス"
 
 msgid "New key must be a string"
 msgstr "新しいキーは文字列である必要があります"
+
+#, fuzzy
+msgid "New script"
+msgstr "説明"
 
 msgid "News"
 msgstr "ニュース"
@@ -7231,6 +7297,13 @@ msgstr "ソフトウェアの追加に失敗しました！"
 msgid "No status reported"
 msgstr "未報告"
 
+msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
+msgstr ""
+
+#, fuzzy
+msgid "No storage groups take part in this sync path"
+msgstr "このスナップインに割り当てられたストレージグループがありません"
+
 msgid "No storage node can serve the file."
 msgstr "ファイルを配信できるストレージノードがありません。"
 
@@ -7456,6 +7529,10 @@ msgid "Not syncing Image"
 msgstr "イメージを同期していません"
 
 msgid "Not syncing Snapin"
+msgstr "スナップインを同期していません"
+
+#, fuzzy
+msgid "Not syncing Sync Path"
 msgstr "スナップインを同期していません"
 
 msgid "Not yet seen"
@@ -7764,6 +7841,10 @@ msgstr "その他のプライマリ"
 msgid "Other Secondary"
 msgstr "その他のセカンダリ"
 
+#, fuzzy
+msgid "Other Storage Groups"
+msgstr "ストレージグループ"
+
 msgid "Other Tag #1"
 msgstr "その他タグ #1"
 
@@ -7870,6 +7951,9 @@ msgstr "パスワード"
 
 msgid "Password reset requires a user account"
 msgstr "パスワードをリセットするには対象のユーザーアカウントが必要です"
+
+msgid "Path"
+msgstr "パス"
 
 msgid "Path Name"
 msgstr "パス名"
@@ -8215,6 +8299,19 @@ msgstr "説明"
 
 msgid "Post-Logout Redirect URI"
 msgstr "ログアウト後のリダイレクト URI"
+
+#, fuzzy
+msgid "Post-download"
+msgstr "ダウンロード済み"
+
+msgid "Post-download Scripts"
+msgstr ""
+
+msgid "Post-download Scripts (runs as root on every deploy)"
+msgstr ""
+
+msgid "Post-init"
+msgstr ""
 
 msgid "Postfix requires an action of login"
 msgstr "Postfix では login アクションが必要です"
@@ -8841,6 +8938,10 @@ msgstr "%2$d 列にわたる、親レコードのない作業レコード %1$d �
 msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate of yours -- is a migration rather than a setting. It changes the certificate every registered fog-client pins, so every one of them stops authenticating until it is re-pinned. That is not something a web form should be able to do in one click, so it is not on this page."
 msgstr "ルート CA 自体を置き換えて FOG の信頼の起点を組織の CA の中間 CA にすることは、単なる設定変更ではなく移行作業です。登録済みの各 fog-client がピン留めしている証明書が変わるため、すべてのクライアントは証明書を再度ピン留めするまで認証できなくなります。このような変更を Web フォームからワンクリックで実行できるようにすべきではないため、このページには機能を設けていません。"
 
+#, fuzzy
+msgid "Replicate"
+msgstr "レプリケーションする"
+
 msgid "Replicates"
 msgstr "レプリケーションする"
 
@@ -9360,6 +9461,45 @@ msgstr "スコープ"
 
 msgid "Scopes"
 msgstr "スコープ"
+
+#, fuzzy
+msgid "Script Create Fail"
+msgstr "サイトの作成に失敗しました"
+
+#, fuzzy
+msgid "Script Create Success"
+msgstr "サイトを作成しました"
+
+#, fuzzy
+msgid "Script Delete Fail"
+msgstr "削除に失敗しました"
+
+#, fuzzy
+msgid "Script Delete Success"
+msgstr "削除しました"
+
+#, fuzzy
+msgid "Script Load Fail"
+msgstr "ダウンロードの開始に失敗しました"
+
+#, fuzzy
+msgid "Script Save Fail"
+msgstr "サイトの作成に失敗しました"
+
+#, fuzzy
+msgid "Script Save Success"
+msgstr "サイトを作成しました"
+
+#, fuzzy
+msgid "Script created!"
+msgstr "セッションを作成しました！"
+
+#, fuzzy
+msgid "Script deleted!"
+msgstr "サイトを更新しました！"
+
+msgid "Script saved!"
+msgstr ""
 
 msgid "Search"
 msgstr "検索"
@@ -10182,6 +10322,10 @@ msgstr "スナップインレプリケーションを開始しています"
 msgid "Starting Sync Actions"
 msgstr "同期処理を開始しています"
 
+#, fuzzy
+msgid "Starting Sync Path Replication"
+msgstr "スナップインレプリケーションを開始しています"
+
 msgid "Starting download"
 msgstr "ダウンロードを開始しています"
 
@@ -10288,8 +10432,16 @@ msgstr "ストレージグループを更新しました！"
 msgid "Storage Groups"
 msgstr "ストレージグループ"
 
+#, fuzzy
+msgid "Storage Groups That Take Part"
+msgstr "ストレージグループの作成に失敗しました"
+
 msgid "Storage Node"
 msgstr "ストレージノード"
+
+#, fuzzy, php-format
+msgid "Storage Node %s: SSH Connection has failed."
+msgstr "SSH 接続に失敗しました"
 
 msgid "Storage Node Create Fail"
 msgstr "ストレージノードの作成に失敗しました"
@@ -10378,6 +10530,37 @@ msgstr "ストレージノード"
 
 msgid "Storage Report"
 msgstr "ストレージレポート"
+
+#, fuzzy
+msgid "Storage Sync"
+msgstr "ストレージ"
+
+msgid "Storage Sync (decides which storage groups receive the root-run scripts)"
+msgstr ""
+
+#, fuzzy
+msgid "Storage Sync Update Fail"
+msgstr "ストレージノードの更新に失敗しました"
+
+#, fuzzy
+msgid "Storage Sync Update Success"
+msgstr "ストレージノードを更新しました"
+
+#, fuzzy
+msgid "Storage Sync update failed!"
+msgstr "ストレージグループの更新に失敗しました！"
+
+#, fuzzy
+msgid "Storage Sync updated!"
+msgstr "ストレージノードを更新しました！"
+
+#, fuzzy
+msgid "Storage group"
+msgstr "ストレージグループ"
+
+#, fuzzy, php-format
+msgid "Storage group %s has no master node."
+msgstr "グループに有効なマスターノードがありません"
 
 msgid "Storage nodes"
 msgstr "ストレージノード"
@@ -10476,6 +10659,22 @@ msgstr "成功しました"
 #, php-format
 msgid "Supported here: %s."
 msgstr "ここでサポートされている項目: %s。"
+
+#, fuzzy
+msgid "Sync Enabled"
+msgstr "スナップイン有効"
+
+#, fuzzy
+msgid "Sync Path Replicator"
+msgstr "スナップインレプリケーター"
+
+#, fuzzy
+msgid "Sync Path Transfer Log"
+msgstr "スナップイン転送ログ"
+
+#, fuzzy
+msgid "Sync Replicate"
+msgstr "スナップインをレプリケーション"
 
 msgid "Sync finished - "
 msgstr "同期が完了しました - "
@@ -10740,6 +10939,10 @@ msgstr "その証明書はこのサーバーで利用できません。"
 msgid "That certificate was refused"
 msgstr "その証明書は拒否されました"
 
+#, fuzzy
+msgid "That file does not exist."
+msgstr "ファイルが存在しません"
+
 msgid "That file is too large to be a certificate"
 msgstr "そのファイルは証明書としてはサイズが大きすぎます"
 
@@ -10748,6 +10951,22 @@ msgstr "そのファイルは証明書または鍵としてはサイズが大き
 
 msgid "That file is too large to be a root CA certificate"
 msgstr "そのファイルはルート CA 証明書としてはサイズが大きすぎます"
+
+#, fuzzy
+msgid "That file is too large to check here."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+#, fuzzy
+msgid "That file is too large to edit here."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+#, fuzzy
+msgid "That file is too large to save here."
+msgstr "そのフィルターはサイズが大きすぎて保存できません"
+
+#, fuzzy
+msgid "That file name is not valid."
+msgstr "月の値が無効です"
 
 msgid "That filter is too large to save"
 msgstr "そのフィルターはサイズが大きすぎて保存できません"
@@ -10785,8 +11004,19 @@ msgstr "これ以上参加できません"
 msgid "That name is too long"
 msgstr "その名前は長すぎます"
 
+#, fuzzy
+msgid "That script type is not valid."
+msgstr "タスクタイプが無効です"
+
 msgid "That session has already started"
 msgstr "そのセッションは既に開始されています"
+
+msgid "That storage group cannot be edited here. It receives the central copy of these scripts."
+msgstr ""
+
+#, fuzzy
+msgid "That storage group does not exist."
+msgstr "ファイルが存在しません"
 
 msgid "That upload did not arrive intact"
 msgstr "アップロードしたデータが完全な状態で届きませんでした"
@@ -10891,6 +11121,10 @@ msgstr ""
 
 msgid "The PIN."
 msgstr ""
+
+#, fuzzy
+msgid "The Storage Sync item of these scripts does not exist."
+msgstr "ファイルまたはパスが存在しません"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "FOG がストレージノード自体にログインするためのアカウントです。SSH ではノードへの到達性を確認し、FTP ではイメージやスナップインを転送します。通常はインストーラーが「fogproject」という名前で作成します。FOG Web UI のユーザーアカウントではありません。"
@@ -11072,6 +11306,10 @@ msgstr "この登録要求は既に保留中ではありません。"
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr "キューに登録するタスクで指定可能なフィールドです。Wake-on-LAN は専用ルートではなく、このリクエスト本文で wol を設定して実行します。"
+
+#, fuzzy
+msgid "The file could not be deleted."
+msgstr "アーカイブを展開できませんでした。"
 
 #, fuzzy
 msgid "The file has no rows to import."
@@ -11275,6 +11513,10 @@ msgstr "リリースマニフェストを読み取れません"
 msgid "The manual enrollment steps below are unaffected."
 msgstr "以下の手動登録手順には影響しません。"
 
+#, php-format
+msgid "The master node of storage group %s is not available. The scripts can be changed only on the master."
+msgstr ""
+
 #, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "ファイルまたはパスが存在しません"
@@ -11306,6 +11548,9 @@ msgstr "サイズまたはハッシュ値がマニフェストと一致しませ
 #, fuzzy
 msgid "The name is blank."
 msgstr "ユーザー名が空欄です"
+
+msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
+msgstr ""
 
 msgid "The native or untagged VLAN of the switch port must stay the same, or the untagged traffic of this server stops."
 msgstr ""
@@ -11376,6 +11621,10 @@ msgstr ""
 msgid "The password can be at most %d bytes."
 msgstr ""
 
+#, fuzzy
+msgid "The path of a sync path cannot be changed."
+msgstr "ファイルまたはパスにアクセスできません"
+
 msgid "The path requested is already in use by another image!"
 msgstr "要求されたパスは既に別のイメージで使用されています！"
 
@@ -11418,8 +11667,15 @@ msgstr ""
 msgid "The previous operation may have changed this computer or its directory account. Clearing records your decision; it does not undo anything. The agent may still hold a local review marker until its own review."
 msgstr ""
 
+msgid "The primary group holds the central copy. The other groups receive it and their own copy is replaced. A group that is not listed here keeps its own files."
+msgstr ""
+
 msgid "The primary mac associated is"
 msgstr "関連付けられたプライマリ MAC アドレス:"
+
+#, fuzzy
+msgid "The primary storage group must be one of the listed groups."
+msgstr "ストレージグループを選択してください。"
 
 #, fuzzy
 msgid "The profile was saved. Its menu entry was not."
@@ -11542,6 +11798,26 @@ msgid "The script checks a password itself, on line %1$s, and the menu password 
 msgid_plural "The script checks a password itself, on lines %1$s, and the menu password is on. Remove those lines, or tick \"%2$s\" and save again."
 msgstr[0] ""
 
+#, fuzzy
+msgid "The script could not be loaded."
+msgstr "%s を削除できませんでした。"
+
+#, fuzzy
+msgid "The script could not be written to a temporary file on this server."
+msgstr "このサーバーには attr がインストールされていません"
+
+#, fuzzy
+msgid "The script directory does not exist and cannot be created."
+msgstr "存在せず、作成することもできません"
+
+#, fuzzy
+msgid "The script root or name is not valid."
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy, php-format
+msgid "The script store is not available: %s"
+msgstr "対象のリソースはキャンセル可能な状態ではありません。"
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -11610,6 +11886,10 @@ msgstr "このイメージがサーバー上で使用しているディスク容
 
 msgid "The switch port must be a trunk that carries this VLAN."
 msgstr ""
+
+#, fuzzy
+msgid "The syntax check did not finish."
+msgstr "アーカイブを読み取れませんでした。"
 
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "端末の前に操作する人がいなくても、タスクはクライアント側で完了します"
@@ -11697,6 +11977,10 @@ msgid "There are no members to sync to"
 msgstr "同期先のメンバーがありません"
 
 msgid "There are no snapins available!"
+msgstr "利用可能なスナップインがありません！"
+
+#, fuzzy
+msgid "There are no sync paths available!"
 msgstr "利用可能なスナップインがありません！"
 
 msgid "There are open slots"
@@ -11808,6 +12092,9 @@ msgstr "このエンドポイントは POST のみ受け付けます。"
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
 
+msgid "This file changed on the storage node after you opened it. Reload it, then make your change again."
+msgstr ""
+
 #, php-format
 msgid "This file is a %s export. Import it on the %s page."
 msgstr ""
@@ -11815,6 +12102,9 @@ msgstr ""
 #, fuzzy
 msgid "This group has no hosts you can edit"
 msgstr "このモジュールには設定可能な項目がありません。"
+
+msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
+msgstr ""
 
 #, php-format
 msgid "This host failed imaging %1$s: %2$s"
@@ -12055,6 +12345,12 @@ msgstr ""
 #, fuzzy
 msgid "This scope does not exist."
 msgstr "ファイルが存在しません"
+
+msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
+msgstr ""
+
+msgid "This script has unsaved changes. Discard them?"
+msgstr ""
 
 msgid "This section allows you to update"
 msgstr "このセクションでは更新を行えます"
@@ -13384,6 +13680,9 @@ msgstr "帯域幅グラフ、およびルーティングテーブルからイン
 msgid "based task."
 msgstr "ベースのタスク。"
 
+msgid "bash was not found on this server, so the syntax was not checked."
+msgstr ""
+
 msgid "before me on this node"
 msgstr "このノードで自分より前に"
 
@@ -14138,6 +14437,14 @@ msgstr "成功しました"
 #, php-format
 msgid "supports FOG up to %s; this server is %s"
 msgstr "FOG %s まで対応しています。このサーバーのバージョンは %s です"
+
+#, fuzzy
+msgid "sync path replication"
+msgstr "スナップインレプリケーション"
+
+#, fuzzy
+msgid "sync paths to a storage group"
+msgstr "スナップインをストレージグループへ"
 
 msgid "task found"
 msgstr "タスクが見つかりました"
@@ -15991,9 +16298,6 @@ msgstr "{node}"
 #~ msgid "Partclone Compressed 200MiB split"
 #~ msgstr "Partclone 圧縮（200 MiB ごとに分割）"
 
-#~ msgid "Path"
-#~ msgstr "パス"
-
 #~ msgid "Pause"
 #~ msgstr "一時停止"
 
@@ -16386,9 +16690,6 @@ msgstr "{node}"
 #~ msgid "Static"
 #~ msgstr "静的"
 
-#~ msgid "Storage"
-#~ msgstr "ストレージ"
-
 #~ msgid "Storage Group Already Exists"
 #~ msgstr "ストレージグループは既に存在します"
 
@@ -16400,9 +16701,6 @@ msgstr "{node}"
 
 #~ msgid "Storage Group deleted"
 #~ msgstr "ストレージグループを削除しました"
-
-#~ msgid "Storage Group update failed!"
-#~ msgstr "ストレージグループの更新に失敗しました！"
 
 #~ msgid "Storage Management"
 #~ msgstr "ストレージ管理"
@@ -16469,9 +16767,6 @@ msgstr "{node}"
 
 #~ msgid "Task Type General"
 #~ msgstr "タスクタイプ全般"
-
-#~ msgid "Task Type is not valid"
-#~ msgstr "タスクタイプが無効です"
 
 #~ msgid "Task forced to start"
 #~ msgstr "タスクを強制開始しました"

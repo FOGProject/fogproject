@@ -18,6 +18,8 @@ log=/var/log/fogcustom/fogsnapinrep.log dev=/dev/tty4 zzz=600
    * Starting Snapin Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
+   | Replicating CA
+  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
    * Attempting to perform Group -> Group snapin replication.
   [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
    | There are no snapins available!.
@@ -30,6 +32,8 @@ log=/var/log/fogcustom/fogsnapinrep.log dev=/dev/tty4 zzz=600
    * Starting Snapin Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
+   | Replicating CA
+  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
    * Attempting to perform Group -> Group snapin replication.
   [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
@@ -44,16 +48,37 @@ log=/var/log/fogcustom/fogsnapinrep.log dev=/dev/tty4 zzz=600
    * Starting Snapin Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
+   | Replicating CA
+  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
    * Attempting to perform Group -> Group snapin replication.
   [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
   [getIds snapingroupassociation field=snapinID find={"storagegroupID":3,"snapinID":[11,22]}]
   [getList snapin]
-   | Replicating CA
-  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
   [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes path=-]
    | Not syncing Snapin: item22
    | This is not the primary group.
+   * Attempting to perform Group -> Nodes snapin replication.
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no path=-]
+  [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=no path=-]
+  [serviceRun end]
+
+=== SnapinReplicator :: one item deletes target-only files ===
+log=/var/log/fogcustom/fogsnapinrep.log dev=/dev/tty4 zzz=600
+  [wlog groupmanager.log]  * Checking if I am the group manager.
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Snapin Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   | Replicating CA
+  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
+   * Attempting to perform Group -> Group snapin replication.
+  [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
+  [getIds snapingroupassociation field=snapinID find={"storagegroupID":3,"snapinID":[11,22]}]
+  [getList snapin]
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes path=-]
+  [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=yes path=-]
    * Attempting to perform Group -> Nodes snapin replication.
   [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no path=-]
   [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=no path=-]
@@ -66,13 +91,13 @@ log=/var/log/fogcustom/custom-name.log dev=/dev/tty9 zzz=600
    * Starting Snapin Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
+   | Replicating CA
+  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
    * Attempting to perform Group -> Group snapin replication.
   [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11]}]
   [getIds snapingroupassociation field=snapinID find={"storagegroupID":3,"snapinID":[11]}]
   [getList snapin]
-   | Replicating CA
-  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
   [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes path=-]
    * Attempting to perform Group -> Nodes snapin replication.
   [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no path=-]

@@ -1,0 +1,498 @@
+<?php
+/**
+ * The sync path replicator copies like an image, with two differences (#2322).
+ *
+ * This drives the REAL FOGReplicator::serviceRun() -> _replicateGroup() for the
+ * REAL SyncReplicator, ImageReplicator and SnapinReplicator descriptors. Only
+ * the outside world is stubbed: the router, the models and the service base,
+ * whose replicateItems() records each call it receives. Assertions are on
+ * those calls, not on the shape of the source.
+ *
+ * The rules, from Tom:
+ *  - group -> group: only from the master of the item's PRIMARY group, and
+ *    only to the groups associated with the item (opt in).
+ *  - group -> nodes: EVERY group's master copies each enabled sync path to its
+ *    own nodes, associated or not. Images and snapins stay opt-in.
+ *  - A file that exists only on a target is never deleted when the item's
+ *    deleteOnTarget is 0: replicateItems() gets $deleteTargetOnlyFiles false.
+ *  - A disabled item, or one with toReplicate off, is skipped (the router is
+ *    asked only for enabled, replicable items).
+ *  - The image replicator no longer touches the script directories, and the
+ *    snapin replicator still mirrors ssl/CA within its group.
+ *
+ * Usage: php tests/replicator-sync-paths.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+// The stubs live in a namespace of their own and are aliased to the real names
+// further down. Declaring FOG\Route or FOG\Image here would collide, for
+// phpstan, with the stand-ins other harnesses declare under those names.
+namespace FOG\SyncReplicatorTest;
+
+define('FOG_LOG_DIR', '/var/log/fog/');
+define('DS', '/');
+
+/**
+ * Scenario state, read by the stubs below.
+ */
+class World
+{
+    /** @var int The storage group of the node this daemon masters. */
+    public static $myGroup = 1;
+    /** @var array Router class => ids returned for enabled, replicable items. */
+    public static $enabled = [];
+    /** @var array Router class => [item id => [group ids]]. */
+    public static $assoc = [];
+    /** @var array Model class => [item id => primary group id]. */
+    public static $primary = [];
+    /** @var array Item id => deleteOnTarget. */
+    public static $deleteOnTarget = [];
+    /** @var array The replicateItems() calls. */
+    public static $calls = [];
+}
+
+/**
+ * Stands in for the API router.
+ */
+class Route
+{
+    private static $_assocRoutes = [
+        'syncpathassociation' => ['syncpath', 'syncpathID'],
+        'imageassociation' => ['image', 'imageID'],
+        'snapingroupassociation' => ['snapin', 'snapinID']
+    ];
+    /**
+     * The group, which always exists.
+     *
+     * @param string $class The route class.
+     * @param int    $id    The id.
+     *
+     * @return object
+     */
+    public static function getItem($class, $id)
+    {
+        return (object)['id' => $id, 'name' => 'Group' . $id];
+    }
+    /**
+     * The ids of the items associated with the group, among those asked for.
+     *
+     * @param string $assocRoute The association route.
+     * @param array  $find       The filter.
+     *
+     * @return array
+     */
+    private static function _associated($assocRoute, array $find)
+    {
+        list($itemRoute, $field) = self::$_assocRoutes[$assocRoute];
+        $ids = [];
+        foreach ((array)$find[$field] as $id) {
+            if (in_array($find['storagegroupID'], World::$assoc[$itemRoute][$id] ?? [])) {
+                $ids[] = $id;
+            }
+        }
+        return $ids;
+    }
+    /**
+     * Matching ids.
+     *
+     * @param string $class The route class.
+     * @param array  $find  The filter.
+     * @param string $field The field to pluck.
+     *
+     * @return array
+     */
+    public static function getIds($class, $find = [], $field = '')
+    {
+        if (isset(self::$_assocRoutes[$class])) {
+            return self::_associated($class, $find);
+        }
+        return World::$enabled[$class] ?? [];
+    }
+    /**
+     * A matching count.
+     *
+     * @param string $class The route class.
+     * @param array  $find  The filter.
+     *
+     * @return int
+     */
+    public static function getCount($class, $find = [])
+    {
+        return count(self::_associated($class, $find));
+    }
+    /**
+     * Matching rows.
+     *
+     * @param string $class The route class.
+     * @param array  $find  The filter.
+     *
+     * @return array
+     */
+    public static function getList($class, $find = [])
+    {
+        $rows = [];
+        foreach ((array)$find['id'] as $id) {
+            $rows[] = (object)['id' => $id, 'name' => 'item' . $id];
+        }
+        return $rows;
+    }
+}
+
+/**
+ * Stands in for the Image model.
+ */
+class Image
+{
+    public $id = 0;
+    /**
+     * Builds the stub.
+     *
+     * @param int $id The id.
+     */
+    public function __construct($id = 0)
+    {
+        $this->id = $id;
+    }
+    /**
+     * Reads a field. Only deleteOnTarget is scripted.
+     *
+     * @param string $key The field.
+     *
+     * @return int
+     */
+    public function get($key)
+    {
+        return (int)(World::$deleteOnTarget[$this->id] ?? 0);
+    }
+    /**
+     * Is the group primary for this item?
+     *
+     * @param int $groupID The group.
+     * @param int $itemID  The item.
+     *
+     * @return bool
+     */
+    public static function getPrimaryGroup($groupID, $itemID)
+    {
+        return (World::$primary[$itemID] ?? null) === $groupID;
+    }
+}
+
+/**
+ * Stands in for the Snapin model.
+ */
+class Snapin extends Image
+{
+}
+
+/**
+ * Stands in for the SyncPath model.
+ */
+class SyncPath extends Image
+{
+}
+
+/**
+ * Stands in for the real service base.
+ */
+abstract class FOGService
+{
+    public static $sleeptime = '';
+    public static $logpath = '/var/log/fogcustom/';
+    public static $log = '';
+    public static $dev = '';
+    public static $zzz = 0;
+    /**
+     * Builds the stub.
+     */
+    public function __construct()
+    {
+    }
+    /**
+     * Fixture settings: enabled, nothing else configured.
+     *
+     * @param mixed $keys One key or a list of them.
+     *
+     * @return mixed
+     */
+    public static function getSetting($keys)
+    {
+        return is_array($keys) ? ['', '', ''] : 1;
+    }
+    /**
+     * Instantiates a class by name.
+     *
+     * @param string $class The class.
+     * @param mixed  $data  Optional constructor argument.
+     *
+     * @return object
+     */
+    public static function getClass($class, $data = null)
+    {
+        return null === $data ? new $class() : new $class($data);
+    }
+    /**
+     * Discards a line.
+     *
+     * @param string $string The line.
+     *
+     * @return void
+     */
+    public static function outall($string)
+    {
+    }
+    /**
+     * Discards a line written to a side log.
+     *
+     * @param string $string The line.
+     * @param string $file   The log.
+     *
+     * @return void
+     */
+    public static function wlog($string, $file)
+    {
+    }
+    /**
+     * The one node this daemon masters.
+     *
+     * @return array
+     */
+    protected function checkIfNodeMaster()
+    {
+        return [
+            (object)[
+                'id' => 70 + World::$myGroup,
+                'name' => 'Node',
+                'storagegroupID' => World::$myGroup
+            ]
+        ];
+    }
+    /**
+     * Records a replication request.
+     *
+     * @param int    $groupID The group.
+     * @param int    $nodeID  The node.
+     * @param object $item    The item.
+     * @param bool   $primary Group-to-group rather than group-to-nodes.
+     * @param mixed  $path    An extra path, when not an item.
+     * @param bool   $delete  Delete a file that exists only on a target.
+     *
+     * @return void
+     */
+    protected function replicateItems(
+        $groupID,
+        $nodeID,
+        $item,
+        $primary = false,
+        $path = '',
+        $delete = true
+    ) {
+        World::$calls[] = [
+            'item' => (int)$item->id,
+            'groupToGroup' => (bool)$primary,
+            'path' => $path ?: '',
+            'delete' => $delete
+        ];
+    }
+    /**
+     * Ends the pass.
+     *
+     * @return void
+     */
+    public function serviceRun()
+    {
+    }
+}
+
+class_alias(Route::class, 'FOG\\Router\\Route');
+class_alias(Image::class, 'FOG\\Items\\Image');
+class_alias(Snapin::class, 'FOG\\Items\\Snapin');
+class_alias(SyncPath::class, 'FOG\\Items\\SyncPath');
+class_alias(FOGService::class, 'FOG\\Service\\FOGService');
+
+$svc = dirname(__DIR__) . '/packages/web/src/Service';
+require_once $svc . '/FOGReplicator.php';
+require_once $svc . '/SyncReplicator.php';
+require_once $svc . '/ImageReplicator.php';
+require_once $svc . '/SnapinReplicator.php';
+
+/**
+ * The assertion tally. Static, so that phpstan does not read the counts as
+ * the constants they start as.
+ */
+class Tally
+{
+    public static $failures = [];
+    public static $checks = 0;
+}
+
+/**
+ * Records one boolean assertion.
+ *
+ * @param string $label What is being asserted.
+ * @param bool   $cond  Whether it held.
+ *
+ * @return void
+ */
+function check($label, $cond)
+{
+    Tally::$checks++;
+    if (!$cond) {
+        Tally::$failures[] = $label;
+    }
+}
+
+/**
+ * Runs one pass of a replicator and returns the replicateItems() calls.
+ *
+ * @param string $class   The replicator class, unqualified.
+ * @param int    $myGroup The group of the node this daemon masters.
+ *
+ * @return array
+ */
+function pass($class, $myGroup)
+{
+    World::$myGroup = $myGroup;
+    World::$calls = [];
+    $fqcn = 'FOG\\Service\\' . $class;
+    (new $fqcn())->serviceRun();
+    return World::$calls;
+}
+
+/**
+ * Picks the calls of one phase.
+ *
+ * @param array $calls         The calls.
+ * @param bool  $groupToGroup  The phase.
+ *
+ * @return array [item id => delete flag]
+ */
+function phase(array $calls, $groupToGroup)
+{
+    $out = [];
+    foreach ($calls as $call) {
+        if ($call['groupToGroup'] === $groupToGroup && '' === $call['path']) {
+            $out[$call['item']] = $call['delete'];
+        }
+    }
+    return $out;
+}
+
+// Sync path 1 belongs to groups 1 (primary) and 2, and keeps target-only
+// files. Sync path 2 belongs to group 1 only, and deletes them. Group 3 has no
+// association with either.
+World::$enabled = ['syncpath' => [1, 2], 'image' => [5], 'snapin' => [6]];
+World::$assoc = [
+    'syncpath' => [1 => [1, 2], 2 => [1]],
+    'image' => [5 => [1]],
+    'snapin' => [6 => [1]]
+];
+World::$primary = [1 => 1, 2 => 1, 5 => 1, 6 => 1];
+World::$deleteOnTarget = [1 => 0, 2 => 1];
+
+// The master of the primary group copies to the associated groups.
+$calls = pass('SyncReplicator', 1);
+check(
+    'the primary group master copies each item group to group',
+    [1 => false, 2 => true] === phase($calls, true)
+);
+
+// A group that is associated but not primary makes no group-to-group copy.
+$calls = pass('SyncReplicator', 2);
+check(
+    'a non-primary group makes no group-to-group copy',
+    [] === phase($calls, true)
+);
+
+// Every group copies every enabled item to its nodes.
+check(
+    'the primary group copies every item to its nodes',
+    [1, 2] === array_keys(phase(pass('SyncReplicator', 1), false))
+);
+check(
+    'an associated non-primary group copies every item to its nodes',
+    [1, 2] === array_keys(phase(pass('SyncReplicator', 2), false))
+);
+$calls = pass('SyncReplicator', 3);
+check(
+    'a group with no association copies every item to its nodes',
+    [1, 2] === array_keys(phase($calls, false))
+);
+check(
+    'a group with no association makes no group-to-group copy',
+    [] === phase($calls, true)
+);
+
+// The delete flag follows deleteOnTarget, in both phases.
+check(
+    'deleteOnTarget 0 keeps target-only files and 1 deletes them, to nodes',
+    [1 => false, 2 => true] === phase(pass('SyncReplicator', 3), false)
+);
+check(
+    'deleteOnTarget 0 keeps target-only files and 1 deletes them, group to group',
+    [1 => false, 2 => true] === phase(pass('SyncReplicator', 1), true)
+);
+
+// A disabled item, or one set not to replicate, is not returned by the
+// router, and is skipped in both phases.
+World::$enabled['syncpath'] = [2];
+$calls = pass('SyncReplicator', 1);
+check(
+    'an item the router does not return as enabled and replicable is skipped',
+    [2 => true] === phase($calls, true) && [2] === array_keys(phase($calls, false))
+);
+World::$enabled['syncpath'] = [];
+check(
+    'no enabled item means no call',
+    [] === pass('SyncReplicator', 1)
+);
+World::$enabled['syncpath'] = [1, 2];
+
+// The sync replicator copies no extra path.
+check(
+    'the sync replicator makes no extra-path copy',
+    [] === array_filter(
+        pass('SyncReplicator', 1),
+        function ($c) {
+            return '' !== $c['path'];
+        }
+    )
+);
+
+// The image replicator no longer touches the script directories, and its
+// node pass stays opt-in: group 2 holds no image, so it copies none.
+$calls = pass('ImageReplicator', 1);
+check(
+    'the image replicator copies no extra path',
+    [] === array_filter(
+        $calls,
+        function ($c) {
+            return '' !== $c['path'];
+        }
+    )
+);
+check(
+    'the image replicator copies its associated image, deleting target-only files',
+    [5 => true] === phase($calls, true) && [5 => true] === phase($calls, false)
+);
+check(
+    'the image replicator copies nothing to the nodes of a group it is not associated with',
+    [] === pass('ImageReplicator', 2)
+);
+
+// The snapin replicator still mirrors ssl/CA within its group, deleting.
+$calls = pass('SnapinReplicator', 2);
+check(
+    'the snapin replicator still copies ssl/CA within the group, deleting target-only files',
+    [['item' => 0, 'groupToGroup' => false, 'path' => 'ssl/CA', 'delete' => true]] === $calls
+);
+
+if (count(Tally::$failures)) {
+    fwrite(STDERR, sprintf("FAIL (%d of %d)\n", count(Tally::$failures), Tally::$checks));
+    foreach (Tally::$failures as $failure) {
+        fwrite(STDERR, '  - ' . $failure . "\n");
+    }
+    exit(1);
+}
+printf("ok  %d checks passed\n", Tally::$checks);
+exit(0);

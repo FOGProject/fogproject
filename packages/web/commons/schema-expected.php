@@ -1444,6 +1444,28 @@ return [
                 'osValue' => 'int(10) unsigned NOT NULL DEFAULT 0',
             ],
         ],
+        'syncPathGroupAssoc' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `syncPathGroupAssoc` ( `spgaID` int(11) NOT NULL AUTO_INCREMENT, `spgaSyncPathID` int(11) NOT NULL, `spgaStorageGroupID` int(11) NOT NULL, `spgaPrimary` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`spgaID`), UNIQUE KEY `spgaPair` (`spgaSyncPathID`,`spgaStorageGroupID`), KEY `spgaStorageGroupID` (`spgaStorageGroupID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'spgaID' => 'int(11) NOT NULL',
+                'spgaSyncPathID' => 'int(11) NOT NULL',
+                'spgaStorageGroupID' => 'int(11) NOT NULL',
+                'spgaPrimary' => 'tinyint(1) NOT NULL DEFAULT 0',
+            ],
+        ],
+        'syncPaths' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `syncPaths` ( `spID` int(11) NOT NULL AUTO_INCREMENT, `spName` varchar(250) NOT NULL, `spPath` varchar(250) NOT NULL, `spIsEnabled` tinyint(1) NOT NULL DEFAULT 1, `spToReplicate` tinyint(1) NOT NULL DEFAULT 1, `spDeleteOnTarget` tinyint(1) NOT NULL DEFAULT 0, `spCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), `spCreatedBy` varchar(40) NOT NULL DEFAULT \'\', PRIMARY KEY (`spID`), UNIQUE KEY `spName` (`spName`), UNIQUE KEY `spPath` (`spPath`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'spID' => 'int(11) NOT NULL',
+                'spName' => 'varchar(250) NOT NULL',
+                'spPath' => 'varchar(250) NOT NULL',
+                'spIsEnabled' => 'tinyint(1) NOT NULL DEFAULT 1',
+                'spToReplicate' => 'tinyint(1) NOT NULL DEFAULT 1',
+                'spDeleteOnTarget' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'spCreatedTime' => 'datetime NOT NULL DEFAULT current_timestamp()',
+                'spCreatedBy' => 'varchar(40) NOT NULL DEFAULT \'\'',
+            ],
+        ],
         'taskLog' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `taskLog` ( `id` mediumint(9) NOT NULL AUTO_INCREMENT, `taskID` int(11) NOT NULL, `taskStateID` mediumint(9) NOT NULL, `ip` varchar(45) NOT NULL DEFAULT \'\', `createTime` timestamp NOT NULL DEFAULT current_timestamp(), `createdBy` varchar(30) NOT NULL DEFAULT \'\', `logType` varchar(16) NOT NULL DEFAULT \'state\', `logText` text DEFAULT NULL, `logHostID` int(11) DEFAULT NULL, `logHostName` varchar(16) NOT NULL DEFAULT \'\', `logTaskTypeName` varchar(30) NOT NULL DEFAULT \'\', `logImageName` varchar(40) NOT NULL DEFAULT \'\', `logMAC` varchar(17) NOT NULL DEFAULT \'\', PRIMARY KEY (`id`), KEY `taskID` (`taskID`), KEY `idx_taskLogCreateTime` (`createTime`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

@@ -175,6 +175,7 @@ abstract class FOGPage extends FOGBase
         'ipxe',
         'storagenode',
         'storagegroup',
+        'syncpath',
         'snapin',
         'software',
         'regprofile',
@@ -603,6 +604,12 @@ abstract class FOGPage extends FOGBase
                 _('Storage Nodes'),
                 'fas fa-server'
             ],
+            // Sits with the storage entries because it decides what the
+            // storage groups copy.
+            'syncpath' => [
+                _('Storage Sync'),
+                'fas fa-arrows-rotate'
+            ],
             'printer' => [
                 _('Printers'),
                 'fas fa-print'
@@ -637,6 +644,11 @@ abstract class FOGPage extends FOGBase
             'ipxe' => [
                 _('iPXE Menu'),
                 'fas fa-list-ol'
+            ],
+            // The post-download and post-init script editor (#2322).
+            'postdownload' => [
+                _('Post-download Scripts'),
+                'fas fa-file-code'
             ],
             // The network pages (services, DHCP leases, settings) moved out of
             // FOG Configuration into a node of their own. Authorization::

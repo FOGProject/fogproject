@@ -418,6 +418,10 @@ $expected = [
     // The administrator who asked for a VLAN interface (schema 501, #2313).
     // SET NULL: the row stays when the account is deleted.
     'networkVlans.nvCreatedBy',
+    // The storage groups a sync item copies between (schema 502, #2322).
+    // `junction` and CASCADE both ways.
+    'syncPathGroupAssoc.spgaSyncPathID',
+    'syncPathGroupAssoc.spgaStorageGroupID',
     // The multicast session a task was created for (schema 491, #2259).
     // `work` and SET NULL: a deleted session must not delete the task.
     'tasks.taskMulticastSessionID',

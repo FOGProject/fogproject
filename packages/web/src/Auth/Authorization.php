@@ -265,6 +265,12 @@ class Authorization extends FOGBase
             // and a role that may create but not edit would lose the check.
             'checkscript' => 'ipxe.view'
         ],
+        // The post-download script editor checks the script as it is typed
+        // (#2322). The check writes nothing. Left to the default, the POST
+        // would resolve to postdownload.edit and a viewer would lose it.
+        'postdownload' => [
+            'checkscript' => 'postdownload.view'
+        ],
         'image' => [
             'sessioncreate' => 'image.task',
             'sessioncancel' => 'image.task',
@@ -562,6 +568,12 @@ class Authorization extends FOGBase
         'softwarestatus' => 'software',
         'storagegroup' => 'storagegroup',
         'storagenode' => 'storagenode',
+        // Sync paths (#2322). Both classes map to the node `syncpath`. The
+        // registry declares it with view and edit and no default grant, so
+        // only a holder of '*' has syncpath.* until an administrator grants
+        // it.
+        'syncpath' => 'syncpath',
+        'syncpathassociation' => 'syncpath',
         'task' => 'task',
         'tasklog' => 'task',
         'taskstate' => 'task',
@@ -762,6 +774,17 @@ class Authorization extends FOGBase
             'storagenode' => ['view', 'create', 'edit', 'delete'],
             'storagegroup' => ['view', 'create', 'edit', 'delete'],
             'ipxe' => ['view', 'create', 'edit', 'delete'],
+            // The post-download and post-init script editor (#2322). A script
+            // runs as root in FOS on every host that deploys, so
+            // postdownload.edit equals admin. No schema step seeds it, so
+            // only '*' holders get it until an administrator grants it.
+            'postdownload' => ['view', 'edit'],
+            // Storage Sync (#2322). syncpath.edit decides which storage
+            // group's root-run scripts replace which other groups', so it
+            // equals admin. No schema step seeds it, so only '*' holders get
+            // it until an administrator grants it. No create or delete: the
+            // set of sync paths is fixed by schema steps.
+            'syncpath' => ['view', 'edit'],
             // create/edit/delete are here because they are REACHABLE, not
             // because anything new was opened up. Eleven classes map onto
             // this node -- task, tasklog, taskstate, tasktype, snapinjob,

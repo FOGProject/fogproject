@@ -1,0 +1,102 @@
+=== SyncReplicator :: globally disabled ===
+log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
+  [wlog groupmanager.log]  * Checking if I am the group manager.
+   *  * Sync path replication is globally disabled
+  [serviceRun end]
+
+=== SyncReplicator :: storage group has gone ===
+log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
+  [wlog groupmanager.log]  * Checking if I am the group manager.
+  [wlog groupmanager.log]  * I am the group manager
+   * Skipping, no such storage group: 3
+  [serviceRun end]
+
+=== SyncReplicator :: nothing enabled to replicate ===
+log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
+  [wlog groupmanager.log]  * Checking if I am the group manager.
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Sync Path Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group sync path replication.
+  [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
+   | There are no sync paths available!.
+  [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [serviceRun end]
+
+=== SyncReplicator :: enabled but nothing associated ===
+log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
+  [wlog groupmanager.log]  * Checking if I am the group manager.
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Sync Path Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group sync path replication.
+  [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount syncpathassociation find={"storagegroupID":3,"syncpathID":[11,22]}]
+   | This group is not associated with any sync path. It copies its own files to its nodes only.
+  [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
+   * Attempting to perform Group -> Nodes sync path replication.
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no path=- keepTargetOnly=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no path=- keepTargetOnly=yes]
+  [serviceRun end]
+
+=== SyncReplicator :: two items, one primary to this group ===
+log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
+  [wlog groupmanager.log]  * Checking if I am the group manager.
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Sync Path Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group sync path replication.
+  [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount syncpathassociation find={"storagegroupID":3,"syncpathID":[11,22]}]
+  [getIds syncpathassociation field=syncpathID find={"storagegroupID":3,"syncpathID":[11,22]}]
+  [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getList syncpath]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=yes path=- keepTargetOnly=yes]
+   | Not syncing Sync Path: item22
+   | This is not the primary group.
+   * Attempting to perform Group -> Nodes sync path replication.
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no path=- keepTargetOnly=yes]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no path=- keepTargetOnly=yes]
+  [serviceRun end]
+
+=== SyncReplicator :: one item deletes target-only files ===
+log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
+  [wlog groupmanager.log]  * Checking if I am the group manager.
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Sync Path Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group sync path replication.
+  [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount syncpathassociation find={"storagegroupID":3,"syncpathID":[11,22]}]
+  [getIds syncpathassociation field=syncpathID find={"storagegroupID":3,"syncpathID":[11,22]}]
+  [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getList syncpath]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=yes path=-]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=yes path=- keepTargetOnly=yes]
+   * Attempting to perform Group -> Nodes sync path replication.
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no path=-]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no path=- keepTargetOnly=yes]
+  [serviceRun end]
+
+=== SyncReplicator :: log path and console device configured ===
+log=/var/log/fogcustom/custom-name.log dev=/dev/tty9 zzz=600
+  [wlog groupmanager.log]  * Checking if I am the group manager.
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Sync Path Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group sync path replication.
+  [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount syncpathassociation find={"storagegroupID":3,"syncpathID":[11]}]
+  [getIds syncpathassociation field=syncpathID find={"storagegroupID":3,"syncpathID":[11]}]
+  [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getList syncpath]
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=yes path=- keepTargetOnly=yes]
+   * Attempting to perform Group -> Nodes sync path replication.
+  [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no path=- keepTargetOnly=yes]
+  [serviceRun end]
+
