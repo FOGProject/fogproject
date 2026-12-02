@@ -526,7 +526,10 @@ class PostDownloadManagement extends FOGPage
     {
         $raw = trim((string)$id);
         if ('' === $raw || !ctype_digit($raw) || (int)$raw < 1) {
-            throw new \Exception(_('Choose a version.'), 400);
+            throw new \Exception(
+                _('Choose a version.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
         }
         $row = (new StorageScriptRevisionManager())->one((int)$raw);
         if (null === $row) {
@@ -539,7 +542,7 @@ class PostDownloadManagement extends FOGPage
         if ((int)$row['ssrStorageGroupID'] !== (int)$group->get('id')) {
             throw new \Exception(
                 _('That version belongs to another storage group.'),
-                403
+                HTTPResponseCodes::HTTP_FORBIDDEN
             );
         }
         return [$row, $group];
@@ -1038,20 +1041,31 @@ class PostDownloadManagement extends FOGPage
             if ('delete' === $row['ssrAction'] || '' === (string)$row['ssrHash']) {
                 throw new \Exception(
                     _('A deleted version has no content to restore.'),
-                    400
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }
             $content = (string)$row['ssrContent'];
             if (!hash_equals((string)$row['ssrHash'], StorageScripts::hash($content))) {
                 throw new \Exception(
                     _('The stored copy of this version is damaged. It cannot be restored.'),
-                    400
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }
             $old = (string)filter_input(INPUT_POST, 'hash');
             $node = StorageScripts::sourceNode($group);
             $new = (new StorageScripts($node))->write($root, $name, $content, $old);
-            $stored = self::_record($root, $name, $group, 'restore', $content, $new);
+            // write() stores the normalized text and returns its hash, so the
+            // restore row holds those same bytes. The raw copy (a CRLF
+            // baseline, say) would not match $new and could never be
+            // restored again.
+            $stored = self::_record(
+                $root,
+                $name,
+                $group,
+                'restore',
+                StorageScripts::normalize($content),
+                $new
+            );
             self::_sendDone(
                 $root,
                 $name,
@@ -1122,7 +1136,10 @@ class PostDownloadManagement extends FOGPage
                 );
                 $only = null;
             } else {
-                throw new \Exception(_('Choose a version, or all versions.'), 400);
+                throw new \Exception(
+                    _('Choose a version, or all versions.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
             }
             $gid = (int)$group->get('id');
             $targets = $revisions->purgeTargets($root, $name, $gid, $only);

@@ -6,8 +6,10 @@
  * it to the page as $.postdownloadLineDiff. This loads the shipped file in
  * node with a stub for jQuery and runs the real function. It pins the three
  * marks (' ' in both, '-' only in the version, '+' only in the editor), the
- * order, the shared start and end, and the cap: a side with more than 5000
- * lines answers null, which the page shows as "too large to compare".
+ * order, the shared start and end, and the cap: after the shared start and
+ * end are trimmed, a side with more than 5000 lines left answers null, which
+ * the page shows as "too large to compare". A long script with a small
+ * change is still compared.
  *
  * Skipped when node is not installed.
  *

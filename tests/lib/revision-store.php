@@ -66,6 +66,11 @@ class RevisionStore
      */
     private function _collations()
     {
+        // Read once per process: compare() runs for every row and fragment.
+        static $out = null;
+        if (null !== $out) {
+            return $out;
+        }
         $schema = (string)file_get_contents(
             dirname(__DIR__, 2) . '/packages/web/commons/schema.php'
         );

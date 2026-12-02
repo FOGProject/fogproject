@@ -343,11 +343,11 @@ $row = function ($id, $name, $group, $action, $content, $root = 'postdownload') 
         'ssrCreatedTime' => '2026-12-01 10:00:0' . ($id % 10),
     ];
 };
+// The rows a child process left, read through the store's own filter.
 $of = function ($res, $name, $group, $root = 'postdownload') {
-    return array_values(array_filter($res['rows'], function ($r) use ($name, $group, $root) {
-        return $r['ssrName'] === $name && (int)$r['ssrStorageGroupID'] === $group
-            && $r['ssrRoot'] === $root;
-    }));
+    $store = new RevisionStore();
+    $store->rows = $res['rows'];
+    return $store->of($root, $name, $group);
 };
 
 // ---------------------------------------------------------------------------
@@ -488,6 +488,26 @@ $res = pdhReq('POST', 'restorescriptPost', ['id' => '1', 'group' => '2', 'hash' 
 $t->check(
     'a version with a 4-byte character restores whole, with a matching hash',
     202 === $res['status'] && $wide === $res['files'][$dir . '/a.sh'] && $H($wide) === $res['body']['hash']
+);
+// A baseline keeps the file's own bytes, CRLF line ends included. write()
+// stores the normalized (LF) text, so the restore row must hold that same
+// text: its hash is the hash of what was written, and a restore row whose
+// content does not match its hash is refused as damaged on the next restore.
+$crlf = "#!/bin/bash\r\necho one\r\n";
+$crows = [$row(1, 'a.sh', 2, 'baseline', $crlf)];
+$res = pdhReq('POST', 'restorescriptPost', ['id' => '1', 'group' => '2', 'hash' => $H($cur)], ['files' => $rfiles, 'rows' => $crows, 'nextId' => 2]);
+$crRows = $of($res, 'a.sh', 2);
+$crLast = end($crRows);
+$t->check(
+    'a CRLF baseline restores, and the restore row content matches its own hash',
+    202 === $res['status'] && 'restore' === $crLast['ssrAction']
+        && $crLast['ssrHash'] === $res['body']['hash']
+        && $H($crLast['ssrContent']) === $crLast['ssrHash']
+);
+$res = pdhReq('POST', 'restorescriptPost', ['id' => '2', 'group' => '2', 'hash' => $res['body']['hash'] ?? ''], ['files' => $res['files'], 'rows' => $res['rows'], 'nextId' => 3]);
+$t->check(
+    'the restore row of a CRLF baseline can itself be restored',
+    202 === $res['status']
 );
 $res = pdhReq('POST', 'restorescriptPost', ['id' => '1', 'group' => '2', 'hash' => str_repeat('0', 64)], ['files' => $rfiles, 'rows' => $rrows, 'nextId' => 4]);
 $t->check(
