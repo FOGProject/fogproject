@@ -42,6 +42,14 @@ console.log(JSON.stringify({
   swap: show(diff('x\ny', 'y\nx')),
   empty: show(diff('', 'a\nb')),
   atCap: diff(big(5000), big(5000)) !== null,
+  longSmallChange: (function() {
+    const a = big(8000).split('\n');
+    const b = a.slice();
+    b[4000] = 'changed';
+    const d = diff(a.join('\n'), b.join('\n'));
+    return d === null ? null : d.filter((l) => l.t !== ' ').map((l) => l.t + l.s);
+  })(),
+  bigMiddle: diff(big(5001) + '\nX', 'Y\n' + big(5001)),
   overFrom: diff(big(5001), 'a'),
   overTo: diff('a', big(5001)),
   tail: show(diff('a\nb', 'a\nb\nc'))
@@ -66,6 +74,11 @@ if (is_array($r)) {
     $t->check('an empty version against two lines is two + lines and the empty line is shared or removed', in_array('+a', $r['empty'], true) && in_array('+b', $r['empty'], true));
     $t->check('a line added at the end is a +', [' a', ' b', '+c'] === $r['tail']);
     $t->check('5000 lines on both sides are compared', true === $r['atCap']);
+    $t->check(
+        'a file of 8000 lines with one changed line is compared, as the cap is on the lines between the shared start and end',
+        ['-l4000', '+changed'] === $r['longSmallChange']
+    );
+    $t->check('more than 5000 differing lines between the shared start and end is null', null === $r['bigMiddle']);
     $t->check('more than 5000 lines on either side answers null (too large to compare)', null === $r['overFrom'] && null === $r['overTo']);
 }
 $t->finish();

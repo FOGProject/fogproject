@@ -89,39 +89,29 @@ class StorageScriptRevisionManager extends FOGManagerController
      * The caller records AFTER the write to the node succeeded. A failed
      * insert returns false and prunes nothing.
      *
-     * @param string      $root    The root key.
-     * @param string      $name    The file name.
-     * @param int         $group   The storage group id.
-     * @param string      $action  baseline, save, create, restore or delete.
-     * @param string      $content The script text, '' for a delete.
-     * @param string      $hash    The sha256 of the content, '' for a delete.
-     * @param string|null $user    The actor; the signed-in user by default.
-     * @param string|null $now     The storage-zone datetime; only a test
-     *                             passes it.
+     * The actor is the signed-in user, and the time is now in the storage
+     * zone.
+     *
+     * @param string $root    The root key.
+     * @param string $name    The file name.
+     * @param int    $group   The storage group id.
+     * @param string $action  baseline, save, create, restore or delete.
+     * @param string $content The script bytes, '' for a delete.
+     * @param string $hash    The sha256 of the content, '' for a delete.
      *
      * @return bool Whether the row was stored.
      */
-    public function record(
-        $root,
-        $name,
-        $group,
-        $action,
-        $content,
-        $hash,
-        $user = null,
-        $now = null
-    ) {
-        if (null === $user || '' === trim((string)$user)) {
-            $user = self::$FOGUser->isValid()
-                ? trim((string)self::$FOGUser->get('name'))
-                : Audit::MACHINE_ACTOR;
-        }
+    public function record($root, $name, $group, $action, $content, $hash)
+    {
+        $user = self::$FOGUser->isValid()
+            ? trim((string)self::$FOGUser->get('name'))
+            : Audit::MACHINE_ACTOR;
         $params = self::_script($root, $name, $group) + [
             ':action' => (string)$action,
             ':hash' => (string)$hash,
             ':content' => (string)$content,
-            ':user' => substr((string)$user, 0, 40),
-            ':time' => null === $now ? self::storageNow() : (string)$now
+            ':user' => substr($user, 0, 40),
+            ':time' => self::storageNow()
         ];
         $result = self::$DB->query(
             'INSERT INTO `storageScriptRevisions` (`ssrRoot`,`ssrName`,'

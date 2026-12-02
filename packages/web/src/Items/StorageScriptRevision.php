@@ -67,6 +67,8 @@ class StorageScriptRevision extends FOGController
         'root',
         'name',
         'storagegroupID',
-        'action'
+        'action',
+        // A BLOB column has no DEFAULT (schema 504).
+        'content'
     ];
 }

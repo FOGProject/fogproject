@@ -1019,8 +1019,8 @@ class PostDownloadManagement extends FOGPage
      * the node since the editor opened it is refused with 409. The restore
      * is a revision of its own (action restore). A delete version holds no
      * content and is refused. A stored copy whose hash no longer matches its
-     * content is refused too: the content column is a different charset from
-     * the script, and a script must never be written from a damaged copy.
+     * content is refused too: a script must never be written from a damaged
+     * copy, whatever damaged it (the column holds the bytes as written).
      *
      * @return void
      */
@@ -1028,8 +1028,6 @@ class PostDownloadManagement extends FOGPage
     {
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
-        $root = '';
-        $name = '';
         try {
             [$row, $group] = self::_revisionFor(
                 filter_input(INPUT_POST, 'id'),

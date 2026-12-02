@@ -39,7 +39,8 @@
      *
      * @return {Array|null} Items of {t, s}: t is ' ' (in both), '-' (only
      *                      in from) or '+' (only in to). null when either
-     *                      side has more than MAX_DIFF_LINES lines.
+     *                      side has more than MAX_DIFF_LINES lines left after
+     *                      the shared start and end are cut off.
      */
     function lineDiff(from, to) {
         var a = String(from).split('\n'),
@@ -55,9 +56,6 @@
             w,
             table;
 
-        if (a.length > MAX_DIFF_LINES || b.length > MAX_DIFF_LINES) {
-            return null;
-        }
         while (start < endA && start < endB && a[start] === b[start]) {
             start++;
         }
@@ -65,11 +63,16 @@
             endA--;
             endB--;
         }
+        n = endA - start;
+        m = endB - start;
+        // The cap is on the lines between the shared start and end, which is
+        // what the table covers. A long file with a small change is compared.
+        if (n > MAX_DIFF_LINES || m > MAX_DIFF_LINES) {
+            return null;
+        }
         for (i = 0; i < start; i++) {
             out.push({t: ' ', s: a[i]});
         }
-        n = endA - start;
-        m = endB - start;
         w = m + 1;
         table = new Uint16Array((n + 1) * w);
         for (i = n - 1; i >= 0; i--) {
@@ -107,7 +110,8 @@
         }
         return out;
     }
-    // A hook for the node test of the diff (tests/postdownload-line-diff).
+    // A TEST SEAM ONLY. tests/postdownload-line-diff.test.php loads this file
+    // in node and calls the function through it. Nothing in the page reads it.
     $.postdownloadLineDiff = lineDiff;
 
     // Wait this long after the last keystroke before the check runs.
@@ -401,6 +405,34 @@
                 load(file);
             });
         }
+        // A write the server refused with 409: the file changed on the node
+        // since it was opened. Offers to load the new version. Used by a
+        // save and by a restore.
+        function offerReloadOnConflict(err, file) {
+            if (err.status !== 409) {
+                return;
+            }
+            bootbox.confirm(i18n.conflict, function(ok) {
+                if (ok) {
+                    load(file);
+                }
+            });
+        }
+        // Asks a question that names the script (%s in the message), and
+        // runs next() on yes. Used by a delete, a restore and the two
+        // history deletes.
+        function confirmNamed(message, file, next) {
+            bootbox.confirm(
+                message.replace('%s', function() {
+                    return file;
+                }),
+                function(ok) {
+                    if (ok) {
+                        next();
+                    }
+                }
+            );
+        }
         // Hands the page's own nodes to the handlers below.
         list.on('click', '.postdownload-file', function(e) {
             e.preventDefault();
@@ -500,14 +532,7 @@
                 function(err, data) {
                     saveBtn.prop('disabled', false);
                     if (err) {
-                        // The file changed on the server since it was opened.
-                        if (err.status === 409) {
-                            bootbox.confirm(i18n.conflict, function(ok) {
-                                if (ok) {
-                                    load(saving);
-                                }
-                            });
-                        }
+                        offerReloadOnConflict(err, saving);
                         return;
                     }
                     hash = data.hash;
@@ -551,30 +576,22 @@
                 return;
             }
             var doomed = name;
-            bootbox.confirm(
-                i18n.confirmDelete.replace('%s', function() {
-                    return doomed;
-                }),
-                function(ok) {
-                    if (!ok) {
-                        return;
-                    }
-                    $.apiCall(
-                        'POST',
-                        BASE_URL + 'removescript',
-                        {root: root, name: doomed, hash: hash, group: groupNow},
-                        function(err) {
-                            if (err) {
-                                return;
-                            }
-                            item(doomed).remove();
-                            // Nothing is unsaved now: the file is gone.
-                            cm.markClean();
-                            load(entry);
+            confirmNamed(i18n.confirmDelete, doomed, function() {
+                $.apiCall(
+                    'POST',
+                    BASE_URL + 'removescript',
+                    {root: root, name: doomed, hash: hash, group: groupNow},
+                    function(err) {
+                        if (err) {
+                            return;
                         }
-                    );
-                }
-            );
+                        item(doomed).remove();
+                        // Nothing is unsaved now: the file is gone.
+                        cm.markClean();
+                        load(entry);
+                    }
+                );
+            });
         });
 
         // ----- History (#2322 phase 2) -----
@@ -718,28 +735,18 @@
         }
         // Runs a delete of history, after a confirm that names what goes.
         function purge(message, data) {
-            var target = name;
-
-            bootbox.confirm(
-                message.replace('%s', function() {
-                    return target;
-                }),
-                function(ok) {
-                    if (!ok) {
-                        return;
-                    }
-                    $.apiCall(
-                        'POST',
-                        BASE_URL + 'purgehistory',
-                        $.extend({group: groupNow}, data),
-                        function(err) {
-                            if (!err) {
-                                loadHistory();
-                            }
+            confirmNamed(message, name, function() {
+                $.apiCall(
+                    'POST',
+                    BASE_URL + 'purgehistory',
+                    $.extend({group: groupNow}, data),
+                    function(err) {
+                        if (!err) {
+                            loadHistory();
                         }
-                    );
-                }
-            );
+                    }
+                );
+            });
         }
 
         histBtn.on('click', function() {
@@ -761,38 +768,22 @@
             var target = name,
                 id = shown.id;
 
-            bootbox.confirm(
-                i18n.confirmRestore.replace('%s', function() {
-                    return target;
-                }),
-                function(ok) {
-                    if (!ok) {
-                        return;
-                    }
-                    $.apiCall(
-                        'POST',
-                        BASE_URL + 'restorescript',
-                        {id: id, group: groupNow, hash: hash},
-                        function(err) {
-                            if (err) {
-                                // The file changed on the server since it was
-                                // opened, as on a save.
-                                if (err.status === 409) {
-                                    bootbox.confirm(i18n.conflict, function(again) {
-                                        if (again) {
-                                            load(target);
-                                        }
-                                    });
-                                }
-                                return;
-                            }
-                            // load() fetches the restored text and its hash,
-                            // and refreshes the open History card.
-                            load(target);
+            confirmNamed(i18n.confirmRestore, target, function() {
+                $.apiCall(
+                    'POST',
+                    BASE_URL + 'restorescript',
+                    {id: id, group: groupNow, hash: hash},
+                    function(err) {
+                        if (err) {
+                            offerReloadOnConflict(err, target);
+                            return;
                         }
-                    );
-                }
-            );
+                        // load() fetches the restored text and its hash,
+                        // and refreshes the open History card.
+                        load(target);
+                    }
+                );
+            });
         });
         purgeOneBtn.on('click', function() {
             if (shown !== null && name !== null) {

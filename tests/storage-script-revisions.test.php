@@ -58,6 +58,15 @@ $t->check(
     false !== strpos($create, 'DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC')
 );
 $t->check(
+    'root and name are utf8mb3_bin, so custom.sh and Custom.sh are two scripts',
+    false !== strpos($create, '`ssrRoot` varchar(64) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL')
+        && false !== strpos($create, '`ssrName` varchar(128) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL')
+);
+$t->check(
+    'the content is MEDIUMBLOB, the bytes as written, so a 4-byte character is stored whole',
+    false !== strpos($create, '`ssrContent` mediumblob NOT NULL,')
+);
+$t->check(
     'step 504 inserts the retention setting, 0 (forever) by default, once',
     1 === count($step) - 1
         && false !== strpos($step[1], "INSERT IGNORE INTO `globalSettings`")
@@ -97,6 +106,10 @@ $mine = array_filter(
     }
 );
 $t->check(
+    'the model lists content as required, as a BLOB column has no DEFAULT',
+    in_array('content', (new \ReflectionClass('FOG\Items\StorageScriptRevision'))->getDefaultProperties()['databaseFieldsRequired'], true)
+);
+$t->check(
     'the group column is classified audit with no action',
     1 === count($mine)
         && 'audit' === reset($mine)['class']
@@ -115,13 +128,20 @@ $store->install($db);
 $mgr = new \FOG\Managers\StorageScriptRevisionManager();
 $t->check('the keep count is 50', 50 === (new \ReflectionClass($mgr))->getConstant('KEEP'));
 
+// The actor is the signed-in user, and the time is now.
+$signedIn = (new FOG\Items\User())->set('id', 1)->set('name', 'alice');
+FogTestHarness::setStatic('FOGBase', 'FOGUser', $signedIn);
+$before = time();
+$stored = $mgr->record('postdownload', 'a.sh', 2, 'save', "echo 1\n", str_repeat('a', 64));
+$after = time();
 $t->check(
-    'record stores one row with the content, hash, user and time',
-    true === $mgr->record('postdownload', 'a.sh', 2, 'save', "echo 1\n", str_repeat('a', 64), 'alice', '2026-12-02 10:00:00')
+    'record stores one row with the content, hash, the signed-in user and the current time',
+    true === $stored
         && 1 === count($store->rows)
         && "echo 1\n" === $store->rows[0]['ssrContent']
         && 'alice' === $store->rows[0]['ssrCreatedBy']
-        && '2026-12-02 10:00:00' === $store->rows[0]['ssrCreatedTime']
+        && strtotime($store->rows[0]['ssrCreatedTime'] . ' UTC') >= $before - 86400
+        && strtotime($store->rows[0]['ssrCreatedTime'] . ' UTC') <= $after + 86400
         && 2 === $store->rows[0]['ssrStorageGroupID']
 );
 $t->check('hasAny sees it, in that group only', $mgr->hasAny('postdownload', 'a.sh', 2)
@@ -131,11 +151,11 @@ $t->check('hasAny sees it, in that group only', $mgr->hasAny('postdownload', 'a.
 
 // Prune: 55 more of the same script, and bystanders in another group, another
 // name and another root.
-$mgr->record('postdownload', 'a.sh', 3, 'save', 'other group', 'h', 'bob');
-$mgr->record('postdownload', 'b.sh', 2, 'save', 'other name', 'h', 'bob');
-$mgr->record('postinit', 'a.sh', 2, 'save', 'other root', 'h', 'bob');
+$mgr->record('postdownload', 'a.sh', 3, 'save', 'other group', 'h');
+$mgr->record('postdownload', 'b.sh', 2, 'save', 'other name', 'h');
+$mgr->record('postinit', 'a.sh', 2, 'save', 'other root', 'h');
 for ($i = 1; $i <= 54; $i++) {
-    $mgr->record('postdownload', 'a.sh', 2, 'save', "v$i", 'h' . $i, 'alice');
+    $mgr->record('postdownload', 'a.sh', 2, 'save', "v$i", 'h' . $i);
 }
 $own = $store->of('postdownload', 'a.sh', 2);
 $t->check('the newest 50 of a script in a group are kept', 50 === count($own));
@@ -169,7 +189,7 @@ $before = count($store->rows);
 $store->failInsert = true;
 $t->check(
     'a refused insert answers false and removes nothing',
-    false === $mgr->record('postdownload', 'a.sh', 2, 'save', 'x', 'h', 'alice')
+    false === $mgr->record('postdownload', 'a.sh', 2, 'save', 'x', 'h')
         && $before === count($store->rows)
 );
 $store->failInsert = false;
@@ -180,7 +200,7 @@ $t->check(
     'purgeTargets lists the ids and hashes of that script in that group only',
     50 === count($targets) && isset($targets[0]['ssrHash']) && !isset($targets[0]['ssrContent'])
 );
-$late = $mgr->record('postdownload', 'a.sh', 2, 'save', 'late', 'hl', 'alice');
+$late = $mgr->record('postdownload', 'a.sh', 2, 'save', 'late', 'hl');
 $mgr->purge('postdownload', 'a.sh', 2, (int)end($targets)['ssrID']);
 $left = $store->of('postdownload', 'a.sh', 2);
 $t->check(
@@ -203,6 +223,62 @@ $mgr->purge('postdownload', 'a.sh', 3, $id3, $id3);
 $t->check(
     'purge of one id deletes that row',
     0 === count($store->of('postdownload', 'a.sh', 3))
+);
+
+// ---------------------------------------------------------------------------
+// Two names that differ only in case are two scripts. The store compares
+// under the collation of the shipped step 504 (tests/lib/revision-store.php),
+// so a _ci column here would make every check below fail.
+// ---------------------------------------------------------------------------
+$store->rows = [];
+$store->nextId = 1;
+for ($i = 1; $i <= 52; $i++) {
+    $mgr->record('postdownload', 'custom.sh', 2, 'save', "lower $i", 'h');
+}
+$mgr->record('postdownload', 'Custom.sh', 2, 'save', 'upper 1', 'h');
+$mgr->record('postdownload', 'Custom.sh', 2, 'save', 'upper 2', 'h');
+$t->check(
+    'the prune of custom.sh does not take a row of Custom.sh',
+    2 === count($store->of('postdownload', 'Custom.sh', 2))
+        && 50 === count($store->of('postdownload', 'custom.sh', 2))
+);
+$t->check(
+    'history lists the rows of one of the two names only',
+    2 === count($mgr->history('postdownload', 'Custom.sh', 2))
+        && 50 === count($mgr->history('postdownload', 'custom.sh', 2))
+);
+$t->check(
+    'hasAny of a name that has no row of its own is false',
+    false === $mgr->hasAny('postdownload', 'CUSTOM.sh', 2)
+        && true === $mgr->hasAny('postdownload', 'Custom.sh', 2)
+);
+$upper = $mgr->purgeTargets('postdownload', 'Custom.sh', 2);
+$t->check('the purge list of Custom.sh holds only its two rows', 2 === count($upper));
+$mgr->purge('postdownload', 'Custom.sh', 2, (int)end($upper)['ssrID']);
+$t->check(
+    'purge all of Custom.sh leaves every row of custom.sh',
+    0 === count($store->of('postdownload', 'Custom.sh', 2))
+        && 50 === count($store->of('postdownload', 'custom.sh', 2))
+);
+$only = (int)current(array_column($store->of('postdownload', 'custom.sh', 2), 'ssrID'));
+$mgr->purge('postdownload', 'Custom.sh', 2, $only, $only);
+$t->check(
+    'purge of one id by the other name deletes nothing',
+    50 === count($store->of('postdownload', 'custom.sh', 2))
+);
+
+// ---------------------------------------------------------------------------
+// The bytes as written: a 4-byte character and a line that is not UTF-8.
+// ---------------------------------------------------------------------------
+$bytes = "#!/bin/bash\n# \xF0\x9F\x98\x80 emoji\nprintf '\xff\xfe\x01'\n";
+$hash = hash('sha256', $bytes);
+$wideStore = new RevisionStore();
+$wideStore->install($db);
+$mgr->record('postdownload', 'wide.sh', 2, 'save', $bytes, $hash);
+$back = $mgr->one($wideStore->rows[0]['ssrID']);
+$t->check(
+    'a revision with a 4-byte character and invalid UTF-8 reads back byte for byte, with a matching hash',
+    $bytes === $back['ssrContent'] && $hash === hash('sha256', $back['ssrContent'])
 );
 
 $t->finish();

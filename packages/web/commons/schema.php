@@ -13611,8 +13611,17 @@ $this->schema[] = [
     //
     // ssrAction is baseline (the file as it was before the first recorded
     // save), save, create, restore or delete. A delete row has no content and
-    // no hash. ssrContent is MEDIUMTEXT because StorageScripts::MAX_BYTES is
-    // 256 KB. The script text is root-run code, so the page is the only
+    // no hash. ssrContent is MEDIUMBLOB: the bytes exactly as they were
+    // written, which the sha256 covers. A text column in this schema's
+    // utf8mb3 would refuse or cut a script that holds a 4-byte character (an
+    // emoji in a comment), and a restore of a cut copy is refused as
+    // damaged. MAX_BYTES is 256 KB. It has no DEFAULT, as a BLOB default is
+    // spelled differently on MySQL and MariaDB, so the model lists `content`
+    // as required. ssrRoot and ssrName are utf8mb3_bin: the default
+    // utf8mb3_general_ci is case-insensitive, so custom.sh and Custom.sh
+    // would share one history (the prune, the list and the purge would cross
+    // two scripts). StorageScripts::validName() allows ASCII only, so utf8mb3
+    // holds every name. The script text is root-run code, so the page is the only
     // reader of this table: it is not a REST class, and the page applies the
     // storage group rule to every row it reads. The class keeps the newest 50
     // rows of each script in each group (StorageScriptRevisionManager::KEEP).
@@ -13624,12 +13633,12 @@ $this->schema[] = [
     // the prune.
     "CREATE TABLE IF NOT EXISTS `storageScriptRevisions` ( "
     . "`ssrID` int(11) NOT NULL AUTO_INCREMENT, "
-    . "`ssrRoot` varchar(64) NOT NULL, "
-    . "`ssrName` varchar(128) NOT NULL, "
+    . "`ssrRoot` varchar(64) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, "
+    . "`ssrName` varchar(128) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, "
     . "`ssrStorageGroupID` int(11) NOT NULL, "
     . "`ssrAction` varchar(16) NOT NULL, "
     . "`ssrHash` char(64) NOT NULL DEFAULT '', "
-    . "`ssrContent` mediumtext NOT NULL DEFAULT '', "
+    . "`ssrContent` mediumblob NOT NULL, "
     . "`ssrCreatedBy` varchar(40) NOT NULL DEFAULT '', "
     . "`ssrCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), "
     . "PRIMARY KEY (`ssrID`), "

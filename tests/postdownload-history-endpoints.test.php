@@ -482,6 +482,13 @@ $t->check(
         && 3 === count($rows) && 'restore' === end($rows)['ssrAction']
         && "one\n" === end($rows)['ssrContent'] && 'alice' === end($rows)['ssrCreatedBy']
 );
+$wide = "#!/bin/bash\n# \xF0\x9F\x98\x80 4-byte character\n";
+$wrows = [$row(1, 'a.sh', 2, 'save', $wide)];
+$res = pdhReq('POST', 'restorescriptPost', ['id' => '1', 'group' => '2', 'hash' => $H($cur)], ['files' => $rfiles, 'rows' => $wrows, 'nextId' => 2]);
+$t->check(
+    'a version with a 4-byte character restores whole, with a matching hash',
+    202 === $res['status'] && $wide === $res['files'][$dir . '/a.sh'] && $H($wide) === $res['body']['hash']
+);
 $res = pdhReq('POST', 'restorescriptPost', ['id' => '1', 'group' => '2', 'hash' => str_repeat('0', 64)], ['files' => $rfiles, 'rows' => $rrows, 'nextId' => 4]);
 $t->check(
     'a stale hash is 409, the file is unchanged and no revision is recorded',
