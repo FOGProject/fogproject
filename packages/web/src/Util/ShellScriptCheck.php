@@ -44,13 +44,13 @@ final class ShellScriptCheck
      *
      * @var int
      */
-    const MAX_OUTPUT = 65536;
+    public const MAX_OUTPUT = 65536;
     /**
      * Seconds bash gets to parse the script.
      *
      * @var int
      */
-    const TIMEOUT = 5;
+    public const TIMEOUT = 5;
     /**
      * Checks a script.
      *
@@ -151,8 +151,8 @@ final class ShellScriptCheck
             };
             while (true) {
                 $read();
-                $st = proc_get_status($proc);
-                if (!$st['running']) {
+                $status = proc_get_status($proc);
+                if (!$status['running']) {
                     break;
                 }
                 if (microtime(true) >= $deadline) {

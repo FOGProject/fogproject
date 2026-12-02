@@ -261,10 +261,13 @@ abstract class FOGReplicator extends FOGService
         // script stays in place (#2322). replicateItems() takes "delete
         // target-only files", the negation of the flag. ssl/CA keeps the
         // long-standing mirror.
-        $deleteTargetOnlyFiles = !$this->_d('extraPathsAllGroups');
-        if ($this->_d('extraPathsAllGroups')) {
+        $allGroups = (bool)$this->_d('extraPathsAllGroups');
+        $deleteTargetOnlyFiles = !$allGroups;
+        if ($allGroups) {
             // Read here, every pass: getSetting() honors the daemon settings
             // TTL, so a changed source group is noticed without a restart.
+            // The key as a literal, not ScriptsGroupSetting::SETTING: the
+            // replicator loads no web-only class.
             $toAllGroups = (int)self::getSetting('FOG_SCRIPTS_STORAGE_GROUP')
                 === (int)$myStorageGroupID;
         }

@@ -144,7 +144,7 @@ final class StorageScripts
      */
     public static function sourceGroup(): StorageGroup
     {
-        $id = trim((string)FOGBase::getSetting('FOG_SCRIPTS_STORAGE_GROUP'));
+        $id = trim((string)FOGBase::getSetting(ScriptsGroupSetting::SETTING));
         if ('' === $id || !ctype_digit($id) || (int)$id < 1) {
             throw new \Exception(
                 _('The scripts storage group is not set. Set it in FOG Configuration.')

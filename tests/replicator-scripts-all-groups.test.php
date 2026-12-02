@@ -26,16 +26,16 @@ $svc = dirname(__DIR__) . '/packages/web/src/Service/';
  * Lifts one method from a source file by brace matching.
  *
  * @param string $file   The source file.
- * @param string $signat The text the method starts with.
+ * @param string $signature The text the method starts with.
  *
  * @return string The method, made public.
  */
-function liftMethod($file, $signat)
+function liftMethod($file, $signature)
 {
     $code = file_get_contents($file);
-    $start = false === $code ? false : strpos($code, $signat);
+    $start = false === $code ? false : strpos($code, $signature);
     if (false === $start) {
-        fwrite(STDERR, "FAIL: $signat not found in $file\n");
+        fwrite(STDERR, "FAIL: $signature not found in $file\n");
         exit(1);
     }
     $open = strpos($code, '{', $start);
@@ -51,7 +51,7 @@ function liftMethod($file, $signat)
             );
         }
     }
-    fwrite(STDERR, "FAIL: could not brace-match $signat\n");
+    fwrite(STDERR, "FAIL: could not brace-match $signature\n");
     exit(1);
 }
 
@@ -67,7 +67,8 @@ class Route
     }
     public static function getItem($class, $id)
     {
-        return (object)['id' => $id, 'name' => 'group'];    }
+        return (object)['id' => $id, 'name' => 'group'];
+    }
 }
 
 class FakeItem
