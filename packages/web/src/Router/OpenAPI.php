@@ -3554,7 +3554,8 @@ class OpenAPI extends FOGBase
                             ]]]
                         ],
                         '401' => ['description' => _('No verified client certificate, or one bound to no live host.')],
-                        '413' => ['description' => _('The reported software list is larger than the server accepts.')]
+                        '413' => ['description' => _('The reported software list is larger than the server accepts.')],
+                        '503' => ['description' => _('The database refused a write. Nothing in the report was stored; the agent retries on its next poll.')]
                     ],
                     [],
                     [
@@ -3672,7 +3673,8 @@ class OpenAPI extends FOGBase
                                     'error' => ['type' => 'string']
                                 ]
                             ]]]
-                        ]
+                        ],
+                        '503' => ['description' => _('The database refused a write. Nothing was recorded; the agent sends the result again.')]
                     ],
                     [],
                     [
