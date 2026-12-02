@@ -377,10 +377,7 @@
                     showCurrent();
                     // The server's check of the new text.
                     check();
-                    // An open History card follows the file.
-                    if (!card.hasClass('d-none')) {
-                        loadHistory();
-                    }
+                    refreshOpenHistory();
                 },
                 error: function(jqXHR) {
                     $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
@@ -538,6 +535,8 @@
                     hash = data.hash;
                     cm.markClean();
                     showCurrent();
+                    // The save added a version (and maybe a baseline).
+                    refreshOpenHistory();
                 }
             );
         });
@@ -666,6 +665,13 @@
                 );
         }
         // Lists the stored versions of the open script in the open group.
+        // An open History card follows the file: reload its list after a
+        // load or a save. A closed card is loaded when it is opened.
+        function refreshOpenHistory() {
+            if (!card.hasClass('d-none')) {
+                loadHistory();
+            }
+        }
         function loadHistory() {
             var mine = ++historySeq,
                 asked = name;
