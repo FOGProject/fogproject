@@ -80,6 +80,9 @@ mkstubs() {
     cat > "$dir/netplan" <<'EOF'
 #!/bin/bash
 echo "netplan $*" >> "$STUB_LOG"
+# The umask netplan ran with: under the script's 077 the files it generates
+# are unreadable to systemd-networkd, and the server loses its addresses.
+echo "$1 $(umask)" >> "$STUB_DIR/netplan-umask"
 case $1 in
     generate)
         if [[ $STUB_NETPLAN_FAIL == generate ]]; then
@@ -758,6 +761,16 @@ writeData "$HEAD" 'op recover'
 runVlan "$WORK/bin/np"
 is "$RC" "0" "recover with nothing to undo exits 0"
 ! grep -qE '^netplan apply|^ip link delete' "$LOG" && ok "and changes nothing" || bad "recover changed something with nothing to undo: $(cat "$LOG")"
+
+# Every netplan call of every case above, the add's generate and apply and
+# each revert's apply, ran with umask 022, not the script's own 077.
+UMASKS="$WORK/netplan-umask"
+[[ -s $UMASKS ]] && grep -q '^generate ' "$UMASKS" && grep -q '^apply ' "$UMASKS" \
+    && ok "netplan ran (generate and apply were both called)" \
+    || bad "netplan umask log is missing calls: $(cat "$UMASKS" 2>/dev/null)"
+[[ -s $UMASKS ]] && ! grep -v ' 0022$' "$UMASKS" >/dev/null \
+    && ok "every netplan call ran with umask 022, so systemd-networkd can read what it writes" \
+    || bad "netplan ran with a umask other than 022: $(grep -v ' 0022$' "$UMASKS" | sort | uniq -c | tr '\n' ' ')"
 
 echo
 echo "apply-vlan: $PASS passed, $FAIL failed"

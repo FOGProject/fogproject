@@ -116,6 +116,15 @@ reCheckpoint="^nm (${rePath})\$"
 reCp="^o \"(${rePath})\"\$"
 
 umask 077
+# netplan runs with the system's umask, not this script's. "netplan generate"
+# (also run by "netplan apply") writes /run/systemd/network/*.network, which
+# systemd-networkd reads as the systemd-network user. Under umask 077 those
+# files are root-only: networkd cannot open them, drops EVERY netplan
+# interface to its fallback, and the server loses its own addresses. Seen on
+# Ubuntu 26.04: an add, and the revert after it, both cut the server off.
+runNetplan() {
+    (umask 022 && netplan "$1")
+}
 mkdir -p "$logdir" 2>/dev/null
 # A log that is too big starts again. The braces put the redirect error inside
 # the 2>/dev/null, so a log that cannot be written is one clear failure.
@@ -167,7 +176,7 @@ revertChange() {
         return 0
     fi
     restoreNetplan
-    if ! netplan apply >>"$error_log" 2>&1; then
+    if ! runNetplan apply >>"$error_log" 2>&1; then
         say "Revert failed: netplan apply did not take the restored file. Check this server's network."
         rc=1
     fi
@@ -450,12 +459,12 @@ applyNetplan() {
     writeNetplan || { restoreNetplan; clearBackup; applyFail "cannot write $yaml; nothing was changed"; }
     yamlNames "$yaml" > "$statedir/names.new"
     say "netplan: $yaml written"
-    if ! out=$(netplan generate 2>&1); then
+    if ! out=$(runNetplan generate 2>&1); then
         restoreNetplan
         clearBackup
         applyFail "netplan did not accept the file, and the previous file is back. Output: $(tail -n 5 <<<"$out" | tr '\n' ' ')"
     fi
-    if ! out=$(netplan apply 2>&1); then
+    if ! out=$(runNetplan apply 2>&1); then
         revertChange
         applyFail "netplan apply failed, and the previous file is back. Output: $(tail -n 5 <<<"$out" | tr '\n' ' ')"
     fi
