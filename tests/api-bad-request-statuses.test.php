@@ -276,6 +276,19 @@ expectError(
     child('edit:os:100:dup', json_encode(['name' => ' dup']), 'PUT'),
     409
 );
+// A name that is not a string: (string) would turn an array into "Array".
+expectError(
+    $t,
+    'create with an array as the name',
+    child('create:os', json_encode(['name' => ['dup']]), 'POST'),
+    400
+);
+expectError(
+    $t,
+    'edit with an object as the name',
+    child('edit:os:100', json_encode(['name' => ['a' => 'dup']]), 'PUT'),
+    400
+);
 
 // 4. An empty name on edit is a bad request, not a permission failure.
 expectError(

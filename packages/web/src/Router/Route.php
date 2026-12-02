@@ -6539,6 +6539,28 @@ class Route extends FOGBase
         }
     }
     /**
+     * A request name as the writer stores it, or a 400 for a non-scalar.
+     *
+     * FOGController::save() trims every string before it writes, so " x" is
+     * stored as "x" and would overwrite that row through the unique name
+     * index. A duplicate check must test the trimmed name. An array or an
+     * object is refused: (string) turns an array into "Array".
+     *
+     * @param mixed $value the name from the decoded request body
+     *
+     * @return string the trimmed name
+     */
+    private static function _requestName($value)
+    {
+        if (null !== $value && !is_scalar($value)) {
+            self::setErrorMessage(
+                _('A name must be a string'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return trim((string)$value);
+    }
+    /**
      * Refuses an edit whose `name` is empty or already taken.
      *
      * Two separate refusals, and the second one is narrower than it looks.
@@ -6561,10 +6583,8 @@ class Route extends FOGBase
         $exists = false;
         $var_name = false;
         if (property_exists($vars, 'name')) {
-            // The name the writer stores: FOGController::save() trims every
-            // string, so " x" is stored as "x" and would overwrite that row
-            // through the unique name index.
-            $name = trim((string)$vars->name);
+            // The name the writer stores (see _requestName()).
+            $name = self::_requestName($vars->name);
             $exists = self::getClass($classname)
                 ->getManager()
                 ->exists($name);
@@ -7289,10 +7309,10 @@ class Route extends FOGBase
     {
         $exists = false;
         if (property_exists($vars, 'name')) {
-            // The name the writer stores, as in _assertEditName().
+            // The name the writer stores (see _requestName()).
             $exists = self::getClass($classname)
                 ->getManager()
-                ->exists(trim((string)$vars->name));
+                ->exists(self::_requestName($vars->name));
         }
         $uniqueNames = !in_array($classname, self::$nonUniqueNameClasses);
         if ($exists && $uniqueNames) {
@@ -11921,11 +11941,10 @@ class Route extends FOGBase
         self::_assertListsInScope($vars);
         $ids = [];
         foreach ($vars->names as &$name) {
-            // The name the writer stores, as in _assertEditName(): " lab"
-            // is saved as "lab", so an untrimmed lookup would miss the
-            // existing group, skip the group.edit check below, and write
-            // over that row through the unique name index.
-            $name = trim((string)$name);
+            // The name the writer stores (see _requestName()): " lab" is
+            // saved as "lab", so an untrimmed lookup would miss the existing
+            // group and skip the group.edit check below.
+            $name = self::_requestName($name);
             $exists = $classman->exists($name);
             $id = Route::getIds(
                 $classname,
