@@ -312,12 +312,26 @@ $t->check(
     . implode(', ', $boolUses),
     !count($boolUses)
 );
+// The order check reads code only. A substring search of the raw file also
+// matches comments, and "Identity::" also matches SmbiosIdentity::. With a
+// comment that names Identity::bind(), a deleted call still passed.
+$lgCode = '';
+foreach (token_get_all($lgSrc) as $tok) {
+    if (is_array($tok) && in_array($tok[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+        continue;
+    }
+    $lgCode .= is_array($tok) ? $tok[1] : $tok;
+}
+$lgCodeCheck = strpos($lgCode, '->sessionPermittedHere()');
+// \b rejects SmbiosIdentity::. Exactly one call, so a second call cannot
+// hide the first.
+$lgBinds = preg_match_all('/\bIdentity::bind\s*\(/', $lgCode, $lgBindAt, PREG_OFFSET_CAPTURE);
 $t->check(
     'LoadGlobals tests the real account before impersonation binds a mask',
-    false !== $lgCheck
-    && false !== strpos($lgSrc, 'Identity::')
-    && $lgCheck < strpos($lgSrc, 'Identity::')
-    && $lgCheck < strpos($lgSrc, "\$GLOBALS['currentUser'] = \$currentUser;")
+    false !== $lgCodeCheck
+    && 1 === $lgBinds
+    && $lgCodeCheck < $lgBindAt[0][0][1]
+    && $lgCodeCheck < strpos($lgCode, "\$GLOBALS['currentUser'] = \$currentUser;")
 );
 $t->check(
     'Gate B: _isLoggedIn() returns false when sessionPermittedHere() refuses',
