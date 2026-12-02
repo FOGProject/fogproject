@@ -104,6 +104,9 @@ class NetworkReservations
      *                          address; the row being edited is not one of them
      * @param array $interfaces NetworkServices::interfaces(), for the subnet
      *                          when .fognetwork has no usable server address
+     * @param array $scopes     the ENABLED DHCP scopes (network, prefix,
+     *                          rangeStart, rangeEnd, router): a v4 address
+     *                          in one of their subnets is allowed (#2313)
      *
      * @return array 'values' => the canonical row (family, client, address,
      *               hostname), [] when there is an error; 'errors' => field =>
@@ -119,7 +122,8 @@ class NetworkReservations
         array $row,
         array $config,
         array $others,
-        array $interfaces = []
+        array $interfaces = [],
+        array $scopes = []
     ): array {
         $why = self::unavailable($config);
         if ([] !== $why) {
@@ -181,7 +185,7 @@ class NetworkReservations
 
         if (null !== $address && !isset($errors['address'])) {
             $code = 'v4' === $family
-                ? self::_v4Rules($address, $config, $interfaces)
+                ? self::_v4Rules($address, $config, $interfaces, $scopes)
                 : self::_v6Rules($address, $config);
             if (null !== $code) {
                 // A v6 engine or pool problem is about the family choice.
@@ -251,6 +255,9 @@ class NetworkReservations
         array &$memo = []
     ): string {
         $canon = NetworkSettings::ipv4($address);
+        // Primary subnet only, on purpose: the button is a convenience, and
+        // a lease of a scope keeps its own address (#2313). No scopes are
+        // passed, so a scope address is not in_pool_isc here.
         if (null === $canon
             || 'in_pool_isc' !== self::_v4Rules($canon, $config, $interfaces)
         ) {
@@ -369,20 +376,31 @@ class NetworkReservations
      * @param string $address   the canonical address
      * @param array  $config    the installer's network settings
      * @param array  $interfaces NetworkServices::interfaces()
+     * @param array  $scopes    the ENABLED scopes: network, prefix, rangeStart,
+     *                          rangeEnd, router
      *
      * @return string|null the code of the first rule it breaks, null for none
      */
     private static function _v4Rules(
         string $address,
         array $config,
-        array $interfaces
+        array $interfaces,
+        array $scopes = []
     ): ?string {
         $subnets = NetworkSettings::subnets($config, $interfaces);
         if ([] === $subnets) {
             return 'subnet_unknown';
         }
         if (!NetworkSettings::inAny($address, $subnets)) {
-            return 'outside_subnet';
+            // The scope that holds the address decides which subnet serves
+            // the client in every engine, so it is the reservation's scope
+            // (#2313). A disabled scope is not in $scopes.
+            $scope = [] === $scopes
+                ? null
+                : NetworkScopes::scopeForAddress($address, $scopes);
+            return null === $scope
+                ? 'outside_subnet'
+                : self::_scopeRules($address, $scope, $config);
         }
         $long = ip2long($address);
         foreach ($subnets as $net) {
@@ -412,6 +430,54 @@ class NetworkReservations
         if ('isc' === strtolower((string)($config['DHCP_engine'] ?? ''))) {
             $start = NetworkSettings::ipv4(trim((string)($config['DHCP_range_start'] ?? '')));
             $end = NetworkSettings::ipv4(trim((string)($config['DHCP_range_end'] ?? '')));
+            if (null !== $start && null !== $end
+                && $long >= ip2long($start) && $long <= ip2long($end)
+            ) {
+                return 'in_pool_isc';
+            }
+        }
+        return null;
+    }
+    /**
+     * The rules of a v4 address inside an enabled scope's subnet.
+     *
+     * The same rules as the primary subnet, against the scope's own network,
+     * router and range. The server address is still refused: a FOG server
+     * that has an address in a scope subnet must not hand it to a client.
+     *
+     * @param string $address the canonical address
+     * @param array  $scope   the scope that holds it: network, prefix,
+     *                        rangeStart, rangeEnd, router
+     * @param array  $config  the installer's network settings
+     *
+     * @return string|null the code of the first rule it breaks, null for none
+     */
+    private static function _scopeRules(
+        string $address,
+        array $scope,
+        array $config
+    ): ?string {
+        $long = ip2long($address);
+        $net = ip2long((string)NetworkSettings::ipv4((string)$scope['network']));
+        $mask = NetworkScopes::maskOf((int)$scope['prefix']);
+        // A scope is /8 to /30, so it always has both.
+        if ($long === ($net & $mask)) {
+            return 'network_address';
+        }
+        if ($long === (($net & $mask) | (~$mask & 0xFFFFFFFF))) {
+            return 'broadcast_address';
+        }
+        $server = NetworkSettings::ipv4(trim((string)($config['NET_fog_server_ip'] ?? '')));
+        if (null !== $server && $server === $address) {
+            return 'server_address';
+        }
+        $router = NetworkSettings::ipv4(trim((string)($scope['router'] ?? '')));
+        if (null !== $router && $router === $address) {
+            return 'router_address';
+        }
+        if ('isc' === strtolower((string)($config['DHCP_engine'] ?? ''))) {
+            $start = NetworkSettings::ipv4(trim((string)($scope['rangeStart'] ?? '')));
+            $end = NetworkSettings::ipv4(trim((string)($scope['rangeEnd'] ?? '')));
             if (null !== $start && null !== $end
                 && $long >= ip2long($start) && $long <= ip2long($end)
             ) {

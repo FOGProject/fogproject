@@ -900,6 +900,10 @@ class NetworkManagement extends FOGPage
             case 'v6_no_pool':
                 return _('IPv6 reservations need a DHCPv6 range in the '
                     . 'Network Settings.');
+            case 'outside_subnet':
+                return _('This address is outside the subnet of the FOG '
+                    . 'interface and outside every enabled DHCP scope. An '
+                    . 'address in the subnet of an enabled scope also works.');
             case 'network_address':
                 return _('This is the network address of the subnet.');
             case 'broadcast_address':
@@ -953,6 +957,25 @@ class NetworkManagement extends FOGPage
         return [Authorization::can('settings.edit') && '' === $reason, $reason];
     }
     /**
+     * The Network cell of a reservation row: Primary, or the name of the
+     * scope whose subnet holds the address (#2313). IPv6 has no scope.
+     *
+     * @param array $r      the reservation row
+     * @param array $scopes the scopes, enabled or not
+     *
+     * @return string the escaped cell text
+     */
+    private function _reservationNetwork(array $r, array $scopes)
+    {
+        if ('v4' !== $r['family']) {
+            return '&mdash;';
+        }
+        $scope = NetworkScopes::scopeForAddress($r['address'], $scopes);
+        return \Initiator::e(
+            null === $scope ? _('Primary') : (string)$scope['name']
+        );
+    }
+    /**
      * The Reservations card of the Reservations page, with its form.
      *
      * The rows are printed here, escaped, and the buttons carry the row in
@@ -970,7 +993,10 @@ class NetworkManagement extends FOGPage
         $families = ['v4' => _('IPv4'), 'v6' => _('IPv6')];
 
         $rows = '';
+        // The scope of a row is the one whose subnet holds its address.
+        $scopes = (new NetworkScopeManager())->all();
         foreach ((new NetworkReservationManager())->listing() as $r) {
+            $network = $this->_reservationNetwork($r, $scopes);
             $host = '&mdash;';
             if ($r['hostID'] > 0) {
                 $host = '<a href="' . $e(
@@ -1002,6 +1028,7 @@ class NetworkManagement extends FOGPage
                 . '<td>' . $e($families[$r['family']] ?? $r['family']) . '</td>'
                 . '<td><code>' . $e($r['client']) . '</code></td>'
                 . '<td>' . $e($r['address']) . '</td>'
+                . '<td>' . $network . '</td>'
                 . '<td>' . ('' === $r['hostname']
                     ? '&mdash;'
                     : $e($r['hostname'])) . '</td>'
@@ -1030,6 +1057,7 @@ class NetworkManagement extends FOGPage
             . '<th>' . $e(_('Family')) . '</th>'
             . '<th>' . $e(_('MAC or DUID')) . '</th>'
             . '<th>' . $e(_('Address')) . '</th>'
+            . '<th>' . $e(_('Network')) . '</th>'
             . '<th>' . $e(_('Hostname')) . '</th>'
             . '<th>' . $e(_('FOG host')) . '</th>'
             . '<th>' . $e(_('Enabled')) . '</th>'
@@ -1325,7 +1353,8 @@ class NetworkManagement extends FOGPage
             ],
             $config,
             $others,
-            $ns->interfaces()
+            $ns->interfaces(),
+            (new NetworkScopeManager())->enabled()
         );
         $errors = $result['errors'];
         $values = $result['values'];

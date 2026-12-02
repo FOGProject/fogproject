@@ -119,6 +119,25 @@ $t->check(
     && false !== strpos($view, "'' === \$r['hostname']")
 );
 
+// ---- A reservation in a scope's subnet (#2313) -----------------------------
+$t->check(
+    'the save validates against the ENABLED scopes, so a disabled scope holds no reservation',
+    1 === preg_match('/NetworkReservations::validate\(.*?\(new NetworkScopeManager\(\)\)->enabled\(\)\s*\);/s', $post)
+);
+$t->check(
+    'the page shows a Network column, derived from the address by scopeForAddress()',
+    false !== strpos($view, '_reservationNetwork(')
+    && false !== strpos($view, "\$e(_('Network'))")
+    && false !== strpos(methodBody($pageSrc, '_reservationNetwork'), 'NetworkScopes::scopeForAddress(')
+);
+$daemon = methodBody($src('src/Service/NetworkServiceRunner.php'), '_reconcileReservations');
+$t->check(
+    'the daemon hands reconcileReservations() the enabled scopes that did not fail',
+    false !== strpos($daemon, '(new NetworkScopeManager())->enabled()')
+    && false !== strpos($daemon, "'failed' !== ")
+    && false !== strpos($daemon, 'self::reconcileReservations($rows, $log, $scopes)')
+);
+
 // ---- Reservations is its own page; Reserve still works on the leases page ---
 $resPage = methodBody($pageSrc, 'netreservations');
 $t->check(

@@ -9490,13 +9490,47 @@ _resIp4Int() {
     IFS=. read -r a b c d <<< "$1"
     echo $(( (a << 24) | (b << 16) | (c << 8) | d ))
 }
+# Succeeds when the IPv4 address $1 is inside the network $2/$3 (address, prefix).
+_resInNet() {
+    local m a n
+    m=$(( (0xFFFFFFFF << (32 - $3)) & 0xFFFFFFFF ))
+    a=$(_resIp4Int "$1")
+    n=$(_resIp4Int "$2")
+    [[ $(( a & m )) -eq $(( n & m )) ]]
+}
+# Prints the reason a reservation address $1 is refused inside the scope row $2
+# (a FOG_SCOPES4_USE row), or nothing when it may stay: the scope's network or
+# broadcast address, its router, this server's address, and with $3 = pool an
+# address inside the scope's range (ISC can hand it to another client).
+_scopeResRefusal() {
+    local addr="$1" id net pfx start end router dns lease iface a n m
+    read -r id net pfx start end router dns lease iface <<< "$2"
+    a=$(_resIp4Int "$addr")
+    n=$(_resIp4Int "$net")
+    m=$(( (0xFFFFFFFF << (32 - pfx)) & 0xFFFFFFFF ))
+    if [[ $a -eq $n ]]; then
+        echo "is the network address of scope ${id}"
+    elif [[ $a -eq $(( n | (~m & 0xFFFFFFFF) )) ]]; then
+        echo "is the broadcast address of scope ${id}"
+    elif [[ $addr == "${NET_fog_server_ip}" ]]; then
+        echo "is this server's address"
+    elif [[ $router != - && $addr == "$router" ]]; then
+        echo "is the router's address of scope ${id}"
+    elif [[ ${3:-} == pool && $a -ge $(_resIp4Int "$start") && $a -le $(_resIp4Int "$end") ]]; then
+        echo "is inside the DHCP range of scope ${id}"
+    fi
+}
 # Sets FOG_RES4_USE to the FOG_RES4 rows a generator may write. A row is dropped,
-# with a warning, when its address is outside the FOG subnet, is this server's
-# address or is the router. With $1 = pool, a row inside DHCP_range_start to
-# DHCP_range_end is dropped too: ISC can hand a fixed address in its dynamic
-# range to another client. It must run in the caller's shell, not in $( ).
+# with a warning, when its address is outside the FOG subnet and outside every
+# scope in FOG_SCOPES4_USE (#2313), is this server's address or is the router. A
+# row inside a scope follows the scope's own router, network, broadcast and
+# range instead. With $1 = pool, a row inside DHCP_range_start to DHCP_range_end
+# is dropped too: ISC can hand a fixed address in its dynamic range to another
+# client. FOG_SCOPES4_USE comes from _filterScopes4, so that runs first on every
+# path (a scope that is not served has no subnet to hold the row). It must run in
+# the caller's shell, not in $( ).
 _filterReservations4() {
-    local pool="${1:-}" row client addr host net router="" lo="" hi="" a
+    local pool="${1:-}" row client addr host net router="" lo="" hi="" a scope="" s sid snet spfx why
     FOG_RES4_USE=()
     net=$(mask2network "${NET_fog_server_ip}" "${NET_subnet_mask}")
     [[ $(validip "${DHCP_router}" 2>/dev/null) -eq 0 ]] && router="${DHCP_router}"
@@ -9507,7 +9541,25 @@ _filterReservations4() {
     for row in ${FOG_RES4[@]+"${FOG_RES4[@]}"}; do
         read -r client addr host <<< "$row"
         if [[ $(mask2network "$addr" "${NET_subnet_mask}") != "$net" ]]; then
-            echo " * Warning: reservation ${addr} is outside the FOG subnet; skipped."
+            # Outside the FOG subnet: a served scope that holds it decides.
+            scope=""
+            for s in ${FOG_SCOPES4_USE[@]+"${FOG_SCOPES4_USE[@]}"}; do
+                read -r sid snet spfx _ <<< "$s"
+                if _resInNet "$addr" "$snet" "$spfx"; then
+                    scope="$s"
+                    break
+                fi
+            done
+            if [[ -z $scope ]]; then
+                echo " * Warning: reservation ${addr} is outside the FOG subnet; skipped."
+                continue
+            fi
+            why=$(_scopeResRefusal "$addr" "$scope" "$pool")
+            if [[ -n $why ]]; then
+                echo " * Warning: reservation ${addr} ${why}; skipped."
+                continue
+            fi
+            FOG_RES4_USE+=("$row")
         elif [[ $addr == "${NET_fog_server_ip}" ]]; then
             echo " * Warning: reservation ${addr} is this server's address; skipped."
         elif [[ -n $router && $addr == "$router" ]]; then
@@ -9540,13 +9592,23 @@ _filterReservations6() {
 # The Kea "reservations" member for the subnet, from a newline to the closing
 # bracket. The caller adds the comma that joins it to its neighbor. It prints
 # nothing with no row, so the config is byte-identical to one written before
-# reservations. $1 is v4 or v6.
+# reservations. $1 is v4 or v6. For v4, $2 and $3 (network, prefix) name the
+# subnet4 the member is for, and only the rows inside it are written: Kea never
+# uses a reservation that sits in a subnet4 that does not hold its address
+# (#2313). Without them it is the primary subnet.
 # It reads FOG_RES4_USE or FOG_RES6_USE, so the filter runs first.
 _keaReservations() {
-    local fam="$1" row client addr host out="" sep=""
+    local fam="$1" row client addr host out="" sep="" snet="${2:-}" spfx="${3:-}"
     local -a rows=()
     if [[ $fam == v4 ]]; then
-        [[ ${#FOG_RES4_USE[@]} -gt 0 ]] && rows=("${FOG_RES4_USE[@]}")
+        if [[ -z $snet ]]; then
+            snet=$(mask2network "${NET_fog_server_ip}" "${NET_subnet_mask}")
+            spfx=$(mask2cidr "${NET_subnet_mask}")
+        fi
+        for row in ${FOG_RES4_USE[@]+"${FOG_RES4_USE[@]}"}; do
+            read -r client addr host <<< "$row"
+            _resInNet "$addr" "$snet" "$spfx" && rows+=("$row")
+        done
     else
         [[ ${#FOG_RES6_USE[@]} -gt 0 ]] && rows=("${FOG_RES6_USE[@]}")
     fi
@@ -9827,7 +9889,7 @@ _iscScopeInterfaces() {
 # NTP and search come from _keaNtpSearchOptions. It prints nothing with no row, so
 # the config is byte-identical to one written before scopes.
 _keaScopes() {
-    local row id net pfx start end router dns lease iface mask opt
+    local row id net pfx start end router dns lease iface mask opt resmember
     local plist
     plist=$(_dhcpDnsList)
     for row in ${FOG_SCOPES4_USE[@]+"${FOG_SCOPES4_USE[@]}"}; do
@@ -9843,6 +9905,10 @@ _keaScopes() {
         printf ',\n            {\n                "id": %s,\n                "subnet": "%s/%s",\n                "pools": [ { "pool": "%s - %s" } ],\n' \
             "$((id + 1))" "$net" "$pfx" "$start" "$end"
         [[ $lease != - ]] && printf '                "valid-lifetime": %s,\n                "max-valid-lifetime": %s,\n' "$lease" "$((lease * 2))"
+        # The reservations whose address is in this subnet (#2313), none
+        # without any. The member starts with a newline, which is dropped.
+        resmember=$(_keaReservations v4 "$net" "$pfx")
+        [[ -n $resmember ]] && printf '%s,\n' "${resmember#$'\n'}"
         printf '                "option-data": [\n%s\n                ]\n            }' "$opt"
     done
     return 0
@@ -19685,15 +19751,19 @@ configureKeaDHCP() {
     [[ $(validip ${DHCP_router}) -eq 0 ]] && optdata="${optdata},
                 { \"name\": \"routers\", \"data\": \"${DHCP_router}\" }"
     optdata="${optdata}$(_keaListOptions)"
-    # The reservations (#2267), empty without any. _writeKeaConfig reads it.
+    # The extra DHCP scopes (#2313), empty without any. _writeKeaConfig reads
+    # scopeblock (the subnet4 entries) and scopeifaces (the direct interfaces).
+    # The scope filter runs before the reservation filter: a reservation in a
+    # scope subnet is kept only when that scope is served.
+    local scopeblock scopeifaces="" scopeif
+    _filterScopes4
+    # The reservations (#2267), empty without any. _writeKeaConfig reads it. The
+    # primary subnet4 gets the rows inside it; _keaScopes puts each scope's rows
+    # in the scope's own subnet4.
     local resblock
     _filterReservations4
     resblock=$(_keaReservations v4)
     [[ -n $resblock ]] && resblock="${resblock},"
-    # The extra DHCP scopes (#2313), empty without any. _writeKeaConfig reads
-    # scopeblock (the subnet4 entries) and scopeifaces (the direct interfaces).
-    local scopeblock scopeifaces="" scopeif
-    _filterScopes4
     scopeblock=$(_keaScopes)
     while read -r scopeif; do
         [[ -n $scopeif ]] && scopeifaces="${scopeifaces}, \"${scopeif}\""
@@ -19963,14 +20033,15 @@ configureDnsmasqDHCP() {
     local row client raddr rhost
     FOG_RES4_USE=()
     FOG_RES6_USE=()
-    [[ ${DHCP_proxy} != yes ]] && _filterReservations4
-    [[ -n $ip6 ]] && ! _dnsmasqStateless6 && _filterReservations6
     # The extra DHCP scopes (#2313). They need a pool, so proxy mode has none.
     # With one, the primary range is tagged below: an untagged router or DNS
-    # option would reach every scope.
+    # option would reach every scope. Filtered before the IPv4 reservations,
+    # which may sit in a scope subnet.
     local srow sid snet spfx sstart send srouter sdns slease siface sdnsl ptag="" sif
     FOG_SCOPES4_USE=()
     [[ ${DHCP_proxy} != yes ]] && _filterScopes4
+    [[ ${DHCP_proxy} != yes ]] && _filterReservations4
+    [[ -n $ip6 ]] && ! _dnsmasqStateless6 && _filterReservations6
     [[ ${#FOG_SCOPES4_USE[@]} -gt 0 ]] && ptag="tag:fog-primary,"
     local includedir backup=""
     includedir=$(_dnsmasqIncludeDir)
@@ -20396,6 +20467,10 @@ configureDHCP() {
             echo "    next-server ${NET_fog_server_ip};" >> "$dhcptouse"
             # The reservations (#2267). ISC can give a fixed address inside its
             # dynamic range to another client, so the filter drops those rows.
+            # A row in a scope subnet needs the scope filter to run first
+            # (#2313). Its host block stays in the primary block: a host
+            # declaration is global in effect.
+            _filterScopes4
             _filterReservations4 pool
             resn=0
             for resrow in ${FOG_RES4_USE[@]+"${FOG_RES4_USE[@]}"}; do
@@ -20409,8 +20484,8 @@ configureDHCP() {
             done
             echo "}" >> "$dhcptouse"
             # The extra DHCP scopes (#2313): one subnet block each, and the
-            # Debian-family INTERFACESv4 for the direct ones.
-            _filterScopes4
+            # Debian-family INTERFACESv4 for the direct ones. The scopes were
+            # filtered above, ahead of the reservations.
             _iscScopes >> "$dhcptouse"
             _iscScopeInterfaces
             # iPXE's own request gets default.ipxe, not a binary. After a firmware

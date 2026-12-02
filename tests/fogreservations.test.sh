@@ -482,6 +482,113 @@ if command -v dhcpd >/dev/null 2>&1; then
     dhcpd -t -cf "$WORK/dhcpd.conf" >/dev/null 2>&1 && ok "dhcpd -t accepts three reservations" || bad "dhcpd -t rejects them: $(dhcpd -t -cf "$WORK/dhcpd.conf" 2>&1)"
 fi
 
+# ---------------------------------------------------------------------------
+# A reservation inside a DHCP scope's subnet (#2313). The scope that holds the
+# address serves the client, so the address alone says which scope it is in.
+# ---------------------------------------------------------------------------
+echo "== scope reservations: the filter =="
+DHCP_engine=dnsmasq
+scf="$WORK/scopes.txt"
+printf '%s\n' 'v4 2 172.18.0.0 24 172.18.0.100 172.18.0.200 172.18.0.1 - - -' > "$scf"
+loadScopes "$scf" > /dev/null 2>&1
+_filterScopes4 > /dev/null 2>&1
+is "${#FOG_SCOPES4_USE[@]}" "1" "the relay scope 172.18.0.0/24 is served"
+SM1=aa:bb:cc:00:01:01; SM2=aa:bb:cc:00:01:02; SM3=aa:bb:cc:00:01:03
+SM4=aa:bb:cc:00:01:04; SM5=aa:bb:cc:00:01:05; SM6=aa:bb:cc:00:01:06; SM7=aa:bb:cc:00:01:07
+writeres "v4 $SM1 172.18.0.50 sc1" "v4 $SM2 172.18.0.0 net" "v4 $SM3 172.18.0.255 bcast" \
+    "v4 $SM4 172.18.0.1 rtr" "v4 $SM5 172.18.0.150 inrange" "v4 $SM6 10.9.9.9 outside" \
+    "v4 $M1 192.168.56.50 prim"
+load
+_filterReservations4 > "$WORK/f.out" 2>&1
+fo=$(<"$WORK/f.out")
+is "${#FOG_RES4_USE[@]}" "3" "no pool: the scope row, the in-range scope row and the primary row stay"
+has "$fo" "reservation 172.18.0.0 is the network address of scope 2; skipped" "the scope's network address is dropped, with a warning"
+has "$fo" "reservation 172.18.0.255 is the broadcast address of scope 2; skipped" "the scope's broadcast address is dropped"
+has "$fo" "reservation 172.18.0.1 is the router's address of scope 2; skipped" "the scope's router is dropped"
+has "$fo" "reservation 10.9.9.9 is outside the FOG subnet; skipped" "an address in no subnet is still dropped"
+hasnt "$fo" "172.18.0.150" "no pool: an address in the scope's range is kept without a word"
+_filterReservations4 pool > "$WORK/f.out" 2>&1
+fo=$(<"$WORK/f.out")
+is "${#FOG_RES4_USE[@]}" "2" "pool: the in-range scope row goes too"
+has "$fo" "reservation 172.18.0.150 is inside the DHCP range of scope 2; skipped" "...with a warning"
+is "${FOG_RES4_USE[0]}" "$SM1 172.18.0.50 sc1" "the scope row is kept"
+# A scope that is not served (no FOG_SCOPES4_USE) holds no row.
+FOG_SCOPES4_USE=()
+_filterReservations4 > "$WORK/f.out" 2>&1
+is "${#FOG_RES4_USE[@]}" "1" "no scope served: the scope rows are outside the FOG subnet"
+has "$(<"$WORK/f.out")" "reservation 172.18.0.50 is outside the FOG subnet; skipped" "...with the old warning"
+_filterScopes4 > /dev/null 2>&1
+
+echo "== scope reservations: dnsmasq =="
+writeres "v4 $SM1 172.18.0.50 sc1" "v4 $M1 192.168.56.50 prim"
+load
+configureDnsmasqDHCP > "$WORK/gen.out" 2>&1
+out=$(cfg)
+has "$out" $'\ndhcp-host='"$SM1"$',172.18.0.50,sc1\n' "dnsmasq: the scope row is a global dhcp-host line"
+has "$out" $'\ndhcp-host='"$M1"$',192.168.56.50,prim\n' "dnsmasq: the primary row too"
+hasnt "$(<"$WORK/gen.out")" "Warning" "dnsmasq: no warning"
+
+echo "== scope reservations: Kea =="
+DHCP_engine=kea
+printf '%s\n' 'v4 2 172.18.0.0 24 172.18.0.100 172.18.0.200 172.18.0.1 - - -' \
+    'v4 5 172.19.0.0 24 172.19.0.100 172.19.0.200 - - 3600 -' > "$scf"
+loadScopes "$scf" > /dev/null 2>&1
+writeres "v4 $SM1 172.18.0.50 sc1" "v4 $SM2 172.19.0.60 -" "v4 $M1 192.168.56.50 prim"
+load
+configureKeaDHCP > "$WORK/gen.out" 2>&1
+k=$(cat "$dhcpconfig")
+exp_prim=$'                "pools": [ { "pool": "192.168.56.101 - 192.168.56.200" } ],\n                "reservations": [\n                    { "hw-address": "'"$M1"$'", "ip-address": "192.168.56.50", "hostname": "prim" }\n                ],\n                "option-data": ['
+has "$k" "$exp_prim" "Kea: id 1 holds only the primary row"
+exp_s2=$'                "id": 3,\n                "subnet": "172.18.0.0/24",\n                "pools": [ { "pool": "172.18.0.100 - 172.18.0.200" } ],\n                "reservations": [\n                    { "hw-address": "'"$SM1"$'", "ip-address": "172.18.0.50", "hostname": "sc1" }\n                ],\n                "option-data": ['
+has "$k" "$exp_s2" "Kea: subnet4 id 3 (scope 2) holds its row, before option-data"
+exp_s5=$'                "valid-lifetime": 3600,\n                "max-valid-lifetime": 7200,\n                "reservations": [\n                    { "hw-address": "'"$SM2"$'", "ip-address": "172.19.0.60" }\n                ],\n                "option-data": ['
+has "$k" "$exp_s5" "Kea: subnet4 id 6 (scope 5) holds its row, after its lifetimes"
+is "$(grep -c '"reservations"' <<<"$k")" "3" "Kea: three reservations members, one per subnet4"
+is "$(grep -c "\"ip-address\": \"172.18.0.50\"" <<<"$k")" "1" "Kea: the scope row is written once"
+jsonok "$dhcpconfig" && ok "Kea: valid JSON with scope reservations" || bad "Kea: not valid JSON with scope reservations"
+if command -v kea-dhcp4 >/dev/null 2>&1; then
+    kea-dhcp4 -t "$dhcpconfig" >/dev/null 2>&1 && ok "kea-dhcp4 -t accepts scope reservations" || bad "kea-dhcp4 -t rejects them"
+fi
+# The scope's row is gone when its scope is not served.
+printf '%s\n' 'v4 5 172.19.0.0 24 172.19.0.100 172.19.0.200 - - 3600 -' > "$scf"
+loadScopes "$scf" > /dev/null 2>&1
+configureKeaDHCP > "$WORK/gen.out" 2>&1
+k=$(cat "$dhcpconfig")
+hasnt "$k" '"ip-address": "172.18.0.50"' "Kea: a row of a scope that is gone is not written"
+has "$(<"$WORK/gen.out")" "reservation 172.18.0.50 is outside the FOG subnet; skipped" "...with a warning"
+has "$k" '"ip-address": "172.19.0.60"' "Kea: the other scope's row stays"
+
+echo "== scope reservations: ISC =="
+DHCP_engine=isc
+printf '%s\n' 'v4 2 172.18.0.0 24 172.18.0.100 172.18.0.200 172.18.0.1 - - -' > "$scf"
+loadScopes "$scf" > /dev/null 2>&1
+_filterScopes4 > /dev/null 2>&1
+writeres "v4 $SM1 172.18.0.50 sc1" "v4 $SM5 172.18.0.150 inrange" "v4 $M1 192.168.56.50 prim"
+load
+isc > "$WORK/isc.out" 2>&1
+out=$(<"$WORK/isc.out")
+has "$out" $'        hardware ethernet '"$SM1"$';\n        fixed-address 172.18.0.50;' "ISC: the scope row is a host block"
+hasnt "$out" "fixed-address 172.18.0.150;" "ISC: an address in the scope's range is not written"
+has "$out" "reservation 172.18.0.150 is inside the DHCP range of scope 2; skipped" "ISC: ...with a warning"
+{
+    echo "option arch code 93 = unsigned integer 16;"
+    echo "use-host-decl-names on;"
+    echo "subnet 192.168.56.0 netmask 255.255.255.0 {"
+    echo "    option subnet-mask 255.255.255.0;"
+    echo "    range dynamic-bootp 192.168.56.101 192.168.56.200;"
+    echo "    next-server 192.168.56.1;"
+    dhcptouse="$WORK/isc-body.conf"; : > "$dhcptouse"; eval "$isc_block"; cat "$dhcptouse"
+    echo "subnet 172.18.0.0 netmask 255.255.255.0 {"
+    echo "    range dynamic-bootp 172.18.0.100 172.18.0.200;"
+    echo "}"
+} > "$WORK/dhcpd-scope.conf" 2>/dev/null
+if command -v dhcpd >/dev/null 2>&1; then
+    dhcpd -t -cf "$WORK/dhcpd-scope.conf" >/dev/null 2>&1 && ok "dhcpd -t accepts a scope row in the primary block" || bad "dhcpd -t rejects it: $(dhcpd -t -cf "$WORK/dhcpd-scope.conf" 2>&1)"
+else
+    echo "  SKIP  dhcpd is not installed"
+fi
+DHCP_engine=dnsmasq
+
 echo
 echo "fogreservations: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

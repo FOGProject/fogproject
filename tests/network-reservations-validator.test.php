@@ -29,6 +29,7 @@ use FOG\Net\NetworkReservations as N;
 
 require __DIR__ . '/lib/fog-test-harness.php';
 require dirname(__DIR__) . '/packages/web/src/Net/NetworkSettings.php';
+require dirname(__DIR__) . '/packages/web/src/Net/NetworkScopes.php';
 require dirname(__DIR__) . '/packages/web/src/Net/NetworkReservations.php';
 
 $t = new FogChecks();
@@ -116,6 +117,32 @@ $t->check('an address inside the pool is in_pool_isc on isc', 'in_pool_isc' === 
 $t->check('the first address of the pool is in_pool_isc on isc', 'in_pool_isc' === $code(['address' => '192.0.2.100'], $isc));
 $t->check('the last address of the pool is in_pool_isc on isc', 'in_pool_isc' === $code(['address' => '192.0.2.200'], $isc));
 $t->check('just outside the pool is fine on isc', '' === $code(['address' => '192.0.2.201'], $isc) && '' === $code(['address' => '192.0.2.99'], $isc));
+// A reservation in the subnet of an enabled scope (#2313).
+$scopeRow = ['id' => 2, 'name' => 'lab-a-net', 'network' => '172.18.0.0', 'prefix' => 24,
+    'rangeStart' => '172.18.0.100', 'rangeEnd' => '172.18.0.200', 'router' => '172.18.0.1'];
+$sv = function (array $over, array $cfg = null, array $scopes = null) use ($row, $config, $scopeRow) {
+    return N::validate(
+        $row($over),
+        null === $cfg ? $config() : $cfg,
+        [],
+        [],
+        null === $scopes ? [$scopeRow] : $scopes
+    )['errors']['address'] ?? '';
+};
+$t->check('a scope address is accepted', '' === $sv(['address' => '172.18.0.50']));
+$t->check('a scope address is outside_subnet when no scope is passed', 'outside_subnet' === $sv(['address' => '172.18.0.50'], null, []));
+$t->check('an address in neither subnet is outside_subnet with a scope', 'outside_subnet' === $sv(['address' => '198.51.100.5']));
+$t->check('the scope network address is network_address', 'network_address' === $sv(['address' => '172.18.0.0']));
+$t->check('the scope broadcast address is broadcast_address', 'broadcast_address' === $sv(['address' => '172.18.0.255']));
+$t->check('the scope router is router_address', 'router_address' === $sv(['address' => '172.18.0.1']));
+$t->check('the server address is server_address in a scope too', 'server_address' === $sv(['address' => '172.18.0.50'], $config(['NET_fog_server_ip' => '172.18.0.50'])));
+$t->check('a scope range address is fine on dnsmasq', '' === $sv(['address' => '172.18.0.150']));
+$t->check('a scope range address is fine on kea', '' === $sv(['address' => '172.18.0.150'], $config(['DHCP_engine' => 'kea'])));
+$t->check('a scope range address is in_pool_isc on isc', 'in_pool_isc' === $sv(['address' => '172.18.0.150'], $isc));
+$t->check('the scope range ends are in_pool_isc on isc', 'in_pool_isc' === $sv(['address' => '172.18.0.100'], $isc) && 'in_pool_isc' === $sv(['address' => '172.18.0.200'], $isc));
+$t->check('just outside the scope range is fine on isc', '' === $sv(['address' => '172.18.0.201'], $isc) && '' === $sv(['address' => '172.18.0.99'], $isc));
+$t->check('a scope with no router refuses no router address', '' === $sv(['address' => '172.18.0.1'], null, [['router' => ''] + $scopeRow]));
+$t->check('the primary rules are unchanged beside a scope', 'router_address' === $sv(['address' => '192.0.2.1']) && '' === $sv(['address' => '192.0.2.50']));
 $nosub = $config(['NET_fog_server_ip' => '', 'NET_subnet_mask' => '', 'NET_interface' => 'nope']);
 $t->check('with no known subnet the address is subnet_unknown', 'subnet_unknown' === $code([], $nosub));
 $ifc = [['name' => 'eth0', 'mac' => '', 'up' => true, 'ipv4' => ['192.0.2.10/24'], 'ipv6' => [], 'fog' => true]];
