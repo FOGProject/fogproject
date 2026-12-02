@@ -1233,6 +1233,9 @@ msgstr "Aktualizacje agenta są wyłączone; żaden komputer ani minimalna wersj
 msgid "Ago must be boolean"
 msgstr "Parametr Ago musi mieć wartość logiczną"
 
+msgid "Aliases"
+msgstr ""
+
 msgid "All"
 msgstr "Wszystkie"
 
@@ -2021,6 +2024,10 @@ msgstr "Certyfikat"
 msgid "Certificate Expires"
 msgstr "Certyfikat wygasa"
 
+#, fuzzy
+msgid "Certificate Names"
+msgstr "Certyfikaty"
+
 msgid "Certificate SHA-1"
 msgstr "SHA-1 certyfikatu"
 
@@ -2271,6 +2278,10 @@ msgstr "Znaczniki funkcji protokołu rozdzielane przecinkami, ogłaszane przez G
 
 msgid "Command"
 msgstr "Polecenie"
+
+#, fuzzy
+msgid "Common name"
+msgstr "Nazwa pospolita (CN)"
 
 msgid "Common name (CN)"
 msgstr "Nazwa pospolita (CN)"
@@ -2812,6 +2823,13 @@ msgid "DNF Log"
 msgstr "Dziennik DNF"
 
 msgid "DNS"
+msgstr ""
+
+#, fuzzy
+msgid "DNS Names"
+msgstr "Nazwa lokalizacji"
+
+msgid "DNS names"
 msgstr ""
 
 msgid "DNS servers (up to 4, separated by commas)"
@@ -4848,6 +4866,10 @@ msgstr "Podany adres IP jest nieprawidłowy"
 msgid "IPv4"
 msgstr "IPv4"
 
+#, fuzzy
+msgid "IPv4 addresses"
+msgstr "Adres IP"
+
 #, php-format
 msgid "IPv4 pool %1$s to %2$s: %3$s of %4$s addresses leased (%5$d%%)."
 msgstr ""
@@ -4860,6 +4882,10 @@ msgstr "IPv6"
 
 msgid "IPv6 Router Advertisement"
 msgstr ""
+
+#, fuzzy
+msgid "IPv6 addresses"
+msgstr "Adres IP"
 
 msgid "IPv6 reservations need a DHCPv6 range in the Network Settings."
 msgstr ""
@@ -8969,6 +8995,9 @@ msgstr "Uruchom bin/fk-orphan-scan.php, aby znaleźć wiersze."
 msgid "Run on"
 msgstr "Uruchom w systemie"
 
+msgid "Run the FOG installer once to show these names."
+msgstr ""
+
 #, fuzzy
 msgid "Running"
 msgstr "Uruchamianie Windows"
@@ -9306,6 +9335,10 @@ msgid_plural "Server is only configured to run %d multicast tasks"
 msgstr[0] "Serwer jest skonfigurowany do uruchamiania tylko %d zadania multicast"
 msgstr[1] "Serwer jest skonfigurowany do uruchamiania tylko %d zadań multicast"
 msgstr[2] "Serwer jest skonfigurowany do uruchamiania tylko %d zadań multicast"
+
+#, fuzzy
+msgid "Server name"
+msgstr "Nazwa serwera LDAP"
 
 msgid "Server paging bounds. Also published as x-fog-paging at the root of this document."
 msgstr "Limity stronicowania serwera. Publikowane także jako x-fog-paging na początku dokumentu."
@@ -10749,6 +10782,10 @@ msgstr "Certyfikat zainstalowano i zapisano. Przeładuj serwer WWW, aby zaczął
 msgid "The certificate management helper is not installed on this server, so this page can only show what it can read for itself. Re-run the installer to enable it. On a storage node this is expected: a node has no CA of its own."
 msgstr "Pomocnicze narzędzie zarządzania certyfikatami nie jest zainstalowane, dlatego strona może wyświetlić tylko dostępne informacje. Uruchom ponownie instalator, aby je włączyć. Na węźle magazynu to normalne — nie ma on własnego CA."
 
+#, fuzzy
+msgid "The certificate names are not available: nothing answered HTTPS on this server."
+msgstr "Ten certyfikat nie jest dostępny na serwerze."
+
 msgid "The certificate this server publishes for clients does not pair with the private key it decrypts with, so no client can authenticate. Reset Encryption Data does not fix this. Compare the two keys; installfog.sh --recreate-keys issues a new matching pair. If only this host shows it, check the From address."
 msgstr "Certyfikat publikowany przez serwer dla klientów nie pasuje do klucza prywatnego używanego do odszyfrowywania, więc żaden klient nie może się uwierzytelnić. „Reset danych szyfrowania” tego nie naprawi. Porównaj oba klucze; installfog.sh --recreate-keys wystawi nową zgodną parę. Jeśli problem dotyczy tylko tego komputera, sprawdź adres źródłowy."
 
@@ -11717,6 +11754,9 @@ msgstr "Na tej stronie można przesłać plik CSV do FOG."
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "Ta strona opisuje REST API FOG, które jest obecnie wyłączone. Włącz je w Konfiguracja FOG → Ustawienia FOG → System API, a następnie wróć tutaj."
+
+msgid "This page is read-only. The names come from the settings the installer last wrote. The certificate names come from the certificate this server serves over HTTPS."
+msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
@@ -13529,6 +13569,10 @@ msgstr "jeszcze nie zbudowano"
 msgid "not found on this node"
 msgstr "nie znaleziono na tym węźle"
 
+#, fuzzy
+msgid "not in the certificate"
+msgstr "Zainstaluj podpisany certyfikat"
+
 msgid "not in the winget source"
 msgstr ""
 
@@ -14085,9 +14129,6 @@ msgstr "{node}"
 
 #~ msgid "Hour value is not valid"
 #~ msgstr "Wartość godzin jest nieprawidłowa"
-
-#~ msgid "IP Address"
-#~ msgstr "Adres IP"
 
 #~ msgid "If you add a blank node"
 #~ msgstr "Jeśli dodasz pusty węzeł"

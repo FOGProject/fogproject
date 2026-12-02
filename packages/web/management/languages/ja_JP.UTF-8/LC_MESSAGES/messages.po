@@ -1232,6 +1232,9 @@ msgstr "エージェントの更新が無効で、リリースを必要とする
 msgid "Ago must be boolean"
 msgstr "Ago はブール値である必要があります"
 
+msgid "Aliases"
+msgstr ""
+
 msgid "All"
 msgstr "すべて"
 
@@ -2040,6 +2043,10 @@ msgstr "証明書"
 msgid "Certificate Expires"
 msgstr "証明書"
 
+#, fuzzy
+msgid "Certificate Names"
+msgstr "証明書"
+
 msgid "Certificate SHA-1"
 msgstr "証明書 SHA-1"
 
@@ -2290,6 +2297,10 @@ msgstr ""
 
 msgid "Command"
 msgstr "コマンド"
+
+#, fuzzy
+msgid "Common name"
+msgstr "コモンネーム（CN）"
 
 msgid "Common name (CN)"
 msgstr "コモンネーム（CN）"
@@ -2834,6 +2845,14 @@ msgstr "DNF ログ"
 
 msgid "DNS"
 msgstr ""
+
+#, fuzzy
+msgid "DNS Names"
+msgstr "サイト名"
+
+#, fuzzy
+msgid "DNS names"
+msgstr "ドメイン名"
 
 msgid "DNS servers (up to 4, separated by commas)"
 msgstr ""
@@ -4885,6 +4904,10 @@ msgstr "指定された IP アドレスが正しくありません"
 msgid "IPv4"
 msgstr ""
 
+#, fuzzy
+msgid "IPv4 addresses"
+msgstr "IP アドレス"
+
 #, php-format
 msgid "IPv4 pool %1$s to %2$s: %3$s of %4$s addresses leased (%5$d%%)."
 msgstr ""
@@ -4897,6 +4920,10 @@ msgstr ""
 
 msgid "IPv6 Router Advertisement"
 msgstr ""
+
+#, fuzzy
+msgid "IPv6 addresses"
+msgstr "IP アドレス"
 
 msgid "IPv6 reservations need a DHCPv6 range in the Network Settings."
 msgstr ""
@@ -9068,6 +9095,9 @@ msgstr "対象のレコードを確認するには bin/fk-orphan-scan.php を実
 msgid "Run on"
 msgstr ""
 
+msgid "Run the FOG installer once to show these names."
+msgstr ""
+
 #, fuzzy
 msgid "Running"
 msgstr "Windows 実行中"
@@ -9412,6 +9442,10 @@ msgstr "サーバーの識別情報"
 msgid "Server is only configured to run %d multicast task"
 msgid_plural "Server is only configured to run %d multicast tasks"
 msgstr[0] "サーバーで実行できるマルチキャストタスクは %d 件までに設定されています"
+
+#, fuzzy
+msgid "Server name"
+msgstr "LDAP サーバー名"
 
 msgid "Server paging bounds. Also published as x-fog-paging at the root of this document."
 msgstr "サーバーのページング上限です。このドキュメントのルートにも x-fog-paging として公開されています。"
@@ -10871,6 +10905,10 @@ msgstr "証明書のインストールと記録が完了しました。新しい
 msgid "The certificate management helper is not installed on this server, so this page can only show what it can read for itself. Re-run the installer to enable it. On a storage node this is expected: a node has no CA of its own."
 msgstr "このサーバーには証明書管理ヘルパーがインストールされていないため、このページには自身で読み取れる情報しか表示されません。有効にするにはインストーラーを再実行してください。ストレージノードでは独自の CA を持たないため、この状態が正常です。"
 
+#, fuzzy
+msgid "The certificate names are not available: nothing answered HTTPS on this server."
+msgstr "その証明書はこのサーバーで利用できません。"
+
 msgid "The certificate this server publishes for clients does not pair with the private key it decrypts with, so no client can authenticate. Reset Encryption Data does not fix this. Compare the two keys; installfog.sh --recreate-keys issues a new matching pair. If only this host shows it, check the From address."
 msgstr ""
 
@@ -11848,6 +11886,9 @@ msgstr "このページでは CSV ファイルを FOG にアップロードで�
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "このページには FOG REST API の仕様を掲載していますが、現在 API は無効です。「FOG 構成 > FOG 設定 > API システム」で有効にしてから、このページに戻ってください。"
+
+msgid "This page is read-only. The names come from the settings the installer last wrote. The certificate names come from the certificate this server serves over HTTPS."
+msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
@@ -13677,6 +13718,10 @@ msgstr "まだビルドされていません"
 msgid "not found on this node"
 msgstr "このノード上に見つかりません"
 
+#, fuzzy
+msgid "not in the certificate"
+msgstr "署名済み証明書をインストール"
+
 msgid "not in the winget source"
 msgstr ""
 
@@ -14586,9 +14631,6 @@ msgstr "{node}"
 #~ msgid "Domain joining"
 #~ msgstr "ドメイン参加"
 
-#~ msgid "Domain name"
-#~ msgstr "ドメイン名"
-
 #~ msgid "Domain username"
 #~ msgstr "ドメインユーザー名"
 
@@ -15129,9 +15171,6 @@ msgstr "{node}"
 
 #~ msgid "ID Must be set to edit"
 #~ msgstr "編集するには ID を指定する必要があります"
-
-#~ msgid "IP Address"
-#~ msgstr "IP アドレス"
 
 #~ msgid "IP of host appears to be"
 #~ msgstr "ホストの IP アドレスは次のようです"
