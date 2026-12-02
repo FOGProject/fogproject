@@ -147,7 +147,7 @@ if ('cli' !== PHP_SAPI) {
             $end - $start - strlen("require '../commons/base.inc.php';")
         );
         eval(
-            'use FOG\Base\FOGCore; use FOG\Items\TaskType; '
+            'use FOG\Base\FOGCore; use FOG\Items\Task; use FOG\Items\TaskType; '
             . 'use FOG\TaskHandling\BootToken; ' . $body
         );
         foreach ($seen as $one) {
@@ -335,7 +335,8 @@ $t->check(
 );
 
 // service/progress.php with a token saves the percentage on the hostless task.
-$status = base64_encode('1.5@00:10@00:20@1G@2G@50');
+// The rate as partclone writes it ("%6.2f%s"), so the unit is stored (#2286).
+$status = base64_encode(' 13.11GB@00:10@00:20@1G@2G@50');
 $lines = lookupChild(
     'progress',
     $post(['fogtoken' => RAW, 'mac' => MAC, 'status' => $status])
@@ -355,6 +356,10 @@ $t->check(
     && 50 === (int)$row['taskPCT']
     && '2G' === $row['taskDataTotal']
     && (!array_key_exists('taskHostID', $row) || null === $row['taskHostID'])
+);
+$t->check(
+    'progress.php stores the rate with its unit (#2286)',
+    is_array($row) && '13.11 GB' === $row['taskBPM']
 );
 $lines = lookupChild(
     'progress',

@@ -18,6 +18,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Items\BootPin;
 use FOG\Items\MulticastSession;
+use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
@@ -2273,6 +2274,9 @@ class TaskManagement extends FOGPage
                 'percent' => (string)$task->percent,
                 'pct' => (int)$task->pct,
                 'bpm' => (string)$task->bpm,
+                // The Speed column sorts on this: "500.00 MB" is slower
+                // than "1.50 GB", which the bare numbers would invert.
+                'bpmBytes' => Task::rateBytes((string)$task->bpm) ?? 0.0,
                 'dataCopied' => (string)$task->dataCopied,
                 'dataTotal' => (string)$task->dataTotal
             ];
@@ -2368,7 +2372,8 @@ class TaskManagement extends FOGPage
      *                       preferred), pct (number, the fallback) and bpm.
      *
      * @return array percent (int), complete (int), of (int) and bpm (the
-     *               average of the running clients' numeric bpm, or null).
+     *               average rate of the running clients that report a
+     *               unit, as text such as "13.11 GB", or null).
      */
     public static function multicastSessionProgress(array $clients)
     {
@@ -2400,9 +2405,12 @@ class TaskManagement extends FOGPage
             $pct = '' !== $text ? (int)$text : (int)($client['pct'] ?? 0);
             $pct = max(0, min(100, $pct));
             $lowest = null === $lowest ? $pct : min($lowest, $pct);
-            $bpm = trim((string)($client['bpm'] ?? ''));
-            if (is_numeric($bpm)) {
-                $bpmSum += (float)$bpm;
+            // Clients can report in different units (MB and GB), so the
+            // average is taken in bytes (#2286). A rate with no unit is
+            // left out: its size is unknown.
+            $bytes = Task::rateBytes((string)($client['bpm'] ?? ''));
+            if (null !== $bytes) {
+                $bpmSum += $bytes;
                 ++$bpmCount;
             }
         }
@@ -2411,7 +2419,9 @@ class TaskManagement extends FOGPage
             'percent' => $percent,
             'complete' => $done,
             'of' => $of,
-            'bpm' => $bpmCount > 0 ? round($bpmSum / $bpmCount, 2) : null
+            'bpm' => $bpmCount > 0
+                ? Task::formatRate($bpmSum / $bpmCount)
+                : null
         ];
     }
     /**
