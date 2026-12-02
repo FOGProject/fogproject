@@ -1,13 +1,13 @@
 <?php
 /**
- * Schema step 506 moves the default storage-node SSL path out of the snapin
+ * Schema step 507 moves the default storage-node SSL path out of the snapin
  * folder (#2336).
  *
  * The installer now keeps the .srvprivate.key and .srvpublic.crt links in
  * /opt/fog/pki/client and retires /opt/fog/snapins/ssl. certDecrypt() opens
  * <ngmSSLPath>/.srvprivate.key, so a row still naming the old default would
  * point at a directory that no longer holds the key. This runs the REAL step
- * 506 statements against a scratch nfsGroupMembers table and checks:
+ * 507 statements against a scratch nfsGroupMembers table and checks:
  *   - the old default is rewritten with no, one or two trailing slashes
  *     (step 212 wrote it bare; the storage node form writes it with one);
  *   - a path an admin set is left alone, including one that only starts
@@ -19,22 +19,22 @@
  * Usage:
  *   FOG_TEST_DSN='mysql:host=127.0.0.1;port=13358' \
  *   FOG_TEST_USER=root FOG_TEST_PASS= \
- *   php tests/schema-506-ssl-path-db.test.php
+ *   php tests/schema-507-ssl-path-db.test.php
  *
  * Exit status 0 = pass or skip, 1 = fail.
  */
 
 if (!getenv('FOG_TEST_DSN')) {
-    echo "SKIP schema 506 ssl path: FOG_TEST_DSN not set\n";
+    echo "SKIP schema 507 ssl path: FOG_TEST_DSN not set\n";
     exit(0);
 }
 
 require __DIR__ . '/lib/fog-test-harness.php';
 
-FogTestHarness::boot('schema-506-ssl-path-db');
+FogTestHarness::boot('schema-507-ssl-path-db');
 FogTestHarness::fakeDb();
 
-$db = 'fog_schema506_test';
+$db = 'fog_schema507_test';
 $user = getenv('FOG_TEST_USER');
 $pass = getenv('FOG_TEST_PASS');
 $pdo = new \PDO(
@@ -59,13 +59,13 @@ require __DIR__ . '/lib/fog-schema-collector.php';
 $steps = fogCollectSchemaSteps(
     dirname(__DIR__) . '/packages/web/commons/schema.php',
     $db,
-    506
+    507
 );
-$step = $steps[505] ?? null;
+$step = $steps[506] ?? null;
 if (!is_array($step) || !$step
     || false === strpos(implode("\n", array_filter($step, 'is_string')), '/opt/fog/pki/client')
 ) {
-    fwrite(STDERR, "FAIL: schema 506 must be the SSL path step at index 505\n");
+    fwrite(STDERR, "FAIL: schema 507 must be the SSL path step at index 506\n");
     exit(1);
 }
 
@@ -91,7 +91,7 @@ try {
         if (is_string($sql)) {
             $pdo->exec($sql);
         } else {
-            $failures[] = 'step 506 holds a non-string element';
+            $failures[] = 'step 507 holds a non-string element';
         }
     }
 } catch (\Throwable $e) {
@@ -119,8 +119,8 @@ foreach ($want as $id => $path) {
 $pdo->exec("DROP DATABASE IF EXISTS `$db`");
 
 if ($failures) {
-    fwrite(STDERR, "FAIL: schema 506 ssl path\n  - " . implode("\n  - ", $failures) . "\n");
+    fwrite(STDERR, "FAIL: schema 507 ssl path\n  - " . implode("\n  - ", $failures) . "\n");
     exit(1);
 }
-echo "PASS  schema 506 rewrites only the old default SSL path\n";
+echo "PASS  schema 507 rewrites only the old default SSL path\n";
 exit(0);

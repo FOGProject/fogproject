@@ -187,7 +187,7 @@ builds `<sslpath>/.srvprivate.key` with the filename hardcoded, taking the
 directory from the storage-node database record rather than from `.fogsettings`.
 
 Since #2336 those symlinks are in `pki/client/`, the default
-`$PKI_client_cert_dir`, and not in `$snapindir/ssl`. Schema step 506 rewrites a
+`$PKI_client_cert_dir`, and not in `$snapindir/ssl`. Schema step 507 rewrites a
 storage-node SSL path that names the old default to `/opt/fog/pki/client`. A
 path an admin set stays as it is. `certDecrypt()` tries each storage node's
 path, then `FOG_BASE_DIR/pki/client`, and uses the first one where

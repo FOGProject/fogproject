@@ -1811,6 +1811,9 @@ msgstr ""
 msgid "Blank: each host joins with its own account"
 msgstr "空欄の場合、各ホストは自身のアカウントでドメインに参加します"
 
+msgid "Block"
+msgstr ""
+
 msgid "Blocked"
 msgstr ""
 
@@ -13620,6 +13623,10 @@ msgstr "Wake-on-LAN"
 msgid "Wake Up"
 msgstr "起動"
 
+#, fuzzy
+msgid "Warn"
+msgstr "警告"
+
 msgid "Warning Before Log Out"
 msgstr "ログアウト前の警告"
 
@@ -14206,8 +14213,8 @@ msgstr "ドメイン"
 msgid "downloaded"
 msgstr "ダウンロード済み"
 
-#, php-format
-msgid "dropped %d canceled host(s), %d remain"
+#, fuzzy, php-format
+msgid "dropped %d canceled or failed host(s), %d remain"
 msgstr "キャンセルされたホスト %d 台を除外しました。残りは %d 台です"
 
 msgid "e.g. nightly inventory script"
