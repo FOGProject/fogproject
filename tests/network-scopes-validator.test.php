@@ -394,7 +394,7 @@ foreach (['::', 'fe80::', 'fe80:0:0:1::', 'febf::', 'ff00::', 'ff02::', '::1', '
     $t->check('the network ' . $n . ' is not global or unique local: notglobal', 'notglobal' === $code($v6($relay6(['network' => $n])), 'network'));
 }
 foreach (['2000::', '2001:db8:50::', '3fff::', 'fc00::', 'fd00:1:2:3::'] as $n) {
-    $t->check('the network ' . $n . ' is global or unique local: no notglobal', 'notglobal' !== ($code($v6($relay6(['network' => $n])), 'network') ?? ''));
+    $t->check('the network ' . $n . ' is global or unique local: no notglobal', 'notglobal' !== $code($v6($relay6(['network' => $n])), 'network'));
 }
 foreach (['192.0.2.0', 'zz::', '2001:db8:50::/64', '[2001:db8:50::]', '2001:db8:50::%eth0', '::ffff:192.0.2.0', ''] as $n) {
     $t->check("an IPv6 network of '$n' is invalid", 'invalid' === $code($v6($relay6(['network' => $n])), 'network'));
