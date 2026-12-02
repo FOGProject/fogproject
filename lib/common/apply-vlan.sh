@@ -116,15 +116,6 @@ reCheckpoint="^nm (${rePath})\$"
 reCp="^o \"(${rePath})\"\$"
 
 umask 077
-# netplan runs with the system's umask, not this script's. "netplan generate"
-# (also run by "netplan apply") writes /run/systemd/network/*.network, which
-# systemd-networkd reads as the systemd-network user. Under umask 077 those
-# files are root-only: networkd cannot open them, drops EVERY netplan
-# interface to its fallback, and the server loses its own addresses. Seen on
-# Ubuntu 26.04: an add, and the revert after it, both cut the server off.
-runNetplan() {
-    (umask 022 && netplan "$1")
-}
 mkdir -p "$logdir" 2>/dev/null
 # A log that is too big starts again. The braces put the redirect error inside
 # the 2>/dev/null, so a log that cannot be written is one clear failure.
@@ -138,6 +129,15 @@ say() {
 }
 
 # ---- netplan helpers, and the revert -----------------------------------------
+# netplan runs with umask 022, not this script's 077. "netplan generate", also
+# run by "netplan apply", writes /run/systemd/network/*.network. The
+# systemd-network user reads those files. Under 077 they are root-only, so
+# networkd moves every netplan interface to its fallback. The server then
+# loses its own addresses: on Ubuntu 26.04 an add, and its revert, cut the
+# server off. 022 gives the files that a boot gives.
+runNetplan() {
+    (umask 022 && netplan "$1")
+}
 reName='^[A-Za-z0-9_-]{1,10}\.[1-9][0-9]{0,3}$'
 # The VLAN interface names a netplan file of FOG's lists, one a line. The file
 # is the one writeNetplan makes, so the shape is fixed.
