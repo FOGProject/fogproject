@@ -13,6 +13,8 @@
  *   C  a name the Web CA forbids is failed by the pass, and the script is not run
  *   D  the script refuses a leaf FOG does not issue (exit 4): failed, the file is
  *      back, the script ran ONCE (no rerun) and the message says why
+ *   D5 the script refuses a name the Web CA does not permit (exit 5): the same,
+ *      and the stored message is the script's own line
  *   E  a failing script (exit 1): failed, the old file back, the script reran
  *   F  a row left applying by a killed run is failed on the first pass
  *
@@ -267,6 +269,18 @@ $pass();
 $r = $row($id);
 $t->check('D: exit 4 fails the request with the reason', 'failed' === $r['nnrState'] && "FOG does not issue this server's web certificate. Add the name to that certificate instead." === $r['nnrMessage']);
 $t->check('D: the old file is back and the script ran ONCE (no rerun, no "rollback failed")', $orig === $read($tree . '/.fognetwork') && 1 === $runs($tree) && false === strpos($r['nnrMessage'], 'rollback'));
+
+// ---- D5: the script refuses a name the Web CA does not permit (exit 5) ------------------------------
+// The daemon's own check passes it on when it has no constraints to read; the
+// script's refusal is final, like exit 4: no rerun, and its own line is stored.
+makeLoopTree($tree, $base);
+file_put_contents($tree . '/codes', "5\n5\n");
+$orig = $read($tree . '/.fognetwork');
+$id = $mgr->submit('add', 'fifth.example.com', 7);
+$pass();
+$r = $row($id);
+$t->check('D5: exit 5 fails the request with the script\'s own line', 'failed' === $r['nnrState'] && false !== strpos($r['nnrMessage'], 'script said no (run 0)'));
+$t->check('D5: the old file is back and the script ran ONCE (no rerun, no "rollback")', $orig === $read($tree . '/.fognetwork') && 1 === $runs($tree) && false === strpos($r['nnrMessage'], 'rollback'));
 
 // ---- E: a failing script ------------------------------------------------------------------------------
 makeLoopTree($tree, $base);

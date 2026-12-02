@@ -112,8 +112,6 @@ fi
 [[ -n ${PKI_web_ca_key} && -s ${PKI_web_ca_key} ]] || applyFail "the Web CA key ${PKI_web_ca_key} is missing, so FOG cannot sign a new leaf"
 [[ -n ${PKI_web_vhost_cert} && -n ${PKI_web_vhost_key} ]] || applyFail "PKI_web_vhost_cert or PKI_web_vhost_key is empty in .fogsettings"
 
-# What this script changes, copied first so that a refusal or a failure puts
-# every file back. A file that is not there is remembered as absent.
 # Every requested name is checked against the DNS subtrees the Web CA permits
 # (the bases of its nameConstraints) BEFORE anything is issued or changed. A
 # name inside no base cannot verify, so this is the refusal the administrator
@@ -153,6 +151,8 @@ fi
 # PKI_web_vhost_cert on a legacy layout, and the backup has to cover the files
 # that are written, not the ones the old path names.
 _resolveWebLeafPaths >>"$error_log" 2>&1
+# What this script changes, copied first so that a failure puts every file
+# back. A file that is not there is remembered as absent.
 bak="$(mktemp -d "$fogprogramdir/.fognames.XXXXXX" 2>/dev/null)" || applyFail "cannot make a backup directory under $fogprogramdir"
 chmod 0700 "$bak" 2>/dev/null
 trap 'rm -rf "$bak"' EXIT

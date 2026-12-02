@@ -209,10 +209,12 @@ $t->check('C: with only the leaf served the daemon passes it on, and the script 
 
 // ---- D: the script fails -----------------------------------------------------------------------------
 makeTree($tree, $base);
-file_put_contents($tree . '/codes', "5\n0\n");
+// Exit 1, a plain failure. (Exits 4 and 5 are refusals that skip the rerun;
+// tests/network-names-loop.test.php covers them.)
+file_put_contents($tree . '/codes', "1\n0\n");
 $orig = $read($tree . '/.fognetwork');
 $res = R::namesApply($req('add', 'new.example.com'), $io, $log);
-$t->check('D: a script that exits 5 fails the request, and the message holds its line', 'failed' === $res['state'] && false !== strpos($res['message'], 'the script failed'));
+$t->check('D: a script that exits 1 fails the request, and the message holds its line', 'failed' === $res['state'] && false !== strpos($res['message'], 'the script failed'));
 $t->check('D: the old file is back, byte for byte', $orig === $read($tree . '/.fognetwork'));
 $t->check('D: the script ran once more, on the OLD file', 2 === $runs($tree) && "NET_extra_server_names='added.example.com'\n" === $read($tree . '/seen.1'));
 

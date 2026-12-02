@@ -1196,8 +1196,12 @@ class NetworkServiceRunner extends FOGService
             (int)($request['id'] ?? 0),
             'DNS Names request'
         );
-        // Exit 4 is "the web certificate is not FOG's": nothing was changed, so
-        // the file goes back and the script is not run again.
+        // Exits 4 and 5 are refusals that changed nothing, so the file goes
+        // back and the script is not run again. 4: the web certificate is not
+        // FOG's. 5: the Web CA does not permit a name; the script's own line
+        // names the name and the permitted bases (an empty message keeps it).
+        // The daemon reaches 5 when its own check had no constraints to read,
+        // for example when nothing answered HTTPS.
         $done = self::guardedWrite(
             $fogDir,
             $file,
@@ -1206,7 +1210,10 @@ class NetworkServiceRunner extends FOGService
             'server names',
             $log,
             'apply-names.sh',
-            [4 => 'FOG does not issue this server\'s web certificate. Add the name to that certificate instead.']
+            [
+                4 => 'FOG does not issue this server\'s web certificate. Add the name to that certificate instead.',
+                5 => '',
+            ]
         );
         if (!$done['ok']) {
             return $fail($done['message']);
@@ -1286,7 +1293,10 @@ class NetworkServiceRunner extends FOGService
      *                               file is put back and the script is NOT run
      *                               again: a second run would refuse again and
      *                               the message would say "rollback failed"
-     *                               for a change that never happened.
+     *                               for a change that never happened. An
+     *                               empty message stores the script's own
+     *                               output (apply-names.sh exit 5 names the
+     *                               refused name itself).
      *
      * @return array ok (bool); message (what to store when not ok, cut to
      *               MAX_MESSAGE); script (true when the failure is the
@@ -1368,7 +1378,13 @@ class NetworkServiceRunner extends FOGService
         $head = self::_failHead($run);
         $restored = $existed ? @rename($bak, $file) : @unlink($file);
         if (null !== $refusal && $restored) {
-            return $fail($refusal, true);
+            // $fail cuts the text to MAX_MESSAGE. A script that refused with
+            // no output still gets a reason.
+            $output = trim((string)$run['output']);
+            return $fail(
+                '' !== $refusal ? $refusal : ('' !== $output ? $output : $head . 'The script refused.'),
+                true
+            );
         }
         if (!$restored) {
             return $fail(
