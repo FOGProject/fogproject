@@ -417,7 +417,12 @@ final class SmbiosIdentity
             $have[$field] = strtolower(self::canonicalize($row[$field] ?? ''));
         }
         $matched = array_intersect_assoc($have, $want);
-        unset($matched['caseasset']);
+        // A host that holds the reported asset tag stays: pick() counts the
+        // tag's holders in the rows (#2323), and the same machine without
+        // memory serials would find this host by its tag.
+        if (isset($matched['caseasset'])) {
+            return false;
+        }
         return array_keys($matched) === [self::MEMORY_FIELD]
             && self::movedModules($have, $want);
     }

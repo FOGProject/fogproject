@@ -433,6 +433,27 @@ $t->check(
         ['hostID' => 1, 'sysuuid' => $uuidA, 'memserials' => $fp, 'sysserial' => 'SERIAL-A']
     )
 );
+// A moved-modules host that holds the reported asset tag stays a row: pick()
+// counts the tag's holders, and a tag that two hosts hold scores nothing.
+// Dropping host 1 here would leave host 2 the only holder, and its tag would
+// break the UUID tie with host 3.
+$tagReport = SmbiosIdentity::usable(['sysuuid' => $uuidA, 'sysserial' => 'SER-B', 'caseasset' => 'TAG-T', 'memserials' => $fp]);
+$tagRows = [
+    ['hostID' => 1, 'sysserial' => 'SER-A', 'caseasset' => 'TAG-T', 'memserials' => $fp],
+    ['hostID' => 2, 'sysuuid' => $uuidA, 'caseasset' => 'TAG-T'],
+    ['hostID' => 3, 'sysuuid' => $uuidA],
+];
+$t->check(
+    'onlyMovedModules: a host that holds the reported tag stays a row',
+    false === SmbiosIdentity::onlyMovedModules($tagReport, $tagRows[0])
+);
+$kept = array_values(array_filter($tagRows, function ($row) use ($tagReport) {
+    return !SmbiosIdentity::onlyMovedModules($tagReport, $row);
+}));
+$t->check(
+    'pick: after the filter, a tag two hosts hold still breaks no UUID tie',
+    null === SmbiosIdentity::pick($tagReport, $kept)
+);
 $t->check(
     'pick: the serial comparison ignores case, so a case-only difference still picks',
     1 === SmbiosIdentity::pick($reportB, [['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'serial-b']])
