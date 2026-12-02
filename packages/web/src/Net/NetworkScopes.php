@@ -778,9 +778,10 @@ class NetworkScopes
     /**
      * The scope that holds an address, enabled or not.
      *
-     * Only IPv4 matches. An IPv4-mapped IPv6 address (::ffff:a.b.c.d) is the
-     * IPv4 address it wraps, as a dual-stack web server reports it. Any other
-     * IPv6 address, and any text that is no address, is in no scope.
+     * An IPv4 address matches an IPv4 scope. An IPv4-mapped IPv6 address
+     * (::ffff:a.b.c.d) is the IPv4 address it wraps, as a dual-stack web
+     * server reports it. Any other IPv6 address matches an IPv6 scope, which
+     * is a /64 (#2313). Text that is no address is in no scope.
      *
      * @param string $ip   the client address (REMOTE_ADDR)
      * @param array  $rows scopes: network, prefix
@@ -795,6 +796,17 @@ class NetworkScopes
         }
         if (16 === strlen($bin) && "\0\0\0\0\0\0\0\0\0\0\xff\xff" === substr($bin, 0, 12)) {
             $bin = substr($bin, 12);
+        }
+        if (16 === strlen($bin)) {
+            foreach ($rows as $row) {
+                $addr = NetworkSettings::ipv6((string)($row['network'] ?? ''));
+                if (null !== $addr && self::PREFIX6 === (int)($row['prefix'] ?? 0)
+                    && substr((string)inet_pton($addr), 0, 8) === substr($bin, 0, 8)
+                ) {
+                    return $row;
+                }
+            }
+            return null;
         }
         if (4 !== strlen($bin)) {
             return null;

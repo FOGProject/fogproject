@@ -1866,8 +1866,15 @@ class NetworkManagement extends FOGPage
         $fogIpText = '' === $fogIp ? _('the IPv4 address of this server') : $fogIp;
 
         $rows = '';
+        $v6relay = 0;
         foreach ((array)$in['scopes'] as $r) {
             if ('relay' !== $r['kind']) {
+                continue;
+            }
+            // The checks below read IPv4 routes and leases. An IPv6 relay
+            // scope is not checked (#2313).
+            if ('v6' === (string)($r['family'] ?? 'v4')) {
+                $v6relay++;
                 continue;
             }
             // The router is optional. Without one, the address of the relay
@@ -1971,6 +1978,13 @@ class NetworkManagement extends FOGPage
                         . 'clients still get no address, check the helper '
                         . 'address on the router and that the firewall of '
                         . 'this server allows UDP port 67.')
+                ) . '</p>';
+        }
+        if ($v6relay > 0) {
+            $body .= '<p class="mb-0 text-body-secondary" id="relayV6Note">'
+                . $e(
+                    _('This page does not check an IPv6 relay scope. It lists '
+                        . 'IPv4 relay scopes only.')
                 ) . '</p>';
         }
         $out = '<div id="relay">' . $this->_box(_('Relay scopes'), $body);
