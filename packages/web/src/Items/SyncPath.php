@@ -19,8 +19,7 @@ use FOG\Router\Route;
 /**
  * The sync path object.
  *
- * A sync path is a directory under a storage node's ftppath (or its
- * snapinpath, see BASES) that FOG copies
+ * A sync path is a directory under a storage node's ftppath that FOG copies
  * from the primary storage group to the other groups it is associated with
  * (#2322). It has the model of an image: a name, an enabled flag, a
  * replicate flag and a list of storage groups with one primary.
@@ -34,16 +33,38 @@ use FOG\Router\Route;
 class SyncPath extends FOGController
 {
     /**
-     * The node path fields a sync path can be relative to (#2336).
+     * A file name that ends in this is never copied by a sync item: a key
+     * file. FOGService::replicateItems() passes it to lftp as
+     * --exclude-glob "*<suffix>", and the two listings (the local one and
+     * FOGFTP::listrecursive()) skip it through isExcluded(), so the compare
+     * and the transfer agree.
      *
-     * ftppath is the storage node's image root, where the post-download and
-     * post-init scripts live. snapinpath is its snapin root, where ssl/CA
-     * lives. Any other value is refused: the base names which directory of a
-     * node FOG writes into.
-     *
-     * @var array
+     * @var string
      */
-    const BASES = ['ftppath', 'snapinpath'];
+    const EXCLUDED_SUFFIX = '.key';
+    /**
+     * The regex of the --exclude that lftp gets for every item, the private
+     * server files. isExcluded() reads the same value.
+     *
+     * @var string
+     */
+    const EXCLUDED_REGEX = '.srvprivate';
+    /**
+     * Whether a sync item leaves a path out of its copy.
+     *
+     * The two listings of a sync item call this, so a file that lftp never
+     * copies is never "missing" on the target.
+     *
+     * @param string $relativePath The path, relative to the sync folder.
+     *
+     * @return bool
+     */
+    public static function isExcluded($relativePath)
+    {
+        $suffix = self::EXCLUDED_SUFFIX;
+        return 1 === preg_match('~' . self::EXCLUDED_REGEX . '~', $relativePath)
+            || $suffix === substr($relativePath, -strlen($suffix));
+    }
     /**
      * The sync path table
      *
@@ -66,11 +87,7 @@ class SyncPath extends FOGController
         // 1 removes a file on a target that is not on the source. 0 keeps it.
         'deleteOnTarget' => 'spDeleteOnTarget',
         'createdTime' => 'spCreatedTime',
-        'createdBy' => 'spCreatedBy',
-        // The node path field the path is relative to, one of BASES. Fixed
-        // by the schema step that seeds the row, like the path. Last, in the
-        // order of the column the ALTER of step 505 adds.
-        'base' => 'spBase'
+        'createdBy' => 'spCreatedBy'
     ];
     /**
      * The required fields
@@ -107,27 +124,10 @@ class SyncPath extends FOGController
                 400
             );
         }
-        // One load of the stored row serves the path and the base.
-        $storedRow = new self($id);
-        $stored = (string)$storedRow->get('path');
+        $stored = (string)(new self($id))->get('path');
         if ($stored !== (string)$this->get('path')) {
             throw new \InvalidArgumentException(
                 _('The path of a sync path cannot be changed.'),
-                400
-            );
-        }
-        // The base picks the node directory FOG writes into, so it is held
-        // to the same rule as the path: one of BASES, and never changed.
-        if (!in_array((string)$this->get('base'), self::BASES, true)) {
-            throw new \InvalidArgumentException(
-                _('The base folder of a sync path is not valid.'),
-                400
-            );
-        }
-        $storedBase = (string)$storedRow->get('base');
-        if ($storedBase !== (string)$this->get('base')) {
-            throw new \InvalidArgumentException(
-                _('The base folder of a sync path cannot be changed.'),
                 400
             );
         }
@@ -158,22 +158,6 @@ class SyncPath extends FOGController
             }
         }
         return $this->load();
-    }
-    /**
-     * The name an administrator sees for a base folder.
-     *
-     * @param string $base one of BASES
-     *
-     * @return string A value outside BASES is named as invalid.
-     */
-    public static function baseLabel($base)
-    {
-        if (!in_array($base, self::BASES, true)) {
-            return _('Not a valid folder');
-        }
-        return 'snapinpath' === $base
-            ? _('Snapin folder')
-            : _('Storage folder');
     }
     /**
      * Loads the storage groups of this sync path.

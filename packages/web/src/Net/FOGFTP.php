@@ -14,6 +14,7 @@
 namespace FOG\Net;
 
 use FOG\Base\FOGCore;
+use FOG\Items\SyncPath;
 
 /**
  * Handles FTP connections and operations for FOG
@@ -270,19 +271,26 @@ class FOGFTP
      *
      * @param string $path     The path to list recursive.
      * @param bool   $syncItem A sync item (#2336): ask for hidden files
-     *                         (`-a`, as ssl/CA holds only dotfiles) and leave
-     *                         out a *.key file. A symlink line never matches
-     *                         the pattern below, so it is never listed. The
-     *                         default keeps the listing of images and snapins.
+     *                         (`-a`), and leave out a symlink and what
+     *                         SyncPath::isExcluded() names, the same as the
+     *                         lftp options. The default keeps the listing of
+     *                         images and snapins.
+     * @param mixed  $root     The folder the listing started from. Only the
+     *                         recursion sets it.
      *
      * @return array
      */
-    public function listrecursive($path, $syncItem = false)
+    public function listrecursive($path, $syncItem = false, $root = null)
     {
+        if (null === $root) {
+            $root = $path;
+        }
         $lines = $this->rawlist($syncItem ? "-a $path" : $path);
         $rawlist = join("\n", $lines);
+        // A symlink line starts with l. Only a sync item reads it, to skip it.
+        $types = $syncItem ? 'dlrwx+\-' : 'drwx+\-';
         preg_match_all(
-            '/^([drwx+\-]{10})\s+(\d+)\s+(\w+)\s+(\w+)\s+(\d+)\s+(.{12}) (.*)$/m',
+            '/^([' . $types . ']{10})\s+(\d+)\s+(\w+)\s+(\w+)\s+(\d+)\s+(.{12}) (.*)$/m',
             $rawlist,
             $matches,
             PREG_SET_ORDER
@@ -293,18 +301,25 @@ class FOGFTP
             $name = $line[count($line ?: []) - 1];
             $type = $line[0][0];
             $filepath = $path.'/'.$name;
+            if ($syncItem) {
+                if ('l' === $type) {
+                    continue;
+                }
+                if (!in_array($name, ['.', '..'])
+                    && SyncPath::isExcluded(substr($filepath, strlen($root) + 1))
+                ) {
+                    continue;
+                }
+            }
             if ($type == 'd') {
                 if (in_array($name, ['.', '..'])) {
                     continue;
                 }
                 $result = FOGCore::fastmerge(
                     $result,
-                    $this->listrecursive($filepath, $syncItem)
+                    $this->listrecursive($filepath, $syncItem, $root)
                 );
             } else {
-                if ($syncItem && '.key' === substr($name, -4)) {
-                    continue;
-                }
                 $result[] = $filepath;
             }
         }

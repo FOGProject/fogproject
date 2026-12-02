@@ -620,58 +620,39 @@ abstract class FOGService extends FOGBase
         );
     }
     /**
-     * The storage node field that an item is relative to.
-     *
-     * A snapin lives under snapinpath. A sync path names its own base
-     * (SyncPath::BASES, #2336), and a value outside that list gives null: the
-     * caller skips the item and never falls back to another field. Every other
-     * item (an image) lives under ftppath.
-     *
-     * @param object $Obj The item that is replicated.
-     *
-     * @return string|null The field name, or null for an invalid base.
-     */
-    protected static function nodePathField($Obj)
-    {
-        $objType = self::shortName($Obj);
-        if ('Snapin' === $objType) {
-            return 'snapinpath';
-        }
-        if ('SyncPath' === $objType) {
-            $base = (string)$Obj->get('base');
-            return in_array($base, SyncPath::BASES, true) ? $base : null;
-        }
-        return 'ftppath';
-    }
-    /**
      * The files of a sync item on this node, hidden files included.
      *
-     * Regular files only: a symlink is never listed (ssl/CA holds links into
-     * /opt/fog/pki), nor a *.key file, and a directory is not an entry (its
-     * files are). The remote listing, FOGFTP::listrecursive() with its sync
-     * flag, leaves out the same things.
+     * Regular files only. A symlink is never listed and never entered, and a
+     * path that SyncPath::isExcluded() names is left out, as the lftp options
+     * leave it out. FOGFTP::listrecursive() with its sync flag does the same
+     * on the target.
      *
      * @param string $path The real path of the folder.
+     * @param string $rel  The part below $path, for the recursion.
      *
      * @return array The absolute file paths.
      */
-    protected static function syncLocalFiles($path)
+    protected static function syncLocalFiles($path, $rel = '')
     {
+        $dir = $rel === '' ? $path : "$path/$rel";
         $files = [];
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator(
-                $path,
-                \FilesystemIterator::SKIP_DOTS
-            )
-        );
-        foreach ($iterator as $file) {
-            if ($file->isLink() || !$file->isFile()) {
+        foreach ((array)scandir($dir) as $name) {
+            if (in_array($name, ['.', '..'], true)) {
                 continue;
             }
-            if ('.key' === substr($file->getFilename(), -4)) {
+            $full = "$dir/$name";
+            $relName = $rel === '' ? $name : "$rel/$name";
+            if (is_link($full) || SyncPath::isExcluded($relName)) {
                 continue;
             }
-            $files[] = $file->getPathname();
+            if (is_dir($full)) {
+                $files = self::fastmerge(
+                    $files,
+                    self::syncLocalFiles($path, $relName)
+                );
+            } elseif (is_file($full)) {
+                $files[] = $full;
+            }
         }
         return $files;
     }
@@ -734,9 +715,12 @@ abstract class FOGService extends FOGBase
             throw new \Exception(_('This node does not appear to be online'));
         }
         $StorageNodes = Route::getList('storagenode', $find);
-        // Short name: nodePathField() picks the node path field from it,
-        // and the file field and the listing below branch on it.
+        // Short name: compared to 'Snapin' below to pick between the
+        // snapin path fields and the image path fields.
         $objType = self::shortName($Obj);
+        // A sync item (#2336) never copies a symlink or a key file, and it
+        // lists hidden files: every file of ssl/CA is a dotfile.
+        $isSyncItem = 'SyncPath' === $objType;
         $groupOrNodeCount = count($StorageNodes);
         $counttest = 2;
         if (!$master) {
@@ -770,26 +754,29 @@ abstract class FOGService extends FOGBase
             ' | ' . ($fileOverride ? _('File') : _($objType))
             . ' ' . _('Name') . ': ' . $nfilename
         );
-        $pathField = self::nodePathField($Obj);
-        if (null === $pathField) {
-            // A sync path whose base is not one SyncPath::BASES lists. It
-            // never falls back to ftppath: that would write the item into
-            // the wrong directory of every node.
-            self::outall(
-                ' * ' . sprintf(
-                    _('Not syncing sync path %s: its base folder is not valid.'),
-                    $nfilename
-                )
-            );
-            return;
-        }
+        $pathField = 'ftppath';
         $fileField = 'path';
         if ($objType == 'Snapin') {
+            $pathField = 'snapinpath';
             $fileField = 'file';
         }
         $myDir = '/' . trim($myStorageNode->{$pathField}, '/') . '/';
         $myFile = ($fileOverride ?: $Obj->get($fileField));
         $myAdd = "{$myDir}{$myFile}";
+        if ($isSyncItem
+            && (is_link($myAdd) || SyncPath::isExcluded((string)$myFile))
+        ) {
+            // The path itself is a symlink or a key file. is_file() follows
+            // a link, so without this the single-file branch would send the
+            // target of the link.
+            self::outall(
+                ' * ' . sprintf(
+                    _('Not syncing sync path %s: it is a symlink or a key file.'),
+                    $nfilename
+                )
+            );
+            return;
+        }
         $myAddItem = false;
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
@@ -952,11 +939,10 @@ abstract class FOGService extends FOGBase
                 $remItem = "{$removeDir}{$removeFile}";
                 $path = realpath($myAdd);
                 // A sync item lists hidden files and leaves out a symlink and
-                // a *.key file, as the lftp options below do, so the compare
-                // and the transfer agree. The glob never matches a dotfile,
-                // and every file of ssl/CA is one. Images and snapins keep
-                // the glob and the plain remote listing.
-                if ('SyncPath' === $objType) {
+                // what the lftp options below exclude, so the compare and
+                // the transfer agree. The glob never matches a dotfile.
+                // Images and snapins keep the glob and the plain listing.
+                if ($isSyncItem) {
                     $localfilescheck = self::syncLocalFiles($path);
                 } else {
                     $localfilescheck = self::globrecursive(
@@ -966,7 +952,7 @@ abstract class FOGService extends FOGBase
                 }
                 $remotefilescheck = self::$FOGFTP->listrecursive(
                     $remItem,
-                    'SyncPath' === $objType
+                    $isSyncItem
                 );
                 $opts = '-R';
                 $includeFile = '';
@@ -1212,15 +1198,15 @@ abstract class FOGService extends FOGBase
             if (!empty($includeFile)) {
                 $script .= self::_lftpQuote($includeFile) . ' ';
             }
-            $script .= "--ignore-time -vvv --exclude \".srvprivate\" ";
-            // Sync items never copy a symlink or a *.key file. The master's
-            // ssl/CA holds links into /opt/fog/pki, the Web CA private key
-            // (.fogWebCA.key) among them. The two options are fixed text,
-            // never built from item data. A snapin file may have any name,
-            // so only a sync path gets them.
-            if ('SyncPath' === $objType) {
+            $script .= '--ignore-time -vvv --exclude '
+                . self::_lftpQuote(SyncPath::EXCLUDED_REGEX) . ' ';
+            // Sync items never copy a symlink or a key file. The master's
+            // ssl/CA holds links into /opt/fog/pki. The options are fixed
+            // text, never built from item data. A snapin file may have any
+            // name, so only a sync path gets them.
+            if ($isSyncItem) {
                 $script .= '--no-symlinks --exclude-glob '
-                    . self::_lftpQuote('*.key') . ' ';
+                    . self::_lftpQuote('*' . SyncPath::EXCLUDED_SUFFIX) . ' ';
             }
             $script .= self::_lftpQuote($myAddItem)
                 . ' '

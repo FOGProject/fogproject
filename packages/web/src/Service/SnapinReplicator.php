@@ -60,10 +60,7 @@ class SnapinReplicator extends FOGReplicator
             // certificate by the master's Web CA. The installer also moved
             // that file into pki/client/leaf/ with the rest of the client
             // leaf's material, so this entry named a path that no longer
-            // exists. 'ssl/CA' was dropped too (#2336): it is the CA
-            // certificate itself, public trust material a node legitimately
-            // holds, and the sync replicator carries it now as the sync path
-            // 'SSL CA certificate' (base snapinpath, schema step 505).
+            // exists.
             'nodesInEveryGroup' => false,
             'deleteField' => null,
             'msg' => [

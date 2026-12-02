@@ -337,7 +337,6 @@ $db->responder = function ($sql) {
             'spDeleteOnTarget' => 0,
             'spCreatedTime' => '2026-12-02 00:00:00',
             'spCreatedBy' => '',
-            'spBase' => 'ftppath',
         ];
     }
     return null;
@@ -401,7 +400,6 @@ $db->responder = function ($sql, $params) use ($assocResponder, $store) {
             'spDeleteOnTarget' => 0,
             'spCreatedTime' => '2026-12-02 00:00:00',
             'spCreatedBy' => '',
-            'spBase' => 'ftppath',
         ];
     }
     if (false === strpos($sql, 'syncPathGroupAssoc')) {
