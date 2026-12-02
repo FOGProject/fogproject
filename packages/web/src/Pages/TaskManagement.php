@@ -281,6 +281,26 @@ class TaskManagement extends FOGPage
             'reload-toggle-' . $suffix,
             'btn btn-primary float-end'
         );
+        // Shutdown after deploy for the selected unicast tasks (#2286). Two
+        // supporting buttons, so both are secondary: the reload toggle
+        // stays the one primary. In this block container the first float-end
+        // button lands rightmost, so they follow the toggle.
+        if ('active' === $sub && Authorization::can('task.task')) {
+            $shutdownProps = ' method="post" action="'
+                . '../management/index.php?node=task&sub=taskshutdown" ';
+            $buttons .= self::makeButton(
+                'shutdown-no-selected-' . $suffix,
+                _('Reboot After Deploy'),
+                'btn btn-secondary shutdown-selected float-end',
+                $shutdownProps . 'data-shutdown="0"'
+            );
+            $buttons .= self::makeButton(
+                'shutdown-yes-selected-' . $suffix,
+                _('Shutdown After Deploy'),
+                'btn btn-secondary shutdown-selected float-end',
+                $shutdownProps . 'data-shutdown="1"'
+            );
+        }
         return $buttons;
     }
     /**
@@ -564,6 +584,9 @@ class TaskManagement extends FOGPage
         }
         echo '</dl></div>';
         echo '<div class="col-md-6"><dl class="row mb-0">';
+        $shutdownText = '<span id="multicast-session-shutdown">'
+            . \Initiator::e($info['shutdown'] ? $i18n['yes'] : $i18n['no'])
+            . '</span>';
         $rows = [
             [
                 _('Port'),
@@ -577,9 +600,20 @@ class TaskManagement extends FOGPage
             ],
             [
                 _('Shutdown after deploy'),
-                '<span id="multicast-session-shutdown">'
-                . \Initiator::e($info['shutdown'] ? $i18n['yes'] : $i18n['no'])
-                . '</span>'
+                // A user who may task sees a Yes/No switch (#2286). It
+                // posts like the buttons above: method and action are on
+                // the control. Others see the value.
+                $canTask
+                    ? '<div class="form-check form-switch">'
+                    . '<input type="checkbox" class="form-check-input" '
+                    . 'role="switch" id="multicast-session-shutdown-switch" '
+                    . 'method="post" action="../management/index.php?'
+                    . 'node=task&sub=sessionshutdown"'
+                    . ($info['shutdown'] ? ' checked' : '') . '/>'
+                    . '<label class="form-check-label" '
+                    . 'for="multicast-session-shutdown-switch">'
+                    . $shutdownText . '</label></div>'
+                    : $shutdownText
             ]
         ];
         foreach ($rows as $row) {
@@ -974,6 +1008,150 @@ class TaskManagement extends FOGPage
                 [
                     'error' => $e->getMessage(),
                     'title' => _('Start Now Failed')
+                ]
+            );
+        }
+        $this->jsonSend($code, $msg);
+    }
+    /**
+     * Dispatch anchor for sub=sessionshutdown. A GET never does the work.
+     *
+     * Same reason as startnow(): the base method has to exist, or a GET
+     * falls through to the node's default page and answers 200.
+     *
+     * @return void
+     */
+    public function sessionshutdown()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            json_encode(
+                [
+                    'error' => _('This endpoint only accepts POST.'),
+                    'title' => _('Shutdown Change Failed')
+                ]
+            )
+        );
+    }
+    /**
+     * Sets Shutdown after deploy for a multicast session and its tasks.
+     *
+     * The route-level permission is task.task (Authorization::SUB_OVERRIDES).
+     * MulticastSession::changeShutdown() looks the session up through the
+     * site scope and checks its task type, as startnowPost() does. #2286.
+     *
+     * @return void
+     */
+    public function sessionshutdownPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            // "sessionid", not "id": see startnowPost().
+            $id = (int)filter_input(INPUT_POST, 'sessionid', FILTER_VALIDATE_INT);
+            $shutdown = (int)filter_input(INPUT_POST, 'shutdown', FILTER_VALIDATE_INT);
+            // Site scope and the multicast type gate are checked there.
+            $changed = MulticastSession::changeShutdown($id, 1 === $shutdown);
+            $code = HTTPResponseCodes::HTTP_ACCEPTED;
+            $msg = json_encode(
+                [
+                    'msg' => sprintf(
+                        ngettext(
+                            'Shutdown after deploy changed for %d host.',
+                            'Shutdown after deploy changed for %d hosts.',
+                            $changed
+                        ),
+                        $changed
+                    ),
+                    'title' => _('Shutdown After Deploy')
+                ]
+            );
+        } catch (\Exception $e) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            }
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Shutdown Change Failed')
+                ]
+            );
+        }
+        $this->jsonSend($code, $msg);
+    }
+    /**
+     * Dispatch anchor for sub=taskshutdown. A GET never does the work.
+     *
+     * @return void
+     */
+    public function taskshutdown()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            json_encode(
+                [
+                    'error' => _('This endpoint only accepts POST.'),
+                    'title' => _('Shutdown Change Failed')
+                ]
+            )
+        );
+    }
+    /**
+     * Sets Shutdown after deploy for the selected unicast tasks.
+     *
+     * Only live tasks of the imaging types change: Queued, Checked In and In
+     * Progress (TaskState::getLiveStates()), deploy and capture, which FOS
+     * completes through the reply that carries the flag. The ids go through
+     * the router, so a task outside the user's site scope is left out. Each
+     * distinct type goes through the task type gate. Issue #2286.
+     *
+     * @return void
+     */
+    public function taskshutdownPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $post = filter_input_array(
+                INPUT_POST,
+                [
+                    'tasks' => [
+                        'filter' => FILTER_VALIDATE_INT,
+                        'flags' => FILTER_REQUIRE_ARRAY
+                    ],
+                    'shutdown' => FILTER_VALIDATE_INT
+                ]
+            );
+            $changed = (new TaskManager())->setShutdown(
+                (array)($post['tasks'] ?? []),
+                1 === (int)($post['shutdown'] ?? 0)
+            );
+            $code = HTTPResponseCodes::HTTP_ACCEPTED;
+            $msg = json_encode(
+                [
+                    'msg' => sprintf(
+                        ngettext(
+                            'Shutdown after deploy changed for %d task.',
+                            'Shutdown after deploy changed for %d tasks.',
+                            $changed
+                        ),
+                        $changed
+                    ),
+                    'title' => _('Shutdown After Deploy')
+                ]
+            );
+        } catch (\Exception $e) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            }
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Shutdown Change Failed')
                 ]
             );
         }

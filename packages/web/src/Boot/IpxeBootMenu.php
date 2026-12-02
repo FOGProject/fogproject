@@ -2368,9 +2368,24 @@ class IpxeBootMenu extends BootMenuBase
             $mcastrdv,
             $nondev
         ) = self::getSetting($serviceNames);
+        // The session flag is the task's own flag: BootToken::issue() copies
+        // it to the task, and an admin can change it while the session runs.
+        // The other sources are fixed at boot, so FOS must keep the kernel
+        // line for them (#2286).
+        // The shutdown=1 token keeps its old sources: the session, the task
+        // type and extraargs. FOG_KERNEL_ARGS is on the line as itself.
         $shutdown = $shutdown
             || self::_wantsShutdown($TaskType->get('kernelArgs'))
             || self::_wantsShutdown(self::_extraArgs());
+        // The kernel line gets the host's kernel arguments whenever the host
+        // is valid (see the _kernel build), for example a pending host that
+        // takes Quick Image or joins a session. They are fixed at boot too.
+        $shutdownForced = self::_shutdownForced(
+            $TaskType->get('kernelArgs'),
+            self::_extraArgs(),
+            $kargs,
+            self::$Host->isValid() ? (string)self::$Host->get('kernelArgs') : ''
+        );
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = $StorageGroup->getOptimalStorageNode();
         $osid = $Image->get('osID');
@@ -2462,6 +2477,10 @@ class IpxeBootMenu extends BootMenuBase
             [
                 'value' => 'shutdown=1',
                 'active' => $shutdown
+            ],
+            [
+                'value' => 'shutdownforced=1',
+                'active' => $shutdownForced
             ],
             [
                 'value' => "mcastrdv=$mcastrdv",

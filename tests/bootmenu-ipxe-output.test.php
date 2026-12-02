@@ -787,6 +787,52 @@ $checks = [
         'refuteLine' => ['capone=1'],
     ],
     /*
+     * shutdownforced=1 (#2286). FOS follows the server's task flag for the
+     * end-of-task power state, unless the kernel line carries this. A
+     * session's own flag is the task flag (BootToken::issue() copies it), so
+     * it sends shutdown=1 and no shutdownforced. The other sources are fixed
+     * at boot, so they send both.
+     */
+    'a session shutdown sends shutdown=1 and not shutdownforced' => [
+        'scenario' => array_merge(
+            $scenarios['falsetasking-unregistered'],
+            ['falseTaskingSession' => ['id' => 5, 'port' => 9000, 'maxwait' => 5, 'shutdown' => 1]]
+        ),
+        'expectLine' => [' shutdown=1 '],
+        'refuteLine' => ['shutdownforced=1'],
+    ],
+    'a false tasking with no shutdown sends neither' => [
+        'scenario' => $scenarios['falsetasking-unregistered'],
+        'refuteLine' => ['shutdown=1', 'shutdownforced=1'],
+    ],
+    'extraargs shutdown=1 on a false tasking sends shutdownforced=1' => [
+        'scenario' => array_merge(
+            $scenarios['falsetasking-unregistered'],
+            ['request' => ['arch' => 'x86_64', 'platform' => 'bios', 'extraargs' => 'shutdown=1']]
+        ),
+        'expectLine' => [' shutdown=1 shutdownforced=1 '],
+    ],
+    'FOG_KERNEL_ARGS shutdown=1 on a false tasking sends shutdownforced=1' => [
+        'scenario' => array_merge(
+            $scenarios['falsetasking-unregistered'],
+            ['settings' => ['FOG_KERNEL_ARGS' => 'quiet shutdown=1']]
+        ),
+        'expectLine' => [' shutdownforced=1 '],
+        // The raw FOG_KERNEL_ARGS string already carries its own shutdown=1.
+        // FOG_KERNEL_ARGS adds no standalone shutdown=1 token before
+        // shutdownforced=1, as it never did before #2286.
+        'refuteLine' => ['shutdown=1 shutdownforced=1'],
+    ],
+    // A pending host's kernel arguments reach this line too, and they are
+    // fixed at boot, so they force the shutdown as well.
+    'a pending host with kernelArgs shutdown=1 on a false tasking sends shutdownforced=1' => [
+        'scenario' => array_merge(
+            $scenarios['falsetasking-pending-host'],
+            ['host' => ['id' => 1, 'name' => 'testhost', 'pending' => 1, 'kernelArgs' => 'shutdown=1']]
+        ),
+        'expectLine' => [' shutdown=1 ', ' shutdownforced=1 '],
+    ],
+    /*
      * ipv6boot=1 tells FOS to bring IPv6 up. It follows how the client reached
      * this server, so only an IPv6 REMOTE_ADDR earns it. An IPv4-mapped
      * address (::ffff:a.b.c.d) is an IPv4 client on a dual-stack socket. Not

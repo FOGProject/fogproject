@@ -4280,6 +4280,15 @@ abstract class FOGBase
         return TaskState::getNoReportState();
     }
     /**
+     * Get the live state ids: Queued, Checked In and In Progress.
+     *
+     * @return array
+     */
+    public static function getLiveStates()
+    {
+        return TaskState::getLiveStates();
+    }
+    /**
      * Get the terminal state ids.
      *
      * @return array

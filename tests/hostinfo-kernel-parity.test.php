@@ -123,7 +123,9 @@ $scenarios = [
 
 // Keys where a scenario's reply differs from its kernel line on purpose.
 $differs = [
-    'extraargs-shutdown' => ['shutdown'],
+    // shutdownforced follows the same source: the extraargs the reply lacks.
+    // FOS keeps the kernel line's shutdownforced=1 when the reply omits it.
+    'extraargs-shutdown' => ['shutdown', 'shutdownforced'],
     'node-registration' => ['storage', 'storageip', 'ftp'],
 ];
 
