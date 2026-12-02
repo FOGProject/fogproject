@@ -13352,3 +13352,23 @@ $this->schema[] = [
     . "SET `p`.`pxeArgs` = `p`.`pxeParams`, `p`.`pxeParams` = '' "
     . "WHERE `p`.`pxeParams` = CONCAT('mode=autoreg regprofile=', `r`.`rpSlug`)",
 ];
+// 497
+$this->schema[] = [
+    // The registration profile of a DHCP scope (#2313). A scope names the
+    // registration profile that an unregistered client on that network
+    // registers with. A profile that any scope names is refused from an
+    // address that is in no such scope. NULL means the scope names none. The
+    // column is not DHCP data: the root daemon and /opt/fog/.fogscopes ignore
+    // it. The type is that of regProfiles.rpID, int(10) unsigned, because a
+    // foreign key needs both sides to match. The foreign key is declared in
+    // commons/schema-constraints.php (group 15) with SET NULL: a profile may
+    // be deleted, and the scope must survive it. On an upgrade from 1.5, a
+    // reconcile in an earlier step may add the column from the manifest
+    // first. The ADD COLUMN then fails with 1060, which the updater
+    // tolerates.
+    "ALTER TABLE `networkScopes` "
+    . "ADD COLUMN `nsRegProfileID` int(10) unsigned DEFAULT NULL",
+    // The key is its own statement, so a 1060 on the column does not skip it.
+    "ALTER TABLE `networkScopes` "
+    . "ADD KEY `nsRegProfileID` (`nsRegProfileID`)",
+];

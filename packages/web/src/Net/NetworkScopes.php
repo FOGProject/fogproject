@@ -252,7 +252,7 @@ class NetworkScopes
         $net = null;
         $mask = 0;
         if (null !== $network && null !== $prefix) {
-            $mask = (0xFFFFFFFF << (32 - $prefix)) & 0xFFFFFFFF;
+            $mask = self::_maskOf($prefix);
             $net = ip2long($network);
             if (($net & $mask) !== $net) {
                 $errors['network'] = 'notnetwork';
@@ -330,6 +330,116 @@ class NetworkScopes
             ],
             'errors' => [],
         ];
+    }
+    /**
+     * Checks the registration profile a scope names (#2313).
+     *
+     * Not part of validate(): the daemon runs validate() again, and the
+     * profile is not DHCP data. Pure: the caller passes the ids of the
+     * profiles that exist.
+     *
+     * @param mixed $value    the posted text; '', '0' and null name none
+     * @param array $existing the ids of the registration profiles that exist
+     *
+     * @return array 'id' => int|null (null names none), 'error' => '' or
+     *               'invalid' (the id is not a profile)
+     */
+    public static function regProfile($value, array $existing): array
+    {
+        if (null === $value || '' === $value || '0' === $value) {
+            return ['id' => null, 'error' => ''];
+        }
+        $text = is_string($value) ? $value : '';
+        if (1 !== preg_match('/^[1-9][0-9]{0,9}$/D', $text)
+            || !in_array((int)$text, array_map('intval', $existing), true)
+        ) {
+            return ['id' => null, 'error' => 'invalid'];
+        }
+        return ['id' => (int)$text, 'error' => ''];
+    }
+    /**
+     * The scope that holds an address, enabled or not.
+     *
+     * Only IPv4 matches. An IPv4-mapped IPv6 address (::ffff:a.b.c.d) is the
+     * IPv4 address it wraps, as a dual-stack web server reports it. Any other
+     * IPv6 address, and any text that is no address, is in no scope.
+     *
+     * @param string $ip   the client address (REMOTE_ADDR)
+     * @param array  $rows scopes: network, prefix
+     *
+     * @return array|null the first row that holds the address, null for none
+     */
+    public static function scopeForAddress(string $ip, array $rows): ?array
+    {
+        $bin = @inet_pton($ip);
+        if (false === $bin) {
+            return null;
+        }
+        if (16 === strlen($bin) && "\0\0\0\0\0\0\0\0\0\0\xff\xff" === substr($bin, 0, 12)) {
+            $bin = substr($bin, 12);
+        }
+        if (4 !== strlen($bin)) {
+            return null;
+        }
+        $long = (int)unpack('N', $bin)[1];
+        foreach ($rows as $row) {
+            $addr = NetworkSettings::ipv4((string)($row['network'] ?? ''));
+            $bits = (int)($row['prefix'] ?? 0);
+            if (null === $addr || $bits < 1 || $bits > 32) {
+                continue;
+            }
+            if (self::_inNetwork($long, ip2long($addr), self::_maskOf($bits))) {
+                return $row;
+            }
+        }
+        return null;
+    }
+    /**
+     * The IPv4 mask of a prefix length.
+     *
+     * @param int $bits the prefix length, 1 to 32
+     *
+     * @return int the mask as int
+     */
+    private static function _maskOf(int $bits): int
+    {
+        return (0xFFFFFFFF << (32 - $bits)) & 0xFFFFFFFF;
+    }
+    /**
+     * Whether an IPv4 address is in a network.
+     *
+     * @param int $long the address as int
+     * @param int $net  the network as int
+     * @param int $mask the mask as int
+     *
+     * @return bool
+     */
+    private static function _inNetwork(int $long, int $net, int $mask): bool
+    {
+        return ($long & $mask) === ($net & $mask);
+    }
+    /**
+     * Whether a registration profile may be used from an address.
+     *
+     * A profile that no scope names may be used from anywhere. A profile that
+     * a scope names may be used only from an address in one of those scopes.
+     *
+     * @param int    $profileID the registration profile id
+     * @param string $ip        the client address (REMOTE_ADDR)
+     * @param array  $rows      the scopes that name a profile: network,
+     *                          prefix, regProfileID
+     *
+     * @return bool
+     */
+    public static function profileAllowed(int $profileID, string $ip, array $rows): bool
+    {
+        $named = [];
+        foreach ($rows as $row) {
+            if (isset($row['regProfileID']) && (int)$row['regProfileID'] === $profileID) {
+                $named[] = $row;
+            }
+        }
+        return [] === $named || null !== self::scopeForAddress($ip, $named);
     }
     /**
      * The text of /opt/fog/.fogscopes for these rows.
@@ -459,7 +569,7 @@ class NetworkScopes
             return null;
         }
         $long = ip2long($ip);
-        if (($long & $mask) !== $net) {
+        if (!self::_inNetwork($long, $net, $mask)) {
             $errors[$key] = 'outside_subnet';
         } elseif ($long === $first) {
             $errors[$key] = 'network_address';
@@ -503,7 +613,7 @@ class NetworkScopes
             if (null === $addr || $bits < 1 || $bits > 32) {
                 continue;
             }
-            $m = (0xFFFFFFFF << (32 - $bits)) & 0xFFFFFFFF;
+            $m = self::_maskOf($bits);
             if (self::_overlaps($net, $mask, ip2long($addr) & $m, $m)) {
                 return 'overlaps';
             }
@@ -539,7 +649,7 @@ class NetworkScopes
         $found = [];
         foreach ((array)($if['ipv4'] ?? []) as $cidr) {
             $addr = NetworkSettings::ipv4(explode('/', (string)$cidr, 2)[0]);
-            if (null !== $addr && (ip2long($addr) & $mask) === $net) {
+            if (null !== $addr && self::_inNetwork(ip2long($addr), $net, $mask)) {
                 $found[] = ip2long($addr);
             }
         }

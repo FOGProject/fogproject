@@ -34,6 +34,8 @@ use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
+use FOG\Managers\NetworkScopeManager;
+use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\PxeMenuOrder;
@@ -4394,7 +4396,57 @@ class IpxeBootMenu extends BootMenuBase
         // returns: order ascending, no order last, ties by id. Sorted before
         // the filter, which keeps the relative order of what it leaves.
         $Menus = PxeMenuOrder::sort($Menus);
-        return $this->_filterMenus($Menus);
+        return $this->_dropBoundProfileMenus($this->_filterMenus($Menus));
+    }
+    /**
+     * Drops the menu entry of a registration profile that a network scope
+     * names, when this client is in none of the scopes that name it (#2313).
+     *
+     * It runs inside _visibleMenus(), so the drawn menu and the refusal in
+     * menuItem() agree. Hiding is not the control: Registration refuses the
+     * profile on its own, because any client can post any slug.
+     *
+     * @param array $Menus the rows _filterMenus() kept
+     *
+     * @return array
+     */
+    private function _dropBoundProfileMenus(array $Menus)
+    {
+        $bound = (new NetworkScopeManager())->bound();
+        if ([] === $bound) {
+            return $Menus;
+        }
+        $named = [];
+        foreach ($bound as $scope) {
+            $named[(int)$scope['regProfileID']] = (int)$scope['regProfileID'];
+        }
+        // One query: the entry each named profile owns.
+        $owned = self::$DB->query(
+            'SELECT `rpID`,`rpMenuID` FROM `regProfiles` '
+            . 'WHERE `rpMenuID` IS NOT NULL AND `rpID` IN ('
+            . implode(',', $named) . ')'
+        )->fetch('', 'fetch_all')->get();
+        $drop = [];
+        foreach ((array)$owned as $row) {
+            if (!NetworkScopes::profileAllowed(
+                (int)$row['rpID'],
+                (string)self::$remoteaddr,
+                $bound
+            )) {
+                $drop[(int)$row['rpMenuID']] = true;
+            }
+        }
+        if ([] === $drop) {
+            return $Menus;
+        }
+        return array_values(
+            array_filter(
+                $Menus,
+                function ($Menu) use ($drop) {
+                    return !isset($drop[(int)$Menu->id]);
+                }
+            )
+        );
     }
     /**
      * The script head and the opening of the menu block.

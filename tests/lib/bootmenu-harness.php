@@ -1723,6 +1723,24 @@ class PXEMenuOptions extends StubModel
 }
 
 /**
+ * Network scope manager. No scope names a registration profile here, so
+ * IpxeBootMenu::_dropBoundProfileMenus() (#2313) keeps every menu entry and
+ * runs no query. tests/network-scope-regprofile.test.php drives the real one.
+ */
+class NetworkScopeManager
+{
+    /**
+     * The scopes that name a registration profile.
+     *
+     * @return array
+     */
+    public function bound()
+    {
+        return [];
+    }
+}
+
+/**
  * Host manager. Records each update() instead of writing.
  *
  * The render prints what it recorded after the script, so a scenario that

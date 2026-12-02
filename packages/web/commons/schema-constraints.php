@@ -440,6 +440,10 @@ return [
     // stays when the administrator who made it is deleted. The table is new,
     // so there is nothing to sweep.
     ['child' => 'networkScopes', 'column' => 'nsCreatedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // A scope names the registration profile its clients register with
+    // (#2313). SET NULL: the row is the scope, and it stays when the profile
+    // is deleted, naming none.
+    ['child' => 'networkScopes', 'column' => 'nsRegProfileID', 'parent' => 'regProfiles', 'pcolumn' => 'rpID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     ['child' => 'ldapUserGrant', 'column' => 'lugTargetID', 'parent' => '(lugTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.

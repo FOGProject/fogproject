@@ -10,7 +10,8 @@
     modal = $('#scopeModal'),
     delModal = $('#scopeDeleteModal'),
     fields = ['name', 'description', 'vlan', 'kind', 'interface', 'network',
-      'prefix', 'rangeStart', 'rangeEnd', 'router', 'dns', 'leaseTime'],
+      'prefix', 'rangeStart', 'rangeEnd', 'router', 'dns', 'leaseTime',
+      'regProfileID'],
     deleteId = 0;
 
   function clearErrors() {
