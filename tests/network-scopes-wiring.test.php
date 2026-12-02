@@ -192,9 +192,9 @@ $t->check(
 // ---- The menu --------------------------------------------------------------
 foreach (['src/Base/FOGPage.php', 'src/Hooks/SubMenuData.php'] as $file) {
     $t->check(
-        "$file lists DHCP Scopes between Reservations and Settings",
+        "$file lists DHCP Scopes after Reservations, then DNS Names and Settings",
         1 === preg_match(
-            "/'netreservations' => _\('Reservations'\),\s*'netscopes' => _\('DHCP Scopes'\),\s*'netsettings' => _\('Settings'\)/",
+            "/'netreservations' => _\('Reservations'\),\s*'netscopes' => _\('DHCP Scopes'\),\s*'netdns' => _\('DNS Names'\),\s*'netsettings' => _\('Settings'\)/",
             $src($file)
         )
     );

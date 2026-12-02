@@ -228,11 +228,18 @@ rm -f "$fogprogramdir/.fogsettings" "$fogprogramdir/.fognetwork" "$fogprogramdir
 NET_interface="eth0"; NET_fog_server_ip="10.0.0.5"; NET_subnet_mask="255.255.255.0"; NET_hostname="fog.example.org"
 DB_password="dbsecret"; SVC_password="svcsecret"
 for kv in "${GOOD_VALUES[@]}"; do printf -v "${kv%%=*}" '%s' "${kv#*=}"; done
+PKI_san_dns_names="fog-alias.example.org docs.example.org"
+PKI_san_ip_addresses="10.0.0.5 2001:db8::5"
+PKI_web_vhost_cert="/etc/fog/pki/web/leaf/.webLeaf.pem"; PKI_web_vhost_key="/etc/fog/pki/web/leaf/.webLeaf.key"
 writeUpdateFile >/dev/null 2>&1
 NETF="$fogprogramdir/.fognetwork"
 [[ -f $NETF ]] && ok "writeUpdateFile wrote .fognetwork" || bad "writeUpdateFile wrote no .fognetwork"
 is "$(stat -c %a "$NETF" 2>/dev/null)" "644" ".fognetwork is mode 0644"
-is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "22" ".fognetwork holds 19 settings and the three NET_ copies"
+is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "25" ".fognetwork holds 19 settings and the six copies"
+grep -q "^NET_hostname='fog.example.org'$" "$NETF" && ok "the NET_hostname copy is there" || bad "the NET_hostname copy is missing"
+grep -q "^PKI_san_dns_names='fog-alias.example.org docs.example.org'$" "$NETF" && ok "the PKI_san_dns_names copy is there" || bad "the PKI_san_dns_names copy is missing"
+grep -q "^PKI_san_ip_addresses='10.0.0.5 2001:db8::5'$" "$NETF" && ok "the PKI_san_ip_addresses copy is there, IPv6 included" || bad "the PKI_san_ip_addresses copy is missing"
+grep -qE "^PKI_web_vhost_(cert|key)=|\.(key|pem)'" "$NETF" && bad ".fognetwork names a certificate or key path" || ok ".fognetwork names no certificate or key path"
 grep -q "^NET_interface='eth0'$" "$NETF" && ok "the NET_interface copy is there" || bad "the NET_interface copy is missing"
 grep -q "^NET_fog_server_ip='10.0.0.5'$" "$NETF" && ok "the NET_fog_server_ip copy is there" || bad "the NET_fog_server_ip copy is missing"
 grep -q "^NET_subnet_mask='255.255.255.0'$" "$NETF" && ok "the NET_subnet_mask copy is there" || bad "the NET_subnet_mask copy is missing"
@@ -240,11 +247,13 @@ grep -qi "never sourced\|parsed as data" "$NETF" && ok "the header says the file
 grep -q "pass\|PASS" <(grep -v '^##' "$NETF") && bad ".fognetwork carries a password" || ok ".fognetwork carries no password"
 clearNetVars
 NET_interface="eth0"
+PKI_san_dns_names="kept"; PKI_san_ip_addresses="kept"; NET_hostname="kept"
 loadNetworkSettings "$NETF" > "$OUT" 2>&1
 for kv in "${GOOD_VALUES[@]}"; do
     is "$(valof "${kv%%=*}")" "${kv#*=}" "round trip: ${kv%%=*}"
 done
 is "$(cat "$OUT")" "" "the round trip printed no warning"
+is "$PKI_san_dns_names$PKI_san_ip_addresses$NET_hostname" "keptkeptkept" "the DNS names copies are ignored on read"
 
 echo "== the moved keys leave .fogsettings =="
 is "$(grep -cE '^DHCP6?_' "$fogprogramdir/.fogsettings")" "0" "no DHCP_ or DHCP6_ line in a freshly written .fogsettings"

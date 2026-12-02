@@ -84,6 +84,10 @@ $netCopies = [
     'NET_interface' => 'iface',
     'NET_fog_server_ip' => 'ip4',
     'NET_subnet_mask' => 'ip4',
+    // The DNS Names page's copies. Read only, like the NET_ ones above.
+    'NET_hostname' => 'host',
+    'PKI_san_dns_names' => 'hostlist',
+    'PKI_san_ip_addresses' => 'iplist',
 ];
 if (!preg_match('/const TYPES = \[(.*?)\n    \];/s', $class, $mp)) {
     $fails[] = 'could not find NetworkServices::TYPES';
@@ -117,8 +121,8 @@ foreach (array_diff($typed, $shellKeys) as $k) {
     $fails[] = "'$k' has a type but is never written to .fognetwork";
 }
 
-// Every key the class reads: a quoted NET_/DHCP_/DHCP6_ literal.
-preg_match_all("/'((?:NET|DHCP6?)_[A-Za-z0-9_]+)'/", $class, $cm);
+// Every key the class reads: a quoted NET_/PKI_/DHCP_/DHCP6_ literal.
+preg_match_all("/'((?:NET|PKI|DHCP6?)_[A-Za-z0-9_]+)'/", $class, $cm);
 $read = array_values(array_unique($cm[1]));
 if (count($read) < 1) {
     $fails[] = 'NetworkServices names no config keys; this test has stopped'
@@ -164,6 +168,25 @@ if (preg_match('/local -a managedKeys=\((.*?)\n    \)/s', $funcs, $m3)) {
 if (!preg_match('/settingLine NET_interface\n.*?_networkSettingKeys\)/s', $funcs)) {
     $fails[] = 'writeUpdateFile no longer writes the NET_interface copy into'
         . ' .fognetwork';
+}
+// The DNS Names copies (names and addresses) are written for the web, never
+// copied from the web, and the loader ignores them.
+if (!preg_match('/\n\s+NET_hostname\|PKI_san_dns_names\|PKI_san_ip_addresses\) continue ;;/', $funcs)) {
+    $fails[] = 'loadNetworkSettings no longer ignores the DNS Names copies';
+}
+$settingsText = (string)file_get_contents($repo . '/packages/web/src/Net/NetworkSettings.php');
+foreach (['NET_hostname', 'PKI_san_dns_names', 'PKI_san_ip_addresses'] as $k) {
+    if (!preg_match('/settingLine ' . $k . '\n.*?_networkSettingKeys\)/s', $funcs)) {
+        $fails[] = "writeUpdateFile no longer writes the $k copy into .fognetwork";
+    }
+    if (false !== strpos($settingsText, "'$k'")) {
+        $fails[] = "'$k' is named in NetworkSettings, which is the web's write path";
+    }
+}
+// No certificate or key path is copied into the world-readable file: the page
+// reads the served certificate itself.
+if (preg_match('/settingLine PKI_web_vhost_(key|cert)\n.*?_networkSettingKeys\)/s', $funcs)) {
+    $fails[] = 'writeUpdateFile copies a PKI_web_vhost_ path into .fognetwork';
 }
 // Phase 1's file is replaced, not kept beside it.
 if (preg_match('/>\s*"\$fogprogramdir\/\.fognetwork\.pub"/', $funcs)) {

@@ -1207,6 +1207,9 @@ msgstr ""
 msgid "Ago must be boolean"
 msgstr ""
 
+msgid "Aliases"
+msgstr ""
+
 msgid "All"
 msgstr ""
 
@@ -1991,6 +1994,9 @@ msgstr ""
 msgid "Certificate Expires"
 msgstr ""
 
+msgid "Certificate Names"
+msgstr ""
+
 msgid "Certificate SHA-1"
 msgstr ""
 
@@ -2233,6 +2239,9 @@ msgid "Comma-separated protocol feature tokens advertised by GET /agent/v1/enrol
 msgstr ""
 
 msgid "Command"
+msgstr ""
+
+msgid "Common name"
 msgstr ""
 
 msgid "Common name (CN)"
@@ -2767,6 +2776,12 @@ msgid "DNF Log"
 msgstr ""
 
 msgid "DNS"
+msgstr ""
+
+msgid "DNS Names"
+msgstr ""
+
+msgid "DNS names"
 msgstr ""
 
 msgid "DNS servers (up to 4, separated by commas)"
@@ -4771,6 +4786,9 @@ msgstr ""
 msgid "IPv4"
 msgstr ""
 
+msgid "IPv4 addresses"
+msgstr ""
+
 #, php-format
 msgid "IPv4 pool %1$s to %2$s: %3$s of %4$s addresses leased (%5$d%%)."
 msgstr ""
@@ -4782,6 +4800,9 @@ msgid "IPv6"
 msgstr ""
 
 msgid "IPv6 Router Advertisement"
+msgstr ""
+
+msgid "IPv6 addresses"
 msgstr ""
 
 msgid "IPv6 reservations need a DHCPv6 range in the Network Settings."
@@ -8828,6 +8849,9 @@ msgstr ""
 msgid "Run on"
 msgstr ""
 
+msgid "Run the FOG installer once to show these names."
+msgstr ""
+
 msgid "Running"
 msgstr ""
 
@@ -9162,6 +9186,9 @@ msgid "Server is only configured to run %d multicast task"
 msgid_plural "Server is only configured to run %d multicast tasks"
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "Server name"
+msgstr ""
 
 msgid "Server paging bounds. Also published as x-fog-paging at the root of this document."
 msgstr ""
@@ -10584,6 +10611,9 @@ msgstr ""
 msgid "The certificate management helper is not installed on this server, so this page can only show what it can read for itself. Re-run the installer to enable it. On a storage node this is expected: a node has no CA of its own."
 msgstr ""
 
+msgid "The certificate names are not available: nothing answered HTTPS on this server."
+msgstr ""
+
 msgid "The certificate this server publishes for clients does not pair with the private key it decrypts with, so no client can authenticate. Reset Encryption Data does not fix this. Compare the two keys; installfog.sh --recreate-keys issues a new matching pair. If only this host shows it, check the From address."
 msgstr ""
 
@@ -11511,6 +11541,9 @@ msgid "This page allows you to upload a CSV file into fog."
 msgstr ""
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
+msgstr ""
+
+msgid "This page is read-only. The names come from the settings the installer last wrote. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
@@ -13304,6 +13337,9 @@ msgid "not built yet"
 msgstr ""
 
 msgid "not found on this node"
+msgstr ""
+
+msgid "not in the certificate"
 msgstr ""
 
 msgid "not in the winget source"
