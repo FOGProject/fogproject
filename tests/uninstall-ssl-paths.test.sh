@@ -237,12 +237,12 @@ done
 # The whole uninstall stops at the plan, before anything is removed: the web
 # files, the program files and the PKI tree stay, and no rm is tried, so the
 # real /etc/fog is never reached either.
-for bad_c in /etc / FOGPROGRAMDIR SCRATCH_ANCESTOR; do
+for bad_c in /etc / FOGPROGRAMDIR CDIR_ANCESTOR; do
     newserver "refusec-${bad_c//\//_}"
     purgessl=1
     case $bad_c in
         FOGPROGRAMDIR) PKI_client_cert_dir="$fogprogramdir" ;;
-        SCRATCH_ANCESTOR) PKI_client_cert_dir="$T/opt" ;;
+        CDIR_ANCESTOR) PKI_client_cert_dir="$T/opt" ;;
         *) PKI_client_cert_dir="$bad_c" ;;
     esac
     refusedBefore=$(cat "$WORK/refused.log" 2>/dev/null | wc -l)

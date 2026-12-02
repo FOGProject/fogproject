@@ -106,46 +106,66 @@ _ifPresent() {
 # ${PKI_root_dir} and ${PKI_client_cert_dir} are the admin's to set, so every
 # path this removes passes _purgeSslCheck first. uninstallFOG runs the same
 # check before it removes anything, so a refusal never leaves a half-done
-# uninstall; this runs it again before the removals.
+# uninstall; this runs it again before the removals. Both work from the one
+# list _purgeSslTargets makes, so the check covers exactly what is removed.
 _purgeSslCA() {
-    local st=0 tree progpki
-    _purgeSslCheck || return 1
-    tree="$(_pkiRootPath)"
-    progpki="${fogprogramdir%/}/pki"
-    # Asked before the tree goes: either spelling of the client zone is in it.
-    if ! _isClientZoneDir && [[ -n ${PKI_client_cert_dir} ]]; then
-        rm -rf "${PKI_client_cert_dir:?}" >>$error_log 2>&1 || st=1
-    fi
-    [[ -n $tree ]] && { rm -rf "$tree" >>$error_log 2>&1 || st=1; }
-    if [[ -L $progpki ]]; then
-        rm -f "$progpki" >>$error_log 2>&1 || st=1
-    elif [[ -d $progpki ]]; then
-        rm -rf "$progpki" >>$error_log 2>&1 || st=1
-    fi
-    if [[ -d "$(_snapinSslDir)" ]]; then
-        rm -rf "$(_snapinSslDir)" >>$error_log 2>&1 || st=1
-    fi
+    local st=0 targets kind path
+    targets="$(_purgeSslTargets)"
+    _purgeSslCheck "$targets" || return 1
+    while IFS=$'\t' read -r kind path; do
+        [[ -n $kind && -n $path ]] || continue
+        if [[ $kind == link ]]; then
+            rm -f "$path" >>$error_log 2>&1 || st=1
+        else
+            rm -rf "$path" >>$error_log 2>&1 || st=1
+        fi
+    done <<< "$targets"
     return $st
 }
 
-# Every path --purge-ssl would remove, checked before any of it is removed:
-# the PKI tree (when it is still there), a real $fogprogramdir/pki, and an
-# admin's -c/--ssl-path directory. Prints the reason and returns 1 on the
-# first refusal.
-_purgeSslCheck() {
+# Every path --purge-ssl removes, one per line as "<kind><TAB><path>":
+#
+#   cdir     an admin's -c/--ssl-path directory. Asked first: either
+#            spelling of the client zone is inside the tree.
+#   tree     the PKI tree, $(_pkiRootPath), unless it is already gone. An
+#            empty path is listed, so the check refuses it.
+#   link     the $fogprogramdir/pki compat symlink. Only the link goes.
+#   progpki  a REAL $fogprogramdir/pki directory, a tree not yet moved.
+#   legacy   $snapindir/ssl, from an install before #2336.
+_purgeSslTargets() {
     local tree progpki
     tree="$(_pkiRootPath)"
     progpki="${fogprogramdir%/}/pki"
-    # A tree that is already gone has nothing to check.
-    if [[ -e $tree || -L $tree || -z $tree ]]; then
-        _pkiTreeRemovable "$tree" allow-etc-fog || return 1
-    fi
-    if [[ -d $progpki && ! -L $progpki ]]; then
-        _pkiTreeRemovable "$progpki" || return 1
-    fi
     if ! _isClientZoneDir && [[ -n ${PKI_client_cert_dir} ]]; then
-        _purgePathSafe "${PKI_client_cert_dir}" "the -c/--ssl-path directory" || return 1
+        printf 'cdir\t%s\n' "${PKI_client_cert_dir}"
     fi
+    if [[ -z $tree || -e $tree || -L $tree ]]; then
+        printf 'tree\t%s\n' "$tree"
+    fi
+    if [[ -L $progpki ]]; then
+        printf 'link\t%s\n' "$progpki"
+    elif [[ -d $progpki ]]; then
+        printf 'progpki\t%s\n' "$progpki"
+    fi
+    if [[ -d "$(_snapinSslDir)" ]]; then
+        printf 'legacy\t%s\n' "$(_snapinSslDir)"
+    fi
+}
+
+# Check the --purge-ssl targets, $1 (default: _purgeSslTargets now), before
+# any of them is removed. Prints the reason and returns 1 on the first
+# refusal. A link is removed as a link, and legacy is always $snapindir/ssl,
+# so neither needs a check.
+_purgeSslCheck() {
+    local targets kind path
+    targets="${1-$(_purgeSslTargets)}"
+    while IFS=$'\t' read -r kind path; do
+        case $kind in
+            tree) _pkiTreeRemovable "$path" allow-etc-fog || return 1 ;;
+            progpki) _pkiTreeRemovable "$path" || return 1 ;;
+            cdir) _purgePathSafe "$path" "the -c/--ssl-path directory" || return 1 ;;
+        esac
+    done <<< "$targets"
     return 0
 }
 
