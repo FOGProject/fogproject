@@ -9976,6 +9976,15 @@ _scopeIfacesBoth() {
 _scopeServerIp6() {
     _ip6AddrIn64 "$1" "$2" usable
 }
+# Succeeds when FOG_SCOPES6_USE has a relay scope (no interface).
+_hasRelayScope6() {
+    local row id net pfx start end dns lease iface
+    for row in ${FOG_SCOPES6_USE[@]+"${FOG_SCOPES6_USE[@]}"}; do
+        read -r id net pfx start end dns lease iface <<< "$row"
+        [[ $iface == - ]] && return 0
+    done
+    return 1
+}
 # Prints the address of this server that the Kea classes of the scope row $1
 # name: its usable address on the link of a direct scope. It prints nothing for
 # a relay scope, or a direct scope with no usable address, which keep the global
@@ -21087,7 +21096,7 @@ _writeKea6Config() {
 {
     "Dhcp6": {
         "interfaces-config": {
-            "interfaces": [ "${NET_interface}"${scope6ifaces:-} ],
+            "interfaces": [ "${kea6primaryif:-${NET_interface}}"${scope6ifaces:-} ],
             "service-sockets-max-retries": 30,
             "service-sockets-retry-wait-time": 1000
         },
@@ -21199,6 +21208,14 @@ configureDHCP6() {
         addl6list=$',\n                "'"${addl6listkey}"'": [ "ipxe", "efi-x64", "efi-arm64" ]'
     fi
     scope6block=$(_keaScopes6)
+    # A relay sends to a global address of this server, but Kea opens a unicast
+    # socket only for an interface written as "iface/address". Without one it
+    # listens on link-local and ff02::1:2 only, and a relayed request gets no
+    # answer. So with a relay scope the FOG interface is named with the boot
+    # server address ($addr), which is the relay destination. Kea allows one
+    # unicast address per interface. Without a relay scope nothing changes.
+    local kea6primaryif=""
+    [[ -n $addr ]] && _hasRelayScope6 && kea6primaryif="${NET_interface}/${addr}"
     while read -r scope6if; do
         [[ -n $scope6if ]] && scope6ifaces="${scope6ifaces}, \"${scope6if}\""
     done < <(_scopeIfaces6)

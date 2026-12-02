@@ -672,8 +672,11 @@ echo "== IPv6 scopes: Kea =="
 jsonok "$WORK/both/kea6.conf" && ok "both: valid JSON" || bad "both: not valid JSON"
 jsonok "$WORK/none/kea6.conf" && ok "no scope: valid JSON" || bad "no scope: not valid JSON"
 if command -v python3 >/dev/null 2>&1; then
-    is "$(kea6summary "$WORK/both/kea6.conf")" "1,8,9 eth0,eth0.20" "both: ids 1, 8 and 9 (id + 1) and the direct interface"
-    is "$(kea6summary "$WORK/relay6/kea6.conf")" "1,8 eth0" "relay: id 8 and no extra interface"
+    is "$(kea6summary "$WORK/both/kea6.conf")" "1,8,9 eth0/fd00:f06:0:1::1,eth0.20" "both: ids 1, 8 and 9 (id + 1), the direct interface, and the primary named with its unicast address for the relay"
+    # Kea answers a relay that sends to a global address only on a unicast socket,
+    # which it opens for "iface/address" alone (live test, ubuntu26, Kea 3.0.3).
+    is "$(kea6summary "$WORK/relay6/kea6.conf")" "1,8 eth0/fd00:f06:0:1::1" "relay: id 8, and Kea listens for unicast on the boot server address"
+    is "$(kea6summary "$WORK/direct6/kea6.conf")" "1,9 eth0,eth0.20" "direct only: no unicast address, the primary interface is bare"
     is "$(kea6summary "$WORK/none/kea6.conf")" "1 eth0" "no scope: id 1 and one interface"
     is "$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))["Dhcp6"]["subnet6"]; print([s.get("interface","-") for s in d])' "$WORK/both/kea6.conf")" "['eth0', '-', 'eth0.20']" "both: the primary and the direct subnet name their interface; the relay subnet names none"
 else
@@ -706,9 +709,10 @@ if command -v python3 >/dev/null 2>&1; then
     is "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["Dhcp6"]["client-classes"]))' "$WORK/direct6/kea6.conf")" "6" "direct only: the same six classes"
     is "$(grep -c additional "$WORK/relay6/kea6.conf")" "0" "relay only: no additional-class key is written, the global classes act as before"
 fi
-# Everything before the scope entries is the file with no scope, when no scope is direct.
-is "$(sed -n '1,/"subnet6"/p' "$WORK/relay6/kea6.conf")" "$(sed -n '1,/"subnet6"/p' "$WORK/none/kea6.conf")" "relay only: the part of the file before the subnets is the same as with no scope"
-is "$(sed -n '1,/"subnet6"/p' "$WORK/both/kea6.conf" | sed 's/, "eth0.20"//' | grep -v 'additional-list\|^$' | head -n 12 | md5sum)" "$(sed -n '1,/"subnet6"/p' "$WORK/none/kea6.conf" | head -n 12 | md5sum)" "both: the start of the file is the same, apart from the interface"
+# Everything before the scope entries is the file with no scope, when no scope is
+# direct, apart from the unicast address a relay scope adds to the primary interface.
+is "$(sed -n '1,/"subnet6"/p' "$WORK/relay6/kea6.conf" | sed 's|"eth0/fd00:f06:0:1::1"|"eth0"|')" "$(sed -n '1,/"subnet6"/p' "$WORK/none/kea6.conf")" "relay only: the part of the file before the subnets is the same as with no scope, apart from the unicast address"
+is "$(sed -n '1,/"subnet6"/p' "$WORK/both/kea6.conf" | sed 's/, "eth0.20"//; s|"eth0/fd00:f06:0:1::1"|"eth0"|' | grep -v 'additional-list\|^$' | head -n 12 | md5sum)" "$(sed -n '1,/"subnet6"/p' "$WORK/none/kea6.conf" | head -n 12 | md5sum)" "both: the start of the file is the same, apart from the interfaces"
 # Kea 2.x knows only the old names: 2.6.3 refuses the new ones at `kea-dhcp6 -t`.
 kea-dhcp6() { echo "2.4.1"; }
 is "$(_keaAddlKeys)" "require-client-classes only-if-required" "Kea 2.4: the old key names"
