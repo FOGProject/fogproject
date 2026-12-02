@@ -31,6 +31,10 @@ msgstr " * Obliczanie skrótów pakietów jest globalnie wyłączone"
 msgid " * Snapin replication is globally disabled"
 msgstr " * Replikacja pakietów jest globalnie wyłączona"
 
+#, fuzzy
+msgid " * Sync path replication is globally disabled"
+msgstr " * Replikacja pakietów jest globalnie wyłączona"
+
 msgid " * Task Scheduler is globally disabled"
 msgstr " * Harmonogram zadań jest globalnie wyłączony"
 
@@ -224,6 +228,10 @@ msgstr "%s „%s” już istnieje"
 msgid "%s %s log (%s)"
 msgstr "Dziennik %s %s (%s)"
 
+#, php-format
+msgid "%s (central)"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%s (disabled)"
 msgstr "wyłączone"
@@ -243,6 +251,10 @@ msgstr "%s ma już token o nazwie „%s”. Nazwy tokenów użytkownika muszą b
 #, php-format
 msgid "%s can only be run on one host at a time"
 msgstr "%s można uruchomić tylko na jednym komputerze naraz"
+
+#, php-format
+msgid "%s cannot be deleted. FOS runs it on every deploy."
+msgstr ""
 
 #, php-format
 msgid "%s cannot be used as %s."
@@ -552,6 +564,10 @@ msgstr "Plik"
 msgid "A file must be uploaded via the \"snapinfile\" multipart field"
 msgstr "Plik należy przesłać w polu formularza wieloczęściowego „snapinfile”"
 
+#, fuzzy
+msgid "A file with that name already exists."
+msgstr "Komputer o tej nazwie już istnieje"
+
 msgid "A filename is required!"
 msgstr "Wymagana nazwa pliku!"
 
@@ -726,6 +742,9 @@ msgstr "Wymagany termin wykonania"
 msgid "A scope with this name already exists."
 msgstr "Rola o tej nazwie już istnieje!"
 
+msgid "A script is saved on the master node of the storage group you choose. That master copies it to the other nodes of its group. A storage group that receives the central copy in Storage Sync is not listed. It is not editable here."
+msgstr ""
+
 msgid "A selected role no longer exists"
 msgstr "Wybrana rola już nie istnieje"
 
@@ -787,6 +806,13 @@ msgstr "Grupa podsieci o tej nazwie już istnieje!"
 
 msgid "A subnet group is already using this group."
 msgstr "Inna grupa podsieci już korzysta z tej grupy."
+
+#, fuzzy
+msgid "A sync path cannot be created here."
+msgstr "Plik lub ścieżka są niedostępne"
+
+msgid "A sync path cannot be deleted. The set is fixed."
+msgstr ""
 
 msgid "A task state already exists with this name!"
 msgstr "Stan zadania o tej nazwie już istnieje!"
@@ -2163,6 +2189,10 @@ msgstr "Skrypt instalacyjny Chocolatey"
 msgid "Chocolatey Package Source"
 msgstr "Źródło pakietów Chocolatey"
 
+#, fuzzy
+msgid "Choose a storage group."
+msgstr "obrazy do grupy magazynu"
+
 msgid "Choose a user"
 msgstr "Wybierz użytkownika"
 
@@ -2425,6 +2455,10 @@ msgstr "Prawa autorskie"
 #, php-format
 msgid "Could not apply %s: %s"
 msgstr "Nie udało się zastosować %s: %s"
+
+#, fuzzy
+msgid "Could not create a temporary file."
+msgstr "Nie udało się utworzyć pliku tymczasowego."
 
 msgid "Could not create the catch-all site"
 msgstr "Nie udało się utworzyć lokalizacji domyślnej"
@@ -3027,6 +3061,10 @@ msgstr "Usuń zaznaczone"
 
 msgid "Delete selected"
 msgstr "Usuń zaznaczone"
+
+#, fuzzy, php-format
+msgid "Delete the script %s? This cannot be undone."
+msgstr "Tej operacji nie można cofnąć."
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -3923,6 +3961,9 @@ msgstr "Jądra FOS na tym serwerze są podpisane dla UEFI Secure Boot"
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr "FOS nie przesłał raportu w ciągu 24 godzin; środowisko init starsze od tego serwera nie raportuje stanu niezarejestrowanego komputera"
 
+msgid "FOS sources this script, so exit stops the task before FOG marks it complete. Use return."
+msgstr ""
+
 msgid "FTP Connection Failed"
 msgstr "Połączenie FTP nie powiodło się"
 
@@ -4118,6 +4159,10 @@ msgstr "Plik nie istnieje na węźle głównym, usuwanie"
 msgid "File downloaded!"
 msgstr "Pobrano plik!"
 
+#, php-format
+msgid "File exists only on the target, keeping it: %s on %s"
+msgstr ""
+
 #, fuzzy
 msgid "File format"
 msgstr "Format"
@@ -4145,6 +4190,16 @@ msgstr "Przesłano plik do węzła magazynu!"
 
 msgid "Files Deleted List"
 msgstr "Lista usuniętych plików"
+
+#, fuzzy
+msgid "Files only on a target node"
+msgstr "Przesłano plik do węzła magazynu!"
+
+msgid "Files only on a target node are kept"
+msgstr ""
+
+msgid "Files only on a target node are removed"
+msgstr ""
 
 msgid "Filesize"
 msgstr "Rozmiar pliku"
@@ -6461,6 +6516,10 @@ msgstr "Główny"
 msgid "Master Node"
 msgstr "Węzeł główny"
 
+#, fuzzy, php-format
+msgid "Master node: %s (%s)"
+msgstr "Węzeł główny"
+
 msgid "Matches the term against the class name field. Returns the same envelope as a list. Takes no filter -- the match is the whole query."
 msgstr "Dopasowuje termin do pola nazwy klasy. Zwraca taki sam format odpowiedzi jak lista. Nie przyjmuje filtra — całe zapytanie stanowi wyszukiwany termin."
 
@@ -6758,6 +6817,9 @@ msgstr ""
 msgid "Name"
 msgstr "Nazwa"
 
+msgid "Name of the new script"
+msgstr ""
+
 msgid "Name. Must be unique."
 msgstr "Nazwa. Musi być unikatowa."
 
@@ -6859,6 +6921,10 @@ msgstr "Nowy adres"
 
 msgid "New key must be a string"
 msgstr "Nowy klucz musi być łańcuchem znaków"
+
+#, fuzzy
+msgid "New script"
+msgstr "Opis"
 
 msgid "News"
 msgstr "Aktualności"
@@ -7167,6 +7233,13 @@ msgstr "Nie powiązano żadnego oprogramowania."
 msgid "No status reported"
 msgstr "Nie zgłoszono statusu"
 
+msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
+msgstr ""
+
+#, fuzzy
+msgid "No storage groups take part in this sync path"
+msgstr "Do tego pakietu nie przypisano grup magazynów"
+
 msgid "No storage node can serve the file."
 msgstr "Żaden węzeł magazynu nie może udostępnić pliku."
 
@@ -7384,6 +7457,10 @@ msgid "Not syncing Image"
 msgstr "Brak synchronizacji obrazu"
 
 msgid "Not syncing Snapin"
+msgstr "Brak synchronizacji pakietu"
+
+#, fuzzy
+msgid "Not syncing Sync Path"
 msgstr "Brak synchronizacji pakietu"
 
 msgid "Not yet seen"
@@ -7688,6 +7765,10 @@ msgstr "Inny główny"
 msgid "Other Secondary"
 msgstr "Inny dodatkowy"
 
+#, fuzzy
+msgid "Other Storage Groups"
+msgstr "Grupy magazynowania"
+
 msgid "Other Tag #1"
 msgstr "Inny znacznik nr 1"
 
@@ -7791,6 +7872,9 @@ msgstr "Hasło"
 
 msgid "Password reset requires a user account"
 msgstr "Reset hasła wymaga konta użytkownika"
+
+msgid "Path"
+msgstr "Ścieżka"
 
 msgid "Path Name"
 msgstr "Nazwa ścieżki"
@@ -8131,6 +8215,19 @@ msgstr "Pozycja"
 
 msgid "Post-Logout Redirect URI"
 msgstr "Adres URI przekierowania po wylogowaniu"
+
+#, fuzzy
+msgid "Post-download"
+msgstr "Pobierz"
+
+msgid "Post-download Scripts"
+msgstr ""
+
+msgid "Post-download Scripts (runs as root on every deploy)"
+msgstr ""
+
+msgid "Post-init"
+msgstr ""
 
 msgid "Postfix requires an action of login"
 msgstr "Postfix wymaga działania logowania"
@@ -8743,6 +8840,10 @@ msgstr "Naprawiono %1$d osieroconych wierszy roboczych w %2$d kolumnach"
 msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate of yours -- is a migration rather than a setting. It changes the certificate every registered fog-client pins, so every one of them stops authenticating until it is re-pinned. That is not something a web form should be able to do in one click, so it is not on this page."
 msgstr "Zastąpienie głównego CA — tak aby główny certyfikat FOG stał się Twoim pośrednim — to migracja, a nie zwykłe ustawienie. Zmienia certyfikat przypięty przez wszystkich zarejestrowanych klientów fog-client, którzy przestaną się uwierzytelniać do ponownego przypięcia. Formularz WWW nie powinien umożliwiać tego jednym kliknięciem, dlatego nie ma tu takiej opcji."
 
+#, fuzzy
+msgid "Replicate"
+msgstr "Replikuje"
+
 msgid "Replicates"
 msgstr "Replikuje"
 
@@ -9252,6 +9353,45 @@ msgstr "Zakres"
 
 msgid "Scopes"
 msgstr "Zakresy uprawnień"
+
+#, fuzzy
+msgid "Script Create Fail"
+msgstr "Nie udało się utworzyć: lokalizacja"
+
+#, fuzzy
+msgid "Script Create Success"
+msgstr "Pomyślnie utworzono: lokalizacja"
+
+#, fuzzy
+msgid "Script Delete Fail"
+msgstr "Błąd usuwania"
+
+#, fuzzy
+msgid "Script Delete Success"
+msgstr "Usunięto pomyślnie"
+
+#, fuzzy
+msgid "Script Load Fail"
+msgstr "Nie udało się rozpocząć pobierania"
+
+#, fuzzy
+msgid "Script Save Fail"
+msgstr "Nie udało się utworzyć: lokalizacja"
+
+#, fuzzy
+msgid "Script Save Success"
+msgstr "Pomyślnie utworzono: lokalizacja"
+
+#, fuzzy
+msgid "Script created!"
+msgstr "Utworzono sesję!"
+
+#, fuzzy
+msgid "Script deleted!"
+msgstr "Zaktualizowano: lokalizacja!"
+
+msgid "Script saved!"
+msgstr ""
 
 msgid "Search"
 msgstr "Szukaj"
@@ -10069,6 +10209,10 @@ msgstr "Uruchamianie replikacji pakietów"
 msgid "Starting Sync Actions"
 msgstr "Uruchamianie działań synchronizacji"
 
+#, fuzzy
+msgid "Starting Sync Path Replication"
+msgstr "Uruchamianie replikacji pakietów"
+
 msgid "Starting download"
 msgstr "Rozpoczynanie pobierania"
 
@@ -10175,8 +10319,16 @@ msgstr "Zaktualizowano grupę magazynowania!"
 msgid "Storage Groups"
 msgstr "Grupy magazynowania"
 
+#, fuzzy
+msgid "Storage Groups That Take Part"
+msgstr "Nie udało się utworzyć: grupa magazynowania"
+
 msgid "Storage Node"
 msgstr "Węzeł magazynowania"
+
+#, fuzzy, php-format
+msgid "Storage Node %s: SSH Connection has failed."
+msgstr "Połączenie SSH nie powiodło się"
 
 msgid "Storage Node Create Fail"
 msgstr "Nie udało się utworzyć: węzeł magazynowania"
@@ -10265,6 +10417,37 @@ msgstr "Węzły magazynowania"
 
 msgid "Storage Report"
 msgstr "Raport magazynu"
+
+#, fuzzy
+msgid "Storage Sync"
+msgstr "Magazyn danych"
+
+msgid "Storage Sync (decides which storage groups receive the root-run scripts)"
+msgstr ""
+
+#, fuzzy
+msgid "Storage Sync Update Fail"
+msgstr "Nie udało się zaktualizować: węzeł magazynowania"
+
+#, fuzzy
+msgid "Storage Sync Update Success"
+msgstr "Pomyślnie zaktualizowano: węzeł magazynowania"
+
+#, fuzzy
+msgid "Storage Sync update failed!"
+msgstr "Aktualizacja lokalizacji nie powiodła się!"
+
+#, fuzzy
+msgid "Storage Sync updated!"
+msgstr "Zaktualizowano: węzeł magazynowania!"
+
+#, fuzzy
+msgid "Storage group"
+msgstr "Grupa magazynowania"
+
+#, fuzzy, php-format
+msgid "Storage group %s has no master node."
+msgstr "grupa nie ma włączonego węzła głównego"
 
 msgid "Storage nodes"
 msgstr "Węzły magazynu"
@@ -10362,6 +10545,22 @@ msgstr "zastąpiono"
 #, php-format
 msgid "Supported here: %s."
 msgstr "Obsługiwane tutaj: %s."
+
+#, fuzzy
+msgid "Sync Enabled"
+msgstr "Pakiet włączony"
+
+#, fuzzy
+msgid "Sync Path Replicator"
+msgstr "Usługa replikacji pakietów"
+
+#, fuzzy
+msgid "Sync Path Transfer Log"
+msgstr "Dziennik przesyłania pakietu"
+
+#, fuzzy
+msgid "Sync Replicate"
+msgstr "Replikuj pakiet"
 
 msgid "Sync finished - "
 msgstr "Synchronizacja zakończona — "
@@ -10624,6 +10823,10 @@ msgstr "Ten certyfikat nie jest dostępny na serwerze."
 msgid "That certificate was refused"
 msgstr "Ten certyfikat został odrzucony"
 
+#, fuzzy
+msgid "That file does not exist."
+msgstr "Obraz nie istnieje."
+
 msgid "That file is too large to be a certificate"
 msgstr "Plik jest zbyt duży, aby był certyfikatem"
 
@@ -10632,6 +10835,22 @@ msgstr "Plik jest zbyt duży, aby był certyfikatem lub kluczem"
 
 msgid "That file is too large to be a root CA certificate"
 msgstr "Plik jest zbyt duży, aby był certyfikatem głównego CA"
+
+#, fuzzy
+msgid "That file is too large to check here."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+#, fuzzy
+msgid "That file is too large to edit here."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+#, fuzzy
+msgid "That file is too large to save here."
+msgstr "Filtr jest zbyt duży, aby go zapisać"
+
+#, fuzzy
+msgid "That file name is not valid."
+msgstr "Wartość miesiąca jest nieprawidłowa"
 
 msgid "That filter is too large to save"
 msgstr "Filtr jest zbyt duży, aby go zapisać"
@@ -10666,8 +10885,19 @@ msgstr "Nie można już dołączyć do tej sesji multicast."
 msgid "That name is too long"
 msgstr "Ta nazwa jest zbyt długa"
 
+#, fuzzy
+msgid "That script type is not valid."
+msgstr "Typ zadania jest nieprawidłowy"
+
 msgid "That session has already started"
 msgstr "Ta sesja została już uruchomiona"
+
+msgid "That storage group cannot be edited here. It receives the central copy of these scripts."
+msgstr ""
+
+#, fuzzy
+msgid "That storage group does not exist."
+msgstr "Obraz nie istnieje."
 
 msgid "That upload did not arrive intact"
 msgstr "Przesyłany plik nie dotarł w całości"
@@ -10771,6 +11001,10 @@ msgstr "Kod PIN działa dla dowolnej liczby komputerów do chwili wygaśnięcia 
 
 msgid "The PIN."
 msgstr "Kod PIN."
+
+#, fuzzy
+msgid "The Storage Sync item of these scripts does not exist."
+msgstr "Jedna z pozycji menu na liście nie istnieje."
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr "Konto na węźle, którego FOG używa przez SSH do sprawdzania dostępności oraz przez FTP do przenoszenia obrazów i pakietów. Tworzone przez instalator, zwykle „fogproject”. To nie jest użytkownik panelu WWW FOG."
@@ -10946,6 +11180,10 @@ msgstr "Rejestracja nie jest już oczekująca."
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr "Pola przyjmowane przez zadanie w kolejce. Wake-on-LAN jest tym samym żądaniem z ustawionym wol, a nie osobną trasą."
+
+#, fuzzy
+msgid "The file could not be deleted."
+msgstr "Nie udało się rozpakować archiwum."
 
 #, fuzzy
 msgid "The file has no rows to import."
@@ -11145,6 +11383,10 @@ msgstr ""
 msgid "The manual enrollment steps below are unaffected."
 msgstr "Poniższe kroki ręcznej rejestracji pozostają bez zmian."
 
+#, php-format
+msgid "The master node of storage group %s is not available. The scripts can be changed only on the master."
+msgstr ""
+
 #, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "Jedna z pozycji menu na liście nie istnieje."
@@ -11175,6 +11417,9 @@ msgstr ""
 #, fuzzy
 msgid "The name is blank."
 msgstr "Nazwa użytkownika była pusta"
+
+msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
+msgstr ""
 
 msgid "The native or untagged VLAN of the switch port must stay the same, or the untagged traffic of this server stops."
 msgstr ""
@@ -11244,6 +11489,10 @@ msgstr ""
 msgid "The password can be at most %d bytes."
 msgstr ""
 
+#, fuzzy
+msgid "The path of a sync path cannot be changed."
+msgstr "Plik lub ścieżka są niedostępne"
+
 msgid "The path requested is already in use by another image!"
 msgstr "Żądana ścieżka jest już używana przez inny obraz!"
 
@@ -11286,8 +11535,15 @@ msgstr "Poprzednia operacja katalogowa wymaga przeglądu. Zachowaj dowody, a nas
 msgid "The previous operation may have changed this computer or its directory account. Clearing records your decision; it does not undo anything. The agent may still hold a local review marker until its own review."
 msgstr "Poprzednia operacja mogła zmienić komputer lub jego konto katalogowe. Wyczyszczenie zapisuje decyzję, ale nie cofa zmian. Agent może nadal przechowywać lokalny znacznik oczekujący na własny przegląd."
 
+msgid "The primary group holds the central copy. The other groups receive it and their own copy is replaced. A group that is not listed here keeps its own files."
+msgstr ""
+
 msgid "The primary mac associated is"
 msgstr "Powiązany główny adres MAC to"
+
+#, fuzzy
+msgid "The primary storage group must be one of the listed groups."
+msgstr "Należy wybrać grupę magazynowania."
 
 msgid "The profile was saved. Its menu entry was not."
 msgstr "Profil zapisano. Jego pozycji menu nie zapisano."
@@ -11410,6 +11666,26 @@ msgstr[0] ""
 msgstr[1] ""
 msgstr[2] ""
 
+#, fuzzy
+msgid "The script could not be loaded."
+msgstr "Nie udało się usunąć instancji agenta."
+
+#, fuzzy
+msgid "The script could not be written to a temporary file on this server."
+msgstr "attr nie jest zainstalowane na serwerze"
+
+#, fuzzy
+msgid "The script directory does not exist and cannot be created."
+msgstr "nie istnieje i nie można utworzyć"
+
+#, fuzzy
+msgid "The script root or name is not valid."
+msgstr "Bieżący użytkownik jest nieprawidłowy."
+
+#, fuzzy, php-format
+msgid "The script store is not available: %s"
+msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr "System operacyjny instancji agenta, np. windows lub linux. Puste dla instancji, w której nie zapisano systemu operacyjnego."
 
@@ -11478,6 +11754,10 @@ msgstr "miejsce zajmowane przez ten obraz na serwerze."
 
 msgid "The switch port must be a trunk that carries this VLAN."
 msgstr ""
+
+#, fuzzy
+msgid "The syntax check did not finish."
+msgstr "Nie udało się odczytać archiwum."
 
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "Zadanie kończy się na kliencie bez udziału osoby przy klawiaturze"
@@ -11564,6 +11844,10 @@ msgid "There are no members to sync to"
 msgstr "Brak członków do synchronizacji"
 
 msgid "There are no snapins available!"
+msgstr "Brak dostępnych pakietów!"
+
+#, fuzzy
+msgid "There are no sync paths available!"
 msgstr "Brak dostępnych pakietów!"
 
 msgid "There are open slots"
@@ -11675,12 +11959,18 @@ msgstr "Ten endpoint obsługuje tylko POST."
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
 
+msgid "This file changed on the storage node after you opened it. Reload it, then make your change again."
+msgstr ""
+
 #, php-format
 msgid "This file is a %s export. Import it on the %s page."
 msgstr ""
 
 msgid "This group has no hosts you can edit"
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
+msgstr ""
 
 #, php-format
 msgid "This host failed imaging %1$s: %2$s"
@@ -11921,6 +12211,12 @@ msgstr "Ten harmonogram nie przewiduje żadnego uruchomienia w ciągu pięciu la
 #, fuzzy
 msgid "This scope does not exist."
 msgstr "Obraz nie istnieje."
+
+msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
+msgstr ""
+
+msgid "This script has unsaved changes. Discard them?"
+msgstr ""
 
 msgid "This section allows you to update"
 msgstr "Ta sekcja umożliwia aktualizację"
@@ -13231,6 +13527,9 @@ msgstr "wykres przepustowości i multicast, jeśli nie można ustalić interfejs
 msgid "based task."
 msgstr "zadanie oparte na"
 
+msgid "bash was not found on this server, so the syntax was not checked."
+msgstr ""
+
 msgid "before me on this node"
 msgstr "przede mną na tym węźle"
 
@@ -13981,6 +14280,14 @@ msgstr "zastąpiono"
 msgid "supports FOG up to %s; this server is %s"
 msgstr "obsługuje FOG do wersji %s; ten serwer ma wersję %s"
 
+#, fuzzy
+msgid "sync path replication"
+msgstr "replikacja pakietów"
+
+#, fuzzy
+msgid "sync paths to a storage group"
+msgstr "pakiety do grupy magazynu"
+
 msgid "task found"
 msgstr "znaleziono zadanie"
 
@@ -14417,9 +14724,6 @@ msgstr "{node}"
 #~ msgid "Open Source Computer Cloning Solution"
 #~ msgstr "Otwartoźródłowy system klonowania komputerów"
 
-#~ msgid "Path"
-#~ msgstr "Ścieżka"
-
 #~ msgid "Please confirm you want to delete"
 #~ msgstr "Potwierdź zamiar usunięcia"
 
@@ -14465,9 +14769,6 @@ msgstr "{node}"
 #~ msgid "So if you are trying to transmit to remote node A"
 #~ msgstr "Jeśli próbujesz wysyłać do zdalnego węzła A"
 
-#~ msgid "Storage"
-#~ msgstr "Magazyn danych"
-
 #~ msgid "Storage Group Already Exists"
 #~ msgstr "Już istnieje: grupa magazynowania"
 
@@ -14503,9 +14804,6 @@ msgstr "{node}"
 
 #~ msgid "Task Reboot"
 #~ msgstr "Restart po zadaniu"
-
-#~ msgid "Task Type is not valid"
-#~ msgstr "Typ zadania jest nieprawidłowy"
 
 #~ msgid "Text"
 #~ msgstr "Tekst"
