@@ -258,4 +258,55 @@ $t->check(
     [] === $missing
 );
 
+// ---- IPv6 scopes: the form, the list and the script (#2313) --------------
+$modals = new \ReflectionMethod(NetworkManagement::class, '_scopeModals');
+$modals->setAccessible(true);
+$html = (string)$modals->invoke($page, ['NET_interface' => 'no-such-if'], []);
+$t->check(
+    'the scope form has an IP version select with IPv4 and IPv6, and a row id for the router',
+    1 === preg_match('#<select[^>]*name="family"[^>]*id="scope-family">\s*<option value="v4">IPv4</option><option value="v6">IPv6</option>#', $html)
+    && false !== strpos($html, 'id="scope-router-row"')
+);
+$t->check('the address fields take an IPv6 address (45 characters) and the DNS list takes four (255)', 1 === preg_match('#name="network" id="scope-network" maxlength="45"#', $html) && 1 === preg_match('#name="dns" id="scope-dns" maxlength="255"#', $html));
+$formSrc = methodBody($pageSrc, '_scopeModals');
+$t->check(
+    'every interface option says which family it can serve',
+    false !== strpos($formSrc, "' data-v4=\"'") && false !== strpos($formSrc, "' data-v6=\"'")
+);
+$ifSrc = methodBody($pageSrc, '_scopeInterfaces');
+$t->check('_scopeInterfaces() leaves out an IPv6 link-local address', false !== strpos($ifSrc, 'NetworkSettings::isLinkLocal6(') && false === strpos($ifSrc, "stripos("));
+$err = new \ReflectionMethod(NetworkManagement::class, '_netScopeError');
+$err->setAccessible(true);
+$t->check(
+    'noaddress says IPv6 for an IPv6 scope and IPv4 for an IPv4 scope',
+    false !== strpos($err->invoke($page, 'noaddress', 'v6'), 'IPv6')
+    && false !== strpos($err->invoke($page, 'noaddress', 'v4'), 'IPv4')
+    && false !== strpos($err->invoke($page, 'noaddress'), 'IPv4')
+);
+$t->check(
+    'notglobal is a whole sentence',
+    1 === preg_match('/^An IPv6 scope needs .*are not allowed\.$/', $err->invoke($page, 'notglobal'))
+);
+$listSrc = methodBody($pageSrc, 'netscopes');
+$t->check(
+    'the list has an IP version column, and each row carries its family for the edit form',
+    false !== strpos($listSrc, "_('IP version')") && false !== strpos($listSrc, "data-family=\"' . \$e(\$r['family'])")
+);
+$t->check('the list says dnsmasq serves direct IPv6 scopes only, when that is the engine', false !== strpos($listSrc, "'dnsmasq' === strtolower((string)(\$config['DHCP_engine']"));
+$t->check(
+    'the list text on router advertisements names both engines and says lifetime 0',
+    false !== strpos($listSrc, 'With dnsmasq and router advertisements on, FOG advertises on')
+    && false !== strpos($listSrc, 'lifetime of 0, so this server is never the default router') && false !== strpos($listSrc, 'With Kea, FOG sends no router advertisements')
+    && false === strpos($listSrc, 'FOG does not send router advertisements for a scope')
+);
+$postSrc = methodBody($pageSrc, 'netscopesPost');
+$t->check('a field error is worded for the family of the scope', false !== strpos($postSrc, "_netScopeError(\$code, (string)\$input['family'])"));
+$js = $src('management/js/fog/network/fog.network.netscopes.js');
+$t->check(
+    'the script posts the family, hides the router and fixes the prefix at 64 for IPv6, and filters the interfaces',
+    false !== strpos($js, "'family'") && false !== strpos($js, "$('#scope-router-row').toggleClass('d-none', v6)")
+    && false !== strpos($js, "$('#scope-prefix').val('64')") && false !== strpos($js, "'data-v6' : 'data-v4'")
+    && false !== strpos($js, "$('#scope-family').on('change', showFamily)")
+);
+
 $t->finish();

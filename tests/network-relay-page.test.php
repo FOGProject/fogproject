@@ -127,6 +127,17 @@ $t->check('the scope name is escaped', false === strpos($html, '<script>x') && f
 $html = $render($in(['scopes' => [$scope(['kind' => 'direct', 'name' => 'Local'])]]));
 $t->check('a direct scope is not listed', false === strpos($html, 'Local') && false === strpos($html, 'relayTable'));
 
+// ---- an IPv6 relay scope (#2313) ----------------------------------------
+$s6 = $scope(['id' => 9, 'name' => 'Six', 'family' => 'v6', 'network' => '2001:db8:50::', 'prefix' => 64, 'router' => '']);
+$html = $render($in(['scopes' => [$scope(), $s6]]));
+$t->check('an IPv6 relay scope is not listed in the table', false !== strpos($html, 'Branch') && false === strpos($html, 'Six') && false === strpos($html, '2001:db8:50::'));
+$t->check('...and the page says it does not check one', false !== strpos($html, 'id="relayV6Note"') && false !== strpos($html, 'does not check an IPv6 relay scope'));
+$t->check('no IPv6 relay scope: no note', false === strpos($render($in([])), 'relayV6Note'));
+$html = $render($in(['scopes' => [$s6]]));
+$t->check('only an IPv6 relay scope: no table, the pointer, and the note', false === strpos($html, 'relayTable') && false !== strpos($html, 'There is no relay scope yet.') && false !== strpos($html, 'relayV6Note'));
+$html = $render($in(['scopes' => [$scope(['kind' => 'direct', 'family' => 'v6', 'name' => 'Six direct'])]]));
+$t->check('an IPv6 direct scope makes no note', false === strpos($html, 'relayV6Note'));
+
 // ---- D: no relay scope ---------------------------------------------------
 $html = $render($in(['scopes' => []]));
 $t->check('the table says what the page cannot see', false !== strpos($render($in([])), 'cannot see the router or the firewall'));

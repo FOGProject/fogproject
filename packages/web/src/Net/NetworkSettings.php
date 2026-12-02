@@ -692,11 +692,10 @@ class NetworkSettings
                 continue;
             }
             $bin = (string)inet_pton($addr);
-            // fe80::/10
-            if ("\xfe" === $bin[0] && 0x80 === (ord($bin[1]) & 0xc0)) {
+            if (self::isLinkLocal6($bin)) {
                 continue;
             }
-            $found[] = substr($bin, 0, 8);
+            $found[] = self::head64($bin);
         }
         return $found;
     }
@@ -780,6 +779,17 @@ class NetworkSettings
         return self::_subnets($config, $interfaces);
     }
     /**
+     * @param array $config     the installer's network settings
+     * @param array $interfaces NetworkServices::interfaces()
+     *
+     * @return array each the first 8 bytes of a global IPv6 address of the
+     *               FOG interface, as binary; [] when there is none
+     */
+    public static function subnets6(array $config, array $interfaces): array
+    {
+        return self::_subnets6($config, $interfaces);
+    }
+    /**
      * @param string $ip      a canonical IPv4 address
      * @param array  $subnets subnets()
      *
@@ -788,5 +798,72 @@ class NetworkSettings
     public static function inAny(string $ip, array $subnets): bool
     {
         return self::_inAny($ip, $subnets);
+    }
+    /**
+     * The /64 of an IPv6 address: its first 8 bytes.
+     *
+     * @param string $bin an address as 16 bytes of binary
+     *
+     * @return string 8 bytes of binary
+     */
+    public static function head64(string $bin): string
+    {
+        return substr($bin, 0, 8);
+    }
+    /**
+     * Whether an IPv6 address has all its host bits (the last 64) zero, so
+     * that it names a /64.
+     *
+     * @param string $bin an address as 16 bytes of binary
+     *
+     * @return bool
+     */
+    public static function isNetwork64(string $bin): bool
+    {
+        return "\0\0\0\0\0\0\0\0" === substr($bin, 8);
+    }
+    /**
+     * Whether an IPv6 address is link-local, fe80::/10.
+     *
+     * @param string $bin an address as 16 bytes of binary
+     *
+     * @return bool
+     */
+    public static function isLinkLocal6(string $bin): bool
+    {
+        return 16 === strlen($bin) && "\xfe" === $bin[0] && 0x80 === (ord($bin[1]) & 0xc0);
+    }
+    /**
+     * Whether an IPv6 address can be the network of a DHCP scope: global
+     * unicast, 2000::/3, or unique local, fc00::/7. The unspecified address,
+     * loopback, link-local and multicast are not.
+     *
+     * @param string $bin an address as 16 bytes of binary
+     *
+     * @return bool
+     */
+    public static function isScopeable6(string $bin): bool
+    {
+        return 16 === strlen($bin)
+            && (0x20 === (ord($bin[0]) & 0xe0) || 0xfc === (ord($bin[0]) & 0xfe));
+    }
+    /**
+     * The addresses of one interface that are inside a /64.
+     *
+     * @param array  $if   one NetworkServices::interfaces() entry
+     * @param string $head the /64 as binary (the first 8 bytes count)
+     *
+     * @return array each an address as 16 bytes of binary
+     */
+    public static function addressesIn64(array $if, string $head): array
+    {
+        $found = [];
+        foreach ((array)($if['ipv6'] ?? []) as $cidr) {
+            $addr = self::_ipv6(explode('/', (string)$cidr, 2)[0]);
+            if (null !== $addr && self::head64((string)inet_pton($addr)) === self::head64($head)) {
+                $found[] = (string)inet_pton($addr);
+            }
+        }
+        return $found;
     }
 }

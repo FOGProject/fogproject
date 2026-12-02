@@ -71,6 +71,31 @@ $t->check('a named profile is closed outside its scopes', !N::profileAllowed(7, 
 $t->check('a named profile is closed inside ANOTHER scope', !N::profileAllowed(7, '172.16.4.5', $rows));
 $t->check('a named profile is closed to IPv6', !N::profileAllowed(7, '2001:db8::1', $rows));
 $t->check('a named profile is closed to garbage', !N::profileAllowed(7, 'garbage', $rows));
+// IPv6 scopes (#2313): a /64, matched by an IPv6 address and never by IPv4.
+$rows6 = array_merge($rows, [
+    ['network' => '2001:db8:50::', 'prefix' => 64, 'regProfileID' => 11, 'family' => 'v6'],
+    ['network' => '2001:db8:51::', 'prefix' => 64, 'regProfileID' => 12, 'family' => 'v6'],
+]);
+$hit6 = function ($ip) use ($rows6) {
+    $row = N::scopeForAddress($ip, $rows6);
+    return null === $row ? null : $row['network'];
+};
+$t->check('an IPv6 address inside an IPv6 scope finds it', '2001:db8:50::' === $hit6('2001:db8:50::77'));
+$t->check('the second IPv6 scope is found by its own address', '2001:db8:51::' === $hit6('2001:DB8:51:0:0:0:0:9'));
+$t->check('the last address of the /64 is inside', '2001:db8:50::' === $hit6('2001:db8:50:0:ffff:ffff:ffff:ffff'));
+$t->check('the next /64 is outside', null === $hit6('2001:db8:52::1'));
+$t->check('one /64 before is outside', null === $hit6('2001:db8:4f:ffff::1'));
+$t->check('an IPv6 address in no scope stays outside', null === $hit6('2001:db8::1'));
+$t->check('IPv4 still finds the IPv4 scope with IPv6 rows in the list', '10.9.8.0' === $hit6('10.9.8.5'));
+$t->check('an IPv4 address never matches an IPv6 scope', null === $hit6('50.1.13.184'));
+$t->check('an IPv4-mapped address is IPv4, not the IPv6 scope', null === $hit6('::ffff:20.1.13.184') && '10.9.8.0' === $hit6('::ffff:10.9.8.5'));
+$t->check('IPv6 with a zone is no address', null === $hit6('fe80::1%eth0'));
+$t->check('an IPv6 row whose prefix is not 64 is skipped', null === N::scopeForAddress('2001:db8:50::1', [['network' => '2001:db8:50::', 'prefix' => 48]]));
+$t->check('an IPv6 row with an IPv4 network text is skipped', null === N::scopeForAddress('2001:db8:50::1', [['network' => '10.0.0.0', 'prefix' => 64]]));
+$t->check('a profile named by an IPv6 scope is open inside it', N::profileAllowed(11, '2001:db8:50::5', $rows6));
+$t->check('...closed inside the other IPv6 scope', !N::profileAllowed(11, '2001:db8:51::5', $rows6));
+$t->check('...closed to IPv4 and to an IPv6 address in no scope', !N::profileAllowed(11, '10.9.8.5', $rows6) && !N::profileAllowed(11, '2001:db8::5', $rows6));
+$t->check('a profile named by an IPv4 scope is closed to the IPv6 scope', !N::profileAllowed(7, '2001:db8:50::5', $rows6));
 $two = array_merge($rows, [['network' => '192.0.2.0', 'prefix' => 24, 'regProfileID' => 7]]);
 $t->check(
     'one profile in two scopes is open in both',

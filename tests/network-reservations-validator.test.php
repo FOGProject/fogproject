@@ -344,4 +344,42 @@ $multi = N::validate(
 );
 $t->check('a broadcast address of any subnet that holds the address is refused, not only the first', 'broadcast_address' === ($multi['errors']['address'] ?? null));
 
+// ---- E: an IPv6 address in an IPv6 scope (#2313) -------------------------------
+$scope6 = ['id' => 7, 'name' => 'branch-six', 'family' => 'v6', 'network' => '2001:db8:50::', 'prefix' => 64,
+    'rangeStart' => '2001:db8:50::100', 'rangeEnd' => '2001:db8:50::200', 'router' => ''];
+$if6 = [
+    ['name' => 'eth0', 'mac' => '', 'up' => true, 'ipv4' => ['192.0.2.10/24'], 'ipv6' => ['fd00::1/64', 'fe80::1/64'], 'fog' => true],
+    ['name' => 'eth0.20', 'mac' => '', 'up' => true, 'ipv4' => [], 'ipv6' => ['2001:db8:50::1/64'], 'fog' => false],
+];
+$r6 = function (array $over, array $scopes = null, array $cfg = null) use ($config, $scope6, $if6) {
+    return N::validate(
+        $over + ['family' => 'v6', 'client' => '00:01:02:03:04', 'address' => 'fd00::5', 'hostname' => ''],
+        null === $cfg ? $config() : $cfg,
+        [],
+        $if6,
+        null === $scopes ? [$scope6] : $scopes
+    );
+};
+$a6 = function (array $over, array $scopes = null, array $cfg = null) use ($r6) {
+    return $r6($over, $scopes, $cfg)['errors']['address'] ?? '';
+};
+$t->check('an address in the /64 of an IPv6 scope passes', [] === $r6(['address' => '2001:db8:50::77'])['errors']);
+$t->check('the address is stored in canonical form', '2001:db8:50::77' === $r6(['address' => '2001:0DB8:50:0:0:0:0:77'])['values']['address']);
+$t->check('an address in the /64 of an IPv6 scope, outside its range, passes', [] === $r6(['address' => '2001:db8:50::ffff'])['errors']);
+$t->check('an address in the pool /64 still passes beside a scope', '' === $a6(['address' => 'fd00::5']));
+$t->check('an address in no /64 is outside_subnet, with the primary /64 in the detail', 'outside_subnet' === $a6(['address' => '2001:db8:99::5']) && ['subnet' => 'fd00::/64'] === $r6(['address' => '2001:db8:99::5'])['detail']);
+$t->check('a scope address is outside_subnet when no scope is passed', 'outside_subnet' === $a6(['address' => '2001:db8:50::77'], []));
+$t->check('the network address of the scope /64 is network_address', 'network_address' === $a6(['address' => '2001:db8:50::']));
+$t->check('an address this server holds in the scope /64 is server_address', 'server_address' === $a6(['address' => '2001:db8:50::1']));
+$t->check('the server address is compared in canonical form', 'server_address' === $a6(['address' => '2001:DB8:50:0:0:0:0:1']));
+$t->check('another IPv6 scope is not the first: the second /64 passes too', '' === $a6(['address' => '2001:db8:51::9'], [$scope6, ['id' => 8, 'name' => 'two', 'family' => 'v6', 'network' => '2001:db8:51::', 'prefix' => 64]]));
+$t->check('an IPv4 scope row does not hold an IPv6 address', 'outside_subnet' === $a6(['address' => '2001:db8:50::77'], [['id' => 2, 'name' => 'v4', 'network' => '10.0.0.0', 'prefix' => 24]]));
+$t->check('ISC still refuses an IPv6 reservation in a scope: v6_engine on the family', 'v6_engine' === ($r6(['address' => '2001:db8:50::77'], null, $config(['DHCP_engine' => 'isc']))['errors']['family'] ?? ''));
+$t->check('no DHCPv6 range still refuses it: v6_no_pool on the family', 'v6_no_pool' === ($r6(['address' => '2001:db8:50::77'], null, $config(['DHCP6_range_start' => '', 'DHCP6_range_end' => '']))['errors']['family'] ?? ''));
+$t->check('an IPv4 address is still checked as IPv4 beside an IPv6 scope', 'outside_subnet' === (N::validate(['family' => 'v4', 'client' => 'aa:bb:cc:dd:ee:01', 'address' => '172.18.0.50'], $config(), [], [], [$scope6])['errors']['address'] ?? ''));
+$t->check('network column: an IPv6 address in an IPv6 scope names the scope', ['kind' => 'scope', 'name' => 'branch-six'] === N::networkOf('v6', '2001:db8:50::77', [$scope6], []));
+$t->check('network column: a disabled IPv6 scope still names its rows', 'scope' === N::networkOf('v6', '2001:db8:50::77', [$scope6 + ['enabled' => false]], [])['kind']);
+$t->check('network column: an IPv6 address in no scope has no network', 'v6' === N::networkOf('v6', 'fd00::5', [$scope6], [])['kind']);
+$t->check('network column: an IPv6 address after its scope was deleted has no network', 'v6' === N::networkOf('v6', '2001:db8:50::77', [], [])['kind']);
+
 $t->finish();

@@ -13659,7 +13659,29 @@ $this->schema[] = [
     . "the default. Shortening this window is recorded in the audit trail "
     . "before it takes effect.','0','Logging Settings')",
 ];
+
 // 505
+$this->schema[] = [
+    // IPv6 DHCP scopes (#2313). A scope has a family, v4 or v6, in nsFamily:
+    // char, not an enum (an enum stores an index, and an ALTER can invert it).
+    // Every row that exists is IPv4, so the default is v4. An IPv6 scope is
+    // always a /64, so nsPrefix is 64 and the unique key on (nsNetwork,
+    // nsPrefix) stays valid. The address columns widen to hold an IPv6
+    // address (45 characters at the most); nsDNS holds up to four of them.
+    // The columns are widened in one statement and the family is added in
+    // another, so a server that already has one of them still gets the other.
+    // The updater tolerates a 1060 on the column.
+    "ALTER TABLE `networkScopes` "
+    . "MODIFY COLUMN `nsNetwork` varchar(45) NOT NULL, "
+    . "MODIFY COLUMN `nsRangeStart` varchar(45) NOT NULL, "
+    . "MODIFY COLUMN `nsRangeEnd` varchar(45) NOT NULL, "
+    . "MODIFY COLUMN `nsRouter` varchar(45) NOT NULL DEFAULT '', "
+    . "MODIFY COLUMN `nsDNS` varchar(255) NOT NULL DEFAULT ''",
+    "ALTER TABLE `networkScopes` "
+    . "ADD COLUMN `nsFamily` char(2) NOT NULL DEFAULT 'v4'",
+];
+
+// 506
 $this->schema[] = [
     // The SMART health check FOS runs before a deploy writes anything
     // (#2354). off is the default, so an upgrade changes nothing until an

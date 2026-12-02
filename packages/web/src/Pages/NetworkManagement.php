@@ -1483,11 +1483,24 @@ class NetworkManagement extends FOGPage
      *
      * @param string $code the code
      *
+     * @param string $family v4 or v6, for the codes that read differently
+     *
      * @return string the text
      */
-    private function _netScopeError($code)
+    private function _netScopeError($code, $family = 'v4')
     {
         switch ($code) {
+            case 'prefix64':
+                return _('An IPv6 scope must be a /64.');
+            case 'v6_engine':
+                return _('The DHCP engine of this server does not serve IPv6 '
+                    . 'scopes. Use dnsmasq or Kea.');
+            case 'v6_no_pool':
+                return _('An IPv6 scope needs a DHCPv6 range in the Network '
+                    . 'Settings. The scopes use the same DHCPv6 service.');
+            case 'v6_relay_engine':
+                return _('dnsmasq does not serve a relayed IPv6 scope. Use the '
+                    . 'Direct kind, or switch the DHCP engine to Kea.');
             case 'proxy_mode':
                 return _('FOG DHCP runs as a proxy here and hands out no '
                     . 'addresses, so a scope cannot serve any.');
@@ -1501,6 +1514,10 @@ class NetworkManagement extends FOGPage
                 return _('A scope with this name already exists.');
             case 'notnetwork':
                 return _('This is not the network address for this prefix.');
+            case 'notglobal':
+                return _('An IPv6 scope needs a global address (2000::/3) or a '
+                    . 'unique local address (fc00::/7). The unspecified, '
+                    . 'link-local, and multicast networks are not allowed.');
             case 'subnet_unknown':
                 return _('The subnet of the FOG server is not known.');
             case 'overlapsprimary':
@@ -1524,7 +1541,9 @@ class NetworkManagement extends FOGPage
             case 'nointerface':
                 return _('This server has no interface with this name.');
             case 'noaddress':
-                return _('This interface has no IPv4 address in this network.');
+                return 'v6' === $family
+                    ? _('This interface has no IPv6 address in this network.')
+                    : _('This interface has no IPv4 address in this network.');
             case 'primaryinterface':
                 return _('This is the interface of the primary network.');
             case 'interface_in_range':
@@ -1580,23 +1599,41 @@ class NetworkManagement extends FOGPage
             . substr_count(decbin($m), '1');
     }
     /**
-     * The local interfaces a Direct scope can use: those that hold an IPv4
-     * address, other than the FOG interface. Read-only discovery.
+     * The local interfaces a Direct scope can use: those that hold an IPv4 or
+     * a global IPv6 address, other than the FOG interface. Read-only
+     * discovery.
      *
      * @param array $config the installer's network settings
      *
-     * @return array name => the label, "name (addr/prefix, ...)"
+     * @return array name => ['label' => "name (addr/prefix, ...)", 'v4' =>
+     *               bool, 'v6' => bool]; v4 and v6 say which families an
+     *               address of the interface can serve
      */
     private function _scopeInterfaces(array $config)
     {
         $fogIf = (string)($config['NET_interface'] ?? '');
         $out = [];
         foreach ((new NetworkServices())->interfaces() as $if) {
-            if ($if['name'] === $fogIf || [] === $if['ipv4']) {
+            // A link-local address (fe80::/10) serves no scope.
+            $v6 = array_values(
+                array_filter(
+                    (array)($if['ipv6'] ?? []),
+                    function ($cidr) {
+                        $addr = NetworkSettings::ipv6(explode('/', (string)$cidr, 2)[0]);
+                        return null !== $addr
+                            && !NetworkSettings::isLinkLocal6((string)inet_pton($addr));
+                    }
+                )
+            );
+            if ($if['name'] === $fogIf || ([] === $if['ipv4'] && [] === $v6)) {
                 continue;
             }
-            $out[$if['name']] = $if['name'] . ' ('
-                . implode(', ', $if['ipv4']) . ')';
+            $out[$if['name']] = [
+                'label' => $if['name'] . ' ('
+                    . implode(', ', array_merge($if['ipv4'], $v6)) . ')',
+                'v4' => [] !== $if['ipv4'],
+                'v6' => [] !== $v6,
+            ];
         }
         return $out;
     }
@@ -1631,6 +1668,7 @@ class NetworkManagement extends FOGPage
             . '<td>' . $e(_('Primary')) . '</td>'
             . '<td>&mdash;</td>'
             . '<td>&mdash;</td>'
+            . '<td>' . $e(_('IPv4')) . '</td>'
             . '<td>' . ('' === (string)($config['NET_interface'] ?? '')
                 ? '&mdash;'
                 : $e($config['NET_interface'])) . '</td>'
@@ -1682,6 +1720,7 @@ class NetworkManagement extends FOGPage
                 . ' data-vlan="' . $e(null === $r['vlan'] ? '' : $r['vlan'])
                 . '"'
                 . ' data-kind="' . $e($r['kind']) . '"'
+                . ' data-family="' . $e($r['family']) . '"'
                 . ' data-interface="' . $e($r['interface']) . '"'
                 . ' data-network="' . $e($r['network']) . '"'
                 . ' data-prefix="' . (int)$r['prefix'] . '"'
@@ -1700,6 +1739,8 @@ class NetworkManagement extends FOGPage
                     ? '&mdash;'
                     : (int)$r['vlan']) . '</td>'
                 . '<td>' . $e($kinds[$r['kind']] ?? $r['kind']) . '</td>'
+                . '<td>' . $e('v6' === $r['family'] ? _('IPv6') : _('IPv4'))
+                . '</td>'
                 . '<td>' . ('' === $r['interface']
                     ? '&mdash;'
                     : $e($r['interface'])) . '</td>'
@@ -1732,13 +1773,30 @@ class NetworkManagement extends FOGPage
         ) . '</p><p>' . $e(
             _('The clients of a scope must be able to reach the FOG server '
                 . 'address. A change applies within one service pass.')
+        ) . '</p><p>' . $e(
+            _('An IPv6 scope is a /64 network. A direct IPv6 scope needs an '
+                . 'interface that already has an IPv6 address in the network.')
+        ) . '</p><p>' . $e(
+            _('With dnsmasq and router advertisements on, FOG advertises on '
+                . 'the interface of a direct IPv6 scope with a router '
+                . 'lifetime of 0, so this server is never the default router '
+                . 'there. With Kea, FOG sends no router advertisements for a '
+                . 'scope. In both cases the router of the network must send '
+                . 'its own router advertisements.')
         ) . '</p>'
+            . ('dnsmasq' === strtolower((string)($config['DHCP_engine'] ?? ''))
+                ? '<p>' . $e(
+                    _('dnsmasq serves direct IPv6 scopes only. Use Kea to '
+                        . 'serve a relayed IPv6 scope.')
+                ) . '</p>'
+                : '')
             . '<div class="table-responsive">'
             . '<table class="table table-sm table-striped align-middle"'
             . ' id="scopesTable"><thead><tr>'
             . '<th>' . $e(_('Name')) . '</th>'
             . '<th>' . $e(_('VLAN')) . '</th>'
             . '<th>' . $e(_('Kind')) . '</th>'
+            . '<th>' . $e(_('IP version')) . '</th>'
             . '<th>' . $e(_('Interface')) . '</th>'
             . '<th>' . $e(_('Subnet')) . '</th>'
             . '<th>' . $e(_('Range')) . '</th>'
@@ -1819,8 +1877,15 @@ class NetworkManagement extends FOGPage
         $fogIpText = '' === $fogIp ? _('the IPv4 address of this server') : $fogIp;
 
         $rows = '';
+        $v6relay = 0;
         foreach ((array)$in['scopes'] as $r) {
             if ('relay' !== $r['kind']) {
+                continue;
+            }
+            // The checks below read IPv4 routes and leases. An IPv6 relay
+            // scope is not checked (#2313).
+            if ('v6' === (string)($r['family'] ?? 'v4')) {
+                $v6relay++;
                 continue;
             }
             // The router is optional. Without one, the address of the relay
@@ -1926,6 +1991,13 @@ class NetworkManagement extends FOGPage
                         . 'this server allows UDP port 67.')
                 ) . '</p>';
         }
+        if ($v6relay > 0) {
+            $body .= '<p class="mb-0 text-body-secondary" id="relayV6Note">'
+                . $e(
+                    _('This page does not check an IPv6 relay scope. It lists '
+                        . 'IPv4 relay scopes only.')
+                ) . '</p>';
+        }
         $out = '<div id="relay">' . $this->_box(_('Relay scopes'), $body);
 
         $helper = '<p>' . $e(
@@ -2005,6 +2077,7 @@ class NetworkManagement extends FOGPage
         $labels = [
             'name' => _('Name'),
             'description' => _('Description'),
+            'family' => _('IP version'),
             'vlan' => _('VLAN (a label only, 1 to 4094)'),
             'kind' => _('Kind'),
             'interface' => _('Interface'),
@@ -2038,9 +2111,13 @@ class NetworkManagement extends FOGPage
         };
         $options = '<option value="">' . $e(_('Choose an interface'))
             . '</option>';
-        foreach ($this->_scopeInterfaces($config) as $name => $label) {
-            $options .= '<option value="' . $e($name) . '">' . $e($label)
-                . '</option>';
+        // data-v4 and data-v6: the script shows only the interfaces that can
+        // serve the family the form is on.
+        foreach ($this->_scopeInterfaces($config) as $name => $info) {
+            $options .= '<option value="' . $e($name) . '"'
+                . ' data-v4="' . ($info['v4'] ? 1 : 0) . '"'
+                . ' data-v6="' . ($info['v6'] ? 1 : 0) . '">'
+                . $e($info['label']) . '</option>';
         }
         $profileOptions = '<option value="">' . $e(_('(none)')) . '</option>';
         foreach ($profiles as $id => $profile) {
@@ -2061,6 +2138,16 @@ class NetworkManagement extends FOGPage
                 'description',
                 $text('description', NetworkScopes::DESCRIPTION_MAX)
             )
+            . $field(
+                'family',
+                '<select class="form-select" name="family" id="scope-family">'
+                . '<option value="v4">' . $e(_('IPv4')) . '</option>'
+                . '<option value="v6">' . $e(_('IPv6')) . '</option>'
+                . '</select>',
+                _('An IPv6 scope is a /64 network. Enter the network as its '
+                    . 'prefix, such as 2001:db8:50::.'),
+                ' id="scope-family-row"'
+            )
             . $field('vlan', $text('vlan', 4))
             . $field(
                 'kind',
@@ -2076,12 +2163,12 @@ class NetworkManagement extends FOGPage
                 '',
                 ' id="scope-interface-row"'
             )
-            . $field('network', $text('network', 15))
+            . $field('network', $text('network', 45))
             . $field('prefix', $text('prefix', 2))
-            . $field('rangeStart', $text('rangeStart', 15))
-            . $field('rangeEnd', $text('rangeEnd', 15))
-            . $field('router', $text('router', 15))
-            . $field('dns', $text('dns', 63))
+            . $field('rangeStart', $text('rangeStart', 45))
+            . $field('rangeEnd', $text('rangeEnd', 45))
+            . $field('router', $text('router', 15), '', ' id="scope-router-row"')
+            . $field('dns', $text('dns', 255))
             . $field('leaseTime', $text('leaseTime', 7))
             . $field(
                 'regProfileID',
@@ -2296,7 +2383,7 @@ class NetworkManagement extends FOGPage
             // field, which the form shows under the field.
             $list = [];
             foreach ($errors as $field => $code) {
-                $list[$field] = $this->_netScopeError($code);
+                $list[$field] = $this->_netScopeError($code, (string)$input['family']);
             }
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
