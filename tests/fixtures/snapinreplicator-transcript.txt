@@ -18,8 +18,6 @@ log=/var/log/fogcustom/fogsnapinrep.log dev=/dev/tty4 zzz=600
    * Starting Snapin Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
-   | Replicating CA
-  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
    * Attempting to perform Group -> Group snapin replication.
   [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
    | There are no snapins available!.
@@ -32,8 +30,6 @@ log=/var/log/fogcustom/fogsnapinrep.log dev=/dev/tty4 zzz=600
    * Starting Snapin Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
-   | Replicating CA
-  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
    * Attempting to perform Group -> Group snapin replication.
   [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
@@ -48,8 +44,6 @@ log=/var/log/fogcustom/fogsnapinrep.log dev=/dev/tty4 zzz=600
    * Starting Snapin Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
-   | Replicating CA
-  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
    * Attempting to perform Group -> Group snapin replication.
   [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
@@ -70,8 +64,6 @@ log=/var/log/fogcustom/fogsnapinrep.log dev=/dev/tty4 zzz=600
    * Starting Snapin Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
-   | Replicating CA
-  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
    * Attempting to perform Group -> Group snapin replication.
   [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
@@ -91,8 +83,6 @@ log=/var/log/fogcustom/custom-name.log dev=/dev/tty9 zzz=600
    * Starting Snapin Replication.
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
-   | Replicating CA
-  [replicateItems group=3 node=7 item=FOG\Snapin#0 primary=no path=ssl/CA]
    * Attempting to perform Group -> Group snapin replication.
   [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
   [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11]}]

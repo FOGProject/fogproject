@@ -19,7 +19,8 @@ namespace FOG\Service;
  * SnapinReplicator. All that is here is what genuinely differs.
  *
  * A sync path is a directory under a node's ftppath (the post-download and
- * post-init scripts, #2322). It replicates like an image: from the master of
+ * post-init scripts, #2322) or its snapinpath (ssl/CA, #2336), as its base
+ * says. It replicates like an image: from the master of
  * its primary group to the masters of the groups it is associated with. Two
  * things differ from an image. Every group's master copies every enabled sync
  * path to its own nodes, associated or not, because a group that does not opt

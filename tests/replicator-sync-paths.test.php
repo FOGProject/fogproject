@@ -18,7 +18,7 @@
  *  - A disabled item, or one with toReplicate off, is skipped (the router is
  *    asked only for enabled, replicable items).
  *  - The image replicator no longer touches the script directories, and the
- *    snapin replicator still mirrors ssl/CA within its group.
+ *    snapin replicator no longer mirrors ssl/CA (#2336: it is a sync path).
  *
  * Usage: php tests/replicator-sync-paths.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -480,11 +480,17 @@ check(
     [] === pass('ImageReplicator', 2)
 );
 
-// The snapin replicator still mirrors ssl/CA within its group, deleting.
+// The snapin replicator no longer copies ssl/CA: the sync replicator carries
+// it as a sync path with the snapinpath base (#2336).
 $calls = pass('SnapinReplicator', 2);
 check(
-    'the snapin replicator still copies ssl/CA within the group, deleting target-only files',
-    [['item' => 0, 'groupToGroup' => false, 'path' => 'ssl/CA', 'delete' => true]] === $calls
+    'the snapin replicator copies no extra path, ssl/CA included',
+    [] === array_filter(
+        $calls,
+        function ($c) {
+            return '' !== $c['path'];
+        }
+    )
 );
 
 if (count(Tally::$failures)) {

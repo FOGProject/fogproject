@@ -16,6 +16,7 @@ namespace FOG\Service;
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
 use FOG\Items\StorageNode;
+use FOG\Items\SyncPath;
 use FOG\Router\Route;
 
 /**
@@ -619,6 +620,30 @@ abstract class FOGService extends FOGBase
         );
     }
     /**
+     * The storage node field that an item is relative to.
+     *
+     * A snapin lives under snapinpath. A sync path names its own base
+     * (SyncPath::BASES, #2336), and a value outside that list gives null: the
+     * caller skips the item and never falls back to another field. Every other
+     * item (an image) lives under ftppath.
+     *
+     * @param object $Obj The item that is replicated.
+     *
+     * @return string|null The field name, or null for an invalid base.
+     */
+    protected static function nodePathField($Obj)
+    {
+        $objType = self::shortName($Obj);
+        if ('Snapin' === $objType) {
+            return 'snapinpath';
+        }
+        if ('SyncPath' === $objType) {
+            $base = (string)$Obj->get('base');
+            return in_array($base, SyncPath::BASES, true) ? $base : null;
+        }
+        return 'ftppath';
+    }
+    /**
      * Replicates data without having to keep repeating
      *
      * @param int    $myStorageGroupID this servers groupid
@@ -713,10 +738,25 @@ abstract class FOGService extends FOGBase
             ' | ' . ($fileOverride ? _('File') : _($objType))
             . ' ' . _('Name') . ': ' . $nfilename
         );
-        $pathField = 'ftppath';
+        $pathField = self::nodePathField($Obj);
+        if (null === $pathField) {
+            // A sync path whose base is not one SyncPath::BASES lists. It
+            // never falls back to ftppath: that would write the item into
+            // the wrong directory of every node.
+            self::outall(
+                ' * ' . _('Not syncing') . ' ' . $objType
+                . ' ' . _('between') . ' ' . _($itemType) . 's'
+            );
+            self::outall(
+                ' | ' . _($objType) . ' ' . _('Name') . ': ' . $nfilename
+            );
+            self::outall(
+                ' | ' . _('The base folder is not valid')
+            );
+            return;
+        }
         $fileField = 'path';
         if ($objType == 'Snapin') {
-            $pathField = 'snapinpath';
             $fileField = 'file';
         }
         $myDir = '/' . trim($myStorageNode->{$pathField}, '/') . '/';

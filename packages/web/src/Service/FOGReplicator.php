@@ -233,8 +233,9 @@ abstract class FOGReplicator extends FOGService
      * Pushes the extra paths to the other nodes of this group.
      *
      * This master copies each extra path to the other nodes of its own group,
-     * and deletes a file on a node that is not on the master (the snapin
-     * replicator's ssl/CA mirror). The extra paths never cross a group.
+     * and deletes a file on a node that is not on the master. No descriptor
+     * lists an extra path now: ssl/CA moved to the sync replicator (#2336).
+     * The extra paths never cross a group.
      *
      * @param int $myStorageGroupID The group of the node we master.
      * @param int $myStorageNodeID  The node we master.
