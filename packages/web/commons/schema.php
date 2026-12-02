@@ -13712,3 +13712,14 @@ $this->schema[] = [
     "UPDATE `nfsGroupMembers` SET `ngmSSLPath`='/opt/fog/pki/client' "
     . "WHERE TRIM(TRAILING '/' FROM `ngmSSLPath`)='/opt/fog/snapins/ssl'",
 ];
+
+// 508
+$this->schema[] = [
+    // hosts.hostIP holds the address a client checked in from (#2359). An
+    // IPv6 address is up to 39 characters, and the IPv4-mapped form is up to
+    // 45, so varchar(25) cut it without an error. hostAuthFailIP is already
+    // varchar(45). The MODIFY restates NOT NULL DEFAULT '' so it matches the
+    // column as it stands, and the index new_index1 is rebuilt by MySQL as
+    // part of the change.
+    "ALTER TABLE `hosts` MODIFY `hostIP` varchar(45) NOT NULL DEFAULT ''",
+];
