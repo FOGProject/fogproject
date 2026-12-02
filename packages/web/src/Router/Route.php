@@ -11173,7 +11173,7 @@ class Route extends FOGBase
             // Setting::save(). Read the keys now, while the row exists, so the
             // audit row below can name the fingerprints that were removed.
             $debugKeys = 'setting' === $classname
-                ? self::_debugSshKeysIn((array)$itemIDs)
+                ? Setting::storedDebugSshKeys((array)$itemIDs)
                 : null;
 
             self::_fireDestroyEvents($classname, $itemIDs);
@@ -11227,38 +11227,6 @@ class Route extends FOGBase
         // because the method now declares what it hands back, and falling
         // off the end of a typed return is the shape that made delete()
         // look like it returned nothing for years.
-        return null;
-    }
-    /**
-     * The stored debug SSH keys, when a setting delete includes their row.
-     *
-     * The name is compared EXACTLY, as Setting::save() does: the reader
-     * matches the stored settingKey exactly, so only the exact name holds
-     * the keys. The SQL name filter only narrows the candidates, because the
-     * column collation ignores case and trailing spaces.
-     *
-     * @param array $itemIDs the setting ids the delete matched
-     *
-     * @return string|null the normalized stored keys, or null when the key
-     *                     row is not among the ids
-     */
-    private static function _debugSshKeysIn(array $itemIDs)
-    {
-        if (count($itemIDs) < 1) {
-            return null;
-        }
-        $ids = self::getIds(
-            'setting',
-            ['id' => $itemIDs, 'name' => DebugSshKeys::SETTING]
-        );
-        foreach ((array)$ids as $id) {
-            $row = new Setting($id);
-            if (DebugSshKeys::SETTING === (string)$row->get('name')) {
-                return DebugSshKeys::normalizeStored(
-                    (string)$row->get('value')
-                );
-            }
-        }
         return null;
     }
     /**

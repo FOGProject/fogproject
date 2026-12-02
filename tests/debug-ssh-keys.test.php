@@ -214,6 +214,55 @@ function debugKeyQueries($query = null, $reset = false)
     }
     return $queries;
 }
+/**
+ * The audit INSERT parameters, joined, for each audit row since the reset.
+ *
+ * @return string[]
+ */
+function debugKeyAuditTexts()
+{
+    $texts = [];
+    foreach (debugKeyQueries() as $q) {
+        if (false !== stripos($q[0], 'auditLog') && 0 === stripos(ltrim($q[0]), 'INSERT')) {
+            $texts[] = implode(' ', array_map('strval', (array)$q[1]));
+        }
+    }
+    return $texts;
+}
+/**
+ * Make the fake database hold one stored globalSettings row.
+ *
+ * @param int    $id    the row id
+ * @param string $name  the stored name
+ * @param string $value the stored value
+ *
+ * @return void
+ */
+function debugKeyStoredRow($id, $name, $value)
+{
+    global $db;
+    $db->responder = function ($sql, $params) use ($id, $name, $value) {
+        debugKeyQueries([$sql, $params]);
+        // load() reads ONE row, which the fake hands back as it was given:
+        // so a flat row here, not the list of rows a listing query takes.
+        if (false !== stripos($sql, '`globalSettings`.*')) {
+            return [
+                'settingID' => $id,
+                'settingKey' => $name,
+                'settingDesc' => '',
+                'settingValue' => $value,
+                'settingCategory' => 'Security',
+            ];
+        }
+        // Setting::storedDebugSshKeys() looks the key row up by name: this
+        // row is found only when it holds the key name.
+        if (0 === stripos(ltrim($sql), 'SELECT `settingID` FROM `globalSettings`')) {
+            return 'FOG_DEBUG_SSH_KEYS' === $name ? [['settingID' => $id]] : [];
+        }
+        return null;
+    };
+    debugKeyQueries(null, true);
+}
 debugKeyQueries(null, true);
 debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', '');
 $refused = null;
@@ -258,54 +307,10 @@ $t->check(
         return false !== stripos($q[0], 'auditLog');
     }))
 );
-// Renames: the stored row decides the audit, not only the new name.
-/**
- * The audit INSERT parameters, joined, for each audit row since the reset.
- *
- * @return string[]
- */
-function debugKeyAuditTexts()
-{
-    $texts = [];
-    foreach (debugKeyQueries() as $q) {
-        if (false !== stripos($q[0], 'auditLog') && 0 === stripos(ltrim($q[0]), 'INSERT')) {
-            $texts[] = implode(' ', array_map('strval', (array)$q[1]));
-        }
-    }
-    return $texts;
-}
-/**
- * Make the fake database hold one stored globalSettings row.
- *
- * @param int    $id    the row id
- * @param string $name  the stored name
- * @param string $value the stored value
- *
- * @return void
- */
-function debugKeyStoredRow($id, $name, $value)
-{
-    global $db;
-    $db->responder = function ($sql, $params) use ($id, $name, $value) {
-        debugKeyQueries([$sql, $params]);
-        // load() reads ONE row, which the fake hands back as it was given:
-        // so a flat row here, not the list of rows a listing query takes.
-        if (false !== stripos($sql, '`globalSettings`.*')) {
-            return [
-                'settingID' => $id,
-                'settingKey' => $name,
-                'settingDesc' => '',
-                'settingValue' => $value,
-                'settingCategory' => 'Security',
-            ];
-        }
-        return null;
-    };
-    debugKeyQueries(null, true);
-}
 $edPrint = DebugSshKeys::fingerprints($ed)[0];
 $ecPrint = DebugSshKeys::fingerprints($ec)[0];
 
+// Renames: the stored row decides the audit, not only the new name.
 debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', "$ed\n$ec");
 $saved = (new Setting())->set('id', 7)->set('name', 'FOG_RENAMED')->set('value', "$ed\n$ec")->save();
 $texts = debugKeyAuditTexts();
@@ -342,20 +347,38 @@ $t->check(
         && false !== strpos($texts[0], "removed $edPrint")
 );
 
-// A padded name is not the key: the reader matches settingKey exactly.
-debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', "$ed\n$ec");
-(new Setting())->set('id', 7)->set('name', ' FOG_DEBUG_SSH_KEYS')->set('value', "$ed\n$ec")->save();
+// A padded name IS the key: parent::save() trims it before the write.
+debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', $ed);
+$saved = (new Setting())->set('id', 7)->set('name', ' FOG_DEBUG_SSH_KEYS')->set('value', "  $ec ")->save();
 $texts = debugKeyAuditTexts();
 $t->check(
-    'renaming the key row to a padded name audits the removal of every key',
-    1 === count($texts)
-        && false !== strpos($texts[0], "removed $edPrint $ecPrint")
-        && false === strpos($texts[0], 'added')
+    'a padded key name is validated and audited as the key',
+    $saved && $saved->get('value') === $ec
+        && 1 === count($texts)
+        && false !== strpos($texts[0], "added $ecPrint")
+        && false !== strpos($texts[0], "removed $edPrint")
 );
 
-debugKeyStoredRow(0, '', '');
-(new Setting())->set('name', ' FOG_DEBUG_SSH_KEYS')->set('value', $ed)->save();
-$t->check('creating a row with a padded key name writes no audit row', array() === debugKeyAuditTexts());
+$refused = null;
+try {
+    (new Setting())->set('name', ' FOG_DEBUG_SSH_KEYS')->set('value', "command=\"x\" $evil")->save();
+} catch (\InvalidArgumentException $e) {
+    $refused = $e;
+}
+$t->check('a padded key name is refused a bad value', $refused && 400 === $refused->getCode());
+
+// A create under the key name lands on the existing key row (settingKey is
+// unique), so the keys it replaces are that row's.
+debugKeyStoredRow(7, 'FOG_DEBUG_SSH_KEYS', $ed);
+(new Setting())->set('name', 'FOG_DEBUG_SSH_KEYS')->set('value', $ec)->save();
+$texts = debugKeyAuditTexts();
+$t->check(
+    'a create under the key name audits the keys it replaces',
+    1 === count($texts)
+        && false !== strpos($texts[0], "added $ecPrint")
+        && false !== strpos($texts[0], "removed $edPrint")
+        && false !== strpos($texts[0], 'settings.create')
+);
 
 debugKeyStoredRow(8, 'FOG_OTHER', 'a');
 (new Setting())->set('id', 8)->set('name', 'FOG_OTHER')->set('value', 'command="x" anything')->save();

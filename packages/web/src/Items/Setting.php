@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 
 /**
@@ -73,11 +74,10 @@ class Setting extends FOGController
         // new name and value. A rename changes which row is the key setting,
         // so the name before matters as well as the value.
         $stored = $id > 0 ? new self($id) : null;
-        // The names are compared EXACTLY, with no trim: the reader
-        // (FOGBase::getSetting) matches the stored settingKey exactly, so a
-        // padded name is not the key setting. Renaming the key row to one
-        // removes every key, and a new padded row adds none.
-        $isKeys = DebugSshKeys::SETTING === (string)$this->get('name');
+        // The new name is trimmed because parent::save() trims every string
+        // before it writes: " FOG_DEBUG_SSH_KEYS" is stored as the key name.
+        // A stored name was trimmed by that same writer, so it compares as is.
+        $isKeys = DebugSshKeys::SETTING === trim((string)$this->get('name'));
         $storedIsKeys = null !== $stored
             && DebugSshKeys::SETTING === (string)$stored->get('name');
         if (!$isKeys && !$storedIsKeys) {
@@ -86,13 +86,16 @@ class Setting extends FOGController
         if ($isKeys) {
             $this->set('value', DebugSshKeys::normalize((string)$this->get('value')));
         }
-        // A row renamed ONTO the key name starts from no keys: its stored
-        // value belonged to another setting, so it is not "old keys". REST
-        // reaches this once no row holds the name (after a rename away),
-        // and a direct save() reaches it at any time.
-        $old = $storedIsKeys
-            ? DebugSshKeys::normalizeStored((string)$stored->get('value'))
-            : '';
+        // The keys before the write. Renaming away: this row's keys. Saving
+        // under the key name: the keys the key row holds now, wherever it
+        // is. A create, or a rename of another row onto the name, lands on
+        // that row through ON DUPLICATE KEY UPDATE (settingKey is unique),
+        // so its keys are the ones replaced. No key row: no keys.
+        if ($storedIsKeys) {
+            $old = DebugSshKeys::normalizeStored((string)$stored->get('value'));
+        } else {
+            $old = (string)self::storedDebugSshKeys();
+        }
         $new = $isKeys ? (string)$this->get('value') : '';
         $saved = parent::save();
         if (!$saved) {
@@ -104,6 +107,37 @@ class Setting extends FOGController
             $id > 0 ? 'settings.edit' : 'settings.create'
         );
         return $saved;
+    }
+    /**
+     * The debug SSH keys the key row holds now.
+     *
+     * The SQL name filter only narrows the candidates: the column collation
+     * ignores case and trailing spaces. The loaded name is then compared
+     * exactly, as FOGBase::getSetting() reads it. Setting::save() and the
+     * REST delete (Route::deletemass()) both use this.
+     *
+     * @param array|null $ids only these setting ids; null for any row
+     *
+     * @return string|null the normalized keys, or null when no key row
+     *                     matches
+     */
+    public static function storedDebugSshKeys(?array $ids = null): ?string
+    {
+        $where = ['name' => DebugSshKeys::SETTING];
+        if (null !== $ids) {
+            // An empty id list would drop the id filter and match any row.
+            if (count($ids) < 1) {
+                return null;
+            }
+            $where['id'] = $ids;
+        }
+        foreach ((array)Route::getIds('setting', $where) as $rowId) {
+            $row = new self($rowId);
+            if (DebugSshKeys::SETTING === (string)$row->get('name')) {
+                return DebugSshKeys::normalizeStored((string)$row->get('value'));
+            }
+        }
+        return null;
     }
     /**
      * Builds the exit type selectors for us.

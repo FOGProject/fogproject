@@ -3548,11 +3548,11 @@ class FOGConfigurationPage extends FOGPage
                     continue;
                 }
                 $name = trim($Service->name);
-                // The form posts setting IDs, so the posted key says nothing
-                // about which setting it is. This form owns only the settings
+                // The posted key is a setting ID, and this handler used to
+                // write any row an ID named. The form owns only the settings
                 // in $ServicesToSee: any other ID, such as the one for
                 // FOG_DEBUG_SSH_KEYS, would be written here unnormalized and
-                // unaudited.
+                // unaudited. So the check is on the loaded setting's name.
                 if (!in_array($name, $ServicesToSee, true)) {
                     continue;
                 }
