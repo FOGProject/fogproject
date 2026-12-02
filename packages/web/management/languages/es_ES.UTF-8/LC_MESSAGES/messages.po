@@ -12382,6 +12382,15 @@ msgstr ""
 msgid "The current user is invalid."
 msgstr "tipo de tarea no es válida"
 
+msgid "The database did not store the change. The FOG fault log has the details."
+msgstr ""
+
+msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
+msgstr ""
+
+msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
+msgstr ""
+
 msgid "The database refused the update; nothing was changed"
 msgstr ""
 
@@ -13717,6 +13726,10 @@ msgstr "No se ha podido destruir"
 #, fuzzy
 msgid "Unable to update task"
 msgstr "No se pudo crear la tarea"
+
+#, fuzzy
+msgid "Unable to update the catch-all site"
+msgstr "No se pudo crear Complemento de empleo"
 
 #, fuzzy
 msgid "Unassigned"

@@ -12294,6 +12294,15 @@ msgstr ""
 msgid "The current user is invalid."
 msgstr "Task type is not valid"
 
+msgid "The database did not store the change. The FOG fault log has the details."
+msgstr ""
+
+msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
+msgstr ""
+
+msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
+msgstr ""
+
 msgid "The database refused the update; nothing was changed"
 msgstr ""
 
@@ -13635,6 +13644,10 @@ msgstr "Failed to update"
 #, fuzzy
 msgid "Unable to update task"
 msgstr "Failed to update task"
+
+#, fuzzy
+msgid "Unable to update the catch-all site"
+msgstr "Failed to create Snapin Job"
 
 #, fuzzy
 msgid "Unassigned"

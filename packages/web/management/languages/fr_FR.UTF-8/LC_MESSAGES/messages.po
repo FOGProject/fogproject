@@ -10803,6 +10803,16 @@ msgstr "L'objet créé."
 msgid "The current user is invalid."
 msgstr "L'utilisateur actuel n'est pas valide."
 
+msgid "The database did not store the change. The FOG fault log has the details."
+msgstr ""
+
+msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
+msgstr ""
+
+#, fuzzy
+msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
+msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
+
 msgid "The database refused the update; nothing was changed"
 msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
 
@@ -12076,6 +12086,10 @@ msgstr "Impossible de mettre à jour le schéma"
 
 msgid "Unable to update task"
 msgstr "Impossible de mettre à jour la tâche"
+
+#, fuzzy
+msgid "Unable to update the catch-all site"
+msgstr "Impossible de créer le site par défaut"
 
 msgid "Unassigned"
 msgstr "Non attribué"
