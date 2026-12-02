@@ -321,7 +321,7 @@ $memberPlan = FOG\Agent\DirectoryOperation::plan($host, $verifiedBody);
 $t->check(
     'poll with no membership block and a stored domain row leaves the flag off',
     false === ($storedMember['workgroup'] ?? null)
-        && 'directory_observation_unknown' === ($memberPlan['reason'] ?? null)
+        && 'directory_membership_unknown' === ($memberPlan['reason'] ?? null)
 );
 
 // A block in the poll still wins over the stored row.

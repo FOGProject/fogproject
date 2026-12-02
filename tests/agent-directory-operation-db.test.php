@@ -1047,19 +1047,39 @@ $host->set('name', 'B');
 $t->check('plan refuses a host name that is not a valid computer account name', 'rejoin_name_invalid' === $badNameError);
 
 // plan() owns the observation-trust guard: an observation with an unknown
-// secure channel or an unreachable DC is blocked before any operation is chosen.
-foreach (['secure_channel' => 'unknown', 'dc_reachable' => false] as $field => $value) {
+// secure channel, an unreachable DC, an unsupported role or no domain is
+// blocked before any operation is chosen. Each cause has its own reason, so
+// the agent log names it (forum 18344).
+foreach ([
+    ['secure_channel', 'unknown', 'directory_secure_channel_unknown'],
+    ['dc_reachable', false, 'directory_dc_unreachable'],
+    ['role', 'DC', 'directory_role_unsupported'],
+    ['domain', '', 'directory_membership_unknown']
+] as list($field, $value, $reason)) {
     $untrusted = $derivedHoldState;
     $untrusted['observed_at'] = time();
     $untrusted['observation'][$field] = $value;
     $write->execute([json_encode($derivedHoldConfig), json_encode($untrusted)]);
     $untrustedPlan = FOG\Agent\DirectoryOperation::plan($host);
     $t->check(
-        'plan blocks an observation with ' . $field . ' ' . json_encode($value) . ' before choosing an operation',
+        'plan blocks an observation with ' . $field . ' ' . json_encode($value) . ' as ' . $reason,
         'blocked' === ($untrustedPlan['phase'] ?? null)
-            && 'directory_observation_unknown' === ($untrustedPlan['reason'] ?? null)
+            && $reason === ($untrustedPlan['reason'] ?? null)
     );
 }
+// An unknown secure channel on another domain is a mismatch, returned as a block.
+$mismatch = $derivedHoldState;
+$mismatch['observed_at'] = time();
+$mismatch['observation']['secure_channel'] = 'unknown';
+$mismatch['observation']['domain'] = 'other.example';
+$mismatch['observation']['netbios'] = 'OTHER';
+$write->execute([json_encode($derivedHoldConfig), json_encode($mismatch)]);
+$mismatchPlan = FOG\Agent\DirectoryOperation::plan($host);
+$t->check(
+    'plan blocks an unknown secure channel on another domain as directory_domain_mismatch',
+    'blocked' === ($mismatchPlan['phase'] ?? null)
+        && 'directory_domain_mismatch' === ($mismatchPlan['reason'] ?? null)
+);
 
 // A genuine uncertain attempt remains authoritative even when a later Deploy
 // becomes eligible, while the agent still holds its marker: that disk was
@@ -1169,5 +1189,66 @@ foreach (['unknown', 'started'] as $pendingPhase) {
             && $oldTarget['guid'] === ($pendingAfter['state']['target']['guid'] ?? null)
     );
 }
+
+// A Deploy rebind to an existing account no operator confirmed writes one
+// audit row; a confirmed account and a created account write none (forum 18344).
+$auditRebind = new \ReflectionMethod(FOG\Agent\DirectoryOperation::class, '_auditUnconfirmedRebind');
+$auditRebind->setAccessible(true);
+$rebindTarget = [
+    'guid' => 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+    'sid' => 'S-1-5-21-7-8-9-1234',
+    'account' => 'B$',
+    'dn' => 'CN=B,OU=Lab,DC=corp,DC=example'
+];
+$rebindState = ['operation' => 'rebind', 'mode' => 'existing', 'target' => $rebindTarget, 'trigger_task_id' => 77];
+// The capture installed above ended with its block, so install it again.
+$seatReads = $fake->responder;
+$fake->responder = function ($sql, $params) use ($auditInserts, $seatReads) {
+    if (preg_match('/^\s*INSERT\s+INTO\s+`auditLog`/i', $sql)) {
+        $auditInserts->rows[] = $params;
+    }
+    return $seatReads($sql, $params);
+};
+$takeAuditInserts();
+$auditRebind->invoke(null, $host, ['version' => 1], $rebindState);
+$unconfirmedRows = array_values(array_filter($takeAuditInserts(), static function ($p) {
+    return 'host.directory.rebind_unconfirmed' === ($p[':alType_insert'] ?? null);
+}));
+$t->check(
+    'an unconfirmed existing rebind writes one audit row naming the GUID and SID',
+    1 === count($unconfirmedRows)
+        && false !== strpos($unconfirmedRows[0][':alText_insert'], $rebindTarget['guid'])
+        && false !== strpos($unconfirmedRows[0][':alText_insert'], $rebindTarget['sid'])
+);
+$auditRebind->invoke(null, $host, ['version' => 1, 'target' => $rebindTarget], $rebindState);
+$t->check('a rebind to the confirmed account writes no audit row', [] === $takeAuditInserts());
+$auditRebind->invoke(null, $host, ['version' => 1], ['mode' => 'create', 'target' => null] + $rebindState);
+$t->check('a rebind that creates an account writes no audit row', [] === $takeAuditInserts());
+$fake->responder = $seatReads;
+
+// Forum 18344: a settings save that carries the stored target forward keeps
+// who chose that target. Without this, the AD tab names the last person to
+// click Update as the one who confirmed the account.
+$host->set('name', 'B')->set('ADDomain', 'corp.example');
+$pdo->exec("UPDATE hosts SET hostName='B' WHERE hostID=7");
+$provenanceConfig = ['version' => 1, 'protocol' => 2, 'allow_create' => true, 'name' => 'B',
+    'domain' => 'corp.example', 'config_revision' => str_repeat('a', 32), 'target' => $rebindTarget,
+    'confirmed_by' => 'FOG (verified rebind)', 'confirmed_at' => '2026-12-01T00:00:00+00:00'];
+$write->execute([json_encode($provenanceConfig), null]);
+$configure->invoke(null, $host, ['rejoin_allow_create' => true], 'db-saver');
+$carried = FOG\Agent\DirectoryRejoin::settings($host)['config'];
+$t->check(
+    'a save that carries the stored target forward keeps who chose it',
+    $rebindTarget['guid'] === ($carried['target']['guid'] ?? null)
+        && 'FOG (verified rebind)' === ($carried['confirmed_by'] ?? null)
+        && '2026-12-01T00:00:00+00:00' === ($carried['confirmed_at'] ?? null)
+);
+unset($provenanceConfig['target']);
+$write->execute([json_encode($provenanceConfig), null]);
+$configure->invoke(null, $host, ['rejoin_allow_create' => true], 'db-saver');
+$t->check(
+    'a save with no stored target records the saver',
+    'db-saver' === (FOG\Agent\DirectoryRejoin::settings($host)['config']['confirmed_by'] ?? null)
+);
 
 $t->finish();
