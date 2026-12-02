@@ -109,6 +109,16 @@ try {
     $ran = false;
 }
 $t->check('the step runs a second time without error', $ran);
+// Step 497 adds nsRegProfileID, which NetworkScopeManager writes. Apply it
+// once, as an upgrade does. Its ADD KEY is not repeatable; the updater
+// tolerates the 1061 a second run gives, so this test does not rerun it.
+if (!preg_match('/\n\/\/ 497\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m497)) {
+    fwrite(STDERR, "FAIL: step 497 not found in schema.php\n");
+    exit(1);
+}
+foreach (eval('return ' . $m497[1] . ';') as $sql) {
+    $pdo->exec($sql);
+}
 
 $cols = $pdo->query(
     'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE` FROM `information_schema`.`COLUMNS`'
@@ -118,7 +128,7 @@ $byName = array_column($cols, null, 'COLUMN_NAME');
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $t->check(
     'the table has the columns the manifest lists, in its order',
-    array_keys($manifest['tables']['networkScopes']['columns']) === array_keys($byName) && 19 === count($cols)
+    array_keys($manifest['tables']['networkScopes']['columns']) === array_keys($byName) && 20 === count($cols)
 );
 $t->check(
     'no ENUM; the prefix is tinyint unsigned; the VLAN, the lease and the author are nullable',
@@ -128,6 +138,7 @@ $t->check(
     && 'tinyint(3) unsigned' === $byName['nsPrefix']['COLUMN_TYPE']
     && 'YES' === $byName['nsVLAN']['IS_NULLABLE'] && 'YES' === $byName['nsLeaseTime']['IS_NULLABLE']
     && 'YES' === $byName['nsCreatedBy']['IS_NULLABLE']
+    && 'YES' === $byName['nsRegProfileID']['IS_NULLABLE']
 );
 $keys = $pdo->query(
     'SELECT `INDEX_NAME`,`NON_UNIQUE`,GROUP_CONCAT(`COLUMN_NAME` ORDER BY `SEQ_IN_INDEX`) AS `c`'
@@ -143,6 +154,7 @@ $t->check(
     [0, 'nsName'] === ($keyMap['nsName'] ?? null)
     && [0, 'nsNetwork,nsPrefix'] === ($keyMap['nsNetwork'] ?? null)
     && [1, 'nsCreatedBy'] === ($keyMap['nsCreatedBy'] ?? null)
+    && [1, 'nsRegProfileID'] === ($keyMap['nsRegProfileID'] ?? null)
 );
 
 $mgr = new NetworkScopeManager();
