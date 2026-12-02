@@ -532,6 +532,9 @@ msgstr "クライアント ID は必須です"
 msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
 msgstr "拒否されたエージェントは、新しいキーで登録されるまで要求を繰り返し、その都度拒否されます。"
 
+msgid "A different domain needs a new Web CA, which only the installer can create."
+msgstr ""
+
 msgid "A directory rejoin result the server refuses. The reason codes include these: it names another attempt, revision, task or fingerprint than the stored plan (rejoin_result_mismatch), arrives out of order (rejoin_result_out_of_order), changed meanwhile (rejoin_result_changed), reports a native failure as success (rejoin_native_success_required), finds a different or unverifiable directory account (rejoin_target_changed, rename_identity_unverified, rename_target_unverified), or reports verified without a healthy secure channel, a changed boot, the planned name and the planned domain (rejoin_verification_incomplete). A directory outage or a lookup error (rejoin_directory_unavailable, rejoin_lookup_failed), a concurrent change (rejoin_plan_changed, rejoin_deadlock_retry) or an unreadable stored state (rejoin_state_invalid) is also a 409; retry later. Nothing is recorded."
 msgstr ""
 
@@ -637,6 +640,9 @@ msgid "A module granted here is on for every host in this group, including hosts
 msgstr "ここで許可したモジュールは、後から追加されたホストを含め、このグループ内のすべてのホストで有効になります。ただし、ホスト側で別の設定がある場合はそちらが優先されます。ホスト自身の「モジュール」タブでオフに設定したモジュールは無効のままとなり、グループからの許可では上書きできません。"
 
 msgid "A multicast address cannot be a storage node address"
+msgstr ""
+
+msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
 msgid "A name must be defined if using the \"name\" property"
@@ -842,6 +848,9 @@ msgstr "このユーザー名は既に存在します！"
 msgid "A valid database connection could not be made"
 msgstr "有効なデータベース接続を確立できませんでした"
 
+msgid "A wildcard name is not allowed. Add each name."
+msgstr ""
+
 msgid "A worked example of the first one, end to end:"
 msgstr "最初の方法について、最初から最後までの具体例:"
 
@@ -1038,6 +1047,10 @@ msgstr "新しい MAC アドレスを追加"
 #, fuzzy
 msgid "Add VLAN"
 msgstr "MAC アドレスを追加"
+
+#, fuzzy
+msgid "Add a Server Name"
+msgstr "LDAP サーバー名"
 
 msgid "Add broadcast failed!"
 msgstr "ブロードキャストの追加に失敗しました！"
@@ -1445,6 +1458,9 @@ msgid "Annually"
 msgstr "毎年"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
+msgstr ""
+
+msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
@@ -3534,6 +3550,10 @@ msgstr "登録キット"
 msgid "Enter a name manually"
 msgstr "名前を手動で入力"
 
+#, fuzzy
+msgid "Enter a server name."
+msgstr "有効な %s 名を入力してください"
+
 #, php-format
 msgid "Enter a valid %s name"
 msgstr "有効な %s 名を入力してください"
@@ -3948,6 +3968,12 @@ msgid "FOG refuses to deploy an image to a host that cannot run it."
 msgstr "FOG は、そのイメージを実行できないホストへの展開を拒否します。"
 
 msgid "FOG removes only a confirmed VLAN that FOG made."
+msgstr ""
+
+msgid "FOG removes only a name that was added on this page."
+msgstr ""
+
+msgid "FOG removes only the names that were added on this page. It never removes the server name, fogserver, fog-server, a name the installer added, or an address."
 msgstr ""
 
 msgid "FOG removes this interface and its address. A DHCP scope on it stops serving."
@@ -6877,6 +6903,10 @@ msgstr ""
 msgid "Name. Must be unique."
 msgstr "名前。他と重複しない値を指定してください。"
 
+#, fuzzy
+msgid "Names Added Here"
+msgstr "日別のイメージ追加数"
+
 msgid "Names the certificate must cover, one per line"
 msgstr "証明書に含める必要がある名前を 1 行に 1 つずつ入力"
 
@@ -8687,6 +8717,10 @@ msgid "Recent Tasks"
 msgstr "実行中のタスク"
 
 #, fuzzy
+msgid "Recent name requests"
+msgstr "このリクエスト"
+
+#, fuzzy
 msgid "Recent requests"
 msgstr "このリクエスト"
 
@@ -8964,6 +8998,10 @@ msgid "Reports"
 msgstr "レポート"
 
 #, php-format
+msgid "Request %d (%s %s) is %s. It was made %s."
+msgstr ""
+
+#, php-format
 msgid "Request %d is %s. It was made %s."
 msgstr ""
 
@@ -8986,6 +9024,10 @@ msgstr "要求済み"
 #, fuzzy
 msgid "Requested By"
 msgstr "要求済み"
+
+#, php-format
+msgid "Requested. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
 
 #, php-format
 msgid "Requested. The FOGNetworkServices service applies it. Then you have %d seconds to click Confirm."
@@ -11045,6 +11087,10 @@ msgstr "CA 証明書のパスが長すぎます（最大 255 文字）"
 msgid "The CA certificate path must be absolute"
 msgstr "CA 証明書のパスは絶対パスで指定してください"
 
+#, php-format
+msgid "The CA permits names under: %s. Use a name under one of them."
+msgstr ""
+
 msgid "The CA private key is not on this server"
 msgstr "CA の秘密鍵はこのサーバー上にありません"
 
@@ -11064,6 +11110,10 @@ msgid "The FOG Client key changed since this page loaded. Reload the page and ch
 msgstr ""
 
 msgid "The FOG Client on this host now receives the domain join password."
+msgstr ""
+
+#, php-format
+msgid "The FOG Web CA does not permit %s, so the certificate would not verify."
 msgstr ""
 
 msgid "The FOG account could not be created"
@@ -11552,6 +11602,9 @@ msgstr "ユーザー名が空欄です"
 msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
 msgstr ""
 
+msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
+msgstr ""
+
 msgid "The native or untagged VLAN of the switch port must stay the same, or the untagged traffic of this server stops."
 msgstr ""
 
@@ -11944,6 +11997,9 @@ msgstr "この Web アプリケーションは以下の秘密鍵を読み取る�
 msgid "The web certificate chains to a public CA"
 msgstr "Web サーバー証明書は公開 CA まで信頼チェーンを構築できます"
 
+msgid "The web certificate is managed outside FOG, so FOG does not issue it. Add the name to that certificate."
+msgstr ""
+
 msgid "The winget source has no version"
 msgstr ""
 
@@ -12195,12 +12251,18 @@ msgstr ""
 msgid "This is a transport failure -- no credentials were sent -- so check sshd on the node."
 msgstr "これは通信経路上の接続失敗であり、認証情報は送信されていません。ノードの sshd を確認してください。"
 
+msgid "This is an address. The addresses come from the interfaces of this server, so FOG does not add one here."
+msgstr ""
+
 #, php-format
 msgid "This is currently in %d sites (%s). Saving here replaces them all with the single site selected below. Use the site's own page to keep more than one."
 msgstr "現在、この項目は %d 個のサイト（%s）に所属しています。ここで保存すると、すべての所属先が下で選択した 1 つのサイトに置き換わります。複数のサイトへの所属を維持する場合は、各サイトの管理ページを使用してください。"
 
 msgid "This is especially useful if you have multiple"
 msgstr "複数ある場合に特に便利です"
+
+msgid "This is not a valid server name. Use lowercase letters, digits and hyphens, with a dot between the parts. Each part has up to 63 characters."
+msgstr ""
 
 msgid "This is not the master for this group"
 msgstr "このノードはこのグループのマスターではありません"
@@ -12300,6 +12362,14 @@ msgstr "そのセッションは既に開始されています"
 msgid "This multicast session is no longer active."
 msgstr "これ以上参加できません"
 
+#, fuzzy
+msgid "This name is already a name of this server."
+msgstr "このグループは既にこのサーバーで定義されています！"
+
+#, fuzzy
+msgid "This name is longer than 253 characters."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
 msgid "This name is not a recognized file in the boot directory."
 msgstr "この名前はブートディレクトリ内の認識可能なファイルに対応していません。"
 
@@ -12321,9 +12391,6 @@ msgstr "このページでは CSV ファイルを FOG にアップロードで�
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "このページには FOG REST API の仕様を掲載していますが、現在 API は無効です。「FOG 構成 > FOG 設定 > API システム」で有効にしてから、このページに戻ってください。"
-
-msgid "This page is read-only. The names come from the settings the installer last wrote. The certificate names come from the certificate this server serves over HTTPS."
-msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
@@ -13477,6 +13544,10 @@ msgid "You do not have permission to change scopes."
 msgstr "API トークンを変更する権限がありません。"
 
 msgid "You do not have permission to change site grants."
+msgstr "サイトへのアクセス許可を変更する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to change the server names."
 msgstr "サイトへのアクセス許可を変更する権限がありません。"
 
 msgid "You do not have permission to create groups."
