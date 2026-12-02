@@ -95,7 +95,12 @@ class NetworkNameRequestManager extends FOGManagerController
                 . ' WHERE `nnrState` IN (?,?) FOR UPDATE'
             );
             $open->execute(['pending', 'applying']);
-            if ((int)$open->fetchColumn() > 0) {
+            $count = (int)$open->fetchColumn();
+            // The link is UNBUFFERED (PDODB.php:141): an open cursor makes
+            // the INSERT below fail with 2014 "other unbuffered queries are
+            // active", and rollBack() then fails too.
+            $open->closeCursor();
+            if ($count > 0) {
                 $db->rollBack();
                 return 0;
             }

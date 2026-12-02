@@ -76,6 +76,9 @@ $pdo = new \PDO(
     [
         \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
         \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
+        // UNBUFFERED, as PDODB's own link is (PDODB.php:141), so a statement
+        // left open fails here as it does on a real server.
+        \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false,
     ]
 );
 
