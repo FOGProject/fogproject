@@ -1,0 +1,581 @@
+<?php
+/**
+ * The script history of the editor, through its real handlers (#2322 phase 2).
+ *
+ * The handlers of PostDownloadManagement read filter_input() and end in
+ * exit, so each request runs in its own php-cgi child (the method of
+ * tests/api-bad-request-statuses.test.php): a real GET or POST, the real CSRF
+ * check, the real handler, the real StorageScripts rule (requireGroup), the
+ * real StorageScriptRevisionManager, the real Audit::record(). Only the outside
+ * world is replaced:
+ *
+ *   - the SFTP object is an in-memory file map;
+ *   - the database is the harness fake with an in-memory revision table
+ *     (tests/lib/revision-store.php) and the sync path rows of the picker test;
+ *   - StorageScripts::sourceNode() returns a fixed node. It is the one method
+ *     replaced, in a copy of the shipped source loaded before the autoloader
+ *     can; it needs the node lookup (Route::listem) of a live database.
+ *
+ * What it pins: every save, create and delete records a revision; the first
+ * save of an unrecorded script records the file as it was; the newest 50 are
+ * kept; a refused write records nothing; history reads and restores follow
+ * the group rule (a version of group A through group B is 403, a refused
+ * group is 403, an unknown id is 404); a restore writes the stored content
+ * with the posted hash (409 on a stale one) and records a restore row; a
+ * purge deletes only what it names, writes its audit row first, is refused
+ * when that row cannot be written, and keeps content out of the row.
+ *
+ * Usage: php tests/postdownload-history-endpoints.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/assoc-where.php';
+require_once __DIR__ . '/lib/revision-store.php';
+
+/**
+ * The SFTP object, over a map of path => content.
+ */
+class PdhFakeSsh
+{
+    public $username;
+    public $password;
+    public $host;
+    /** @var array path => content */
+    public $files = [];
+    /** @var string[] directories that exist */
+    public $dirs = [];
+
+    public function connect($a = '', $b = 22)
+    {
+        return true;
+    }
+
+    public function sftp()
+    {
+        return true;
+    }
+
+    public function disconnect()
+    {
+        return true;
+    }
+
+    public function exists($path)
+    {
+        return isset($this->files[$path]) || in_array($path, $this->dirs, true);
+    }
+
+    public function readFile($path, $max)
+    {
+        return isset($this->files[$path]) ? substr($this->files[$path], 0, $max) : false;
+    }
+
+    public function put($local, $path)
+    {
+        $this->files[$path] = (string)file_get_contents($local);
+        return true;
+    }
+
+    public function sftp_chmod($path, $mode)
+    {
+        return true;
+    }
+
+    public function sftp_mkdir($dir, $mode, $recursive)
+    {
+        $this->dirs[] = $dir;
+        return true;
+    }
+
+    public function unlinkFile($path)
+    {
+        unset($this->files[$path]);
+        return true;
+    }
+
+    public function scanFilesystem($dir)
+    {
+        return array_values(array_filter(array_keys($this->files), function ($p) use ($dir) {
+            return 0 === strpos($p, $dir . '/');
+        }));
+    }
+}
+
+/**
+ * The child: one request, then the end state to a file.
+ *
+ * @return void
+ */
+function pdhChild()
+{
+    $state = json_decode((string)file_get_contents((string)getenv('PDH_STATE')), true);
+    $outFile = (string)getenv('PDH_OUT');
+    FogTestHarness::boot('pdh-child');
+    $db = FogTestHarness::fakeDb();
+
+    // The shipped StorageScripts, with sourceNode() answering a fixed node.
+    $src = (string)file_get_contents(
+        dirname(__DIR__) . '/packages/web/src/Util/StorageScripts.php'
+    );
+    $src = preg_replace('/^<\?php/', '', $src);
+    $src = str_replace('declare(strict_types=1);', '', $src);
+    $patched = preg_replace_callback(
+        '/(public static function sourceNode\(StorageGroup \$group\): StorageNode\s*\{).*?(\n        return \$node;\n    \})/s',
+        function ($m) {
+            return $m[1] . "\n        return \$GLOBALS['PDH_NODE'];\n    }";
+        },
+        $src,
+        1,
+        $count
+    );
+    if (1 !== $count) {
+        fwrite(STDERR, "FAIL: sourceNode() not found in StorageScripts\n");
+        exit(1);
+    }
+    eval($patched);
+
+    $node = (new FOG\Items\StorageNode())
+        ->set('id', 5)
+        ->set('name', 'master5')
+        ->set('ip', '10.0.0.5')
+        ->set('ftppath', '/srv/ftp')
+        ->set('isMaster', 1)
+        ->set('user', 'u')
+        ->set('pass', 'p');
+    $GLOBALS['PDH_NODE'] = $node;
+
+    $ssh = new PdhFakeSsh();
+    $ssh->files = $state['files'];
+    $ssh->dirs = ['/srv/ftp/postdownloadscripts', '/srv/ftp/dev/postinitscripts'];
+    $GLOBALS['FOGSSH'] = $ssh;
+
+    $store = new RevisionStore();
+    $store->rows = $state['rows'];
+    $store->nextId = $state['nextId'];
+    $store->failInsert = !empty($state['failInsert']);
+    $auditParams = [];
+    $assoc = [
+        ['id' => 1, 'path' => 7, 'group' => 3, 'primary' => 0],
+        ['id' => 2, 'path' => 7, 'group' => 2, 'primary' => 1],
+    ];
+    $sqlLog = [];
+    $store->install(
+        $db,
+        function ($sql, $params) use ($assoc, &$auditParams, &$sqlLog) {
+            if (false !== strpos($sql, 'syncPathGroupAssoc')) {
+                if (0 !== strpos($sql, 'SELECT')) {
+                    return null;
+                }
+                preg_match('/^SELECT\s+(.*?)\s+FROM/', $sql, $c);
+                $out = [];
+                foreach ($assoc as $row) {
+                    if (!AssocWhere::matches($row, $sql, $params)) {
+                        continue;
+                    }
+                    $one = [];
+                    foreach (AssocWhere::COLS as $col => $k) {
+                        if (false !== strpos($c[1], "`$col`")) {
+                            $one[$col] = $row[$k];
+                        }
+                    }
+                    $out[] = $one;
+                }
+                return $out;
+            }
+            if (false !== strpos($sql, '`syncPaths`')) {
+                $paths = [7 => 'postdownloadscripts', 8 => 'dev/postinitscripts'];
+                $row = function ($id) use ($paths) {
+                    return [
+                        'spID' => $id, 'spName' => 'item ' . $id,
+                        'spPath' => $paths[$id], 'spIsEnabled' => 1,
+                        'spToReplicate' => 1, 'spDeleteOnTarget' => 0,
+                        'spCreatedTime' => '2026-12-02 00:00:00', 'spCreatedBy' => '',
+                    ];
+                };
+                if (preg_match('/WHERE `spID`/', $sql)) {
+                    $id = (int)reset($params);
+                    return isset($paths[$id]) ? $row($id) : null;
+                }
+                $id = (int)array_search((string)reset($params), $paths, true);
+                return $id ? [['spID' => $id]] : [];
+            }
+            if (false !== strpos($sql, '`nfsGroups`')) {
+                if (preg_match('/WHERE `ngID`/', $sql)) {
+                    $id = (int)reset($params);
+                    return ($id >= 1 && $id <= 4)
+                        ? ['ngID' => $id, 'ngName' => 'group ' . $id, 'ngDesc' => '', 'ngTrustedCIDRs' => '']
+                        : null;
+                }
+                return [['ngID' => 1], ['ngID' => 2], ['ngID' => 3], ['ngID' => 4]];
+            }
+            if (false !== strpos($sql, '`auditLog`')) {
+                $sqlLog[] = 'AUDIT';
+                if (0 === strpos($sql, 'INSERT')) {
+                    $auditParams[] = $params;
+                }
+            }
+            return null;
+        }
+    );
+    // The revision statements are logged by the fake in $db->log, in order.
+    $db->nextInsertId = empty($state['failAudit']) ? 1 : 0;
+
+    $admin = (new FOG\Items\User())->set('id', 1)->set('name', 'alice');
+    foreach (['FOGBase', 'Authorization'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $admin);
+    }
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+    $_SESSION = [FOG\Auth\CSRF::SESSION_KEY => 'tok'];
+
+    register_shutdown_function(function () use ($outFile, $ssh, $store, $db, &$auditParams) {
+        file_put_contents(
+            $outFile,
+            json_encode(
+                [
+                    'status' => http_response_code(),
+                    'files' => $ssh->files,
+                    'rows' => $store->rows,
+                    'log' => array_map(function ($s) {
+                        return substr((string)$s, 0, 90);
+                    }, $db->log),
+                    'audit' => $auditParams,
+                ]
+            )
+        );
+    });
+    $page = new FOG\Pages\PostDownloadManagement();
+    $page->{(string)getenv('PDH_SUB')}();
+}
+
+if (false !== getenv('PDH_STATE') && '' !== (string)getenv('PDH_STATE')) {
+    pdhChild();
+    exit(0);
+}
+
+/**
+ * Runs one request in a php-cgi child.
+ *
+ * @param string $method GET or POST
+ * @param string $sub    the method of the page to call
+ * @param array  $params the request values
+ * @param array  $state  files, rows, nextId, failInsert, failAudit
+ * @param bool   $csrf   send the token
+ *
+ * @return array status, body (decoded), files, rows, log, audit
+ */
+function pdhReq($method, $sub, array $params, array $state, $csrf = true)
+{
+    $state += ['files' => [], 'rows' => [], 'nextId' => 1];
+    $stateFile = tempnam(sys_get_temp_dir(), 'pdh-in-');
+    $outFile = tempnam(sys_get_temp_dir(), 'pdh-out-');
+    file_put_contents($stateFile, json_encode($state));
+    $query = 'GET' === $method ? http_build_query($params) : '';
+    $body = 'POST' === $method ? http_build_query($params) : '';
+    $env = [
+        'REDIRECT_STATUS' => '200',
+        'SCRIPT_FILENAME' => __FILE__,
+        'REQUEST_METHOD' => $method,
+        'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+        'CONTENT_LENGTH' => (string)strlen($body),
+        'QUERY_STRING' => $query,
+        'PDH_STATE' => $stateFile,
+        'PDH_OUT' => $outFile,
+        'PDH_SUB' => $sub,
+        'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
+    ];
+    if ($csrf) {
+        $env['HTTP_X_CSRF_TOKEN'] = 'tok';
+    }
+    $pipes = [];
+    $proc = proc_open(
+        [trim((string)shell_exec('command -v php-cgi')), '-q'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        $env
+    );
+    fwrite($pipes[0], $body);
+    fclose($pipes[0]);
+    $stdout = (string)stream_get_contents($pipes[1]);
+    $stderr = (string)stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($proc);
+    $end = json_decode((string)file_get_contents($outFile), true);
+    @unlink($stateFile);
+    @unlink($outFile);
+    // php-cgi puts headers first; the body starts at the first '{'.
+    $pos = strpos($stdout, '{');
+    $json = false === $pos ? null : json_decode(substr($stdout, $pos), true);
+    if (!is_array($end)) {
+        return [
+            'status' => 0, 'body' => $json, 'files' => [], 'rows' => [],
+            'log' => [], 'audit' => [],
+            'raw' => trim($stdout . ' ' . $stderr),
+        ];
+    }
+    return ['body' => $json, 'raw' => trim($stdout)] + $end;
+}
+
+if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    echo "SKIP: no php-cgi binary\n";
+    exit(0);
+}
+
+FogTestHarness::boot('pdh-parent');
+$t = new FogChecks();
+
+$dir = '/srv/ftp/postdownloadscripts';
+$H = function ($c) {
+    return hash('sha256', $c);
+};
+$row = function ($id, $name, $group, $action, $content, $root = 'postdownload') use ($H) {
+    return [
+        'ssrID' => $id, 'ssrRoot' => $root, 'ssrName' => $name,
+        'ssrStorageGroupID' => $group, 'ssrAction' => $action,
+        'ssrHash' => 'delete' === $action ? '' : $H($content),
+        'ssrContent' => $content, 'ssrCreatedBy' => 'bob',
+        'ssrCreatedTime' => '2026-12-01 10:00:0' . ($id % 10),
+    ];
+};
+$of = function ($res, $name, $group, $root = 'postdownload') {
+    return array_values(array_filter($res['rows'], function ($r) use ($name, $group, $root) {
+        return $r['ssrName'] === $name && (int)$r['ssrStorageGroupID'] === $group
+            && $r['ssrRoot'] === $root;
+    }));
+};
+
+// ---------------------------------------------------------------------------
+// Recording.
+// ---------------------------------------------------------------------------
+$old = "#!/bin/bash\necho old\n";
+$files = [$dir . '/a.sh' => $old, $dir . '/fog.postdownload' => "#!/bin/bash\n"];
+
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($old), 'content' => "echo new\r\n"], ['files' => $files]);
+$rows = $of($res, 'a.sh', 2);
+$t->check('save answers 202 (' . ($res['raw'] ?? '') . ')', 202 === $res['status']);
+$t->check(
+    'the first save of a script with no history records the baseline, then the save',
+    2 === count($rows) && 'baseline' === $rows[0]['ssrAction'] && 'save' === $rows[1]['ssrAction']
+        && $old === $rows[0]['ssrContent'] && $H($old) === $rows[0]['ssrHash']
+);
+$t->check(
+    'the save row holds the content as stored (line ends normalized), its hash, the user and the group',
+    "echo new\n" === $rows[1]['ssrContent'] && $H("echo new\n") === $rows[1]['ssrHash']
+        && 'alice' === $rows[1]['ssrCreatedBy'] && 2 === (int)$rows[1]['ssrStorageGroupID']
+        && "echo new\n" === $res['files'][$dir . '/a.sh']
+);
+
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($old), 'content' => "echo two\n"], ['files' => $files, 'rows' => [$row(1, 'a.sh', 2, 'save', $old)], 'nextId' => 2]);
+$rows = $of($res, 'a.sh', 2);
+$t->check(
+    'a save of a script that has history records one row and no baseline',
+    2 === count($rows) && 'save' === $rows[1]['ssrAction'] && 'save' === $rows[0]['ssrAction']
+);
+
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => str_repeat('0', 64), 'content' => "x\n"], ['files' => $files]);
+$t->check(
+    'a stale hash is refused with 409 and records nothing, not even a baseline',
+    409 === $res['status'] && [] === $res['rows'] && $old === $res['files'][$dir . '/a.sh']
+);
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '3', 'hash' => $H($old), 'content' => "x\n"], ['files' => $files]);
+$t->check(
+    'a refused group is 403 and records nothing',
+    403 === $res['status'] && [] === $res['rows'] && $old === $res['files'][$dir . '/a.sh']
+);
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($old), 'content' => "echo kept\n"], ['files' => $files, 'failInsert' => true]);
+$t->check(
+    'a revision that cannot be stored does not turn a written save into an error',
+    202 === $res['status'] && "echo kept\n" === $res['files'][$dir . '/a.sh']
+);
+
+// The newest 50 stay.
+$many = [];
+for ($i = 1; $i <= 50; $i++) {
+    $many[] = $row($i, 'a.sh', 2, 'save', "v$i\n");
+}
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($old), 'content' => "v51\n"], ['files' => $files, 'rows' => $many, 'nextId' => 51]);
+$rows = $of($res, 'a.sh', 2);
+$t->check(
+    'a save over 50 revisions keeps 50: the oldest goes and the new one is the newest',
+    50 === count($rows) && "v2\n" === $rows[0]['ssrContent'] && "v51\n" === $rows[49]['ssrContent']
+);
+
+$res = pdhReq('POST', 'newscriptPost', ['root' => 'postdownload', 'name' => 'n.sh', 'group' => '2'], ['files' => $files]);
+$rows = $of($res, 'n.sh', 2);
+$t->check(
+    'create records a create row with the shell header',
+    202 === $res['status'] && 1 === count($rows) && 'create' === $rows[0]['ssrAction']
+        && "#!/bin/bash\n" === $rows[0]['ssrContent']
+);
+
+$res = pdhReq('POST', 'removescriptPost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($old)], ['files' => $files]);
+$rows = $of($res, 'a.sh', 2);
+$t->check(
+    'delete records a delete row with no content and no hash, and removes the file',
+    202 === $res['status'] && 1 === count($rows) && 'delete' === $rows[0]['ssrAction']
+        && '' === $rows[0]['ssrContent'] && '' === $rows[0]['ssrHash']
+        && !isset($res['files'][$dir . '/a.sh'])
+);
+
+// ---------------------------------------------------------------------------
+// gethistory and getrevision.
+// ---------------------------------------------------------------------------
+$hist = [
+    $row(1, 'a.sh', 2, 'save', "one\n"),
+    $row(2, 'a.sh', 2, 'save', "two\n"),
+    $row(3, 'a.sh', 4, 'save', "other group\n"),
+    $row(4, 'b.sh', 2, 'save', "other name\n"),
+    $row(5, 'a.sh', 2, 'save', "inint\n", 'postinit'),
+    $row(6, 'a.sh', 3, 'save', "refused group\n"),
+];
+$res = pdhReq('GET', 'gethistory', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2'], ['rows' => $hist, 'nextId' => 7]);
+$list = $res['body']['revisions'] ?? [];
+$t->check(
+    'gethistory lists only that script in that group, newest first, with a 12-character hash and no content',
+    200 === $res['status'] && [2, 1] === array_column($list, 'id')
+        && 12 === strlen($list[0]['hash']) && !isset($list[0]['content'])
+        && 'bob' === $list[0]['user'] && 'save' === $list[0]['action']
+);
+$res = pdhReq('GET', 'gethistory', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '3'], ['rows' => $hist]);
+$t->check('gethistory of a refused group is 403 and lists nothing', 403 === $res['status'] && !isset($res['body']['revisions']));
+$res = pdhReq('GET', 'gethistory', ['root' => 'postdownload', 'name' => '../x', 'group' => '2'], ['rows' => $hist]);
+$t->check('gethistory with a bad name is 400', 400 === $res['status']);
+
+$res = pdhReq('GET', 'getrevision', ['id' => '2', 'group' => '2'], ['rows' => $hist]);
+$t->check(
+    'getrevision answers the content, hash, root, name, action and user',
+    200 === $res['status'] && "two\n" === $res['body']['content']
+        && $H("two\n") === $res['body']['hash'] && 'postdownload' === $res['body']['root']
+        && 'a.sh' === $res['body']['name'] && 'save' === $res['body']['action']
+);
+$res = pdhReq('GET', 'getrevision', ['id' => '3', 'group' => '2'], ['rows' => $hist]);
+$t->check('a version of group 4 requested as group 2 is 403, with no content', 403 === $res['status'] && !isset($res['body']['content']));
+$res = pdhReq('GET', 'getrevision', ['id' => '6', 'group' => '3'], ['rows' => $hist]);
+$t->check('a version of a group the rule refuses is 403 even when asked for by its own group', 403 === $res['status'] && !isset($res['body']['content']));
+$res = pdhReq('GET', 'getrevision', ['id' => '999', 'group' => '2'], ['rows' => $hist]);
+$t->check('an unknown id is 404', 404 === $res['status']);
+$res = pdhReq('GET', 'getrevision', ['id' => 'x', 'group' => '2'], ['rows' => $hist]);
+$t->check('a malformed id is 400', 400 === $res['status']);
+
+// ---------------------------------------------------------------------------
+// restorescript.
+// ---------------------------------------------------------------------------
+$cur = "current\n";
+$rfiles = [$dir . '/a.sh' => $cur];
+$rrows = [
+    $row(1, 'a.sh', 2, 'save', "one\n"),
+    $row(2, 'a.sh', 2, 'delete', ''),
+    $row(3, 'a.sh', 4, 'save', "other group\n"),
+];
+$res = pdhReq('POST', 'restorescriptPost', ['id' => '1', 'group' => '2', 'hash' => $H($cur)], ['files' => $rfiles, 'rows' => $rrows, 'nextId' => 4]);
+$rows = $of($res, 'a.sh', 2);
+$t->check(
+    'restore writes the stored content, answers 202 with the new hash, and records a restore row',
+    202 === $res['status'] && "one\n" === $res['files'][$dir . '/a.sh']
+        && $H("one\n") === $res['body']['hash']
+        && 3 === count($rows) && 'restore' === end($rows)['ssrAction']
+        && "one\n" === end($rows)['ssrContent'] && 'alice' === end($rows)['ssrCreatedBy']
+);
+$res = pdhReq('POST', 'restorescriptPost', ['id' => '1', 'group' => '2', 'hash' => str_repeat('0', 64)], ['files' => $rfiles, 'rows' => $rrows, 'nextId' => 4]);
+$t->check(
+    'a stale hash is 409, the file is unchanged and no revision is recorded',
+    409 === $res['status'] && $cur === $res['files'][$dir . '/a.sh'] && 3 === count($res['rows'])
+);
+$res = pdhReq('POST', 'restorescriptPost', ['id' => '2', 'group' => '2', 'hash' => $H($cur)], ['files' => $rfiles, 'rows' => $rrows, 'nextId' => 4]);
+$t->check(
+    'a delete version is 400, nothing is written',
+    400 === $res['status'] && $cur === $res['files'][$dir . '/a.sh'] && 3 === count($res['rows'])
+);
+$res = pdhReq('POST', 'restorescriptPost', ['id' => '3', 'group' => '2', 'hash' => $H($cur)], ['files' => $rfiles, 'rows' => $rrows, 'nextId' => 4]);
+$t->check(
+    'a version of another group is 403, nothing is written',
+    403 === $res['status'] && $cur === $res['files'][$dir . '/a.sh'] && 3 === count($res['rows'])
+);
+$res = pdhReq('POST', 'restorescriptPost', ['id' => '1', 'group' => '3', 'hash' => $H($cur)], ['files' => $rfiles, 'rows' => $rrows, 'nextId' => 4]);
+$t->check('a refused group is 403, nothing is written', 403 === $res['status'] && $cur === $res['files'][$dir . '/a.sh']);
+$res = pdhReq('POST', 'restorescriptPost', ['id' => '99', 'group' => '2', 'hash' => $H($cur)], ['files' => $rfiles, 'rows' => $rrows, 'nextId' => 4]);
+$t->check('an unknown id is 404', 404 === $res['status']);
+$damaged = $rrows;
+$damaged[0]['ssrContent'] = "one\n# cut";
+$res = pdhReq('POST', 'restorescriptPost', ['id' => '1', 'group' => '2', 'hash' => $H($cur)], ['files' => $rfiles, 'rows' => $damaged, 'nextId' => 4]);
+$t->check(
+    'a stored copy that no longer matches its hash is 400 and is never written',
+    400 === $res['status'] && $cur === $res['files'][$dir . '/a.sh']
+);
+$res = pdhReq('POST', 'restorescriptPost', ['id' => '1', 'group' => '2', 'hash' => $H($cur)], ['files' => $rfiles, 'rows' => $rrows, 'nextId' => 4], false);
+$t->check(
+    'a restore without the CSRF token is 403 and writes nothing',
+    403 === $res['status'] && $cur === $res['files'][$dir . '/a.sh']
+);
+$res = pdhReq('GET', 'restorescript', ['id' => '1', 'group' => '2', 'hash' => $H($cur)], ['files' => $rfiles, 'rows' => $rrows, 'nextId' => 4]);
+$t->check('restorescript by GET is 405', 405 === $res['status'] && $cur === $res['files'][$dir . '/a.sh']);
+
+// ---------------------------------------------------------------------------
+// purgehistory.
+// ---------------------------------------------------------------------------
+$secret = 'API_TOKEN=hunter2-never-in-the-audit';
+$prows = [
+    $row(1, 'a.sh', 2, 'save', "one\n$secret\n"),
+    $row(2, 'a.sh', 2, 'save', "two\n"),
+    $row(3, 'a.sh', 4, 'save', "other group\n"),
+    $row(4, 'b.sh', 2, 'save', "other name\n"),
+    $row(5, 'a.sh', 3, 'save', "refused group\n"),
+];
+$ids = function ($res) {
+    return array_map('intval', array_column($res['rows'], 'ssrID'));
+};
+
+$res = pdhReq('POST', 'purgehistoryPost', ['id' => '1', 'group' => '2'], ['rows' => $prows, 'nextId' => 6]);
+$t->check(
+    'purge of one version deletes only that row',
+    202 === $res['status'] && [2, 3, 4, 5] === $ids($res) && 1 === $res['body']['count']
+);
+$auditText = json_encode($res['audit']);
+$t->check(
+    'the audit row names the revision id and its short hash and carries no content',
+    1 === count($res['audit'])
+        && false !== strpos($auditText, '1:' . substr(hash('sha256', "one\n$secret\n"), 0, 12))
+        && false === strpos($auditText, 'hunter2') && false === strpos($auditText, 'one\\n')
+);
+$at = array_search('AUDIT', array_map(function ($s) {
+    return false !== strpos($s, 'auditLog') ? 'AUDIT' : '';
+}, $res['log']), true);
+$del = null;
+foreach ($res['log'] as $i => $s) {
+    if (0 === strpos($s, 'DELETE FROM `storageScriptRevisions`')) {
+        $del = $i;
+    }
+}
+$t->check(
+    'the audit row is written before the delete runs',
+    false !== $at && null !== $del && $at < $del
+);
+
+$res = pdhReq('POST', 'purgehistoryPost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'all' => '1'], ['rows' => $prows, 'nextId' => 6]);
+$t->check(
+    'purge all deletes every version of that script in that group, and nothing else',
+    202 === $res['status'] && [3, 4, 5] === $ids($res) && 2 === $res['body']['count']
+);
+$res = pdhReq('POST', 'purgehistoryPost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '3', 'all' => '1'], ['rows' => $prows, 'nextId' => 6]);
+$t->check('purge all in a refused group is 403 and deletes nothing', 403 === $res['status'] && 5 === count($res['rows']));
+$res = pdhReq('POST', 'purgehistoryPost', ['id' => '3', 'group' => '2'], ['rows' => $prows, 'nextId' => 6]);
+$t->check('purge of a version through another group is 403 and deletes nothing', 403 === $res['status'] && 5 === count($res['rows']));
+$res = pdhReq('POST', 'purgehistoryPost', ['id' => '5', 'group' => '3'], ['rows' => $prows, 'nextId' => 6]);
+$t->check('purge of a version in a refused group is 403 and deletes nothing', 403 === $res['status'] && 5 === count($res['rows']));
+$res = pdhReq('POST', 'purgehistoryPost', ['id' => '99', 'group' => '2'], ['rows' => $prows, 'nextId' => 6]);
+$t->check('purge of an unknown id is 404 and deletes nothing', 404 === $res['status'] && 5 === count($res['rows']));
+$res = pdhReq('POST', 'purgehistoryPost', ['group' => '2'], ['rows' => $prows, 'nextId' => 6]);
+$t->check('purge naming neither a version nor all is 400 and deletes nothing', 400 === $res['status'] && 5 === count($res['rows']));
+$res = pdhReq('POST', 'purgehistoryPost', ['id' => '1', 'group' => '2'], ['rows' => $prows, 'nextId' => 6, 'failAudit' => true]);
+$t->check(
+    'when the audit row cannot be written nothing is deleted and the answer is an error',
+    400 === $res['status'] && 5 === count($res['rows'])
+);
+$res = pdhReq('POST', 'purgehistoryPost', ['id' => '1', 'group' => '2'], ['rows' => $prows, 'nextId' => 6], false);
+$t->check('purge without the CSRF token is 403 and deletes nothing', 403 === $res['status'] && 5 === count($res['rows']));
+$res = pdhReq('GET', 'purgehistory', ['id' => '1', 'group' => '2'], ['rows' => $prows, 'nextId' => 6]);
+$t->check('purgehistory by GET is 405 and deletes nothing', 405 === $res['status'] && 5 === count($res['rows']));
+
+$t->finish();
