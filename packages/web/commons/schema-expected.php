@@ -1449,6 +1449,20 @@ return [
                 'seSchema' => 'int(11) NOT NULL DEFAULT 0',
             ],
         ],
+        'storageScriptRevisions' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `storageScriptRevisions` ( `ssrID` int(11) NOT NULL AUTO_INCREMENT, `ssrRoot` varchar(64) NOT NULL, `ssrName` varchar(128) NOT NULL, `ssrStorageGroupID` int(11) NOT NULL, `ssrAction` varchar(16) NOT NULL, `ssrHash` char(64) NOT NULL, `ssrContent` mediumtext NOT NULL, `ssrCreatedBy` varchar(40) NOT NULL, `ssrCreatedTime` datetime NOT NULL, PRIMARY KEY (`ssrID`), KEY `ssrScript` (`ssrRoot`,`ssrName`,`ssrStorageGroupID`,`ssrID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ssrID' => 'int(11) NOT NULL',
+                'ssrRoot' => 'varchar(64) NOT NULL',
+                'ssrName' => 'varchar(128) NOT NULL',
+                'ssrStorageGroupID' => 'int(11) NOT NULL',
+                'ssrAction' => 'varchar(16) NOT NULL',
+                'ssrHash' => 'char(64) NOT NULL',
+                'ssrContent' => 'mediumtext NOT NULL',
+                'ssrCreatedBy' => 'varchar(40) NOT NULL',
+                'ssrCreatedTime' => 'datetime NOT NULL',
+            ],
+        ],
         'supportedOS' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `supportedOS` ( `osID` int(10) unsigned NOT NULL AUTO_INCREMENT, `osName` varchar(150) NOT NULL DEFAULT \'\', `osValue` int(10) unsigned NOT NULL DEFAULT 0, PRIMARY KEY (`osID`), UNIQUE KEY `osName` (`osName`), KEY `new_index` (`osValue`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

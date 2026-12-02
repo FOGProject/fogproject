@@ -13601,3 +13601,52 @@ $this->schema[] = [
     . "KEY `nnrRequestedBy` (`nnrRequestedBy`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 504
+$this->schema[] = [
+    // The history of the FOS post-download and post-init scripts (#2322,
+    // phase 2). Every write of the script editor stores one row: the full
+    // content, its sha256, and who wrote it. The editor lists the rows of a
+    // script, shows a line diff, and restores one through the same
+    // hash-locked write as a save.
+    //
+    // ssrAction is baseline (the file as it was before the first recorded
+    // save), save, create, restore or delete. A delete row has no content and
+    // no hash. ssrContent is MEDIUMTEXT because StorageScripts::MAX_BYTES is
+    // 256 KB. The script text is root-run code, so the page is the only
+    // reader of this table: it is not a REST class, and the page applies the
+    // storage group rule to every row it reads. The class keeps the newest 50
+    // rows of each script in each group (StorageScriptRevisionManager::KEEP).
+    //
+    // ssrStorageGroupID has no foreign key, on purpose. The history must
+    // outlive a deleted storage group, as an audit row outlives its subject.
+    // It is classified `audit` in commons/schema-constraints.php. The key
+    // ssrScript serves both reads: the list of a script (newest first) and
+    // the prune.
+    "CREATE TABLE IF NOT EXISTS `storageScriptRevisions` ( "
+    . "`ssrID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`ssrRoot` varchar(64) NOT NULL, "
+    . "`ssrName` varchar(128) NOT NULL, "
+    . "`ssrStorageGroupID` int(11) NOT NULL, "
+    . "`ssrAction` varchar(16) NOT NULL, "
+    . "`ssrHash` char(64) NOT NULL, "
+    . "`ssrContent` mediumtext NOT NULL, "
+    . "`ssrCreatedBy` varchar(40) NOT NULL, "
+    . "`ssrCreatedTime` datetime NOT NULL, "
+    . "PRIMARY KEY (`ssrID`), "
+    . "KEY `ssrScript` (`ssrRoot`,`ssrName`,`ssrStorageGroupID`,`ssrID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The age window of the history, through the retention registry
+    // (FOG\Audit\Retention::coreRegistry()). 0 keeps everything forever,
+    // which is the default on new installs and upgrades alike (ADR 0023
+    // Decision 7). The 50-row cap above holds either way.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_STORAGESCRIPT_HISTORY_RETENTION_DAYS','How many days of "
+    . "post-download and post-init script history to keep. The history "
+    . "holds a full copy of every saved version, so a secret that was once "
+    . "in a script stays in it until the version ages out or is deleted on "
+    . "the Post-download Scripts page. 0 keeps everything forever, which is "
+    . "the default. Shortening this window is recorded in the audit trail "
+    . "before it takes effect.','0','Logging Settings')",
+];
