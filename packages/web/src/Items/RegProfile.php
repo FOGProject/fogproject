@@ -459,8 +459,8 @@ class RegProfile extends FOGController
      *  - The box is off: the owned entry is deleted and rpMenuID cleared.
      *  - There is no entry: one is created after Quick Registration.
      *  - There is an entry: its name and args are updated, and its params
-     *    are emptied. Its description
-     *    is updated only when the profile's name changed in this save.
+     *    are emptied. Its description is updated only when the profile's
+     *    name changed in this save.
      *    Its visibility changes only when `enabled` changed in this save, so
      *    a visibility an administrator set by hand survives. Its order, and
      *    everything else about it, is never written after the create.

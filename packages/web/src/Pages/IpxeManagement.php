@@ -971,7 +971,7 @@ class IpxeManagement extends FOGPage
             throw new \Exception(
                 self::_managedNote(reset($owners))
                 . '. '
-                . _('Change the name and boot options on the profile.')
+                . _('Change the profile instead: its slug sets the name and boot options.')
             );
         }
     }

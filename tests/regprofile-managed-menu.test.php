@@ -185,7 +185,8 @@ $db->responder = function ($sql, $params) use ($db, $world) {
     if (0 === strpos($sql, 'UPDATE `pxeMenu` SET')) {
         $id = (int) $params['id'];
         $map = ['name' => 'pxeName', 'description' => 'pxeDesc',
-            'params' => 'pxeParams', 'args' => 'pxeArgs', 'regMenu' => 'pxeRegOnly',
+            'params' => 'pxeParams', 'args' => 'pxeArgs',
+            'regMenu' => 'pxeRegOnly',
             'order' => 'pxeOrder'];
         $cols = [];
         foreach ($params as $key => $value) {
