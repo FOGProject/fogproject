@@ -339,16 +339,18 @@ class Site extends FOGController
             throw new \Exception(_('Save the site before setting catch-all'));
         }
         if (!$on) {
-            self::$DB->query(
+            $res = self::$DB->query(
                 'UPDATE `sites` SET `siteCatchAll` = NULL '
                 . 'WHERE `siteID` = :id',
                 [],
                 ['id' => $id]
             );
+            if (false !== $res->error) {
+                throw new \Exception(_('Unable to update the catch-all site'));
+            }
             return $this->set('catchall', null);
         }
-        self::$DB->query('START TRANSACTION');
-        try {
+        self::$DB->transaction(function () use ($id) {
             self::$DB->query(
                 'UPDATE `sites` SET `siteCatchAll` = NULL '
                 . 'WHERE `siteCatchAll` IS NOT NULL AND `siteID` != :id',
@@ -360,11 +362,7 @@ class Site extends FOGController
                 [],
                 ['id' => $id]
             );
-            self::$DB->query('COMMIT');
-        } catch (\Exception $e) {
-            self::$DB->query('ROLLBACK');
-            throw $e;
-        }
+        });
         return $this->set('catchall', 1);
     }
     /**

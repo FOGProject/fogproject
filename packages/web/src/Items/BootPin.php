@@ -745,7 +745,8 @@ class BootPin extends FOGController
      * @param string $reason Why, appended to the audit text. Empty for a
      *                       manual revoke, which keeps the text as it was.
      *
-     * @return bool False when there is no such PIN.
+     * @return bool False when there is no such PIN, or the server refused
+     *              the write.
      */
     public static function revoke($id, $reason = '')
     {
@@ -766,12 +767,17 @@ class BootPin extends FOGController
             return true;
         }
         // bpSecret goes with the PIN: a revoked PIN can never be revealed.
-        self::$DB->query(
+        // A refused write leaves the PIN working, so it must not be reported
+        // or audited as revoked.
+        $res = self::$DB->query(
             'UPDATE `bootPins` SET `bpRevoked` = 1, `bpSecret` = NULL'
             . ' WHERE `bpID` = :id',
             [],
             [':id' => $id]
         );
+        if (false !== $res->error) {
+            return false;
+        }
         self::audit(
             Audit::BOOTPIN_REVOKED,
             (string)$row['bpScope'],
@@ -948,7 +954,7 @@ class BootPin extends FOGController
      */
     public static function isLocked($key, $now)
     {
-        $row = self::$DB
+        $res = self::$DB
             ->query(
                 'SELECT `bpfKey` FROM `bootPinFailures`'
                 . ' WHERE `bpfKey` = :key AND `bpfLockedUntil` IS NOT NULL'
@@ -956,8 +962,14 @@ class BootPin extends FOGController
                 [],
                 [':key' => $key, ':now' => $now]
             )
-            ->fetch()
-            ->get();
+            ->fetch();
+        // Closed when the read fails, as an unreadable password list is
+        // WRONG in PxeMenuPassword::verify(): read as "not locked", a table
+        // the server cannot read would be unlimited guesses.
+        if (false !== $res->error) {
+            return true;
+        }
+        $row = $res->get();
         return is_array($row) && isset($row['bpfKey']);
     }
 

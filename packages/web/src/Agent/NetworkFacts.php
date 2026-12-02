@@ -101,19 +101,14 @@ class NetworkFacts extends FOGBase
         // intermediate empty state -- which matters more here than it does
         // for printers, because a wake relay running against the empty
         // moment would conclude the estate had no machine on any link.
-        self::$DB->query('START TRANSACTION');
-        try {
+        self::$DB->transaction(function () use ($hostID, $incoming, $now) {
             self::$DB->query(
                 'DELETE FROM `hostNetwork` WHERE `hnHostID`=:host',
                 [],
                 [':host' => $hostID]
             );
             self::insert($hostID, $incoming, $now);
-            self::$DB->query('COMMIT');
-        } catch (\Exception $e) {
-            self::$DB->query('ROLLBACK');
-            throw $e;
-        }
+        });
     }
 
     /**

@@ -134,7 +134,7 @@ class UserPrefManager extends FOGManagerController
         // the same preference for the same user is precisely the operation,
         // and doing it in one statement is what stops two tabs saving at
         // once from racing into a duplicate-key error.
-        return (bool)self::$DB->query(
+        return false === self::$DB->query(
             'INSERT INTO `userPrefs`'
             . ' (`upUserID`, `upKey`, `upValue`, `upModifiedTime`)'
             . ' VALUES (:uid, :key, :val, NOW())'
@@ -143,7 +143,7 @@ class UserPrefManager extends FOGManagerController
             . ' `upModifiedTime` = VALUES(`upModifiedTime`)',
             [],
             [':uid' => $userID, ':key' => $key, ':val' => $value]
-        );
+        )->error;
     }
 
     /**
@@ -162,11 +162,11 @@ class UserPrefManager extends FOGManagerController
             return false;
         }
 
-        return (bool)self::$DB->query(
+        return false === self::$DB->query(
             'DELETE FROM `userPrefs`'
             . ' WHERE `upUserID` = :uid AND `upKey` = :key',
             [],
             [':uid' => $userID, ':key' => $key]
-        );
+        )->error;
     }
 }

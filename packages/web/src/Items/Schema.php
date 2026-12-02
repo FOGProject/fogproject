@@ -307,12 +307,12 @@ class Schema extends FOGController
             // Pre-drop on CREATE TABLE (so imports work over existing schemas)
             if (preg_match('/^CREATE\s+TABLE\s+`?([A-Za-z0-9_]+)`?/i', $stmt, $m)) {
                 $drop = sprintf('DROP TABLE IF EXISTS `%s`', $m[1]);
-                if (false === self::$DB->query($drop)) {
+                if (false !== self::$DB->query($drop)->error) {
                     $error .= sprintf(
                         "%s '<strong>%s': %s</strong><br/><br/>",
                         _('Error performing query'),
                         $drop,
-                        self::$DB->sqlerror()
+                        \Initiator::e(strtok((string)self::$DB->error, "\n"))
                     );
                     break;
                 }
@@ -335,12 +335,12 @@ class Schema extends FOGController
                     $batch[] = $row;
                     if (count($batch) >= $batchSize) {
                         $sql = $insertHead . ' VALUES ' . implode(',', $batch) . ';';
-                        if (false === self::$DB->query($sql)) {
+                        if (false !== self::$DB->query($sql)->error) {
                             $error .= sprintf(
                                 "%s '<strong>%s': %s</strong><br/><br/>",
                                 _('Error performing query'),
-                                $insertHead . ' VALUES …',
-                                self::$DB->sqlerror()
+                                \Initiator::e($insertHead . ' VALUES …'),
+                                \Initiator::e(strtok((string)self::$DB->error, "\n"))
                             );
                             break 2;
                         }
@@ -349,22 +349,22 @@ class Schema extends FOGController
                 }
                 if (!$error && $batch) {
                     $sql = $insertHead . ' VALUES ' . implode(',', $batch) . ';';
-                    if (false === self::$DB->query($sql)) {
+                    if (false !== self::$DB->query($sql)->error) {
                         $error .= sprintf(
                             "%s '<strong>%s': %s</strong><br/><br/>",
                             _('Error performing query'),
-                            $insertHead . ' VALUES …',
-                            self::$DB->sqlerror()
+                            \Initiator::e($insertHead . ' VALUES …'),
+                            \Initiator::e(strtok((string)self::$DB->error, "\n"))
                         );
                     }
                 }
             } else {
-                if (false === self::$DB->query($stmt)) {
+                if (false !== self::$DB->query($stmt)->error) {
                     $error .= sprintf(
                         "%s '<strong>%s': %s</strong><br/><br/>",
                         _('Error performing query'),
-                        $stmt,
-                        self::$DB->sqlerror()
+                        \Initiator::e($stmt),
+                        \Initiator::e(strtok((string)self::$DB->error, "\n"))
                     );
                     break;
                 }
@@ -654,7 +654,8 @@ class Schema extends FOGController
      *
      * @param array $map table name => list of column names.
      *
-     * @return bool
+     * @return bool|string true, or the first refused statement's error,
+     *                     which is what a schema step returns to fail
      */
     public static function enumToTinyint(array $map)
     {
@@ -702,15 +703,13 @@ class Schema extends FOGController
                     $intTail = $null . ' DEFAULT ' . $default;
                 }
 
-                self::$DB->query(
+                $steps = [
                     sprintf(
                         'ALTER TABLE `%s` MODIFY COLUMN `%s` VARCHAR(1) %s',
                         $table,
                         $row['c'],
                         $strTail
-                    )
-                );
-                self::$DB->query(
+                    ),
                     sprintf(
                         'UPDATE `%s` SET `%s` = \'0\' '
                         . "WHERE `%s` IS NOT NULL AND `%s` NOT IN ('0', '1')",
@@ -718,16 +717,27 @@ class Schema extends FOGController
                         $row['c'],
                         $row['c'],
                         $row['c']
-                    )
-                );
-                self::$DB->query(
+                    ),
                     sprintf(
                         'ALTER TABLE `%s` MODIFY COLUMN `%s` TINYINT(1) %s',
                         $table,
                         $row['c'],
                         $intTail
                     )
-                );
+                ];
+                // A schema step that returns a string has failed, and the
+                // updater stops there. Returning true after a refused ALTER
+                // recorded the step as applied with the column half-converted.
+                foreach ($steps as $sql) {
+                    if (false !== self::$DB->query($sql)->error) {
+                        return sprintf(
+                            '%s.%s: %s',
+                            $table,
+                            $row['c'],
+                            strtok((string)self::$DB->error, "\n")
+                        );
+                    }
+                }
             }
         }
 

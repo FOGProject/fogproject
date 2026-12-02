@@ -391,16 +391,20 @@ class RegProfile extends FOGController
      *
      * @param int|null $menuID the entry id, null for none
      *
-     * @return void
+     * @return bool false when the server refused the write
      */
     private function _storeMenuID($menuID)
     {
-        self::$DB->query(
+        $res = self::$DB->query(
             'UPDATE `regProfiles` SET `rpMenuID`=:menu WHERE `rpID`=:id',
             [],
             [':menu' => $menuID, ':id' => (int) $this->get('id')]
         );
+        if (false !== $res->error) {
+            return false;
+        }
         $this->data['menuID'] = $menuID;
+        return true;
     }
     /**
      * Loads a menu entry by id.
@@ -478,8 +482,8 @@ class RegProfile extends FOGController
             if ($row) {
                 $row->destroy();
             }
-            if ($menuID) {
-                $this->_storeMenuID(null);
+            if ($menuID && !$this->_storeMenuID(null)) {
+                throw new \Exception(_('The profile was saved. Its menu entry was not.'));
             }
             return;
         }
@@ -519,7 +523,12 @@ class RegProfile extends FOGController
         if (!$item->save()) {
             throw new \Exception($failure);
         }
-        $this->_storeMenuID((int) $item->get('id'));
+        // Unlinked, the new entry would be orphaned, and the next save would
+        // create another beside it.
+        if (!$this->_storeMenuID((int) $item->get('id'))) {
+            $item->destroy();
+            throw new \Exception($failure);
+        }
     }
     /**
      * Stores the profile, writes its group links and syncs its menu entry.

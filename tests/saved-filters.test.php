@@ -184,7 +184,7 @@ if ('' === $handler) {
     // that actually enforces it replaced by `true`.
     if (!preg_match(
         '/\$manager->store\(.*?self::_mayManageGlobalFilters\(\'create\'\)'
-        . '\s*\);/s',
+        . '\s*\)(?:\s*\+\s*\[2 => null\])?;/s',
         $handler
     )) {
         $fails[] = 'Route::savedfilters() no longer passes the caller\'s'

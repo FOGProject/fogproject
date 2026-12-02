@@ -497,6 +497,15 @@ class PDODB extends DatabaseManager
 
             $this->error = false;
         } catch (\PDOException $e) {
+            // Logging below can run queries of its own (getSetting(), the
+            // storageEpoch timestamp), and each one replaces self::$_query.
+            // Read the failed statement before anything logs, or every line
+            // names the logger's query instead. And log with throwing off:
+            // inside transaction() a failing logger query would otherwise
+            // throw ITS exception in place of this one.
+            $failedSql = (string)self::$_query;
+            $throwing = self::$throwOnQueryError;
+            self::$throwOnQueryError = false;
             // Take the code from the exception first. With native prepares a
             // statement the server rejects at PREPARE time (a missing table,
             // a syntax error) throws from prepare() and leaves no statement
@@ -517,25 +526,30 @@ class PDODB extends DatabaseManager
             // statement's values and put them back once the log is written.
             $failedCode = $this->errorCode;
             $failedInfo = $this->lastErrorInfo;
-            $msg = sprintf(
-                "Failed to %s: %s: %s %s: %s\nSQL: %s\nParams: %s\nErrorInfo: %s\nDebug: %s",
-                __FUNCTION__,
-                _('Error'),
-                $e->getMessage(),
-                _('Error Message'),
-                $this->sqlerror(),
-                self::$_query,
-                print_r($paramvals, true),
-                print_r($failedInfo, true),
-                self::_debugDumpParams()
-            );
-
-            self::debug(self::$_query);
-            self::error($msg);
-
+            try {
+                // sqlerror() logs, so it is inside the try as well.
+                $msg = sprintf(
+                    "Failed to %s: %s: %s %s: %s\nSQL: %s\nParams: %s\nErrorInfo: %s\nDebug: %s",
+                    __FUNCTION__,
+                    _('Error'),
+                    $e->getMessage(),
+                    _('Error Message'),
+                    $this->sqlerror(),
+                    $failedSql,
+                    print_r($paramvals, true),
+                    print_r($failedInfo, true),
+                    self::_debugDumpParams()
+                );
+                self::debug($failedSql);
+                self::error($msg);
+                self::_faultLine($failedInfo, $e->getMessage(), $failedSql);
+            } finally {
+                self::$throwOnQueryError = $throwing;
+            }
             $this->errorCode = $failedCode;
             $this->lastErrorInfo = $failedInfo;
             $this->error = $msg;
+            $this->lastSql = $failedSql;
 
             if (self::$throwOnQueryError) {
                 throw $e;
@@ -543,6 +557,196 @@ class PDODB extends DatabaseManager
         }
 
         return $this;
+    }
+
+    /**
+     * How many transaction() calls are open on this process.
+     *
+     * @var int
+     */
+    private static $_txDepth = 0;
+
+    /**
+     * Runs $work in one transaction, and throws if any statement in it fails.
+     *
+     * query() reports a refused statement on ->error and carries on. That is
+     * the wrong default inside a transaction: the hand-written
+     *
+     *     START TRANSACTION; try { ...; COMMIT } catch { ROLLBACK }
+     *
+     * that this replaces never reached its ROLLBACK for a SQL error, because
+     * nothing threw, so a failure halfway through committed whatever came
+     * before it. Here every statement throws while $work runs, any
+     * exception rolls the whole thing back and is rethrown, and the old
+     * throwOnQueryError value is put back however $work ends.
+     *
+     * A call inside another runs as part of the outer one: MySQL has no
+     * nested transactions, and a second START TRANSACTION would commit the
+     * outer work early.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @throws \Throwable whatever $work, or the server, threw
+     *
+     * @return mixed
+     */
+    public function transaction(callable $work)
+    {
+        $throwing = self::$throwOnQueryError;
+        self::$throwOnQueryError = true;
+        try {
+            if (self::$_txDepth > 0) {
+                return $work();
+            }
+            $this->query('START TRANSACTION');
+            self::$_txDepth++;
+            try {
+                $result = $work();
+                $this->query('COMMIT');
+                return $result;
+            } catch (\Throwable $e) {
+                try {
+                    $this->query('ROLLBACK');
+                } catch (\Throwable $ignored) {
+                    // The connection that failed the work may fail this too.
+                    // The server rolls back an uncommitted transaction when
+                    // the connection closes, and $e is the error worth keeping.
+                }
+                throw $e;
+            } finally {
+                self::$_txDepth--;
+            }
+        } finally {
+            self::$throwOnQueryError = $throwing;
+        }
+    }
+
+    /**
+     * How long the same failure, from the same line, stays quiet after it
+     * is logged, in seconds. A daemon is one process for weeks, so "once
+     * per process" would mean once per boot.
+     *
+     * @var int
+     */
+    const FAULT_REPEAT_SECONDS = 300;
+
+    /**
+     * Writes one line to the fault log for a statement the server refused.
+     *
+     * error() above only writes when FOG_LOG_ERROR is on, and it ships off,
+     * so on a stock server a refused statement was logged nowhere. A caller
+     * that did not read ->error never knew, and neither did anyone else:
+     * the WinGet cache deleted every installer it downloaded, and closed
+     * user sessions were never stored, and both said nothing.
+     *
+     * logFault() is unconditional, never queries, and drops bound values.
+     * This adds what makes the line useful: where the statement came from,
+     * the server's code, and the statement with its quoted literals blanked
+     * (legacy code builds some statements with values inlined, and those
+     * can be credentials). The same failure from the same line is written
+     * once per FAULT_REPEAT_SECONDS, with a count of the repeats, so a
+     * failing statement in a loop or on a busy page cannot fill the log.
+     *
+     * @param array  $info    the statement's errorInfo
+     * @param string $message the exception message
+     * @param string $sql     the statement
+     *
+     * @return void
+     */
+    private static function _faultLine(array $info, $message, $sql)
+    {
+        static $seen = [];
+        $where = self::_caller();
+        $code = isset($info[1]) ? (string)$info[1] : '';
+        $key = $where . '|' . $code;
+        $now = time();
+        if (isset($seen[$key]) && $now - $seen[$key][0] < self::FAULT_REPEAT_SECONDS) {
+            $seen[$key][1]++;
+            return;
+        }
+        $repeats = isset($seen[$key]) ? $seen[$key][1] : 0;
+        $seen[$key] = [$now, 0];
+
+        $statement = preg_replace(
+            ["/'(?:[^'\\\\]|\\\\.)*'/s", '/"(?:[^"\\\\]|\\\\.)*"/s', '/\b0x[0-9a-f]+\b/i', '/\s+/'],
+            ["'?'", '"?"', '?', ' '],
+            $sql
+        );
+        if (null === $statement) {
+            $statement = '';
+        }
+        if (strlen($statement) > 300) {
+            $statement = substr($statement, 0, 300) . '...';
+        }
+        self::logFault(
+            sprintf(
+                'Query failed at %s: %s%s%s | %s',
+                $where,
+                '' === $code ? '' : '[' . $code . '] ',
+                $message,
+                $repeats ? sprintf(' (repeated %d times since last logged)', $repeats) : '',
+                trim($statement)
+            )
+        );
+    }
+
+    /**
+     * Where a statement came from: the first call outside the database
+     * classes, and the method that made it. When that is the generic ORM
+     * (FOGController, FOGManagerController, FOGBase), the first caller
+     * outside it as well, since "FOGController.php:909 save" names every
+     * model at once.
+     *
+     * Only runs on a failure, so the backtrace costs nothing on success.
+     *
+     * @return string e.g. "src/Items/Host.php:512 FOG\Items\Host::recordAuthFailure"
+     */
+    private static function _caller()
+    {
+        $frames = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 24);
+        $short = function ($file) {
+            $file = str_replace('\\', '/', (string)$file);
+            foreach (['/packages/web/', '/packages/service/'] as $root) {
+                $at = strrpos($file, $root);
+                if (false !== $at) {
+                    return substr($file, $at + strlen($root));
+                }
+            }
+            $at = strrpos($file, '/src/');
+            return false === $at ? basename($file) : substr($file, $at + 1);
+        };
+        $inDb = function ($file) {
+            return (bool)preg_match('#/src/Db/#', str_replace('\\', '/', (string)$file));
+        };
+        $inOrm = function ($file) {
+            return (bool)preg_match(
+                '#/src/Base/(FOGController|FOGManagerController|FOGBase)\.php$#',
+                str_replace('\\', '/', (string)$file)
+            );
+        };
+        $where = '';
+        $count = count($frames);
+        for ($i = 0; $i < $count; $i++) {
+            if (empty($frames[$i]['file']) || $inDb($frames[$i]['file'])) {
+                continue;
+            }
+            $fn = '';
+            if (isset($frames[$i + 1]['function'])) {
+                $fn = (isset($frames[$i + 1]['class']) ? $frames[$i + 1]['class'] . '::' : '')
+                    . $frames[$i + 1]['function'];
+            }
+            $where = trim(sprintf('%s:%d %s', $short($frames[$i]['file']), $frames[$i]['line'] ?? 0, $fn));
+            if ($inOrm($frames[$i]['file'])) {
+                for ($j = $i + 1; $j < $count; $j++) {
+                    if (!empty($frames[$j]['file']) && !$inOrm($frames[$j]['file']) && !$inDb($frames[$j]['file'])) {
+                        $where .= sprintf(' via %s:%d', $short($frames[$j]['file']), $frames[$j]['line'] ?? 0);
+                        break;
+                    }
+                }
+            }
+            break;
+        }
+        return '' === $where ? 'unknown caller' : $where;
     }
 
     /**

@@ -108,8 +108,7 @@ class UserSessions extends FOGBase
         $hostID = (int)$Host->get('id');
         $now = self::niceDate()->format('Y-m-d H:i:s');
 
-        self::$DB->query('START TRANSACTION');
-        try {
+        list($opened, $inferred) = self::$DB->transaction(function () use ($hostID, $closed, $open, $now) {
             // Order matters. Closures land first so a session that opened
             // and ended between two polls is closed rather than reopened by
             // its own stale presence in a previous open set. Then the open
@@ -119,12 +118,8 @@ class UserSessions extends FOGBase
                 self::_closeReported($hostID, $s);
             }
             $opened = self::_upsertOpen($hostID, $open, $now);
-            $inferred = self::_closeUnreported($hostID, $open);
-            self::$DB->query('COMMIT');
-        } catch (\Exception $e) {
-            self::$DB->query('ROLLBACK');
-            throw $e;
-        }
+            return [$opened, self::_closeUnreported($hostID, $open)];
+        });
 
         if (self::compatWrites()) {
             foreach ($opened as $s) {
