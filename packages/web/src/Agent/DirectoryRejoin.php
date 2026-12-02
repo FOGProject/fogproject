@@ -723,6 +723,13 @@ class DirectoryRejoin extends FOGBase
         if (!strcasecmp($saved['config']['name'] ?? '', $config['name'])
             && !strcasecmp($saved['config']['domain'] ?? '', $config['domain']) && !empty($saved['config']['target'])) {
             $config['target'] = $saved['config']['target'];
+            // Saving other settings does not confirm this account again, so
+            // keep who confirmed it and when. rejoin_confirm_target below
+            // replaces them with this actor (forum 18344).
+            if (empty($input['rejoin_confirm_target']) && !empty($saved['config']['confirmed_by']) && !empty($saved['config']['confirmed_at'])) {
+                $config['confirmed_by'] = $saved['config']['confirmed_by'];
+                $config['confirmed_at'] = $saved['config']['confirmed_at'];
+            }
         }
         if (!empty($input['rejoin_confirm_target'])) {
             $t = DirectoryOperation::candidate($host);

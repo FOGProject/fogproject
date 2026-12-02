@@ -94,6 +94,10 @@ msgstr "%1$s（ID: %2$s）を保存しました"
 msgid "%1$s (as of %2$s)"
 msgstr "%1$s（%2$s 時点）"
 
+#, php-format
+msgid "%1$s (connected)"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
 msgstr "%2$s 上の %1$s"
@@ -109,6 +113,10 @@ msgstr "%2$s 上の %1$s"
 #, php-format
 msgid "%1$s on %2$s: %3$s"
 msgstr "%2$s 上の %1$s: %3$s"
+
+#, fuzzy, php-format
+msgid "%1$s via %2$s"
+msgstr "%2$s 上の %1$s"
 
 #, php-format
 msgid "%1$s: %2$s"
@@ -235,6 +243,10 @@ msgstr "%s を追加しました。データベースを設定するにはイン
 #, php-format
 msgid "%s already has a token called \"%s\". Names have to be unique per user so a token can be told apart from its neighbors when it comes time to revoke one."
 msgstr "%s には既に「%s」という名前のトークンがあります。トークンを失効させる際に区別できるよう、トークン名はユーザーごとに一意である必要があります。"
+
+#, fuzzy, php-format
+msgid "%s at %s"
+msgstr "%s を一覧表示"
 
 #, php-format
 msgid "%s can only be run on one host at a time"
@@ -528,9 +540,6 @@ msgstr "この名前のブロードキャストは既に存在します！"
 
 msgid "A client ID is required"
 msgstr "クライアント ID は必須です"
-
-msgid "A deleted version has no content to restore."
-msgstr ""
 
 msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
 msgstr "拒否されたエージェントは、新しいキーで登録されるまで要求を繰り返し、その都度拒否されます。"
@@ -1092,6 +1101,9 @@ msgstr "モジュールの追加に失敗しました！"
 msgid "Add ntfy topic failed!"
 msgstr "ntfy トピックの追加に失敗しました！"
 
+msgid "Add one on the DHCP Scopes page."
+msgstr ""
+
 msgid "Add ou failed!"
 msgstr "OU の追加に失敗しました！"
 
@@ -1470,6 +1482,10 @@ msgstr ""
 msgid "Annually"
 msgstr "毎年"
 
+#, fuzzy
+msgid "Another DHCP server"
+msgstr "有効な %s 名を入力してください"
+
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
 
@@ -1747,9 +1763,6 @@ msgstr "バッチスクリプト"
 
 msgid "Bearer API Tokens"
 msgstr "Bearer API トークン"
-
-msgid "Before the first recorded save"
-msgstr ""
 
 msgid "Bind DN"
 msgstr "バインド DN"
@@ -2044,6 +2057,10 @@ msgstr "設定 ID を value で絞り込むことはできません"
 msgid "Cannot notify from the hook manager"
 msgstr "フックマネージャーから通知できません"
 
+#, fuzzy
+msgid "Cannot read routes"
+msgstr "ルートを再定義できません"
+
 msgid "Cannot read the directory"
 msgstr "ディレクトリを読み取れません"
 
@@ -2248,13 +2265,6 @@ msgstr "イメージをストレージグループへ"
 msgid "Choose a user"
 msgstr "ユーザーを選択してください"
 
-msgid "Choose a version, or all versions."
-msgstr ""
-
-#, fuzzy
-msgid "Choose a version."
-msgstr "ユーザーを選択してください"
-
 #, fuzzy
 msgid "Choose an interface"
 msgstr "ユーザーを選択してください"
@@ -2265,6 +2275,10 @@ msgstr "このノードはこのグループのマスターではありません
 
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "日付と時刻の表示に使用するタイムゾーンを選択してください。変更されるのは自分の画面上の表示だけで、保存されるデータや他のユーザーの表示には影響しません。"
+
+#, fuzzy
+msgid "Cisco IOS, on the interface of the client network:"
+msgstr "このノードはこのグループのマスターではありません"
 
 msgid "City or locality (L)"
 msgstr "市区町村（L）"
@@ -2426,6 +2440,9 @@ msgstr "コンピューターモデル"
 msgid "Computer Search Base"
 msgstr "コンピューター検索ベース"
 
+msgid "Computer account FOG binds this host to"
+msgstr ""
+
 msgid "Config File"
 msgstr "構成ファイル"
 
@@ -2477,6 +2494,10 @@ msgstr "新しいカーネルをダウンロードしてもよろしいですか
 
 #, fuzzy
 msgid "Confirmed"
+msgstr "確認"
+
+#, fuzzy
+msgid "Confirmed by"
 msgstr "確認"
 
 msgid "Converged"
@@ -3108,14 +3129,6 @@ msgstr "%s を削除"
 msgid "Delete a saved filter"
 msgstr "保存済みフィルターを削除"
 
-#, fuzzy
-msgid "Delete all history"
-msgstr "すべての履歴をクリア"
-
-#, fuzzy, php-format
-msgid "Delete all history of %s in this storage group? This cannot be undone."
-msgstr "この操作は元に戻せません。"
-
 msgid "Delete associated hosts"
 msgstr "関連付けられたホストを削除"
 
@@ -3133,17 +3146,6 @@ msgstr "選択項目を削除"
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
 msgstr "この操作は元に戻せません。"
-
-#, fuzzy
-msgid "Delete this version"
-msgstr "ホスト登録"
-
-#, fuzzy, php-format
-msgid "Delete this version of %s from the history? This cannot be undone."
-msgstr "この操作は元に戻せません。"
-
-msgid "Deleted"
-msgstr "削除済み"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -3975,6 +3977,12 @@ msgstr ""
 msgid "FOG does not manage DHCP on this server."
 msgstr "このサーバーには attr がインストールされていません"
 
+msgid "FOG does not serve DHCP here. The DHCP server of each routed network needs these options."
+msgstr ""
+
+msgid "FOG does not serve DHCP on this server, so it does not serve relay scopes. Use another DHCP server (see Another DHCP server) or turn on DHCP in the installer."
+msgstr ""
+
 #, fuzzy
 msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr "%s が存在しません。FOG インストーラーを再実行してください。"
@@ -4026,6 +4034,9 @@ msgstr ""
 
 msgid "FOG server defaulting under the folder"
 msgstr "FOG サーバーは次のフォルダーを既定で使用します"
+
+msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
 
 #, fuzzy
 msgid "FOG test email"
@@ -4764,28 +4775,8 @@ msgstr "Hello World を更新しました！"
 msgid "Help and Guides"
 msgstr "ヘルプとガイド"
 
-#, fuzzy
-msgid "History"
-msgstr "履歴の IP アドレス"
-
-#, fuzzy
-msgid "History Delete Fail"
-msgstr "削除に失敗しました"
-
-#, fuzzy
-msgid "History Delete Success"
-msgstr "削除しました"
-
 msgid "History Items"
 msgstr "履歴項目"
-
-#, fuzzy
-msgid "History Load Fail"
-msgstr "ダウンロードの開始に失敗しました"
-
-#, fuzzy
-msgid "History deleted!"
-msgstr "サイトを更新しました！"
 
 msgid "Hits / Misses / Queries"
 msgstr "ヒット数 / ミス数 / クエリ数"
@@ -5881,6 +5872,9 @@ msgstr "発行者"
 msgid "Issuer URL"
 msgstr "発行者 URL"
 
+msgid "It also depends on the Secure Boot and boot delay settings of this server."
+msgstr ""
+
 msgid "It can no longer be joined"
 msgstr "これ以上参加できません"
 
@@ -5916,6 +5910,9 @@ msgid "Join operation verified; current status not confirmed"
 msgstr ""
 
 msgid "Joined and secure channel healthy"
+msgstr ""
+
+msgid "Juniper:"
 msgstr ""
 
 msgid "Kbps"
@@ -6164,6 +6161,10 @@ msgstr ""
 msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
 msgstr ""
 
+#, fuzzy
+msgid "Leases"
+msgstr "内容を確認しました"
+
 #, php-format
 msgid "Leases are read every %d seconds by the FOGNetworkServices service."
 msgstr ""
@@ -6288,6 +6289,9 @@ msgstr "Linux"
 
 msgid "Linux and macOS, as root:"
 msgstr "Linux および macOS では root 権限で:"
+
+msgid "Linux, with isc-dhcp-relay:"
+msgstr ""
 
 msgid "List"
 msgstr "一覧"
@@ -7080,6 +7084,10 @@ msgstr "新しいキーは文字列である必要があります"
 msgid "New script"
 msgstr "説明"
 
+#, php-format
+msgid "Newest: %s"
+msgstr ""
+
 msgid "News"
 msgstr "ニュース"
 
@@ -7136,6 +7144,9 @@ msgstr "レポート"
 msgid "No access is allowed"
 msgstr "アクセスは許可されていません"
 
+msgid "No account confirmed. A Deploy rebinds to the same-named account without confirmation."
+msgstr ""
+
 msgid "No active task found for this host"
 msgstr "このホストに実行中のタスクが見つかりません"
 
@@ -7167,6 +7178,9 @@ msgstr "変更なし"
 
 msgid "No class value sent"
 msgstr "クラス値が送信されていません"
+
+msgid "No client has received an address from this scope yet. Check the helper address of the relay (see Router settings)."
+msgstr ""
 
 msgid "No connection to the database"
 msgstr "データベースへの接続がありません"
@@ -7351,6 +7365,10 @@ msgid "No printers available to assign"
 msgstr "割り当て可能なプリンターがありません"
 
 #, fuzzy
+msgid "No problem found"
+msgstr "項目が見つかりません"
+
+#, fuzzy
 msgid "No problems found."
 msgstr "項目が見つかりません"
 
@@ -7368,6 +7386,10 @@ msgstr "保留中の要求はありません。"
 
 msgid "No role assigned"
 msgstr "ロールが割り当てられていません"
+
+#, fuzzy
+msgid "No route"
+msgstr "該当するユーザーが存在しません。"
 
 msgid "No row in the JSON file is an object with fields."
 msgstr ""
@@ -7492,10 +7514,6 @@ msgstr "値が渡されていません"
 
 msgid "No verified client certificate, or one bound to no live host."
 msgstr "検証済みのクライアント証明書がないか、有効なホストに紐付いていません。"
-
-#, fuzzy
-msgid "No versions are stored for this script yet."
-msgstr "このグループにはまだホストが関連付けられていません"
 
 msgid "No viable macs to use"
 msgstr "使用可能な MAC アドレスがありません"
@@ -7650,6 +7668,9 @@ msgstr "期限切れによる削除対象はありません"
 
 msgid "Nothing is in that directory yet."
 msgstr "そのディレクトリにはまだ何もありません。"
+
+msgid "Nothing listens on UDP port 67, so the DHCP service is not running. Start the DHCP service on this server."
+msgstr ""
 
 msgid "Nothing needs it day to day. Restore it only to issue a new intermediate, or a certificate for a new storage node."
 msgstr "通常の運用では必要ありません。新しい中間証明書、または新しいストレージノード用の証明書を発行する場合にのみ復元してください。"
@@ -7888,6 +7909,12 @@ msgstr "%1$s に対する操作（%2$s テーブルに保存）。"
 #, php-format
 msgid "Operations on %s."
 msgstr "%s に対する操作。"
+
+msgid "Option 66, TFTP server"
+msgstr ""
+
+msgid "Option 67, boot file"
+msgstr ""
 
 #, fuzzy
 msgid "Optional"
@@ -8903,6 +8930,10 @@ msgstr "ロールを更新しました！"
 msgid "Relay"
 msgstr "遅延"
 
+#, fuzzy
+msgid "Relay scopes"
+msgstr "選択項目を削除"
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr "%d 件の設定をキャッシュに再読み込みしました"
@@ -9166,18 +9197,6 @@ msgstr "グループ内のすべてのノードへ"
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr "選択したマシンを再起動します。シャットダウンと同様に、FOG クライアントが次回のチェックイン時に実行します。"
 
-#, fuzzy
-msgid "Restore this version"
-msgstr "目標エージェントバージョン"
-
-#, php-format
-msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
-msgstr ""
-
-#, fuzzy
-msgid "Restored"
-msgstr "再起動"
-
 msgid "Result"
 msgstr "結果"
 
@@ -9219,6 +9238,10 @@ msgid "Return To Local Login"
 msgstr "ローカルログインに戻る"
 
 msgid "Return code"
+msgstr "戻りコード"
+
+#, fuzzy
+msgid "Return route"
 msgstr "戻りコード"
 
 msgid "Returned on a single GET only."
@@ -9349,6 +9372,13 @@ msgid "Router (IPv4)"
 msgstr ""
 
 msgid "Router advertisements need an IPv6 range or stateless DHCPv6."
+msgstr ""
+
+#, fuzzy
+msgid "Router settings"
+msgstr "設定を検索"
+
+msgid "Routing and Relay"
 msgstr ""
 
 msgid "Row"
@@ -9489,10 +9519,6 @@ msgstr "順序を保存"
 msgid "Save the site before setting catch-all"
 msgstr "キャッチオールを設定する前にサイトを保存してください"
 
-#, fuzzy
-msgid "Saved"
-msgstr "保存"
-
 msgid "Saved diagnostic reason (may be historical)"
 msgstr ""
 
@@ -9614,14 +9640,6 @@ msgid "Script Load Fail"
 msgstr "ダウンロードの開始に失敗しました"
 
 #, fuzzy
-msgid "Script Restore Fail"
-msgstr "サイトの作成に失敗しました"
-
-#, fuzzy
-msgid "Script Restore Success"
-msgstr "サイトを作成しました"
-
-#, fuzzy
 msgid "Script Save Fail"
 msgstr "サイトの作成に失敗しました"
 
@@ -9636,10 +9654,6 @@ msgstr "セッションを作成しました！"
 #, fuzzy
 msgid "Script deleted!"
 msgstr "サイトを更新しました！"
-
-#, fuzzy
-msgid "Script restored!"
-msgstr "セッションを作成しました！"
 
 msgid "Script saved!"
 msgstr ""
@@ -9745,9 +9759,6 @@ msgstr "cron の種類を選択してください"
 msgid "Select a valid image"
 msgstr "有効なイメージを選択してください"
 
-msgid "Select a version to compare it with the editor."
-msgstr ""
-
 #, fuzzy
 msgid "Select an image to deploy"
 msgstr "有効なイメージを選択してください"
@@ -9845,6 +9856,10 @@ msgid "Service Start"
 msgstr "サービス開始"
 
 #, fuzzy
+msgid "Service state"
+msgstr "サービス開始"
+
+#, fuzzy
 msgid "Services"
 msgstr "サービス"
 
@@ -9927,6 +9942,13 @@ msgstr "設定に失敗しました"
 
 msgid "Set on all"
 msgstr "すべてに設定"
+
+msgid "Set the options on Windows DHCP and others."
+msgstr ""
+
+#, php-format
+msgid "Set the relay (helper) address on each router interface that faces a client network to %s."
+msgstr ""
 
 msgid "Setting"
 msgstr "設定項目"
@@ -11171,14 +11193,6 @@ msgid "That upload is no longer available."
 msgstr "アップロードしたデータは既に利用できません。"
 
 #, fuzzy
-msgid "That version belongs to another storage group."
-msgstr "スナップインファイルをストレージグループへアップロード"
-
-#, fuzzy
-msgid "That version does not exist."
-msgstr "ファイルが存在しません"
-
-#, fuzzy
 msgid "The \"CSV (All)\" and \"JSON (All)\" buttons export every item that matches the current search to a CSV or a JSON file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
 msgstr "「CSV（すべて）」ボタンは、現在の検索条件に一致する全項目を CSV ファイルにエクスポートします（画面に表示中の行だけではなく一覧全体が対象です）。「コピー」「Excel」「印刷」ボタンは、テーブルに現在読み込まれている行だけを対象とします。"
 
@@ -11366,6 +11380,10 @@ msgstr "リクエスト本文は {\"value\": \"...\"} 形式です。同名の�
 msgid "The boot directory cannot be read."
 msgstr "ブートディレクトリを読み取れません。"
 
+#, fuzzy
+msgid "The boot file depends on the client architecture."
+msgstr "インポート済みのルート CA 証明書を削除しました。"
+
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "内訳の集計は、インベントリが取得されたすべてのマシンを対象とします。指定した期間内に記録されたインベントリが抽出されます。"
 
@@ -11505,22 +11523,14 @@ msgstr "フィルターを更新しました。"
 msgid "The filters visible to the caller."
 msgstr "呼び出し元から参照可能なフィルター。"
 
+msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
+msgstr ""
+
 msgid "The fog-export document."
 msgstr ""
 
 msgid "The grid key."
 msgstr "グリッドキー。"
-
-#, fuzzy
-msgid "The history could not be deleted."
-msgstr "アーカイブを展開できませんでした。"
-
-#, fuzzy
-msgid "The history could not be loaded."
-msgstr "%s を削除できませんでした。"
-
-msgid "The history was not deleted, because the audit record could not be written."
-msgstr ""
 
 #, fuzzy
 msgid "The host record could not be updated. Nothing was removed."
@@ -11929,6 +11939,10 @@ msgstr "個人設定をクリアしました。"
 msgid "The resource is not in a cancellable state."
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
 
+#, php-format
+msgid "The return route uses the interface %s, which is down. Bring the interface up."
+msgstr ""
+
 msgid "The root CA has been imported and this server now trusts it."
 msgstr "ルート CA 証明書をインポートしました。このサーバーは現在、その CA を信頼しています。"
 
@@ -12018,6 +12032,10 @@ msgstr "サーバーはこのホストのインストール済みソフトウェ
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr "サーバーがこのプラグインの有効化を拒否したか、プラグインが schema() によるマイグレーションを定義していない状態で既にインストールされているため、インストーラーを再実行するとテーブルが削除・再作成されます。どちらに該当するかはメッセージに表示されます。"
 
+#, php-format
+msgid "The service failed to apply this scope: %s"
+msgstr ""
+
 msgid "The session was canceled, has finished, or has started and takes no one else."
 msgstr ""
 
@@ -12058,10 +12076,6 @@ msgstr "準備されたプラグインの内容がマニフェストと一致し
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
-
-#, fuzzy
-msgid "The stored copy of this version is damaged. It cannot be restored."
-msgstr "存在せず、作成することもできません"
 
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
@@ -12185,7 +12199,7 @@ msgid "There is no filter to save"
 msgstr "保存するフィルターがありません"
 
 #, fuzzy
-msgid "There is no history to delete."
+msgid "There is no relay scope yet."
 msgstr "保存するフィルターがありません"
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
@@ -12526,6 +12540,12 @@ msgstr "このノードはオンラインではないようです"
 msgid "This page allows you to upload a CSV file into fog."
 msgstr "このページでは CSV ファイルを FOG にアップロードできます。"
 
+msgid "This page cannot read the routing table, so it cannot check the return route."
+msgstr ""
+
+msgid "This page cannot see the router or the firewall. If clients still get no address, check the helper address on the router and that the firewall of this server allows UDP port 67."
+msgstr ""
+
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "このページには FOG REST API の仕様を掲載していますが、現在 API は無効です。「FOG 構成 > FOG 設定 > API システム」で有効にしてから、このページに戻ってください。"
 
@@ -12557,6 +12577,9 @@ msgstr ""
 msgid "This scope does not exist."
 msgstr "ファイルが存在しません"
 
+msgid "This scope is disabled. Enable it on the DHCP Scopes page."
+msgstr ""
+
 msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
 msgstr ""
 
@@ -12576,6 +12599,12 @@ msgstr "このサーバーはマスターノードではありません"
 #, fuzzy
 msgid "This server has no interface with this name."
 msgstr "このサーバーはマスターノードではありません"
+
+msgid "This server has no route to the scope network, so it cannot send an offer back to the relay. Add a route to that network."
+msgstr ""
+
+msgid "This server has no route to the scope router, so it cannot send an offer back to the relay. Add a route to the router."
+msgstr ""
 
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr "このサーバーでは Secure Boot の自動登録用データ（PK.auth、KEK.auth、db.auth）が公開されていないため、自動登録を利用できません。原因として次の 3 つが考えられます:"
@@ -12662,10 +12691,6 @@ msgstr "ホスト名は必須です！"
 msgid "This value is too long."
 msgstr "その名前は長すぎます"
 
-#, fuzzy
-msgid "This version is the same as the text in the editor."
-msgstr "このサーバーの証明書に記載されているホスト名です。"
-
 msgid "This will allow you to configure how services"
 msgstr "ここではサービスの動作を設定できます"
 
@@ -12737,10 +12762,6 @@ msgstr "トークンまたはユーザー名:パスワード（任意）"
 
 msgid "Token rows."
 msgstr "トークンのレコード。"
-
-#, fuzzy
-msgid "Too large to compare."
-msgstr "または start を指定して操作します"
 
 msgid "Too many MACs"
 msgstr "MAC アドレスが多すぎます"
@@ -13514,6 +13535,9 @@ msgstr "次に行うこと"
 
 msgid "When"
 msgstr "日時"
+
+msgid "When FOG does not serve DHCP, the installer lists the option 67 file for each client architecture in its settings summary, before the install starts."
+msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
 msgstr ""
@@ -14686,6 +14710,10 @@ msgstr "再起動できるように終了しています"
 msgid "that there is or is not an issue. It just gives you an idea"
 msgstr "問題の有無を確定するものではありません。あくまで判断の目安を示します"
 
+#, fuzzy
+msgid "the IPv4 address of this server"
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
 msgid "the Linux kernel which is used to"
 msgstr "次の処理に使用する Linux カーネル"
 
@@ -15125,9 +15153,6 @@ msgstr "{node}"
 #~ msgid "CA private key"
 #~ msgstr "CA の秘密鍵"
 
-#~ msgid "Can not redeclare route"
-#~ msgstr "ルートを再定義できません"
-
 #~ msgid "Cannot add Primary mac as additional mac"
 #~ msgstr "プライマリ MAC アドレスを追加 MAC アドレスとして登録できません"
 
@@ -15184,6 +15209,9 @@ msgstr "{node}"
 
 #~ msgid "City/State/Zip"
 #~ msgstr "市区町村/都道府県/郵便番号"
+
+#~ msgid "Clear all history"
+#~ msgstr "すべての履歴をクリア"
 
 #~ msgid "Client"
 #~ msgstr "クライアント"
@@ -15301,6 +15329,9 @@ msgstr "{node}"
 
 #~ msgid "Delete hosts within"
 #~ msgstr "含まれるホストを削除"
+
+#~ msgid "Deleted"
+#~ msgstr "削除済み"
 
 #~ msgid "Deleted Success"
 #~ msgstr "削除しました"
@@ -15758,6 +15789,9 @@ msgstr "{node}"
 
 #~ msgid "History Graph"
 #~ msgstr "履歴グラフ"
+
+#~ msgid "History IP"
+#~ msgstr "履歴の IP アドレス"
 
 #~ msgid "History Info"
 #~ msgstr "履歴情報"

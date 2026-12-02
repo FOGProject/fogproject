@@ -116,7 +116,11 @@ $t->check('rejoin fields render inside the existing AD form',
 $t->check('account creation defaults on and explicit false remains off',
     (bool)preg_match('/name="rejoin_allow_create"[^>]*checked/', $html)
     && false === strpos($html, 'value="11111111-2222-3333-4444-555555555555"')
-    && false === strpos($html, '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;')
+    // The stored target now shows read-only (forum 18344), escaped.
+    && false !== strpos($html, '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;')
+    && false === strpos($html, '<img src=x onerror=')
+    && false !== strpos($html, 'Computer account FOG binds this host to')
+    && false !== strpos($html, 'S-1-5-21-10-20-30')
 );
 HostAdRejoinPdo::$config = ['version' => 1];
 ob_start();
@@ -129,6 +133,10 @@ HostAdRejoinPdo::$config = ['version' => 1, 'allow_create' => false];
 ob_start();
 $render->invoke($page);
 $legacyFalseHtml = ob_get_clean();
+$t->check('no stored target says a Deploy rebinds without confirmation',
+    false !== strpos($defaultHtml, 'No account confirmed. A Deploy rebinds to the same-named account without confirmation.')
+    && false === strpos($defaultHtml, 'FOG binds this host to')
+);
 $t->check('explicit legacy false remains unchecked',
     0 === preg_match('/name="rejoin_allow_create"[^>]*checked/', $legacyFalseHtml)
 );

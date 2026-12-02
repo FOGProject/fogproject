@@ -5,7 +5,11 @@
   var role = 'kernel';
   var otherRole = (role === 'kernel') ? 'initrd' : 'kernel',
     listSub = {kernel: 'getKernels', initrd: 'getInitrds'},
-    downloadSelected = $('#download-send');
+    downloadSelected = $('#download-send'),
+    // Both release-list requests below wait this long, then fail. The
+    // server waits up to 24 hours for GitHub (FOGURLRequests $_timeout), so
+    // without this limit the page waits as long.
+    LIST_TIMEOUT_MS = 20000;
   downloadSelected.prop('disabled', true);
   // The default file name for a release, by role and architecture code.
   function defaultName(forRole, arch) {
@@ -54,6 +58,11 @@
       type: 'get',
       cache: false,
       dataType: 'json',
+      // Download stays disabled until this answers. If GitHub does not
+      // answer, the window must show the "could not be loaded" message and
+      // enable Download. jQuery reports the timeout through error, so
+      // cb(null) below covers it.
+      timeout: LIST_TIMEOUT_MS,
       success: function(data) {
         var list = rowsOf(data);
         if (!list || !list.length) {
@@ -74,6 +83,9 @@
       type: 'get',
       cache: false,
       dataType: 'json',
+      // If GitHub does not answer, the table stays empty. The limit makes
+      // the error handler below show the failure.
+      timeout: LIST_TIMEOUT_MS,
       success: function(data, textStatus, jqXHR) {
         var rows = rowsOf(data);
         function onSelect(selected) {

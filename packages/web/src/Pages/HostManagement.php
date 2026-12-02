@@ -3353,6 +3353,29 @@ class HostManagement extends FOGPage
         );
     }
     /**
+     * The read-only list of one computer account record.
+     *
+     * @param array $record the account, guid, sid and dn of the record
+     * @param array $extra  more label => value rows to show after the record
+     *
+     * @return string
+     */
+    private function _rejoinRecordHtml(array $record, array $extra = [])
+    {
+        $html = '<dl class="row mb-2">';
+        foreach ([
+            _('Account') => (string)($record['account'] ?? ''),
+            _('Computer GUID') => (string)($record['guid'] ?? ''),
+            _('Computer SID') => (string)($record['sid'] ?? ''),
+            _('Distinguished Name') => (string)($record['dn'] ?? '')
+        ] + $extra as $label => $value) {
+            $html .= '<dt class="col-sm-3">' . \Initiator::e($label)
+                . '</dt><dd class="col-sm-9">'
+                . \Initiator::e($value) . '</dd>';
+        }
+        return $html . '</dl>';
+    }
+    /**
      * The confirm block for one directory candidate.
      *
      * @param array $candidate the answer of DirectoryRejoin::targetCandidate()
@@ -3370,18 +3393,7 @@ class HostManagement extends FOGPage
                 : '<p>' . \Initiator::e(_('Target lookup is unavailable.')) . '</p>';
         }
         $guid = (string)($record['guid'] ?? '');
-        $html = '<dl class="row mb-2">';
-        foreach ([
-            _('Account') => (string)($record['account'] ?? ''),
-            _('Computer GUID') => $guid,
-            _('Computer SID') => (string)($record['sid'] ?? ''),
-            _('Distinguished Name') => (string)($record['dn'] ?? '')
-        ] as $label => $value) {
-            $html .= '<dt class="col-sm-3">' . \Initiator::e($label)
-                . '</dt><dd class="col-sm-9">'
-                . \Initiator::e($value) . '</dd>';
-        }
-        return $html . '</dl>'
+        return $this->_rejoinRecordHtml($record)
             . self::makeInput(
                 '',
                 'rejoin_target_guid',
@@ -3474,9 +3486,31 @@ class HostManagement extends FOGPage
             $node . '-active-directory',
             (int)$this->obj->get('id')
         );
+        // Read-only view of the account an operator confirmed (forum 18344).
+        $confirmedTarget = is_array($config['target'] ?? null)
+            ? $config['target'] : [];
+        if (!empty($confirmedTarget)) {
+            $confirmedRows = [];
+            if (!empty($config['confirmed_by']) && !empty($config['confirmed_at'])) {
+                $confirmedRows[_('Confirmed by')] = sprintf(
+                    _('%s at %s'),
+                    (string)$config['confirmed_by'],
+                    (string)$config['confirmed_at']
+                );
+            }
+            $confirmedHtml = '<p>'
+                . \Initiator::e(_('Computer account FOG binds this host to'))
+                . '</p>'
+                . $this->_rejoinRecordHtml($confirmedTarget, $confirmedRows);
+        } else {
+            $confirmedHtml = '<p>' . \Initiator::e(_(
+                'No account confirmed. A Deploy rebinds to the same-named account without confirmation.'
+            )) . '</p>';
+        }
         // The button posts rejoin_inspect_target and fills the second div.
         $candidatePanel = '<details class="mb-3"><summary>'
             . \Initiator::e(_('Target computer account')) . '</summary><div class="pt-2">'
+            . $confirmedHtml
             . '<p>' . \Initiator::e(_('Inspect the current directory candidate before confirming it.'))
             . '</p><button type="button" id="rejoin-inspect" class="btn btn-secondary">'
             . \Initiator::e(_('Inspect target candidate')) . '</button>'

@@ -1,0 +1,147 @@
+<?php
+/**
+ * The Routing and Relay page (#2313): its menu entry, its permission, and
+ * what it prints.
+ *
+ * NetworkManagement::_relayView() is the page's markup. It reads nothing, so
+ * this test DRIVES it with fixture scopes, leases and routing text, the way the
+ * VLANs page test drives vlanRequest(). netrelay() itself only gathers the
+ * inputs from /proc and the database.
+ *
+ *   A  the menu entry, in both copies, between DHCP Scopes and VLANs
+ *   B  settings.view for the GET, and no POST handler
+ *   C  a relay scope row: a route, no route, a failed state, an escaped name
+ *   D  no relay scope: the pointer to DHCP Scopes
+ *   E  the cards: router settings, another DHCP server
+ *
+ * Usage: php tests/network-relay-page.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+use FOG\Auth\Authorization;
+use FOG\Pages\NetworkManagement;
+
+require __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('network-relay-page');
+FogTestHarness::fakeDb();
+$t = new FogChecks();
+
+$web = dirname(__DIR__) . '/packages/web';
+
+// ---- A: the menu ---------------------------------------------------------
+foreach (['src/Base/FOGPage.php' => 'FOGPage', 'src/Hooks/SubMenuData.php' => 'SubMenuData'] as $rel => $label) {
+    $src = (string)file_get_contents($web . '/' . $rel);
+    $at = function ($key) use ($src) {
+        return strpos($src, "'" . $key . "' => _(");
+    };
+    $t->check(
+        $label . ': Routing and Relay sits between DHCP Scopes and VLANs',
+        false !== $at('netrelay') && $at('netscopes') < $at('netrelay') && $at('netrelay') < $at('netvlans')
+        && false !== strpos($src, "'netrelay' => _('Routing and Relay')")
+    );
+}
+
+// ---- B: the permission ---------------------------------------------------
+$t->check(
+    'a GET of netrelay resolves to settings.view',
+    'settings.view' === Authorization::resolvePagePermission('network', 'netrelay', false)
+);
+$t->check('the page has no POST handler', !method_exists(NetworkManagement::class, 'netrelayPost'));
+
+// ---- the page, driven ----------------------------------------------------
+/**
+ * One /proc/net/route line for 0.0.0.0/0 through 10.0.0.1 on eth0.
+ *
+ * @return string the table
+ */
+function defaultRouteOnly()
+{
+    return "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+        . "eth0\t00000000\t0100000A\t0003\t0\t0\t100\t00000000\t0\t0\t0\n";
+}
+$ref = new \ReflectionClass(NetworkManagement::class);
+$page = $ref->newInstanceWithoutConstructor();
+$view = $ref->getMethod('_relayView');
+$view->setAccessible(true);
+$scope = function (array $over = []) {
+    return $over + [
+        'id' => 7, 'name' => 'Branch', 'description' => '', 'vlan' => null,
+        'kind' => 'relay', 'interface' => '', 'network' => '192.168.50.0',
+        'prefix' => 24, 'rangeStart' => '192.168.50.10',
+        'rangeEnd' => '192.168.50.200', 'router' => '192.168.50.1', 'dns' => '',
+        'leaseTime' => null, 'enabled' => true, 'state' => 'applied',
+        'message' => '', 'updatedAt' => null, 'regProfileID' => null,
+    ];
+};
+$in = function (array $over = []) use ($scope) {
+    return $over + [
+        'scopes' => [$scope()],
+        'leases' => [['family' => 'v4', 'address' => '192.168.50.20', 'seen' => '2026-12-01 10:00:00']],
+        'routes' => defaultRouteOnly(),
+        'listening' => true,
+        'ifaceUp' => ['eth0' => true],
+        'config' => ['DHCP_enabled' => 'yes', 'NET_fog_server_ip' => '10.0.0.5'],
+    ];
+};
+$render = function (array $input) use ($view, $page) {
+    return (string)$view->invoke($page, $input);
+};
+
+// ---- C: a relay scope row ------------------------------------------------
+$html = $render($in());
+$t->check('a relay scope row renders with its subnet', false !== strpos($html, 'id="relayTable"') && false !== strpos($html, 'Branch') && false !== strpos($html, '192.168.50.0/24'));
+$t->check('a route shows the interface and the gateway', false !== strpos($html, 'eth0') && false !== strpos($html, 'via 10.0.0.1'));
+$t->check('a healthy scope shows No problem found and counts its lease', false !== strpos($html, 'text-bg-success') && false !== strpos($html, '>No problem found<') && false !== strpos($html, 'Newest:'));
+$html = $render($in(['routes' => "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"]));
+$t->check('no route shows No route and the sentence', false !== strpos($html, 'No route') && false !== strpos($html, 'no route to the scope router') && false === strpos($html, '>No problem found<'));
+$html = $render($in(['scopes' => [$scope(['router' => ''])]]));
+$t->check('an empty router looks up the scope network: a default route is a route, not a problem', false === strpos($html, 'No route') && false !== strpos($html, '>No problem found<') && false !== strpos($html, 'eth0 via 10.0.0.1'));
+$noDefault = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+    . "eth1\t0032A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n";
+$html = $render($in(['routes' => $noDefault, 'scopes' => [$scope(['router' => ''])]]));
+$t->check('an empty router with a connected route to the network shows it as connected', false !== strpos($html, 'eth1 (connected)') && false === strpos($html, 'No route'));
+$html = $render($in(['routes' => $noDefault, 'scopes' => [$scope(['router' => '172.16.0.1'])]]));
+$t->check('a router with no route still shows No route', false !== strpos($html, 'No route'));
+$t->check('the route cell breaks the line before the badge, with or without a router', false !== strpos($html, '172.16.0.1<br><span class="badge text-bg-danger">'));
+$html = $render($in(['routes' => '', 'scopes' => [$scope(['router' => ''])]]));
+$t->check('no router: a dash, a line break, then the badge', false !== strpos($html, '&mdash;<br><span class="badge text-bg-danger">'));
+$html = $render($in(['scopes' => [$scope(['enabled' => false, 'state' => 'pending'])]]));
+$t->check('a disabled scope shows Disabled in the service state column', false !== strpos($html, '<td>Disabled</td>') && false !== strpos($html, 'This scope is disabled'));
+$html = $render($in(['routes' => null]));
+$t->check('an unreadable table says so and does not claim No route', false !== strpos($html, 'Cannot read routes') && false === strpos($html, '>No route<'));
+$html = $render($in(['leases' => []]));
+$t->check('zero leases shows the hint and still says No problem found', false !== strpos($html, 'No client has received an address') && false !== strpos($html, '>No problem found<'));
+$html = $render($in(['scopes' => [$scope(['state' => 'failed', 'message' => 'range <b>bad</b>'])]]));
+$t->check('a failed scope shows its message, escaped', false !== strpos($html, 'range &lt;b&gt;bad&lt;/b&gt;') && false === strpos($html, '<b>bad</b>'));
+$html = $render($in(['scopes' => [$scope(['name' => '<script>x</script>'])]]));
+$t->check('the scope name is escaped', false === strpos($html, '<script>x') && false !== strpos($html, '&lt;script&gt;'));
+$html = $render($in(['scopes' => [$scope(['kind' => 'direct', 'name' => 'Local'])]]));
+$t->check('a direct scope is not listed', false === strpos($html, 'Local') && false === strpos($html, 'relayTable'));
+
+// ---- D: no relay scope ---------------------------------------------------
+$html = $render($in(['scopes' => []]));
+$t->check('the table says what the page cannot see', false !== strpos($render($in([])), 'cannot see the router or the firewall'));
+$t->check('no relay scope prints the pointer to DHCP Scopes', false !== strpos($html, 'There is no relay scope yet.') && false !== strpos($html, 'sub=netscopes') && false === strpos($html, 'relayTable'));
+
+// ---- E: the other cards --------------------------------------------------
+$t->check('the router card gives the FOG address in all three examples', substr_count($html, '10.0.0.5') >= 4);
+$t->check('the router card names the three router kinds', false !== strpos($html, 'ip helper-address 10.0.0.5') && false !== strpos($html, 'dhcp-relay') && false !== strpos($html, 'dhcrelay'));
+$card3 = substr($html, (int)strpos($html, 'Another DHCP server'));
+$t->check('the other-server card gives option 66 as the FOG address', false !== strpos($card3, 'Option 66') && false !== strpos($card3, 'Option 67') && false !== strpos($card3, '<code>10.0.0.5</code>'));
+$t->check('the other-server card links the 1.6 Windows DHCP docs', false !== strpos($card3, 'docs.fogproject.org/1.6/installation/network-setup/dhcp-server-settings'));
+$off = $render($in(['config' => ['DHCP_enabled' => 'no', 'NET_fog_server_ip' => '10.0.0.5']]));
+$t->check('with DHCP off the card is emphasized and the scope shows the problem', false !== strpos($off, 'card-warning') && false !== strpos($off, 'does not serve DHCP'));
+$t->check('the other-server card names no boot file', false === strpos($card3, 'undionly.kkpxe') && false === strpos($card3, 'snponly.efi') && false === strpos($card3, '.efi'));
+$t->check('the other-server card says the file depends on the client and the server settings', false !== strpos($card3, 'depends on the client architecture') && false !== strpos($card3, 'Secure Boot and boot delay') && false !== strpos($card3, 'settings summary, before the install starts') && false === strpos($card3, 'end of each install'));
+$t->check('with DHCP on the card is not emphasized', false === strpos($html, 'card-warning'));
+
+$t->finish();

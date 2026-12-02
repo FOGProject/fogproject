@@ -101,6 +101,10 @@ msgstr "%1$s (ID %2$s) a été enregistré"
 msgid "%1$s (as of %2$s)"
 msgstr "%1$s (au %2$s)"
 
+#, php-format
+msgid "%1$s (connected)"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
 msgstr "%1$s sur %2$s"
@@ -116,6 +120,10 @@ msgstr "%1$s sur %2$s"
 #, php-format
 msgid "%1$s on %2$s: %3$s"
 msgstr "%1$s sur %2$s : %3$s"
+
+#, fuzzy, php-format
+msgid "%1$s via %2$s"
+msgstr "%1$s sur %2$s"
 
 #, php-format
 msgid "%1$s: %2$s"
@@ -248,6 +256,10 @@ msgstr "%s ajouté. Installez-le pour initialiser sa base de données."
 #, php-format
 msgid "%s already has a token called \"%s\". Names have to be unique per user so a token can be told apart from its neighbors when it comes time to revoke one."
 msgstr "%s possède déjà un jeton nommé « %s ». Chaque jeton doit avoir un nom unique pour un même utilisateur afin de pouvoir l’identifier lors de sa révocation."
+
+#, fuzzy, php-format
+msgid "%s at %s"
+msgstr "Liste %s"
 
 #, php-format
 msgid "%s can only be run on one host at a time"
@@ -542,9 +554,6 @@ msgstr "Une diffusion porte déjà ce nom !"
 
 msgid "A client ID is required"
 msgstr "Un identifiant client est requis."
-
-msgid "A deleted version has no content to restore."
-msgstr ""
 
 msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
 msgstr "Un agent dont l'accès a été refusé continue de demander et de se voir refuser l'accès jusqu'à ce qu'il soit enregistré avec une nouvelle clé."
@@ -1105,6 +1114,9 @@ msgstr "L'ajout du module a échoué !"
 msgid "Add ntfy topic failed!"
 msgstr "L'ajout du sujet ntfy a échoué !"
 
+msgid "Add one on the DHCP Scopes page."
+msgstr ""
+
 msgid "Add ou failed!"
 msgstr "Échec de l'ajout de l'OU !"
 
@@ -1479,6 +1491,10 @@ msgstr ""
 msgid "Annually"
 msgstr "Annuellement"
 
+#, fuzzy
+msgid "Another DHCP server"
+msgstr "Saisissez un nom %s valide"
+
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
 
@@ -1753,9 +1769,6 @@ msgstr "Script par lots"
 
 msgid "Bearer API Tokens"
 msgstr "Jetons d'API Bearer"
-
-msgid "Before the first recorded save"
-msgstr ""
 
 msgid "Bind DN"
 msgstr "DN de liaison"
@@ -2050,6 +2063,10 @@ msgstr "Impossible de filtrer les identifiants de paramètres sur : valeur"
 msgid "Cannot notify from the hook manager"
 msgstr "Impossible d'envoyer de notification depuis le gestionnaire de hooks"
 
+#, fuzzy
+msgid "Cannot read routes"
+msgstr "Impossible de créer"
+
 msgid "Cannot read the directory"
 msgstr "Impossible de lire le répertoire"
 
@@ -2254,13 +2271,6 @@ msgstr "images vers un groupe de stockage"
 msgid "Choose a user"
 msgstr "Choisissez un utilisateur"
 
-msgid "Choose a version, or all versions."
-msgstr ""
-
-#, fuzzy
-msgid "Choose a version."
-msgstr "Choisissez un utilisateur"
-
 #, fuzzy
 msgid "Choose an interface"
 msgstr "Choisissez un utilisateur"
@@ -2271,6 +2281,10 @@ msgstr "Ce n'est pas le maître de ce groupe"
 
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "Choisissez le fuseau horaire dans lequel les dates et heures s'affichent. Cela ne modifie que ce que vous voyez ; rien n'affecte les données stockées, ni les informations pour les autres utilisateurs."
+
+#, fuzzy
+msgid "Cisco IOS, on the interface of the client network:"
+msgstr "Ce n'est pas le maître de ce groupe"
 
 msgid "City or locality (L)"
 msgstr "Ville ou localité (L)"
@@ -2431,6 +2445,9 @@ msgstr "SID de l'ordinateur"
 msgid "Computer Search Base"
 msgstr "Base de recherche des ordinateurs"
 
+msgid "Computer account FOG binds this host to"
+msgstr ""
+
 msgid "Config File"
 msgstr "Fichier de configuration"
 
@@ -2481,6 +2498,10 @@ msgstr "Confirmez que vous souhaitez télécharger un nouveau noyau"
 
 #, fuzzy
 msgid "Confirmed"
+msgstr "Confirmer"
+
+#, fuzzy
+msgid "Confirmed by"
 msgstr "Confirmer"
 
 msgid "Converged"
@@ -3115,14 +3136,6 @@ msgstr "Supprimer un %s"
 msgid "Delete a saved filter"
 msgstr "Supprimer un filtre enregistré"
 
-#, fuzzy
-msgid "Delete all history"
-msgstr "Supprimer un %s"
-
-#, fuzzy, php-format
-msgid "Delete all history of %s in this storage group? This cannot be undone."
-msgstr "Cela est irréversible."
-
 msgid "Delete associated hosts"
 msgstr "Supprimer les hôtes associés"
 
@@ -3140,17 +3153,6 @@ msgstr "Supprimer la sélection"
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
 msgstr "Cela est irréversible."
-
-#, fuzzy
-msgid "Delete this version"
-msgstr "Enregistrement de l'hôte"
-
-#, fuzzy, php-format
-msgid "Delete this version of %s from the history? This cannot be undone."
-msgstr "Cela est irréversible."
-
-msgid "Deleted"
-msgstr "supprimé"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -3977,6 +3979,12 @@ msgstr ""
 msgid "FOG does not manage DHCP on this server."
 msgstr "attr n'est pas installé sur ce serveur"
 
+msgid "FOG does not serve DHCP here. The DHCP server of each routed network needs these options."
+msgstr ""
+
+msgid "FOG does not serve DHCP on this server, so it does not serve relay scopes. Use another DHCP server (see Another DHCP server) or turn on DHCP in the installer."
+msgstr ""
+
 #, fuzzy
 msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr "%s n'existe pas. Veuillez relancer le programme d'installation de FOG."
@@ -4028,6 +4036,9 @@ msgstr ""
 
 msgid "FOG server defaulting under the folder"
 msgstr "Le serveur FOG se trouve par défaut dans le dossier"
+
+msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
 
 #, fuzzy
 msgid "FOG test email"
@@ -4762,28 +4773,8 @@ msgstr "Élément « Hello World » mis à jour !"
 msgid "Help and Guides"
 msgstr "Aide et documentation"
 
-#, fuzzy
-msgid "History"
-msgstr "Historique des exécutions"
-
-#, fuzzy
-msgid "History Delete Fail"
-msgstr "Échec de la suppression"
-
-#, fuzzy
-msgid "History Delete Success"
-msgstr "Suppression réussie"
-
 msgid "History Items"
 msgstr "Éléments de l'historique"
-
-#, fuzzy
-msgid "History Load Fail"
-msgstr "Échec du téléchargement"
-
-#, fuzzy
-msgid "History deleted!"
-msgstr "Site mis à jour !"
 
 msgid "Hits / Misses / Queries"
 msgstr "Succès / Échecs / Requêtes"
@@ -5878,6 +5869,9 @@ msgstr "Émetteur"
 msgid "Issuer URL"
 msgstr "URL de l'émetteur"
 
+msgid "It also depends on the Secure Boot and boot delay settings of this server."
+msgstr ""
+
 msgid "It can no longer be joined"
 msgstr "Il n'est plus possible d'y adhérer."
 
@@ -5914,6 +5908,9 @@ msgstr "Opération d'adhésion vérifiée ; statut actuel non confirmé"
 
 msgid "Joined and secure channel healthy"
 msgstr "Membre du domaine ; canal sécurisé opérationnel"
+
+msgid "Juniper:"
+msgstr ""
 
 msgid "Kbps"
 msgstr "Kbps"
@@ -6161,6 +6158,9 @@ msgstr ""
 msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
 msgstr ""
 
+msgid "Leases"
+msgstr ""
+
 #, php-format
 msgid "Leases are read every %d seconds by the FOGNetworkServices service."
 msgstr ""
@@ -6283,6 +6283,9 @@ msgstr ""
 
 msgid "Linux and macOS, as root:"
 msgstr "Linux et macOS, en tant que superutilisateur :"
+
+msgid "Linux, with isc-dhcp-relay:"
+msgstr ""
 
 msgid "List"
 msgstr "Liste"
@@ -7074,6 +7077,10 @@ msgstr "La nouvelle clé doit être une chaîne de caractères."
 msgid "New script"
 msgstr "Description"
 
+#, php-format
+msgid "Newest: %s"
+msgstr ""
+
 msgid "News"
 msgstr "Actualités"
 
@@ -7130,6 +7137,9 @@ msgstr "Rapport"
 msgid "No access is allowed"
 msgstr "L'accès est interdit."
 
+msgid "No account confirmed. A Deploy rebinds to the same-named account without confirmation."
+msgstr ""
+
 msgid "No active task found for this host"
 msgstr "Aucune tâche active trouvée pour cet hôte"
 
@@ -7161,6 +7171,9 @@ msgstr "Aucun changement"
 
 msgid "No class value sent"
 msgstr "Aucune valeur de classe transmise"
+
+msgid "No client has received an address from this scope yet. Check the helper address of the relay (see Router settings)."
+msgstr ""
 
 msgid "No connection to the database"
 msgstr "Pas de connexion à la base de données"
@@ -7343,6 +7356,10 @@ msgid "No printers available to assign"
 msgstr "Aucune imprimante disponible pour l'attribution"
 
 #, fuzzy
+msgid "No problem found"
+msgstr "Aucun élément trouvé"
+
+#, fuzzy
 msgid "No problems found."
 msgstr "Aucun élément trouvé"
 
@@ -7360,6 +7377,10 @@ msgstr "Aucune demande n'est en attente."
 
 msgid "No role assigned"
 msgstr "Aucun rôle attribué"
+
+#, fuzzy
+msgid "No route"
+msgstr "Cette route n'existe pas."
 
 msgid "No row in the JSON file is an object with fields."
 msgstr ""
@@ -7481,10 +7502,6 @@ msgstr "Aucune valeur transmise"
 
 msgid "No verified client certificate, or one bound to no live host."
 msgstr "Aucun certificat client vérifié, ou un certificat lié à aucun hôte actif."
-
-#, fuzzy
-msgid "No versions are stored for this script yet."
-msgstr "Aucun hôte associé à ce groupe pour le moment"
 
 msgid "No viable macs to use"
 msgstr "Aucune adresse MAC utilisable"
@@ -7637,6 +7654,9 @@ msgstr "Aucun élément à purger selon la durée de conservation"
 
 msgid "Nothing is in that directory yet."
 msgstr "Ce répertoire est encore vide."
+
+msgid "Nothing listens on UDP port 67, so the DHCP service is not running. Start the DHCP service on this server."
+msgstr ""
 
 msgid "Nothing needs it day to day. Restore it only to issue a new intermediate, or a certificate for a new storage node."
 msgstr "Il n'est pas nécessaire de le restaurer au quotidien. Ne le restaurez que pour émettre un nouveau certificat intermédiaire ou un certificat pour un nouveau nœud de stockage."
@@ -7874,6 +7894,12 @@ msgstr "Opérations sur %1$s, stockées dans la table %2$s."
 #, php-format
 msgid "Operations on %s."
 msgstr "Opérations sur %s."
+
+msgid "Option 66, TFTP server"
+msgstr ""
+
+msgid "Option 67, boot file"
+msgstr ""
 
 #, fuzzy
 msgid "Optional"
@@ -8887,6 +8913,10 @@ msgstr "Tous les contrôles d'accès"
 msgid "Relay"
 msgstr "Différé"
 
+#, fuzzy
+msgid "Relay scopes"
+msgstr "Supprimer la sélection"
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr "%d paramètres rechargés dans le cache"
@@ -9150,18 +9180,6 @@ msgstr "à tous les nœuds du groupe"
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr "Redémarre les machines sélectionnées. Comme pour l'arrêt complet, le client FOG effectue cette opération lors de sa prochaine connexion."
 
-#, fuzzy
-msgid "Restore this version"
-msgstr "Version de l'agent souhaitée"
-
-#, php-format
-msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
-msgstr ""
-
-#, fuzzy
-msgid "Restored"
-msgstr "Redémarrer"
-
 msgid "Result"
 msgstr "Résultat"
 
@@ -9203,6 +9221,10 @@ msgid "Return To Local Login"
 msgstr "Retour à la connexion locale"
 
 msgid "Return code"
+msgstr "Code de retour"
+
+#, fuzzy
+msgid "Return route"
 msgstr "Code de retour"
 
 msgid "Returned on a single GET only."
@@ -9333,6 +9355,13 @@ msgid "Router (IPv4)"
 msgstr ""
 
 msgid "Router advertisements need an IPv6 range or stateless DHCPv6."
+msgstr ""
+
+#, fuzzy
+msgid "Router settings"
+msgstr "Paramètres de recherche"
+
+msgid "Routing and Relay"
 msgstr ""
 
 msgid "Row"
@@ -9472,10 +9501,6 @@ msgstr "Enregistrer l'ordre"
 msgid "Save the site before setting catch-all"
 msgstr "Enregistrez le site avant de définir la clause par défaut."
 
-#, fuzzy
-msgid "Saved"
-msgstr "Enregistrer"
-
 msgid "Saved diagnostic reason (may be historical)"
 msgstr "Motif du diagnostic enregistré (peut être ancien)"
 
@@ -9595,14 +9620,6 @@ msgid "Script Load Fail"
 msgstr "Échec du téléchargement"
 
 #, fuzzy
-msgid "Script Restore Fail"
-msgstr "Échec de la création du site"
-
-#, fuzzy
-msgid "Script Restore Success"
-msgstr "Site créé avec succès"
-
-#, fuzzy
 msgid "Script Save Fail"
 msgstr "Échec de la création du site"
 
@@ -9617,10 +9634,6 @@ msgstr "Session créée !"
 #, fuzzy
 msgid "Script deleted!"
 msgstr "Site mis à jour !"
-
-#, fuzzy
-msgid "Script restored!"
-msgstr "Session créée !"
 
 msgid "Script saved!"
 msgstr ""
@@ -9725,9 +9738,6 @@ msgstr "Sélectionnez un type de cron"
 msgid "Select a valid image"
 msgstr "Sélectionnez une image valide"
 
-msgid "Select a version to compare it with the editor."
-msgstr ""
-
 #, fuzzy
 msgid "Select an image to deploy"
 msgstr "Sélectionnez une image valide"
@@ -9826,6 +9836,10 @@ msgid "Service Start"
 msgstr "Démarrage du service"
 
 #, fuzzy
+msgid "Service state"
+msgstr "Démarrage du service"
+
+#, fuzzy
 msgid "Services"
 msgstr "Service"
 
@@ -9908,6 +9922,13 @@ msgstr "Échec de la définition"
 
 msgid "Set on all"
 msgstr "Défini pour tous"
+
+msgid "Set the options on Windows DHCP and others."
+msgstr ""
+
+#, php-format
+msgid "Set the relay (helper) address on each router interface that faces a client network to %s."
+msgstr ""
 
 msgid "Setting"
 msgstr "Paramètre"
@@ -11147,14 +11168,6 @@ msgid "That upload is no longer available."
 msgstr "Ce fichier n'est plus disponible."
 
 #, fuzzy
-msgid "That version belongs to another storage group."
-msgstr "Téléverser les fichiers du snapin dans un groupe de stockage"
-
-#, fuzzy
-msgid "That version does not exist."
-msgstr "Le fichier n'existe pas."
-
-#, fuzzy
 msgid "The \"CSV (All)\" and \"JSON (All)\" buttons export every item that matches the current search to a CSV or a JSON file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
 msgstr "Le bouton « CSV (Tout) » exporte tous les éléments correspondant à la recherche en cours vers un fichier CSV (la liste complète, et non seulement les éléments affichés à l'écran). Les boutons Copier, Excel et Imprimer agissent uniquement sur les lignes actuellement chargées dans le tableau."
 
@@ -11340,6 +11353,10 @@ msgstr "Le corps de la requête est de type {\"value\": \"...\"}. Un champ de fo
 msgid "The boot directory cannot be read."
 msgstr "Le répertoire de démarrage est illisible."
 
+#, fuzzy
+msgid "The boot file depends on the client architecture."
+msgstr "L'autorité de certification racine importée a été supprimée."
+
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "Les répartitions portent sur toutes les machines inventoriées. La période sélectionne les inventaires enregistrés pendant celle-ci."
 
@@ -11479,22 +11496,14 @@ msgstr "Le filtre a été mis à jour."
 msgid "The filters visible to the caller."
 msgstr "Les filtres visibles pour l'appelant."
 
+msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
+msgstr ""
+
 msgid "The fog-export document."
 msgstr ""
 
 msgid "The grid key."
 msgstr "La clé de la grille."
-
-#, fuzzy
-msgid "The history could not be deleted."
-msgstr "L'archive n'a pas pu être extraite."
-
-#, fuzzy
-msgid "The history could not be loaded."
-msgstr "%s n'a pas pu être supprimé."
-
-msgid "The history was not deleted, because the audit record could not be written."
-msgstr ""
 
 #, fuzzy
 msgid "The host record could not be updated. Nothing was removed."
@@ -11904,6 +11913,10 @@ msgstr "La préférence a été validée."
 msgid "The resource is not in a cancellable state."
 msgstr "La ressource n'est pas annulable."
 
+#, php-format
+msgid "The return route uses the interface %s, which is down. Bring the interface up."
+msgstr ""
+
 msgid "The root CA has been imported and this server now trusts it."
 msgstr "L'autorité de certification racine a été importée et ce serveur lui fait désormais confiance."
 
@@ -11995,6 +12008,10 @@ msgstr "Le serveur ne possède pas de hachage des logiciels installés pour cet 
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr "Le serveur refuse d'activer ce plugin, ou bien le plugin ne déclare aucune migration schema() et est déjà installé ; par conséquent, relancer son programme d'installation supprimerait et recréerait ses tables. Le message précise la cause du problème."
 
+#, php-format
+msgid "The service failed to apply this scope: %s"
+msgstr ""
+
 msgid "The session was canceled, has finished, or has started and takes no one else."
 msgstr ""
 
@@ -12035,10 +12052,6 @@ msgstr "Le plugin préparé ne correspond plus à son manifeste."
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
-
-#, fuzzy
-msgid "The stored copy of this version is damaged. It cannot be restored."
-msgstr "n'existe pas et ne peut être créé"
 
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
@@ -12162,7 +12175,7 @@ msgid "There is no filter to save"
 msgstr "Il n'y a pas de filtre à enregistrer"
 
 #, fuzzy
-msgid "There is no history to delete."
+msgid "There is no relay scope yet."
 msgstr "Il n'y a pas de filtre à enregistrer"
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
@@ -12498,6 +12511,12 @@ msgstr "Ce nœud ne semble pas être en ligne."
 msgid "This page allows you to upload a CSV file into fog."
 msgstr "Cette page permet d'importer un fichier CSV dans FOG."
 
+msgid "This page cannot read the routing table, so it cannot check the return route."
+msgstr ""
+
+msgid "This page cannot see the router or the firewall. If clients still get no address, check the helper address on the router and that the firewall of this server allows UDP port 67."
+msgstr ""
+
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "Cette page décrit l'API REST de FOG, actuellement désactivée. Activez-la dans Configuration FOG > Paramètres FOG > Système API, puis revenez ici."
 
@@ -12529,6 +12548,9 @@ msgstr ""
 msgid "This scope does not exist."
 msgstr "Le fichier n'existe pas."
 
+msgid "This scope is disabled. Enable it on the DHCP Scopes page."
+msgstr ""
+
 msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
 msgstr ""
 
@@ -12548,6 +12570,12 @@ msgstr " | Cela ne veut pas le nœud maître"
 #, fuzzy
 msgid "This server has no interface with this name."
 msgstr " | Cela ne veut pas le nœud maître"
+
+msgid "This server has no route to the scope network, so it cannot send an offer back to the relay. Add a route to that network."
+msgstr ""
+
+msgid "This server has no route to the scope router, so it cannot send an offer back to the relay. Add a route to the router."
+msgstr ""
 
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr "Ce serveur n'a pas publié les fichiers blob d'inscription au démarrage sécurisé automatique (PK.auth, KEK.auth et db.auth), l'inscription automatique est donc indisponible. Cela peut être dû à trois raisons :"
@@ -12634,10 +12662,6 @@ msgstr "%s est requis"
 msgid "This value is too long."
 msgstr "Ce nom est trop long."
 
-#, fuzzy
-msgid "This version is the same as the text in the editor."
-msgstr "Le nom d'hôte de ce serveur, tel qu'il est indiqué dans son certificat."
-
 msgid "This will allow you to configure how services"
 msgstr "Cela vous permettra de configurer le fonctionnement des services"
 
@@ -12709,10 +12733,6 @@ msgstr "Jeton ou identifiant:mot_de_passe (facultatif)"
 
 msgid "Token rows."
 msgstr "Lignes de jetons."
-
-#, fuzzy
-msgid "Too large to compare."
-msgstr "ou commencer à fonctionner"
 
 msgid "Too many MACs"
 msgstr "Trop d’adresses MAC"
@@ -13483,6 +13503,9 @@ msgstr "Que faire ensuite ?"
 
 msgid "When"
 msgstr "Quand"
+
+msgid "When FOG does not serve DHCP, the installer lists the option 67 file for each client architecture in its settings summary, before the install starts."
+msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
 msgstr ""
@@ -14655,6 +14678,10 @@ msgstr "arrêt pour permettre son redémarrage"
 msgid "that there is or is not an issue. It just gives you an idea"
 msgstr "qu'il y a un problème ou non. Cela vous donne juste une idée."
 
+#, fuzzy
+msgid "the IPv4 address of this server"
+msgstr "qu’occupe cette image sur le serveur."
+
 msgid "the Linux kernel which is used to"
 msgstr "le noyau Linux qui est utilisé pour"
 
@@ -15102,6 +15129,9 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Delete All"
 #~ msgstr "Supprimer les données de fichiers"
+
+#~ msgid "Deleted"
+#~ msgstr "supprimé"
 
 #~ msgid "Deploy"
 #~ msgstr "Déployer"
