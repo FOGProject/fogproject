@@ -117,6 +117,10 @@ msgstr ""
 msgid "%1$s of %2$s"
 msgstr "%1$s sur %2$s"
 
+#, fuzzy, php-format
+msgid "%1$s of %2$s (%3$d%%)"
+msgstr "%1$s sur %2$s : %3$s"
+
 #, php-format
 msgid "%1$s of %2$s on %3$s: %4$s"
 msgstr "%1$s de %2$s sur %3$s : %4$s"
@@ -140,6 +144,10 @@ msgstr "%1$s : %2$s"
 #, php-format
 msgid "%1$s: %2$s on %3$s"
 msgstr "%1$s : %2$s sur %3$s"
+
+#, php-format
+msgid "%d Mb/s"
+msgstr ""
 
 #, php-format
 msgid "%d architecture(s) updated."
@@ -3481,6 +3489,10 @@ msgstr "Terminé sans déploiement : identifiants invalides."
 msgid "Done, without imaging: that account may not deploy."
 msgstr "Terminé, sans déploiement : ce compte n'est peut-être pas autorisé à déployer une image."
 
+#, fuzzy
+msgid "Dormant"
+msgstr "Format"
+
 msgid "Dot in Filename not allowed!"
 msgstr "Le point n'est pas autorisé dans le nom de fichier !"
 
@@ -3527,6 +3539,9 @@ msgstr "Glissez-déposez %s et %s dans %s et FOG les adoptera automatiquement ;
 
 msgid "Dropped"
 msgstr "Abandonné"
+
+msgid "Duplex"
+msgstr ""
 
 msgid "Duplicate plugin name; the later one is ignored"
 msgstr "Nom de plugin en double ; le dernier est ignoré."
@@ -4510,6 +4525,9 @@ msgstr "Depuis"
 msgid "From address"
 msgstr "Adresse de départ"
 
+msgid "Full"
+msgstr ""
+
 msgid "Full History"
 msgstr "Historique complet"
 
@@ -4756,6 +4774,9 @@ msgstr ""
 
 msgid "HTTPS netboot is one decision, not three."
 msgstr "Le démarrage réseau HTTPS ne nécessite qu'une seule décision, et non trois."
+
+msgid "Half"
+msgstr ""
 
 msgid "Hard - require a valid certificate"
 msgstr "Strict : certificat valide obligatoire"
@@ -6586,6 +6607,9 @@ msgstr "Journaux"
 msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
 msgstr ""
 
+msgid "Lower layer down"
+msgstr ""
+
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
 msgstr ""
 
@@ -7693,6 +7717,10 @@ msgstr "Non proposé ici, volontairement"
 msgid "Not pinged"
 msgstr "Non pingé"
 
+#, fuzzy
+msgid "Not present"
+msgstr "présent"
+
 msgid "Not recorded"
 msgstr "Non enregistré"
 
@@ -8491,6 +8519,9 @@ msgstr "Plugins mis à jour !"
 
 msgid "Point your DHCP boot filename at"
 msgstr "Indiquez le nom de votre fichier de démarrage DHCP à"
+
+msgid "Pool"
+msgstr ""
 
 msgid "Port"
 msgstr "Port"

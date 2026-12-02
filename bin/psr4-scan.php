@@ -210,6 +210,10 @@ const TABLE = [
     // parent, so no RULES ancestry rule can place it. Net, beside
     // NetworkScopes.
     'NetworkVlans' => 'Net',
+    // The per-network counts of the DHCP Scopes page (#2313): static, no
+    // parent, so no RULES ancestry rule can place it. Net, beside
+    // NetworkScopes.
+    'NetworkCounts' => 'Net',
     'BootMenuBase' => 'Boot',
     'IpxeBootMenu' => 'Boot',
     'UbootBootMenu' => 'Boot',

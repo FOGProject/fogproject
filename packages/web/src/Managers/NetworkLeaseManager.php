@@ -118,6 +118,46 @@ class NetworkLeaseManager extends FOGManagerController
         return $removed;
     }
     /**
+     * The host IDs the acting user may see.
+     *
+     * The one visibility decision of this manager: hostsByMAC() and
+     * hostAddresses() both call it, so a count and a list never disagree.
+     *
+     * @return array|null host ID => true, null for a user who sees every host
+     */
+    private function _visibleHostIds()
+    {
+        if (Authorization::isUnrestricted()) {
+            return null;
+        }
+        return array_flip(
+            array_map('intval', (array)Route::getIds('host', false))
+        );
+    }
+    /**
+     * The registered address of each host the acting user may see, in one
+     * query. A host with no address is left out.
+     *
+     * @return array host ID => the text of hostIP
+     */
+    public function hostAddresses()
+    {
+        $visible = $this->_visibleHostIds();
+        $stmt = self::$DB->link()->prepare(
+            "SELECT `hostID`,`hostIP` FROM `hosts` WHERE `hostIP` <> ''"
+        );
+        $stmt->execute();
+        $out = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $id = (int)$r['hostID'];
+            if (null === $visible || isset($visible[$id])) {
+                $out[$id] = (string)$r['hostIP'];
+            }
+        }
+        $stmt->closeCursor();
+        return $out;
+    }
+    /**
      * The FOG hosts the given MACs belong to, in one query.
      *
      * The match itself is not scoped, so "no host has this MAC" stays true
@@ -135,12 +175,7 @@ class NetworkLeaseManager extends FOGManagerController
         if (!$macs) {
             return [];
         }
-        $visible = null;
-        if (!Authorization::isUnrestricted()) {
-            $visible = array_flip(
-                array_map('intval', (array)Route::getIds('host', false))
-            );
-        }
+        $visible = $this->_visibleHostIds();
         $found = [];
         foreach (array_chunk($macs, 500) as $chunk) {
             $stmt = self::$DB->link()->prepare(

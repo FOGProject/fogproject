@@ -14,8 +14,8 @@
  *   php tests/network-leases-db.test.php
  *
  * It makes its own scratch database and drops it. Only the tables the
- * manager reads are made: networkLeases from the schema step itself, and a
- * minimal hosts and hostMAC.
+ * manager reads are made: networkLeases from the schema step itself, and
+ * hosts, hostMAC and tasks from the schema manifest.
  *
  * Usage: php tests/network-leases-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -31,6 +31,7 @@
 
 use FOG\Items\User;
 use FOG\Managers\NetworkLeaseManager;
+use FOG\Managers\TaskManager;
 
 $dsn = getenv('FOG_TEST_DSN');
 if (!$dsn) {
@@ -136,16 +137,17 @@ $t->check(
         'FOGNETSERVICESSLEEPTIME' => '60',
     ]
 );
+// hosts and tasks come from the schema manifest, not hand-written: a
+// hand-written tasks table once named its state column `taskState`, the query
+// did the same, and the test passed while the page failed on every real
+// server, where the column is `taskStateID` (#2313 phase 6).
+$manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
+$pdo->exec($manifest['tables']['hosts']['create']);
+$pdo->exec($manifest['tables']['tasks']['create']);
+$pdo->exec($manifest['tables']['hostMAC']['create']);
 $pdo->exec(
-    'CREATE TABLE `hosts` (`hostID` int NOT NULL AUTO_INCREMENT, '
-    . '`hostName` varchar(255) NOT NULL, PRIMARY KEY (`hostID`))'
+    "INSERT INTO `hosts` (`hostName`,`hostIP`) VALUES ('labpc01','10.0.0.5'),('labpc02','10.0.0.6'),('noip','')"
 );
-$pdo->exec(
-    'CREATE TABLE `hostMAC` (`hmID` int NOT NULL AUTO_INCREMENT, '
-    . '`hmHostID` int NOT NULL, `hmMAC` varchar(59) NOT NULL, '
-    . 'PRIMARY KEY (`hmID`))'
-);
-$pdo->exec("INSERT INTO `hosts` (`hostName`) VALUES ('labpc01'),('labpc02')");
 $pdo->exec(
     "INSERT INTO `hostMAC` (`hmHostID`,`hmMAC`) VALUES "
     . "(1,'02:00:00:aa:bb:01'),(2,'02:00:00:AA:BB:02')"
@@ -285,7 +287,27 @@ $t->check(
     $by['192.0.2.50']['hostHidden'] && 0 === $by['192.0.2.50']['hostID'] && '' === $by['192.0.2.50']['hostName']
     && !$by['192.0.2.52']['hostHidden']
 );
+// The DHCP Scopes counts read the same decision (#2313). The scoped user gets
+// no host address: Route::getIds() allows none here.
+$t->check('a scoped user: hostAddresses() returns no host', [] === $mgr->hostAddresses());
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+$t->check(
+    'an unrestricted user: hostAddresses() returns each host with an address, not the one without',
+    [1 => '10.0.0.5', 2 => '10.0.0.6'] === $mgr->hostAddresses()
+);
+
+// activeTaskHostIDs(): states 0 to 3 count (queued, checked in, in progress);
+// complete, failed and canceled do not.
+$pdo->exec(
+    'INSERT INTO `tasks` (`taskTypeID`,`taskHostID`,`taskStateID`) VALUES '
+    . '(1,1,0),(1,1,2),(1,2,3),(1,2,4),(1,2,5),(1,2,6),(1,1,1)'
+);
+$active = (new TaskManager())->activeTaskHostIDs();
+sort($active);
+$t->check(
+    'activeTaskHostIDs(): one host ID per task in a state 0 to 3, none for a finished one',
+    [1, 1, 1, 2] === $active
+);
 
 // activeAddresses(): the pool usage count. A lease with no expiry and a lease
 // that expires after $now count; one that has expired and one of the other

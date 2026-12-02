@@ -642,4 +642,29 @@ class TaskManager extends FOGManagerController
         }
         return $reasons;
     }
+    /**
+     * The host ID of each active task (queued, checked in or in progress),
+     * in one query on taskStateID (#2313).
+     *
+     * Not scoped: it carries a host ID and nothing else. The caller counts
+     * only the hosts it may see.
+     *
+     * @return array one host ID per task
+     */
+    public function activeTaskHostIDs()
+    {
+        $states = array_merge(
+            self::getQueuedStates(),
+            [self::getProgressState()]
+        );
+        $stmt = self::$DB->link()->prepare(
+            'SELECT `taskHostID` FROM `tasks` WHERE `taskStateID` IN ('
+            . implode(',', array_fill(0, count($states), '?')) . ')'
+            . ' AND `taskHostID` IS NOT NULL'
+        );
+        $stmt->execute(array_map('intval', $states));
+        $out = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $stmt->closeCursor();
+        return $out;
+    }
 }

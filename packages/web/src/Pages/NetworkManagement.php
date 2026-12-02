@@ -23,6 +23,8 @@ use FOG\Managers\NetworkReservationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Managers\NetworkVlanManager;
+use FOG\Managers\TaskManager;
+use FOG\Net\NetworkCounts;
 use FOG\Net\NetworkNames;
 use FOG\Net\NetworkReservations;
 use FOG\Net\NetworkScopes;
@@ -130,6 +132,9 @@ class NetworkManagement extends FOGPage
             $rows .= '<tr><td>' . \Initiator::e($if['name']) . $badge . '</td>'
                 . '<td><code>' . \Initiator::e($if['mac']) . '</code></td>'
                 . '<td>' . $state . '</td>'
+                . '<td>' . \Initiator::e($this->_netLinkText($if['operstate'])) . '</td>'
+                . '<td>' . \Initiator::e($this->_netSpeedText($if['speed'])) . '</td>'
+                . '<td>' . \Initiator::e($this->_netDuplexText($if['duplex'])) . '</td>'
                 . '<td>' . $this->_netLines($if['ipv4']) . '</td>'
                 . '<td>' . $this->_netLines($if['ipv6']) . '</td></tr>';
         }
@@ -143,7 +148,9 @@ class NetworkManagement extends FOGPage
         $body = $intro . $warning . '<div class="table-responsive">'
             . '<table class="table table-sm table-striped align-middle">'
             . '<thead><tr><th>' . _('Interface') . '</th><th>' . _('MAC')
-            . '</th><th>' . _('State') . '</th><th>' . _('IPv4')
+            . '</th><th>' . _('State') . '</th><th>' . _('Link')
+            . '</th><th>' . _('Speed') . '</th><th>' . _('Duplex')
+            . '</th><th>' . _('IPv4')
             . '</th><th>' . _('IPv6') . '</th></tr></thead>'
             . '<tbody>' . $rows . '</tbody></table></div>';
         echo $this->_box(_('Network Interfaces'), $body);
@@ -180,6 +187,59 @@ class NetworkManagement extends FOGPage
             . '</th></tr></thead>'
             . '<tbody>' . $rows . '</tbody></table></div>';
         echo $this->_box(_('Services'), $body);
+    }
+    /**
+     * The translated link state of an interface (its operstate).
+     *
+     * @param string $operstate the kernel's text, '' when unknown
+     *
+     * @return string the label
+     */
+    private function _netLinkText($operstate)
+    {
+        switch ($operstate) {
+            case 'up':
+                return _('Up');
+            case 'down':
+                return _('Down');
+            case 'lowerlayerdown':
+                return _('Lower layer down');
+            case 'dormant':
+                return _('Dormant');
+            case 'notpresent':
+                return _('Not present');
+        }
+        return _('Unknown');
+    }
+    /**
+     * The translated link speed of an interface.
+     *
+     * @param int|null $speed Mb/s, null when unknown
+     *
+     * @return string the text
+     */
+    private function _netSpeedText($speed)
+    {
+        return null === $speed
+            ? _('Unknown')
+            : sprintf(_('%d Mb/s'), $speed);
+    }
+    /**
+     * The translated duplex of an interface.
+     *
+     * @param string $duplex full, half or ''
+     *
+     * @return string the label
+     */
+    private function _netDuplexText($duplex)
+    {
+        switch ($duplex) {
+            case 'full':
+                return _('Full');
+            case 'half':
+                return _('Half');
+        }
+        return _('Unknown');
     }
     /**
      * The translated text for a NetworkServices::dhcpInterfaceProblem() answer.
@@ -1578,25 +1638,59 @@ class NetworkManagement extends FOGPage
         return $profiles;
     }
     /**
-     * The network and prefix of the primary network, read from the installer's
-     * settings.
+     * The counts of the DHCP Scopes table (#2313).
      *
-     * @param array $config the installer's network settings
+     * Three reads, whatever the number of hosts or leases: the registered
+     * address of each host the user may see, the active leases of both
+     * families, and the host of each active task. NetworkCounts does the
+     * counting. No Host object is built.
      *
-     * @return string network/prefix, '' when the settings do not give it
+     * @param array $config  the installer's network settings
+     * @param array $subnets NetworkSettings::subnets(), the Primary network
+     * @param array $scopes  NetworkScopeManager::listing()
+     *
+     * @return array primary4, primary6 and scope<id> => the NetworkCounts row
      */
-    private function _primarySubnet(array $config)
+    private function _scopeCounts(array $config, array $subnets, array $scopes)
     {
-        $ip = (string)($config['NET_fog_server_ip'] ?? '');
-        $mask = (string)($config['NET_subnet_mask'] ?? '');
-        if (false === filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
-            || false === filter_var($mask, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
-        ) {
-            return '';
+        $leases = new NetworkLeaseManager();
+        return NetworkCounts::count(
+            $leases->hostAddresses(),
+            (new TaskManager())->activeTaskHostIDs(),
+            $leases->activeAddresses('v4'),
+            $leases->activeAddresses('v6'),
+            NetworkCounts::networks($config, $subnets, $scopes)
+        );
+    }
+    /**
+     * The four count cells of a DHCP Scopes row.
+     *
+     * @param array|null $c the NetworkCounts row, null when there is none
+     *
+     * @return string four td cells
+     */
+    private function _scopeCountCells($c)
+    {
+        if (null === $c) {
+            return str_repeat('<td>&mdash;</td>', 4);
         }
-        $m = ip2long($mask) & 0xFFFFFFFF;
-        return long2ip(ip2long($ip) & $m) . '/'
-            . substr_count(decbin($m), '1');
+        $pool = '&mdash;';
+        if (null !== $c['percent']) {
+            $pool = \Initiator::e(
+                sprintf(
+                    _('%1$s of %2$s (%3$d%%)'),
+                    number_format($c['pool']),
+                    number_format($c['size']),
+                    $c['percent']
+                )
+            );
+        } elseif (null !== $c['pool']) {
+            $pool = \Initiator::e(number_format($c['pool']));
+        }
+        return '<td>' . number_format($c['hosts']) . '</td>'
+            . '<td>' . number_format($c['leases']) . '</td>'
+            . '<td>' . $pool . '</td>'
+            . '<td>' . number_format($c['tasks']) . '</td>';
     }
     /**
      * The local interfaces a Direct scope can use: those that hold an IPv4 or
@@ -1653,14 +1747,24 @@ class NetworkManagement extends FOGPage
     {
         $this->title = _('DHCP Scopes');
         $e = ['Initiator', 'e'];
-        $config = (new NetworkServices())->config();
+        $ns = new NetworkServices();
+        $config = $ns->config();
         // The buttons exist only for settings.edit on a server that can
         // save a scope. $reason says why a scope cannot be saved.
         $reason = $this->_scopesDisabled($config);
         $canEdit = Authorization::can('settings.edit') && '' === $reason;
         $kinds = ['relay' => _('Relay'), 'direct' => _('Direct')];
-        $primarySubnet = $this->_primarySubnet($config);
+        // The Primary network is the one the rest of the module uses: the
+        // server address and a valid mask, else the FOG interface.
+        $subnets = NetworkSettings::subnets($config, $ns->interfaces());
+        $primarySubnet = NetworkCounts::primarySubnet4($subnets);
         $profiles = $this->_regProfiles();
+        $scopeManager = new NetworkScopeManager();
+        $scopeRows = $scopeManager->listing();
+        $primarySubnet6 = NetworkCounts::primarySubnet6($config);
+        // Hosts, leases, pool and tasks of each network, in one pass over
+        // three reads (the visible hosts, the leases, the active tasks).
+        $counts = $this->_scopeCounts($config, $subnets, $scopeRows);
 
         // The primary network is set by the installer and the Network
         // Settings page, so its row has no buttons.
@@ -1686,13 +1790,36 @@ class NetworkManagement extends FOGPage
                 : $e($config['DHCP_router'])) . '</td>'
             . '<td>&mdash;</td>'
             . '<td>&mdash;</td>'
+            . $this->_scopeCountCells($counts['primary4'] ?? null)
             . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
             . $e(_('Network → Settings')) . '</a></td>'
             . '<td>&mdash;</td><td></td></tr>';
-        $scopeManager = new NetworkScopeManager();
+        // The DHCPv6 range of the primary network has its own row.
+        if ('' !== $primarySubnet6) {
+            $rows .= '<tr id="scopePrimary6">'
+                . '<td>' . $e(_('Primary')) . '</td>'
+                . '<td>&mdash;</td>'
+                . '<td>&mdash;</td>'
+                . '<td>' . $e(_('IPv6')) . '</td>'
+                . '<td>' . ('' === (string)($config['NET_interface'] ?? '')
+                    ? '&mdash;'
+                    : $e($config['NET_interface'])) . '</td>'
+                . '<td>' . $e($primarySubnet6) . '</td>'
+                . '<td>' . $e(
+                    ($config['DHCP6_range_start'] ?? '') . ' - '
+                    . ($config['DHCP6_range_end'] ?? '')
+                ) . '</td>'
+                . '<td>&mdash;</td>'
+                . '<td>&mdash;</td>'
+                . '<td>&mdash;</td>'
+                . $this->_scopeCountCells($counts['primary6'] ?? null)
+                . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
+                . $e(_('Network → Settings')) . '</a></td>'
+                . '<td>&mdash;</td><td></td></tr>';
+        }
         // One query for every row: the iPXE menu entries limited to a scope.
         $menuCounts = $scopeManager->menuCounts();
-        foreach ($scopeManager->listing() as $r) {
+        foreach ($scopeRows as $r) {
             $actions = '';
             if ($canEdit) {
                 $actions = '<button type="button" class="btn btn-danger '
@@ -1754,6 +1881,7 @@ class NetworkManagement extends FOGPage
                     ? $e($profiles[(int)$r['regProfileID']]['name'])
                     : '&mdash;') . '</td>'
                 . '<td>' . (int)($menuCounts[(int)$r['id']] ?? 0) . '</td>'
+                . $this->_scopeCountCells($counts['scope' . (int)$r['id']] ?? null)
                 . '<td>' . $state . '</td>'
                 . '<td>' . $e($r['enabled'] ? _('Yes') : _('No')) . '</td>'
                 . '<td>' . $actions . '</td></tr>';
@@ -1803,6 +1931,10 @@ class NetworkManagement extends FOGPage
             . '<th>' . $e(_('Router')) . '</th>'
             . '<th>' . $e(_('Registration profile')) . '</th>'
             . '<th>' . $e(_('Limited menu entries')) . '</th>'
+            . '<th>' . $e(_('Hosts')) . '</th>'
+            . '<th>' . $e(_('Leases')) . '</th>'
+            . '<th>' . $e(_('Pool')) . '</th>'
+            . '<th>' . $e(_('Tasks')) . '</th>'
             . '<th>' . $e(_('State')) . '</th>'
             . '<th>' . $e(_('Enabled')) . '</th>'
             . '<th></th></tr></thead><tbody>' . $rows

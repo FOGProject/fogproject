@@ -125,7 +125,7 @@ $t->check(
 $t->check(
     'the limited-entry count of each row comes from ONE menuCounts() read, taken before the rows',
     1 === substr_count($page, '->menuCounts()')
-    && strpos($page, '->menuCounts()') < strpos($page, '->listing()')
+    && strpos($page, '->menuCounts()') < strpos($page, 'foreach ($scopeRows as $r)')
     && false !== strpos($page, "(int)(\$menuCounts[(int)\$r['id']] ?? 0)")
     && false !== strpos($page, "\$e(_('Limited menu entries'))")
 );
@@ -152,7 +152,7 @@ $t->check(
 );
 $t->check(
     'the primary network is the first row, read-only, with a link to Network Settings',
-    strpos($page, 'id="scopePrimary"') < strpos($page, 'foreach ($scopeManager->listing()')
+    strpos($page, 'id="scopePrimary"') < strpos($page, 'foreach ($scopeRows as $r)')
     && false !== strpos($page, '?node=network&sub=netsettings')
 );
 $t->check(
@@ -307,6 +307,58 @@ $t->check(
     false !== strpos($js, "'family'") && false !== strpos($js, "$('#scope-router-row').toggleClass('d-none', v6)")
     && false !== strpos($js, "$('#scope-prefix').val('64')") && false !== strpos($js, "'data-v6' : 'data-v4'")
     && false !== strpos($js, "$('#scope-family').on('change', showFamily)")
+);
+
+// ---- The counts columns (#2313 phase 6) -------------------------------------
+// $page was reassigned above, so read the scopes page again.
+$scopesPage = methodBody($pageSrc, 'netscopes');
+$t->check(
+    'the table has Hosts, Leases, Pool and Tasks columns, between the menu entries and State',
+    1 === preg_match(
+        "/<th>' \. \\\$e\(_\('Limited menu entries'\)\).*?_\('Hosts'\).*?_\('Leases'\).*?_\('Pool'\).*?_\('Tasks'\).*?_\('State'\)/s",
+        $scopesPage
+    )
+);
+$t->check(
+    'each of the three row kinds (Primary IPv4, Primary IPv6, a scope) prints the four count cells',
+    3 === substr_count($scopesPage, '$this->_scopeCountCells(')
+);
+$t->check(
+    'the counts are loaded once, before the rows, in the one pass of _scopeCounts()',
+    1 === substr_count($scopesPage, '$this->_scopeCounts(')
+    && strpos($scopesPage, '$this->_scopeCounts(') < strpos($scopesPage, 'id="scopePrimary"')
+    && false !== strpos(methodBody($pageSrc, '_scopeCounts'), 'NetworkCounts::count(')
+);
+$cells = function ($name, array $args) use ($page) {
+    $m = new \ReflectionMethod($page, $name);
+    $m->setAccessible(true);
+    return $m->invokeArgs($page, $args);
+};
+$t->check(
+    'the cells print a percent for IPv4, a bare count for IPv6, dashes for no range and for no row',
+    '<td>3</td><td>10</td><td>2 of 100 (2%)</td><td>1</td>'
+        === $cells('_scopeCountCells', [['hosts' => 3, 'leases' => 10, 'tasks' => 1, 'pool' => 2, 'size' => 100, 'percent' => 2]])
+    && '<td>0</td><td>4</td><td>4</td><td>0</td>'
+        === $cells('_scopeCountCells', [['hosts' => 0, 'leases' => 4, 'tasks' => 0, 'pool' => 4, 'size' => null, 'percent' => null]])
+    && '<td>0</td><td>0</td><td>&mdash;</td><td>0</td>'
+        === $cells('_scopeCountCells', [['hosts' => 0, 'leases' => 0, 'tasks' => 0, 'pool' => null, 'size' => null, 'percent' => null]])
+    && str_repeat('<td>&mdash;</td>', 4) === $cells('_scopeCountCells', [null])
+);
+$t->check(
+    'the Primary IPv4 subnet is NetworkSettings::subnets(), the one the rest of the module uses, not a copy of its rule',
+    false !== strpos($scopesPage, 'NetworkSettings::subnets(')
+    && false !== strpos($scopesPage, 'NetworkCounts::primarySubnet4($subnets)')
+    && false === strpos($pageSrc, '_primarySubnet(')
+    && false === strpos($scopesPage, "NET_subnet_mask")
+);
+$t->check(
+    'the Primary IPv6 range start is read with the same ?? guard as its end',
+    false !== strpos($scopesPage, "(\$config['DHCP6_range_start'] ?? '') . ' - '")
+);
+$t->check(
+    'the count loader builds no Host object per row',
+    false === stripos(methodBody($pageSrc, '_scopeCounts'), 'new Host')
+    && false === stripos(methodBody($pageSrc, '_scopeCounts'), 'foreach ($hosts')
 );
 
 $t->finish();

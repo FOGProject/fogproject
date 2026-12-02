@@ -121,6 +121,10 @@ msgstr ""
 msgid "%1$s of %2$s"
 msgstr "Questo host esiste già"
 
+#, fuzzy, php-format
+msgid "%1$s of %2$s (%3$d%%)"
+msgstr "Questo host esiste già"
+
 #, php-format
 msgid "%1$s of %2$s on %3$s: %4$s"
 msgstr ""
@@ -143,6 +147,10 @@ msgstr ""
 
 #, php-format
 msgid "%1$s: %2$s on %3$s"
+msgstr ""
+
+#, php-format
+msgid "%d Mb/s"
 msgstr ""
 
 #, fuzzy, php-format
@@ -3829,6 +3837,9 @@ msgstr "Fatto, senza imaging!"
 msgid "Done, without imaging: that account may not deploy."
 msgstr "Fatto, senza imaging!"
 
+msgid "Dormant"
+msgstr ""
+
 msgid "Dot in Filename not allowed!"
 msgstr ""
 
@@ -3881,6 +3892,9 @@ msgstr ""
 
 msgid "Dropped"
 msgstr "Dropped"
+
+msgid "Duplex"
+msgstr ""
 
 msgid "Duplicate plugin name; the later one is ignored"
 msgstr ""
@@ -4955,6 +4969,9 @@ msgstr ""
 msgid "From address"
 msgstr "Indirizzo IP"
 
+msgid "Full"
+msgstr ""
+
 #, fuzzy
 msgid "Full History"
 msgstr "Accesso Storia"
@@ -5238,6 +5255,9 @@ msgid "HTTPS"
 msgstr ""
 
 msgid "HTTPS netboot is one decision, not three."
+msgstr ""
+
+msgid "Half"
 msgstr ""
 
 msgid "Hard - require a valid certificate"
@@ -7282,6 +7302,9 @@ msgstr ""
 msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
 msgstr ""
 
+msgid "Lower layer down"
+msgstr ""
+
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
 msgstr ""
 
@@ -8504,6 +8527,10 @@ msgid "Not pinged"
 msgstr "Non sincronizzo"
 
 #, fuzzy
+msgid "Not present"
+msgstr "Consigliato"
+
+#, fuzzy
 msgid "Not recorded"
 msgstr "Consigliato"
 
@@ -9396,6 +9423,9 @@ msgid "Plugins updated!"
 msgstr "Nome Plugin"
 
 msgid "Point your DHCP boot filename at"
+msgstr ""
+
+msgid "Pool"
 msgstr ""
 
 msgid "Port"

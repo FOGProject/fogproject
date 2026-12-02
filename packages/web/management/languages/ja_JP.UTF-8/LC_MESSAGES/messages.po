@@ -110,6 +110,10 @@ msgstr ""
 msgid "%1$s of %2$s"
 msgstr "%2$s 上の %1$s"
 
+#, fuzzy, php-format
+msgid "%1$s of %2$s (%3$d%%)"
+msgstr "%2$s 上の %1$s: %3$s"
+
 #, php-format
 msgid "%1$s of %2$s on %3$s: %4$s"
 msgstr "%3$s 上の %2$s の %1$s: %4$s"
@@ -133,6 +137,10 @@ msgstr "%1$s: %2$s"
 #, php-format
 msgid "%1$s: %2$s on %3$s"
 msgstr "%1$s: %2$s（%3$s 上）"
+
+#, php-format
+msgid "%d Mb/s"
+msgstr ""
 
 #, php-format
 msgid "%d architecture(s) updated."
@@ -3477,6 +3485,10 @@ msgstr "完了しました（イメージ処理なし）。ログイン情報が
 msgid "Done, without imaging: that account may not deploy."
 msgstr "完了しました（イメージ処理なし）。このアカウントには展開権限がありません。"
 
+#, fuzzy
+msgid "Dormant"
+msgstr "フォーム"
+
 msgid "Dot in Filename not allowed!"
 msgstr "ファイル名にドットは使用できません！"
 
@@ -3523,6 +3535,9 @@ msgstr "%s と %s を %s に配置すると、FOG が自動的に取り込みま
 
 msgid "Dropped"
 msgstr "切断済み"
+
+msgid "Duplex"
+msgstr ""
 
 msgid "Duplicate plugin name; the later one is ignored"
 msgstr "プラグイン名が重複しています。後から読み込まれた方は無視されます"
@@ -4511,6 +4526,9 @@ msgstr "開始日時"
 msgid "From address"
 msgstr "自宅住所"
 
+msgid "Full"
+msgstr ""
+
 msgid "Full History"
 msgstr "全履歴"
 
@@ -4757,6 +4775,9 @@ msgstr ""
 
 msgid "HTTPS netboot is one decision, not three."
 msgstr "HTTPS ネットワークブートの使用可否は、3 つの個別設定ではなく 1 つの設定で決まります。"
+
+msgid "Half"
+msgstr ""
 
 msgid "Hard - require a valid certificate"
 msgstr "厳格（有効な証明書が必須）"
@@ -6591,6 +6612,9 @@ msgstr "ログ"
 msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
 msgstr ""
 
+msgid "Lower layer down"
+msgstr ""
+
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
 msgstr ""
 
@@ -7705,6 +7729,10 @@ msgstr "意図的にここでは提供していません"
 msgid "Not pinged"
 msgstr "Ping 未実施"
 
+#, fuzzy
+msgid "Not present"
+msgstr "あり"
+
 msgid "Not recorded"
 msgstr "未記録"
 
@@ -8506,6 +8534,9 @@ msgstr "プラグインを更新しました！"
 
 msgid "Point your DHCP boot filename at"
 msgstr "DHCP のブートファイル名を次の場所に設定してください"
+
+msgid "Pool"
+msgstr ""
 
 msgid "Port"
 msgstr "ポート"

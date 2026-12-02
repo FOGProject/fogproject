@@ -97,6 +97,10 @@ msgid "%1$s of %2$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s of %2$s (%3$d%%)"
+msgstr ""
+
+#, php-format
 msgid "%1$s of %2$s on %3$s: %4$s"
 msgstr ""
 
@@ -118,6 +122,10 @@ msgstr ""
 
 #, php-format
 msgid "%1$s: %2$s on %3$s"
+msgstr ""
+
+#, php-format
+msgid "%d Mb/s"
 msgstr ""
 
 #, php-format
@@ -3380,6 +3388,9 @@ msgstr ""
 msgid "Done, without imaging: that account may not deploy."
 msgstr ""
 
+msgid "Dormant"
+msgstr ""
+
 msgid "Dot in Filename not allowed!"
 msgstr ""
 
@@ -3424,6 +3435,9 @@ msgid "Drop %s and %s into %s and FOG adopts them -- no setting to edit. Add %s 
 msgstr ""
 
 msgid "Dropped"
+msgstr ""
+
+msgid "Duplex"
 msgstr ""
 
 msgid "Duplicate plugin name; the later one is ignored"
@@ -4378,6 +4392,9 @@ msgstr ""
 msgid "From address"
 msgstr ""
 
+msgid "Full"
+msgstr ""
+
 msgid "Full History"
 msgstr ""
 
@@ -4622,6 +4639,9 @@ msgid "HTTPS"
 msgstr ""
 
 msgid "HTTPS netboot is one decision, not three."
+msgstr ""
+
+msgid "Half"
 msgstr ""
 
 msgid "Hard - require a valid certificate"
@@ -6418,6 +6438,9 @@ msgstr ""
 msgid "Lower case letters, digits and hyphens. The boot option names the profile by this slug."
 msgstr ""
 
+msgid "Lower layer down"
+msgstr ""
+
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
 msgstr ""
 
@@ -7481,6 +7504,9 @@ msgstr ""
 msgid "Not pinged"
 msgstr ""
 
+msgid "Not present"
+msgstr ""
+
 msgid "Not recorded"
 msgstr ""
 
@@ -8259,6 +8285,9 @@ msgid "Plugins updated!"
 msgstr ""
 
 msgid "Point your DHCP boot filename at"
+msgstr ""
+
+msgid "Pool"
 msgstr ""
 
 msgid "Port"
