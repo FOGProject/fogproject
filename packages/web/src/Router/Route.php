@@ -362,6 +362,15 @@ class Route extends FOGBase
      */
     protected static $groupGrantCache = [];
     /**
+     * The names of the networks each iPXE menu entry is limited to (#2313),
+     * by entry id, for the Networks column of the menu grid. An entry with
+     * none has no key. Filled by ONE query in the column's primer, and
+     * emptied at the top of every listem() call, as $groupGrantCache is.
+     *
+     * @var array
+     */
+    protected static $menuNetworkCache = [];
+    /**
      * The class the current API route is serving, recorded so printer() can
      * strip secrets from a payload that does not name its own class.
      *
@@ -4544,6 +4553,7 @@ class Route extends FOGBase
             self::$relCache = [];
             self::$hostGroupCache = [];
             self::$groupGrantCache = [];
+            self::$menuNetworkCache = [];
             $classname = strtolower($class);
             $classman = self::getClass("{$classname}manager");
             $table = $classman->getTable();
@@ -5294,6 +5304,26 @@ class Route extends FOGBase
                     'dt' => 'grants_list',
                     'formatter' => function ($d, $row) {
                         return self::_groupGrants($row);
+                    }
+                ];
+                break;
+            case 'pxemenuoptions':
+                // The networks an entry is limited to (#2313), by name.
+                // Deliberately NO 'db': the names live in pxeMenuScopes, so
+                // the column is unsortable, and it is primed by one query
+                // per page, as the group list's Grants column is.
+                $columns[] = [
+                    'dt' => 'networks',
+                    'prime' => function ($rows) {
+                        self::_primeMenuNetworks(
+                            array_column((array) $rows, 'pxeID')
+                        );
+                    },
+                    'formatter' => function ($d, $row) {
+                        // PLAIN TEXT, no markup: registerExportTable()
+                        // escapes each cell (GH-1446).
+                        $names = self::_menuNetworks($row);
+                        return [] === $names ? _('All') : implode(', ', $names);
                     }
                 ];
                 break;
@@ -9817,6 +9847,52 @@ class Route extends FOGBase
 
         return $groupID > 0 && isset(self::$groupGrantCache[$groupID])
             ? self::$groupGrantCache[$groupID]
+            : [];
+    }
+    /**
+     * Reads the network names of a page of iPXE menu entries in one query.
+     *
+     * @param array $menuIDs The page's entry ids, unsanitized.
+     *
+     * @return void
+     */
+    private static function _primeMenuNetworks($menuIDs)
+    {
+        self::$menuNetworkCache = [];
+        $ids = [];
+        foreach ((array) $menuIDs as $id) {
+            $id = (int) $id;
+            if ($id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+        if (!count($ids)) {
+            return;
+        }
+        $rows = self::_rawRows(
+            'SELECT `pmsMenuID` AS `mid`,`nsName` AS `name`'
+            . ' FROM `pxeMenuScopes`'
+            . ' INNER JOIN `networkScopes` ON `nsID` = `pmsScopeID`'
+            . ' WHERE `pmsMenuID` IN (' . implode(',', $ids) . ')'
+            . ' ORDER BY `nsName`'
+        );
+        foreach ($rows as $row) {
+            self::$menuNetworkCache[(int) $row['mid']][] = (string) $row['name'];
+        }
+    }
+    /**
+     * The primed network names for one menu grid row.
+     *
+     * @param array $row The raw database row.
+     *
+     * @return array the names, empty for an entry shown on every network
+     */
+    private static function _menuNetworks($row)
+    {
+        $menuID = isset($row['pxeID']) ? (int) $row['pxeID'] : 0;
+
+        return $menuID > 0 && isset(self::$menuNetworkCache[$menuID])
+            ? self::$menuNetworkCache[$menuID]
             : [];
     }
     /**

@@ -55,6 +55,12 @@ use FOG\Util\PxeMenuOrder;
 class IpxeBootMenu extends BootMenuBase
 {
     /**
+     * The line a client sees when a menu it asked for is refused: a hidden
+     * submenu, or an item a network rule hides (#2313). One constant, so the
+     * two refusals cannot drift apart.
+     */
+    const MENU_REFUSED = 'echo That menu is not available.';
+    /**
      * The init string
      *
      * @var string
@@ -3663,15 +3669,39 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _refuseNotVisible($itemName)
     {
-        // Nothing is limited and no profile is bound: no network rule can
-        // hide the item, so the rows are not read.
-        $scopes = new NetworkScopeManager();
-        if ([] === $scopes->menuLimits() && [] === $scopes->bound()) {
+        if (!self::_hiddenByNetwork($itemName)) {
             return false;
         }
-        $all =Route::getList('pxemenuoptions', [], 'AND', 'id');
+        $this->_menuRefused();
+        return true;
+    }
+    /**
+     * Whether a network rule hides every row of a menu item from this
+     * client (#2313).
+     *
+     * Static, so service/ipxe/advanced.php asks it with no menu object. The
+     * limits and the bound profiles are read once each. When the limits
+     * cannot be read it fails closed: every item that has a row is hidden,
+     * because a read that says "none" would show a limited entry to every
+     * network.
+     *
+     * @param string $itemName the pxemenuoptions name of the item
+     *
+     * @return bool
+     */
+    private static function _hiddenByNetwork($itemName)
+    {
+        $scopes = new NetworkScopeManager();
+        $limits = $scopes->menuLimits();
+        $bound = $scopes->bound();
+        // Nothing is limited and no profile is bound: no network rule can
+        // hide the item, so the rows are not read.
+        if ([] === $limits && [] === $bound) {
+            return false;
+        }
+        $all = (array)Route::getList('pxemenuoptions', [], 'AND', 'id');
         $named = array_filter(
-            (array)$all,
+            $all,
             function ($Menu) use ($itemName) {
                 return $Menu->name === $itemName;
             }
@@ -3680,7 +3710,10 @@ class IpxeBootMenu extends BootMenuBase
             return false;
         }
         $shown = self::_byID(
-            $this->_dropLimitedMenus($this->_dropBoundProfileMenus((array)$all))
+            self::_dropLimitedMenus(
+                self::_dropBoundProfileMenus($all, $bound),
+                $limits
+            )
         );
         foreach ($named as $Menu) {
             if (isset($shown[(int)$Menu->id])
@@ -3689,7 +3722,6 @@ class IpxeBootMenu extends BootMenuBase
                 return false;
             }
         }
-        $this->_menuRefused();
         return true;
     }
     /**
@@ -3894,20 +3926,28 @@ class IpxeBootMenu extends BootMenuBase
      */
     public static function advancedPasswordGate()
     {
+        // The item the menu shows for this setting, as _visibleRegMenus()
+        // picks it: regMenu 5 with the login, regMenu 4 without.
+        $name = self::getSetting('FOG_ADVANCED_MENU_LOGIN')
+            ? 'fog.advancedlogin' : 'fog.advanced';
+        // A network rule that hides the item hides this file too (#2313): a
+        // client can chain here without ever drawing the item.
+        if (self::_hiddenByNetwork($name)) {
+            return [
+                'refusal' => [
+                    '#!ipxe',
+                    self::MENU_REFUSED,
+                    'sleep 3',
+                    'chain -ar ${boot-url}/service/ipxe/boot.php',
+                ],
+                'carry' => []
+            ];
+        }
         $ids = PxeMenuPassword::protectedIds();
         if (is_array($ids) && [] === $ids) {
             return ['refusal' => [], 'carry' => []];
         }
-        // The item the menu shows for this setting, as _visibleRegMenus()
-        // picks it: regMenu 5 with the login, regMenu 4 without.
-        $candidates = self::_gateCandidates(
-            [
-                self::getSetting('FOG_ADVANCED_MENU_LOGIN')
-                ? 'fog.advancedlogin' : 'fog.advanced'
-            ],
-            $ids,
-            []
-        );
+        $candidates = self::_gateCandidates([$name], $ids, []);
         $pick = self::_gatePick($candidates);
         if (null === $pick) {
             return ['refusal' => [], 'carry' => []];
@@ -4367,7 +4407,7 @@ class IpxeBootMenu extends BootMenuBase
     {
         $this->_say(
             'submenurefused',
-            ['echo That menu is not available.']
+            [self::MENU_REFUSED]
         );
     }
     /**
@@ -4455,8 +4495,13 @@ class IpxeBootMenu extends BootMenuBase
         // returns: order ascending, no order last, ties by id. Sorted before
         // the filter, which keeps the relative order of what it leaves.
         $Menus = PxeMenuOrder::sort($Menus);
-        return $this->_dropLimitedMenus(
-            $this->_dropBoundProfileMenus($this->_filterMenus($Menus))
+        $scopes = new NetworkScopeManager();
+        return self::_dropLimitedMenus(
+            self::_dropBoundProfileMenus(
+                $this->_filterMenus($Menus),
+                $scopes->bound()
+            ),
+            $scopes->menuLimits()
         );
     }
     /**
@@ -4466,33 +4511,66 @@ class IpxeBootMenu extends BootMenuBase
      * An entry with no pxeMenuScopes row shows on every network. It runs
      * inside _visibleMenus(), so the drawn menu and the refusal in menuItem()
      * agree, for a registered host as for an unregistered one. The address
-     * is REMOTE_ADDR, as for a profile's scopes. One query, and none of the
-     * work when no entry is limited.
+     * is REMOTE_ADDR, as for a profile's scopes. No work when no entry is
+     * limited.
      *
-     * @param array $Menus the rows the earlier filters kept
+     * Fails closed: when the limits could not be read ($limits is null) the
+     * answer is fog.local alone. The rows that limit an entry are unknown,
+     * and showing every entry would show a limited one to every network.
+     * fog.local stays, so an unattended host still boots its own disk; it
+     * grants nothing a client does not already have.
+     *
+     * @param array      $Menus  the rows the earlier filters kept
+     * @param array|null $limits NetworkScopeManager::menuLimits(); null for
+     *                           a failed read
      *
      * @return array
      */
-    private function _dropLimitedMenus(array $Menus)
+    private static function _dropLimitedMenus(array $Menus, $limits)
     {
-        $limits = (new NetworkScopeManager())->menuLimits();
-        if ([] === $limits) {
-            return $Menus;
+        if (null === $limits) {
+            return array_values(
+                array_filter(
+                    $Menus,
+                    function ($Menu) {
+                        return 'fog.local' === $Menu->name;
+                    }
+                )
+            );
         }
         $byMenu = [];
         foreach ($limits as $row) {
             $byMenu[(int)$row['menuID']][] = $row;
         }
+        $drop = [];
+        foreach ($byMenu as $menuID => $scopes) {
+            if (null === NetworkScopes::scopeForAddress(
+                (string)self::$remoteaddr,
+                $scopes
+            )) {
+                $drop[$menuID] = true;
+            }
+        }
+        return self::_withoutIDs($Menus, $drop);
+    }
+    /**
+     * The menu rows that are not in a set of ids.
+     *
+     * @param array $Menus the rows
+     * @param array $drop  the ids to drop, as keys
+     *
+     * @return array
+     */
+    private static function _withoutIDs(array $Menus, array $drop)
+    {
+        if ([] === $drop) {
+            return $Menus;
+        }
         return array_values(
             array_filter(
                 $Menus,
-                function ($Menu) use ($byMenu) {
-                    $scopes = $byMenu[(int)$Menu->id] ?? null;
-                    return null === $scopes
-                        || null !== NetworkScopes::scopeForAddress(
-                            (string)self::$remoteaddr,
-                            $scopes
-                        );
+                function ($Menu) use ($drop) {
+                    return !isset($drop[(int)$Menu->id]);
                 }
             )
         );
@@ -4506,12 +4584,12 @@ class IpxeBootMenu extends BootMenuBase
      * profile on its own, because any client can post any slug.
      *
      * @param array $Menus the rows _filterMenus() kept
+     * @param array $bound NetworkScopeManager::bound()
      *
      * @return array
      */
-    private function _dropBoundProfileMenus(array $Menus)
+    private static function _dropBoundProfileMenus(array $Menus, array $bound)
     {
-        $bound = (new NetworkScopeManager())->bound();
         if ([] === $bound) {
             return $Menus;
         }
@@ -4535,17 +4613,7 @@ class IpxeBootMenu extends BootMenuBase
                 $drop[(int)$row['rpMenuID']] = true;
             }
         }
-        if ([] === $drop) {
-            return $Menus;
-        }
-        return array_values(
-            array_filter(
-                $Menus,
-                function ($Menu) use ($drop) {
-                    return !isset($drop[(int)$Menu->id]);
-                }
-            )
-        );
+        return self::_withoutIDs($Menus, $drop);
     }
     /**
      * The script head and the opening of the menu block.

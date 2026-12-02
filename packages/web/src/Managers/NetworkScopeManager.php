@@ -50,12 +50,11 @@ class NetworkScopeManager extends FOGManagerController
      */
     const MAX_MESSAGE = 1024;
     /**
-     * The most rows menuLimits() reads: an entry is limited to a scope once,
-     * so this is far above any real count.
+     * The MySQL error for a table that does not exist (before step 498).
      *
      * @var int
      */
-    const MAX_MENU_LIMITS = 10000;
+    const TABLE_MISSING = 1146;
     /**
      * The new nsUpdatedAt of an edit, with two placeholders, both the time of
      * the edit. It is always later than the old value, even for a second edit
@@ -293,21 +292,51 @@ class NetworkScopeManager extends FOGManagerController
      * The networks each limited menu entry is limited to (#2313), enabled
      * scopes or not: the limit is about the network, as bound() is.
      *
-     * @return array each menuID, network and prefix; [] when no entry is
-     *               limited, at most MAX_MENU_LIMITS rows
+     * The rows are bounded by the entries times the scopes, so there is no
+     * LIMIT: a cut list would show an entry that lost its row everywhere.
+     *
+     * @return array|null each menuID, network and prefix; [] when no entry
+     *                    is limited, and also before step 498 made the
+     *                    table. null when the read failed: that is NOT
+     *                    "none", and the boot menu fails closed on it.
      */
     public function menuLimits()
     {
-        return (array)self::$DB
-            ->query(
-                'SELECT `pmsMenuID` AS `menuID`,`nsNetwork` AS `network`,'
-                . '`nsPrefix` AS `prefix` FROM `pxeMenuScopes` '
-                . 'INNER JOIN `networkScopes` ON `nsID` = `pmsScopeID` '
-                . 'ORDER BY `pmsMenuID`,`pmsScopeID` LIMIT '
-                . self::MAX_MENU_LIMITS
-            )
-            ->fetch('', 'fetch_all')
-            ->get();
+        $result = self::$DB->query(
+            'SELECT `pmsMenuID` AS `menuID`,`nsNetwork` AS `network`,'
+            . '`nsPrefix` AS `prefix` FROM `pxeMenuScopes` '
+            . 'INNER JOIN `networkScopes` ON `nsID` = `pmsScopeID` '
+            . 'ORDER BY `pmsMenuID`,`pmsScopeID`'
+        );
+        if (false !== $result->error) {
+            return self::TABLE_MISSING === (int)$result->errorCode ? [] : null;
+        }
+        $result = $result->fetch('', 'fetch_all');
+        if (false !== $result->error) {
+            return null;
+        }
+        return (array)$result->get();
+    }
+    /**
+     * How many menu entries are limited to each scope, in one query.
+     *
+     * @return array scope id => count; a scope no entry names has no key. A
+     *               failed read gives [], for a count on a page.
+     */
+    public function menuCounts()
+    {
+        $result = self::$DB->query(
+            'SELECT `pmsScopeID` AS `scope`,COUNT(*) AS `n` '
+            . 'FROM `pxeMenuScopes` GROUP BY `pmsScopeID`'
+        );
+        if (false !== $result->error) {
+            return [];
+        }
+        $counts = [];
+        foreach ((array)$result->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+            $counts[(int)$row['scope']] = (int)$row['n'];
+        }
+        return $counts;
     }
     /**
      * The ids of the scopes a menu entry is limited to.
@@ -340,8 +369,8 @@ class NetworkScopeManager extends FOGManagerController
      * @param int $fromID the entry to copy from
      * @param int $toID   the entry to limit
      *
-     * @return bool false when the write failed; true also when the original
-     *              is limited to none
+     * @return int|false how many rows were copied, 0 when the original is
+     *                   limited to none; false when the write failed
      */
     public function copyMenuScopes($fromID, $toID)
     {
@@ -352,7 +381,9 @@ class NetworkScopeManager extends FOGManagerController
             [],
             [':to' => (int)$toID, ':from' => (int)$fromID]
         );
-        return false === $result->error;
+        return false === $result->error
+            ? (int)self::$DB->affectedRows()
+            : false;
     }
     /**
      * Replaces the scopes a menu entry is limited to, in one transaction.

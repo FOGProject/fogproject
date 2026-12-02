@@ -213,6 +213,11 @@ $db->responder = function ($sql, $p) use ($world, $db) {
     if (0 === strpos($sql, 'INSERT INTO `pxeMenuScopes`')) {
         $world->networkCopies[] = $p;
         $db->error = false;
+        $db->affected = 1;
+        return [];
+    }
+    // The audit row of the network copy.
+    if (false !== strpos($sql, 'INSERT INTO `auditLog`')) {
         return [];
     }
     if (0 === strpos($sql, 'DELETE FROM `pxeMenu`')) {

@@ -61,6 +61,8 @@ $world = new class {
     public $limits = [];
     /** @var int how many times the limits were read for the menu */
     public $limitReads = 0;
+    /** @var int a MySQL error code the limits read fails with, 0 for none */
+    public $limitsFail = 0;
     /** @var string[] the write statements on pxeMenuScopes, in order */
     public $writes = [];
     /** @var array regProfiles rows: rpMenuID, rpName */
@@ -106,8 +108,25 @@ $world->limits = [[11, 1], [12, 1], [12, 2], [21, 1]];
 $db->responder = function ($sql, $params) use ($db, $world) {
     $db->error = false;
     $db->affected = 1;
+    // The grid column's one query (#2313): the names of a page of entries.
+    if (false !== strpos($sql, 'FROM `pxeMenuScopes` INNER JOIN `networkScopes` ON `nsID` = `pmsScopeID` WHERE')) {
+        $out = [];
+        foreach ($world->limits as $pair) {
+            foreach ($world->scopes as $s) {
+                if ((int) $s['nsID'] === $pair[1] && 1 === preg_match('/[( ,]' . $pair[0] . '[,)]/', $sql)) {
+                    $out[] = ['mid' => $pair[0], 'name' => $s['nsName']];
+                }
+            }
+        }
+        return $out;
+    }
     if (false !== strpos($sql, 'FROM `pxeMenuScopes` INNER JOIN')) {
         $world->limitReads++;
+        if ($world->limitsFail) {
+            $db->error = 'fault';
+            $db->errorCode = $world->limitsFail;
+            return [];
+        }
         $out = [];
         foreach ($world->limits as $pair) {
             foreach ($world->scopes as $s) {
@@ -150,12 +169,14 @@ $db->responder = function ($sql, $params) use ($db, $world) {
     if (0 === strpos($sql, 'INSERT INTO `pxeMenuScopes`')) {
         if (false !== strpos($sql, 'SELECT :to')) {
             $world->writes[] = 'COPY ' . (int) $params[':from'] . '>' . (int) $params[':to'];
+            $copied = 0;
             foreach ($world->limits as $pair) {
                 if ($pair[0] === (int) $params[':from']) {
+                    $copied++;
                     $world->limits[] = [(int) $params[':to'], $pair[1]];
-                    break;
                 }
             }
+            $db->affected = $copied;
             return [];
         }
         $world->writes[] = 'INSERT ' . (int) $params[':menu'] . ',' . (int) $params[':scope'];
@@ -418,11 +439,17 @@ $world->owners = [];
 
 // ---- E: a clone is limited to the same networks ------------------------------
 $world->writes = [];
+$world->audits = [];
 $copy = new FOG\Items\PXEMenuOptions(12);
 $m = new \ReflectionMethod($copy, '_copyNetworks');
 $m->setAccessible(true);
 $m->invoke($copy, new FOG\Items\PXEMenuOptions(10));
-$t->check('the copy of a limited entry copies its rows', ['COPY 12>10'] === $now()->writes && [1] === $limitOf(10));
+$t->check('the copy of a limited entry copies its rows', ['COPY 12>10'] === $now()->writes && [1, 2] === $limitOf(10));
+$t->check('the copy audits ipxemenu.networks.set', ['ipxemenu.networks.set'] === $auditTypes());
+$world->audits = [];
+$m->invoke(new FOG\Items\PXEMenuOptions(20), new FOG\Items\PXEMenuOptions(10));
+$t->check('a copy from an entry with no networks is not audited', [] === $auditTypes());
+$world->limits = [[11, 1], [12, 1], [12, 2], [21, 1]];
 
 // ---- F: a handler that acts on an item by name -----------------------------
 // A client can post an item's name without drawing the item. Each handler
@@ -484,6 +511,37 @@ foreach ($handlers as $label => $h) {
         $t->check("$label, $who in staff: not refused for the network", false === strpos($out, $refused));
     }
 }
+// The advanced menu script (#2313): service/ipxe/advanced.php serves it after
+// advancedPasswordGate(), so a client can fetch it without drawing the item.
+$world->menu += [40 => $menuRow(40, 'fog.advanced'), 41 => $menuRow(41, 'fog.advancedlogin')];
+$world->limits = array_merge($world->limits, [[40, 1], [41, 1]]);
+$gate = function ($remote) use ($menuFor) {
+    $menuFor($remote, false);
+    $level = ob_get_level();
+    ob_start();
+    try {
+        $out = FOG\Boot\IpxeBootMenu::advancedPasswordGate();
+    } finally {
+        while (ob_get_level() > $level) {
+            ob_end_clean();
+        }
+    }
+    return $out;
+};
+$out = $gate('203.0.113.5');
+$t->check(
+    'advanced.php: a limited fog.advanced is refused on the primary network, in the same shape as the password refusal',
+    in_array('echo That menu is not available.', $out['refusal'], true)
+    && '#!ipxe' === $out['refusal'][0] && [] === $out['carry']
+);
+$t->check('advanced.php: a limited fog.advanced is refused from another scope', [] !== $gate('10.9.9.40')['refusal']);
+$t->check('advanced.php: a limited fog.advanced is refused on IPv6', [] !== $gate('2001:db8::1')['refusal']);
+$t->check('advanced.php: a limited fog.advanced is served inside its scope', [] === $gate('10.9.8.40')['refusal']);
+$world->limits = array_values(array_filter($world->limits, function ($p) {
+    return 40 !== $p[0];
+}));
+$t->check('advanced.php: an entry with no rows is served everywhere', [] === $gate('203.0.113.5')['refusal']);
+
 // qihost and sessionJoin run after a login that this fake world cannot give,
 // so they are pinned by their source: each asks before _refuseUnregistered().
 $source = (string) file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
@@ -496,5 +554,50 @@ foreach (['fog.deployimage', 'fog.multijoin'] as $name) {
         )
     );
 }
+
+// ---- G: the limits cannot be read ---------------------------------------------
+// A read that failed is not "no entry is limited": that would show a limited
+// entry on every network. The menu fails closed.
+$world->limits = [[11, 1], [12, 1], [12, 2], [21, 1]];
+$world->limitsFail = 2006;
+$mgrFail = new FOG\Managers\NetworkScopeManager();
+$t->check('menuLimits() answers null for a failed read, not []', null === $mgrFail->menuLimits());
+// fog.local stays, so an unattended host still boots its own disk.
+$world->menu += [9 => $menuRow(9, 'fog.local')];
+$t->check('a failed read leaves only fog.local in the menu, for a client inside a scope', ['fog.local'] === $listed('10.9.8.40'));
+$t->check('a failed read leaves only fog.local in the menu, for a registered host', ['fog.local'] === $listed('10.9.8.40', true));
+unset($world->menu[9]);
+$out = $asked(20, '10.9.8.40', false);
+$t->check('a failed read refuses an open submenu asked for by id', false !== strpos($out, $refused));
+$out = $handled('keyset', ['key' => 'x'], '10.9.8.40', true);
+$t->check('a failed read refuses a handler that names an item', false !== strpos($out, $refused));
+$t->check('a failed read refuses the advanced menu script', [] !== $gate('10.9.8.40')['refusal']);
+$world->limitsFail = 1146;
+$t->check('a missing table (before step 498) is "none limited", not a failure', [] === $mgrFail->menuLimits());
+$t->check('a missing table shows every entry', $shows('staff.entry', '203.0.113.5'));
+$world->limitsFail = 0;
+$t->check('the read works again afterward', [] !== $mgrFail->menuLimits() && $shows('staff.entry', '10.9.8.40'));
+$source = (string) file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkScopeManager.php');
+$m = new \ReflectionMethod('FOG\Managers\NetworkScopeManager', 'menuLimits');
+$body = implode('', array_slice(
+    explode("\n", $source),
+    $m->getStartLine() - 1,
+    $m->getEndLine() - $m->getStartLine() + 1
+));
+$t->check('menuLimits() has no LIMIT, which would cut a limited entry loose', false === strpos($body, 'LIMIT'));
+
+// ---- H: the Networks column of the menu grid -----------------------------------
+$route = new \ReflectionClass('FOG\Router\Route');
+$prime = $route->getMethod('_primeMenuNetworks');
+$prime->setAccessible(true);
+$cell = $route->getMethod('_menuNetworks');
+$cell->setAccessible(true);
+$prime->invoke(null, [10, 12, 0, 'x']);
+$t->check('the grid column names every network of a limited entry, in one query', ['Net <1>', 'Net <2>'] === $cell->invoke(null, ['pxeID' => 12]));
+$t->check('the grid column is empty for an entry shown on every network', [] === $cell->invoke(null, ['pxeID' => 10]));
+$t->check('the grid column is empty for a row with no id', [] === $cell->invoke(null, []));
+$before = count($db->log);
+$prime->invoke(null, [11, 12, 21]);
+$t->check('priming a page runs ONE statement', 1 === count($db->log) - $before);
 
 $t->finish();

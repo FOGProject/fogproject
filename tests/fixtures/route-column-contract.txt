@@ -454,6 +454,7 @@ pxemenuoptions	11	pxeKeySequence	keysequence	-	-
 pxemenuoptions	12	pxeOrder	order	-	-
 pxemenuoptions	13	pxeParentID	parent	-	-
 pxemenuoptions	14	pxeSubmenu	submenu	-	-
+pxemenuoptions	15	-	networks	f	(none)
 regprofile	0	rpID	id	-	-
 regprofile	1	rpID	DT_RowId	f	-
 regprofile	2	rpName	name	-	-

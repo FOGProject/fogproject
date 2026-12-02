@@ -68,9 +68,11 @@ class IpxeManagement extends FOGPage
             _('Default'),
             _('Display With'),
             _('Hot Key Enabled'),
-            _('Hot Key')
+            _('Hot Key'),
+            _('Networks')
         ];
         $this->attributes = [
+            [],
             [],
             [],
             [],
@@ -979,9 +981,10 @@ class IpxeManagement extends FOGPage
             || $options !== trim((string)$item->get('args'))
         ) {
             throw new \Exception(
-                self::_managedNote(reset($owners))
-                . '. '
-                . _('Change the profile instead: its slug sets the name and boot options.')
+                sprintf(
+                    _('Managed by registration profile %s. Change the profile instead: its slug sets the name and boot options.'),
+                    reset($owners)
+                )
             );
         }
     }
@@ -1070,9 +1073,10 @@ class IpxeManagement extends FOGPage
                 || $posted['ids'] !== $manager->menuScopeIDs((int)$item->get('id')))
             ) {
                 throw new \Exception(
-                    self::_managedNote(reset($owners))
-                    . '. '
-                    . _('Change the scopes of the profile instead.')
+                    sprintf(
+                        _('Managed by registration profile %s. Change the scopes of the profile instead.'),
+                        reset($owners)
+                    )
                 );
             }
             return null;
@@ -1124,11 +1128,9 @@ class IpxeManagement extends FOGPage
         $owners = self::_ownerNames($ids);
         if (count($owners)) {
             throw new \Exception(
-                self::_managedNote(reset($owners))
-                . '. '
-                . _(
-                    'Delete the profile, or clear its '
-                    . '"Manage iPXE menu entry" box, instead.'
+                sprintf(
+                    _('Managed by registration profile %s. Delete the profile, or clear its "Manage iPXE menu entry" box, instead.'),
+                    reset($owners)
                 )
             );
         }

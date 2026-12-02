@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Audit\Audit;
 use FOG\Base\FOGController;
 use FOG\Boot\IpxeScriptCheck;
 use FOG\Managers\NetworkScopeManager;
@@ -305,10 +306,24 @@ class PXEMenuOptions extends FOGController
      */
     private function _copyNetworks(PXEMenuOptions $copy)
     {
-        if ((new NetworkScopeManager())->copyMenuScopes(
+        $copied = (new NetworkScopeManager())->copyMenuScopes(
             (int)$this->get('id'),
             (int)$copy->get('id')
-        )) {
+        );
+        if (false !== $copied) {
+            // An original with no networks gives the copy none: nothing to
+            // record.
+            if ($copied > 0) {
+                PxeMenuPassword::audit(
+                    Audit::IPXEMENU_NETWORKS_SET,
+                    (int)$copy->get('id'),
+                    sprintf(
+                        'networks copied from item %d',
+                        (int)$this->get('id')
+                    ),
+                    ['permission' => 'ipxe.create']
+                );
+            }
             return;
         }
         $removed = false;

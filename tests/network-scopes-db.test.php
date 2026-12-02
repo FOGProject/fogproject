@@ -86,9 +86,22 @@ FogTestHarness::setStatic('DatabaseManager', 'DB', $fake);
 $fake->responder = function ($sql, $params) use ($pdo) {
     // The menu scopes (#2313) bind named values.
     if (false !== strpos($sql, 'pxeMenuScopes')) {
-        $st = $pdo->prepare($sql);
-        $st->execute((array)$params);
-        return 0 === stripos(ltrim($sql), 'SELECT') ? $st->fetchAll() : [];
+        $fake = FogTestHarness::getStatic('FOGBase', 'DB');
+        $fake->error = false;
+        try {
+            $st = $pdo->prepare($sql);
+            $st->execute((array)$params);
+        } catch (\PDOException $e) {
+            // As PDODB reports a refused statement: on ->error, with the code.
+            $fake->error = $e->getMessage();
+            $fake->errorCode = (int)$e->errorInfo[1];
+            return [];
+        }
+        if (0 === stripos(ltrim($sql), 'SELECT')) {
+            return $st->fetchAll();
+        }
+        $fake->affected = $st->rowCount();
+        return [];
     }
     return false === strpos($sql, 'networkScopes')
         ? null
@@ -363,8 +376,26 @@ $t->check(
     2 === count($lim) && 11 === (int)$lim[0]['menuID'] && '10.9.8.0' === $lim[0]['network'] && 24 === (int)$lim[0]['prefix']
     && 12 === (int)$lim[1]['menuID'] && '10.9.9.0' === $lim[1]['network']
 );
-$t->check('copyMenuScopes(): the copy is limited to the same scopes', $mgr->copyMenuScopes(11, 13) && [$sA] === $mgr->menuScopeIDs(13));
-$t->check('copyMenuScopes(): an entry with no rows copies none', $mgr->copyMenuScopes(99, 14) && [] === $mgr->menuScopeIDs(14));
+$t->check('copyMenuScopes(): the copy is limited to the same scopes, and the count is answered', 1 === $mgr->copyMenuScopes(11, 13) && [$sA] === $mgr->menuScopeIDs(13));
+$t->check('copyMenuScopes(): an entry with no rows copies none, and answers 0', 0 === $mgr->copyMenuScopes(99, 14) && [] === $mgr->menuScopeIDs(14));
+$t->check('menuCounts(): the entries limited to each scope, in one read', [$sA => 2, $sB => 1] === $mgr->menuCounts());
+// The Networks column of the iPXE menu grid: one statement for a page.
+$route = new \ReflectionClass('FOG\Router\Route');
+$prime = $route->getMethod('_primeMenuNetworks');
+$prime->setAccessible(true);
+$cell = $route->getMethod('_menuNetworks');
+$cell->setAccessible(true);
+$mgr->setMenuScopes(12, [$sA, $sB]);
+$prime->invoke(null, [11, 12, 13, 14]);
+$t->check(
+    'the menu grid column names the scopes of each entry, by name',
+    ['Staff', 'Student'] === $cell->invoke(null, ['pxeID' => 12]) && ['Staff'] === $cell->invoke(null, ['pxeID' => 13])
+    && [] === $cell->invoke(null, ['pxeID' => 14]) && ['Staff'] === $cell->invoke(null, ['pxeID' => 11])
+);
+// A read that fails is null, not [] (a missing table is the one exception).
+$pdo->exec('RENAME TABLE `pxeMenuScopes` TO `pxeMenuScopesHold`');
+$t->check('menuLimits() on a missing table is [], before step 498', [] === $mgr->menuLimits());
+$pdo->exec('RENAME TABLE `pxeMenuScopesHold` TO `pxeMenuScopes`');
 $mgr->setMenuScopes(11, []);
 $t->check('setMenuScopes(): an empty list clears the entry', [] === $mgr->menuScopeIDs(11));
 
