@@ -326,4 +326,22 @@ $bad = [
 ];
 $t->check('the second wall: a field that fails the contract writes no line at all', $head === N::render($bad));
 
+// A server with two addresses holds 10.0.1.255 in both 10.0.0.0/16 and
+// 10.0.1.0/24. It is the broadcast address of the /24, so it is refused even
+// though the /16, listed first, holds it as an ordinary address.
+$multiCfg = [
+    'NET_interface' => 'eth0', 'NET_fog_server_ip' => '10.0.1.5', 'NET_subnet_mask' => '',
+    'DHCP_enabled' => 'yes', 'DHCP_engine' => 'dnsmasq', 'DHCP_proxy' => '', 'DHCP_router' => '',
+    'DHCP_range_start' => '10.0.2.100', 'DHCP_range_end' => '10.0.2.200',
+];
+$multiIfs = [['name' => 'eth0', 'ipv4' => ['10.0.0.5/16', '10.0.1.5/24'], 'ipv6' => []]];
+$multi = N::validate(
+    ['family' => 'v4', 'client' => 'aa:bb:cc:dd:ee:01', 'address' => '10.0.1.255', 'hostname' => 'x'],
+    $multiCfg,
+    [],
+    $multiIfs,
+    []
+);
+$t->check('a broadcast address of any subnet that holds the address is refused, not only the first', 'broadcast_address' === ($multi['errors']['address'] ?? null));
+
 $t->finish();

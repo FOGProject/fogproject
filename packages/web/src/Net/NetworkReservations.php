@@ -222,10 +222,8 @@ class NetworkReservations
             return [
                 'values' => [],
                 'errors' => $errors,
-                'detail' => isset($errors['address'])
-                    && in_array($errors['address'], ['outside_subnet', 'in_pool_isc_scope'], true)
-                    ? $detail
-                    : [],
+                // _v4Rules() sets it only for the codes that name something.
+                'detail' => isset($errors['address']) ? $detail : [],
             ];
         }
         return [
@@ -446,19 +444,26 @@ class NetworkReservations
             }
             return $code;
         }
-        $net = [0, 0];
+        // A server with several addresses can hold the address in more than
+        // one subnet. It must not be the network or broadcast address of any
+        // of them, so check each before the shared rules.
+        $held = [];
         foreach ($subnets as $one) {
-            if (($long & $one[1]) === $one[0]) {
-                $net = $one;
-                break;
+            if (($long & $one[1]) !== $one[0]) {
+                continue;
             }
+            $edge = self::_edgeAddress($long, $one[0], $one[1]);
+            if (null !== $edge) {
+                return $edge;
+            }
+            $held[] = $one;
         }
         // The router may be the installer's "#   No router" comment.
         return self::_addressRules(
             $long,
             $address,
-            $net[0],
-            $net[1],
+            $held[0][0],
+            $held[0][1],
             (string)($config['DHCP_router'] ?? ''),
             (string)($config['DHCP_range_start'] ?? ''),
             (string)($config['DHCP_range_end'] ?? ''),
@@ -499,6 +504,28 @@ class NetworkReservations
         ];
     }
     /**
+     * Refuse a subnet's network and broadcast address.
+     *
+     * @param int $long the address as an integer
+     * @param int $net  the subnet's network as an integer
+     * @param int $mask the subnet's mask as an integer
+     *
+     * @return string|null network_address, broadcast_address, or null
+     */
+    private static function _edgeAddress(int $long, int $net, int $mask): ?string
+    {
+        // A /31 and a /32 have no network and no broadcast address.
+        if ((~$mask & 0xFFFFFFFF) > 1) {
+            if ($long === $net) {
+                return 'network_address';
+            }
+            if ($long === ($net | (~$mask & 0xFFFFFFFF))) {
+                return 'broadcast_address';
+            }
+        }
+        return null;
+    }
+    /**
      * The rules that one subnet's addresses share, for the primary subnet
      * and for a scope's: the network and broadcast address, the server, the
      * router, and with ISC the dynamic range.
@@ -526,14 +553,9 @@ class NetworkReservations
         array $config,
         string $poolCode
     ): ?string {
-        // A /31 and a /32 have no network and no broadcast address.
-        if ((~$mask & 0xFFFFFFFF) > 1) {
-            if ($long === $net) {
-                return 'network_address';
-            }
-            if ($long === ($net | (~$mask & 0xFFFFFFFF))) {
-                return 'broadcast_address';
-            }
+        $edge = self::_edgeAddress($long, $net, $mask);
+        if (null !== $edge) {
+            return $edge;
         }
         $server = NetworkSettings::ipv4(trim((string)($config['NET_fog_server_ip'] ?? '')));
         if (null !== $server && $server === $address) {
