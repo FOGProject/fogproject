@@ -13659,3 +13659,20 @@ $this->schema[] = [
     . "the default. Shortening this window is recorded in the audit trail "
     . "before it takes effect.','0','Logging Settings')",
 ];
+// 505
+$this->schema[] = [
+    // The SMART health check FOS runs before a deploy writes anything
+    // (#2354). off is the default, so an upgrade changes nothing until an
+    // admin picks warn or block. The boot menu sends diskcheck=warn or
+    // diskcheck=block on a deploy only.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_DISK_HEALTH_CHECK','Checks the health of the target disk with "
+    . "SMART before a deploy writes anything. off does no check. warn "
+    . "reports a failing disk and deploys anyway. block fails the task and "
+    . "leaves the disk unchanged. A disk whose health FOS cannot read (for "
+    . "example behind Intel RST, VMD or a RAID controller) is never "
+    . "blocked. Needs a FOS that supports the check; an older FOS ignores "
+    . "it.','off','General Settings')",
+];

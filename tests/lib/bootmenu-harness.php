@@ -328,6 +328,16 @@ class TaskType extends StubModel
         return (bool)$this->get('capture');
     }
     /**
+     * Whether the type deploys: an imaging type that does not capture. A
+     * scenario switch, like the others (#2354: diskcheck= is for a deploy).
+     *
+     * @return bool
+     */
+    public function isDeploy()
+    {
+        return $this->isImagingTask() && !$this->isCapture();
+    }
+    /**
      * Whether the type is a debug type: a scenario switch, as
      * StubTask::isDebug() is (#2193).
      *

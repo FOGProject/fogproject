@@ -55,7 +55,7 @@ abstract class BootMenuBase extends FOGBase
         'hostname', 'chkdsk', 'img', 'imgType', 'imgPartitionType', 'imgid',
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
-        'bitlockerbypass', 'taskinfo', 'shutdownforced',
+        'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
     ];
     /**
      * The kernel string
@@ -305,6 +305,7 @@ abstract class BootMenuBase extends FOGBase
                 'FOG_CAPTURERESIZEPCT',
                 'FOG_CHANGE_HOSTNAME_EARLY',
                 'FOG_DISABLE_CHKDSK',
+                'FOG_DISK_HEALTH_CHECK',
                 'FOG_KERNEL_ARGS',
                 'FOG_KERNEL_DEBUG',
                 'FOG_MULTICAST_RENDEZVOUS',
@@ -317,6 +318,7 @@ abstract class BootMenuBase extends FOGBase
                 $capresz,
                 $hosterl,
                 $chkdsk,
+                $diskcheck,
                 $kargs,
                 $kdebug,
                 $mcastrdv,
@@ -582,6 +584,15 @@ abstract class BootMenuBase extends FOGBase
             [
                 'value' => 'seconds='. (isset($timeout) ? $timeout : 300),
                 'active' => in_array($TaskType->get('id'), range(18, 20)),
+            ],
+            [
+                // FOS runs the SMART check of the target disk before a deploy
+                // writes anything, only when it sees this argument (#2354).
+                // A capture never carries it: it does not write the disk.
+                'value' => 'diskcheck=' . (isset($diskcheck) ? $diskcheck : ''),
+                'active' => $TaskType->isDeploy()
+                    && isset($diskcheck)
+                    && in_array($diskcheck, ['warn', 'block'], true),
             ],
             [
                 'value' => 'bitlockerbypass=1',

@@ -5306,6 +5306,21 @@ class FOGConfigurationPage extends FOGPage
                     $vals
                 );
                 break;
+            case 'FOG_DISK_HEALTH_CHECK':
+                // The boot menu sends diskcheck= only for warn or block, so
+                // any other saved value acts as off (#2354).
+                $vals = [
+                    _('Off') => 'off',
+                    _('Warn') => 'warn',
+                    _('Block') => 'block'
+                ];
+                $input = self::_selectInput(
+                    $row['settingID'],
+                    $row['settingKey'],
+                    $row['settingValue'],
+                    $vals
+                );
+                break;
             case 'FOG_MULTICAST_DUPLEX':
                 $vals = [
                     'HALF_DUPLEX' => '--half-duplex',

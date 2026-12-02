@@ -209,6 +209,10 @@ class TaskError extends FOGBase
             // only the NOTIFICATION below is imaging-specific, so the state
             // is written before that gate rather than behind it.
             self::_markFailed($Task);
+            // A failed member that keeps its session association counts as
+            // "not arrived", so the session would hold its start until
+            // --max-wait for a host that will never connect (#2354).
+            $Task->leaveMulticastSession();
             // Same rule as TaskQueue::_notifyImagingOutcome(): HOST_IMAGE_FAIL
             // is an imaging event, and this endpoint is reachable from a wipe
             // or an inventory task too. Firing it for one of those would be
