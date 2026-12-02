@@ -41,6 +41,10 @@ msgstr "管理单元与该名称已经存在"
 msgid " * Snapin replication is globally disabled"
 msgstr ""
 
+#, fuzzy
+msgid " * Sync path replication is globally disabled"
+msgstr "管理单元与该名称已经存在"
+
 msgid " * Task Scheduler is globally disabled"
 msgstr ""
 
@@ -229,6 +233,10 @@ msgstr "打印机已经存在"
 msgid "%s %s log (%s)"
 msgstr ""
 
+#, php-format
+msgid "%s (central)"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%s (disabled)"
 msgstr "启用"
@@ -247,6 +255,10 @@ msgstr ""
 
 #, php-format
 msgid "%s can only be run on one host at a time"
+msgstr ""
+
+#, php-format
+msgid "%s cannot be deleted. FOS runs it on every deploy."
 msgstr ""
 
 #, php-format
@@ -571,6 +583,10 @@ msgid "A file must be uploaded via the \"snapinfile\" multipart field"
 msgstr ""
 
 #, fuzzy
+msgid "A file with that name already exists."
+msgstr "使用此名称的主机名已经存在。"
+
+#, fuzzy
 msgid "A filename is required!"
 msgstr "图像名是必需的！"
 
@@ -765,6 +781,9 @@ msgstr "图像名是必需的！"
 msgid "A scope with this name already exists."
 msgstr "使用此名称的主机名已经存在。"
 
+msgid "A script is saved on the master node of the storage group you choose. That master copies it to the other nodes of its group. A storage group that receives the central copy in Storage Sync is not listed. It is not editable here."
+msgstr ""
+
 #, fuzzy
 msgid "A selected role no longer exists"
 msgstr "不复存在"
@@ -837,6 +856,13 @@ msgstr "图像已经存在具有此名称！"
 #, fuzzy
 msgid "A subnet group is already using this group."
 msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
+msgid "A sync path cannot be created here."
+msgstr "|文件或无法达成通道"
+
+msgid "A sync path cannot be deleted. The set is fixed."
+msgstr ""
 
 #, fuzzy
 msgid "A task state already exists with this name!"
@@ -2439,6 +2465,10 @@ msgstr ""
 msgid "Chocolatey Package Source"
 msgstr ""
 
+#, fuzzy
+msgid "Choose a storage group."
+msgstr "主存储组"
+
 msgid "Choose a user"
 msgstr ""
 
@@ -2727,6 +2757,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Could not apply %s: %s"
 msgstr "无法更新"
+
+#, fuzzy
+msgid "Could not create a temporary file."
+msgstr "无法读取tmp文件。"
 
 #, fuzzy
 msgid "Could not create the catch-all site"
@@ -3420,6 +3454,10 @@ msgstr "删除所选"
 #, fuzzy
 msgid "Delete selected"
 msgstr "删除所选"
+
+#, fuzzy, php-format
+msgid "Delete the script %s? This cannot be undone."
+msgstr "无法读取临时文件"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -4420,6 +4458,9 @@ msgstr ""
 msgid "FOS sent no report within 24 hours; an init older than this server does not report for an unregistered host"
 msgstr ""
 
+msgid "FOS sources this script, so exit stops the task before FOG marks it complete. Use return."
+msgstr ""
+
 #, fuzzy
 msgid "FTP Connection Failed"
 msgstr "FTP连接失败"
@@ -4656,6 +4697,10 @@ msgstr "方法不存在"
 msgid "File downloaded!"
 msgstr "没有文件被上传"
 
+#, php-format
+msgid "File exists only on the target, keeping it: %s on %s"
+msgstr ""
+
 #, fuzzy
 msgid "File format"
 msgstr "文件系统信息"
@@ -4688,6 +4733,16 @@ msgstr "未能摧毁存储节点"
 #, fuzzy
 msgid "Files Deleted List"
 msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Files only on a target node"
+msgstr "未能摧毁存储节点"
+
+msgid "Files only on a target node are kept"
+msgstr ""
+
+msgid "Files only on a target node are removed"
+msgstr ""
 
 #, fuzzy
 msgid "Filesize"
@@ -7389,6 +7444,10 @@ msgstr "主节点"
 msgid "Master Node"
 msgstr "主节点"
 
+#, fuzzy, php-format
+msgid "Master node: %s (%s)"
+msgstr "主节点"
+
 msgid "Matches the term against the class name field. Returns the same envelope as a list. Takes no filter -- the match is the whole query."
 msgstr ""
 
@@ -7728,6 +7787,9 @@ msgstr ""
 msgid "Name"
 msgstr "名称"
 
+msgid "Name of the new script"
+msgstr ""
+
 #, fuzzy
 msgid "Name. Must be unique."
 msgstr "您必须输入一个名称"
@@ -7842,6 +7904,10 @@ msgstr "IP地址"
 #, fuzzy
 msgid "New key must be a string"
 msgstr "事件必须是字符串"
+
+#, fuzzy
+msgid "New script"
+msgstr "描述"
 
 msgid "News"
 msgstr ""
@@ -8192,6 +8258,13 @@ msgstr "添加管理单元失败！"
 msgid "No status reported"
 msgstr "库存"
 
+msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
+msgstr ""
+
+#, fuzzy
+msgid "No storage groups take part in this sync path"
+msgstr "分配图像存储组无效"
+
 #, fuzzy
 msgid "No storage node can serve the file."
 msgstr "添加管理单元失败！"
@@ -8434,6 +8507,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Not syncing Snapin"
+msgstr "无连接来获取管理单元"
+
+#, fuzzy
+msgid "Not syncing Sync Path"
 msgstr "无连接来获取管理单元"
 
 msgid "Not yet seen"
@@ -8774,6 +8851,10 @@ msgstr "主MAC"
 msgid "Other Secondary"
 msgstr ""
 
+#, fuzzy
+msgid "Other Storage Groups"
+msgstr "存储组"
+
 msgid "Other Tag #1"
 msgstr "其他标签＃1"
 
@@ -8882,6 +8963,9 @@ msgstr "密码"
 
 msgid "Password reset requires a user account"
 msgstr ""
+
+msgid "Path"
+msgstr "路径"
 
 #, fuzzy
 msgid "Path Name"
@@ -9294,6 +9378,19 @@ msgid "Position"
 msgstr "描述"
 
 msgid "Post-Logout Redirect URI"
+msgstr ""
+
+#, fuzzy
+msgid "Post-download"
+msgstr "下载失败"
+
+msgid "Post-download Scripts"
+msgstr ""
+
+msgid "Post-download Scripts (runs as root on every deploy)"
+msgstr ""
+
+msgid "Post-init"
 msgstr ""
 
 #, fuzzy
@@ -9987,6 +10084,10 @@ msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate
 msgstr ""
 
 #, fuzzy
+msgid "Replicate"
+msgstr "复制？"
+
+#, fuzzy
 msgid "Replicates"
 msgstr "复制？"
 
@@ -10555,6 +10656,45 @@ msgid "Scope"
 msgstr ""
 
 msgid "Scopes"
+msgstr ""
+
+#, fuzzy
+msgid "Script Create Fail"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Script Create Success"
+msgstr "打印机已经存在"
+
+#, fuzzy
+msgid "Script Delete Fail"
+msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Script Delete Success"
+msgstr "用户创建"
+
+#, fuzzy
+msgid "Script Load Fail"
+msgstr "下载失败"
+
+#, fuzzy
+msgid "Script Save Fail"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Script Save Success"
+msgstr "打印机已经存在"
+
+#, fuzzy
+msgid "Script created!"
+msgstr "会话名称"
+
+#, fuzzy
+msgid "Script deleted!"
+msgstr "打印机更新！"
+
+msgid "Script saved!"
 msgstr ""
 
 msgid "Search"
@@ -11509,6 +11649,10 @@ msgstr "管理单元复制"
 msgid "Starting Sync Actions"
 msgstr "*启动同步操作"
 
+#, fuzzy
+msgid "Starting Sync Path Replication"
+msgstr "管理单元复制"
+
 msgid "Starting download"
 msgstr ""
 
@@ -11631,8 +11775,16 @@ msgstr "存储组更新"
 msgid "Storage Groups"
 msgstr "存储组"
 
+#, fuzzy
+msgid "Storage Groups That Take Part"
+msgstr "存储组创建"
+
 msgid "Storage Node"
 msgstr "存储节点"
+
+#, fuzzy, php-format
+msgid "Storage Node %s: SSH Connection has failed."
+msgstr "FTP连接失败"
 
 #, fuzzy
 msgid "Storage Node Create Fail"
@@ -11744,6 +11896,37 @@ msgstr "存储节点"
 #, fuzzy
 msgid "Storage Report"
 msgstr "主机ID"
+
+#, fuzzy
+msgid "Storage Sync"
+msgstr "存储"
+
+msgid "Storage Sync (decides which storage groups receive the root-run scripts)"
+msgstr ""
+
+#, fuzzy
+msgid "Storage Sync Update Fail"
+msgstr "存储节点更新"
+
+#, fuzzy
+msgid "Storage Sync Update Success"
+msgstr "存储节点更新"
+
+#, fuzzy
+msgid "Storage Sync update failed!"
+msgstr "打印机更新失败！"
+
+#, fuzzy
+msgid "Storage Sync updated!"
+msgstr "存储节点更新"
+
+#, fuzzy
+msgid "Storage group"
+msgstr "存储组"
+
+#, fuzzy, php-format
+msgid "Storage group %s has no master node."
+msgstr "存储组更新"
 
 #, fuzzy
 msgid "Storage nodes"
@@ -11861,6 +12044,22 @@ msgstr "成功"
 #, php-format
 msgid "Supported here: %s."
 msgstr ""
+
+#, fuzzy
+msgid "Sync Enabled"
+msgstr "启用管理单元"
+
+#, fuzzy
+msgid "Sync Path Replicator"
+msgstr "管理单元复制"
+
+#, fuzzy
+msgid "Sync Path Transfer Log"
+msgstr "管理单元传输日志"
+
+#, fuzzy
+msgid "Sync Replicate"
+msgstr "管理单元复制"
 
 msgid "Sync finished - "
 msgstr ""
@@ -12176,6 +12375,10 @@ msgid "That certificate was refused"
 msgstr "没有文件被上传"
 
 #, fuzzy
+msgid "That file does not exist."
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "That file is too large to be a certificate"
 msgstr "未能保存"
 
@@ -12186,6 +12389,22 @@ msgstr "未能保存"
 #, fuzzy
 msgid "That file is too large to be a root CA certificate"
 msgstr "未能保存"
+
+#, fuzzy
+msgid "That file is too large to check here."
+msgstr "未能保存"
+
+#, fuzzy
+msgid "That file is too large to edit here."
+msgstr "未能保存"
+
+#, fuzzy
+msgid "That file is too large to save here."
+msgstr "未能保存"
+
+#, fuzzy
+msgid "That file name is not valid."
+msgstr "一个月值无效"
 
 #, fuzzy
 msgid "That filter is too large to save"
@@ -12227,8 +12446,19 @@ msgid "That name is too long"
 msgstr ""
 
 #, fuzzy
+msgid "That script type is not valid."
+msgstr "任务类型是无效"
+
+#, fuzzy
 msgid "That session has already started"
 msgstr "打印机已经存在"
+
+msgid "That storage group cannot be edited here. It receives the central copy of these scripts."
+msgstr ""
+
+#, fuzzy
+msgid "That storage group does not exist."
+msgstr "方法不存在"
 
 #, fuzzy
 msgid "That upload did not arrive intact"
@@ -12339,6 +12569,10 @@ msgstr ""
 
 msgid "The PIN."
 msgstr ""
+
+#, fuzzy
+msgid "The Storage Sync item of these scripts does not exist."
+msgstr "方法不存在"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
 msgstr ""
@@ -12522,6 +12756,10 @@ msgstr "不复存在"
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr ""
+
+#, fuzzy
+msgid "The file could not be deleted."
+msgstr "无法读取临时文件"
 
 #, fuzzy
 msgid "The file has no rows to import."
@@ -12732,6 +12970,10 @@ msgstr "私钥不可读"
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
 
+#, php-format
+msgid "The master node of storage group %s is not available. The scripts can be changed only on the master."
+msgstr ""
+
 #, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "方法不存在"
@@ -12763,6 +13005,9 @@ msgstr "方法不存在"
 #, fuzzy
 msgid "The name is blank."
 msgstr "用户名"
+
+msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
+msgstr ""
 
 msgid "The native or untagged VLAN of the switch port must stay the same, or the untagged traffic of this server stops."
 msgstr ""
@@ -12834,6 +13079,10 @@ msgstr ""
 msgid "The password can be at most %d bytes."
 msgstr ""
 
+#, fuzzy
+msgid "The path of a sync path cannot be changed."
+msgstr "|文件或无法达成通道"
+
 msgid "The path requested is already in use by another image!"
 msgstr ""
 
@@ -12879,8 +13128,15 @@ msgstr ""
 msgid "The previous operation may have changed this computer or its directory account. Clearing records your decision; it does not undo anything. The agent may still hold a local review marker until its own review."
 msgstr ""
 
+msgid "The primary group holds the central copy. The other groups receive it and their own copy is replaced. A group that is not listed here keeps its own files."
+msgstr ""
+
 msgid "The primary mac associated is"
 msgstr ""
+
+#, fuzzy
+msgid "The primary storage group must be one of the listed groups."
+msgstr "存储组中删除"
 
 msgid "The profile was saved. Its menu entry was not."
 msgstr ""
@@ -13008,6 +13264,26 @@ msgid_plural "The script checks a password itself, on lines %1$s, and the menu p
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy
+msgid "The script could not be loaded."
+msgstr "已成功更新"
+
+#, fuzzy
+msgid "The script could not be written to a temporary file on this server."
+msgstr "有此服务器上没有snapins。"
+
+#, fuzzy
+msgid "The script directory does not exist and cannot be created."
+msgstr "图像被保护，不能被删除"
+
+#, fuzzy
+msgid "The script root or name is not valid."
+msgstr "任务类型无效"
+
+#, fuzzy, php-format
+msgid "The script store is not available: %s"
+msgstr "有此服务器上没有组。"
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -13080,6 +13356,10 @@ msgstr "有此服务器上没有snapins。"
 
 msgid "The switch port must be a trunk that carries this VLAN."
 msgstr ""
+
+#, fuzzy
+msgid "The syntax check did not finish."
+msgstr "无法读取临时文件"
 
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
@@ -13175,6 +13455,10 @@ msgstr "有此服务器上没有组。"
 
 #, fuzzy
 msgid "There are no snapins available!"
+msgstr "有此服务器上没有snapins。"
+
+#, fuzzy
+msgid "There are no sync paths available!"
 msgstr "有此服务器上没有snapins。"
 
 #, fuzzy
@@ -13288,11 +13572,17 @@ msgstr ""
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
 
+msgid "This file changed on the storage node after you opened it. Reload it, then make your change again."
+msgstr ""
+
 #, php-format
 msgid "This file is a %s export. Import it on the %s page."
 msgstr ""
 
 msgid "This group has no hosts you can edit"
+msgstr ""
+
+msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
 msgstr ""
 
 #, fuzzy, php-format
@@ -13534,6 +13824,12 @@ msgstr ""
 #, fuzzy
 msgid "This scope does not exist."
 msgstr "方法不存在"
+
+msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
+msgstr ""
+
+msgid "This script has unsaved changes. Discard them?"
+msgstr ""
 
 msgid "This section allows you to update"
 msgstr ""
@@ -15010,6 +15306,9 @@ msgstr ""
 msgid "based task."
 msgstr ""
 
+msgid "bash was not found on this server, so the syntax was not checked."
+msgstr ""
+
 msgid "before me on this node"
 msgstr ""
 
@@ -15850,6 +16149,14 @@ msgstr "成功"
 #, php-format
 msgid "supports FOG up to %s; this server is %s"
 msgstr ""
+
+#, fuzzy
+msgid "sync path replication"
+msgstr "管理单元复制"
+
+#, fuzzy
+msgid "sync paths to a storage group"
+msgstr "管理单元存储组"
 
 msgid "task found"
 msgstr "发现任务"
@@ -16876,9 +17183,6 @@ msgstr ""
 #~ msgid "Open Source Computer Cloning Solution"
 #~ msgstr "开源计算机克隆解决方案"
 
-#~ msgid "Path"
-#~ msgstr "路径"
-
 #, fuzzy
 #~ msgid "Pause"
 #~ msgstr "用户"
@@ -17042,9 +17346,6 @@ msgstr ""
 #~ msgid "Software Order and State"
 #~ msgstr "新建%s"
 
-#~ msgid "Storage"
-#~ msgstr "存储"
-
 #~ msgid "Storage Group Already Exists"
 #~ msgstr "存储组已存在"
 
@@ -17096,9 +17397,6 @@ msgstr ""
 
 #~ msgid "Task Reboot"
 #~ msgstr "任务重新启动"
-
-#~ msgid "Task Type is not valid"
-#~ msgstr "任务类型是无效"
 
 #, fuzzy
 #~ msgid "Task run time"
