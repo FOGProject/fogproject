@@ -18,6 +18,10 @@
  * The failure is silent in all three cases: the page still renders, the
  * script still parses, and nothing is logged.
  *
+ * A JSON reply must pass through whole: the spaces in its strings are data.
+ * Collapsed, the YAML indent of a WinGet manifest sent to the agent broke,
+ * and winget refused the manifest (forum 18341).
+ *
  * Usage: php tests/output-whitespace-significant-blocks.test.php
  * Exit status 0 = pass, 1 = fail.
  */
@@ -50,14 +54,20 @@ function loadSanitizer($src)
     )) {
         return null;
     }
-    $fn = str_replace(
-        'public static function sanitizeOutput(string $buffer): string',
-        'return function (string $buffer): string',
-        $m[0]
-    ) . ';';
+    // Evaluated in a namespace of its own, so the method's unqualified
+    // headers_list() call resolves to the stub below: the CLI sends no
+    // headers, and the test sets the reply's Content-Type itself.
+    $fn = 'namespace OutputSanitizeTest; '
+        . 'function headers_list() { return $GLOBALS["__testHeaders"]; } '
+        . str_replace(
+            'public static function sanitizeOutput(string $buffer): string',
+            'return function (string $buffer): string',
+            $m[0]
+        ) . ';';
 
     return eval($fn);
 }
+$GLOBALS['__testHeaders'] = [];
 
 $src = file_get_contents($initPath);
 $sanitize = loadSanitizer($src);
@@ -109,6 +119,33 @@ if (!$sanitize) {
     if (false === strpos($mixed, "//a\n") || false === strpos($mixed, "//b\n")) {
         $fails[] = 'a second script on the page lost its line endings';
     }
+
+    // A JSON reply goes out unchanged. The agent reads a WinGet manifest out
+    // of a JSON string, and the spaces in it are the YAML's indentation:
+    // collapsed, winget refused the manifest (forum 18341).
+    $json = json_encode(['manifest' => "Installers:\n- Architecture: x64\n  InstallerType: exe\n"]);
+    foreach ([
+        'Content-Type: application/json',
+        'Content-type: application/json; charset=UTF-8',
+        'Content-Type: application/problem+json',
+    ] as $header) {
+        $GLOBALS['__testHeaders'] = ['X-Other: 1', $header];
+        if ($sanitize($json) !== $json) {
+            $fails[] = 'a reply sent as "' . $header . '" was changed';
+        }
+    }
+    // The LAST Content-Type is the one PHP sends: a JSON helper run inside
+    // an HTML page (Route::asValue) puts the HTML type back after it.
+    $GLOBALS['__testHeaders'] = ['Content-Type: application/json', 'Content-Type: text/html; charset=UTF-8'];
+    if (false !== strpos($sanitize("<div>\n    <span>hi</span>\n</div>"), "\n")) {
+        $fails[] = 'an HTML page that once set a JSON type was not collapsed';
+    }
+    // Anything else still collapses: iPXE scripts rely on it.
+    $GLOBALS['__testHeaders'] = ['Content-Type: text/plain'];
+    if ($sanitize("a\n    b") !== "a b") {
+        $fails[] = 'a text/plain reply was not collapsed';
+    }
+    $GLOBALS['__testHeaders'] = [];
 }
 
 // The consumer this was found through. The pre-paint theme script has to be

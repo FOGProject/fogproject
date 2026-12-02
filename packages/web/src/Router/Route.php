@@ -10469,6 +10469,8 @@ class Route extends FOGBase
      */
     private static function _contentType()
     {
+        // Initiator::sanitizeOutput() reads the header the same way; a fix
+        // to one belongs in both.
         $type = null;
         foreach (headers_list() as $line) {
             if (0 === stripos($line, 'content-type:')) {

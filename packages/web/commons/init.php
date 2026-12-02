@@ -1504,12 +1504,28 @@ class Initiator
      * So collapse only the markup between those blocks and pass their
      * contents through untouched.
      *
+     * A reply sent with a JSON Content-Type passes through whole. It is
+     * data, and a run of spaces inside one of its strings is part of a
+     * value: collapsed, a WinGet manifest's YAML indent broke and winget
+     * refused the manifest (forum 18341).
+     *
      * @param string $buffer The rendered page.
      *
      * @return string
      */
     public static function sanitizeOutput(string $buffer): string
     {
+        // The last Content-Type set is the one PHP sends. Route::_contentType()
+        // reads it the same way; a fix to one belongs in both.
+        $typeHeader = '';
+        foreach (headers_list() as $line) {
+            if (0 === stripos($line, 'content-type:')) {
+                $typeHeader = $line;
+            }
+        }
+        if (preg_match('#^content-type:\s*application/(?:[\w.-]+\+)?json\b#i', $typeHeader)) {
+            return $buffer;
+        }
         // DELIM_CAPTURE keeps the matched blocks in the list, at the odd
         // indexes, so the two halves stay interleaved in order.
         $parts = preg_split(
