@@ -70,7 +70,7 @@ $notAReference = [
     // held, which is what brought it into this check's sights.
     'moduleStatusByHost.msState',
     // The 802.1Q VLAN id, 1 to 4094, as written on the switch. A number the
-    // administrator types, not a row id (schema 499, #2313).
+    // administrator types, not a row id (schema 501, #2313).
     'networkVlans.nvVID',
 ];
 
@@ -415,7 +415,7 @@ $expected = [
     // and CASCADE both ways.
     'pxeMenuScopes.pmsMenuID',
     'pxeMenuScopes.pmsScopeID',
-    // The administrator who asked for a VLAN interface (schema 499, #2313).
+    // The administrator who asked for a VLAN interface (schema 501, #2313).
     // SET NULL: the row stays when the account is deleted.
     'networkVlans.nvCreatedBy',
     // The multicast session a task was created for (schema 491, #2259).

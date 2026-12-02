@@ -23,6 +23,10 @@
     cancelBtn = $('#multicast-session-cancel'),
     startBtn = $('#multicast-session-startnow'),
     retryBtn = $('#multicast-session-retry'),
+    // Shutdown after deploy (#2286). The switch exists only for a user who
+    // may task; without it this is an empty set and every use is a no-op.
+    shutdownSwitch = $('#multicast-session-shutdown-switch'),
+    shutdownBusy = false,
     // The hosts Retry incomplete hosts offers, from the latest payload
     // (#2259). Kept so the modal opens with rows as current as the table.
     candidates = [],
@@ -113,8 +117,9 @@
         },
         {
           render: function(data, type, row) {
+            // Sort on bytes: the text carries its own unit (#2286).
             if (type !== 'display') {
-              return parseFloat(data) || 0;
+              return row.bpmBytes || 0;
             }
             return row.dataTotal ?
               $.escapeHtml(fmt('perMin', [data])) :
@@ -182,9 +187,15 @@
       .text(maxwait > 0 ? fmt('min', [Math.round(maxwait / 60)]) : '-');
     $('#multicast-session-port').text(parseInt(session.port, 10) || 0);
     $('#multicast-session-interface').text(session.interface || '');
-    $('#multicast-session-shutdown').text(
-      session.shutdown ? i18n.yes : i18n.no
-    );
+    // A refresh must not fight a user mid-click: while the switch's post is
+    // in flight, the user's choice stands. After it, the refresh shows the
+    // server value, so another admin's change shows too (#2286).
+    if (!shutdownBusy) {
+      shutdownSwitch.prop('checked', !!session.shutdown);
+      $('#multicast-session-shutdown').text(
+        session.shutdown ? i18n.yes : i18n.no
+      );
+    }
     // Canceling a finished session means nothing, so the button follows
     // the session's state.
     cancelBtn.prop('disabled', !session.active);
@@ -313,6 +324,28 @@
           return;
         }
         load();
+      }
+    );
+  });
+
+  // Shutdown after deploy (#2286) posts the session id and the new value to
+  // sub=sessionshutdown. The server changes the session and every task that
+  // has not finished. On an error the switch goes back to the server value.
+  shutdownSwitch.on('change', function() {
+    var on = shutdownSwitch.prop('checked');
+    shutdownBusy = true;
+    $.apiCall(
+      shutdownSwitch.attr('method'),
+      shutdownSwitch.attr('action'),
+      {sessionid: sessionId, shutdown: on ? 1 : 0},
+      function(err) {
+        shutdownBusy = false;
+        if (err) {
+          shutdownSwitch.prop('checked', !on);
+        }
+        $('#multicast-session-shutdown').text(
+          shutdownSwitch.prop('checked') ? i18n.yes : i18n.no
+        );
       }
     );
   });

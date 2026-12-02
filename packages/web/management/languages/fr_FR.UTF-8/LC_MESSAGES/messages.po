@@ -2083,9 +2083,6 @@ msgstr "Chaîne – LDAP_MATCHING_RULE_IN_CHAIN (AD uniquement)"
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr "Modifiez les paramètres de tous les hôtes de ce groupe en une seule étape. Cette action s'applique aux hôtes actuellement membres. Un hôte ajouté ultérieurement au groupe ne bénéficiera pas de ces modifications."
 
-msgid "Change the profile instead: its slug sets the name and boot options."
-msgstr ""
-
 #, fuzzy
 msgid "Change these with the installer."
 msgstr "Les filtres visibles pour l'appelant."
@@ -2166,6 +2163,10 @@ msgstr "Choisissez un utilisateur"
 #, fuzzy
 msgid "Choose an interface"
 msgstr "Choisissez un utilisateur"
+
+#, fuzzy
+msgid "Choose the networks from the list."
+msgstr "Ce n'est pas le maître de ce groupe"
 
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "Choisissez le fuseau horaire dans lequel les dates et heures s'affichent. Cela ne modifie que ce que vous voyez ; rien n'affecte les données stockées, ni les informations pour les autres utilisateurs."
@@ -2391,6 +2392,13 @@ msgstr "Copiez-le maintenant. Il n'est pas enregistré et ne peut plus être aff
 
 msgid "Copy this token now"
 msgstr "Copiez ce jeton maintenant"
+
+#, php-format
+msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
+msgstr ""
+
+msgid "Copying the networks failed, so the clone was removed."
+msgstr ""
 
 #, php-format
 msgid "Copying the password failed, and removing the copy failed too. Delete %s now: it has no password."
@@ -3000,9 +3008,6 @@ msgstr "Supprimer la sélection"
 msgid "Delete selected"
 msgstr "Supprimer la sélection"
 
-msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
-msgstr ""
-
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr "%1$d session(s) multicast sans groupe de stockage supprimée(s)"
@@ -3379,6 +3384,9 @@ msgstr "Adresse e-mail"
 
 msgid "Empty filename in upload"
 msgstr "Nom de fichier manquant dans le téléversement"
+
+msgid "Empty shows the entry on every network."
+msgstr ""
 
 #, fuzzy
 msgid "Enable"
@@ -5990,6 +5998,9 @@ msgstr "Clair"
 msgid "Limited by"
 msgstr "Limité par"
 
+msgid "Limited menu entries"
+msgstr ""
+
 msgid "Line"
 msgstr "Ligne"
 
@@ -6361,6 +6372,18 @@ msgstr "Déployée par"
 #, fuzzy, php-format
 msgid "Managed by registration profile %s"
 msgstr "L'ajout du nœud de stockage a échoué !"
+
+#, php-format
+msgid "Managed by registration profile %s. Change the profile instead: its slug sets the name and boot options."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Managed by registration profile %s. Change the scopes of the profile instead."
+msgstr "L'ajout du nœud de stockage a échoué !"
+
+#, php-format
+msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
+msgstr ""
 
 msgid "Management Login"
 msgstr "Connexion à l'interface de gestion"
@@ -6785,6 +6808,10 @@ msgstr "Interface réseau"
 
 msgid "Network interface name."
 msgstr "Nom de l'interface réseau."
+
+#, fuzzy
+msgid "Networks"
+msgstr "Réseau (Mo/s)"
 
 msgid "Never"
 msgstr "Jamais"
@@ -8431,6 +8458,10 @@ msgstr "Motif"
 msgid "Reboot"
 msgstr "Redémarrer"
 
+#, fuzzy
+msgid "Reboot After Deploy"
+msgstr "Redémarrer après le déploiement"
+
 msgid "Reboot after deploy"
 msgstr "Redémarrer après le déploiement"
 
@@ -9540,8 +9571,28 @@ msgstr "à tous les nœuds du groupe"
 msgid "Shutdown"
 msgstr "Éteindre"
 
+#, fuzzy
+msgid "Shutdown After Deploy"
+msgstr "Arrêt après déploiement"
+
+#, fuzzy
+msgid "Shutdown Change Failed"
+msgstr "Éteindre"
+
 msgid "Shutdown after deploy"
 msgstr "Arrêt après déploiement"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d host."
+msgid_plural "Shutdown after deploy changed for %d hosts."
+msgstr[0] "Créer une tâche %1$s pour %2$s ?"
+msgstr[1] "Créer une tâche %1$s pour %2$s ?"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d task."
+msgid_plural "Shutdown after deploy changed for %d tasks."
+msgstr[0] "Arrêt après déploiement"
+msgstr[1] "Arrêt après déploiement"
 
 #, fuzzy
 msgid "Shutdown all"
@@ -11091,6 +11142,10 @@ msgid "The name is blank."
 msgstr "Le nom d'utilisateur était vide."
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
+msgstr ""
+
+#, php-format
+msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
 #, fuzzy, php-format

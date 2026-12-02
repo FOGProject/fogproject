@@ -408,17 +408,21 @@ $t->check(
     && 1 === substr_count($pageSrc, 'VLANs are not supported on this system')
     && 1 === preg_match('/if \(\$supported\) \{\s*\$body \.= self::makeButton\(\s*\'vlanAdd\'/', $get)
     && false !== strpos(methodBody($pageSrc, 'vlanSupported'), "is_dir('/etc/netplan')")
-    && false !== strpos(methodBody($pageSrc, 'vlanSupported'), '/usr/bin/nmcli')
-    && false !== strpos(methodBody($pageSrc, 'vlanSupported'), '/bin/nmcli')
+    && false !== strpos(methodBody($pageSrc, 'vlanSupported'), "'/usr/bin/nmcli'")
+    && false !== strpos(methodBody($pageSrc, 'vlanSupported'), "'/bin/nmcli'")
 );
 // The page's test must match the root script's: an /etc/netplan directory
 // without the netplan binary, or nmcli with NetworkManager stopped, is not
 // supported (apply-vlan.sh exits 3 there, after the request was stored).
 $t->check(
-    'F: netplan needs its binary and systemd-run; NetworkManager must be running',
-    1 === preg_match("/is_dir\('\/etc\/netplan'\)\s*&& \\\$any\(\['\/usr\/sbin\/netplan'/", methodBody($pageSrc, 'vlanSupported'))
-    && false !== strpos(methodBody($pageSrc, 'vlanSupported'), "'/usr/bin/systemd-run'")
-    && 1 === preg_match("/nmcli'\]\)\s*&& is_dir\('\/run\/NetworkManager'\)/", methodBody($pageSrc, 'vlanSupported'))
+    'F: netplan needs its binary, systemd-run and systemctl; NetworkManager must be running',
+    1 === preg_match(
+        "/\\\$netplan = is_dir\('\/etc\/netplan'\)\s*&& \\\$any\(\['\/usr\/sbin\/netplan'[^;]*?\]\)"
+        . "\s*&& \\\$any\(\['\/usr\/bin\/systemd-run'[^;]*?\]\)\s*&& \\\$any\(\['\/usr\/bin\/systemctl'[^;]*?\]\);/",
+        methodBody($pageSrc, 'vlanSupported')
+    )
+    && 1 === preg_match("/nmcli'\]\)\s*&& is_dir\('\/run\/NetworkManager'\);/", methodBody($pageSrc, 'vlanSupported'))
+    && false !== strpos(methodBody($pageSrc, 'vlanSupported'), 'return $netplan || $nm;')
 );
 $t->check(
     'F: Add and Apply are btn-primary float-end, Remove is btn-danger float-end like the other delete modals, the dismiss buttons are btn-outline-secondary float-start',

@@ -2076,9 +2076,6 @@ msgstr "チェーン - LDAP_MATCHING_RULE_IN_CHAIN（AD のみ）"
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
-msgid "Change the profile instead: its slug sets the name and boot options."
-msgstr ""
-
 #, fuzzy
 msgid "Change these with the installer."
 msgstr "呼び出し元から参照可能なフィルター。"
@@ -2159,6 +2156,10 @@ msgstr "ユーザーを選択してください"
 #, fuzzy
 msgid "Choose an interface"
 msgstr "ユーザーを選択してください"
+
+#, fuzzy
+msgid "Choose the networks from the list."
+msgstr "このノードはこのグループのマスターではありません"
 
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "日付と時刻の表示に使用するタイムゾーンを選択してください。変更されるのは自分の画面上の表示だけで、保存されるデータや他のユーザーの表示には影響しません。"
@@ -2386,6 +2387,13 @@ msgstr "今すぐコピーしてください。保存されないため、再表
 
 msgid "Copy this token now"
 msgstr "このトークンを今すぐコピー"
+
+#, php-format
+msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
+msgstr ""
+
+msgid "Copying the networks failed, so the clone was removed."
+msgstr ""
 
 #, php-format
 msgid "Copying the password failed, and removing the copy failed too. Delete %s now: it has no password."
@@ -2992,9 +3000,6 @@ msgstr "選択項目を削除"
 msgid "Delete selected"
 msgstr "選択項目を削除"
 
-msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
-msgstr ""
-
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr "ストレージグループが設定されていないマルチキャストセッションを %1$d 件削除しました"
@@ -3374,6 +3379,9 @@ msgstr "メール"
 
 msgid "Empty filename in upload"
 msgstr "アップロードファイルの名前が空です"
+
+msgid "Empty shows the entry on every network."
+msgstr ""
 
 #, fuzzy
 msgid "Enable"
@@ -5994,6 +6002,9 @@ msgstr "ライト"
 msgid "Limited by"
 msgstr "無制限"
 
+msgid "Limited menu entries"
+msgstr ""
+
 msgid "Line"
 msgstr "行"
 
@@ -6365,6 +6376,18 @@ msgstr "イメージ処理実行者"
 #, fuzzy, php-format
 msgid "Managed by registration profile %s"
 msgstr "ストレージノードの追加に失敗しました！"
+
+#, php-format
+msgid "Managed by registration profile %s. Change the profile instead: its slug sets the name and boot options."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Managed by registration profile %s. Change the scopes of the profile instead."
+msgstr "ストレージノードの追加に失敗しました！"
+
+#, php-format
+msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
+msgstr ""
 
 msgid "Management Login"
 msgstr "管理ログイン"
@@ -6790,6 +6813,10 @@ msgstr "ネットワークインターフェイス"
 
 msgid "Network interface name."
 msgstr "ネットワークインターフェイス名。"
+
+#, fuzzy
+msgid "Networks"
+msgstr "ネットワークプリンター"
 
 msgid "Never"
 msgstr "なし"
@@ -8447,6 +8474,10 @@ msgstr "理由"
 msgid "Reboot"
 msgstr "再起動"
 
+#, fuzzy
+msgid "Reboot After Deploy"
+msgstr "展開後に再起動"
+
 msgid "Reboot after deploy"
 msgstr "展開後に再起動"
 
@@ -9559,8 +9590,26 @@ msgstr "グループ内のすべてのノードへ"
 msgid "Shutdown"
 msgstr "シャットダウン"
 
+#, fuzzy
+msgid "Shutdown After Deploy"
+msgstr "展開後にシャットダウン"
+
+#, fuzzy
+msgid "Shutdown Change Failed"
+msgstr "シャットダウン"
+
 msgid "Shutdown after deploy"
 msgstr "展開後にシャットダウン"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d host."
+msgid_plural "Shutdown after deploy changed for %d hosts."
+msgstr[0] "%2$s に対して %1$s タスクを作成しますか？"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d task."
+msgid_plural "Shutdown after deploy changed for %d tasks."
+msgstr[0] "展開後にシャットダウン"
 
 #, fuzzy
 msgid "Shutdown all"
@@ -11117,6 +11166,10 @@ msgid "The name is blank."
 msgstr "ユーザー名が空欄です"
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
+msgstr ""
+
+#, php-format
+msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
 #, php-format

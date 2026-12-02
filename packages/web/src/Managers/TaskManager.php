@@ -13,6 +13,7 @@
 
 namespace FOG\Managers;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Boot\UbootTftpSync;
 use FOG\Items\MulticastSession;
@@ -32,6 +33,66 @@ use FOG\Router\Route;
  */
 class TaskManager extends FOGManagerController
 {
+    /**
+     * Sets Shutdown after deploy for the selected tasks (#2286).
+     *
+     * Only live tasks of the imaging types change: Queued, Checked In and
+     * In Progress (TaskState::getLiveStates()), deploy and capture, which
+     * FOS completes through the reply that carries the flag. The ids are read
+     * through the router, so a task outside the user's site scope is left
+     * out. Each distinct type of the tasks that would change goes through the
+     * task type gate, and one refused type changes nothing.
+     *
+     * @param array    $taskids  The selected task ids.
+     * @param bool     $shutdown Shut the hosts down after the deploy.
+     *
+     * @throws \Exception 403 when a type may not be tasked by the user.
+     *
+     * @return int How many tasks changed.
+     */
+    public function setShutdown($taskids, $shutdown)
+    {
+        // An empty id list can match every row in a filter, so it is never
+        // passed to one.
+        $ids = array_values(array_filter(array_map('intval', (array)$taskids)));
+        if (count($ids) < 1) {
+            return 0;
+        }
+        $rows = (array)Route::getIds(
+            'task',
+            [
+                'id' => $ids,
+                'stateID' => self::getLiveStates(),
+                'typeID' => array_merge(
+                    TaskType::DEPLOYTASKS,
+                    TaskType::CAPTURETASKS
+                )
+            ],
+            ['id', 'typeID']
+        );
+        $types = [];
+        foreach ($rows as $row) {
+            $types[(int)$row['typeID']] = true;
+        }
+        foreach (array_keys($types) as $typeID) {
+            Authorization::assertTaskType($typeID, 'task');
+        }
+        $ids = array_map(
+            function ($row) {
+                return (int)$row['id'];
+            },
+            $rows
+        );
+        if (count($ids) < 1) {
+            return 0;
+        }
+        $this->update(
+            ['id' => $ids],
+            '',
+            ['shutdown' => $shutdown ? 1 : 0]
+        );
+        return count($ids);
+    }
     /**
      * Cancels the specified tasks.
      *

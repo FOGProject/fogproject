@@ -1334,6 +1334,7 @@ class IpxeBootMenu extends BootMenuBase
                 'param sysserial ${serial}',
                 'param mbserial ${board-serial}',
                 'param caseasset ${asset}',
+                ...self::_memserialParams(),
                 'isset ${netX/mac} && param macboot ${netX/mac} ||',
                 'isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme',
                 'isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme',
@@ -2368,9 +2369,24 @@ class IpxeBootMenu extends BootMenuBase
             $mcastrdv,
             $nondev
         ) = self::getSetting($serviceNames);
+        // The session flag is the task's own flag: BootToken::issue() copies
+        // it to the task, and an admin can change it while the session runs.
+        // The other sources are fixed at boot, so FOS must keep the kernel
+        // line for them (#2286).
+        // The shutdown=1 token keeps its old sources: the session, the task
+        // type and extraargs. FOG_KERNEL_ARGS is on the line as itself.
         $shutdown = $shutdown
             || self::_wantsShutdown($TaskType->get('kernelArgs'))
             || self::_wantsShutdown(self::_extraArgs());
+        // The kernel line gets the host's kernel arguments whenever the host
+        // is valid (see the _kernel build), for example a pending host that
+        // takes Quick Image or joins a session. They are fixed at boot too.
+        $shutdownForced = self::_shutdownForced(
+            $TaskType->get('kernelArgs'),
+            self::_extraArgs(),
+            $kargs,
+            self::$Host->isValid() ? (string)self::$Host->get('kernelArgs') : ''
+        );
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = $StorageGroup->getOptimalStorageNode();
         $osid = $Image->get('osID');
@@ -2462,6 +2478,10 @@ class IpxeBootMenu extends BootMenuBase
             [
                 'value' => 'shutdown=1',
                 'active' => $shutdown
+            ],
+            [
+                'value' => 'shutdownforced=1',
+                'active' => $shutdownForced
             ],
             [
                 'value' => "mcastrdv=$mcastrdv",
@@ -3212,6 +3232,7 @@ class IpxeBootMenu extends BootMenuBase
                 . 'param sysserial ${serial}' . "\n"
                 . 'param mbserial ${board-serial}' . "\n"
                 . 'param caseasset ${asset}' . "\n"
+                . implode("\n", self::_memserialParams()) . "\n"
                 . 'goto bootme';
             $Send = self::fastmerge($Send, [$params]);
         }
@@ -4860,7 +4881,9 @@ class IpxeBootMenu extends BootMenuBase
      *
      * This runs HERE, on the iPXE boot path, and not in getHostItem(), the
      * chokepoint every caller shares, on purpose. Only iPXE sends these
-     * four values in the clear. FOS's inventory POST uses the same field
+     * values in the clear: the four fields, and the memory serials as
+     * memserial0 .. memserial7, which become the `memserials` fingerprint.
+     * FOS's inventory POST uses the same field
      * names for base64-encoded values, and its check-in sends the UUID with
      * a `mac=` that already came from the resolved host; running the lookup
      * there would be a wasted query per request that could never change
@@ -4871,14 +4894,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private static function _applySmbiosIdentity()
     {
-        $smbios = [];
-        foreach (SmbiosIdentity::FIELDS as $field) {
-            $smbios[$field] = (string)(
-                filter_input(INPUT_POST, $field)
-                ?: filter_input(INPUT_GET, $field)
-                ?: ''
-            );
-        }
+        $smbios = self::_requestedIdentity();
         $mode = strtolower(
             trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
         );
@@ -4920,6 +4936,9 @@ class IpxeBootMenu extends BootMenuBase
         foreach (SmbiosIdentity::usable($smbios) as $k => $v) {
             $fields[] = "$k=$v";
         }
+        if (isset($smbios['memserials']) && $smbios['memserials'] !== '') {
+            $fields[] = self::_requestedMemSerials();
+        }
         error_log(
             sprintf(
                 'FOG host identity (%s): MAC resolved %s; SMBIOS resolved '
@@ -4943,7 +4962,8 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Store what the firmware reported into the host's inventory (#198).
      *
-     * iPXE sends the four SmbiosIdentity::FIELDS with every boot. A host
+     * iPXE sends the SmbiosIdentity::FIELDS with every boot (the memory
+     * serials as memserial0 .. memserial7, see _requestedIdentity()). A host
      * created in the UI, by CSV or over the API has no inventory row until
      * it has run a full FOS inventory, and until then nothing can find it
      * by firmware -- so the row is CREATED here when missing, carrying only
@@ -4957,6 +4977,10 @@ class IpxeBootMenu extends BootMenuBase
      * boot.php POST used to be able to store arbitrary HTML that the
      * Inventory report rendered raw, and a bare `mac=` POST blanked a good
      * value. A malformed or missing UUID leaves the stored one alone.
+     *
+     * A changed memory fingerprint replaces the stored one, like the UUID,
+     * because memory is replaced and upgraded (#2329). It must be a SHA-1 in
+     * lowercase hex, and an empty one never clears a stored one.
      *
      * The serials and the asset tag only FILL A GAP. They never overwrite:
      * FOS's dmidecode is the authority for those and the next inventory
@@ -4975,14 +4999,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     private static function _recordBootIdentifiers()
     {
-        $reported = [];
-        foreach (SmbiosIdentity::FIELDS as $field) {
-            $reported[$field] = SmbiosIdentity::canonicalize(
-                filter_input(INPUT_POST, $field)
-                ?: filter_input(INPUT_GET, $field)
-                ?: ''
-            );
-        }
+        $reported = array_map(
+            [SmbiosIdentity::class, 'canonicalize'],
+            self::_requestedIdentity()
+        );
         // A request that carries none of them (an older boot script, a
         // bare `mac=` POST) has nothing to say and must not touch the row.
         if (!strlen(implode('', $reported))) {
@@ -5054,6 +5074,28 @@ class IpxeBootMenu extends BootMenuBase
         ) {
             $write['sysuuid'] = $reported['sysuuid'];
         }
+        // The memory fingerprint is a changed set of modules, and memory is
+        // replaced and upgraded, so a different fingerprint replaces the
+        // stored one, as the UUID does. An empty one never clears it (#2329).
+        if (isset(SmbiosIdentity::storable(['memserials' => $reported['memserials']])['memserials'])
+            && strcasecmp(
+                SmbiosIdentity::canonicalize($Inventory->get('memserials')),
+                $reported['memserials']
+            ) !== 0
+        ) {
+            $write['memserials'] = $reported['memserials'];
+            // One line, so an administrator sees which serials changed.
+            error_log(
+                sprintf(
+                    'FOG host identity: host "%s" (id %d) memory fingerprint '
+                    . 'changed to %s from %s',
+                    self::$Host->get('name'),
+                    $hostID,
+                    $reported['memserials'],
+                    self::_requestedMemSerials()
+                )
+            );
+        }
         foreach (['sysserial', 'mbserial', 'caseasset'] as $field) {
             $value = $reported[$field];
             if (!$textOk($value)) {
@@ -5084,5 +5126,85 @@ class IpxeBootMenu extends BootMenuBase
             );
         }
     }
-
+    /**
+     * The identity fields this request carries, field => raw value.
+     *
+     * iPXE sends the memory-module serials one by one, as memserial0 ..
+     * memserial7. They become the one `memserials` fingerprint here
+     * (SmbiosIdentity::memoryFingerprint()), so the rest of the code sees
+     * a fifth field like the other four (#2329).
+     *
+     * @return array
+     */
+    private static function _requestedIdentity()
+    {
+        $read = function ($name) {
+            return (string)(
+                filter_input(INPUT_POST, $name)
+                ?: filter_input(INPUT_GET, $name)
+                ?: ''
+            );
+        };
+        $ids = [];
+        foreach (SmbiosIdentity::FIELDS as $field) {
+            if ($field === 'memserials') {
+                $serials = [];
+                for ($i = 0; $i < SmbiosIdentity::MEMORY_INSTANCES; $i++) {
+                    $serials[] = $read("memserial$i");
+                }
+                $ids[$field] = SmbiosIdentity::reported($field, $serials);
+                continue;
+            }
+            $ids[$field] = $read($field);
+        }
+        return $ids;
+    }
+    /**
+     * The usable memory serials this request carries, as one log fragment.
+     *
+     * The fingerprint in the log says nothing to an administrator. The
+     * serials it was built from say which value to add to
+     * FOG_HOST_IDENTIFY_SMBIOS_IGNORE when a shared one makes machines match
+     * (#2329). Printable ASCII only, as for every other value logged here.
+     *
+     * @return string
+     */
+    private static function _requestedMemSerials()
+    {
+        $list = [];
+        for ($i = 0; $i < SmbiosIdentity::MEMORY_INSTANCES; $i++) {
+            $serial = SmbiosIdentity::canonicalize(
+                preg_replace(
+                    '/[^\x20-\x7E]/',
+                    '.',
+                    (string)(
+                        filter_input(INPUT_POST, "memserial$i")
+                        ?: filter_input(INPUT_GET, "memserial$i")
+                        ?: ''
+                    )
+                )
+            );
+            if (SmbiosIdentity::isUsable($serial)) {
+                $list[] = $serial;
+            }
+        }
+        return 'memory serials [' . implode(', ', $list) . ']';
+    }
+    /**
+     * The iPXE param lines that send the memory-module serials (#2329).
+     *
+     * One line for each SMBIOS type 17 instance. An absent instance sends
+     * an empty value. The ${smbios/N.17.24.0} setting reads the serial
+     * number string (offset 24) of the Nth memory device.
+     *
+     * @return array
+     */
+    private static function _memserialParams()
+    {
+        $lines = [];
+        for ($i = 0; $i < SmbiosIdentity::MEMORY_INSTANCES; $i++) {
+            $lines[] = 'param memserial' . $i . ' ${smbios/' . $i . '.17.24.0}';
+        }
+        return $lines;
+    }
 }

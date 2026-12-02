@@ -1578,11 +1578,12 @@ class NetworkManagement extends FOGPage
      *
      * The root script's test (lib/common/apply-vlan.sh), as far as the web
      * user can make it without running anything: netplan needs its binary,
-     * systemd-run and /etc/netplan; NetworkManager needs nmcli and a running
-     * NetworkManager (/run/NetworkManager exists only while it runs). A
-     * server with an /etc/netplan directory but no netplan, or with nmcli
-     * installed but NetworkManager stopped, is not supported. Without either,
-     * the page shows a message and no Add button, and an add is refused.
+     * systemd-run, systemctl and /etc/netplan; NetworkManager needs nmcli
+     * and a running NetworkManager (/run/NetworkManager exists only while it
+     * runs). A server with an /etc/netplan directory but no netplan, or with
+     * nmcli installed but NetworkManager stopped, is not supported. Without
+     * either, the page shows a message and no Add button, and an add is
+     * refused.
      *
      * @return bool
      */
@@ -1598,7 +1599,8 @@ class NetworkManagement extends FOGPage
         };
         $netplan = is_dir('/etc/netplan')
             && $any(['/usr/sbin/netplan', '/usr/bin/netplan', '/sbin/netplan'])
-            && $any(['/usr/bin/systemd-run', '/bin/systemd-run']);
+            && $any(['/usr/bin/systemd-run', '/bin/systemd-run'])
+            && $any(['/usr/bin/systemctl', '/bin/systemctl']);
         $nm = $any(['/usr/bin/nmcli', '/bin/nmcli'])
             && is_dir('/run/NetworkManager');
         return $netplan || $nm;

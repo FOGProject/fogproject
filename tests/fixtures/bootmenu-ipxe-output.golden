@@ -199,6 +199,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -286,6 +294,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -633,6 +649,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -648,6 +672,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -663,6 +695,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -678,6 +718,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -708,7 +756,7 @@ set boot-url http://${fog-ip}/${fog-webroot}
 set setmacto ${netX/mac}
 set hostname testhost
 set storage-ip 10.0.0.1
-kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4  nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} mac=00:11:22:33:44:55 ftp=10.0.0.1 storage=10.0.0.1:/images/ storageip=10.0.0.1 osid=50 osfamily=linux irqpoll hostname=testhost chkdsk=0 img=testimage imgType=mps imgPartitionType=all imgid=1 imgFormat=5 PIGZ_COMP=-6 shutdown=1 taskinfo=1 type=down
+kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4  nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} mac=00:11:22:33:44:55 ftp=10.0.0.1 storage=10.0.0.1:/images/ storageip=10.0.0.1 osid=50 osfamily=linux irqpoll hostname=testhost chkdsk=0 img=testimage imgType=mps imgPartitionType=all imgid=1 imgFormat=5 PIGZ_COMP=-6 shutdown=1 shutdownforced=1 taskinfo=1 type=down
 imgfetch init.xz
 boot
 
@@ -887,6 +935,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -902,6 +958,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -917,6 +981,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -932,6 +1004,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -1009,6 +1089,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
@@ -1081,6 +1169,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -1096,6 +1192,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -1111,6 +1215,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -1126,6 +1238,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -1199,6 +1319,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -1214,6 +1342,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -1229,6 +1365,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -1244,6 +1388,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -1321,6 +1473,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -1336,6 +1496,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -1351,6 +1519,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -1366,6 +1542,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -1385,6 +1569,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -1465,6 +1657,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
@@ -1532,6 +1732,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -1547,6 +1755,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -1562,6 +1778,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -1577,6 +1801,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel custom-bzImage loglevel=4 initrd=custom-init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 nomodeset storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -1643,6 +1875,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -1658,6 +1898,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -1673,6 +1921,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -1688,6 +1944,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel arm_Image loglevel=4 initrd=arm_init.cpio.gz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -1758,6 +2022,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -1773,6 +2045,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -1788,6 +2068,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -1803,6 +2091,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel arm_custom_Image loglevel=4 initrd=arm_init.cpio.gz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -1882,6 +2178,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -1897,6 +2201,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -1912,6 +2224,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -1927,6 +2247,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -1998,6 +2326,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -2013,6 +2349,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -2028,6 +2372,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -2043,6 +2395,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel arm_Image loglevel=4 initrd=arm_init.cpio.gz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -2120,6 +2480,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -2135,6 +2503,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -2150,6 +2526,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -2165,6 +2549,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -2365,6 +2757,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
@@ -2401,6 +2801,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -2443,6 +2851,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -3267,6 +3683,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.deployimage
 login
@@ -3282,6 +3706,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.multijoin
 login
@@ -3297,6 +3729,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.quickdel
 login
@@ -3312,6 +3752,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 goto bootme
 :fog.sysinfo
 kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4 storage=10.0.0.1:/images/ storageip=10.0.0.1 nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} loglevel=4 mode=sysinfo
@@ -3613,6 +4061,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -3663,6 +4119,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -3712,6 +4176,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -3762,6 +4234,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -3811,6 +4291,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -3850,6 +4338,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -3889,6 +4385,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme

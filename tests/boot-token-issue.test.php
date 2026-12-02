@@ -15,6 +15,7 @@
  */
 
 use FOG\Items\Image;
+use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
@@ -202,6 +203,72 @@ $t->check(
 list($rawA) = issueOnce('a');
 list($rawB) = issueOnce('b');
 $t->check('each issue returns a different token', $rawA !== $rawB);
+
+// A session join copies the session's shutdown flag to the task (#2286).
+// TaskQueue::checkout() sends the task flag to FOS in X-FOG-Shutdown, so an
+// unset flag would turn a session's power-off into a reboot.
+class IssueSession extends MulticastSession
+{
+    public $shutdownFlag = 0;
+
+    public function isValid()
+    {
+        return true;
+    }
+
+    public function get($key = '')
+    {
+        if ('shutdown' === $key) {
+            return $this->shutdownFlag;
+        }
+        return 'id' === $key ? 7 : parent::get($key);
+    }
+}
+/**
+ * Issues a token for a session whose shutdown flag is given.
+ *
+ * @param mixed $flag the session's shutdown flag
+ *
+ * @return array the tasks row
+ */
+function issueForSession($flag)
+{
+    global $db;
+    $task = [];
+    $db->responder = function ($sql, $params) use (&$task) {
+        if (false !== stripos($sql, 'INSERT INTO `tasks`')) {
+            $task = ['sql' => $sql, 'params' => (array)$params];
+        }
+        return null;
+    };
+    $session = new IssueSession();
+    $session->shutdownFlag = $flag;
+    BootToken::issue(
+        (new IssueType())->set('id', 8),
+        (new IssueImage())->set('id', 5),
+        (new IssueNode())->set('id', 3)->set('storagegroupID', 2),
+        'aa:bb:cc:dd:ee:ff',
+        'menuuser',
+        $session
+    );
+    $db->responder = null;
+    return insertRow($task);
+}
+$onRow = issueForSession(1);
+$t->check(
+    'a session with shutdown on makes a task with taskShutdown 1',
+    1 === (int)($onRow['taskShutdown'] ?? -1)
+);
+$offRow = issueForSession('0');
+$t->check(
+    'a session with shutdown off makes a task with taskShutdown 0',
+    isset($offRow['taskShutdown']) && 0 === (int)$offRow['taskShutdown']
+);
+list(, $plainRow) = issueOnce('nosession');
+$t->check(
+    'a join with no session leaves the task flag at its default',
+    0 === (int)($plainRow['taskShutdown'] ?? 0)
+);
 
 // A failed save returns null so the menu boots without a token.
 $db->responder = function ($sql, $params) {

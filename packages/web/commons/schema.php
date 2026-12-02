@@ -13397,6 +13397,41 @@ $this->schema[] = [
 ];
 // 499
 $this->schema[] = [
+    // The administrator's own SMBIOS placeholder values (#2323). FOG ships
+    // the values it knows in SmbiosIdentity::PLACEHOLDERS. A site that meets
+    // a new one adds it here and FOG ignores it on the next request. The
+    // row starts empty: the shipped list stays in code, so a release adds
+    // to it without a schema step.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`,`settingDesc`,`settingValue`,`settingCategory`) "
+    . "VALUES "
+    . "('FOG_HOST_IDENTIFY_SMBIOS_IGNORE','Extra SMBIOS values that FOG "
+    . "ignores when it identifies a machine, one value per line. Add a "
+    . "value that many machines share, such as a firmware default serial "
+    . "or asset tag. FOG already ignores the common firmware defaults. "
+    . "Case does not matter.','',"
+    . "'General Settings')",
+];
+// 500
+$this->schema[] = [
+    // The memory-module fingerprint of a host (#2329). It is the SHA-1 of the
+    // usable SMBIOS type 17 serial numbers (SmbiosIdentity::memoryFingerprint())
+    // and a fifth identity field in SmbiosIdentity::FIELDS, so a machine whose
+    // other firmware fields are placeholders can still be told apart. The
+    // value is 40 hex characters, and the column has the size of its
+    // neighbors. On an upgrade from 1.5, a reconcile in an earlier step may
+    // add the column from the manifest first. The ADD COLUMN then fails with
+    // 1060, which the updater tolerates.
+    "ALTER TABLE `inventory` "
+    . "ADD COLUMN `iMemSerials` varchar(250) NOT NULL DEFAULT ''",
+    // The resolver filters on the field at every boot, as it does on the
+    // others (schema 413), so it gets a key of the same prefix length. The
+    // key is its own statement, so a 1060 on the column does not skip it.
+    "ALTER TABLE `inventory` "
+    . "ADD KEY `iMemSerials` (`iMemSerials`(191))",
+];
+// 501
+$this->schema[] = [
     // The 802.1Q VLAN interfaces FOG makes on this server (#2313). The page
     // validates a row (NetworkVlans::validate()) and stores it; the root
     // daemon, FOGNetworkServices, validates it again, applies it through the

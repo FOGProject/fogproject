@@ -55,7 +55,7 @@ abstract class BootMenuBase extends FOGBase
         'hostname', 'chkdsk', 'img', 'imgType', 'imgPartitionType', 'imgid',
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
-        'bitlockerbypass', 'taskinfo',
+        'bitlockerbypass', 'taskinfo', 'shutdownforced',
     ];
     /**
      * The kernel string
@@ -433,6 +433,16 @@ abstract class BootMenuBase extends FOGBase
         );
         $fdrive = self::$Host->get('kernelDevice');
         $imagingTaskActive = (isset($imagingTasks) && $imagingTasks);
+        // A source other than the task's own flag asks for the shutdown
+        // (#2286). The task flag can change while the task runs, so FOS
+        // follows the server for it. These sources are fixed at boot, so
+        // FOS must keep the kernel line.
+        $shutdownForced = self::_shutdownForced(
+            $TaskType->get('kernelArgs'),
+            $extraArgs,
+            isset($kargs) ? $kargs : '',
+            self::$Host->get('kernelArgs')
+        );
         // Keep TASK_KEYS in step with the keys in this array.
         return [
             "mac=$mac",
@@ -487,6 +497,10 @@ abstract class BootMenuBase extends FOGBase
             [
                 'value' => 'shutdown=1',
                 'active' => $Task->get('shutdown') || (isset($shutdown) ? $shutdown : false),
+            ],
+            [
+                'value' => 'shutdownforced=1',
+                'active' => $shutdownForced,
             ],
             [
                 'value' => "fdrive=$fdrive",
@@ -683,5 +697,37 @@ abstract class BootMenuBase extends FOGBase
         $args = trim((string)$args);
 
         return '' !== $args && false !== stripos($args, 'shutdown=1');
+    }
+
+    /**
+     * Whether a source other than the task's own flag asks for a shutdown
+     * (#2286), so the kernel line carries shutdownforced=1.
+     *
+     * FOS follows the server's task flag for the end-of-task power state,
+     * unless the line is forced. The task flag can change while the task
+     * runs. These sources are fixed at boot: the task type's kernel
+     * arguments, the chain's extraargs, FOG_KERNEL_ARGS and the host's
+     * kernel arguments. Each caller passes the sources its own kernel line
+     * carries. Both lines carry the host's arguments when the host is valid:
+     * taskKernelArgs() appends them, and the iPXE kernel line adds them for
+     * falseTasking() (a pending host). A hostless boot passes ''.
+     *
+     * @param string $taskTypeArgs the task type's kernel arguments
+     * @param string $extraArgs    the extraargs the chain arrived with
+     * @param string $kargs        the FOG_KERNEL_ARGS setting
+     * @param string $hostArgs     the host's kernel arguments, or ''
+     *
+     * @return bool
+     */
+    protected static function _shutdownForced(
+        $taskTypeArgs,
+        $extraArgs,
+        $kargs,
+        $hostArgs
+    ) {
+        return self::_wantsShutdown($taskTypeArgs)
+            || self::_wantsShutdown($extraArgs)
+            || self::_wantsShutdown($kargs)
+            || self::_wantsShutdown($hostArgs);
     }
 }

@@ -33,10 +33,11 @@ final class SmbiosIdentity
 {
     /**
      * The inventory fields a booting machine can be identified by, and the
-     * order they are reported in. iPXE reads all four straight out of SMBIOS
-     * (${uuid}, ${serial}, ${board-serial}, ${asset}) and FOS stores the
-     * same four from dmidecode, so a value seen at boot and a value stored
-     * from inventory are the same bytes once canonicalized.
+     * order they are reported in. iPXE reads the first four straight out of
+     * SMBIOS (${uuid}, ${serial}, ${board-serial}, ${asset}) and FOS stores
+     * the same four from dmidecode, so a value seen at boot and a value
+     * stored from inventory are the same bytes once canonicalized. The fifth
+     * field, `memserials`, is built from several values (see below).
      *
      * `caseasset` is the CHASSIS asset tag (SMBIOS type 3). That is what
      * iPXE's ${asset} reads, not the baseboard tag FOS stores as `mbasset`.
@@ -45,14 +46,28 @@ final class SmbiosIdentity
      * firmware, which is why it is scored at all: it is the human-settable
      * tiebreaker for machines whose other three fields are placeholders.
      *
+     * `memserials` is the fifth field. It is a fingerprint of the SMBIOS
+     * type 17 memory-device serial numbers, computed by the server, see
+     * memoryFingerprint() (#2329). No client sends it as one value: iPXE
+     * sends the serials one by one (memserial0 ...), and FOS sends them one
+     * per line.
+     *
      * @var array
      */
     const FIELDS = [
         'sysuuid',
         'sysserial',
         'mbserial',
-        'caseasset'
+        'caseasset',
+        'memserials'
     ];
+    /**
+     * How many SMBIOS type 17 (memory device) instances iPXE sends, as
+     * memserial0 .. memserial7 (#2329).
+     *
+     * @var int
+     */
+    const MEMORY_INSTANCES = 8;
     /**
      * The fields that say whether a booting machine is the stored host,
      * in rank order (see contradicts()).
@@ -110,8 +125,75 @@ final class SmbiosIdentity
         'Asset Tag',
         'No Asset Tag',
         'No Asset Information',
+        // A well-known empty memory slot value (#2329).
+        'NO DIMM',
+        // A firmware default chassis asset tag, seen on many machines (#2323).
+        'Asset-1234567890',
         '.PCIE2'
     ];
+    /**
+     * Where the administrator's own placeholder list comes from, or null.
+     *
+     * PLACEHOLDERS holds only the values FOG has seen. A site can meet a
+     * new one before FOG ships it (#2323). The setting
+     * FOG_HOST_IDENTIFY_SMBIOS_IGNORE lets the administrator add it at
+     * once. LoadGlobals registers the reader here, so this class still reads
+     * no database. The boot-menu harness registers nothing and sees only
+     * PLACEHOLDERS.
+     *
+     * @var callable|null
+     */
+    private static $_ignoreSource = null;
+    /**
+     * The administrator's list, read once per request. Null until read.
+     *
+     * @var array|null
+     */
+    private static $_ignore = null;
+    /**
+     * Register the reader of the administrator's placeholder list.
+     *
+     * The reader returns the raw setting: one value per line. It runs on
+     * the first isUsable() call, not here, so a request that never checks
+     * an identity reads no setting. Null removes the reader.
+     *
+     * @param callable|null $source returns the raw list as a string
+     *
+     * @return void
+     */
+    public static function ignoreFrom($source)
+    {
+        self::$_ignoreSource = $source;
+        self::$_ignore = null;
+    }
+    /**
+     * The administrator's placeholder values, canonicalized, empty lines
+     * dropped.
+     *
+     * @return array
+     */
+    private static function _ignored()
+    {
+        if (null === self::$_ignore) {
+            $raw = self::$_ignoreSource
+                ? (string)call_user_func(self::$_ignoreSource)
+                : '';
+            self::$_ignore = array_values(
+                array_filter(
+                    array_map(
+                        [self::class, 'canonicalize'],
+                        preg_split('/\R/', $raw) ?: []
+                    ),
+                    // Not 'strlen': array_filter() wants a bool, and
+                    // PHPStan refuses the int that strlen() returns.
+                    function ($v) {
+                        return $v !== '';
+                    }
+                )
+            );
+        }
+        return self::$_ignore;
+    }
     /**
      * Canonicalize a hardware identifier so a value read by iPXE and the
      * value stored from dmidecode compare reliably.
@@ -135,6 +217,8 @@ final class SmbiosIdentity
      * Empty, a known placeholder, or a single character repeated (with the
      * UUID's dashes and Dell's slashes removed first, so '00000000-0000-...'
      * and '/0000000/' both fall out) are all "the firmware did not say".
+     * A known placeholder is one in PLACEHOLDERS or in the administrator's
+     * list (ignoreFrom()).
      *
      * @param string $value the CANONICALIZED value
      *
@@ -146,7 +230,7 @@ final class SmbiosIdentity
         if ($value === '') {
             return false;
         }
-        foreach (self::PLACEHOLDERS as $bad) {
+        foreach (array_merge(self::PLACEHOLDERS, self::_ignored()) as $bad) {
             if (strcasecmp($value, $bad) === 0) {
                 return false;
             }
@@ -156,6 +240,64 @@ final class SmbiosIdentity
             return false;
         }
         return true;
+    }
+    /**
+     * A reported value, converted to what the identity code compares.
+     *
+     * Every field arrives as the value to compare, except `memserials`. A
+     * client sends that one as the memory serials, so it becomes their
+     * fingerprint. This is the one place that conversion is written (#2329).
+     *
+     * @param string       $field the SmbiosIdentity::FIELDS name
+     * @param array|string $raw   the value as the client sent it
+     *
+     * @return array|string the fingerprint for `memserials`, else $raw
+     */
+    public static function reported($field, $raw)
+    {
+        return $field === 'memserials' ? self::memoryFingerprint($raw) : $raw;
+    }
+    /**
+     * The fingerprint of a machine's memory-module serial numbers (#2329).
+     *
+     * Each serial is canonicalized, and the ones isUsable() rejects are
+     * dropped. The rest are de-duplicated without regard to case and sorted,
+     * so the order the slots are read in does not matter. The fingerprint is
+     * the SHA-1 of the serials joined with newlines. A machine with no usable
+     * serial has no fingerprint.
+     *
+     * The input contract, for iPXE, FOS and the agent alike: one serial per
+     * entry (a string holds one serial per line), the SMBIOS type 17
+     * structures in table order. Only the first MEMORY_INSTANCES entries
+     * count, and they are counted BEFORE the unusable ones are dropped, so a
+     * list of 12 slots gives the same fingerprint as the 8 iPXE reads. Extra
+     * entries are ignored. A byte outside 0x20-0x7E becomes '.', as dmidecode
+     * prints it, so the raw byte iPXE sends and the text FOS reads agree.
+     *
+     * @param array|string $serials raw serials, or one serial per line
+     *
+     * @return string 40 lowercase hex characters, or '' for none
+     */
+    public static function memoryFingerprint($serials)
+    {
+        if (!is_array($serials)) {
+            $serials = preg_split('/\R/', (string)$serials) ?: [];
+        }
+        $keep = [];
+        foreach (array_slice(array_values($serials), 0, self::MEMORY_INSTANCES) as $serial) {
+            $serial = self::canonicalize(
+                preg_replace('/[^\x20-\x7E]/', '.', (string)$serial)
+            );
+            if (self::isUsable($serial)) {
+                $keep[strtoupper($serial)] = true;
+            }
+        }
+        if (!$keep) {
+            return '';
+        }
+        $keep = array_map('strval', array_keys($keep));
+        usort($keep, 'strcmp');
+        return sha1(implode("\n", $keep));
     }
     /**
      * Canonicalize the identifiers a machine reported and drop the ones
@@ -314,13 +456,18 @@ final class SmbiosIdentity
     {
         $keep = [];
         foreach (self::usable($ids) as $field => $value) {
-            $ok = $field === 'sysuuid'
-                ? preg_match(
+            if ($field === 'sysuuid') {
+                $ok = preg_match(
                     '/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-'
                     . '[0-9A-F]{12}$/i',
                     $value
-                )
-                : preg_match('/^[\x20-\x7E]{1,250}$/', $value);
+                );
+            } elseif ($field === 'memserials') {
+                // A fingerprint is a SHA-1 in lowercase hex (#2329).
+                $ok = preg_match('/^[0-9a-f]{40}$/', $value);
+            } else {
+                $ok = preg_match('/^[\x20-\x7E]{1,250}$/', $value);
+            }
             if ($ok) {
                 $keep[$field] = $value;
             }
@@ -379,10 +526,19 @@ final class SmbiosIdentity
      *  - The asset tag cannot win on its own. It is set by people, so it is
      *    the tiebreaker between hosts that already share a firmware field,
      *    never an identity by itself.
+     *  - The asset tag breaks a tie only when one stored host holds it. A
+     *    tag that two hosts hold is a firmware default or a site-wide value.
+     *    An example is a company name typed into every machine. Such a tag
+     *    cannot tell machines apart, so it scores nothing (#2323).
+     *  - The memory fingerprint is a firmware field. It scores one point like
+     *    a serial and can identify a host alone. A set that two hosts share
+     *    is a tie (#2329).
      *
      * @param array $filter field => canonical value, from usable()
      * @param array $rows   inventory rows: each an array with hostID and the
-     *                      identity fields (objects are accepted too)
+     *                      identity fields (objects are accepted too). The
+     *                      callers search every field with OR, so the rows
+     *                      hold every host that has the reported asset tag.
      *
      * @return int|null the host id, or null for none or ambiguous
      */
@@ -392,6 +548,19 @@ final class SmbiosIdentity
             return null;
         }
         $want = array_map('strtolower', $filter);
+        if (isset($want['caseasset'])) {
+            $tagHosts = [];
+            foreach ($rows as $row) {
+                $row = (array)$row;
+                $tag = strtolower(self::canonicalize($row['caseasset'] ?? ''));
+                if ($tag === $want['caseasset']) {
+                    $tagHosts[(int)($row['hostID'] ?? 0)] = true;
+                }
+            }
+            if (count($tagHosts) > 1) {
+                unset($want['caseasset']);
+            }
+        }
         $best = 0;
         $bestHost = null;
         $holders = 0;

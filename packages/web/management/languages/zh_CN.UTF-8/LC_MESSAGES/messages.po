@@ -2329,9 +2329,6 @@ msgstr ""
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
-msgid "Change the profile instead: its slug sets the name and boot options."
-msgstr ""
-
 #, fuzzy
 msgid "Change these with the installer."
 msgstr "私钥不可读"
@@ -2416,6 +2413,10 @@ msgstr ""
 #, fuzzy
 msgid "Choose an interface"
 msgstr "接口"
+
+#, fuzzy
+msgid "Choose the networks from the list."
+msgstr "|这不是主要组"
 
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr ""
@@ -2664,6 +2665,13 @@ msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
 msgid "Copy this token now"
+msgstr ""
+
+#, php-format
+msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
+msgstr ""
+
+msgid "Copying the networks failed, so the clone was removed."
 msgstr ""
 
 #, php-format
@@ -3365,9 +3373,6 @@ msgstr "删除所选"
 msgid "Delete selected"
 msgstr "删除所选"
 
-msgid "Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
-msgstr ""
-
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr ""
@@ -3800,6 +3805,9 @@ msgid "Email"
 msgstr "电子邮件"
 
 msgid "Empty filename in upload"
+msgstr ""
+
+msgid "Empty shows the entry on every network."
 msgstr ""
 
 #, fuzzy
@@ -6807,6 +6815,9 @@ msgstr "午夜"
 msgid "Limited by"
 msgstr "由...制作"
 
+msgid "Limited menu entries"
+msgstr ""
+
 msgid "Line"
 msgstr "线"
 
@@ -7229,6 +7240,18 @@ msgstr "成像"
 #, fuzzy, php-format
 msgid "Managed by registration profile %s"
 msgstr "添加管理单元失败！"
+
+#, php-format
+msgid "Managed by registration profile %s. Change the profile instead: its slug sets the name and boot options."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Managed by registration profile %s. Change the scopes of the profile instead."
+msgstr "添加管理单元失败！"
+
+#, php-format
+msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
+msgstr ""
 
 msgid "Management Login"
 msgstr "管理登录"
@@ -7715,6 +7738,10 @@ msgstr "网络打印机"
 
 #, fuzzy
 msgid "Network interface name."
+msgstr "网络打印机"
+
+#, fuzzy
+msgid "Networks"
 msgstr "网络打印机"
 
 msgid "Never"
@@ -9573,6 +9600,10 @@ msgid "Reboot"
 msgstr "重启"
 
 #, fuzzy
+msgid "Reboot After Deploy"
+msgstr "已被破坏"
+
+#, fuzzy
 msgid "Reboot after deploy"
 msgstr "已被破坏"
 
@@ -10804,8 +10835,28 @@ msgid "Shutdown"
 msgstr "关掉"
 
 #, fuzzy
+msgid "Shutdown After Deploy"
+msgstr "已被破坏"
+
+#, fuzzy
+msgid "Shutdown Change Failed"
+msgstr "关掉"
+
+#, fuzzy
 msgid "Shutdown after deploy"
 msgstr "已被破坏"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d host."
+msgid_plural "Shutdown after deploy changed for %d hosts."
+msgstr[0] "用户创建"
+msgstr[1] "用户创建"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d task."
+msgid_plural "Shutdown after deploy changed for %d tasks."
+msgstr[0] "已被破坏"
+msgstr[1] "已被破坏"
 
 #, fuzzy
 msgid "Shutdown all"
@@ -12573,6 +12624,10 @@ msgid "The name is blank."
 msgstr "用户名"
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
+msgstr ""
+
+#, php-format
+msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
 #, php-format

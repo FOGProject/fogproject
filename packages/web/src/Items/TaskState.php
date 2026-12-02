@@ -227,6 +227,30 @@ class TaskState extends FOGController
         return $noReportState;
     }
     /**
+     * Gets the states of a task that is still live: Queued, Checked In and
+     * In Progress.
+     *
+     * An allowlist, as Cancel Selected reaches. A deny-list of finished
+     * states would also match No Report and any state an administrator adds.
+     * One list for every "may this task still change" test (#2286).
+     *
+     * @return array of int
+     */
+    public static function getLiveStates()
+    {
+        return array_values(
+            array_unique(
+                array_map(
+                    'intval',
+                    array_merge(
+                        (array)self::getQueuedStates(),
+                        [self::getProgressState()]
+                    )
+                )
+            )
+        );
+    }
+    /**
      * Gets the states after which nothing more happens to a task.
      *
      * One list for every "is this finished" test, so a new terminal state

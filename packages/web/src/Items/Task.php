@@ -81,6 +81,94 @@ class Task extends TaskType
         'multicastSessionID' => 'taskMulticastSessionID'
     ];
     /**
+     * Bytes in one of each unit partclone writes after its rate (#2286).
+     *
+     * FOG's partclone patch writes the rate as "%6.2f%s": a number, then
+     * the unit partclone picked, for example " 13.11GB". FOS runs
+     * partclone without -B, so the unit is KB, MB or GB (powers of 1000).
+     * The binary units are here for a partclone run with -B.
+     *
+     * @var array
+     */
+    private const RATE_UNITS = [
+        'byte' => 1,
+        'KB' => 1000,
+        'MB' => 1000000,
+        'GB' => 1000000000,
+        'KiB' => 1024,
+        'MiB' => 1048576,
+        'GiB' => 1073741824
+    ];
+    /**
+     * The rate FOS posts, as the text to store in bpm (#2286).
+     *
+     * The rate is shown in HTML, so only a number and a known unit are
+     * kept: " 13.11GB" becomes "13.11 GB". A bare number stays a bare
+     * number. Anything else is dropped. The cast that did this job before
+     * kept the number and dropped the unit, so every page showed "/min".
+     *
+     * @param string $raw The first field of the status line.
+     *
+     * @return string
+     */
+    public static function normalizeRate(string $raw): string
+    {
+        $m = self::_parseRate($raw);
+        if (null === $m) {
+            return '';
+        }
+        $number = sprintf('%.2f', (float)$m[1]);
+        return isset($m[2]) ? $number . ' ' . $m[2] : $number;
+    }
+    /**
+     * A rate split into its number and, when present, its unit.
+     *
+     * The units come from RATE_UNITS, so the two cannot drift. The digit
+     * run is bounded, so the stored text fits taskBPM (varchar 250).
+     *
+     * @param string $rate A rate such as " 13.11GB" or "13.11 GB".
+     *
+     * @return ?array [1] the number, [2] the unit if there is one; null if
+     *                the text is not a rate.
+     */
+    private static function _parseRate(string $rate): ?array
+    {
+        $units = implode('|', array_keys(self::RATE_UNITS));
+        $pattern = '/^\s*(\d{1,12}(?:\.\d{1,6})?)\s*(' . $units . ')?\s*$/';
+        return preg_match($pattern, $rate, $m) ? $m : null;
+    }
+    /**
+     * A stored rate in bytes per minute, or null with no known unit.
+     *
+     * @param string $rate A bpm value as normalizeRate() writes it.
+     *
+     * @return ?float
+     */
+    public static function rateBytes(string $rate): ?float
+    {
+        $m = self::_parseRate($rate);
+        if (null === $m || !isset($m[2])) {
+            return null;
+        }
+        return (float)$m[1] * self::RATE_UNITS[$m[2]];
+    }
+    /**
+     * Bytes per minute as a rate, in the unit partclone itself picks.
+     *
+     * @param float $bytes Bytes per minute.
+     *
+     * @return string For example "13.11 GB".
+     */
+    public static function formatRate(float $bytes): string
+    {
+        foreach (['GB', 'MB', 'KB'] as $unit) {
+            if ($bytes >= self::RATE_UNITS[$unit]) {
+                return sprintf('%.2f %s', $bytes / self::RATE_UNITS[$unit], $unit);
+            }
+        }
+        return sprintf('%.2f byte', $bytes);
+    }
+    /**
      * The required fields.
      *
      * @var array

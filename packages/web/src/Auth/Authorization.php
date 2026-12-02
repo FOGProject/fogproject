@@ -204,7 +204,14 @@ class Authorization extends FOGBase
             // (#2259). POST only, anchored on the base method like startnow.
             // task.task on both verbs: it creates new tasks, the same power
             // as tasking a group. The task type is checked in the handler.
-            'retryhosts' => 'task.task'
+            'retryhosts' => 'task.task',
+            // Change Shutdown after deploy while a session runs (#2286).
+            // POST only, anchored on the base method like startnow.
+            // task.task on both verbs: it changes what the hosts do when
+            // they finish, which is the same power as the Cancel button.
+            'sessionshutdown' => 'task.task',
+            // The same change for selected unicast tasks (#2286).
+            'taskshutdown' => 'task.task'
         ],
         'host' => [
             // Bulk group membership from the host list. group.EDIT, not

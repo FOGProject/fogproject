@@ -147,7 +147,7 @@ if ('cli' !== PHP_SAPI) {
             $end - $start - strlen("require '../commons/base.inc.php';")
         );
         eval(
-            'use FOG\Base\FOGCore; use FOG\Items\TaskType; '
+            'use FOG\Base\FOGCore; use FOG\Items\Task; use FOG\Items\TaskType; '
             . 'use FOG\TaskHandling\BootToken; ' . $body
         );
         foreach ($seen as $one) {
@@ -256,26 +256,26 @@ $tasks[7]['taskStateID'] = TaskState::getCompleteState();
 $tasks[7]['taskCheckIn'] = FOGBase::niceDate()->format('Y-m-d H:i:s');
 $t->check(
     'a Complete deploy checked in just now is acked',
-    BootToken::completedRecently([MAC], RAW)
+    null !== BootToken::completedTask([MAC], RAW)
 );
 $t->check(
     'a Complete deploy is not acked for the wrong MAC',
-    !BootToken::completedRecently(['11:22:33:44:55:66'], RAW)
+    null === BootToken::completedTask(['11:22:33:44:55:66'], RAW)
 );
 $t->check(
     'a Complete deploy is not acked for the wrong token',
-    !BootToken::completedRecently([MAC], $other)
+    null === BootToken::completedTask([MAC], $other)
 );
 $tasks[7]['taskCheckIn'] = FOGBase::niceDate('-2 days')->format('Y-m-d H:i:s');
 $t->check(
     'a Complete deploy checked in two days ago is not acked',
-    !BootToken::completedRecently([MAC], RAW)
+    null === BootToken::completedTask([MAC], RAW)
 );
 $tasks[7]['taskCheckIn'] = FOGBase::niceDate()->format('Y-m-d H:i:s');
 $tasks[7]['taskStateID'] = TaskState::getProgressState();
 $t->check(
     'an In-Progress task is not acked as complete',
-    !BootToken::completedRecently([MAC], RAW)
+    null === BootToken::completedTask([MAC], RAW)
 );
 
 // ---------------------------------------------------------------- part 2
@@ -335,7 +335,8 @@ $t->check(
 );
 
 // service/progress.php with a token saves the percentage on the hostless task.
-$status = base64_encode('1.5@00:10@00:20@1G@2G@50');
+// The rate as partclone writes it ("%6.2f%s"), so the unit is stored (#2286).
+$status = base64_encode(' 13.11GB@00:10@00:20@1G@2G@50');
 $lines = lookupChild(
     'progress',
     $post(['fogtoken' => RAW, 'mac' => MAC, 'status' => $status])
@@ -355,6 +356,10 @@ $t->check(
     && 50 === (int)$row['taskPCT']
     && '2G' === $row['taskDataTotal']
     && (!array_key_exists('taskHostID', $row) || null === $row['taskHostID'])
+);
+$t->check(
+    'progress.php stores the rate with its unit (#2286)',
+    is_array($row) && '13.11 GB' === $row['taskBPM']
 );
 $lines = lookupChild(
     'progress',

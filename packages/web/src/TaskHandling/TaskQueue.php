@@ -80,7 +80,9 @@ class TaskQueue extends TaskingElement
             } catch (\Exception $e) {
                 return;
             }
-            if (BootToken::completedRecently(self::$requestMacs, $token)) {
+            $done = BootToken::completedTask(self::$requestMacs, $token);
+            if (null !== $done) {
+                self::_sendShutdownHeader($done);
                 echo '##';
                 exit;
             }
@@ -141,8 +143,33 @@ class TaskQueue extends TaskingElement
         if ($elapsed < 0 || $elapsed > 86400) {
             return;
         }
+        self::_sendShutdownHeader($Task);
         echo '##';
         exit;
+    }
+    /**
+     * Send the X-FOG-Shutdown header for a completed task (#2286).
+     *
+     * FOS reads the header from the completion reply and uses it at the end
+     * of the task, unless the kernel line carries shutdownforced=1. The
+     * column is a char(1) that can hold '', '0' or '1'.
+     *
+     * An empty flag sends no header, so FOS keeps its kernel line, as with
+     * an older server. Every change an admin makes writes '0' or '1'. A task
+     * made before the server update has '' even when its line carries
+     * shutdown=1 without shutdownforced=1, and a '0' would reboot it.
+     *
+     * @param Task $Task the task that completed
+     *
+     * @return void
+     */
+    private static function _sendShutdownHeader($Task)
+    {
+        $flag = trim((string)$Task->get('shutdown'));
+        if ('' === $flag || headers_sent()) {
+            return;
+        }
+        header('X-FOG-Shutdown: ' . ($flag ? '1' : '0'));
     }
     /**
      * Handles task checkin
@@ -828,6 +855,7 @@ class TaskQueue extends TaskingElement
                 throw new \Exception(_('Failed to update task log'));
             }
             $this->_notifyImagingOutcome();
+            self::_sendShutdownHeader($this->Task);
             echo '##';
         } catch (\Exception $e) {
             // Imaging ran but FOG could not finish recording it -- the host

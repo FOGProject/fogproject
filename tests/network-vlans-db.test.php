@@ -1,6 +1,6 @@
 <?php
 /**
- * NetworkVlanManager against a real database: schema step 499 runs (twice),
+ * NetworkVlanManager against a real database: schema step 501 runs (twice),
  * the unique key refuses a duplicate and never overwrites a live row, and the
  * states move only the ways the daemon and the page may move them.
  *
@@ -100,8 +100,8 @@ $pdo->exec(
 
 // The schema step, run as the installer runs it: every statement in order.
 $schema = (string)file_get_contents(dirname(__DIR__) . '/packages/web/commons/schema.php');
-if (!preg_match('/\n\/\/ 499\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
-    fwrite(STDERR, "FAIL: step 499 not found in schema.php\n");
+if (!preg_match('/\n\/\/ 501\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
+    fwrite(STDERR, "FAIL: step 501 not found in schema.php\n");
     exit(1);
 }
 $statements = eval('return ' . $m[1] . ';');
