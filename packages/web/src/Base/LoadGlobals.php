@@ -59,6 +59,13 @@ class LoadGlobals extends FOGBase
         $GLOBALS['EventManager'] = new EventManager();
         $GLOBALS['FOGURLRequests'] = new FOGURLRequests();
         FOGCore::setEnv();
+        // The administrator's own SMBIOS placeholder values (#2323). The
+        // reader runs only when a request checks an identity.
+        SmbiosIdentity::ignoreFrom(
+            function () {
+                return (string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS_IGNORE');
+            }
+        );
         $userID = 0;
         if (session_status() === PHP_SESSION_ACTIVE) {
             $userID = isset($_SESSION['FOG_USER']) ? (int)$_SESSION['FOG_USER'] : 0;
