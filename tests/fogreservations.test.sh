@@ -573,7 +573,7 @@ iscfull() {
         echo "subnet 192.168.56.0 netmask 255.255.255.0 {"
         echo "    range dynamic-bootp 192.168.56.101 192.168.56.200;"
         dhcptouse="$WORK/isc-body.conf"; : > "$dhcptouse"; eval "$isc_block"; cat "$dhcptouse"
-        _iscScopes
+        _iscScopes "$((resn + 1))"
     } 2>&1
 }
 iscfull > "$WORK/isc.out"
@@ -586,6 +586,10 @@ hasnt "$prim" "172.18.0.50" "ISC: the primary block holds no scope row"
 has "$prim" $'    host fog-res-1 {\n        hardware ethernet '"$M1"$';\n        fixed-address 192.168.56.50;' "ISC: the primary block keeps its own row, numbered from 1"
 is "$(grep -c 'host fog-res-' <<<"$out")" "2" "ISC: two host blocks in all"
 is "$(grep -o 'host fog-res-[0-9]*' <<<"$out" | sort | uniq -d | wc -l)" "0" "ISC: no host name repeats across the blocks"
+is "$(_resMask 24):$(_resMask 8):$(_resMask 32)" "4294967040:4278190080:4294967295" "_resMask: the mask of a prefix as a number"
+has "$(_iscScopes 5)" "host fog-res-5 {" "_iscScopes N: the first host is numbered N"
+hasnt "$(_iscScopes 5)" "host fog-res-1 {" "_iscScopes N: ...and not 1"
+has "$(_iscScopes)" "host fog-res-1 {" "_iscScopes with no number: numbered from 1"
 hasnt "$out" "fixed-address 172.18.0.150;" "ISC: an address in the scope's range is not written"
 has "$out" "reservation 172.18.0.150 is inside the DHCP range of scope 2; skipped" "ISC: ...with a warning"
 {

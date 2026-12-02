@@ -9490,10 +9490,14 @@ _resIp4Int() {
     IFS=. read -r a b c d <<< "$1"
     echo $(( (a << 24) | (b << 16) | (c << 8) | d ))
 }
+# The IPv4 mask of the prefix length $1 (1 to 32), as a number.
+_resMask() {
+    echo $(( (0xFFFFFFFF << (32 - $1)) & 0xFFFFFFFF ))
+}
 # Succeeds when the IPv4 address $1 is inside the network $2/$3 (address, prefix).
 _resInNet() {
     local m a n
-    m=$(( (0xFFFFFFFF << (32 - $3)) & 0xFFFFFFFF ))
+    m=$(_resMask "$3")
     a=$(_resIp4Int "$1")
     n=$(_resIp4Int "$2")
     [[ $(( a & m )) -eq $(( n & m )) ]]
@@ -9507,7 +9511,7 @@ _scopeResRefusal() {
     read -r id net pfx start end router dns lease iface <<< "$2"
     a=$(_resIp4Int "$addr")
     n=$(_resIp4Int "$net")
-    m=$(( (0xFFFFFFFF << (32 - pfx)) & 0xFFFFFFFF ))
+    m=$(_resMask "$pfx")
     if [[ $a -eq $n ]]; then
         echo "is the network address of scope ${id}"
     elif [[ $a -eq $(( n | (~m & 0xFFFFFFFF) )) ]]; then
@@ -9798,10 +9802,12 @@ _iscLeaseLines() {
 # nothing with no row. A scope without its own lease, DNS list or router takes
 # the primary's lease and DNS list. The NTP servers and the search domains are
 # the primary's. Each block also holds the host blocks of FOG_RES4_USE rows in
-# its subnet. It reads FOG_SCOPES4_USE and FOG_RES4_USE, so the filters run first.
+# its subnet, numbered from $1 (the number after the primary's last host; 1 when
+# there is no $1). It reads FOG_SCOPES4_USE and FOG_RES4_USE, so the filters run
+# first.
 _iscScopes() {
     local row id net pfx start end router dns lease iface mask ntplist searchlist plist please
-    local resrow resmac resaddr reshost resn="${FOG_RES4_ISC_NEXT:-1}"
+    local resrow resmac resaddr reshost resn="${1:-1}"
     ntplist=$(_dhcpNtpList); searchlist=$(_dhcpSearchList)
     plist=$(_dhcpDnsList)
     please=$(_dhcpLeaseTime) || please=""
@@ -20355,7 +20361,7 @@ _startDhcpService() {
 }
 configureDHCP() {
     DHCP_stopped_services=""
-    local rc rolledback="" lease dnslist ntplist searchlist resn resrow resmac resaddr reshost
+    local rc rolledback="" lease dnslist ntplist searchlist resn resrow resmac resaddr reshost resnet respfx
     if [[ ${DHCP_enabled} == yes && ${DHCP_engine} == dnsmasq ]]; then
         # The lease directory needs its SELinux label before dnsmasq runs.
         # setSELinuxContext prints its own line, so it runs before dots.
@@ -20485,13 +20491,15 @@ configureDHCP() {
             # (#2313). Only the primary rows are written here: a host inside
             # the primary block inherits its router and DNS, so a scope row's
             # host block goes in the scope's own block (_iscScopes), numbered
-            # on from FOG_RES4_ISC_NEXT.
+            # on from the number it is given.
             _filterScopes4
             _filterReservations4 pool
             resn=0
+            resnet=$(mask2network "${NET_fog_server_ip}" "${NET_subnet_mask}")
+            respfx=$(mask2cidr "${NET_subnet_mask}")
             for resrow in ${FOG_RES4_USE[@]+"${FOG_RES4_USE[@]}"}; do
                 read -r resmac resaddr reshost <<< "$resrow"
-                _resInNet "$resaddr" "$(mask2network "${NET_fog_server_ip}" "${NET_subnet_mask}")" "$(mask2cidr "${NET_subnet_mask}")" || continue
+                _resInNet "$resaddr" "$resnet" "$respfx" || continue
                 resn=$((resn + 1))
                 echo "    host fog-res-${resn} {" >> "$dhcptouse"
                 echo "        hardware ethernet ${resmac};" >> "$dhcptouse"
@@ -20499,12 +20507,11 @@ configureDHCP() {
                 [[ $reshost != - ]] && echo "        option host-name \"${reshost}\";" >> "$dhcptouse"
                 echo "    }" >> "$dhcptouse"
             done
-            FOG_RES4_ISC_NEXT=$((resn + 1))
             echo "}" >> "$dhcptouse"
             # The extra DHCP scopes (#2313): one subnet block each, and the
             # Debian-family INTERFACESv4 for the direct ones. The scopes were
             # filtered above, ahead of the reservations.
-            _iscScopes >> "$dhcptouse"
+            _iscScopes "$((resn + 1))" >> "$dhcptouse"
             _iscScopeInterfaces
             # iPXE's own request gets default.ipxe, not a binary. After a firmware
             # PXEv6 boot iPXE autoboots the DHCPv4 file name, and a binary there

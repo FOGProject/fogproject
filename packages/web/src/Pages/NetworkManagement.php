@@ -884,11 +884,14 @@ class NetworkManagement extends FOGPage
     /**
      * The translated text of a NetworkReservations error code.
      *
-     * @param string $code the code
+     * @param string $code   the code
+     * @param array  $detail what the message names: address; subnet
+     *                       (outside_subnet); scope, start, end
+     *                       (in_pool_isc_scope)
      *
      * @return string the text
      */
-    private function _netReservationError($code)
+    private function _netReservationError($code, array $detail = [])
     {
         switch ($code) {
             case 'proxy_mode':
@@ -901,9 +904,24 @@ class NetworkManagement extends FOGPage
                 return _('IPv6 reservations need a DHCPv6 range in the '
                     . 'Network Settings.');
             case 'outside_subnet':
-                return _('This address is outside the subnet of the FOG '
-                    . 'interface and outside every enabled DHCP scope. An '
-                    . 'address in the subnet of an enabled scope also works.');
+                // The values go through sprintf and stay plain text: the
+                // form shows the message with jQuery text(), which escapes.
+                return sprintf(
+                    _('%1$s is outside the FOG subnet %2$s and outside every '
+                        . 'enabled DHCP scope. Use an address in one of them.'),
+                    (string)($detail['address'] ?? ''),
+                    (string)($detail['subnet'] ?? '')
+                );
+            case 'in_pool_isc_scope':
+                return sprintf(
+                    _('%1$s is inside the range %2$s - %3$s of the scope %4$s. '
+                        . 'ISC DHCP needs a reserved address outside the '
+                        . 'range.'),
+                    (string)($detail['address'] ?? ''),
+                    (string)($detail['start'] ?? ''),
+                    (string)($detail['end'] ?? ''),
+                    (string)($detail['scope'] ?? '')
+                );
             case 'network_address':
                 return _('This is the network address of the subnet.');
             case 'broadcast_address':
@@ -960,20 +978,32 @@ class NetworkManagement extends FOGPage
      * The Network cell of a reservation row: Primary, or the name of the
      * scope whose subnet holds the address (#2313). IPv6 has no scope.
      *
-     * @param array $r      the reservation row
-     * @param array $scopes the scopes, enabled or not
+     * @param array $r       the reservation row
+     * @param array $scopes  the scopes, enabled or not
+     * @param array $subnets the primary subnets, NetworkSettings::subnets()
      *
-     * @return string the escaped cell text
+     * @return string the escaped cell text: Primary for an address in the
+     *                primary subnet, the scope's name for one in a scope
+     *                (a disabled one too), None for one in neither (a scope
+     *                that was deleted)
      */
-    private function _reservationNetwork(array $r, array $scopes)
+    private function _reservationNetwork(array $r, array $scopes, array $subnets)
     {
-        if ('v4' !== $r['family']) {
-            return '&mdash;';
-        }
-        $scope = NetworkScopes::scopeForAddress($r['address'], $scopes);
-        return \Initiator::e(
-            null === $scope ? _('Primary') : (string)$scope['name']
+        $of = NetworkReservations::networkOf(
+            (string)$r['family'],
+            (string)$r['address'],
+            $scopes,
+            $subnets
         );
+        switch ($of['kind']) {
+            case 'scope':
+                return \Initiator::e($of['name']);
+            case 'primary':
+                return \Initiator::e(_('Primary'));
+            case 'none':
+                return \Initiator::e(_('None'));
+        }
+        return '&mdash;';
     }
     /**
      * The Reservations card of the Reservations page, with its form.
@@ -995,8 +1025,10 @@ class NetworkManagement extends FOGPage
         $rows = '';
         // The scope of a row is the one whose subnet holds its address.
         $scopes = (new NetworkScopeManager())->all();
+        $ns = new NetworkServices();
+        $subnets = NetworkSettings::subnets($ns->config(), $ns->interfaces());
         foreach ((new NetworkReservationManager())->listing() as $r) {
-            $network = $this->_reservationNetwork($r, $scopes);
+            $network = $this->_reservationNetwork($r, $scopes, $subnets);
             $host = '&mdash;';
             if ($r['hostID'] > 0) {
                 $host = '<a href="' . $e(
@@ -1389,8 +1421,13 @@ class NetworkManagement extends FOGPage
             // One message for the toast, and one whole sentence for each
             // field, which the form shows under the field.
             $list = [];
+            // The address and what the address messages name (#2313).
+            $detail = ($result['detail'] ?? []) + ['address' => $read('address')];
             foreach ($errors as $field => $code) {
-                $list[$field] = $this->_netReservationError($code);
+                $list[$field] = $this->_netReservationError(
+                    $code,
+                    'address' === $field ? $detail : []
+                );
             }
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
