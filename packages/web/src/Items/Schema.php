@@ -1159,4 +1159,225 @@ class Schema extends FOGController
         }
         return $inserted;
     }
+    /**
+     * The sha256 of the source text of each section of commons/schema.php.
+     *
+     * Pure: it reads text, never runs it. A comment of the form "// N" on
+     * its own starts section N. Every token up to the next such label
+     * belongs to section N. Comments and whitespace are dropped, so a
+     * reformat does not change a hash. A label that appears twice adds to
+     * the same section. Tokens before the first label are ignored.
+     * The hash is of the code as written, so no uniqid(), host, password or
+     * setting can change it.
+     *
+     * The keys are labels, not array indexes. In the early file the labels
+     * have gaps and repeats, and one foreach writes many elements. From
+     * step 284 on, label N is step N. tests/schema-gate.test.php pins the
+     * highest label to the step count and to FOG_SCHEMA.
+     *
+     * @param string $source The PHP source of commons/schema.php.
+     *
+     * @return array Label (int) => 64 lowercase hex characters, by label.
+     */
+    public static function sectionHashes(string $source): array
+    {
+        $texts = [];
+        $label = null;
+        foreach (token_get_all($source) as $token) {
+            if (!is_array($token)) {
+                if (null !== $label) {
+                    $texts[$label] .= $token;
+                }
+                continue;
+            }
+            if (T_COMMENT === $token[0]
+                && preg_match('/^\/\/ ([0-9]+)$/', trim($token[1]), $m)
+            ) {
+                $label = (int)$m[1];
+                if (!isset($texts[$label])) {
+                    $texts[$label] = '';
+                }
+                continue;
+            }
+            if (null === $label
+                || in_array(
+                    $token[0],
+                    [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE],
+                    true
+                )
+            ) {
+                continue;
+            }
+            $texts[$label] .= $token[1];
+        }
+        $hashes = [];
+        foreach ($texts as $label => $text) {
+            $hashes[$label] = hash('sha256', $text);
+        }
+        ksort($hashes);
+        return $hashes;
+    }
+    /**
+     * The section hashes of the commons/schema.php this code holds.
+     *
+     * The file is read as text, from the path the updater includes.
+     *
+     * @return array See sectionHashes(). Empty when the file is unreadable.
+     */
+    public static function schemaFileHashes(): array
+    {
+        $source = @file_get_contents(
+            sprintf('%s%scommons%sschema.php', BASEPATH, DS, DS)
+        );
+        return false === $source ? [] : self::sectionHashes($source);
+    }
+    /**
+     * Compare the stored step hashes with the current ones.
+     *
+     * A label is "changed" when both lists hold it and the hashes differ.
+     * A label is "ahead" when the database holds a label above the number
+     * of steps in this code.
+     *
+     * @param array $stored  Label => hash, from the database.
+     * @param array $current Label => hash, from sectionHashes().
+     * @param int   $count   The number of steps in this code.
+     *
+     * @return array ['changed' => [label, ...], 'ahead' => [label, ...]]
+     */
+    public static function stepMismatches(
+        array $stored,
+        array $current,
+        int $count
+    ): array {
+        $changed = [];
+        $ahead = [];
+        foreach ($stored as $step => $hash) {
+            $step = (int)$step;
+            if ($step > $count) {
+                $ahead[] = $step;
+            } elseif (isset($current[$step]) && $current[$step] !== $hash) {
+                $changed[] = $step;
+            }
+        }
+        sort($changed);
+        sort($ahead);
+        return ['changed' => $changed, 'ahead' => $ahead];
+    }
+    /**
+     * The machine-readable result of a check, for the installer.
+     *
+     * It is not translated. The installer reads it and writes its own text.
+     *
+     * @param array $mismatches The result of stepMismatches().
+     * @param int   $count      The number of steps in this code.
+     *
+     * @return string Empty when clean, else
+     *                "FOG_SCHEMA_STEPS changed=1,2 ahead=3 count=495".
+     */
+    public static function stepCheckLine(array $mismatches, int $count): string
+    {
+        $changed = (array)($mismatches['changed'] ?? []);
+        $ahead = (array)($mismatches['ahead'] ?? []);
+        if (!$changed && !$ahead) {
+            return '';
+        }
+        return sprintf(
+            'FOG_SCHEMA_STEPS changed=%s ahead=%s count=%d',
+            implode(',', $changed),
+            implode(',', $ahead),
+            $count
+        );
+    }
+    /**
+     * Read the stored step hashes.
+     *
+     * An empty array is the answer when the table does not exist yet,
+     * which is every database before schema step 495, and on any error.
+     *
+     * @return array Step number => hash.
+     */
+    public static function storedSteps(): array
+    {
+        $res = self::$DB->query('SELECT `ssStep`,`ssHash` FROM `schemaSteps`');
+        if (false !== $res->error) {
+            return [];
+        }
+        $stored = [];
+        $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        foreach ((array)$rows as $row) {
+            if (is_array($row) && isset($row['ssStep'], $row['ssHash'])) {
+                $stored[(int)$row['ssStep']] = (string)$row['ssHash'];
+            }
+        }
+        return $stored;
+    }
+    /**
+     * Store the hash of each step given.
+     *
+     * A row that exists is overwritten. A step that the updater reported as
+     * changed is stored again with its current hash, so it is reported once.
+     * A hash that is not 64 lowercase hex characters is skipped.
+     *
+     * @param array $hashes Step number => hash.
+     *
+     * @return bool False on a database error.
+     */
+    public static function recordSteps(array $hashes): bool
+    {
+        $values = [];
+        foreach ($hashes as $step => $hash) {
+            if (!is_string($hash) || !preg_match('/^[0-9a-f]{64}$/', $hash)) {
+                continue;
+            }
+            $values[] = sprintf("(%d,'%s')", (int)$step, $hash);
+        }
+        if (!$values) {
+            return true;
+        }
+        $res = self::$DB->query(
+            'INSERT INTO `schemaSteps` (`ssStep`,`ssHash`) VALUES '
+            . implode(',', $values)
+            . ' ON DUPLICATE KEY UPDATE `ssHash`=VALUES(`ssHash`),'
+            . '`ssAppliedAt`=current_timestamp()'
+        );
+        return false === $res->error;
+    }
+    /**
+     * One warning line for each mismatched step.
+     *
+     * The lines are translated, for the GUI and the logs. The installer
+     * reads stepCheckLine() instead.
+     *
+     * @param array $mismatches The result of stepMismatches().
+     * @param int   $count      The number of steps in this code.
+     *
+     * @return array The lines.
+     */
+    public static function stepWarnings(array $mismatches, int $count): array
+    {
+        $lines = [];
+        foreach ((array)($mismatches['changed'] ?? []) as $step) {
+            $lines[] = sprintf(
+                _(
+                    'Schema step %d in this database was applied '
+                    . 'from different code than step %d here. A data, index '
+                    . 'or type change in it may be missing.'
+                ),
+                $step,
+                $step
+            );
+        }
+        foreach ((array)($mismatches['ahead'] ?? []) as $step) {
+            $lines[] = sprintf(
+                _(
+                    'Schema step %d is recorded in this database, '
+                    . 'but this code has only %d steps. The database ran '
+                    . 'newer or unmerged code.'
+                ),
+                $step,
+                $count
+            );
+        }
+        return $lines;
+    }
 }

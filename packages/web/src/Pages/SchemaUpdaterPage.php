@@ -70,12 +70,81 @@ class SchemaUpdaterPage extends FOGPage
              * by definition none is here.
              */
             if (self::validSchemaBootstrap()) {
+                // An up to date count can still hide a step that differs from
+                // the code. Only a caller who proved the install token gets
+                // here, so an anonymous GET never reads, logs or writes the
+                // step hashes. Step 495 in commons/schema.php says which
+                // warnings repeat.
+                $check = self::_checkSteps(FOG_SCHEMA);
+                self::_logStepWarnings($check['warnings']);
+                self::_recordSteps($check['changed']);
                 echo _('Database schema is already up to date.');
+                if ('' !== $check['line']) {
+                    echo "\n" . $check['line'];
+                }
                 exit;
             }
             self::redirect('../management/index.php');
         }
         $this->name = _('Database Schema Installer / Updater');
+    }
+    /**
+     * Compare the stored step hashes with the code. Reads, never writes.
+     *
+     * @param int $count The number of steps in this code.
+     *
+     * @return array 'warnings' (translated lines), 'line' (stepCheckLine()),
+     *               'current' (label => hash of every section) and 'changed'
+     *               (label => hash of each changed section).
+     */
+    private static function _checkSteps(int $count): array
+    {
+        $current = Schema::schemaFileHashes();
+        $mismatches = Schema::stepMismatches(
+            Schema::storedSteps(),
+            $current,
+            $count
+        );
+        return [
+            'warnings' => Schema::stepWarnings($mismatches, $count),
+            'line' => Schema::stepCheckLine($mismatches, $count),
+            'current' => $current,
+            'changed' => array_intersect_key(
+                $current,
+                array_flip($mismatches['changed'])
+            ),
+        ];
+    }
+    /**
+     * Write each warning to the update error log and to the PHP error log.
+     *
+     * @param array $warnings The lines from Schema::stepWarnings().
+     *
+     * @return void
+     */
+    private static function _logStepWarnings(array $warnings)
+    {
+        foreach ($warnings as $line) {
+            error_log($line . "\n", 3, BASEPATH . 'fog_schema_update_error.log');
+            error_log($line);
+        }
+        // Same as indexPost(): nobody reads the file back without root.
+        if (file_exists(BASEPATH . 'fog_schema_update_error.log')) {
+            chmod(BASEPATH . 'fog_schema_update_error.log', 0200);
+        }
+    }
+    /**
+     * Store step hashes. A failure is logged and never fails the update.
+     *
+     * @param array $hashes Label => hash.
+     *
+     * @return void
+     */
+    private static function _recordSteps(array $hashes)
+    {
+        if (!Schema::recordSteps($hashes)) {
+            error_log('Schema step hashes could not be stored');
+        }
     }
     /**
      * The first page displayed if on GUI
@@ -153,6 +222,24 @@ class SchemaUpdaterPage extends FOGPage
             }
             ProcessLogin::mainLoginForm();
             return;
+        }
+        // A step that differs from the code is shown here. This view only
+        // reads: the update run stores the hashes. Only a signed-in schema
+        // admin gets the check, so the installer's anonymous probe of a fresh
+        // install (no users yet) does no new work here.
+        $stepCheck = self::isSchemaAdmin()
+            ? self::_checkSteps(FOG_SCHEMA)
+            : ['warnings' => []];
+        if ($stepCheck['warnings']) {
+            echo '<div class="alert alert-warning" role="alert" '
+                . 'id="schema-step-warnings">';
+            echo '<h5 class="alert-heading">'
+                . \Initiator::e(_('Schema steps that differ from this code'))
+                . '</h5>';
+            foreach ($stepCheck['warnings'] as $line) {
+                echo '<p class="mb-1">' . \Initiator::e($line) . '</p>';
+            }
+            echo '</div>';
         }
         $buttons = self::makeButton(
             'schema-send',
@@ -311,6 +398,10 @@ class SchemaUpdaterPage extends FOGPage
         );
         $errors = [];
         $serverFault = false;
+        // Set inside the try once the check has run, and carried by the error
+        // reply too, so a failed run does not lose them.
+        $warnings = [];
+        $stepCheck = '';
         try {
             if (!DatabaseManager::getLink()) {
                 throw new \Exception(_('Database connection unavailable.'));
@@ -346,6 +437,15 @@ class SchemaUpdaterPage extends FOGPage
                     true
                 )
                 : [];
+            // Compare the stored step hashes before any step runs. The hashes
+            // are of the source text of schema.php, so they do not depend on
+            // what the steps build at run time.
+            $check = self::_checkSteps(count($this->schema));
+            $warnings = $check['warnings'];
+            $stepCheck = $check['line'];
+            self::_logStepWarnings($warnings);
+            $start = self::$mySchema;
+            $lastApplied = $start;
             $newSchema = new Schema(1);
             $sqlMode = self::_relaxZeroDateChecks();
             foreach ((array)$items as $version => &$updates) {
@@ -494,6 +594,7 @@ class SchemaUpdaterPage extends FOGPage
                     unset($update);
                 }
                 $newSchema->set('version', $version + 1);
+                $lastApplied = $version + 1;
                 unset($updates);
             }
             // Structural reconcile, after every update run.
@@ -535,6 +636,17 @@ class SchemaUpdaterPage extends FOGPage
                     sprintf('%s: %s', _('Schema reconcile'), $reconcile)
                 );
             }
+            // Store the hash of each label this run applied
+            // ($start < label <= $lastApplied), and of each label reported as
+            // changed. The table exists by now on an upgrade that ran step
+            // 495. Storing must never fail an update.
+            $recorded = $check['changed'];
+            foreach ($check['current'] as $label => $hash) {
+                if ($label > $start && $label <= $lastApplied) {
+                    $recorded[$label] = $hash;
+                }
+            }
+            self::_recordSteps($recorded);
             // Before the row seed: the relaxed mode is for ALTERs on legacy
             // tables, not for writes.
             self::_restoreSqlMode($sqlMode);
@@ -562,7 +674,8 @@ class SchemaUpdaterPage extends FOGPage
             // Reported only once everything above has actually run, so a
             // server with no indexed steps left still gets its reconcile and
             // its row seed before being told there was nothing to do.
-            if (!$hasIndexed && $seeded < 1) {
+            // A 204 drops the body, so a warning takes the 200 reply instead.
+            if (!$hasIndexed && $seeded < 1 && empty($warnings)) {
                 $this->jsonSend(HTTPResponseCodes::HTTP_NO_CONTENT, json_encode(
                     [
                         'msg' => _('Update not required'),
@@ -575,7 +688,15 @@ class SchemaUpdaterPage extends FOGPage
             $code = HTTPResponseCodes::HTTP_SUCCESS;
             $msg = json_encode(
                 [
-                    'msg' => _('Schema updated successfully!'),
+                    'msg' => implode(
+                        "\n",
+                        array_merge(
+                            [_('Schema updated successfully!')],
+                            $warnings
+                        )
+                    ),
+                    'stepCheck' => $stepCheck,
+                    'warnings' => $warnings,
                     'title' => _('Schema Update Success')
                 ]
             );
@@ -588,6 +709,8 @@ class SchemaUpdaterPage extends FOGPage
             $msg = json_encode(
                 [
                     'error' => $e->getMessage(),
+                    'stepCheck' => $stepCheck,
+                    'warnings' => $warnings,
                     'title' => _('Schema Update Fail')
                 ]
             );
