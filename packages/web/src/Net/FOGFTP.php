@@ -275,7 +275,7 @@ class FOGFTP
      *                         the pattern below, so it is never listed. The
      *                         default keeps the listing of images and snapins.
      *
-     * @return array;
+     * @return array
      */
     public function listrecursive($path, $syncItem = false)
     {
