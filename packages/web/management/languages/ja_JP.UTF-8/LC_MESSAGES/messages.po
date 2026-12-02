@@ -574,6 +574,9 @@ msgstr "この MAC アドレスを持つホストは既に存在します"
 msgid "A link-local address cannot be a storage node address"
 msgstr ""
 
+msgid "A local interface of this server is in this network. Use the Direct kind."
+msgstr ""
+
 msgid "A location already exists with this name!"
 msgstr "この名前のロケーションは既に存在します！"
 
@@ -662,6 +665,9 @@ msgstr "ネストの階層数は数値で指定してください"
 msgid "A referenced object does not exist."
 msgstr "ファイルまたはパスが存在しません"
 
+msgid "A relay scope is a routed network. A DHCP relay forwards the requests of its clients to this server. A direct scope is a network on a local interface of this server."
+msgstr ""
+
 #, php-format
 msgid "A request is pending since %s for %s."
 msgstr "%s 以降、%s に対する要求が保留中です。"
@@ -698,6 +704,10 @@ msgstr ""
 
 msgid "A scheduled time is required"
 msgstr "スケジュール時刻は必須です"
+
+#, fuzzy
+msgid "A scope with this name already exists."
+msgstr "この名前のロールは既に存在します！"
 
 msgid "A selected role no longer exists"
 msgstr "選択したロールは既に存在しません"
@@ -1051,6 +1061,10 @@ msgstr "ユーザーを追加"
 msgid "Add role failed!"
 msgstr "ロールの追加に失敗しました！"
 
+#, fuzzy
+msgid "Add scope"
+msgstr "選択した項目を追加"
+
 msgid "Add selected"
 msgstr "選択した項目を追加"
 
@@ -1335,6 +1349,9 @@ msgstr "SQL エラーが発生しました"
 #, fuzzy
 msgid "An address is required"
 msgstr "MAC アドレスは必須です！"
+
+msgid "An address of this interface is inside the DHCP range."
+msgstr ""
 
 msgid "An enrollment token, if the installer was given one."
 msgstr "インストーラーに登録トークンが渡されている場合は、そのトークン。"
@@ -2132,6 +2149,10 @@ msgstr "Chocolatey パッケージソース"
 msgid "Choose a user"
 msgstr "ユーザーを選択してください"
 
+#, fuzzy
+msgid "Choose an interface"
+msgstr "ユーザーを選択してください"
+
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "日付と時刻の表示に使用するタイムゾーンを選択してください。変更されるのは自分の画面上の表示だけで、保存されるデータや他のユーザーの表示には影響しません。"
 
@@ -2739,6 +2760,14 @@ msgstr ""
 msgid "DHCP Reservation"
 msgstr "ホスト登録"
 
+#, fuzzy
+msgid "DHCP Scope"
+msgstr "スコープ"
+
+#, fuzzy
+msgid "DHCP Scopes"
+msgstr "スコープ"
+
 msgid "DHCP engine"
 msgstr ""
 
@@ -2789,6 +2818,9 @@ msgid "DNF Log"
 msgstr "DNF ログ"
 
 msgid "DNS"
+msgstr ""
+
+msgid "DNS servers (up to 4, separated by commas)"
 msgstr ""
 
 msgid "DNS servers for DHCP clients (IPv4, separated by commas, up to 4)"
@@ -2946,6 +2978,10 @@ msgstr "関連付けられたホストを削除"
 msgid "Delete reservation"
 msgstr "ホスト登録"
 
+#, fuzzy
+msgid "Delete scope"
+msgstr "選択項目を削除"
+
 msgid "Delete selected"
 msgstr "選択項目を削除"
 
@@ -3025,6 +3061,10 @@ msgstr "デバイスは文字列で指定してください"
 
 msgid "Diff parameter must be numeric"
 msgstr "Diff パラメーターは数値で指定してください"
+
+#, fuzzy
+msgid "Direct"
+msgstr "ディレクトリ"
 
 msgid "Directory Domains"
 msgstr "ディレクトリのドメイン"
@@ -3728,6 +3768,9 @@ msgstr "FOG のユーザー名とパスワード。"
 msgid "FOG Configuration"
 msgstr "FOG 構成"
 
+msgid "FOG DHCP runs as a proxy here and hands out no addresses, so a scope cannot serve any."
+msgstr ""
+
 msgid "FOG DHCP runs as a proxy here and hands out no addresses, so nothing can be reserved."
 msgstr ""
 
@@ -3754,6 +3797,9 @@ msgstr "FOG バージョン情報"
 
 msgid "FOG database you can do so using"
 msgstr "FOG データベースは、次を使用して操作できます"
+
+msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
+msgstr ""
 
 msgid "FOG does not know the DHCP engine of this server."
 msgstr ""
@@ -3785,6 +3831,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
+msgstr ""
+
+msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
 
 msgid "FOG refuses to deploy an image to a host that cannot run it."
@@ -5696,6 +5745,9 @@ msgstr "照合するキー"
 msgid "Keys cached"
 msgstr "キャッシュ済みキー"
 
+msgid "Kind"
+msgstr ""
+
 msgid "LDAP"
 msgstr "LDAP"
 
@@ -5871,6 +5923,9 @@ msgid "Latest secure channel check passed; directory actions are on hold"
 msgstr ""
 
 msgid "Latest secure channel check returned False"
+msgstr ""
+
+msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
 msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
@@ -6697,6 +6752,10 @@ msgstr "ネストされたグループの検索に失敗しました"
 #, fuzzy
 msgid "Network"
 msgstr "ネットワークプリンター"
+
+#, fuzzy
+msgid "Network  Settings"
+msgstr "ネットワークインターフェイス"
 
 msgid "Network Information"
 msgstr "ネットワーク情報"
@@ -8081,6 +8140,9 @@ msgstr "ロールに直接マッピングするよりも、この方法を推奨
 msgid "Prefix and router"
 msgstr ""
 
+msgid "Prefix length (8 to 30)"
+msgstr ""
+
 #, fuzzy
 msgid "Prefix only"
 msgstr "読み取り専用"
@@ -8321,6 +8383,16 @@ msgstr "REST API リファレンス"
 msgid "RX"
 msgstr "受信（RX）"
 
+msgid "Range"
+msgstr ""
+
+msgid "Range end"
+msgstr ""
+
+#, fuzzy
+msgid "Range start"
+msgstr "再起動"
+
 #, fuzzy
 msgid "Ratio"
 msgstr "所要時間"
@@ -8488,6 +8560,10 @@ msgstr "ロールの更新に失敗しました！"
 #, fuzzy
 msgid "Registration profile updated!"
 msgstr "ロールを更新しました！"
+
+#, fuzzy
+msgid "Relay"
+msgstr "遅延"
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -8883,6 +8959,9 @@ msgstr "ルート CA 証明書をインポートしました"
 
 msgid "Root removed"
 msgstr "ルート CA 証明書を削除しました"
+
+msgid "Router"
+msgstr ""
 
 msgid "Router (IPv4)"
 msgstr ""
@@ -10136,6 +10215,10 @@ msgstr ""
 msgid "Submenus can be at most %d levels deep."
 msgstr ""
 
+#, fuzzy
+msgid "Subnet"
+msgstr "サブネット"
+
 msgid "Subnet Group -> Group Relationship"
 msgstr "サブネットグループとグループの関連付け"
 
@@ -10719,6 +10802,9 @@ msgstr ""
 msgid "The certificate was refused"
 msgstr "証明書が拒否されました"
 
+msgid "The clients of a scope must be able to reach the FOG server address. A change applies within one service pass."
+msgstr ""
+
 msgid "The configured LDAPS CA path cannot be read by the web server, so it is being ignored and the system trust store used instead; verification against a private CA will fail until the path is readable"
 msgstr "設定された LDAPS 用 CA 証明書のパスを Web サーバーが読み取れないため、この設定を無視してシステムの信頼ストアを使用します。パスを読み取り可能にするまで、プライベート CA に対する証明書検証は失敗します"
 
@@ -10974,6 +11060,10 @@ msgstr "以下の手動登録手順には影響しません。"
 msgid "The menu item to clone does not exist."
 msgstr "ファイルまたはパスが存在しません"
 
+#, fuzzy
+msgid "The most scopes are already defined."
+msgstr "このタスクは既に終了しています。"
+
 #, fuzzy, php-format
 msgid "The name %s is already in row #%d of the file."
 msgstr "タスクを実行できるホストがありません"
@@ -11173,6 +11263,9 @@ msgstr "ルート CA 証明書をインポートしました。このサーバ�
 msgid "The root CA has been imported, but this host's system trust store could not be updated -- so HTTPS calls made on this server will not accept it yet. Re-run the installer, and check the installation log."
 msgstr "ルート CA 証明書をインポートしましたが、このホストのシステム信頼ストアを更新できませんでした。そのため、このサーバーからの HTTPS 接続ではまだ証明書が信頼されません。インストーラーを再実行し、インストールログを確認してください。"
 
+msgid "The router address is inside the DHCP range."
+msgstr ""
+
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr "該当レコードが削除されるため、このトークンが再び一致することはありません。監査ログには agent.token として記録されます。"
 
@@ -11193,6 +11286,18 @@ msgstr ""
 
 msgid "The saved filter."
 msgstr "保存済みフィルター。"
+
+#, fuzzy
+msgid "The scope was deleted."
+msgstr "フィルターを削除しました。"
+
+#, fuzzy
+msgid "The scope was disabled."
+msgstr "個人設定を保存しました。"
+
+#, fuzzy
+msgid "The scope was enabled."
+msgstr "個人設定をクリアしました。"
 
 #, fuzzy
 msgid "The script check could not run."
@@ -11264,6 +11369,10 @@ msgstr ""
 
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
+
+#, fuzzy
+msgid "The subnet of the FOG server is not known."
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "端末の前に操作する人がいなくても、タスクはクライアント側で完了します"
@@ -11408,6 +11517,10 @@ msgstr "そのセッションは既に開始されています"
 msgid "This address is inside the DHCP range, which ISC DHCP does not allow for a reservation."
 msgstr ""
 
+#, fuzzy
+msgid "This address is outside the network of the scope."
+msgstr "以下の項目は旧クライアントでのみ使用されます。"
+
 msgid "This address is outside the subnet of the FOG interface."
 msgstr ""
 
@@ -11499,6 +11612,10 @@ msgstr "この ID は複数の FOG アカウントに関連付けられていま
 msgid "This installation process may take a few minutes"
 msgstr "このインストール処理には数分かかる場合があります"
 
+#, fuzzy
+msgid "This interface has no IPv4 address in this network."
+msgstr "ブロードキャストアドレスは必須です"
+
 msgid "This is a cron style task that should not run now."
 msgstr "これは cron 形式のタスクで、現時点では実行対象ではありません。"
 
@@ -11537,6 +11654,10 @@ msgstr "このノードはこのグループのマスターではありません
 msgid "This is not the master node. Change the network settings on the master node."
 msgstr ""
 
+#, fuzzy
+msgid "This is not the network address for this prefix."
+msgstr "このノードはこのグループのマスターではありません"
+
 msgid "This is not the primary group"
 msgstr "これはプライマリグループではありません"
 
@@ -11552,14 +11673,26 @@ msgid "This is the amount of physical disk space"
 msgstr "これは物理ディスク領域の容量です"
 
 #, fuzzy
+msgid "This is the broadcast address of the scope."
+msgstr "ブロードキャストアドレスは必須です"
+
+#, fuzzy
 msgid "This is the broadcast address of the subnet."
 msgstr "ブロードキャストアドレスは必須です"
 
 msgid "This is the catch-all site. Its members are in scope for everything, including hosts registered after they joined."
 msgstr "これはキャッチオールサイトです。このサイトのメンバーは、参加後に登録されたホストも含め、すべての対象にアクセスできます。"
 
+#, fuzzy
+msgid "This is the interface of the primary network."
+msgstr "このノードはこのグループのマスターではありません"
+
 msgid "This is the minimum space for the host this is deploying to."
 msgstr "これは展開先ホストに必要な最小ディスク容量です。"
+
+#, fuzzy
+msgid "This is the network address of the scope."
+msgstr "このノードはこのグループのマスターではありません"
 
 msgid "This is the network address of the subnet."
 msgstr ""
@@ -11608,6 +11741,13 @@ msgstr "これ以上参加できません"
 msgid "This name is not a recognized file in the boot directory."
 msgstr "この名前はブートディレクトリ内の認識可能なファイルに対応していません。"
 
+msgid "This network overlaps another scope."
+msgstr ""
+
+#, fuzzy
+msgid "This network overlaps the primary network of the FOG server."
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
 msgid "This node could not be found"
 msgstr "このノードが見つかりませんでした"
 
@@ -11637,6 +11777,10 @@ msgstr "このロールにはすべての権限があるため、あらゆるタ
 msgid "This schedule has no run time within five years"
 msgstr ""
 
+#, fuzzy
+msgid "This scope does not exist."
+msgstr "ファイルが存在しません"
+
 msgid "This section allows you to update"
 msgstr "このセクションでは更新を行えます"
 
@@ -11645,6 +11789,10 @@ msgstr "このサーバーがプラットフォームの所有者となるため
 
 #, fuzzy
 msgid "This server has no hostname"
+msgstr "このサーバーはマスターノードではありません"
+
+#, fuzzy
+msgid "This server has no interface with this name."
 msgstr "このサーバーはマスターノードではありません"
 
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
@@ -12402,6 +12550,12 @@ msgstr "独自の PKI を使用する"
 msgid "VB Script"
 msgstr "VBScript"
 
+msgid "VLAN"
+msgstr ""
+
+msgid "VLAN (a label only, 1 to 4094)"
+msgstr ""
+
 msgid "VNC"
 msgstr "VNC"
 
@@ -12708,6 +12862,10 @@ msgstr "プロバイダーグループの関連付けを変更する権限があ
 #, fuzzy
 msgid "You do not have permission to change reservations."
 msgstr "サイトへのアクセス許可を変更する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to change scopes."
+msgstr "API トークンを変更する権限がありません。"
 
 msgid "You do not have permission to change site grants."
 msgstr "サイトへのアクセス許可を変更する権限がありません。"
@@ -14319,9 +14477,6 @@ msgstr "{node}"
 
 #~ msgid "Destroyed assignments"
 #~ msgstr "割り当てを解除しました"
-
-#~ msgid "Directory"
-#~ msgstr "ディレクトリ"
 
 #~ msgid "Directory Already Exists"
 #~ msgstr "ディレクトリは既に存在します"
@@ -16071,9 +16226,6 @@ msgstr "{node}"
 
 #~ msgid "The storage groups associated storage node is not valid"
 #~ msgstr "ストレージグループに関連付けられたストレージノードが無効です"
-
-#~ msgid "The task was already closed."
-#~ msgstr "このタスクは既に終了しています。"
 
 #~ msgid "There are no "
 #~ msgstr "次の対象は存在しません: "

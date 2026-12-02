@@ -13269,3 +13269,53 @@ $this->schema[] = [
     "ALTER TABLE `snapins` "
     . "ADD COLUMN `sRerunLimit` int(11) NOT NULL DEFAULT 5 AFTER `sReturnCodes`",
 ];
+// 494
+$this->schema[] = [
+    // DHCP scopes (#2313): extra IPv4 subnets that FOG-managed DHCP serves
+    // beside the primary network. A scope is "relay" (a routed network that a
+    // DHCP relay forwards, picked by the relay address) or "direct" (a network
+    // on a local interface that already exists; FOG never makes or changes an
+    // interface). The page validates a row and stores it. FOGNetworkServices,
+    // the root daemon on the master node, validates it again and writes
+    // /opt/fog/.fogscopes from the enabled rows, then runs the installer
+    // script, so the web user never writes a DHCP file.
+    //
+    // nsName and (nsNetwork, nsPrefix) are unique: one name, one subnet. The
+    // save is a plain INSERT and never ON DUPLICATE KEY UPDATE or REPLACE, so
+    // a duplicate is an error the page shows and cannot overwrite another
+    // row. nsKind and nsState are varchar, not enums (an enum stores an index,
+    // and an ALTER can invert it): the kind is relay or direct; the state is
+    // pending, applied or failed. nsMessage is what the daemon says about a
+    // failure. nsVLAN is a label only and nothing reads it. nsDNS is a comma
+    // separated list of up to four IPv4 addresses, empty for the primary's
+    // list. nsLeaseTime is NULL for the primary's lease time. nsCreatedBy is
+    // the administrator (users.uId), NULL when that account is gone. The
+    // foreign key is declared in commons/schema-constraints.php (group 15)
+    // with SET NULL. The key on nsCreatedBy is explicit, so the foreign key
+    // does not add an index the manifest does not list.
+    "CREATE TABLE IF NOT EXISTS `networkScopes` ( "
+    . "`nsID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`nsName` varchar(64) NOT NULL, "
+    . "`nsDescription` varchar(255) NOT NULL DEFAULT '', "
+    . "`nsVLAN` int(11) DEFAULT NULL, "
+    . "`nsKind` varchar(8) NOT NULL, "
+    . "`nsInterface` varchar(15) NOT NULL DEFAULT '', "
+    . "`nsNetwork` varchar(15) NOT NULL, "
+    . "`nsPrefix` tinyint(3) unsigned NOT NULL, "
+    . "`nsRangeStart` varchar(15) NOT NULL, "
+    . "`nsRangeEnd` varchar(15) NOT NULL, "
+    . "`nsRouter` varchar(15) NOT NULL DEFAULT '', "
+    . "`nsDNS` varchar(63) NOT NULL DEFAULT '', "
+    . "`nsLeaseTime` int(11) DEFAULT NULL, "
+    . "`nsEnabled` tinyint(1) NOT NULL DEFAULT 1, "
+    . "`nsState` varchar(16) NOT NULL DEFAULT 'pending', "
+    . "`nsMessage` varchar(1024) NOT NULL DEFAULT '', "
+    . "`nsCreatedBy` int(11) DEFAULT NULL, "
+    . "`nsCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`nsUpdatedAt` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`nsID`), "
+    . "UNIQUE KEY `nsName` (`nsName`), "
+    . "UNIQUE KEY `nsNetwork` (`nsNetwork`,`nsPrefix`), "
+    . "KEY `nsCreatedBy` (`nsCreatedBy`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];

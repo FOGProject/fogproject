@@ -125,6 +125,8 @@ uninstallFOG() {
     _ifPresent "$fogprogramdir/.fognetwork.pub"
     _ifPresent "$fogprogramdir/.fogreservations"
     _ifPresent "$fogprogramdir/.fogreservations.bak"
+    _ifPresent "$fogprogramdir/.fogscopes"
+    _ifPresent "$fogprogramdir/.fogscopes.bak"
     _ifPresent "$webdirdest"
     _ifPresent "/etc/fog"
     _ifPresent "/var/log/fog"
@@ -251,7 +253,8 @@ uninstallFOG() {
         "$fogprogramdir/lib" >>$error_log 2>&1
     rm -f "$fogprogramdir/php.loc" "$fogprogramdir/.fogsettings" \
         "$fogprogramdir/.fogsettings.pub" "$fogprogramdir/.fognetwork" \
-        "$fogprogramdir/.fognetwork.pub" "$fogprogramdir/.fogreservations" \
+        "$fogprogramdir/.fognetwork.pub" "$fogprogramdir/.fogscopes" \
+        "$fogprogramdir/.fogscopes.bak" "$fogprogramdir/.fogreservations" \
         "$fogprogramdir/.fogreservations.bak" >>$error_log 2>&1
     errorStat $?
 

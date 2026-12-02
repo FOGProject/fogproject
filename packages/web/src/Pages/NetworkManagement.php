@@ -19,8 +19,10 @@ use FOG\Auth\CSRF;
 use FOG\Base\FOGPage;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Managers\NetworkReservationManager;
+use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Net\NetworkReservations;
+use FOG\Net\NetworkScopes;
 use FOG\Net\NetworkServices;
 use FOG\Net\NetworkSettings;
 use FOG\Router\HTTPResponseCodes;
@@ -37,9 +39,10 @@ use FOG\Service\NetworkServiceRunner;
  * MOVING THEM DOES NOT MOVE THEIR GATE. Authorization::NODE_ALIASES maps
  * `network` onto the `settings` node -- exactly what `about` maps to -- so
  * everyone who could open these pages before still can and nobody new can.
- * The sub names (netservices, netleases, netreservations, getnetleases,
- * netsettings) are kept so resolvePagePermission() returns the identical
- * permission for each: a GET is settings.view and a POST is settings.edit.
+ * The sub names (netservices, netleases, netreservations, netscopes,
+ * getnetleases, netsettings) are kept so resolvePagePermission() returns the
+ * identical permission for each: a GET is settings.view and a POST is
+ * settings.edit. netscopes (DHCP Scopes, #2313) is new, and takes the same.
  *
  * @category NetworkManagement
  * @package  FOGProject
@@ -907,6 +910,579 @@ class NetworkManagement extends FOGPage
             $id,
             $values['family'] . ' ' . $values['client'] . ' '
             . $values['address']
+        );
+        $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            [
+                'msg' => sprintf(
+                    _('Saved. The FOGNetworkServices service applies it within '
+                        . '%d seconds.'),
+                    $every > 0 ? $every : NetworkServiceRunner::$sleepdefault
+                ),
+                'title' => $title
+            ]
+        );
+    }
+    /**
+     * Why a scope cannot be saved on this server.
+     *
+     * @param array $config the installer's network settings
+     *
+     * @return string the translated reason, '' when it can be
+     */
+    private function _scopesDisabled(array $config)
+    {
+        $reason = $this->_netSettingsDisabled($config);
+        if ('' !== $reason) {
+            return $reason;
+        }
+        foreach (NetworkScopes::unavailable($config) as $code) {
+            return $this->_netScopeError($code);
+        }
+        return '';
+    }
+    /**
+     * The translated text of a NetworkScopes error code.
+     *
+     * @param string $code the code
+     *
+     * @return string the text
+     */
+    private function _netScopeError($code)
+    {
+        switch ($code) {
+            case 'proxy_mode':
+                return _('FOG DHCP runs as a proxy here and hands out no '
+                    . 'addresses, so a scope cannot serve any.');
+            case 'missing':
+                return _('This value is required.');
+            case 'invalid':
+                return _('This value is not valid.');
+            case 'too_long':
+                return _('This value is too long.');
+            case 'duplicate':
+                return _('A scope with this name already exists.');
+            case 'notnetwork':
+                return _('This is not the network address for this prefix.');
+            case 'subnet_unknown':
+                return _('The subnet of the FOG server is not known.');
+            case 'overlapsprimary':
+                return _('This network overlaps the primary network of the '
+                    . 'FOG server.');
+            case 'overlaps':
+                return _('This network overlaps another scope.');
+            case 'islocal':
+                return _('A local interface of this server is in this '
+                    . 'network. Use the Direct kind.');
+            case 'outside_subnet':
+                return _('This address is outside the network of the scope.');
+            case 'network_address':
+                return _('This is the network address of the scope.');
+            case 'broadcast_address':
+                return _('This is the broadcast address of the scope.');
+            case 'range_order':
+                return _('The end of the range is before the start.');
+            case 'in_range':
+                return _('The router address is inside the DHCP range.');
+            case 'nointerface':
+                return _('This server has no interface with this name.');
+            case 'noaddress':
+                return _('This interface has no IPv4 address in this network.');
+            case 'primaryinterface':
+                return _('This is the interface of the primary network.');
+            case 'interface_in_range':
+                return _('An address of this interface is inside the DHCP '
+                    . 'range.');
+            case 'too_many':
+                return _('The most scopes are already defined.');
+        }
+        return $this->_netSettingsError($code);
+    }
+    /**
+     * The network and prefix of the primary network, read from the installer's
+     * settings.
+     *
+     * @param array $config the installer's network settings
+     *
+     * @return string network/prefix, '' when the settings do not give it
+     */
+    private function _primarySubnet(array $config)
+    {
+        $ip = (string)($config['NET_fog_server_ip'] ?? '');
+        $mask = (string)($config['NET_subnet_mask'] ?? '');
+        if (false === filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+            || false === filter_var($mask, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+        ) {
+            return '';
+        }
+        $m = ip2long($mask) & 0xFFFFFFFF;
+        return long2ip(ip2long($ip) & $m) . '/'
+            . substr_count(decbin($m), '1');
+    }
+    /**
+     * The local interfaces a Direct scope can use: those that hold an IPv4
+     * address, other than the FOG interface. Read-only discovery.
+     *
+     * @param array $config the installer's network settings
+     *
+     * @return array name => the label, "name (addr/prefix, ...)"
+     */
+    private function _scopeInterfaces(array $config)
+    {
+        $fogIf = (string)($config['NET_interface'] ?? '');
+        $out = [];
+        foreach ((new NetworkServices())->interfaces() as $if) {
+            if ($if['name'] === $fogIf || [] === $if['ipv4']) {
+                continue;
+            }
+            $out[$if['name']] = $if['name'] . ' ('
+                . implode(', ', $if['ipv4']) . ')';
+        }
+        return $out;
+    }
+    /**
+     * The DHCP Scopes page: the primary network, then each scope, the Add
+     * button and both modals. A POST goes to netscopesPost().
+     *
+     * Reading follows the page (settings.view). The buttons exist only for a
+     * user who holds settings.edit on a server where a scope can be saved,
+     * and netscopesPost() checks both again. The rows are printed here,
+     * escaped, and the buttons carry the row in data attributes for
+     * fog.network.netscopes.js.
+     *
+     * @return void
+     */
+    public function netscopes()
+    {
+        $this->title = _('DHCP Scopes');
+        $e = ['Initiator', 'e'];
+        $config = (new NetworkServices())->config();
+        // The buttons exist only for settings.edit on a server that can
+        // save a scope. $reason says why a scope cannot be saved.
+        $reason = $this->_scopesDisabled($config);
+        $canEdit = Authorization::can('settings.edit') && '' === $reason;
+        $kinds = ['relay' => _('Relay'), 'direct' => _('Direct')];
+        $primarySubnet = $this->_primarySubnet($config);
+
+        // The primary network is set by the installer and the Network
+        // Settings page, so its row has no buttons.
+        $rows = '<tr id="scopePrimary">'
+            . '<td>' . $e(_('Primary')) . '</td>'
+            . '<td>&mdash;</td>'
+            . '<td>&mdash;</td>'
+            . '<td>' . ('' === (string)($config['NET_interface'] ?? '')
+                ? '&mdash;'
+                : $e($config['NET_interface'])) . '</td>'
+            . '<td>' . ('' === $primarySubnet
+                ? '&mdash;'
+                : $e($primarySubnet)) . '</td>'
+            . '<td>' . ('' === (string)($config['DHCP_range_start'] ?? '')
+                ? '&mdash;'
+                : $e(
+                    $config['DHCP_range_start'] . ' - '
+                    . ($config['DHCP_range_end'] ?? '')
+                )) . '</td>'
+            . '<td>' . ('' === (string)($config['DHCP_router'] ?? '')
+                ? '&mdash;'
+                : $e($config['DHCP_router'])) . '</td>'
+            . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
+            . $e(_('Network → Settings')) . '</a></td>'
+            . '<td>&mdash;</td><td></td></tr>';
+        foreach ((new NetworkScopeManager())->listing() as $r) {
+            $actions = '';
+            if ($canEdit) {
+                $actions = '<button type="button" class="btn btn-danger '
+                    . 'btn-sm scope-delete">' . $e(_('Delete'))
+                    . '</button> '
+                    . '<button type="button" class="btn btn-secondary '
+                    . 'btn-sm scope-edit">' . $e(_('Edit'))
+                    . '</button> '
+                    . '<button type="button" class="btn btn-warning '
+                    . 'btn-sm scope-toggle">'
+                    . $e($r['enabled'] ? _('Disable') : _('Enable'))
+                    . '</button>';
+            }
+            $state = '&mdash;';
+            // A disabled row is not written, so it has no state to show.
+            if ($r['enabled']) {
+                $state = $e($this->_netStateLabel($r['state']));
+                if ('' !== $r['message']) {
+                    $state .= '<br><small>' . $e($r['message']) . '</small>';
+                }
+            }
+            $rows .= '<tr data-id="' . (int)$r['id'] . '"'
+                . ' data-name="' . $e($r['name']) . '"'
+                . ' data-description="' . $e($r['description']) . '"'
+                . ' data-vlan="' . $e(null === $r['vlan'] ? '' : $r['vlan'])
+                . '"'
+                . ' data-kind="' . $e($r['kind']) . '"'
+                . ' data-interface="' . $e($r['interface']) . '"'
+                . ' data-network="' . $e($r['network']) . '"'
+                . ' data-prefix="' . (int)$r['prefix'] . '"'
+                . ' data-rangestart="' . $e($r['rangeStart']) . '"'
+                . ' data-rangeend="' . $e($r['rangeEnd']) . '"'
+                . ' data-router="' . $e($r['router']) . '"'
+                . ' data-dns="' . $e($r['dns']) . '"'
+                . ' data-leasetime="'
+                . $e(null === $r['leaseTime'] ? '' : $r['leaseTime']) . '"'
+                . ' data-enabled="' . ($r['enabled'] ? 1 : 0) . '">'
+                . '<td>' . $e($r['name']) . '</td>'
+                . '<td>' . (null === $r['vlan']
+                    ? '&mdash;'
+                    : (int)$r['vlan']) . '</td>'
+                . '<td>' . $e($kinds[$r['kind']] ?? $r['kind']) . '</td>'
+                . '<td>' . ('' === $r['interface']
+                    ? '&mdash;'
+                    : $e($r['interface'])) . '</td>'
+                . '<td>' . $e($r['network'] . '/' . $r['prefix']) . '</td>'
+                . '<td>' . $e($r['rangeStart'] . ' - ' . $r['rangeEnd'])
+                . '</td>'
+                . '<td>' . ('' === $r['router']
+                    ? '&mdash;'
+                    : $e($r['router'])) . '</td>'
+                . '<td>' . $state . '</td>'
+                . '<td>' . $e($r['enabled'] ? _('Yes') : _('No')) . '</td>'
+                . '<td>' . $actions . '</td></tr>';
+        }
+        $body = '';
+        if ('' !== $reason) {
+            $body .= '<div class="alert alert-warning">' . $e($reason)
+                . '</div>';
+        }
+        $body .= '<p>' . $e(
+            _('A relay scope is a routed network. A DHCP relay forwards the '
+                . 'requests of its clients to this server. A direct scope is '
+                . 'a network on a local interface of this server.')
+        ) . '</p><p>' . $e(
+            _('FOG does not create interfaces. A direct scope needs an '
+                . 'interface that already has an IPv4 address in the network.')
+        ) . '</p><p>' . $e(
+            _('The clients of a scope must be able to reach the FOG server '
+                . 'address. A change applies within one service pass.')
+        ) . '</p>'
+            . '<div class="table-responsive">'
+            . '<table class="table table-sm table-striped align-middle"'
+            . ' id="scopesTable"><thead><tr>'
+            . '<th>' . $e(_('Name')) . '</th>'
+            . '<th>' . $e(_('VLAN')) . '</th>'
+            . '<th>' . $e(_('Kind')) . '</th>'
+            . '<th>' . $e(_('Interface')) . '</th>'
+            . '<th>' . $e(_('Subnet')) . '</th>'
+            . '<th>' . $e(_('Range')) . '</th>'
+            . '<th>' . $e(_('Router')) . '</th>'
+            . '<th>' . $e(_('State')) . '</th>'
+            . '<th>' . $e(_('Enabled')) . '</th>'
+            . '<th></th></tr></thead><tbody>' . $rows
+            . '</tbody></table></div>';
+        $modals = '';
+        if ($canEdit) {
+            $body .= self::makeButton(
+                'scopeAdd',
+                _('Add scope'),
+                'btn btn-primary float-end',
+                'type="button"'
+            ) . '<div class="clearfix"></div>';
+            $modals = $this->_scopeModals($config);
+        }
+        echo '<div id="scopes" data-can-edit="' . ($canEdit ? 1 : 0) . '">'
+            . $this->_box(_('DHCP Scopes'), $body, ['footer' => $modals])
+            . '</div>';
+    }
+    /**
+     * The two scope modals: the add and edit form, and the delete
+     * confirmation.
+     *
+     * @param array $config the installer's network settings
+     *
+     * @return string the markup
+     */
+    private function _scopeModals(array $config)
+    {
+        $e = ['Initiator', 'e'];
+        $labels = [
+            'name' => _('Name'),
+            'description' => _('Description'),
+            'vlan' => _('VLAN (a label only, 1 to 4094)'),
+            'kind' => _('Kind'),
+            'interface' => _('Interface'),
+            'network' => _('Network'),
+            'prefix' => _('Prefix length (8 to 30)'),
+            'rangeStart' => _('Range start'),
+            'rangeEnd' => _('Range end'),
+            'router' => _('Router'),
+            'dns' => _('DNS servers (up to 4, separated by commas)'),
+            'leaseTime' => _('Lease time (seconds, 300 to 2592000)')
+        ];
+        $field = function ($name, $control, $help = '', $row = '') use (
+            $e,
+            $labels
+        ) {
+            return '<div class="mb-3"' . $row . '><label class="form-label"'
+                . ' for="' . $e('scope-' . $name) . '">' . $e($labels[$name])
+                . '</label>' . $control
+                . '<div class="invalid-feedback" data-field="' . $e($name)
+                . '"></div>'
+                . ('' !== $help
+                    ? '<div class="form-text">' . $e($help) . '</div>'
+                    : '')
+                . '</div>';
+        };
+        $text = function ($name, $max) {
+            return '<input type="text" class="form-control" name="' . $name
+                . '" id="scope-' . $name . '" maxlength="' . (int)$max
+                . '" autocomplete="off" spellcheck="false"/>';
+        };
+        $options = '<option value="">' . $e(_('Choose an interface'))
+            . '</option>';
+        foreach ($this->_scopeInterfaces($config) as $name => $label) {
+            $options .= '<option value="' . $e($name) . '">' . $e($label)
+                . '</option>';
+        }
+        $form = '<form id="scope-form" autocomplete="off">'
+            . '<div class="alert alert-danger d-none" id="scope-error"></div>'
+            . '<input type="hidden" name="action" id="scope-action"'
+            . ' value="add"/>'
+            . '<input type="hidden" name="id" id="scope-id" value="0"/>'
+            . $field('name', $text('name', NetworkScopes::NAME_MAX))
+            . $field(
+                'description',
+                $text('description', NetworkScopes::DESCRIPTION_MAX)
+            )
+            . $field('vlan', $text('vlan', 4))
+            . $field(
+                'kind',
+                '<select class="form-select" name="kind" id="scope-kind">'
+                . '<option value="relay">' . $e(_('Relay')) . '</option>'
+                . '<option value="direct">' . $e(_('Direct')) . '</option>'
+                . '</select>'
+            )
+            . $field(
+                'interface',
+                '<select class="form-select" name="interface"'
+                . ' id="scope-interface">' . $options . '</select>',
+                '',
+                ' id="scope-interface-row"'
+            )
+            . $field('network', $text('network', 15))
+            . $field('prefix', $text('prefix', 2))
+            . $field('rangeStart', $text('rangeStart', 15))
+            . $field('rangeEnd', $text('rangeEnd', 15))
+            . $field('router', $text('router', 15))
+            . $field('dns', $text('dns', 63))
+            . $field('leaseTime', $text('leaseTime', 7))
+            . '</form>';
+        return self::makeModal(
+            'scopeModal',
+            _('DHCP Scope'),
+            $form,
+            self::makeButton(
+                'scopeCancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'scopeSave',
+                _('Save'),
+                'btn btn-primary float-end',
+                'type="button"'
+            ),
+            '',
+            'default'
+        ) . self::makeModal(
+            'scopeDeleteModal',
+            _('Delete scope'),
+            '<p>' . $e(
+                _('FOG no longer serves this network after the next service '
+                    . 'pass.')
+            ) . '</p>',
+            self::makeButton(
+                'scopeDeleteCancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'scopeDeleteConfirm',
+                _('Delete'),
+                'btn btn-danger float-end',
+                'type="button"'
+            ),
+            '',
+            'danger'
+        );
+    }
+    /**
+     * Adds, changes, enables, disables or deletes one scope.
+     *
+     * sub=netscopes on a POST resolves to settings.edit by the default rule
+     * (Authorization::resolvePagePermission()); Authorization is unchanged,
+     * and the permission is checked again here. The form is read as it was
+     * sent: the validator refuses an edge space instead of repairing it. The
+     * row is validated against the settings of now and the other rows, and
+     * stored; FOGNetworkServices checks it again and writes the file.
+     *
+     * @return void
+     */
+    public function netscopesPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('DHCP Scope');
+
+        if (!Authorization::can('settings.edit')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to change '
+                        . 'scopes.'),
+                    'title' => $title
+                ]
+            );
+        }
+        $ns = new NetworkServices();
+        $config = $ns->config();
+        $reason = $this->_scopesDisabled($config);
+        if ('' !== $reason) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                ['error' => $reason, 'title' => $title]
+            );
+        }
+        $read = function ($name) {
+            $value = filter_input(INPUT_POST, $name, FILTER_UNSAFE_RAW);
+            return is_string($value) ? $value : '';
+        };
+        $action = $read('action');
+        $id = (int)$read('id');
+        $manager = new NetworkScopeManager();
+        $userId = (int)self::$FOGUser->get('id');
+        $audit = function ($type, $subject, $text) {
+            Audit::record(
+                [
+                    'type' => $type,
+                    'subjectType' => 'setting',
+                    'subjectID' => $subject,
+                    'subjectLabel' => 'dhcp scope',
+                    'permission' => 'settings.edit',
+                    'text' => substr($text, 0, Audit::MAX_DETAIL),
+                    'renderable' => 1
+                ]
+            );
+        };
+
+        if (in_array($action, ['delete', 'toggle'], true)) {
+            $row = $manager->find($id);
+            if (null === $row) {
+                $this->_jsonExit(
+                    HTTPResponseCodes::HTTP_NOT_FOUND,
+                    [
+                        'error' => _('This scope does not exist.'),
+                        'title' => $title
+                    ]
+                );
+            }
+            $what = $row['name'] . ' ' . $row['network'] . '/'
+                . $row['prefix'];
+            if ('delete' === $action) {
+                $manager->remove($id);
+                $audit('netscope.deleted', $id, $what);
+                $this->_jsonExit(
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    ['msg' => _('The scope was deleted.'), 'title' => $title]
+                );
+            }
+            $enable = '1' === $read('enabled');
+            $manager->setEnabled($id, $enable);
+            $audit(
+                $enable ? 'netscope.enabled' : 'netscope.disabled',
+                $id,
+                $what
+            );
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                [
+                    'msg' => $enable
+                        ? _('The scope was enabled.')
+                        : _('The scope was disabled.'),
+                    'title' => $title
+                ]
+            );
+        }
+        if (!in_array($action, ['add', 'edit'], true)) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                ['error' => _('This action is not known.'), 'title' => $title]
+            );
+        }
+        if ('edit' === $action && null === $manager->find($id)) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                [
+                    'error' => _('This scope does not exist.'),
+                    'title' => $title
+                ]
+            );
+        }
+
+        // The row being changed is not "another row" to itself.
+        $others = [];
+        foreach ($manager->all() as $other) {
+            if ('edit' !== $action || $other['id'] !== $id) {
+                $others[] = $other;
+            }
+        }
+        $input = [];
+        foreach (NetworkScopes::FIELDS as $field) {
+            $input[$field] = $read($field);
+        }
+        $result = NetworkScopes::validate(
+            $input,
+            $config,
+            $others,
+            $ns->interfaces()
+        );
+        $errors = $result['errors'];
+        $values = $result['values'];
+        if ([] === $errors) {
+            try {
+                if ('add' === $action) {
+                    $id = $manager->add($values, $userId);
+                } else {
+                    $manager->edit($id, $values);
+                }
+            } catch (\Throwable $ex) {
+                // Two saves at once: the unique key refuses the second, and
+                // nothing is overwritten.
+                $field = NetworkScopeManager::duplicateField($ex);
+                if ('' === $field) {
+                    throw $ex;
+                }
+                $errors[$field] = 'name' === $field ? 'duplicate' : 'overlaps';
+            }
+        }
+        if ([] !== $errors) {
+            // One message for the toast, and one whole sentence for each
+            // field, which the form shows under the field.
+            $list = [];
+            foreach ($errors as $field => $code) {
+                $list[$field] = $this->_netScopeError($code);
+            }
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                [
+                    'error' => _('Nothing was saved. Fix the values marked below.'),
+                    'errors' => $list,
+                    'title' => $title
+                ]
+            );
+        }
+        $audit(
+            'add' === $action ? 'netscope.added' : 'netscope.changed',
+            $id,
+            $values['name'] . ' ' . $values['network'] . '/'
+            . $values['prefix']
         );
         $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
         $this->_jsonExit(

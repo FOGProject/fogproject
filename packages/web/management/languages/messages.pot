@@ -567,6 +567,9 @@ msgstr ""
 msgid "A link-local address cannot be a storage node address"
 msgstr ""
 
+msgid "A local interface of this server is in this network. Use the Direct kind."
+msgstr ""
+
 msgid "A location already exists with this name!"
 msgstr ""
 
@@ -649,6 +652,9 @@ msgstr ""
 msgid "A referenced object does not exist."
 msgstr ""
 
+msgid "A relay scope is a routed network. A DHCP relay forwards the requests of its clients to this server. A direct scope is a network on a local interface of this server."
+msgstr ""
+
 #, php-format
 msgid "A request is pending since %s for %s."
 msgstr ""
@@ -684,6 +690,9 @@ msgid "A scheduled task can only use the Auto multicast IP family"
 msgstr ""
 
 msgid "A scheduled time is required"
+msgstr ""
+
+msgid "A scope with this name already exists."
 msgstr ""
 
 msgid "A selected role no longer exists"
@@ -1033,6 +1042,9 @@ msgstr ""
 msgid "Add role failed!"
 msgstr ""
 
+msgid "Add scope"
+msgstr ""
+
 msgid "Add selected"
 msgstr ""
 
@@ -1307,6 +1319,9 @@ msgid "An SQL error occurred"
 msgstr ""
 
 msgid "An address is required"
+msgstr ""
+
+msgid "An address of this interface is inside the DHCP range."
 msgstr ""
 
 msgid "An enrollment token, if the installer was given one."
@@ -2084,6 +2099,9 @@ msgstr ""
 msgid "Choose a user"
 msgstr ""
 
+msgid "Choose an interface"
+msgstr ""
+
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr ""
 
@@ -2680,6 +2698,12 @@ msgstr ""
 msgid "DHCP Reservation"
 msgstr ""
 
+msgid "DHCP Scope"
+msgstr ""
+
+msgid "DHCP Scopes"
+msgstr ""
+
 msgid "DHCP engine"
 msgstr ""
 
@@ -2729,6 +2753,9 @@ msgid "DNF Log"
 msgstr ""
 
 msgid "DNS"
+msgstr ""
+
+msgid "DNS servers (up to 4, separated by commas)"
 msgstr ""
 
 msgid "DNS servers for DHCP clients (IPv4, separated by commas, up to 4)"
@@ -2885,6 +2912,9 @@ msgstr ""
 msgid "Delete reservation"
 msgstr ""
 
+msgid "Delete scope"
+msgstr ""
+
 msgid "Delete selected"
 msgstr ""
 
@@ -2962,6 +2992,9 @@ msgid "Device must be a string"
 msgstr ""
 
 msgid "Diff parameter must be numeric"
+msgstr ""
+
+msgid "Direct"
 msgstr ""
 
 msgid "Directory Domains"
@@ -3639,6 +3672,9 @@ msgstr ""
 msgid "FOG Configuration"
 msgstr ""
 
+msgid "FOG DHCP runs as a proxy here and hands out no addresses, so a scope cannot serve any."
+msgstr ""
+
 msgid "FOG DHCP runs as a proxy here and hands out no addresses, so nothing can be reserved."
 msgstr ""
 
@@ -3664,6 +3700,9 @@ msgid "FOG Version Information"
 msgstr ""
 
 msgid "FOG database you can do so using"
+msgstr ""
+
+msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
 
 msgid "FOG does not know the DHCP engine of this server."
@@ -3692,6 +3731,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
+msgstr ""
+
+msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
 
 msgid "FOG refuses to deploy an image to a host that cannot run it."
@@ -5571,6 +5613,9 @@ msgstr ""
 msgid "Keys cached"
 msgstr ""
 
+msgid "Kind"
+msgstr ""
+
 msgid "LDAP"
 msgstr ""
 
@@ -5744,6 +5789,9 @@ msgid "Latest secure channel check passed; directory actions are on hold"
 msgstr ""
 
 msgid "Latest secure channel check returned False"
+msgstr ""
+
+msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
 msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
@@ -6553,6 +6601,9 @@ msgid "Nested group search failed"
 msgstr ""
 
 msgid "Network"
+msgstr ""
+
+msgid "Network  Settings"
 msgstr ""
 
 msgid "Network Information"
@@ -7885,6 +7936,9 @@ msgstr ""
 msgid "Prefix and router"
 msgstr ""
 
+msgid "Prefix length (8 to 30)"
+msgstr ""
+
 msgid "Prefix only"
 msgstr ""
 
@@ -8123,6 +8177,15 @@ msgstr ""
 msgid "RX"
 msgstr ""
 
+msgid "Range"
+msgstr ""
+
+msgid "Range end"
+msgstr ""
+
+msgid "Range start"
+msgstr ""
+
 msgid "Ratio"
 msgstr ""
 
@@ -8276,6 +8339,9 @@ msgid "Registration profile update failed!"
 msgstr ""
 
 msgid "Registration profile updated!"
+msgstr ""
+
+msgid "Relay"
 msgstr ""
 
 #, php-format
@@ -8656,6 +8722,9 @@ msgid "Root imported"
 msgstr ""
 
 msgid "Root removed"
+msgstr ""
+
+msgid "Router"
 msgstr ""
 
 msgid "Router (IPv4)"
@@ -9880,6 +9949,9 @@ msgstr ""
 msgid "Submenus can be at most %d levels deep."
 msgstr ""
 
+msgid "Subnet"
+msgstr ""
+
 msgid "Subnet Group -> Group Relationship"
 msgstr ""
 
@@ -10447,6 +10519,9 @@ msgstr ""
 msgid "The certificate was refused"
 msgstr ""
 
+msgid "The clients of a scope must be able to reach the FOG server address. A change applies within one service pass."
+msgstr ""
+
 msgid "The configured LDAPS CA path cannot be read by the web server, so it is being ignored and the system trust store used instead; verification against a private CA will fail until the path is readable"
 msgstr ""
 
@@ -10688,6 +10763,9 @@ msgstr ""
 msgid "The menu item to clone does not exist."
 msgstr ""
 
+msgid "The most scopes are already defined."
+msgstr ""
+
 #, php-format
 msgid "The name %s is already in row #%d of the file."
 msgstr ""
@@ -10878,6 +10956,9 @@ msgstr ""
 msgid "The root CA has been imported, but this host's system trust store could not be updated -- so HTTPS calls made on this server will not accept it yet. Re-run the installer, and check the installation log."
 msgstr ""
 
+msgid "The router address is inside the DHCP range."
+msgstr ""
+
 msgid "The row goes, so the token can never match again. Audited as agent.token."
 msgstr ""
 
@@ -10897,6 +10978,15 @@ msgid "The same search with q and limit sent as form fields instead of in the qu
 msgstr ""
 
 msgid "The saved filter."
+msgstr ""
+
+msgid "The scope was deleted."
+msgstr ""
+
+msgid "The scope was disabled."
+msgstr ""
+
+msgid "The scope was enabled."
 msgstr ""
 
 msgid "The script check could not run."
@@ -10967,6 +11057,9 @@ msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
 
 msgid "The subnet of the FOG interface is not known."
+msgstr ""
+
+msgid "The subnet of the FOG server is not known."
 msgstr ""
 
 msgid "The task finishes on the client with nobody at the keyboard"
@@ -11109,6 +11202,9 @@ msgstr ""
 msgid "This address is inside the DHCP range, which ISC DHCP does not allow for a reservation."
 msgstr ""
 
+msgid "This address is outside the network of the scope."
+msgstr ""
+
 msgid "This address is outside the subnet of the FOG interface."
 msgstr ""
 
@@ -11198,6 +11294,9 @@ msgstr ""
 msgid "This installation process may take a few minutes"
 msgstr ""
 
+msgid "This interface has no IPv4 address in this network."
+msgstr ""
+
 msgid "This is a cron style task that should not run now."
 msgstr ""
 
@@ -11236,6 +11335,9 @@ msgstr ""
 msgid "This is not the master node. Change the network settings on the master node."
 msgstr ""
 
+msgid "This is not the network address for this prefix."
+msgstr ""
+
 msgid "This is not the primary group"
 msgstr ""
 
@@ -11248,13 +11350,22 @@ msgstr ""
 msgid "This is the amount of physical disk space"
 msgstr ""
 
+msgid "This is the broadcast address of the scope."
+msgstr ""
+
 msgid "This is the broadcast address of the subnet."
 msgstr ""
 
 msgid "This is the catch-all site. Its members are in scope for everything, including hosts registered after they joined."
 msgstr ""
 
+msgid "This is the interface of the primary network."
+msgstr ""
+
 msgid "This is the minimum space for the host this is deploying to."
+msgstr ""
+
+msgid "This is the network address of the scope."
 msgstr ""
 
 msgid "This is the network address of the subnet."
@@ -11300,6 +11411,12 @@ msgstr ""
 msgid "This name is not a recognized file in the boot directory."
 msgstr ""
 
+msgid "This network overlaps another scope."
+msgstr ""
+
+msgid "This network overlaps the primary network of the FOG server."
+msgstr ""
+
 msgid "This node could not be found"
 msgstr ""
 
@@ -11328,6 +11445,9 @@ msgstr ""
 msgid "This schedule has no run time within five years"
 msgstr ""
 
+msgid "This scope does not exist."
+msgstr ""
+
 msgid "This section allows you to update"
 msgstr ""
 
@@ -11335,6 +11455,9 @@ msgid "This server becomes the platform owner, so Microsoft's published CA certi
 msgstr ""
 
 msgid "This server has no hostname"
+msgstr ""
+
+msgid "This server has no interface with this name."
 msgstr ""
 
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
@@ -12079,6 +12202,12 @@ msgstr ""
 msgid "VB Script"
 msgstr ""
 
+msgid "VLAN"
+msgstr ""
+
+msgid "VLAN (a label only, 1 to 4094)"
+msgstr ""
+
 msgid "VNC"
 msgstr ""
 
@@ -12378,6 +12507,9 @@ msgid "You do not have permission to change provider group associations."
 msgstr ""
 
 msgid "You do not have permission to change reservations."
+msgstr ""
+
+msgid "You do not have permission to change scopes."
 msgstr ""
 
 msgid "You do not have permission to change site grants."

@@ -1,0 +1,352 @@
+<?php
+/**
+ * Network scope manager.
+ *
+ * PHP version 7.4+
+ *
+ * @category NetworkScopeManager
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Managers;
+
+use FOG\Base\FOGManagerController;
+use FOG\Net\NetworkScopes;
+
+/**
+ * Network scope manager.
+ *
+ * Two jobs. The DHCP Scopes page stores and reads scopes with add(), edit(),
+ * setEnabled(), remove() and listing(). FOGNetworkServices (root, on the
+ * master node) reads the enabled rows with enabled() and records what
+ * happened with setStates().
+ *
+ * NO UPSERT. The table has a unique key on the name and one on (network,
+ * prefix). add() and edit() are plain INSERT and UPDATE, never ON DUPLICATE
+ * KEY UPDATE or REPLACE, so a duplicate is an exception the page shows
+ * (duplicateField()) and it can never overwrite another row.
+ *
+ * @category NetworkScopeManager
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class NetworkScopeManager extends FOGManagerController
+{
+    /**
+     * The table name.
+     *
+     * @var string
+     */
+    public $tablename = 'networkScopes';
+    /**
+     * The column nsMessage is varchar(1024).
+     *
+     * @var int
+     */
+    const MAX_MESSAGE = 1024;
+    /**
+     * The new nsUpdatedAt of an edit, with two placeholders, both the time of
+     * the edit. It is always later than the old value, even for a second edit
+     * in the same second, so setStates() can tell that the row changed since
+     * the daemon read it.
+     *
+     * @var string
+     */
+    const NEXT_UPDATE = 'IF(`nsUpdatedAt` >= ?, `nsUpdatedAt` + INTERVAL 1 SECOND, ?)';
+    /**
+     * The columns of a read.
+     *
+     * @var string
+     */
+    const COLUMNS = '`nsID`,`nsName`,`nsDescription`,`nsVLAN`,`nsKind`,'
+        . '`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,`nsRangeEnd`,'
+        . '`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsEnabled`,`nsState`,'
+        . '`nsMessage`,`nsUpdatedAt`';
+    /**
+     * Turns a table row into the shape the page and the daemon read.
+     *
+     * @param array $r the row
+     *
+     * @return array id, name, description, vlan (null for none), kind,
+     *               interface, network, prefix, rangeStart, rangeEnd, router,
+     *               dns, leaseTime (null for none), enabled, state, message,
+     *               updatedAt (null for none)
+     */
+    private function _shape(array $r)
+    {
+        return [
+            'id' => (int)$r['nsID'],
+            'name' => (string)$r['nsName'],
+            'description' => (string)$r['nsDescription'],
+            'vlan' => null === $r['nsVLAN'] ? null : (int)$r['nsVLAN'],
+            'kind' => (string)$r['nsKind'],
+            'interface' => (string)$r['nsInterface'],
+            'network' => (string)$r['nsNetwork'],
+            'prefix' => (int)$r['nsPrefix'],
+            'rangeStart' => (string)$r['nsRangeStart'],
+            'rangeEnd' => (string)$r['nsRangeEnd'],
+            'router' => (string)$r['nsRouter'],
+            'dns' => (string)$r['nsDNS'],
+            'leaseTime' => null === $r['nsLeaseTime']
+                ? null
+                : (int)$r['nsLeaseTime'],
+            'enabled' => 1 === (int)$r['nsEnabled'],
+            'state' => (string)$r['nsState'],
+            'message' => (string)$r['nsMessage'],
+            'updatedAt' => null === $r['nsUpdatedAt']
+                ? null
+                : (string)$r['nsUpdatedAt'],
+        ];
+    }
+    /**
+     * The values of a write, in the order of the placeholders of add() and
+     * edit().
+     *
+     * @param array $values the VALIDATED row, NetworkScopes::validate()
+     *
+     * @return array name, description, vlan, kind, interface, network, prefix,
+     *               rangeStart, rangeEnd, router, dns, leaseTime
+     */
+    private function _bind(array $values)
+    {
+        return [
+            (string)$values['name'],
+            (string)$values['description'],
+            null === $values['vlan'] ? null : (int)$values['vlan'],
+            (string)$values['kind'],
+            (string)$values['interface'],
+            (string)$values['network'],
+            (int)$values['prefix'],
+            (string)$values['rangeStart'],
+            (string)$values['rangeEnd'],
+            (string)$values['router'],
+            (string)$values['dns'],
+            null === $values['leaseTime'] ? null : (int)$values['leaseTime'],
+        ];
+    }
+    /**
+     * Stores a new scope.
+     *
+     * A plain INSERT. A name or a subnet that is already used makes the
+     * unique key refuse it, and the PDOException reaches the caller.
+     *
+     * @param array  $values the VALIDATED row, NetworkScopes::validate()
+     * @param int    $userId the acting user's id, 0 when there is none
+     * @param string $now    the storage-zone datetime; only a test passes it
+     *
+     * @return int the id of the new row
+     */
+    public function add(array $values, $userId, $now = null)
+    {
+        $now = null === $now ? self::storageNow() : (string)$now;
+        $db = self::$DB->link();
+        $db->prepare(
+            'INSERT INTO `networkScopes` (`nsName`,`nsDescription`,`nsVLAN`,'
+            . '`nsKind`,`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,'
+            . '`nsRangeEnd`,`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsCreatedBy`,'
+            . '`nsCreatedAt`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+        )->execute(
+            array_merge(
+                $this->_bind($values),
+                [(int)$userId > 0 ? (int)$userId : null, $now]
+            )
+        );
+        return (int)$db->lastInsertId();
+    }
+    /**
+     * Changes a scope, and makes it pending again.
+     *
+     * A plain UPDATE: a name or a subnet that another row holds is refused by
+     * the unique key, and the PDOException reaches the caller.
+     *
+     * @param int    $id     the row id
+     * @param array  $values the VALIDATED row
+     * @param string $now    the storage-zone datetime; only a test passes it
+     *
+     * @return void
+     */
+    public function edit($id, array $values, $now = null)
+    {
+        $now = null === $now ? self::storageNow() : (string)$now;
+        self::$DB->link()->prepare(
+            'UPDATE `networkScopes` SET `nsName` = ?,`nsDescription` = ?,'
+            . '`nsVLAN` = ?,`nsKind` = ?,`nsInterface` = ?,`nsNetwork` = ?,'
+            . '`nsPrefix` = ?,`nsRangeStart` = ?,`nsRangeEnd` = ?,'
+            . '`nsRouter` = ?,`nsDNS` = ?,`nsLeaseTime` = ?,'
+            . '`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
+            . self::NEXT_UPDATE . ' WHERE `nsID` = ?'
+        )->execute(
+            array_merge(
+                $this->_bind($values),
+                ['pending', '', $now, $now, (int)$id]
+            )
+        );
+    }
+    /**
+     * Turns a scope on or off, and makes it pending again.
+     *
+     * @param int    $id      the row id
+     * @param bool   $enabled the new value
+     * @param string $now     the storage-zone datetime; only a test passes it
+     *
+     * @return void
+     */
+    public function setEnabled($id, $enabled, $now = null)
+    {
+        $now = null === $now ? self::storageNow() : (string)$now;
+        self::$DB->link()->prepare(
+            'UPDATE `networkScopes` SET `nsEnabled` = ?,`nsState` = ?,'
+            . '`nsMessage` = ?,`nsUpdatedAt` = ' . self::NEXT_UPDATE
+            . ' WHERE `nsID` = ?'
+        )->execute([$enabled ? 1 : 0, 'pending', '', $now, $now, (int)$id]);
+    }
+    /**
+     * Deletes a scope. The daemon drops it from the file.
+     *
+     * @param int $id the row id
+     *
+     * @return bool true when a row was deleted
+     */
+    public function remove($id)
+    {
+        $st = self::$DB->link()->prepare(
+            'DELETE FROM `networkScopes` WHERE `nsID` = ?'
+        );
+        $st->execute([(int)$id]);
+        return 1 === $st->rowCount();
+    }
+    /**
+     * One scope.
+     *
+     * @param int $id the row id
+     *
+     * @return array|null the _shape() of it, null when there is none
+     */
+    public function find($id)
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT ' . self::COLUMNS . ' FROM `networkScopes`'
+            . ' WHERE `nsID` = ?'
+        );
+        $st->execute([(int)$id]);
+        $r = $st->fetch(\PDO::FETCH_ASSOC);
+        $st->closeCursor();
+        return false === $r ? null : $this->_shape($r);
+    }
+    /**
+     * Every scope, for the checks of a new or changed one.
+     *
+     * Not scoped: a duplicate is a duplicate whatever the user can see.
+     *
+     * @return array each the _shape() of a row
+     */
+    public function all()
+    {
+        return $this->_select('', 0);
+    }
+    /**
+     * The enabled scopes, the ones the daemon writes to the file.
+     *
+     * @return array each the _shape() of a row (the daemon reads id, name,
+     *               kind, interface, network, prefix, rangeStart, rangeEnd,
+     *               router, dns, leaseTime, state, message, updatedAt),
+     *               oldest first, at most NetworkScopes::MAX_SCOPES
+     */
+    public function enabled()
+    {
+        return $this->_select('WHERE `nsEnabled` = 1', NetworkScopes::MAX_SCOPES);
+    }
+    /**
+     * Every scope, for the page.
+     *
+     * @return array each the _shape() of a row, oldest first, at most
+     *               NetworkScopes::MAX_SCOPES
+     */
+    public function listing()
+    {
+        return $this->_select('', NetworkScopes::MAX_SCOPES);
+    }
+    /**
+     * Reads rows, oldest first.
+     *
+     * @param string $where a fixed WHERE clause, '' for none
+     * @param int    $limit the most rows, 0 for no limit
+     *
+     * @return array each the _shape() of a row
+     */
+    private function _select($where, $limit)
+    {
+        $rows = (array)self::$DB
+            ->query(
+                'SELECT ' . self::COLUMNS . ' FROM `networkScopes` '
+                . $where . ' ORDER BY `nsID`'
+                . ($limit > 0 ? ' LIMIT ' . (int)$limit : '')
+            )
+            ->fetch('', 'fetch_all')
+            ->get();
+        return array_map([$this, '_shape'], $rows);
+    }
+    /**
+     * Records what the daemon did with each row.
+     *
+     * A row is written only if its nsUpdatedAt is still the value the daemon
+     * read at the start of its pass (a NULL-safe compare). An edit or a toggle
+     * made since then sets nsUpdatedAt, so the row keeps the pending state
+     * that edit gave it, and the next pass looks at it again.
+     *
+     * @param array $states id => ['state' => ..., 'message' => ...,
+     *                      'updatedAt' => the value read, null for none]; the
+     *                      state is applied, failed or pending
+     *
+     * @return int how many rows changed
+     */
+    public function setStates(array $states)
+    {
+        $st = self::$DB->link()->prepare(
+            'UPDATE `networkScopes` SET `nsState` = ?,`nsMessage` = ?'
+            . ' WHERE `nsID` = ? AND `nsUpdatedAt` <=> ?'
+        );
+        $changed = 0;
+        foreach ($states as $id => $one) {
+            if (!in_array($one['state'], ['pending', 'applied', 'failed'], true)) {
+                throw new \InvalidArgumentException('state');
+            }
+            $st->execute(
+                [
+                    $one['state'],
+                    substr((string)$one['message'], 0, self::MAX_MESSAGE),
+                    (int)$id,
+                    $one['updatedAt'] ?? null,
+                ]
+            );
+            $changed += $st->rowCount();
+        }
+        return $changed;
+    }
+    /**
+     * Which field a duplicate-key exception is about.
+     *
+     * @param \Throwable $e what add() or edit() threw
+     *
+     * @return string 'name' or 'network' for a duplicate of that key; '' for
+     *                any other error
+     */
+    public static function duplicateField(\Throwable $e)
+    {
+        if (!$e instanceof \PDOException
+            || 1062 !== (int)($e->errorInfo[1] ?? 0)
+        ) {
+            return '';
+        }
+        $text = (string)($e->errorInfo[2] ?? '');
+        if (false !== strpos($text, 'nsName')) {
+            return 'name';
+        }
+        return false !== strpos($text, 'nsNetwork') ? 'network' : '';
+    }
+}

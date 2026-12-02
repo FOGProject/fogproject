@@ -196,6 +196,9 @@ const TABLE = [
     // static, no parent, so no RULES ancestry rule can place it. Net, beside
     // NetworkSettings.
     'NetworkReservations' => 'Net',
+    // The validator and renderer for DHCP scopes (#2313): static, no parent,
+    // so no RULES ancestry rule can place it. Net, beside NetworkReservations.
+    'NetworkScopes' => 'Net',
     'BootMenuBase' => 'Boot',
     'IpxeBootMenu' => 'Boot',
     'UbootBootMenu' => 'Boot',
