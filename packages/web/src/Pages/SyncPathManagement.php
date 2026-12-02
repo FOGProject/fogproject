@@ -69,6 +69,7 @@ class SyncPathManagement extends FOGPage
         parent::__construct($this->name);
         $this->headerData = [
             _('Name'),
+            _('Base Folder'),
             _('Path'),
             _('Enabled'),
             _('Replicate'),
@@ -76,6 +77,7 @@ class SyncPathManagement extends FOGPage
             _('Other Storage Groups')
         ];
         $this->attributes = [
+            [],
             [],
             [],
             [],
@@ -123,6 +125,10 @@ class SyncPathManagement extends FOGPage
                     : _('None');
                 $row->othergroups = implode(', ', $others);
                 $row->path = \Initiator::e((string)$row->path);
+                // "Snapin folder" beside ssl/CA, so the path reads in full.
+                $row->base = \Initiator::e(
+                    SyncPath::baseLabel((string)$row->base)
+                );
                 unset($row);
             }
             self::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
@@ -194,6 +200,24 @@ class SyncPathManagement extends FOGPage
                 'text',
                 'syncpath-name',
                 (string)$this->obj->get('name'),
+                false,
+                false,
+                -1,
+                -1,
+                '',
+                true
+            ),
+            self::makeLabel(
+                $labelClass,
+                'syncpath-base',
+                _('Base Folder')
+            ) => self::makeInput(
+                'form-control',
+                '',
+                '',
+                'text',
+                'syncpath-base',
+                SyncPath::baseLabel((string)$this->obj->get('base')),
                 false,
                 false,
                 -1,
@@ -304,7 +328,8 @@ class SyncPathManagement extends FOGPage
         echo '</form>';
     }
     /**
-     * Reads the General tab. The name and the path are never read.
+     * Reads the General tab. The name, the base folder and the path are never
+     * read.
      *
      * @return void
      */

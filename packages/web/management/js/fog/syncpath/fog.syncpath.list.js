@@ -21,6 +21,7 @@
         ],
         columns: [
             {data: 'mainlink'},
+            {data: 'base'},
             {data: 'path'},
             {data: 'isEnabled'},
             {data: 'toReplicate'},
@@ -30,9 +31,9 @@
         rowId: 'id',
         columnDefs: [
             {responsivePriority: -1, targets: 0},
-            {render: flag('isEnabled'), targets: 2},
-            {render: flag('toReplicate'), targets: 3},
-            {orderable: false, targets: [4, 5]}
+            {render: flag('isEnabled'), targets: 3},
+            {render: flag('toReplicate'), targets: 4},
+            {orderable: false, targets: [5, 6]}
         ],
         processing: true,
         serverSide: true,
