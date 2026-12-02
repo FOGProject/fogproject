@@ -256,6 +256,10 @@ msgstr "Dodano %s. Zainstaluj wtyczkę, aby utworzyć jej bazę danych."
 msgid "%s already has a token called \"%s\". Names have to be unique per user so a token can be told apart from its neighbors when it comes time to revoke one."
 msgstr "%s ma już token o nazwie „%s”. Nazwy tokenów użytkownika muszą być unikatowe, aby można je było rozróżnić podczas unieważniania."
 
+#, fuzzy, php-format
+msgid "%s at %s"
+msgstr "Wyświetl listę %s"
+
 #, php-format
 msgid "%s can only be run on one host at a time"
 msgstr "%s można uruchomić tylko na jednym komputerze naraz"
@@ -2414,6 +2418,9 @@ msgstr "SID komputera"
 msgid "Computer Search Base"
 msgstr "Baza wyszukiwania komputerów"
 
+msgid "Computer account FOG binds this host to"
+msgstr ""
+
 msgid "Config File"
 msgstr "Plik konfiguracyjny"
 
@@ -2463,6 +2470,10 @@ msgstr "Potwierdź pobranie nowego jądra"
 
 #, fuzzy
 msgid "Confirmed"
+msgstr "Potwierdź"
+
+#, fuzzy
+msgid "Confirmed by"
 msgstr "Potwierdź"
 
 msgid "Converged"
@@ -7074,6 +7085,9 @@ msgstr "Brak raportu"
 
 msgid "No access is allowed"
 msgstr "Dostęp jest zabroniony"
+
+msgid "No account confirmed. A Deploy rebinds to the same-named account without confirmation."
+msgstr ""
 
 msgid "No active task found for this host"
 msgstr "Nie znaleziono aktywnego zadania dla tego komputera"

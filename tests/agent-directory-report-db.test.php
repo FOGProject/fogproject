@@ -56,7 +56,9 @@ $config = [
     'version' => 1, 'protocol' => 2, 'allow_create' => false,
     'name' => $newName, 'domain' => $domain, 'target' => $target,
     'config_revision' => bin2hex(random_bytes(16)),
-    'confirmed_by' => 'report-fixture', 'confirmed_at' => gmdate('c')
+    // A fixed past time, so the provenance check below sees report()
+    // write a new one.
+    'confirmed_by' => 'report-fixture', 'confirmed_at' => '2000-01-01T00:00:00+00:00'
 ];
 $revision = FOG\Agent\DirectoryOperation::revision($host, $config, 'dc1.corp.example');
 $attempt = bin2hex(random_bytes(16));
@@ -142,6 +144,30 @@ $t->check(
     'verified' === ($verified['state']['phase'] ?? null)
     && false === ($verified['state']['placement_hold'] ?? null)
     && $target['guid'] === ($verified['config']['target']['guid'] ?? null)
+);
+// Forum 18344: the AD tab names who chose the stored account. A verified
+// result is FOG's evidence, not an operator's confirmation.
+$t->check(
+    'a verified report stamps FOG as the source of the stored target',
+    'FOG (verified rename)' === ($verified['config']['confirmed_by'] ?? null)
+    && '2000-01-01T00:00:00+00:00' !== ($verified['config']['confirmed_at'] ?? '2000-01-01T00:00:00+00:00')
+);
+
+// An operator who confirms the account again replaces FOG's stamp with
+// their own name. The fake directory answers the lookup with $target.
+$configure = new \ReflectionMethod(FOG\Agent\DirectoryRejoin::class, 'configure');
+$configure->setAccessible(true);
+$configure->invoke(
+    null,
+    $host,
+    ['rejoin_confirm_target' => true, 'rejoin_target_guid' => $target['guid']],
+    'op-confirmer'
+);
+$reconfirmed = FOG\Agent\DirectoryRejoin::settings($host)['config'];
+$t->check(
+    'an operator confirmation replaces FOG as the source of the stored target',
+    'op-confirmer' === ($reconfirmed['confirmed_by'] ?? null)
+    && $target['guid'] === ($reconfirmed['target']['guid'] ?? null)
 );
 
 $t->finish();

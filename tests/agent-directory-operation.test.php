@@ -379,6 +379,52 @@ $t->check(
         );
     })
 );
+$deployUnconfirmed = $select(
+    directoryOperationObservation(['current_name' => 'B']),
+    'A',
+    true,
+    false,
+    directoryOperationTarget('found', $accountA),
+    true,
+    false,
+    false
+);
+$t->check(
+    'an eligible Deploy rebinds to an existing Target without confirmation',
+    'rebind' === ($deployUnconfirmed['operation'] ?? null)
+        && 'existing' === ($deployUnconfirmed['mode'] ?? null)
+        && $accountA === ($deployUnconfirmed['target'] ?? null)
+);
+$t->check(
+    'an eligible Deploy still refuses an invalid existing Target',
+    'rejoin_target_invalid' === directoryOperationBlocked(function () use ($select, $accountA) {
+        $select(
+            directoryOperationObservation(['current_name' => 'B']),
+            'A',
+            true,
+            false,
+            directoryOperationTarget('found', ['account' => 'Z$'] + $accountA),
+            true,
+            false,
+            false
+        );
+    })
+);
+$t->check(
+    'an authorized non-Deploy rebind to an existing Target still needs confirmation',
+    'rejoin_target_confirmation_required' === directoryOperationBlocked(function () use ($select, $accountA) {
+        $select(
+            directoryOperationObservation(['current_name' => 'B']),
+            'A',
+            false,
+            false,
+            directoryOperationTarget('found', $accountA),
+            true,
+            false,
+            true
+        );
+    })
+);
 $t->check(
     'existing Target without confirmation remains blocked with broken trust',
     'rejoin_target_confirmation_required' === directoryOperationBlocked(function () use ($select, $accountA) {

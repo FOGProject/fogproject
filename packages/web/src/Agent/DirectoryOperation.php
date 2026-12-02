@@ -210,7 +210,7 @@ class DirectoryOperation extends \FOG\Base\FOGBase
                 // host was set to join AD. DirectoryFacts stored that block on
                 // this row, and change() holds the row lock, so read it here
                 // in the block's own shape. Without this, a workgroup PC
-                // blocks on directory_observation_unknown for good (forum 18330).
+                // blocks on directory_membership_unknown for good (forum 18330).
                 $q = self::$DB->link()->prepare('SELECT hdJoined, hdKind FROM hostDirectory WHERE hdHostID = ?');
                 $q->execute([(int)$host->get('id')]);
                 $row = $q->fetch(\PDO::FETCH_ASSOC);
@@ -283,19 +283,25 @@ class DirectoryOperation extends \FOG\Base\FOGBase
      *
      * @param array  $o           the observation
      * @param string $name        the host name the record wants
-     * @param bool   $deploy      whether an eligible deploy task triggers this
+     * @param bool   $deploy      whether an eligible deploy task triggers this;
+     *                            it replaces operator confirmation for a rebind
+     *                            to an existing account (forum 18344)
      * @param bool   $reassigned  whether the observed name belongs to another host
      * @param array  $target      the account lookup answer
      * @param bool   $allowCreate whether a new account may be created
-     * @param bool   $confirmed   whether an operator confirmed the target
+     * @param bool   $confirmed   whether an operator confirmed the target;
+     *                            required for an existing account without a Deploy
      * @param bool   $authorized  whether a task or an operator authorized it
      *
      * @return array|null operation, mode and target, or null for nothing to do
      */
     public static function select(array $o, $name, $deploy, $reassigned, array $target, $allowCreate, $confirmed, $authorized)
     {
-        // plan() has already answered directory_observation_unknown for an
-        // observation without a role, a reachable DC or a known secure channel.
+        // plan() has already answered directory_membership_unknown,
+        // directory_role_unsupported, directory_dc_unreachable,
+        // directory_domain_mismatch or directory_secure_channel_unknown for an
+        // observation without a domain, a role, a reachable DC or a known
+        // secure channel.
         $current = $o['current_name'] ?? '';
         $pending = $o['pending_name'] ?? '';
         if ('' === $current || '' === $pending || (strcasecmp($pending, $current) && strcasecmp($pending, $name))) {
@@ -323,7 +329,10 @@ class DirectoryOperation extends \FOG\Base\FOGBase
                 || '' === $record['sid'] || strcasecmp($record['account'] ?? '', $name.'$')) {
                 throw new \RuntimeException('rejoin_target_invalid', 409);
             }
-            if (!$confirmed) {
+            // An eligible Deploy is the admin's decision about this PC, and
+            // AD's own reuse policy (KB5020276) still guards the account.
+            // Without a Deploy the operator confirms the target (forum 18344).
+            if (!$confirmed && !$deploy) {
                 throw new \RuntimeException('rejoin_target_confirmation_required', 409);
             }
             return ['operation' => 'rebind', 'mode' => 'existing', 'target' => $target['record']];
@@ -534,9 +543,23 @@ class DirectoryOperation extends \FOG\Base\FOGBase
             return ['phase' => 'blocked', 'reason' => 'directory_observation_required'];
         }
         $workgroup = !empty($s['workgroup']) && '' === ($o['domain'] ?? '');
-        if (!$workgroup && (!in_array($o['role'] ?? '', ['workstation','member_server'], true)
-            || empty($o['dc_reachable']) || 'unknown' === ($o['secure_channel'] ?? 'unknown'))) {
-            return ['phase' => 'blocked', 'reason' => 'directory_observation_unknown'];
+        // One reason for each cause (forum 18344). The agent logs the reason,
+        // so the admin sees which cause blocks the PC.
+        if (!$workgroup) {
+            if ('' === ($o['domain'] ?? '')) {
+                return ['phase' => 'blocked', 'reason' => 'directory_membership_unknown'];
+            }
+            if (!in_array($o['role'] ?? '', ['workstation','member_server'], true)) {
+                return ['phase' => 'blocked', 'reason' => 'directory_role_unsupported'];
+            }
+            if (empty($o['dc_reachable'])) {
+                return ['phase' => 'blocked', 'reason' => 'directory_dc_unreachable'];
+            }
+            if ('unknown' === ($o['secure_channel'] ?? 'unknown')) {
+                // The agent reports unknown on a domain mismatch, so name it.
+                return ['phase' => 'blocked', 'reason' => self::sameDomain($o, trim((string)$host->get('ADDomain')))
+                    ? 'directory_secure_channel_unknown' : 'directory_domain_mismatch'];
+            }
         }
         if (!$workgroup && !self::sameDomain($o, trim((string)$host->get('ADDomain')))) {
             throw new \RuntimeException('directory_domain_mismatch', 409);
@@ -633,7 +656,9 @@ class DirectoryOperation extends \FOG\Base\FOGBase
     /**
      * Re-checks the plan against the directory, claims it and releases the
      * join credential. The credential leaves the server only after the claim
-     * commits, so one plan releases it once.
+     * commits, so one plan releases it once. A Deploy rebind to an existing
+     * account that no operator confirmed writes one
+     * host.directory.rebind_unconfirmed audit row after the claim.
      *
      * @param Host  $host the host
      * @param array $body the decoded start body
@@ -676,7 +701,46 @@ class DirectoryOperation extends \FOG\Base\FOGBase
             throw new \RuntimeException('rejoin_credential_missing', 409);
         }
         self::claim($host, $saved, $body);
+        self::_auditUnconfirmedRebind($host, $saved['config'], $s);
         return ['status' => 'ok', 'directory' => $credential + ['rejoin' => DirectoryRejoin::publicState($s)]];
+    }
+
+    /**
+     * Records that a Deploy rebinds to an existing account no operator
+     * confirmed (host.directory.rebind_unconfirmed). It runs after the claim
+     * committed, so a fault here must never reach the caller: it would strand
+     * the host in phase started with no credential released (forum 18344).
+     *
+     * @param Host  $host   the host
+     * @param array $config the stored config the plan was made from
+     * @param array $state  the stored state, with operation, mode and target
+     *
+     * @return void
+     */
+    private static function _auditUnconfirmedRebind(Host $host, array $config, array $state)
+    {
+        try {
+            if ('rebind' !== ($state['operation'] ?? '') || 'existing' !== ($state['mode'] ?? '')
+                || (!empty($config['target']) && DirectoryRejoin::sameObject($config['target'], $state['target']))) {
+                return;
+            }
+            // No operator confirmed this account; the Deploy alone chose it.
+            Audit::record([
+                'type' => 'host.directory.rebind_unconfirmed',
+                'subjectType' => 'host',
+                'subjectID' => (int)$host->get('id'),
+                'subjectLabel' => (string)$host->get('name'),
+                'renderable' => 1,
+                'affectedCount' => 1,
+                'text' => substr('Deploy ' . $state['trigger_task_id'] . ' rebinds to existing computer account '
+                    . (string)($state['target']['account'] ?? '') . ' without operator confirmation (GUID '
+                    . (string)($state['target']['guid'] ?? '') . ', SID ' . (string)($state['target']['sid'] ?? '')
+                    . ', DN ' . (string)($state['target']['dn'] ?? '') . ')', 0, Audit::MAX_DETAIL),
+                'authSource' => Principal::AUTH_SOURCE
+            ]);
+        } catch (\Throwable $e) {
+            self::logFault('directory rebind audit failed for host ' . (int)$host->get('id'));
+        }
     }
 
     /**
@@ -895,6 +959,10 @@ class DirectoryOperation extends \FOG\Base\FOGBase
                 $state['placement_hold'] = false;
                 if ($target) {
                     $c['target'] = $target;
+                    // FOG verified this account, so the panel names that as
+                    // the provenance, not an operator who never saw it.
+                    $c['confirmed_by'] = 'FOG (verified ' . $state['operation'] . ')';
+                    $c['confirmed_at'] = gmdate('c');
                     $c['name'] = $state['name'];
                     $c['domain'] = strtolower(trim($principal['hostADDomain']));
                 }

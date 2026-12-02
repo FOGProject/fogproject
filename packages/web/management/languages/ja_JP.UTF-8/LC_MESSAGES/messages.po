@@ -244,6 +244,10 @@ msgstr "%s を追加しました。データベースを設定するにはイン
 msgid "%s already has a token called \"%s\". Names have to be unique per user so a token can be told apart from its neighbors when it comes time to revoke one."
 msgstr "%s には既に「%s」という名前のトークンがあります。トークンを失効させる際に区別できるよう、トークン名はユーザーごとに一意である必要があります。"
 
+#, fuzzy, php-format
+msgid "%s at %s"
+msgstr "%s を一覧表示"
+
 #, php-format
 msgid "%s can only be run on one host at a time"
 msgstr "%s は一度に 1 台のホストでしか実行できません"
@@ -2436,6 +2440,9 @@ msgstr "コンピューターモデル"
 msgid "Computer Search Base"
 msgstr "コンピューター検索ベース"
 
+msgid "Computer account FOG binds this host to"
+msgstr ""
+
 msgid "Config File"
 msgstr "構成ファイル"
 
@@ -2487,6 +2494,10 @@ msgstr "新しいカーネルをダウンロードしてもよろしいですか
 
 #, fuzzy
 msgid "Confirmed"
+msgstr "確認"
+
+#, fuzzy
+msgid "Confirmed by"
 msgstr "確認"
 
 msgid "Converged"
@@ -7132,6 +7143,9 @@ msgstr "レポート"
 
 msgid "No access is allowed"
 msgstr "アクセスは許可されていません"
+
+msgid "No account confirmed. A Deploy rebinds to the same-named account without confirmation."
+msgstr ""
 
 msgid "No active task found for this host"
 msgstr "このホストに実行中のタスクが見つかりません"
