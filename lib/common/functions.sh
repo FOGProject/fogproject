@@ -9321,6 +9321,44 @@ _networkValueValid() {
         *) return 1 ;;
     esac
 }
+# Succeeds when FOG does not issue the served web leaf (#2313): it is managed
+# outside FOG (_externallyManagedLeaf), or it is a publicly trusted certificate
+# (PKI_web_cert_publicly_trusted=yes). Such a leaf cannot take a name from this
+# server. writeUpdateFile publishes the answer as PKI_web_leaf_external for the
+# DNS Names page, and lib/common/apply-names.sh refuses on it, from this one
+# function so that the page and the wrapper cannot drift.
+_webLeafNotIssuedByFog() {
+    _externallyManagedLeaf || [[ ${PKI_web_cert_publicly_trusted} == yes ]]
+}
+# Succeeds when $1 is one server name the DNS Names page may add (#2313): RFC
+# 1123 labels in lowercase (letters, digits, hyphen; no edge hyphen; 63 each),
+# a dot between labels, 253 characters at the most. A wildcard, an IP literal,
+# a trailing dot and an empty name fail. NetworkNames::validateName() in
+# packages/web/src/Net/NetworkNames.php holds the same rule, and
+# tests/network-names.test.php runs both over one list of names.
+_extraServerNameValid() {
+    local n="$1"
+    [[ ${#n} -ge 1 && ${#n} -le 253 ]] || return 1
+    [[ $n =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && return 1
+    [[ $n =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ ]]
+}
+# Succeeds when $1 is a space separated list of names that each pass
+# _extraServerNameValid, with no repeat. The empty list passes. The key is
+# NET_extra_server_names in .fognetwork.
+_extraServerNamesValid() {
+    local list="$1" n seen=" " names
+    [[ -z $list ]] && return 0
+    [[ $list != *$'\n'* && $list != *$'\t'* && $list != " "* && $list != *" " && $list != *"  "* ]] || return 1
+    # read -ra splits without globbing. An unquoted `for n in $list` would
+    # expand a value of `*` to the file names of the current directory, and
+    # those could pass the name check below.
+    read -ra names <<< "$list"
+    for n in "${names[@]}"; do
+        _extraServerNameValid "$n" || return 1
+        [[ $seen != *" ${n} "* ]] || return 1
+        seen="${seen}${n} "
+    done
+}
 # Read the .fognetwork file ($1, default $fogprogramdir/.fognetwork) as DATA.
 #
 # It is never sourced and never eval'd. Each line must be a comment, blank, or
@@ -9354,7 +9392,23 @@ loadNetworkSettings() {
         case $key in
             NET_interface|NET_fog_server_ip|NET_subnet_mask) continue ;;
             # The DNS names copies (see writeUpdateFile). .fogsettings owns them.
-            NET_hostname|PKI_san_dns_names|PKI_san_ip_addresses) continue ;;
+            # PKI_web_leaf_external is the same kind of copy: the installer's
+            # answer to _externallyManagedLeaf, published for the DNS Names page.
+            NET_hostname|PKI_san_dns_names|PKI_san_ip_addresses|PKI_web_leaf_external) continue ;;
+            # The names the Network -> DNS Names page added (#2313). Unlike the
+            # copies above, .fognetwork OWNS this key: FOGNetworkServices
+            # writes it, and the installer reads it here so a later install or
+            # update keeps the names. _defaultServerNames and _resolveVhostNames
+            # read it beside PKI_san_dns_names. A bad list is skipped whole,
+            # with a warning that names the key and never the value.
+            NET_extra_server_names)
+                if ! _extraServerNamesValid "$val"; then
+                    echo " * Warning: ${file} line ${n}: the value for ${key} is not valid; skipped."
+                    continue
+                fi
+                printf -v "$key" '%s' "$val"
+                continue
+                ;;
         esac
         if ! _networkSettingType "$key" >/dev/null; then
             echo " * Warning: ${file} line ${n}: ${key} is not a network setting; skipped."
@@ -10282,7 +10336,8 @@ writeUpdateFile() {
         echo "## .fogsettings holds the passwords and is not written from here."
         echo
         echo "## The NET_ and PKI_ lines are copies published for the web. .fogsettings owns"
-        echo "## them and the installer ignores them when it reads this file."
+        echo "## them and the installer ignores them when it reads this file. The exception is"
+        echo "## NET_extra_server_names: FOGNetworkServices writes it and the installer reads it."
         settingLine NET_interface
         settingLine NET_fog_server_ip
         settingLine NET_subnet_mask
@@ -10292,6 +10347,17 @@ writeUpdateFile() {
         settingLine NET_hostname
         settingLine PKI_san_dns_names
         settingLine PKI_san_ip_addresses
+        # Whether FOG issues the served leaf (#2313). The page cannot read
+        # .fogsettings or ask the filesystem, and an externally managed leaf
+        # cannot take a name from this server. A copy: it is derived here on
+        # every write and the loader ignores the line.
+        PKI_web_leaf_external=""
+        _webLeafNotIssuedByFog && PKI_web_leaf_external="yes"
+        settingLine PKI_web_leaf_external
+        # The one key here that the installer does NOT own (#2313): the names
+        # the DNS Names page added. loadNetworkSettings read it into this
+        # variable before this write, so the rewrite keeps it.
+        settingLine NET_extra_server_names
         echo
         for nkey in $(_networkSettingKeys); do
             settingLine "$nkey"
@@ -11573,8 +11639,16 @@ _resolveSslPath() {
 _defaultServerNames() {
     local -a names=() bases=()
     local seen="" n short dom fqdn
+    local -a extra=()
 
-    for n in ${NET_hostname} fogserver fog-server ${PKI_san_dns_names}; do
+    # ${NET_extra_server_names} is the Network -> DNS Names page's list
+    # (#2313), read from .fognetwork. It is read here beside
+    # ${PKI_san_dns_names} and never merged into it, so removing a name on the
+    # page drops it from the next leaf and CA, while an installer name stays.
+    # It is split with read -ra, not as an unquoted expansion, so a value
+    # such as `*` is never expanded to file names.
+    read -ra extra <<< "${NET_extra_server_names}"
+    for n in ${NET_hostname} fogserver fog-server ${PKI_san_dns_names} ${extra[@]+"${extra[@]}"}; do
         [[ -z $n ]] && continue
         [[ " $seen " == *" $n "* ]] && continue
         seen="$seen $n"
@@ -13859,15 +13933,63 @@ _vhostKeyPath() {
 # matters rather than being cosmetic.
 _resolveVhostNames() {
     local n seen
+    local -a extra=()
     vhostname=$(_servedCertName)
     seen=" $vhostname "
     vhostaliases=""
-    for n in ${PKI_san_ip_addresses} ${NET_hostname} ${PKI_san_dns_names}; do
+    # ${NET_extra_server_names}: the names of the DNS Names page (#2313), the
+    # same list _defaultServerNames puts in the leaf. Split without globbing,
+    # as there.
+    read -ra extra <<< "${NET_extra_server_names}"
+    for n in ${PKI_san_ip_addresses} ${NET_hostname} ${PKI_san_dns_names} ${extra[@]+"${extra[@]}"}; do
         [[ -z $n ]] && continue
         [[ " $seen " == *" $n "* ]] && continue
         seen="$seen$n "
         vhostaliases="${vhostaliases} ${n}"
     done
+}
+# Rewrites the names in the FOG managed block of the live vhost ($etcconf) to
+# the current _resolveVhostNames result, and touches nothing else (#2313).
+# lib/common/apply-names.sh uses it: a name added on the DNS Names page changes
+# only the names, so the vhost is not generated again.
+#
+# Only the lines between FOG_MANAGED_BEGIN and FOG_MANAGED_END change, so an
+# admin's own vhost in the same file stays byte for byte. nginx: each
+# `server_name ...;` line. Apache: each `ServerName` line becomes ServerName
+# plus a ServerAlias line (when there is an alias), and each old ServerAlias
+# line is dropped, because createSSLCA() writes ServerAlias only when there
+# are aliases, so a vhost made with none has no line to replace. The two
+# directive sets never meet in one file. The indent of each line stays.
+#
+# Written through the file, not over it (cat >), so the owner and mode stay.
+# Returns 1 when there is no vhost file or no managed block, and nothing is
+# changed: a server installed with --no-vhost has a vhost FOG does not own.
+_rewriteVhostNames() {
+    local tmp="${etcconf}.fognames.$$"
+    [[ -n $etcconf && -f $etcconf ]] || return 1
+    grep -qF "$FOG_MANAGED_BEGIN" "$etcconf" && grep -qF "$FOG_MANAGED_END" "$etcconf" || return 1
+    _resolveVhostNames
+    awk -v b="$FOG_MANAGED_BEGIN" -v e="$FOG_MANAGED_END" \
+        -v name="$vhostname" -v aliases="$vhostaliases" '
+        { k = $0; sub(/[ \t\r]+$/, "", k) }
+        k == b { inblk = 1; print; next }
+        k == e { inblk = 0; print; next }
+        !inblk { print; next }
+        {
+            ind = $0; sub(/[^ \t].*$/, "", ind)
+            d = tolower($1)
+        }
+        d == "server_name" { print ind "server_name " name aliases ";"; next }
+        d == "servername"  { print ind "ServerName " name; if (aliases != "") print ind "ServerAlias" aliases; next }
+        d == "serveralias" { next }
+        { print }
+    ' "$etcconf" > "$tmp" 2>>$error_log || { rm -f "$tmp"; return 1; }
+    # An empty result means the parse went wrong, not that the vhost is empty.
+    [[ -s $tmp ]] || { rm -f "$tmp"; return 1; }
+    cat "$tmp" > "$etcconf" 2>>$error_log
+    local st=$?
+    rm -f "$tmp"
+    return $st
 }
 # Whether the certificate this server serves is managed OUTSIDE FOG.
 #
@@ -14051,6 +14173,85 @@ _warnExternalCertTooling() {
     echo "   stops re-issuing it. FOG will keep managing the vhost either way."
     return 0
 }
+# Writes ca.cnf and req.cnf: the subjectAltName lists of every leaf this server
+# issues. Moved out of createSSLCA() unchanged (#2313), so the DNS Names page's
+# root script (lib/common/apply-names.sh) can rewrite the same two files with
+# the same code. It sets certip, sanentries, sancount, dnsSanEntries and
+# dnscount in the caller's shell, as the inline block did, because createSSLCA()
+# reads certip after it.
+_writePkiNameConfs() {
+    # An interface can carry several IPs, so ${NET_fog_server_ip} may arrive as a list:
+    # newline-separated from fresh detection, or space-separated when read back
+    # from .fogsettings. A certificate has a single subject, so the first IP
+    # becomes the CN while every IP is added as a subjectAltName so the cert
+    # validates on each address.
+    certip="${NET_fog_server_ip}"
+    sanentries=""
+    sancount=0
+    for ip in ${PKI_san_ip_addresses}; do
+        sancount=$((sancount + 1))
+        [[ -n $sanentries ]] && sanentries="${sanentries}"$'\n'
+        sanentries="${sanentries}IP.${sancount} = ${ip}"
+    done
+    # Every DNS name in ONE pass from _defaultServerNames(), which already emits
+    # ${NET_hostname} first when there is one.
+    #
+    # DNS.1 used to be hardcoded to ${NET_hostname}, with this loop starting at
+    # DNS.2 and skipping it to avoid a duplicate. That meant an empty hostname
+    # emitted a literal `DNS.1 = ` -- and OpenSSL ACCEPTS that, putting a
+    # zero-length dNSName in the certificate. It signs cleanly and then fails
+    # every `openssl verify` against the DNS nameConstraints both intermediates
+    # carry, which is the silent half of the hazard the note below describes.
+    #
+    # DNS.1 is still not optional. Where a certificate has no DNS SAN at all
+    # OpenSSL falls back to matching the subject CN against those constraints --
+    # and this CN is an IP literal, so a leaf with only IP SANs would be
+    # rejected by its own CA. Nothing is lost by deriving it: _defaultServerNames()
+    # always yields at least fogserver/fog-server, so there is always a DNS.1.
+    dnscount=0
+    dnsSanEntries=""
+    while IFS= read -r extraname; do
+        [[ -z $extraname ]] && continue
+        dnscount=$((dnscount + 1))
+        [[ -n $dnsSanEntries ]] && dnsSanEntries="${dnsSanEntries}"$'\n'
+        dnsSanEntries="${dnsSanEntries}DNS.${dnscount} = ${extraname}"
+    done < <(_defaultServerNames)
+    cat > $(_pkiConfDir)/ca.cnf << EOF
+[v3_ca]
+subjectAltName = @alt_names
+[alt_names]
+$sanentries
+$dnsSanEntries
+EOF
+    # Written unconditionally, unlike historically: the web leaf's CSR is built
+    # from it on any run where the name set changed, not only on the run that
+    # first created a key.
+    # prompt = no, not yes. Under "prompt = yes" OpenSSL reads the right-hand
+    # side of each [req_distinguished_name] entry as the PROMPT TEXT and then
+    # demands a value on stdin for every field. That was survivable while CN was
+    # the only entry -- the heredoc below fed exactly one line -- but once O and
+    # OU were added there were three prompts and still one line, so O and OU hit
+    # EOF and openssl aborted with "Error making certificate request". It only
+    # ever showed on a FRESH install, because this whole block is guarded on
+    # .srvprivate.key not already existing, which is why upgrades never hit it.
+    # With prompt = no the values below are taken literally, which is what they
+    # were always meant to be.
+    cat > $(_pkiConfDir)/req.cnf << EOF
+[req]
+distinguished_name = req_distinguished_name
+req_extensions = v3_req
+prompt = no
+[req_distinguished_name]
+CN = $certip
+O = FOG Project
+OU = FOG Client Communication
+[v3_req]
+subjectAltName = @alt_names
+[alt_names]
+$sanentries
+$dnsSanEntries
+EOF
+}
 createSSLCA() {
     # This function also emits the web server vhost further down, and those
     # nginx location / apache LocationMatch blocks used to hardcode ^/fog/ --
@@ -14139,77 +14340,9 @@ createSSLCA() {
     if _externallyManagedLeaf && [[ -f ${PKI_web_vhost_cert} ]]; then
         sslfullchain="${PKI_web_vhost_cert}"
     fi
-    # An interface can carry several IPs, so ${NET_fog_server_ip} may arrive as a list:
-    # newline-separated from fresh detection, or space-separated when read back
-    # from .fogsettings. A certificate has a single subject, so the first IP
-    # becomes the CN while every IP is added as a subjectAltName so the cert
-    # validates on each address.
-    certip="${NET_fog_server_ip}"
-    sanentries=""
-    sancount=0
-    for ip in ${PKI_san_ip_addresses}; do
-        sancount=$((sancount + 1))
-        [[ -n $sanentries ]] && sanentries="${sanentries}"$'\n'
-        sanentries="${sanentries}IP.${sancount} = ${ip}"
-    done
-    # Every DNS name in ONE pass from _defaultServerNames(), which already emits
-    # ${NET_hostname} first when there is one.
-    #
-    # DNS.1 used to be hardcoded to ${NET_hostname}, with this loop starting at
-    # DNS.2 and skipping it to avoid a duplicate. That meant an empty hostname
-    # emitted a literal `DNS.1 = ` -- and OpenSSL ACCEPTS that, putting a
-    # zero-length dNSName in the certificate. It signs cleanly and then fails
-    # every `openssl verify` against the DNS nameConstraints both intermediates
-    # carry, which is the silent half of the hazard the note below describes.
-    #
-    # DNS.1 is still not optional. Where a certificate has no DNS SAN at all
-    # OpenSSL falls back to matching the subject CN against those constraints --
-    # and this CN is an IP literal, so a leaf with only IP SANs would be
-    # rejected by its own CA. Nothing is lost by deriving it: _defaultServerNames()
-    # always yields at least fogserver/fog-server, so there is always a DNS.1.
-    dnscount=0
-    dnsSanEntries=""
-    while IFS= read -r extraname; do
-        [[ -z $extraname ]] && continue
-        dnscount=$((dnscount + 1))
-        [[ -n $dnsSanEntries ]] && dnsSanEntries="${dnsSanEntries}"$'\n'
-        dnsSanEntries="${dnsSanEntries}DNS.${dnscount} = ${extraname}"
-    done < <(_defaultServerNames)
-    cat > $(_pkiConfDir)/ca.cnf << EOF
-[v3_ca]
-subjectAltName = @alt_names
-[alt_names]
-$sanentries
-$dnsSanEntries
-EOF
-    # Written unconditionally, unlike historically: the web leaf's CSR is built
-    # from it on any run where the name set changed, not only on the run that
-    # first created a key.
-    # prompt = no, not yes. Under "prompt = yes" OpenSSL reads the right-hand
-    # side of each [req_distinguished_name] entry as the PROMPT TEXT and then
-    # demands a value on stdin for every field. That was survivable while CN was
-    # the only entry -- the heredoc below fed exactly one line -- but once O and
-    # OU were added there were three prompts and still one line, so O and OU hit
-    # EOF and openssl aborted with "Error making certificate request". It only
-    # ever showed on a FRESH install, because this whole block is guarded on
-    # .srvprivate.key not already existing, which is why upgrades never hit it.
-    # With prompt = no the values below are taken literally, which is what they
-    # were always meant to be.
-    cat > $(_pkiConfDir)/req.cnf << EOF
-[req]
-distinguished_name = req_distinguished_name
-req_extensions = v3_req
-prompt = no
-[req_distinguished_name]
-CN = $certip
-O = FOG Project
-OU = FOG Client Communication
-[v3_req]
-subjectAltName = @alt_names
-[alt_names]
-$sanentries
-$dnsSanEntries
-EOF
+    # ca.cnf and req.cnf, from the server's addresses and names. A function
+    # since #2313, so apply-names.sh rewrites the same two files the same way.
+    _writePkiNameConfs
 
     # --- Client communication keypair -------------------------------------
     #

@@ -201,8 +201,8 @@ $t->check(
     }) === $expect
 );
 $t->check(
-    'and every one of the 19 keys, and the six NET_/PKI_ copies, is a line of the file',
-    19 + 6 === preg_match_all("/^[A-Za-z0-9_]+='[^']*'\$/m", $text)
+    'and every one of the 19 keys, and the eight NET_/PKI_ copies, is a line of the file',
+    19 + 8 === preg_match_all("/^[A-Za-z0-9_]+='[^']*'\$/m", $text)
 );
 
 // The installer's writer, run for real in a bash subprocess against a
@@ -240,8 +240,8 @@ $settingLines = function ($text) {
 $theirs = (string)@file_get_contents($par . '/opt/fog/.fognetwork');
 $mine = $settingLines($text);
 $t->check(
-    'parity: the installer writer ran, and wrote the 6 copies and the 19 settings',
-    25 === count($settingLines($theirs))
+    'parity: the installer writer ran, and wrote the 8 copies and the 19 settings',
+    27 === count($settingLines($theirs))
 );
 $t->check(
     'parity: the daemon writer\'s setting lines are the installer writer\'s, in the same order and quoting',

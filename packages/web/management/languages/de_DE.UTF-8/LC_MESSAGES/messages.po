@@ -556,6 +556,9 @@ msgstr "Ein Gruppenname ist erforderlich!"
 msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
 msgstr ""
 
+msgid "A different domain needs a new Web CA, which only the installer can create."
+msgstr ""
+
 msgid "A directory rejoin result the server refuses. The reason codes include these: it names another attempt, revision, task or fingerprint than the stored plan (rejoin_result_mismatch), arrives out of order (rejoin_result_out_of_order), changed meanwhile (rejoin_result_changed), reports a native failure as success (rejoin_native_success_required), finds a different or unverifiable directory account (rejoin_target_changed, rename_identity_unverified, rename_target_unverified), or reports verified without a healthy secure channel, a changed boot, the planned name and the planned domain (rejoin_verification_incomplete). A directory outage or a lookup error (rejoin_directory_unavailable, rejoin_lookup_failed), a concurrent change (rejoin_plan_changed, rejoin_deadlock_retry) or an unreadable stored state (rejoin_state_invalid) is also a 409; retry later. Nothing is recorded."
 msgstr ""
 
@@ -674,6 +677,9 @@ msgid "A module granted here is on for every host in this group, including hosts
 msgstr ""
 
 msgid "A multicast address cannot be a storage node address"
+msgstr ""
+
+msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
 msgid "A name must be defined if using the \"name\" property"
@@ -903,6 +909,9 @@ msgstr "Dieser Benutzername ist bereits vorhanden!"
 msgid "A valid database connection could not be made"
 msgstr "Eine gültige Datenbankverbindung konnte nicht hergestellt werden"
 
+msgid "A wildcard name is not allowed. Add each name."
+msgstr ""
+
 msgid "A worked example of the first one, end to end:"
 msgstr ""
 
@@ -1129,6 +1138,10 @@ msgstr "MAC-Adresse"
 
 msgid "Add VLAN"
 msgstr ""
+
+#, fuzzy
+msgid "Add a Server Name"
+msgstr "LDAP-Server hinzugefügt!"
 
 #, fuzzy
 msgid "Add broadcast failed!"
@@ -1602,6 +1615,9 @@ msgid "Annually"
 msgstr "Jährlich"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
+msgstr ""
+
+msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
@@ -3964,6 +3980,10 @@ msgstr ""
 msgid "Enter a name manually"
 msgstr ""
 
+#, fuzzy
+msgid "Enter a server name."
+msgstr "Bitte geben Sie einen gültigen Hostnamen ein"
+
 #, fuzzy, php-format
 msgid "Enter a valid %s name"
 msgstr "Bitte geben Sie einen gültigen Hostnamen ein"
@@ -4415,6 +4435,12 @@ msgid "FOG refuses to deploy an image to a host that cannot run it."
 msgstr ""
 
 msgid "FOG removes only a confirmed VLAN that FOG made."
+msgstr ""
+
+msgid "FOG removes only a name that was added on this page."
+msgstr ""
+
+msgid "FOG removes only the names that were added on this page. It never removes the server name, fogserver, fog-server, a name the installer added, or an address."
 msgstr ""
 
 msgid "FOG removes this interface and its address. A DHCP scope on it stops serving."
@@ -7797,6 +7823,10 @@ msgstr ""
 msgid "Name. Must be unique."
 msgstr "Diff Parameter muss numerisch sein"
 
+#, fuzzy
+msgid "Names Added Here"
+msgstr "Image hinzugefügt"
+
 msgid "Names the certificate must cover, one per line"
 msgstr ""
 
@@ -9821,6 +9851,10 @@ msgid "Recent Tasks"
 msgstr "Aktive Tasks"
 
 #, fuzzy
+msgid "Recent name requests"
+msgstr "%s ist erforderlich"
+
+#, fuzzy
 msgid "Recent requests"
 msgstr "%s ist erforderlich"
 
@@ -10120,6 +10154,10 @@ msgid "Reports"
 msgstr "Berichte"
 
 #, php-format
+msgid "Request %d (%s %s) is %s. It was made %s."
+msgstr ""
+
+#, php-format
 msgid "Request %d is %s. It was made %s."
 msgstr ""
 
@@ -10142,6 +10180,10 @@ msgstr ""
 #, fuzzy
 msgid "Requested By"
 msgstr "Erstellt von"
+
+#, php-format
+msgid "Requested. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
 
 #, php-format
 msgid "Requested. The FOGNetworkServices service applies it. Then you have %d seconds to click Confirm."
@@ -12498,6 +12540,10 @@ msgstr ""
 msgid "The CA certificate path must be absolute"
 msgstr ""
 
+#, php-format
+msgid "The CA permits names under: %s. Use a name under one of them."
+msgstr ""
+
 #, fuzzy
 msgid "The CA private key is not on this server"
 msgstr "Es gibt keine Gruppen auf diesem Server."
@@ -12519,6 +12565,10 @@ msgid "The FOG Client key changed since this page loaded. Reload the page and ch
 msgstr ""
 
 msgid "The FOG Client on this host now receives the domain join password."
+msgstr ""
+
+#, php-format
+msgid "The FOG Web CA does not permit %s, so the certificate would not verify."
 msgstr ""
 
 #, fuzzy
@@ -13018,6 +13068,9 @@ msgstr "Benutzername"
 msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
 msgstr ""
 
+msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
+msgstr ""
+
 msgid "The native or untagged VLAN of the switch port must stay the same, or the untagged traffic of this server stops."
 msgstr ""
 
@@ -13426,6 +13479,9 @@ msgstr ""
 msgid "The web certificate chains to a public CA"
 msgstr ""
 
+msgid "The web certificate is managed outside FOG, so FOG does not issue it. Add the name to that certificate."
+msgstr ""
+
 msgid "The winget source has no version"
 msgstr ""
 
@@ -13683,12 +13739,18 @@ msgstr ""
 msgid "This is a transport failure -- no credentials were sent -- so check sshd on the node."
 msgstr ""
 
+msgid "This is an address. The addresses come from the interfaces of this server, so FOG does not add one here."
+msgstr ""
+
 #, php-format
 msgid "This is currently in %d sites (%s). Saving here replaces them all with the single site selected below. Use the site's own page to keep more than one."
 msgstr ""
 
 msgid "This is especially useful if you have multiple"
 msgstr "Dies ist besonders nützlich, wenn Sie mehrere Standorte "
+
+msgid "This is not a valid server name. Use lowercase letters, digits and hyphens, with a dot between the parts. Each part has up to 63 characters."
+msgstr ""
 
 #, fuzzy
 msgid "This is not the master for this group"
@@ -13787,6 +13849,13 @@ msgstr "Dieser Host ist bereits vorhanden."
 msgid "This multicast session is no longer active."
 msgstr "läuft nicht mehr"
 
+#, fuzzy
+msgid "This name is already a name of this server."
+msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
+
+msgid "This name is longer than 253 characters."
+msgstr ""
+
 msgid "This name is not a recognized file in the boot directory."
 msgstr ""
 
@@ -13809,9 +13878,6 @@ msgid "This page allows you to upload a CSV file into fog."
 msgstr "In diesem Abschnitt können Sie benutzerdefinierte "
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
-msgstr ""
-
-msgid "This page is read-only. The names come from the settings the installer last wrote. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
@@ -15098,6 +15164,10 @@ msgstr "Keine Verbindung zur Datenbank"
 
 msgid "You do not have permission to change site grants."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to change the server names."
+msgstr "Keine Verbindung zur Datenbank"
 
 #, fuzzy
 msgid "You do not have permission to create groups."

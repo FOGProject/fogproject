@@ -546,6 +546,9 @@ msgstr "Wymagany jest identyfikator klienta"
 msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
 msgstr "Odrzucony agent ponawia prośby i otrzymuje odmowy, dopóki nie zostanie zarejestrowany z nowym kluczem."
 
+msgid "A different domain needs a new Web CA, which only the installer can create."
+msgstr ""
+
 msgid "A directory rejoin result the server refuses. The reason codes include these: it names another attempt, revision, task or fingerprint than the stored plan (rejoin_result_mismatch), arrives out of order (rejoin_result_out_of_order), changed meanwhile (rejoin_result_changed), reports a native failure as success (rejoin_native_success_required), finds a different or unverifiable directory account (rejoin_target_changed, rename_identity_unverified, rename_target_unverified), or reports verified without a healthy secure channel, a changed boot, the planned name and the planned domain (rejoin_verification_incomplete). A directory outage or a lookup error (rejoin_directory_unavailable, rejoin_lookup_failed), a concurrent change (rejoin_plan_changed, rejoin_deadlock_retry) or an unreadable stored state (rejoin_state_invalid) is also a 409; retry later. Nothing is recorded."
 msgstr "Serwer odrzucił wynik ponownego dołączenia do domeny. Możliwe przyczyny: niezgodna próba, rewizja, zadanie lub odcisk (rejoin_result_mismatch), nieprawidłowa kolejność (rejoin_result_out_of_order), zmiana stanu w międzyczasie (rejoin_result_changed), zgłoszenie sukcesu mimo błędu natywnego (rejoin_native_success_required), inne lub nieweryfikowalne konto w katalogu (rejoin_target_changed, rename_identity_unverified, rename_target_unverified), albo niepełna weryfikacja bezpiecznego kanału, rozruchu, nazwy i domeny (rejoin_verification_incomplete). Niedostępność katalogu lub błąd wyszukiwania (rejoin_directory_unavailable, rejoin_lookup_failed), równoległa zmiana (rejoin_plan_changed, rejoin_deadlock_retry) bądź nieczytelny stan (rejoin_state_invalid) także zwracają 409; ponów później. Nie zapisano żadnych zmian."
 
@@ -649,6 +652,9 @@ msgstr "Moduł przyznany tutaj jest włączony na wszystkich komputerach tej gru
 
 msgid "A multicast address cannot be a storage node address"
 msgstr "Adres multicast nie może być adresem węzła magazynowania"
+
+msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
+msgstr ""
 
 msgid "A name must be defined if using the \"name\" property"
 msgstr "Przy używaniu właściwości „name” należy podać nazwę"
@@ -851,6 +857,9 @@ msgstr "Ta nazwa użytkownika jest już zajęta!"
 msgid "A valid database connection could not be made"
 msgstr "Nie udało się nawiązać poprawnego połączenia z bazą danych"
 
+msgid "A wildcard name is not allowed. Add each name."
+msgstr ""
+
 msgid "A worked example of the first one, end to end:"
 msgstr "Przykład kompletnego zastosowania pierwszej metody:"
 
@@ -1045,6 +1054,10 @@ msgstr "Dodaj nowy adres MAC"
 
 msgid "Add VLAN"
 msgstr ""
+
+#, fuzzy
+msgid "Add a Server Name"
+msgstr "Nazwa serwera LDAP"
 
 msgid "Add broadcast failed!"
 msgstr "Nie udało się dodać: rozgłaszanie!"
@@ -1441,6 +1454,9 @@ msgid "Annually"
 msgstr "Co rok"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
+msgstr ""
+
+msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
@@ -3509,6 +3525,10 @@ msgstr "Pakiet rejestracyjny"
 msgid "Enter a name manually"
 msgstr "Wprowadź nazwę ręcznie"
 
+#, fuzzy
+msgid "Enter a server name."
+msgstr "Wprowadź poprawną nazwę %s"
+
 #, php-format
 msgid "Enter a valid %s name"
 msgstr "Wprowadź poprawną nazwę %s"
@@ -3920,6 +3940,12 @@ msgid "FOG refuses to deploy an image to a host that cannot run it."
 msgstr "FOG nie wdroży obrazu na komputerze, który nie jest z nim zgodny."
 
 msgid "FOG removes only a confirmed VLAN that FOG made."
+msgstr ""
+
+msgid "FOG removes only a name that was added on this page."
+msgstr ""
+
+msgid "FOG removes only the names that were added on this page. It never removes the server name, fogserver, fog-server, a name the installer added, or an address."
 msgstr ""
 
 msgid "FOG removes this interface and its address. A DHCP scope on it stops serving."
@@ -6823,6 +6849,10 @@ msgstr ""
 msgid "Name. Must be unique."
 msgstr "Nazwa. Musi być unikatowa."
 
+#, fuzzy
+msgid "Names Added Here"
+msgstr "Obrazy dodawane dziennie"
+
 msgid "Names the certificate must cover, one per line"
 msgstr "Nazwy, które certyfikat ma obejmować, po jednej w każdym wierszu"
 
@@ -8602,6 +8632,10 @@ msgid "Recent Tasks"
 msgstr "Aktywne zadania"
 
 #, fuzzy
+msgid "Recent name requests"
+msgstr "to żądanie"
+
+#, fuzzy
 msgid "Recent requests"
 msgstr "to żądanie"
 
@@ -8866,6 +8900,10 @@ msgid "Reports"
 msgstr "Raporty"
 
 #, php-format
+msgid "Request %d (%s %s) is %s. It was made %s."
+msgstr ""
+
+#, php-format
 msgid "Request %d is %s. It was made %s."
 msgstr ""
 
@@ -8886,6 +8924,10 @@ msgstr "Zażądano"
 
 msgid "Requested By"
 msgstr "Wystąpił o PIN"
+
+#, php-format
+msgid "Requested. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
 
 #, php-format
 msgid "Requested. The FOGNetworkServices service applies it. Then you have %d seconds to click Confirm."
@@ -10926,6 +10968,10 @@ msgstr "Ścieżka certyfikatu CA jest zbyt długa (maks. 255 znaków)"
 msgid "The CA certificate path must be absolute"
 msgstr "Ścieżka certyfikatu CA musi być bezwzględna"
 
+#, php-format
+msgid "The CA permits names under: %s. Use a name under one of them."
+msgstr ""
+
 msgid "The CA private key is not on this server"
 msgstr "Klucza prywatnego CA nie ma na tym serwerze"
 
@@ -10946,6 +10992,10 @@ msgstr "Klucz klienta FOG zmienił się od załadowania strony. Odśwież ją i 
 
 msgid "The FOG Client on this host now receives the domain join password."
 msgstr "Klient FOG na tym komputerze otrzymuje teraz hasło dołączenia do domeny."
+
+#, php-format
+msgid "The FOG Web CA does not permit %s, so the certificate would not verify."
+msgstr ""
 
 msgid "The FOG account could not be created"
 msgstr "Nie udało się utworzyć konta FOG"
@@ -11421,6 +11471,9 @@ msgstr "Nazwa użytkownika była pusta"
 msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
 msgstr ""
 
+msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
+msgstr ""
+
 msgid "The native or untagged VLAN of the switch port must stay the same, or the untagged traffic of this server stops."
 msgstr ""
 
@@ -11812,6 +11865,9 @@ msgstr "Aplikacja WWW może odczytać następujące klucze prywatne. Nie powinna
 msgid "The web certificate chains to a public CA"
 msgstr "Łańcuch certyfikatu WWW prowadzi do publicznego CA"
 
+msgid "The web certificate is managed outside FOG, so FOG does not issue it. Add the name to that certificate."
+msgstr ""
+
 msgid "The winget source has no version"
 msgstr ""
 
@@ -12064,12 +12120,19 @@ msgstr ""
 msgid "This is a transport failure -- no credentials were sent -- so check sshd on the node."
 msgstr "To awaria transportu — nie wysłano danych logowania — dlatego sprawdź sshd na węźle."
 
+msgid "This is an address. The addresses come from the interfaces of this server, so FOG does not add one here."
+msgstr ""
+
 #, php-format
 msgid "This is currently in %d sites (%s). Saving here replaces them all with the single site selected below. Use the site's own page to keep more than one."
 msgstr "Obiekt należy obecnie do %d lokalizacji (%s). Zapisanie tutaj zastąpi wszystkie jedną lokalizacją wybraną poniżej. Aby zachować kilka, użyj strony lokalizacji."
 
 msgid "This is especially useful if you have multiple"
 msgstr "Jest to szczególnie przydatne, jeśli masz wiele"
+
+#, fuzzy
+msgid "This is not a valid server name. Use lowercase letters, digits and hyphens, with a dot between the parts. Each part has up to 63 characters."
+msgstr "Identyfikator może zawierać małe litery, cyfry i łączniki, musi zaczynać się od litery lub cyfry i może mieć najwyżej 64 znaki."
 
 msgid "This is not the master for this group"
 msgstr "To nie jest węzeł główny tej grupy"
@@ -12166,6 +12229,14 @@ msgstr "Ta sesja została już uruchomiona"
 msgid "This multicast session is no longer active."
 msgstr "Nie można już dołączyć do tej sesji multicast."
 
+#, fuzzy
+msgid "This name is already a name of this server."
+msgstr "Ta grupa została już zdefiniowana dla tego serwera!"
+
+#, fuzzy
+msgid "This name is longer than 253 characters."
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
+
 msgid "This name is not a recognized file in the boot directory."
 msgstr "Ta nazwa nie odpowiada rozpoznanemu plikowi w katalogu rozruchowym."
 
@@ -12187,9 +12258,6 @@ msgstr "Na tej stronie można przesłać plik CSV do FOG."
 
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "Ta strona opisuje REST API FOG, które jest obecnie wyłączone. Włącz je w Konfiguracja FOG → Ustawienia FOG → System API, a następnie wróć tutaj."
-
-msgid "This page is read-only. The names come from the settings the installer last wrote. The certificate names come from the certificate this server serves over HTTPS."
-msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
@@ -13332,6 +13400,10 @@ msgid "You do not have permission to change scopes."
 msgstr "Nie masz uprawnienia do zmiany tokenów API."
 
 msgid "You do not have permission to change site grants."
+msgstr "Nie masz uprawnienia do zmiany przydziałów lokalizacji."
+
+#, fuzzy
+msgid "You do not have permission to change the server names."
 msgstr "Nie masz uprawnienia do zmiany przydziałów lokalizacji."
 
 msgid "You do not have permission to create groups."

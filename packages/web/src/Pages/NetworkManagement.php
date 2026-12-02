@@ -18,10 +18,12 @@ use FOG\Auth\Authorization;
 use FOG\Auth\CSRF;
 use FOG\Base\FOGPage;
 use FOG\Managers\NetworkLeaseManager;
+use FOG\Managers\NetworkNameRequestManager;
 use FOG\Managers\NetworkReservationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Managers\NetworkVlanManager;
+use FOG\Net\NetworkNames;
 use FOG\Net\NetworkReservations;
 use FOG\Net\NetworkScopes;
 use FOG\Net\NetworkServices;
@@ -47,6 +49,8 @@ use FOG\Service\NetworkServiceRunner;
  * settings.edit. netscopes (DHCP Scopes, #2313) is new, and takes the same.
  * netvlans (VLANs, #2313) is the exception: its GET and its POST both need
  * network.vlan (Authorization::SUB_OVERRIDES).
+ * netdns (DNS Names) keeps its GET on settings.view, and its POST, which adds
+ * or removes a server name (#2313), takes network.dns.
  *
  * @category NetworkManagement
  * @package  FOGProject
@@ -282,30 +286,228 @@ class NetworkManagement extends FOGPage
     }
     /**
      * The DNS Names page: the server name, aliases and addresses the
-     * installer configured, and the names the served certificate carries.
-     * Read-only; it changes nothing.
+     * installer configured, the names added on this page, and the names the
+     * served certificate carries.
      *
      * A name or address the certificate does not carry is marked, because a
-     * client that uses it gets a TLS name error. No permission override:
-     * sub=netdns resolves to network -> settings, and a GET to settings.view
-     * (Authorization::_subToAction()).
+     * client that uses it gets a TLS name error. The page only reads. A name
+     * is added or removed by a request that netdnsPost() stores and the root
+     * daemon applies (#2313).
+     *
+     * No permission override on the read: sub=netdns resolves to
+     * network -> settings, and a GET to settings.view
+     * (Authorization::SUB_OVERRIDES). The POST takes network.dns.
      *
      * @return void
      */
     public function netdns()
     {
+        echo $this->_dnsView('', '', '');
+    }
+    /**
+     * Requests that a server name is added or removed. Nothing here changes
+     * the server. The request is stored, and the root daemon applies it.
+     *
+     * sub=netdns on a POST resolves to network.dns (Authorization), and the
+     * permission is checked again here. The checks are in NetworkNames. The
+     * page checks the name against the Web CA's nameConstraints, which it
+     * reads from the CA certificate the server sends, so that a refusal can
+     * say why. The daemon checks again, and apply-names.sh makes the last
+     * check with `openssl verify` of the new leaf.
+     *
+     * The values are read as they were sent. The name is made lowercase: a DNS
+     * name has no case, and the validator accepts only the lowercase form.
+     *
+     * @return void
+     */
+    public function netdnsPost()
+    {
+        self::checkAuthAndCSRF();
+        if (!Authorization::can('network.dns')) {
+            echo $this->_dnsView(
+                '',
+                _('You do not have permission to change the server names.'),
+                ''
+            );
+            return;
+        }
+        $read = function ($name) {
+            $value = filter_input(INPUT_POST, $name, FILTER_UNSAFE_RAW);
+            return is_string($value) ? $value : '';
+        };
+        $action = $read('action');
+        $name = strtolower($read('name'));
+        $ns = new NetworkServices();
+        $names = $ns->serverNames();
+        $manager = new NetworkNameRequestManager();
+        $audit = function ($type, $text, $outcome, $id = 0) use ($name) {
+            Audit::record(
+                [
+                    'type' => $type,
+                    'subjectType' => 'networkNameRequest',
+                    'subjectID' => (int)$id,
+                    'subjectLabel' => substr($name, 0, 255),
+                    'permission' => 'network.dns',
+                    'outcome' => $outcome,
+                    'affectedCount' => 1,
+                    'text' => substr($text, 0, Audit::MAX_DETAIL),
+                    'renderable' => 1
+                ]
+            );
+        };
+        // The Web CA's constraints come from the certificates the server
+        // sends: the web user cannot read the CA directory. A server that
+        // sends the leaf alone gives none, and apply-names.sh makes the check.
+        $context = NetworkNames::context(
+            $names,
+            NetworkServices::servedCertificates($names['hostname']),
+            null !== $manager->active()
+        );
+        $errors = NetworkNames::validate($action, $name, $context);
+        $id = 0;
+        if ([] === $errors) {
+            $id = $manager->submit($action, $name, (int)self::$FOGUser->get('id'));
+            // Another administrator's request was stored first.
+            if (0 === $id) {
+                $errors['busy'] = 'busy';
+            }
+        }
+        if ([] !== $errors) {
+            // A refusal names the codes and the action, never anything else
+            // the administrator typed. The name is the subject label.
+            $audit(
+                Audit::DNS_REFUSED,
+                (in_array($action, NetworkNames::ACTIONS, true) ? $action : 'invalid')
+                . ' refused: ' . implode(
+                    ', ',
+                    array_map(
+                        function ($field, $code) {
+                            return $field . '=' . $code;
+                        },
+                        array_keys($errors),
+                        $errors
+                    )
+                ),
+                Audit::DENIED
+            );
+            $list = [];
+            foreach ($errors as $code) {
+                $list[] = $this->_netDnsError(
+                    $code,
+                    $name,
+                    NetworkNames::permittedBases((array)($context['constraints'] ?? []))
+                );
+            }
+            echo $this->_dnsView('', implode(' ', $list), $name);
+            return;
+        }
+        $audit(Audit::DNS_REQUESTED, $action . ' ' . $name, Audit::ALLOWED, $id);
+        $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
+        echo $this->_dnsView(
+            sprintf(
+                _('Requested. The FOGNetworkServices service applies it '
+                    . 'within %d seconds.'),
+                $every > 0 ? $every : NetworkServiceRunner::$sleepdefault
+            ),
+            '',
+            ''
+        );
+    }
+    /**
+     * The translated text of a NetworkNames error code.
+     *
+     * @param string $code the code
+     * @param string $name  the name that was asked for, for the CA message
+     * @param array  $bases the DNS bases the Web CA permits, for the CA message
+     *
+     * @return string the text
+     */
+    private function _netDnsError($code, $name, array $bases = [])
+    {
+        switch ($code) {
+            case 'unknown_action':
+                return _('This action is not known.');
+            case 'missing':
+                return _('Enter a server name.');
+            case 'too_long':
+                return _('This name is longer than 253 characters.');
+            case 'wildcard':
+                return _('A wildcard name is not allowed. Add each name.');
+            case 'ip_literal':
+                return _('This is an address. The addresses come from the '
+                    . 'interfaces of this server, so FOG does not add one here.');
+            case 'bad_name':
+                return _('This is not a valid server name. Use lowercase '
+                    . 'letters, digits and hyphens, with a dot between the '
+                    . 'parts. Each part has up to 63 characters.');
+            case 'exists':
+                return _('This name is already a name of this server.');
+            case 'not_removable':
+                return _('FOG removes only a name that was added on this page.');
+            case 'external':
+                return _('The web certificate is managed outside FOG, so FOG '
+                    . 'does not issue it. Add the name to that certificate.');
+            case 'busy':
+                return _('Another change is not finished. Wait for it, then '
+                    . 'try again.');
+            case 'ca_forbids':
+                // The name, why, what the CA permits, and that only the
+                // installer can make a CA for another domain. No flag is
+                // named: the flags do not fix a name outside the CA.
+                // NetworkNames::caForbidsText() holds the same sentence in
+                // English for the daemon's stored message. This copy exists
+                // because gettext needs a literal msgid in _(), which that
+                // helper cannot give. tests/network-names-page.test.php (section
+                // C) pins that the two carry the same words.
+                return sprintf(
+                    _('The FOG Web CA does not permit %s, so the certificate '
+                        . 'would not verify.'),
+                    $name
+                )
+                . ([] === $bases
+                    ? ''
+                    : ' ' . sprintf(
+                        _('The CA permits names under: %s. Use a name under one of them.'),
+                        implode(', ', $bases)
+                    ))
+                . ' ' . _('A different domain needs a new Web CA, which only '
+                    . 'the installer can create.');
+        }
+        return _('This value is not valid.');
+    }
+    /**
+     * The DNS Names page, as a string.
+     *
+     * @param string $saved the message after a request, '' for none
+     * @param string $error why a request was refused, '' for none
+     * @param string $typed the name to put back in the add field
+     *
+     * @return string the page body
+     */
+    private function _dnsView($saved, $error, $typed)
+    {
         $this->title = _('DNS Names');
+        $e = ['Initiator', 'e'];
         $ns = new NetworkServices();
         $names = $ns->serverNames();
         // What a client is served, not a file: see servedCertificate().
         $pem = NetworkServices::servedCertificate($names['hostname']);
         $cert = null === $pem ? null : NetworkServices::certificateNames($pem);
+        $canEdit = Authorization::can('network.dns');
+        $manager = new NetworkNameRequestManager();
 
-        $body = '<p class="form-text">' . \Initiator::e(
+        $out = '';
+        if ('' !== $saved) {
+            $out .= '<div class="alert alert-success">' . $e($saved) . '</div>';
+        }
+        if ('' !== $error) {
+            $out .= '<div class="alert alert-danger">' . $e($error) . '</div>';
+        }
+        $body = '<p class="form-text">' . $e(
             _(
-                'This page is read-only. The names come from the settings '
-                . 'the installer last wrote. The certificate names come '
-                . 'from the certificate this server serves over HTTPS.'
+                'The names come from the settings the installer last wrote '
+                . 'and the names added on this page. The certificate names '
+                . 'come from the certificate this server serves over HTTPS.'
             )
         ) . '</p>';
         if (!$names['present']) {
@@ -321,7 +523,12 @@ class NetworkManagement extends FOGPage
                     $cert
                 );
             }
-            $rows .= $this->_dnsRow(_('Aliases'), $names['aliases'], $cert);
+            // The installer's aliases, then the names this page added.
+            $rows .= $this->_dnsRow(
+                _('Aliases'),
+                array_merge($names['aliases'], $names['extra']),
+                $cert
+            );
             $rows .= $this->_dnsRow(_('IPv4 addresses'), $names['ipv4'], $cert);
             if (count($names['ipv6'])) {
                 $rows .= $this->_dnsRow(
@@ -334,7 +541,10 @@ class NetworkManagement extends FOGPage
                 . '<table class="table table-sm table-striped align-middle">'
                 . '<tbody>' . $rows . '</tbody></table></div>';
         }
-        echo $this->_box(_('DNS Names'), $body);
+        $out .= $this->_box(_('DNS Names'), $body);
+        if ($names['present']) {
+            $out .= $this->_dnsEditCards($names, $canEdit, $typed);
+        }
 
         if (null === $cert) {
             $inner = '<p class="mb-0">' . \Initiator::e(
@@ -361,7 +571,143 @@ class NetworkManagement extends FOGPage
                 . '<table class="table table-sm table-striped align-middle">'
                 . '<tbody>' . $rows . '</tbody></table></div>';
         }
-        echo $this->_box(_('Certificate Names'), $inner);
+        $out .= $this->_box(_('Certificate Names'), $inner);
+
+        // Who asked for what, newest first. Shown to a viewer too: the
+        // names are not secret, and "the certificate changes in a minute" is
+        // worth knowing before a name is used.
+        $active = $manager->active();
+        if (null !== $active) {
+            $out .= '<div class="alert alert-info">' . $e(
+                sprintf(
+                    _('Request %d (%s %s) is %s. It was made %s.'),
+                    $active['id'],
+                    $this->_netDnsActionLabel($active['action']),
+                    $active['name'],
+                    $this->_netStateLabel($active['state']),
+                    self::formatTime($active['requestedAt'], 'Y-m-d H:i:s')
+                )
+            ) . '</div>';
+        }
+        $rows = '';
+        foreach ($manager->history() as $r) {
+            $rows .= '<tr>'
+                . '<td>' . $e(
+                    self::formatTime($r['requestedAt'], 'Y-m-d H:i:s')
+                ) . '</td>'
+                . '<td>' . $e('' !== $r['by'] ? $r['by'] : _('Unknown'))
+                . '</td>'
+                . '<td>' . $e($this->_netDnsActionLabel($r['action'])) . '</td>'
+                . '<td><code>' . $e($r['name']) . '</code></td>'
+                . '<td>' . $e($this->_netStateLabel($r['state'])) . '</td>'
+                . '<td>' . $e($r['message']) . '</td>'
+                . '<td>' . (null === $r['doneAt']
+                    ? '&mdash;'
+                    : $e(self::formatTime($r['doneAt'], 'Y-m-d H:i:s')))
+                . '</td></tr>';
+        }
+        $out .= $this->_box(
+            _('Recent name requests'),
+            '<div class="table-responsive">'
+            . '<table class="table table-sm table-striped align-middle">'
+            . '<thead><tr><th>' . _('Requested') . '</th><th>' . _('By')
+            . '</th><th>' . _('Action') . '</th><th>' . _('Name')
+            . '</th><th>' . _('State') . '</th><th>' . _('Message')
+            . '</th><th>' . _('Done') . '</th></tr></thead><tbody>'
+            . $rows . '</tbody></table></div>'
+        );
+        return $out;
+    }
+    /**
+     * The translated name of a name request action.
+     *
+     * @param string $action the action
+     *
+     * @return string the name; an unknown action is returned as it is
+     */
+    private function _netDnsActionLabel($action)
+    {
+        switch ($action) {
+            case 'add':
+                return _('Add');
+            case 'remove':
+                return _('Remove');
+        }
+        return (string)$action;
+    }
+    /**
+     * The cards that change the names: the add form, and the names this page
+     * added with a Remove button each. Nothing for a viewer without
+     * network.dns, and a notice instead when FOG does not issue the leaf.
+     *
+     * @param array  $names   NetworkServices::serverNames()
+     * @param bool   $canEdit whether the user holds network.dns
+     * @param string $typed   the name to put back in the add field
+     *
+     * @return string the markup
+     */
+    private function _dnsEditCards(array $names, $canEdit, $typed)
+    {
+        $e = ['Initiator', 'e'];
+        if (!$canEdit) {
+            return '';
+        }
+        if ($names['external']) {
+            return $this->_box(
+                _('Add a Server Name'),
+                '<div class="alert alert-warning mb-0">' . $e(
+                    $this->_netDnsError('external', '')
+                ) . '</div>'
+            );
+        }
+        // The id is what js/fog/network/fog.network.netdns.js submits.
+        $form = '<form id="netdns-add-form" method="post" action="'
+            . $e('?node=network&sub=netdns') . '">'
+            . '<input type="hidden" name="_csrf" value="' . $e(CSRF::token())
+            . '"/><input type="hidden" name="action" value="add"/>'
+            . '<div class="row mb-3"><label class="col-sm-4 col-form-label" '
+            . 'for="netdns-name">' . $e(_('Server name')) . '</label>'
+            . '<div class="col-sm-8"><input type="text" class="form-control" '
+            . 'name="name" id="netdns-name" value="' . $e($typed)
+            . '" maxlength="' . NetworkNames::MAX_LENGTH
+            . '" autocomplete="off" spellcheck="false"/>'
+            . '<div class="form-text">' . $e(
+                _('A name for this server, such as fog.example.com. Your DNS '
+                    . 'maps it to the addresses above. FOG adds it to the '
+                    . 'web certificate and the web server. It changes no '
+                    . 'address.')
+            ) . '</div></div></div>'
+            . '<button type="submit" class="btn btn-primary float-end">'
+            . $e(_('Add')) . '</button><div class="clearfix"></div></form>';
+        $out = $this->_box(_('Add a Server Name'), $form);
+        if ([] !== $names['extra']) {
+            $rows = '';
+            foreach ($names['extra'] as $name) {
+                $rows .= '<tr><td><code>' . $e($name) . '</code></td><td>'
+                    . '<form class="netdns-remove-form" method="post" action="'
+                    . $e('?node=network&sub=netdns') . '">'
+                    . '<input type="hidden" name="_csrf" value="'
+                    . $e(CSRF::token()) . '"/>'
+                    . '<input type="hidden" name="action" value="remove"/>'
+                    . '<input type="hidden" name="name" value="' . $e($name)
+                    . '"/><button type="submit" '
+                    . 'class="btn btn-danger btn-sm float-start">'
+                    . $e(_('Remove')) . '</button></form></td></tr>';
+            }
+            $out .= $this->_box(
+                _('Names Added Here'),
+                '<div class="table-responsive">'
+                . '<table class="table table-sm table-striped align-middle">'
+                . '<tbody>' . $rows . '</tbody></table></div>'
+                . '<p class="form-text mb-0">' . $e(
+                    _('FOG removes only the names that were added on this '
+                        . 'page. It never removes the server name, fogserver, '
+                        . 'fog-server, a name the installer added, or an '
+                        . 'address.')
+                ) . '</p>'
+            );
+        }
+        return $out;
     }
     /**
      * One row of the DNS Names table: a label, and each value with a badge

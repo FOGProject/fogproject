@@ -24,6 +24,7 @@
 use FOG\Net\NetworkServices;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require dirname(__DIR__) . '/packages/web/src/Net/NetworkNames.php';
 require dirname(__DIR__) . '/packages/web/src/Net/NetworkServices.php';
 
 $t = new FogChecks();
@@ -93,6 +94,22 @@ $t->check(
     ['alias.example.org', 'docs.example.org'] === $spacey['aliases']
     && ['192.0.2.10'] === $spacey['ipv4'] && ['2001:db8::10'] === $spacey['ipv6']
 );
+
+// The names the page added are read by the installer's rule, which refuses the
+// WHOLE list on one entry that is uppercase, a wildcard, doubled or repeated
+// (_extraServerNamesValid). A page that listed them would show a name the
+// installer drops, and "Applied" would rest on nothing.
+$extra = function ($value) use ($work) {
+    return dnsFixture("NET_hostname='fog.example.org'\nNET_extra_server_names='$value'\n", $work)->serverNames()['extra'];
+};
+$t->check('the added names are read', ['a.example.org', 'b.example.org'] === $extra('a.example.org b.example.org'));
+$t->check('an uppercase entry drops the whole list', [] === $extra('a.example.org B.example.org'));
+$t->check('a wildcard entry drops the whole list', [] === $extra('a.example.org *.example.org'));
+$t->check('a doubled space drops the whole list', [] === $extra('a.example.org  b.example.org'));
+$t->check('a trailing space drops the whole list', [] === $extra('a.example.org '));
+$t->check('a tab drops the whole list', [] === $extra("a.example.org\tb.example.org"));
+$t->check('a repeated name drops the whole list', [] === $extra('a.example.org a.example.org'));
+$t->check('an address entry drops the whole list', [] === $extra('a.example.org 192.0.2.5'));
 
 $ipv4only = dnsFixture("PKI_san_ip_addresses='192.0.2.10'\n", $work)->serverNames();
 $t->check(
