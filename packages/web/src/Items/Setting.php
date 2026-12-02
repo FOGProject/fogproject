@@ -57,7 +57,7 @@ class Setting extends FOGController
     /**
      * Saves the setting. The FOG_DEBUG_SSH_KEYS value is validated before the
      * write. The audit runs after a successful write, and it covers a rename
-     * onto or away from that name.
+     * onto or away from that name, and a create that lands on the key row.
      *
      * The REST create and edit routes save through here. The FOG Settings
      * page writes with insertBatch() and does the same two steps itself.

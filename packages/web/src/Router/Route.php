@@ -6561,10 +6561,14 @@ class Route extends FOGBase
         $exists = false;
         $var_name = false;
         if (property_exists($vars, 'name')) {
+            // The name the writer stores: FOGController::save() trims every
+            // string, so " x" is stored as "x" and would overwrite that row
+            // through the unique name index.
+            $name = trim((string)$vars->name);
             $exists = self::getClass($classname)
                 ->getManager()
-                ->exists($vars->name);
-            $var_name = strtolower($vars->name);
+                ->exists($name);
+            $var_name = strtolower($name);
             if (!$var_name) {
                 self::setErrorMessage(
                     _('A name must be defined if using the "name" property'),
@@ -7285,9 +7289,10 @@ class Route extends FOGBase
     {
         $exists = false;
         if (property_exists($vars, 'name')) {
+            // The name the writer stores, as in _assertEditName().
             $exists = self::getClass($classname)
                 ->getManager()
-                ->exists($vars->name);
+                ->exists(trim((string)$vars->name));
         }
         $uniqueNames = !in_array($classname, self::$nonUniqueNameClasses);
         if ($exists && $uniqueNames) {

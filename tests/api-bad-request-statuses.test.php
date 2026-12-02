@@ -92,6 +92,13 @@ function runChild($case)
         if ('taken' === $fixture && false !== strpos($sql, 'COUNT(')) {
             return [['total' => 1]];
         }
+        // `dup` is taken, compared as the database does: a leading space
+        // counts, so only the name exactly as bound matches.
+        if ('dup' === $fixture && false !== strpos($sql, 'COUNT(')) {
+            // The fake's get() flattens to a list, and exists() casts it to
+            // bool, so "not taken" is the empty answer, not a total of 0.
+            return in_array('dup', (array)$params, true) ? [['total' => 1]] : [];
+        }
         return null;
     };
     $admin = (new \FOG\Items\User())->set('id', 1)->set('name', 'fog');
@@ -252,6 +259,21 @@ expectError(
     $t,
     'edit to a taken name',
     child('edit:os:100:taken', json_encode(['name' => 'other']), 'PUT'),
+    409
+);
+// The writer trims the name before it stores it, so " dup" is stored as
+// "dup" and would overwrite that row (the name column is unique). The check
+// must test the name the writer stores.
+expectError(
+    $t,
+    'create with a taken name padded with spaces',
+    child('create:os:0:dup', json_encode(['name' => ' dup ']), 'POST'),
+    409
+);
+expectError(
+    $t,
+    'edit to a taken name padded with spaces',
+    child('edit:os:100:dup', json_encode(['name' => ' dup']), 'PUT'),
     409
 );
 
