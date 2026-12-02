@@ -94,6 +94,10 @@ msgstr "%1$s（ID: %2$s）を保存しました"
 msgid "%1$s (as of %2$s)"
 msgstr "%1$s（%2$s 時点）"
 
+#, php-format
+msgid "%1$s (connected)"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
 msgstr "%2$s 上の %1$s"
@@ -109,6 +113,10 @@ msgstr "%2$s 上の %1$s"
 #, php-format
 msgid "%1$s on %2$s: %3$s"
 msgstr "%2$s 上の %1$s: %3$s"
+
+#, fuzzy, php-format
+msgid "%1$s via %2$s"
+msgstr "%2$s 上の %1$s"
 
 #, php-format
 msgid "%1$s: %2$s"
@@ -1085,6 +1093,9 @@ msgstr "モジュールの追加に失敗しました！"
 msgid "Add ntfy topic failed!"
 msgstr "ntfy トピックの追加に失敗しました！"
 
+msgid "Add one on the DHCP Scopes page."
+msgstr ""
+
 msgid "Add ou failed!"
 msgstr "OU の追加に失敗しました！"
 
@@ -1456,6 +1467,10 @@ msgstr ""
 
 msgid "Annually"
 msgstr "毎年"
+
+#, fuzzy
+msgid "Another DHCP server"
+msgstr "有効な %s 名を入力してください"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
@@ -2028,6 +2043,10 @@ msgstr "設定 ID を value で絞り込むことはできません"
 msgid "Cannot notify from the hook manager"
 msgstr "フックマネージャーから通知できません"
 
+#, fuzzy
+msgid "Cannot read routes"
+msgstr "ルートを再定義できません"
+
 msgid "Cannot read the directory"
 msgstr "ディレクトリを読み取れません"
 
@@ -2242,6 +2261,10 @@ msgstr "このノードはこのグループのマスターではありません
 
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "日付と時刻の表示に使用するタイムゾーンを選択してください。変更されるのは自分の画面上の表示だけで、保存されるデータや他のユーザーの表示には影響しません。"
+
+#, fuzzy
+msgid "Cisco IOS, on the interface of the client network:"
+msgstr "このノードはこのグループのマスターではありません"
 
 msgid "City or locality (L)"
 msgstr "市区町村（L）"
@@ -3933,6 +3956,12 @@ msgstr ""
 msgid "FOG does not manage DHCP on this server."
 msgstr "このサーバーには attr がインストールされていません"
 
+msgid "FOG does not serve DHCP here. The DHCP server of each routed network needs these options."
+msgstr ""
+
+msgid "FOG does not serve DHCP on this server, so it does not serve relay scopes. Use another DHCP server (see Another DHCP server) or turn on DHCP in the installer."
+msgstr ""
+
 #, fuzzy
 msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr "%s が存在しません。FOG インストーラーを再実行してください。"
@@ -3984,6 +4013,9 @@ msgstr ""
 
 msgid "FOG server defaulting under the folder"
 msgstr "FOG サーバーは次のフォルダーを既定で使用します"
+
+msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
 
 #, fuzzy
 msgid "FOG test email"
@@ -5819,6 +5851,9 @@ msgstr "発行者"
 msgid "Issuer URL"
 msgstr "発行者 URL"
 
+msgid "It also depends on the Secure Boot and boot delay settings of this server."
+msgstr ""
+
 msgid "It can no longer be joined"
 msgstr "これ以上参加できません"
 
@@ -5854,6 +5889,9 @@ msgid "Join operation verified; current status not confirmed"
 msgstr ""
 
 msgid "Joined and secure channel healthy"
+msgstr ""
+
+msgid "Juniper:"
 msgstr ""
 
 msgid "Kbps"
@@ -6102,6 +6140,10 @@ msgstr ""
 msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
 msgstr ""
 
+#, fuzzy
+msgid "Leases"
+msgstr "内容を確認しました"
+
 #, php-format
 msgid "Leases are read every %d seconds by the FOGNetworkServices service."
 msgstr ""
@@ -6226,6 +6268,9 @@ msgstr "Linux"
 
 msgid "Linux and macOS, as root:"
 msgstr "Linux および macOS では root 権限で:"
+
+msgid "Linux, with isc-dhcp-relay:"
+msgstr ""
 
 msgid "List"
 msgstr "一覧"
@@ -7011,6 +7056,10 @@ msgstr "新しいキーは文字列である必要があります"
 msgid "New script"
 msgstr "説明"
 
+#, php-format
+msgid "Newest: %s"
+msgstr ""
+
 msgid "News"
 msgstr "ニュース"
 
@@ -7098,6 +7147,9 @@ msgstr "変更なし"
 
 msgid "No class value sent"
 msgstr "クラス値が送信されていません"
+
+msgid "No client has received an address from this scope yet. Check the helper address of the relay (see Router settings)."
+msgstr ""
 
 msgid "No connection to the database"
 msgstr "データベースへの接続がありません"
@@ -7282,6 +7334,10 @@ msgid "No printers available to assign"
 msgstr "割り当て可能なプリンターがありません"
 
 #, fuzzy
+msgid "No problem found"
+msgstr "項目が見つかりません"
+
+#, fuzzy
 msgid "No problems found."
 msgstr "項目が見つかりません"
 
@@ -7299,6 +7355,10 @@ msgstr "保留中の要求はありません。"
 
 msgid "No role assigned"
 msgstr "ロールが割り当てられていません"
+
+#, fuzzy
+msgid "No route"
+msgstr "該当するユーザーが存在しません。"
 
 msgid "No row in the JSON file is an object with fields."
 msgstr ""
@@ -7578,6 +7638,9 @@ msgstr "期限切れによる削除対象はありません"
 msgid "Nothing is in that directory yet."
 msgstr "そのディレクトリにはまだ何もありません。"
 
+msgid "Nothing listens on UDP port 67, so the DHCP service is not running. Start the DHCP service on this server."
+msgstr ""
+
 msgid "Nothing needs it day to day. Restore it only to issue a new intermediate, or a certificate for a new storage node."
 msgstr "通常の運用では必要ありません。新しい中間証明書、または新しいストレージノード用の証明書を発行する場合にのみ復元してください。"
 
@@ -7815,6 +7878,12 @@ msgstr "%1$s に対する操作（%2$s テーブルに保存）。"
 #, php-format
 msgid "Operations on %s."
 msgstr "%s に対する操作。"
+
+msgid "Option 66, TFTP server"
+msgstr ""
+
+msgid "Option 67, boot file"
+msgstr ""
 
 #, fuzzy
 msgid "Optional"
@@ -8830,6 +8899,10 @@ msgstr "ロールを更新しました！"
 msgid "Relay"
 msgstr "遅延"
 
+#, fuzzy
+msgid "Relay scopes"
+msgstr "選択項目を削除"
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr "%d 件の設定をキャッシュに再読み込みしました"
@@ -9136,6 +9209,10 @@ msgstr "ローカルログインに戻る"
 msgid "Return code"
 msgstr "戻りコード"
 
+#, fuzzy
+msgid "Return route"
+msgstr "戻りコード"
+
 msgid "Returned on a single GET only."
 msgstr ""
 
@@ -9264,6 +9341,13 @@ msgid "Router (IPv4)"
 msgstr ""
 
 msgid "Router advertisements need an IPv6 range or stateless DHCPv6."
+msgstr ""
+
+#, fuzzy
+msgid "Router settings"
+msgstr "設定を検索"
+
+msgid "Routing and Relay"
 msgstr ""
 
 msgid "Row"
@@ -9741,6 +9825,10 @@ msgid "Service Start"
 msgstr "サービス開始"
 
 #, fuzzy
+msgid "Service state"
+msgstr "サービス開始"
+
+#, fuzzy
 msgid "Services"
 msgstr "サービス"
 
@@ -9823,6 +9911,13 @@ msgstr "設定に失敗しました"
 
 msgid "Set on all"
 msgstr "すべてに設定"
+
+msgid "Set the options on Windows DHCP and others."
+msgstr ""
+
+#, php-format
+msgid "Set the relay (helper) address on each router interface that faces a client network to %s."
+msgstr ""
 
 msgid "Setting"
 msgstr "設定項目"
@@ -11254,6 +11349,10 @@ msgstr "リクエスト本文は {\"value\": \"...\"} 形式です。同名の�
 msgid "The boot directory cannot be read."
 msgstr "ブートディレクトリを読み取れません。"
 
+#, fuzzy
+msgid "The boot file depends on the client architecture."
+msgstr "インポート済みのルート CA 証明書を削除しました。"
+
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "内訳の集計は、インベントリが取得されたすべてのマシンを対象とします。指定した期間内に記録されたインベントリが抽出されます。"
 
@@ -11392,6 +11491,9 @@ msgstr "フィルターを更新しました。"
 
 msgid "The filters visible to the caller."
 msgstr "呼び出し元から参照可能なフィルター。"
+
+msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
+msgstr ""
 
 msgid "The fog-export document."
 msgstr ""
@@ -11800,6 +11902,10 @@ msgstr "個人設定をクリアしました。"
 msgid "The resource is not in a cancellable state."
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
 
+#, php-format
+msgid "The return route uses the interface %s, which is down. Bring the interface up."
+msgstr ""
+
 msgid "The root CA has been imported and this server now trusts it."
 msgstr "ルート CA 証明書をインポートしました。このサーバーは現在、その CA を信頼しています。"
 
@@ -11888,6 +11994,10 @@ msgstr "サーバーはこのホストのインストール済みソフトウェ
 
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr "サーバーがこのプラグインの有効化を拒否したか、プラグインが schema() によるマイグレーションを定義していない状態で既にインストールされているため、インストーラーを再実行するとテーブルが削除・再作成されます。どちらに該当するかはメッセージに表示されます。"
+
+#, php-format
+msgid "The service failed to apply this scope: %s"
+msgstr ""
 
 msgid "The session was canceled, has finished, or has started and takes no one else."
 msgstr ""
@@ -12049,6 +12159,10 @@ msgid "There is a host in a tasking"
 msgstr "タスク実行中のホストがあります"
 
 msgid "There is no filter to save"
+msgstr "保存するフィルターがありません"
+
+#, fuzzy
+msgid "There is no relay scope yet."
 msgstr "保存するフィルターがありません"
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
@@ -12389,6 +12503,12 @@ msgstr "このノードはオンラインではないようです"
 msgid "This page allows you to upload a CSV file into fog."
 msgstr "このページでは CSV ファイルを FOG にアップロードできます。"
 
+msgid "This page cannot read the routing table, so it cannot check the return route."
+msgstr ""
+
+msgid "This page cannot see the router or the firewall. If clients still get no address, check the helper address on the router and that the firewall of this server allows UDP port 67."
+msgstr ""
+
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "このページには FOG REST API の仕様を掲載していますが、現在 API は無効です。「FOG 構成 > FOG 設定 > API システム」で有効にしてから、このページに戻ってください。"
 
@@ -12413,6 +12533,9 @@ msgstr ""
 msgid "This scope does not exist."
 msgstr "ファイルが存在しません"
 
+msgid "This scope is disabled. Enable it on the DHCP Scopes page."
+msgstr ""
+
 msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
 msgstr ""
 
@@ -12432,6 +12555,12 @@ msgstr "このサーバーはマスターノードではありません"
 #, fuzzy
 msgid "This server has no interface with this name."
 msgstr "このサーバーはマスターノードではありません"
+
+msgid "This server has no route to the scope network, so it cannot send an offer back to the relay. Add a route to that network."
+msgstr ""
+
+msgid "This server has no route to the scope router, so it cannot send an offer back to the relay. Add a route to the router."
+msgstr ""
 
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr "このサーバーでは Secure Boot の自動登録用データ（PK.auth、KEK.auth、db.auth）が公開されていないため、自動登録を利用できません。原因として次の 3 つが考えられます:"
@@ -13362,6 +13491,9 @@ msgstr "次に行うこと"
 
 msgid "When"
 msgstr "日時"
+
+msgid "When FOG does not serve DHCP, the installer lists the option 67 file for each client architecture in its settings summary, before the install starts."
+msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
 msgstr ""
@@ -14534,6 +14666,10 @@ msgstr "再起動できるように終了しています"
 msgid "that there is or is not an issue. It just gives you an idea"
 msgstr "問題の有無を確定するものではありません。あくまで判断の目安を示します"
 
+#, fuzzy
+msgid "the IPv4 address of this server"
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
 msgid "the Linux kernel which is used to"
 msgstr "次の処理に使用する Linux カーネル"
 
@@ -14972,9 +15108,6 @@ msgstr "{node}"
 
 #~ msgid "CA private key"
 #~ msgstr "CA の秘密鍵"
-
-#~ msgid "Can not redeclare route"
-#~ msgstr "ルートを再定義できません"
 
 #~ msgid "Cannot add Primary mac as additional mac"
 #~ msgstr "プライマリ MAC アドレスを追加 MAC アドレスとして登録できません"
