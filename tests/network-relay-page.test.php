@@ -100,11 +100,11 @@ $render = function (array $input) use ($view, $page) {
 $html = $render($in());
 $t->check('a relay scope row renders with its subnet', false !== strpos($html, 'id="relayTable"') && false !== strpos($html, 'Branch') && false !== strpos($html, '192.168.50.0/24'));
 $t->check('a route shows the interface and the gateway', false !== strpos($html, 'eth0') && false !== strpos($html, 'via 10.0.0.1'));
-$t->check('a healthy scope shows OK and counts its lease', false !== strpos($html, 'text-bg-success') && false !== strpos($html, '>OK<') && false !== strpos($html, 'Newest:'));
+$t->check('a healthy scope shows No problem found and counts its lease', false !== strpos($html, 'text-bg-success') && false !== strpos($html, '>No problem found<') && false !== strpos($html, 'Newest:'));
 $html = $render($in(['routes' => "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"]));
-$t->check('no route shows No route and the sentence', false !== strpos($html, 'No route') && false !== strpos($html, 'no route to the scope router') && false === strpos($html, '>OK<'));
+$t->check('no route shows No route and the sentence', false !== strpos($html, 'No route') && false !== strpos($html, 'no route to the scope router') && false === strpos($html, '>No problem found<'));
 $html = $render($in(['scopes' => [$scope(['router' => ''])]]));
-$t->check('an empty router looks up the scope network: a default route is a route, not a problem', false === strpos($html, 'No route') && false !== strpos($html, '>OK<') && false !== strpos($html, 'eth0 via 10.0.0.1'));
+$t->check('an empty router looks up the scope network: a default route is a route, not a problem', false === strpos($html, 'No route') && false !== strpos($html, '>No problem found<') && false !== strpos($html, 'eth0 via 10.0.0.1'));
 $noDefault = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
     . "eth1\t0032A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n";
 $html = $render($in(['routes' => $noDefault, 'scopes' => [$scope(['router' => ''])]]));
@@ -119,7 +119,7 @@ $t->check('a disabled scope shows Disabled in the service state column', false !
 $html = $render($in(['routes' => null]));
 $t->check('an unreadable table says so and does not claim No route', false !== strpos($html, 'Cannot read routes') && false === strpos($html, '>No route<'));
 $html = $render($in(['leases' => []]));
-$t->check('zero leases shows the hint and still says OK', false !== strpos($html, 'No client has received an address') && false !== strpos($html, '>OK<'));
+$t->check('zero leases shows the hint and still says No problem found', false !== strpos($html, 'No client has received an address') && false !== strpos($html, '>No problem found<'));
 $html = $render($in(['scopes' => [$scope(['state' => 'failed', 'message' => 'range <b>bad</b>'])]]));
 $t->check('a failed scope shows its message, escaped', false !== strpos($html, 'range &lt;b&gt;bad&lt;/b&gt;') && false === strpos($html, '<b>bad</b>'));
 $html = $render($in(['scopes' => [$scope(['name' => '<script>x</script>'])]]));
@@ -129,6 +129,7 @@ $t->check('a direct scope is not listed', false === strpos($html, 'Local') && fa
 
 // ---- D: no relay scope ---------------------------------------------------
 $html = $render($in(['scopes' => []]));
+$t->check('the table says what the page cannot see', false !== strpos($render($in([])), 'cannot see the router or the firewall'));
 $t->check('no relay scope prints the pointer to DHCP Scopes', false !== strpos($html, 'There is no relay scope yet.') && false !== strpos($html, 'sub=netscopes') && false === strpos($html, 'relayTable'));
 
 // ---- E: the other cards --------------------------------------------------

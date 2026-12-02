@@ -1813,7 +1813,7 @@ class NetworkManagement extends FOGPage
             }
             if ([] === $problems) {
                 $result = '<span class="badge text-bg-success">'
-                    . $e(_('OK')) . '</span>';
+                    . $e(_('No problem found')) . '</span>';
             } else {
                 $result = '<span class="badge text-bg-danger">'
                     . $e(_('Problem')) . '</span><ul class="mb-0">';
@@ -1850,7 +1850,15 @@ class NetworkManagement extends FOGPage
                 . '<th>' . $e(_('Leases')) . '</th>'
                 . '<th>' . $e(_('Result')) . '</th>'
                 . '</tr></thead><tbody>' . $rows
-                . '</tbody></table></div>';
+                . '</tbody></table></div>'
+                // The checks above cannot prove that relayed DHCP works:
+                // the router and the firewall are out of this page's sight.
+                . '<p class="mb-0 text-body-secondary">' . $e(
+                    _('This page cannot see the router or the firewall. If '
+                        . 'clients still get no address, check the helper '
+                        . 'address on the router and that the firewall of '
+                        . 'this server allows UDP port 67.')
+                ) . '</p>';
         }
         $out = '<div id="relay">' . $this->_box(_('Relay scopes'), $body);
 
