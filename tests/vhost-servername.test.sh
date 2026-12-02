@@ -124,7 +124,8 @@ fi
 #    separately, which is how they drifted apart in the first place.
 #    Two callers use the helper: createSSLCA (an install) and
 #    _rewriteVhostNames (Network -> DNS Names adding a name, #2313). A third
-#    caller is a new path to review here. Any call form counts (bare,
+#    caller in functions.sh is a new path to review here. (apply-names.sh
+#    calls _rewriteVhostNames, never the helper itself.) Any call form counts (bare,
 #    tab-indented, "|| return", "$( )", "; ..."); comments and the
 #    definition itself do not.
 calls=$(grep -nE '(^|[^A-Za-z0-9_])_resolveVhostNames([^A-Za-z0-9_(]|$)' "$FUNCS" \
