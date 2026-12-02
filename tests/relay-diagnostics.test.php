@@ -116,31 +116,29 @@ $t->check('a prefix of 0 takes every v4 lease', 3 === R::leaseStats($leases, '0.
 // ---- C: the sentences ----------------------------------------------------
 $scope = ['name' => 'Branch', 'enabled' => true, 'state' => 'applied', 'message' => '', 'router' => '192.168.50.1'];
 $route = ['iface' => 'eth1', 'gateway' => '10.0.1.2', 'prefix' => 24];
-$stats = ['count' => 3, 'newest' => 'x'];
-$p = function (array $scope, $route, $stats, $dhcpOn, $listening, $up, $read = true) {
-    return R::problems($scope, $route, $stats, $dhcpOn, $listening, $up, $read);
+$p = function (array $scope, $route, $dhcpOn, $listening, $up, $read = true) {
+    return R::problems($scope, $route, $dhcpOn, $listening, $up, $read);
 };
-$t->check('a healthy scope has no problem', [] === $p($scope, $route, $stats, true, true, ['eth1' => true]));
-$x = $p($scope, $route, $stats, false, true, ['eth1' => true]);
+$t->check('a healthy scope has no problem', [] === $p($scope, $route, true, true, ['eth1' => true]));
+$x = $p($scope, $route, false, true, ['eth1' => true]);
 $t->check('FOG not serving DHCP is one sentence naming the card', 1 === count($x) && false !== strpos($x[0], 'does not serve DHCP') && false !== strpos($x[0], 'Another DHCP server'));
-$x = $p($scope, $route, $stats, true, false, ['eth1' => true]);
+$x = $p($scope, $route, true, false, ['eth1' => true]);
 $t->check('no listener on UDP 67 says the service is not running', 1 === count($x) && false !== strpos($x[0], 'UDP port 67'));
-$x = $p(['enabled' => false] + $scope, $route, $stats, true, true, ['eth1' => true]);
+$x = $p(['enabled' => false] + $scope, $route, true, true, ['eth1' => true]);
 $t->check('a disabled scope says so', 1 === count($x) && false !== strpos($x[0], 'disabled'));
-$x = $p(['state' => 'failed', 'message' => 'bad range'] + $scope, $route, $stats, true, true, ['eth1' => true]);
+$x = $p(['state' => 'failed', 'message' => 'bad range'] + $scope, $route, true, true, ['eth1' => true]);
 $t->check('a failed scope shows the daemon message', 1 === count($x) && false !== strpos($x[0], 'bad range'));
-$x = $p($scope, null, $stats, true, true, ['eth1' => true]);
+$x = $p($scope, null, true, true, ['eth1' => true]);
 $t->check('no route says the offer cannot go back', 1 === count($x) && false !== strpos($x[0], 'no route to the scope router'));
-$x = $p($scope, null, $stats, true, true, [], false);
+$x = $p($scope, null, true, true, [], false);
 $t->check('an unreadable routing table is not "no route"', 1 === count($x) && false !== strpos($x[0], 'cannot read the routing table') && false === strpos($x[0], 'no route'));
-$x = $p($scope, $route, $stats, true, true, ['eth1' => false]);
+$x = $p($scope, $route, true, true, ['eth1' => false]);
 $t->check('a return route on a down interface names the interface', 1 === count($x) && false !== strpos($x[0], 'eth1') && false !== strpos($x[0], 'down'));
-$x = $p($scope, $route, $stats, true, true, ['eth0' => false]);
+$x = $p($scope, $route, true, true, ['eth0' => false]);
 $t->check('a down interface the route does not use is not a problem', [] === $x);
-$x = $p($scope, null, $stats, false, false, [], true);
+$x = $p($scope, null, false, false, [], true);
 $t->check('causes add up: DHCP off, no listener, no route', 3 === count($x));
 $t->check('no lease gives the hint', false !== strpos(R::leaseHint(['count' => 0, 'newest' => '']), 'No client has received an address'));
 $t->check('a lease gives no hint', '' === R::leaseHint(['count' => 1, 'newest' => 'x']));
-$t->check('the hint is not a problem', [] === $p($scope, $route, ['count' => 0, 'newest' => ''], true, true, ['eth1' => true]));
 
 $t->finish();

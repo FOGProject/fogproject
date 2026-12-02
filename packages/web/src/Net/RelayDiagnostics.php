@@ -144,7 +144,6 @@ class RelayDiagnostics
      *
      * @param array      $scope        name, enabled, state, message, router
      * @param array|null $route        routeFor() for the scope's router
-     * @param array      $stats        leaseStats() of the scope
      * @param bool       $dhcpOn       FOG serves DHCP (DHCP_enabled is yes)
      * @param bool       $listening    something listens on UDP 67
      * @param array      $ifaceUp      interface name => whether it is up
@@ -155,7 +154,6 @@ class RelayDiagnostics
     public static function problems(
         array $scope,
         ?array $route,
-        array $stats,
         bool $dhcpOn,
         bool $listening,
         array $ifaceUp,

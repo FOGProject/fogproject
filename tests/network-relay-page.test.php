@@ -103,6 +103,19 @@ $t->check('a route shows the interface and the gateway', false !== strpos($html,
 $t->check('a healthy scope shows OK and counts its lease', false !== strpos($html, 'text-bg-success') && false !== strpos($html, '>OK<') && false !== strpos($html, 'Newest:'));
 $html = $render($in(['routes' => "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"]));
 $t->check('no route shows No route and the sentence', false !== strpos($html, 'No route') && false !== strpos($html, 'no route to the scope router') && false === strpos($html, '>OK<'));
+$html = $render($in(['scopes' => [$scope(['router' => ''])]]));
+$t->check('an empty router looks up the scope network: a default route is a route, not a problem', false === strpos($html, 'No route') && false !== strpos($html, '>OK<') && false !== strpos($html, 'eth0 via 10.0.0.1'));
+$noDefault = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+    . "eth1\t0032A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n";
+$html = $render($in(['routes' => $noDefault, 'scopes' => [$scope(['router' => ''])]]));
+$t->check('an empty router with a connected route to the network shows it as connected', false !== strpos($html, 'eth1 (connected)') && false === strpos($html, 'No route'));
+$html = $render($in(['routes' => $noDefault, 'scopes' => [$scope(['router' => '172.16.0.1'])]]));
+$t->check('a router with no route still shows No route', false !== strpos($html, 'No route'));
+$t->check('the route cell breaks the line before the badge, with or without a router', false !== strpos($html, '172.16.0.1<br><span class="badge text-bg-danger">'));
+$html = $render($in(['routes' => '', 'scopes' => [$scope(['router' => ''])]]));
+$t->check('no router: a dash, a line break, then the badge', false !== strpos($html, '&mdash;<br><span class="badge text-bg-danger">'));
+$html = $render($in(['scopes' => [$scope(['enabled' => false, 'state' => 'pending'])]]));
+$t->check('a disabled scope shows Disabled in the service state column', false !== strpos($html, '<td>Disabled</td>') && false !== strpos($html, 'This scope is disabled'));
 $html = $render($in(['routes' => null]));
 $t->check('an unreadable table says so and does not claim No route', false !== strpos($html, 'Cannot read routes') && false === strpos($html, '>No route<'));
 $html = $render($in(['leases' => []]));
@@ -121,10 +134,13 @@ $t->check('no relay scope prints the pointer to DHCP Scopes', false !== strpos($
 // ---- E: the other cards --------------------------------------------------
 $t->check('the router card gives the FOG address in all three examples', substr_count($html, '10.0.0.5') >= 4);
 $t->check('the router card names the three router kinds', false !== strpos($html, 'ip helper-address 10.0.0.5') && false !== strpos($html, 'dhcp-relay') && false !== strpos($html, 'dhcrelay'));
-$t->check('the other-server card gives option 66 and the boot files', false !== strpos($html, 'Option 66') && false !== strpos($html, 'undionly.kkpxe') && false !== strpos($html, 'arm64-efi/snponly.efi'));
+$t->check('the other-server card gives option 66 and the FOG address', false !== strpos($html, 'Option 66') && false !== strpos($html, 'Option 67'));
 $t->check('the other-server card links the Windows DHCP docs', false !== strpos($html, 'docs.fogproject.org/installation/network-setup/dhcp-server-settings'));
 $off = $render($in(['config' => ['DHCP_enabled' => 'no', 'NET_fog_server_ip' => '10.0.0.5']]));
 $t->check('with DHCP off the card is emphasized and the scope shows the problem', false !== strpos($off, 'card-warning') && false !== strpos($off, 'does not serve DHCP'));
+$card3 = substr($html, (int)strpos($html, 'Another DHCP server'));
+$t->check('the other-server card names no boot file', false === strpos($card3, 'undionly.kkpxe') && false === strpos($card3, 'snponly.efi') && false === strpos($card3, '.efi'));
+$t->check('the other-server card says the file depends on the client and the server settings', false !== strpos($card3, 'depends on the client architecture') && false !== strpos($card3, 'Secure Boot and boot delay') && false !== strpos($card3, 'at the end of each install'));
 $t->check('with DHCP on the card is not emphasized', false === strpos($html, 'card-warning'));
 
 $t->finish();

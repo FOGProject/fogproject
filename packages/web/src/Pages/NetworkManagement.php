@@ -1757,9 +1757,14 @@ class NetworkManagement extends FOGPage
             if ('relay' !== $r['kind']) {
                 continue;
             }
+            // The router is optional. Without one, the address of the relay
+            // (giaddr) is in the scope's own network, so look that one up.
             $route = null === $in['routes']
                 ? null
-                : RelayDiagnostics::routeFor($in['routes'], $r['router']);
+                : RelayDiagnostics::routeFor(
+                    $in['routes'],
+                    '' === $r['router'] ? $r['network'] : $r['router']
+                );
             $stats = RelayDiagnostics::leaseStats(
                 (array)$in['leases'],
                 $r['network'],
@@ -1768,13 +1773,13 @@ class NetworkManagement extends FOGPage
             $problems = RelayDiagnostics::problems(
                 $r,
                 $route,
-                $stats,
                 $dhcpOn,
                 (bool)$in['listening'],
                 (array)$in['ifaceUp'],
                 null !== $in['routes']
             );
-            $state = '&mdash;';
+            // A disabled row is not written, so it has no daemon state.
+            $state = $e(_('Disabled'));
             if ($r['enabled']) {
                 $state = $e($this->_netStateLabel($r['state']));
                 if ('' !== $r['message']) {
@@ -1787,13 +1792,19 @@ class NetworkManagement extends FOGPage
                 $via = '<span class="badge text-bg-danger">'
                     . $e(_('No route')) . '</span>';
             } else {
-                $via = $e($route['iface']) . ('' === $route['gateway']
-                    ? ' (' . $e(_('connected')) . ')'
-                    : ' ' . $e(sprintf(_('via %s'), $route['gateway'])));
+                $via = $e(
+                    '' === $route['gateway']
+                        ? sprintf(_('%1$s (connected)'), $route['iface'])
+                        : sprintf(
+                            _('%1$s via %2$s'),
+                            $route['iface'],
+                            $route['gateway']
+                        )
+                );
             }
-            $leases = (int)$stats['count'];
-            if ($leases > 0) {
-                $leases .= '<br><small>' . $e(
+            $leaseCell = (string)(int)$stats['count'];
+            if ((int)$stats['count'] > 0) {
+                $leaseCell .= '<br><small>' . $e(
                     sprintf(
                         _('Newest: %s'),
                         self::formatTime($stats['newest'], 'Y-m-d H:i:s')
@@ -1821,8 +1832,8 @@ class NetworkManagement extends FOGPage
                 . '<td>' . $state . '</td>'
                 . '<td>' . ('' === $r['router']
                     ? '&mdash;'
-                    : $e($r['router']) . '<br>') . $via . '</td>'
-                . '<td>' . $leases . '</td>'
+                    : $e($r['router'])) . '<br>' . $via . '</td>'
+                . '<td>' . $leaseCell . '</td>'
                 . '<td>' . $result . '</td></tr>';
         }
         if ('' === $rows) {
@@ -1884,25 +1895,18 @@ class NetworkManagement extends FOGPage
             . '<dt class="col-sm-4">' . $e(_('Option 66, TFTP server')) . '</dt>'
             . '<dd class="col-sm-8"><code>' . $e($fogIpText) . '</code></dd>'
             . '<dt class="col-sm-4">' . $e(_('Option 67, boot file')) . '</dt>'
-            . '<dd class="col-sm-8">'
-            . '<table class="table table-sm mb-0"><tbody>';
-        foreach ([
-            [_('BIOS / legacy'), 'undionly.kkpxe'],
-            [_('32-bit UEFI'), 'i386-efi/snponly.efi'],
-            [_('64-bit UEFI'), 'snponly.efi'],
-            [_('ARM64 UEFI'), 'arm64-efi/snponly.efi'],
-        ] as $file) {
-            $tftp .= '<tr><td>' . $e($file[0]) . '</td><td><code>'
-                . $e($file[1]) . '</code></td></tr>';
-        }
-        $tftp .= '</tbody></table></dd></dl><p class="mt-2">' . $e(
-            _('These are the default names. The installer prints the names '
-                . 'for this server, including the Secure Boot files, in its '
-                . 'settings summary.')
-        ) . ' <a href="' . $e(
-            'https://docs.fogproject.org/installation/network-setup/'
+            . '<dd class="col-sm-8">' . $e(
+                _('The boot file depends on the client architecture.')
+            ) . '</dd></dl><p class="mt-2">' . $e(
+                _('It also depends on the Secure Boot and boot delay '
+                    . 'settings of this server.')
+            ) . ' ' . $e(
+                _('The installer prints the exact option 66 and option 67 '
+                    . 'values for this server at the end of each install.')
+            ) . ' <a href="' . $e(
+                'https://docs.fogproject.org/installation/network-setup/'
             . 'dhcp-server-settings'
-        ) . '">' . $e(_('Set the options on Windows DHCP and others.'))
+            ) . '">' . $e(_('Set the options on Windows DHCP and others.'))
             . '</a></p>';
         $out .= $this->_box(
             _('Another DHCP server'),
