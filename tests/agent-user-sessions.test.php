@@ -253,6 +253,32 @@ $t->check(
     1 === count(cleanSessions([$good, $good], false))
 );
 
+// ------------------------------------------------- closing a session
+
+// Both writes go through the stub DB, which refuses what a native prepare
+// refuses. Both once used :ended twice: HY093 on a real server, which
+// PDODB::query() logs and swallows, so no closed session was ever stored.
+$closed = array_merge($good, [
+    'state' => 'closed',
+    'ended_at' => '2026-09-04 10:00:00',
+    'end_reason' => 'logoff'
+]);
+// The stub reports no affected rows, so one call runs the UPDATE and then
+// the INSERT.
+$db = FogTestHarness::fakeDb();
+try {
+    FogTestHarness::callStatic(\FOG\Agent\UserSessions::class, '_closeReported', [5, $closed]);
+    $ok = true;
+} catch (\LogicException $e) {
+    $ok = false;
+    fwrite(STDERR, $e->getMessage() . "\n");
+}
+$t->check('closing a session binds every placeholder once', $ok);
+$t->check(
+    'closing a session with no open row falls through to the INSERT',
+    2 === count($db->log) && 0 === strpos(end($db->log), 'INSERT INTO `hostUserSession`')
+);
+
 // ------------------------------------------------------------- the gate
 
 $t->check(

@@ -634,6 +634,29 @@ $eq(
     strpos(substr($upsert, (int)strpos($upsert, 'ON DUPLICATE KEY UPDATE')), 'scPackage')
 );
 
+// The cached upsert sets scCheckedAt and scCachedAt to the same time. It
+// once bound :now twice: HY093 under native prepares, swallowed by
+// PDODB::query(), so no row was stored and _prune() then deleted every
+// installer just downloaded. The stub DB refuses what a native prepare does.
+$db->log = [];
+try {
+    FogTestHarness::callStatic(
+        'FOG\Agent\SoftwareCache',
+        '_record',
+        [
+            ['id' => 7, 'package' => '7zip.7zip', 'version' => ''],
+            'cached',
+            '',
+            ['version' => '26.06', 'sha256' => str_repeat('a', 64), 'path' => 'x'],
+            '2026-11-30 08:00:00'
+        ]
+    );
+    $bound = true;
+} catch (\LogicException $e) {
+    $bound = $e->getMessage();
+}
+$eq('a cached upsert binds every placeholder once', true, $bound);
+
 @unlink(SoftwareCache::manifestFile(7));
 $payload = SoftwareCache::payloadFor(['id' => 7, 'package' => '7zip.7zip', 'version' => '']);
 $eq(

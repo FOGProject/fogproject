@@ -815,10 +815,12 @@ class SoftwareCache extends FOGBase
             $params[':ver'] = $good['version'];
             $params[':sha'] = $good['sha256'];
             $params[':path'] = $good['path'];
+            // Native prepares refuse a placeholder used twice (HY093).
+            $params[':cached'] = $now;
             $sql = 'INSERT INTO `softwareCache` (`scSoftwareID`,`scPackage`,'
                 . '`scVersion`,`scManifestSHA256`,`scManifestPath`,`scState`,'
                 . '`scMessage`,`scCheckedAt`,`scCachedAt`) VALUES (:id,:pkg,:ver,'
-                . ':sha,:path,:state,:msg,:now,:now) ON DUPLICATE KEY UPDATE '
+                . ':sha,:path,:state,:msg,:now,:cached) ON DUPLICATE KEY UPDATE '
                 . '`scPackage`=VALUES(`scPackage`),`scVersion`=VALUES(`scVersion`),'
                 . '`scManifestSHA256`=VALUES(`scManifestSHA256`),'
                 . '`scManifestPath`=VALUES(`scManifestPath`),'

@@ -302,12 +302,13 @@ class UserSessions extends FOGBase
     {
         self::$DB->query(
             'UPDATE `hostUserSession` SET `husEndedAt`=:ended,'
-            . '`husEndReason`=:reason,`husState`=:state,`husLastSeen`=:ended '
+            . '`husEndReason`=:reason,`husState`=:state,`husLastSeen`=:seen '
             . 'WHERE `husHostID`=:host AND `husSessionKey`=:key '
             . 'AND `husStartedAt`=:started AND `husEndedAt` IS NULL',
             [],
             [
                 ':ended' => $s['ended_at'],
+                ':seen' => $s['ended_at'],
                 ':reason' => $s['end_reason'],
                 ':state' => $s['state'],
                 ':host' => $hostID,
@@ -324,7 +325,7 @@ class UserSessions extends FOGBase
             . '`husUserSID`,`husType`,`husState`,`husRemoteHost`,'
             . '`husStartedAt`,`husEndedAt`,`husEndReason`,`husLastSeen`) '
             . 'VALUES (:host,:key,:user,:domain,:sid,:type,:state,:remote,'
-            . ':started,:ended,:reason,:ended) '
+            . ':started,:ended,:reason,:seen) '
             . 'ON DUPLICATE KEY UPDATE `husEndedAt`=VALUES(`husEndedAt`),'
             . '`husEndReason`=VALUES(`husEndReason`)',
             [],
@@ -339,7 +340,8 @@ class UserSessions extends FOGBase
                 ':remote' => $s['remote_host'],
                 ':started' => $s['started_at'],
                 ':ended' => $s['ended_at'],
-                ':reason' => $s['end_reason']
+                ':reason' => $s['end_reason'],
+                ':seen' => $s['ended_at']
             ]
         );
     }
