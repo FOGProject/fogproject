@@ -87,8 +87,8 @@ $t->check('activeTaskHostIDs() returns one int host ID per task', [1, 1, 3] === 
 $t->check('and runs one query', 1 === count($db->sql));
 $t->check('which binds the queued, checked-in and progress states', [0, 1, 2, 3] === $db->stmts[0]->bound);
 $t->check(
-    'and reads the indexed taskState with no per-row query',
-    false !== strpos($db->sql[0], 'WHERE `taskState` IN (?,?,?,?)')
+    'and reads taskStateID (the real column; the DB test builds tasks from the manifest) with no per-row query',
+    false !== strpos($db->sql[0], 'WHERE `taskStateID` IN (?,?,?,?)')
 );
 
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkLeaseManager.php');

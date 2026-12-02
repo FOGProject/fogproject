@@ -137,16 +137,13 @@ $t->check(
         'FOGNETSERVICESSLEEPTIME' => '60',
     ]
 );
-$pdo->exec(
-    'CREATE TABLE `hosts` (`hostID` int NOT NULL AUTO_INCREMENT, '
-    . '`hostName` varchar(255) NOT NULL, `hostIP` varchar(25) NOT NULL DEFAULT \'\', '
-    . 'PRIMARY KEY (`hostID`))'
-);
-$pdo->exec(
-    'CREATE TABLE `tasks` (`taskID` int NOT NULL AUTO_INCREMENT, '
-    . '`taskHostID` int NOT NULL, `taskState` int NOT NULL, '
-    . 'PRIMARY KEY (`taskID`), KEY `taskState` (`taskState`))'
-);
+// hosts and tasks come from the schema manifest, not hand-written: a
+// hand-written tasks table once named its state column `taskState`, the query
+// did the same, and the test passed while the page failed on every real
+// server, where the column is `taskStateID` (#2313 phase 6).
+$manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
+$pdo->exec($manifest['tables']['hosts']['create']);
+$pdo->exec($manifest['tables']['tasks']['create']);
 $pdo->exec(
     'CREATE TABLE `hostMAC` (`hmID` int NOT NULL AUTO_INCREMENT, '
     . '`hmHostID` int NOT NULL, `hmMAC` varchar(59) NOT NULL, '
@@ -306,7 +303,8 @@ $t->check(
 // activeTaskHostIDs(): states 0 to 3 count (queued, checked in, in progress);
 // complete, failed and canceled do not.
 $pdo->exec(
-    'INSERT INTO `tasks` (`taskHostID`,`taskState`) VALUES (1,0),(1,2),(2,3),(2,4),(2,5),(2,6),(1,1)'
+    'INSERT INTO `tasks` (`taskTypeID`,`taskHostID`,`taskStateID`) VALUES '
+    . '(1,1,0),(1,1,2),(1,2,3),(1,2,4),(1,2,5),(1,2,6),(1,1,1)'
 );
 $active = (new TaskManager())->activeTaskHostIDs();
 sort($active);

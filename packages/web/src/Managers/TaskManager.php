@@ -644,7 +644,7 @@ class TaskManager extends FOGManagerController
     }
     /**
      * The host ID of each active task (queued, checked in or in progress),
-     * in one query on the indexed taskState (#2313).
+     * in one query on taskStateID (#2313).
      *
      * Not scoped: it carries a host ID and nothing else. The caller counts
      * only the hosts it may see.
@@ -658,7 +658,7 @@ class TaskManager extends FOGManagerController
             [self::getProgressState()]
         );
         $stmt = self::$DB->link()->prepare(
-            'SELECT `taskHostID` FROM `tasks` WHERE `taskState` IN ('
+            'SELECT `taskHostID` FROM `tasks` WHERE `taskStateID` IN ('
             . implode(',', array_fill(0, count($states), '?')) . ')'
             . ' AND `taskHostID` IS NOT NULL'
         );
