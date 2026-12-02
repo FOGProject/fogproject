@@ -11826,7 +11826,7 @@ _retireSnapinSsl() {
         [[ -L $path && "$(readlink -m "$(dirname "$path")")/" == "$(readlink -m "$legacy")"/* ]] \
             && printf -v "$var" '%s' "$(readlink -m "$path")"
     done
-    pkitree="$(readlink -m "$(_pkiRootPath)")"
+    pkitree="$(readlink -m "$(_pkiZonePath root)/..")"
     for f in .srvprivate.key .srvpublic.crt CA/.fogCA.pem CA/.fogCA.key \
         CA/.fogWebCA.key CA/.fogWebCA.pem CA/web/.fogWebCA.key CA/web/.fogWebCA.pem; do
         [[ -L "${legacy}/${f}" ]] || continue
