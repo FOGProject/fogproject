@@ -104,6 +104,9 @@ class NetworkReservations
      *                          address; the row being edited is not one of them
      * @param array $interfaces NetworkServices::interfaces(), for the subnet
      *                          when .fognetwork has no usable server address
+     * @param array $scopes     the ENABLED DHCP scopes (network, prefix,
+     *                          rangeStart, rangeEnd, router): a v4 address
+     *                          in one of their subnets is allowed (#2313)
      *
      * @return array 'values' => the canonical row (family, client, address,
      *               hostname), [] when there is an error; 'errors' => field =>
@@ -112,14 +115,18 @@ class NetworkReservations
      *               dhcp_not_managed, engine_unknown, proxy_mode, missing,
      *               invalid, too_long, v6_engine, v6_no_pool, subnet_unknown,
      *               outside_subnet, network_address, broadcast_address,
-     *               server_address, router_address, in_pool_isc, dup_client,
-     *               dup_address.
+     *               server_address, router_address, in_pool_isc,
+     *               in_pool_isc_scope, dup_client, dup_address.
+     *               'detail' => what the message of the address error
+     *               names: subnet for outside_subnet; scope, start and end
+     *               for in_pool_isc_scope; [] otherwise.
      */
     public static function validate(
         array $row,
         array $config,
         array $others,
-        array $interfaces = []
+        array $interfaces = [],
+        array $scopes = []
     ): array {
         $why = self::unavailable($config);
         if ([] !== $why) {
@@ -179,9 +186,10 @@ class NetworkReservations
             }
         }
 
+        $detail = [];
         if (null !== $address && !isset($errors['address'])) {
             $code = 'v4' === $family
-                ? self::_v4Rules($address, $config, $interfaces)
+                ? self::_v4Rules($address, $config, $interfaces, $scopes, $detail)
                 : self::_v6Rules($address, $config);
             if (null !== $code) {
                 // A v6 engine or pool problem is about the family choice.
@@ -209,7 +217,13 @@ class NetworkReservations
             }
         }
         if ([] !== $errors) {
-            return ['values' => [], 'errors' => $errors];
+            // 'detail' is only about the address, and only for the codes
+            // that name something (see _v4Rules()).
+            return [
+                'values' => [],
+                'errors' => $errors,
+                'detail' => isset($errors['address']) ? $detail : [],
+            ];
         }
         return [
             'values' => [
@@ -219,6 +233,7 @@ class NetworkReservations
                 'hostname' => $hostname,
             ],
             'errors' => [],
+            'detail' => [],
         ];
     }
     /**
@@ -251,6 +266,9 @@ class NetworkReservations
         array &$memo = []
     ): string {
         $canon = NetworkSettings::ipv4($address);
+        // Primary subnet only, on purpose: the button is a convenience, and
+        // a lease of a scope keeps its own address (#2313). No scopes are
+        // passed, so a scope address is not in_pool_isc here.
         if (null === $canon
             || 'in_pool_isc' !== self::_v4Rules($canon, $config, $interfaces)
         ) {
@@ -369,53 +387,191 @@ class NetworkReservations
      * @param string $address   the canonical address
      * @param array  $config    the installer's network settings
      * @param array  $interfaces NetworkServices::interfaces()
+     * @param array  $scopes    the ENABLED scopes: network, prefix, rangeStart,
+     *                          rangeEnd, router, name
+     * @param array  $detail    set to what the message of outside_subnet
+     *                          (subnet) or in_pool_isc_scope (scope, start,
+     *                          end) names; [] for any other code
      *
      * @return string|null the code of the first rule it breaks, null for none
      */
     private static function _v4Rules(
         string $address,
         array $config,
-        array $interfaces
+        array $interfaces,
+        array $scopes = [],
+        array &$detail = []
     ): ?string {
+        $detail = [];
         $subnets = NetworkSettings::subnets($config, $interfaces);
         if ([] === $subnets) {
             return 'subnet_unknown';
         }
-        if (!NetworkSettings::inAny($address, $subnets)) {
-            return 'outside_subnet';
-        }
         $long = ip2long($address);
-        foreach ($subnets as $net) {
-            if (($long & $net[1]) !== $net[0]) {
+        if (!NetworkSettings::inAny($address, $subnets)) {
+            // The scope that holds the address decides which subnet serves
+            // the client in every engine, so it is the reservation's scope
+            // (#2313). A disabled scope is not in $scopes.
+            $scope = [] === $scopes
+                ? null
+                : NetworkScopes::scopeForAddress($address, $scopes);
+            if (null === $scope) {
+                // The message names the primary subnet (the first one).
+                $detail = ['subnet' => long2ip($subnets[0][0]) . '/'
+                    . substr_count(decbin($subnets[0][1]), '1')];
+                return 'outside_subnet';
+            }
+            $net = ip2long((string)NetworkSettings::ipv4((string)$scope['network']));
+            $mask = NetworkScopes::maskOf((int)$scope['prefix']);
+            $code = self::_addressRules(
+                $long,
+                $address,
+                $net & $mask,
+                $mask,
+                (string)($scope['router'] ?? ''),
+                (string)($scope['rangeStart'] ?? ''),
+                (string)($scope['rangeEnd'] ?? ''),
+                $config,
+                'in_pool_isc_scope'
+            );
+            if ('in_pool_isc_scope' === $code) {
+                $detail = [
+                    'scope' => (string)($scope['name'] ?? ''),
+                    'start' => (string)$scope['rangeStart'],
+                    'end' => (string)$scope['rangeEnd'],
+                ];
+            }
+            return $code;
+        }
+        // A server with several addresses can hold the address in more than
+        // one subnet. It must not be the network or broadcast address of any
+        // of them, so check each before the shared rules.
+        $held = [];
+        foreach ($subnets as $one) {
+            if (($long & $one[1]) !== $one[0]) {
                 continue;
             }
-            // A /31 and a /32 have no network and no broadcast address.
-            if ((~$net[1] & 0xFFFFFFFF) > 1) {
-                if ($long === $net[0]) {
-                    return 'network_address';
-                }
-                if ($long === ($net[0] | (~$net[1] & 0xFFFFFFFF))) {
-                    return 'broadcast_address';
-                }
+            $edge = self::_edgeAddress($long, $one[0], $one[1]);
+            if (null !== $edge) {
+                return $edge;
             }
+            $held[] = $one;
+        }
+        // The router may be the installer's "#   No router" comment.
+        return self::_addressRules(
+            $long,
+            $address,
+            $held[0][0],
+            $held[0][1],
+            (string)($config['DHCP_router'] ?? ''),
+            (string)($config['DHCP_range_start'] ?? ''),
+            (string)($config['DHCP_range_end'] ?? ''),
+            $config,
+            'in_pool_isc'
+        );
+    }
+    /**
+     * Which network a stored reservation is in, for the Network column.
+     *
+     * The address decides, as it does in every DHCP engine (#2313).
+     *
+     * @param string $family  v4 or v6
+     * @param string $address the stored address
+     * @param array  $scopes  the scopes, enabled or not: network, prefix, name
+     * @param array  $subnets NetworkSettings::subnets()
+     *
+     * @return array 'kind' => v6 (no network), scope (a scope holds it, a
+     *               disabled one too), primary, or none (no subnet holds it,
+     *               as after a scope was deleted); 'name' => the scope's name
+     */
+    public static function networkOf(
+        string $family,
+        string $address,
+        array $scopes,
+        array $subnets
+    ): array {
+        if ('v4' !== $family) {
+            return ['kind' => 'v6', 'name' => ''];
+        }
+        $scope = NetworkScopes::scopeForAddress($address, $scopes);
+        if (null !== $scope) {
+            return ['kind' => 'scope', 'name' => (string)($scope['name'] ?? '')];
+        }
+        return [
+            'kind' => NetworkSettings::inAny($address, $subnets) ? 'primary' : 'none',
+            'name' => '',
+        ];
+    }
+    /**
+     * Refuse a subnet's network and broadcast address.
+     *
+     * @param int $long the address as an integer
+     * @param int $net  the subnet's network as an integer
+     * @param int $mask the subnet's mask as an integer
+     *
+     * @return string|null network_address, broadcast_address, or null
+     */
+    private static function _edgeAddress(int $long, int $net, int $mask): ?string
+    {
+        // A /31 and a /32 have no network and no broadcast address.
+        if ((~$mask & 0xFFFFFFFF) > 1) {
+            if ($long === $net) {
+                return 'network_address';
+            }
+            if ($long === ($net | (~$mask & 0xFFFFFFFF))) {
+                return 'broadcast_address';
+            }
+        }
+        return null;
+    }
+    /**
+     * The rules that one subnet's addresses share, for the primary subnet
+     * and for a scope's: the network and broadcast address, the server, the
+     * router, and with ISC the dynamic range.
+     *
+     * @param int    $long     the address
+     * @param string $address  the canonical address
+     * @param int    $net      the subnet's network
+     * @param int    $mask     the subnet's mask
+     * @param string $router   the subnet's router; may be no address
+     * @param string $start    the start of the dynamic range
+     * @param string $end      the end of the dynamic range
+     * @param array  $config   the installer's network settings
+     * @param string $poolCode the code for an address in the range
+     *
+     * @return string|null the code of the first rule it breaks, null for none
+     */
+    private static function _addressRules(
+        int $long,
+        string $address,
+        int $net,
+        int $mask,
+        string $router,
+        string $start,
+        string $end,
+        array $config,
+        string $poolCode
+    ): ?string {
+        $edge = self::_edgeAddress($long, $net, $mask);
+        if (null !== $edge) {
+            return $edge;
         }
         $server = NetworkSettings::ipv4(trim((string)($config['NET_fog_server_ip'] ?? '')));
         if (null !== $server && $server === $address) {
             return 'server_address';
         }
-        // The router may be the installer's "#   No router" comment.
-        $router = NetworkSettings::ipv4(trim((string)($config['DHCP_router'] ?? '')));
-        if (null !== $router && $router === $address) {
+        $routerIp = NetworkSettings::ipv4(trim($router));
+        if (null !== $routerIp && $routerIp === $address) {
             return 'router_address';
         }
         // ISC dhcpd refuses a fixed address that is inside its dynamic pool.
         if ('isc' === strtolower((string)($config['DHCP_engine'] ?? ''))) {
-            $start = NetworkSettings::ipv4(trim((string)($config['DHCP_range_start'] ?? '')));
-            $end = NetworkSettings::ipv4(trim((string)($config['DHCP_range_end'] ?? '')));
-            if (null !== $start && null !== $end
-                && $long >= ip2long($start) && $long <= ip2long($end)
+            $first = NetworkSettings::ipv4(trim($start));
+            $last = NetworkSettings::ipv4(trim($end));
+            if (null !== $first && null !== $last
+                && $long >= ip2long($first) && $long <= ip2long($last)
             ) {
-                return 'in_pool_isc';
+                return $poolCode;
             }
         }
         return null;

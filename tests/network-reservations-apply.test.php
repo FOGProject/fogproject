@@ -347,6 +347,19 @@ R::reconcileReservations([$r1], $log);
 R::$expectedOwner = fileowner($work);
 $t->check('trust: a refused first write does not create the file', !file_exists($tree . '/.fogreservations') && !file_exists($tree . '/.fogreservations.tmp'));
 
+// ---- a row in the subnet of an enabled scope (#2313) ------------------------------------------
+$s1 = ['id' => 7, 'family' => 'v4', 'client' => 'aa:bb:cc:dd:ee:07', 'address' => '172.18.0.50', 'hostname' => 'sc-1', 'state' => 'pending', 'message' => ''];
+$scope = ['id' => 2, 'name' => 'lab-a-net', 'network' => '172.18.0.0', 'prefix' => 24,
+    'rangeStart' => '172.18.0.100', 'rangeEnd' => '172.18.0.200', 'router' => '172.18.0.1', 'state' => 'applied'];
+makeTree($tree, $base);
+$res = R::reconcileReservations([$s1], $log);
+$t->check('scope row, no scope passed: the row is refused and not written', 'failed' === $state($res, 7) && 0 === $runs($tree));
+$res = R::reconcileReservations([$s1], $log, [$scope]);
+$t->check(
+    'scope row, the scope passed: the row is written and applied',
+    'applied' === $state($res, 7) && $head . "v4 aa:bb:cc:dd:ee:07 172.18.0.50 sc-1\n" === $read($tree . '/.fogreservations')
+);
+
 // ---- the class's own text -------------------------------------------------------------------------
 $t->check('the file text the daemon writes is the validator\'s render()', $text12 === NetworkReservations::render([$r1, $r2]));
 
