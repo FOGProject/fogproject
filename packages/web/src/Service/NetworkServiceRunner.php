@@ -1217,21 +1217,61 @@ class NetworkServiceRunner extends FOGService
         array $rows,
         ?callable $log = null
     ): array {
+        return self::_reconcileFile(
+            $rows,
+            NetworkReservations::class,
+            '.fogreservations',
+            'reservations',
+            self::REFUSED,
+            false,
+            $log
+        );
+    }
+    /**
+     * The body of reconcileReservations() and reconcileScopes().
+     *
+     * The two differ only in the class that checks and renders the rows, the
+     * file, the noun in the log, the start of a refused row's message, and
+     * whether a rendered row carries its id (a scope's id names its subnet in
+     * the DHCP configuration; a reservation has no such use for it).
+     *
+     * @param array         $rows          the enabled rows
+     * @param string        $class         NetworkReservations or NetworkScopes
+     * @param string        $fileName      the file's name in the FOG directory
+     * @param string        $noun          reservations or scopes
+     * @param string        $refusedPrefix the start of a refused row's message
+     * @param bool          $withId        whether a rendered row carries its id
+     * @param callable|null $log           called with one line per step
+     *
+     * @phpstan-param class-string<NetworkReservations>|class-string<NetworkScopes> $class
+     *
+     * @return array id => ['state' => applied|failed|pending, 'message' =>
+     *               ...] for every row that is to be recorded
+     */
+    private static function _reconcileFile(
+        array $rows,
+        string $class,
+        string $fileName,
+        string $noun,
+        string $refusedPrefix,
+        bool $withId,
+        ?callable $log
+    ): array {
         $fogDir = self::fogDir();
-        $file = $fogDir . '/.fogreservations';
+        $file = $fogDir . '/' . $fileName;
         $svc = new NetworkServices('/sys/class/net', '/proc/net', $fogDir . '/.fognetwork');
         $config = $svc->config();
-        $why = NetworkReservations::unavailable($config);
+        $why = $class::unavailable($config);
         if ([] !== $why) {
-            // Nothing can be reserved here: every enabled row says so.
+            // Nothing can be served here: every enabled row says so.
             return self::_failAll(
                 $rows,
                 $why,
                 $fogDir,
                 $file,
-                NetworkReservations::render([]),
-                'reservations',
-                self::REFUSED,
+                $class::render([]),
+                $noun,
+                $refusedPrefix,
                 $log
             );
         }
@@ -1241,11 +1281,11 @@ class NetworkServiceRunner extends FOGService
         $good = [];
         foreach ($rows as $row) {
             $id = (int)$row['id'];
-            $result = NetworkReservations::validate($row, $config, $valid, $interfaces);
+            $result = $class::validate($row, $config, $valid, $interfaces);
             if ([] !== $result['errors']) {
                 $states[$id] = [
                     'state' => 'failed',
-                    'message' => self::_refusedText($result['errors']),
+                    'message' => self::_refusedText($result['errors'], $refusedPrefix),
                 ];
                 continue;
             }
@@ -1254,14 +1294,14 @@ class NetworkServiceRunner extends FOGService
             // row refused by the check above is tried again, since the
             // settings it failed against may have changed.
             if ('failed' === (string)($row['state'] ?? '')
-                && 0 !== strpos((string)($row['message'] ?? ''), self::REFUSED)
+                && 0 !== strpos((string)($row['message'] ?? ''), $refusedPrefix)
             ) {
                 continue;
             }
-            $valid[] = $result['values'];
+            $valid[] = $withId ? ['id' => $id] + $result['values'] : $result['values'];
             $good[$id] = $row;
         }
-        $text = NetworkReservations::render($valid);
+        $text = $class::render($valid);
         $current = is_file($file) ? @file_get_contents($file) : null;
         if (false === $current) {
             $current = null;
@@ -1280,7 +1320,7 @@ class NetworkServiceRunner extends FOGService
             return $states;
         }
 
-        $done = self::guardedWrite($fogDir, $file, $text, null !== $current, 'reservations', $log);
+        $done = self::guardedWrite($fogDir, $file, $text, null !== $current, $noun, $log);
         if ($done['ok']) {
             $mark('applied', '');
             return $states;
@@ -1387,79 +1427,15 @@ class NetworkServiceRunner extends FOGService
         array $rows,
         ?callable $log = null
     ): array {
-        $fogDir = self::fogDir();
-        $file = $fogDir . '/.fogscopes';
-        $svc = new NetworkServices('/sys/class/net', '/proc/net', $fogDir . '/.fognetwork');
-        $config = $svc->config();
-        $why = NetworkScopes::unavailable($config);
-        if ([] !== $why) {
-            // No scope can be served here: every enabled row says so.
-            return self::_failAll(
-                $rows,
-                $why,
-                $fogDir,
-                $file,
-                NetworkScopes::render([]),
-                'scopes',
-                self::REFUSED_SCOPE,
-                $log
-            );
-        }
-        $interfaces = $svc->interfaces();
-        $states = [];
-        $valid = [];
-        $good = [];
-        foreach ($rows as $row) {
-            $id = (int)$row['id'];
-            $result = NetworkScopes::validate($row, $config, $valid, $interfaces);
-            if ([] !== $result['errors']) {
-                $states[$id] = [
-                    'state' => 'failed',
-                    'message' => self::_refusedText($result['errors'], self::REFUSED_SCOPE),
-                ];
-                continue;
-            }
-            // A row whose apply failed waits for an edit or a toggle. Written
-            // again each pass, it would restart the DHCP service each pass. A
-            // row refused by the check above is tried again, since the
-            // settings it failed against may have changed.
-            if ('failed' === (string)($row['state'] ?? '')
-                && 0 !== strpos((string)($row['message'] ?? ''), self::REFUSED_SCOPE)
-            ) {
-                continue;
-            }
-            $valid[] = ['id' => $id] + $result['values'];
-            $good[$id] = $row;
-        }
-        $text = NetworkScopes::render($valid);
-        $current = is_file($file) ? @file_get_contents($file) : null;
-        if (false === $current) {
-            $current = null;
-        }
-        // The rows that are not applied yet take the verdict of this pass.
-        $mark = function ($state, $message) use (&$states, $good) {
-            foreach ($good as $id => $row) {
-                if ('applied' !== (string)($row['state'] ?? '')) {
-                    $states[$id] = ['state' => $state, 'message' => $message];
-                }
-            }
-        };
-        // No file and no rows is the same as an empty file. Nothing to write.
-        if ($current === $text || (null === $current && [] === $valid)) {
-            $mark('applied', '');
-            return $states;
-        }
-
-        $done = self::guardedWrite($fogDir, $file, $text, null !== $current, 'scopes', $log);
-        if ($done['ok']) {
-            $mark('applied', '');
-            return $states;
-        }
-        // Only a failure of the script makes a row failed (see
-        // reconcileReservations()); every other cause leaves the rows
-        // pending, and the next pass tries again.
-        $mark($done['script'] ? 'failed' : 'pending', $done['message']);
-        return $states;
+        return self::_reconcileFile(
+            $rows,
+            NetworkScopes::class,
+            '.fogscopes',
+            'scopes',
+            self::REFUSED_SCOPE,
+            true,
+            $log
+        );
     }
     /**
      * Applies the newest pending request, if there is one.
@@ -1530,46 +1506,13 @@ class NetworkServiceRunner extends FOGService
      */
     private function _reconcileReservations()
     {
-        try {
-            $manager = new NetworkReservationManager();
-            $rows = $manager->enabled();
-            $log = function ($line) {
-                $this->_logChange('DHCP reservations: ' . $line);
-            };
-            $states = self::reconcileReservations($rows, $log);
-            // Only a row whose state or message changed is written, so a
-            // pass that changes nothing writes nothing.
-            $byId = [];
-            foreach ($rows as $row) {
-                $byId[$row['id']] = $row;
-            }
-            $changed = [];
-            foreach ($states as $id => $one) {
-                $was = $byId[$id] ?? null;
-                if (null === $was
-                    || $was['state'] !== $one['state']
-                    || $was['message'] !== $one['message']
-                ) {
-                    // The time the row had when this pass read it: an edit
-                    // made since then keeps its pending state.
-                    $changed[$id] = $one + ['updatedAt' => $was['updatedAt'] ?? null];
-                }
-            }
-            if ([] !== $changed) {
-                $manager->setStates($changed);
-                $this->_logChange(
-                    sprintf('DHCP reservations recorded: %d', count($changed))
-                );
-            }
-        } catch (\Throwable $e) {
-            self::outall(
-                sprintf(
-                    ' * %s: %s',
-                    'Applying the DHCP reservations failed',
-                    $e->getMessage()
-                )
-            );
-        }
+        $this->_reconcileTable(
+            'reservations',
+            function () {
+                return new NetworkReservationManager();
+            },
+            [self::class, 'reconcileReservations']
+        );
     }
     /**
      * Writes the scopes file from the enabled rows, and records the state of
@@ -1579,13 +1522,41 @@ class NetworkServiceRunner extends FOGService
      */
     private function _reconcileScopes()
     {
+        $this->_reconcileTable(
+            'scopes',
+            function () {
+                return new NetworkScopeManager();
+            },
+            [self::class, 'reconcileScopes']
+        );
+    }
+    /**
+     * The body of _reconcileReservations() and _reconcileScopes(): reads the
+     * enabled rows, reconciles the file, and records each row whose state or
+     * message changed.
+     *
+     * The manager is made inside the try, so a failure there is logged like
+     * any other failure of the pass.
+     *
+     * @param string   $noun        reservations or scopes
+     * @param callable $makeManager returns the NetworkReservationManager or
+     *                              the NetworkScopeManager
+     * @param callable $reconcile   reconcileReservations() or reconcileScopes()
+     *
+     * @return void
+     */
+    private function _reconcileTable(
+        string $noun,
+        callable $makeManager,
+        callable $reconcile
+    ): void {
         try {
-            $manager = new NetworkScopeManager();
+            $manager = $makeManager();
             $rows = $manager->enabled();
-            $log = function ($line) {
-                $this->_logChange('DHCP scopes: ' . $line);
+            $log = function ($line) use ($noun) {
+                $this->_logChange('DHCP ' . $noun . ': ' . $line);
             };
-            $states = self::reconcileScopes($rows, $log);
+            $states = $reconcile($rows, $log);
             // Only a row whose state or message changed is written, so a
             // pass that changes nothing writes nothing.
             $byId = [];
@@ -1607,14 +1578,14 @@ class NetworkServiceRunner extends FOGService
             if ([] !== $changed) {
                 $manager->setStates($changed);
                 $this->_logChange(
-                    sprintf('DHCP scopes recorded: %d', count($changed))
+                    sprintf('DHCP %s recorded: %d', $noun, count($changed))
                 );
             }
         } catch (\Throwable $e) {
             self::outall(
                 sprintf(
                     ' * %s: %s',
-                    'Applying the DHCP scopes failed',
+                    'Applying the DHCP ' . $noun . ' failed',
                     $e->getMessage()
                 )
             );
