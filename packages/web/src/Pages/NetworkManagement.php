@@ -1901,11 +1901,12 @@ class NetworkManagement extends FOGPage
                 _('It also depends on the Secure Boot and boot delay '
                     . 'settings of this server.')
             ) . ' ' . $e(
-                _('The installer prints the exact option 66 and option 67 '
-                    . 'values for this server at the end of each install.')
+                _('When FOG does not serve DHCP, the installer lists the '
+                    . 'option 67 file for each client architecture in its '
+                    . 'settings summary, before the install starts.')
             ) . ' <a href="' . $e(
-                'https://docs.fogproject.org/installation/network-setup/'
-            . 'dhcp-server-settings'
+                'https://docs.fogproject.org/1.6/installation/network-setup/'
+                . 'dhcp-server-settings'
             ) . '">' . $e(_('Set the options on Windows DHCP and others.'))
             . '</a></p>';
         $out .= $this->_box(

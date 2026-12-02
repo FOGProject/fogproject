@@ -130,6 +130,8 @@ $x = $p(['state' => 'failed', 'message' => 'bad range'] + $scope, $route, true, 
 $t->check('a failed scope shows the daemon message', 1 === count($x) && false !== strpos($x[0], 'bad range'));
 $x = $p($scope, null, true, true, ['eth1' => true]);
 $t->check('no route says the offer cannot go back', 1 === count($x) && false !== strpos($x[0], 'no route to the scope router'));
+$x = $p(['router' => ''] + $scope, null, true, true, ['eth1' => true]);
+$t->check('no route and no router names the scope network, not a router', 1 === count($x) && false !== strpos($x[0], 'no route to the scope network') && false === strpos($x[0], 'router'));
 $x = $p($scope, null, true, true, [], false);
 $t->check('an unreadable routing table is not "no route"', 1 === count($x) && false !== strpos($x[0], 'cannot read the routing table') && false === strpos($x[0], 'no route'));
 $x = $p($scope, $route, true, true, ['eth1' => false]);

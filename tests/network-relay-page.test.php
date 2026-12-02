@@ -134,13 +134,13 @@ $t->check('no relay scope prints the pointer to DHCP Scopes', false !== strpos($
 // ---- E: the other cards --------------------------------------------------
 $t->check('the router card gives the FOG address in all three examples', substr_count($html, '10.0.0.5') >= 4);
 $t->check('the router card names the three router kinds', false !== strpos($html, 'ip helper-address 10.0.0.5') && false !== strpos($html, 'dhcp-relay') && false !== strpos($html, 'dhcrelay'));
-$t->check('the other-server card gives option 66 and the FOG address', false !== strpos($html, 'Option 66') && false !== strpos($html, 'Option 67'));
-$t->check('the other-server card links the Windows DHCP docs', false !== strpos($html, 'docs.fogproject.org/installation/network-setup/dhcp-server-settings'));
+$card3 = substr($html, (int)strpos($html, 'Another DHCP server'));
+$t->check('the other-server card gives option 66 as the FOG address', false !== strpos($card3, 'Option 66') && false !== strpos($card3, 'Option 67') && false !== strpos($card3, '<code>10.0.0.5</code>'));
+$t->check('the other-server card links the 1.6 Windows DHCP docs', false !== strpos($card3, 'docs.fogproject.org/1.6/installation/network-setup/dhcp-server-settings'));
 $off = $render($in(['config' => ['DHCP_enabled' => 'no', 'NET_fog_server_ip' => '10.0.0.5']]));
 $t->check('with DHCP off the card is emphasized and the scope shows the problem', false !== strpos($off, 'card-warning') && false !== strpos($off, 'does not serve DHCP'));
-$card3 = substr($html, (int)strpos($html, 'Another DHCP server'));
 $t->check('the other-server card names no boot file', false === strpos($card3, 'undionly.kkpxe') && false === strpos($card3, 'snponly.efi') && false === strpos($card3, '.efi'));
-$t->check('the other-server card says the file depends on the client and the server settings', false !== strpos($card3, 'depends on the client architecture') && false !== strpos($card3, 'Secure Boot and boot delay') && false !== strpos($card3, 'at the end of each install'));
+$t->check('the other-server card says the file depends on the client and the server settings', false !== strpos($card3, 'depends on the client architecture') && false !== strpos($card3, 'Secure Boot and boot delay') && false !== strpos($card3, 'settings summary, before the install starts') && false === strpos($card3, 'end of each install'));
 $t->check('with DHCP on the card is not emphasized', false === strpos($html, 'card-warning'));
 
 $t->finish();

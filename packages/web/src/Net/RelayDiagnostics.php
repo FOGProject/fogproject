@@ -188,6 +188,13 @@ class RelayDiagnostics
                 'This page cannot read the routing table, so it cannot check '
                 . 'the return route.'
             );
+        } elseif (null === $route && '' === (string)($scope['router'] ?? '')) {
+            // No router set: the lookup was for the scope network itself.
+            $out[] = _(
+                'This server has no route to the scope network, so it cannot '
+                . 'send an offer back to the relay. Add a route to that '
+                . 'network.'
+            );
         } elseif (null === $route) {
             $out[] = _(
                 'This server has no route to the scope router, so it cannot '
