@@ -462,8 +462,9 @@ class RegProfile extends FOGController
      *
      *  - The box is off: the owned entry is deleted and rpMenuID cleared.
      *  - There is no entry: one is created after Quick Registration.
-     *  - There is an entry: its name and params are updated. Its description
-     *    is updated only when the profile's name changed in this save.
+     *  - There is an entry: its name and args are updated, and its params
+     *    are emptied. Its description is updated only when the profile's
+     *    name changed in this save.
      *    Its visibility changes only when `enabled` changed in this save, so
      *    a visibility an administrator set by hand survives. Its order, and
      *    everything else about it, is never written after the create.
@@ -491,12 +492,16 @@ class RegProfile extends FOGController
         $failure = _('The profile was saved. Its menu entry was not.');
         $name = $this->_menuName();
         $description = 'Register: ' . $this->get('name');
-        $params = 'mode=autoreg regprofile=' . $this->get('slug');
+        // Kernel arguments, so they go in `args` (pxeArgs), as fog.reg's
+        // `mode=autoreg` does. `params` (pxeParams) is emitted as iPXE script
+        // lines, and the menu boots the kernel with `args` only when `params`
+        // is empty. Schema step 496 moves the rows written before this fix.
+        $args = 'mode=autoreg regprofile=' . $this->get('slug');
         if ($row) {
-            // The name and params follow the profile on every save. The
-            // description follows it only when the profile's name changes,
-            // so a description edited by hand on the menu page survives.
-            $set = ['name' => $name, 'params' => $params];
+            // The name and args follow the profile on every save, and params
+            // is emptied. The description follows it only when the profile's
+            // name changes, so a description edited by hand survives.
+            $set = ['name' => $name, 'args' => $args, 'params' => ''];
             if ((string) $stored['name'] !== (string) $this->get('name')) {
                 $set['description'] = $description;
             }
@@ -517,7 +522,7 @@ class RegProfile extends FOGController
         $item = (new PXEMenuOptions())
             ->set('name', $name)
             ->set('description', $description)
-            ->set('params', $params)
+            ->set('args', $args)
             ->set('regMenu', self::_menuVisibility($enabled))
             ->set('order', self::_orderAfterQuickReg());
         if (!$item->save()) {

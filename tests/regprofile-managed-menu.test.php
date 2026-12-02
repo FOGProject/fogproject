@@ -185,7 +185,8 @@ $db->responder = function ($sql, $params) use ($db, $world) {
     if (0 === strpos($sql, 'UPDATE `pxeMenu` SET')) {
         $id = (int) $params['id'];
         $map = ['name' => 'pxeName', 'description' => 'pxeDesc',
-            'params' => 'pxeParams', 'regMenu' => 'pxeRegOnly',
+            'params' => 'pxeParams', 'args' => 'pxeArgs',
+            'regMenu' => 'pxeRegOnly',
             'order' => 'pxeOrder'];
         $cols = [];
         foreach ($params as $key => $value) {
@@ -254,9 +255,12 @@ $row = $world->menu[20] ?? [];
 $t->check('the row is named fog.reg.<slug>', 'fog.reg.lab-a' === ($row['pxeName'] ?? ''));
 $t->check('the row description names the profile', 'Register: Lab A' === ($row['pxeDesc'] ?? ''));
 $t->check(
-    'the row params are mode=autoreg regprofile=<slug>',
-    'mode=autoreg regprofile=lab-a' === ($row['pxeParams'] ?? '')
+    'the row args are mode=autoreg regprofile=<slug>',
+    'mode=autoreg regprofile=lab-a' === ($row['pxeArgs'] ?? '')
 );
+// pxeParams is emitted as iPXE script lines; a kernel argument there is run
+// as a command and the entry does not boot.
+$t->check('the row params are empty, so the menu boots the kernel with args', '' === ($row['pxeParams'] ?? 'unset'));
 $t->check(
     'an enabled profile shows to Not Registered Hosts (0)',
     0 === (int) ($row['pxeRegOnly'] ?? -1)
@@ -277,21 +281,24 @@ $t->check('the hand-made row is untouched by a create', 'my entry' === $world->m
 
 // --- a description edited by hand survives, until the profile is renamed ---
 $world->menu[20]['pxeDesc'] = 'my words';
+// An entry written before the fix holds the arguments in pxeParams.
+$world->menu[20]['pxeParams'] = 'mode=autoreg regprofile=lab-a';
 $world->menuUpdates = [];
 $p = $loaded($id);
 $p->set('mask', 'LAB-A-****')->save();
 $t->check('a save that changes no name keeps a hand-edited description', 'my words' === $now()->menu[20]['pxeDesc']);
 $t->check(
-    'that save writes the name and params, not the description',
-    [['name', 'params']] === $now()->menuUpdates
+    'that save writes the name, args and params, not the description',
+    [['name', 'args', 'params']] === $now()->menuUpdates
 );
+$t->check('a save empties params an older entry held', '' === $now()->menu[20]['pxeParams']);
 $p = $loaded($id);
 $p->set('slug', 'lab-s')->save();
 $t->check('a slug change keeps a hand-edited description', 'my words' === $now()->menu[20]['pxeDesc']);
 $t->check(
-    'a slug change still updates the name and params',
+    'a slug change still updates the name and args',
     'fog.reg.lab-s' === $now()->menu[20]['pxeName']
-    && 'mode=autoreg regprofile=lab-s' === $now()->menu[20]['pxeParams']
+    && 'mode=autoreg regprofile=lab-s' === $now()->menu[20]['pxeArgs']
 );
 
 // --- a rename or slug change updates that row and never its order ----------
@@ -307,11 +314,11 @@ $row = $world->menu[20];
 $t->check('a rename updates the same row, not a new one', ['UPDATE 20'] === $now()->menuWrites);
 $t->check('the row takes the new name', 'fog.reg.lab-b' === $row['pxeName']);
 $t->check('a profile rename replaces a hand-edited description', 'Register: Lab B' === $row['pxeDesc']);
-$t->check('the row takes the new params', 'mode=autoreg regprofile=lab-b' === $row['pxeParams']);
+$t->check('the row takes the new args', 'mode=autoreg regprofile=lab-b' === $row['pxeArgs']);
 $t->check('a rename leaves the order alone', 99 === (int) $row['pxeOrder']);
 $t->check(
-    'the UPDATE names only name, params and description',
-    [['name', 'params', 'description']] === $now()->menuUpdates
+    'the UPDATE names only name, args, params and description',
+    [['name', 'args', 'params', 'description']] === $now()->menuUpdates
 );
 $t->check('a rename leaves a hand-set visibility alone', 2 === (int) $row['pxeRegOnly']);
 
@@ -456,23 +463,25 @@ $p->save();
 $ownedID = (int) $world->profiles[(int) $p->get('id')]['rpMenuID'];
 $ownedItem = new FOG\Items\PXEMenuOptions($ownedID);
 $handItem = new FOG\Items\PXEMenuOptions(8);
-$edit = function ($item, $name, $params) {
+$edit = function ($item, $name, $params, $options) {
     try {
-        FogTestHarness::callStatic('IpxeManagement', '_refuseManagedEdit', [$item, $name, $params]);
+        FogTestHarness::callStatic('IpxeManagement', '_refuseManagedEdit', [$item, $name, $params, $options]);
     } catch (\Exception $e) {
         return $e->getMessage();
     }
     return null;
 };
-$t->check('the edit page refuses a name change on a managed row', null !== $edit($ownedItem, 'other', 'mode=autoreg regprofile=lab-a'));
-$t->check('the edit page refuses a params change on a managed row', null !== $edit($ownedItem, 'fog.reg.lab-a', 'echo hi'));
-$msg = (string) $edit($ownedItem, 'other', 'mode=autoreg regprofile=lab-a');
+$args = 'mode=autoreg regprofile=lab-a';
+$t->check('the edit page refuses a name change on a managed row', null !== $edit($ownedItem, 'other', '', $args));
+$t->check('the edit page refuses a params change on a managed row', null !== $edit($ownedItem, 'fog.reg.lab-a', 'echo hi', $args));
+$t->check('the edit page refuses a boot options change on a managed row', null !== $edit($ownedItem, 'fog.reg.lab-a', '', 'mode=autoreg regprofile=other'));
+$msg = (string) $edit($ownedItem, 'other', '', $args);
 $t->check('the refusal says which profile manages it', false !== strpos($msg, 'Managed by registration profile Lab A'));
 $t->check(
-    'the edit page takes the stored name and params unchanged',
-    null === $edit($ownedItem, 'fog.reg.lab-a', 'mode=autoreg regprofile=lab-a')
+    'the edit page takes the stored name, params and boot options unchanged',
+    null === $edit($ownedItem, 'fog.reg.lab-a', '', $args)
 );
-$t->check('a hand-made row may change its name and params', null === $edit($handItem, 'other', 'echo hi'));
+$t->check('a hand-made row may change its name, params and boot options', null === $edit($handItem, 'other', 'echo hi', 'debug'));
 
 $del = function (array $ids) {
     try {

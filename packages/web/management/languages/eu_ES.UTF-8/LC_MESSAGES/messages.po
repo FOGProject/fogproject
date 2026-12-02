@@ -2321,7 +2321,7 @@ msgstr ""
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
-msgid "Change the name and params on the profile."
+msgid "Change the profile instead: its slug sets the name and boot options."
 msgstr ""
 
 #, fuzzy
