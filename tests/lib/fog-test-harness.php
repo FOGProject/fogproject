@@ -431,6 +431,55 @@ class FogTestHarness
     private static $_tmp = '';
 
     /**
+     * Copy one method's source out of a class file, by brace matching, so a
+     * test can eval it into a stub class. A non-public method comes back public.
+     *
+     * @param string $file the class file to read
+     * @param string $name the method name
+     *
+     * @return string
+     */
+    public static function liftMethod($file, $name)
+    {
+        $code = file_get_contents($file);
+        if (false === $code) {
+            fwrite(STDERR, "cannot read $file\n");
+            exit(1);
+        }
+        if (!preg_match(
+            '/^    (?:public |protected |private )?(?:static )?function '
+            . preg_quote($name, '/') . '\(/m',
+            $code,
+            $m,
+            PREG_OFFSET_CAPTURE
+        )) {
+            fwrite(STDERR, "$name() not found in $file\n");
+            exit(1);
+        }
+        $start = $m[0][1];
+        $open = strpos($code, '{', $start);
+        $depth = 0;
+        $end = null;
+        for ($i = $open, $n = strlen($code); $i < $n; $i++) {
+            if ('{' === $code[$i]) {
+                $depth++;
+            } elseif ('}' === $code[$i]) {
+                $depth--;
+                if (0 === $depth) {
+                    $end = $i;
+                    break;
+                }
+            }
+        }
+        if (null === $end) {
+            fwrite(STDERR, "could not brace-match $name()\n");
+            exit(1);
+        }
+        $text = substr($code, $start, $end - $start + 1);
+        return preg_replace('/^    (?:protected|private) /', '    public ', $text);
+    }
+
+    /**
      * Bring up enough of FOG to call into lib/ classes, with no database.
      *
      * @param string $label used in the temp directory name

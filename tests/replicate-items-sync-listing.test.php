@@ -30,73 +30,29 @@ FogTestHarness::boot('replicate-items-sync-listing');
 
 $root = dirname(__DIR__) . '/packages/web/src';
 
-/**
- * Lifts one method out of a source file by brace matching.
- *
- * @param string $file Source file.
- * @param string $name Method name.
- *
- * @return string The method, made public.
- */
-function lift($file, $name)
-{
-    $code = (string)file_get_contents($file);
-    if (!preg_match(
-        '/^    (?:public |protected |private )?(?:static )?function '
-        . preg_quote($name, '/') . '\(/m',
-        $code,
-        $m,
-        PREG_OFFSET_CAPTURE
-    )) {
-        fwrite(STDERR, "$name() not found in $file\n");
-        exit(1);
-    }
-    $start = $m[0][1];
-    $open = strpos($code, '{', $start);
-    $depth = 0;
-    $end = null;
-    for ($i = $open, $n = strlen($code); $i < $n; $i++) {
-        if ('{' === $code[$i]) {
-            $depth++;
-        } elseif ('}' === $code[$i]) {
-            $depth--;
-            if (0 === $depth) {
-                $end = $i;
-                break;
-            }
-        }
-    }
-    if (null === $end) {
-        fwrite(STDERR, "could not brace-match $name()\n");
-        exit(1);
-    }
-    $text = substr($code, $start, $end - $start + 1);
-    return preg_replace('/^    (?:protected|private) /', '    public ', $text);
-}
-
 $service = $root . '/Service/FOGService.php';
 $base = $root . '/Base/FOGBase.php';
 
-$svcBody = lift($service, 'replicateItems')
-    . lift($service, 'globrecursive')
+$svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
+    . FogTestHarness::liftMethod($service, 'globrecursive')
     // syncLocalFiles() with a call counter, so a runaway recursion ends in an
     // exception the checks can report, and not in a stack overflow.
     . str_replace(
         "{\n        \$dir =",
         "{\n        if (++self::\$syncCalls > 50) { throw new \\RuntimeException('runaway recursion'); }\n        \$dir =",
-        lift($service, 'syncLocalFiles')
+        FogTestHarness::liftMethod($service, 'syncLocalFiles')
     )
-    . lift($service, '_lftpQuote')
-    . lift($base, 'fastmerge')
-    . lift($base, 'getFilesize')
-    . lift($base, 'urlHost')
-    . lift($base, 'byteconvert');
+    . FogTestHarness::liftMethod($service, '_lftpQuote')
+    . FogTestHarness::liftMethod($base, 'fastmerge')
+    . FogTestHarness::liftMethod($base, 'getFilesize')
+    . FogTestHarness::liftMethod($base, 'urlHost')
+    . FogTestHarness::liftMethod($base, 'byteconvert');
 // The real listrecursive(), over a stubbed rawlist().
 $ftpBody = str_replace(
     'FOGCore::',
     'Svc::',
-    lift($root . '/Net/FOGFTP.php', 'listrecursive')
-    . lift($root . '/Net/FOGFTP.php', '_listFrom')
+    FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', 'listrecursive')
+    . FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', '_listFrom')
 );
 
 $harness = "namespace FOGTest;\n"
