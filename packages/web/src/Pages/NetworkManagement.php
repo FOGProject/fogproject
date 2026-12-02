@@ -29,6 +29,7 @@ use FOG\Net\NetworkScopes;
 use FOG\Net\NetworkServices;
 use FOG\Net\NetworkSettings;
 use FOG\Net\NetworkVlans;
+use FOG\Net\RelayDiagnostics;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\NetworkServiceRunner;
@@ -1695,6 +1696,233 @@ class NetworkManagement extends FOGPage
         echo '<div id="scopes" data-can-edit="' . ($canEdit ? 1 : 0) . '">'
             . $this->_box(_('DHCP Scopes'), $body, ['footer' => $modals])
             . '</div>';
+    }
+    /**
+     * The Routing and Relay page (#2313): whether relayed DHCP can work for
+     * each relay scope, the settings a router needs, and the options another
+     * DHCP server needs. Read-only. It reads only what the web user can read:
+     * /proc/net/route, the socket tables, and the lease and scope rows. A GET
+     * resolves to settings.view (Authorization::_subToAction()), like
+     * netscopes.
+     *
+     * @return void
+     */
+    public function netrelay()
+    {
+        $this->title = _('Routing and Relay');
+        $ns = new NetworkServices();
+        $listening = false;
+        foreach ($ns->listeners() as $l) {
+            if ('udp' === $l['proto'] && 67 === $l['port']) {
+                $listening = true;
+                break;
+            }
+        }
+        $ifaceUp = [];
+        foreach ($ns->interfaces() as $if) {
+            $ifaceUp[$if['name']] = $if['up'];
+        }
+        $routes = @file_get_contents('/proc/net/route');
+        echo $this->_relayView(
+            [
+                'scopes' => (new NetworkScopeManager())->listing(),
+                'leases' => (new NetworkLeaseManager())->listing(),
+                'routes' => false === $routes ? null : $routes,
+                'listening' => $listening,
+                'ifaceUp' => $ifaceUp,
+                'config' => $ns->config(),
+            ]
+        );
+    }
+    /**
+     * The markup of the Routing and Relay page.
+     *
+     * @param array $in scopes (NetworkScopeManager::listing()), leases
+     *                  (NetworkLeaseManager::listing()), routes (the text of
+     *                  /proc/net/route, null when it cannot be read),
+     *                  listening (bool), ifaceUp (name => bool), config
+     *
+     * @return string the cards
+     */
+    private function _relayView(array $in)
+    {
+        $e = ['Initiator', 'e'];
+        $config = (array)$in['config'];
+        $dhcpOn = 'yes' === (string)($config['DHCP_enabled'] ?? '');
+        $fogIp = (string)($config['NET_fog_server_ip'] ?? '');
+        $fogIpText = '' === $fogIp ? _('the IPv4 address of this server') : $fogIp;
+
+        $rows = '';
+        foreach ((array)$in['scopes'] as $r) {
+            if ('relay' !== $r['kind']) {
+                continue;
+            }
+            // The router is optional. Without one, the address of the relay
+            // (giaddr) is in the scope's own network, so look that one up.
+            $route = null === $in['routes']
+                ? null
+                : RelayDiagnostics::routeFor(
+                    $in['routes'],
+                    '' === $r['router'] ? $r['network'] : $r['router']
+                );
+            $stats = RelayDiagnostics::leaseStats(
+                (array)$in['leases'],
+                $r['network'],
+                $r['prefix']
+            );
+            $problems = RelayDiagnostics::problems(
+                $r,
+                $route,
+                $dhcpOn,
+                (bool)$in['listening'],
+                (array)$in['ifaceUp'],
+                null !== $in['routes']
+            );
+            // A disabled row is not written, so it has no daemon state.
+            $state = $e(_('Disabled'));
+            if ($r['enabled']) {
+                $state = $e($this->_netStateLabel($r['state']));
+                if ('' !== $r['message']) {
+                    $state .= '<br><small>' . $e($r['message']) . '</small>';
+                }
+            }
+            if (null === $in['routes']) {
+                $via = $e(_('Cannot read routes'));
+            } elseif (null === $route) {
+                $via = '<span class="badge text-bg-danger">'
+                    . $e(_('No route')) . '</span>';
+            } else {
+                $via = $e(
+                    '' === $route['gateway']
+                        ? sprintf(_('%1$s (connected)'), $route['iface'])
+                        : sprintf(
+                            _('%1$s via %2$s'),
+                            $route['iface'],
+                            $route['gateway']
+                        )
+                );
+            }
+            $leaseCell = (string)(int)$stats['count'];
+            if ((int)$stats['count'] > 0) {
+                $leaseCell .= '<br><small>' . $e(
+                    sprintf(
+                        _('Newest: %s'),
+                        self::formatTime($stats['newest'], 'Y-m-d H:i:s')
+                    )
+                ) . '</small>';
+            }
+            if ([] === $problems) {
+                $result = '<span class="badge text-bg-success">'
+                    . $e(_('No problem found')) . '</span>';
+            } else {
+                $result = '<span class="badge text-bg-danger">'
+                    . $e(_('Problem')) . '</span><ul class="mb-0">';
+                foreach ($problems as $p) {
+                    $result .= '<li>' . $e($p) . '</li>';
+                }
+                $result .= '</ul>';
+            }
+            $hint = RelayDiagnostics::leaseHint($stats);
+            if ('' !== $hint) {
+                $result .= '<br><small>' . $e($hint) . '</small>';
+            }
+            $rows .= '<tr data-id="' . (int)$r['id'] . '">'
+                . '<td>' . $e($r['name']) . '<br><small>'
+                . $e($r['network'] . '/' . $r['prefix']) . '</small></td>'
+                . '<td>' . $state . '</td>'
+                . '<td>' . ('' === $r['router']
+                    ? '&mdash;'
+                    : $e($r['router'])) . '<br>' . $via . '</td>'
+                . '<td>' . $leaseCell . '</td>'
+                . '<td>' . $result . '</td></tr>';
+        }
+        if ('' === $rows) {
+            $body = '<p>' . $e(_('There is no relay scope yet.')) . ' <a href="'
+                . $e('?node=network&sub=netscopes') . '">'
+                . $e(_('Add one on the DHCP Scopes page.')) . '</a></p>';
+        } else {
+            $body = '<div class="table-responsive">'
+                . '<table class="table table-sm table-striped align-middle"'
+                . ' id="relayTable"><thead><tr>'
+                . '<th>' . $e(_('Scope')) . '</th>'
+                . '<th>' . $e(_('Service state')) . '</th>'
+                . '<th>' . $e(_('Return route')) . '</th>'
+                . '<th>' . $e(_('Leases')) . '</th>'
+                . '<th>' . $e(_('Result')) . '</th>'
+                . '</tr></thead><tbody>' . $rows
+                . '</tbody></table></div>'
+                // The checks above cannot prove that relayed DHCP works:
+                // the router and the firewall are out of this page's sight.
+                . '<p class="mb-0 text-body-secondary">' . $e(
+                    _('This page cannot see the router or the firewall. If '
+                        . 'clients still get no address, check the helper '
+                        . 'address on the router and that the firewall of '
+                        . 'this server allows UDP port 67.')
+                ) . '</p>';
+        }
+        $out = '<div id="relay">' . $this->_box(_('Relay scopes'), $body);
+
+        $helper = '<p>' . $e(
+            sprintf(
+                _('Set the relay (helper) address on each router interface '
+                    . 'that faces a client network to %s.'),
+                $fogIpText
+            )
+        ) . '</p>'
+            . '<p>' . $e(_('Cisco IOS, on the interface of the client network:'))
+            . '</p><pre><code>' . $e(
+                'interface Vlan10' . "\n"
+                . ' ip helper-address ' . $fogIpText
+            ) . '</code></pre>'
+            . '<p>' . $e(_('Juniper:')) . '</p><pre><code>' . $e(
+                'set forwarding-options dhcp-relay server-group FOG '
+                . $fogIpText . "\n"
+                . 'set forwarding-options dhcp-relay group CLIENTS '
+                . 'active-server-group FOG' . "\n"
+                . 'set forwarding-options dhcp-relay group CLIENTS '
+                . 'interface <client-interface>'
+            ) . '</code></pre>'
+            . '<p>' . $e(_('Linux, with isc-dhcp-relay:')) . '</p>'
+            . '<pre><code>' . $e(
+                'dhcrelay -i <client-interface> ' . $fogIpText
+            ) . '</code></pre>'
+            . '<p>' . $e(
+                _('The firewall of this server must allow UDP port 67 from '
+                    . 'the relay. The installer opens it when FOG serves DHCP.')
+            ) . '</p>';
+        $out .= $this->_box(_('Router settings'), $helper);
+
+        $tftp = '<p>' . $e(
+            $dhcpOn
+                ? _('FOG serves DHCP here. Use this card only if another '
+                    . 'DHCP server answers the clients of a routed network.')
+                : _('FOG does not serve DHCP here. The DHCP server of each '
+                    . 'routed network needs these options.')
+        ) . '</p>'
+            . '<dl class="row mb-0">'
+            . '<dt class="col-sm-4">' . $e(_('Option 66, TFTP server')) . '</dt>'
+            . '<dd class="col-sm-8"><code>' . $e($fogIpText) . '</code></dd>'
+            . '<dt class="col-sm-4">' . $e(_('Option 67, boot file')) . '</dt>'
+            . '<dd class="col-sm-8">' . $e(
+                _('The boot file depends on the client architecture.')
+            ) . '</dd></dl><p class="mt-2">' . $e(
+                _('It also depends on the Secure Boot and boot delay '
+                    . 'settings of this server.')
+            ) . ' ' . $e(
+                _('When FOG does not serve DHCP, the installer lists the '
+                    . 'option 67 file for each client architecture in its '
+                    . 'settings summary, before the install starts.')
+            ) . ' <a href="' . $e(
+                'https://docs.fogproject.org/1.6/installation/network-setup/'
+                . 'dhcp-server-settings'
+            ) . '">' . $e(_('Set the options on Windows DHCP and others.'))
+            . '</a></p>';
+        $out .= $this->_box(
+            _('Another DHCP server'),
+            $tftp,
+            ['color' => $dhcpOn ? 'solid' : 'warning']
+        ) . '</div>';
+        return $out;
     }
     /**
      * The two scope modals: the add and edit form, and the delete

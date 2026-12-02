@@ -101,6 +101,10 @@ msgstr "%1$s (ID %2$s) a été enregistré"
 msgid "%1$s (as of %2$s)"
 msgstr "%1$s (au %2$s)"
 
+#, php-format
+msgid "%1$s (connected)"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
 msgstr "%1$s sur %2$s"
@@ -116,6 +120,10 @@ msgstr "%1$s sur %2$s"
 #, php-format
 msgid "%1$s on %2$s: %3$s"
 msgstr "%1$s sur %2$s : %3$s"
+
+#, fuzzy, php-format
+msgid "%1$s via %2$s"
+msgstr "%1$s sur %2$s"
 
 #, php-format
 msgid "%1$s: %2$s"
@@ -1102,6 +1110,9 @@ msgstr "L'ajout du module a échoué !"
 msgid "Add ntfy topic failed!"
 msgstr "L'ajout du sujet ntfy a échoué !"
 
+msgid "Add one on the DHCP Scopes page."
+msgstr ""
+
 msgid "Add ou failed!"
 msgstr "Échec de l'ajout de l'OU !"
 
@@ -1475,6 +1486,10 @@ msgstr ""
 
 msgid "Annually"
 msgstr "Annuellement"
+
+#, fuzzy
+msgid "Another DHCP server"
+msgstr "Saisissez un nom %s valide"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
@@ -2044,6 +2059,10 @@ msgstr "Impossible de filtrer les identifiants de paramètres sur : valeur"
 msgid "Cannot notify from the hook manager"
 msgstr "Impossible d'envoyer de notification depuis le gestionnaire de hooks"
 
+#, fuzzy
+msgid "Cannot read routes"
+msgstr "Impossible de créer"
+
 msgid "Cannot read the directory"
 msgstr "Impossible de lire le répertoire"
 
@@ -2258,6 +2277,10 @@ msgstr "Ce n'est pas le maître de ce groupe"
 
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "Choisissez le fuseau horaire dans lequel les dates et heures s'affichent. Cela ne modifie que ce que vous voyez ; rien n'affecte les données stockées, ni les informations pour les autres utilisateurs."
+
+#, fuzzy
+msgid "Cisco IOS, on the interface of the client network:"
+msgstr "Ce n'est pas le maître de ce groupe"
 
 msgid "City or locality (L)"
 msgstr "Ville ou localité (L)"
@@ -3945,6 +3968,12 @@ msgstr ""
 msgid "FOG does not manage DHCP on this server."
 msgstr "attr n'est pas installé sur ce serveur"
 
+msgid "FOG does not serve DHCP here. The DHCP server of each routed network needs these options."
+msgstr ""
+
+msgid "FOG does not serve DHCP on this server, so it does not serve relay scopes. Use another DHCP server (see Another DHCP server) or turn on DHCP in the installer."
+msgstr ""
+
 #, fuzzy
 msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr "%s n'existe pas. Veuillez relancer le programme d'installation de FOG."
@@ -3996,6 +4025,9 @@ msgstr ""
 
 msgid "FOG server defaulting under the folder"
 msgstr "Le serveur FOG se trouve par défaut dans le dossier"
+
+msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
 
 #, fuzzy
 msgid "FOG test email"
@@ -5826,6 +5858,9 @@ msgstr "Émetteur"
 msgid "Issuer URL"
 msgstr "URL de l'émetteur"
 
+msgid "It also depends on the Secure Boot and boot delay settings of this server."
+msgstr ""
+
 msgid "It can no longer be joined"
 msgstr "Il n'est plus possible d'y adhérer."
 
@@ -5862,6 +5897,9 @@ msgstr "Opération d'adhésion vérifiée ; statut actuel non confirmé"
 
 msgid "Joined and secure channel healthy"
 msgstr "Membre du domaine ; canal sécurisé opérationnel"
+
+msgid "Juniper:"
+msgstr ""
 
 msgid "Kbps"
 msgstr "Kbps"
@@ -6109,6 +6147,9 @@ msgstr ""
 msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
 msgstr ""
 
+msgid "Leases"
+msgstr ""
+
 #, php-format
 msgid "Leases are read every %d seconds by the FOGNetworkServices service."
 msgstr ""
@@ -6231,6 +6272,9 @@ msgstr ""
 
 msgid "Linux and macOS, as root:"
 msgstr "Linux et macOS, en tant que superutilisateur :"
+
+msgid "Linux, with isc-dhcp-relay:"
+msgstr ""
 
 msgid "List"
 msgstr "Liste"
@@ -7022,6 +7066,10 @@ msgstr "La nouvelle clé doit être une chaîne de caractères."
 msgid "New script"
 msgstr "Description"
 
+#, php-format
+msgid "Newest: %s"
+msgstr ""
+
 msgid "News"
 msgstr "Actualités"
 
@@ -7109,6 +7157,9 @@ msgstr "Aucun changement"
 
 msgid "No class value sent"
 msgstr "Aucune valeur de classe transmise"
+
+msgid "No client has received an address from this scope yet. Check the helper address of the relay (see Router settings)."
+msgstr ""
 
 msgid "No connection to the database"
 msgstr "Pas de connexion à la base de données"
@@ -7291,6 +7342,10 @@ msgid "No printers available to assign"
 msgstr "Aucune imprimante disponible pour l'attribution"
 
 #, fuzzy
+msgid "No problem found"
+msgstr "Aucun élément trouvé"
+
+#, fuzzy
 msgid "No problems found."
 msgstr "Aucun élément trouvé"
 
@@ -7308,6 +7363,10 @@ msgstr "Aucune demande n'est en attente."
 
 msgid "No role assigned"
 msgstr "Aucun rôle attribué"
+
+#, fuzzy
+msgid "No route"
+msgstr "Cette route n'existe pas."
 
 msgid "No row in the JSON file is an object with fields."
 msgstr ""
@@ -7582,6 +7641,9 @@ msgstr "Aucun élément à purger selon la durée de conservation"
 msgid "Nothing is in that directory yet."
 msgstr "Ce répertoire est encore vide."
 
+msgid "Nothing listens on UDP port 67, so the DHCP service is not running. Start the DHCP service on this server."
+msgstr ""
+
 msgid "Nothing needs it day to day. Restore it only to issue a new intermediate, or a certificate for a new storage node."
 msgstr "Il n'est pas nécessaire de le restaurer au quotidien. Ne le restaurez que pour émettre un nouveau certificat intermédiaire ou un certificat pour un nouveau nœud de stockage."
 
@@ -7818,6 +7880,12 @@ msgstr "Opérations sur %1$s, stockées dans la table %2$s."
 #, php-format
 msgid "Operations on %s."
 msgstr "Opérations sur %s."
+
+msgid "Option 66, TFTP server"
+msgstr ""
+
+msgid "Option 67, boot file"
+msgstr ""
 
 #, fuzzy
 msgid "Optional"
@@ -8831,6 +8899,10 @@ msgstr "Tous les contrôles d'accès"
 msgid "Relay"
 msgstr "Différé"
 
+#, fuzzy
+msgid "Relay scopes"
+msgstr "Supprimer la sélection"
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr "%d paramètres rechargés dans le cache"
@@ -9137,6 +9209,10 @@ msgstr "Retour à la connexion locale"
 msgid "Return code"
 msgstr "Code de retour"
 
+#, fuzzy
+msgid "Return route"
+msgstr "Code de retour"
+
 msgid "Returned on a single GET only."
 msgstr "Retourné lors d'une seule requête GET."
 
@@ -9265,6 +9341,13 @@ msgid "Router (IPv4)"
 msgstr ""
 
 msgid "Router advertisements need an IPv6 range or stateless DHCPv6."
+msgstr ""
+
+#, fuzzy
+msgid "Router settings"
+msgstr "Paramètres de recherche"
+
+msgid "Routing and Relay"
 msgstr ""
 
 msgid "Row"
@@ -9739,6 +9822,10 @@ msgid "Service Start"
 msgstr "Démarrage du service"
 
 #, fuzzy
+msgid "Service state"
+msgstr "Démarrage du service"
+
+#, fuzzy
 msgid "Services"
 msgstr "Service"
 
@@ -9821,6 +9908,13 @@ msgstr "Échec de la définition"
 
 msgid "Set on all"
 msgstr "Défini pour tous"
+
+msgid "Set the options on Windows DHCP and others."
+msgstr ""
+
+#, php-format
+msgid "Set the relay (helper) address on each router interface that faces a client network to %s."
+msgstr ""
 
 msgid "Setting"
 msgstr "Paramètre"
@@ -11245,6 +11339,10 @@ msgstr "Le corps de la requête est de type {\"value\": \"...\"}. Un champ de fo
 msgid "The boot directory cannot be read."
 msgstr "Le répertoire de démarrage est illisible."
 
+#, fuzzy
+msgid "The boot file depends on the client architecture."
+msgstr "L'autorité de certification racine importée a été supprimée."
+
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr "Les répartitions portent sur toutes les machines inventoriées. La période sélectionne les inventaires enregistrés pendant celle-ci."
 
@@ -11383,6 +11481,9 @@ msgstr "Le filtre a été mis à jour."
 
 msgid "The filters visible to the caller."
 msgstr "Les filtres visibles pour l'appelant."
+
+msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
+msgstr ""
 
 msgid "The fog-export document."
 msgstr ""
@@ -11798,6 +11899,10 @@ msgstr "La préférence a été validée."
 msgid "The resource is not in a cancellable state."
 msgstr "La ressource n'est pas annulable."
 
+#, php-format
+msgid "The return route uses the interface %s, which is down. Bring the interface up."
+msgstr ""
+
 msgid "The root CA has been imported and this server now trusts it."
 msgstr "L'autorité de certification racine a été importée et ce serveur lui fait désormais confiance."
 
@@ -11888,6 +11993,10 @@ msgstr "Le serveur ne possède pas de hachage des logiciels installés pour cet 
 
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
 msgstr "Le serveur refuse d'activer ce plugin, ou bien le plugin ne déclare aucune migration schema() et est déjà installé ; par conséquent, relancer son programme d'installation supprimerait et recréerait ses tables. Le message précise la cause du problème."
+
+#, php-format
+msgid "The service failed to apply this scope: %s"
+msgstr ""
 
 msgid "The session was canceled, has finished, or has started and takes no one else."
 msgstr ""
@@ -12049,6 +12158,10 @@ msgid "There is a host in a tasking"
 msgstr "Un hôte est déjà engagé dans une tâche."
 
 msgid "There is no filter to save"
+msgstr "Il n'y a pas de filtre à enregistrer"
+
+#, fuzzy
+msgid "There is no relay scope yet."
 msgstr "Il n'y a pas de filtre à enregistrer"
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
@@ -12384,6 +12497,12 @@ msgstr "Ce nœud ne semble pas être en ligne."
 msgid "This page allows you to upload a CSV file into fog."
 msgstr "Cette page permet d'importer un fichier CSV dans FOG."
 
+msgid "This page cannot read the routing table, so it cannot check the return route."
+msgstr ""
+
+msgid "This page cannot see the router or the firewall. If clients still get no address, check the helper address on the router and that the firewall of this server allows UDP port 67."
+msgstr ""
+
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr "Cette page décrit l'API REST de FOG, actuellement désactivée. Activez-la dans Configuration FOG > Paramètres FOG > Système API, puis revenez ici."
 
@@ -12415,6 +12534,9 @@ msgstr ""
 msgid "This scope does not exist."
 msgstr "Le fichier n'existe pas."
 
+msgid "This scope is disabled. Enable it on the DHCP Scopes page."
+msgstr ""
+
 msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
 msgstr ""
 
@@ -12434,6 +12556,12 @@ msgstr " | Cela ne veut pas le nœud maître"
 #, fuzzy
 msgid "This server has no interface with this name."
 msgstr " | Cela ne veut pas le nœud maître"
+
+msgid "This server has no route to the scope network, so it cannot send an offer back to the relay. Add a route to that network."
+msgstr ""
+
+msgid "This server has no route to the scope router, so it cannot send an offer back to the relay. Add a route to the router."
+msgstr ""
 
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr "Ce serveur n'a pas publié les fichiers blob d'inscription au démarrage sécurisé automatique (PK.auth, KEK.auth et db.auth), l'inscription automatique est donc indisponible. Cela peut être dû à trois raisons :"
@@ -13361,6 +13489,9 @@ msgstr "Que faire ensuite ?"
 
 msgid "When"
 msgstr "Quand"
+
+msgid "When FOG does not serve DHCP, the installer lists the option 67 file for each client architecture in its settings summary, before the install starts."
+msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
 msgstr ""
@@ -14532,6 +14663,10 @@ msgstr "arrêt pour permettre son redémarrage"
 
 msgid "that there is or is not an issue. It just gives you an idea"
 msgstr "qu'il y a un problème ou non. Cela vous donne juste une idée."
+
+#, fuzzy
+msgid "the IPv4 address of this server"
+msgstr "qu’occupe cette image sur le serveur."
 
 msgid "the Linux kernel which is used to"
 msgstr "le noyau Linux qui est utilisé pour"

@@ -105,6 +105,10 @@ msgstr ""
 msgid "%1$s (as of %2$s)"
 msgstr "Questo host esiste già"
 
+#, php-format
+msgid "%1$s (connected)"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s of %2$s"
 msgstr "Questo host esiste già"
@@ -119,6 +123,10 @@ msgstr ""
 
 #, fuzzy, php-format
 msgid "%1$s on %2$s: %3$s"
+msgstr "Questo host esiste già"
+
+#, fuzzy, php-format
+msgid "%1$s via %2$s"
 msgstr "Questo host esiste già"
 
 #, php-format
@@ -1174,6 +1182,9 @@ msgstr "Aggiunta utente fallita!"
 msgid "Add ntfy topic failed!"
 msgstr "Aggiungi snapin non riuscito!"
 
+msgid "Add one on the DHCP Scopes page."
+msgstr ""
+
 #, fuzzy
 msgid "Add ou failed!"
 msgstr "Aggiunta gruppo non riuscito!"
@@ -1599,6 +1610,10 @@ msgstr ""
 
 msgid "Annually"
 msgstr "Annualmente"
+
+#, fuzzy
+msgid "Another DHCP server"
+msgstr "Si prega di inserire un nome host valido"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
@@ -2225,6 +2240,10 @@ msgid "Cannot notify from the hook manager"
 msgstr "Controllare se sono il responsabile del gruppo"
 
 #, fuzzy
+msgid "Cannot read routes"
+msgstr "Impossibile ridichiarare il percorso"
+
+#, fuzzy
 msgid "Cannot read the directory"
 msgstr "Impossibile creare Snapin lavoro"
 
@@ -2469,6 +2488,10 @@ msgstr "Questo non è il gruppo primario"
 
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr ""
+
+#, fuzzy
+msgid "Cisco IOS, on the interface of the client network:"
+msgstr "Questo non è il gruppo primario"
 
 msgid "City or locality (L)"
 msgstr ""
@@ -4344,6 +4367,12 @@ msgstr ""
 msgid "FOG does not manage DHCP on this server."
 msgstr "Non ci sono gruppi su questo server"
 
+msgid "FOG does not serve DHCP here. The DHCP server of each routed network needs these options."
+msgstr ""
+
+msgid "FOG does not serve DHCP on this server, so it does not serve relay scopes. Use another DHCP server (see Another DHCP server) or turn on DHCP in the installer."
+msgstr ""
+
 msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr ""
 
@@ -4394,6 +4423,9 @@ msgstr ""
 
 msgid "FOG server defaulting under the folder"
 msgstr "server FOG per default nella cartella"
+
+msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
 
 msgid "FOG test email"
 msgstr ""
@@ -6463,6 +6495,9 @@ msgstr ""
 msgid "Issuer URL"
 msgstr "Server Shell"
 
+msgid "It also depends on the Secure Boot and boot delay settings of this server."
+msgstr ""
+
 msgid "It can no longer be joined"
 msgstr ""
 
@@ -6500,6 +6535,9 @@ msgid "Join operation verified; current status not confirmed"
 msgstr ""
 
 msgid "Joined and secure channel healthy"
+msgstr ""
+
+msgid "Juniper:"
 msgstr ""
 
 msgid "Kbps"
@@ -6782,6 +6820,9 @@ msgstr ""
 msgid "Lease time (seconds, 300 to 2592000, empty for the default)"
 msgstr ""
 
+msgid "Leases"
+msgstr ""
+
 #, php-format
 msgid "Leases are read every %d seconds by the FOGNetworkServices service."
 msgstr ""
@@ -6908,6 +6949,9 @@ msgid "Linux"
 msgstr ""
 
 msgid "Linux and macOS, as root:"
+msgstr ""
+
+msgid "Linux, with isc-dhcp-relay:"
 msgstr ""
 
 msgid "List"
@@ -7793,6 +7837,10 @@ msgstr "Nuova chiave deve essere una stringa"
 msgid "New script"
 msgstr "Descrizione"
 
+#, php-format
+msgid "Newest: %s"
+msgstr ""
+
 msgid "News"
 msgstr ""
 
@@ -7887,6 +7935,9 @@ msgstr ""
 
 msgid "No class value sent"
 msgstr "Nessun valore di classe inviato"
+
+msgid "No client has received an address from this scope yet. Check the helper address of the relay (see Router settings)."
+msgstr ""
 
 msgid "No connection to the database"
 msgstr "Nessuna connessione al database"
@@ -8087,6 +8138,10 @@ msgid "No printers available to assign"
 msgstr "Nessun host disponibile per task"
 
 #, fuzzy
+msgid "No problem found"
+msgstr "Nessun elemento trovato"
+
+#, fuzzy
 msgid "No problems found."
 msgstr "Nessun elemento trovato"
 
@@ -8105,6 +8160,9 @@ msgstr ""
 #, fuzzy
 msgid "No role assigned"
 msgstr "Nessun nodo associato"
+
+msgid "No route"
+msgstr ""
 
 msgid "No row in the JSON file is an object with fields."
 msgstr ""
@@ -8397,6 +8455,9 @@ msgstr "Nome Storage Node"
 msgid "Nothing is in that directory yet."
 msgstr ""
 
+msgid "Nothing listens on UDP port 67, so the DHCP service is not running. Start the DHCP service on this server."
+msgstr ""
+
 msgid "Nothing needs it day to day. Restore it only to issue a new intermediate, or a certificate for a new storage node."
 msgstr ""
 
@@ -8659,6 +8720,12 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Operations on %s."
 msgstr "Campo operazione non impostato"
+
+msgid "Option 66, TFTP server"
+msgstr ""
+
+msgid "Option 67, boot file"
+msgstr ""
 
 #, fuzzy
 msgid "Optional"
@@ -9783,6 +9850,10 @@ msgstr "Controllo accessi"
 msgid "Relay"
 msgstr "Ritardato"
 
+#, fuzzy
+msgid "Relay scopes"
+msgstr "Cancella selezionato"
+
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
 msgstr ""
@@ -10107,6 +10178,10 @@ msgstr ""
 msgid "Return code"
 msgstr "Codice di ritorno"
 
+#, fuzzy
+msgid "Return route"
+msgstr "Codice di ritorno"
+
 msgid "Returned on a single GET only."
 msgstr ""
 
@@ -10253,6 +10328,13 @@ msgid "Router (IPv4)"
 msgstr ""
 
 msgid "Router advertisements need an IPv6 range or stateless DHCPv6."
+msgstr ""
+
+#, fuzzy
+msgid "Router settings"
+msgstr "Stato servizio"
+
+msgid "Routing and Relay"
 msgstr ""
 
 msgid "Row"
@@ -10762,6 +10844,10 @@ msgid "Service Start"
 msgstr "Servizio avviato"
 
 #, fuzzy
+msgid "Service state"
+msgstr "Servizio avviato"
+
+#, fuzzy
 msgid "Services"
 msgstr "Servizio"
 
@@ -10859,6 +10945,13 @@ msgstr "Fallita impostazione"
 #, fuzzy
 msgid "Set on all"
 msgstr "Fallita impostazione"
+
+msgid "Set the options on Windows DHCP and others."
+msgstr ""
+
+#, php-format
+msgid "Set the relay (helper) address on each router interface that faces a client network to %s."
+msgstr ""
 
 #, fuzzy
 msgid "Setting"
@@ -12451,6 +12544,10 @@ msgstr ""
 msgid "The boot directory cannot be read."
 msgstr "Impossibile raggiungere il file o il percorso"
 
+#, fuzzy
+msgid "The boot file depends on the client architecture."
+msgstr "Impossibile leggere il file temporaneo"
+
 msgid "The breakdowns cover every inventoried machine. The range selects inventory recorded inside it."
 msgstr ""
 
@@ -12592,6 +12689,9 @@ msgid "The filter was updated."
 msgstr "Nessun file è stato caricato"
 
 msgid "The filters visible to the caller."
+msgstr ""
+
+msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
 msgstr ""
 
 msgid "The fog-export document."
@@ -13018,6 +13118,10 @@ msgstr "Nessun file è stato caricato"
 msgid "The resource is not in a cancellable state."
 msgstr ""
 
+#, php-format
+msgid "The return route uses the interface %s, which is down. Bring the interface up."
+msgstr ""
+
 msgid "The root CA has been imported and this server now trusts it."
 msgstr ""
 
@@ -13108,6 +13212,10 @@ msgid "The server holds no installed-software hash for this host and wants the l
 msgstr ""
 
 msgid "The server refuses to activate this plugin, or the plugin declares no schema() migrations and is already installed, so re-running its installer would drop and recreate its tables. The message says which."
+msgstr ""
+
+#, php-format
+msgid "The service failed to apply this scope: %s"
 msgstr ""
 
 msgid "The session was canceled, has finished, or has started and takes no one else."
@@ -13279,6 +13387,10 @@ msgstr "C'è un host con un compito"
 
 #, fuzzy
 msgid "There is no filter to save"
+msgstr "fallito il salvataggio"
+
+#, fuzzy
+msgid "There is no relay scope yet."
 msgstr "fallito il salvataggio"
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
@@ -13617,6 +13729,12 @@ msgstr ""
 msgid "This page allows you to upload a CSV file into fog."
 msgstr "Questa sezione consente di caricare l'utente"
 
+msgid "This page cannot read the routing table, so it cannot check the return route."
+msgstr ""
+
+msgid "This page cannot see the router or the firewall. If clients still get no address, check the helper address on the router and that the firewall of this server allows UDP port 67."
+msgstr ""
+
 msgid "This page documents the FOG REST API, which is currently switched off. Enable it under FOG Configuration > FOG Settings > API System, then return here."
 msgstr ""
 
@@ -13647,6 +13765,9 @@ msgstr ""
 msgid "This scope does not exist."
 msgstr "Metodo non esiste"
 
+msgid "This scope is disabled. Enable it on the DHCP Scopes page."
+msgstr ""
+
 msgid "This script changed on the server after you opened it. Load the new version and lose your changes?"
 msgstr ""
 
@@ -13666,6 +13787,12 @@ msgstr " | Questo non è il nodo master"
 #, fuzzy
 msgid "This server has no interface with this name."
 msgstr " | Questo non è il nodo master"
+
+msgid "This server has no route to the scope network, so it cannot send an offer back to the relay. Add a route to that network."
+msgstr ""
+
+msgid "This server has no route to the scope router, so it cannot send an offer back to the relay. Add a route to the router."
+msgstr ""
 
 msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
 msgstr ""
@@ -14685,6 +14812,9 @@ msgid "What to do next"
 msgstr ""
 
 msgid "When"
+msgstr ""
+
+msgid "When FOG does not serve DHCP, the installer lists the option 67 file for each client architecture in its settings summary, before the install starts."
 msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
@@ -15937,6 +16067,10 @@ msgstr "host in sospeso"
 msgid "that there is or is not an issue. It just gives you an idea"
 msgstr ""
 
+#, fuzzy
+msgid "the IPv4 address of this server"
+msgstr "Non ci sono snapins su questo server"
+
 msgid "the Linux kernel which is used to"
 msgstr "il kernel Linux che verrà usato"
 
@@ -16322,9 +16456,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "CA private key"
 #~ msgstr "Chiave privata non è riuscita"
-
-#~ msgid "Can not redeclare route"
-#~ msgstr "Impossibile ridichiarare il percorso"
 
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossibile connettersi al server ftp"
