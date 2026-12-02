@@ -88,17 +88,27 @@ elif [[ -r /etc/fog/fog.conf ]]; then
     [[ -r "${fogprogramdir}/.fogsettings" ]] && . "${fogprogramdir}/.fogsettings"
 fi
 : "${fogprogramdir:=/opt/fog}"
-: "${sslpath:=${fogprogramdir}/snapins/ssl}"
 # Where the four-zone tree physically lives. .fogsettings records it
 # (PKI_root_dir); a file written before the tree moved to /etc/fog/pki has no
 # such line, and the historic name is a symlink to the new one, so the fallback
 # resolves either way.
 : "${pkiroot:=${PKI_root_dir:-${fogprogramdir}/pki}}"
 
-# $rootCAKey is never persisted to .fogsettings -- installfog.sh re-derives it
-# every run -- so this falls to the canonical path, the same as fog-offline-ca-key.
-ROOT_CERT="${ROOT_CERT:-${rootCAPem:-${sslpath}/CA/.fogCA.pem}}"
-ROOT_KEY="${ROOT_KEY:-${rootCAKey:-${pkiroot}/root/ca/.fogCA.key}}"
+# The root as the installer records it (PKI_root_ca_cert, PKI_root_ca_key),
+# then the root zone, then $fogprogramdir/snapins/ssl/CA for a server not yet
+# upgraded past #2336. The installer derives snapindir from $fogprogramdir and
+# does not record it in .fogsettings, so this derives it the same way. The old
+# rootCAPem/sslpath/rootCAKey keys are not read: GH-1120 renamed them, so on a
+# current .fogsettings they are empty and named a path that had stopped
+# existing.
+if [[ -z ${ROOT_CERT:-} ]]; then
+    for ROOT_CERT in "${PKI_root_ca_cert:-}" "${pkiroot}/root/ca/.fogCA.pem" \
+        "${fogprogramdir}/snapins/ssl/CA/.fogCA.pem"; do
+        [[ -n $ROOT_CERT && -f $ROOT_CERT ]] && break
+    done
+    [[ -f $ROOT_CERT ]] || ROOT_CERT="${pkiroot}/root/ca/.fogCA.pem"
+fi
+ROOT_KEY="${ROOT_KEY:-${PKI_root_ca_key:-${pkiroot}/root/ca/.fogCA.key}}"
 OUTDIR="${OUTDIR:-/root/fog-web-cas}"
 
 [[ -r $ROOT_CERT ]] || { echo "Cannot read the root certificate at ${ROOT_CERT}" >&2; exit 1; }

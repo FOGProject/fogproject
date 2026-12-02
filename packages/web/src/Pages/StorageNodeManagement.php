@@ -94,7 +94,7 @@ class StorageNodeManagement extends FOGPage
         $snapinpath = filter_input(INPUT_POST, 'snapinppath') ?:
             '/opt/fog/snapins/';
         $sslpath = filter_input(INPUT_POST, 'sslpath') ?:
-            '/opt/fog/snapins/ssl/';
+            '/opt/fog/pki/client/';
         $bitrate = filter_input(INPUT_POST, 'bitrate');
         $helloInterval = (int)filter_input(INPUT_POST, 'helloInterval');
         $interface = filter_input(INPUT_POST, 'interface');
@@ -404,7 +404,7 @@ class StorageNodeManagement extends FOGPage
             ) => self::makeInput(
                 'form-control storagenodesslpath-input',
                 'sslpath',
-                '/opt/fog/snapins/ssl/',
+                '/opt/fog/pki/client/',
                 'text',
                 'sslpath',
                 $sslpath,
@@ -1119,7 +1119,7 @@ class StorageNodeManagement extends FOGPage
             ) => self::makeInput(
                 'form-control storagenodesslpath-input',
                 'sslpath',
-                '/opt/fog/snapins/ssl/',
+                '/opt/fog/pki/client/',
                 'text',
                 'sslpath',
                 $sslpath,
