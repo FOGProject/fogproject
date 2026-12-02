@@ -2076,7 +2076,7 @@ msgstr "Chaîne – LDAP_MATCHING_RULE_IN_CHAIN (AD uniquement)"
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr "Modifiez les paramètres de tous les hôtes de ce groupe en une seule étape. Cette action s'applique aux hôtes actuellement membres. Un hôte ajouté ultérieurement au groupe ne bénéficiera pas de ces modifications."
 
-msgid "Change the name and params on the profile."
+msgid "Change the profile instead: its slug sets the name and boot options."
 msgstr ""
 
 #, fuzzy

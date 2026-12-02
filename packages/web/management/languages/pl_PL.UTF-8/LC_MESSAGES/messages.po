@@ -2050,8 +2050,8 @@ msgstr "Łańcuch — LDAP_MATCHING_RULE_IN_CHAIN (tylko AD)"
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr "Zmień ustawienia wszystkich komputerów obecnie należących do tej grupy w jednym kroku. Wartości zostaną zapisane bezpośrednio w tych komputerach. Komputery dodane później nie odziedziczą tych zmian."
 
-msgid "Change the name and params on the profile."
-msgstr "Zmień nazwę i parametry profilu."
+msgid "Change the profile instead: its slug sets the name and boot options."
+msgstr ""
 
 #, fuzzy
 msgid "Change these with the installer."
@@ -13911,6 +13911,9 @@ msgstr "{node}"
 
 #~ msgid "Capture"
 #~ msgstr "Przechwyć obraz"
+
+#~ msgid "Change the name and params on the profile."
+#~ msgstr "Zmień nazwę i parametry profilu."
 
 #~ msgid "Client"
 #~ msgstr "Klient"
