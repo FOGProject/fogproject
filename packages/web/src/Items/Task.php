@@ -374,31 +374,16 @@ class Task extends TaskType
         return $count;
     }
     /**
-     * Cancels the task.
+     * Removes this task from its multicast session(s).
      *
-     * @return object
+     * Lowers the session's expected count, and ends a session that this
+     * leaves empty. Used by cancel(), and by TaskError for a host that failed
+     * (#2354). A task that is not a multicast task is left alone.
+     *
+     * @return void
      */
-    public function cancel()
+    public function leaveMulticastSession()
     {
-        $SnapinJob = $this
-            ->getHost()
-            ->get('snapinjob');
-        if ($SnapinJob instanceof SnapinJob
-            && $SnapinJob->isValid()
-        ) {
-            (new SnapinTaskManager())->update(
-                ['jobID' => $SnapinJob->get('id')],
-                '',
-                [
-                    'complete' => self::niceDate()->format('Y-m-d H:i:s'),
-                    'stateID' => self::getCancelledState()
-                ]
-            );
-            $SnapinJob->set(
-                'stateID',
-                self::getCancelledState()
-            )->save();
-        }
         if ($this->isMulticast()) {
             // Remove this host from its session, not the session itself.
             // This used to cancel the whole session, so canceling one host
@@ -428,6 +413,34 @@ class Task extends TaskType
                 }
             }
         }
+    }
+    /**
+     * Cancels the task.
+     *
+     * @return object
+     */
+    public function cancel()
+    {
+        $SnapinJob = $this
+            ->getHost()
+            ->get('snapinjob');
+        if ($SnapinJob instanceof SnapinJob
+            && $SnapinJob->isValid()
+        ) {
+            (new SnapinTaskManager())->update(
+                ['jobID' => $SnapinJob->get('id')],
+                '',
+                [
+                    'complete' => self::niceDate()->format('Y-m-d H:i:s'),
+                    'stateID' => self::getCancelledState()
+                ]
+            );
+            $SnapinJob->set(
+                'stateID',
+                self::getCancelledState()
+            )->save();
+        }
+        $this->leaveMulticastSession();
         // Recorded only if the save actually happened, so the log cannot
         // claim a transition the database never took. Before this, canceling
         // wrote nothing to taskLog at all: the row for the In-Progress

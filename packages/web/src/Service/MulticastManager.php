@@ -136,6 +136,34 @@ class MulticastManager extends FOGService
         return true;
     }
     /**
+     * The members of a running session that the session drops.
+     *
+     * A canceled member is dropped, and so is a failed one (FOS reported an
+     * error, #2354). The session goes on without them.
+     *
+     * @param array $taskIDs The session's task IDs.
+     *
+     * @return array The ids among $taskIDs in the Canceled or Failed state.
+     */
+    public static function droppedTaskIDs(array $taskIDs)
+    {
+        // An empty id list can match every row in a filter, so it is never
+        // passed to one.
+        if (!count($taskIDs)) {
+            return [];
+        }
+        return (array)Route::getIds(
+            'task',
+            [
+                'id' => $taskIDs,
+                'stateID' => [
+                    self::getCancelledState(),
+                    self::getFailedState(),
+                ],
+            ]
+        );
+    }
+    /**
      * Is a running session left with nobody to send to?
      *
      * Tasks are not the whole membership of a session. One with a size
@@ -148,7 +176,7 @@ class MulticastManager extends FOGService
      * with only such machines in it -- and still be in use. It is empty only
      * when no task is live AND it expects no machine by name. Issue #1922.
      *
-     * @param array $liveIDs  The session's task IDs that are not canceled.
+     * @param array $liveIDs  The session's task IDs that are not canceled or failed.
      * @param int   $expected The session's sessclients, read this tick.
      *
      * @return bool
@@ -638,11 +666,7 @@ class MulticastManager extends FOGService
                         $taskIDs = $runningTask->getTaskIDs();
                         $find = [];
                         $find['id'] = $taskIDs;
-                        $find['stateID'] = self::getCancelledState();
-                        $inTaskCanceledIDs = Route::getIds(
-                            'task',
-                            $find
-                        );
+                        $inTaskDroppedIDs = self::droppedTaskIDs((array)$taskIDs);
                         $find['stateID'] = self::getCompleteState();
                         $inTaskCompletedIDs = Route::getIds(
                             'task',
@@ -653,15 +677,15 @@ class MulticastManager extends FOGService
                             == self::getCancelledState();
                         $SessCompleted = $Session->get('stateID')
                             == self::getCompleteState();
-                        // One canceled host is removed from the session; it
-                        // does not end it. Any canceled member used to kill
-                        // the sender, and the cancel arm below then canceled
-                        // every other host with it (fos#48). The session
-                        // ends when it is canceled itself, or when it is
-                        // empty: no host left, and no machine expected by
-                        // name. Issues #1903, #1922.
+                        // One canceled or failed host is removed from the
+                        // session; it does not end it. Any canceled member
+                        // used to kill the sender, and the cancel arm below
+                        // then canceled every other host with it (fos#48).
+                        // The session ends when it is canceled itself, or
+                        // when it is empty: no host left, and no machine
+                        // expected by name. Issues #1903, #1922.
                         $liveIDs = array_values(
-                            array_diff($taskIDs, (array)$inTaskCanceledIDs)
+                            array_diff($taskIDs, (array)$inTaskDroppedIDs)
                         );
                         if ($SessCanceled
                             || self::_sessionIsEmpty(
@@ -672,7 +696,7 @@ class MulticastManager extends FOGService
                             )
                         ) {
                             $jobcanceled = true;
-                        } elseif (count($inTaskCanceledIDs) > 0) {
+                        } elseif (count($inTaskDroppedIDs) > 0) {
                             $runningTask->setTaskIDs($liveIDs);
                             $taskIDs = $liveIDs;
                             self::outall(
@@ -681,8 +705,8 @@ class MulticastManager extends FOGService
                                     $runningTask->getID(),
                                     $runningTask->getName(),
                                     sprintf(
-                                        _('dropped %d canceled host(s), %d remain'),
-                                        count($inTaskCanceledIDs),
+                                        _('dropped %d canceled or failed host(s), %d remain'),
+                                        count($inTaskDroppedIDs),
                                         count($liveIDs)
                                     )
                                 )

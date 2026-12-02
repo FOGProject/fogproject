@@ -1803,6 +1803,10 @@ msgstr "Puste pole oznacza użycie globalnego FOG_SSH_PORT"
 msgid "Blank: each host joins with its own account"
 msgstr "Puste: każdy komputer dołącza za pomocą własnego konta"
 
+#, fuzzy
+msgid "Block"
+msgstr "Zablokowane"
+
 msgid "Blocked"
 msgstr "Zablokowane"
 
@@ -13479,6 +13483,10 @@ msgstr "Wake-on-LAN"
 msgid "Wake Up"
 msgstr "Wybudź"
 
+#, fuzzy
+msgid "Warn"
+msgstr "Ostrzeżenia"
+
 msgid "Warning Before Log Out"
 msgstr "Ostrzeżenie przed wylogowaniem"
 
@@ -14053,8 +14061,8 @@ msgstr "domena"
 msgid "downloaded"
 msgstr ""
 
-#, php-format
-msgid "dropped %d canceled host(s), %d remain"
+#, fuzzy, php-format
+msgid "dropped %d canceled or failed host(s), %d remain"
 msgstr "usunięto %d anulowanych komputerów, pozostało %d"
 
 msgid "e.g. nightly inventory script"

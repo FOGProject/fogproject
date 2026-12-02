@@ -2002,6 +2002,9 @@ msgstr ""
 msgid "Blank: each host joins with its own account"
 msgstr ""
 
+msgid "Block"
+msgstr ""
+
 msgid "Blocked"
 msgstr ""
 
@@ -15203,6 +15206,9 @@ msgstr "网络唤醒？"
 msgid "Wake Up"
 msgstr ""
 
+msgid "Warn"
+msgstr ""
+
 msgid "Warning Before Log Out"
 msgstr ""
 
@@ -15836,7 +15842,7 @@ msgid "downloaded"
 msgstr "下载失败"
 
 #, php-format
-msgid "dropped %d canceled host(s), %d remain"
+msgid "dropped %d canceled or failed host(s), %d remain"
 msgstr ""
 
 msgid "e.g. nightly inventory script"

@@ -2357,6 +2357,7 @@ class IpxeBootMenu extends BootMenuBase
         }
         $serviceNames = [
             'FOG_DISABLE_CHKDSK',
+            'FOG_DISK_HEALTH_CHECK',
             'FOG_KERNEL_ARGS',
             'FOG_KERNEL_DEBUG',
             'FOG_MULTICAST_RENDEZVOUS',
@@ -2364,6 +2365,7 @@ class IpxeBootMenu extends BootMenuBase
         ];
         list(
             $chkdsk,
+            $diskcheck,
             $kargs,
             $kdebug,
             $mcastrdv,
@@ -2510,6 +2512,12 @@ class IpxeBootMenu extends BootMenuBase
                     $mc ? $mc->maxwaitMinutes() : 0
                 ),
                 'active' => (bool)$mc,
+            ],
+            [
+                // A false tasking is always a deploy (type 1 or 8), so only
+                // the setting decides (#2354).
+                'value' => "diskcheck=$diskcheck",
+                'active' => in_array($diskcheck, ['warn', 'block'], true),
             ],
             [
                 'value' => 'debug',
