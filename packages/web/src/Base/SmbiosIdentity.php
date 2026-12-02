@@ -110,6 +110,8 @@ final class SmbiosIdentity
         'Asset Tag',
         'No Asset Tag',
         'No Asset Information',
+        // A firmware default chassis asset tag, seen on many machines (#2323).
+        'Asset-1234567890',
         '.PCIE2'
     ];
     /**

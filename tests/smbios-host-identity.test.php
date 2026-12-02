@@ -65,6 +65,8 @@ foreach ([
     'N/A',
     'Default string',
     'No Asset Tag',
+    'Asset-1234567890',
+    'asset-1234567890',
 ] as $bad) {
     $t->check(
         "placeholder rejected: '$bad'",
@@ -181,6 +183,18 @@ $t->check(
         $uuidOnly + ['caseasset' => 'TAG-B'],
         $tagged
     ) === 11
+);
+// #2323: some firmware ships 'Asset-1234567890' as the chassis asset tag on
+// many machines. Hosts that share a firmware field and that default tag must
+// stay a tie. The tag must not break the tie toward one of them.
+$amiTagged = $tie;
+$amiTagged[0]['caseasset'] = 'Asset-1234567890';
+$t->check(
+    'a firmware-default asset tag does not break a tie (#2323)',
+    SmbiosIdentity::pick(
+        SmbiosIdentity::usable($uuidOnly + ['caseasset' => 'Asset-1234567890']),
+        $amiTagged
+    ) === null
 );
 
 // 6. Registration gating.
