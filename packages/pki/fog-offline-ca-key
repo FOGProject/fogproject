@@ -93,11 +93,14 @@ fi
 case "$zone" in
     root)
         # The root as the installer records it (PKI_root_ca_cert,
-        # PKI_root_ca_key), then the root zone, then $snapindir/ssl/CA for a
-        # server not yet upgraded past #2336, which moved the certificate into
-        # the root zone beside the key. The old rootCAPem/sslpath/rootCAKey keys
-        # are not read: GH-1120 renamed them, so on a current .fogsettings they
-        # are empty and named a path that had stopped existing.
+        # PKI_root_ca_key), then the root zone, then
+        # $fogprogramdir/snapins/ssl/CA for a server not yet upgraded past
+        # #2336, which moved the certificate into the root zone beside the key.
+        # The installer derives snapindir from $fogprogramdir and does not
+        # record it in .fogsettings, so this derives it the same way. The old
+        # rootCAPem/sslpath/rootCAKey keys are not read: GH-1120 renamed them,
+        # so on a current .fogsettings they are empty and named a path that had
+        # stopped existing.
         key="${PKI_root_ca_key:-${pkiroot}/root/ca/.fogCA.key}"
         for cert in "${PKI_root_ca_cert:-}" "${pkiroot}/root/ca/.fogCA.pem" \
             "${fogprogramdir}/snapins/ssl/CA/.fogCA.pem"; do

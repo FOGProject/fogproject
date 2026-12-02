@@ -95,10 +95,12 @@ fi
 : "${pkiroot:=${PKI_root_dir:-${fogprogramdir}/pki}}"
 
 # The root as the installer records it (PKI_root_ca_cert, PKI_root_ca_key),
-# then the root zone, then $snapindir/ssl/CA for a server not yet upgraded past
-# #2336. The old rootCAPem/sslpath/rootCAKey keys are not read: GH-1120 renamed
-# them, so on a current .fogsettings they are empty and named a path that had
-# stopped existing.
+# then the root zone, then $fogprogramdir/snapins/ssl/CA for a server not yet
+# upgraded past #2336. The installer derives snapindir from $fogprogramdir and
+# does not record it in .fogsettings, so this derives it the same way. The old
+# rootCAPem/sslpath/rootCAKey keys are not read: GH-1120 renamed them, so on a
+# current .fogsettings they are empty and named a path that had stopped
+# existing.
 if [[ -z ${ROOT_CERT:-} ]]; then
     for ROOT_CERT in "${PKI_root_ca_cert:-}" "${pkiroot}/root/ca/.fogCA.pem" \
         "${fogprogramdir}/snapins/ssl/CA/.fogCA.pem"; do

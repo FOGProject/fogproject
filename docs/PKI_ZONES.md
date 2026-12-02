@@ -277,7 +277,7 @@ symlinks when a server goes back to 1.5.
 |---|---|
 | `pki/root/ca/.fogCA.pem` | **unchanged**, byte for byte (moved from `snapins/ssl/CA`, the same bytes) |
 | `ca.cert.der` | **unchanged** — no client re-pins |
-| `.srvprivate.key` | **same bytes** — moved into `pki/client/leaf/`, with a symlink left at the old path. Client authentication is unaffected |
+| `.srvprivate.key` | **same bytes** — moved into `pki/client/leaf/`. The `.srvprivate.key` symlink to it is in `pki/client/`, and the link at the old path under `$snapindir/ssl` is removed (#2336). Client authentication is unaffected |
 | `srvpublic.crt` | the same certificate, adopted rather than re-issued |
 | the web certificate | **new**, issued by the Web CA, on its own keypair |
 | the Secure Boot MOK | **new** — see below, this one needs action |
