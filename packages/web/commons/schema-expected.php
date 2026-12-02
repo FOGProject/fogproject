@@ -1450,17 +1450,17 @@ return [
             ],
         ],
         'storageScriptRevisions' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `storageScriptRevisions` ( `ssrID` int(11) NOT NULL AUTO_INCREMENT, `ssrRoot` varchar(64) NOT NULL, `ssrName` varchar(128) NOT NULL, `ssrStorageGroupID` int(11) NOT NULL, `ssrAction` varchar(16) NOT NULL, `ssrHash` char(64) NOT NULL, `ssrContent` mediumtext NOT NULL, `ssrCreatedBy` varchar(40) NOT NULL, `ssrCreatedTime` datetime NOT NULL, PRIMARY KEY (`ssrID`), KEY `ssrScript` (`ssrRoot`,`ssrName`,`ssrStorageGroupID`,`ssrID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `storageScriptRevisions` ( `ssrID` int(11) NOT NULL AUTO_INCREMENT, `ssrRoot` varchar(64) NOT NULL, `ssrName` varchar(128) NOT NULL, `ssrStorageGroupID` int(11) NOT NULL, `ssrAction` varchar(16) NOT NULL, `ssrHash` char(64) NOT NULL DEFAULT \'\', `ssrContent` mediumtext NOT NULL DEFAULT \'\', `ssrCreatedBy` varchar(40) NOT NULL DEFAULT \'\', `ssrCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`ssrID`), KEY `ssrScript` (`ssrRoot`,`ssrName`,`ssrStorageGroupID`,`ssrID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'ssrID' => 'int(11) NOT NULL',
                 'ssrRoot' => 'varchar(64) NOT NULL',
                 'ssrName' => 'varchar(128) NOT NULL',
                 'ssrStorageGroupID' => 'int(11) NOT NULL',
                 'ssrAction' => 'varchar(16) NOT NULL',
-                'ssrHash' => 'char(64) NOT NULL',
-                'ssrContent' => 'mediumtext NOT NULL',
-                'ssrCreatedBy' => 'varchar(40) NOT NULL',
-                'ssrCreatedTime' => 'datetime NOT NULL',
+                'ssrHash' => 'char(64) NOT NULL DEFAULT \'\'',
+                'ssrContent' => 'mediumtext NOT NULL DEFAULT \'\'',
+                'ssrCreatedBy' => 'varchar(40) NOT NULL DEFAULT \'\'',
+                'ssrCreatedTime' => 'datetime NOT NULL DEFAULT current_timestamp()',
             ],
         ],
         'supportedOS' => [
