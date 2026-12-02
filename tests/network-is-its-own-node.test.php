@@ -7,14 +7,14 @@
  * `?node=about&sub=netservices` and friends. They now sit in the sidebar
  * under Network. Same shape as the log viewer move
  * (tests/logviewer-is-its-own-node.test.php), plus two checks that move did
- * not need: the registry has no new node, and four old URLs redirect, not
- * one. Each item below is one group of assertions:
+ * not need: the registry's only `network` node is the VLAN permission, and
+ * four old URLs redirect, not one. Each item below is one group of assertions:
  *
  *   - the page class exists, is namespaced, and answers for the node, or
  *     FOGPageManager finds nothing and the node 404s;
  *   - the permission alias is present, matches `about`'s, and the registry
- *     has NO `network` node -- a registry node would be a new grantable
- *     permission, which is an access change and not part of a move;
+ *     has no `network` action but `vlan` (#2313) -- any other would be a new
+ *     grantable permission, which is an access change and not part of a move;
  *   - the sidebar lists it, and the About sub-menu no longer carries the
  *     three subs, in BOTH copies (FOGPage runs; SubMenuData::subMenu() never
  *     runs, but is kept in step on purpose);
@@ -90,12 +90,17 @@ $results[] = [
     'and it resolves to the same node as about ('
         . ($aboutNode[1] ?? '?') . '), so nobody gained or lost access',
 ];
-// registry() holds the grantable permission nodes. A `network` key there
-// would be a new permission nobody holds.
-preg_match('#function\s+registry\(\)\s*\{(.*?)\n    \}\n#s', $auth, $registry);
+// coreRegistry() holds the grantable permission nodes. The move to its own
+// node grants nothing of its own: the pages still gate on `about`'s
+// permission. The one `network` node there is the VLAN permission of #2313
+// (network.vlan, pinned by tests/network-vlan-permission.test.php), and it
+// has no other action. A view or edit action under `network` would be a new
+// way into the pages that this move did not intend.
+preg_match('#function\s+coreRegistry\(\)\s*\{(.*?)\n    \}\n#s', $auth, $registry);
+preg_match('#\'network\'\s*=>\s*\[([^\]]*)\]#', $registry[1] ?? '', $netActions);
 $results[] = [
-    !empty($registry[1]) && !preg_match('#\'network\'\s*=>\s*\[#', $registry[1]),
-    'and network is NOT a key of registry(), so no new permission exists',
+    !empty($registry[1]) && isset($netActions[1]) && "'vlan'" === trim($netActions[1]),
+    "and network is a key of coreRegistry() with the one action 'vlan', so the move gave the pages no permission of their own",
 ];
 
 $fogpage = (string)file_get_contents($web . 'src/Base/FOGPage.php');

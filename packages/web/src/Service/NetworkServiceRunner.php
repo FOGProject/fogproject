@@ -13,15 +13,18 @@
 
 namespace FOG\Service;
 
+use FOG\Audit\Audit;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Managers\NetworkReservationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
+use FOG\Managers\NetworkVlanManager;
 use FOG\Net\LeaseParser;
 use FOG\Net\NetworkReservations;
 use FOG\Net\NetworkScopes;
 use FOG\Net\NetworkServices;
 use FOG\Net\NetworkSettings;
+use FOG\Net\NetworkVlans;
 
 /**
  * Reads the DHCP leases and applies Network Settings requests.
@@ -57,6 +60,21 @@ use FOG\Net\NetworkSettings;
  * (reconcileScopes()). A scope row is checked against the rows accepted
  * before it in the same pass, so of two scopes that overlap the later one is
  * refused.
+ *
+ * VLANS (#2313). Each pass, after the scopes and the reservations, takes one
+ * waiting row of the VLANs page (a pending add, or a confirmed row that a
+ * removal was asked for), checks it again with NetworkVlans::validate() against
+ * the interfaces, the default route and the scopes of this host, writes
+ * /opt/fog/.fogvlans, and runs lib/common/apply-vlan.sh, which asks the
+ * platform (netplan or NetworkManager) to apply the change with ITS OWN
+ * rollback timer. The row is then "awaiting". The administrator confirms with
+ * a new request, which sets a flag on the row; this daemon sees the flag and
+ * runs the script again to accept the change. A change that is not confirmed
+ * is undone by the platform, so a crash of this daemon still gets the server
+ * back; the daemon only records it (vlanPass()). While a row is awaiting, the
+ * next pass runs $vlanPoll seconds later instead of after the usual sleep, so
+ * a confirmation does not wait a full pass, and the scopes, the settings and
+ * the leases keep running in between.
  *
  * THE THREAT, AGAIN. A web-originated value ends up in a file that a root
  * shell function turns into a daemon configuration. So: the payload is
@@ -198,6 +216,40 @@ class NetworkServiceRunner extends FOGService
      */
     const REFUSED_SCOPE = 'The scope was refused when it was checked again';
     /**
+     * Seconds past a VLAN row's deadline that the platform has to put the
+     * interface back before the row is marked failed.
+     *
+     * @var int
+     */
+    const ROLLBACK_GRACE = 90;
+    /**
+     * The kernel's IPv4 routing table, which holds the default routes.
+     *
+     * @var string
+     */
+    const ROUTE_FILE = '/proc/net/route';
+    /**
+     * The kernel's list of VLAN devices. It is not there when no VLAN has
+     * been made on the host.
+     *
+     * @var string
+     */
+    const VLAN_CONFIG_FILE = '/proc/net/vlan/config';
+    /**
+     * The longest message stored with a VLAN row: the column's own limit,
+     * kept in one place by the manager that writes it.
+     *
+     * @var int
+     */
+    const MAX_VLAN_MESSAGE = NetworkVlanManager::MAX_MESSAGE;
+    /**
+     * Seconds between two passes while a VLAN row is awaiting. A seam for
+     * tests.
+     *
+     * @var int
+     */
+    public static $vlanPoll = 2;
+    /**
      * The install directory, null for FOG_BASE_DIR. A seam for tests.
      *
      * @var string|null
@@ -251,6 +303,33 @@ class NetworkServiceRunner extends FOGService
      * @var bool
      */
     private static $_interruptedChecked = false;
+    /**
+     * Whether this process has closed the VLAN rows a killed run left
+     * applying. Done once, on the first pass.
+     *
+     * @var bool
+     */
+    private static $_vlansChecked = false;
+    /**
+     * True when the last pass left a VLAN row awaiting its confirmation:
+     * nextRunAfterPass() then runs the next pass in $vlanPoll seconds.
+     *
+     * @var bool
+     */
+    private static $_awaitingConfirm = false;
+    /**
+     * True until "recover" has run and worked since the service started.
+     *
+     * @var bool
+     */
+    private static $_recoverPending = true;
+    /**
+     * The ids of the awaiting rows recover has been run for once, before
+     * the row is marked failed. See the method _vlanAwaiting().
+     *
+     * @var array<int,bool>
+     */
+    private static $_recoverTried = [];
     /**
      * Where to get the service's sleeptime.
      *
@@ -739,8 +818,8 @@ class NetworkServiceRunner extends FOGService
      * - the install directory, lib/ and everything under it, recursively
      *   (the script, functions.sh, every config.sh root sources)
      * - .fogsettings, which root sources, and .fognetwork and
-     *   .fogreservations and .fogscopes, which it parses (those two only
-     *   when they exist)
+     *   .fogreservations, .fogscopes and .fogvlans, which it parses (those
+     *   three only when they exist)
      * - the directory of fog.conf, and fog.conf, which root sources
      * - every ancestor directory of the install directory and of the fog.conf
      *   directory, up to $trustStopAt ('/' in production)
@@ -781,6 +860,11 @@ class NetworkServiceRunner extends FOGService
             // the daemon on the first apply, so it is checked only when there.
             if (false !== @lstat($real . '/.fogscopes')) {
                 $paths[] = $real . '/.fogscopes';
+            }
+            // .fogvlans is the same: parsed by apply-vlan.sh as root, created
+            // by the daemon on the first VLAN change (#2313).
+            if (false !== @lstat($real . '/.fogvlans')) {
+                $paths[] = $real . '/.fogvlans';
             }
         } else {
             $paths = [$fogDir];
@@ -963,15 +1047,9 @@ class NetworkServiceRunner extends FOGService
             $svc->interfaces()
         );
         if ([] !== $result['errors']) {
-            // The codes, by key. Never the values: they are the input that
-            // was refused.
-            $parts = [];
-            foreach ($result['errors'] as $key => $code) {
-                $parts[] = $key . ' (' . $code . ')';
-            }
             return $fail(
                 'The settings were refused when they were checked again, and nothing was changed: '
-                . implode(', ', $parts)
+                . self::_codes($result['errors'])
             );
         }
         $say('checked');
@@ -994,6 +1072,50 @@ class NetworkServiceRunner extends FOGService
             return $fail($done['message']);
         }
         return ['state' => 'applied', 'message' => 'The settings were applied.'];
+    }
+    /**
+     * The trust check of the install directory, before a root write.
+     *
+     * @param string $fogDir the install directory
+     * @param array  $extra  paths to name as well, that the walk of lib/ would
+     *                       not notice when they are missing (a script)
+     *
+     * @return string|null why it is refused ("<path> is <reason>"), null when
+     *                     the files are trusted
+     */
+    private static function _trustRefusal(string $fogDir, array $extra = []): ?string
+    {
+        $entries = self::trustEntries($fogDir);
+        foreach ($extra as $path) {
+            $st = @lstat($path);
+            $entries[] = [
+                'path' => $path,
+                'uid' => false === $st ? -1 : $st['uid'],
+                'mode' => false === $st ? 0 : $st['mode'],
+            ];
+        }
+        $refused = self::trustDecision($entries, (int)self::$expectedOwner);
+        return null === $refused ? null : $refused['path'] . ' is ' . $refused['reason'];
+    }
+    /**
+     * Writes a file whole and renames it into place, mode 0644.
+     *
+     * @param string $file the file
+     * @param string $text its text
+     *
+     * @return bool false when it could not be written; no .tmp is left
+     */
+    private static function _writeAtomic(string $file, string $text): bool
+    {
+        $tmp = $file . '.tmp';
+        if (false === @file_put_contents($tmp, $text, LOCK_EX)
+            || !@chmod($tmp, 0644)
+            || !@rename($tmp, $file)
+        ) {
+            @unlink($tmp);
+            return false;
+        }
+        return true;
     }
     /**
      * The guarded write path of a file the installer script reads as root:
@@ -1037,12 +1159,8 @@ class NetworkServiceRunner extends FOGService
             ];
         };
         // The guard comes before the first write.
-        $refused = self::trustDecision(
-            self::trustEntries($fogDir),
-            (int)self::$expectedOwner
-        );
-        if (null !== $refused) {
-            $why = $refused['path'] . ' is ' . $refused['reason'];
+        $why = self::_trustRefusal($fogDir);
+        if (null !== $why) {
             // The reason is logged as well as stored.
             $say('refused: ' . $why);
             return $fail(
@@ -1054,7 +1172,6 @@ class NetworkServiceRunner extends FOGService
         $script = (string)realpath($fogDir . '/lib/common/apply-network.sh');
 
         $bak = $file . '.bak';
-        $tmp = $file . '.tmp';
         if ($existed && (!@copy($file, $bak) || !@chmod($bak, 0644))) {
             return $fail(
                 'The current ' . $noun . ' file could not be copied to ' . $bak
@@ -1062,11 +1179,7 @@ class NetworkServiceRunner extends FOGService
             );
         }
         $say('backup written');
-        if (false === @file_put_contents($tmp, $text, LOCK_EX)
-            || !@chmod($tmp, 0644)
-            || !@rename($tmp, $file)
-        ) {
-            @unlink($tmp);
+        if (!self::_writeAtomic($file, $text)) {
             return $fail(
                 'The ' . $noun . ' file could not be written, and nothing was changed.'
             );
@@ -1179,14 +1292,26 @@ class NetworkServiceRunner extends FOGService
         array $errors,
         string $prefix = self::REFUSED
     ): string {
+        return self::tailText(
+            $prefix . ', and it is not written: ' . self::_codes($errors),
+            self::MAX_MESSAGE
+        );
+    }
+    /**
+     * A validator's refusal codes as text: "field (code), field (code)".
+     * Never the values: they are the input that was refused.
+     *
+     * @param array $errors field => code
+     *
+     * @return string
+     */
+    private static function _codes(array $errors): string
+    {
         $parts = [];
         foreach ($errors as $key => $code) {
             $parts[] = $key . ' (' . $code . ')';
         }
-        return self::tailText(
-            $prefix . ', and it is not written: ' . implode(', ', $parts),
-            self::MAX_MESSAGE
-        );
+        return implode(', ', $parts);
     }
     /**
      * Writes /opt/fog/.fogreservations from the enabled reservations, and runs
@@ -1242,6 +1367,7 @@ class NetworkServiceRunner extends FOGService
      * @param string        $refusedPrefix the start of a refused row's message
      * @param bool          $withId        whether a rendered row carries its id
      * @param callable|null $log           called with one line per step
+     * @param array         $vlans         the VLAN rows (scopes only)
      *
      * @phpstan-param class-string<NetworkReservations>|class-string<NetworkScopes> $class
      *
@@ -1255,7 +1381,8 @@ class NetworkServiceRunner extends FOGService
         string $noun,
         string $refusedPrefix,
         bool $withId,
-        ?callable $log
+        ?callable $log,
+        array $vlans = []
     ): array {
         $fogDir = self::fogDir();
         $file = $fogDir . '/' . $fileName;
@@ -1281,7 +1408,10 @@ class NetworkServiceRunner extends FOGService
         $good = [];
         foreach ($rows as $row) {
             $id = (int)$row['id'];
-            $result = $class::validate($row, $config, $valid, $interfaces);
+            // A direct scope may not name a FOG VLAN that is not confirmed.
+            $result = NetworkScopes::class === $class
+                ? NetworkScopes::validate($row, $config, $valid, $interfaces, $vlans)
+                : $class::validate($row, $config, $valid, $interfaces);
             if ([] !== $result['errors']) {
                 $states[$id] = [
                     'state' => 'failed',
@@ -1419,13 +1549,17 @@ class NetworkServiceRunner extends FOGService
      * @param array         $rows the enabled rows: id, the fields of
      *                            NetworkScopes::FIELDS, state, message
      * @param callable|null $log  called with one line per step
+     * @param array         $vlans the VLAN rows of the VLANs page: a direct
+     *                             scope may not name one that is not
+     *                             confirmed (#2313)
      *
      * @return array id => ['state' => applied|failed|pending, 'message' =>
      *               ...] for every row that is to be recorded
      */
     public static function reconcileScopes(
         array $rows,
-        ?callable $log = null
+        ?callable $log = null,
+        array $vlans = []
     ): array {
         return self::_reconcileFile(
             $rows,
@@ -1434,8 +1568,413 @@ class NetworkServiceRunner extends FOGService
             'scopes',
             self::REFUSED_SCOPE,
             true,
-            $log
+            $log,
+            $vlans
         );
+    }
+    /**
+     * What to do with a VLAN row that is awaiting its confirmation.
+     *
+     * Pure. The platform owns the timer, so the daemon only reads what the
+     * row says and what the host looks like, and records it:
+     *
+     *   confirm   the flag is set and the deadline is ahead: accept the change
+     *   wait      the deadline is ahead; or it is past, and the interface is
+     *             not back to its prior state yet but the grace is not over
+     *   rollback  the deadline is past and the interface is back to its prior
+     *             state: absent after an add, present after a removal
+     *   fail      the deadline and the grace are past and it is not back
+     *
+     * A flag set after the deadline is ignored: the platform is undoing the
+     * change, and a late confirmation must not claim it kept it.
+     *
+     * @param array $row      the row: action, confirm
+     * @param int   $now      now, as a timestamp
+     * @param int   $deadline the row's deadline, as a timestamp; 0 for none
+     * @param bool  $present  whether the interface "<parent>.<vid>" is there
+     * @param int   $grace    seconds past the deadline to wait for the platform
+     *
+     * @return array 'do' => confirm, wait, rollback or fail
+     */
+    public static function vlanDecision(
+        array $row,
+        int $now,
+        int $deadline,
+        bool $present,
+        int $grace
+    ): array {
+        if ($now <= $deadline) {
+            return ['do' => !empty($row['confirm']) ? 'confirm' : 'wait'];
+        }
+        // The prior state: after a removal the interface is expected back.
+        $prior = 'remove' === (string)($row['action'] ?? '');
+        if ($present === $prior) {
+            return ['do' => 'rollback'];
+        }
+        return ['do' => $now > $deadline + $grace ? 'fail' : 'wait'];
+    }
+    /**
+     * The text of the kernel's IPv4 routing table, for the default routes.
+     *
+     * Read as a file, with a size cap, and no program is run: the table holds
+     * what `ip -4 route show default` prints, and a root daemon starts no
+     * second program for it. NetworkVlans::defaultRouteInterfaces() parses it.
+     *
+     * @return string|null the text; null when it cannot be read
+     */
+    public static function defaultRoutes(): ?string
+    {
+        $text = @file_get_contents(self::ROUTE_FILE, false, null, 0, 65536);
+        return false === $text ? null : $text;
+    }
+    /**
+     * Writes /opt/fog/.fogvlans and runs lib/common/apply-vlan.sh.
+     *
+     * The same guard as guardedWrite(): the trust check comes first, on the
+     * install directory, .fogsettings and the rest, and on the script itself.
+     * The file is written whole and renamed into place. There is no .bak and
+     * no second run: the platform's timer is the rollback, and the file is
+     * rewritten from the rows on the next change.
+     *
+     * @param string        $op      'apply' or 'confirm'
+     * @param int           $timeout the seconds the platform waits (apply)
+     * @param array         $rows    each: verb, parent, vid, address
+     * @param callable|null $log     called with one line per step
+     *
+     * @return array ok (bool); unsupported (bool, the system has no netplan
+     *               and no NetworkManager); message (what to store)
+     */
+    public static function runVlan(
+        string $op,
+        int $timeout,
+        array $rows,
+        ?callable $log = null
+    ): array {
+        $say = function ($line) use ($log) {
+            if (null !== $log) {
+                $log($line);
+            }
+        };
+        $fail = function ($message, $unsupported = false) {
+            return [
+                'ok' => false,
+                'unsupported' => $unsupported,
+                'message' => self::tailText((string)$message, self::MAX_VLAN_MESSAGE),
+            ];
+        };
+        $fogDir = self::fogDir();
+        $real = realpath($fogDir);
+        $script = (false === $real ? $fogDir : $real) . '/lib/common/apply-vlan.sh';
+        // The guard comes before the first write. The script is named here
+        // as well: the walk of lib/ lists a script that is there, and does not
+        // notice one that is not.
+        $why = self::_trustRefusal($fogDir, [$script]);
+        if (null !== $why) {
+            $say('refused: ' . $why);
+            return $fail(
+                'The VLAN change was not applied: ' . $why
+                . '. Run the FOG installer again to reset the file owners.'
+            );
+        }
+        $say('installer files trusted');
+        if (!self::_writeAtomic($fogDir . '/.fogvlans', NetworkVlans::render($op, $timeout, $rows))) {
+            return $fail('The VLAN file could not be written, and nothing was changed.');
+        }
+        $say('VLAN file written');
+        $run = self::runScript($script, (int)self::$scriptTimeout);
+        $lines = array_values(array_filter(
+            explode("\n", (string)preg_replace('/[^\n\x20-\x7e]/', '?', $run['output'])),
+            function ($l) {
+                return '' !== trim($l);
+            }
+        ));
+        $last = [] === $lines ? '' : $lines[count($lines) - 1];
+        if (0 === $run['code']) {
+            return [
+                'ok' => true,
+                'unsupported' => false,
+                'message' => self::tailText($last, self::MAX_VLAN_MESSAGE),
+            ];
+        }
+        if ($run['timedOut']) {
+            return $fail('The VLAN script timed out.');
+        }
+        if (3 === $run['code']) {
+            return $fail('VLANs are not supported on this system: it uses neither netplan nor NetworkManager.', true);
+        }
+        return $fail('' !== $last ? $last : 'The VLAN script failed (exit ' . $run['code'] . ').');
+    }
+    /**
+     * One VLAN pass: settles a row that is awaiting, or takes the next row.
+     *
+     * Everything the host and the database do is passed in, so a test runs
+     * the state machine with no root and no network. $io holds callables:
+     *
+     *   interfaces()          NetworkServices::interfaces(), read now
+     *   scopes()              the DHCP scope rows
+     *   routes()              the text of /proc/net/route, null when it
+     *                         cannot be read
+     *   vlanConfig()          the text of /proc/net/vlan/config, '' when it
+     *                         is not there
+     *   confirmSeconds()      the value of FOG_VLAN_CONFIRM_SECONDS
+     *   now()                 the time, as a timestamp
+     *   stamp(int)            a timestamp as a storage-zone datetime
+     *   parse(string)         a storage-zone datetime as a timestamp
+     *   run(op, secs, rows)   runVlan()
+     *   log(string)           one line
+     *   audit(type, row, text, outcome)
+     *
+     * @param NetworkVlanManager|object $manager the rows
+     * @param array                     $io      the callables above
+     *
+     * @return bool true when a row is still awaiting, so the caller looks
+     *              again soon
+     */
+    public static function vlanPass($manager, array $io): bool
+    {
+        $active = $manager->active();
+        foreach ($active as $row) {
+            if ('awaiting' === $row['state']) {
+                return self::_vlanAwaiting($manager, $row, $io);
+            }
+        }
+        // A row applying or removing here was left by a run that was killed;
+        // failInterrupted() closes it. This pass does not touch it.
+        if ([] !== $active) {
+            return false;
+        }
+        $row = $manager->next();
+        return null === $row ? false : self::_vlanTake($manager, $row, $io);
+    }
+    /**
+     * Settles a row that is awaiting. See vlanDecision().
+     *
+     * @param object $manager the rows
+     * @param array  $row     the awaiting row
+     * @param array  $io      vlanPass()
+     *
+     * @return bool true when the row is still awaiting
+     */
+    private static function _vlanAwaiting($manager, array $row, array $io): bool
+    {
+        $name = NetworkVlans::interfaceName($row['parent'], (int)$row['vid']);
+        $removal = 'remove' === $row['action'];
+        $present = false;
+        foreach ($io['interfaces']() as $if) {
+            if ((string)($if['name'] ?? '') === $name) {
+                $present = true;
+                break;
+            }
+        }
+        $deadline = null === $row['deadline'] ? 0 : (int)$io['parse']($row['deadline']);
+        $do = self::vlanDecision(
+            $row,
+            (int)$io['now'](),
+            $deadline,
+            $present,
+            self::ROLLBACK_GRACE
+        )['do'];
+        if ('wait' === $do) {
+            return true;
+        }
+        if ('fail' !== $do) {
+            // Settled now: a row id is never awaiting again.
+            unset(self::$_recoverTried[(int)$row['id']]);
+        }
+        if ('confirm' === $do) {
+            $run = $io['run']('confirm', 0, []);
+            if (!$run['ok']) {
+                // The platform may have undone the change a moment ago. The
+                // deadline decides; the next look tries again until then.
+                $io['log']('VLAN ' . $name . ': the confirmation was not accepted: ' . $run['message']);
+                return true;
+            }
+            if ($removal) {
+                $manager->finish($row['id'], 'removed', 'remove', 'The interface was removed.');
+                $io['audit'](Audit::VLAN_REMOVED, $row, 'removed ' . $name, Audit::ALLOWED);
+            } else {
+                $manager->finish($row['id'], 'confirmed', 'add', 'The interface was confirmed and is kept.');
+                $io['audit'](Audit::VLAN_CONFIRMED, $row, 'confirmed ' . $name . ' ' . $row['address'], Audit::ALLOWED);
+            }
+            $io['log']('VLAN ' . $name . ': confirmed');
+            return false;
+        }
+        if ('rollback' === $do) {
+            // An unconfirmed removal comes back: the interface is there, and
+            // FOG still owns it.
+            $state = $removal ? 'confirmed' : 'rolledback';
+            $manager->finish(
+                $row['id'],
+                $state,
+                'add',
+                'The change was not confirmed in time, and the server undid it.'
+            );
+            $io['audit'](
+                Audit::VLAN_ROLLEDBACK,
+                $row,
+                ($removal ? 'removal of ' : 'adding ') . $name . ' was not confirmed and was undone',
+                Audit::ALLOWED
+            );
+            $io['log']('VLAN ' . $name . ': rolled back');
+            return false;
+        }
+        // Past the grace and not back as it was: the platform's rollback was
+        // lost (NetworkManager restarted, and this service did not). Undo it
+        // once, then look again; only a change still not back is failed.
+        $id = (int)$row['id'];
+        if (empty(self::$_recoverTried[$id])) {
+            self::$_recoverTried[$id] = true;
+            $recover = $io['run']('recover', 0, []);
+            if ($recover['ok']) {
+                $io['log']('VLAN ' . $name . ': the lost rollback was undone; looking again');
+                return true;
+            }
+        }
+        unset(self::$_recoverTried[$id]);
+        $manager->finish(
+            $row['id'],
+            'failed',
+            $removal ? 'remove' : 'add',
+            'The change was not confirmed, and the interface is not back to what it was. Check the server network.'
+        );
+        $io['audit'](
+            Audit::VLAN_ROLLEDBACK,
+            $row,
+            $name . ' was not confirmed and the interface is not back to what it was',
+            Audit::FAILED
+        );
+        $io['log']('VLAN ' . $name . ': failed, the interface is not back to what it was');
+        return false;
+    }
+    /**
+     * Takes one waiting row: claims it, checks it again as root, and starts
+     * the platform's timed change.
+     *
+     * @param object $manager the rows
+     * @param array  $row     the waiting row
+     * @param array  $io      vlanPass()
+     *
+     * @return bool true when the row is awaiting now
+     */
+    private static function _vlanTake($manager, array $row, array $io): bool
+    {
+        $name = NetworkVlans::interfaceName($row['parent'], (int)$row['vid']);
+        $removal = 'remove' === $row['action'];
+        // Taken with one conditional UPDATE. A row that changed since it was
+        // read is skipped.
+        if (!$manager->claim($row['id'])) {
+            $io['log']('VLAN ' . $name . ' changed since it was read, so it is skipped');
+            return false;
+        }
+        $io['audit'](
+            Audit::VLAN_REQUESTED,
+            $row,
+            ($removal ? 'remove ' : 'add ') . $name . ' ' . $row['address']
+            . ' (requested by user ' . (null === $row['createdBy'] ? 'none' : $row['createdBy']) . ')',
+            Audit::ALLOWED
+        );
+        // The row is "applying" now. The rule for a removal asks for a
+        // confirmed row, so the check sees the row as it was read.
+        $all = [];
+        foreach ($manager->listing() as $one) {
+            $all[] = $one['id'] === $row['id'] ? $row : $one;
+        }
+        $routes = $io['routes']();
+        $refuse = function ($message) use ($manager, $row, $io, $name, $removal) {
+            // An add that is refused failed. A removal that is refused leaves
+            // the interface where it was, and FOG owns it still.
+            $manager->finish(
+                $row['id'],
+                $removal ? 'confirmed' : 'failed',
+                'add',
+                self::tailText((string)$message, self::MAX_VLAN_MESSAGE)
+            );
+            $io['audit'](Audit::VLAN_REFUSED, $row, $name . ': ' . $message, Audit::DENIED);
+            $io['log']('VLAN ' . $name . ': refused: ' . $message);
+            return false;
+        };
+        if ($removal && null === $routes) {
+            return $refuse('The default route could not be read, so the removal was refused.');
+        }
+        $interfaces = $io['interfaces']();
+        $scopes = $io['scopes']();
+        // The kernel's own list of VLAN devices: a parent may not be one,
+        // whatever its name.
+        $devices = NetworkVlans::vlanDevices((string)$io['vlanConfig']());
+        $result = NetworkVlans::validate(
+            $row['action'],
+            [
+                'id' => $row['id'],
+                'parent' => $row['parent'],
+                'vid' => $row['vid'],
+                'address' => $row['address'],
+            ],
+            $interfaces,
+            $scopes,
+            $all,
+            NetworkVlans::defaultRouteInterfaces((string)$routes),
+            '',
+            $devices
+        );
+        if ([] !== $result['errors']) {
+            return $refuse('The VLAN was refused when it was checked again, and nothing was changed: ' . self::_codes($result['errors']));
+        }
+        // Every confirmed VLAN is written into the file again, so root
+        // checks each one against the server of now. One that fails is left
+        // out and marked failed: it does not reach the platform's file.
+        $rows = [];
+        $kept = [];
+        foreach ($manager->confirmed() as $one) {
+            if ($one['id'] !== $row['id']) {
+                $kept[] = $one;
+            }
+        }
+        foreach ($kept as $one) {
+            $others = [];
+            foreach ($kept as $other) {
+                if ($other['id'] !== $one['id']) {
+                    $others[] = $other;
+                }
+            }
+            $problems = NetworkVlans::validateKeep($one, $interfaces, $scopes, $others, $devices);
+            if ([] !== $problems) {
+                $text = 'This VLAN was left out when the list was checked again, and it is marked failed: '
+                    . self::_codes($problems);
+                $manager->failKept($one['id'], self::tailText($text, self::MAX_VLAN_MESSAGE));
+                $io['audit'](
+                    Audit::VLAN_REFUSED,
+                    $one,
+                    NetworkVlans::interfaceName($one['parent'], (int)$one['vid']) . ': ' . $text,
+                    Audit::DENIED
+                );
+                $io['log']('VLAN ' . NetworkVlans::interfaceName($one['parent'], (int)$one['vid']) . ': left out: ' . $text);
+                continue;
+            }
+            $rows[] = [
+                'verb' => 'keep',
+                'parent' => $one['parent'],
+                'vid' => $one['vid'],
+                'address' => $one['address'],
+            ];
+        }
+        $rows[] = [
+            'verb' => $removal ? 'remove' : 'add',
+            'parent' => $row['parent'],
+            'vid' => $row['vid'],
+            'address' => $row['address'],
+        ];
+        $secs = NetworkVlans::confirmSeconds($io['confirmSeconds']());
+        // The deadline counts from before the script starts: the platform's
+        // timer starts inside it, so it ends at or after this time, and the
+        // page never offers a confirmation the platform may have taken back.
+        $began = (int)$io['now']();
+        $run = $io['run']('apply', $secs, $rows);
+        if (!$run['ok']) {
+            return $refuse($run['message']);
+        }
+        $manager->setAwaiting($row['id'], $io['stamp']($began + $secs), $run['message']);
+        $io['log']('VLAN ' . $name . ': applied, awaiting confirmation for ' . $secs . ' seconds');
+        return true;
     }
     /**
      * Applies the newest pending request, if there is one.
@@ -1527,8 +2066,159 @@ class NetworkServiceRunner extends FOGService
             function () {
                 return new NetworkScopeManager();
             },
-            [self::class, 'reconcileScopes']
+            function ($rows, $log) {
+                return self::reconcileScopes($rows, $log, (new NetworkVlanManager())->listing());
+            }
         );
+    }
+    /**
+     * Applies the VLAN rows of the VLANs page, once. See vlanPass().
+     *
+     * The pass sleeps $zzz seconds (60 by default) between runs, and a
+     * confirmation has to be seen within the platform's timer, which is 60
+     * seconds at the least. So while a row is awaiting, nextRunAfterPass()
+     * brings the next pass forward to $vlanPoll seconds. The wait is NOT
+     * inside this pass: a pass that held here would hold the DHCP scope and
+     * settings changes and the lease reads for the whole timer. vlanPass()
+     * settles every row by the deadline and the grace, so the short interval
+     * ends by itself.
+     *
+     * @return void
+     */
+    private function _reconcileVlans()
+    {
+        try {
+            $manager = new NetworkVlanManager();
+            $io = $this->_vlanIo();
+            // First pass since the service started: a row still applying was
+            // left by a run that was killed. Close it.
+            if (!self::$_vlansChecked) {
+                self::$_vlansChecked = true;
+                $stale = $manager->failInterrupted();
+                if ($stale > 0) {
+                    $this->_logChange(
+                        sprintf('%d interrupted VLAN change(s) closed', $stale)
+                    );
+                }
+            }
+            // A reboot before the deadline takes the platform's timer with
+            // it, and the unconfirmed change would stay for good. The script
+            // undoes it; the awaiting row then settles as rolled back,
+            // because the interface is back as it was. Every pass until it
+            // works: at boot NetworkManager may not answer yet. Only on a
+            // server that has used VLANs: one with no row has nothing to
+            // undo, and runs no root script for it.
+            if (self::$_recoverPending && [] !== $manager->listing()) {
+                $recover = $io['run']('recover', 0, []);
+                if ($recover['ok'] || !empty($recover['unsupported'])) {
+                    self::$_recoverPending = false;
+                } else {
+                    $this->_logChange('VLANs: ' . $recover['message']);
+                }
+            }
+            self::$_awaitingConfirm = self::vlanPass($manager, $io);
+        } catch (\Throwable $e) {
+            self::$_awaitingConfirm = false;
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    'Applying the VLANs failed',
+                    $e->getMessage()
+                )
+            );
+        }
+    }
+    /**
+     * The next pass: in $vlanPoll seconds when this pass left a VLAN row
+     * awaiting its confirmation, else as scheduled. Decided after the pass,
+     * so the pass that applies a change already brings the next one forward.
+     *
+     * @param \DateTime $nextrun the run scheduled before the pass
+     *
+     * @return \DateTime
+     */
+    protected function nextRunAfterPass($nextrun)
+    {
+        if (!self::$_awaitingConfirm) {
+            return $nextrun;
+        }
+        $soon = self::niceDate()->modify(
+            sprintf('+%d seconds', max(1, (int)self::$vlanPoll))
+        );
+        return $soon < $nextrun ? $soon : $nextrun;
+    }
+    /**
+     * What vlanPass() reads and does, for the running daemon.
+     *
+     * @return array the callables of vlanPass()
+     */
+    private function _vlanIo(): array
+    {
+        $fogDir = self::fogDir();
+        return [
+            'interfaces' => function () use ($fogDir) {
+                return (new NetworkServices('/sys/class/net', '/proc/net', $fogDir . '/.fognetwork'))->interfaces();
+            },
+            'scopes' => function () {
+                return (new NetworkScopeManager())->all();
+            },
+            'vlanConfig' => function () {
+                $text = @file_get_contents(self::VLAN_CONFIG_FILE, false, null, 0, 65536);
+                return false === $text ? '' : $text;
+            },
+            'routes' => function () {
+                return self::defaultRoutes();
+            },
+            'confirmSeconds' => function () {
+                return self::getSetting('FOG_VLAN_CONFIRM_SECONDS');
+            },
+            'now' => function () {
+                return time();
+            },
+            'stamp' => function ($ts) {
+                return (new \DateTime('@' . (int)$ts))
+                    ->setTimezone(self::storageTimeZone())
+                    ->format('Y-m-d H:i:s');
+            },
+            'parse' => function ($text) {
+                return (new \DateTime((string)$text, self::storageTimeZone()))->getTimestamp();
+            },
+            'run' => function ($op, $secs, $rows) {
+                return self::runVlan(
+                    $op,
+                    $secs,
+                    $rows,
+                    function ($line) {
+                        $this->_logChange('VLANs: ' . $line);
+                    }
+                );
+            },
+            'log' => function ($line) {
+                $this->_logChange($line);
+            },
+            'audit' => function ($type, $row, $text, $outcome) {
+                // A write that fails is not the change's failure: the row and
+                // the log still say what happened.
+                try {
+                    Audit::record(
+                        [
+                            'type' => $type,
+                            'subjectType' => 'networkVlan',
+                            'subjectID' => (int)$row['id'],
+                            'subjectLabel' => NetworkVlans::interfaceName($row['parent'], (int)$row['vid']),
+                            'permission' => 'network.vlan',
+                            'outcome' => $outcome,
+                            'affectedCount' => 1,
+                            'text' => $text,
+                            'createdBy' => Audit::MACHINE_ACTOR,
+                            'authSource' => 'network-services',
+                        ]
+                    );
+                } catch (\Throwable $e) {
+                    self::outall(' * ' . 'The VLAN audit row was not stored: ' . $e->getMessage());
+                }
+            },
+        ];
     }
     /**
      * The body of _reconcileReservations() and _reconcileScopes(): reads the
@@ -1632,6 +2322,12 @@ class NetworkServiceRunner extends FOGService
             );
             return;
         }
+        // A VLAN change awaiting its confirmation is looked at first: the
+        // confirmation must be seen before the platform's deadline.
+        $vlanFirst = self::$_awaitingConfirm;
+        if ($vlanFirst) {
+            $this->_reconcileVlans();
+        }
         // Before the leases are read, so that a pass which changed the DHCP
         // settings reads the leases of the configuration it just applied.
         $this->_applyPending();
@@ -1643,6 +2339,13 @@ class NetworkServiceRunner extends FOGService
         // After the scopes, for the same reason: the reservations are
         // checked against the settings the pass applied.
         $this->_reconcileReservations();
+        // After the scopes: a VLAN row is checked against them. Before the
+        // leases are read. While a change awaits its confirmation, the look
+        // ran first instead (above), so a slow settings or scope change
+        // cannot make a confirmation that arrived in time miss the deadline.
+        if (!$vlanFirst) {
+            $this->_reconcileVlans();
+        }
         $server = (string)gethostname();
         if ('' === $server) {
             $this->_logChange(_('This server has no hostname'));

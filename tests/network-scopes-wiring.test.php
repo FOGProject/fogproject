@@ -102,6 +102,10 @@ $t->check(
     && false !== strpos($post, '$manager->edit($id, $values)')
 );
 $t->check(
+    'the write gives the validator the VLAN rows, so a direct scope cannot name an unconfirmed VLAN',
+    1 === preg_match('/NetworkScopes::validate\(.*?\(new NetworkVlanManager\(\)\)->listing\(\)\s*\);/s', $post)
+);
+$t->check(
     'the write leaves the row being edited out of the other rows, and catches the duplicate key',
     false !== strpos($post, "'edit' !== \$action || \$other['id'] !== \$id")
     && false !== strpos($post, 'NetworkScopeManager::duplicateField($ex)')

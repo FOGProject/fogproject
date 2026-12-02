@@ -21,6 +21,7 @@ use FOG\Managers\NetworkLeaseManager;
 use FOG\Managers\NetworkReservationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
+use FOG\Managers\NetworkVlanManager;
 use FOG\Net\NetworkReservations;
 use FOG\Net\NetworkScopes;
 use FOG\Net\NetworkServices;
@@ -994,6 +995,9 @@ class NetworkManagement extends FOGPage
             case 'interface_in_range':
                 return _('An address of this interface is inside the DHCP '
                     . 'range.');
+            case 'vlan_unconfirmed':
+                return _('This VLAN is not confirmed yet. Confirm it on the '
+                    . 'VLANs page first.');
             case 'too_many':
                 return _('The most scopes are already defined.');
         }
@@ -1494,7 +1498,8 @@ class NetworkManagement extends FOGPage
             $input,
             $config,
             $others,
-            $ns->interfaces()
+            $ns->interfaces(),
+            (new NetworkVlanManager())->listing()
         );
         // The registration profile is not DHCP data, so the daemon never
         // sees it and validate() does not check it (#2313).

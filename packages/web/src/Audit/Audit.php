@@ -127,6 +127,19 @@ class Audit extends FOGBase
     // An administrator changed the networks a menu item is limited to
     // (#2313). Recorded as the item and the scope ids it now names.
     const IPXEMENU_NETWORKS_SET = 'ipxemenu.networks.set';
+    /*
+     * VLAN interfaces (#2313). An administrator asks for a change (requested);
+     * the daemon, which applies it as root, records that the administrator
+     * confirmed it (confirmed), that the server undid it because nobody did
+     * (rolledback), that it was refused when checked again (refused), and
+     * that an interface was removed (removed). The subject is the row; the
+     * text names the interface and never a credential.
+     */
+    const VLAN_REQUESTED = 'vlan.requested';
+    const VLAN_CONFIRMED = 'vlan.confirmed';
+    const VLAN_ROLLEDBACK = 'vlan.rolledback';
+    const VLAN_REFUSED = 'vlan.refused';
+    const VLAN_REMOVED = 'vlan.removed';
     /**
      * How much of a failure reason markOutcome() stores.
      */
