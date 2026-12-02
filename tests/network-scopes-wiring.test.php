@@ -293,6 +293,12 @@ $t->check(
     false !== strpos($listSrc, "_('IP version')") && false !== strpos($listSrc, "data-family=\"' . \$e(\$r['family'])")
 );
 $t->check('the list says dnsmasq serves direct IPv6 scopes only, when that is the engine', false !== strpos($listSrc, "'dnsmasq' === strtolower((string)(\$config['DHCP_engine']"));
+$t->check(
+    'the list text on router advertisements names both engines and says lifetime 0',
+    false !== strpos($listSrc, 'With dnsmasq and router advertisements on, FOG advertises on')
+    && false !== strpos($listSrc, 'lifetime of 0, so this server is never the default router') && false !== strpos($listSrc, 'With Kea, FOG sends no router advertisements')
+    && false === strpos($listSrc, 'FOG does not send router advertisements for a scope')
+);
 $postSrc = methodBody($pageSrc, 'netscopesPost');
 $t->check('a field error is worded for the family of the scope', false !== strpos($postSrc, "_netScopeError(\$code, (string)\$input['family'])"));
 $js = $src('management/js/fog/network/fog.network.netscopes.js');

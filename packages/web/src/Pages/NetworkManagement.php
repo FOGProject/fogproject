@@ -1775,9 +1775,14 @@ class NetworkManagement extends FOGPage
                 . 'address. A change applies within one service pass.')
         ) . '</p><p>' . $e(
             _('An IPv6 scope is a /64 network. A direct IPv6 scope needs an '
-                . 'interface that already has an IPv6 address in the network. '
-                . 'FOG does not send router advertisements for a scope. The '
-                . 'router of the network sends them.')
+                . 'interface that already has an IPv6 address in the network.')
+        ) . '</p><p>' . $e(
+            _('With dnsmasq and router advertisements on, FOG advertises on '
+                . 'the interface of a direct IPv6 scope with a router '
+                . 'lifetime of 0, so this server is never the default router '
+                . 'there. With Kea, FOG sends no router advertisements for a '
+                . 'scope. In both cases the router of the network must send '
+                . 'its own router advertisements.')
         ) . '</p>'
             . ('dnsmasq' === strtolower((string)($config['DHCP_engine'] ?? ''))
                 ? '<p>' . $e(
