@@ -13,7 +13,7 @@
 require __DIR__ . '/lib/fog-test-harness.php';
 
 $root = dirname(__DIR__);
-require_once $root . '/packages/web/src/Util/StorageScriptConflict.php';
+require_once $root . '/packages/web/src/Exception/StorageScriptConflict.php';
 require_once $root . '/packages/web/src/Util/StorageScripts.php';
 require_once $root . '/packages/web/src/Util/ShellScriptCheck.php';
 

@@ -13,7 +13,7 @@
 
 declare(strict_types=1);
 
-namespace FOG\Util;
+namespace FOG\Exception;
 
 /**
  * The error StorageScripts throws when a script changed under the editor

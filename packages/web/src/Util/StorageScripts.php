@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\Exception\StorageScriptConflict;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 

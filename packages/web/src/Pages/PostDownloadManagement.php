@@ -18,7 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\ShellScriptCheck;
-use FOG\Util\StorageScriptConflict;
+use FOG\Exception\StorageScriptConflict;
 use FOG\Util\StorageScripts;
 
 /**

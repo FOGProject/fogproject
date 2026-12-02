@@ -333,6 +333,15 @@ const TABLE = [
     // Util for the same reason: the FOG Settings page, Setting::save() and
     // service/hostinfo.php all use it, and none of them owns it (#2193).
     'DebugSshKeys' => 'Util',
+    // Util for the same reason: the post-download editor page, the FOG
+    // Settings page and Setting::save() use them, and none owns them (#2322).
+    // StorageScripts reads and writes the scripts on the source node over
+    // SFTP; ShellScriptCheck runs bash -n; ScriptsGroupSetting is the one
+    // check of FOG_SCRIPTS_STORAGE_GROUP for its three writers.
+    'StorageScripts' => 'Util',
+    'ShellScriptCheck' => 'Util',
+    'ScriptsGroupSetting' => 'Util',
+    'StorageScriptConflict' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'UploadException' => 'Exception',
 ];
