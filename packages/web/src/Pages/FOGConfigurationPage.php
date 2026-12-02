@@ -3175,6 +3175,53 @@ class FOGConfigurationPage extends FOGPage
             );
         }
 
+        // The other half of the pair (#2344). A FOS kernel and initrd are
+        // normally taken from the same release, so the window offers the
+        // matching file too, on by default. The JS fills in the name and
+        // hides the option when the release has no matching file.
+        $companion = $isKernel ? 'initrd' : 'kernel';
+        $companionLabel = $isKernel
+            ? _('Also download the matching initrd from this release')
+            : _('Also download the matching kernel from this release');
+        $companionName = $isKernel
+            ? _('Name for the new initrd')
+            : _('Name for the new kernel');
+        $companionNone = $isKernel
+            ? _('This release has no matching initrd.')
+            : _('This release has no matching kernel.');
+        // A lookup that fails (GitHub down or rate-limited) says so, rather
+        // than claiming the release has no match.
+        $companionError = $isKernel
+            ? _('The initrd list could not be loaded. Only the kernel will download.')
+            : _('The kernel list could not be loaded. Only the initrd will download.');
+        $companionBlock = '<div id="companion-block" class="mt-3">'
+            . '<div class="form-check">'
+            . '<input type="checkbox" class="form-check-input" '
+            . 'id="download-companion" checked>'
+            . '<label class="form-check-label" for="download-companion">'
+            . $companionLabel
+            . '</label>'
+            . '</div>'
+            . '<div id="companion-input" class="mt-2">'
+            . '<label class="form-label" for="' . $companion . '-name">'
+            . $companionName
+            . '</label>'
+            . self::makeInput(
+                'form-control',
+                $companion . '-name',
+                '',
+                'text',
+                $companion . '-name'
+            )
+            . '</div>'
+            . '</div>'
+            . '<p id="companion-none" class="form-text mt-3 d-none">'
+            . $companionNone
+            . '</p>'
+            . '<p id="companion-error" class="form-text mt-3 d-none">'
+            . $companionError
+            . '</p>';
+
         $downloadModal = self::makeModal(
             'downloadModal',
             _('Confirm Download'),
@@ -3195,7 +3242,8 @@ class FOGConfigurationPage extends FOGPage
                 '',
                 true
             )
-            . '</div>',
+            . '</div>'
+            . $companionBlock,
             $confirmDownloadBtn . $cancelDownloadBtn,
             '',
             'info'
