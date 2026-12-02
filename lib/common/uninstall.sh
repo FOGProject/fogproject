@@ -21,12 +21,12 @@
 #
 # The governing rule is: remove what FOG installed, keep what FOG stored.
 # Everything FOG owns outright goes unconditionally. Data -- the database,
-# images, snapins, the SSL CA, the Linux account -- survives unless explicitly
+# images, snapins, the PKI tree, the Linux account -- survives unless explicitly
 # purged, so an accidental uninstall is recoverable by reinstalling over the
 # surviving data. That doubles as a genuinely useful "rebuild the server, keep
 # my hosts" path.
 #
-# The SSL CA deserves specific mention: losing .fogCA.key/.fogCA.pem
+# The PKI tree deserves specific mention: losing .fogCA.key/.fogCA.pem
 # permanently breaks every deployed fog-client and every PXE binary pinned to
 # that CA -- there is no recovery short of reinstalling every client by hand.
 # Its certificate lived in $fogprogramdir/snapins/ssl/CA until #2336, so a naive
@@ -103,16 +103,15 @@ _ifPresent() {
 #  - an admin's -c/--ssl-path directory, as before.
 #  - $snapindir/ssl, if an install from before #2336 still has it.
 #
-# ${PKI_root_dir} is the admin's to set, so every PKI tree removal goes
-# through _pkiTreeRemovable first. When the tree fails it, nothing is removed.
+# ${PKI_root_dir} and ${PKI_client_cert_dir} are the admin's to set, so every
+# path this removes passes _purgeSslCheck first. uninstallFOG runs the same
+# check before it removes anything, so a refusal never leaves a half-done
+# uninstall; this runs it again before the removals.
 _purgeSslCA() {
     local st=0 tree progpki
+    _purgeSslCheck || return 1
     tree="$(_pkiRootPath)"
     progpki="${fogprogramdir%/}/pki"
-    # A tree that is already gone has nothing to check.
-    if [[ -e $tree || -L $tree || -z $tree ]]; then
-        _pkiTreeRemovable "$tree" allow-etc-fog || return 1
-    fi
     # Asked before the tree goes: either spelling of the client zone is in it.
     if ! _isClientZoneDir && [[ -n ${PKI_client_cert_dir} ]]; then
         rm -rf "${PKI_client_cert_dir:?}" >>$error_log 2>&1 || st=1
@@ -121,11 +120,7 @@ _purgeSslCA() {
     if [[ -L $progpki ]]; then
         rm -f "$progpki" >>$error_log 2>&1 || st=1
     elif [[ -d $progpki ]]; then
-        if _pkiTreeRemovable "$progpki"; then
-            rm -rf "$progpki" >>$error_log 2>&1 || st=1
-        else
-            st=1
-        fi
+        rm -rf "$progpki" >>$error_log 2>&1 || st=1
     fi
     if [[ -d "$(_snapinSslDir)" ]]; then
         rm -rf "$(_snapinSslDir)" >>$error_log 2>&1 || st=1
@@ -133,39 +128,68 @@ _purgeSslCA() {
     return $st
 }
 
-# Whether $1 is a path --purge-ssl may remove as a PKI tree. Prints one line
-# and returns 1 when it is not:
+# Every path --purge-ssl would remove, checked before any of it is removed:
+# the PKI tree (when it is still there), a real $fogprogramdir/pki, and an
+# admin's -c/--ssl-path directory. Prints the reason and returns 1 on the
+# first refusal.
+_purgeSslCheck() {
+    local tree progpki
+    tree="$(_pkiRootPath)"
+    progpki="${fogprogramdir%/}/pki"
+    # A tree that is already gone has nothing to check.
+    if [[ -e $tree || -L $tree || -z $tree ]]; then
+        _pkiTreeRemovable "$tree" allow-etc-fog || return 1
+    fi
+    if [[ -d $progpki && ! -L $progpki ]]; then
+        _pkiTreeRemovable "$progpki" || return 1
+    fi
+    if ! _isClientZoneDir && [[ -n ${PKI_client_cert_dir} ]]; then
+        _purgePathSafe "${PKI_client_cert_dir}" "the -c/--ssl-path directory" || return 1
+    fi
+    return 0
+}
+
+# Whether $1 is a path --purge-ssl may remove at all. $2 names it in the
+# message. Prints one line and returns 1 when it is:
 #
 #  - empty, or /, /etc, /opt, /usr, /var, /home, or $fogprogramdir;
 #  - an ancestor of /etc/fog or of $fogprogramdir;
-#  - /etc/fog itself, unless $2 is allow-etc-fog (the tree may BE /etc/fog);
-#  - a directory with no root/ in it, which is not a FOG PKI tree.
-_pkiTreeRemovable() {
-    local p="${1%/}" r d prog
+#  - /etc/fog itself, unless $3 is allow-etc-fog (the tree may BE /etc/fog).
+_purgePathSafe() {
+    local p="${1%/}" what="$2" r d prog etcfog
     if [[ -z $p ]]; then
-        echo " * Refusing to remove the PKI tree: its path is empty or /."
+        echo " * Refusing to remove ${what}: its path is empty or /."
         return 1
     fi
     r="$(readlink -m "$p")"
     prog="$(readlink -m "${fogprogramdir:-/opt/fog}")"
+    etcfog="$(readlink -m /etc/fog)"
     for d in / /etc /opt /usr /var /home "$prog"; do
         if [[ $r == "$d" ]]; then
-            echo " * Refusing to remove ${p} as the PKI tree: it is ${d}."
+            echo " * Refusing to remove ${p} as ${what}: it is ${d}."
             return 1
         fi
     done
-    for d in "$(readlink -m /etc/fog)" "$prog"; do
+    for d in "$etcfog" "$prog"; do
         if [[ $d == "$r"/* ]]; then
-            echo " * Refusing to remove ${p} as the PKI tree: it holds ${d}."
+            echo " * Refusing to remove ${p} as ${what}: it holds ${d}."
             return 1
         fi
     done
-    if [[ $r == "$(readlink -m /etc/fog)" && $2 != allow-etc-fog ]]; then
-        echo " * Refusing to remove ${p}: it is /etc/fog."
+    if [[ $r == "$etcfog" && $3 != allow-etc-fog ]]; then
+        echo " * Refusing to remove ${p} as ${what}: it is /etc/fog."
         return 1
     fi
-    if [[ ! -d $r/root ]]; then
-        echo " * Refusing to remove ${p}: it has no root/ directory, so it is not a FOG PKI tree."
+    return 0
+}
+
+# Whether $1 is a path --purge-ssl may remove as a PKI tree: _purgePathSafe,
+# and it must have a root/ directory, or it is not a FOG PKI tree. $2 is
+# passed on (allow-etc-fog).
+_pkiTreeRemovable() {
+    _purgePathSafe "$1" "the PKI tree" "$2" || return 1
+    if [[ ! -d "$(readlink -m "${1%/}")/root" ]]; then
+        echo " * Refusing to remove ${1%/}: it has no root/ directory, so it is not a FOG PKI tree."
         return 1
     fi
     return 0
@@ -176,13 +200,13 @@ _pkiTreeRemovable() {
 # resolved, so a symlinked /etc/fog gives the same answer both ways. The plan
 # and _removeEtcFog both ask this, so they cannot disagree.
 _pkiTreeInEtcFog() {
-    local etc="${1%/}" keep rk re
-    keep="$(_pkiRootPath)"
-    [[ -n $keep && -n $etc ]] || return 1
-    rk="$(readlink -m "$keep")"
+    local etc="${1%/}" tree rt re
+    tree="$(_pkiRootPath)"
+    [[ -n $tree && -n $etc ]] || return 1
+    rt="$(readlink -m "$tree")"
     re="$(readlink -m "$etc")"
-    [[ $keep == "$etc" || $rk == "$re" ]] && return 2
-    [[ $keep == "$etc"/* || $rk == "$re"/* ]] && return 0
+    [[ $tree == "$etc" || $rt == "$re" ]] && return 2
+    [[ $tree == "$etc"/* || $rt == "$re"/* ]] && return 0
     return 1
 }
 
@@ -236,7 +260,7 @@ _removeAllBut() {
 }
 
 uninstallFOG() {
-    local reply st plan_db plan_images plan_snapins plan_ssl plan_user
+    local reply st plan_db plan_images plan_snapins plan_ssl plan_user treeWhere
 
     # Without .fogsettings we cannot know where anything was put -- which
     # docroot, which storage location, which database. Guessing here would mean
@@ -252,6 +276,9 @@ uninstallFOG() {
     fi
 
     [[ -z $webdirdest ]] && webdirdest="${WEB_docroot}fog/"
+    # Where the PKI tree is relative to /etc/fog, asked once for the plan.
+    _pkiTreeInEtcFog /etc/fog
+    treeWhere=$?
 
     echo
     echo "  ##################################################################"
@@ -277,8 +304,7 @@ uninstallFOG() {
     _ifPresent "$fogprogramdir/.fogscopes"
     _ifPresent "$fogprogramdir/.fogscopes.bak"
     _ifPresent "$webdirdest"
-    _pkiTreeInEtcFog /etc/fog
-    case $? in
+    case $treeWhere in
         0) _ifPresent "/etc/fog" "/etc/fog, except the PKI tree $(_pkiRootPath)" ;;
         2) ;;
         *) _ifPresent "/etc/fog" ;;
@@ -324,8 +350,7 @@ uninstallFOG() {
     printf '     %-42s %s\n' "Linux account '${SVC_user}'" "$plan_user"
     echo
     echo "   The PKI tree holds every CA certificate and key."
-    _pkiTreeInEtcFog /etc/fog
-    if [[ $? -eq 2 && $plan_ssl == KEPT ]]; then
+    if [[ $treeWhere -eq 2 && $plan_ssl == KEPT ]]; then
         echo "   /etc/fog is the PKI tree, so /etc/fog is kept whole."
     fi
     echo
@@ -337,6 +362,14 @@ uninstallFOG() {
     fi
     echo "   Packages (webserver, database, NFS, PHP) are NOT removed."
     echo
+
+    # Before anything is removed, and before a dry run ends: a path --purge-ssl
+    # must not remove stops the uninstall here, not halfway through.
+    if [[ $purgessl == 1 ]] && ! _purgeSslCheck; then
+        echo "   --purge-ssl cannot remove that path, so nothing was changed."
+        echo
+        exit 1
+    fi
 
     if [[ $uninstalldryrun == 1 ]]; then
         echo " * Dry run, nothing was changed."
@@ -512,8 +545,6 @@ uninstallFOG() {
     [[ $plan_db == KEPT ]] && echo "   Database '${DB_name}' was kept."
     [[ $plan_images == KEPT ]] && echo "   Images in ${STORAGE_image_share_path} were kept."
     [[ $plan_ssl == KEPT ]] && echo "   The PKI tree in $(_pkiRootPath), every CA certificate and key, was kept."
-    _pkiTreeInEtcFog /etc/fog
-    [[ $? -eq 2 && $plan_ssl == KEPT ]] && echo "   /etc/fog is the PKI tree, so /etc/fog was kept whole."
     echo "   Reinstalling over what remains will pick it all back up."
     echo
     echo "   Packages were not removed. Restart or reconfigure your webserver,"

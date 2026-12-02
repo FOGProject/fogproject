@@ -208,12 +208,15 @@ there "$ETC/fog.conf" "tree is /etc/fog: nothing in it is removed"
 
 # --- 6. --purge-ssl refuses a path that is not a PKI tree --------------------
 # Each case: the guard refuses, nothing is removed, and no rm is even tried.
-for bad_tree in / /etc FOGPROGRAMDIR NOROOT; do
+# CDIR_ANCESTOR is a -c/--ssl-path directory that holds $fogprogramdir: the
+# late check in _purgeSslCA itself, behind the preflight in uninstallFOG.
+for bad_tree in / /etc FOGPROGRAMDIR NOROOT CDIR_ANCESTOR; do
     newserver "refuse-${bad_tree//\//_}"
     mkdir -p "$snapindir/ssl"
     case $bad_tree in
         FOGPROGRAMDIR) PKI_root_dir="$fogprogramdir" ;;
         NOROOT) PKI_root_dir="$T/srv/empty"; mkdir -p "$PKI_root_dir/somedir" ;;
+        CDIR_ANCESTOR) PKI_client_cert_dir="$T/opt" ;;
         *) PKI_root_dir="$bad_tree" ;;
     esac
     refusedBefore=$(cat "$WORK/refused.log" 2>/dev/null | wc -l)
@@ -228,6 +231,34 @@ for bad_tree in / /etc FOGPROGRAMDIR NOROOT; do
     there "$fogprogramdir/.fogsettings" "refuse $bad_tree: \$fogprogramdir is untouched"
     there "$snapindir/ssl" "refuse $bad_tree: \$snapindir/ssl is untouched"
     there "$T/etc/fog/pki/root/ca/.fogCA.key" "refuse $bad_tree: the real tree is untouched"
+done
+
+# --- 6b. a -c/--ssl-path --purge-ssl must not remove, refused up front ------
+# The whole uninstall stops at the plan, before anything is removed: the web
+# files, the program files and the PKI tree stay, and no rm is tried, so the
+# real /etc/fog is never reached either.
+for bad_c in /etc / FOGPROGRAMDIR SCRATCH_ANCESTOR; do
+    newserver "refusec-${bad_c//\//_}"
+    purgessl=1
+    case $bad_c in
+        FOGPROGRAMDIR) PKI_client_cert_dir="$fogprogramdir" ;;
+        SCRATCH_ANCESTOR) PKI_client_cert_dir="$T/opt" ;;
+        *) PKI_client_cert_dir="$bad_c" ;;
+    esac
+    refusedBefore=$(cat "$WORK/refused.log" 2>/dev/null | wc -l)
+    ( uninstallFOG ) > "$WORK/refusec.out" 2>&1
+    rc=$?
+    [[ $rc -ne 0 ]] && ok "-c $bad_c: the uninstall stops non-zero" \
+        || bad "-c $bad_c: the uninstall returned 0"
+    grep -q "Refusing to remove" "$WORK/refusec.out" && ok "-c $bad_c: ...and says why" \
+        || bad "-c $bad_c: no refusal line"
+    grep -q "nothing was changed" "$WORK/refusec.out" && ok "-c $bad_c: ...and that nothing changed" \
+        || bad "-c $bad_c: does not say nothing changed"
+    is "$(cat "$WORK/refused.log" 2>/dev/null | wc -l)" "$refusedBefore" \
+        "-c $bad_c: no rm outside the scratch tree was tried (/etc/fog included)"
+    there "$webdirdest" "-c $bad_c: the web files are in place"
+    there "$servicedst" "-c $bad_c: the program files are in place"
+    there "$ROOT/.fogCA.key" "-c $bad_c: the PKI tree is in place"
 done
 
 # --- 7. a real, unmigrated $fogprogramdir/pki -------------------------------

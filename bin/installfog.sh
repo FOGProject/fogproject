@@ -307,7 +307,7 @@ usage() {
     echo -e "\t      --uninstall\t\tUninstall FOG. Removes FOG's own files,"
     echo -e "\t               \t\t\t\tservices and config, and restores the"
     echo -e "\t               \t\t\t\tfiles FOG replaced. Your database,"
-    echo -e "\t               \t\t\t\timages, snapins, SSL CA and the fog"
+    echo -e "\t               \t\t\t\timages, snapins, PKI tree and the fog"
     echo -e "\t               \t\t\t\taccount are KEPT unless purged below."
     echo -e "\t               \t\t\t\tPackages are never removed."
     echo -e "\t      --dry-run\t\t\tWith --uninstall, list what would be"
