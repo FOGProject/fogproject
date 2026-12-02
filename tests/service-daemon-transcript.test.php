@@ -34,6 +34,7 @@ $root = dirname(__DIR__);
 $daemons = [
     'ImageReplicator' => 'replicator',
     'SnapinReplicator' => 'replicator',
+    'SyncReplicator' => 'replicator',
     'ImageSize' => 'scanner',
     'SnapinHash' => 'scanner'
 ];

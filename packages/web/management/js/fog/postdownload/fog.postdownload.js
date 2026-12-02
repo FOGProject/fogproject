@@ -46,6 +46,12 @@
             saveBtn = pane.find('.postdownload-save'),
             deleteBtn = pane.find('.postdownload-delete'),
             newBtn = pane.find('.postdownload-new'),
+            groupSel = pane.find('.postdownload-group'),
+            nodeLabel = pane.find('.postdownload-node'),
+            errorBox = pane.find('.postdownload-error'),
+            // The group the open file belongs to. The server checks it on
+            // every request; this only keeps the select in step.
+            groupNow = String(groupSel.val()),
             cm = CodeMirror.fromTextArea(textarea[0], {
                 mode: 'shell',
                 lineNumbers: true,
@@ -241,7 +247,7 @@
                 url: BASE_URL + 'getfile',
                 dataType: 'json',
                 cache: false,
-                data: {root: root, name: file},
+                data: {root: root, name: file, group: groupNow},
                 success: function(res) {
                     name = res.name;
                     hash = res.hash;
@@ -288,6 +294,50 @@
             $(this).data('name', $(this).attr('data-name'));
         });
 
+        // A new storage group: ask for its files, then open its entry
+        // script. The unsaved-changes confirm is the one a file switch uses.
+        // On a refusal the select goes back to the group that is open.
+        groupSel.on('change', function() {
+            var wanted = String(groupSel.val());
+            if (wanted === groupNow) {
+                return;
+            }
+            confirmDiscard(function() {
+                $.ajax({
+                    type: 'GET',
+                    url: BASE_URL + 'getfilelist',
+                    dataType: 'json',
+                    cache: false,
+                    data: {root: root, group: wanted},
+                    success: function(res) {
+                        groupNow = wanted;
+                        groupSel.val(wanted);
+                        errorBox.addClass('d-none').text('');
+                        nodeLabel.text(res.node || '');
+                        list.empty();
+                        $.each(res.files || [], function(i, file) {
+                            addItem(file);
+                        });
+                        name = null;
+                        hash = '';
+                        cm.setValue('');
+                        cm.clearHistory();
+                        cm.markClean();
+                        showCurrent();
+                        load(entry);
+                    },
+                    error: function(jqXHR) {
+                        groupSel.val(groupNow);
+                        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+                    }
+                });
+            });
+            // The confirm was declined: keep the open group selected.
+            if (isDirty()) {
+                groupSel.val(groupNow);
+            }
+        });
+
         cm.on('change', function() {
             cm.save();
             schedule();
@@ -309,7 +359,13 @@
             $.apiCall(
                 'POST',
                 BASE_URL + 'save',
-                {root: root, name: saving, content: cm.getValue(), hash: hash},
+                {
+                    root: root,
+                    name: saving,
+                    content: cm.getValue(),
+                    hash: hash,
+                    group: groupNow
+                },
                 function(err, data) {
                     saveBtn.prop('disabled', false);
                     if (err) {
@@ -345,7 +401,7 @@
                         $.apiCall(
                             'POST',
                             BASE_URL + 'newscript',
-                            {root: root, name: value},
+                            {root: root, name: value, group: groupNow},
                             function(err) {
                                 if (err) {
                                     return;
@@ -375,7 +431,7 @@
                     $.apiCall(
                         'POST',
                         BASE_URL + 'removescript',
-                        {root: root, name: doomed, hash: hash},
+                        {root: root, name: doomed, hash: hash, group: groupNow},
                         function(err) {
                             if (err) {
                                 return;
@@ -401,7 +457,9 @@
             // Opens the entry script, once, when the tab first shows.
             start: function() {
                 cm.refresh();
-                if (name === null) {
+                // A tab whose group could not be listed shows its error
+                // instead of a load that would fail the same way.
+                if (name === null && errorBox.hasClass('d-none')) {
                     load(entry);
                 }
             }

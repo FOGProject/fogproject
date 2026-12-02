@@ -52,20 +52,18 @@ class ImageReplicator extends FOGReplicator
             'assocRoute' => 'imageassociation',
             'assocField' => 'imageID',
             'model' => 'Image',
-            'extraPaths' => [
-                'postdownloadscripts',
-                'dev/postinitscripts'
-            ],
-            // The scripts have one source group (#2322): its master copies
-            // them to every other group's master.
-            'extraPathsAllGroups' => true,
+            'extraPaths' => [],
+            'nodesInEveryGroup' => false,
+            'deleteField' => null,
             'msg' => [
                 'disabled' => _(' * Image replication is globally disabled'),
                 'starting' => _('Starting Image Replication'),
                 'kind' => _('image replication'),
                 'none' => _('There are no images available!'),
                 'associate' => _('images to a storage group'),
-                'notSyncing' => _('Not syncing Image')
+                'notSyncing' => _('Not syncing Image'),
+                // Not read: an image group always takes the branch below.
+                'notAssociated' => ''
             ]
         ];
     }

@@ -11,6 +11,7 @@ update-web:
 	service FOGMulticastManager restart
 	service FOGScheduler restart
 	service FOGSnapinReplicator restart
+	service FOGSyncReplicator restart
 
 update-services:
 	bin/update_services.bash .. /opt/fog/service
@@ -19,5 +20,6 @@ update-services:
 	service FOGMulticastManager restart
 	service FOGScheduler restart
 	service FOGSnapinReplicator restart
+	service FOGSyncReplicator restart
 
 

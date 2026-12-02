@@ -325,6 +325,7 @@ fogproject/
 │   │   ├── FOGTaskScheduler/
 │   │   ├── FOGImageReplicator/
 │   │   ├── FOGSnapinReplicator/
+│   │   ├── FOGSyncReplicator/
 │   │   ├── FOGMulticastManager/
 │   │   ├── FOGPingHosts/
 │   │   ├── FOGImageSize/

@@ -157,6 +157,7 @@ class LogViewerManagement extends FOGPage
                     $servicelogname,
                     $snapinhashlogname,
                     $snapinreplicatorlogname,
+                    $syncreplicatorlogname,
                 ) = self::getSetting([
                     'AGENTRELEASESYNCLOGFILENAME',
                     'FILEDELETEQUEUELOGFILENAME',
@@ -171,6 +172,7 @@ class LogViewerManagement extends FOGPage
                     'SERVICEMASTERLOGFILENAME',
                     'SNAPINHASHLOGFILENAME',
                     'SNAPINREPLICATORLOGFILENAME',
+                    'SYNCREPLICATORLOGFILENAME',
                 ]);
                 $multicastlog = preg_grep(
                     '#('.$multicastlogname.'$)#i',
@@ -197,6 +199,11 @@ class LogViewerManagement extends FOGPage
                     $fogfiles
                 );
                 $snapinreplog = array_shift($snapinreplog);
+                $syncreplog = preg_grep(
+                    '#('.$syncreplicatorlogname.'$)#i',
+                    $fogfiles
+                );
+                $syncreplog = array_shift($syncreplog);
                 $snapinhashlog = preg_grep(
                     '#('.$snapinhashlogname.'$)#i',
                     $fogfiles
@@ -243,6 +250,10 @@ class LogViewerManagement extends FOGPage
                 );
                 $snptransferlogs = preg_grep(
                     '#('.$snapinreplicatorlogname.'.transfer)#i',
+                    $fogfiles
+                );
+                $synctransferlogs = preg_grep(
+                    '#('.$syncreplicatorlogname.'.transfer)#i',
                     $fogfiles
                 );
                 $files[$StorageNode->name] = [
@@ -298,6 +309,15 @@ class LogViewerManagement extends FOGPage
                     ) => (
                         $snapinreplog ?
                         $snapinreplog :
+                        null
+                    ),
+                    (
+                        $syncreplog ?
+                        _('Sync Path Replicator') :
+                        null
+                    ) => (
+                        $syncreplog ?
+                        $syncreplog :
                         null
                     ),
                     (
@@ -399,6 +419,20 @@ class LogViewerManagement extends FOGPage
                         '%s %s',
                         $str,
                         _('Snapin Transfer Log')
+                    );
+                    $files[$StorageNode->name][$str] = $file;
+                    unset($file);
+                }
+                foreach ((array)$synctransferlogs as &$file) {
+                    $str = self::stringBetween(
+                        $file,
+                        'transfer.',
+                        '.log'
+                    );
+                    $str = sprintf(
+                        '%s %s',
+                        $str,
+                        _('Sync Path Transfer Log')
                     );
                     $files[$StorageNode->name][$str] = $file;
                     unset($file);

@@ -68,10 +68,16 @@ abstract class FOGReplicator extends FOGService
      *   assocField  association field holding the item id
      *   model       model class name, unqualified
      *   extraPaths  paths replicated alongside the items
-     *   extraPathsAllGroups  bool, also copy extraPaths master-to-master to
-     *               every other group, from the FOG_SCRIPTS_STORAGE_GROUP
-     *               master only (#2322)
-     *   msg         disabled, starting, kind, none, associate, notSyncing
+     *   nodesInEveryGroup  bool, the group-to-node pass covers every enabled
+     *               item in every group this node masters, associated with
+     *               the group or not. The group-to-group pass still covers
+     *               only the items associated with the group, and only from
+     *               the primary group (#2322)
+     *   deleteField the item field that says whether a file that exists only
+     *               on a target is deleted, or null to always delete
+     *   msg         disabled, starting, kind, none, associate, notSyncing,
+     *               notAssociated (read when nodesInEveryGroup is set and
+     *               the group has no associated item)
      *
      * @return array
      */
@@ -224,29 +230,11 @@ abstract class FOGReplicator extends FOGService
         }
     }
     /**
-     * Pushes the extra paths, to the other groups and then within the group.
+     * Pushes the extra paths to the other nodes of this group.
      *
-     * The within-group push is the long-standing one: this master copies each
-     * extra path to the other nodes of its own group.
-     *
-     * A replicator whose descriptor sets extraPathsAllGroups (the image
-     * replicator, for the post-download and post-init scripts, #2322) does
-     * one more thing, and only on the master of the storage group named by
-     * FOG_SCRIPTS_STORAGE_GROUP: it first copies each path master-to-master
-     * to every other group. The web editor writes the scripts on that one
-     * node, so that node is the source. Each receiving master then copies the
-     * path within its own group by the same loop, as before.
-     *
-     * The group list names EVERY group, this one included. replicateItems()
-     * wants two masters in the list in master mode (itself and one target),
-     * and skips its own group when it sends. A list of the other groups only
-     * would report "no members to sync to" for a site with two groups.
-     *
-     * For the scripts, neither copy deletes a file that exists only on the
-     * target node: it stays in place, and a same-named file is replaced.
-     *
-     * A failure of the cross-group copy is logged and does not stop the
-     * within-group copy that follows it.
+     * This master copies each extra path to the other nodes of its own group,
+     * and deletes a file on a node that is not on the master (the snapin
+     * replicator's ssl/CA mirror). The extra paths never cross a group.
      *
      * @param int $myStorageGroupID The group of the node we master.
      * @param int $myStorageNodeID  The node we master.
@@ -255,22 +243,6 @@ abstract class FOGReplicator extends FOGService
      */
     private function _replicateExtraPaths($myStorageGroupID, $myStorageNodeID)
     {
-        $toAllGroups = false;
-        // The scripts (extraPathsAllGroups) never delete a file that exists
-        // only on a target, inside the group or across groups: a node's own
-        // script stays in place (#2322). replicateItems() takes "delete
-        // target-only files", the negation of the flag. ssl/CA keeps the
-        // long-standing mirror.
-        $allGroups = (bool)$this->_d('extraPathsAllGroups');
-        $deleteTargetOnlyFiles = !$allGroups;
-        if ($allGroups) {
-            // Read here, every pass: getSetting() honors the daemon settings
-            // TTL, so a changed source group is noticed without a restart.
-            // The key as a literal, not ScriptsGroupSetting::SETTING: the
-            // replicator loads no web-only class.
-            $toAllGroups = (int)self::getSetting('FOG_SCRIPTS_STORAGE_GROUP')
-                === (int)$myStorageGroupID;
-        }
         foreach ($this->_d('extraPaths') as $path) {
             self::outall(
                 sprintf(
@@ -279,46 +251,33 @@ abstract class FOGReplicator extends FOGService
                     basename($path)
                 )
             );
-            if ($toAllGroups) {
-                $groupIDs = array_map(
-                    'intval',
-                    (array)Route::getIds('storagegroup', false)
-                );
-                // With one group there is no other master to copy to.
-                if (count($groupIDs) > 1) {
-                    self::outall(
-                        ' | ' . sprintf(
-                            _('Copying %s to the other storage groups'),
-                            basename($path)
-                        )
-                    );
-                    try {
-                        $Obj = $this->_newItem();
-                        $Obj->set('storagegroups', $groupIDs);
-                        $this->replicateItems(
-                            $myStorageGroupID,
-                            $myStorageNodeID,
-                            $Obj,
-                            true,
-                            $path,
-                            $deleteTargetOnlyFiles
-                        );
-                    } catch (\Exception $e) {
-                        self::outall(
-                            sprintf(' * %s', $e->getMessage())
-                        );
-                    }
-                }
-            }
             $this->replicateItems(
                 $myStorageGroupID,
                 $myStorageNodeID,
                 $this->_newItem(),
                 false,
-                $path,
-                $deleteTargetOnlyFiles
+                $path
             );
         }
+    }
+    /**
+     * Whether a copy of one item deletes a file that exists only on a target.
+     *
+     * Images and snapins always do. An item with a deleteField (the sync
+     * paths, #2322) does only when that field is set, so a node's own file
+     * stays in place and a same-named file is still replaced.
+     *
+     * @param object $Obj The item.
+     *
+     * @return bool
+     */
+    private function _deleteTargetOnlyFiles($Obj)
+    {
+        $field = $this->_d('deleteField');
+        if (null === $field) {
+            return true;
+        }
+        return (bool)(int)$Obj->get($field);
     }
     /**
      * Replicates everything one storage group owns.
@@ -383,13 +342,20 @@ abstract class FOGReplicator extends FOGService
         // empty-list return below.
         $this->_replicateExtraPaths($myStorageGroupID, $myStorageNodeID);
         $itemIDs = $this->_itemsToReplicate($myStorageGroupID);
-        if (!$itemIDs) {
+        // A replicator with nodesInEveryGroup (the sync paths, #2322) copies
+        // every enabled item to this group's nodes, whether or not the group
+        // is associated with it: a group that does not opt in keeps its own
+        // files and still spreads them to its nodes. Only the group-to-group
+        // pass below is opt-in.
+        $everyGroup = (bool)$this->_d('nodesInEveryGroup');
+        $nodeItemIDs = $everyGroup ? $this->_enabledItemIDs() : [];
+        if (!$itemIDs && !$nodeItemIDs) {
             return;
         }
-        $Items = Route::getList(
+        $Items = $itemIDs ? Route::getList(
             $this->_d('route'),
             ['id' => $itemIDs]
-        );
+        ) : [];
         foreach ($Items as $Item) {
             $model = $this->_modelClass();
             if (!$model::getPrimaryGroup($myStorageGroupID, $Item->id)) {
@@ -408,22 +374,53 @@ abstract class FOGReplicator extends FOGService
                 );
                 continue;
             }
+            $Obj = $this->_newItem($Item->id);
             $this->replicateItems(
                 $myStorageGroupID,
                 $myStorageNodeID,
-                $this->_newItem($Item->id),
-                true
+                $Obj,
+                true,
+                false,
+                $this->_deleteTargetOnlyFiles($Obj)
             );
         }
         $this->_banner(_('Nodes'));
-        foreach ($Items as $Item) {
+        if (!$everyGroup) {
+            $nodeItemIDs = array_map(
+                function ($Item) {
+                    return $Item->id;
+                },
+                $Items
+            );
+        }
+        foreach ($nodeItemIDs as $itemID) {
+            $Obj = $this->_newItem($itemID);
             $this->replicateItems(
                 $myStorageGroupID,
                 $myStorageNodeID,
-                $this->_newItem($Item->id),
-                false
+                $Obj,
+                false,
+                false,
+                $this->_deleteTargetOnlyFiles($Obj)
             );
         }
+    }
+    /**
+     * The ids of every enabled item that is set to replicate.
+     *
+     * Not narrowed to a group: see nodesInEveryGroup.
+     *
+     * @return array
+     */
+    private function _enabledItemIDs()
+    {
+        return (array)Route::getIds(
+            $this->_d('route'),
+            [
+                'isEnabled' => [1],
+                'toReplicate' => [1]
+            ]
+        );
     }
     /**
      * Announces which half of the replication is starting.
@@ -454,13 +451,7 @@ abstract class FOGReplicator extends FOGService
     private function _itemsToReplicate($myStorageGroupID)
     {
         $this->_banner(_('Group'));
-        $itemIDs = Route::getIds(
-            $this->_d('route'),
-            [
-                'isEnabled' => [1],
-                'toReplicate' => [1]
-            ]
-        );
+        $itemIDs = $this->_enabledItemIDs();
         if (count($itemIDs ?: []) < 1) {
             // Short-circuit before the association count. Asking for
             // `IN ()` is not a thing: an empty array filter falls through
@@ -483,6 +474,19 @@ abstract class FOGReplicator extends FOGService
             ]
         );
         if ($assocCount < 1) {
+            if ($this->_d('nodesInEveryGroup')) {
+                // Not associating is a valid opt-out here, and the node
+                // pass still runs, so do not tell the admin to associate.
+                // Only the sync paths set nodesInEveryGroup, so the whole
+                // phrase comes from the descriptor.
+                self::outall(
+                    sprintf(
+                        ' | %s',
+                        $this->_d('msg', 'notAssociated')
+                    )
+                );
+                return [];
+            }
             self::outall(
                 sprintf(
                     ' | %s.',

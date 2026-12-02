@@ -65,16 +65,17 @@ class SnapinReplicator extends FOGReplicator
             'extraPaths' => [
                 'ssl/CA'
             ],
-            // ssl/CA stays a within-group copy; only the scripts go across
-            // groups (#2322).
-            'extraPathsAllGroups' => false,
+            'nodesInEveryGroup' => false,
+            'deleteField' => null,
             'msg' => [
                 'disabled' => _(' * Snapin replication is globally disabled'),
                 'starting' => _('Starting Snapin Replication'),
                 'kind' => _('snapin replication'),
                 'none' => _('There are no snapins available!'),
                 'associate' => _('snapins to a storage group'),
-                'notSyncing' => _('Not syncing Snapin')
+                'notSyncing' => _('Not syncing Snapin'),
+                // Not read: a snapin group always takes the branch below.
+                'notAssociated' => ''
             ]
         ];
     }

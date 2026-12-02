@@ -70,6 +70,7 @@ $svcdir = dirname(__DIR__) . '/packages/web/src/Service';
 require_once $svcdir . '/FOGReplicator.php';
 require_once $svcdir . '/ImageReplicator.php';
 require_once $svcdir . '/SnapinReplicator.php';
+require_once $svcdir . '/SyncReplicator.php';
 require_once $svcdir . '/FOGItemScanner.php';
 require_once $svcdir . '/ImageSize.php';
 require_once $svcdir . '/SnapinHash.php';
@@ -145,14 +146,17 @@ $expected = [
         'assocRoute' => 'imageassociation',
         'assocField' => 'imageID',
         'model' => 'Image',
-        'extraPaths' => ['postdownloadscripts', 'dev/postinitscripts'],
+        'extraPaths' => [],
+        'nodesInEveryGroup' => false,
+        'deleteField' => null,
         'msg' => [
             'disabled' => ' * Image replication is globally disabled',
             'starting' => 'Starting Image Replication',
             'kind' => 'image replication',
             'none' => 'There are no images available!',
             'associate' => 'images to a storage group',
-            'notSyncing' => 'Not syncing Image'
+            'notSyncing' => 'Not syncing Image',
+            'notAssociated' => ''
         ]
     ],
     'FOG\Service\SnapinReplicator' => [
@@ -165,13 +169,38 @@ $expected = [
         'assocField' => 'snapinID',
         'model' => 'Snapin',
         'extraPaths' => ['ssl/CA'],
+        'nodesInEveryGroup' => false,
+        'deleteField' => null,
         'msg' => [
             'disabled' => ' * Snapin replication is globally disabled',
             'starting' => 'Starting Snapin Replication',
             'kind' => 'snapin replication',
             'none' => 'There are no snapins available!',
             'associate' => 'snapins to a storage group',
-            'notSyncing' => 'Not syncing Snapin'
+            'notSyncing' => 'Not syncing Snapin',
+            'notAssociated' => ''
+        ]
+    ],
+    'FOG\Service\SyncReplicator' => [
+        'sleeptime' => 'SYNCREPSLEEPTIME',
+        'prefix' => 'SYNCREPLICATOR',
+        'log' => 'fogsyncreplicator.log',
+        'dev' => '/dev/tty5',
+        'route' => 'syncpath',
+        'assocRoute' => 'syncpathassociation',
+        'assocField' => 'syncpathID',
+        'model' => 'SyncPath',
+        'extraPaths' => [],
+        'nodesInEveryGroup' => true,
+        'deleteField' => 'deleteOnTarget',
+        'msg' => [
+            'disabled' => ' * Sync path replication is globally disabled',
+            'starting' => 'Starting Sync Path Replication',
+            'kind' => 'sync path replication',
+            'none' => 'There are no sync paths available!',
+            'associate' => 'sync paths to a storage group',
+            'notSyncing' => 'Not syncing Sync Path',
+            'notAssociated' => 'This group is not associated with any sync path. It copies its own files to its nodes only.'
         ]
     ],
     'FOG\Service\ImageSize' => [
@@ -253,6 +282,7 @@ foreach ($expected as $class => $want) {
 $bases = [
     'FOG\Service\ImageReplicator' => 'FOGReplicator',
     'FOG\Service\SnapinReplicator' => 'FOGReplicator',
+    'FOG\Service\SyncReplicator' => 'FOGReplicator',
     'FOG\Service\ImageSize' => 'FOGItemScanner',
     'FOG\Service\SnapinHash' => 'FOGItemScanner'
 ];
@@ -297,7 +327,7 @@ foreach ($expected as $class => $want) {
 
 // --- the msgids stay literal ----------------------------------------------
 
-foreach (['ImageReplicator', 'SnapinReplicator', 'ImageSize', 'SnapinHash'] as $file) {
+foreach (['ImageReplicator', 'SnapinReplicator', 'SyncReplicator', 'ImageSize', 'SnapinHash'] as $file) {
     $src = file_get_contents($svcdir . '/' . $file . '.php');
     $short = $file;
     check(

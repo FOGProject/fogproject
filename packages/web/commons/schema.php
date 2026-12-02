@@ -13432,23 +13432,84 @@ $this->schema[] = [
 ];
 // 501
 $this->schema[] = [
-    // The storage group that holds the one authoritative copy of the FOS
-    // post-download and post-init scripts (#2322). The web editor reads and
-    // writes the scripts only on that group's master node. The image
-    // replicator on that master copies the script directories to the master
-    // of every other group, and each master copies them within its group as
-    // before. One group is the source so that two edits on two nodes cannot
-    // overwrite each other.
+    // Opt-in group-to-group sync of the FOS post-download and post-init
+    // scripts (#2322). It has the same model as images and snapins: an item
+    // (`syncPaths`) is associated with storage groups (`syncPathGroupAssoc`),
+    // one of them is primary, and the replicator copies the item from the
+    // primary group's master to the master of each other associated group.
+    // An item with no association row crosses no group.
     //
-    // The row starts as the lowest storage group id, the group FOG creates
-    // first and the one an image belongs to when it has no group of its own.
-    // COALESCE keeps the row valid when no group exists yet. INSERT IGNORE
-    // keeps an administrator's choice if the step runs again.
+    // A row of `syncPaths` is a directory under a node's ftppath. The set is
+    // fixed: SyncPath::save() refuses a new row and a changed spPath, so no
+    // page or REST call can point a sync item at another directory. A new
+    // item is a new schema row.
+    // spDeleteOnTarget is 0 for both rows, so a file that exists only on a
+    // target stays there. The columns have the types of the image columns
+    // they mirror: imageEnabled and imageReplicate (tinyint(1)).
+    //
+    // The name and the path are unique. The association is shaped like
+    // imageGroupAssoc: the pair (item, group) is unique, so a repeat is an
+    // error and never a second row. Both foreign keys are declared in
+    // commons/schema-constraints.php (group 15) with CASCADE: a deleted item
+    // or a deleted storage group takes its association rows with it. The
+    // tables are new, so there is nothing to sweep. The key on the group
+    // column is explicit, so the foreign key adds no index the manifest does
+    // not list.
+    "CREATE TABLE IF NOT EXISTS `syncPaths` ( "
+    . "`spID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`spName` varchar(250) NOT NULL, "
+    . "`spPath` varchar(250) NOT NULL, "
+    . "`spIsEnabled` tinyint(1) NOT NULL DEFAULT 1, "
+    . "`spToReplicate` tinyint(1) NOT NULL DEFAULT 1, "
+    . "`spDeleteOnTarget` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`spCreatedTime` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`spCreatedBy` varchar(40) NOT NULL DEFAULT '', "
+    . "PRIMARY KEY (`spID`), "
+    . "UNIQUE KEY `spName` (`spName`), "
+    . "UNIQUE KEY `spPath` (`spPath`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    "CREATE TABLE IF NOT EXISTS `syncPathGroupAssoc` ( "
+    . "`spgaID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`spgaSyncPathID` int(11) NOT NULL, "
+    . "`spgaStorageGroupID` int(11) NOT NULL, "
+    . "`spgaPrimary` tinyint(1) NOT NULL DEFAULT 0, "
+    . "PRIMARY KEY (`spgaID`), "
+    . "UNIQUE KEY `spgaPair` (`spgaSyncPathID`,`spgaStorageGroupID`), "
+    . "KEY `spgaStorageGroupID` (`spgaStorageGroupID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The two items. INSERT IGNORE keeps the rows, and an administrator's
+    // change to them, if the step runs again.
+    "INSERT IGNORE INTO `syncPaths` "
+    . "(`spName`,`spPath`,`spIsEnabled`,`spToReplicate`,`spDeleteOnTarget`) "
+    . "VALUES "
+    . "('Post-download scripts','postdownloadscripts',1,1,0),"
+    . "('Post-init scripts','dev/postinitscripts',1,1,0)",
+    // The seed is opt-in. Each item belongs to the lowest storage group only,
+    // as primary: the group FOG creates first. Nothing copies across groups
+    // until an administrator adds another group. No group yet means no
+    // association row.
+    "INSERT IGNORE INTO `syncPathGroupAssoc` "
+    . "(`spgaSyncPathID`,`spgaStorageGroupID`,`spgaPrimary`) "
+    . "SELECT `sp`.`spID`,`g`.`firstGroup`,1 FROM `syncPaths` `sp` "
+    . "JOIN (SELECT MIN(`ngID`) AS `firstGroup` FROM `nfsGroups`) `g` "
+    . "WHERE `g`.`firstGroup` IS NOT NULL "
+    . "AND `sp`.`spPath` IN ('postdownloadscripts','dev/postinitscripts')",
+    // The sync replicator's four settings, in the categories of the snapin
+    // replicator's. INSERT IGNORE keeps an administrator's value if the step
+    // runs again.
     "INSERT IGNORE INTO `globalSettings` "
     . "(`settingKey`,`settingDesc`,`settingValue`,`settingCategory`) "
-    . "SELECT 'FOG_SCRIPTS_STORAGE_GROUP','The storage group whose master "
-    . "node holds the post-download and post-init scripts. The web editor "
-    . "changes the scripts on that node, and image replication copies them "
-    . "to every other storage group.',COALESCE(MIN(`ngID`),1),"
-    . "'FOG Storage Nodes' FROM `nfsGroups`",
+    . "VALUES "
+    . "('SYNCREPLICATORGLOBALENABLED','This setting defines if replication "
+    . "of sync paths (the post-download and post-init scripts) should occur "
+    . "(Default is enabled)','1','FOG Linux Service Enabled'),"
+    . "('SYNCREPSLEEPTIME','The amount of time between sync path "
+    . "replicator service runs. Value is in seconds. (Default 600)',"
+    . "'600','FOG Linux Service Sleep Times'),"
+    . "('SYNCREPLICATORLOGFILENAME','Filename to store the sync path "
+    . "replicator log file to (Default fogsyncreplicator.log)',"
+    . "'fogsyncreplicator.log','FOG Linux Service Logs'),"
+    . "('SYNCREPLICATORDEVICEOUTPUT','The tty to output to for the sync "
+    . "path replicator. (Default /dev/tty5)','/dev/tty5',"
+    . "'FOG Linux Service TTY Output')",
 ];

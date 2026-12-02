@@ -15,21 +15,26 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
-use FOG\Base\FOGBase;
 use FOG\Exception\StorageScriptConflict;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\SyncPath;
+use FOG\Router\Route;
 
 /**
- * The FOS post-download and post-init scripts on the source storage node
- * (#2322).
+ * The FOS post-download and post-init scripts on a storage group's master
+ * node (#2322).
  *
- * One storage group, named by FOG_SCRIPTS_STORAGE_GROUP, holds the one
- * authoritative copy of the scripts. This class reads and writes that copy
- * over SFTP on the group's master node, the way SnapinManagement writes a
- * snapin. The image replicator on that master copies the directories to every
- * other group (FOGReplicator::_replicateExtraPaths()), so the web server
- * never has to reach more than one node.
+ * Each root is a sync path (Storage Sync). The editor works on one storage
+ * group at a time, chosen per request. The allowed groups follow the sync
+ * path (picker(), by the rule of allowedFrom()): its primary group, which
+ * holds the central copy, and every group that is not associated with it. A
+ * group that is associated
+ * and not primary has its copy replaced by the central one, so an edit there
+ * would be lost, and it is not allowed. This class reads and writes the
+ * scripts over SFTP on the chosen group's master node, the way
+ * SnapinManagement writes a snapin. That master copies them to its own nodes,
+ * so the web server never has to reach more than one node.
  *
  * Every public instance method checks the root and the file name first. A
  * name is one path segment with no dot-dot, so no input can leave the
@@ -135,43 +140,170 @@ final class StorageScripts
         return hash('sha256', $content);
     }
     /**
-     * The storage group that holds the scripts.
+     * The sync path that carries a root.
      *
-     * @throws \Exception When the setting is unset, not a number, or names
-     *                    no group.
+     * The path of the sync path is the root directory, so the root and its
+     * sync path cannot disagree.
+     *
+     * @param string $root The root key.
+     *
+     * @throws \Exception On an unknown root, or when no sync path has the
+     *                    root's directory.
+     *
+     * @return SyncPath
+     */
+    public static function syncPathFor(string $root): SyncPath
+    {
+        if (!self::validRoot($root)) {
+            throw new \Exception(_('That script type is not valid.'));
+        }
+        $ids = Route::getIds(
+            'syncpath',
+            ['path' => self::ROOTS[$root]['dir']]
+        );
+        $syncPath = new SyncPath((int)array_shift($ids));
+        if (!$syncPath->isValid()) {
+            throw new \Exception(
+                _('The Storage Sync item of these scripts does not exist.')
+            );
+        }
+        return $syncPath;
+    }
+    /**
+     * The editor's storage-group rule, from plain ids.
+     *
+     * With no association every group is allowed: nothing is replaced. With
+     * associations, the allowed groups are the primary group (the central
+     * copy) and every group that is not associated. An associated group that
+     * is not primary is out, because its copy is replaced by the primary's.
+     * With associations and no primary, only the groups that are not
+     * associated are allowed.
+     *
+     * @param int[] $allGroups  The ids of every storage group.
+     * @param int[] $assocGroups The ids of the groups of the sync path.
+     * @param int   $primary    The primary group id, 0 for none.
+     *
+     * @return int[] The allowed ids, ascending.
+     */
+    public static function allowedFrom(
+        array $allGroups,
+        array $assocGroups,
+        int $primary
+    ): array {
+        $all = array_unique(array_filter(array_map('intval', $allGroups)));
+        $assoc = array_unique(array_filter(array_map('intval', $assocGroups)));
+        if (count($assoc) < 1) {
+            sort($all);
+            return $all;
+        }
+        $allowed = array_diff($all, $assoc);
+        if ($primary > 0 && in_array($primary, $assoc, true)) {
+            $allowed[] = $primary;
+        }
+        $allowed = array_unique($allowed);
+        sort($allowed);
+        return $allowed;
+    }
+    /**
+     * The primary group id of a sync path.
+     *
+     * @param SyncPath $syncPath The sync path.
+     *
+     * @return int The id, 0 when no group is flagged primary.
+     */
+    private static function _primaryOf(SyncPath $syncPath): int
+    {
+        // The same lookup as the list and the tab. No flagged row gives 0:
+        // a primary is never chosen automatically.
+        return (int)$syncPath->getPrimaryStorageGroup()->get('id');
+    }
+    /**
+     * What the picker of a root offers.
+     *
+     * @param string $root The root key.
+     *
+     * @throws \Exception On an unknown root or a missing sync path.
+     *
+     * @return array allowed (ids), primary (id, 0 for none), default (id, 0
+     *               when no group is allowed)
+     */
+    public static function picker(string $root): array
+    {
+        $syncPath = self::syncPathFor($root);
+        $flagged = self::_primaryOf($syncPath);
+        $allowed = self::allowedFrom(
+            (array)Route::getIds('storagegroup'),
+            array_map('intval', (array)$syncPath->get('storagegroups')),
+            $flagged
+        );
+        $primary = in_array($flagged, $allowed, true) ? $flagged : 0;
+        return [
+            'allowed' => $allowed,
+            'primary' => $primary,
+            // The primary group, else the lowest allowed group.
+            'default' => $primary > 0 ? $primary : (int)($allowed[0] ?? 0)
+        ];
+    }
+    /**
+     * The storage group a request names, checked against the picker rule.
+     *
+     * Every read and write of the editor calls this, so the browser's choice
+     * is never trusted. The exception code is the HTTP status: 400 for a
+     * missing or malformed group, 403 for a group the rule excludes.
+     *
+     * @param string $root      The root key.
+     * @param mixed  $requested The posted or queried group id.
+     *
+     * @throws \Exception 400 or 403, with a message for the user.
      *
      * @return StorageGroup
      */
-    public static function sourceGroup(): StorageGroup
+    public static function requireGroup(string $root, $requested): StorageGroup
     {
-        $id = trim((string)FOGBase::getSetting(ScriptsGroupSetting::SETTING));
-        if ('' === $id || !ctype_digit($id) || (int)$id < 1) {
+        $picker = self::picker($root);
+        if (count($picker['allowed']) < 1) {
+            // The page asks for the default group, and there is none to
+            // offer: say what to change, not "Choose a storage group".
             throw new \Exception(
-                _('The scripts storage group is not set. Set it in FOG Configuration.')
+                _('No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync.'),
+                400
             );
         }
-        $group = new StorageGroup((int)$id);
-        if (!$group->isValid()) {
+        $raw = trim((string)$requested);
+        if ('' === $raw || !ctype_digit($raw) || (int)$raw < 1) {
+            throw new \Exception(_('Choose a storage group.'), 400);
+        }
+        $id = (int)$raw;
+        if (!in_array($id, $picker['allowed'], true)) {
             throw new \Exception(
-                _('The scripts storage group does not exist. Set it in FOG Configuration.')
+                _('That storage group cannot be edited here. It receives the central copy of these scripts.'),
+                403
             );
+        }
+        $group = new StorageGroup($id);
+        if (!$group->isValid()) {
+            throw new \Exception(_('That storage group does not exist.'), 400);
         }
         return $group;
     }
     /**
-     * The master node of the scripts storage group.
+     * The master node of a storage group.
+     *
+     * @param StorageGroup $group The group.
      *
      * @throws \Exception When the group has no usable master node.
      *
      * @return StorageNode
      */
-    public static function sourceNode(): StorageNode
+    public static function sourceNode(StorageGroup $group): StorageNode
     {
-        $group = self::sourceGroup();
         $node = $group->getMasterStorageNode();
         if (!$node->get('id')) {
             throw new \Exception(
-                _('The scripts storage group has no master node.')
+                sprintf(
+                    _('Storage group %s has no master node.'),
+                    $group->get('name')
+                )
             );
         }
         // getMasterStorageNode() falls back to a non-master member when no
@@ -190,11 +322,11 @@ final class StorageScripts
     /**
      * Binds the instance to a node.
      *
-     * @param StorageNode|null $node The node, or null for the source node.
+     * @param StorageNode $node The node, from sourceNode().
      */
-    public function __construct(?StorageNode $node = null)
+    public function __construct(StorageNode $node)
     {
-        $this->_node = $node ?? self::sourceNode();
+        $this->_node = $node;
     }
     /**
      * The full path of a root directory on the node.

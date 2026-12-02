@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Items\StorageGroup;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\ShellScriptCheck;
 use FOG\Exception\StorageScriptConflict;
@@ -24,9 +25,11 @@ use FOG\Util\StorageScripts;
 /**
  * Post-download and post-init script editor (#2322).
  *
- * The scripts live on the master node of the scripts storage group, not in
- * the database, so the page is not an ORM page: it has no list, no add and no
- * model. Image replication copies the files to the other nodes.
+ * The scripts live on the master node of a storage group, not in the
+ * database, so the page is not an ORM page: it has no list, no add and no
+ * model. Each tab has a storage group picker. Every request names the group,
+ * and StorageScripts::requireGroup() checks it against the Storage Sync rule
+ * each time. The sync replicator copies the files to the other nodes.
  *
  * A script runs as root in FOS on every host that deploys, so the permission
  * postdownload.edit equals admin (Authorization::coreRegistry()). A user with
@@ -119,13 +122,31 @@ class PostDownloadManagement extends FOGPage
     public function index(...$args)
     {
         $this->title = _('Post-download Scripts');
+        // One picker per tab. The files shown are those of the default
+        // group, checked by the same rule as every later request.
+        $panes = [];
         try {
-            $source = StorageScripts::sourceNode();
-            $group = StorageScripts::sourceGroup();
-            $scripts = new StorageScripts($source);
-            $files = [];
             foreach (array_keys(StorageScripts::ROOTS) as $root) {
-                $files[$root] = $scripts->listFiles($root);
+                $picker = StorageScripts::picker($root);
+                $names = [];
+                foreach ($picker['allowed'] as $groupID) {
+                    $names[$groupID] = (string)(new StorageGroup($groupID))
+                        ->get('name');
+                }
+                $panes[$root] = [
+                    'picker' => $picker,
+                    'names' => $names,
+                    'files' => [],
+                    'node' => '',
+                    'error' => ''
+                ];
+                try {
+                    $list = self::_listFor($root, $picker['default']);
+                    $panes[$root]['files'] = $list['files'];
+                    $panes[$root]['node'] = $list['node'];
+                } catch (\Exception $e) {
+                    $panes[$root]['error'] = $e->getMessage();
+                }
             }
         } catch (\Exception $e) {
             echo '<div class="card card-body">';
@@ -136,10 +157,6 @@ class PostDownloadManagement extends FOGPage
                     $e->getMessage()
                 )
             );
-            echo ' ';
-            echo \Initiator::e(
-                _('Set FOG_SCRIPTS_STORAGE_GROUP in FOG Configuration.')
-            );
             echo '</div></div>';
             return;
         }
@@ -148,15 +165,12 @@ class PostDownloadManagement extends FOGPage
         echo '<div class="card card-body" id="postdownload-editor">';
         echo '<p>';
         echo \Initiator::e(
-            sprintf(
-                _(
-                    'These scripts are on %s (%s), the master of storage '
-                    . 'group %s. Image replication copies them to every '
-                    . 'storage node.'
-                ),
-                (string)$source->get('name'),
-                (string)$source->get('ip'),
-                (string)$group->get('name')
+            _(
+                'A script is saved on the master node of the storage group '
+                . 'you choose. That master copies it to the other nodes of '
+                . 'its group. A storage group that receives the central '
+                . 'copy in Storage Sync is not listed. It is not editable '
+                . 'here.'
             )
         );
         echo '</p>';
@@ -180,11 +194,36 @@ class PostDownloadManagement extends FOGPage
                 . '" id="postdownload-pane-' . $root . '" role="tabpanel"'
                 . ' data-root="' . $root . '" data-entry="'
                 . \Initiator::e($entry) . '">';
+            // The storage group of this tab. The primary group is the
+            // central copy and is marked.
+            $pane = $panes[$root];
+            echo '<div class="mb-3">';
+            echo '<label class="form-label" for="postdownload-group-'
+                . $root . '">' . \Initiator::e(_('Storage group'))
+                . '</label>';
+            echo '<select class="form-select postdownload-group"'
+                . ' id="postdownload-group-' . $root . '">';
+            foreach ($pane['names'] as $groupID => $groupName) {
+                echo '<option value="' . (int)$groupID . '"'
+                    . ($groupID === $pane['picker']['default'] ? ' selected' : '')
+                    . '>' . \Initiator::e(
+                        $groupID === $pane['picker']['primary']
+                            ? sprintf(_('%s (central)'), $groupName)
+                            : $groupName
+                    ) . '</option>';
+            }
+            echo '</select>';
+            echo '<div class="form-text postdownload-node">'
+                . \Initiator::e($pane['node']) . '</div>';
+            echo '<div class="alert alert-danger mt-2 mb-0 postdownload-error'
+                . ('' === $pane['error'] ? ' d-none' : '') . '">'
+                . \Initiator::e($pane['error']) . '</div>';
+            echo '</div>';
             echo '<div class="row">';
             // The file list.
             echo '<div class="col-md-3 mb-3">';
             echo '<div class="list-group postdownload-files mb-2">';
-            foreach ($files[$root] as $file) {
+            foreach ($pane['files'] as $file) {
                 echo '<a href="#" class="list-group-item list-group-item-action'
                     . ' postdownload-file" data-name="'
                     . \Initiator::e($file) . '">'
@@ -248,6 +287,62 @@ class PostDownloadManagement extends FOGPage
         return [$root, $name];
     }
     /**
+     * The group and master node a request names, checked against the rule.
+     *
+     * Every read and write goes through here, so the picker is never trusted.
+     *
+     * @param string $root      The root.
+     * @param mixed  $requested The group id from the request.
+     *
+     * @throws \Exception 400 or 403 for a group the rule refuses, or a
+     *                    group with no usable master.
+     *
+     * @return array [StorageGroup, StorageNode]
+     */
+    private static function _target($root, $requested)
+    {
+        $group = StorageScripts::requireGroup($root, $requested);
+        return [$group, StorageScripts::sourceNode($group)];
+    }
+    /**
+     * The files of a root on the master of a group.
+     *
+     * @param string $root      The root.
+     * @param mixed  $requested The group id.
+     *
+     * @throws \Exception When the group is refused or the node fails.
+     *
+     * @return array files (names) and node (a label for the page)
+     */
+    private static function _listFor($root, $requested)
+    {
+        [, $node] = self::_target($root, $requested);
+        return [
+            'files' => (new StorageScripts($node))->listFiles($root),
+            'node' => sprintf(
+                _('Master node: %s (%s)'),
+                (string)$node->get('name'),
+                (string)$node->get('ip')
+            )
+        ];
+    }
+    /**
+     * The HTTP status of a failure: 409 conflict, 403 refused group, else 400.
+     *
+     * @param \Exception $e The exception.
+     *
+     * @return int
+     */
+    private static function _failCode(\Exception $e)
+    {
+        if ($e instanceof StorageScriptConflict) {
+            return HTTPResponseCodes::HTTP_CONFLICT;
+        }
+        return HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode()
+            ? HTTPResponseCodes::HTTP_FORBIDDEN
+            : HTTPResponseCodes::HTTP_BAD_REQUEST;
+    }
+    /**
      * The first twelve characters of a hash, for the audit detail.
      *
      * @param string $hash The hash.
@@ -297,11 +392,15 @@ class PostDownloadManagement extends FOGPage
      */
     private static function _sendFail(\Exception $e, $title)
     {
-        Audit::markOutcome(Audit::FAILED, $e->getMessage());
+        $code = self::_failCode($e);
+        Audit::markOutcome(
+            HTTPResponseCodes::HTTP_FORBIDDEN === $code
+                ? Audit::DENIED
+                : Audit::FAILED,
+            $e->getMessage()
+        );
         self::jsonSend(
-            $e instanceof StorageScriptConflict
-                ? HTTPResponseCodes::HTTP_CONFLICT
-                : HTTPResponseCodes::HTTP_BAD_REQUEST,
+            $code,
             (string)json_encode(
                 ['error' => $e->getMessage(), 'title' => $title]
             )
@@ -331,10 +430,14 @@ class PostDownloadManagement extends FOGPage
             );
         }
         try {
-            $file = (new StorageScripts())->read($root, $name);
+            [, $node] = self::_target(
+                $root,
+                filter_input(INPUT_GET, 'group')
+            );
+            $file = (new StorageScripts($node))->read($root, $name);
         } catch (\Exception $e) {
             self::jsonSend(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_failCode($e),
                 (string)json_encode(
                     ['error' => $e->getMessage(), 'title' => _('Script Load Fail')]
                 )
@@ -350,6 +453,42 @@ class PostDownloadManagement extends FOGPage
                     'hash' => $file['hash'],
                     'entry' => StorageScripts::ROOTS[$root]['entry'] === $name,
                     'editable' => Authorization::can('postdownload.edit'),
+                ]
+            )
+        );
+    }
+    /**
+     * Answers the files of a root on the master of the chosen group.
+     *
+     * The permission is postdownload.view (the get prefix). The group is
+     * checked against the picker rule, as on every request.
+     *
+     * @return void
+     */
+    public function getfilelist()
+    {
+        header('Content-type: application/json');
+        $root = (string)filter_input(INPUT_GET, 'root');
+        try {
+            if (!StorageScripts::validRoot($root)) {
+                throw new \Exception(_('The script root or name is not valid.'));
+            }
+            $list = self::_listFor($root, filter_input(INPUT_GET, 'group'));
+        } catch (\Exception $e) {
+            self::jsonSend(
+                self::_failCode($e),
+                (string)json_encode(
+                    ['error' => $e->getMessage(), 'title' => _('Script Load Fail')]
+                )
+            );
+        }
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_OK,
+            (string)json_encode(
+                [
+                    'root' => $root,
+                    'files' => $list['files'],
+                    'node' => $list['node']
                 ]
             )
         );
@@ -422,17 +561,21 @@ class PostDownloadManagement extends FOGPage
             [$root, $name] = self::_postedTarget();
             $content = (string)filter_input(INPUT_POST, 'content');
             $old = (string)filter_input(INPUT_POST, 'hash');
-            // One lookup, so the audit names the node that was written.
-            $node = StorageScripts::sourceNode();
+            // One lookup, so the audit names the group and node written.
+            [$group, $node] = self::_target(
+                $root,
+                filter_input(INPUT_POST, 'group')
+            );
             $new = (new StorageScripts($node))->write($root, $name, $content, $old);
             self::_sendDone(
                 $root,
                 $name,
                 sprintf(
-                    '%s: sha256 %s -> %s on %s',
+                    '%s: sha256 %s -> %s in group %s on %s',
                     $name,
                     self::_short($old),
                     self::_short($new),
+                    (string)$group->get('name'),
                     (string)$node->get('name')
                 ),
                 _('Script saved!'),
@@ -463,7 +606,10 @@ class PostDownloadManagement extends FOGPage
         header('Content-type: application/json');
         try {
             [$root, $name] = self::_postedTarget();
-            $node = StorageScripts::sourceNode();
+            [$group, $node] = self::_target(
+                $root,
+                filter_input(INPUT_POST, 'group')
+            );
             $new = (new StorageScripts($node))->write(
                 $root,
                 $name,
@@ -474,9 +620,10 @@ class PostDownloadManagement extends FOGPage
                 $root,
                 $name,
                 sprintf(
-                    '%s: created, sha256 %s on %s',
+                    '%s: created, sha256 %s in group %s on %s',
                     $name,
                     self::_short($new),
+                    (string)$group->get('name'),
                     (string)$node->get('name')
                 ),
                 _('Script created!'),
@@ -508,15 +655,19 @@ class PostDownloadManagement extends FOGPage
         try {
             [$root, $name] = self::_postedTarget();
             $old = (string)filter_input(INPUT_POST, 'hash');
-            $node = StorageScripts::sourceNode();
+            [$group, $node] = self::_target(
+                $root,
+                filter_input(INPUT_POST, 'group')
+            );
             (new StorageScripts($node))->delete($root, $name, $old);
             self::_sendDone(
                 $root,
                 $name,
                 sprintf(
-                    '%s: sha256 %s -> deleted on %s',
+                    '%s: sha256 %s -> deleted in group %s on %s',
                     $name,
                     self::_short($old),
+                    (string)$group->get('name'),
                     (string)$node->get('name')
                 ),
                 _('Script deleted!'),

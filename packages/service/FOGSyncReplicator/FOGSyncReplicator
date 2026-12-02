@@ -1,0 +1,27 @@
+#!/usr/bin/php -q
+<?php
+/**
+ * FOGSyncReplicator service to replicate sync paths in FOG
+ *
+ * PHP version 5
+ *
+ * @category FOGSyncReplicator
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+/**
+ * FOGSyncReplicator service to replicate sync paths in FOG
+ *
+ * @category FOGSyncReplicator
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+require dirname(realpath(__FILE__)).'/../etc/config.php';
+require dirname(realpath(__FILE__)).'/../lib/service_lib.php';
+service_persist('FOGSyncReplicator');
+\FOG\Base\FOGCore::getClass('SyncReplicator')->run();

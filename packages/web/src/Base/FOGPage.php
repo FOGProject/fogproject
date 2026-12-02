@@ -175,6 +175,7 @@ abstract class FOGPage extends FOGBase
         'ipxe',
         'storagenode',
         'storagegroup',
+        'syncpath',
         'snapin',
         'software',
         'regprofile',
@@ -602,6 +603,12 @@ abstract class FOGPage extends FOGBase
             'storagenode' => [
                 _('Storage Nodes'),
                 'fas fa-server'
+            ],
+            // Sits with the storage entries because it decides what the
+            // storage groups copy.
+            'syncpath' => [
+                _('Storage Sync'),
+                'fas fa-arrows-rotate'
             ],
             'printer' => [
                 _('Printers'),

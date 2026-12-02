@@ -868,6 +868,8 @@ class Route extends FOGBase
         'softwarestatus',
         'storagegroup',
         'storagenode',
+        'syncpath',
+        'syncpathassociation',
         'task',
         'tasklog',
         'taskstate',
@@ -995,9 +997,16 @@ class Route extends FOGBase
      *    or remove the imaging and task reports that GH-1206 exists to keep
      *    findable after the fact.
      *
-     * Nothing in FOG calls any of them -- no page, no JS, no service. They
-     * existed because the route map expanded over every class without asking
-     * whether each one should be writable.
+     * Nothing in FOG calls the write routes of those three -- no page, no JS,
+     * no service. They existed because the route map expanded over every
+     * class without asking whether each one should be writable.
+     *
+     * `syncpath` and `syncpathassociation` (#2322) are read-only for a
+     * different reason. A sync path names the folder that replication copies
+     * to other storage nodes, root-run scripts included. The set comes only
+     * from schema steps, and the Storage Sync page is the one place its
+     * groups change. SyncPath::save() refuses a new row or a changed path as
+     * well.
      *
      * An unmatched route is a 404, not a 403, and that is the honest answer:
      * the operation does not exist rather than being withheld.
@@ -1012,7 +1021,9 @@ class Route extends FOGBase
     public static $readOnlyClasses = [
         'history',
         'tasklog',
-        'usertracking'
+        'usertracking',
+        'syncpath',
+        'syncpathassociation'
     ];
     /**
      * $validClasses minus the read-only ones, for the write routes.
