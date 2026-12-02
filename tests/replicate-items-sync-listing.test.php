@@ -33,26 +33,26 @@ $root = dirname(__DIR__) . '/packages/web/src';
 $service = $root . '/Service/FOGService.php';
 $base = $root . '/Base/FOGBase.php';
 
-$svcBody = lift($service, 'replicateItems')
-    . lift($service, 'globrecursive')
+$svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
+    . FogTestHarness::liftMethod($service, 'globrecursive')
     // syncLocalFiles() with a call counter, so a runaway recursion ends in an
     // exception the checks can report, and not in a stack overflow.
     . str_replace(
         "{\n        \$dir =",
         "{\n        if (++self::\$syncCalls > 50) { throw new \\RuntimeException('runaway recursion'); }\n        \$dir =",
-        lift($service, 'syncLocalFiles')
+        FogTestHarness::liftMethod($service, 'syncLocalFiles')
     )
-    . lift($service, '_lftpQuote')
-    . lift($base, 'fastmerge')
-    . lift($base, 'getFilesize')
-    . lift($base, 'urlHost')
-    . lift($base, 'byteconvert');
+    . FogTestHarness::liftMethod($service, '_lftpQuote')
+    . FogTestHarness::liftMethod($base, 'fastmerge')
+    . FogTestHarness::liftMethod($base, 'getFilesize')
+    . FogTestHarness::liftMethod($base, 'urlHost')
+    . FogTestHarness::liftMethod($base, 'byteconvert');
 // The real listrecursive(), over a stubbed rawlist().
 $ftpBody = str_replace(
     'FOGCore::',
     'Svc::',
-    lift($root . '/Net/FOGFTP.php', 'listrecursive')
-    . lift($root . '/Net/FOGFTP.php', '_listFrom')
+    FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', 'listrecursive')
+    . FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', '_listFrom')
 );
 
 $harness = "namespace FOGTest;\n"

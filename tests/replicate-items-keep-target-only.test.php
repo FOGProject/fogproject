@@ -34,17 +34,17 @@ $service = $root . '/Service/FOGService.php';
 $base = $root . '/Base/FOGBase.php';
 $ftp = $root . '/Net/FOGFTP.php';
 
-$svcBody = lift($service, 'replicateItems')
-    . lift($service, 'globrecursive')
-    . lift($service, '_lftpQuote')
-    . lift($base, 'fastmerge')
-    . lift($base, 'getFilesize')
-    . lift($base, 'urlHost')
-    . lift($base, 'byteconvert');
+$svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
+    . FogTestHarness::liftMethod($service, 'globrecursive')
+    . FogTestHarness::liftMethod($service, '_lftpQuote')
+    . FogTestHarness::liftMethod($base, 'fastmerge')
+    . FogTestHarness::liftMethod($base, 'getFilesize')
+    . FogTestHarness::liftMethod($base, 'urlHost')
+    . FogTestHarness::liftMethod($base, 'byteconvert');
 $ftpBody = str_replace(
     'FOGCore::',
     'Svc::',
-    lift($ftp, 'listrecursive') . lift($ftp, '_listFrom')
+    FogTestHarness::liftMethod($ftp, 'listrecursive') . FogTestHarness::liftMethod($ftp, '_listFrom')
 );
 
 $harness = "namespace FOGTest;\n"
