@@ -558,6 +558,9 @@ msgstr "An image already exists with this name!"
 msgid "A client ID is required"
 msgstr "An image name is required!"
 
+msgid "A deleted version has no content to restore."
+msgstr ""
+
 msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
 msgstr ""
 
@@ -1935,6 +1938,9 @@ msgstr ""
 msgid "Bearer API Tokens"
 msgstr "Access Token"
 
+msgid "Before the first recorded save"
+msgstr ""
+
 msgid "Bind DN"
 msgstr ""
 
@@ -2497,6 +2503,13 @@ msgstr "Primary Storage Group"
 
 msgid "Choose a user"
 msgstr ""
+
+msgid "Choose a version, or all versions."
+msgstr ""
+
+#, fuzzy
+msgid "Choose a version."
+msgstr "Latest Version"
 
 #, fuzzy
 msgid "Choose an interface"
@@ -3466,6 +3479,14 @@ msgid "Delete a saved filter"
 msgstr "Delete Selected"
 
 #, fuzzy
+msgid "Delete all history"
+msgstr "Delete file data"
+
+#, fuzzy, php-format
+msgid "Delete all history of %s in this storage group? This cannot be undone."
+msgstr "Could not read temp file"
+
+#, fuzzy
 msgid "Delete associated hosts"
 msgstr "Delete Selected"
 
@@ -3484,6 +3505,17 @@ msgstr "Delete Selected"
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
 msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "Delete this version"
+msgstr "Host Registration"
+
+#, fuzzy, php-format
+msgid "Delete this version of %s from the history? This cannot be undone."
+msgstr "Could not read temp file"
+
+msgid "Deleted"
+msgstr "Deleted"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -5319,8 +5351,28 @@ msgid "Help and Guides"
 msgstr "Help and Guide"
 
 #, fuzzy
+msgid "History"
+msgstr "Login History"
+
+#, fuzzy
+msgid "History Delete Fail"
+msgstr "Delete file data"
+
+#, fuzzy
+msgid "History Delete Success"
+msgstr "User created"
+
+#, fuzzy
 msgid "History Items"
 msgstr "Host ID"
+
+#, fuzzy
+msgid "History Load Fail"
+msgstr "Download Failed"
+
+#, fuzzy
+msgid "History deleted!"
+msgstr "Printer updated!"
 
 msgid "Hits / Misses / Queries"
 msgstr ""
@@ -8423,6 +8475,10 @@ msgid "No verified client certificate, or one bound to no live host."
 msgstr ""
 
 #, fuzzy
+msgid "No versions are stored for this script yet."
+msgstr "There are no snapins associated with this host"
+
+#, fuzzy
 msgid "No viable macs to use"
 msgstr "Not able to update"
 
@@ -10275,6 +10331,17 @@ msgid "Restarts the selected machines. As with Shut Down, the FOG client carries
 msgstr ""
 
 #, fuzzy
+msgid "Restore this version"
+msgstr "CPU Version"
+
+#, php-format
+msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
+msgstr ""
+
+msgid "Restored"
+msgstr ""
+
+#, fuzzy
 msgid "Result"
 msgstr "Results"
 
@@ -10619,6 +10686,9 @@ msgstr ""
 msgid "Save the site before setting catch-all"
 msgstr ""
 
+msgid "Saved"
+msgstr ""
+
 msgid "Saved diagnostic reason (may be historical)"
 msgstr ""
 
@@ -10751,6 +10821,14 @@ msgid "Script Load Fail"
 msgstr "Download Failed"
 
 #, fuzzy
+msgid "Script Restore Fail"
+msgstr "Printer update failed!"
+
+#, fuzzy
+msgid "Script Restore Success"
+msgstr "Printer already exists"
+
+#, fuzzy
 msgid "Script Save Fail"
 msgstr "Printer update failed!"
 
@@ -10765,6 +10843,10 @@ msgstr "Session Name"
 #, fuzzy
 msgid "Script deleted!"
 msgstr "Printer updated!"
+
+#, fuzzy
+msgid "Script restored!"
+msgstr "Session Name"
 
 msgid "Script saved!"
 msgstr ""
@@ -10880,6 +10962,9 @@ msgstr "Select a cron type"
 
 msgid "Select a valid image"
 msgstr "Select a valid image"
+
+msgid "Select a version to compare it with the editor."
+msgstr ""
 
 #, fuzzy
 msgid "Select an image to deploy"
@@ -12540,6 +12625,14 @@ msgstr "There are no images on this server."
 msgid "That upload is no longer available."
 msgstr "There are no images on this server."
 
+#, fuzzy
+msgid "That version belongs to another storage group."
+msgstr "Snapin Storage Group"
+
+#, fuzzy
+msgid "That version does not exist."
+msgstr "Method does not exist"
+
 msgid "The \"CSV (All)\" and \"JSON (All)\" buttons export every item that matches the current search to a CSV or a JSON file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
 msgstr ""
 
@@ -12881,6 +12974,17 @@ msgstr ""
 #, fuzzy
 msgid "The grid key."
 msgstr "Failed to create task"
+
+#, fuzzy
+msgid "The history could not be deleted."
+msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The history could not be loaded."
+msgstr "has been successfully updated"
+
+msgid "The history was not deleted, because the audit record could not be written."
+msgstr ""
 
 #, fuzzy
 msgid "The host record could not be updated. Nothing was removed."
@@ -13436,6 +13540,10 @@ msgstr ""
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
 
+#, fuzzy
+msgid "The stored copy of this version is damaged. It cannot be restored."
+msgstr "Image is protected and cannot be deleted"
+
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
 
@@ -13565,6 +13673,10 @@ msgstr "There is a host in a tasking"
 
 #, fuzzy
 msgid "There is no filter to save"
+msgstr "has failed to save"
+
+#, fuzzy
+msgid "There is no history to delete."
 msgstr "has failed to save"
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
@@ -14039,6 +14151,9 @@ msgstr "%s is required"
 msgid "This value is too long."
 msgstr ""
 
+msgid "This version is the same as the text in the editor."
+msgstr ""
+
 msgid "This will allow you to configure how services"
 msgstr ""
 
@@ -14116,6 +14231,9 @@ msgid "Token or user:pass (optional)"
 msgstr ""
 
 msgid "Token rows."
+msgstr ""
+
+msgid "Too large to compare."
 msgstr ""
 
 #, fuzzy
@@ -16749,9 +16867,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Delete All"
 #~ msgstr "Delete file data"
-
-#~ msgid "Deleted"
-#~ msgstr "Deleted"
 
 #~ msgid "Deploy"
 #~ msgstr "Deploy"

@@ -522,6 +522,9 @@ msgstr ""
 msgid "A client ID is required"
 msgstr ""
 
+msgid "A deleted version has no content to restore."
+msgstr ""
+
 msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
 msgstr ""
 
@@ -1703,6 +1706,9 @@ msgstr ""
 msgid "Bearer API Tokens"
 msgstr ""
 
+msgid "Before the first recorded save"
+msgstr ""
+
 msgid "Bind DN"
 msgstr ""
 
@@ -2181,6 +2187,12 @@ msgid "Choose a storage group."
 msgstr ""
 
 msgid "Choose a user"
+msgstr ""
+
+msgid "Choose a version, or all versions."
+msgstr ""
+
+msgid "Choose a version."
 msgstr ""
 
 msgid "Choose an interface"
@@ -3015,6 +3027,13 @@ msgstr ""
 msgid "Delete a saved filter"
 msgstr ""
 
+msgid "Delete all history"
+msgstr ""
+
+#, php-format
+msgid "Delete all history of %s in this storage group? This cannot be undone."
+msgstr ""
+
 msgid "Delete associated hosts"
 msgstr ""
 
@@ -3029,6 +3048,16 @@ msgstr ""
 
 #, php-format
 msgid "Delete the script %s? This cannot be undone."
+msgstr ""
+
+msgid "Delete this version"
+msgstr ""
+
+#, php-format
+msgid "Delete this version of %s from the history? This cannot be undone."
+msgstr ""
+
+msgid "Deleted"
 msgstr ""
 
 #, php-format
@@ -4605,7 +4634,22 @@ msgstr ""
 msgid "Help and Guides"
 msgstr ""
 
+msgid "History"
+msgstr ""
+
+msgid "History Delete Fail"
+msgstr ""
+
+msgid "History Delete Success"
+msgstr ""
+
 msgid "History Items"
+msgstr ""
+
+msgid "History Load Fail"
+msgstr ""
+
+msgid "History deleted!"
 msgstr ""
 
 msgid "Hits / Misses / Queries"
@@ -7238,6 +7282,9 @@ msgstr ""
 msgid "No verified client certificate, or one bound to no live host."
 msgstr ""
 
+msgid "No versions are stored for this script yet."
+msgstr ""
+
 msgid "No viable macs to use"
 msgstr ""
 
@@ -8842,6 +8889,16 @@ msgstr ""
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr ""
 
+msgid "Restore this version"
+msgstr ""
+
+#, php-format
+msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
+msgstr ""
+
+msgid "Restored"
+msgstr ""
+
 msgid "Result"
 msgstr ""
 
@@ -9145,6 +9202,9 @@ msgstr ""
 msgid "Save the site before setting catch-all"
 msgstr ""
 
+msgid "Saved"
+msgstr ""
+
 msgid "Saved diagnostic reason (may be historical)"
 msgstr ""
 
@@ -9256,6 +9316,12 @@ msgstr ""
 msgid "Script Load Fail"
 msgstr ""
 
+msgid "Script Restore Fail"
+msgstr ""
+
+msgid "Script Restore Success"
+msgstr ""
+
 msgid "Script Save Fail"
 msgstr ""
 
@@ -9266,6 +9332,9 @@ msgid "Script created!"
 msgstr ""
 
 msgid "Script deleted!"
+msgstr ""
+
+msgid "Script restored!"
 msgstr ""
 
 msgid "Script saved!"
@@ -9369,6 +9438,9 @@ msgid "Select a cron type"
 msgstr ""
 
 msgid "Select a valid image"
+msgstr ""
+
+msgid "Select a version to compare it with the editor."
 msgstr ""
 
 msgid "Select an image to deploy"
@@ -10743,6 +10815,12 @@ msgstr ""
 msgid "That upload is no longer available."
 msgstr ""
 
+msgid "That version belongs to another storage group."
+msgstr ""
+
+msgid "That version does not exist."
+msgstr ""
+
 msgid "The \"CSV (All)\" and \"JSON (All)\" buttons export every item that matches the current search to a CSV or a JSON file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
 msgstr ""
 
@@ -11057,6 +11135,15 @@ msgid "The fog-export document."
 msgstr ""
 
 msgid "The grid key."
+msgstr ""
+
+msgid "The history could not be deleted."
+msgstr ""
+
+msgid "The history could not be loaded."
+msgstr ""
+
+msgid "The history was not deleted, because the audit record could not be written."
 msgstr ""
 
 msgid "The host record could not be updated. Nothing was removed."
@@ -11565,6 +11652,9 @@ msgstr ""
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
 
+msgid "The stored copy of this version is damaged. It cannot be restored."
+msgstr ""
+
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
 
@@ -11680,6 +11770,9 @@ msgid "There is a host in a tasking"
 msgstr ""
 
 msgid "There is no filter to save"
+msgstr ""
+
+msgid "There is no history to delete."
 msgstr ""
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
@@ -12119,6 +12212,9 @@ msgstr ""
 msgid "This value is too long."
 msgstr ""
 
+msgid "This version is the same as the text in the editor."
+msgstr ""
+
 msgid "This will allow you to configure how services"
 msgstr ""
 
@@ -12189,6 +12285,9 @@ msgid "Token or user:pass (optional)"
 msgstr ""
 
 msgid "Token rows."
+msgstr ""
+
+msgid "Too large to compare."
 msgstr ""
 
 msgid "Too many MACs"

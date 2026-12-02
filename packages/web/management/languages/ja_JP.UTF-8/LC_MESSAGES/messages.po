@@ -529,6 +529,9 @@ msgstr "この名前のブロードキャストは既に存在します！"
 msgid "A client ID is required"
 msgstr "クライアント ID は必須です"
 
+msgid "A deleted version has no content to restore."
+msgstr ""
+
 msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
 msgstr "拒否されたエージェントは、新しいキーで登録されるまで要求を繰り返し、その都度拒否されます。"
 
@@ -1745,6 +1748,9 @@ msgstr "バッチスクリプト"
 msgid "Bearer API Tokens"
 msgstr "Bearer API トークン"
 
+msgid "Before the first recorded save"
+msgstr ""
+
 msgid "Bind DN"
 msgstr "バインド DN"
 
@@ -2240,6 +2246,13 @@ msgid "Choose a storage group."
 msgstr "イメージをストレージグループへ"
 
 msgid "Choose a user"
+msgstr "ユーザーを選択してください"
+
+msgid "Choose a version, or all versions."
+msgstr ""
+
+#, fuzzy
+msgid "Choose a version."
 msgstr "ユーザーを選択してください"
 
 #, fuzzy
@@ -3095,6 +3108,14 @@ msgstr "%s を削除"
 msgid "Delete a saved filter"
 msgstr "保存済みフィルターを削除"
 
+#, fuzzy
+msgid "Delete all history"
+msgstr "すべての履歴をクリア"
+
+#, fuzzy, php-format
+msgid "Delete all history of %s in this storage group? This cannot be undone."
+msgstr "この操作は元に戻せません。"
+
 msgid "Delete associated hosts"
 msgstr "関連付けられたホストを削除"
 
@@ -3112,6 +3133,17 @@ msgstr "選択項目を削除"
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
 msgstr "この操作は元に戻せません。"
+
+#, fuzzy
+msgid "Delete this version"
+msgstr "ホスト登録"
+
+#, fuzzy, php-format
+msgid "Delete this version of %s from the history? This cannot be undone."
+msgstr "この操作は元に戻せません。"
+
+msgid "Deleted"
+msgstr "削除済み"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -4732,8 +4764,28 @@ msgstr "Hello World を更新しました！"
 msgid "Help and Guides"
 msgstr "ヘルプとガイド"
 
+#, fuzzy
+msgid "History"
+msgstr "履歴の IP アドレス"
+
+#, fuzzy
+msgid "History Delete Fail"
+msgstr "削除に失敗しました"
+
+#, fuzzy
+msgid "History Delete Success"
+msgstr "削除しました"
+
 msgid "History Items"
 msgstr "履歴項目"
+
+#, fuzzy
+msgid "History Load Fail"
+msgstr "ダウンロードの開始に失敗しました"
+
+#, fuzzy
+msgid "History deleted!"
+msgstr "サイトを更新しました！"
 
 msgid "Hits / Misses / Queries"
 msgstr "ヒット数 / ミス数 / クエリ数"
@@ -7441,6 +7493,10 @@ msgstr "値が渡されていません"
 msgid "No verified client certificate, or one bound to no live host."
 msgstr "検証済みのクライアント証明書がないか、有効なホストに紐付いていません。"
 
+#, fuzzy
+msgid "No versions are stored for this script yet."
+msgstr "このグループにはまだホストが関連付けられていません"
+
 msgid "No viable macs to use"
 msgstr "使用可能な MAC アドレスがありません"
 
@@ -9110,6 +9166,18 @@ msgstr "グループ内のすべてのノードへ"
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr "選択したマシンを再起動します。シャットダウンと同様に、FOG クライアントが次回のチェックイン時に実行します。"
 
+#, fuzzy
+msgid "Restore this version"
+msgstr "目標エージェントバージョン"
+
+#, php-format
+msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
+msgstr ""
+
+#, fuzzy
+msgid "Restored"
+msgstr "再起動"
+
 msgid "Result"
 msgstr "結果"
 
@@ -9421,6 +9489,10 @@ msgstr "順序を保存"
 msgid "Save the site before setting catch-all"
 msgstr "キャッチオールを設定する前にサイトを保存してください"
 
+#, fuzzy
+msgid "Saved"
+msgstr "保存"
+
 msgid "Saved diagnostic reason (may be historical)"
 msgstr ""
 
@@ -9542,6 +9614,14 @@ msgid "Script Load Fail"
 msgstr "ダウンロードの開始に失敗しました"
 
 #, fuzzy
+msgid "Script Restore Fail"
+msgstr "サイトの作成に失敗しました"
+
+#, fuzzy
+msgid "Script Restore Success"
+msgstr "サイトを作成しました"
+
+#, fuzzy
 msgid "Script Save Fail"
 msgstr "サイトの作成に失敗しました"
 
@@ -9556,6 +9636,10 @@ msgstr "セッションを作成しました！"
 #, fuzzy
 msgid "Script deleted!"
 msgstr "サイトを更新しました！"
+
+#, fuzzy
+msgid "Script restored!"
+msgstr "セッションを作成しました！"
 
 msgid "Script saved!"
 msgstr ""
@@ -9660,6 +9744,9 @@ msgstr "cron の種類を選択してください"
 
 msgid "Select a valid image"
 msgstr "有効なイメージを選択してください"
+
+msgid "Select a version to compare it with the editor."
+msgstr ""
 
 #, fuzzy
 msgid "Select an image to deploy"
@@ -11084,6 +11171,14 @@ msgid "That upload is no longer available."
 msgstr "アップロードしたデータは既に利用できません。"
 
 #, fuzzy
+msgid "That version belongs to another storage group."
+msgstr "スナップインファイルをストレージグループへアップロード"
+
+#, fuzzy
+msgid "That version does not exist."
+msgstr "ファイルが存在しません"
+
+#, fuzzy
 msgid "The \"CSV (All)\" and \"JSON (All)\" buttons export every item that matches the current search to a CSV or a JSON file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
 msgstr "「CSV（すべて）」ボタンは、現在の検索条件に一致する全項目を CSV ファイルにエクスポートします（画面に表示中の行だけではなく一覧全体が対象です）。「コピー」「Excel」「印刷」ボタンは、テーブルに現在読み込まれている行だけを対象とします。"
 
@@ -11415,6 +11510,17 @@ msgstr ""
 
 msgid "The grid key."
 msgstr "グリッドキー。"
+
+#, fuzzy
+msgid "The history could not be deleted."
+msgstr "アーカイブを展開できませんでした。"
+
+#, fuzzy
+msgid "The history could not be loaded."
+msgstr "%s を削除できませんでした。"
+
+msgid "The history was not deleted, because the audit record could not be written."
+msgstr ""
 
 #, fuzzy
 msgid "The host record could not be updated. Nothing was removed."
@@ -11953,6 +12059,10 @@ msgstr "準備されたプラグインの内容がマニフェストと一致し
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
 
+#, fuzzy
+msgid "The stored copy of this version is damaged. It cannot be restored."
+msgstr "存在せず、作成することもできません"
+
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
 
@@ -12072,6 +12182,10 @@ msgid "There is a host in a tasking"
 msgstr "タスク実行中のホストがあります"
 
 msgid "There is no filter to save"
+msgstr "保存するフィルターがありません"
+
+#, fuzzy
+msgid "There is no history to delete."
 msgstr "保存するフィルターがありません"
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
@@ -12548,6 +12662,10 @@ msgstr "ホスト名は必須です！"
 msgid "This value is too long."
 msgstr "その名前は長すぎます"
 
+#, fuzzy
+msgid "This version is the same as the text in the editor."
+msgstr "このサーバーの証明書に記載されているホスト名です。"
+
 msgid "This will allow you to configure how services"
 msgstr "ここではサービスの動作を設定できます"
 
@@ -12619,6 +12737,10 @@ msgstr "トークンまたはユーザー名:パスワード（任意）"
 
 msgid "Token rows."
 msgstr "トークンのレコード。"
+
+#, fuzzy
+msgid "Too large to compare."
+msgstr "または start を指定して操作します"
 
 msgid "Too many MACs"
 msgstr "MAC アドレスが多すぎます"
@@ -15063,9 +15185,6 @@ msgstr "{node}"
 #~ msgid "City/State/Zip"
 #~ msgstr "市区町村/都道府県/郵便番号"
 
-#~ msgid "Clear all history"
-#~ msgstr "すべての履歴をクリア"
-
 #~ msgid "Client"
 #~ msgstr "クライアント"
 
@@ -15182,9 +15301,6 @@ msgstr "{node}"
 
 #~ msgid "Delete hosts within"
 #~ msgstr "含まれるホストを削除"
-
-#~ msgid "Deleted"
-#~ msgstr "削除済み"
 
 #~ msgid "Deleted Success"
 #~ msgstr "削除しました"
@@ -15642,9 +15758,6 @@ msgstr "{node}"
 
 #~ msgid "History Graph"
 #~ msgstr "履歴グラフ"
-
-#~ msgid "History IP"
-#~ msgstr "履歴の IP アドレス"
 
 #~ msgid "History Info"
 #~ msgstr "履歴情報"
