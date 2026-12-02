@@ -644,6 +644,38 @@ abstract class FOGService extends FOGBase
         return 'ftppath';
     }
     /**
+     * The files of a sync item on this node, hidden files included.
+     *
+     * Regular files only: a symlink is never listed (ssl/CA holds links into
+     * /opt/fog/pki), nor a *.key file, and a directory is not an entry (its
+     * files are). The remote listing, FOGFTP::listrecursive() with its sync
+     * flag, leaves out the same things.
+     *
+     * @param string $path The real path of the folder.
+     *
+     * @return array The absolute file paths.
+     */
+    protected static function syncLocalFiles($path)
+    {
+        $files = [];
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator(
+                $path,
+                \FilesystemIterator::SKIP_DOTS
+            )
+        );
+        foreach ($iterator as $file) {
+            if ($file->isLink() || !$file->isFile()) {
+                continue;
+            }
+            if ('.key' === substr($file->getFilename(), -4)) {
+                continue;
+            }
+            $files[] = $file->getPathname();
+        }
+        return $files;
+    }
+    /**
      * Replicates data without having to keep repeating
      *
      * @param int    $myStorageGroupID this servers groupid
@@ -702,8 +734,8 @@ abstract class FOGService extends FOGBase
             throw new \Exception(_('This node does not appear to be online'));
         }
         $StorageNodes = Route::getList('storagenode', $find);
-        // Short name: compared to 'Snapin' below to pick between the
-        // snapin path fields and the image path fields.
+        // Short name: nodePathField() picks the node path field from it,
+        // and the file field and the listing below branch on it.
         $objType = self::shortName($Obj);
         $groupOrNodeCount = count($StorageNodes);
         $counttest = 2;
@@ -744,14 +776,10 @@ abstract class FOGService extends FOGBase
             // never falls back to ftppath: that would write the item into
             // the wrong directory of every node.
             self::outall(
-                ' * ' . _('Not syncing') . ' ' . $objType
-                . ' ' . _('between') . ' ' . _($itemType) . 's'
-            );
-            self::outall(
-                ' | ' . _($objType) . ' ' . _('Name') . ': ' . $nfilename
-            );
-            self::outall(
-                ' | ' . _('The base folder is not valid')
+                ' * ' . sprintf(
+                    _('Not syncing sync path %s: its base folder is not valid.'),
+                    $nfilename
+                )
             );
             return;
         }
@@ -923,11 +951,23 @@ abstract class FOGService extends FOGBase
             } elseif (is_dir($myAdd)) {
                 $remItem = "{$removeDir}{$removeFile}";
                 $path = realpath($myAdd);
-                $localfilescheck = self::globrecursive(
-                    "$path/**{,.}*[!.,!..]",
-                    GLOB_BRACE
+                // A sync item lists hidden files and leaves out a symlink and
+                // a *.key file, as the lftp options below do, so the compare
+                // and the transfer agree. The glob never matches a dotfile,
+                // and every file of ssl/CA is one. Images and snapins keep
+                // the glob and the plain remote listing.
+                if ('SyncPath' === $objType) {
+                    $localfilescheck = self::syncLocalFiles($path);
+                } else {
+                    $localfilescheck = self::globrecursive(
+                        "$path/**{,.}*[!.,!..]",
+                        GLOB_BRACE
+                    );
+                }
+                $remotefilescheck = self::$FOGFTP->listrecursive(
+                    $remItem,
+                    'SyncPath' === $objType
                 );
-                $remotefilescheck = self::$FOGFTP->listrecursive($remItem);
                 $opts = '-R';
                 $includeFile = '';
                 if (!$myAddItem) {

@@ -268,13 +268,18 @@ class FOGFTP
     /**
      * List files recursive
      *
-     * @param string $path The path to list recursive.
+     * @param string $path     The path to list recursive.
+     * @param bool   $syncItem A sync item (#2336): ask for hidden files
+     *                         (`-a`, as ssl/CA holds only dotfiles) and leave
+     *                         out a *.key file. A symlink line never matches
+     *                         the pattern below, so it is never listed. The
+     *                         default keeps the listing of images and snapins.
      *
      * @return array;
      */
-    public function listrecursive($path)
+    public function listrecursive($path, $syncItem = false)
     {
-        $lines = $this->rawlist($path);
+        $lines = $this->rawlist($syncItem ? "-a $path" : $path);
         $rawlist = join("\n", $lines);
         preg_match_all(
             '/^([drwx+\-]{10})\s+(\d+)\s+(\w+)\s+(\w+)\s+(\d+)\s+(.{12}) (.*)$/m',
@@ -294,9 +299,12 @@ class FOGFTP
                 }
                 $result = FOGCore::fastmerge(
                     $result,
-                    $this->listrecursive($filepath)
+                    $this->listrecursive($filepath, $syncItem)
                 );
             } else {
+                if ($syncItem && '.key' === substr($name, -4)) {
+                    continue;
+                }
                 $result[] = $filepath;
             }
         }
