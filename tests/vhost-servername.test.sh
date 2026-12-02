@@ -122,10 +122,13 @@ fi
 
 # L. Both web servers derive from ONE helper. They used to compute this
 #    separately, which is how they drifted apart in the first place.
-#    Two callers use the helper and neither splits the names itself:
-#    createSSLCA (an install) and _rewriteVhostNames (Network -> DNS Names
-#    adding a name, #2313). A third caller is a new path to review here.
-calls=$(grep -n '^ *_resolveVhostNames$' "$FUNCS" | cut -d: -f1)
+#    Two callers use the helper: createSSLCA (an install) and
+#    _rewriteVhostNames (Network -> DNS Names adding a name, #2313). A third
+#    caller is a new path to review here. Any call form counts (bare,
+#    tab-indented, "|| return", "$( )", "; ..."); comments and the
+#    definition itself do not.
+calls=$(grep -nE '(^|[^A-Za-z0-9_])_resolveVhostNames([^A-Za-z0-9_(]|$)' "$FUNCS" \
+    | grep -vE '^[0-9]+:[[:space:]]*#' | cut -d: -f1)
 owners=""
 for line in $calls; do
     owners+="$(head -n "$line" "$FUNCS" | grep -E '^[A-Za-z_][A-Za-z0-9_]*\(\) *\{' | tail -1 | cut -d'(' -f1) "
