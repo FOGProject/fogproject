@@ -386,4 +386,96 @@ $rows = [
 $t->check('pick: the UUID alone is a tie', null === SmbiosIdentity::pick(SmbiosIdentity::usable(['sysuuid' => $uuidA]), $rows));
 $t->check('pick: fingerprint plus UUID beats the UUID alone', 2 === SmbiosIdentity::pick(SmbiosIdentity::usable(['sysuuid' => $uuidA, 'memserials' => $fp]), $rows));
 
+// 13. Moved memory modules. The DIMMs of host 1 sit in a new machine B. The
+// fingerprint then matches host 1, but B's serial is not host 1's, so the
+// fingerprint scores nothing for host 1. Without this, B's agent with a valid
+// token would auto-bind to host 1.
+$reportB = SmbiosIdentity::usable(['memserials' => $fp, 'sysserial' => 'SERIAL-B']);
+$t->check(
+    'pick: moved modules, a differing stored system serial, pick nothing',
+    null === SmbiosIdentity::pick($reportB, [['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'SERIAL-A']])
+);
+$t->check(
+    'pick: moved modules, a differing stored board serial, pick nothing',
+    null === SmbiosIdentity::pick(
+        SmbiosIdentity::usable(['memserials' => $fp, 'mbserial' => 'BOARD-B']),
+        [['hostID' => 1, 'memserials' => $fp, 'mbserial' => 'BOARD-A']]
+    )
+);
+// A shared system serial with a differing board serial is still another
+// machine: hosts 1 and 3 share SN-X; B reports SN-X, its own board and host
+// 1's modules. Under contradicts() the system serial decides alone, so host 1
+// would score 2 against host 3's 1 and B would bind to host 1.
+$t->check(
+    'pick: moved modules, a shared system serial and a differing board serial, pick nothing',
+    null === SmbiosIdentity::pick(
+        SmbiosIdentity::usable(['memserials' => $fp, 'sysserial' => 'SN-X', 'mbserial' => 'BOARD-B']),
+        [
+            ['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'SN-X', 'mbserial' => 'BOARD-A'],
+            ['hostID' => 3, 'sysserial' => 'SN-X', 'mbserial' => 'BOARD-C'],
+        ]
+    )
+);
+// onlyMovedModules(): a row found only through a withheld fingerprint is no
+// candidate, so MachineIdentity::resolve() does not call the answer ambiguous.
+$t->check(
+    'onlyMovedModules: a row found only by moved modules',
+    true === SmbiosIdentity::onlyMovedModules($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'SERIAL-A'])
+);
+$t->check(
+    'onlyMovedModules: a matching serial keeps the row a candidate',
+    false === SmbiosIdentity::onlyMovedModules($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'SERIAL-B'])
+);
+$t->check(
+    'onlyMovedModules: a row that also matches the UUID stays a candidate',
+    false === SmbiosIdentity::onlyMovedModules(
+        SmbiosIdentity::usable(['sysuuid' => $uuidA, 'memserials' => $fp, 'sysserial' => 'SERIAL-B']),
+        ['hostID' => 1, 'sysuuid' => $uuidA, 'memserials' => $fp, 'sysserial' => 'SERIAL-A']
+    )
+);
+$t->check(
+    'pick: the serial comparison ignores case, so a case-only difference still picks',
+    1 === SmbiosIdentity::pick($reportB, [['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'serial-b']])
+);
+$t->check(
+    'pick: the same fingerprint, a placeholder stored serial, still picks',
+    1 === SmbiosIdentity::pick($reportB, [['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'To Be Filled By O.E.M.']])
+);
+$t->check(
+    'pick: the same fingerprint, an empty stored serial, still picks',
+    1 === SmbiosIdentity::pick($reportB, [['hostID' => 1, 'memserials' => $fp, 'sysserial' => '']])
+);
+$t->check(
+    'pick: the same fingerprint, a matching serial, still picks',
+    1 === SmbiosIdentity::pick($reportB, [['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'SERIAL-B']])
+);
+// The four existing fields keep their behavior: a UUID match scores although
+// the stored serial differs, and it still identifies the host alone.
+$t->check(
+    'pick: a UUID-only match is unaffected by a serial mismatch',
+    1 === SmbiosIdentity::pick(
+        SmbiosIdentity::usable(['sysuuid' => $uuidA, 'sysserial' => 'SERIAL-B']),
+        [['hostID' => 1, 'sysuuid' => $uuidA, 'sysserial' => 'SERIAL-A']]
+    )
+);
+// UUID plus fingerprint with a serial mismatch: the UUID still scores one,
+// the fingerprint scores nothing, so a host holding only the UUID ties it.
+$t->check(
+    'pick: only the fingerprint is withheld, the UUID still scores',
+    1 === SmbiosIdentity::pick(
+        SmbiosIdentity::usable(['sysuuid' => $uuidA, 'memserials' => $fp, 'sysserial' => 'SERIAL-B']),
+        [['hostID' => 1, 'sysuuid' => $uuidA, 'memserials' => $fp, 'sysserial' => 'SERIAL-A']]
+    )
+);
+$t->check(
+    'pick: a withheld fingerprint leaves the UUID host tied with another UUID host',
+    null === SmbiosIdentity::pick(
+        SmbiosIdentity::usable(['sysuuid' => $uuidA, 'memserials' => $fp, 'sysserial' => 'SERIAL-B']),
+        [
+            ['hostID' => 1, 'sysuuid' => $uuidA, 'memserials' => $fp, 'sysserial' => 'SERIAL-A'],
+            ['hostID' => 2, 'sysuuid' => $uuidA, 'sysserial' => 'SERIAL-C']
+        ]
+    )
+);
+
 $t->finish();

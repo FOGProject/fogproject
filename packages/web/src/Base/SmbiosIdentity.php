@@ -69,6 +69,12 @@ final class SmbiosIdentity
      */
     const MEMORY_INSTANCES = 8;
     /**
+     * The name of the memory fingerprint in FIELDS (#2329).
+     *
+     * @var string
+     */
+    const MEMORY_FIELD = 'memserials';
+    /**
      * The fields that say whether a booting machine is the stored host,
      * in rank order (see contradicts()).
      *
@@ -255,7 +261,7 @@ final class SmbiosIdentity
      */
     public static function reported($field, $raw)
     {
-        return $field === 'memserials' ? self::memoryFingerprint($raw) : $raw;
+        return $field === self::MEMORY_FIELD ? self::memoryFingerprint($raw) : $raw;
     }
     /**
      * The fingerprint of a machine's memory-module serial numbers (#2329).
@@ -360,6 +366,62 @@ final class SmbiosIdentity
         return null;
     }
     /**
+     * Whether a stored host is provably another machine than the reporting
+     * one, for the memory fingerprint (#2329): its system serial or its board
+     * serial differs from the reported one, both usable.
+     *
+     * Stricter than contradicts(), where the system serial decides alone. A
+     * board serial that differs while a shared system serial matches is still
+     * another machine for this purpose: the fingerprint is the field that
+     * would otherwise tell such hosts apart, so it must not do it for a host
+     * the board serial already rules out.
+     *
+     * @param array $stored   field => value, as stored
+     * @param array $reported field => value, as the machine reported
+     *
+     * @return bool
+     */
+    public static function movedModules(array $stored, array $reported)
+    {
+        $stored = self::usable($stored);
+        $reported = self::usable($reported);
+        foreach (self::SERIALS as $field) {
+            if (isset($stored[$field], $reported[$field])
+                && strcasecmp($stored[$field], $reported[$field]) !== 0
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Whether a row was found only through a memory fingerprint that pick()
+     * withholds, because movedModules() proves the host is another machine.
+     *
+     * Such a row is no candidate at all. A caller that treats "rows found,
+     * no pick" as ambiguous must leave it out, or moved modules would hold
+     * the reporting machine in a conflict for as long as the old host keeps
+     * its fingerprint.
+     *
+     * @param array        $filter field => canonical value, from usable()
+     * @param array|object $row    an inventory row
+     *
+     * @return bool
+     */
+    public static function onlyMovedModules(array $filter, $row)
+    {
+        $row = (array)$row;
+        $want = array_map('strtolower', $filter);
+        $have = [];
+        foreach (self::FIELDS as $field) {
+            $have[$field] = strtolower(self::canonicalize($row[$field] ?? ''));
+        }
+        $matched = array_intersect_assoc($have, $want);
+        unset($matched['caseasset']);
+        return array_keys($matched) === [self::MEMORY_FIELD]
+            && self::movedModules($have, $want);
+    }
+    /**
      * Whether a FOG_HOST_IDENTIFY_SMBIOS value lets a unique firmware match
      * win over the MAC. `register` is `enforce` plus the shared-adapter
      * rule in registrationAction(), so both answer yes.
@@ -462,7 +524,7 @@ final class SmbiosIdentity
                     . '[0-9A-F]{12}$/i',
                     $value
                 );
-            } elseif ($field === 'memserials') {
+            } elseif ($field === self::MEMORY_FIELD) {
                 // A fingerprint is a SHA-1 in lowercase hex (#2329).
                 $ok = preg_match('/^[0-9a-f]{40}$/', $value);
             } else {
@@ -533,6 +595,13 @@ final class SmbiosIdentity
      *  - The memory fingerprint is a firmware field. It scores one point like
      *    a serial and can identify a host alone. A set that two hosts share
      *    is a tie (#2329).
+     *  - The memory fingerprint scores nothing for a host whose stored
+     *    system serial or board serial differs from the reported one
+     *    (movedModules()). Memory modules move between machines, so a
+     *    fingerprint match on a host that is provably another machine must
+     *    not bind the new machine to it. A placeholder or empty serial on
+     *    either side is no contradiction. The four other fields score as
+     *    before.
      *
      * @param array $filter field => canonical value, from usable()
      * @param array $rows   inventory rows: each an array with hostID and the
@@ -574,6 +643,13 @@ final class SmbiosIdentity
             }
             $matched = array_intersect_assoc($have, $want);
             unset($matched['caseasset']);
+            // Moved modules: the fingerprint says nothing about a host that
+            // a serial proves is another machine.
+            if (isset($matched[self::MEMORY_FIELD])
+                && self::movedModules($have, $want)
+            ) {
+                unset($matched[self::MEMORY_FIELD]);
+            }
             // A firmware field has to match before the asset tag counts.
             if (empty($matched)) {
                 continue;

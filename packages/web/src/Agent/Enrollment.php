@@ -89,7 +89,10 @@ class Enrollment extends FOGBase
         'system_uuid' => 'sysuuid',
         'system_serial' => 'sysserial',
         'board_serial' => 'mbserial',
-        'chassis_asset' => 'caseasset'
+        'chassis_asset' => 'caseasset',
+        // A list of the raw type 17 serials, not a string (#2329). Every
+        // read of this map goes through MachineIdentity::reportedValue().
+        'memory_serials' => 'memserials'
     ];
 
     /**
@@ -114,6 +117,18 @@ class Enrollment extends FOGBase
         // The server owns this marker; a caller never supplies it.
         unset($identity['_directoryIdentity']);
         $directoryIdentityRequired = MachineIdentity::requested($body);
+        // Keep the first entries of the memory list, which is all the server
+        // reads. A malformed list stays as sent on the directory path, where
+        // resolve() refuses it. On the legacy path, which has no shape check,
+        // it becomes no serials, so no read below sees a nested array.
+        if (isset($identity['memory_serials'])) {
+            $list = MachineIdentity::memoryList($identity['memory_serials']);
+            if (null !== $list) {
+                $identity['memory_serials'] = $list;
+            } elseif (!$directoryIdentityRequired) {
+                $identity['memory_serials'] = [];
+            }
+        }
         $macs = self::_macs($identity['macs'] ?? []);
         $token = trim((string)($body['token'] ?? ''));
 
@@ -388,9 +403,7 @@ class Enrollment extends FOGBase
         $ids = [];
         if ('off' !== FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS')) {
             foreach (self::IDENTITY_MAP as $key => $field) {
-                $ids[$field] = SmbiosIdentity::canonicalize(
-                    (string)($identity[$key] ?? '')
-                );
+                $ids[$field] = MachineIdentity::reportedValue($identity, $key, $field);
             }
             $smbiosID = HostManager::resolveHostBySmbios($ids);
         }
@@ -698,7 +711,7 @@ class Enrollment extends FOGBase
 
         $ids = [];
         foreach (self::IDENTITY_MAP as $key => $field) {
-            $ids[$field] = SmbiosIdentity::canonicalize((string)($identity[$key] ?? ''));
+            $ids[$field] = MachineIdentity::reportedValue($identity, $key, $field);
         }
         $usable = SmbiosIdentity::usable($ids);
         if (!empty($usable)) {
