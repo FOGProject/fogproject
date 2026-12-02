@@ -113,8 +113,9 @@
         },
         {
           render: function(data, type, row) {
+            // Sort on bytes: the text carries its own unit (#2286).
             if (type !== 'display') {
-              return parseFloat(data) || 0;
+              return row.bpmBytes || 0;
             }
             return row.dataTotal ?
               $.escapeHtml(fmt('perMin', [data])) :

@@ -95,13 +95,16 @@ $t->check('no speed when none runs', null === $p['bpm']);
 // 40 and 70 running: one stream, so the session is at the slowest, 40.
 $p = TaskManagement::multicastSessionProgress(
     [
-        $row($progress, '70%', 70, '200'),
-        $row($progress, '40%', 40, '100'),
+        $row($progress, '70%', 70, '2.00 GB'),
+        $row($progress, '40%', 40, '1.00 GB'),
         $row($queued)
     ]
 );
 $t->check('mixed running is the lowest percent', 40 === $p['percent']);
-$t->check('speed is the running average', 150.0 === (float)$p['bpm']);
+$t->check(
+    'speed is the running average, with its unit',
+    '1.50 GB' === $p['bpm']
+);
 $t->check('nothing complete yet', 0 === $p['complete'] && 3 === $p['of']);
 
 // The numeric pct is the fallback when the percent text is empty.

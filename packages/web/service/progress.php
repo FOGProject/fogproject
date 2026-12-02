@@ -12,6 +12,7 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\TaskHandling\BootToken;
 
@@ -81,7 +82,9 @@ try {
             && isset($str[5])
         );
         if ($strArrsSet) {
-            $Task->set('bpm', (float)$str[0])
+            // Keep the unit partclone sent (#2286). normalizeRate() keeps
+            // only a number and a known unit, so the value is safe in HTML.
+            $Task->set('bpm', Task::normalizeRate($str[0]))
                 ->set('timeElapsed', strip_tags($str[1]))
                 ->set('timeRemaining', strip_tags($str[2]))
                 ->set('dataCopied', strip_tags($str[3]))
