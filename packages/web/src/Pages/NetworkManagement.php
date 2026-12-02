@@ -1595,23 +1595,39 @@ class NetworkManagement extends FOGPage
             . substr_count(decbin($m), '1');
     }
     /**
-     * The local interfaces a Direct scope can use: those that hold an IPv4
-     * address, other than the FOG interface. Read-only discovery.
+     * The local interfaces a Direct scope can use: those that hold an IPv4 or
+     * a global IPv6 address, other than the FOG interface. Read-only
+     * discovery.
      *
      * @param array $config the installer's network settings
      *
-     * @return array name => the label, "name (addr/prefix, ...)"
+     * @return array name => ['label' => "name (addr/prefix, ...)", 'v4' =>
+     *               bool, 'v6' => bool]; v4 and v6 say which families an
+     *               address of the interface can serve
      */
     private function _scopeInterfaces(array $config)
     {
         $fogIf = (string)($config['NET_interface'] ?? '');
         $out = [];
         foreach ((new NetworkServices())->interfaces() as $if) {
-            if ($if['name'] === $fogIf || [] === $if['ipv4']) {
+            // A link-local address (fe80::/10) serves no scope.
+            $v6 = array_values(
+                array_filter(
+                    (array)($if['ipv6'] ?? []),
+                    function ($cidr) {
+                        return 0 !== stripos((string)$cidr, 'fe80:');
+                    }
+                )
+            );
+            if ($if['name'] === $fogIf || ([] === $if['ipv4'] && [] === $v6)) {
                 continue;
             }
-            $out[$if['name']] = $if['name'] . ' ('
-                . implode(', ', $if['ipv4']) . ')';
+            $out[$if['name']] = [
+                'label' => $if['name'] . ' ('
+                    . implode(', ', array_merge($if['ipv4'], $v6)) . ')',
+                'v4' => [] !== $if['ipv4'],
+                'v6' => [] !== $v6,
+            ];
         }
         return $out;
     }
@@ -1646,6 +1662,7 @@ class NetworkManagement extends FOGPage
             . '<td>' . $e(_('Primary')) . '</td>'
             . '<td>&mdash;</td>'
             . '<td>&mdash;</td>'
+            . '<td>' . $e(_('IPv4')) . '</td>'
             . '<td>' . ('' === (string)($config['NET_interface'] ?? '')
                 ? '&mdash;'
                 : $e($config['NET_interface'])) . '</td>'
@@ -1697,6 +1714,7 @@ class NetworkManagement extends FOGPage
                 . ' data-vlan="' . $e(null === $r['vlan'] ? '' : $r['vlan'])
                 . '"'
                 . ' data-kind="' . $e($r['kind']) . '"'
+                . ' data-family="' . $e($r['family']) . '"'
                 . ' data-interface="' . $e($r['interface']) . '"'
                 . ' data-network="' . $e($r['network']) . '"'
                 . ' data-prefix="' . (int)$r['prefix'] . '"'
@@ -1715,6 +1733,8 @@ class NetworkManagement extends FOGPage
                     ? '&mdash;'
                     : (int)$r['vlan']) . '</td>'
                 . '<td>' . $e($kinds[$r['kind']] ?? $r['kind']) . '</td>'
+                . '<td>' . $e('v6' === $r['family'] ? _('IPv6') : _('IPv4'))
+                . '</td>'
                 . '<td>' . ('' === $r['interface']
                     ? '&mdash;'
                     : $e($r['interface'])) . '</td>'
@@ -1747,13 +1767,25 @@ class NetworkManagement extends FOGPage
         ) . '</p><p>' . $e(
             _('The clients of a scope must be able to reach the FOG server '
                 . 'address. A change applies within one service pass.')
+        ) . '</p><p>' . $e(
+            _('An IPv6 scope is a /64 network. A direct IPv6 scope needs an '
+                . 'interface that already has an IPv6 address in the network. '
+                . 'FOG does not send router advertisements for a scope. The '
+                . 'router of the network sends them.')
         ) . '</p>'
+            . ('dnsmasq' === strtolower((string)($config['DHCP_engine'] ?? ''))
+                ? '<p>' . $e(
+                    _('dnsmasq serves direct IPv6 scopes only. Use Kea to '
+                        . 'serve a relayed IPv6 scope.')
+                ) . '</p>'
+                : '')
             . '<div class="table-responsive">'
             . '<table class="table table-sm table-striped align-middle"'
             . ' id="scopesTable"><thead><tr>'
             . '<th>' . $e(_('Name')) . '</th>'
             . '<th>' . $e(_('VLAN')) . '</th>'
             . '<th>' . $e(_('Kind')) . '</th>'
+            . '<th>' . $e(_('IP version')) . '</th>'
             . '<th>' . $e(_('Interface')) . '</th>'
             . '<th>' . $e(_('Subnet')) . '</th>'
             . '<th>' . $e(_('Range')) . '</th>'
@@ -2020,6 +2052,7 @@ class NetworkManagement extends FOGPage
         $labels = [
             'name' => _('Name'),
             'description' => _('Description'),
+            'family' => _('IP version'),
             'vlan' => _('VLAN (a label only, 1 to 4094)'),
             'kind' => _('Kind'),
             'interface' => _('Interface'),
@@ -2053,9 +2086,13 @@ class NetworkManagement extends FOGPage
         };
         $options = '<option value="">' . $e(_('Choose an interface'))
             . '</option>';
-        foreach ($this->_scopeInterfaces($config) as $name => $label) {
-            $options .= '<option value="' . $e($name) . '">' . $e($label)
-                . '</option>';
+        // data-v4 and data-v6: the script shows only the interfaces that can
+        // serve the family the form is on.
+        foreach ($this->_scopeInterfaces($config) as $name => $info) {
+            $options .= '<option value="' . $e($name) . '"'
+                . ' data-v4="' . ($info['v4'] ? 1 : 0) . '"'
+                . ' data-v6="' . ($info['v6'] ? 1 : 0) . '">'
+                . $e($info['label']) . '</option>';
         }
         $profileOptions = '<option value="">' . $e(_('(none)')) . '</option>';
         foreach ($profiles as $id => $profile) {
@@ -2076,6 +2113,16 @@ class NetworkManagement extends FOGPage
                 'description',
                 $text('description', NetworkScopes::DESCRIPTION_MAX)
             )
+            . $field(
+                'family',
+                '<select class="form-select" name="family" id="scope-family">'
+                . '<option value="v4">' . $e(_('IPv4')) . '</option>'
+                . '<option value="v6">' . $e(_('IPv6')) . '</option>'
+                . '</select>',
+                _('An IPv6 scope is a /64 network. Enter the network as its '
+                    . 'prefix, such as 2001:db8:50::.'),
+                ' id="scope-family-row"'
+            )
             . $field('vlan', $text('vlan', 4))
             . $field(
                 'kind',
@@ -2091,12 +2138,12 @@ class NetworkManagement extends FOGPage
                 '',
                 ' id="scope-interface-row"'
             )
-            . $field('network', $text('network', 15))
+            . $field('network', $text('network', 45))
             . $field('prefix', $text('prefix', 2))
-            . $field('rangeStart', $text('rangeStart', 15))
-            . $field('rangeEnd', $text('rangeEnd', 15))
-            . $field('router', $text('router', 15))
-            . $field('dns', $text('dns', 63))
+            . $field('rangeStart', $text('rangeStart', 45))
+            . $field('rangeEnd', $text('rangeEnd', 45))
+            . $field('router', $text('router', 15), '', ' id="scope-router-row"')
+            . $field('dns', $text('dns', 255))
             . $field('leaseTime', $text('leaseTime', 7))
             . $field(
                 'regProfileID',
