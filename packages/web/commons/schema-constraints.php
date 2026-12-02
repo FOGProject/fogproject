@@ -467,4 +467,7 @@ return [
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.
     ['child' => 'directoryPlacementIntent', 'column' => 'dpiHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'audit', 'action' => 'none'],
+    // The script history (schema 504, #2322). It outlives the storage group
+    // it was written in, as an audit row does, so it has no foreign key.
+    ['child' => 'storageScriptRevisions', 'column' => 'ssrStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'audit', 'action' => 'none'],
 ];

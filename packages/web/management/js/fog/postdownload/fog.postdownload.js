@@ -10,10 +10,110 @@
  * answers 409 when the file changed since, and the editor offers to load
  * the new version.
  *
+ * The History button opens a card for the open script: the stored versions
+ * of it in the chosen storage group (gethistory), a line diff of one version
+ * against the editor text (getrevision), and the buttons that restore a
+ * version (restorescript) or delete one or all of them (purgehistory). The
+ * script text of a version is drawn with text(), never as markup.
+ *
  * Page.php loads this file, CodeMirror and its shell mode on the node only.
- * A user without postdownload.edit gets a read-only editor and no buttons.
+ * A user without postdownload.edit gets a read-only editor and no write
+ * buttons. The History card is for every viewer, and the server refuses a
+ * restore or a delete from anyone without the permission.
  */
 (function($) {
+    // A diff of more lines than this on either side is not computed. The
+    // table of the diff has one cell for each pair of lines.
+    var MAX_DIFF_LINES = 5000,
+        // Unchanged lines shown around each change.
+        DIFF_CONTEXT = 3;
+
+    /**
+     * The line diff of two texts: a longest common subsequence of lines.
+     *
+     * The common start and end are cut off first, so the table covers only
+     * the lines between them.
+     *
+     * @param {string} from The older text.
+     * @param {string} to   The newer text.
+     *
+     * @return {Array|null} Items of {t, s}: t is ' ' (in both), '-' (only
+     *                      in from) or '+' (only in to). null when either
+     *                      side has more than MAX_DIFF_LINES lines left after
+     *                      the shared start and end are cut off.
+     */
+    function lineDiff(from, to) {
+        var a = String(from).split('\n'),
+            b = String(to).split('\n'),
+            start = 0,
+            endA = a.length,
+            endB = b.length,
+            out = [],
+            i,
+            j,
+            n,
+            m,
+            w,
+            table;
+
+        while (start < endA && start < endB && a[start] === b[start]) {
+            start++;
+        }
+        while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+            endA--;
+            endB--;
+        }
+        n = endA - start;
+        m = endB - start;
+        // The cap is on the lines between the shared start and end, which is
+        // what the table covers. A long file with a small change is compared.
+        if (n > MAX_DIFF_LINES || m > MAX_DIFF_LINES) {
+            return null;
+        }
+        for (i = 0; i < start; i++) {
+            out.push({t: ' ', s: a[i]});
+        }
+        w = m + 1;
+        table = new Uint16Array((n + 1) * w);
+        for (i = n - 1; i >= 0; i--) {
+            for (j = m - 1; j >= 0; j--) {
+                table[i * w + j] = a[start + i] === b[start + j]
+                    ? table[(i + 1) * w + j + 1] + 1
+                    : Math.max(table[(i + 1) * w + j], table[i * w + j + 1]);
+            }
+        }
+        i = 0;
+        j = 0;
+        while (i < n && j < m) {
+            if (a[start + i] === b[start + j]) {
+                out.push({t: ' ', s: a[start + i]});
+                i++;
+                j++;
+            } else if (table[(i + 1) * w + j] >= table[i * w + j + 1]) {
+                out.push({t: '-', s: a[start + i]});
+                i++;
+            } else {
+                out.push({t: '+', s: b[start + j]});
+                j++;
+            }
+        }
+        while (i < n) {
+            out.push({t: '-', s: a[start + i]});
+            i++;
+        }
+        while (j < m) {
+            out.push({t: '+', s: b[start + j]});
+            j++;
+        }
+        for (i = endA; i < a.length; i++) {
+            out.push({t: ' ', s: a[i]});
+        }
+        return out;
+    }
+    // A TEST SEAM ONLY. tests/postdownload-line-diff.test.php loads this file
+    // in node and calls the function through it. Nothing in the page reads it.
+    $.postdownloadLineDiff = lineDiff;
+
     // Wait this long after the last keystroke before the check runs.
     var CHECK_DELAY = 400,
         BASE_URL = '../management/index.php?node=postdownload&sub=',
@@ -49,6 +149,24 @@
             groupSel = pane.find('.postdownload-group'),
             nodeLabel = pane.find('.postdownload-node'),
             errorBox = pane.find('.postdownload-error'),
+            // The History card. The restore and delete buttons exist only
+            // for a user with postdownload.edit, so their handlers below do
+            // nothing for anyone else.
+            histBtn = pane.find('.postdownload-history-open'),
+            card = pane.find('.postdownload-history'),
+            revList = card.find('.postdownload-revisions'),
+            histStatus = card.find('.postdownload-history-status'),
+            diffBox = card.find('.postdownload-diff'),
+            closeBtn = card.find('.postdownload-history-close'),
+            restoreBtn = card.find('.postdownload-restore'),
+            purgeOneBtn = card.find('.postdownload-purge-one'),
+            purgeAllBtn = card.find('.postdownload-purge-all'),
+            actionNames = (textarea.data('i18n') || {}).actions || {},
+            // The version open in the card (the answer of getrevision), and
+            // the number of the newest history request.
+            shown = null,
+            historySeq = 0,
+            diffTimer = null,
             // The group the open file belongs to. The server checks it on
             // every request; this only keeps the select in step.
             groupNow = String(groupSel.val()),
@@ -236,6 +354,7 @@
             // FOS sources the entry script on every deploy. It cannot be
             // deleted.
             deleteBtn.toggle(name !== null && name !== entry);
+            histBtn.prop('disabled', name === null);
         }
         function isDirty() {
             return name !== null && !cm.isClean();
@@ -258,6 +377,7 @@
                     showCurrent();
                     // The server's check of the new text.
                     check();
+                    refreshOpenHistory();
                 },
                 error: function(jqXHR) {
                     $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
@@ -281,6 +401,34 @@
             confirmDiscard(function() {
                 load(file);
             });
+        }
+        // A write the server refused with 409: the file changed on the node
+        // since it was opened. Offers to load the new version. Used by a
+        // save and by a restore.
+        function offerReloadOnConflict(err, file) {
+            if (err.status !== 409) {
+                return;
+            }
+            bootbox.confirm(i18n.conflict, function(ok) {
+                if (ok) {
+                    load(file);
+                }
+            });
+        }
+        // Asks a question that names the script (%s in the message), and
+        // runs next() on yes. Used by a delete, a restore and the two
+        // history deletes.
+        function confirmNamed(message, file, next) {
+            bootbox.confirm(
+                message.replace('%s', function() {
+                    return file;
+                }),
+                function(ok) {
+                    if (ok) {
+                        next();
+                    }
+                }
+            );
         }
         // Hands the page's own nodes to the handlers below.
         list.on('click', '.postdownload-file', function(e) {
@@ -323,6 +471,9 @@
                         cm.setValue('');
                         cm.clearHistory();
                         cm.markClean();
+                        // The history is of one group. Close it, as the
+                        // open file is gone.
+                        closeHistory();
                         showCurrent();
                         load(entry);
                     },
@@ -342,6 +493,15 @@
             cm.save();
             schedule();
             showCurrent();
+            // The diff is against the text in the editor.
+            if (shown !== null) {
+                clearTimeout(diffTimer);
+                diffTimer = setTimeout(function() {
+                    if (document.body.contains(cm.getWrapperElement())) {
+                        renderDiff();
+                    }
+                }, CHECK_DELAY);
+            }
         });
         prevBtn.on('click', function() {
             select(current < 0 ? problems.length - 1 : current - 1);
@@ -369,19 +529,14 @@
                 function(err, data) {
                     saveBtn.prop('disabled', false);
                     if (err) {
-                        // The file changed on the server since it was opened.
-                        if (err.status === 409) {
-                            bootbox.confirm(i18n.conflict, function(ok) {
-                                if (ok) {
-                                    load(saving);
-                                }
-                            });
-                        }
+                        offerReloadOnConflict(err, saving);
                         return;
                     }
                     hash = data.hash;
                     cm.markClean();
                     showCurrent();
+                    // The save added a version (and maybe a baseline).
+                    refreshOpenHistory();
                 }
             );
         });
@@ -420,30 +575,231 @@
                 return;
             }
             var doomed = name;
-            bootbox.confirm(
-                i18n.confirmDelete.replace('%s', function() {
-                    return doomed;
-                }),
-                function(ok) {
-                    if (!ok) {
+            confirmNamed(i18n.confirmDelete, doomed, function() {
+                $.apiCall(
+                    'POST',
+                    BASE_URL + 'removescript',
+                    {root: root, name: doomed, hash: hash, group: groupNow},
+                    function(err) {
+                        if (err) {
+                            return;
+                        }
+                        item(doomed).remove();
+                        // Nothing is unsaved now: the file is gone.
+                        cm.markClean();
+                        load(entry);
+                    }
+                );
+            });
+        });
+
+        // ----- History (#2322 phase 2) -----
+
+        // The buttons that act on the open version.
+        function setActions() {
+            restoreBtn.prop(
+                'disabled',
+                shown === null || shown.action === 'delete' || !shown.hash
+            );
+            purgeOneBtn.prop('disabled', shown === null);
+        }
+        // Draws the diff of the open version against the editor text. Every
+        // line is set with text(), so script content is never read as markup.
+        function renderDiff() {
+            var diff,
+                keep = [],
+                changed = false,
+                last = -1,
+                i,
+                k;
+
+            diffBox.empty();
+            if (shown === null) {
+                diffBox.text(i18n.historyPick);
+                return;
+            }
+            diff = lineDiff(shown.content, cm.getValue());
+            if (diff === null) {
+                diffBox.text(i18n.tooLarge);
+                return;
+            }
+            $.each(diff, function(index, line) {
+                if (line.t === ' ') {
+                    return;
+                }
+                changed = true;
+                for (k = Math.max(0, index - DIFF_CONTEXT);
+                    k <= Math.min(diff.length - 1, index + DIFF_CONTEXT);
+                    k++) {
+                    keep[k] = true;
+                }
+            });
+            if (!changed) {
+                diffBox.text(i18n.same);
+                return;
+            }
+            for (i = 0; i < diff.length; i++) {
+                if (!keep[i]) {
+                    continue;
+                }
+                if (last !== -1 && i !== last + 1) {
+                    diffBox.append($('<div class="text-muted"></div>').text('...'));
+                }
+                diffBox.append(
+                    $('<div></div>')
+                        .addClass(diff[i].t === '-' ? 'text-danger' : (diff[i].t === '+' ? 'text-success' : ''))
+                        .text(diff[i].t + ' ' + diff[i].s)
+                );
+                last = i;
+            }
+        }
+        function revisionItem(r) {
+            return $('<a href="#" class="list-group-item list-group-item-action postdownload-revision"></a>')
+                .data('id', r.id)
+                .append(
+                    $('<div class="d-flex justify-content-between"></div>').append(
+                        $('<span></span>').text(actionNames[r.action] || r.action),
+                        $('<small class="text-muted font-monospace"></small>').text(r.hash || '-')
+                    ),
+                    $('<small class="text-muted"></small>').text(r.time + ' - ' + r.user)
+                );
+        }
+        // Lists the stored versions of the open script in the open group.
+        // An open History card follows the file: reload its list after a
+        // load or a save. A closed card is loaded when it is opened.
+        function refreshOpenHistory() {
+            if (!card.hasClass('d-none')) {
+                loadHistory();
+            }
+        }
+        function loadHistory() {
+            var mine = ++historySeq,
+                asked = name;
+
+            shown = null;
+            revList.empty();
+            histStatus.text('');
+            renderDiff();
+            setActions();
+            if (asked === null) {
+                return;
+            }
+            $.ajax({
+                type: 'GET',
+                url: BASE_URL + 'gethistory',
+                dataType: 'json',
+                cache: false,
+                data: {root: root, name: asked, group: groupNow},
+                success: function(res) {
+                    var revisions = (res && res.revisions) || [];
+                    if (mine !== historySeq) {
                         return;
                     }
-                    $.apiCall(
-                        'POST',
-                        BASE_URL + 'removescript',
-                        {root: root, name: doomed, hash: hash, group: groupNow},
-                        function(err) {
-                            if (err) {
-                                return;
-                            }
-                            item(doomed).remove();
-                            // Nothing is unsaved now: the file is gone.
-                            cm.markClean();
-                            load(entry);
-                        }
-                    );
+                    histStatus.text(revisions.length ? '' : i18n.historyEmpty);
+                    $.each(revisions, function(i, r) {
+                        revList.append(revisionItem(r));
+                    });
+                },
+                error: function(jqXHR) {
+                    if (mine !== historySeq) {
+                        return;
+                    }
+                    histStatus.text(i18n.historyLoadFailed);
+                    $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
                 }
-            );
+            });
+        }
+        function closeHistory() {
+            historySeq++;
+            shown = null;
+            card.addClass('d-none');
+        }
+        // Opens one version and diffs it against the editor.
+        function showRevision(id, el) {
+            var mine = ++historySeq;
+
+            $.ajax({
+                type: 'GET',
+                url: BASE_URL + 'getrevision',
+                dataType: 'json',
+                cache: false,
+                data: {id: id, group: groupNow},
+                success: function(res) {
+                    if (mine !== historySeq) {
+                        return;
+                    }
+                    shown = res;
+                    revList.children().removeClass('active');
+                    el.addClass('active');
+                    renderDiff();
+                    setActions();
+                },
+                error: function(jqXHR) {
+                    $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+                }
+            });
+        }
+        // Runs a delete of history, after a confirm that names what goes.
+        function purge(message, data) {
+            confirmNamed(message, name, function() {
+                $.apiCall(
+                    'POST',
+                    BASE_URL + 'purgehistory',
+                    $.extend({group: groupNow}, data),
+                    function(err) {
+                        if (!err) {
+                            loadHistory();
+                        }
+                    }
+                );
+            });
+        }
+
+        histBtn.on('click', function() {
+            if (name === null) {
+                return;
+            }
+            card.removeClass('d-none');
+            loadHistory();
+        });
+        closeBtn.on('click', closeHistory);
+        revList.on('click', '.postdownload-revision', function(e) {
+            e.preventDefault();
+            showRevision($(this).data('id'), $(this));
+        });
+        restoreBtn.on('click', function() {
+            if (shown === null || name === null) {
+                return;
+            }
+            var target = name,
+                id = shown.id;
+
+            confirmNamed(i18n.confirmRestore, target, function() {
+                $.apiCall(
+                    'POST',
+                    BASE_URL + 'restorescript',
+                    {id: id, group: groupNow, hash: hash},
+                    function(err) {
+                        if (err) {
+                            offerReloadOnConflict(err, target);
+                            return;
+                        }
+                        // load() fetches the restored text and its hash,
+                        // and refreshes the open History card.
+                        load(target);
+                    }
+                );
+            });
+        });
+        purgeOneBtn.on('click', function() {
+            if (shown !== null && name !== null) {
+                purge(i18n.confirmPurgeOne, {id: shown.id});
+            }
+        });
+        purgeAllBtn.on('click', function() {
+            if (name !== null) {
+                purge(i18n.confirmPurgeAll, {root: root, name: name, all: 1});
+            }
         });
 
         // The textarea could be resized; the editor keeps that.

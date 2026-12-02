@@ -563,6 +563,9 @@ msgstr "Rozgłoszenie o tej nazwie już istnieje!"
 msgid "A client ID is required"
 msgstr "Wymagany jest identyfikator klienta"
 
+msgid "A deleted version has no content to restore."
+msgstr ""
+
 msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
 msgstr "Odrzucony agent ponawia prośby i otrzymuje odmowy, dopóki nie zostanie zarejestrowany z nowym kluczem."
 
@@ -1764,6 +1767,9 @@ msgstr "Skrypt wsadowy"
 msgid "Bearer API Tokens"
 msgstr "Tokeny API typu Bearer"
 
+msgid "Before the first recorded save"
+msgstr ""
+
 msgid "Bind DN"
 msgstr "DN konta wiążącego"
 
@@ -2251,6 +2257,13 @@ msgid "Choose a storage group."
 msgstr "obrazy do grupy magazynu"
 
 msgid "Choose a user"
+msgstr "Wybierz użytkownika"
+
+msgid "Choose a version, or all versions."
+msgstr ""
+
+#, fuzzy
+msgid "Choose a version."
 msgstr "Wybierz użytkownika"
 
 #, fuzzy
@@ -3116,6 +3129,14 @@ msgstr "Usuń: %s"
 msgid "Delete a saved filter"
 msgstr "Usuń zapisany filtr"
 
+#, fuzzy
+msgid "Delete all history"
+msgstr "Usuń: %s"
+
+#, fuzzy, php-format
+msgid "Delete all history of %s in this storage group? This cannot be undone."
+msgstr "Tej operacji nie można cofnąć."
+
 msgid "Delete associated hosts"
 msgstr "Usuń powiązane komputery"
 
@@ -3133,6 +3154,17 @@ msgstr "Usuń zaznaczone"
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
 msgstr "Tej operacji nie można cofnąć."
+
+#, fuzzy
+msgid "Delete this version"
+msgstr "Wdróż po rejestracji"
+
+#, fuzzy, php-format
+msgid "Delete this version of %s from the history? This cannot be undone."
+msgstr "Tej operacji nie można cofnąć."
+
+msgid "Deleted"
+msgstr "Usunięto"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -4747,8 +4779,28 @@ msgstr "Zaktualizowano Hello World!"
 msgid "Help and Guides"
 msgstr "Pomoc i poradniki"
 
+#, fuzzy
+msgid "History"
+msgstr "Historia uruchomień"
+
+#, fuzzy
+msgid "History Delete Fail"
+msgstr "Błąd usuwania"
+
+#, fuzzy
+msgid "History Delete Success"
+msgstr "Usunięto pomyślnie"
+
 msgid "History Items"
 msgstr "Wpisy historii"
+
+#, fuzzy
+msgid "History Load Fail"
+msgstr "Nie udało się rozpocząć pobierania"
+
+#, fuzzy
+msgid "History deleted!"
+msgstr "Zaktualizowano: lokalizacja!"
 
 msgid "Hits / Misses / Queries"
 msgstr "Trafienia / chybienia / zapytania"
@@ -7453,6 +7505,10 @@ msgstr "Nie przekazano wartości"
 msgid "No verified client certificate, or one bound to no live host."
 msgstr "Brak zweryfikowanego certyfikatu klienta lub jest on powiązany z nieaktywnym komputerem."
 
+#, fuzzy
+msgid "No versions are stored for this script yet."
+msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
+
 msgid "No viable macs to use"
 msgstr "Brak odpowiednich adresów MAC do użycia"
 
@@ -9104,6 +9160,18 @@ msgstr "do wszystkich węzłów grupy"
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr "Uruchamia ponownie wybrane komputery. Podobnie jak wyłączenie, klient FOG wykonuje to przy następnym zgłoszeniu."
 
+#, fuzzy
+msgid "Restore this version"
+msgstr "Docelowa wersja agenta"
+
+#, php-format
+msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
+msgstr ""
+
+#, fuzzy
+msgid "Restored"
+msgstr "Uruchom ponownie"
+
 msgid "Result"
 msgstr "Wynik"
 
@@ -9422,6 +9490,10 @@ msgstr "Zapisz kolejność"
 msgid "Save the site before setting catch-all"
 msgstr "Zapisz lokalizację przed ustawieniem domyślnej"
 
+#, fuzzy
+msgid "Saved"
+msgstr "Zapisz"
+
 msgid "Saved diagnostic reason (may be historical)"
 msgstr "Zapisany powód diagnostyczny (może być historyczny)"
 
@@ -9539,6 +9611,14 @@ msgid "Script Load Fail"
 msgstr "Nie udało się rozpocząć pobierania"
 
 #, fuzzy
+msgid "Script Restore Fail"
+msgstr "Nie udało się utworzyć: lokalizacja"
+
+#, fuzzy
+msgid "Script Restore Success"
+msgstr "Pomyślnie utworzono: lokalizacja"
+
+#, fuzzy
 msgid "Script Save Fail"
 msgstr "Nie udało się utworzyć: lokalizacja"
 
@@ -9553,6 +9633,10 @@ msgstr "Utworzono sesję!"
 #, fuzzy
 msgid "Script deleted!"
 msgstr "Zaktualizowano: lokalizacja!"
+
+#, fuzzy
+msgid "Script restored!"
+msgstr "Utworzono sesję!"
 
 msgid "Script saved!"
 msgstr ""
@@ -9656,6 +9740,9 @@ msgstr "Wybierz typ harmonogramu cron"
 
 msgid "Select a valid image"
 msgstr "Wybierz prawidłowy obraz"
+
+msgid "Select a version to compare it with the editor."
+msgstr ""
 
 msgid "Select an image to deploy"
 msgstr "Wybierz obraz do wdrożenia"
@@ -11081,6 +11168,14 @@ msgid "That upload is no longer available."
 msgstr "Przesłany plik jest już niedostępny."
 
 #, fuzzy
+msgid "That version belongs to another storage group."
+msgstr "Prześlij pliki pakietu do grupy magazynu"
+
+#, fuzzy
+msgid "That version does not exist."
+msgstr "Obraz nie istnieje."
+
+#, fuzzy
 msgid "The \"CSV (All)\" and \"JSON (All)\" buttons export every item that matches the current search to a CSV or a JSON file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
 msgstr "Przycisk „CSV (All)” eksportuje do CSV wszystkie elementy pasujące do aktualnego wyszukiwania (pełną listę, a nie tylko widoczne wiersze). Przyciski Kopiuj, Excel i Drukuj dotyczą wyłącznie wierszy aktualnie wczytanych do tabeli."
 
@@ -11412,6 +11507,17 @@ msgstr ""
 
 msgid "The grid key."
 msgstr "Klucz tabeli."
+
+#, fuzzy
+msgid "The history could not be deleted."
+msgstr "Nie udało się rozpakować archiwum."
+
+#, fuzzy
+msgid "The history could not be loaded."
+msgstr "Nie udało się usunąć instancji agenta."
+
+msgid "The history was not deleted, because the audit record could not be written."
+msgstr ""
 
 msgid "The host record could not be updated. Nothing was removed."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
@@ -11952,6 +12058,10 @@ msgstr "Przygotowana wtyczka nie zgadza się już ze swoim manifestem."
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr "Węzeł magazynowania nie ma adresu IPv%d dla tej sesji multicast"
 
+#, fuzzy
+msgid "The stored copy of this version is damaged. It cannot be restored."
+msgstr "nie istnieje i nie można utworzyć"
+
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
 
@@ -12070,6 +12180,10 @@ msgid "There is a host in a tasking"
 msgstr "Komputer wykonuje zadanie"
 
 msgid "There is no filter to save"
+msgstr "Nie ma filtra do zapisania"
+
+#, fuzzy
+msgid "There is no history to delete."
 msgstr "Nie ma filtra do zapisania"
 
 #, fuzzy
@@ -12564,6 +12678,10 @@ msgstr "wymagany jest os"
 msgid "This value is too long."
 msgstr "Ta nazwa jest zbyt długa"
 
+#, fuzzy
+msgid "This version is the same as the text in the editor."
+msgstr "Nazwa tego serwera taka, jak w jego certyfikacie."
+
 msgid "This will allow you to configure how services"
 msgstr "Pozwala skonfigurować sposób działania usług"
 
@@ -12635,6 +12753,10 @@ msgstr "Token lub użytkownik:hasło (opcjonalnie)"
 
 msgid "Token rows."
 msgstr "Wiersze tokenów."
+
+#, fuzzy
+msgid "Too large to compare."
+msgstr "lub rozpocznij działanie"
 
 msgid "Too many MACs"
 msgstr "Za dużo adresów MAC"
@@ -14809,9 +14931,6 @@ msgstr "{node}"
 
 #~ msgid "Day of week value is not valid"
 #~ msgstr "Wartość dnia tygodnia jest nieprawidłowa"
-
-#~ msgid "Deleted"
-#~ msgstr "Usunięto"
 
 #~ msgid "Deploy"
 #~ msgstr "Wdróż obraz"

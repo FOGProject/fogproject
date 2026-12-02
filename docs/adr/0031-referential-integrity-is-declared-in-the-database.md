@@ -15,9 +15,9 @@ windowskey 2, ldap 6, oidc 8, capone 2, subnetgroup 1 -- are declared in
 core's map and applied by a step in each plugin's own `schema()` in
 `FOGProject/fog-plugins`.
 
-**150 of the map's 168 relationships are declared.** The other 18 are not
+**150 of the map's 169 relationships are declared.** The other 19 are not
 pending work: they carry action `none`, which the map's docblock defines as a
-decision rather than an omission. Eleven are audit rows, which MUST NOT
+decision rather than an omission. Twelve are audit rows, which MUST NOT
 constrain the thing they record (ADR 0021, `schema.php` step 341); seven are
 polymorphic columns whose target table is chosen by a sibling column, where
 no constraint is expressible at all. Nothing in the map is waiting on a

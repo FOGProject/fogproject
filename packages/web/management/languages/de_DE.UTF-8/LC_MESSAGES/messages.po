@@ -573,6 +573,9 @@ msgstr "Ein Broadcast mit diesem Namen ist bereits vorhanden!"
 msgid "A client ID is required"
 msgstr "Ein Gruppenname ist erforderlich!"
 
+msgid "A deleted version has no content to restore."
+msgstr ""
+
 msgid "A denied agent keeps asking and keeps being refused until it is enrolled with a new key."
 msgstr ""
 
@@ -1960,6 +1963,9 @@ msgstr ""
 msgid "Bearer API Tokens"
 msgstr "API-Zugangstoken"
 
+msgid "Before the first recorded save"
+msgstr ""
+
 msgid "Bind DN"
 msgstr "DN binden"
 
@@ -2527,6 +2533,13 @@ msgstr "bildet ab zu einer Speichergruppe"
 
 msgid "Choose a user"
 msgstr ""
+
+msgid "Choose a version, or all versions."
+msgstr ""
+
+#, fuzzy
+msgid "Choose a version."
+msgstr "Neueste Version"
 
 #, fuzzy
 msgid "Choose an interface"
@@ -3507,6 +3520,14 @@ msgid "Delete a saved filter"
 msgstr "Ausgewählte löschen"
 
 #, fuzzy
+msgid "Delete all history"
+msgstr "Löschen fehlgeschlagen"
+
+#, fuzzy, php-format
+msgid "Delete all history of %s in this storage group? This cannot be undone."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
 msgid "Delete associated hosts"
 msgstr "Ausgewählte löschen"
 
@@ -3525,6 +3546,17 @@ msgstr "Ausgewählte löschen"
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
+msgid "Delete this version"
+msgstr "Host-Registrierung"
+
+#, fuzzy, php-format
+msgid "Delete this version of %s from the history? This cannot be undone."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+msgid "Deleted"
+msgstr "Gelöscht"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
@@ -5370,8 +5402,28 @@ msgid "Help and Guides"
 msgstr "Hilfe und Anleitung"
 
 #, fuzzy
+msgid "History"
+msgstr "Login-Verlauf"
+
+#, fuzzy
+msgid "History Delete Fail"
+msgstr "Löschen fehlgeschlagen"
+
+#, fuzzy
+msgid "History Delete Success"
+msgstr "erfolgreich gelöscht"
+
+#, fuzzy
 msgid "History Items"
 msgstr "Verlaufs-ID"
+
+#, fuzzy
+msgid "History Load Fail"
+msgstr "Download fehlgeschlagen"
+
+#, fuzzy
+msgid "History deleted!"
+msgstr "Drucker aktualisiert!"
 
 msgid "Hits / Misses / Queries"
 msgstr ""
@@ -8493,6 +8545,10 @@ msgid "No verified client certificate, or one bound to no live host."
 msgstr ""
 
 #, fuzzy
+msgid "No versions are stored for this script yet."
+msgstr "Keine Snapins mit dieser Gruppe als Master verbunden"
+
+#, fuzzy
 msgid "No viable macs to use"
 msgstr "Keine brauchbaren MACS"
 
@@ -10362,6 +10418,17 @@ msgid "Restarts the selected machines. As with Shut Down, the FOG client carries
 msgstr ""
 
 #, fuzzy
+msgid "Restore this version"
+msgstr "Client-Version"
+
+#, php-format
+msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
+msgstr ""
+
+msgid "Restored"
+msgstr ""
+
+#, fuzzy
 msgid "Result"
 msgstr "Ergebnis"
 
@@ -10717,6 +10784,9 @@ msgstr ""
 msgid "Save the site before setting catch-all"
 msgstr ""
 
+msgid "Saved"
+msgstr ""
+
 msgid "Saved diagnostic reason (may be historical)"
 msgstr ""
 
@@ -10849,6 +10919,14 @@ msgid "Script Load Fail"
 msgstr "Download fehlgeschlagen"
 
 #, fuzzy
+msgid "Script Restore Fail"
+msgstr "Drucker erstellen fehlgeschlagen!"
+
+#, fuzzy
+msgid "Script Restore Success"
+msgstr "Drucker hinzufügen erfolgreich."
+
+#, fuzzy
 msgid "Script Save Fail"
 msgstr "Drucker erstellen fehlgeschlagen!"
 
@@ -10863,6 +10941,10 @@ msgstr "Sitzungsname"
 #, fuzzy
 msgid "Script deleted!"
 msgstr "Drucker aktualisiert!"
+
+#, fuzzy
+msgid "Script restored!"
+msgstr "Sitzungsname"
 
 msgid "Script saved!"
 msgstr ""
@@ -10978,6 +11060,9 @@ msgstr "Wählen Sie einen Crontyp"
 
 msgid "Select a valid image"
 msgstr "Wählen Sie ein gültiges Abbild"
+
+msgid "Select a version to compare it with the editor."
+msgstr ""
 
 #, fuzzy
 msgid "Select an image to deploy"
@@ -12651,6 +12736,14 @@ msgstr "Es gibt keine Images auf diesem Server."
 msgid "That upload is no longer available."
 msgstr "Es gibt keine Images auf diesem Server."
 
+#, fuzzy
+msgid "That version belongs to another storage group."
+msgstr "Snapins einer Speichergruppe zu"
+
+#, fuzzy
+msgid "That version does not exist."
+msgstr "Diese Methode ist nicht vorhanden"
+
 msgid "The \"CSV (All)\" and \"JSON (All)\" buttons export every item that matches the current search to a CSV or a JSON file (the whole list, not just what is on screen). The Copy, Excel and Print buttons act only on the rows currently loaded in the table."
 msgstr ""
 
@@ -12999,6 +13092,17 @@ msgstr ""
 #, fuzzy
 msgid "The grid key."
 msgstr "Fehler beim Erstellen eines Tasks"
+
+#, fuzzy
+msgid "The history could not be deleted."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
+msgid "The history could not be loaded."
+msgstr "wurde abgebrochen"
+
+msgid "The history was not deleted, because the audit record could not be written."
+msgstr ""
 
 #, fuzzy
 msgid "The host record could not be updated. Nothing was removed."
@@ -13562,6 +13666,10 @@ msgstr ""
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
 
+#, fuzzy
+msgid "The stored copy of this version is damaged. It cannot be restored."
+msgstr "Image ist geschützt und kann nicht gelöscht werden"
+
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
 
@@ -13691,6 +13799,10 @@ msgstr "Es gibt einen Host in einer Aufgabe"
 
 #, fuzzy
 msgid "There is no filter to save"
+msgstr "konnte nicht gespeichert werden"
+
+#, fuzzy
+msgid "There is no history to delete."
 msgstr "konnte nicht gespeichert werden"
 
 #, fuzzy
@@ -14185,6 +14297,9 @@ msgstr "%s ist erforderlich"
 msgid "This value is too long."
 msgstr ""
 
+msgid "This version is the same as the text in the editor."
+msgstr ""
+
 msgid "This will allow you to configure how services"
 msgstr "Hiermit können Sie konfigurieren, "
 
@@ -14262,6 +14377,10 @@ msgstr ""
 
 msgid "Token rows."
 msgstr ""
+
+#, fuzzy
+msgid "Too large to compare."
+msgstr "oder Start zum Ausführen"
 
 #, fuzzy
 msgid "Too many MACs"
@@ -16911,9 +17030,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Delete All"
 #~ msgstr "Löschen fehlgeschlagen"
-
-#~ msgid "Deleted"
-#~ msgstr "Gelöscht"
 
 #~ msgid "Deploy"
 #~ msgstr "Verteilung"

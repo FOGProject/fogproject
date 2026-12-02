@@ -93,9 +93,22 @@ if (!class_exists(\FOG\Audit\Retention::class, true)) {
 
 $core = Retention::coreRegistry();
 check(
-    'coreRegistry() lists the five tables ADR 0021, 0022, 0023 and design '
-    . '0008 name',
-    count($core) === 5,
+    'coreRegistry() lists the six tables ADR 0021, 0022, 0023, design '
+    . '0008 and #2322 name',
+    count($core) === 6,
+    $failures,
+    $checks
+);
+// The script history holds a full copy of root-run scripts, so it is aged
+// by the same sweep (schema 504, #2322). Pinned with its setting and date
+// column, because a sweep over the wrong column ages out nothing.
+check(
+    'storageScriptRevisions is registered with its setting and date column',
+    isset($core['storageScriptRevisions'])
+        && 'FOG_STORAGESCRIPT_HISTORY_RETENTION_DAYS'
+            === $core['storageScriptRevisions']['setting']
+        && 'ssrCreatedTime' === $core['storageScriptRevisions']['date']
+        && 'ssrID' === $core['storageScriptRevisions']['id'],
     $failures,
     $checks
 );
