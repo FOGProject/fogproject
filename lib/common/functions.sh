@@ -9327,9 +9327,10 @@ _networkValueValid() {
 # exactly KEY='value' with no quote inside the value; the key must be one of
 # _networkSettingKeys and the value must pass its type check. Anything else is
 # skipped with a warning that names the key (never the value) or the line number,
-# and the variable keeps its earlier value. The NET_ lines are the web's
-# read-only copies of .fogsettings keys, so they are ignored here without a
-# warning: .fogsettings stays their only source.
+# and the variable keeps its earlier value. The NET_ lines, and the PKI_ lines
+# for the DNS Names page, are the web's read-only copies of .fogsettings keys,
+# so they are ignored here without a warning: .fogsettings stays their only
+# source.
 loadNetworkSettings() {
     local file="${1:-$fogprogramdir/.fognetwork}" line key val n=0
     # The keys are DHCP_engine and the like, lowercase after the prefix, so the
@@ -9352,6 +9353,8 @@ loadNetworkSettings() {
         val="${BASH_REMATCH[2]}"
         case $key in
             NET_interface|NET_fog_server_ip|NET_subnet_mask) continue ;;
+            # The DNS names copies (see writeUpdateFile). .fogsettings owns them.
+            NET_hostname|PKI_san_dns_names|PKI_san_ip_addresses) continue ;;
         esac
         if ! _networkSettingType "$key" >/dev/null; then
             echo " * Warning: ${file} line ${n}: ${key} is not a network setting; skipped."
@@ -10278,11 +10281,17 @@ writeUpdateFile() {
         echo "## here, or a value of the wrong type is skipped with a warning."
         echo "## .fogsettings holds the passwords and is not written from here."
         echo
-        echo "## The NET_ lines are copies published for the web. .fogsettings owns"
+        echo "## The NET_ and PKI_ lines are copies published for the web. .fogsettings owns"
         echo "## them and the installer ignores them when it reads this file."
         settingLine NET_interface
         settingLine NET_fog_server_ip
         settingLine NET_subnet_mask
+        # The DNS Names page shows these: names and addresses only. It reads
+        # the certificate's names from what the server serves, not a path.
+        # Read-only for the web: the web writes no key into this file.
+        settingLine NET_hostname
+        settingLine PKI_san_dns_names
+        settingLine PKI_san_ip_addresses
         echo
         for nkey in $(_networkSettingKeys); do
             settingLine "$nkey"
