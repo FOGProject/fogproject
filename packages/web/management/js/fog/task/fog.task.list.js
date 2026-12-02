@@ -67,7 +67,7 @@
 
   function paneOnSelect(pane) {
     return function(selected) {
-      $('#' + pane.id + ' .cancel-selected')
+      $('#' + pane.id + ' .cancel-selected, #' + pane.id + ' .shutdown-selected')
         .prop('disabled', selected.count() == 0);
     };
   }
@@ -758,6 +758,23 @@
         pane.paused = false;
         pane.table.ajax.reload(null, false);
       }
+    });
+    // Shutdown after deploy for the selected tasks (#2286), on the active
+    // pane only. Each button carries the value it sets in data-shutdown.
+    var shutdownSelected = $pane.find('.shutdown-selected');
+    shutdownSelected.prop('disabled', true);
+    shutdownSelected.on('click', function() {
+      var btn = $(this);
+      shutdownSelected.prop('disabled', true);
+      $.apiCall(btn.attr('method'), btn.attr('action'), {
+        'tasks': $.getSelectedIds(pane.table),
+        'shutdown': btn.attr('data-shutdown')
+      }, function(err) {
+        if (!err) {
+          pane.table.draw(false);
+        }
+        shutdownSelected.prop('disabled', pane.table.rows({selected: true}).count() == 0);
+      });
     });
     cancelSelected.on('click', function() {
       cancelSelected.prop('disabled', true);

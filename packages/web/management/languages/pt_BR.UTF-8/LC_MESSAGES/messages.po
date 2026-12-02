@@ -9600,6 +9600,10 @@ msgid "Reboot"
 msgstr "reinicialização"
 
 #, fuzzy
+msgid "Reboot After Deploy"
+msgstr "foi destruído"
+
+#, fuzzy
 msgid "Reboot after deploy"
 msgstr "foi destruído"
 
@@ -10831,8 +10835,28 @@ msgid "Shutdown"
 msgstr "Desligar"
 
 #, fuzzy
+msgid "Shutdown After Deploy"
+msgstr "foi destruído"
+
+#, fuzzy
+msgid "Shutdown Change Failed"
+msgstr "Desligar"
+
+#, fuzzy
 msgid "Shutdown after deploy"
 msgstr "foi destruído"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d host."
+msgid_plural "Shutdown after deploy changed for %d hosts."
+msgstr[0] "usuário criado"
+msgstr[1] "usuário criado"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d task."
+msgid_plural "Shutdown after deploy changed for %d tasks."
+msgstr[0] "foi destruído"
+msgstr[1] "foi destruído"
 
 #, fuzzy
 msgid "Shutdown all"

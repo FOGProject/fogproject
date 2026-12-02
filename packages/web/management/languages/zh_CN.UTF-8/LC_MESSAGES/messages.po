@@ -9600,6 +9600,10 @@ msgid "Reboot"
 msgstr "重启"
 
 #, fuzzy
+msgid "Reboot After Deploy"
+msgstr "已被破坏"
+
+#, fuzzy
 msgid "Reboot after deploy"
 msgstr "已被破坏"
 
@@ -10831,8 +10835,28 @@ msgid "Shutdown"
 msgstr "关掉"
 
 #, fuzzy
+msgid "Shutdown After Deploy"
+msgstr "已被破坏"
+
+#, fuzzy
+msgid "Shutdown Change Failed"
+msgstr "关掉"
+
+#, fuzzy
 msgid "Shutdown after deploy"
 msgstr "已被破坏"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d host."
+msgid_plural "Shutdown after deploy changed for %d hosts."
+msgstr[0] "用户创建"
+msgstr[1] "用户创建"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d task."
+msgid_plural "Shutdown after deploy changed for %d tasks."
+msgstr[0] "已被破坏"
+msgstr[1] "已被破坏"
 
 #, fuzzy
 msgid "Shutdown all"

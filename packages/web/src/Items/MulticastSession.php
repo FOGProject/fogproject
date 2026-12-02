@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\UbootTftpSync;
 use FOG\Managers\MulticastSessionAssociationManager;
@@ -894,6 +895,106 @@ class MulticastSession extends FOGController
         return false;
     }
     /**
+     * The acting user's change of Shutdown after deploy for a session.
+     *
+     * The checks of startnowPost(), kept with the work so a test can drive
+     * them: a session outside the user's site scope is not found, and the
+     * user must be allowed to start multicast tasks (#2286).
+     *
+     * @param int  $sessionID The session.
+     * @param bool $shutdown  Shut the hosts down after the deploy.
+     *
+     * @throws \Exception 404 for a session out of scope, 403 for the type.
+     *
+     * @return int How many tasks changed.
+     */
+    public static function changeShutdown(int $sessionID, bool $shutdown): int
+    {
+        if (!BootPin::sessionInScope($sessionID)) {
+            throw new \Exception(
+                _('No such multicast session.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        Authorization::assertTaskType(
+            TaskType::MULTICAST,
+            'multicastsession',
+            $sessionID
+        );
+        return (new self($sessionID))->setShutdown($shutdown);
+    }
+    /**
+     * Sets the shutdown flag of the session and of its unfinished tasks.
+     *
+     * FOS reads the task flag from the completion reply, so a change made
+     * while the session runs reaches every host that has not finished
+     * (#2286). Only a live task changes: Queued, Checked In or In Progress.
+     * A task in any other state keeps its flag.
+     * The tasks are found as _sessionTasks() finds them.
+     *
+     * @param bool $shutdown Shut the hosts down after the deploy.
+     *
+     * @throws \Exception 404 for no such session.
+     *
+     * @return int How many tasks changed.
+     */
+    public function setShutdown(bool $shutdown): int
+    {
+        if (!$this->isValid()) {
+            throw new \Exception(
+                _('No such multicast session.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        $flag = $shutdown ? 1 : 0;
+        // Written directly, not through save(), as startNow() does.
+        (new MulticastSessionManager())->update(
+            ['id' => $this->get('id')],
+            '',
+            ['shutdown' => $flag]
+        );
+        $this->set('shutdown', $flag);
+        $live = self::getLiveStates();
+        $unfinished = [];
+        foreach ($this->_sessionTasks(['id', 'stateID']) as $taskID => $task) {
+            if (in_array((int)$task['stateID'], $live, true)) {
+                $unfinished[] = $taskID;
+            }
+        }
+        // An empty id list can match every row in a filter, so it is never
+        // passed to one.
+        if (count($unfinished) > 0) {
+            (new TaskManager())->update(
+                ['id' => $unfinished],
+                '',
+                ['shutdown' => $flag]
+            );
+        }
+        return count($unfinished);
+    }
+    /**
+     * Takes the stored shutdown flag before cancel() or complete() saves.
+     *
+     * The multicast manager loads the session once, when it first sees it,
+     * and later calls cancel() or complete() on that object. save() writes
+     * every field, so without this it puts back the flag the session
+     * started with, after an admin changed it with setShutdown() (#2286).
+     * Retry incomplete hosts then made its tasks with the old flag.
+     *
+     * @return void
+     */
+    private function _rereadShutdown()
+    {
+        $stored = Route::getIds(
+            'multicastsession',
+            ['id' => $this->get('id')],
+            'shutdown'
+        );
+        if (count($stored) > 0) {
+            $this->set('shutdown', (int)reset($stored));
+        }
+    }
+    /**
      * The tasks this session ever had, keyed by task id (#2259).
      *
      * A task is found by its lasting link (taskMulticastSessionID) and by
@@ -1112,6 +1213,7 @@ class MulticastSession extends FOGController
             'multicastsessionassociation',
             ['msID' => $this->get('id')]
         );
+        $this->_rereadShutdown();
         return $this
             ->set('stateID', self::getCancelledState())
             ->set('name', '')
@@ -1209,6 +1311,7 @@ class MulticastSession extends FOGController
         if (!isset($find['taskID']) || count($find['taskID'])) {
             Route::deletemass('multicastsessionassociation', $find);
         }
+        $this->_rereadShutdown();
         return $this
             ->set('stateID', self::getCompleteState())
             ->set('name', '')

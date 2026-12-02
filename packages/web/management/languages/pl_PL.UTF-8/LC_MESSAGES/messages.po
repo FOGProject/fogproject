@@ -8391,6 +8391,10 @@ msgstr "Powód"
 msgid "Reboot"
 msgstr "Uruchom ponownie"
 
+#, fuzzy
+msgid "Reboot After Deploy"
+msgstr "Uruchom ponownie po wdrożeniu"
+
 msgid "Reboot after deploy"
 msgstr "Uruchom ponownie po wdrożeniu"
 
@@ -9480,8 +9484,30 @@ msgstr "do wszystkich węzłów grupy"
 msgid "Shutdown"
 msgstr "Wyłącz komputer"
 
+#, fuzzy
+msgid "Shutdown After Deploy"
+msgstr "Wyłącz po wdrożeniu"
+
+#, fuzzy
+msgid "Shutdown Change Failed"
+msgstr "Wyłącz komputer"
+
 msgid "Shutdown after deploy"
 msgstr "Wyłącz po wdrożeniu"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d host."
+msgid_plural "Shutdown after deploy changed for %d hosts."
+msgstr[0] "Utworzyć zadanie %1$s dla %2$s?"
+msgstr[1] "Utworzyć zadanie %1$s dla %2$s?"
+msgstr[2] "Utworzyć zadanie %1$s dla %2$s?"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d task."
+msgid_plural "Shutdown after deploy changed for %d tasks."
+msgstr[0] "Wyłącz po wdrożeniu"
+msgstr[1] "Wyłącz po wdrożeniu"
+msgstr[2] "Wyłącz po wdrożeniu"
 
 #, fuzzy
 msgid "Shutdown all"
