@@ -143,7 +143,11 @@ final class NetworkCounts
      *
      * @param array $config  the installer's network settings
      * @param array $subnets NetworkSettings::subnets(): [network, mask] as
-     *                       ints. The first is the Primary IPv4 network.
+     *                       ints. The first is used as the Primary IPv4
+     *                       network. With a valid server address and mask
+     *                       there is exactly one. In the interface fallback
+     *                       there may be several, and hosts in the others
+     *                       count in no Primary row.
      * @param array $scopes  NetworkScopeManager::listing()
      *
      * @return array each: key (primary4, primary6 or scope<id>), network,

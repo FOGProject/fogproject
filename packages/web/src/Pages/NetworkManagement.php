@@ -1747,7 +1747,8 @@ class NetworkManagement extends FOGPage
     {
         $this->title = _('DHCP Scopes');
         $e = ['Initiator', 'e'];
-        $config = (new NetworkServices())->config();
+        $ns = new NetworkServices();
+        $config = $ns->config();
         // The buttons exist only for settings.edit on a server that can
         // save a scope. $reason says why a scope cannot be saved.
         $reason = $this->_scopesDisabled($config);
@@ -1755,10 +1756,7 @@ class NetworkManagement extends FOGPage
         $kinds = ['relay' => _('Relay'), 'direct' => _('Direct')];
         // The Primary network is the one the rest of the module uses: the
         // server address and a valid mask, else the FOG interface.
-        $subnets = NetworkSettings::subnets(
-            $config,
-            (new NetworkServices())->interfaces()
-        );
+        $subnets = NetworkSettings::subnets($config, $ns->interfaces());
         $primarySubnet = NetworkCounts::primarySubnet4($subnets);
         $profiles = $this->_regProfiles();
         $scopeManager = new NetworkScopeManager();
