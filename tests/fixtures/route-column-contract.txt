@@ -297,10 +297,11 @@ inventory	31	iCaseman	caseman	-	-
 inventory	32	iCasever	casever	-	-
 inventory	33	iCaseserial	caseserial	-	-
 inventory	34	iCaseasset	caseasset	-	-
-inventory	35	iGpuvendors	gpuvendors	-	-
-inventory	36	iGpuproducts	gpuproducts	-	-
-inventory	37	hostName	hostname	-	-
-inventory	38	hostID	hostLink	f	-
+inventory	35	iMemSerials	memserials	-	-
+inventory	36	iGpuvendors	gpuvendors	-	-
+inventory	37	iGpuproducts	gpuproducts	-	-
+inventory	38	hostName	hostname	-	-
+inventory	39	hostID	hostLink	f	-
 ipxe	0	ipxeID	id	-	-
 ipxe	1	ipxeID	DT_RowId	f	-
 ipxe	2	ipxeProduct	product	-	-

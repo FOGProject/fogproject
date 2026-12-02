@@ -100,6 +100,13 @@ class BootToken extends FOGBase
                 ->set('type', $TaskType)
                 ->set('image', $Image)
                 ->set('storagenode', $StorageNode);
+            // The task flag matches what the kernel line carried for the
+            // session. TaskQueue::checkout() sends the flag to FOS, so an
+            // unset flag would turn a session's power-off into a reboot
+            // (#2286).
+            if ($mc && $mc->isValid()) {
+                $Task->set('shutdown', $mc->get('shutdown') ? 1 : 0);
+            }
             if (!$Task->save()) {
                 throw new \Exception(_('Failed to save the task'));
             }
@@ -175,7 +182,7 @@ class BootToken extends FOGBase
      *
      * The one place that normalizes the MACs, checks the token is 64 hex
      * characters, binds the values and builds the SELECT, so taskFor() and
-     * completedRecently() cannot drift. Only the state clause differs.
+     * completedTask() cannot drift. Only the state clause differs.
      *
      * @param array  $macs        the MACs the request names.
      * @param string $raw         the raw token FOS sent.
@@ -256,20 +263,22 @@ class BootToken extends FOGBase
         return $Task;
     }
     /**
-     * Tells whether the token's hostless deploy already completed.
+     * Finds the token's hostless deploy that already completed.
      *
      * The token variant of TaskQueue::ackIfAlreadyComplete(): a retry whose
      * first checkout succeeded, but whose reply FOS lost, finds no active
      * task. The newest Complete hostless task with this token and MAC,
      * checked in within the last day, means the completion already happened.
      * The same one-day bound stops an old task being mistaken for this one.
+     * The task is returned so the ack can send its X-FOG-Shutdown header
+     * (#2286).
      *
      * @param array  $macs the MACs the request names.
      * @param string $raw  the raw token FOS sent.
      *
-     * @return bool
+     * @return Task|null the completed task, null when there is none.
      */
-    public static function completedRecently(array $macs, $raw)
+    public static function completedTask(array $macs, $raw)
     {
         $taskID = self::_findTaskID(
             $macs,
@@ -278,7 +287,7 @@ class BootToken extends FOGBase
             [':state' => (int)self::getCompleteState()]
         );
         if ($taskID < 1) {
-            return false;
+            return null;
         }
         $Task = new Task($taskID);
         // Only a deploy is issued a token, and only a deploy is acked here,
@@ -286,19 +295,19 @@ class BootToken extends FOGBase
         if (!$Task->isValid()
             || !in_array((int)$Task->get('typeID'), TaskType::DEPLOYTASKS)
         ) {
-            return false;
+            return null;
         }
         $checkin = trim((string)$Task->get('checkInTime'));
         if (!self::validDate($checkin)) {
-            return false;
+            return null;
         }
         try {
             $elapsed = self::niceDate()->getTimestamp()
                 - self::niceDate($checkin)->getTimestamp();
         } catch (\Exception $e) {
-            return false;
+            return null;
         }
-        return $elapsed >= 0 && $elapsed <= 86400;
+        return $elapsed >= 0 && $elapsed <= 86400 ? $Task : null;
     }
     /**
      * Names the machine of a task for an audit row or a notification.

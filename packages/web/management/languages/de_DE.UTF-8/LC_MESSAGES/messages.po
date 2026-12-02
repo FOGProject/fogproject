@@ -9607,6 +9607,10 @@ msgid "Reboot"
 msgstr "Neustarten"
 
 #, fuzzy
+msgid "Reboot After Deploy"
+msgstr "wurde abgeschlossen"
+
+#, fuzzy
 msgid "Reboot after deploy"
 msgstr "wurde abgeschlossen"
 
@@ -10838,8 +10842,28 @@ msgid "Shutdown"
 msgstr "Herunterfahren"
 
 #, fuzzy
+msgid "Shutdown After Deploy"
+msgstr "wurde abgeschlossen"
+
+#, fuzzy
+msgid "Shutdown Change Failed"
+msgstr "Herunterfahren"
+
+#, fuzzy
 msgid "Shutdown after deploy"
 msgstr "wurde abgeschlossen"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d host."
+msgid_plural "Shutdown after deploy changed for %d hosts."
+msgstr[0] "Benutzer erfolgreich erstellt"
+msgstr[1] "Benutzer erfolgreich erstellt"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d task."
+msgid_plural "Shutdown after deploy changed for %d tasks."
+msgstr[0] "wurde abgeschlossen"
+msgstr[1] "wurde abgeschlossen"
 
 #, fuzzy
 msgid "Shutdown all"

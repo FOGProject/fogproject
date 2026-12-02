@@ -8458,6 +8458,10 @@ msgstr "Motif"
 msgid "Reboot"
 msgstr "Redémarrer"
 
+#, fuzzy
+msgid "Reboot After Deploy"
+msgstr "Redémarrer après le déploiement"
+
 msgid "Reboot after deploy"
 msgstr "Redémarrer après le déploiement"
 
@@ -9567,8 +9571,28 @@ msgstr "à tous les nœuds du groupe"
 msgid "Shutdown"
 msgstr "Éteindre"
 
+#, fuzzy
+msgid "Shutdown After Deploy"
+msgstr "Arrêt après déploiement"
+
+#, fuzzy
+msgid "Shutdown Change Failed"
+msgstr "Éteindre"
+
 msgid "Shutdown after deploy"
 msgstr "Arrêt après déploiement"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d host."
+msgid_plural "Shutdown after deploy changed for %d hosts."
+msgstr[0] "Créer une tâche %1$s pour %2$s ?"
+msgstr[1] "Créer une tâche %1$s pour %2$s ?"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d task."
+msgid_plural "Shutdown after deploy changed for %d tasks."
+msgstr[0] "Arrêt après déploiement"
+msgstr[1] "Arrêt après déploiement"
 
 #, fuzzy
 msgid "Shutdown all"

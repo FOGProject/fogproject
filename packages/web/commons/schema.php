@@ -13414,6 +13414,24 @@ $this->schema[] = [
 ];
 // 500
 $this->schema[] = [
+    // The memory-module fingerprint of a host (#2329). It is the SHA-1 of the
+    // usable SMBIOS type 17 serial numbers (SmbiosIdentity::memoryFingerprint())
+    // and a fifth identity field in SmbiosIdentity::FIELDS, so a machine whose
+    // other firmware fields are placeholders can still be told apart. The
+    // value is 40 hex characters, and the column has the size of its
+    // neighbors. On an upgrade from 1.5, a reconcile in an earlier step may
+    // add the column from the manifest first. The ADD COLUMN then fails with
+    // 1060, which the updater tolerates.
+    "ALTER TABLE `inventory` "
+    . "ADD COLUMN `iMemSerials` varchar(250) NOT NULL DEFAULT ''",
+    // The resolver filters on the field at every boot, as it does on the
+    // others (schema 413), so it gets a key of the same prefix length. The
+    // key is its own statement, so a 1060 on the column does not skip it.
+    "ALTER TABLE `inventory` "
+    . "ADD KEY `iMemSerials` (`iMemSerials`(191))",
+];
+// 501
+$this->schema[] = [
     // The storage group that holds the one authoritative copy of the FOS
     // post-download and post-init scripts (#2322). The web editor reads and
     // writes the scripts only on that group's master node. The image

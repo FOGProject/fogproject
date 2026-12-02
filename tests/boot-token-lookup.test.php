@@ -256,26 +256,26 @@ $tasks[7]['taskStateID'] = TaskState::getCompleteState();
 $tasks[7]['taskCheckIn'] = FOGBase::niceDate()->format('Y-m-d H:i:s');
 $t->check(
     'a Complete deploy checked in just now is acked',
-    BootToken::completedRecently([MAC], RAW)
+    null !== BootToken::completedTask([MAC], RAW)
 );
 $t->check(
     'a Complete deploy is not acked for the wrong MAC',
-    !BootToken::completedRecently(['11:22:33:44:55:66'], RAW)
+    null === BootToken::completedTask(['11:22:33:44:55:66'], RAW)
 );
 $t->check(
     'a Complete deploy is not acked for the wrong token',
-    !BootToken::completedRecently([MAC], $other)
+    null === BootToken::completedTask([MAC], $other)
 );
 $tasks[7]['taskCheckIn'] = FOGBase::niceDate('-2 days')->format('Y-m-d H:i:s');
 $t->check(
     'a Complete deploy checked in two days ago is not acked',
-    !BootToken::completedRecently([MAC], RAW)
+    null === BootToken::completedTask([MAC], RAW)
 );
 $tasks[7]['taskCheckIn'] = FOGBase::niceDate()->format('Y-m-d H:i:s');
 $tasks[7]['taskStateID'] = TaskState::getProgressState();
 $t->check(
     'an In-Progress task is not acked as complete',
-    !BootToken::completedRecently([MAC], RAW)
+    null === BootToken::completedTask([MAC], RAW)
 );
 
 // ---------------------------------------------------------------- part 2

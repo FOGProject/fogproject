@@ -13,6 +13,14 @@ param sysuuid ${uuid}
 param sysserial ${serial}
 param mbserial ${board-serial}
 param caseasset ${asset}
+param memserial0 ${smbios/0.17.24.0}
+param memserial1 ${smbios/1.17.24.0}
+param memserial2 ${smbios/2.17.24.0}
+param memserial3 ${smbios/3.17.24.0}
+param memserial4 ${smbios/4.17.24.0}
+param memserial5 ${smbios/5.17.24.0}
+param memserial6 ${smbios/6.17.24.0}
+param memserial7 ${smbios/7.17.24.0}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme

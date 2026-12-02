@@ -8263,6 +8263,9 @@ msgstr ""
 msgid "Reboot"
 msgstr ""
 
+msgid "Reboot After Deploy"
+msgstr ""
+
 msgid "Reboot after deploy"
 msgstr ""
 
@@ -9333,8 +9336,26 @@ msgstr ""
 msgid "Shutdown"
 msgstr ""
 
+msgid "Shutdown After Deploy"
+msgstr ""
+
+msgid "Shutdown Change Failed"
+msgstr ""
+
 msgid "Shutdown after deploy"
 msgstr ""
+
+#, php-format
+msgid "Shutdown after deploy changed for %d host."
+msgid_plural "Shutdown after deploy changed for %d hosts."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "Shutdown after deploy changed for %d task."
+msgid_plural "Shutdown after deploy changed for %d tasks."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "Shutdown all"
 msgstr ""

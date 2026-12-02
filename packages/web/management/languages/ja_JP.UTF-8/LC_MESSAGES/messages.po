@@ -8474,6 +8474,10 @@ msgstr "理由"
 msgid "Reboot"
 msgstr "再起動"
 
+#, fuzzy
+msgid "Reboot After Deploy"
+msgstr "展開後に再起動"
+
 msgid "Reboot after deploy"
 msgstr "展開後に再起動"
 
@@ -9586,8 +9590,26 @@ msgstr "グループ内のすべてのノードへ"
 msgid "Shutdown"
 msgstr "シャットダウン"
 
+#, fuzzy
+msgid "Shutdown After Deploy"
+msgstr "展開後にシャットダウン"
+
+#, fuzzy
+msgid "Shutdown Change Failed"
+msgstr "シャットダウン"
+
 msgid "Shutdown after deploy"
 msgstr "展開後にシャットダウン"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d host."
+msgid_plural "Shutdown after deploy changed for %d hosts."
+msgstr[0] "%2$s に対して %1$s タスクを作成しますか？"
+
+#, fuzzy, php-format
+msgid "Shutdown after deploy changed for %d task."
+msgid_plural "Shutdown after deploy changed for %d tasks."
+msgstr[0] "展開後にシャットダウン"
 
 #, fuzzy
 msgid "Shutdown all"

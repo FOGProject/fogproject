@@ -71,6 +71,7 @@ class Inventory extends FOGController
         'casever' => 'iCasever',
         'caseserial' => 'iCaseserial',
         'caseasset' => 'iCaseasset',
+        'memserials' => 'iMemSerials',
         'gpuvendors' => 'iGpuvendors',
         'gpuproducts' => 'iGpuproducts'
     ];

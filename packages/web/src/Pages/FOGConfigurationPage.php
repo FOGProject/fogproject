@@ -5215,7 +5215,7 @@ class FOGConfigurationPage extends FOGPage
                 );
                 break;
             case 'FOG_SCRIPTS_STORAGE_GROUP':
-                // Schema 500 (#2322). The setting holds a storage group id,
+                // Schema 501 (#2322). The setting holds a storage group id,
                 // so offer the groups by name instead of a typed number.
                 $vals = [];
                 foreach (Route::getList('storagegroup') as $Group) {
@@ -5788,7 +5788,7 @@ class FOGConfigurationPage extends FOGPage
                         }
                         break;
                     case ScriptsGroupSetting::SETTING:
-                        // Schema 500 (#2322): an existing group, and
+                        // Schema 501 (#2322): an existing group, and
                         // postdownload.edit to change it.
                         $set = $set ?? '';
                         ScriptsGroupSetting::check((string)$val, $set);
