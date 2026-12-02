@@ -13430,3 +13430,56 @@ $this->schema[] = [
     "ALTER TABLE `inventory` "
     . "ADD KEY `iMemSerials` (`iMemSerials`(191))",
 ];
+// 501
+$this->schema[] = [
+    // The 802.1Q VLAN interfaces FOG makes on this server (#2313). The page
+    // validates a row (NetworkVlans::validate()) and stores it; the root
+    // daemon, FOGNetworkServices, validates it again, applies it through the
+    // platform's own rollback timer, and records what happened. The web user
+    // never changes an interface. FOG owns a row's interface and nothing
+    // else: it removes only an interface whose row it made.
+    //
+    // nvParent and nvVID name the interface <parent>.<vid>, and the pair is
+    // unique: one row for one interface. A finished row (removed, rolledback
+    // or failed) is replaced by NetworkVlanManager::add() when the pair is
+    // used again. nvAddress is one IPv4 address in CIDR form; FOG sets no
+    // gateway, no DNS and no default route on a VLAN. nvAction is add or
+    // remove. nvState is varchar, not an enum (an enum stores an index, and
+    // an ALTER can invert it): pending, applying, awaiting, confirmed,
+    // rolledback, failed, removing or removed. awaiting means the change is
+    // live and the platform will undo it at nvDeadline unless the
+    // administrator confirms; nvConfirm is that confirmation, set by a new
+    // request and read by the daemon. nvMessage is what the daemon says
+    // about the row. nvCreatedBy is the administrator (users.uId), NULL when
+    // that account is gone. The foreign key is declared in
+    // commons/schema-constraints.php (group 15) with SET NULL. The key on
+    // nvCreatedBy is explicit, so the foreign key does not add an index the
+    // manifest does not list.
+    "CREATE TABLE IF NOT EXISTS `networkVlans` ( "
+    . "`nvID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`nvParent` varchar(15) NOT NULL, "
+    . "`nvVID` smallint(5) unsigned NOT NULL, "
+    . "`nvAddress` varchar(18) NOT NULL, "
+    . "`nvState` varchar(16) NOT NULL DEFAULT 'pending', "
+    . "`nvAction` varchar(8) NOT NULL DEFAULT 'add', "
+    . "`nvConfirm` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`nvDeadline` datetime DEFAULT NULL, "
+    . "`nvMessage` varchar(255) NOT NULL DEFAULT '', "
+    . "`nvCreatedBy` int(11) DEFAULT NULL, "
+    . "`nvCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`nvUpdatedAt` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`nvID`), "
+    . "UNIQUE KEY `nvParentVID` (`nvParent`,`nvVID`), "
+    . "KEY `nvCreatedBy` (`nvCreatedBy`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // How long an administrator has to confirm a VLAN change before the
+    // platform undoes it, in seconds (60 to 600). Columns are named, per the
+    // note on step 346. INSERT IGNORE keeps a value an administrator set.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_VLAN_CONFIRM_SECONDS','How long an administrator has to confirm "
+    . "a VLAN interface change on Network -> VLANs before the server undoes "
+    . "it. Value is in seconds, from 60 to 600. (Default 120)','120',"
+    . "'FOG Service')",
+];

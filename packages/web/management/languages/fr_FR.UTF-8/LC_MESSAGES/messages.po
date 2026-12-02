@@ -492,6 +492,9 @@ msgstr "Un fichier .tar.gz contenant un répertoire portant le nom du plugin, av
 msgid "A CA certificate is refused. Replacing FOG's own root is a migration rather than a setting -- see the Using your own PKI tab."
 msgstr "Le certificat d'autorité de certification est refusé. Le remplacement du certificat racine de FOG est une migration et non un paramètre ; consultez l'onglet « Utilisation de votre propre infrastructure à clés publiques »."
 
+msgid "A DHCP scope on this interface starts serving as soon as the VLAN is confirmed."
+msgstr ""
+
 msgid "A FOG username and password."
 msgstr "Un nom d'utilisateur et un mot de passe FOG."
 
@@ -1020,6 +1023,9 @@ msgstr "L'ajout du serveur LDAP a échoué !"
 msgid "Add New MAC Address"
 msgstr "Ajouter une nouvelle adresse MAC"
 
+msgid "Add VLAN"
+msgstr ""
+
 msgid "Add broadcast failed!"
 msgstr "L'ajout de la diffusion a échoué !"
 
@@ -1141,6 +1147,9 @@ msgstr "Éléments d'icônes supplémentaires"
 msgid "Address"
 msgstr "Adresse"
 
+msgid "Address of FOG on the VLAN, with the prefix length"
+msgstr ""
+
 #, fuzzy
 msgid "Addresses"
 msgstr "Adresse"
@@ -1171,6 +1180,9 @@ msgstr "Tâche avancée"
 
 msgid "Advanced Tasks"
 msgstr "Tâches avancées"
+
+msgid "After the change applies, click Confirm. If you do not, the server undoes the change by itself."
+msgstr ""
 
 msgid "Agent"
 msgstr "Agent"
@@ -1409,8 +1421,14 @@ msgstr ""
 msgid "An unspecified address cannot be a storage node address"
 msgstr ""
 
+msgid "An untrusted port can expose FOG to that network."
+msgstr ""
+
 msgid "Annually"
 msgstr "Annuellement"
+
+msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
+msgstr ""
 
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr "Un autre objet porte déjà ce nom. Les classes dont le nom n'a pas besoin d'être unique ne répondent jamais à cette question."
@@ -1466,6 +1484,10 @@ msgstr "Cela s'applique aux serveurs LDAP dont la correspondance de groupes est 
 
 msgid "Applies to LDAP servers using the \"expand\" strategy, which walks one query per level of nesting on every sign-in. A server can override this on its own settings. Directories rarely nest more than three or four deep."
 msgstr "Cela concerne les serveurs LDAP utilisant la stratégie « expand », qui effectue une requête par niveau d'imbrication à chaque connexion. Un serveur peut modifier ce comportement dans sa configuration. Les répertoires comportent rarement plus de trois ou quatre niveaux d'imbrication."
+
+#, fuzzy
+msgid "Apply"
+msgstr "Applications"
 
 #, fuzzy
 msgid "Applying"
@@ -2131,6 +2153,9 @@ msgstr "Vérifiez bien %s avant de l'installer."
 msgid "Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr "Vérifiez FOG_TFTP_PXE_KERNEL_DIR."
 
+msgid "Check before you apply:"
+msgstr ""
+
 msgid "Check the capture folder is owned by and writable to the storage node user"
 msgstr "Vérifiez que le dossier de capture appartient à l'utilisateur du nœud de stockage et que ce dernier dispose des droits d'écriture."
 
@@ -2384,6 +2409,10 @@ msgstr "Confirmez que vous souhaitez télécharger un nouvel initrd"
 
 msgid "Confirm you would like to download a new kernel"
 msgstr "Confirmez que vous souhaitez télécharger un nouveau noyau"
+
+#, fuzzy
+msgid "Confirmed"
+msgstr "Confirmer"
 
 msgid "Converged"
 msgstr "Convergé"
@@ -3598,6 +3627,9 @@ msgstr "Aucun hôte disponible pour la tâche"
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
 msgstr ""
 
+msgid "Example: 192.168.20.2/24"
+msgstr ""
+
 #, fuzzy
 msgid "Exclusive"
 msgstr "exclusif"
@@ -3863,6 +3895,9 @@ msgstr "FOG ne parvient pas à communiquer avec la base de données."
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr "FOG émet son propre certificat de serveur web. Si vous préférez qu'il utilise l'un de vos certificats (provenant d'un client ACME, de votre autorité de certification d'entreprise ou d'un certificat acheté), il existe trois façons de le spécifier ; les deux premières n'envoient jamais la clé privée à cette application web."
 
+msgid "FOG makes a VLAN interface with its own address. FOG never changes the parent interface."
+msgstr ""
+
 msgid "FOG manages DHCP"
 msgstr ""
 
@@ -3875,6 +3910,12 @@ msgstr ""
 
 msgid "FOG refuses to deploy an image to a host that cannot run it."
 msgstr "FOG refuse de déployer une image sur un hôte incapable de l'exécuter."
+
+msgid "FOG removes only a confirmed VLAN that FOG made."
+msgstr ""
+
+msgid "FOG removes this interface and its address. A DHCP scope on it stops serving."
+msgstr ""
 
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
 msgstr ""
@@ -4952,6 +4993,9 @@ msgstr "Incohérence d'identité, conflit ou identité active non résolue. host
 msgid "Ids for %s"
 msgstr "Identifiants pour %s"
 
+msgid "If FOG cannot be reached on its own address after the change, do nothing: the server undoes the change by itself."
+msgstr ""
+
 msgid "If credentials are correct"
 msgstr "Si les informations d'identification sont correctes"
 
@@ -4960,6 +5004,9 @@ msgstr "Si cette option est désactivée, le client n'effectuera aucune modifica
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
 msgstr "Si cette chaîne se charge mais que le réseau ne s'établit jamais, la pile réseau UEFI du firmware est en cause. Indiquez le nom du fichier de démarrage à"
+
+msgid "If the new subnet contains the address you connect from, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
+msgstr ""
 
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
 msgstr "Si le certificat fourni ne contient aucun nom utilisable par l'URL de démarrage réseau, l'installation s'arrête et affiche les noms disponibles, au lieu de créer un fichier default.ipxe qui ne peut pas démarrer. Réémettez le certificat avec le nom souhaité ou rétablissez l'URL HTTP."
@@ -7424,6 +7471,9 @@ msgstr "Rien à faire sur le nœud de stockage nommé"
 msgid "Nothing to save."
 msgstr "Aucun élément à purger selon la durée de conservation"
 
+msgid "Nothing was requested. Fix the values marked below."
+msgstr ""
+
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
@@ -7571,6 +7621,9 @@ msgid "Online"
 msgstr "En ligne"
 
 msgid "Only a CSV or JSON file can be imported."
+msgstr ""
+
+msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -7760,6 +7813,14 @@ msgstr "Paginé"
 #, fuzzy
 msgid "Pages"
 msgstr "Paginé"
+
+#, fuzzy
+msgid "Parent"
+msgstr "Nom du module"
+
+#, fuzzy
+msgid "Parent interface"
+msgstr "Interface"
 
 msgid "Parent menu"
 msgstr ""
@@ -8632,6 +8693,10 @@ msgstr "Se souvenir de moi"
 msgid "Remote address attempting to login"
 msgstr "Adresse distante tentant de se connecter"
 
+#, fuzzy
+msgid "Removal requested"
+msgstr "Demandé"
+
 msgid "Remove"
 msgstr "Retirer"
 
@@ -8657,6 +8722,10 @@ msgstr "Supprimer les associations de groupes LDAP"
 
 msgid "Remove Provider Group Associations"
 msgstr "Supprimer les associations de groupes de fournisseurs"
+
+#, fuzzy
+msgid "Remove VLAN"
+msgstr "Retirer"
 
 #, fuzzy
 msgid "Remove agent seat"
@@ -8721,6 +8790,10 @@ msgstr "Les types de tâches d'analyse antivirus ont été supprimés. %1$d tâc
 #, fuzzy
 msgid "Removed."
 msgstr "Supprimé"
+
+#, fuzzy
+msgid "Removing"
+msgstr "Retirer la clé"
 
 msgid "Removing Key"
 msgstr "Retirer la clé"
@@ -8796,6 +8869,10 @@ msgstr "Demandé"
 #, fuzzy
 msgid "Requested By"
 msgstr "Demandé"
+
+#, php-format
+msgid "Requested. The FOGNetworkServices service applies it. Then you have %d seconds to click Confirm."
+msgstr ""
 
 msgid "Required column lookup failed"
 msgstr "La recherche de colonne requise a échoué"
@@ -9004,6 +9081,10 @@ msgstr "Rôle à attribuer lorsque la correspondance des groupes est désactivé
 
 msgid "Roles"
 msgstr "Rôles"
+
+#, fuzzy
+msgid "Rolled back"
+msgstr "Inscrit via"
 
 msgid "Root"
 msgstr "Racine"
@@ -9303,6 +9384,9 @@ msgstr "Paramètres de recherche"
 
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "Secondes avant que le client n'abandonne. 0 correspond à l'absence de délai d'attente."
+
+msgid "Seconds left to confirm"
+msgstr ""
 
 msgid "Sector Size"
 msgstr "Taille du secteur"
@@ -10753,6 +10837,9 @@ msgstr "Le jeton d'identification désigne un émetteur différent"
 msgid "The ID token was issued to someone else"
 msgstr "Le jeton d'identification a été délivré à une autre personne."
 
+msgid "The IPv4 address of this request is not known, so the removal is refused. Connect over IPv4 to remove a VLAN."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -10895,6 +10982,9 @@ msgstr ""
 msgid "The configured LDAPS CA path cannot be read by the web server, so it is being ignored and the system trust store used instead; verification against a private CA will fail until the path is readable"
 msgstr "Le chemin d'accès à l'autorité de certification LDAPS configurée est illisible par le serveur web ; il est donc ignoré et le magasin de certificats de confiance du système est utilisé à la place. La vérification auprès d'une autorité de certification privée échouera jusqu'à ce que le chemin d'accès soit lisible."
 
+msgid "The confirmation was sent. The server keeps the change."
+msgstr ""
+
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
 msgstr "Le code PIN de la cible existante, une fois confirmé ; null tant que la création n’a pas été confirmée."
 
@@ -10929,6 +11019,9 @@ msgstr ""
 
 msgid "The default printer for hosts in this group. A host that has its own default keeps it."
 msgstr "L'imprimante par défaut des hôtes de ce groupe. Un hôte possédant déjà une imprimante par défaut la conserve."
+
+msgid "The default route of this server cannot be read, so the removal is refused."
+msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "État souhaité : révision, capacités et un bloc par capacité répertoriée. Absent lorsque l’agent est à jour."
@@ -11111,6 +11204,9 @@ msgstr "Le certificat final suivi du certificat de l’AC de l’agent (PEM)."
 msgid "The lease address is inside the DHCP range, which ISC DHCP does not allow for a reservation. This is the free address nearest the range. FOG cannot see machines with a static address, so check that nothing uses it. The client moves to it when it renews its lease."
 msgstr ""
 
+msgid "The list could not be refreshed. FOG tries again."
+msgstr ""
+
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr "Identité SMBIOS et MAC courante, signalée par fog-agent."
 
@@ -11160,6 +11256,10 @@ msgid "The menu item to clone does not exist."
 msgstr "Le fichier ou le chemin d'accès est introuvable."
 
 #, fuzzy
+msgid "The most VLANs are already defined."
+msgstr "Imprimante existe déjà"
+
+#, fuzzy
 msgid "The most scopes are already defined."
 msgstr "Imprimante existe déjà"
 
@@ -11176,8 +11276,15 @@ msgid "The name %s is used by the boot menu itself."
 msgstr "Aucun hôte disponible pour exécuter une tâche"
 
 #, fuzzy
+msgid "The name does not match the interface. Type the name exactly."
+msgstr "La taille ou le hachage ne correspond pas au manifeste"
+
+#, fuzzy
 msgid "The name is blank."
 msgstr "Le nom d'utilisateur était vide."
+
+msgid "The native or untagged VLAN of the switch port must stay the same, or the untagged traffic of this server stops."
+msgstr ""
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
 msgstr ""
@@ -11478,6 +11585,9 @@ msgstr ""
 msgid "The subnet of the FOG server is not known."
 msgstr "qu’occupe cette image sur le serveur."
 
+msgid "The switch port must be a trunk that carries this VLAN."
+msgstr ""
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "La tâche se termine sur le client sans que personne ne soit au clavier."
 
@@ -11490,6 +11600,9 @@ msgstr "Le terme est saisi dans q. La limite de résultats est appliquée PAR CL
 #, no-php-format
 msgid "The term. Because it is a path segment, a term containing / ? # or % cannot travel this way; use /unisearch?q= instead."
 msgstr "Le terme. Comme il s'agit d'un segment de chemin, un terme contenant / ? # ou % ne peut pas être acheminé de cette manière ; utilisez plutôt /unisearch?q=."
+
+msgid "The time to confirm is over. The server undoes the change."
+msgstr ""
 
 msgid "The token."
 msgstr "Le jeton."
@@ -11599,6 +11712,16 @@ msgstr "Ces plugins sont toujours installés sur le disque, les oublier ne servi
 
 msgid "This FOG server"
 msgstr "Ce serveur FOG"
+
+#, fuzzy
+msgid "This VLAN does not exist."
+msgstr "Le fichier n'existe pas."
+
+msgid "This VLAN is not confirmed yet. Confirm it on the VLANs page first."
+msgstr ""
+
+msgid "This VLAN is not waiting for a confirmation."
+msgstr ""
 
 #, php-format
 msgid "This account already has a token called \"%s\". Pick a different name."
@@ -11715,7 +11838,21 @@ msgstr "Cette identité est liée à plusieurs comptes FOG"
 msgid "This installation process may take a few minutes"
 msgstr "Ce processus d'installation peut prendre quelques minutes."
 
+#, fuzzy
+msgid "This interface already exists."
+msgstr "Imprimante existe déjà"
+
+#, fuzzy
+msgid "This interface carries the default route of this server."
+msgstr "Il n'y a pas de groupes sur ce serveur."
+
 msgid "This interface has no IPv4 address in this network."
+msgstr ""
+
+msgid "This interface is a VLAN. A VLAN cannot carry another VLAN."
+msgstr ""
+
+msgid "This interface name is too long to carry a VLAN."
 msgstr ""
 
 msgid "This is a cron style task that should not run now."
@@ -11781,6 +11918,10 @@ msgstr "Ce n'est pas le maître de ce groupe"
 msgid "This is the broadcast address of the subnet."
 msgstr ""
 
+#, fuzzy
+msgid "This is the broadcast address of the subnet. Use a host address."
+msgstr "Ce n'est pas le maître de ce groupe"
+
 msgid "This is the catch-all site. Its members are in scope for everything, including hosts registered after they joined."
 msgstr "C’est le site par défaut. Ses membres sont inclus dans toutes les opérations, y compris les hôtes enregistrés après leur adhésion."
 
@@ -11797,6 +11938,10 @@ msgstr "Ce n'est pas le maître de ce groupe"
 
 msgid "This is the network address of the subnet."
 msgstr ""
+
+#, fuzzy
+msgid "This is the network address of the subnet. Use a host address."
+msgstr "Ce n'est pas le maître de ce groupe"
 
 msgid "This is the one route that sends a private key through this web application. It is written to disk by root and never kept here, but it does pass through for the length of one request. If the certificate is a wildcard it covers hosts other than this one, so prefer route 1 or 2 where your policy allows."
 msgstr "Il s'agit du seul chemin permettant d'envoyer une clé privée via cette application web. Cette clé est enregistrée sur le disque par l'administrateur et n'est jamais conservée ici, mais elle est transmise le temps d'une requête. Si le certificat est générique, il couvre d'autres hôtes que celui-ci ; privilégiez donc les chemins 1 ou 2 lorsque votre politique le permet."
@@ -11949,6 +12094,17 @@ msgstr "Cela devrait faciliter la migration ou l'importation massive de nouveaux
 #, fuzzy
 msgid "This storage node already has that address"
 msgstr "Un nœud de stockage existe déjà sous ce nom !"
+
+msgid "This subnet overlaps a DHCP scope."
+msgstr ""
+
+#, fuzzy
+msgid "This subnet overlaps a network on a local interface of this server."
+msgstr "qu’occupe cette image sur le serveur."
+
+#, fuzzy
+msgid "This subnet overlaps another VLAN of FOG."
+msgstr "qu’occupe cette image sur le serveur."
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Cela indique au client de forcer les redémarrages pour le changement de nom d'hôte et l'intégration à Active Directory."
@@ -12111,6 +12267,9 @@ msgstr "La valeur de Txt doit être une chaîne de caractères."
 
 msgid "Type"
 msgstr "Type"
+
+msgid "Type the name of the interface to confirm:"
+msgstr ""
 
 msgid "Type this PIN at the iPXE menu, under Deploy Image by PIN. It deploys this image only."
 msgstr ""
@@ -12661,6 +12820,18 @@ msgstr ""
 msgid "VLAN (a label only, 1 to 4094)"
 msgstr ""
 
+msgid "VLAN ID"
+msgstr ""
+
+msgid "VLAN ID (1 to 4094)"
+msgstr ""
+
+msgid "VLANs"
+msgstr ""
+
+msgid "VLANs are not supported on this system: FOG manages VLANs with netplan or NetworkManager."
+msgstr ""
+
 msgid "VNC"
 msgstr "VNC"
 
@@ -12702,6 +12873,10 @@ msgstr ""
 
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr "En attente d'approbation. Un client FOG s'est authentifié pour cet hôte, mais ce serveur ne l'a pas déployé récemment. Par conséquent, rien ne prouve que la clé appartienne à cette machine. Le mot de passe d'intégration au domaine ne sera envoyé qu'après votre approbation. Approuvez uniquement si vous êtes certain que cette machine vient de s'authentifier."
+
+#, fuzzy
+msgid "Waiting for confirmation"
+msgstr "Informations réseau"
 
 msgid "Waiting for mysql to be available"
 msgstr "En attente de la disponibilité de MySQL"
@@ -12929,6 +13104,10 @@ msgstr "Annuel"
 msgid "Yes"
 msgstr "Oui"
 
+#, php-format
+msgid "You are connected from %s. If the new subnet contains this address, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
+msgstr ""
+
 msgid "You are impersonating another user"
 msgstr "Vous usurpez l'identité d'un autre utilisateur"
 
@@ -12987,6 +13166,10 @@ msgstr "Vous n'êtes pas autorisé à usurper l'identité d'autres utilisateurs.
 
 msgid "You do not have permission to issue API tokens."
 msgstr "Vous n'êtes pas autorisé à émettre des jetons API."
+
+#, fuzzy
+msgid "You do not have permission to manage VLANs."
+msgstr "Vous n'êtes pas autorisé à modifier les jetons d'API."
 
 msgid "You do not have permission to perform this action."
 msgstr "Vous n'êtes pas autorisé à effectuer cette action."
@@ -13071,6 +13254,9 @@ msgstr "Le schéma de votre base de données FOG n'est pas à jour."
 
 msgid "Your database connection appears to be invalid"
 msgstr "Votre connexion à la base de données semble invalide."
+
+msgid "Your request arrived on this interface. Removing it cuts you off from FOG."
+msgstr ""
 
 msgid "Your role does not allow API access from this network."
 msgstr "Votre rôle ne vous autorise pas à accéder à l'API depuis ce réseau."
@@ -15011,10 +15197,6 @@ msgstr "{node}"
 #~ msgstr "Nom du module"
 
 #, fuzzy
-#~ msgid "Rule Parent"
-#~ msgstr "Nom du module"
-
-#, fuzzy
 #~ msgid "Rule Type"
 #~ msgstr "Type de module"
 
@@ -15161,10 +15343,6 @@ msgstr "{node}"
 
 #~ msgid "Text"
 #~ msgstr "Texte"
-
-#, fuzzy
-#~ msgid "That mapping already exists."
-#~ msgstr "Imprimante existe déjà"
 
 #~ msgid "The 'Is Master Node' setting defines which"
 #~ msgstr "Le paramètre « Est le nœud maître » définit lequel"

@@ -898,6 +898,23 @@ return [
                 'nsrDoneAt' => 'datetime DEFAULT NULL',
             ],
         ],
+        'networkVlans' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `networkVlans` ( `nvID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nvParent` varchar(15) NOT NULL, `nvVID` smallint(5) unsigned NOT NULL, `nvAddress` varchar(18) NOT NULL, `nvState` varchar(16) NOT NULL DEFAULT \'pending\', `nvAction` varchar(8) NOT NULL DEFAULT \'add\', `nvConfirm` tinyint(1) NOT NULL DEFAULT 0, `nvDeadline` datetime DEFAULT NULL, `nvMessage` varchar(255) NOT NULL DEFAULT \'\', `nvCreatedBy` int(11) DEFAULT NULL, `nvCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), `nvUpdatedAt` datetime DEFAULT NULL, PRIMARY KEY (`nvID`), UNIQUE KEY `nvParentVID` (`nvParent`,`nvVID`), KEY `nvCreatedBy` (`nvCreatedBy`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'nvID' => 'int(10) unsigned NOT NULL',
+                'nvParent' => 'varchar(15) NOT NULL',
+                'nvVID' => 'smallint(5) unsigned NOT NULL',
+                'nvAddress' => 'varchar(18) NOT NULL',
+                'nvState' => 'varchar(16) NOT NULL DEFAULT \'pending\'',
+                'nvAction' => 'varchar(8) NOT NULL DEFAULT \'add\'',
+                'nvConfirm' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'nvDeadline' => 'datetime DEFAULT NULL',
+                'nvMessage' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'nvCreatedBy' => 'int(11) DEFAULT NULL',
+                'nvCreatedAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
+                'nvUpdatedAt' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'nfsFailures' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `nfsFailures` ( `nfID` int(11) NOT NULL AUTO_INCREMENT, `nfNodeID` int(11) NOT NULL, `nfTaskID` int(11) NOT NULL, `nfHostID` int(11) NOT NULL, `nfGroupID` int(11) NOT NULL, `nfDateTime` timestamp NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`nfID`), UNIQUE KEY `nfNodeID` (`nfNodeID`,`nfHostID`,`nfTaskID`), KEY `new_index` (`nfNodeID`), KEY `new_index1` (`nfTaskID`), KEY `new_index2` (`nfHostID`), KEY `new_index3` (`nfGroupID`), KEY `new_index4` (`nfDateTime`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

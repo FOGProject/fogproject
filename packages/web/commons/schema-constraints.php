@@ -450,6 +450,10 @@ return [
     // sweep.
     ['child' => 'pxeMenuScopes', 'column' => 'pmsMenuID', 'parent' => 'pxeMenu', 'pcolumn' => 'pxeID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     ['child' => 'pxeMenuScopes', 'column' => 'pmsScopeID', 'parent' => 'networkScopes', 'pcolumn' => 'nsID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    // The administrator who asked for a VLAN interface (schema 501, #2313).
+    // SET NULL: the row is the interface, and it stays when the account is
+    // deleted, naming none.
+    ['child' => 'networkVlans', 'column' => 'nvCreatedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     ['child' => 'ldapUserGrant', 'column' => 'lugTargetID', 'parent' => '(lugTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     ['child' => 'oidcUserGrant', 'column' => 'ougTargetID', 'parent' => '(ougTargetType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
     // Durable Move history; it outlives the host row, so it has no foreign key.

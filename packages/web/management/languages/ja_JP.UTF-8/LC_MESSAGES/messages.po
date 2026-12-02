@@ -479,6 +479,9 @@ msgstr "プラグイン名と同じ名前のディレクトリが 1 つ含まれ
 msgid "A CA certificate is refused. Replacing FOG's own root is a migration rather than a setting -- see the Using your own PKI tab."
 msgstr "CA 証明書は受け付けられません。FOG 自身のルート証明書の置き換えは、単なる設定変更ではなく移行作業です。「独自 PKI の使用」タブを参照してください。"
 
+msgid "A DHCP scope on this interface starts serving as soon as the VLAN is confirmed."
+msgstr ""
+
 msgid "A FOG username and password."
 msgstr "FOG のユーザー名とパスワード。"
 
@@ -1006,6 +1009,10 @@ msgstr "LDAP サーバーの追加に失敗しました！"
 msgid "Add New MAC Address"
 msgstr "新しい MAC アドレスを追加"
 
+#, fuzzy
+msgid "Add VLAN"
+msgstr "MAC アドレスを追加"
+
 msgid "Add broadcast failed!"
 msgstr "ブロードキャストの追加に失敗しました！"
 
@@ -1128,6 +1135,9 @@ msgstr "追加のアイコン要素"
 msgid "Address"
 msgstr "アドレス"
 
+msgid "Address of FOG on the VLAN, with the prefix length"
+msgstr ""
+
 #, fuzzy
 msgid "Addresses"
 msgstr "アドレス"
@@ -1158,6 +1168,9 @@ msgstr "詳細タスク"
 
 msgid "Advanced Tasks"
 msgstr "詳細タスク"
+
+msgid "After the change applies, click Confirm. If you do not, the server undoes the change by itself."
+msgstr ""
 
 msgid "Agent"
 msgstr "エージェント"
@@ -1399,8 +1412,14 @@ msgstr ""
 msgid "An unspecified address cannot be a storage node address"
 msgstr ""
 
+msgid "An untrusted port can expose FOG to that network."
+msgstr ""
+
 msgid "Annually"
 msgstr "毎年"
+
+msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
+msgstr ""
 
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr ""
@@ -1456,6 +1475,10 @@ msgstr "グループ照合を無効にしている LDAP サーバーに適用さ
 
 msgid "Applies to LDAP servers using the \"expand\" strategy, which walks one query per level of nesting on every sign-in. A server can override this on its own settings. Directories rarely nest more than three or four deep."
 msgstr "「expand」方式を使用する LDAP サーバーに適用されます。この方式ではログインのたびに、ネストの階層ごとにクエリを実行します。各サーバーの設定で上書きできます。ディレクトリのネストが 3～4 階層を超えることはまれです。"
+
+#, fuzzy
+msgid "Apply"
+msgstr "アプリケーション"
 
 #, fuzzy
 msgid "Applying"
@@ -2124,6 +2147,9 @@ msgstr "インストールする前に %s の内容を確認してください�
 msgid "Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr "FOG_TFTP_PXE_KERNEL_DIR を確認してください。"
 
+msgid "Check before you apply:"
+msgstr ""
+
 msgid "Check the capture folder is owned by and writable to the storage node user"
 msgstr "キャプチャ先フォルダーの所有者がストレージノードのユーザーであり、そのユーザーに書き込み権限があることを確認してください"
 
@@ -2379,6 +2405,10 @@ msgstr "新しい initrd をダウンロードしてもよろしいですか？"
 
 msgid "Confirm you would like to download a new kernel"
 msgstr "新しいカーネルをダウンロードしてもよろしいですか？"
+
+#, fuzzy
+msgid "Confirmed"
+msgstr "確認"
 
 msgid "Converged"
 msgstr "収束済み"
@@ -3593,6 +3623,9 @@ msgstr "タスクを実行できるホストがありません"
 msgid "Every selected host receives this image. Each host keeps its own assigned image."
 msgstr ""
 
+msgid "Example: 192.168.20.2/24"
+msgstr ""
+
 #, fuzzy
 msgid "Exclusive"
 msgstr "排他的"
@@ -3860,6 +3893,9 @@ msgstr "FOG はデータベースと通信できません"
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr "FOG は独自の Web サーバー証明書を発行します。ACME クライアント、組織の CA、または購入した証明書など、別の証明書を使用したい場合は 3 つの方法があります。最初の 2 つの方法では、秘密鍵がこの Web アプリケーションに送信されることはありません。"
 
+msgid "FOG makes a VLAN interface with its own address. FOG never changes the parent interface."
+msgstr ""
+
 msgid "FOG manages DHCP"
 msgstr ""
 
@@ -3872,6 +3908,12 @@ msgstr ""
 
 msgid "FOG refuses to deploy an image to a host that cannot run it."
 msgstr "FOG は、そのイメージを実行できないホストへの展開を拒否します。"
+
+msgid "FOG removes only a confirmed VLAN that FOG made."
+msgstr ""
+
+msgid "FOG removes this interface and its address. A DHCP scope on it stops serving."
+msgstr ""
 
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
 msgstr ""
@@ -4954,6 +4996,9 @@ msgstr ""
 msgid "Ids for %s"
 msgstr "%s の ID 一覧"
 
+msgid "If FOG cannot be reached on its own address after the change, do nothing: the server undoes the change by itself."
+msgstr ""
+
 msgid "If credentials are correct"
 msgstr "認証情報が正しい場合"
 
@@ -4962,6 +5007,9 @@ msgstr "無効にすると、すべてのユーザーがログオフするまで
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
 msgstr "そのブートチェーンを読み込めてもネットワークが接続されない場合は、ファームウェア内蔵の UEFI ネットワークスタックに問題があります。ブートファイル名を次の場所に設定してください"
+
+msgid "If the new subnet contains the address you connect from, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
+msgstr ""
 
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
 msgstr "配信する証明書にネットワークブート URL で使用できる名前が含まれていない場合、起動できない default.ipxe を書き込む代わりに、インストールを停止して証明書に含まれる名前を表示します。必要な名前で証明書を再発行するか、この設定を http に戻してください。"
@@ -7436,6 +7484,9 @@ msgstr "指定されたストレージノードで実行する処理はありま
 msgid "Nothing to save."
 msgstr "期限切れによる削除対象はありません"
 
+msgid "Nothing was requested. Fix the values marked below."
+msgstr ""
+
 msgid "Nothing was saved. Fix the values marked below."
 msgstr ""
 
@@ -7583,6 +7634,9 @@ msgid "Online"
 msgstr "オンライン"
 
 msgid "Only a CSV or JSON file can be imported."
+msgstr ""
+
+msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
 #, fuzzy
@@ -7772,6 +7826,13 @@ msgstr "ページ分割あり"
 #, fuzzy
 msgid "Pages"
 msgstr "ページ分割あり"
+
+msgid "Parent"
+msgstr "親"
+
+#, fuzzy
+msgid "Parent interface"
+msgstr "インターフェイス"
 
 #, fuzzy
 msgid "Parent menu"
@@ -8648,6 +8709,10 @@ msgstr "ログイン状態を保持する"
 msgid "Remote address attempting to login"
 msgstr "ログインを試行したリモートアドレス"
 
+#, fuzzy
+msgid "Removal requested"
+msgstr "要求済み"
+
 msgid "Remove"
 msgstr "削除"
 
@@ -8673,6 +8738,10 @@ msgstr "LDAP グループの関連付けを解除"
 
 msgid "Remove Provider Group Associations"
 msgstr "プロバイダーグループの関連付けを解除"
+
+#, fuzzy
+msgid "Remove VLAN"
+msgstr "MAC アドレスを削除"
 
 #, fuzzy
 msgid "Remove agent seat"
@@ -8737,6 +8806,10 @@ msgstr "ウイルススキャン用のタスクタイプを削除しました。
 #, fuzzy
 msgid "Removed."
 msgstr "削除済み"
+
+#, fuzzy
+msgid "Removing"
+msgstr "キーを削除しています"
 
 msgid "Removing Key"
 msgstr "キーを削除しています"
@@ -8812,6 +8885,10 @@ msgstr "要求済み"
 #, fuzzy
 msgid "Requested By"
 msgstr "要求済み"
+
+#, php-format
+msgid "Requested. The FOGNetworkServices service applies it. Then you have %d seconds to click Confirm."
+msgstr ""
 
 msgid "Required column lookup failed"
 msgstr "必須列の参照に失敗しました"
@@ -9020,6 +9097,10 @@ msgstr "グループ照合が無効な場合のロール"
 
 msgid "Roles"
 msgstr "ロール"
+
+#, fuzzy
+msgid "Rolled back"
+msgstr "登録方法"
 
 msgid "Root"
 msgstr "ルート"
@@ -9323,6 +9404,9 @@ msgstr "設定を検索"
 
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "クライアントが処理を断念するまでの秒数です。0 の場合はタイムアウトしません。"
+
+msgid "Seconds left to confirm"
+msgstr ""
 
 msgid "Sector Size"
 msgstr "セクターサイズ"
@@ -10777,6 +10861,9 @@ msgstr "ID トークンに指定された発行者が一致しません"
 msgid "The ID token was issued to someone else"
 msgstr "ID トークンが別の対象者に対して発行されています"
 
+msgid "The IPv4 address of this request is not known, so the removal is refused. Connect over IPv4 to remove a VLAN."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -10921,6 +11008,9 @@ msgstr ""
 msgid "The configured LDAPS CA path cannot be read by the web server, so it is being ignored and the system trust store used instead; verification against a private CA will fail until the path is readable"
 msgstr "設定された LDAPS 用 CA 証明書のパスを Web サーバーが読み取れないため、この設定を無視してシステムの信頼ストアを使用します。パスを読み取り可能にするまで、プライベート CA に対する証明書検証は失敗します"
 
+msgid "The confirmation was sent. The server keeps the change."
+msgstr ""
+
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
 msgstr ""
 
@@ -10955,6 +11045,9 @@ msgstr ""
 
 msgid "The default printer for hosts in this group. A host that has its own default keeps it."
 msgstr "このグループ内のホストに適用する既定のプリンターです。ホスト自身に既定のプリンターが設定されている場合は、その設定が優先されます。"
+
+msgid "The default route of this server cannot be read, so the removal is refused."
+msgstr ""
 
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr "目標状態です。リビジョン、機能一覧、および一覧にある各機能の設定ブロックを含みます。エージェントが最新の状態にある場合は含まれません。"
@@ -11135,6 +11228,9 @@ msgstr "リーフ証明書と、それに続くエージェント CA 証明書�
 msgid "The lease address is inside the DHCP range, which ISC DHCP does not allow for a reservation. This is the free address nearest the range. FOG cannot see machines with a static address, so check that nothing uses it. The client moves to it when it renews its lease."
 msgstr ""
 
+msgid "The list could not be refreshed. FOG tries again."
+msgstr ""
+
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr ""
 
@@ -11184,6 +11280,10 @@ msgid "The menu item to clone does not exist."
 msgstr "ファイルまたはパスが存在しません"
 
 #, fuzzy
+msgid "The most VLANs are already defined."
+msgstr "このタスクは既に終了しています。"
+
+#, fuzzy
 msgid "The most scopes are already defined."
 msgstr "このタスクは既に終了しています。"
 
@@ -11200,8 +11300,15 @@ msgid "The name %s is used by the boot menu itself."
 msgstr "タスクを実行できるホストがありません"
 
 #, fuzzy
+msgid "The name does not match the interface. Type the name exactly."
+msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
+
+#, fuzzy
 msgid "The name is blank."
 msgstr "ユーザー名が空欄です"
+
+msgid "The native or untagged VLAN of the switch port must stay the same, or the untagged traffic of this server stops."
+msgstr ""
 
 msgid "The network settings file is missing or gives no settings, so the leases are not updated"
 msgstr ""
@@ -11501,6 +11608,9 @@ msgstr ""
 msgid "The subnet of the FOG server is not known."
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
+msgid "The switch port must be a trunk that carries this VLAN."
+msgstr ""
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "端末の前に操作する人がいなくても、タスクはクライアント側で完了します"
 
@@ -11513,6 +11623,9 @@ msgstr "検索語は q に指定します。limit は全体ではなくクラス
 #, no-php-format
 msgid "The term. Because it is a path segment, a term containing / ? # or % cannot travel this way; use /unisearch?q= instead."
 msgstr "検索語です。パスの一部分として指定するため、/ ? # または % を含む検索語はこの方法では送信できません。代わりに /unisearch?q= を使用してください。"
+
+msgid "The time to confirm is over. The server undoes the change."
+msgstr ""
 
 msgid "The token."
 msgstr "トークン。"
@@ -11622,6 +11735,16 @@ msgstr "次のプラグインはまだディスク上にインストールされ
 
 msgid "This FOG server"
 msgstr "この FOG サーバー"
+
+#, fuzzy
+msgid "This VLAN does not exist."
+msgstr "ファイルが存在しません"
+
+msgid "This VLAN is not confirmed yet. Confirm it on the VLANs page first."
+msgstr ""
+
+msgid "This VLAN is not waiting for a confirmation."
+msgstr ""
 
 #, php-format
 msgid "This account already has a token called \"%s\". Pick a different name."
@@ -11740,8 +11863,22 @@ msgid "This installation process may take a few minutes"
 msgstr "このインストール処理には数分かかる場合があります"
 
 #, fuzzy
+msgid "This interface already exists."
+msgstr "このプリンター名は既に存在します"
+
+#, fuzzy
+msgid "This interface carries the default route of this server."
+msgstr "このサーバーにはグループがありません"
+
+#, fuzzy
 msgid "This interface has no IPv4 address in this network."
 msgstr "ブロードキャストアドレスは必須です"
+
+msgid "This interface is a VLAN. A VLAN cannot carry another VLAN."
+msgstr ""
+
+msgid "This interface name is too long to carry a VLAN."
+msgstr ""
 
 msgid "This is a cron style task that should not run now."
 msgstr "これは cron 形式のタスクで、現時点では実行対象ではありません。"
@@ -11807,6 +11944,10 @@ msgstr "ブロードキャストアドレスは必須です"
 msgid "This is the broadcast address of the subnet."
 msgstr "ブロードキャストアドレスは必須です"
 
+#, fuzzy
+msgid "This is the broadcast address of the subnet. Use a host address."
+msgstr "ブロードキャストアドレスは必須です"
+
 msgid "This is the catch-all site. Its members are in scope for everything, including hosts registered after they joined."
 msgstr "これはキャッチオールサイトです。このサイトのメンバーは、参加後に登録されたホストも含め、すべての対象にアクセスできます。"
 
@@ -11823,6 +11964,10 @@ msgstr "このノードはこのグループのマスターではありません
 
 msgid "This is the network address of the subnet."
 msgstr ""
+
+#, fuzzy
+msgid "This is the network address of the subnet. Use a host address."
+msgstr "このノードはこのグループのマスターではありません"
 
 msgid "This is the one route that sends a private key through this web application. It is written to disk by root and never kept here, but it does pass through for the length of one request. If the certificate is a wildcard it covers hosts other than this one, so prefer route 1 or 2 where your policy allows."
 msgstr "この方法だけは、秘密鍵が Web アプリケーションを経由します。秘密鍵は root によってディスクへ書き込まれ、このアプリケーション内には保存されませんが、1 回のリクエストの間は通過します。ワイルドカード証明書の場合、このホスト以外も対象になるため、運用ポリシーが許すなら方法 1 または 2 を優先してください。"
@@ -11977,6 +12122,17 @@ msgstr "これにより、移行や新しい項目の一括インポートが容
 #, fuzzy
 msgid "This storage node already has that address"
 msgstr "この名前のストレージノードは既に存在します！"
+
+msgid "This subnet overlaps a DHCP scope."
+msgstr ""
+
+#, fuzzy
+msgid "This subnet overlaps a network on a local interface of this server."
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
+#, fuzzy
+msgid "This subnet overlaps another VLAN of FOG."
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "この設定により、ホスト名の変更や AD への参加時に、クライアントへ強制再起動を指示します。"
@@ -12139,6 +12295,9 @@ msgstr "Txt は文字列で指定してください"
 
 msgid "Type"
 msgstr "タイプ"
+
+msgid "Type the name of the interface to confirm:"
+msgstr ""
 
 msgid "Type this PIN at the iPXE menu, under Deploy Image by PIN. It deploys this image only."
 msgstr ""
@@ -12690,6 +12849,18 @@ msgstr ""
 msgid "VLAN (a label only, 1 to 4094)"
 msgstr ""
 
+msgid "VLAN ID"
+msgstr ""
+
+msgid "VLAN ID (1 to 4094)"
+msgstr ""
+
+msgid "VLANs"
+msgstr ""
+
+msgid "VLANs are not supported on this system: FOG manages VLANs with netplan or NetworkManager."
+msgstr ""
+
 msgid "VNC"
 msgstr "VNC"
 
@@ -12732,6 +12903,10 @@ msgstr ""
 
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr ""
+
+#, fuzzy
+msgid "Waiting for confirmation"
+msgstr "プリンター設定を更新"
 
 msgid "Waiting for mysql to be available"
 msgstr "MySQL が利用可能になるまで待機しています"
@@ -12960,6 +13135,10 @@ msgstr "毎年"
 msgid "Yes"
 msgstr "はい"
 
+#, php-format
+msgid "You are connected from %s. If the new subnet contains this address, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
+msgstr ""
+
 msgid "You are impersonating another user"
 msgstr "現在、別のユーザーとして代理ログインしています"
 
@@ -13019,6 +13198,10 @@ msgstr "ユーザーとして代理ログインする権限がありません。
 
 msgid "You do not have permission to issue API tokens."
 msgstr "API トークンを発行する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to manage VLANs."
+msgstr "API トークンを変更する権限がありません。"
 
 msgid "You do not have permission to perform this action."
 msgstr "この操作を実行する権限がありません。"
@@ -13103,6 +13286,9 @@ msgstr "FOG データベースのスキーマが最新ではありません"
 
 msgid "Your database connection appears to be invalid"
 msgstr "データベース接続が無効のようです"
+
+msgid "Your request arrived on this interface. Removing it cuts you off from FOG."
+msgstr ""
 
 msgid "Your role does not allow API access from this network."
 msgstr ""
@@ -14271,9 +14457,6 @@ msgstr "{node}"
 
 #~ msgid "Add Hosts"
 #~ msgstr "ホストを追加"
-
-#~ msgid "Add MAC"
-#~ msgstr "MAC アドレスを追加"
 
 #~ msgid "Add New Printer"
 #~ msgstr "新しいプリンターを追加"
@@ -15799,9 +15982,6 @@ msgstr "{node}"
 #~ msgid "PC Check-out Agreement"
 #~ msgstr "PC 貸出同意書"
 
-#~ msgid "Parent"
-#~ msgstr "親"
-
 #~ msgid "Partclone"
 #~ msgstr "Partclone"
 
@@ -15925,9 +16105,6 @@ msgstr "{node}"
 #~ msgid "Printer IP/Hostname"
 #~ msgstr "プリンターの IP アドレス/ホスト名"
 
-#~ msgid "Printer name already exists"
-#~ msgstr "このプリンター名は既に存在します"
-
 #~ msgid "Product Keys"
 #~ msgstr "プロダクトキー"
 
@@ -15957,9 +16134,6 @@ msgstr "{node}"
 
 #~ msgid "Remove Hosts"
 #~ msgstr "ホストを削除"
-
-#~ msgid "Remove MAC"
-#~ msgstr "MAC アドレスを削除"
 
 #~ msgid "Remove Selected?"
 #~ msgstr "選択した項目を削除しますか？"
@@ -16512,9 +16686,6 @@ msgstr "{node}"
 
 #~ msgid "Update module configurations"
 #~ msgstr "モジュール設定を更新"
-
-#~ msgid "Update printer configuration"
-#~ msgstr "プリンター設定を更新"
 
 #~ msgid "Update task state failed!"
 #~ msgstr "タスク状態の更新に失敗しました！"

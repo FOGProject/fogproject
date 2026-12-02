@@ -102,6 +102,10 @@ $t->check(
     && false !== strpos($post, '$manager->edit($id, $values)')
 );
 $t->check(
+    'the write gives the validator the VLAN rows, so a direct scope cannot name an unconfirmed VLAN',
+    1 === preg_match('/NetworkScopes::validate\(.*?\(new NetworkVlanManager\(\)\)->listing\(\)\s*\);/s', $post)
+);
+$t->check(
     'the write leaves the row being edited out of the other rows, and catches the duplicate key',
     false !== strpos($post, "'edit' !== \$action || \$other['id'] !== \$id")
     && false !== strpos($post, 'NetworkScopeManager::duplicateField($ex)')
@@ -192,9 +196,9 @@ $t->check(
 // ---- The menu --------------------------------------------------------------
 foreach (['src/Base/FOGPage.php', 'src/Hooks/SubMenuData.php'] as $file) {
     $t->check(
-        "$file lists DHCP Scopes after Reservations, then DNS Names and Settings",
+        "$file lists DHCP Scopes after Reservations, then VLANs, DNS Names and Settings",
         1 === preg_match(
-            "/'netreservations' => _\('Reservations'\),\s*'netscopes' => _\('DHCP Scopes'\),\s*'netdns' => _\('DNS Names'\),\s*'netsettings' => _\('Settings'\)/",
+            "/'netreservations' => _\('Reservations'\),\s*'netscopes' => _\('DHCP Scopes'\),\s*'netvlans' => _\('VLANs'\),\s*'netdns' => _\('DNS Names'\),\s*'netsettings' => _\('Settings'\)/",
             $src($file)
         )
     );

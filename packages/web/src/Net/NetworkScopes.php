@@ -138,6 +138,9 @@ class NetworkScopes
      *                          network, prefix); the row being edited is not
      *                          one of them
      * @param array $interfaces NetworkServices::interfaces()
+     * @param array $vlans      the VLAN rows of the VLANs page (parent, vid,
+     *                          state): a direct scope may not name a FOG VLAN
+     *                          that is not confirmed (#2313)
      *
      * @return array 'values' => the canonical row (name, description, vlan
      *               int|null, kind, interface, network, prefix int,
@@ -150,13 +153,14 @@ class NetworkScopes
      *               overlaps, islocal, outside_subnet, network_address,
      *               broadcast_address, range_order, in_range, nointerface,
      *               noaddress, primaryinterface, interface_in_range,
-     *               too_many.
+     *               vlan_unconfirmed, too_many.
      */
     public static function validate(
         array $input,
         array $config,
         array $others,
-        array $interfaces
+        array $interfaces,
+        array $vlans = []
     ): array {
         $why = self::unavailable($config);
         if ([] !== $why) {
@@ -252,7 +256,7 @@ class NetworkScopes
         $net = null;
         $mask = 0;
         if (null !== $network && null !== $prefix) {
-            $mask = self::_maskOf($prefix);
+            $mask = self::maskOf($prefix);
             $net = ip2long($network);
             if (($net & $mask) !== $net) {
                 $errors['network'] = 'notnetwork';
@@ -302,6 +306,10 @@ class NetworkScopes
             $code = 'direct' === $kind
                 ? self::_directRules($interface, $config, $interfaces, $net, $mask, $start, $end)
                 : self::_relayRules($interface, $interfaces, $net, $mask);
+            // The VLAN the scope names may go away in a minute (#2313).
+            if (null === $code && 'direct' === $kind) {
+                $code = NetworkVlans::scopeInterfaceRefusal($interface, $vlans);
+            }
             // A relay network that is local is about the network. An overlap
             // already found is the better answer, so it stays.
             $field = 'islocal' === $code ? 'network' : 'interface';
@@ -422,7 +430,7 @@ class NetworkScopes
             if (null === $addr || $bits < 1 || $bits > 32) {
                 continue;
             }
-            if (self::_inNetwork($long, ip2long($addr), self::_maskOf($bits))) {
+            if (self::_inNetwork($long, ip2long($addr), self::maskOf($bits))) {
                 return $row;
             }
         }
@@ -435,7 +443,7 @@ class NetworkScopes
      *
      * @return int the mask as int
      */
-    private static function _maskOf(int $bits): int
+    public static function maskOf(int $bits): int
     {
         return (0xFFFFFFFF << (32 - $bits)) & 0xFFFFFFFF;
     }
@@ -637,7 +645,7 @@ class NetworkScopes
             return 'subnet_unknown';
         }
         foreach ($primary as $p) {
-            if (self::_overlaps($net, $mask, $p[0], $p[1])) {
+            if (self::overlaps($net, $mask, $p[0], $p[1])) {
                 return 'overlapsprimary';
             }
         }
@@ -647,8 +655,8 @@ class NetworkScopes
             if (null === $addr || $bits < 1 || $bits > 32) {
                 continue;
             }
-            $m = self::_maskOf($bits);
-            if (self::_overlaps($net, $mask, ip2long($addr) & $m, $m)) {
+            $m = self::maskOf($bits);
+            if (self::overlaps($net, $mask, ip2long($addr) & $m, $m)) {
                 return 'overlaps';
             }
         }
@@ -664,7 +672,7 @@ class NetworkScopes
      *
      * @return bool
      */
-    private static function _overlaps(int $netA, int $maskA, int $netB, int $maskB): bool
+    public static function overlaps(int $netA, int $maskA, int $netB, int $maskB): bool
     {
         $mask = $maskA & $maskB;
         return ($netA & $mask) === ($netB & $mask);
