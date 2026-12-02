@@ -18,6 +18,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/assoc-where.php';
 
 FogTestHarness::boot('primary-group-removal');
 $db = FogTestHarness::fakeDb();
@@ -46,47 +47,6 @@ class PrimaryGroupFakeTable
     {
         $this->table = $table;
         $this->cols = $cols;
-    }
-
-    /**
-     * Does one row pass the WHERE of a statement?
-     *
-     * @param array  $row    The test row.
-     * @param string $sql    The statement.
-     * @param array  $params The bound values.
-     *
-     * @return bool
-     */
-    public function matches(array $row, $sql, array $params)
-    {
-        preg_match_all(
-            '/`(\w+)`\s*(?:=\s*:(\w+)|IN\s*\(([^)]*)\))/',
-            substr($sql, (int)strpos($sql, 'WHERE')),
-            $m,
-            PREG_SET_ORDER
-        );
-        foreach ($m as $cond) {
-            if (!isset($this->cols[$cond[1]])) {
-                continue;
-            }
-            $have = (int)$row[$this->cols[$cond[1]]];
-            if (!empty($cond[3])) {
-                preg_match_all('/:(\w+)/', $cond[3], $names);
-                $wants = [];
-                foreach ($names[1] as $name) {
-                    $wants[] = (int)($params[$name] ?? $params[':' . $name] ?? -1);
-                }
-                if (!in_array($have, $wants, true)) {
-                    return false;
-                }
-                continue;
-            }
-            $want = $params[$cond[2]] ?? $params[':' . $cond[2]] ?? null;
-            if ($have !== (int)$want) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /**
@@ -152,7 +112,7 @@ class PrimaryGroupFakeTable
         $keyOf = array_flip($this->cols);
         if (0 === strpos($sql, 'DELETE')) {
             foreach ($this->rows as $i => $row) {
-                if ($this->matches($row, $sql, $params)) {
+                if (AssocWhere::matches($row, $sql, $params, $this->cols)) {
                     unset($this->rows[$i]);
                 }
             }
@@ -183,7 +143,7 @@ class PrimaryGroupFakeTable
         if (0 === strpos($sql, 'UPDATE')) {
             // SET primary = :update_primary WHERE (item [AND group])
             foreach ($this->rows as $i => $row) {
-                if ($this->matches($row, $sql, $params)) {
+                if (AssocWhere::matches($row, $sql, $params, $this->cols)) {
                     $this->rows[$i]['primary'] = (int)$params['update_primary'];
                 }
             }
@@ -193,7 +153,7 @@ class PrimaryGroupFakeTable
             preg_match('/^SELECT\s+(.*?)\s+FROM/s', $sql, $c);
             $out = [];
             foreach ($this->rows as $row) {
-                if (!$this->matches($row, $sql, $params)) {
+                if (!AssocWhere::matches($row, $sql, $params, $this->cols)) {
                     continue;
                 }
                 // The model load reads one row, not a list of rows.

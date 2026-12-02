@@ -18,7 +18,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
-require_once __DIR__ . '/lib/sync-path-assoc-where.php';
+require_once __DIR__ . '/lib/assoc-where.php';
 
 FogTestHarness::boot('storage-scripts-picker');
 $db = FogTestHarness::fakeDb();
@@ -66,11 +66,11 @@ $db->responder = function ($sql, $params) use (&$assoc) {
         preg_match('/^SELECT\s+(.*?)\s+FROM/', $sql, $c);
         $out = [];
         foreach ($assoc as $row) {
-            if (!SyncPathAssocWhere::matches($row, $sql, $params)) {
+            if (!AssocWhere::matches($row, $sql, $params)) {
                 continue;
             }
             $one = [];
-            foreach (SyncPathAssocWhere::COLS as $col => $k) {
+            foreach (AssocWhere::COLS as $col => $k) {
                 if (false !== strpos($c[1], "`$col`")) {
                     $one[$col] = $row[$k];
                 }
