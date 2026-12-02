@@ -1802,6 +1802,10 @@ msgstr "Laisser vide pour utiliser le port SSH global FOG_SSH_PORT"
 msgid "Blank: each host joins with its own account"
 msgstr "Laisser vide : chaque hôte rejoint le domaine avec son propre compte."
 
+#, fuzzy
+msgid "Block"
+msgstr "Bloqué"
+
 msgid "Blocked"
 msgstr "Bloqué"
 
@@ -13555,6 +13559,10 @@ msgstr "Wake-on-LAN (réveil réseau)"
 msgid "Wake Up"
 msgstr "Réveiller"
 
+#, fuzzy
+msgid "Warn"
+msgstr "Avertissements"
+
 msgid "Warning Before Log Out"
 msgstr "Avertissement avant la déconnexion"
 
@@ -14130,8 +14138,8 @@ msgstr "domaine"
 msgid "downloaded"
 msgstr "Téléchargé"
 
-#, php-format
-msgid "dropped %d canceled host(s), %d remain"
+#, fuzzy, php-format
+msgid "dropped %d canceled or failed host(s), %d remain"
 msgstr "%d hôtes annulés, %d restants"
 
 msgid "e.g. nightly inventory script"
