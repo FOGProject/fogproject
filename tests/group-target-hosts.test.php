@@ -24,8 +24,11 @@
  *   - Group::createImagePackage()'s non-imaging arm, which tasks every
  *     reachable member, busy ones included, as Host does.
  *
- * Each caller also runs for a user who reaches no member, with a scope
- * that really is the empty array: it must write nothing.
+ * Each caller also runs for a user who reaches no member of the group (a
+ * site that holds only non-members): it writes nothing. The cancel reads
+ * no task and answers 409; the task is refused with "No hosts to task".
+ * clearAES() and addImage() also run with a scope that really is the
+ * empty array (a site that holds no host at all).
  *
  * The scope is the real one: a user in site 7, a site that holds hosts 1
  * and 2, answered by the fake database to SiteScope's own queries.
@@ -96,7 +99,8 @@ $db->responder = function ($sql, $params) use (&$calls, &$world) {
         ];
     }
     // A saved group, for Route::cancel() and the clearaes child: its row,
-    // then its four members.
+    // its four members, and one active task (7) for the cancel lookup.
+    // Set once and left on, so later sections see it too.
     if (!empty($GLOBALS['saved_group'])) {
         if (false !== strpos($sql, 'FROM `groups`')) {
             return [
@@ -514,6 +518,34 @@ $insert = statements($mark, 'INSERT INTO `tasks`');
 $t->check(
     'a non-imaging group task never skips a busy member (as Host does)',
     1 === count($insert) && [1, 2, 3] === boundHostIDs($insert[0], '')
+);
+
+// The same task under a boundary: the user's sites hold hosts 1 and 3, so
+// members 2 and 4 are not tasked even though they are in the group.
+sites(true);
+$world['members'] = [1, 3];
+$mark = count($calls);
+carrier([1, 2, 3, 4])->createImagePackage(inventoryType(), 'inv');
+$insert = statements($mark, 'INSERT INTO `tasks`');
+$t->check(
+    'a group task under a boundary tasks only the members inside it',
+    1 === count($insert) && [1, 3] === boundHostIDs($insert[0], '')
+);
+
+// A boundary that holds no member: the task is refused and nothing is
+// written.
+$world['members'] = [8, 9];
+$mark = count($calls);
+$refused = '';
+try {
+    carrier([1, 2, 3, 4])->createImagePackage(inventoryType(), 'inv');
+} catch (\Exception $e) {
+    $refused = $e->getMessage();
+}
+$t->check(
+    'a group task with no reachable member is refused, nothing written',
+    'No hosts to task' === $refused
+        && [] === statements($mark, 'INSERT INTO `tasks`')
 );
 
 // --- a scope that really is empty ------------------------------------------

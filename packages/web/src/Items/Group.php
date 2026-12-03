@@ -1699,8 +1699,9 @@ class Group extends FOGController
      * @param mixed $now            the current time
      * @param int   $snapin         the snapin to task (all is -1)
      * @param bool  $abortOnFailure abort the remaining snapins on failure
-     * @param array $hostIDs        the hosts to task. The caller passes the
-     *                              hosts it is about to task (#2384).
+     * @param array $hostIDs        the hosts to task: those the caller tasks,
+     *                              drawn from targetHostIDs() (#2384). Never
+     *                              get('hosts'), which is not site-scoped.
      *
      * @return array
      */
