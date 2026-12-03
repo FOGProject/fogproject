@@ -186,6 +186,7 @@ $db->responder = function ($sql, $params) use (
                 'hostName' => 'lab-07',
                 'taskTypeName' => 'Deploy',
                 'imageName' => 'win11-base',
+                'imageID' => 9,
                 // A hostless task: the MAC is the only identity it has.
                 'mac' => 'aa:bb:cc:dd:ee:ff'
             ],
@@ -201,6 +202,7 @@ $db->responder = function ($sql, $params) use (
                 'hostName' => '',
                 'taskTypeName' => 'All Snapins',
                 'imageName' => 'should-not-be-recorded',
+                'imageID' => 77,
                 'mac' => ''
             ]
         ];
@@ -232,6 +234,7 @@ if ($t->check('recordStates() writes to taskLog', '' !== $bulkInsert)) {
             'logHostName',
             'logTaskTypeName',
             'logImageName',
+            'logImageID',
             'logMAC'
         ] as $column
     ) {
@@ -268,6 +271,16 @@ if ($t->check('recordStates() writes to taskLog', '' !== $bulkInsert)) {
     $t->check(
         "a non-imaging task's stale image is NOT recorded",
         !in_array('should-not-be-recorded', $bulkBound, true)
+    );
+    // The image by id (#2402): recorded for the imaging task, never for the
+    // stale non-imaging one.
+    $t->check(
+        "an imaging task's image id is recorded",
+        in_array(9, $bulkBound, true)
+    );
+    $t->check(
+        "a non-imaging task's stale image id is NOT recorded",
+        !in_array(77, $bulkBound, true)
     );
     // Two halves of the same property. The id has to be READ from the hosts
     // join -- `tasks`.`taskHostID` survives the host row it points at, so

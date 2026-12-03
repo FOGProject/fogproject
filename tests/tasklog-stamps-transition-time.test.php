@@ -157,6 +157,8 @@ if ($t->check('recordState() issues an INSERT against taskLog', '' !== $insert))
         'logHostName' => 'lab-07',
         'logTaskTypeName' => 'Capture',
         'logImageName' => 'win11-base',
+        // The image by id (#2402), so a renamed image keeps its runs.
+        'logImageID' => 9,
     ];
     foreach ($expected as $column => $value) {
         $t->check(
@@ -169,6 +171,95 @@ if ($t->check('recordState() issues an INSERT against taskLog', '' !== $insert))
         );
     }
 }
+
+/*
+ * A multicast task made before tasks carried the image has no image of its
+ * own (taskImageID 0). The id and name come from its session's image, never
+ * 0 (#2402). The session and the image are read through the fake database.
+ */
+$mcTask = new TransitionTask();
+$mcTask->stubHost = $host;
+$mcTask->stubImage = new Image();
+$mcTask
+    ->set('id', 8)
+    ->set('typeID', 8)
+    ->set('hostID', 42)
+    ->set('stateID', 3)
+    ->set('createdBy', 'fog')
+    ->set('multicastSessionID', 4);
+$mcInsert = '';
+$mcBound = [];
+$manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
+$mcColumns = array_fill_keys(
+    array_merge(
+        array_keys($manifest['tables']['multicastSessions']['columns']),
+        array_keys($manifest['tables']['images']['columns']),
+        [
+            'imageTypeName',
+            'imageTypeValue',
+            'imagePartitionTypeName',
+            'imagePartitionTypeValue'
+        ]
+    ),
+    ''
+);
+$msImage = '9';
+// Every taskLog INSERT, in order, so the second call below is read from its
+// own entry rather than by resetting the variables the closure writes.
+$mcWrites = [];
+$db->responder = function ($sql, $params) use (&$mcInsert, &$mcBound, &$mcWrites, $mcColumns, &$msImage) {
+    if (false !== stripos($sql, 'INSERT INTO `taskLog`')) {
+        $mcInsert = $sql;
+        $mcBound = (array)$params;
+        $mcWrites[] = $mcBound;
+        return null;
+    }
+    if (false !== strpos($sql, 'FROM `multicastSessions`')) {
+        // A load() takes one flat row. Every column of the joined tables is
+        // named, so the model reads no missing key.
+        return array_merge(
+            $mcColumns,
+            ['msID' => 4, 'msName' => 'lab', 'msImage' => $msImage]
+        );
+    }
+    if (false !== strpos($sql, 'FROM `images`')) {
+        return array_merge(
+            $mcColumns,
+            [
+                'imageID' => 9,
+                'imageName' => 'win11-base',
+                'imagePath' => 'win11-base',
+                'imageTypeID' => 1,
+                'imageOSID' => 5,
+            ]
+        );
+    }
+    return null;
+};
+\FOG\Items\TaskLog::recordState($mcTask);
+$t->check(
+    "a multicast task with no image of its own records its session's image id",
+    '' !== $mcInsert && false !== strpos($mcInsert, '`logImageID`')
+    && in_array(9, $mcBound, true)
+);
+$t->check(
+    "a multicast task with no image of its own records its session's image name",
+    in_array('win11-base', $mcBound, true)
+);
+// The same session holding '9.0': is_numeric() accepts it, and the server
+// would coerce it to image 9. Schema step 513 and recordStates() refuse it,
+// so recordState() records no image either. (Not '9\n': a model load trims
+// every string column, FOGBase::arrayChangeKey(), so that one arrives as '9'.)
+$msImage = '9.0';
+\FOG\Items\TaskLog::recordState($mcTask);
+$db->responder = null;
+$secondWrite = $mcWrites[1] ?? null;
+$t->check(
+    "a session image that is not digits only ('9.0') records no image",
+    is_array($secondWrite)
+    && !in_array(9, $secondWrite, true)
+    && !in_array('win11-base', $secondWrite, true)
+);
 
 /*
  * The caller half. TaskingElement::taskLog() must not build a row of its own
