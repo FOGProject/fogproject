@@ -967,6 +967,9 @@ msgstr ""
 msgid "Abort snapin sequence on failure"
 msgstr ""
 
+msgid "Aborted"
+msgstr ""
+
 #, php-format
 msgid "Aborted due to failure of \"%s\" with exit code %s"
 msgstr ""
@@ -3268,6 +3271,9 @@ msgstr ""
 msgid "Device must be a string"
 msgstr ""
 
+msgid "Diagnostics"
+msgstr ""
+
 msgid "Diff parameter must be numeric"
 msgstr ""
 
@@ -3341,6 +3347,9 @@ msgid "Disabled items are not displayed. Legacy items are removed."
 msgstr ""
 
 msgid "Disk"
+msgstr ""
+
+msgid "Disk Health"
 msgstr ""
 
 msgid "Disk MB/s"
@@ -4229,6 +4238,9 @@ msgstr ""
 msgid "Failed to write file to disk"
 msgstr ""
 
+msgid "Failing"
+msgstr ""
+
 msgid "Failing since"
 msgstr ""
 
@@ -4876,6 +4888,9 @@ msgid "Host Default Printer"
 msgstr ""
 
 msgid "Host Description"
+msgstr ""
+
+msgid "Host Disk Health"
 msgstr ""
 
 msgid "Host EFI Exit Type"
@@ -6728,6 +6743,9 @@ msgstr[1] ""
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr ""
 
+msgid "Media errors"
+msgstr ""
+
 msgid "Member"
 msgstr ""
 
@@ -7216,6 +7234,9 @@ msgstr ""
 msgid "No database to work off"
 msgstr ""
 
+msgid "No disk health has been reported for this host."
+msgstr ""
+
 msgid "No external data to download the file from"
 msgstr ""
 
@@ -7637,6 +7658,9 @@ msgstr ""
 
 #, php-format
 msgid "Not reported yet: %s."
+msgstr ""
+
+msgid "Not run"
 msgstr ""
 
 msgid "Not set"
@@ -8088,6 +8112,12 @@ msgstr ""
 msgid "Partimage"
 msgstr ""
 
+msgid "Passed"
+msgstr ""
+
+msgid "Passed (hot)"
+msgstr ""
+
 msgid "Passphrase, if the PKCS#12 file or the key has one"
 msgstr ""
 
@@ -8474,6 +8504,9 @@ msgstr ""
 msgid "Power action sent to %d host(s)"
 msgstr ""
 
+msgid "Power-on hours"
+msgstr ""
+
 msgid "PowerShell Script"
 msgstr ""
 
@@ -8798,6 +8831,9 @@ msgid "Ready"
 msgstr ""
 
 msgid "Real Time"
+msgstr ""
+
+msgid "Reallocated"
 msgstr ""
 
 msgid "Reason"
@@ -9757,6 +9793,9 @@ msgstr ""
 msgid "Self-signed"
 msgstr ""
 
+msgid "Self-test"
+msgstr ""
+
 msgid "Send a test email to"
 msgstr ""
 
@@ -9770,6 +9809,9 @@ msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-to
 msgstr ""
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
+msgstr ""
+
+msgid "Serial"
 msgstr ""
 
 msgid "Serial Number"
@@ -11035,6 +11077,9 @@ msgid "Tasks"
 msgstr ""
 
 msgid "Team"
+msgstr ""
+
+msgid "Temp (C)"
 msgstr ""
 
 msgid "Terminal"
@@ -12825,6 +12870,9 @@ msgstr ""
 msgid "Time since last imaged"
 msgstr ""
 
+msgid "Timed out"
+msgstr ""
+
 msgid "Timeout"
 msgstr ""
 
@@ -13187,6 +13235,9 @@ msgid "Unset printer as default printer"
 msgstr ""
 
 msgid "Unset storage group as primary group"
+msgstr ""
+
+msgid "Unsupported"
 msgstr ""
 
 msgid "Unsupported URL Scheme"
@@ -13587,6 +13638,9 @@ msgid "We are node name"
 msgstr ""
 
 msgid "We cannot connect to LDAP server"
+msgstr ""
+
+msgid "Wear (%)"
 msgstr ""
 
 msgid "Web CA"

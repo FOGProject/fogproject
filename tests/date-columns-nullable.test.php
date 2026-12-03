@@ -118,6 +118,11 @@ $exempt = [
     'snapintasks.stcheckindate' => 'DEFAULT current_timestamp()',
     'userauths.uaexpiredate' => 'DEFAULT current_timestamp(); reapExpired() '
         . 'compares on it, and NULL satisfies no comparison',
+    // The report time of a SMART reading (schema 509, #2354). The report
+    // endpoint stamps it with the server's time; a row written without one
+    // gets the column default, because save() omits an unset NOT NULL
+    // column that has a default.
+    'hostdiskhealth.hdhdate' => 'DEFAULT current_timestamp()',
 ];
 
 $models = glob($web . '/src/*/*.php');

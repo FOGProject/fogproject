@@ -1061,6 +1061,10 @@ msgstr ""
 msgid "Abort snapin sequence on failure"
 msgstr ""
 
+#, fuzzy
+msgid "Aborted"
+msgstr "Reiniciar"
+
 #, php-format
 msgid "Aborted due to failure of \"%s\" with exit code %s"
 msgstr ""
@@ -3764,6 +3768,9 @@ msgstr ""
 msgid "Device must be a string"
 msgstr "Evento debe ser una cadena"
 
+msgid "Diagnostics"
+msgstr ""
+
 msgid "Diff parameter must be numeric"
 msgstr ""
 
@@ -3849,6 +3856,9 @@ msgid "Disabled items are not displayed. Legacy items are removed."
 msgstr ""
 
 msgid "Disk"
+msgstr ""
+
+msgid "Disk Health"
 msgstr ""
 
 msgid "Disk MB/s"
@@ -4883,6 +4893,10 @@ msgstr "No se pudo crear la tarea"
 msgid "Failed to write file to disk"
 msgstr "No se ha podido escribir el archivo en el disco"
 
+#, fuzzy
+msgid "Failing"
+msgstr "Ha fallado"
+
 msgid "Failing since"
 msgstr ""
 
@@ -5649,6 +5663,10 @@ msgstr "Tema por defecto:"
 #, fuzzy
 msgid "Host Description"
 msgstr "Descripción del Grupo"
+
+#, fuzzy
+msgid "Host Disk Health"
+msgstr "Hospedadores"
 
 #, fuzzy
 msgid "Host EFI Exit Type"
@@ -7864,6 +7882,10 @@ msgid "May be sent with Content-Encoding: gzip; a host's software list is a few 
 msgstr ""
 
 #, fuzzy
+msgid "Media errors"
+msgstr "Error"
+
+#, fuzzy
 msgid "Member"
 msgstr "miembros"
 
@@ -8438,6 +8460,10 @@ msgstr "No se obtuvieron datos"
 msgid "No database to work off"
 msgstr "No se obtuvieron datos"
 
+#, fuzzy
+msgid "No disk health has been reported for this host."
+msgstr "No se ha definido de este alojamiento imagen"
+
 msgid "No external data to download the file from"
 msgstr ""
 
@@ -8932,6 +8958,10 @@ msgstr "ID de inventario"
 #, fuzzy, php-format
 msgid "Not reported yet: %s."
 msgstr "ID de inventario"
+
+#, fuzzy
+msgid "Not run"
+msgstr "Icono de archivo no encontrado"
 
 #, fuzzy
 msgid "Not set"
@@ -9434,6 +9464,13 @@ msgstr "Partclone"
 msgid "Partimage"
 msgstr "partimage"
 
+#, fuzzy
+msgid "Passed"
+msgstr "Contraseña de usuario"
+
+msgid "Passed (hot)"
+msgstr ""
+
 msgid "Passphrase, if the PKCS#12 file or the key has one"
 msgstr ""
 
@@ -9902,6 +9939,9 @@ msgstr "Gestión de usuarios"
 msgid "Power action sent to %d host(s)"
 msgstr ""
 
+msgid "Power-on hours"
+msgstr ""
+
 msgid "PowerShell Script"
 msgstr ""
 
@@ -10279,6 +10319,10 @@ msgstr ""
 #, fuzzy
 msgid "Real Time"
 msgstr "Tiempo de actividad del sistema"
+
+#, fuzzy
+msgid "Reallocated"
+msgstr "No nodo asociado"
 
 msgid "Reason"
 msgstr ""
@@ -11385,6 +11429,10 @@ msgstr "se ha actualizado correctamente"
 msgid "Self-signed"
 msgstr ""
 
+#, fuzzy
+msgid "Self-test"
+msgstr "¿Reproducir exactamente?"
+
 msgid "Send a test email to"
 msgstr ""
 
@@ -11399,6 +11447,10 @@ msgstr ""
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
 msgstr ""
+
+#, fuzzy
+msgid "Serial"
+msgstr "sistema de serie"
 
 msgid "Serial Number"
 msgstr ""
@@ -12943,6 +12995,9 @@ msgid "Tasks"
 msgstr "Tareas"
 
 msgid "Team"
+msgstr ""
+
+msgid "Temp (C)"
 msgstr ""
 
 #, fuzzy
@@ -14893,6 +14948,10 @@ msgid "Time since last imaged"
 msgstr ""
 
 #, fuzzy
+msgid "Timed out"
+msgstr "Hora"
+
+#, fuzzy
 msgid "Timeout"
 msgstr "Hora"
 
@@ -15317,6 +15376,10 @@ msgstr ""
 #, fuzzy
 msgid "Unset storage group as primary group"
 msgstr "Actualización de Grupo Primario"
+
+#, fuzzy
+msgid "Unsupported"
+msgstr "Reiniciar"
 
 msgid "Unsupported URL Scheme"
 msgstr ""
@@ -15780,6 +15843,9 @@ msgstr ""
 #, fuzzy
 msgid "We cannot connect to LDAP server"
 msgstr "Error: No se pudo descargar kernel"
+
+msgid "Wear (%)"
+msgstr ""
 
 msgid "Web CA"
 msgstr ""
@@ -17874,10 +17940,6 @@ msgstr ""
 #~ msgstr "actualización Valoración falló"
 
 #, fuzzy
-#~ msgid "Host List"
-#~ msgstr "Hospedadores"
-
-#, fuzzy
 #~ msgid "Host Screen Resolution"
 #~ msgstr "Lista de host"
 
@@ -18280,10 +18342,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Frecuencia de actualización predeterminado"
-
-#, fuzzy
-#~ msgid "Serial"
-#~ msgstr "sistema de serie"
 
 #, fuzzy
 #~ msgid "Session timeout"

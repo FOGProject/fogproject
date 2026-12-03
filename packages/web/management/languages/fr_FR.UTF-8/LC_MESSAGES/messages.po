@@ -1004,6 +1004,10 @@ msgstr "ARM 64 bits"
 msgid "Abort snapin sequence on failure"
 msgstr "Interrompre la séquence de snapins en cas d'échec"
 
+#, fuzzy
+msgid "Aborted"
+msgstr "Signalé"
+
 #, php-format
 msgid "Aborted due to failure of \"%s\" with exit code %s"
 msgstr "Opération interrompue suite à l'échec de « %s » avec le code de sortie %s"
@@ -3372,6 +3376,9 @@ msgstr "URI de l'appareil"
 msgid "Device must be a string"
 msgstr "Le périphérique doit être une chaîne de caractères"
 
+msgid "Diagnostics"
+msgstr ""
+
 msgid "Diff parameter must be numeric"
 msgstr "Le paramètre Diff doit être numérique."
 
@@ -3448,6 +3455,9 @@ msgstr "Les éléments désactivés ne sont pas affichés. Les éléments obsol�
 
 msgid "Disk"
 msgstr "Disque"
+
+msgid "Disk Health"
+msgstr ""
 
 msgid "Disk MB/s"
 msgstr "Disque Mo/s"
@@ -4367,6 +4377,10 @@ msgstr "Impossible de créer ou de mettre à jour le journal des tâches"
 msgid "Failed to write file to disk"
 msgstr "Impossible d'écrire le fichier sur le disque"
 
+#, fuzzy
+msgid "Failing"
+msgstr "Échec depuis"
+
 msgid "Failing since"
 msgstr "Échec depuis"
 
@@ -5023,6 +5037,10 @@ msgstr "Imprimante par défaut de l'hôte"
 
 msgid "Host Description"
 msgstr "Description de l'hôte"
+
+#, fuzzy
+msgid "Host Disk Health"
+msgstr "Liste des hôtes"
 
 msgid "Host EFI Exit Type"
 msgstr "Type de sortie EFI de l'hôte"
@@ -6914,6 +6932,10 @@ msgstr[1] ""
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr "Peut être envoyé avec Content-Encoding: gzip ; la liste des logiciels d'un hôte représente quelques centaines de kilo-octets de JSON, dont environ un dixième est compressé."
 
+#, fuzzy
+msgid "Media errors"
+msgstr "Dernière erreur"
+
 msgid "Member"
 msgstr "Membre"
 
@@ -7423,6 +7445,10 @@ msgstr "Aucune donnée à insérer"
 msgid "No database to work off"
 msgstr "Aucune base de données disponible"
 
+#, fuzzy
+msgid "No disk health has been reported for this host."
+msgstr "mais a récemment échoué pour cet hôte"
+
 msgid "No external data to download the file from"
 msgstr "Aucune source externe disponible pour télécharger le fichier"
 
@@ -7871,6 +7897,10 @@ msgstr "Non signalé"
 #, fuzzy, php-format
 msgid "Not reported yet: %s."
 msgstr "Non signalé"
+
+#, fuzzy
+msgid "Not run"
+msgstr "Introuvable"
 
 #, fuzzy
 msgid "Not set"
@@ -8339,6 +8369,13 @@ msgstr "Partclone Zstd, fichiers de 200 Mio"
 msgid "Partimage"
 msgstr "Partimage"
 
+#, fuzzy
+msgid "Passed"
+msgstr "Mot de passe"
+
+msgid "Passed (hot)"
+msgstr ""
+
 msgid "Passphrase, if the PKCS#12 file or the key has one"
 msgstr "Phrase secrète, si le fichier PKCS#12 ou la clé en possède une"
 
@@ -8728,6 +8765,9 @@ msgstr "Durée d'exécution de la tâche de gestion de l'alimentation"
 msgid "Power action sent to %d host(s)"
 msgstr "Action d'alimentation envoyée à %d hôtes"
 
+msgid "Power-on hours"
+msgstr ""
+
 msgid "PowerShell Script"
 msgstr "Script PowerShell"
 
@@ -9060,6 +9100,10 @@ msgstr "Prêt"
 
 msgid "Real Time"
 msgstr "Temps réel"
+
+#, fuzzy
+msgid "Reallocated"
+msgstr "Alloué"
 
 msgid "Reason"
 msgstr "Motif"
@@ -10077,6 +10121,10 @@ msgstr "Tâches sélectionnées annulées !"
 msgid "Self-signed"
 msgstr "Auto-signé"
 
+#, fuzzy
+msgid "Self-test"
+msgstr "plus récent"
+
 msgid "Send a test email to"
 msgstr ""
 
@@ -10091,6 +10139,10 @@ msgstr "Envoyé sous forme d'en-tête Authorization: Bearer, seul &mdash; aucun
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
 msgstr "Indépendamment de la redirection HTTP mentionnée précédemment, qui ne s'applique jamais aux chemins d'accès récupérés par le chargeur de démarrage, le démarrage réseau est exclu de cette redirection, même lorsqu'il est activé. Sans cette option, FOG détermine le protocole de transport à chaque exécution à partir des deux paramètres ci-dessus. L'activation de cette option enregistre la valeur de BOOT_url_proto_forced et empêche son exécution : le protocole HTTPS est conservé même si ces paramètres sont modifiés ultérieurement. Si iPXE ne parvient pas à valider le certificat de ce serveur, chaque démarrage réseau s'arrête à l'étape boot.php sans aucune explication côté serveur ; les machines concernées sont celles qui ne peuvent pas se réparer. La désactivation de cette option rétablit la dérivation du protocole de transport."
+
+#, fuzzy
+msgid "Serial"
+msgstr "Serial System"
 
 msgid "Serial Number"
 msgstr "Numéro de série"
@@ -11393,6 +11445,9 @@ msgstr "les tâches"
 
 msgid "Team"
 msgstr "Équipe"
+
+msgid "Temp (C)"
+msgstr ""
 
 msgid "Terminal"
 msgstr "Terminal"
@@ -13295,6 +13350,10 @@ msgstr "Temps"
 msgid "Time since last imaged"
 msgstr "Temps écoulé depuis le dernier déploiement d'image"
 
+#, fuzzy
+msgid "Timed out"
+msgstr "Délai d'attente"
+
 msgid "Timeout"
 msgstr "Délai d'attente"
 
@@ -13667,6 +13726,10 @@ msgstr "Ne plus définir cette imprimante comme imprimante par défaut"
 
 msgid "Unset storage group as primary group"
 msgstr "Ne plus définir ce groupe de stockage comme groupe principal"
+
+#, fuzzy
+msgid "Unsupported"
+msgstr "Schéma d'URL non pris en charge"
 
 msgid "Unsupported URL Scheme"
 msgstr "Schéma d'URL non pris en charge"
@@ -14069,6 +14132,9 @@ msgstr "Nom de notre nœud"
 
 msgid "We cannot connect to LDAP server"
 msgstr "Impossible de se connecter au serveur LDAP"
+
+msgid "Wear (%)"
+msgstr ""
 
 msgid "Web CA"
 msgstr "Autorité de certification web"
@@ -16026,9 +16092,6 @@ msgstr "{node}"
 #~ msgid "Host Ext Variable"
 #~ msgstr "mise à jour de l'utilisateur a échoué"
 
-#~ msgid "Host List"
-#~ msgstr "Liste des hôtes"
-
 #, fuzzy
 #~ msgid "Host Screen Resolution"
 #~ msgstr "Enregistrement de l'hôte"
@@ -16431,10 +16494,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Par défaut Taux de rafraîchissement"
-
-#, fuzzy
-#~ msgid "Serial"
-#~ msgstr "Serial System"
 
 #~ msgid "Server Shell"
 #~ msgstr "Shell du serveur"

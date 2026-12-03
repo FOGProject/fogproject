@@ -989,6 +989,10 @@ msgstr "ARM 64 ビット"
 msgid "Abort snapin sequence on failure"
 msgstr "失敗時にスナップインの連続実行を中止"
 
+#, fuzzy
+msgid "Aborted"
+msgstr "報告済み"
+
 #, php-format
 msgid "Aborted due to failure of \"%s\" with exit code %s"
 msgstr "「%s」が終了コード %s で失敗したため、中止しました"
@@ -3363,6 +3367,9 @@ msgstr "デバイス URI"
 msgid "Device must be a string"
 msgstr "デバイスは文字列で指定してください"
 
+msgid "Diagnostics"
+msgstr ""
+
 msgid "Diff parameter must be numeric"
 msgstr "Diff パラメーターは数値で指定してください"
 
@@ -3441,6 +3448,9 @@ msgid "Disabled items are not displayed. Legacy items are removed."
 msgstr "無効な項目は表示されません。従来の項目は削除されます。"
 
 msgid "Disk"
+msgstr ""
+
+msgid "Disk Health"
 msgstr ""
 
 msgid "Disk MB/s"
@@ -4364,6 +4374,10 @@ msgstr "タスクログの更新または作成に失敗しました"
 msgid "Failed to write file to disk"
 msgstr "ディスクへのファイルの書き込みに失敗しました"
 
+#, fuzzy
+msgid "Failing"
+msgstr "失敗しました"
+
 msgid "Failing since"
 msgstr ""
 
@@ -5023,6 +5037,10 @@ msgstr "ホストの既定のプリンター"
 
 msgid "Host Description"
 msgstr "ホストの説明"
+
+#, fuzzy
+msgid "Host Disk Health"
+msgstr "ホスト一覧"
 
 msgid "Host EFI Exit Type"
 msgstr "ホスト EFI 終了方法"
@@ -6916,6 +6934,10 @@ msgstr[0] ""
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr "Content-Encoding: gzip を指定して送信できます。ホストのソフトウェア一覧は JSON 形式で数百 KB 程度ですが、圧縮すると約 10 分の 1 になります。"
 
+#, fuzzy
+msgid "Media errors"
+msgstr "直近のエラー"
+
 msgid "Member"
 msgstr "メンバー"
 
@@ -7426,6 +7448,10 @@ msgstr "挿入するデータがありません"
 msgid "No database to work off"
 msgstr "使用するデータベースがありません"
 
+#, fuzzy
+msgid "No disk health has been reported for this host."
+msgstr "このホストに有効なイメージが定義されていません"
+
 msgid "No external data to download the file from"
 msgstr "ファイルのダウンロード元となる外部データがありません"
 
@@ -7880,6 +7906,10 @@ msgstr "未報告"
 #, fuzzy, php-format
 msgid "Not reported yet: %s."
 msgstr "未報告"
+
+#, fuzzy
+msgid "Not run"
+msgstr "見つかりません"
 
 #, fuzzy
 msgid "Not set"
@@ -8348,6 +8378,13 @@ msgstr "Partclone Zstd（200 MiB ごとに分割）"
 msgid "Partimage"
 msgstr "Partimage"
 
+#, fuzzy
+msgid "Passed"
+msgstr "パスワード"
+
+msgid "Passed (hot)"
+msgstr ""
+
 msgid "Passphrase, if the PKCS#12 file or the key has one"
 msgstr "PKCS#12 ファイルまたは秘密鍵にパスフレーズが設定されている場合は、そのパスフレーズ"
 
@@ -8740,6 +8777,9 @@ msgstr "電源管理タスク実行時刻"
 msgid "Power action sent to %d host(s)"
 msgstr "%d 台のホストに電源操作を送信しました"
 
+msgid "Power-on hours"
+msgstr ""
+
 msgid "PowerShell Script"
 msgstr "PowerShell スクリプト"
 
@@ -9072,6 +9112,10 @@ msgstr ""
 
 msgid "Real Time"
 msgstr "リアルタイム"
+
+#, fuzzy
+msgid "Reallocated"
+msgstr "割り当て済み"
 
 msgid "Reason"
 msgstr "理由"
@@ -10093,6 +10137,10 @@ msgstr "選択したタスクをキャンセルしました！"
 msgid "Self-signed"
 msgstr "自己署名"
 
+#, fuzzy
+msgid "Self-test"
+msgstr "最新版"
+
 msgid "Send a test email to"
 msgstr ""
 
@@ -10107,6 +10155,9 @@ msgstr "Authorization: Bearer ヘッダーとして単独で送信します &mda
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
 msgstr "上の HTTP リダイレクトとは別の設定です。上のリダイレクトは、ブートローダー自身が取得するパスには適用されません。有効であってもネットワークブートはリダイレクト対象外です。この設定が無効な場合、FOG は実行のたびに上の 2 つの設定から通信プロトコルを決定します。有効にすると BOOT_url_proto_forced が記録され、自動決定は行われなくなります。その後に上の設定を変更しても https が維持されます。iPXE がこのサーバーの証明書を検証できない場合、すべてのネットワークブートが boot.php で停止し、サーバー側には理由が表示されません。停止した端末は自力では修復できません。設定を無効に戻すと、自動決定に戻ります。"
+
+msgid "Serial"
+msgstr "シリアル番号"
 
 msgid "Serial Number"
 msgstr "シリアル番号"
@@ -11411,6 +11462,9 @@ msgstr "タスク"
 
 msgid "Team"
 msgstr "チーム"
+
+msgid "Temp (C)"
+msgstr ""
 
 msgid "Terminal"
 msgstr "ターミナル"
@@ -13318,6 +13372,10 @@ msgstr "時刻"
 msgid "Time since last imaged"
 msgstr "最後のイメージ処理からの経過時間"
 
+#, fuzzy
+msgid "Timed out"
+msgstr "タイムアウト"
+
 msgid "Timeout"
 msgstr "タイムアウト"
 
@@ -13691,6 +13749,10 @@ msgstr "プリンターの既定設定を解除"
 
 msgid "Unset storage group as primary group"
 msgstr "ストレージグループのプライマリ設定を解除"
+
+#, fuzzy
+msgid "Unsupported"
+msgstr "サポートされていない URL スキーム"
 
 msgid "Unsupported URL Scheme"
 msgstr "サポートされていない URL スキーム"
@@ -14094,6 +14156,9 @@ msgstr "現在のノード名"
 
 msgid "We cannot connect to LDAP server"
 msgstr "LDAP サーバーに接続できません"
+
+msgid "Wear (%)"
+msgstr ""
 
 msgid "Web CA"
 msgstr "Web CA"
@@ -16449,9 +16514,6 @@ msgstr "{node}"
 #~ msgid "Host Hardware Inventory"
 #~ msgstr "ホストのハードウェアインベントリ"
 
-#~ msgid "Host List"
-#~ msgstr "ホスト一覧"
-
 #~ msgid "Host Listing Export"
 #~ msgstr "ホスト一覧をエクスポート"
 
@@ -17033,9 +17095,6 @@ msgstr "{node}"
 #~ msgid "No results found"
 #~ msgstr "結果が見つかりません"
 
-#~ msgid "No valid Image defined for this host"
-#~ msgstr "このホストに有効なイメージが定義されていません"
-
 #~ msgid "No valid class sent"
 #~ msgstr "有効なクラスが送信されていません"
 
@@ -17445,9 +17504,6 @@ msgstr "{node}"
 
 #~ msgid "Selected node's disk usage"
 #~ msgstr "選択したノードのディスク使用量"
-
-#~ msgid "Serial"
-#~ msgstr "シリアル番号"
 
 #~ msgid "Server Shell"
 #~ msgstr "サーバーシェル"

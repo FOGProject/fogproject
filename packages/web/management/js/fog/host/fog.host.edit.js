@@ -1059,6 +1059,49 @@
         }
     });
 
+    // ---------------------------------------------------------------
+    // DISK HEALTH TAB (read only)
+    //
+    // One row per disk per SMART report, newest first. The server turns the
+    // result into words and leaves a number the drive did not report empty
+    // (getDiskHealth), so every column only escapes. The empty-state
+    // sentence is translated server side and handed over in a hidden
+    // element.
+    var hostDiskHealthTable = $('#host-diskhealth-table').registerTable(null, {
+        columns: [
+            $.escapedColumn('date'),
+            $.escapedColumn('disk'),
+            $.escapedColumn('model'),
+            $.escapedColumn('serial'),
+            $.escapedColumn('result'),
+            $.escapedColumn('tempc'),
+            $.escapedColumn('wearpct'),
+            $.escapedColumn('mediaerrors'),
+            $.escapedColumn('reallocated'),
+            $.escapedColumn('pending'),
+            $.escapedColumn('poweronhours'),
+            $.escapedColumn('selftest'),
+            $.escapedColumn('source')
+        ],
+        order: [
+            [0, 'desc']
+        ],
+        rowId: 'id',
+        processing: true,
+        serverSide: true,
+        select: false,
+        language: {
+            emptyTable: $('#host-diskhealth-empty').text()
+        },
+        ajax: {
+            url: '../management/index.php?node='
+                + Common.node
+                + '&sub=getDiskHealth&id='
+                + Common.id,
+            type: 'post'
+        }
+    });
+
     // FOG CLIENT AREA
     // ---------------------------------------------------------------
     // CLIENT SETTINGS TAB

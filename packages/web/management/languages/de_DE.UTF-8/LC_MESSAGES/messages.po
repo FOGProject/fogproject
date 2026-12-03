@@ -1061,6 +1061,10 @@ msgstr ""
 msgid "Abort snapin sequence on failure"
 msgstr ""
 
+#, fuzzy
+msgid "Aborted"
+msgstr "Bericht"
+
 #, php-format
 msgid "Aborted due to failure of \"%s\" with exit code %s"
 msgstr ""
@@ -3747,6 +3751,9 @@ msgstr ""
 msgid "Device must be a string"
 msgstr "Gerätename muss eine Zeichenfolge sein."
 
+msgid "Diagnostics"
+msgstr ""
+
 msgid "Diff parameter must be numeric"
 msgstr "Diff Parameter muss numerisch sein"
 
@@ -3832,6 +3839,9 @@ msgid "Disabled items are not displayed. Legacy items are removed."
 msgstr ""
 
 msgid "Disk"
+msgstr ""
+
+msgid "Disk Health"
 msgstr ""
 
 msgid "Disk MB/s"
@@ -4856,6 +4866,10 @@ msgstr "Aktualisieren/Erstellen des Task-Logs fehlgeschlagen"
 msgid "Failed to write file to disk"
 msgstr "Datei auf Festplatte speichern fehlgeschlagen"
 
+#, fuzzy
+msgid "Failing"
+msgstr "fehlgeschlagen"
+
 msgid "Failing since"
 msgstr ""
 
@@ -5619,6 +5633,10 @@ msgstr "Standard-Eintrag:"
 
 msgid "Host Description"
 msgstr "Host-Beschreibung"
+
+#, fuzzy
+msgid "Host Disk Health"
+msgstr "Hostliste"
 
 msgid "Host EFI Exit Type"
 msgstr "Host-EFI-Exit-Typ"
@@ -7796,6 +7814,10 @@ msgid "May be sent with Content-Encoding: gzip; a host's software list is a few 
 msgstr ""
 
 #, fuzzy
+msgid "Media errors"
+msgstr "Fehler"
+
+#, fuzzy
 msgid "Member"
 msgstr "Mitglieder"
 
@@ -8366,6 +8388,10 @@ msgstr "Keine Daten zum Einfügen"
 msgid "No database to work off"
 msgstr "Keine Datenbank zum Arbeiten"
 
+#, fuzzy
+msgid "No disk health has been reported for this host."
+msgstr "ist offen, aber ist vor kurzem für diesen Host fehlgeschlagen"
+
 msgid "No external data to download the file from"
 msgstr ""
 
@@ -8860,6 +8886,10 @@ msgstr "(empfohlen)"
 #, fuzzy, php-format
 msgid "Not reported yet: %s."
 msgstr "(empfohlen)"
+
+#, fuzzy
+msgid "Not run"
+msgstr "Icon-Datei nicht gefunden"
 
 #, fuzzy
 msgid "Not set"
@@ -9366,6 +9396,13 @@ msgstr "Partclone ZSTD gesplittet 200MiB"
 msgid "Partimage"
 msgstr "Partimage"
 
+#, fuzzy
+msgid "Passed"
+msgstr "Passwort"
+
+msgid "Passed (hot)"
+msgstr ""
+
 msgid "Passphrase, if the PKCS#12 file or the key has one"
 msgstr ""
 
@@ -9830,6 +9867,9 @@ msgstr "Power Management"
 msgid "Power action sent to %d host(s)"
 msgstr ""
 
+msgid "Power-on hours"
+msgstr ""
+
 msgid "PowerShell Script"
 msgstr ""
 
@@ -10204,6 +10244,10 @@ msgstr ""
 #, fuzzy
 msgid "Real Time"
 msgstr "Datum und Zeit"
+
+#, fuzzy
+msgid "Reallocated"
+msgstr "zugeordneter Host"
 
 msgid "Reason"
 msgstr ""
@@ -11306,6 +11350,10 @@ msgstr "geplante Tasks wurde erfolgreich erstellt"
 msgid "Self-signed"
 msgstr ""
 
+#, fuzzy
+msgid "Self-test"
+msgstr "Replizieren"
+
 msgid "Send a test email to"
 msgstr ""
 
@@ -11320,6 +11368,10 @@ msgstr ""
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
 msgstr ""
+
+#, fuzzy
+msgid "Serial"
+msgstr "Seriennummer"
 
 msgid "Serial Number"
 msgstr "Seriennummer"
@@ -12850,6 +12902,9 @@ msgstr "Tasks"
 
 msgid "Team"
 msgstr "Team"
+
+msgid "Temp (C)"
+msgstr ""
 
 #, fuzzy
 msgid "Terminal"
@@ -14803,6 +14858,10 @@ msgid "Time since last imaged"
 msgstr ""
 
 #, fuzzy
+msgid "Timed out"
+msgstr "Zeit"
+
+#, fuzzy
 msgid "Timeout"
 msgstr "Zeit"
 
@@ -15229,6 +15288,10 @@ msgstr ""
 #, fuzzy
 msgid "Unset storage group as primary group"
 msgstr "als primäre Gruppe finden"
+
+#, fuzzy
+msgid "Unsupported"
+msgstr "Bericht"
 
 msgid "Unsupported URL Scheme"
 msgstr ""
@@ -15691,6 +15754,9 @@ msgstr "Wir sind Knotenname "
 #, fuzzy
 msgid "We cannot connect to LDAP server"
 msgstr "Es kann keine Verbindung zum LDAP-Server hergestellt werden."
+
+msgid "Wear (%)"
+msgstr ""
 
 msgid "Web CA"
 msgstr ""
@@ -17798,9 +17864,6 @@ msgstr ""
 #~ msgid "Host Ext Variable"
 #~ msgstr "Aktualisierung der Rolle fehlgeschlagen"
 
-#~ msgid "Host List"
-#~ msgstr "Hostliste"
-
 #, fuzzy
 #~ msgid "Host Screen Resolution"
 #~ msgstr "Host-Registrierung"
@@ -18228,10 +18291,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Standard-Bildwiederholrate"
-
-#, fuzzy
-#~ msgid "Serial"
-#~ msgstr "Seriennummer"
 
 #~ msgid "Server Shell"
 #~ msgstr "Server-Shell"

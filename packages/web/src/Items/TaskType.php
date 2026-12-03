@@ -47,6 +47,7 @@ class TaskType extends FOGController
     const FULL_WIPE = 20;
     const ENROLL_SECUREBOOT = 25;
     const PERF_TEST = 27;
+    const DISK_DIAGNOSTICS = 28;
     const DEBUGTASKS = [
         self::DEBUG,
         self::MULTICAST,
