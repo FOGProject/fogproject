@@ -14504,6 +14504,15 @@ msgstr ""
 msgid "This file is not valid JSON."
 msgstr "Monats-Wert ist nicht gültig"
 
+msgid "This group has hosts outside your sites. A power schedule runs on every member, so you cannot add one to this group. Ask an administrator."
+msgstr ""
+
+msgid "This group has hosts outside your sites. A printer, snapin, software or module added to a group reaches every member, so you cannot add one to this group. Ask an administrator."
+msgstr ""
+
+msgid "This group has hosts outside your sites. A scheduled task runs on every member, so you cannot schedule one for this group. Run the task now, or ask an administrator."
+msgstr ""
+
 msgid "This group has no hosts you can edit"
 msgstr ""
 

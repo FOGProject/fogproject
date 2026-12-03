@@ -996,6 +996,16 @@ class GroupManagement extends FOGPage
                 }
                 return;
             }
+            // The schedule runs later on every member, with no user, so a
+            // user whose sites do not hold every member cannot add one
+            // (#2384). Before the write.
+            $this->obj->assertNoMembersOutsideScope(
+                _(
+                    'This group has hosts outside your sites. A power '
+                    . 'schedule runs on every member, so you cannot add one '
+                    . 'to this group. Ask an administrator.'
+                )
+            );
             // ONE ROW, ABOUT THE GROUP. Not one per member.
             $min = FOGCron::_sanitizeCronField($min);
             $hour = FOGCron::_sanitizeCronField($hour);
@@ -3908,6 +3918,10 @@ class GroupManagement extends FOGPage
                 }
                 $leftOut = array_values(array_unique($leftOut));
             } else {
+                // The task runs later on every member, with no user, so a
+                // user whose sites do not hold every member cannot schedule
+                // one (#2384). Before the row is saved.
+                $this->obj->assertScheduleInScope();
                 // A schedule cannot hold a split confirmation, so a
                 // multicast whose hosts use several storage groups is
                 // refused now, before the row is saved. The scheduler would

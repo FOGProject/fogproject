@@ -157,11 +157,7 @@ class Group extends FOGController
      */
     public function targetHostIDs()
     {
-        $members = array_values(
-            array_filter(
-                array_map('intval', (array)$this->get('hosts'))
-            )
-        );
+        $members = $this->_uniqueMemberIDs();
         $scope = Authorization::scopedObjectIDs('host');
         if (null === $scope) {
             return $members;
@@ -169,6 +165,159 @@ class Group extends FOGController
         return array_values(
             array_intersect($members, array_map('intval', (array)$scope))
         );
+    }
+    /**
+     * Whether the group holds a member the acting user cannot reach (#2384).
+     *
+     * A scheduled group task and a group grant (power schedule, printer,
+     * snapin, software, module) run or apply later, with no user, on every
+     * member. A site-bounded user must not create one on a group that holds
+     * a member outside their sites, so the write is refused.
+     *
+     * Only a real boundary refuses: when
+     * Authorization::scopedObjectIDs('host') is null (a '*' holder, no
+     * sites, a catch-all site, the scheduler and other service contexts) no
+     * member is outside the scope. A group with no members has none outside.
+     *
+     * @return bool
+     */
+    public function hasMembersOutsideScope()
+    {
+        $scope = Authorization::scopedObjectIDs('host');
+        if (null === $scope) {
+            return false;
+        }
+        // A set difference, not a count compare: a member listed twice
+        // would let a count compare hide one that is outside.
+        return count(
+            array_diff(
+                $this->_uniqueMemberIDs(),
+                array_map('intval', (array)$scope)
+            )
+        ) > 0;
+    }
+    /**
+     * The group's member host ids, as unique positive ints.
+     *
+     * addHost() appends without a dedupe, so get('hosts') can list a member
+     * twice. Both targetHostIDs() and hasMembersOutsideScope() read this one
+     * list, so a member is never tasked twice and a repeat can never hide a
+     * member outside the scope (#2384).
+     *
+     * @return int[]
+     */
+    private function _uniqueMemberIDs()
+    {
+        return array_values(
+            array_unique(
+                array_filter(
+                    array_map('intval', (array)$this->get('hosts'))
+                )
+            )
+        );
+    }
+    /**
+     * Refuses the write when the group holds a member outside the scope.
+     *
+     * The code is 403, which Route::_sendCaught() sends as the HTTP status.
+     * The pages show the message in their normal error JSON.
+     *
+     * @param string $message why the write is refused
+     *
+     * @throws \Exception code 403 when hasMembersOutsideScope()
+     *
+     * @return void
+     */
+    public function assertNoMembersOutsideScope($message)
+    {
+        if ($this->hasMembersOutsideScope()) {
+            throw new \Exception(
+                $message,
+                \FOG\Router\HTTPResponseCodes::HTTP_FORBIDDEN
+            );
+        }
+    }
+    /**
+     * Refuses a group grant when the group holds a member outside the scope.
+     *
+     * The one message for a printer, snapin, software or module grant, so
+     * the REST arms that act on the group before the grant call (see
+     * Route::_assertGroupGrantInScope()) say the same thing.
+     *
+     * @throws \Exception code 403 when hasMembersOutsideScope()
+     *
+     * @return void
+     */
+    public function assertGrantInScope()
+    {
+        $this->assertNoMembersOutsideScope(
+            _(
+                'This group has hosts outside your sites. A printer, snapin, '
+                . 'software or module added to a group reaches every member, '
+                . 'so you cannot add one to this group. Ask an administrator.'
+            )
+        );
+    }
+    /**
+     * Refuses a scheduled group task when the group holds a member outside
+     * the scope.
+     *
+     * The one message for the page (deployPost) and the REST routes, so
+     * both say the same thing.
+     *
+     * @throws \Exception code 403 when hasMembersOutsideScope()
+     *
+     * @return void
+     */
+    public function assertScheduleInScope()
+    {
+        $this->assertNoMembersOutsideScope(
+            _(
+                'This group has hosts outside your sites. A scheduled task '
+                . 'runs on every member, so you cannot schedule one for this '
+                . 'group. Run the task now, or ask an administrator.'
+            )
+        );
+    }
+    /**
+     * Refuses a grant only when it adds reach: an id the group does not hold.
+     *
+     * Re-sending a grant the group already holds (the printer tab's "set
+     * default" does) reaches nothing new, so it passes. The ids are the
+     * ones the add method would insert; the insert upserts on the group and
+     * item, so an id already granted is a no-op write.
+     *
+     * @param string $class the association class, e.g. 'groupprinterassociation'
+     * @param string $field the item column, e.g. 'printerID'
+     * @param array  $ids   the ids being granted
+     *
+     * @throws \Exception code 403 when an id is new and a member is outside
+     *
+     * @return void
+     */
+    public function assertNewGrantInScope($class, $field, $ids)
+    {
+        $ids = self::positiveIntIds($ids);
+        if (count($ids) < 1) {
+            return;
+        }
+        // Nothing to compare when the group reaches no outside member.
+        if (!$this->hasMembersOutsideScope()) {
+            return;
+        }
+        $held = array_map(
+            'intval',
+            (array)Route::getIds(
+                $class,
+                ['groupID' => (int)$this->get('id')],
+                $field,
+                'AND',
+                'id'
+            )
+        );
+        if (count(array_diff($ids, $held)) > 0) {
+            $this->assertGrantInScope();
+        }
     }
     /**
      * Returns the host count.
@@ -206,6 +355,12 @@ class Group extends FOGController
         if ($groupID < 1 || count($addArray) < 1) {
             return $this;
         }
+        // Before the write: a grant reaches every member (#2384).
+        $this->assertNewGrantInScope(
+            'groupprinterassociation',
+            'printerID',
+            $addArray
+        );
         $insert_values = [];
         foreach ($addArray as $printerID) {
             $insert_values[] = [$groupID, $printerID];
@@ -299,6 +454,12 @@ class Group extends FOGController
         if ($groupID < 1 || count($addArray) < 1) {
             return $this;
         }
+        // Before the write: a grant reaches every member (#2384).
+        $this->assertNewGrantInScope(
+            'groupsnapinassociation',
+            'snapinID',
+            $addArray
+        );
         $insert_values = [];
         foreach ($addArray as $snapinID) {
             $insert_values[] = [$groupID, $snapinID];
@@ -354,6 +515,12 @@ class Group extends FOGController
         if ($groupID < 1 || count($addArray) < 1) {
             return $this;
         }
+        // Before the write: a grant reaches every member (#2384).
+        $this->assertNewGrantInScope(
+            'groupsoftwareassociation',
+            'softwareID',
+            $addArray
+        );
         $insert_values = [];
         foreach ($addArray as $softwareID) {
             $insert_values[] = [$groupID, $softwareID];
@@ -607,6 +774,12 @@ class Group extends FOGController
         if ($groupID < 1 || count($addArray) < 1) {
             return $this;
         }
+        // Before the write: a grant reaches every member (#2384).
+        $this->assertNewGrantInScope(
+            'groupmoduleassociation',
+            'moduleID',
+            $addArray
+        );
         $insert_values = [];
         foreach ($addArray as $moduleID) {
             $insert_values[] = [$groupID, $moduleID];
