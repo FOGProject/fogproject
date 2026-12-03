@@ -15,11 +15,13 @@
  *   image 7, held by group 3 always and by group 4 when $GLOBALS['holds4']
  *   hosts 1 to 4, each assigned image 7
  *
- * Every row is built from the model's own $databaseFields by row(), so a
- * column rename in a model breaks the fixture instead of passing quietly.
- * The tables the multicast session code writes are modeled on the live
- * schema columns that code names; an INSERT into multicastSessions is added
- * to the active list, as the real table would answer the next read.
+ * Each row of a model the fixture reads is built by row() from that model's
+ * $databaseFields. row() throws on a key that is not a declared column, so a
+ * column rename in a model breaks the fixture instead of passing quietly. That
+ * is the whole guarantee: the fixture does not check column types, and it
+ * does not model any table other than the ones row() builds. An INSERT into
+ * multicastSessions is added to the active list, as the real table would
+ * answer the next read.
  *
  * Included, never run: run-all.sh globs tests/*.test.php at the top level
  * only, so a helper in tests/lib/ is invisible to it.
@@ -67,6 +69,13 @@ function row($class, array $values)
     $row = [];
     foreach ($p->getValue($obj) as $column) {
         $row[$column] = '';
+    }
+    // A key that is not a declared column is a typo or a renamed column.
+    $unknown = array_diff_key($values, $row);
+    if ($unknown) {
+        throw new \InvalidArgumentException(
+            $class . ' has no column ' . implode(', ', array_keys($unknown))
+        );
     }
     return array_merge($row, $values);
 }
@@ -129,10 +138,13 @@ $GLOBALS['mcMax'] = 0;
 // Active tasks, as rows.
 $GLOBALS['activeTasks'] = [];
 
-$imageRow = row('Image', [
+// The image query LEFT JOINs the type tables, so a real row carries their
+// columns too. They are merged outside row(), which accepts declared columns.
+$imageRow = array_merge(row('Image', [
     'imageID' => 7, 'imageName' => 'win', 'imagePath' => 'win',
     'imageEnabled' => 1, 'imageTypeID' => 1, 'imagePartitionTypeID' => 1,
-    'imageOSID' => 9, 'imageFormat' => 0, 'imageProtect' => 0,
+    'imageOSID' => 9, 'imageFormat' => 0, 'imageProtect' => 0
+]), [
     'imageTypeName' => 'Single Disk', 'imageTypeValue' => 1,
     'imagePartitionTypeName' => 'Everything', 'imagePartitionTypeValue' => 1
 ]);
@@ -181,11 +193,11 @@ $fixture = [
  */
 function imageGroupRows()
 {
-    $rows = [['igaID' => 1, 'igaImageID' => 7, 'igaStorageGroupID' => 3,
-        'igaPrimary' => 1]];
+    $rows = [row('ImageAssociation', ['igaID' => 1, 'igaImageID' => 7,
+        'igaStorageGroupID' => 3, 'igaPrimary' => 1])];
     if ($GLOBALS['holds4']) {
-        $rows[] = ['igaID' => 2, 'igaImageID' => 7, 'igaStorageGroupID' => 4,
-            'igaPrimary' => 0];
+        $rows[] = row('ImageAssociation', ['igaID' => 2, 'igaImageID' => 7,
+            'igaStorageGroupID' => 4, 'igaPrimary' => 0]);
     }
     return $rows;
 }
