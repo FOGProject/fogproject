@@ -340,6 +340,8 @@ class FOGFTP
      * vsftpd answers PWD with the working folder after symlinks are
      * resolved, so `/images` that links to `/mnt/store/images` reads back as
      * `/mnt/store/images`. False when the folder cannot be entered.
+     * Leaves the connection's working folder at $path; every caller after it
+     * uses absolute paths.
      *
      * @param string $path The folder.
      *
@@ -398,20 +400,29 @@ class FOGFTP
     /**
      * Whether anything below a folder is a symlink.
      *
-     * @param string $dir The folder, which is there.
+     * The walk stops, and throws, below 32 levels, so a loop that the
+     * listing could not show as a symlink cannot recurse without end.
+     *
+     * @param string $dir   The folder, which is there.
+     * @param int    $depth How many folders deep the walk is.
      *
      * @throws \RuntimeException When a listing fails, see hasSymlinkIn().
      *
      * @return bool
      */
-    private function _symlinkBelow($dir)
+    private function _symlinkBelow($dir, $depth = 0)
     {
+        if ($depth > 32) {
+            throw new \RuntimeException(
+                sprintf(_('the folder %s cannot be listed'), $dir)
+            );
+        }
         foreach ($this->_probeList($dir) as $name => $type) {
             if ('l' === $type) {
                 return true;
             }
             if ('d' === $type
-                && $this->_symlinkBelow(rtrim($dir, '/') . '/' . $name)
+                && $this->_symlinkBelow(rtrim($dir, '/') . '/' . $name, $depth + 1)
             ) {
                 return true;
             }
@@ -435,7 +446,18 @@ class FOGFTP
         $lines = $this->rawlist("-a $dir");
         $entries = [];
         foreach (is_array($lines) ? $lines : [] as $line) {
-            $entries[self::_listName($line)] = substr((string)$line, 0, 1);
+            $name = self::_listName($line);
+            // A name seen twice in one listing is refused, not merged. A file
+            // whose name holds a newline can forge a second line, for example
+            // a `d` line for the name of a real symlink, and a later line must
+            // never hide an earlier `l`. A leading space, which _listName()
+            // drops, collides the same way.
+            if (array_key_exists($name, $entries)) {
+                throw new \RuntimeException(
+                    sprintf(_('the folder %s cannot be listed'), $dir)
+                );
+            }
+            $entries[$name] = substr((string)$line, 0, 1);
         }
         if ('d' !== ($entries['.'] ?? null)) {
             throw new \RuntimeException(

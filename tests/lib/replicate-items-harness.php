@@ -28,18 +28,13 @@ final class ReplicateItemsHarness
      * $started, and as the argv in $startedArgv. syncLocalFiles() counts its
      * calls, so a runaway recursion ends in an exception a check can report.
      *
-     * @param string $ftpMembers       PHP source of the Ftp members that
-     *                                 stand for the server. It declares
-     *                                 `public $_link`, which realDir() reads.
-     * @param bool   $stubFtpFunctions True: FOGTest\ftp_chdir() and
-     *                                 ftp_pwd() call chdirStub() and
-     *                                 pwdStub() on the link, so realDir()
-     *                                 runs on the stub. False: PHP's own, for
-     *                                 a real server.
+     * @param string $ftpMembers PHP source of the Ftp members that stand for
+     *                           the server. It declares `public $_link`,
+     *                           which realDir() reads.
      *
      * @return void
      */
-    public static function load($ftpMembers, $stubFtpFunctions = true)
+    public static function load($ftpMembers)
     {
         $root = dirname(__DIR__, 2) . '/packages/web/src';
         $service = $root . '/Service/FOGService.php';
@@ -75,11 +70,11 @@ final class ReplicateItemsHarness
         $code = "namespace FOGTest;\n"
             . "use FOG\\Items\\SyncPath;\n"
             . "use FOG\\Util\\SyncPathRules;\n";
-        if ($stubFtpFunctions) {
-            $code .= "function ftp_chdir(\$link, \$path) { return \$link->chdirStub(\$path); }\n"
-                . "function ftp_pwd(\$link) { return \$link->pwdStub(); }\n";
-        }
-        $code .= "class Route {\n"
+        // FOGTest\ftp_chdir() and ftp_pwd() call chdirStub() and pwdStub()
+        // on the link, so the real realDir() runs on the stub.
+        $code .= "function ftp_chdir(\$link, \$path) { return \$link->chdirStub(\$path); }\n"
+            . "function ftp_pwd(\$link) { return \$link->pwdStub(); }\n"
+            . "class Route {\n"
             . "    public static \$nodes = [];\n"
             . "    public static function getList(\$c, \$f) { return array_values(self::\$nodes); }\n"
             . "    public static function getItem(\$c, \$id) { return self::\$nodes[\$id] ?? null; }\n"

@@ -821,6 +821,10 @@ abstract class FOGService extends FOGBase
             // on the real path, and the item is a folder. A path that is not
             // there is left to the "cannot be reached" check below.
             if (null === $reason && file_exists($myAdd)) {
+                // realpath() answers from PHP's realpath cache, which another
+                // process's rename or symlink does not clear. The daemon is
+                // long-lived, so read the file system, not the cache.
+                clearstatcache(true);
                 $realDir = realpath($myDir);
                 $realAdd = realpath($myAdd);
                 if (false === $realDir || false === $realAdd
@@ -1338,6 +1342,20 @@ abstract class FOGService extends FOGBase
                 . self::_lftpQuote($remItem)
                 . ';';
             $script .= 'exit';
+            // Rule D again, just before lftp starts. The compare loop above
+            // can take a long time, and the storage account owns this tree on
+            // the master, so a folder of the checked path could have been
+            // swapped for a symlink since. lftp runs as root and would follow
+            // it. This narrows that window; it cannot close it. The cache is
+            // cleared first: a swap by the storage account does not clear it,
+            // and the cached answer would still match.
+            if ($isSyncItem) {
+                clearstatcache(true);
+            }
+            if ($isSyncItem && realpath($myAddItem) !== $myAddItem) {
+                $refuseSync(_('a folder in it is a symlink'));
+                continue;
+            }
             // The port was never passed here, so replication always dialed
             // port 21 while FOGFTP::connect() -- the other half of the same
             // replication pass -- honored the setting. A node with vsftpd

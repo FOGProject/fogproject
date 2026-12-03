@@ -63,7 +63,11 @@ ReplicateItemsHarness::load(
     . "        return true;\n"
     . "    }\n"
     . "    public function pwdStub() { return \$this->cwd; }\n"
+    // Called on every listing, before it answers: lets a test change the
+    // master's tree while the compare loop runs.
+    . "    public \$onList = null;\n"
     . "    public function rawlist(\$arg) {\n"
+    . "        if (\$this->onList) { (\$this->onList)(\$arg); }\n"
     . "        \$this->listed[] = \$this->host . ' ' . \$arg;\n"
     . "        \$path = 0 === strpos(\$arg, '-a ') ? substr(\$arg, 3) : \$arg;\n"
     . "        \$entries = \$this->trees[\$this->host][\$path] ?? [];\n"
@@ -139,7 +143,7 @@ register_shutdown_function(function () use ($work) {
  *
  * @return array [started lftp commands, log lines, the FTP stub]
  */
-function runSync($path, $ftppath = [], $trees = [], $real = [])
+function runSync($path, $ftppath = [], $trees = [], $real = [], $onList = null)
 {
     global $mftp;
     $mk = function ($id, $master, $ftp) {
@@ -158,6 +162,7 @@ function runSync($path, $ftppath = [], $trees = [], $real = [])
     $ftp = new \FOGTest\Ftp();
     $ftp->trees = $trees;
     $ftp->real = $real;
+    $ftp->onList = $onList;
     \FOGTest\Svc::$FOGFTP = $ftp;
     \FOGTest\Svc::$FOGURLRequests = new \FOGTest\UrlRequests();
     \FOGTest\Svc::$out = [];
@@ -372,6 +377,34 @@ $failed = [
         ['/images' => [['drivers', 'd', 4096]], '/images/drivers' => false],
         'the folder /images/drivers cannot be listed',
     ],
+    // A file whose name holds a newline forges a second line: here a `d`
+    // line after the real `l` line for the same name. The later line must
+    // not hide the symlink.
+    'a name listed twice (a forged line)' => [
+        array_merge($good, [
+            '/images/drivers/win10' => [['evil', 'l', 10], ['evil', 'd', 4096]],
+        ]),
+        'the folder /images/drivers/win10 cannot be listed',
+    ],
+    // _listName() drops a leading space, so ` x` and `x` are one key.
+    'two names that differ by a leading space' => [
+        array_merge($good, [
+            '/images/drivers/win10' => [['x', 'd', 4096], [' x', 'd', 4096]],
+        ]),
+        'the folder /images/drivers/win10 cannot be listed',
+    ],
+];
+// A folder chain deeper than the walk allows: a loop the listing could not
+// show as a symlink ends in a refusal, not in endless recursion.
+$deep = $good;
+$deepDir = '/images/drivers/win10';
+for ($level = 0; $level < 40; $level++) {
+    $deep[$deepDir] = [['a', 'd', 4096]];
+    $deepDir .= '/a';
+}
+$failed['a folder chain deeper than 32 levels'] = [
+    $deep,
+    'the folder /images/drivers/win10' . str_repeat('/a', 33) . ' cannot be listed',
 ];
 foreach ($failed as $what => list($tree, $reason)) {
     list($started, $out) = runSync(
@@ -384,6 +417,59 @@ foreach ($failed as $what => list($tree, $reason)) {
         node2Refused($reason) === refusals($out) && onlyNode3($started)
     );
 }
+// Rule D runs again just before lftp starts. Here the master's item folder
+// is swapped for a symlink while the compare loop lists the target.
+$swapped = false;
+list($started, $out) = runSync(
+    'drivers/win10',
+    [],
+    ['10.0.0.2' => $good, '10.0.0.3' => $good],
+    [],
+    function () use (&$swapped, $mftp, $work) {
+        if ($swapped) {
+            return;
+        }
+        $swapped = true;
+        // In another process, as the storage account would: PHP's own
+        // rename() and symlink() clear the realpath cache, a real swap
+        // does not.
+        shell_exec(
+            'mv ' . escapeshellarg($mftp . '/drivers/win10')
+            . ' ' . escapeshellarg($mftp . '/drivers/win10.bak')
+            . ' && ln -s ' . escapeshellarg($work . '/outside')
+            . ' ' . escapeshellarg($mftp . '/drivers/win10')
+        );
+    }
+);
+unlink($mftp . '/drivers/win10');
+rename($mftp . '/drivers/win10.bak', $mftp . '/drivers/win10');
+$t->check(
+    'a master folder swapped for a symlink after rule D: no lftp starts',
+    $swapped && [] === $started
+        && [] !== preg_grep('/a folder in it is a symlink/', refusals($out))
+);
+// Rule D on a later pass, in the same long-lived process. The first pass
+// leaves the item's real path in PHP's realpath cache; the swap happens in
+// another process, which does not clear it.
+runSync('drivers/win10', [], ['10.0.0.2' => $good, '10.0.0.3' => $good]);
+shell_exec(
+    'mv ' . escapeshellarg($mftp . '/drivers/win10')
+    . ' ' . escapeshellarg($mftp . '/drivers/win10.bak')
+    . ' && ln -s ' . escapeshellarg($work . '/outside')
+    . ' ' . escapeshellarg($mftp . '/drivers/win10')
+);
+list($started, $out) = runSync(
+    'drivers/win10',
+    [],
+    ['10.0.0.2' => $good, '10.0.0.3' => $good]
+);
+unlink($mftp . '/drivers/win10');
+rename($mftp . '/drivers/win10.bak', $mftp . '/drivers/win10');
+$t->check(
+    'a swap between two passes: rule D reads the file system, not the cache',
+    [] === $started
+        && 1 === count(preg_grep('/a folder in it is a symlink/', refusals($out)))
+);
 list($started, $out, $ftp) = runSync('drivers/win10', [], ['10.0.0.3' => $good]);
 $t->check(
     'a folder not there yet on a target ends the probe, and the copy runs',
