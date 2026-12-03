@@ -2206,6 +2206,9 @@ msgstr "La mise à jour de Capone a échoué !"
 msgid "Capone updated!"
 msgstr "Capone a été mis à jour !"
 
+msgid "Capture"
+msgstr "Capturer une image"
+
 msgid "Capture Complete"
 msgstr "Capture terminée"
 
@@ -3319,6 +3322,9 @@ msgstr "Refuser les agents en attente"
 
 msgid "Deny selected"
 msgstr "Refuser la sélection"
+
+msgid "Deploy"
+msgstr "Déployer"
 
 msgid "Deploy Complete"
 msgstr "Déploiement terminé"
@@ -6582,10 +6588,12 @@ msgstr ""
 msgid "Lists"
 msgstr "Listes"
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+#, fuzzy
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr "Liste les versions du projet FOS publiées sur GitHub (api.github.com), et non les images init installées sur ce serveur. Le serveur doit pouvoir accéder à GitHub. Chaque entrée comporte les champs `id`, `date`, `version`, `type`, `arch`, `download` et `tag_name`."
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+#, fuzzy
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr "Liste les versions du projet FOS publiées sur GitHub (api.github.com), et non les noyaux installés sur ce serveur. Le serveur doit pouvoir accéder à GitHub. Chaque entrée comporte les champs `id`, `date`, `version`, `type`, `arch`, `download` et `tag_name`."
 
 msgid "Load Average"
@@ -15626,9 +15634,6 @@ msgstr "{node}"
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossible de se connecter à la base de données"
 
-#~ msgid "Capture"
-#~ msgstr "Capturer une image"
-
 #~ msgid "Check that database is running"
 #~ msgstr "Vérifiez que la base de données est en cours d'exécution"
 
@@ -15691,9 +15696,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Delete All"
 #~ msgstr "Supprimer les données de fichiers"
-
-#~ msgid "Deploy"
-#~ msgstr "Déployer"
 
 #~ msgid "Deploy Method"
 #~ msgstr "Méthode de déploiement"

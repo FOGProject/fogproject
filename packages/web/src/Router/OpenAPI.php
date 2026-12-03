@@ -4570,8 +4570,9 @@ class OpenAPI extends FOGBase
                     _('Lists the releases of the FOS project on GitHub '
                         . '(api.github.com), not the kernels installed on this '
                         . 'server. The server needs outbound access to GitHub. '
-                        . 'Each row carries id, date, version, type, arch, '
-                        . 'download and tag_name.'),
+                        . 'Each row carries id, date, created (the date as a '
+                        . 'Unix timestamp), version, type, arch, download and '
+                        . 'tag_name.'),
                     $json(
                         ['$ref' => '#/components/schemas/ValueList'],
                         _('Kernels.')
@@ -4586,8 +4587,9 @@ class OpenAPI extends FOGBase
                     _('Lists the releases of the FOS project on GitHub '
                         . '(api.github.com), not the init images installed on '
                         . 'this server. The server needs outbound access to '
-                        . 'GitHub. Each row carries id, date, version, type, '
-                        . 'arch, download and tag_name.'),
+                        . 'GitHub. Each row carries id, date, created (the '
+                        . 'date as a Unix timestamp), version, type, arch, '
+                        . 'download and tag_name.'),
                     $json(
                         ['$ref' => '#/components/schemas/ValueList'],
                         _('Init images.')

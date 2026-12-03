@@ -2450,6 +2450,10 @@ msgid "Capone updated!"
 msgstr "Nombre snapin"
 
 #, fuzzy
+msgid "Capture"
+msgstr "Creado"
+
+#, fuzzy
 msgid "Capture Complete"
 msgstr "impresora iPrint"
 
@@ -3704,6 +3708,10 @@ msgstr "macs pendientes"
 #, fuzzy
 msgid "Deny selected"
 msgstr "Eliminar seleccionado"
+
+#, fuzzy
+msgid "Deploy"
+msgstr "última Desplegado"
 
 #, fuzzy
 msgid "Deploy Complete"
@@ -7473,10 +7481,10 @@ msgstr ""
 msgid "Lists"
 msgstr "Línea"
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
 msgid "Load Average"
@@ -17465,10 +17473,6 @@ msgstr ""
 #~ msgstr "Error: No se pudo descargar kernel"
 
 #, fuzzy
-#~ msgid "Capture"
-#~ msgstr "Creado"
-
-#, fuzzy
 #~ msgid "Check that database is running"
 #~ msgstr "Compruebe que la base de datos se está ejecutando"
 
@@ -17535,10 +17539,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Delete All"
 #~ msgstr "Eliminar los datos del archivo"
-
-#, fuzzy
-#~ msgid "Deploy"
-#~ msgstr "última Desplegado"
 
 #, fuzzy
 #~ msgid "Deploy Method"

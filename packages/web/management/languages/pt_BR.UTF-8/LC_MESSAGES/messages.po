@@ -2438,6 +2438,10 @@ msgid "Capone updated!"
 msgstr "Snapin atualizada"
 
 #, fuzzy
+msgid "Capture"
+msgstr "Crio"
+
+#, fuzzy
 msgid "Capture Complete"
 msgstr "Completo"
 
@@ -3688,6 +3692,9 @@ msgstr "pendentes MACs"
 #, fuzzy
 msgid "Deny selected"
 msgstr "Delete Selected"
+
+msgid "Deploy"
+msgstr "implantar"
 
 #, fuzzy
 msgid "Deploy Complete"
@@ -7413,10 +7420,10 @@ msgstr ""
 msgid "Lists"
 msgstr "Linha"
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
 msgid "Load Average"
@@ -17368,10 +17375,6 @@ msgstr ""
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Não é possível conectar ao banco de dados"
 
-#, fuzzy
-#~ msgid "Capture"
-#~ msgstr "Crio"
-
 #~ msgid "Check that database is running"
 #~ msgstr "Verifique o banco de dados está em execução"
 
@@ -17435,9 +17438,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Delete All"
 #~ msgstr "Apagar dados de arquivo"
-
-#~ msgid "Deploy"
-#~ msgstr "implantar"
 
 #~ msgid "Deploy Method"
 #~ msgstr "Método Deploy"

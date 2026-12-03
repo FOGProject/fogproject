@@ -2399,6 +2399,9 @@ msgstr "Aggiornamento Snapin fallito!"
 msgid "Capone updated!"
 msgstr "Snap-in aggiornato!"
 
+msgid "Capture"
+msgstr "Catturare"
+
 #, fuzzy
 msgid "Capture Complete"
 msgstr "Esportazione Completata"
@@ -3629,6 +3632,9 @@ msgstr "sospeso MAC"
 #, fuzzy
 msgid "Deny selected"
 msgstr "Cancella selezionato"
+
+msgid "Deploy"
+msgstr "Distribuisci"
 
 #, fuzzy
 msgid "Deploy Complete"
@@ -7266,10 +7272,10 @@ msgstr ""
 msgid "Lists"
 msgstr "Elenca"
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
 msgid "Load Average"
@@ -17025,9 +17031,6 @@ msgstr ""
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossibile connettersi al server ftp"
 
-#~ msgid "Capture"
-#~ msgstr "Catturare"
-
 #~ msgid "Check that database is running"
 #~ msgstr "Controllare che database è in esecuzione"
 
@@ -17089,9 +17092,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Delete All"
 #~ msgstr "Cancellare i file"
-
-#~ msgid "Deploy"
-#~ msgstr "Distribuisci"
 
 #~ msgid "Deploy Method"
 #~ msgstr "Metodo Deploy"

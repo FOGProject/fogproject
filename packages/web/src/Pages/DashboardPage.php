@@ -392,7 +392,9 @@ class DashboardPage extends FOGPage
         echo _('Imaging Over the last');
         echo '</h4>';
         echo '<div class="row">';
-        echo '<div class="col-md-3">';
+        // col-auto, not col-md-3: a quarter of the header is too narrow for
+        // five links, and "6 Months" wrapped onto a second line.
+        echo '<div class="col-auto">';
         echo '<a href="#" id="graph-day-filters-30" '
             . 'class="type-days graph-days active" rel="'
             . $onemonth
@@ -655,7 +657,11 @@ class DashboardPage extends FOGPage
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($datatmp));
     }
     /**
-     * Gets the 30 day graph.
+     * Gets the imaging history graph, one series per job kind.
+     *
+     * Sends [{key, label, data: [['Y-m-d', count], ...]}, ...], one entry per
+     * kind in ImagingStats::KINDS order (#2371). It sent one bare list of
+     * [date, count] pairs before; fog.dashboard.js is its only reader.
      *
      * @return void
      */
@@ -683,17 +689,35 @@ class DashboardPage extends FOGPage
         // written out here, which made this method their definition as well
         // as their only caller. They are ImagingStats' now, tested there,
         // and the zero-filled series comes back already continuous.
+        //
+        // One series per job kind (#2371), stacked by the chart. The label
+        // is translated here so the legend reads in the viewer's language.
+        $labels = [
+            'deploy' => _('Deploy'),
+            'capture' => _('Capture'),
+            'multicast' => _('Multicast'),
+            'other' => _('Other')
+        ];
         $data = [];
-        foreach (ImagingStats::runsPerDay($start, $end) as $point) {
-            // A pair per point is this page's shape and stays here, while
-            // the counting does not.
-            //
-            // The day goes out as its 'Y-m-d' string, not as epoch
-            // milliseconds. An instant is drawn in the BROWSER's zone, so
-            // midnight of any other zone lands on the day before or after
-            // wherever the two differ (#1935). The chart's time axis reads a
-            // bare date as local midnight, which is the calendar day itself.
-            $data[] = [$point['date'], $point['count']];
+        foreach (ImagingStats::runsPerDayByKind($start, $end) as $kind => $series) {
+            $points = [];
+            foreach ($series as $point) {
+                // A pair per point is this page's shape and stays here,
+                // while the counting does not.
+                //
+                // The day goes out as its 'Y-m-d' string, not as epoch
+                // milliseconds. An instant is drawn in the BROWSER's zone,
+                // so midnight of any other zone lands on the day before or
+                // after wherever the two differ (#1935). The chart's time
+                // axis reads a bare date as local midnight, which is the
+                // calendar day itself.
+                $points[] = [$point['date'], $point['count']];
+            }
+            $data[] = [
+                'key' => $kind,
+                'label' => $labels[$kind] ?? $kind,
+                'data' => $points
+            ];
         }
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
     }

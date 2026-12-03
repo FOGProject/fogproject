@@ -12247,7 +12247,11 @@ class Route extends FOGBase
                         )
                         . '_'
                         . $arch_short;
-                    $date = date('F j, Y', strtotime($asset->created_at));
+                    // `date` is display text ("December 3, 2026") and sorts
+                    // alphabetically. `created` is the same instant as a Unix
+                    // timestamp, so the grid can sort by it chronologically.
+                    $created = (int)strtotime((string)$asset->created_at);
+                    $date = date('F j, Y', $created);
                     $version = $k_i_ver;
                     // $k_hint carries a leading space and parentheses from its
                     // old use as an inline label appended to a title; in a
@@ -12278,6 +12282,7 @@ class Route extends FOGBase
                     $jsonData[] = [
                         'id' => $id,
                         'date' => $date,
+                        'created' => $created,
                         'version' => $version,
                         'type' => $k_i_type,
                         'arch' => $arch,

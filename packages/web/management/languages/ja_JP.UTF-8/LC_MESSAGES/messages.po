@@ -2198,6 +2198,9 @@ msgstr "Capone の更新に失敗しました！"
 msgid "Capone updated!"
 msgstr "Capone を更新しました！"
 
+msgid "Capture"
+msgstr "キャプチャ"
+
 msgid "Capture Complete"
 msgstr "キャプチャが完了しました"
 
@@ -3310,6 +3313,9 @@ msgstr "保留中のエージェントを拒否"
 
 msgid "Deny selected"
 msgstr "選択した項目を拒否"
+
+msgid "Deploy"
+msgstr "展開"
 
 msgid "Deploy Complete"
 msgstr "展開が完了しました"
@@ -6586,10 +6592,10 @@ msgstr ""
 msgid "Lists"
 msgstr "一覧"
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
 msgid "Load Average"
@@ -15726,9 +15732,6 @@ msgstr "{node}"
 #~ msgid "Cannot view from browser"
 #~ msgstr "ブラウザーから表示できません"
 
-#~ msgid "Capture"
-#~ msgstr "キャプチャ"
-
 #~ msgid "Chat is also available on the forums for more realtime help"
 #~ msgstr "よりリアルタイムなサポートが必要な場合は、フォーラムのチャットも利用できます"
 
@@ -15884,9 +15887,6 @@ msgstr "{node}"
 
 #~ msgid "Deleted Success"
 #~ msgstr "削除しました"
-
-#~ msgid "Deploy"
-#~ msgstr "展開"
 
 #~ msgid "Deploy Method"
 #~ msgstr "展開方法"

@@ -61,16 +61,16 @@ function foldConcat($src)
 }
 
 /**
- * The text of schema step 509, concatenation folded.
+ * The text of schema step 510, concatenation folded.
  *
  * @param string $web the web root
  *
  * @return string
  */
-function step509($web)
+function stepDiskHealth($web)
 {
     $src = (string)file_get_contents($web . '/commons/schema.php');
-    $at = strpos($src, "\n// 509\n");
+    $at = strpos($src, "\n// 510\n");
     return false === $at ? '' : foldConcat(substr($src, $at));
 }
 
@@ -313,13 +313,16 @@ $t = new FogChecks();
 // ---------------------------------------------------------------------------
 // 1. The schema step and the two manifests agree.
 // ---------------------------------------------------------------------------
-$step = step509($web);
+$step = stepDiskHealth($web);
 $system = (string)file_get_contents($web . '/src/Base/System.php');
+// At least 510: a later step raises FOG_SCHEMA, and tests/schema-gate pins
+// that it equals the highest step label.
 $t->check(
-    'FOG_SCHEMA is 509',
-    1 === preg_match("/define\('FOG_SCHEMA', 509\);/", $system)
+    'FOG_SCHEMA is 510 or later',
+    1 === preg_match("/define\('FOG_SCHEMA', (\d+)\);/", $system, $m)
+    && (int)$m[1] >= 510
 );
-$t->check('schema.php carries a step 509', '' !== $step);
+$t->check('schema.php carries a step 510', '' !== $step);
 
 $created = '';
 if (preg_match(
@@ -329,7 +332,7 @@ if (preg_match(
 )) {
     $created = $m[1];
 }
-$t->check('step 509 creates hostDiskHealth', '' !== $created);
+$t->check('step 510 creates hostDiskHealth', '' !== $created);
 
 $manifest = require $web . '/commons/schema-expected.php';
 $entry = $manifest['tables']['hostDiskHealth'] ?? null;
@@ -400,7 +403,7 @@ $t->check(
 // 2. The retention setting is created by the step, and the registry names it.
 // ---------------------------------------------------------------------------
 $t->check(
-    'step 509 inserts FOG_DISKHEALTH_RETENTION_DAYS with default 0',
+    'step 510 inserts FOG_DISKHEALTH_RETENTION_DAYS with default 0',
     1 === preg_match(
         "/INSERT IGNORE INTO `globalSettings`.*?\('FOG_DISKHEALTH_RETENTION_DAYS',"
         . "'[^']*(?:''[^']*)*','0','Logging Settings'\)/s",
@@ -505,7 +508,7 @@ if (preg_match(
         'ttInitrd' => '',
     ];
 }
-$t->check('step 509 seeds taskTypes row 28', null !== $seed);
+$t->check('step 510 seeds taskTypes row 28', null !== $seed);
 $t->check(
     'the row is named, runs mode=diskdiag, is Basic and offered to both',
     null !== $seed

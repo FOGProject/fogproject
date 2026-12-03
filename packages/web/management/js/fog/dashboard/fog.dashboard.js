@@ -5,7 +5,7 @@
  * implementation):
  *   - Storage Group Activity   doughnut, polled every 5 min
  *   - Storage Node Disk Usage  doughnut, polled every 5 min
- *   - Imaging history          line/time, polled every 5 min
+ *   - Imaging history          stacked bar/time by job kind, polled every 5 min
  *   - Bandwidth                line/time, live (polled every 2.5 s)
  *
  * Server JSON contracts are unchanged from the Flot version; only the client
@@ -217,11 +217,69 @@
           // theme toggles follow.
           fontColor: chrome().legend,
           lineWidth: 0,
-          hidden: false,
+          // Drives the legend strikethrough. It was a constant false, so a
+          // click hid the slice but the legend never showed it.
+          hidden: !chart.getDataVisibility(i),
           index: i
         };
       });
     };
+  }
+
+  // --- legend state (#2370) --------------------------------------------
+  // A legend click hides a series. Chart.js keeps that on the dataset's
+  // internal meta, which is discarded when the dataset object is replaced
+  // (the bandwidth chart does that on every poll) or the chart is rebuilt
+  // (a theme toggle). So the choice is kept here, per chart and per series
+  // key, and applied every time a chart builds its series.
+  var hiddenKeys = {};    // container selector -> { series key: true }
+
+  function isHidden(sel, key) {
+    return !!(hiddenKeys[sel] && hiddenKeys[sel][key]);
+  }
+
+  function setHidden(sel, key, hide) {
+    hiddenKeys[sel] = hiddenKeys[sel] || {};
+    hiddenKeys[sel][key] = hide;
+  }
+
+  // Legend onClick for a line or bar chart. Each dataset carries its key in
+  // `fogKey`. setDatasetVisibility() hides the series on the live chart; a
+  // chart that builds new dataset objects sets their `hidden` from
+  // isHidden(), which Chart.js reads while the new object has no meta yet.
+  function datasetLegendClick(sel) {
+    return function (e, item, legend) {
+      var chart = legend.chart;
+      var idx = item.datasetIndex;
+      var hide = chart.isDatasetVisible(idx);
+      setHidden(sel, chart.data.datasets[idx].fogKey, hide);
+      chart.setDatasetVisibility(idx, !hide);
+      chart.update();
+    };
+  }
+
+  // Legend onClick for a doughnut: one dataset, a slice per label.
+  function doughnutLegendClick(sel) {
+    return function (e, item, legend) {
+      var chart = legend.chart;
+      chart.toggleDataVisibility(item.index);
+      setHidden(sel, chart.data.labels[item.index], !chart.getDataVisibility(item.index));
+      chart.update();
+    };
+  }
+
+  // Re-hide the slices the user hid, after a doughnut is rebuilt.
+  function restoreDoughnut(sel, chart) {
+    var changed = false;
+    chart.data.labels.forEach(function (label, i) {
+      if (isHidden(sel, label) && chart.getDataVisibility(i)) {
+        chart.toggleDataVisibility(i);
+        changed = true;
+      }
+    });
+    if (changed) {
+      chart.update('none');
+    }
   }
 
   // --- Storage Group Activity (doughnut) -------------------------------
@@ -260,12 +318,14 @@
           plugins: {
             legend: {
               position: 'right',
-              labels: { boxWidth: 12, generateLabels: doughnutLegend(colors, function (v) { return v; }) }
+              labels: { boxWidth: 12, generateLabels: doughnutLegend(colors, function (v) { return v; }) },
+              onClick: doughnutLegendClick(SEL)
             },
             tooltip: { callbacks: { label: function (c) { return c.label + ': ' + c.parsed; } } }
           }
         }
       });
+      restoreDoughnut(SEL, charts[SEL]);
     }
 
     // Rebuild from the last payload so a live theme toggle repaints the canvas.
@@ -388,12 +448,14 @@
           plugins: {
             legend: {
               position: 'right',
-              labels: { boxWidth: 12, generateLabels: doughnutLegend(colors, humanBytes) }
+              labels: { boxWidth: 12, generateLabels: doughnutLegend(colors, humanBytes) },
+              onClick: doughnutLegendClick(SEL)
             },
             tooltip: { callbacks: { label: function (c) { return c.label + ': ' + humanBytes(c.parsed); } } }
           }
         }
       });
+      restoreDoughnut(SEL, charts[SEL]);
     }
 
     // Rebuild from the last payload so a live theme toggle repaints the canvas.
@@ -446,43 +508,80 @@
     poll();
   }
 
-  // --- Imaging history (line / time) -----------------------------------
+  // --- Imaging history (stacked bar / time) ----------------------------
 
   function setupImagingHistory() {
     var SEL = '#graph-30day';
     var days = $('.graph-days.active').prop('rel') || 30;
     var timer;
     var last = null;
+    // One color per job kind (#2371), from the AdminLTE palette the rest of
+    // the dashboard uses. Deploy keeps the blue the old single line had.
+    var KIND_COLORS = {
+      deploy: '#3c8dbc',
+      capture: '#00a65a',
+      multicast: '#f39c12',
+      other: '#999999'
+    };
+
+    // Server shape: [{key, label, data: [['Y-m-d', count], ...]}, ...], one
+    // entry per kind, every kind over the same days.
+    function datasets(arr) {
+      return (arr || []).map(function (s) {
+        var col = KIND_COLORS[s.key] || KIND_COLORS.other;
+        return {
+          fogKey: s.key,
+          label: s.label,
+          data: (s.data || []).map(function (p) { return { x: p[0], y: p[1] }; }),
+          backgroundColor: col,
+          borderColor: col,
+          borderWidth: 0,
+          hidden: isHidden(SEL, s.key)
+        };
+      });
+    }
 
     function draw(arr) {
       last = arr;
-      var points = (arr || []).map(function (p) { return { x: p[0], y: p[1] }; });
-      if (charts[SEL]) {
-        charts[SEL].data.datasets[0].data = points;
-        charts[SEL].update('none');
+      var sets = datasets(arr);
+      var chart = charts[SEL];
+      // Update in place while the kinds are the same, so the chart keeps its
+      // canvas and a hover tooltip does not flicker on the 5-minute poll.
+      if (chart && chart.data.datasets.length === sets.length) {
+        sets.forEach(function (ds, i) {
+          chart.data.datasets[i].data = ds.data;
+        });
+        chart.update('none');
         return;
       }
       charts[SEL] = new Chart(canvasIn(SEL), {
-        type: 'line',
-        data: {
-          datasets: [{
-            label: 'Computers Imaged',
-            data: points,
-            borderColor: '#3c8dbc',
-            backgroundColor: '#3c8dbc',
-            tension: 0.3,
-            pointRadius: 3,
-            fill: false
-          }]
-        },
+        type: 'bar',
+        data: { datasets: sets },
         options: {
           scales: {
-            x: { type: 'time', time: { unit: 'day', tooltipFormat: 'ddd MMM DD YYYY' }, grid: { display: false } },
-            y: { beginAtZero: true, ticks: { precision: 0 } }
+            x: {
+              type: 'time',
+              stacked: true,
+              offset: true,
+              time: { unit: 'day', tooltipFormat: 'ddd MMM DD YYYY' },
+              grid: { display: false }
+            },
+            y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } }
           },
+          interaction: { mode: 'index', intersect: false },
           plugins: {
-            legend: { display: false },
-            tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + c.parsed.y; } } }
+            legend: {
+              position: 'top',
+              labels: { boxWidth: 12, color: chrome().legend },
+              onClick: datasetLegendClick(SEL)
+            },
+            tooltip: {
+              // A day's tooltip lists only the kinds that ran.
+              filter: function (c) { return c.parsed.y > 0; },
+              callbacks: {
+                label: function (c) { return c.dataset.label + ': ' + c.parsed.y; }
+              }
+            }
           }
         }
       });
@@ -575,7 +674,7 @@
             y: { beginAtZero: true, ticks: { callback: function (v) { return parseFloat(v).toFixed(2) + ' Mbps'; } } }
           },
           plugins: {
-            legend: { position: 'top', labels: { color: chrome().legend } },
+            legend: { position: 'top', labels: { color: chrome().legend }, onClick: datasetLegendClick(SEL) },
             tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + c.parsed.y.toFixed(2) + ' Mbps'; } } }
           }
         }
@@ -588,7 +687,12 @@
       var cutoff = new Date().getTime() - windowSecs * 1000;
       charts[SEL].data.datasets = store.map(function (s, i) {
         var col = shade(colors[i], 0.7 - i / (store.length * 1.2));
+        // Keyed on the node name, not the label: the label carries the
+        // interface, which a poll can change. A new dataset object each poll
+        // is why the hidden state was lost (#2370); `hidden` restores it.
         return {
+          fogKey: s.name,
+          hidden: isHidden(SEL, s.name),
           label: s.name + ' (' + s.dev + ')',
           data: s[m].filter(function (p) { return p.x >= cutoff; }),
           borderColor: col,
