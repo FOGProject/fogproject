@@ -257,7 +257,18 @@ $t->check(
 );
 $row = $pdo->query("SELECT * FROM `networkScopes` WHERE `nsName` = 'Lab'")->fetch();
 $t->check('B a scope that the file turns off is stored off', 0 === (int)$row['nsEnabled'] && null === $row['nsRegProfileID']);
-$rows = $pdo->query('SELECT `nrClient`,`nrHostID`,`nrEnabled` FROM `networkReservations` ORDER BY `nrClient`')->fetchAll();
+// PHP 7.4's pdo_mysql returns integer columns as strings (8.1+ returns
+// ints), and CI runs this test on 7.4, so the raw reads are cast here.
+$rows = array_map(
+    function ($r) {
+        return [
+            'nrClient' => $r['nrClient'],
+            'nrHostID' => null === $r['nrHostID'] ? null : (int)$r['nrHostID'],
+            'nrEnabled' => (int)$r['nrEnabled'],
+        ];
+    },
+    $pdo->query('SELECT `nrClient`,`nrHostID`,`nrEnabled` FROM `networkReservations` ORDER BY `nrClient`')->fetchAll()
+);
 $t->check(
     'B a reservation is linked to the FOG host of its MAC, and one turned off is stored off',
     [['nrClient' => 'aa:bb:cc:dd:ee:01', 'nrHostID' => 1, 'nrEnabled' => 1],
@@ -273,7 +284,13 @@ $t->check(
     1 === count($request) && 'pending' === $request[0]['nsrState']
     && '7200' === (json_decode($request[0]['nsrPayload'], true)['DHCP_lease_time'] ?? null)
 );
-$vlan = $pdo->query('SELECT `nvParent`,`nvVID`,`nvAddress`,`nvState`,`nvAction` FROM `networkVlans`')->fetchAll();
+$vlan = array_map(
+    function ($r) {
+        $r['nvVID'] = (int)$r['nvVID'];
+        return $r;
+    },
+    $pdo->query('SELECT `nvParent`,`nvVID`,`nvAddress`,`nvState`,`nvAction` FROM `networkVlans`')->fetchAll()
+);
 $t->check(
     'B a VLAN goes in as a pending add request, never confirmed',
     [['nvParent' => 'eth2', 'nvVID' => 30, 'nvAddress' => '10.30.0.1/24', 'nvState' => 'pending', 'nvAction' => 'add']] === $vlan
