@@ -14,6 +14,7 @@
 namespace FOG\Pages;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\StorageGroup;
 use FOG\Items\SyncPath;
@@ -117,21 +118,11 @@ class SyncPathManagement extends FOGPage
                 $primary = (int)(new SyncPath((int)$row->id))
                     ->getPrimaryStorageGroup()
                     ->get('id');
-                $others = [];
-                foreach ((array)$groups as $groupID) {
-                    if ((int)$groupID === $primary) {
-                        continue;
-                    }
-                    $others[] = \Initiator::e(
-                        (string)(new StorageGroup($groupID))->get('name')
-                    );
-                }
-                $row->primarygroup = $primary > 0
-                    ? \Initiator::e(
-                        (string)(new StorageGroup($primary))->get('name')
-                    )
-                    : _('None');
-                $row->othergroups = implode(', ', $others);
+                self::_groupCells(
+                    $row,
+                    (array)$groups,
+                    $primary > 0 ? [$primary] : []
+                );
                 // Read from the raw path, before it is escaped below.
                 $row->kind = \Initiator::e(
                     SyncPath::isBuiltInPath((string)$row->path)
@@ -145,6 +136,131 @@ class SyncPathManagement extends FOGPage
         }
         $this->title = _('Storage Sync');
         $this->indexDivDisplay();
+        // The service copies snapins as well as sync items (#2386), so the
+        // list shows them (#2336). A user without snapin.view gets no card.
+        if (Authorization::can('snapin.view')) {
+            echo $this->_snapinCard();
+        }
+    }
+    /**
+     * The read-only Snapins card under the sync items grid (#2336).
+     *
+     * The grid has its own id, so its saved layout is its own. It has no
+     * select, delete or create: a snapin is set up on its own page, and the
+     * Storage Sync service copies it (#2386).
+     *
+     * @return string
+     */
+    private function _snapinCard()
+    {
+        $savedHeader = $this->headerData;
+        $savedAttributes = $this->attributes;
+        $this->headerData = [
+            _('Name'),
+            _('File'),
+            _('Enabled'),
+            _('Replicate'),
+            _('Primary Storage Group'),
+            _('Other Storage Groups')
+        ];
+        $this->attributes = [[], [], [], [], [], []];
+        $header = $this->buildHeaderRow();
+        $this->headerData = $savedHeader;
+        $this->attributes = $savedAttributes;
+        return '<div class="card">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . _('Snapins') . '</h4>'
+            . '</div>'
+            . '<div class="card-body">'
+            . '<p class="form-text">'
+            . _(
+                'Snapins are set up on each snapin\'s own page. The Storage '
+                . 'Sync service copies them.'
+            )
+            . '</p>'
+            . '<table id="syncpath-snapins" '
+            . 'class="display table table-bordered table-striped">'
+            . '<thead>' . $header . '</thead>'
+            . '<tbody></tbody>'
+            . '</table>'
+            . '</div>'
+            . '</div>';
+    }
+    /**
+     * Sets the primary and other group cells of one grid row (#2336).
+     *
+     * Shared by the sync items grid and the Snapins grid. The primary cell
+     * lists the flagged groups in association order, or None. The other cell
+     * lists the associated groups that are not flagged. Names are escaped.
+     *
+     * @param object $row     the row to decorate
+     * @param array  $groups  the associated storage group ids
+     * @param array  $primary the ids flagged primary
+     *
+     * @return void
+     */
+    private static function _groupCells($row, array $groups, array $primary)
+    {
+        $primary = array_map('intval', $primary);
+        $names = [];
+        $others = [];
+        foreach ($groups as $groupID) {
+            $name = \Initiator::e(
+                (string)(new StorageGroup((int)$groupID))->get('name')
+            );
+            if (in_array((int)$groupID, $primary, true)) {
+                $names[] = $name;
+                continue;
+            }
+            $others[] = $name;
+        }
+        $row->primarygroup = count($names) > 0
+            ? implode(', ', $names)
+            : _('None');
+        $row->othergroups = implode(', ', $others);
+    }
+    /**
+     * The snapins the Storage Sync service copies, for the Snapins card.
+     *
+     * A new sub, not the snapin page's own list: that list has no group
+     * columns. It answers only to a user who holds snapin.view, the
+     * permission of the snapin list. requirePagePermission() refuses the
+     * way every page refuses (403 JSON) and writes the audit row.
+     *
+     * The Primary column shows the stored primary flag, which is what the
+     * service copies from (it asks getPrimaryGroup()/isPrimary() per group).
+     * A snapin with groups and no flag shows None. The table is read
+     * directly because Snapin::getStorageGroup() writes a row when a snapin
+     * has none, and a list must not write.
+     *
+     * @return void
+     */
+    public function getSnapinList()
+    {
+        Authorization::requirePagePermission('snapin', 'list');
+        header('Content-type: application/json');
+        Route::listem('snapin');
+        $data = json_decode(Route::getData());
+        foreach ((array)$data->data as &$row) {
+            // _groupCells() casts both lists to int.
+            $groups = (array)Route::getIds(
+                'snapingroupassociation',
+                ['snapinID' => $row->id],
+                'storagegroupID'
+            );
+            $flagged = (array)Route::getIds(
+                'snapingroupassociation',
+                [
+                    'snapinID' => $row->id,
+                    'primary' => [1]
+                ],
+                'storagegroupID'
+            );
+            self::_groupCells($row, $groups, $flagged);
+            $row->file = \Initiator::e((string)($row->file ?? ''));
+            unset($row);
+        }
+        self::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
     }
     /**
      * The help text under the path input, on the create and edit forms.
