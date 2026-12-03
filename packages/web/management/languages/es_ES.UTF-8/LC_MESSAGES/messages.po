@@ -4734,6 +4734,9 @@ msgstr ""
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
 msgstr ""
 
+msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
+msgstr ""
+
 msgid "FOG test email"
 msgstr ""
 
@@ -5919,6 +5922,10 @@ msgid "Hosts"
 msgstr "Hospedadores"
 
 #, fuzzy
+msgid "Hosts Assigned"
+msgstr "No nodo asociado"
+
+#, fuzzy
 msgid "Hosts Overview"
 msgstr "Resumen del sistema"
 
@@ -6346,6 +6353,10 @@ msgid "Images"
 msgstr "Imagen"
 
 #, fuzzy
+msgid "Images Overview"
+msgstr "Resumen del sistema"
+
+#, fuzzy
 msgid "Images added per day"
 msgstr "Nombre de la imagen"
 
@@ -6380,6 +6391,10 @@ msgstr "Imaging lo largo de los últimos 30 días"
 #, fuzzy
 msgid "Imaging Report"
 msgstr "Transferencia de imágenes Entrar"
+
+#, php-format
+msgid "Imaging Runs, Last %d Days"
+msgstr ""
 
 #, fuzzy
 msgid "Imaging Started"
@@ -7223,6 +7238,10 @@ msgid "Last Agent Check-In"
 msgstr ""
 
 #, fuzzy
+msgid "Last Capture"
+msgstr "Creado"
+
+#, fuzzy
 msgid "Last Captured"
 msgstr "Creado"
 
@@ -7885,6 +7904,10 @@ msgstr "nodo de almacenamiento"
 
 #, fuzzy
 msgid "Master Node"
+msgstr "nodo de almacenamiento"
+
+#, fuzzy
+msgid "Master node"
 msgstr "nodo de almacenamiento"
 
 #, fuzzy, php-format
@@ -8619,12 +8642,20 @@ msgstr "No se encontraron iconos"
 msgid "No image"
 msgstr "Imagen"
 
+#, fuzzy
+msgid "No image matches."
+msgstr "Lista de host"
+
 msgid "No image specified"
 msgstr "No hay imagen especificada"
 
 #, fuzzy
 msgid "No images associated with this group as master"
 msgstr "No hay snapins asociados con este anfitrión"
+
+#, fuzzy, php-format
+msgid "No imaging run in the last %d days."
+msgstr "Imaging lo largo de los últimos 30 días"
 
 #, fuzzy
 msgid "No inventory"
@@ -8785,6 +8816,10 @@ msgstr "ID de inventario"
 msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
 msgstr ""
 
+#, fuzzy
+msgid "No storage group is assigned to this image."
+msgstr "Una imagen ya existe con este nombre!"
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -8931,6 +8966,9 @@ msgstr ""
 msgid "None -- top level"
 msgstr ""
 
+msgid "None in the last year"
+msgstr ""
+
 #, fuzzy
 msgid "None of the selected hosts can be retried."
 msgstr "Anfitriones en tareas"
@@ -9012,6 +9050,9 @@ msgstr ""
 #, fuzzy
 msgid "Not recoverable"
 msgstr "No disponible"
+
+msgid "Not replicated: Replicate is off for this image."
+msgstr ""
 
 #, fuzzy
 msgid "Not reported"
@@ -10727,8 +10768,15 @@ msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate
 msgstr ""
 
 #, fuzzy
+msgid "Replica node"
+msgstr "¿Reproducir exactamente?"
+
+#, fuzzy
 msgid "Replicate"
 msgstr "¿Reproducir exactamente?"
+
+msgid "Replicated to the other nodes of the group."
+msgstr ""
 
 #, fuzzy
 msgid "Replicates"
@@ -11428,6 +11476,10 @@ msgstr ""
 msgid "Search groups"
 msgstr "Buscar"
 
+#, fuzzy
+msgid "Search images"
+msgstr "Buscar"
+
 msgid "Search results returned false"
 msgstr ""
 
@@ -11509,6 +11561,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select an image to deploy"
+msgstr "Seleccionar una imagen válida"
+
+#, fuzzy
+msgid "Select an image to see its summary."
 msgstr "Seleccionar una imagen válida"
 
 #, fuzzy
@@ -11797,6 +11853,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -12436,6 +12496,10 @@ msgstr ""
 
 msgid "Stop snapins if this fails"
 msgstr ""
+
+#, fuzzy
+msgid "Storage"
+msgstr "nodo de almacenamiento"
 
 msgid "Storage Group"
 msgstr "Grupo de almacenamiento"
@@ -15250,6 +15314,10 @@ msgstr "No se pudo crear la tarea"
 
 #, fuzzy
 msgid "Unable to load this group."
+msgstr "No se puede abrir archivo para lectura"
+
+#, fuzzy
+msgid "Unable to load this image."
 msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy

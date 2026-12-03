@@ -4713,6 +4713,9 @@ msgstr ""
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
 msgstr ""
 
+msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
+msgstr ""
+
 msgid "FOG test email"
 msgstr ""
 
@@ -5879,6 +5882,10 @@ msgid "Hosts"
 msgstr "Hosts"
 
 #, fuzzy
+msgid "Hosts Assigned"
+msgstr "No node associated"
+
+#, fuzzy
 msgid "Hosts Overview"
 msgstr "System Overview"
 
@@ -6301,6 +6308,10 @@ msgid "Images"
 msgstr "Images"
 
 #, fuzzy
+msgid "Images Overview"
+msgstr "System Overview"
+
+#, fuzzy
 msgid "Images added per day"
 msgstr "Image Name"
 
@@ -6335,6 +6346,10 @@ msgstr "Imaging Over the last 30 days"
 #, fuzzy
 msgid "Imaging Report"
 msgstr "Imaging Log"
+
+#, php-format
+msgid "Imaging Runs, Last %d Days"
+msgstr ""
 
 #, fuzzy
 msgid "Imaging Started"
@@ -7163,6 +7178,10 @@ msgid "Last Agent Check-In"
 msgstr ""
 
 #, fuzzy
+msgid "Last Capture"
+msgstr "Host Created"
+
+#, fuzzy
 msgid "Last Captured"
 msgstr "Host Created"
 
@@ -7829,6 +7848,10 @@ msgid "Master"
 msgstr "Master Node"
 
 msgid "Master Node"
+msgstr "Master Node"
+
+#, fuzzy
+msgid "Master node"
 msgstr "Master Node"
 
 #, fuzzy, php-format
@@ -8557,12 +8580,20 @@ msgstr "No icons found"
 msgid "No image"
 msgstr "Image"
 
+#, fuzzy
+msgid "No image matches."
+msgstr "Host Location"
+
 msgid "No image specified"
 msgstr "No image specified"
 
 #, fuzzy
 msgid "No images associated with this group as master"
 msgstr "There are no snapins associated with this host"
+
+#, fuzzy, php-format
+msgid "No imaging run in the last %d days."
+msgstr "Imaging Over the last 30 days"
 
 #, fuzzy
 msgid "No inventory"
@@ -8723,6 +8754,10 @@ msgstr "Inventory"
 msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
 msgstr ""
 
+#, fuzzy
+msgid "No storage group is assigned to this image."
+msgstr "An image already exists with this name!"
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -8869,6 +8904,9 @@ msgstr ""
 msgid "None -- top level"
 msgstr ""
 
+msgid "None in the last year"
+msgstr ""
+
 #, fuzzy
 msgid "None of the selected hosts can be retried."
 msgstr "Hosts in Task"
@@ -8949,6 +8987,9 @@ msgstr ""
 #, fuzzy
 msgid "Not recoverable"
 msgstr "Not Available"
+
+msgid "Not replicated: Replicate is off for this image."
+msgstr ""
 
 #, fuzzy
 msgid "Not reported"
@@ -10655,8 +10696,15 @@ msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate
 msgstr ""
 
 #, fuzzy
+msgid "Replica node"
+msgstr "Replicate?"
+
+#, fuzzy
 msgid "Replicate"
 msgstr "Replicate?"
+
+msgid "Replicated to the other nodes of the group."
+msgstr ""
 
 #, fuzzy
 msgid "Replicates"
@@ -11355,6 +11403,10 @@ msgstr ""
 msgid "Search groups"
 msgstr "Search"
 
+#, fuzzy
+msgid "Search images"
+msgstr "Search"
+
 msgid "Search results returned false"
 msgstr ""
 
@@ -11436,6 +11488,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select an image to deploy"
+msgstr "Select a valid image"
+
+#, fuzzy
+msgid "Select an image to see its summary."
 msgstr "Select a valid image"
 
 #, fuzzy
@@ -11722,6 +11778,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -12355,6 +12415,10 @@ msgstr ""
 
 msgid "Stop snapins if this fails"
 msgstr ""
+
+#, fuzzy
+msgid "Storage"
+msgstr "Storage Node"
 
 msgid "Storage Group"
 msgstr "Storage Group"
@@ -15166,6 +15230,10 @@ msgstr "Failed to update task"
 
 #, fuzzy
 msgid "Unable to load this group."
+msgstr "Unable to open file for reading"
+
+#, fuzzy
+msgid "Unable to load this image."
 msgstr "Unable to open file for reading"
 
 #, fuzzy

@@ -1148,7 +1148,9 @@ abstract class FOGPage extends FOGBase
                         'list' => _('List All Hosts'),
                         'add' => _('Create New Host')];
             case 'image':
-                return ['list' => _('List All Images'),
+                // Overview first, as for hosts and groups (#2399). image.view.
+                return ['overview' => _('Overview'),
+                        'list' => _('List All Images'),
                         'add' => _('Create New Image')];
             case 'ipxe':
                 return ['list' => _('List All Ipxe Menus'),
