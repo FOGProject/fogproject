@@ -14221,6 +14221,12 @@ $this->schema[] = [
             . "'IMAGEREPLICATORLOGFILENAME','IMAGEREPLICATORDEVICEOUTPUT')";
         list($migrated) = $row('SYNCREPLICATORIMAGESENABLED');
         if ($migrated) {
+            // A run that died after the guard row but before the DELETE left
+            // the four rows behind. The DELETE changes no value the service
+            // reads, so it runs on every re-run.
+            self::$DB->query(
+                "DELETE FROM `globalSettings` WHERE `settingKey` IN " . $imageKeys
+            );
             return true;
         }
         $syncOn = $enabled('SYNCREPLICATORGLOBALENABLED');

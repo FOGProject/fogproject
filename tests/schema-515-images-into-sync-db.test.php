@@ -204,7 +204,7 @@ $gone = [
 ];
 
 // The four named combinations, written out by hand with both kinds on:
-// service, sync items, snapins, images.
+// S, I, then the expected service, sync items, snapins, images.
 $named = [
     'S on / I on' => ['1', '1', '1', '1', '1', '1'],
     'S on / I off' => ['1', '0', '1', '1', '1', '0'],
@@ -416,6 +416,18 @@ $pdo->exec(
 $before = snapshot($pdo);
 $runStep();
 $expect('re-run keeps an existing images kind row at 0', snapshot($pdo), $before);
+
+// A run that died after the guard row but before the DELETE: the re-run
+// removes the four old rows and changes no other value.
+$pdo->exec(
+    "INSERT INTO `globalSettings` (`settingKey`,`settingDesc`,`settingValue`,`settingCategory`) "
+    . "VALUES ('IMAGEREPLICATORGLOBALENABLED','','1',''),"
+    . "('IMAGEREPSLEEPTIME','','300',''),"
+    . "('IMAGEREPLICATORLOGFILENAME','','fogreplicator.log',''),"
+    . "('IMAGEREPLICATORDEVICEOUTPUT','','/dev/tty1','')"
+);
+$runStep();
+$expect('re-run after a crash before the DELETE removes the four rows', snapshot($pdo), $before);
 
 // The re-run guard, through the real path: after the first run the four rows
 // are gone and the image switch is missing, which reads as off. Without the
