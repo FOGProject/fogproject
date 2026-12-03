@@ -13723,3 +13723,72 @@ $this->schema[] = [
     // part of the change.
     "ALTER TABLE `hosts` MODIFY `hostIP` varchar(45) NOT NULL DEFAULT ''",
 ];
+
+// 509
+$this->schema[] = [
+    // Per-disk SMART health history, and the Disk Diagnostics task type
+    // (#2354). FOS reads SMART on a deploy or a capture (the
+    // FOG_DISK_HEALTH_CHECK setting, step 506) and on the new diagnostics
+    // task, and reports one row per disk. The host page shows them on a Disk Health tab.
+    //
+    // ttID 28 is the next free id (27 is the Performance Test). Deleted ids
+    // are not reused. ttIsAdvanced '0': the task only reads the disks and
+    // runs the drive's own short self-test, so it sits in the Basic list.
+    // It needs no image, the same as the Performance Test.
+    "INSERT IGNORE INTO `taskTypes` "
+    . "(`ttID`,`ttName`,`ttDescription`,`ttIcon`,`ttKernel`,"
+    . "`ttKernelArgs`,`ttType`,`ttIsAdvanced`,`ttIsAccess`) "
+    . "VALUES "
+    . "(28,'Disk Diagnostics','Checks the health of every disk with SMART "
+    . "and runs the drive''s short self-test. Writes nothing to the "
+    . "disks.','heart-pulse','','mode=diskdiag','fog','0','both')",
+    // One row per disk per report, newest first on the host page.
+    //
+    // hdhHostID is a satellite of the host: the rows go with the host
+    // (CASCADE in commons/schema-constraints.php, group 14, like
+    // hostPerfTests). hdhTaskID is an audit reference: a report records
+    // something that happened and must not constrain the task row, the
+    // same as taskLog.taskID. It holds the id of the task that was in
+    // progress for the host when FOS reported (a deploy, a capture or a Disk
+    // Diagnostics task), and it is the key of the 16 rows per task cap.
+    //
+    // A numeric column is NULL when the drive did not report that value,
+    // because 0 is a real reading (zero media errors, zero wear). hdhResult
+    // is passed, hot, failing or unknown. hdhWearPct is the percentage of
+    // the rated life used, which an NVMe drive may report above 100.
+    "CREATE TABLE IF NOT EXISTS `hostDiskHealth` ( "
+    . "`hdhID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`hdhHostID` int(11) NOT NULL, "
+    . "`hdhTaskID` int(11) NOT NULL DEFAULT 0, "
+    . "`hdhDate` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`hdhSource` varchar(16) NOT NULL DEFAULT '', "
+    . "`hdhDisk` varchar(64) NOT NULL DEFAULT '', "
+    . "`hdhModel` varchar(64) NOT NULL DEFAULT '', "
+    . "`hdhSerial` varchar(64) NOT NULL DEFAULT '', "
+    . "`hdhFirmware` varchar(32) NOT NULL DEFAULT '', "
+    . "`hdhWWN` varchar(32) NOT NULL DEFAULT '', "
+    . "`hdhProtocol` varchar(8) NOT NULL DEFAULT '', "
+    . "`hdhSizeBytes` bigint(20) unsigned DEFAULT NULL, "
+    . "`hdhResult` varchar(16) NOT NULL DEFAULT 'unknown', "
+    . "`hdhTempC` smallint(6) DEFAULT NULL, "
+    . "`hdhWearPct` smallint(6) DEFAULT NULL, "
+    . "`hdhMediaErrors` bigint(20) unsigned DEFAULT NULL, "
+    . "`hdhReallocated` bigint(20) unsigned DEFAULT NULL, "
+    . "`hdhPending` bigint(20) unsigned DEFAULT NULL, "
+    . "`hdhPowerOnHours` int(10) unsigned DEFAULT NULL, "
+    . "`hdhSelfTest` varchar(16) NOT NULL DEFAULT '', "
+    . "PRIMARY KEY (`hdhID`), "
+    . "KEY `hdhHostDate` (`hdhHostID`,`hdhDate`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The age window of the history, through the retention registry
+    // (FOG\Audit\Retention::coreRegistry()). 0 keeps everything forever,
+    // which is the default on new installs and upgrades alike.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_DISKHEALTH_RETENTION_DAYS','How many days of disk health "
+    . "history to keep. Each row is one SMART report for one disk of a "
+    . "host. 0 keeps everything forever, which is the default. Shortening "
+    . "this window is recorded in the audit trail before it takes "
+    . "effect.','0','Logging Settings')",
+];

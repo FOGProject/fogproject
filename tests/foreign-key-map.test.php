@@ -432,6 +432,7 @@ $expected = [
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',
     'hostPerfTests.hptHostID',
+    'hostDiskHealth.hdhHostID',
     'nodeAddresses.naStorageNodeID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its

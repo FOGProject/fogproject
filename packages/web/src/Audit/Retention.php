@@ -146,6 +146,14 @@ class Retention extends FOGBase
                 'date' => 'ssrCreatedTime',
                 'id' => 'ssrID',
             ],
+            // The per-disk SMART health history (schema 509, #2354). One row
+            // per disk per report, so a fleet that runs the check on every
+            // deploy may want it to age out.
+            'hostDiskHealth' => [
+                'setting' => 'FOG_DISKHEALTH_RETENTION_DAYS',
+                'date' => 'hdhDate',
+                'id' => 'hdhID',
+            ],
         ];
     }
     /**

@@ -31,6 +31,7 @@ use FOG\Items\Architecture;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\HostAutoLogout;
+use FOG\Items\HostDiskHealth;
 use FOG\Items\HostPerfTest;
 use FOG\Items\MACAddress;
 use FOG\Items\PowerManagement;
@@ -5732,6 +5733,47 @@ class HostManagement extends FOGPage
         );
     }
     /**
+     * Display the host's disk health history.
+     *
+     * Read only. Each row is one SMART report for one disk (#2354), from a
+     * deploy, a capture or the Disk Diagnostics task, newest first. The grid is
+     * filled by getDiskHealth().
+     *
+     * The empty-state text is translated here and handed to the grid
+     * through a hidden element, because the script cannot call _().
+     *
+     * @return void
+     */
+    public function hostDiskHealth()
+    {
+        printf(
+            '<span id="host-diskhealth-empty" class="d-none">%s</span>',
+            \Initiator::e(_('No disk health has been reported for this host.'))
+        );
+        $this->renderHistoryTab(
+            [
+                _('Date'),
+                _('Disk'),
+                _('Model'),
+                _('Serial'),
+                _('Result'),
+                _('Temp (°C)'),
+                _('Wear (%)'),
+                _('Media errors'),
+                _('Reallocated'),
+                _('Pending'),
+                _('Power-on hours'),
+                _('Self-test'),
+                _('Source')
+            ],
+            [
+                [], [], [], [], [], [], [], [], [], [], [], [], []
+            ],
+            _('Host Disk Health'),
+            'host-diskhealth-table'
+        );
+    }
+    /**
      * Edits an existing item.
      *
      * @return void
@@ -5991,6 +6033,16 @@ class HostManagement extends FOGPage
                         'id' => 'host-perftest',
                         'generator' => function () {
                             $this->hostPerfTests();
+                        }
+                    ],
+                    [
+                        // The SMART health each disk reported, from a deploy,
+                        // a capture or the Disk Diagnostics task (#2354). Read
+                        // only.
+                        'name' => _('Disk Health'),
+                        'id' => 'host-diskhealth',
+                        'generator' => function () {
+                            $this->hostDiskHealth();
                         }
                     ],
                     [
@@ -9389,6 +9441,79 @@ class HostManagement extends FOGPage
             $row['netMBps'] = HostPerfTest::formatRate($row['netMBps']);
             $row['cpuMBps'] = HostPerfTest::formatRate($row['cpuMBps']);
             $row['ratio'] = HostPerfTest::formatRatio($row['ratio']);
+        }
+        unset($row);
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode($data, JSON_UNESCAPED_UNICODE)
+        );
+    }
+    /**
+     * Serves the host's disk health grid.
+     *
+     * Newest first, and only this host's rows: the host id comes from the
+     * loaded host, never from the request. The result is turned into words
+     * and a number the drive did not report is left empty, by the same
+     * functions the tests pin. The grid script escapes every column.
+     *
+     * @return void
+     */
+    public function getDiskHealth()
+    {
+        header('Content-type: application/json');
+        parse_str(
+            file_get_contents('php://input'),
+            $request
+        );
+        $hostID = (int)$this->obj->get('id');
+        $columns = [
+            ['db' => 'hdhID', 'dt' => 'id'],
+            ['db' => 'hdhDate', 'dt' => 'date'],
+            ['db' => 'hdhDisk', 'dt' => 'disk'],
+            ['db' => 'hdhModel', 'dt' => 'model'],
+            ['db' => 'hdhSerial', 'dt' => 'serial'],
+            ['db' => 'hdhResult', 'dt' => 'result'],
+            ['db' => 'hdhTempC', 'dt' => 'tempc'],
+            ['db' => 'hdhWearPct', 'dt' => 'wearpct'],
+            ['db' => 'hdhMediaErrors', 'dt' => 'mediaerrors'],
+            ['db' => 'hdhReallocated', 'dt' => 'reallocated'],
+            ['db' => 'hdhPending', 'dt' => 'pending'],
+            ['db' => 'hdhPowerOnHours', 'dt' => 'poweronhours'],
+            ['db' => 'hdhSelfTest', 'dt' => 'selftest'],
+            ['db' => 'hdhSource', 'dt' => 'source']
+        ];
+        $sqlstr = "SELECT `%s`
+            FROM `%s`
+            %s
+            %s
+            %s";
+        $fltrstr = "SELECT COUNT(`%s`)
+            FROM `%s`
+            %s";
+        $ttlstr = "SELECT COUNT(`%s`)
+            FROM `%s`";
+        $data = FOGManagerController::complex(
+            $request,
+            'hostDiskHealth',
+            'hdhID',
+            $columns,
+            $sqlstr,
+            $fltrstr,
+            $ttlstr,
+            null,
+            sprintf('`hostDiskHealth`.`hdhHostID` = %d', $hostID),
+            'date'
+        );
+        foreach ($data['data'] as &$row) {
+            $row['result'] = HostDiskHealth::resultLabel($row['result']);
+            $row['selftest'] = HostDiskHealth::selftestLabel($row['selftest']);
+            $row['source'] = HostDiskHealth::sourceLabel($row['source']);
+            foreach ([
+                'tempc', 'wearpct', 'mediaerrors', 'reallocated', 'pending',
+                'poweronhours'
+            ] as $key) {
+                $row[$key] = HostDiskHealth::formatNumber($row[$key]);
+            }
         }
         unset($row);
         $this->jsonSend(
