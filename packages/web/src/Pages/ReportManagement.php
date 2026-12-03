@@ -173,6 +173,7 @@ class ReportManagement extends FOGPage
         $titles = [
             'audit report' => _('Audit Report'),
             'client authentication' => _('Client Authentication Failures'),
+            'disk health' => _('Disk Health'),
             'file deleter' => _('Files Deleted List'),
             'fleet report' => _('Fleet Report'),
             'hardware report' => _('Hardware Report'),
@@ -474,6 +475,17 @@ class ReportManagement extends FOGPage
      * the cell. Stripping the tags leaves the text the person was reading,
      * which is the thing they wanted in the file.
      *
+     * Markup is stripped only when the value holds a COMPLETE tag, which is
+     * all FOG's own link helpers emit. strip_tags() reads a bare "<x" as an
+     * open tag and drops everything after it, so a host name or model with a
+     * literal "<" in it lost its tail.
+     *
+     * A cell that a spreadsheet would run as a formula (first character
+     * = + - @ tab or CR) gets a leading single quote, through
+     * FOGPage::csvFormulaSafe(). A report is never imported, so the quote
+     * costs nothing here; the node export, which import reads back, does
+     * not quote.
+     *
      * @param mixed $value the row value
      *
      * @return string
@@ -484,17 +496,17 @@ class ReportManagement extends FOGPage
             $value = json_encode($value, JSON_UNESCAPED_UNICODE);
         }
         $value = (string) $value;
-        if (false === strpos($value, '<')) {
-            return $value;
+        if (1 === preg_match('#<\/?[a-z][a-z0-9]*(\s[^>]*)?\/?>#i', $value)) {
+            $value = trim(
+                html_entity_decode(
+                    strip_tags($value),
+                    ENT_QUOTES | ENT_SUBSTITUTE,
+                    'UTF-8'
+                )
+            );
         }
 
-        return trim(
-            html_entity_decode(
-                strip_tags($value),
-                ENT_QUOTES | ENT_SUBSTITUTE,
-                'UTF-8'
-            )
-        );
+        return self::csvFormulaSafe($value);
     }
 
     /**

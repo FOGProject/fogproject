@@ -62,6 +62,7 @@
         setTile('hosts', data.hosts || 0);
         setTile('online', data.pingActive ? data.online : '—');
         setTile('offline', data.pingActive ? data.offline : '—');
+        setTile('disk', data.diskIssues || 0);
         setTile('pending', data.pending || 0);
         setTile('tasks', data.tasks || 0);
         setTile('agents', (data.agents && data.agents.total) || 0);

@@ -147,6 +147,9 @@ class Authorization extends FOGBase
         // reads, gated on host.view. Same reasoning.
         'installed_software' => 'host',
         'directory_membership' => 'host',
+        // Disk Health reads `hostDiskHealth`, the table behind the host's
+        // own Disk Health tab, gated on host.view (#2354). Same reasoning.
+        'disk_health' => 'host',
         'printer_deployment' => 'host',
         'user_sessions' => 'host',
         // Client Authentication Failures reads the `hosts` row: names,

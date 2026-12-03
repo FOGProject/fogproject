@@ -153,7 +153,7 @@ $t->check(
     'exportAll() CSV branch still writes the BOM, header and rows',
     strpos($export, 'fwrite($fh, "\xEF\xBB\xBF");') !== false
     && strpos($export, 'fputcsv($fh, $headers);') !== false
-    && strpos($export, 'fputcsv($fh, $line);') !== false
+    && strpos($export, 'fputcsv($fh, self::_csvLine($headers, $row));') !== false
     && strpos($export, "header('Content-Type: text/csv; charset=UTF-8');") !== false
 );
 $t->check(

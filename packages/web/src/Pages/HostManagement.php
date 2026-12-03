@@ -41,6 +41,7 @@ use FOG\Items\Software;
 use FOG\Items\TaskType;
 use FOG\Managers\ArchitectureManager;
 use FOG\Managers\HostAutoLogoutManager;
+use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageManager;
 use FOG\Managers\MACAddressAssociationManager;
@@ -306,6 +307,13 @@ class HostManagement extends FOGPage
             'hosts' => [_('Hosts'), '?node=host&sub=list'],
             'online' => [_('Online'), ''],
             'offline' => [_('Offline'), ''],
+            // Hosts whose current disk health is failing or hot (#2354).
+            // The Disk Health report needs host.view, as this page does.
+            'disk' => [
+                _('Disk issues'),
+                '?node=report&sub=file&f='
+                . urlencode(base64_encode('disk health'))
+            ],
             'pending' => [_('Pending Approval'), '?node=host&sub=pending'],
             'tasks' => [_('Active Tasks'), '?node=task&sub=active'],
             'agents' => [_('Agents Enrolled'), '']
@@ -538,12 +546,23 @@ class HostManagement extends FOGPage
             $offlineMore = max(0, $counts['offline'] - count($offline));
         }
 
+        // Hosts in scope whose current disk health is failing or hot
+        // (#2354). The scope narrows the id list before the health query.
+        $diskIssues = count(
+            HostDiskHealthManager::issues(
+                HostDiskHealthManager::currentWorst(
+                    HostDiskHealthManager::reportedHostIds($where)
+                )
+            )
+        );
+
         return [
             'pingActive' => $pingActive,
             'hosts' => $counts['hosts'],
             'online' => $counts['online'],
             'offline' => $counts['offline'],
             'unknown' => $counts['unknown'],
+            'diskIssues' => $diskIssues,
             'pending' => $pending,
             'tasks' => $tasks,
             'offlineHosts' => $offline,

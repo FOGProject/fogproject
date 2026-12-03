@@ -35,6 +35,7 @@ FogTestHarness::boot('report-export');
 // HookManager::processEvent() reads (and records) the event name.
 FogTestHarness::fakeDb();
 
+use FOG\Base\FOGPage;
 use FOG\Pages\ReportManagement;
 
 $t = new FogChecks();
@@ -100,7 +101,10 @@ $t->check(
  * 3. The cell writer. A grid column can carry markup -- the host name is a
  *    link, the MAC carries a vendor icon -- because the browser renders it.
  *    A spreadsheet does not, so the raw value would put `<a href=...>` in
- *    the cell. Driven, not grepped.
+ *    the cell. Driven, not grepped. The same writer also quotes a cell a
+ *    spreadsheet would run as a formula (= + - @ tab CR), since host names,
+ *    disk models and serials can come from a client. The node export does
+ *    NOT quote: import reads that file back, so it must round-trip as is.
  */
 $cell = new \ReflectionMethod('FOG\Pages\ReportManagement', '_exportCell');
 $cell->setAccessible(true);
@@ -131,6 +135,56 @@ $t->check(
 $t->check(
     'a null cell is an empty string, not the word null',
     '' === $cell->invoke(null, null)
+);
+
+// A literal "<" in data is not markup. strip_tags() reads "<x" as an open
+// tag and used to drop the rest of the cell.
+$t->check('a bare "<x" in data survives', 'a<x and more' === $cell->invoke(null, 'a<x and more'));
+$t->check(
+    'a link anchor still exports its text',
+    '(2) - a<b' === $cell->invoke(
+        null,
+        '<a href="../management/index.php?node=host&sub=edit&id=2">(2) - a&lt;b</a>'
+    )
+);
+
+// CSV formula injection: a cell a spreadsheet would run as a formula gets a
+// leading single quote. A plain negative number is left as a number.
+$t->check('=formula is quoted', "'=HYPERLINK(1)" === $cell->invoke(null, '=HYPERLINK(1)'));
+$t->check('+1 is quoted', "'+1" === $cell->invoke(null, '+1'));
+$t->check('@x is quoted', "'@x" === $cell->invoke(null, '@x'));
+$t->check('a leading tab is quoted', "'\tx" === $cell->invoke(null, "\tx"));
+$t->check('a leading CR is quoted', "'\rx" === $cell->invoke(null, "\rx"));
+$t->check('-5 stays a number', '-5' === $cell->invoke(null, '-5'));
+$t->check('-3.2 stays a number', '-3.2' === $cell->invoke(null, '-3.2'));
+$t->check('-cmd is quoted', "'-cmd|x" === $cell->invoke(null, '-cmd|x'));
+$t->check('normal is untouched', 'normal' === $cell->invoke(null, 'normal'));
+$t->check(
+    'a link whose text is a formula is quoted after the strip',
+    "'=1+1" === $cell->invoke(null, '<a href="x">=1+1</a>')
+);
+
+// The report export's guard, and the node export's per-row line builder
+// (no guard).
+// exportAll() ends in exit, so the line it writes is built by _csvLine(),
+// which is driven here. The node export is an import source, so its cells
+// leave exactly as stored: a quote would come back as part of the value.
+$t->check(
+    'FOGPage::csvFormulaSafe quotes =1+1 and keeps -5 and text',
+    "'=1+1" === FOGPage::csvFormulaSafe('=1+1')
+    && '-5' === FOGPage::csvFormulaSafe('-5')
+    && "'-Infinity" === FOGPage::csvFormulaSafe('-Infinity')
+    && 'host-01' === FOGPage::csvFormulaSafe('host-01')
+);
+$csvLine = new \ReflectionMethod(FOGPage::class, '_csvLine');
+$csvLine->setAccessible(true);
+$t->check(
+    'FOGPage node export line: values unquoted (import round-trip), header order kept, missing key empty',
+    ['-silent', 'host-01', '', '=1+1'] === $csvLine->invoke(
+        null,
+        ['args', 'host', 'gone', 'name'],
+        ['host' => 'host-01', 'args' => '-silent', 'name' => '=1+1']
+    )
 );
 
 /*

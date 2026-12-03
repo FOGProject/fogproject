@@ -79,9 +79,11 @@ $active = [1, 2, 3];
 
 // 1. Scope reaches every query. Ping on, and the stub returns no rows, so
 // the offline-list query is not run; section 3 covers it on a real DB.
+// The fifth is the disk issues tile's list of hosts with a report (#2354);
+// it finds none here, so the health query itself is not run.
 $frag = '`hosts`.`hostID` IN (SELECT 7)';
 HostManagement::overviewData($frag, true, $active);
-$t->check('four queries run with no offline host', 4 === count($db->sql));
+$t->check('five queries run with no offline host', 5 === count($db->sql));
 foreach ($db->sql as $i => $sql) {
     $t->check("query $i carries the scope fragment", false !== strpos($sql, $frag));
 }
@@ -149,7 +151,7 @@ $pdo = new \PDO(
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
 $pdo->exec("SET SESSION sql_mode = ''");
-foreach (['hosts', 'tasks'] as $table) {
+foreach (['hosts', 'tasks', 'hostDiskHealth'] as $table) {
     $create = preg_replace(
         '/^CREATE TABLE IF NOT EXISTS /i',
         'CREATE TEMPORARY TABLE ',
@@ -192,6 +194,15 @@ $pdo->exec(
     // active, in scope / active, out of scope / done / active, hostless
     . '(1, 31, 1), (2, 35, 3), (3, 32, 4), (4, 0, 2)'
 );
+// Disk health (#2354): 31 failing on its latest report, 32 failed once but
+// passed on its latest, 35 failing but out of scope, 34 pending.
+$pdo->exec(
+    'INSERT INTO `hostDiskHealth` (`hdhHostID`, `hdhTaskID`, `hdhDisk`, '
+    . '`hdhResult`) VALUES '
+    . "(31, 10, '/dev/sda', 'failing'), (31, 10, '/dev/sdb', 'passed'), "
+    . "(32, 11, '/dev/sda', 'failing'), (32, 12, '/dev/sda', 'passed'), "
+    . "(35, 13, '/dev/sda', 'failing'), (34, 14, '/dev/sda', 'failing')"
+);
 
 $inScope = '`hosts`.`hostID` <> 35';
 $d = HostManagement::overviewData($inScope, true, $active);
@@ -216,11 +227,16 @@ $t->check(
 $names = array_column($d['offlineHosts'], 'name');
 $t->check('an out-of-scope host is never listed', !in_array('away35', $names, true));
 $t->check('scoped agents: enrolled only', 3 === $d['agents']['total']);
+$t->check(
+    'scoped disk issues: 31 only (32 passed latest, 35 out of scope, 34 pending)',
+    1 === $d['diskIssues']
+);
 
 $d = HostManagement::overviewData(null, true, $active);
 $t->check('unscoped: 34 hosts', 34 === $d['hosts']);
 $t->check('unscoped: 3 active tasks, hostless included', 3 === $d['tasks']);
 $t->check('unscoped agents: 4 enrolled', 4 === $d['agents']['total']);
+$t->check('unscoped disk issues: 31 and 35', 2 === $d['diskIssues']);
 $v = array_column($d['agents']['versions'], 'count', 'version');
 $t->check('version census: 2 on 0.1.40', 2 === $v['0.1.40']);
 $t->check(

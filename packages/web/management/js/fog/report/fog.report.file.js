@@ -438,6 +438,31 @@
           }
         });
       break;
+      // Disk Health
+      //
+      // Failing hosts first, as the server orders them. hostLink is markup
+      // the server built through entityLink(), which escapes the name, so
+      // it is the one column not passed through render.text().
+    case 'disk health':
+      var diskHealthTable = $('#diskhealthreport-table'),
+        table = diskHealthTable.registerTable(null, {
+          order: [],
+          buttons: reportFileButtons,
+          columns: [
+            {data: 'hostLink'},
+            {data: 'result', render: $.fn.dataTable.render.text()},
+            {data: 'disks', render: $.fn.dataTable.render.text()},
+            {data: 'date', render: $.fn.dataTable.render.text()}
+          ],
+          processing: true,
+          serverSide: false,
+          select: false,
+          ajax: {
+            url: windowedUrl(),
+            type: 'post'
+          }
+        });
+      break;
       // Installed Software
       //
       // Not serverSide, same reasoning as software report above: reportRows()

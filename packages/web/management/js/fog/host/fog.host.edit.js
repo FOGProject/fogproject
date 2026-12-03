@@ -1101,6 +1101,12 @@
             type: 'post'
         }
     });
+    // The group Overview's Disk health badge links here with
+    // #host-diskhealth. Nothing else on this page opens a tab from the URL
+    // hash, so open this one when the page loads with it.
+    if (window.location.hash === '#host-diskhealth') {
+        $('a[data-bs-toggle="tab"][href="#host-diskhealth"]').tab('show');
+    }
 
     // FOG CLIENT AREA
     // ---------------------------------------------------------------
