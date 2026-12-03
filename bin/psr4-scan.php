@@ -353,6 +353,10 @@ const TABLE = [
     // the scripts on the source node over SFTP; ShellScriptCheck runs bash -n.
     'StorageScripts' => 'Util',
     'ShellScriptCheck' => 'Util',
+    // Util for the same reason: the sync replicator (FOGService) uses it now,
+    // and the Storage Sync page and SyncPath::save() will. None owns it
+    // (#2336).
+    'SyncPathRules' => 'Util',
     'StorageScriptConflict' => 'Exception',
     // The refusal of a group multicast deploy that spans storage groups
     // (#2313). No class it extends is placed by RULES.
