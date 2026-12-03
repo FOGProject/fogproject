@@ -76,8 +76,8 @@ function taskHost1($type)
     return [$rows[0] ?? [], $error];
 }
 
-$deploy = taskTypeObject(1);
-$capture = taskTypeObject(2);
+$deploy = twoGroupTaskType(1);
+$capture = twoGroupTaskType(2);
 check('fixture: type 1 is a deploy', $deploy && $deploy->isDeploy, $fails, $checks);
 check('fixture: type 2 is a capture', $capture && $capture->isCapture, $fails, $checks);
 
@@ -124,7 +124,7 @@ check('capture to a hook group without the image: no refusal (got: ' . $error . 
 check('capture takes the group\'s master node 6', 6 === (int)($row['taskNFSMemberID'] ?? 0), $fails, $checks);
 
 // Multicast, one host: the same rule, so the hook decides the group.
-$multicast = taskTypeObject(8);
+$multicast = twoGroupTaskType(8);
 $GLOBALS['holds4'] = true;
 $GLOBALS['hookMap'] = [1 => ['group' => 4]];
 list($row, $error) = taskHost1($multicast);

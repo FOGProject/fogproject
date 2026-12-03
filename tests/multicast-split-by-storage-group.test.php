@@ -54,7 +54,7 @@ function check($what, $ok, &$fails, &$checks)
     }
 }
 
-$multicast = taskTypeObject(8);
+$multicast = twoGroupTaskType(8);
 check('fixture: type 8 is a multicast', $multicast && $multicast->isMulticast, $fails, $checks);
 
 /**
@@ -74,7 +74,7 @@ function deploy($split)
     $left = [];
     try {
         $made = $Group->createImagePackage(
-            taskTypeObject(8),
+            twoGroupTaskType(8),
             'Multi-Cast Task',
             false,
             false,
@@ -150,7 +150,7 @@ $GLOBALS['hookMap'] = [1 => ['group' => 4], 2 => ['node' => 7]];
 list($made, $e) = deploy(false);
 check('a split without confirmation is refused with MulticastSplitRequired', $e instanceof MulticastSplitRequired, $fails, $checks);
 check('the refusal writes nothing', 0 === sessionWrites() && [] === $GLOBALS['mcSessions'], $fails, $checks);
-check('the refusal cancels nothing', [] === $updates, $fails, $checks);
+check('the refusal cancels nothing', [] === $GLOBALS['updates'], $fails, $checks);
 $buckets = $e instanceof MulticastSplitRequired ? $e->getBuckets() : [];
 check('the buckets list each group with its host count', [
     ['groupID' => 3, 'name' => 'Building 1', 'hostCount' => 2],
@@ -203,7 +203,7 @@ $Group = (new Group())->set('name', 'lab')->set('hosts', [1, 2, 3, 4]);
 $left = [];
 $refused = null;
 try {
-    $Group->createImagePackage(taskTypeObject(8), 'Multi-Cast Task', false, false, false, true, 'tester', '', false, false, false, false, 0, 0, false, 0, 0, [], $left, true);
+    $Group->createImagePackage(twoGroupTaskType(8), 'Multi-Cast Task', false, false, false, true, 'tester', '', false, false, false, false, 0, 0, false, 0, 0, [], $left, true);
 } catch (\Exception $x) {
     $refused = $x;
 }
@@ -215,7 +215,7 @@ $GLOBALS['mcSessions'] = [row('MulticastSession', ['msID' => 90, 'msBasePort' =>
 $inserts = [];
 $ok = null;
 try {
-    $Group->createImagePackage(taskTypeObject(8), 'Multi-Cast Task', false, false, false, true, 'tester', '', false, false, false, false, 0, 0, false, 0, 0, [], $left, false);
+    $Group->createImagePackage(twoGroupTaskType(8), 'Multi-Cast Task', false, false, false, true, 'tester', '', false, false, false, false, 0, 0, false, 0, 0, [], $left, false);
     $ok = true;
 } catch (\Exception $x) {
     $ok = false;

@@ -217,7 +217,7 @@ function whereFilter(array $rows, $sql, array $params)
         $vals = [];
         preg_match_all('/\'([^\']*)\'|(:\w+)/', $c[3], $tokens, PREG_SET_ORDER);
         foreach ($tokens as $t) {
-            if (isset($t[2]) && '' !== $t[2]) {
+            if (!empty($t[2])) {
                 $vals[] = (string)($params[$t[2]] ?? $params[ltrim($t[2], ':')] ?? '');
             } else {
                 $vals[] = $t[1];
@@ -256,8 +256,12 @@ function fixtureRows($table)
     return $fixture[$table] ?? [];
 }
 
+// The fake database the test installed with FogTestHarness::fakeDb().
+/** @var FogFakeDb $db */
+$db = FogTestHarness::getStatic('FOGBase', 'DB');
+
 // Route::listem() prepares on the raw PDO handle, not on query(). Answer
-// those from the same fixture, narrowed by any `xID IN (...)` list.
+// those from the same fixture, narrowed by any `where` conditions.
 $db->pdo = new class extends FogFakePdo {
     public function prepare($sql)
     {
@@ -394,11 +398,14 @@ function setMaxSessions($max)
 /**
  * The object the callers pass: the tasktype getter's output, not a TaskType.
  *
+ * Named for this fixture: other tests define a taskTypeObject() of their
+ * own, and PHPStan resolves a function name across every test it analyzes.
+ *
  * @param int $id The task type.
  *
- * @return object
+ * @return mixed
  */
-function taskTypeObject($id)
+function twoGroupTaskType($id)
 {
     Route::indiv('tasktype', $id);
     return json_decode(Route::getData());
