@@ -615,14 +615,16 @@ foreach ([
     $cmd = function ($n) use ($path, $rmftp, $logname) {
         $log = sprintf($logname, $n);
         // #2366: lftp starts through setpriv, as the (stub) storage account.
-        return '/usr/bin/setpriv --reuid=4242 --regid=4343 --init-groups -- '
-            . 'lftp -e set xfer:log 1; set xfer:log-file "' . $log . '";'
+        // #2392: the argv ends at lftp. The login and the script go on
+        // stdin, which the stub appends after a newline.
+        return '/usr/bin/setpriv --reuid=4242 --regid=4343 --init-groups -- lftp'
+            . "\n" . 'open -u "u,p" -p 21 "10.0.0.' . $n . '"' . "\n"
+            . 'set xfer:log 1; set xfer:log-file "' . $log . '";'
             . 'set ftp:list-options -a;set net:max-retries 10;'
             . 'set net:timeout 30; mirror -c --parallel=20 -R '
             . '--ignore-time -vvv --exclude ".srvprivate" '
             . '--no-symlinks --exclude-glob "*.key" '
-            . '"' . $rmftp . '/' . $path . '" "/images/' . $path . '";exit '
-            . '-p 21 -u u,p 10.0.0.' . $n;
+            . '"' . $rmftp . '/' . $path . '" "/images/' . $path . '";exit' . "\n";
     };
     $t->check(
         "$path: no refusal, and lftp starts for both nodes",

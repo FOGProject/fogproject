@@ -232,17 +232,19 @@ class Svc
     public static function urlHost($h) { return trim((string)$h); }
     // The lftp argv startTasking() was handed, and the ftp:// URLs probed.
     public static $cmds = [];
+    public static $stdins = [];
     public static $urls = [];
-    // Seam for the run-as account and setpriv (#2366); only the -p and -u
-    // values are read here.
+    // Seam for the run-as account and setpriv (#2366); the -p and -u
+    // values are read from the stdin text (#2392).
     protected static function _runAsAccount()
     {
         return ['uid' => 4242, 'gid' => 4343, 'name' => 'fakeacct', 'dir' => '/home/fakeacct'];
     }
     protected static function _setprivPath() { return '/usr/bin/setpriv'; }
-    public function startTasking($cmd, $logname, $randind, $itemType, $name, $runAs = null)
+    public function startTasking($cmd, $logname, $randind, $itemType, $name, $runAs = null, $stdin = null)
     {
         self::$cmds[] = $cmd;
+        self::$stdins[] = $stdin;
         $this->procRef[$itemType][$name][$randind] = 'started';
     }
     public function killTasking($randind, $itemType, $name) {}
@@ -409,6 +411,7 @@ foreach ($portCases as $label => list($nodePort, $global, $want)) {
     \FOGTest\Route::$listRow['ftpport'] = $nodePort;
     \FOGTest\StorageNode::$globalFtp = $global;
     \FOGTest\Svc::$cmds = [];
+    \FOGTest\Svc::$stdins = [];
     \FOGTest\Svc::$urls = [];
     \FOGTest\FakeFtp::$lastPort = null;
     try {
@@ -422,10 +425,10 @@ foreach ($portCases as $label => list($nodePort, $global, $want)) {
         $failures[] = "  [$label] FOGFTP::connect() got port "
             . var_export(\FOGTest\FakeFtp::$lastPort, true) . ", want $want";
     }
-    $cmd = \FOGTest\Svc::$cmds[0] ?? [];
-    $at = array_search('-p', $cmd, true);
-    if (false === $at || ($cmd[$at + 1] ?? null) !== (string)$want) {
-        $failures[] = "  [$label] the lftp command has no '-p $want'";
+    // #2392: the port is in the open command lftp reads on stdin.
+    $stdin = \FOGTest\Svc::$stdins[0] ?? '';
+    if (!preg_match('/^open -u "[^"]*" -p ' . $want . ' "[^"]*"$/m', $stdin)) {
+        $failures[] = "  [$label] the lftp stdin has no 'open ... -p $want'";
     }
     $url = \FOGTest\Svc::$urls[0] ?? '';
     if (0 !== strpos($url, "ftp://fogproject:the-real-password@10.0.0.3:$want/")

@@ -115,6 +115,7 @@ $run = function ($item) {
     \FOGTest\Svc::$FOGFTP->deleted = [];
     $svc = new \FOGTest\Svc();
     $svc->startReturn = $GLOBALS['startReturn'] ?? null;
+    $svc->startReason = $GLOBALS['startReason'] ?? \FOGTest\Svc::START_FAILED_LOG;
     $isSnapin = 'Snapin' === $item->type;
     @$svc->replicateItems(1, 1, $item, false, $isSnapin);
     return [$svc, \FOGTest\Svc::$out];
@@ -134,8 +135,8 @@ foreach ($items as $kind => $item) {
         1 === count($svc->startedArgv)
     );
     $t->check(
-        "$kind: the argv starts with setpriv as the account, then lftp",
-        $prefix === array_slice($svc->startedArgv[0] ?? [], 0, 6)
+        "$kind: the argv is setpriv as the account, then lftp, and nothing after it (#2392)",
+        $prefix === ($svc->startedArgv[0] ?? [])
     );
     $t->check(
         "$kind: startTasking is told the account, to give it the log",
@@ -217,7 +218,73 @@ foreach ($items as $kind => $item) {
         [] === $svc->startedArgv
             && 1 === count(preg_grep('/cannot give the transfer log to the storage account/', $out))
     );
+    // #2392: each other cause of a refused start logs its own line.
+    foreach ([
+        \FOGTest\Svc::START_FAILED_LAUNCH => ['/lftp could not be started/', '/did not accept|cannot give the transfer log/'],
+        \FOGTest\Svc::START_FAILED_STDIN => ['/lftp did not accept its commands/', '/could not be started|cannot give the transfer log/'],
+    ] as $reason => list($want, $notWant)) {
+        $GLOBALS['startReturn'] = false;
+        $GLOBALS['startReason'] = $reason;
+        list($svc, $out) = $run($item);
+        $GLOBALS['startReturn'] = null;
+        $t->check(
+            "$kind: a start refused for '$reason' logs its own line only",
+            1 === count(preg_grep($want, $out)) && [] === preg_grep($notWant, $out)
+        );
+    }
+    $GLOBALS['startReason'] = \FOGTest\Svc::START_FAILED_LOG;
 }
+
+// ---------------------------------------------------------------------------
+// #2392: the node login goes to lftp on stdin, never on its argv, where any
+// local user reads it in /proc/<pid>/cmdline. The password holds a comma, a
+// space, a double quote, a backslash and a #: each must reach lftp whole.
+// ---------------------------------------------------------------------------
+\FOGTest\Svc::$account = ['uid' => 4242, 'gid' => 4343, 'name' => 'fakeacct', 'dir' => '/home/fakeacct'];
+\FOGTest\Svc::$setpriv = '/usr/bin/setpriv';
+$hard = 'pa,ss w"o\\rd#1';
+\FOGTest\Route::$nodes[2]->pass = $hard;
+list($svc, $out) = $run($items['image']);
+$argvText = implode("\n", $svc->startedArgv[0] ?? []);
+$stdin = (string)($svc->startedStdin[0] ?? '');
+$t->check(
+    '#2392: the password is in no argv element',
+    1 === count($svc->startedArgv) && false === strpos($argvText, 'pa,ss')
+        && false === strpos($argvText, 'rd#1')
+        && false === strpos($argvText, ',')
+);
+$t->check(
+    '#2392: no logged line carries the password or any part after the comma',
+    [] === preg_grep('/pa,ss|ss w|rd#1/', $out)
+);
+$t->check(
+    '#2392: the stdin text carries the password exactly once, in one open command',
+    1 === substr_count($stdin, 'pa,ss') && 1 === preg_match_all('/^open /m', $stdin)
+        && 0 === strpos($stdin, 'open ')
+);
+$t->check(
+    '#2392: the open command quotes user and password as one lftp word',
+    0 === strpos($stdin, 'open -u "u,pa,ss w\\"o\\\\rd#1" -p 21 "10.0.0.2"' . "\n")
+);
+$t->check(
+    '#2392: the script follows the open and ends with exit',
+    1 === preg_match('/^set xfer:log 1;.*;exit\n$/m', $stdin)
+);
+$t->check(
+    '#2392: the logged CMD line shows the commands on stdin with the password redacted',
+    1 === count(preg_grep('/CMD: .* lftp \(commands on stdin: open -u u,\[redacted\] -p 21 10\.0\.0\.2;/', $out))
+);
+// A control character in the password is refused, and nothing starts.
+foreach (["pa\nss", "pa\rss", "pa\0ss", "pa\x7fss"] as $bad) {
+    \FOGTest\Route::$nodes[2]->pass = $bad;
+    list($svc, $out) = $run($items['image']);
+    $t->check(
+        '#2392: a password with control character ' . bin2hex($bad) . ' is refused',
+        [] === $svc->startedArgv
+            && 1 === count(preg_grep('/Not syncing .*control character/', $out))
+    );
+}
+\FOGTest\Route::$nodes[2]->pass = 'p';
 
 // ---------------------------------------------------------------------------
 // The real startTasking(): the transfer log goes to the account. The test runs
@@ -230,9 +297,13 @@ eval(
     . "class Task {\n"
     . "    public \$procRef = [];\n"
     . "    public \$procPipes = [];\n"
+    . ReplicateItemsHarness::startFailureConsts()
+    . "    public \$startFailure = '';\n"
     . "    public static \$log = 'x.log';\n"
     . "    protected static function wlog(\$s, \$p) { file_put_contents(\$p, \$s, FILE_APPEND); }\n"
     . FogTestHarness::liftMethod($service, 'startTasking') . "\n"
+    . FogTestHarness::liftMethod($service, '_writeAll') . "\n"
+    . FogTestHarness::liftMethod($service, '_closePipes') . "\n"
     . FogTestHarness::liftMethod($service, '_setprivPath') . "\n"
     . "    public static function setprivFor(\$c) { return self::_setprivPath(\$c); }\n"
     . "}\n"
@@ -289,7 +360,7 @@ $ret = $task->startTasking(
 );
 $t->check(
     'startTasking: a symlink as the log refuses and starts nothing',
-    false === $ret && [] === $task->procRef
+    false === $ret && [] === $task->procRef && \FOGTest2\Task::START_FAILED_LOG === $task->startFailure
 );
 
 // Without an account the log is left alone (multicast and other callers).
@@ -298,6 +369,77 @@ $ret = $task->startTasking(['true'], $work . '/other.log');
 $t->check(
     'startTasking: with no account it starts as before',
     true === $ret && isset($task->procRef[0])
+);
+foreach ($task->procRef as $proc) {
+    proc_close($proc);
+}
+
+// #2392: the stdin text reaches the child whole, and the pipe is closed so
+// the child sees EOF. 300 KB is more than one pipe buffer, so the write
+// loop runs more than once.
+$task = new \FOGTest2\Task();
+\FOGTest2\Task::$log = $work . '/service.log';
+$big = str_repeat("secret-line-0123456789\n", 14000);
+$got = $work . '/stdin.got';
+$ret = $task->startTasking(
+    ['/bin/sh', '-c', 'cat > "$0"', $got],
+    $work . '/stdin.log',
+    0,
+    false,
+    false,
+    null,
+    $big
+);
+proc_close($task->procRef[0]);
+$t->check(
+    'startTasking: a stdin text of 300 KB reaches the child whole, then EOF',
+    true === $ret && $big === (string)@file_get_contents($got)
+);
+$t->check(
+    'startTasking: the stdin text is never written to the service or transfer log',
+    false === strpos((string)@file_get_contents($work . '/service.log'), 'secret-line')
+        && false === strpos((string)@file_get_contents($work . '/stdin.log'), 'secret-line')
+);
+// A child that exits at once cannot take the text: the write fails, the
+// call returns false, and nothing is left tracked.
+$task = new \FOGTest2\Task();
+$ret = $task->startTasking(
+    ['/bin/true'],
+    $work . '/stdin2.log',
+    0,
+    false,
+    false,
+    null,
+    $big
+);
+$t->check(
+    'startTasking: a failed stdin write returns false and tracks nothing',
+    false === $ret && [] === $task->procRef && [] === $task->procPipes
+        && \FOGTest2\Task::START_FAILED_STDIN === $task->startFailure
+);
+// A command that cannot start, with stdin given, is its own cause. The
+// service log is in a missing directory, so proc_open() fails on every PHP.
+$task = new \FOGTest2\Task();
+\FOGTest2\Task::$log = $work . '/no-such-dir/service.log';
+$ret = @$task->startTasking(
+    ['/bin/true'],
+    $work . '/stdin3.log',
+    0,
+    false,
+    false,
+    null,
+    'x'
+);
+\FOGTest2\Task::$log = $work . '/service.log';
+$t->check(
+    'startTasking: proc_open() failing returns false with cause launch',
+    false === $ret && [] === $task->procRef && \FOGTest2\Task::START_FAILED_LAUNCH === $task->startFailure
+);
+// The next call on the same object starts fine, so the old cause is cleared.
+$ret = $task->startTasking(['/bin/true'], $work . '/stdin4.log');
+$t->check(
+    'startTasking: a later successful start clears the earlier cause',
+    true === $ret && '' === $task->startFailure
 );
 foreach ($task->procRef as $proc) {
     proc_close($proc);
