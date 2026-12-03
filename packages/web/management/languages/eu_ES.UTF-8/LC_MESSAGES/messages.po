@@ -5109,8 +5109,24 @@ msgid "Forbidden (invalid CSRF token)"
 msgstr ""
 
 #, fuzzy
+msgid "Force Start"
+msgstr "Service-Start"
+
+#, fuzzy
+msgid "Force Start Failed"
+msgstr "Download fehlgeschlagen"
+
+#, fuzzy
 msgid "Force netboot over HTTPS"
 msgstr "Neustarten"
+
+#, fuzzy
+msgid "Force start"
+msgstr "Service-Start"
+
+#, fuzzy
+msgid "Forced"
+msgstr "zwingen"
 
 #, fuzzy
 msgid "Foreign key preparation"
@@ -8793,6 +8809,10 @@ msgstr ""
 msgid "No such route."
 msgstr ""
 
+#, fuzzy
+msgid "No such task."
+msgstr "Image wird nicht synchronisiert"
+
 msgid "No such token."
 msgstr ""
 
@@ -9263,6 +9283,9 @@ msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
 msgid "Only a confirmed VLAN can be removed."
+msgstr ""
+
+msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -12327,6 +12350,9 @@ msgstr "ungültige Multicast-Sitzung"
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
+msgid "Start this task now, even if its storage node has no free slot?"
+msgstr ""
+
 #, fuzzy
 msgid "Started"
 msgstr "Start"
@@ -12995,6 +13021,10 @@ msgstr "Laden fehlgeschlagen: %s"
 #, fuzzy
 msgid "Task finished"
 msgstr "Task gestartet"
+
+#, fuzzy
+msgid "Task forced to start."
+msgstr "Starten fehlgeschlagen"
 
 #, fuzzy
 msgid "Task is not active and cannot be canceled"
@@ -14969,6 +14999,14 @@ msgstr "Es gibt keine Snapins auf diesem Server."
 #, fuzzy
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "Es gibt keine Snapins auf diesem Server."
+
+#, fuzzy
+msgid "This task is already forced to start."
+msgstr "Dieser Host ist bereits vorhanden."
+
+#, fuzzy
+msgid "This task is not waiting to start."
+msgstr "Das Image kann während eines Tasks nicht geändert werden"
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
@@ -17889,9 +17927,6 @@ msgstr ""
 #~ msgid "Files do not match on server"
 #~ msgstr "Ich bin nicht der FOG-Web-Server"
 
-#~ msgid "Force"
-#~ msgstr "zwingen"
-
 #~ msgid "Graphical"
 #~ msgstr "Grafisch"
 
@@ -18571,10 +18606,6 @@ msgstr ""
 
 #~ msgid "Task Reboot"
 #~ msgstr "Task Neustart"
-
-#, fuzzy
-#~ msgid "Task is not an imaging task"
-#~ msgstr "Das Image kann während eines Tasks nicht geändert werden"
 
 #, fuzzy
 #~ msgid "Task run time"

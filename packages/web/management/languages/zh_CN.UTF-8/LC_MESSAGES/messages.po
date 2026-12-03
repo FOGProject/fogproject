@@ -5108,8 +5108,24 @@ msgid "Forbidden (invalid CSRF token)"
 msgstr ""
 
 #, fuzzy
+msgid "Force Start"
+msgstr "服务状态"
+
+#, fuzzy
+msgid "Force Start Failed"
+msgstr "下载失败"
+
+#, fuzzy
 msgid "Force netboot over HTTPS"
 msgstr "重启"
+
+#, fuzzy
+msgid "Force start"
+msgstr "服务状态"
+
+#, fuzzy
+msgid "Forced"
+msgstr "力"
 
 #, fuzzy
 msgid "Foreign key preparation"
@@ -8788,6 +8804,10 @@ msgstr ""
 msgid "No such route."
 msgstr ""
 
+#, fuzzy
+msgid "No such task."
+msgstr "图片"
+
 msgid "No such token."
 msgstr ""
 
@@ -9256,6 +9276,9 @@ msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
 msgid "Only a confirmed VLAN can be removed."
+msgstr ""
+
+msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -12318,6 +12341,9 @@ msgstr "开始多播会话"
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
+msgid "Start this task now, even if its storage node has no free slot?"
+msgstr ""
+
 #, fuzzy
 msgid "Started"
 msgstr "开始"
@@ -12984,6 +13010,10 @@ msgstr "加载失败： %s"
 #, fuzzy
 msgid "Task finished"
 msgstr "任务开始"
+
+#, fuzzy
+msgid "Task forced to start."
+msgstr "未能摧毁"
 
 #, fuzzy
 msgid "Task is not active and cannot be canceled"
@@ -14957,6 +14987,13 @@ msgstr "有此服务器上没有snapins。"
 #, fuzzy
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "有此服务器上没有snapins。"
+
+#, fuzzy
+msgid "This task is already forced to start."
+msgstr "打印机已经存在"
+
+msgid "This task is not waiting to start."
+msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
@@ -17853,9 +17890,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Files do not match on server"
 #~ msgstr "我不是雾Web服务器"
-
-#~ msgid "Force"
-#~ msgstr "力"
 
 #~ msgid "Graphical"
 #~ msgstr "图形"

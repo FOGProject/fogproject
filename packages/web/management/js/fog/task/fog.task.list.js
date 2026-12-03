@@ -92,6 +92,11 @@
       + '</div>';
   }
 
+  // The Force start column exists only for a user who may task
+  // (TaskManagement::_activePane() and _tabbed() test the same permission),
+  // so the marker being on the page is what says the column is there.
+  var forceCfg = $('#force-start-config');
+
   function buildActive(pane) {
     return $('#active-tasks-table').registerTable(paneOnSelect(pane), {
       // Infinite-scroll (Scroller) for UI consistency with the other lists, but
@@ -118,7 +123,7 @@
         {data: 'tasktypename'},
         {data: 'taskstatename'},
         {data: 'percent'}
-      ],
+      ].concat(forceCfg.length ? [{data: 'id', orderable: false}] : []),
       rowId: 'id',
       columnDefs: [
         {
@@ -207,7 +212,34 @@
           },
           targets: 8
         }
-      ],
+      ].concat(forceCfg.length ? [{
+        // Force start (restored from 1.5). A button for a waiting deploy or
+        // capture, "Forced" once set, nothing for any other row. The ids and
+        // text come from the server (#force-start-config).
+        // Priority 0 keeps the button on screen: the default priority is the
+        // first a narrow grid folds into the child row, out of sight.
+        responsivePriority: 0,
+        render: function(data, type, row) {
+          if (type !== 'display') {
+            return '';
+          }
+          if (parseInt(row.isForced, 10) > 0) {
+            return $.escapeHtml(forceCfg.data('forced'));
+          }
+          var types = String(forceCfg.data('types')).split(','),
+            states = String(forceCfg.data('states')).split(',');
+          if (types.indexOf(String(row.typeID)) < 0
+            || states.indexOf(String(row.stateID)) < 0
+          ) {
+            return '';
+          }
+          return '<button type="button" class="btn btn-sm btn-warning '
+            + 'force-start" data-id="' + parseInt(data, 10) + '">'
+            + $.escapeHtml(forceCfg.data('label'))
+            + '</button>';
+        },
+        targets: 9
+      }] : []),
       serverSide: true,
       ajax: {
         url: '../management/index.php?node=' + Common.node + '&sub=getActiveTasks',
@@ -281,6 +313,30 @@
       }
     });
   }
+
+  // Force start posts the task id to sub=forcestart after a confirm. Delegated,
+  // because the grid redraws its rows every 5s. stopPropagation keeps the
+  // click from also selecting the row. The body is "taskid", NOT "id": on
+  // node=task the page constructor reads id as a Task id and answers 404
+  // before this sub runs. A reply, success or refusal, redraws the grid so
+  // the row shows what the server now says.
+  $('#active-tasks-table').on('click', '.force-start', function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    var btn = $(this);
+    if (!window.confirm(forceCfg.data('confirm'))) {
+      return;
+    }
+    btn.prop('disabled', true);
+    $.apiCall(
+      'post',
+      '../management/index.php?node=' + Common.node + '&sub=forcestart',
+      {taskid: parseInt(btn.data('id'), 10)},
+      function() {
+        panes.active.table.ajax.reload(null, false);
+      }
+    );
+  });
 
   // The session the open modal will request a PIN for. Set when the modal
   // opens in its request state, read when Request PIN is clicked.

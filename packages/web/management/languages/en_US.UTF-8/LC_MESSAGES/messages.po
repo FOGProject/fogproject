@@ -5108,8 +5108,24 @@ msgid "Forbidden (invalid CSRF token)"
 msgstr ""
 
 #, fuzzy
+msgid "Force Start"
+msgstr "Service Status"
+
+#, fuzzy
+msgid "Force Start Failed"
+msgstr "Download Failed"
+
+#, fuzzy
 msgid "Force netboot over HTTPS"
 msgstr "Reboot"
+
+#, fuzzy
+msgid "Force start"
+msgstr "Service Status"
+
+#, fuzzy
+msgid "Forced"
+msgstr "Force"
 
 #, fuzzy
 msgid "Foreign key preparation"
@@ -8801,6 +8817,10 @@ msgstr ""
 msgid "No such route."
 msgstr ""
 
+#, fuzzy
+msgid "No such task."
+msgstr "Images"
+
 msgid "No such token."
 msgstr ""
 
@@ -9269,6 +9289,9 @@ msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
 msgid "Only a confirmed VLAN can be removed."
+msgstr ""
+
+msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -12331,6 +12354,9 @@ msgstr "Start Multicast Session"
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
+msgid "Start this task now, even if its storage node has no free slot?"
+msgstr ""
+
 #, fuzzy
 msgid "Started"
 msgstr "Start"
@@ -12997,6 +13023,10 @@ msgstr "Load failed: %s"
 #, fuzzy
 msgid "Task finished"
 msgstr "Task Started"
+
+#, fuzzy
+msgid "Task forced to start."
+msgstr "Failed to destroy"
 
 #, fuzzy
 msgid "Task is not active and cannot be canceled"
@@ -14970,6 +15000,13 @@ msgstr "There are no snapins on this server."
 #, fuzzy
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "There are no snapins on this server."
+
+#, fuzzy
+msgid "This task is already forced to start."
+msgstr "Printer already exists"
+
+msgid "This task is not waiting to start."
+msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
@@ -17864,9 +17901,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Files do not match on server"
 #~ msgstr "I am not the fog web server"
-
-#~ msgid "Force"
-#~ msgstr "Force"
 
 #~ msgid "Graphical"
 #~ msgstr "Graphical"

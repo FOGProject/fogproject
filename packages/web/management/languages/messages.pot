@@ -4450,7 +4450,19 @@ msgstr ""
 msgid "Forbidden (invalid CSRF token)"
 msgstr ""
 
+msgid "Force Start"
+msgstr ""
+
+msgid "Force Start Failed"
+msgstr ""
+
 msgid "Force netboot over HTTPS"
+msgstr ""
+
+msgid "Force start"
+msgstr ""
+
+msgid "Forced"
 msgstr ""
 
 msgid "Foreign key preparation"
@@ -7575,6 +7587,9 @@ msgstr ""
 msgid "No such route."
 msgstr ""
 
+msgid "No such task."
+msgstr ""
+
 msgid "No such token."
 msgstr ""
 
@@ -7991,6 +8006,9 @@ msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
 msgid "Only a confirmed VLAN can be removed."
+msgstr ""
+
+msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -10614,6 +10632,9 @@ msgstr ""
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
+msgid "Start this task now, even if its storage node has no free slot?"
+msgstr ""
+
 msgid "Started"
 msgstr ""
 
@@ -11159,6 +11180,9 @@ msgid "Task failed"
 msgstr ""
 
 msgid "Task finished"
+msgstr ""
+
+msgid "Task forced to start."
 msgstr ""
 
 msgid "Task is not active and cannot be canceled"
@@ -12963,6 +12987,12 @@ msgid "This subnet overlaps a network on a local interface of this server."
 msgstr ""
 
 msgid "This subnet overlaps another VLAN of FOG."
+msgstr ""
+
+msgid "This task is already forced to start."
+msgstr ""
+
+msgid "This task is not waiting to start."
 msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."

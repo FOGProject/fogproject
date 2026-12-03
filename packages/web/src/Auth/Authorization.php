@@ -203,6 +203,12 @@ class Authorization extends FOGBase
             // verbs: it cancels the hosts that have not joined, which is the
             // same power as the Cancel button beside it.
             'startnow' => 'task.task',
+            // Force start for a queued unicast deploy or capture (1.5's
+            // "Force task to start"). POST only, anchored on the base
+            // method like startnow. task.task on both verbs: it lets a
+            // task skip the wait for a free slot on its storage node,
+            // which is the same power as the Cancel button beside it.
+            'forcestart' => 'task.task',
             // Retry the hosts of a session that failed or were canceled
             // (#2259). POST only, anchored on the base method like startnow.
             // task.task on both verbs: it creates new tasks, the same power

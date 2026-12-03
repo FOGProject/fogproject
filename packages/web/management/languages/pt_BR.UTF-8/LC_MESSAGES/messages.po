@@ -5108,8 +5108,24 @@ msgid "Forbidden (invalid CSRF token)"
 msgstr ""
 
 #, fuzzy
+msgid "Force Start"
+msgstr "status do serviço"
+
+#, fuzzy
+msgid "Force Start Failed"
+msgstr "Falha no download"
+
+#, fuzzy
 msgid "Force netboot over HTTPS"
 msgstr "reinicialização"
+
+#, fuzzy
+msgid "Force start"
+msgstr "status do serviço"
+
+#, fuzzy
+msgid "Forced"
+msgstr "Força"
 
 #, fuzzy
 msgid "Foreign key preparation"
@@ -8788,6 +8804,10 @@ msgstr ""
 msgid "No such route."
 msgstr ""
 
+#, fuzzy
+msgid "No such task."
+msgstr "imagens"
+
 msgid "No such token."
 msgstr ""
 
@@ -9256,6 +9276,9 @@ msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
 msgid "Only a confirmed VLAN can be removed."
+msgstr ""
+
+msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -12318,6 +12341,9 @@ msgstr "Iniciar Sessão Multicast"
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
+msgid "Start this task now, even if its storage node has no free slot?"
+msgstr ""
+
 #, fuzzy
 msgid "Started"
 msgstr "Começar"
@@ -12984,6 +13010,10 @@ msgstr "Carga falhou: %s"
 #, fuzzy
 msgid "Task finished"
 msgstr "tarefa iniciada"
+
+#, fuzzy
+msgid "Task forced to start."
+msgstr "Falha ao destruir"
 
 #, fuzzy
 msgid "Task is not active and cannot be canceled"
@@ -14957,6 +14987,13 @@ msgstr "Não há snapins neste servidor."
 #, fuzzy
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "Não há snapins neste servidor."
+
+#, fuzzy
+msgid "This task is already forced to start."
+msgstr "Impressora já existe"
+
+msgid "This task is not waiting to start."
+msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
@@ -17853,9 +17890,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Files do not match on server"
 #~ msgstr "Eu não sou o servidor web nevoeiro"
-
-#~ msgid "Force"
-#~ msgstr "Força"
 
 #~ msgid "Graphical"
 #~ msgstr "Gráfico"

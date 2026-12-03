@@ -54,6 +54,21 @@ class TaskManagement extends FOGPage
      */
     public $node = 'task';
     /**
+     * The task types Force start applies to.
+     *
+     * Plain deploy, deploy without snapins, and capture: the types whose
+     * check-in waits for a free slot on a storage node. TaskType's own
+     * isDeploy() list is wider (it holds multicast and the debug types), so
+     * the ids are named here.
+     *
+     * @var int[]
+     */
+    const FORCEABLE_TYPES = [
+        TaskType::DEPLOY,
+        TaskType::DEPLOY_NO_SNAPINS,
+        TaskType::CAPTURE
+    ];
+    /**
      * This grid does not select.
      *
      * Tasks are canceled per-pane, never deleted, so there is nothing for a
@@ -147,6 +162,18 @@ class TaskManagement extends FOGPage
     public function logs()
     {
         $this->_tabbed('logs');
+    }
+    /**
+     * The states a task waits in before it starts: queued or checked in.
+     *
+     * The Force Start marker and forcestartPost() both read this, so the
+     * button and the refusal cannot disagree.
+     *
+     * @return int[]
+     */
+    private static function _forceableStates()
+    {
+        return array_map('intval', TaskState::getQueuedStates());
     }
     /**
      * Renders the single tabbed task page.
@@ -245,6 +272,20 @@ class TaskManagement extends FOGPage
         );
         if (Authorization::can('task.task')) {
             echo $this->_bootPinModal();
+            // What the Active Tasks Force start column needs from the
+            // server: which types and states it applies to, and its
+            // translated text, so the JS carries no English and no ids.
+            echo '<input type="hidden" id="force-start-config"'
+                . ' data-types="' . implode(',', self::FORCEABLE_TYPES) . '"'
+                . ' data-states="' . implode(
+                    ',',
+                    self::_forceableStates()
+                ) . '"'
+                . ' data-confirm="' . \Initiator::e(
+                    _('Start this task now, even if its storage node has no free slot?')
+                ) . '"'
+                . ' data-forced="' . \Initiator::e(_('Forced')) . '"'
+                . ' data-label="' . \Initiator::e(_('Force start')) . '"/>';
         }
         echo '<input type="hidden" id="task-initial-tab" value="'
             . $initialTab
@@ -332,6 +373,14 @@ class TaskManagement extends FOGPage
             [],
             []
         ];
+        // Force start (restored from 1.5): one more column, only for a user
+        // who may task. The JS adds the matching column when it finds the
+        // force-start-config marker, which _tabbed() emits under the same
+        // test.
+        if (Authorization::can('task.task')) {
+            $this->headerData[] = _('Force Start');
+            $this->attributes[] = [];
+        }
         echo '<!-- Active Tasks -->';
         $this->render(
             12,
@@ -1012,6 +1061,125 @@ class TaskManagement extends FOGPage
             );
         }
         $this->jsonSend($code, $msg);
+    }
+    /**
+     * Dispatch anchor for sub=forcestart. A GET never does the work.
+     *
+     * Same reason as startnow(): the base method has to exist, or a GET
+     * falls through to the node's default page and answers 200.
+     *
+     * @return void
+     */
+    public function forcestart()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            json_encode(
+                [
+                    'error' => _('This endpoint only accepts POST.'),
+                    'title' => _('Force Start Failed')
+                ]
+            )
+        );
+    }
+    /**
+     * Forces a waiting unicast deploy or capture to start.
+     *
+     * 1.5's "Force task to start", restored. It sets the task's isForced
+     * flag (taskForce). At the task's next check-in TaskQueue::checkIn()
+     * then skips the wait for a free slot on its storage node. The route
+     * permission is task.task (Authorization::SUB_OVERRIDES). The task is
+     * looked up through the router, so a task outside the user's site scope
+     * is one that does not exist. The audit trail is the taskForce change
+     * row that Task::save() writes under this request's gate header, the
+     * same record Cancel leaves.
+     *
+     * @return void
+     */
+    public function forcestartPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $serverFault = false;
+        try {
+            // "taskid", not "id": on node=task the constructor reads id as
+            // a Task id and 404s before this sub runs.
+            $id = (int)filter_input(INPUT_POST, 'taskid', FILTER_VALIDATE_INT);
+            // Site scope: a task this user cannot see does not exist.
+            $found = $id > 0 ? (array)Route::getIds('task', ['id' => [$id]]) : [];
+            $Task = new Task($id);
+            if (count($found) < 1 || !$Task->isValid()) {
+                throw new \Exception(
+                    _('No such task.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            if (!in_array((int)$Task->get('typeID'), self::FORCEABLE_TYPES, true)) {
+                throw new \Exception(
+                    _('Only a deploy or a capture task can be forced to start.'),
+                    HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY
+                );
+            }
+            Authorization::assertTaskType($Task->get('typeID'), 'task', $id);
+            // Waiting means queued or checked in. In progress has started.
+            if (!in_array(
+                (int)$Task->get('stateID'),
+                self::_forceableStates(),
+                true
+            )) {
+                throw new \Exception(
+                    _('This task is not waiting to start.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            if ($Task->isForced()) {
+                throw new \Exception(
+                    _('This task is already forced to start.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            // The 1.5 event name, so a plugin that listens still works.
+            self::$HookManager->processEvent(
+                'TASK_FORCE',
+                ['Task' => &$Task]
+            );
+            if (!$Task->set('isForced', 1)->save()) {
+                $serverFault = true;
+                throw new \Exception(_('Failed to update Task'));
+            }
+            $code = HTTPResponseCodes::HTTP_ACCEPTED;
+            $hook = 'TASK_FORCE_SUCCESS';
+            $msg = json_encode(
+                [
+                    'msg' => _('Task forced to start.'),
+                    'title' => _('Force Start')
+                ]
+            );
+        } catch (\Exception $e) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = $serverFault
+                    ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                    : HTTPResponseCodes::HTTP_BAD_REQUEST;
+            }
+            $hook = 'TASK_FORCE_FAIL';
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Force Start Failed')
+                ]
+            );
+        }
+        $this->jsonHookResponse(
+            [
+                'hook' => &$hook,
+                'code' => &$code,
+                'msg' => &$msg,
+                'serverFault' => &$serverFault
+            ],
+            $hook
+        );
     }
     /**
      * Dispatch anchor for sub=sessionshutdown. A GET never does the work.
