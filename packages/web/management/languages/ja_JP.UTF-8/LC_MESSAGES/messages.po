@@ -554,6 +554,9 @@ msgstr[0] ""
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "TCP/IP ポートプリンターには IP アドレスまたはホスト名が必要です。"
 
+msgid "A VLAN in the file is requested, not made. The service applies it, and you confirm it on the VLANs page."
+msgstr ""
+
 msgid "A Windows Key already exists with this name!"
 msgstr "この名前の Windows キーは既に存在します！"
 
@@ -698,6 +701,9 @@ msgstr "\"name\" プロパティを使用する場合は、名前を定義する
 msgid "A name that is not already a group is created when you add. Remove only works on groups that exist."
 msgstr "指定した名前のグループがまだ存在しない場合は、追加時に作成されます。削除できるのは既存のグループだけです。"
 
+msgid "A network profile is one JSON file. It holds the Network Settings, the DHCP scopes, the reservations, the VLANs and the menu limits of this server."
+msgstr ""
+
 msgid "A page of results."
 msgstr "結果の 1 ページ分。"
 
@@ -740,6 +746,10 @@ msgstr "ネストの階層数は数値で指定してください"
 #, fuzzy
 msgid "A referenced object does not exist."
 msgstr "ファイルまたはパスが存在しません"
+
+#, fuzzy
+msgid "A registration profile manages the networks of this menu entry."
+msgstr "ストレージノードの追加に失敗しました！"
 
 msgid "A relay scope is a routed network. A DHCP relay forwards the requests of its clients to this server. A direct scope is a network on a local interface of this server."
 msgstr ""
@@ -2238,6 +2248,10 @@ msgstr "証明書"
 msgid "Chain - LDAP_MATCHING_RULE_IN_CHAIN (AD only)"
 msgstr "チェーン - LDAP_MATCHING_RULE_IN_CHAIN（AD のみ）"
 
+#, fuzzy
+msgid "Change"
+msgstr "チャンネル"
+
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
@@ -2317,6 +2331,14 @@ msgstr "Chocolatey インストールスクリプト"
 
 msgid "Chocolatey Package Source"
 msgstr "Chocolatey パッケージソース"
+
+#, fuzzy
+msgid "Choose a profile file"
+msgstr "ユーザーを選択してください"
+
+#, fuzzy
+msgid "Choose a profile file."
+msgstr "ユーザーを選択してください"
 
 #, fuzzy
 msgid "Choose a storage group."
@@ -2531,6 +2553,9 @@ msgstr "削除の確認"
 
 msgid "Confirm delete"
 msgstr "削除の確認"
+
+msgid "Confirm each new VLAN on the VLANs page after the service applies it."
+msgstr ""
 
 #, fuzzy
 msgid "Confirm power action"
@@ -3523,6 +3548,10 @@ msgstr "ダウンロードに失敗しました"
 
 msgid "Download Starting"
 msgstr "ダウンロードを開始しています"
+
+#, fuzzy
+msgid "Download profile"
+msgstr "ダウンロードに失敗しました"
 
 msgid "Download the FOG Agent"
 msgstr "FOG エージェントをダウンロード"
@@ -5666,6 +5695,10 @@ msgstr "インポートしました！"
 msgid "Imported. A \"warning\" in place of \"msg\" lists the rows that had a problem."
 msgstr ""
 
+#, php-format
+msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
 msgid "In"
 msgstr "内"
 
@@ -6882,6 +6915,10 @@ msgstr "メニューを追加しました！"
 msgid "Menu cloned!"
 msgstr "メニューを追加しました！"
 
+#, fuzzy
+msgid "Menu limits"
+msgstr "メニュータイムアウト"
+
 msgid "Menu update failed!"
 msgstr "メニューの更新に失敗しました！"
 
@@ -7009,6 +7046,9 @@ msgid "More than %s rows match this range. Everything below covers the first %s 
 msgstr "この期間に一致する行は %s 件を超えています。以下の集計は先頭の %s 件のみを対象としています。正確な数値を確認するには、日付の範囲を絞り込んでください。"
 
 msgid "More than one non-Windows agent seat; no seat owns the directory."
+msgstr ""
+
+msgid "More than one object on this server has this name."
 msgstr ""
 
 msgid "Most Frequent Host IDs"
@@ -7178,6 +7218,14 @@ msgid "Network MB/s"
 msgstr ""
 
 msgid "Network Printer"
+msgstr "ネットワークプリンター"
+
+#, fuzzy
+msgid "Network Profile"
+msgstr "ネットワークプリンター"
+
+#, fuzzy
+msgid "Network Profiles"
 msgstr "ネットワークプリンター"
 
 #, fuzzy
@@ -7447,6 +7495,10 @@ msgstr "利用可能なマスターノードがありません"
 msgid "No matching computer account was found."
 msgstr ""
 
+#, fuzzy
+msgid "No menu entry on this server has this name."
+msgstr "この名前のメニュー項目は既に存在します！"
+
 msgid "No menu items were sent."
 msgstr ""
 
@@ -7515,6 +7567,10 @@ msgstr "クエリが渡されていません"
 msgid "No query result, use query() first"
 msgstr "クエリ結果がありません。先に query() を使用してください"
 
+#, fuzzy
+msgid "No registration profile on this server has this name."
+msgstr "その証明書はこのサーバーで利用できません。"
+
 msgid "No report text supplied"
 msgstr "レポートの本文が指定されていません"
 
@@ -7534,6 +7590,10 @@ msgstr ""
 #, php-format
 msgid "No run time within five years for cron expression: \"%s\""
 msgstr ""
+
+#, fuzzy
+msgid "No scope has this name."
+msgstr "個人設定を保存しました。"
 
 msgid "No settings match your search."
 msgstr "検索条件に一致する設定がありません。"
@@ -7906,6 +7966,9 @@ msgstr "OU を更新しました！"
 
 msgid "OUs"
 msgstr "OU"
+
+msgid "Object"
+msgstr "オブジェクト"
 
 msgid "Observed OU"
 msgstr "検出された OU"
@@ -8668,6 +8731,14 @@ msgstr "「あり」の場合はレプリケーション対象に含めます。
 msgid "Present means the snapin runs before the host's software."
 msgstr "「あり」の場合は UI の一覧から非表示になります。"
 
+#, fuzzy
+msgid "Preview"
+msgstr "確認してください。"
+
+#, php-format
+msgid "Preview: %d to add, %d to change, %d the same, %d refused. Nothing is written yet."
+msgstr ""
+
 msgid "Previous problem"
 msgstr ""
 
@@ -8772,6 +8843,10 @@ msgstr "プロセッサー"
 
 msgid "Product Key"
 msgstr "プロダクトキー"
+
+#, fuzzy
+msgid "Profiles"
+msgstr "ローカルファイル"
 
 msgid "Progress"
 msgstr "進行状況"
@@ -9661,6 +9736,9 @@ msgstr "SSH 接続に失敗しました"
 #, fuzzy
 msgid "SSH Port"
 msgstr "ポート"
+
+msgid "Same"
+msgstr ""
 
 msgid "Save"
 msgstr "保存"
@@ -11405,6 +11483,14 @@ msgstr "現在のユーザーが無効です。"
 msgid "The %s package is not installed and could not be built from source."
 msgstr "%s パッケージはインストールされておらず、ソースからのビルドにも失敗しました。"
 
+#, fuzzy, php-format
+msgid "The %s section of the file has the wrong shape."
+msgstr "および、その上のファイルの保存場所"
+
+#, fuzzy, php-format
+msgid "The %s section of the file holds too many objects."
+msgstr "および、その上のファイルの保存場所"
+
 msgid "The API is disabled"
 msgstr "API は無効になっています"
 
@@ -11431,6 +11517,9 @@ msgid "The DHCP engine of this server does not serve IPv6 scopes. Use dnsmasq or
 msgstr ""
 
 msgid "The DHCP engine of this server has no IPv6 reservations."
+msgstr ""
+
+msgid "The DNS Names list is not part of a profile. The VLANs are in the file only if you may manage VLANs."
 msgstr ""
 
 msgid "The Enroll Secure Boot task type does all of this for you: schedule it against a host or a group from Task Scheduling and the client boots FOS, which stages the request itself -- or enrolls outright with nothing to confirm, if the machine is in Setup Mode. The Enroll Secure Boot Key menu item stays for answering a pending request by hand, or for enrolling from local media on a machine FOS cannot boot."
@@ -11696,12 +11785,20 @@ msgid "The file could not be deleted."
 msgstr "アーカイブを展開できませんでした。"
 
 #, fuzzy
+msgid "The file has a field that this version does not know."
+msgstr "このエージェントは、サーバーが対応していない通信プロトコルを使用しています。"
+
+#, fuzzy
 msgid "The file has no rows to import."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
 msgstr "月の値が無効です"
+
+#, fuzzy, php-format
+msgid "The file is too large. The most is %d bytes."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
 
 msgid "The file itself."
 msgstr "ファイル本体。"
@@ -11710,6 +11807,9 @@ msgid "The file must be CSV with a header row, or JSON."
 msgstr ""
 
 msgid "The file must be an iPXE menu export, CSV with a header row or JSON."
+msgstr ""
+
+msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
 msgstr ""
 
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
@@ -11823,6 +11923,9 @@ msgstr "イメージが有効ではありません"
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
 
+msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
+msgstr ""
+
 #, fuzzy
 msgid "The import failed on the server."
 msgstr "インポート済みのルート CA 証明書を削除しました。"
@@ -11834,6 +11937,12 @@ msgstr "インポートに失敗しました！"
 #, fuzzy
 msgid "The import failed. Nothing was imported."
 msgstr "インポート済みのルート CA 証明書を削除しました。"
+
+msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
+msgstr ""
+
+msgid "The import never deletes. An object that the file does not hold stays on this server."
+msgstr ""
 
 msgid "The imported root CA has been removed."
 msgstr "インポート済みのルート CA 証明書を削除しました。"
@@ -12447,6 +12556,9 @@ msgstr "これらの設定は、次回のインストーラー実行時の動作
 msgid "These hosts already have a task and are not included. Choose what to do with them."
 msgstr ""
 
+msgid "These objects were not written. Preview the file again to see why."
+msgstr ""
+
 #, php-format
 msgid "These plugins are still installed on disk, so forgetting them would achieve nothing: %s. Uninstall them instead."
 msgstr "次のプラグインはまだディスク上にインストールされているため、登録情報を削除しても意味がありません: %s。代わりにアンインストールしてください。"
@@ -12457,6 +12569,9 @@ msgstr "この FOG サーバー"
 #, fuzzy
 msgid "This VLAN does not exist."
 msgstr "ファイルが存在しません"
+
+msgid "This VLAN exists or is in flight. The import never changes a VLAN."
+msgstr ""
 
 msgid "This VLAN is not confirmed yet. Confirm it on the VLANs page first."
 msgstr ""
@@ -12523,6 +12638,9 @@ msgstr "このエンドポイントは POST のみ受け付けます。"
 msgid "This endpoint only accepts POST."
 msgstr "このエンドポイントは POST のみ受け付けます。"
 
+msgid "This entry will stop showing on networks other than its limited ones."
+msgstr ""
+
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
 
@@ -12532,6 +12650,13 @@ msgstr ""
 #, php-format
 msgid "This file is a %s export. Import it on the %s page."
 msgstr ""
+
+msgid "This file is not a FOG network profile."
+msgstr ""
+
+#, fuzzy
+msgid "This file is not valid JSON."
+msgstr "月の値が無効です"
 
 #, fuzzy
 msgid "This group has no hosts you can edit"
@@ -12644,6 +12769,9 @@ msgid "This is especially useful if you have multiple"
 msgstr "複数ある場合に特に便利です"
 
 msgid "This is not a valid server name. Use lowercase letters, digits and hyphens, with a dot between the parts. Each part has up to 63 characters."
+msgstr ""
+
+msgid "This is not the file you previewed. Preview it again."
 msgstr ""
 
 msgid "This is not the master for this group"
@@ -12768,6 +12896,9 @@ msgstr "このノードが見つかりませんでした"
 msgid "This node does not appear to be online"
 msgstr "このノードはオンラインではないようです"
 
+msgid "This object is in the file twice."
+msgstr ""
+
 msgid "This page allows you to upload a CSV file into fog."
 msgstr "このページでは CSV ファイルを FOG にアップロードできます。"
 
@@ -12784,6 +12915,10 @@ msgid "This page does not check an IPv6 relay scope. It lists IPv4 relay scopes 
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+#, php-format
+msgid "This profile has a version that this server does not read. It reads version %d."
 msgstr ""
 
 #, fuzzy
@@ -12973,6 +13108,9 @@ msgstr "開始するにはメニューから項目を選択してください。
 
 msgid "To have your own CA issue FOG's web certificates, import the CA and its key by re-running the installer. That replaces the CA that signs the web server certificate and the storage node certificates -- and only that. The root fog-client pins is left alone, so no client re-enrolls."
 msgstr "独自の CA で FOG の Web 証明書を発行するには、インストーラーを再実行して CA 証明書と秘密鍵をインポートしてください。これにより、Web サーバー証明書とストレージノード証明書に署名する CA だけが置き換わります。fog-client がピン留めするルート証明書は変更されないため、クライアントの再登録は不要です。"
+
+msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
 
 msgid "Toggle Dropdown"
 msgstr "ドロップダウンを開閉"
@@ -13985,8 +14123,20 @@ msgstr "グループを作成する権限がありません。"
 msgid "You do not have permission to export the database."
 msgstr "データベースをエクスポートする権限がありません。"
 
+#, fuzzy
+msgid "You do not have permission to export the network profile."
+msgstr "データベースをエクスポートする権限がありません。"
+
 msgid "You do not have permission to impersonate users."
 msgstr "ユーザーとして代理ログインする権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to import a network profile."
+msgstr "ブートファイルを変更する権限がありません。"
+
+#, fuzzy
+msgid "You do not have permission to import this section."
+msgstr "この操作を実行する権限がありません。"
 
 msgid "You do not have permission to issue API tokens."
 msgstr "API トークンを発行する権限がありません。"
@@ -16550,9 +16700,6 @@ msgstr "{node}"
 #~ msgid "Menu Item"
 #~ msgstr "メニュー項目"
 
-#~ msgid "Menu Timeout"
-#~ msgstr "メニュータイムアウト"
-
 #~ msgid "Menu colors, pairings, settings"
 #~ msgstr "メニューの色、関連付け、設定"
 
@@ -16771,9 +16918,6 @@ msgstr "{node}"
 
 #~ msgid "O/S"
 #~ msgstr "OS"
-
-#~ msgid "Object"
-#~ msgstr "オブジェクト"
 
 #~ msgid "Old clients are the clients that came with FOG"
 #~ msgstr "旧クライアントは、従来の FOG に同梱されていたクライアントです"
@@ -17734,9 +17878,6 @@ msgstr "{node}"
 
 #~ msgid "and the equivalent module for what Green"
 #~ msgstr "および Green FOG の同等機能を持つモジュール"
-
-#~ msgid "and the location of the file on that"
-#~ msgstr "および、その上のファイルの保存場所"
 
 #~ msgid "as they can cause issues that are difficult to troubleshoot"
 #~ msgstr "問題が発生した場合に原因の特定が困難になる可能性があるため"

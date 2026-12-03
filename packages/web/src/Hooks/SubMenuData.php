@@ -118,7 +118,8 @@ class SubMenuData extends Hook
                     'netrelay' => _('Routing and Relay'),
                     'netvlans' => _('VLANs'),
                     'netdns' => _('DNS Names'),
-                    'netsettings' => _('Settings')
+                    'netsettings' => _('Settings'),
+                    'netprofiles' => _('Profiles')
                 ];
                 break;
             case 'plugin':

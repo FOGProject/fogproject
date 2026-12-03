@@ -367,6 +367,86 @@ class NetworkScopeManager extends FOGManagerController
         );
     }
     /**
+     * Every menu limit: which menu entry is limited to which scope, for the
+     * network profile export (#2313).
+     *
+     * @return array each menuID and scopeID; [] when no entry is limited,
+     *               and when the table does not exist yet
+     */
+    public function menuPairs()
+    {
+        $result = self::$DB->query(
+            'SELECT `pmsMenuID`,`pmsScopeID` FROM `pxeMenuScopes` '
+            . 'ORDER BY `pmsMenuID`,`pmsScopeID`'
+        );
+        if (false !== $result->error) {
+            return [];
+        }
+        $pairs = [];
+        foreach ((array)$result->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+            $pairs[] = [
+                'menuID' => (int)$row['pmsMenuID'],
+                'scopeID' => (int)$row['pmsScopeID']
+            ];
+        }
+        return $pairs;
+    }
+    /**
+     * The iPXE menu entries by name, for the network profile (#2313).
+     *
+     * @return array menu id => name
+     */
+    public function menuNames()
+    {
+        $menus = [];
+        $rows = (array)self::$DB->query(
+            'SELECT `pxeID`,`pxeName` FROM `pxeMenu`'
+        )->fetch('', 'fetch_all')->get();
+        foreach ($rows as $row) {
+            $menus[(int)$row['pxeID']] = (string)$row['pxeName'];
+        }
+        return $menus;
+    }
+    /**
+     * The menu entries that a registration profile owns, for the network
+     * profile (#2313). Their networks are the profile's: the iPXE form
+     * refuses to change them.
+     *
+     * @return array menu id => the name of the owning profile
+     */
+    public function managedMenus()
+    {
+        $managed = [];
+        $rows = (array)self::$DB->query(
+            'SELECT `rpMenuID`,`rpName` FROM `regProfiles` '
+            . 'WHERE `rpMenuID` IS NOT NULL'
+        )->fetch('', 'fetch_all')->get();
+        foreach ($rows as $row) {
+            $managed[(int)$row['rpMenuID']] = (string)$row['rpName'];
+        }
+        return $managed;
+    }
+    /**
+     * The registration profiles a scope can name (#2313).
+     *
+     * @return array id => ['name' => text, 'enabled' => bool], by name
+     */
+    public function regProfiles()
+    {
+        $rows = (array)self::$DB->query(
+            'SELECT `rpID`,`rpName`,`rpEnabled` FROM `regProfiles` '
+            . 'ORDER BY `rpName`'
+        )->fetch('', 'fetch_all')->get();
+        $profiles = [];
+        foreach ($rows as $row) {
+            $profiles[(int)$row['rpID']] = [
+                'name' => (string)$row['rpName'],
+                'enabled' => 1 === (int)$row['rpEnabled'],
+            ];
+        }
+        return $profiles;
+    }
+    /**
      * Limits a menu entry to the scopes another entry is limited to.
      *
      * @param int $fromID the entry to copy from

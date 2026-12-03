@@ -580,6 +580,9 @@ msgstr[1] ""
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr ""
 
+msgid "A VLAN in the file is requested, not made. The service applies it, and you confirm it on the VLANs page."
+msgstr ""
+
 #, fuzzy
 msgid "A Windows Key already exists with this name!"
 msgstr "An image already exists with this name!"
@@ -741,6 +744,9 @@ msgstr ""
 msgid "A name that is not already a group is created when you add. Remove only works on groups that exist."
 msgstr ""
 
+msgid "A network profile is one JSON file. It holds the Network Settings, the DHCP scopes, the reservations, the VLANs and the menu limits of this server."
+msgstr ""
+
 #, fuzzy
 msgid "A page of results."
 msgstr "List All %s"
@@ -787,6 +793,10 @@ msgstr "Event must be a string"
 #, fuzzy
 msgid "A referenced object does not exist."
 msgstr "Method does not exist"
+
+#, fuzzy
+msgid "A registration profile manages the networks of this menu entry."
+msgstr "Add snapin failed!"
 
 msgid "A relay scope is a routed network. A DHCP relay forwards the requests of its clients to this server. A direct scope is a network on a local interface of this server."
 msgstr ""
@@ -2491,6 +2501,10 @@ msgstr "Create New %s"
 msgid "Chain - LDAP_MATCHING_RULE_IN_CHAIN (AD only)"
 msgstr ""
 
+#, fuzzy
+msgid "Change"
+msgstr "Save Changes"
+
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
@@ -2574,6 +2588,14 @@ msgstr ""
 
 msgid "Chocolatey Package Source"
 msgstr ""
+
+#, fuzzy
+msgid "Choose a profile file"
+msgstr "Interface"
+
+#, fuzzy
+msgid "Choose a profile file."
+msgstr "Interface"
 
 #, fuzzy
 msgid "Choose a storage group."
@@ -2806,6 +2828,9 @@ msgstr "Invalid task"
 #, fuzzy
 msgid "Confirm delete"
 msgstr "Invalid task"
+
+msgid "Confirm each new VLAN on the VLANs page after the service applies it."
+msgstr ""
 
 #, fuzzy
 msgid "Confirm power action"
@@ -3938,6 +3963,10 @@ msgstr "Download Failed"
 
 #, fuzzy
 msgid "Download Starting"
+msgstr "Download Failed"
+
+#, fuzzy
+msgid "Download profile"
 msgstr "Download Failed"
 
 #, fuzzy
@@ -6375,6 +6404,10 @@ msgstr "Install / Update Successful!"
 msgid "Imported. A \"warning\" in place of \"msg\" lists the rows that had a problem."
 msgstr ""
 
+#, php-format
+msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
 #, fuzzy
 msgid "In"
 msgstr "In "
@@ -7778,6 +7811,10 @@ msgid "Menu cloned!"
 msgstr "Printer updated!"
 
 #, fuzzy
+msgid "Menu limits"
+msgstr "Module Name"
+
+#, fuzzy
 msgid "Menu update failed!"
 msgstr "Printer update failed!"
 
@@ -7929,6 +7966,9 @@ msgid "More than %s rows match this range. Everything below covers the first %s 
 msgstr ""
 
 msgid "More than one non-Windows agent seat; no seat owns the directory."
+msgstr ""
+
+msgid "More than one object on this server has this name."
 msgstr ""
 
 msgid "Most Frequent Host IDs"
@@ -8114,6 +8154,14 @@ msgid "Network MB/s"
 msgstr ""
 
 msgid "Network Printer"
+msgstr "Network Printer"
+
+#, fuzzy
+msgid "Network Profile"
+msgstr "Network Printer"
+
+#, fuzzy
+msgid "Network Profiles"
 msgstr "Network Printer"
 
 #, fuzzy
@@ -8408,6 +8456,10 @@ msgstr "No hash available"
 msgid "No matching computer account was found."
 msgstr ""
 
+#, fuzzy
+msgid "No menu entry on this server has this name."
+msgstr "An image already exists with this name!"
+
 msgid "No menu items were sent."
 msgstr ""
 
@@ -8485,6 +8537,10 @@ msgstr "No query sent"
 msgid "No query result, use query() first"
 msgstr "No query result, use query() first"
 
+#, fuzzy
+msgid "No registration profile on this server has this name."
+msgstr "There are no groups on this server."
+
 msgid "No report text supplied"
 msgstr ""
 
@@ -8504,6 +8560,10 @@ msgstr ""
 #, php-format
 msgid "No run time within five years for cron expression: \"%s\""
 msgstr ""
+
+#, fuzzy
+msgid "No scope has this name."
+msgstr "Donations are disabled"
 
 msgid "No settings match your search."
 msgstr ""
@@ -8910,6 +8970,10 @@ msgstr "User updated"
 
 msgid "OUs"
 msgstr ""
+
+#, fuzzy
+msgid "Object"
+msgstr "Object"
 
 msgid "Observed OU"
 msgstr ""
@@ -9762,6 +9826,14 @@ msgstr "Snapin Replicator"
 msgid "Present means the snapin runs before the host's software."
 msgstr ""
 
+#, fuzzy
+msgid "Preview"
+msgstr "to review."
+
+#, php-format
+msgid "Preview: %d to add, %d to change, %d the same, %d refused. Nothing is written yet."
+msgstr ""
+
 msgid "Previous problem"
 msgstr ""
 
@@ -9881,6 +9953,10 @@ msgstr ""
 #, fuzzy
 msgid "Product Key"
 msgstr "Host Product Key"
+
+#, fuzzy
+msgid "Profiles"
+msgstr "Locations"
 
 msgid "Progress"
 msgstr ""
@@ -10854,6 +10930,9 @@ msgstr "FTP Connection has failed"
 #, fuzzy
 msgid "SSH Port"
 msgstr "Port"
+
+msgid "Same"
+msgstr ""
 
 msgid "Save"
 msgstr ""
@@ -12857,6 +12936,14 @@ msgstr "Task type is not valid"
 msgid "The %s package is not installed and could not be built from source."
 msgstr ""
 
+#, php-format
+msgid "The %s section of the file has the wrong shape."
+msgstr ""
+
+#, php-format
+msgid "The %s section of the file holds too many objects."
+msgstr ""
+
 #, fuzzy
 msgid "The API is disabled"
 msgstr "Donations are disabled"
@@ -12886,6 +12973,9 @@ msgid "The DHCP engine of this server does not serve IPv6 scopes. Use dnsmasq or
 msgstr ""
 
 msgid "The DHCP engine of this server has no IPv6 reservations."
+msgstr ""
+
+msgid "The DNS Names list is not part of a profile. The VLANs are in the file only if you may manage VLANs."
 msgstr ""
 
 msgid "The Enroll Secure Boot task type does all of this for you: schedule it against a host or a group from Task Scheduling and the client boots FOS, which stages the request itself -- or enrolls outright with nothing to confirm, if the machine is in Setup Mode. The Enroll Secure Boot Key menu item stays for answering a pending request by hand, or for enrolling from local media on a machine FOS cannot boot."
@@ -13154,6 +13244,9 @@ msgstr ""
 msgid "The file could not be deleted."
 msgstr "Could not read temp file"
 
+msgid "The file has a field that this version does not know."
+msgstr ""
+
 #, fuzzy
 msgid "The file has no rows to import."
 msgstr "No Active Task found for Host"
@@ -13162,6 +13255,10 @@ msgstr "No Active Task found for Host"
 msgid "The file is not valid JSON: %s"
 msgstr "Month value is not valid"
 
+#, fuzzy, php-format
+msgid "The file is too large. The most is %d bytes."
+msgstr "has failed to save"
+
 msgid "The file itself."
 msgstr ""
 
@@ -13169,6 +13266,9 @@ msgid "The file must be CSV with a header row, or JSON."
 msgstr ""
 
 msgid "The file must be an iPXE menu export, CSV with a header row or JSON."
+msgstr ""
+
+msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
 msgstr ""
 
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
@@ -13287,6 +13387,9 @@ msgstr "Image is not enabled"
 msgid "The image storage group assigned is not valid"
 msgstr "The image storage group assigned is not valid"
 
+msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
+msgstr ""
+
 #, fuzzy
 msgid "The import failed on the server."
 msgstr "Could not read temp file"
@@ -13298,6 +13401,12 @@ msgstr "Image updated"
 #, fuzzy
 msgid "The import failed. Nothing was imported."
 msgstr "Could not read temp file"
+
+msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
+msgstr ""
+
+msgid "The import never deletes. An object that the file does not hold stays on this server."
+msgstr ""
 
 msgid "The imported root CA has been removed."
 msgstr ""
@@ -13936,6 +14045,9 @@ msgstr ""
 msgid "These hosts already have a task and are not included. Choose what to do with them."
 msgstr ""
 
+msgid "These objects were not written. Preview the file again to see why."
+msgstr ""
+
 #, php-format
 msgid "These plugins are still installed on disk, so forgetting them would achieve nothing: %s. Uninstall them instead."
 msgstr ""
@@ -13946,6 +14058,9 @@ msgstr ""
 #, fuzzy
 msgid "This VLAN does not exist."
 msgstr "Method does not exist"
+
+msgid "This VLAN exists or is in flight. The import never changes a VLAN."
+msgstr ""
 
 msgid "This VLAN is not confirmed yet. Confirm it on the VLANs page first."
 msgstr ""
@@ -14012,6 +14127,9 @@ msgstr ""
 msgid "This endpoint only accepts POST."
 msgstr ""
 
+msgid "This entry will stop showing on networks other than its limited ones."
+msgstr ""
+
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
 
@@ -14021,6 +14139,13 @@ msgstr ""
 #, php-format
 msgid "This file is a %s export. Import it on the %s page."
 msgstr ""
+
+msgid "This file is not a FOG network profile."
+msgstr ""
+
+#, fuzzy
+msgid "This file is not valid JSON."
+msgstr "Month value is not valid"
 
 msgid "This group has no hosts you can edit"
 msgstr ""
@@ -14131,6 +14256,9 @@ msgid "This is especially useful if you have multiple"
 msgstr ""
 
 msgid "This is not a valid server name. Use lowercase letters, digits and hyphens, with a dot between the parts. Each part has up to 63 characters."
+msgstr ""
+
+msgid "This is not the file you previewed. Preview it again."
 msgstr ""
 
 #, fuzzy
@@ -14254,6 +14382,9 @@ msgstr "Could not read temp file"
 msgid "This node does not appear to be online"
 msgstr ""
 
+msgid "This object is in the file twice."
+msgstr ""
+
 #, fuzzy
 msgid "This page allows you to upload a CSV file into fog."
 msgstr "This section allows you to import known mac address makers into the FOG Database for easier identification."
@@ -14271,6 +14402,10 @@ msgid "This page does not check an IPv6 relay scope. It lists IPv4 relay scopes 
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+#, php-format
+msgid "This profile has a version that this server does not read. It reads version %d."
 msgstr ""
 
 msgid "This release has no matching initrd."
@@ -14460,6 +14595,9 @@ msgid "To get started please select an item from the menu."
 msgstr ""
 
 msgid "To have your own CA issue FOG's web certificates, import the CA and its key by re-running the installer. That replaces the CA that signs the web server certificate and the storage node certificates -- and only that. The root fog-client pins is left alone, so no client re-enrolls."
+msgstr ""
+
+msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -15601,7 +15739,19 @@ msgid "You do not have permission to export the database."
 msgstr "No connection to the database"
 
 #, fuzzy
+msgid "You do not have permission to export the network profile."
+msgstr "No connection to the database"
+
+#, fuzzy
 msgid "You do not have permission to impersonate users."
+msgstr "No connection to the database"
+
+#, fuzzy
+msgid "You do not have permission to import a network profile."
+msgstr "No connection to the database"
+
+#, fuzzy
+msgid "You do not have permission to import this section."
 msgstr "No connection to the database"
 
 msgid "You do not have permission to issue API tokens."
@@ -17135,10 +17285,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Buildroot Version"
 #~ msgstr "CPU Version"
-
-#, fuzzy
-#~ msgid "Bulk Changes"
-#~ msgstr "Save Changes"
 
 #, fuzzy
 #~ msgid "CA private key"
