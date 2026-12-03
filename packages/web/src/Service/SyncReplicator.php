@@ -15,8 +15,11 @@ namespace FOG\Service;
 /**
  * Sync path replicator service.
  *
- * The sequence lives in FOGReplicator, shared with ImageReplicator and
- * SnapinReplicator. All that is here is what genuinely differs.
+ * The sequence lives in FOGReplicator, shared with ImageReplicator. All that
+ * is here is what genuinely differs.
+ *
+ * One cycle runs two passes: the sync paths, then the snapins. The snapin
+ * pass used to be its own daemon, FOGSnapinReplicator (#2336).
  *
  * A sync path is a directory under a node's ftppath (the post-download and
  * post-init scripts, #2322). It replicates like an image: from the master of
@@ -70,6 +73,41 @@ class SyncReplicator extends FOGReplicator
                 'associate' => _('sync paths to a storage group'),
                 'notSyncing' => _('Not syncing Sync Path'),
                 'notAssociated' => _('This group is not associated with any sync path. It copies its own files to its nodes only.')
+            ]
+        ];
+    }
+    /**
+     * The passes of one cycle: the sync paths, then the snapins (#2336).
+     *
+     * Only the first descriptor's service-level keys count: one switch
+     * (SYNCREPLICATORGLOBALENABLED), one schedule and one log. A pass entry
+     * after the first carries only the keys a pass reads: no prefix, log or
+     * dev, no msg.disabled, and no msg.notAssociated unless the pass sets
+     * nodesInEveryGroup.
+     *
+     * @return array
+     */
+    protected function descriptors()
+    {
+        return [
+            $this->descriptor(),
+            [
+                'route' => 'snapin',
+                'assocRoute' => 'snapingroupassociation',
+                'assocField' => 'snapinID',
+                'model' => 'Snapin',
+                // A snapin group takes the plain "associate" branch, so
+                // every group copies only the snapins it is associated
+                // with, and a target-only file is always deleted.
+                'nodesInEveryGroup' => false,
+                'deleteField' => null,
+                'msg' => [
+                    'starting' => _('Starting Snapin Replication'),
+                    'kind' => _('snapin replication'),
+                    'none' => _('There are no snapins available!'),
+                    'associate' => _('snapins to a storage group'),
+                    'notSyncing' => _('Not syncing Snapin')
+                ]
             ]
         ];
     }

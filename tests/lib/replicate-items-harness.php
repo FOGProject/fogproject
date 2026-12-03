@@ -31,10 +31,14 @@ final class ReplicateItemsHarness
      * @param string $ftpMembers PHP source of the Ftp members that stand for
      *                           the server. It declares `public $_link`,
      *                           which realDir() reads.
+     * @param bool   $realGuard  True to run the real _transferRunning() on
+     *                           the procRef that startTasking() fills, so a
+     *                           second transfer under the same key reads as
+     *                           still running. False stubs it to "none".
      *
      * @return void
      */
-    public static function load($ftpMembers)
+    public static function load($ftpMembers, $realGuard = false)
     {
         $root = dirname(__DIR__, 2) . '/packages/web/src';
         $service = $root . '/Service/FOGService.php';
@@ -48,6 +52,7 @@ final class ReplicateItemsHarness
                 FogTestHarness::liftMethod($service, 'syncLocalFiles')
             )
             . FogTestHarness::liftMethod($service, '_lftpQuote')
+            . FogTestHarness::liftMethod($service, '_transferLogName')
             . FogTestHarness::liftMethod($base, 'fastmerge')
             . FogTestHarness::liftMethod($base, 'getFilesize')
             . FogTestHarness::liftMethod($base, 'getHash')
@@ -108,10 +113,19 @@ final class ReplicateItemsHarness
             . "    public \$startedArgv = [];\n"
             . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
             . "    public static function shortName(\$o) { return \$o->type; }\n"
-            . "    public function _transferRunning(\$t, \$n, \$i) { return null; }\n"
+            . ($realGuard
+                ? "    public function isRunning(\$p) { return 'stub' === \$p; }\n"
+                    . str_replace(
+                        'private function',
+                        'public function',
+                        FogTestHarness::liftMethod($service, '_transferRunning')
+                    )
+                : "    public function _transferRunning(\$t, \$n, \$i) { return null; }\n")
+            . "    public \$startedLogs = [];\n"
             . "    public function getPID(\$p) { return 0; }\n"
             . "    public function killTasking(\$i, \$t, \$n) { }\n"
             . "    public function startTasking(\$cmd, \$log, \$i, \$t, \$n) {\n"
+            . "        \$this->startedLogs[] = \$log;\n"
             . "        \$this->started[] = implode(' ', (array)\$cmd);\n"
             . "        \$this->startedArgv[] = (array)\$cmd;\n"
             . "        \$this->procRef[\$t][\$n][\$i] = 'stub';\n"

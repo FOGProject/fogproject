@@ -3,10 +3,10 @@
  * The sync path replicator copies like an image, with two differences (#2322).
  *
  * This drives the REAL FOGReplicator::serviceRun() -> _replicateGroup() for the
- * REAL SyncReplicator, ImageReplicator and SnapinReplicator descriptors. Only
- * the outside world is stubbed: the router, the models and the service base,
- * whose replicateItems() records each call it receives. Assertions are on
- * those calls, not on the shape of the source.
+ * REAL SyncReplicator (sync path pass, then snapin pass) and ImageReplicator
+ * descriptors. Only the outside world is stubbed: the router, the models and
+ * the service base, whose replicateItems() records each call it receives.
+ * Assertions are on those calls, not on the shape of the source.
  *
  * The rules, from Tom:
  *  - group -> group: only from the master of the item's PRIMARY group, and
@@ -18,7 +18,8 @@
  *  - A disabled item, or one with toReplicate off, is skipped (the router is
  *    asked only for enabled, replicable items).
  *  - The image replicator no longer touches the script directories, and the
- *    snapin replicator no longer mirrors ssl/CA (#2336: it is not replicated).
+ *    sync replicator's snapin pass no longer mirrors ssl/CA (#2336: it is not
+ *    replicated).
  *
  * Usage: php tests/replicator-sync-paths.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -49,6 +50,8 @@ class World
     public static $deleteOnTarget = [];
     /** @var array The replicateItems() calls. */
     public static $calls = [];
+    /** @var string|null The model whose replicateItems() throws an Error. */
+    public static $errorFor = null;
 }
 
 /**
@@ -285,7 +288,15 @@ abstract class FOGService
         $primary = false,
         $delete = true
     ) {
+        $kind = substr(strrchr(get_class($item), '\\'), 1);
+        if (World::$errorFor === $kind) {
+            // An Error, not an Exception, as a TypeError in the real code.
+            throw new \TypeError('stub error in the ' . $kind . ' pass');
+        }
         World::$calls[] = [
+            // The model's short name: SyncReplicator now runs a snapin pass
+            // after the sync path pass (#2336).
+            'kind' => $kind,
             'item' => (int)$item->id,
             'groupToGroup' => (bool)$primary,
             'delete' => $delete
@@ -311,7 +322,6 @@ $svc = dirname(__DIR__) . '/packages/web/src/Service';
 require_once $svc . '/FOGReplicator.php';
 require_once $svc . '/SyncReplicator.php';
 require_once $svc . '/ImageReplicator.php';
-require_once $svc . '/SnapinReplicator.php';
 
 /**
  * The assertion tally. Static, so that phpstan does not read the counts as
@@ -359,16 +369,17 @@ function pass($class, $myGroup)
 /**
  * Picks the calls of one phase.
  *
- * @param array $calls         The calls.
- * @param bool  $groupToGroup  The phase.
+ * @param array  $calls         The calls.
+ * @param bool   $groupToGroup  The phase.
+ * @param string $kind          The model: SyncPath, Snapin or Image.
  *
  * @return array [item id => delete flag]
  */
-function phase(array $calls, $groupToGroup)
+function phase(array $calls, $groupToGroup, $kind = 'SyncPath')
 {
     $out = [];
     foreach ($calls as $call) {
-        if ($call['groupToGroup'] === $groupToGroup) {
+        if ($call['kind'] === $kind && $call['groupToGroup'] === $groupToGroup) {
             $out[$call['item']] = $call['delete'];
         }
     }
@@ -440,8 +451,9 @@ check(
 );
 World::$enabled['syncpath'] = [];
 check(
-    'no enabled item means no call',
-    [] === pass('SyncReplicator', 1)
+    'no enabled sync path means no sync path call',
+    [] === phase(pass('SyncReplicator', 1), true)
+    && [] === phase(pass('SyncReplicator', 1), false)
 );
 World::$enabled['syncpath'] = [1, 2];
 
@@ -450,19 +462,57 @@ World::$enabled['syncpath'] = [1, 2];
 $calls = pass('ImageReplicator', 1);
 check(
     'the image replicator copies its associated image, deleting target-only files',
-    [5 => true] === phase($calls, true) && [5 => true] === phase($calls, false)
+    [5 => true] === phase($calls, true, 'Image')
+    && [5 => true] === phase($calls, false, 'Image')
 );
 check(
     'the image replicator copies nothing to the nodes of a group it is not associated with',
     [] === pass('ImageReplicator', 2)
 );
 
-// ssl/CA is not replicated at all (#2336). The snapin replicator's entry for
-// it had made the one call of this pass, so a pass with no snapin to copy
-// makes none.
+// One sync service pass runs the sync paths first and the snapins after them
+// (#2336). Snapin 6 is associated with group 1 only, keeps the snapin rules
+// (always deletes target-only files, opt-in nodes pass), and the sync path
+// calls come first in the order of the calls.
+$calls = pass('SyncReplicator', 1);
+$kinds = array_values(array_unique(array_column($calls, 'kind')));
 check(
-    'the snapin replicator makes no ssl/CA copy',
-    [] === pass('SnapinReplicator', 2)
+    'one sync pass runs the sync path pass, then the snapin pass',
+    ['SyncPath', 'Snapin'] === $kinds
+);
+check(
+    'the snapin pass copies its associated snapin group to group and to nodes, deleting target-only files',
+    [6 => true] === phase($calls, true, 'Snapin')
+    && [6 => true] === phase($calls, false, 'Snapin')
+);
+check(
+    'the snapin pass is opt-in: a group with no snapin association copies none',
+    [] === phase(pass('SyncReplicator', 2), false, 'Snapin')
+    && [] === phase(pass('SyncReplicator', 2), true, 'Snapin')
+);
+// A cycle with no sync path still runs the snapin pass.
+World::$enabled['syncpath'] = [];
+check(
+    'the snapin pass runs when there is no sync path',
+    [6 => true] === phase(pass('SyncReplicator', 1), false, 'Snapin')
+);
+World::$enabled['syncpath'] = [1, 2];
+// An Error (a TypeError) in the sync path pass is caught where the pass runs,
+// so the snapin pass still runs. Through the real serviceRun(): the stub
+// throws from inside replicateItems(), after the sync pass has begun.
+World::$errorFor = 'SyncPath';
+$calls = pass('SyncReplicator', 1);
+World::$errorFor = null;
+check(
+    'an Error in the sync path pass does not stop the snapin pass',
+    [] === phase($calls, true) && [] === phase($calls, false)
+    && [6 => true] === phase($calls, true, 'Snapin')
+    && [6 => true] === phase($calls, false, 'Snapin')
+);
+// ssl/CA is not replicated at all (#2336): no call but the items above.
+check(
+    'no ssl/CA copy is made',
+    ['SyncPath'] === array_values(array_unique(array_column(pass('SyncReplicator', 3), 'kind')))
 );
 
 if (count(Tally::$failures)) {

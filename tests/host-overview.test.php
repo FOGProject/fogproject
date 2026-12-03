@@ -123,6 +123,18 @@ $t->check(
         && 2 === $c['hosts']
 );
 
+// The agent host table (#2385), on the stub.
+$db->reset();
+HostManagement::overviewAgentHosts('`hosts`.`hostID` <> 9');
+$t->check(
+    'agent hosts: enrolled only, with the host scope',
+    1 === count($db->sql)
+        && false !== strpos($db->sql[0], "`hostAgentFingerprint` <> ''")
+        && false !== strpos($db->sql[0], 'AND (`hosts`.`hostID` <> 9)')
+);
+$db->reset();
+$t->check('agent hosts: no rows is an empty list', [] === HostManagement::overviewAgentHosts(null));
+
 $dsn = getenv('FOG_TEST_DSN');
 if (false === $dsn || '' === $dsn) {
     echo "SKIP  no FOG_TEST_DSN set; SQL semantics not executed\n";
@@ -230,5 +242,16 @@ $t->check(
     'lookup off: no offline list',
     [] === $d['offlineHosts'] && 0 === $d['offline']
 );
+
+// The agent host table (#2385): the same hosts the census counts.
+$rows = HostManagement::overviewAgentHosts($inScope);
+$t->check('agent hosts: scoped rows match the census', 3 === count($rows));
+$t->check(
+    'agent hosts: an out-of-scope host is never listed',
+    !in_array('away35', array_column($rows, 'name'), true)
+);
+$rows = HostManagement::overviewAgentHosts(null);
+$t->check('agent hosts: unscoped, every enrolled host', 4 === count($rows));
+$t->check("agent hosts: '1=0' lists nothing", [] === HostManagement::overviewAgentHosts('1=0'));
 
 $t->finish();

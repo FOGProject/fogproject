@@ -4907,7 +4907,6 @@ class FOGConfigurationPage extends FOGPage
             'PINGHOSTUSEICMP' => true,
             'IMAGESIZEGLOBALENABLED' => true,
             'IMAGEREPLICATORGLOBALENABLED' => true,
-            'SNAPINREPLICATORGLOBALENABLED' => true,
             'SYNCREPLICATORGLOBALENABLED' => true,
             'SNAPINHASHGLOBALENABLED' => true,
             'FOG_QUICKREG_IMG_WHEN_REG' => true,
@@ -4947,7 +4946,6 @@ class FOGConfigurationPage extends FOGPage
             // FOG Linux Service Sleep Times
             'PINGHOSTSLEEPTIME' => true,
             'SERVICESLEEPTIME' => true,
-            'SNAPINREPSLEEPTIME' => true,
             'SYNCREPSLEEPTIME' => true,
             'SCHEDULERSLEEPTIME' => true,
             'FILEDELETEQUEUESLEEPTIME' => true,

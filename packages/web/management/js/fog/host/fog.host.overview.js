@@ -68,12 +68,100 @@
         setTile('agents', (data.agents && data.agents.total) || 0);
         $('#host-overview-ping-off').toggleClass('d-none', !!data.pingActive);
         renderOffline(data, t);
-        $.fogRenderAgentVersions(
-            $('#host-overview-agents'),
+        $.fogAgentHeadline(
             $('#host-overview-agent-headline'),
             data.agents || {},
-            {onTarget: t.onTarget || '', noAgents: t.noAgents || '', unknown: t.unknown || ''}
+            {onTarget: t.onTarget || ''}
         );
+    }
+
+    // One row per enrolled host (#2385). Filled once when the page opens:
+    // the list is the whole fleet, too much to fetch on every poll. The
+    // name opens the host; the version opens the host list filtered to it
+    // (fog.host.list.js reads ?agentVersion=); refused and cannot open the
+    // hosts in that state, as the old summary did.
+    function agentHostsTable() {
+        var t = i18n(),
+            table = $('#host-overview-agent-hosts').registerTable(null, {
+                data: [],
+                // Classic paging: Scroller sizes from a visible container,
+                // and this card fills in after the page draws.
+                scroller: false,
+                select: false,
+                order: [[0, 'asc']],
+                columns: [
+                    {data: 'name'},
+                    {data: 'version'},
+                    {data: 'state'}
+                ],
+                columnDefs: [
+                    {
+                        targets: 0,
+                        render: function(data, type, row) {
+                            if (type !== 'display') {
+                                return data;
+                            }
+                            return '<a href="?node=host&sub=edit&id='
+                                + parseInt(row.id, 10) + '">'
+                                + $.escapeHtml(data) + '</a>';
+                        }
+                    },
+                    {
+                        targets: 1,
+                        render: function(data, type) {
+                            if (data === '') {
+                                return type === 'display'
+                                    ? '<span class="text-muted">'
+                                        + $.escapeHtml(t.unknown || '') + '</span>'
+                                    : '';
+                            }
+                            // Sort by padded parts: a string sort puts
+                            // 0.4.10 below 0.4.9.
+                            if (type === 'sort') {
+                                // Only the numeric head of a part is padded,
+                                // so '9-rc1' stays below '10'.
+                                return String(data).split('.').map(function(n) {
+                                    return n.replace(/^\d+/, function(d) {
+                                        return ('00000' + d).slice(-5);
+                                    });
+                                }).join('.');
+                            }
+                            if (type !== 'display') {
+                                return data;
+                            }
+                            return $.fogAgentVersionLink(data, $.escapeHtml(data));
+                        }
+                    },
+                    {
+                        targets: 2,
+                        render: function(data, type) {
+                            if (type !== 'display' || !data) {
+                                return data;
+                            }
+                            var text = $.escapeHtml(data);
+                            return $.fogAgentStateClass[data]
+                                ? $.fogAgentStateLink(data, text) : text;
+                        }
+                    }
+                ],
+                rowId: 'id',
+                language: {emptyTable: t.noAgents || ''}
+            });
+        $.ajax({
+            url: '../management/index.php?node=host&sub=getOverviewAgentHosts',
+            dataType: 'json',
+            success: function(res) {
+                // The user may have left the page while this was in flight.
+                if (!document.querySelector('#host-overview-agent-hosts')) {
+                    return;
+                }
+                // registerTable() builds after the saved state loads, so the
+                // rows go in through ready().
+                table.ready(function() {
+                    table.clear().rows.add((res && res.data) || []).draw(false);
+                });
+            }
+        });
     }
 
     function load() {
@@ -92,6 +180,7 @@
     }
 
     load();
+    agentHostsTable();
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(load, POLL_MS);
 })(jQuery);

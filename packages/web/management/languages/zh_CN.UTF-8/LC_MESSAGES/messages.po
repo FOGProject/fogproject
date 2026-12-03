@@ -38,9 +38,6 @@ msgstr ""
 msgid " * Snapin hash is globally disabled"
 msgstr "管理单元与该名称已经存在"
 
-msgid " * Snapin replication is globally disabled"
-msgstr ""
-
 #, fuzzy
 msgid " * Sync path replication is globally disabled"
 msgstr "管理单元与该名称已经存在"
@@ -283,9 +280,21 @@ msgstr "启用"
 msgid "%s (unregistered)"
 msgstr "注册"
 
+#, fuzzy, php-format
+msgid "%s Image Transfer Log"
+msgstr "图像传输日志"
+
 #, php-format
 msgid "%s Send splitByStorageGroup as true to start one session for each group."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s Snapin Transfer Log"
+msgstr "管理单元传输日志"
+
+#, fuzzy, php-format
+msgid "%s Sync Path Transfer Log"
+msgstr "管理单元传输日志"
 
 #, php-format
 msgid "%s added. Install it to set up its database."
@@ -2840,6 +2849,10 @@ msgstr "搜索"
 
 msgid "Computer account FOG binds this host to"
 msgstr ""
+
+#, fuzzy
+msgid "Computers Imaged"
+msgstr "打印机型号"
 
 #, fuzzy
 msgid "Config File"
@@ -6168,9 +6181,6 @@ msgstr "存储节点创建"
 #, fuzzy
 msgid "Image Task Completed"
 msgstr "任务完成后，"
-
-msgid "Image Transfer Log"
-msgstr "图像传输日志"
 
 msgid "Image Type"
 msgstr "图像类型"
@@ -12010,9 +12020,6 @@ msgstr "更新管理单元"
 msgid "Snapin Replicate"
 msgstr "管理单元复制"
 
-msgid "Snapin Replicator"
-msgstr "管理单元复制"
-
 #, fuzzy
 msgid "Snapin Report"
 msgstr "管理单元复制"
@@ -12037,9 +12044,6 @@ msgstr "模板管理单元"
 #, fuzzy
 msgid "Snapin Timeout"
 msgstr "会话超时"
-
-msgid "Snapin Transfer Log"
-msgstr "管理单元传输日志"
 
 #, fuzzy
 msgid "Snapin Type"
@@ -12666,10 +12670,6 @@ msgstr "启用管理单元"
 #, fuzzy
 msgid "Sync Path Replicator"
 msgstr "管理单元复制"
-
-#, fuzzy
-msgid "Sync Path Transfer Log"
-msgstr "管理单元传输日志"
 
 #, fuzzy
 msgid "Sync Replicate"
@@ -15377,6 +15377,10 @@ msgstr "更新打印机"
 msgid "Update Not Required"
 msgstr "高级需要登录"
 
+#, fuzzy
+msgid "Update State"
+msgstr "用户创建"
+
 #, fuzzy, php-format
 msgid "Update a %s"
 msgstr "更新"
@@ -16818,7 +16822,7 @@ msgstr "每月一次"
 msgid "multi-block MSZIP not supported"
 msgstr ""
 
-msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSnapinReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
+msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
 msgstr ""
 
 msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place."
@@ -18326,6 +18330,9 @@ msgstr ""
 
 #~ msgid "Snapin Path"
 #~ msgstr "管理单元路径"
+
+#~ msgid "Snapin Replicator"
+#~ msgstr "管理单元复制"
 
 #~ msgid "Snapins Are already deployed to this host"
 #~ msgstr "Snapins已经部署到该主机"

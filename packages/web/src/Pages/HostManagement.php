@@ -365,12 +365,75 @@ class HostManagement extends FOGPage
         echo '</div>';
         echo '<div class="card-body">';
         echo '<p class="mb-2" id="host-overview-agent-headline"></p>';
-        echo '<div id="host-overview-agents"></div>';
+        // One row per enrolled host (#2385): the name opens the host, the
+        // version opens the host list filtered to it. Filled once from
+        // getOverviewAgentHosts, not on the poll: it is the whole fleet.
+        echo '<table class="table table-sm w-100" id="host-overview-agent-hosts">';
+        echo '<thead><tr>';
+        echo '<th>' . _('Host') . '</th>';
+        echo '<th>' . _('Version') . '</th>';
+        echo '<th>' . _('Update State') . '</th>';
+        echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
         echo '</div>';
         echo '</div>';
         echo '</div>';
+    }
+    /**
+     * The enrolled agent hosts for the Agent Versions table, as JSON
+     * (#2385). Bounded by the user's site scope, as getOverview() is. One
+     * query of four columns, not a Host object per row.
+     *
+     * @return void
+     */
+    public function getOverviewAgentHosts()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => self::overviewAgentHosts(
+                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    )
+                ]
+            )
+        );
+    }
+    /**
+     * Every enrolled agent host the user's sites reach, for the Agent
+     * Versions table on Hosts -> Overview (#2385).
+     *
+     * Enrolled means a fingerprint, the same test the census and the Agents
+     * Enrolled tile use, so the table and the headline count the same hosts.
+     *
+     * @param string|null $where The host scope fragment, or null for none.
+     *
+     * @return array[] id, name, version, state
+     */
+    public static function overviewAgentHosts($where)
+    {
+        $rows = self::$DB->query(
+            'SELECT `hostID` AS `id`, `hostName` AS `name`, '
+            . '`hostAgentVersion` AS `version`, '
+            . '`hostAgentUpdateState` AS `state` FROM `hosts` '
+            . 'WHERE `hostAgentFingerprint` <> \'\''
+            . (null === $where ? '' : ' AND (' . $where . ')')
+            . ' ORDER BY `hostName` ASC'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name'],
+                'version' => (string)$row['version'],
+                'state' => (string)$row['state']
+            ];
+        }
+        return $out;
     }
     /**
      * The numbers behind the Overview, as JSON.

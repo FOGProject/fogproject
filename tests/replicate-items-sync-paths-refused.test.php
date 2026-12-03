@@ -608,8 +608,10 @@ foreach ([
     'dev/postinitscripts' => 'fog.postinit',
 ] as $path => $entry) {
     list($started, $out) = runSync($path);
-    $logname = 'x.Item.transfer.node%d.log';
-    // Recorded from origin/dev-branch 8e43e293f, the code before #2336.
+    // The transfer log name now holds the item kind (the shared process
+    // table, #2336); the rest is as recorded from origin/dev-branch
+    // 8e43e293f, the code before #2336.
+    $logname = 'x.syncpath.Item.transfer.node%d.log';
     $cmd = function ($n) use ($path, $rmftp, $logname) {
         $log = sprintf($logname, $n);
         return 'lftp -e set xfer:log 1; set xfer:log-file "' . $log . '";'

@@ -9,6 +9,8 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
   [wlog groupmanager.log]  * Checking if I am the group manager.
   [wlog groupmanager.log]  * I am the group manager
    * Skipping, no such storage group: 3
+  [wlog groupmanager.log]  * I am the group manager
+   * Skipping, no such storage group: 3
   [serviceRun end]
 
 === SyncReplicator :: nothing enabled to replicate ===
@@ -22,6 +24,13 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
   [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
    | There are no sync paths available!.
   [getIds syncpath field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Snapin Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group snapin replication.
+  [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
+   | There are no snapins available!.
   [serviceRun end]
 
 === SyncReplicator :: enabled but nothing associated ===
@@ -39,6 +48,15 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    * Attempting to perform Group -> Nodes sync path replication.
   [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no keepTargetOnly=yes]
   [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no keepTargetOnly=yes]
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Snapin Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group snapin replication.
+  [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
+   | There is nothing to replicate.
+   | Please physically associate snapins to a storage group.
   [serviceRun end]
 
 === SyncReplicator :: two items, one primary to this group ===
@@ -60,6 +78,21 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    * Attempting to perform Group -> Nodes sync path replication.
   [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no keepTargetOnly=yes]
   [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no keepTargetOnly=yes]
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Snapin Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group snapin replication.
+  [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
+  [getIds snapingroupassociation field=snapinID find={"storagegroupID":3,"snapinID":[11,22]}]
+  [getList snapin]
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes]
+   | Not syncing Snapin: item22
+   | This is not the primary group.
+   * Attempting to perform Group -> Nodes snapin replication.
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no]
+  [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=no]
   [serviceRun end]
 
 === SyncReplicator :: one item deletes target-only files ===
@@ -80,6 +113,20 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    * Attempting to perform Group -> Nodes sync path replication.
   [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no]
   [replicateItems group=3 node=7 item=FOG\SyncPath#22 primary=no keepTargetOnly=yes]
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Snapin Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group snapin replication.
+  [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
+  [getIds snapingroupassociation field=snapinID find={"storagegroupID":3,"snapinID":[11,22]}]
+  [getList snapin]
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes]
+  [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=yes]
+   * Attempting to perform Group -> Nodes snapin replication.
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no]
+  [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=no]
   [serviceRun end]
 
 === SyncReplicator :: log path and console device configured ===
@@ -98,5 +145,17 @@ log=/var/log/fogcustom/custom-name.log dev=/dev/tty9 zzz=600
   [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=yes keepTargetOnly=yes]
    * Attempting to perform Group -> Nodes sync path replication.
   [replicateItems group=3 node=7 item=FOG\SyncPath#11 primary=no keepTargetOnly=yes]
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Snapin Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group snapin replication.
+  [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11]}]
+  [getIds snapingroupassociation field=snapinID find={"storagegroupID":3,"snapinID":[11]}]
+  [getList snapin]
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes]
+   * Attempting to perform Group -> Nodes snapin replication.
+  [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no]
   [serviceRun end]
 

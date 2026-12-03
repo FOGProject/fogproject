@@ -1,9 +1,12 @@
 <?php
 /**
- * The four paired daemons still do the same things in the same order.
+ * The paired daemons still do the same things in the same order.
  *
  * ImageReplicator/SnapinReplicator were ~90% the same file and now share
- * FOGReplicator; ImageSize/SnapinHash likewise now share FOGItemScanner. Moving a sequence into a base does not break parsing, so
+ * FOGReplicator (SnapinReplicator is now the second pass of SyncReplicator,
+ * #2336, so its transcript is the snapin half of the sync one);
+ * ImageSize/SnapinHash likewise now share FOGItemScanner. Moving a sequence
+ * into a base does not break parsing, so
  * `php -l` proves nothing here; what breaks is the ORDER of the calls or one
  * of the messages, in a daemon nobody watches, on a branch that only runs
  * when a storage group is misconfigured.
@@ -33,7 +36,6 @@
 $root = dirname(__DIR__);
 $daemons = [
     'ImageReplicator' => 'replicator',
-    'SnapinReplicator' => 'replicator',
     'SyncReplicator' => 'replicator',
     'ImageSize' => 'scanner',
     'SnapinHash' => 'scanner'

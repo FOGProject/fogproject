@@ -108,7 +108,6 @@ if [[ $systemctl == yes ]]; then
     initdMCfullname="FOGMulticastManager.service"
     initdIRfullname="FOGImageReplicator.service"
     initdSDfullname="FOGScheduler.service"
-    initdSRfullname="FOGSnapinReplicator.service"
     initdSYfullname="FOGSyncReplicator.service"
     initdSHfullname="FOGSnapinHash.service"
     initdPHfullname="FOGPingHosts.service"
@@ -118,6 +117,9 @@ if [[ $systemctl == yes ]]; then
     initdRTfullname="FOGRetentionRunner.service"
     initdARfullname="FOGAgentReleaseSync.service"
     initdNSfullname="FOGNetworkServices.service"
+    # Services that no longer ship. retireInitScript() removes them on update.
+    # FOGSnapinReplicator: FOGSyncReplicator replicates snapins now (#2336).
+    retiredServiceList="FOGSnapinReplicator.service"
     case $linuxReleaseName_lower in
         *ubuntu*|*bian*|*mint*)
             initdpath="/lib/systemd/system"
@@ -150,7 +152,6 @@ else
     initdMCfullname="FOGMulticastManager"
     initdIRfullname="FOGImageReplicator"
     initdSDfullname="FOGScheduler"
-    initdSRfullname="FOGSnapinReplicator"
     initdSYfullname="FOGSyncReplicator"
     initdSHfullname="FOGSnapinHash"
     initdPHfullname="FOGPingHosts"
@@ -160,6 +161,9 @@ else
     initdRTfullname="FOGRetentionRunner"
     initdARfullname="FOGAgentReleaseSync"
     initdNSfullname="FOGNetworkServices"
+    # Services that no longer ship. retireInitScript() removes them on update.
+    # FOGSnapinReplicator: FOGSyncReplicator replicates snapins now (#2336).
+    retiredServiceList="FOGSnapinReplicator"
     case $linuxReleaseName_lower in
         *ubuntu*|*bian*|*mint*)
             initdsrc="../packages/init.d/ubuntu"
@@ -172,7 +176,7 @@ else
             ;;
     esac
 fi
-serviceList="$initdMCfullname $initdIRfullname $initdSRfullname $initdSYfullname $initdSDfullname $initdPHfullname $initdSHfullname $initdISfullname $initdFDfullname $initdPRfullname $initdRTfullname $initdARfullname $initdNSfullname"
+serviceList="$initdMCfullname $initdIRfullname $initdSYfullname $initdSDfullname $initdPHfullname $initdSHfullname $initdISfullname $initdFDfullname $initdPRfullname $initdRTfullname $initdARfullname $initdNSfullname"
 # GH-964 sibling: port windows the installer both configures a service to use
 # and opens in the firewall. They live here, together, because the two have to
 # agree -- a passive range pinned in vsftpd.conf but not opened, or opened but

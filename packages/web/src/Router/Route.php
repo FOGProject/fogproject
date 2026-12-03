@@ -7678,7 +7678,7 @@ class Route extends FOGBase
     /**
      * Uploads one or more snapin files to a Storage Group's Master
      * Node over SFTP. Pure transport — does not create or modify any
-     * Snapin DB row. After upload, the FOGSnapinReplicator daemon
+     * Snapin DB row. After upload, the FOGSyncReplicator daemon
      * propagates the files to the group's other nodes on its normal
      * cycle.
      *

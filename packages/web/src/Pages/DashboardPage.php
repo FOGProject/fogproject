@@ -670,9 +670,14 @@ class DashboardPage extends FOGPage
             'other' => _('Other')
         ];
         $data = [];
+        // The day's total across the kinds: the single "Computers Imaged"
+        // line the chart had before #2371, drawn over the bars (#2382).
+        $totals = [];
         foreach (ImagingStats::runsPerDayByKind($start, $end) as $kind => $series) {
             $points = [];
             foreach ($series as $point) {
+                $totals[$point['date']] = ($totals[$point['date']] ?? 0)
+                    + (int)$point['count'];
                 // A pair per point is this page's shape and stays here,
                 // while the counting does not.
                 //
@@ -690,6 +695,19 @@ class DashboardPage extends FOGPage
                 'data' => $points
             ];
         }
+        // Every kind covers the same zero-filled days; sort anyway, so the
+        // line's order never depends on which kind reported a day first.
+        ksort($totals);
+        $totalPoints = [];
+        foreach ($totals as $date => $count) {
+            $totalPoints[] = [$date, $count];
+        }
+        // 'total' is the key fog.dashboard.js draws as the line.
+        $data[] = [
+            'key' => 'total',
+            'label' => _('Computers Imaged'),
+            'data' => $totalPoints
+        ];
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
     }
     /**

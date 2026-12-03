@@ -38,9 +38,6 @@ msgstr ""
 msgid " * Snapin hash is globally disabled"
 msgstr "Snapin com esse nome já existe"
 
-msgid " * Snapin replication is globally disabled"
-msgstr ""
-
 #, fuzzy
 msgid " * Sync path replication is globally disabled"
 msgstr "Snapin com esse nome já existe"
@@ -283,9 +280,21 @@ msgstr "ativado"
 msgid "%s (unregistered)"
 msgstr "Registrado"
 
+#, fuzzy, php-format
+msgid "%s Image Transfer Log"
+msgstr "Transferência de Imagem Log"
+
 #, php-format
 msgid "%s Send splitByStorageGroup as true to start one session for each group."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s Snapin Transfer Log"
+msgstr "Snapin Transferência de Log"
+
+#, fuzzy, php-format
+msgid "%s Sync Path Transfer Log"
+msgstr "Snapin Transferência de Log"
 
 #, php-format
 msgid "%s added. Install it to set up its database."
@@ -2840,6 +2849,10 @@ msgstr "Pesquisa"
 
 msgid "Computer account FOG binds this host to"
 msgstr ""
+
+#, fuzzy
+msgid "Computers Imaged"
+msgstr "Modelo de impressora"
 
 #, fuzzy
 msgid "Config File"
@@ -6168,9 +6181,6 @@ msgstr "Nó de Armazenamento Criado"
 #, fuzzy
 msgid "Image Task Completed"
 msgstr "após a conclusão da tarefa"
-
-msgid "Image Transfer Log"
-msgstr "Transferência de Imagem Log"
 
 msgid "Image Type"
 msgstr "Tipo de imagem"
@@ -12010,9 +12020,6 @@ msgstr "Snapin atualizada"
 msgid "Snapin Replicate"
 msgstr "Snapin Replicator"
 
-msgid "Snapin Replicator"
-msgstr "Snapin Replicator"
-
 #, fuzzy
 msgid "Snapin Report"
 msgstr "Snapin Replicator"
@@ -12037,9 +12044,6 @@ msgstr "Template Snapin"
 #, fuzzy
 msgid "Snapin Timeout"
 msgstr "Sessão expirada"
-
-msgid "Snapin Transfer Log"
-msgstr "Snapin Transferência de Log"
 
 #, fuzzy
 msgid "Snapin Type"
@@ -12666,10 +12670,6 @@ msgstr "Snapin Ativado"
 #, fuzzy
 msgid "Sync Path Replicator"
 msgstr "Snapin Replicator"
-
-#, fuzzy
-msgid "Sync Path Transfer Log"
-msgstr "Snapin Transferência de Log"
 
 #, fuzzy
 msgid "Sync Replicate"
@@ -15377,6 +15377,10 @@ msgstr "Atualizar impressora"
 msgid "Update Not Required"
 msgstr "Avançada Login obrigatório"
 
+#, fuzzy
+msgid "Update State"
+msgstr "usuário criado"
+
 #, fuzzy, php-format
 msgid "Update a %s"
 msgstr "Atualizar"
@@ -16818,7 +16822,7 @@ msgstr "Por mês"
 msgid "multi-block MSZIP not supported"
 msgstr ""
 
-msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSnapinReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
+msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
 msgstr ""
 
 msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place."
@@ -18326,6 +18330,9 @@ msgstr ""
 
 #~ msgid "Snapin Path"
 #~ msgstr "Caminho Snapin"
+
+#~ msgid "Snapin Replicator"
+#~ msgstr "Snapin Replicator"
 
 #~ msgid "Snapins Are already deployed to this host"
 #~ msgstr "Snapins já são implantados para este alojamento"
