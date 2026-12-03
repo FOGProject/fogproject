@@ -305,7 +305,7 @@ foreach (['HostManagement', 'GroupManagement'] as $page) {
     check("$page passes it on the instant path (15th argument)",
         // The multicast IP family (#2152) may follow it as the 16th, and the
         // picked image (#2213) as the 17th, then the replace pair (#2213).
-        (bool)preg_match('/\$snapinAbortOnFailure,\s*0,\s*0,\s*\$cancelSnapins\s*(,\s*\$family\s*(,\s*\$imageID\s*(,\s*\$replaceTaskIDs\s*,\s*\$leftOutIDs\s*)?)?)?\)/', $src), $fails, $checks);
+        (bool)preg_match('/\$snapinAbortOnFailure,\s*0,\s*0,\s*\$cancelSnapins\s*(,\s*\$family\s*(,\s*\$imageID\s*(,\s*\$replaceTaskIDs\s*,\s*\$leftOutIDs\s*(,[^;]*?)?\s*)?)?)?\)/', $src), $fails, $checks);
 }
 
 $schema = (string)file_get_contents("$web/commons/schema.php");

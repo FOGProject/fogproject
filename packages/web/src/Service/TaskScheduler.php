@@ -14,6 +14,7 @@
 namespace FOG\Service;
 
 use FOG\Boot\UbootTftpSync;
+use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\NodeAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
@@ -395,6 +396,22 @@ class TaskScheduler extends FOGService
                     if ($Timer->isSingleRun()) {
                         $Task->set('isActive', 0)->save();
                     }
+                } catch (MulticastSplitRequired $e) {
+                    // Backstop (#2313): saving such a schedule is refused, but
+                    // Location can change after the save. Name the reason.
+                    self::outall(
+                        sprintf(
+                            ' * %s %s: %s',
+                            _('Skipping scheduled task'),
+                            $taskID,
+                            sprintf(
+                                /* translators: %d is a number of storage
+                                   groups */
+                                _('the multicast spans %d storage groups'),
+                                count($e->getBuckets())
+                            )
+                        )
+                    );
                 } catch (\Exception $e) {
                     self::outall(
                         sprintf(
