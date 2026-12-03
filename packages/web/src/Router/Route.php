@@ -26,6 +26,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Boot\SecureBootState;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
+use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\APIToken;
 use FOG\Items\BootPin;
 use FOG\Items\Group;
@@ -7130,6 +7131,42 @@ class Route extends FOGBase
         );
     }
     /**
+     * Refuse an active scheduled group multicast whose hosts use two or more
+     * storage groups (#2313).
+     *
+     * A schedule has nobody to confirm a split, so the scheduler would skip it
+     * at every run. The body field splitByStorageGroup does not apply here.
+     * Answers through setErrorMessage(), which throws, so this either returns
+     * having found nothing wrong or does not return at all. Other classes, a
+     * host schedule, and an inactive row pass through.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     *
+     * @return void
+     */
+    private static function _assertScheduledMulticastOneGroup($class, $classname)
+    {
+        if ('scheduledtask' !== $classname
+            || !$class->isGroupBased()
+            || !$class->isActive()
+            || !$class->isMulticast()
+        ) {
+            return;
+        }
+        try {
+            $class->getGroup()->assertScheduledMulticastUsesOneGroup(
+                self::getItem('tasktype', $class->get('taskTypeID')),
+                (int)$class->get('imageID')
+            );
+        } catch (MulticastSplitRequired $e) {
+            self::setErrorMessage(
+                $e->getMessage(),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
      * Enables editing/updating a specified object.
      *
      * @param string $class The class to work with.
@@ -7151,6 +7188,7 @@ class Route extends FOGBase
             self::_assertTaskTypeOf($class, $classname);
             self::_applyEditFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_applyEditAssociations($class, $classname, $vars, $id);
             // Store the data and recreate.
             // If failed present so.
@@ -7213,6 +7251,25 @@ class Route extends FOGBase
                     new \Exception(
                         _('You may not cancel tasks'),
                         HTTPResponseCodes::HTTP_FORBIDDEN
+                    )
+                );
+                return;
+            }
+        }
+        // Group only (#2313): `splitByStorageGroup` is absent or a boolean.
+        // The check sits out here with the one above, for the same reason.
+        $splitByStorageGroup = false;
+        if ($class instanceof Group && isset($task->splitByStorageGroup)) {
+            $splitByStorageGroup = filter_var(
+                $task->splitByStorageGroup,
+                FILTER_VALIDATE_BOOLEAN,
+                FILTER_NULL_ON_FAILURE
+            );
+            if (null === $splitByStorageGroup) {
+                self::_sendCaught(
+                    new \Exception(
+                        _('Invalid value for splitByStorageGroup'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
                     )
                 );
                 return;
@@ -7281,8 +7338,27 @@ class Route extends FOGBase
                 // Group only: slot 18 is $replaceTaskIDs on a Group but
                 // $taskImageID on a Host, so a Host never receives it.
                 $packageArgs[] = $replaceTaskIDs;
+                // Slots 19 and 20: the left-out out-parameter, which this
+                // route has no use for, then the split confirmation (#2313).
+                $leftOut = [];
+                $packageArgs[] = &$leftOut;
+                $packageArgs[] = $splitByStorageGroup;
             }
             $class->createImagePackage(...$packageArgs);
+        } catch (MulticastSplitRequired $e) {
+            // The hosts span storage groups and the body did not confirm.
+            // Nothing was created. A 400 that names the groups, so an API
+            // caller never gets a session that cannot reach some of its
+            // hosts (#2313). Not a 409: this route answers none for tasks.
+            self::setErrorMessage(
+                sprintf(
+                    /* translators: %s is the sentence that names the storage
+                       groups */
+                    _('%s Send splitByStorageGroup as true to start one session for each group.'),
+                    $e->getMessage()
+                ),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
         } catch (\Exception $e) {
             self::setErrorMessage(
                 $e->getMessage(),
@@ -7531,6 +7607,7 @@ class Route extends FOGBase
             self::_assertCreateName($classname, $vars);
             self::_applyCreateFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
             // Store the data and recreate.
@@ -11817,6 +11894,21 @@ class Route extends FOGBase
                 $classVars,
                 $vars
             );
+        }
+        // The task-type gate and the storage-group rule read the values
+        // after the body is applied, so they run on an unsaved copy of every
+        // object first, in edit()'s order: a refusal on the second object
+        // must not leave the first saved (#2313). The save loop repeats the
+        // task-type gate; it can no longer refuse there.
+        if (in_array($classname, ['task', 'scheduledtask'], true)) {
+            foreach ($classes->data as $row) {
+                $copy = self::getClass($classname, $row->id);
+                self::_assertEditName($copy, $classname, $vars);
+                self::_assertTaskTypeOf($copy, $classname);
+                self::_applyEditFields($copy, $classname, $classVars, $vars);
+                self::_assertTaskTypeOf($copy, $classname);
+                self::_assertScheduledMulticastOneGroup($copy, $classname);
+            }
         }
         foreach ($classes->data as &$c) {
             $c = self::getClass($classname, $c->id);

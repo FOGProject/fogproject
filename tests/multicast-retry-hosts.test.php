@@ -521,8 +521,8 @@ $t->check(
     $order(
         $groupBody,
         [
-            'MulticastSession::assertCapacity();',
-            'MulticastSession::allocatePort();',
+            'MulticastSession::assertCapacity(count($buckets));',
+            'MulticastSession::allocatePort(',
             '$this->_cancelReplaced(',
             'MulticastSession::createForHosts('
         ]

@@ -38,7 +38,8 @@ $fails = [];
 if (!preg_match(
     // The replace parameters (#2213) may follow it.
     '#\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0\s*'
-    . '(,\s*array \$replaceTaskIDs = \[\],\s*&\$leftOutHostIDs = null\s*)?\) \{#',
+    . '(,\s*array \$replaceTaskIDs = \[\],\s*&\$leftOutHostIDs = null'
+    . '(,\s*\$splitByStorageGroup = false)?\s*)?\) \{#',
     $group
 )) {
     $fails[] = 'Group::createImagePackage() has no trailing $imageID = 0 '
@@ -108,7 +109,7 @@ if (!preg_match(
 // The instant call hands the pick over after $family.
 if (!preg_match(
     '#\$cancelSnapins,\s*\$family,\s*\$imageID\s*'
-    . '(,\s*\$replaceTaskIDs,\s*\$leftOutIDs\s*)?\);#',
+    . '(,\s*\$replaceTaskIDs,\s*\$leftOutIDs(,\s*[^;]*?)?\s*)?\);#',
     $page
 )) {
     $fails[] = 'deployPost() does not pass $imageID to createImagePackage()';
