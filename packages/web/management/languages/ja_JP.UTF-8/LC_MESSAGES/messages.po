@@ -37,9 +37,6 @@ msgstr " * スナップインレプリケーションは全体設定で無効に
 msgid " * Task Scheduler is globally disabled"
 msgstr " * タスクスケジューラは全体設定で無効になっています"
 
-msgid " to login"
-msgstr " ログインするには"
-
 msgid " | This is not the master node"
 msgstr " | これはマスターノードではありません"
 
@@ -1475,9 +1472,6 @@ msgstr "既に作成されています"
 msgid "Already impersonating; end the current session first."
 msgstr "既に別のユーザーとして操作しています。先に現在のセッションを終了してください。"
 
-msgid "Also confirm that the database is indeed running"
-msgstr "データベースが実際に稼働していることも確認してください"
-
 msgid "Also download the matching initrd from this release"
 msgstr ""
 
@@ -1627,9 +1621,6 @@ msgstr "これらのプロバイダーグループのいずれかに所属して
 
 msgid "Anyone whose group claim carries this value receives these roles on sign in. Roles are recomputed from the provider each time, so removing someone from the group downgrades them at their next login."
 msgstr "グループクレームにこの値が含まれるユーザーには、ログイン時にこれらのロールが付与されます。ロールは毎回プロバイダーの情報から再計算されるため、ユーザーがグループから削除されると、次回のログイン時にそのロールによる権限が失われます。"
-
-msgid "Applications"
-msgstr "アプリケーション"
 
 msgid "Applied"
 msgstr ""
@@ -2475,12 +2466,13 @@ msgstr[0] ""
 msgid "Click"
 msgstr "クリック"
 
-msgid "Click "
-msgstr "クリック "
-
 #, fuzzy
 msgid "Click \"CSV (All)\" or \"JSON (All)\" to export every matching item."
 msgstr "一致するすべての項目をエクスポートするには、「CSV (All)」をクリックしてください。"
+
+#, php-format
+msgid "Click %shere%s to log in."
+msgstr ""
 
 msgid "Click Here"
 msgstr "ここをクリック"
@@ -4178,9 +4170,6 @@ msgstr "FOG バージョン"
 msgid "FOG Version Information"
 msgstr "FOG バージョン情報"
 
-msgid "FOG database you can do so using"
-msgstr "FOG データベースは、次を使用して操作できます"
-
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
 
@@ -4211,9 +4200,6 @@ msgstr "FOG フォーラム"
 #, fuzzy
 msgid "FOG interface"
 msgstr "インターフェイス"
-
-msgid "FOG is unable to communicate with the database"
-msgstr "FOG はデータベースと通信できません"
 
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr "FOG は独自の Web サーバー証明書を発行します。ACME クライアント、組織の CA、または購入した証明書など、別の証明書を使用したい場合は 3 つの方法があります。最初の 2 つの方法では、秘密鍵がこの Web アプリケーションに送信されることはありません。"
@@ -4248,9 +4234,6 @@ msgstr ""
 
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
 msgstr ""
-
-msgid "FOG server defaulting under the folder"
-msgstr "FOG サーバーは次のフォルダーを既定で使用します"
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
 msgstr ""
@@ -5423,9 +5406,6 @@ msgstr "%s の ID 一覧"
 msgid "If FOG cannot be reached on its own address after the change, do nothing: the server undoes the change by itself."
 msgstr ""
 
-msgid "If credentials are correct"
-msgstr "認証情報が正しい場合"
-
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr "無効にすると、すべてのユーザーがログオフするまでクライアントは変更を適用しません"
 
@@ -5438,14 +5418,8 @@ msgstr ""
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
 msgstr "配信する証明書にネットワークブート URL で使用できる名前が含まれていない場合、起動できない default.ipxe を書き込む代わりに、インストールを停止して証明書に含まれる名前を表示します。必要な名前で証明書を再発行するか、この設定を http に戻してください。"
 
-msgid "If this is an upgrade"
-msgstr "アップグレードの場合"
-
 msgid "If you are looking to configure settings for a specific host"
 msgstr "特定のホストの設定を行う場合"
-
-msgid "If you would like to backup your"
-msgstr "バックアップする場合は"
 
 msgid "Ignore Client"
 msgstr "クライアント管理から除外"
@@ -7274,9 +7248,6 @@ msgstr "テーブルを作成するには名前が必要です"
 msgid "Must match the operation in the current ready plan."
 msgstr ""
 
-msgid "MySQL Administrator or by running"
-msgstr "MySQL Administrator または次のコマンドを実行して"
-
 msgid "N for a full server, S for a storage node."
 msgstr "フルサーバーの場合は N、ストレージノードの場合は S を指定します。"
 
@@ -8666,9 +8637,6 @@ msgstr "プラットフォーム"
 
 msgid "Please Select an option"
 msgstr "オプションを選択してください"
-
-msgid "Please check your credentials in"
-msgstr "次の場所の認証情報を確認してください:"
 
 msgid "Please choose a different filename/path as this is reserved"
 msgstr "このファイル名またはパスは予約されているため、別のものを指定してください"
@@ -10536,9 +10504,6 @@ msgstr "セットアップモードは、多くのファームウェアメニュ
 msgid "Short Name"
 msgstr "短縮名"
 
-msgid "Should anything go wrong"
-msgstr "問題が発生した場合"
-
 msgid "Show"
 msgstr "表示"
 
@@ -11455,9 +11420,6 @@ msgstr "システム製品"
 msgid "System Serial"
 msgstr "システムシリアル番号"
 
-msgid "System Tools"
-msgstr "システムツール"
-
 msgid "System Type"
 msgstr "システムタイプ"
 
@@ -11659,9 +11621,6 @@ msgstr "チーム"
 
 msgid "Temp (C)"
 msgstr ""
-
-msgid "Terminal"
-msgstr "ターミナル"
 
 #, fuzzy
 msgid "Test Email Failed"
@@ -12966,9 +12925,6 @@ msgstr "テーマ"
 msgid "There are"
 msgstr "あります"
 
-msgid "There are many reasons why this could be the case"
-msgstr "この問題にはさまざまな原因が考えられます"
-
 #, php-format
 msgid "There are no %s on this server"
 msgstr "このサーバーには %s がありません"
@@ -13600,6 +13556,9 @@ msgstr "終了日時"
 
 msgid "To PXE boot with Secure Boot on"
 msgstr "Secure Boot を有効にした状態で PXE ブートするには"
+
+msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
+msgstr ""
 
 msgid "To get started please select an item from the menu."
 msgstr "開始するにはメニューから項目を選択してください。"
@@ -14744,11 +14703,13 @@ msgstr "操作がなかったためログアウトしました。"
 msgid "You will see FOG exactly as the person you choose sees it -- their permissions, their sites, their timezone and theme. Impersonation is read-only apart from their own preferences, and every action you take is recorded against YOUR name."
 msgstr "選択したユーザーとまったく同じ視点で FOG が表示されます。権限、アクセス可能なサイト、タイムゾーン、テーマもそのユーザーの設定が適用されます。代理ログイン中は対象ユーザーの個人設定を除いて読み取り専用で、実行したすべての操作は代理ログイン元であるあなたの名前で記録されます。"
 
-msgid "Your FOG database schema is not up to date"
-msgstr "FOG データベースのスキーマが最新ではありません"
+#, php-format
+msgid "Your FOG database schema is not up to date, either because you have updated or because this is a new FOG installation. If this is an upgrade, a database backup is stored on your FOG server, by default under %s. If anything goes wrong, this backup lets you return to the previous install."
+msgstr ""
 
-msgid "Your database connection appears to be invalid"
-msgstr "データベース接続が無効のようです"
+#, php-format
+msgid "Your database connection appears to be invalid. FOG is unable to communicate with the database. Please check your credentials in %s. Also confirm that the database service is running and that its filesystem has enough free space."
+msgstr ""
 
 msgid "Your request arrived on this interface. Removing it cuts you off from FOG."
 msgstr ""
@@ -14798,9 +14759,6 @@ msgstr "グループ「%2$s」の全 %1$d 台のホスト"
 
 msgid "an unnamed image"
 msgstr "名前のないイメージ"
-
-msgid "and if the Database service is running"
-msgstr "また、データベースサービスが実行中かどうか"
 
 msgid "and the FOG client."
 msgstr "および FOG クライアント。"
@@ -14880,9 +14838,6 @@ msgstr "FOG がこの情報を記録し始める前、またはセクターサ�
 msgid "captured before FOG tracked this. Set it on the General tab, or it will be set the next time this image is captured."
 msgstr "FOG がこの情報を記録し始める前にキャプチャされたものです。「全般」タブで設定するか、次回このイメージをキャプチャした際に設定されます。"
 
-msgid "check to ensure your filesystem has enough space"
-msgstr "ファイルシステムに十分な空き容量があることを確認してください"
-
 msgid "client"
 msgstr "クライアント"
 
@@ -14937,9 +14892,6 @@ msgstr "php.ini のディレクティブ"
 msgid "directive specified in the HTML form"
 msgstr "HTML フォームで指定されたディレクティブ"
 
-msgid "directory"
-msgstr "ディレクトリ"
-
 msgid "disabled"
 msgstr "無効"
 
@@ -14968,9 +14920,6 @@ msgstr "例: 夜間のインベントリ取得スクリプト"
 
 msgid "either already selected or uploaded"
 msgstr "既に選択済み、またはアップロード済み"
-
-msgid "either because you have updated"
-msgstr "更新したため、または"
 
 msgid "empty means never install Chocolatey"
 msgstr "空欄の場合、Chocolatey はインストールしません"
@@ -15447,9 +15396,6 @@ msgstr "または"
 msgid "or start to operate"
 msgstr "または start を指定して操作します"
 
-msgid "or this is a new FOG installation"
-msgstr "または、これは FOG の新規インストールです"
-
 #, php-format
 msgid "orphaned udp-sender pid"
 msgstr "孤立した udp-sender の PID"
@@ -15476,9 +15422,6 @@ msgstr "プラグインのデータベース更新が必要です"
 
 msgid "present"
 msgstr "あり"
-
-msgid "previous install if needed"
-msgstr "必要に応じて以前のインストール"
 
 msgid "re-run the installer and check the installation log for a key generation or signing failure"
 msgstr "インストーラーを再実行し、インストールログで鍵の生成または署名の失敗を確認してください"
@@ -15650,9 +15593,6 @@ msgstr "次の処理に使用する Linux カーネル"
 msgid "the file cannot be read"
 msgstr "ファイルを読み取れません"
 
-msgid "the following command in a terminal"
-msgstr "ターミナルで次のコマンドを実行してください"
-
 msgid "the group has no enabled master node"
 msgstr "グループに有効なマスターノードがありません"
 
@@ -15676,18 +15616,12 @@ msgstr "Web サーバーがこのファイルを読み取れない可能性が�
 msgid "the web server may not run external commands"
 msgstr "Web サーバーが外部コマンドを実行できない可能性があります"
 
-msgid "there will be a database backup stored on your"
-msgstr "データベースのバックアップが次の場所に保存されます"
-
 #, php-format
 msgid "this %s"
 msgstr "この %s"
 
 msgid "this account has no role, so it has no access to any management page. Ask an administrator to assign it a role."
 msgstr "このアカウントにはロールが割り当てられていないため、どの管理ページにもアクセスできません。管理者にロールの割り当てを依頼してください。"
-
-msgid "this backup will enable you to return to the"
-msgstr "このバックアップを使用すると、次の状態に戻せます"
 
 msgid "this filesystem does not carry extended attributes"
 msgstr "このファイルシステムは拡張属性に対応していません"
@@ -15706,9 +15640,6 @@ msgstr "このレコード"
 
 msgid "this request"
 msgstr "このリクエスト"
-
-msgid "this will save the backup in your home"
-msgstr "バックアップをホームディレクトリに保存します"
 
 msgid "to apply the update."
 msgstr "更新を適用するため。"
@@ -15812,9 +15743,6 @@ msgstr "曜日"
 msgid "what this token is for"
 msgstr "このトークンの用途"
 
-msgid "window"
-msgstr "期間"
-
 msgid "with status code"
 msgstr "ステータスコード"
 
@@ -15847,6 +15775,9 @@ msgstr "{node}"
 
 #~ msgid " Task state has been updated, now the task is queued!"
 #~ msgstr " タスク状態を更新し、タスクをキューに登録しました！"
+
+#~ msgid " to login"
+#~ msgstr " ログインするには"
 
 #~ msgid "$_POST variable is empty, check apache error log."
 #~ msgstr "$_POST 変数が空です。Apache のエラーログを確認してください。"
@@ -16030,11 +15961,17 @@ msgstr "{node}"
 #~ msgid "All snapins"
 #~ msgstr "すべてのスナップイン"
 
+#~ msgid "Also confirm that the database is indeed running"
+#~ msgstr "データベースが実際に稼働していることも確認してください"
+
 #~ msgid "Also reachable as /delete and /remove."
 #~ msgstr "/delete および /remove からもアクセスできます。"
 
 #~ msgid "Although there are multiple levels already"
 #~ msgstr "既に複数のレベルがありますが"
+
+#~ msgid "Applications"
+#~ msgstr "アプリケーション"
 
 #~ msgid "Approve All Pending MACs for All Hosts"
 #~ msgstr "すべてのホストの保留中 MAC アドレスをすべて承認"
@@ -16137,6 +16074,9 @@ msgstr "{node}"
 
 #~ msgid "City/State/Zip"
 #~ msgstr "市区町村/都道府県/郵便番号"
+
+#~ msgid "Click "
+#~ msgstr "クリック "
 
 #~ msgid "Client"
 #~ msgstr "クライアント"
@@ -16490,8 +16430,17 @@ msgstr "{node}"
 #~ msgid "FOG Wiki"
 #~ msgstr "FOG Wiki"
 
+#~ msgid "FOG database you can do so using"
+#~ msgstr "FOG データベースは、次を使用して操作できます"
+
 #~ msgid "FOG did is now called Power Management"
 #~ msgstr "FOG のこの機能は現在「電源管理」と呼ばれています"
+
+#~ msgid "FOG is unable to communicate with the database"
+#~ msgstr "FOG はデータベースと通信できません"
+
+#~ msgid "FOG server defaulting under the folder"
+#~ msgstr "FOG サーバーは次のフォルダーを既定で使用します"
 
 #~ msgid "FTP Path"
 #~ msgstr "FTP パス"
@@ -16824,6 +16773,9 @@ msgstr "{node}"
 #~ msgid "If action of ask or get"
 #~ msgstr "操作が ask または get の場合"
 
+#~ msgid "If credentials are correct"
+#~ msgstr "認証情報が正しい場合"
+
 #~ msgid "If none is specified"
 #~ msgstr "何も指定されていない場合"
 
@@ -16836,11 +16788,17 @@ msgstr "{node}"
 #~ msgid "If there is not a task set"
 #~ msgstr "タスクが設定されていない場合"
 
+#~ msgid "If this is an upgrade"
+#~ msgstr "アップグレードの場合"
+
 #~ msgid "If you add a blank node"
 #~ msgstr "空のノードを追加した場合"
 
 #~ msgid "If you need help understanding what items are needed please"
 #~ msgstr "必要な項目について詳しい説明が必要な場合は"
+
+#~ msgid "If you would like to backup your"
+#~ msgstr "バックアップする場合は"
 
 #~ msgid "Image Association"
 #~ msgstr "イメージの関連付け"
@@ -17189,6 +17147,9 @@ msgstr "{node}"
 #~ msgid "Must have an image associated"
 #~ msgstr "イメージが関連付けられている必要があります"
 
+#~ msgid "MySQL Administrator or by running"
+#~ msgstr "MySQL Administrator または次のコマンドを実行して"
+
 #~ msgid "N/A"
 #~ msgstr "N/A"
 
@@ -17475,6 +17436,9 @@ msgstr "{node}"
 #~ msgid "Please be very careful changing any of the following settings"
 #~ msgstr "以下の設定を変更する際は十分注意してください"
 
+#~ msgid "Please check your credentials in"
+#~ msgstr "次の場所の認証情報を確認してください:"
+
 #~ msgid "Please choose a different path"
 #~ msgstr "別のパスを指定してください"
 
@@ -17755,6 +17719,9 @@ msgstr "{node}"
 #~ msgid "Setting logout to one second prior to next login"
 #~ msgstr "次回ログインの 1 秒前にログアウトするよう設定しています"
 
+#~ msgid "Should anything go wrong"
+#~ msgstr "問題が発生した場合"
+
 #~ msgid "Shutdown after install"
 #~ msgstr "インストール後にシャットダウン"
 
@@ -17888,6 +17855,9 @@ msgstr "{node}"
 #~ msgid "System Serial Number"
 #~ msgstr "システムシリアル番号"
 
+#~ msgid "System Tools"
+#~ msgstr "システムツール"
+
 #~ msgid "TCP/IP"
 #~ msgstr "TCP/IP"
 
@@ -17920,6 +17890,9 @@ msgstr "{node}"
 
 #~ msgid "Tasking"
 #~ msgstr "タスク実行"
+
+#~ msgid "Terminal"
+#~ msgstr "ターミナル"
 
 #~ msgid "Terms and Conditions"
 #~ msgstr "利用条件"
@@ -17968,6 +17941,9 @@ msgstr "{node}"
 
 #~ msgid "The storage groups associated storage node is not valid"
 #~ msgstr "ストレージグループに関連付けられたストレージノードが無効です"
+
+#~ msgid "There are many reasons why this could be the case"
+#~ msgstr "この問題にはさまざまな原因が考えられます"
 
 #~ msgid "There are no "
 #~ msgstr "次の対象は存在しません: "
@@ -18266,8 +18242,14 @@ msgstr "{node}"
 #~ msgid "You must have at least one Storage Group"
 #~ msgstr "少なくとも 1 つのストレージグループが必要です"
 
+#~ msgid "Your FOG database schema is not up to date"
+#~ msgstr "FOG データベースのスキーマが最新ではありません"
+
 #~ msgid "Your Location Here"
 #~ msgstr "ここにロケーションを入力"
+
+#~ msgid "Your database connection appears to be invalid"
+#~ msgstr "データベース接続が無効のようです"
 
 #~ msgid "Your form is ready"
 #~ msgstr "フォームの準備ができました"
@@ -18305,6 +18287,9 @@ msgstr "{node}"
 #~ msgid "and both the legacy and new FOG clients."
 #~ msgstr "および従来版と新しい FOG クライアントの両方。"
 
+#~ msgid "and if the Database service is running"
+#~ msgstr "また、データベースサービスが実行中かどうか"
+
 #~ msgid "and node A only has a 5Mbps and you want the speed"
 #~ msgstr "また、ノード A の帯域幅が 5 Mbps しかなく、その速度を使用したい場合"
 
@@ -18326,6 +18311,9 @@ msgstr "{node}"
 #~ msgid "before me"
 #~ msgstr "自分より前"
 
+#~ msgid "check to ensure your filesystem has enough space"
+#~ msgstr "ファイルシステムに十分な空き容量があることを確認してください"
+
 #~ msgid "completed imaging"
 #~ msgstr "イメージ処理が完了"
 
@@ -18341,6 +18329,9 @@ msgstr "{node}"
 #~ msgid "defined reports that may not be a part of"
 #~ msgstr "一部ではない可能性がある定義済みレポート"
 
+#~ msgid "directory"
+#~ msgstr "ディレクトリ"
+
 #~ msgid "disabled (all)"
 #~ msgstr "すべて無効"
 
@@ -18352,6 +18343,9 @@ msgstr "{node}"
 
 #~ msgid "e.g."
 #~ msgstr "例:"
+
+#~ msgid "either because you have updated"
+#~ msgstr "更新したため、または"
 
 #~ msgid "enabled (all)"
 #~ msgstr "すべて有効"
@@ -18479,11 +18473,17 @@ msgstr "{node}"
 #~ msgid "or no valid images specified"
 #~ msgstr "または有効なイメージが指定されていません"
 
+#~ msgid "or this is a new FOG installation"
+#~ msgstr "または、これは FOG の新規インストールです"
+
 #~ msgid "particular node"
 #~ msgstr "特定のノード"
 
 #~ msgid "present and where/how they need to display"
 #~ msgstr "表示する項目と、その表示位置や表示方法"
+
+#~ msgid "previous install if needed"
+#~ msgstr "必要に応じて以前のインストール"
 
 #~ msgid "real insert time"
 #~ msgstr "実際の挿入時刻"
@@ -18515,6 +18515,9 @@ msgstr "{node}"
 #~ msgid "the base FOG install"
 #~ msgstr "FOG の基本インストール"
 
+#~ msgid "the following command in a terminal"
+#~ msgstr "ターミナルで次のコマンドを実行してください"
+
 #~ msgid "the main and the host"
 #~ msgstr "メイン設定とホスト設定"
 
@@ -18528,8 +18531,17 @@ msgstr "{node}"
 #~ msgid "there one enabled within this Storage Group"
 #~ msgstr "このストレージグループ内に有効なものがあるか"
 
+#~ msgid "there will be a database backup stored on your"
+#~ msgstr "データベースのバックアップが次の場所に保存されます"
+
+#~ msgid "this backup will enable you to return to the"
+#~ msgstr "このバックアップを使用すると、次の状態に戻せます"
+
 #~ msgid "this is just another to ensure safety"
 #~ msgstr "これは安全性を高めるための追加措置です"
+
+#~ msgid "this will save the backup in your home"
+#~ msgstr "バックアップをホームディレクトリに保存します"
 
 #~ msgid "time the service is started."
 #~ msgstr "サービス起動時。"
@@ -18563,6 +18575,9 @@ msgstr "{node}"
 
 #~ msgid "where to download the snapin"
 #~ msgstr "スナップインのダウンロード元"
+
+#~ msgid "window"
+#~ msgstr "期間"
 
 #~ msgid "wipe out all of your images stored on"
 #~ msgstr "次の場所に保存されているすべてのイメージを消去します"
