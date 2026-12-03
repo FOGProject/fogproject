@@ -165,14 +165,14 @@ abstract class BootMenuBase extends FOGBase
                 if ($TaskType->isMulticast()) {
                     $getter = 'getMasterStorageNode';
                 }
-                // The node the client's network scope names, when the image
-                // can use it. A plugin's node from the first hook wins, so
-                // this runs only when that hook left none. FOS mounts
-                // `storage=` once, so a client on a remote site must get its
-                // site's node now: it cannot move later without crossing the
-                // WAN. Only an imaging deploy takes it (the overflow gate
-                // below): capture and multicast use the master, and a debug,
-                // wipe or inventory boot keeps today's node.
+                // The least-loaded site node of the client's network scope,
+                // when the image can use one. A plugin's node from the first
+                // hook wins, so this runs only when that hook left none. FOS
+                // mounts `storage=` once, so a client on a remote site must
+                // get its site's node now: it cannot move later without
+                // crossing the WAN. Only an imaging deploy takes it (the
+                // overflow gate below): capture and multicast use the master,
+                // and a debug, wipe or inventory boot keeps today's node.
                 $scopeNodeID = 0;
                 if ((!$StorageNode || !$StorageNode->isValid())
                     && 'getOptimalStorageNode' === $getter
@@ -214,9 +214,10 @@ abstract class BootMenuBase extends FOGBase
                 // after the second hook because a plugin, such as a location
                 // with a fixed node, sets the node again there. Captures and
                 // multicast stay on the master. A node the scope chose is not
-                // moved while it is still the node after the second hook: a
-                // full site node queues its clients at check-in, because
-                // overflow picks any node in the group, which can be another
+                // moved while it is still the node after the second hook: the
+                // scope already took the least-loaded site node, so when it is
+                // full every site node is, and its clients queue at check-in.
+                // Overflow picks any node in the group, which can be another
                 // site across the WAN. A plugin that sets another node in
                 // either hook gets the overflow step as before.
                 if ('getOptimalStorageNode' === $getter
@@ -271,31 +272,47 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
-     * The node the booting client's network scope prefers, and its group.
+     * The site node a booting client deploys from, and its group.
      *
      * The one rule both deploy paths share: getTasking() for a host with a
      * task, and IpxeBootMenu::falseTasking() for a pending host or a boot
-     * PIN. The scope that holds the address names a node. The node counts in
-     * any storage group the image is assigned to, because a multi-site
-     * install gives each site its own group. The image's primary group is
-     * asked first, then the rest in the order the image lists them; the
-     * first group that finds the node eligible wins. The caller then boots
-     * with that group, so the task's storagegroupID matches its node.
+     * PIN. The scope that holds the address has a set of site nodes: its
+     * explicit list, or else every node whose address is inside its network
+     * (NetworkScopes::siteNodeIDs()). A node counts in any storage group the
+     * image is assigned to, because a multi-site install gives each site its
+     * own group. The candidates are the (group, node) pairs, the image's
+     * primary group first, then the rest in the order the image lists them,
+     * each with the set nodes that group finds eligible. The candidate with
+     * the lowest client load wins, and a tie keeps the candidate order. The
+     * caller then boots with its group, so the task's storagegroupID matches
+     * its node.
      *
      * @param Image  $Image the image to deploy
      * @param string $ip    the booting client's address
      *
      * @return array|null [StorageGroup, StorageNode], null when no scope
-     *                    holds the address, it names no node, or no group
-     *                    of the image finds the node eligible
+     *                    holds the address, its set is empty, or no group
+     *                    of the image finds a set node eligible
      */
     public static function scopeNode(Image $Image, string $ip): ?array
     {
-        $nodeID = NetworkScopes::preferredNodeID(
+        $scope = NetworkScopes::scopeForAddress(
             $ip,
-            (new NetworkScopeManager())->preferring()
+            (new NetworkScopeManager())->all()
         );
-        if (null === $nodeID) {
+        if (null === $scope) {
+            return null;
+        }
+        // DNS only when the scope has no explicit list: an explicit list
+        // is the set as it stands, so no name is resolved.
+        $addresses = [];
+        if ([] === (array)($scope['storageNodeIDs'] ?? [])) {
+            $addresses = NetworkScopes::addressesByNode(
+                (new NetworkScopeManager())->storageNodes()
+            );
+        }
+        $siteNodeIDs = NetworkScopes::siteNodeIDs($scope, $addresses);
+        if ([] === $siteNodeIDs) {
             return null;
         }
         $groups = [$Image->getStorageGroup()];
@@ -307,19 +324,29 @@ abstract class BootMenuBase extends FOGBase
             $seen[] = (int)$groupID;
             $groups[] = new StorageGroup($groupID);
         }
+        $best = null;
+        $bestLoad = 0.0;
         foreach ($groups as $group) {
-            $node = $group->preferredNode($nodeID);
-            if ($node) {
-                return [$group, $node];
+            foreach ($siteNodeIDs as $nodeID) {
+                $node = $group->preferredNode($nodeID);
+                if (!$node) {
+                    continue;
+                }
+                $load = (float)$node->getClientLoad();
+                // Strictly lower only: a tie keeps the earlier candidate.
+                if (null === $best || $load < $bestLoad) {
+                    $best = [$group, $node];
+                    $bestLoad = $load;
+                }
             }
         }
-        return null;
+        return $best;
     }
 
     /**
-     * The scope node for a task, when its type takes one.
+     * The site node for a task, when its type takes one.
      *
-     * The one gate for "this boot takes the scope node": an imaging task that
+     * The one gate for "this boot takes a site node": an imaging task that
      * is not a capture (Task or TaskType) and not multicast. Capture and
      * multicast use the master; a debug, wipe or inventory boot keeps
      * today's node. getTasking() and service/hostinfo.php both call this.
@@ -330,7 +357,7 @@ abstract class BootMenuBase extends FOGBase
      * @param string $ip       the booting client's address
      *
      * @return array|null [StorageGroup, StorageNode], null when the type
-     *                    takes no scope node or scopeNode() finds none
+     *                    takes no site node or scopeNode() finds none
      */
     public static function scopeNodeFor(
         $Task,

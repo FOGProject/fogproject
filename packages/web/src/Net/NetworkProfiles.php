@@ -177,14 +177,18 @@ class NetworkProfiles
                         ? null
                         : ($profiles[(int)$r['regProfileID']] ?? null)
                 ];
-                // Only a scope that names a node has the key, so an export
-                // with no preferred node still imports on a server without
-                // this field.
-                $nodeName = null === ($r['storageNodeID'] ?? null)
-                    ? null
-                    : ($nodes[(int)$r['storageNodeID']] ?? null);
-                if (null !== $nodeName) {
-                    $one['storageNode'] = $nodeName;
+                // Only a scope with an explicit list has the key, so an
+                // export with no list still imports on a server without
+                // this field. The names ascend.
+                $nodeNames = [];
+                foreach ((array)($r['storageNodeIDs'] ?? []) as $nodeId) {
+                    if (isset($nodes[(int)$nodeId])) {
+                        $nodeNames[] = (string)$nodes[(int)$nodeId];
+                    }
+                }
+                if ([] !== $nodeNames) {
+                    sort($nodeNames, SORT_STRING);
+                    $one['storageNodes'] = $nodeNames;
                 }
                 $scopes[] = $one;
             }
@@ -768,7 +772,7 @@ class NetworkProfiles
         $nodes = (array)($state['storageNodes'] ?? []);
         $known = array_merge(
             NetworkScopes::FIELDS,
-            ['enabled', 'regProfile', 'storageNode']
+            ['enabled', 'regProfile', 'storageNodes']
         );
         $items = [];
         $seen = [];
@@ -811,27 +815,35 @@ class NetworkProfiles
                     );
                 }
             }
-            // The preferred storage node is a name too. ngmMemberName is a
+            // The site storage nodes are names too. ngmMemberName is a
             // UNIQUE KEY on a utf8mb3_general_ci column, so two names that
             // differ only in case cannot coexist there and the 'ambiguous'
             // arm does not fire. A server whose column was converted to a
-            // case-sensitive collation could still reach it.
-            $nodeId = null;
-            $nodeName = '';
-            $given = $obj['storageNode'] ?? null;
-            if (null !== $given && '' !== $given) {
-                if (!is_string($given)) {
-                    $errors['storageNode'] = 'invalid';
-                } else {
-                    $nodeName = $given;
-                    $nodeId = self::_resolveByName(
-                        $given,
+            // case-sensitive collation could still reach it. An absent key
+            // is an empty list, which means automatic.
+            $nodeIds = [];
+            $given = $obj['storageNodes'] ?? [];
+            if (!is_array($given)) {
+                $errors['storageNodes'] = 'invalid';
+            } else {
+                foreach ($given as $one) {
+                    if (!is_string($one)) {
+                        $errors['storageNodes'] = 'invalid';
+                        break;
+                    }
+                    $found = self::_resolveByName(
+                        $one,
                         $nodes,
-                        'storageNode',
+                        'storageNodes',
                         $errors
                     );
+                    if (null !== $found) {
+                        $nodeIds[$found] = $found;
+                    }
                 }
             }
+            $nodeIds = array_values($nodeIds);
+            sort($nodeIds);
             $name = is_string($obj['name'] ?? null) ? trim($obj['name']) : '';
             $matched = null;
             if ('' !== $name) {
@@ -866,7 +878,7 @@ class NetworkProfiles
             }
             $values = $result['values'] + [
                 'regProfileID' => $regId,
-                'storageNodeID' => $nodeId
+                'storageNodeIDs' => $nodeIds
             ];
             $on = null === $enabled
                 ? (null === $matched ? true : (bool)$matched['enabled'])
@@ -899,12 +911,19 @@ class NetworkProfiles
             $new['regProfile'] = null === $regId
                 ? ''
                 : (string)($profiles[$regId] ?? $regName);
-            $old['storageNode'] = null === ($matched['storageNodeID'] ?? null)
-                ? ''
-                : (string)($nodes[(int)$matched['storageNodeID']] ?? '');
-            $new['storageNode'] = null === $nodeId
-                ? ''
-                : (string)($nodes[$nodeId] ?? $nodeName);
+            // The lists show as names, ascending, as the export writes them.
+            $nameList = function (array $ids) use ($nodes) {
+                $names = [];
+                foreach ($ids as $id) {
+                    $names[] = (string)($nodes[(int)$id] ?? '');
+                }
+                sort($names, SORT_STRING);
+                return implode(', ', $names);
+            };
+            $old['storageNodes'] = $nameList(
+                (array)($matched['storageNodeIDs'] ?? [])
+            );
+            $new['storageNodes'] = $nameList($nodeIds);
             $old['enabled'] = $matched['enabled'] ? 'yes' : 'no';
             $new['enabled'] = $on ? 'yes' : 'no';
             $changes = self::_diff($old, $new);

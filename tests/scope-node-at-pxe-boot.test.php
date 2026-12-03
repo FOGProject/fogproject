@@ -1,28 +1,35 @@
 <?php
 /**
- * A client in a network scope deploys from the node the scope names.
+ * A client in a network scope deploys from the least-loaded site node.
  *
- * The scope names a storage node (networkScopes.nsStorageNodeID). FOS mounts
- * the node in the kernel argument `storage=` and never asks again, so the
- * boot menu applies the preference at PXE boot. This renders the real
- * IpxeBootMenu (BootMenuBase::getTasking() and IpxeBootMenu::falseTasking())
- * through the boot menu harness and checks, for each case, the node in
- * `storage=` and the group and node the task records:
+ * A scope has a set of site storage nodes: its explicit list, or else every
+ * node whose address is inside its network. FOS mounts the node in the kernel
+ * argument `storage=` and never asks again, so the boot menu chooses at PXE
+ * boot. This renders the real IpxeBootMenu (BootMenuBase::getTasking() and
+ * IpxeBootMenu::falseTasking()) through the boot menu harness and checks, for
+ * each case, the node in `storage=` and the group and node the task records:
  *
- *   - a scope node eligible in the image's primary group is chosen;
- *   - one eligible only in a secondary group is chosen, and the task takes
- *     that group;
- *   - one no group finds eligible, or a client outside every scope, falls
- *     back to the least-loaded node;
+ *   - of two site nodes, the less-loaded one wins; a tie keeps the order;
+ *   - an offline or ineligible site node is no candidate;
+ *   - an explicit list beats the automatic set, and a node whose address does
+ *     not resolve is not in the automatic set;
+ *   - a site node eligible only in a secondary group is chosen, and the task
+ *     takes that group; the lowest load wins across groups;
+ *   - no eligible site node, or a client outside every scope, falls back to
+ *     the least-loaded node;
  *   - a node a plugin sets in the first hook beats the scope, and a full one
  *     is still moved by the overflow step;
- *   - a full scope node is not moved;
+ *   - a full site node is not moved out of the set;
  *   - a capture and a debug boot are unchanged;
- *   - falseTasking() takes the preference for a unicast deploy, not for a
+ *   - falseTasking() takes the choice for a unicast deploy, not for a
  *     multicast join.
  *
- * The eligibility rule is tests/network-scope-storage-node.test.php's. The
- * harness StorageGroup says which node ids each group finds eligible.
+ * The eligibility rule and the set rule are
+ * tests/network-scope-storage-node.test.php's. The harness StorageGroup says
+ * which node ids each group finds eligible, and the harness StorageNode says
+ * the load of each node. The addresses are IP literals, except `localhost` and
+ * an `.invalid` name, which use the real resolver and answer the same on any
+ * box.
  *
  * Usage: php tests/scope-node-at-pxe-boot.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -132,18 +139,23 @@ $node = function ($id) {
         'isMaster' => 0,
     ];
 };
-// Node 1 (10.0.0.1) is the harness default and the least-loaded pick.
+// Node 1 (10.0.0.1) is the harness default and the least-loaded pick. Nodes 2
+// and 3 are the site nodes of 172.16.2.0/24 by address, with an empty
+// explicit list: the automatic set is {2, 3}. Node 4 is on another site.
+$siteNodes = [1 => '10.0.0.1', 2 => '172.16.2.5', 3 => '172.16.2.6', 4 => '172.16.3.7'];
 $scope = [
-    ['network' => '172.16.2.0', 'prefix' => 24, 'storageNodeID' => 2],
+    ['network' => '172.16.2.0', 'prefix' => 24, 'family' => 'v4', 'storageNodeIDs' => []],
 ];
 $base = [
     'request' => ['arch' => 'x86_64', 'platform' => 'bios'],
     'printTaskNode' => true,
-    'extraStorageNodes' => [$node(2), $node(3)],
+    'extraStorageNodes' => [$node(2), $node(3), $node(4)],
     'scopes' => $scope,
+    'siteNodes' => $siteNodes,
     'remoteaddr' => '172.16.2.40',
-    // Group 1 finds node 2 eligible.
-    'scopeEligible' => [1 => [2]],
+    // Group 1 finds nodes 2, 3 and 4 eligible; the loads are equal.
+    'scopeEligible' => [1 => [2, 3, 4]],
+    'nodeLoads' => [2 => 0.5, 3 => 0.5],
 ];
 
 $results = [];
@@ -151,11 +163,102 @@ $has = function ($out, $needle) {
     return false !== strpos($out, $needle);
 };
 
+// Equal loads: the first candidate, node 2 (ascending ids), wins.
 $out = renderScope($base + ['host' => scopeTask($deploy)]);
 $results[] = [
     $has($out, 'storage=10.0.0.2:/images/') && $has($out, '#harness-task-node 2')
         && $has($out, '#harness-task-group 1'),
-    'a scope node eligible in the primary group is in storage= and the task'
+    'a load tie keeps the candidate order: the first site node is in storage= and the task'
+];
+
+$out = renderScope(['nodeLoads' => [2 => 0.9, 3 => 0.2]] + $base + ['host' => scopeTask($deploy)]);
+$results[] = [
+    $has($out, 'storage=10.0.0.3:/images/') && $has($out, '#harness-task-node 3'),
+    'of two site nodes, the less-loaded one wins (the second)'
+];
+
+$out = renderScope(['nodeLoads' => [2 => 0.1, 3 => 0.8]] + $base + ['host' => scopeTask($deploy)]);
+$results[] = [
+    $has($out, 'storage=10.0.0.2:/images/') && $has($out, '#harness-task-node 2'),
+    'of two site nodes, the less-loaded one wins (the first)'
+];
+
+$out = renderScope(['nodeLoads' => [2 => 0.9, 3 => 0.2, 4 => 0.0]] + $base + ['host' => scopeTask($deploy)]);
+$results[] = [
+    $has($out, 'storage=10.0.0.3:/images/'),
+    'a node on another site is not in the automatic set, however idle'
+];
+
+// Node 2 is offline or disabled: no group finds it eligible.
+$out = renderScope(
+    ['scopeEligible' => [1 => [3, 4]], 'nodeLoads' => [2 => 0.0, 3 => 0.9]]
+    + $base + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.3:/images/') && $has($out, '#harness-task-node 3'),
+    'a site node that is offline is no candidate: the other one is chosen'
+];
+
+// The explicit list names node 3 only: it beats the automatic set.
+$out = renderScope(
+    ['scopes' => [['storageNodeIDs' => [3]] + $scope[0]], 'nodeLoads' => [2 => 0.0, 3 => 0.9]]
+    + $base + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.3:/images/') && $has($out, '#harness-task-node 3'),
+    'an explicit list beats the automatic set'
+];
+
+// The explicit list names a node whose address is outside the scope.
+$out = renderScope(
+    ['scopes' => [['storageNodeIDs' => [4]] + $scope[0]]] + $base + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.4:/images/') && $has($out, '#harness-task-node 4'),
+    'an explicit node is used whatever its address'
+];
+
+// Node 2's name does not resolve (.invalid never does): only node 3 is
+// inside the network, even though node 2 is idle.
+$out = renderScope(
+    ['siteNodes' => [2 => 'no-such-host.invalid'] + $siteNodes, 'nodeLoads' => [2 => 0.0, 3 => 0.9]]
+    + $base + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.3:/images/') && $has($out, '#harness-task-node 3'),
+    'a node whose name does not resolve is not in the automatic set'
+];
+
+// Node 2's name is `localhost`, which the real resolver answers with
+// 127.0.0.1: the scope 127.0.0.0/8 holds it, and the client 127.0.0.5 is in
+// that scope. The other nodes are outside it, so only a resolved address can
+// put node 2 in the set.
+$out = renderScope(
+    [
+        'scopes' => [['network' => '127.0.0.0', 'prefix' => 8, 'family' => 'v4', 'storageNodeIDs' => []]],
+        'siteNodes' => [1 => '10.0.0.1', 2 => 'localhost'],
+        'remoteaddr' => '127.0.0.5',
+        'scopeEligible' => [1 => [2]],
+    ] + $base + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.2:/images/') && $has($out, '#harness-task-node 2'),
+    'a site node whose name resolves to an address inside the scope is in the automatic set'
+];
+
+// An explicit list is the set as it stands: no node hostname is read, so none
+// is resolved. The automatic set reads them once.
+$out = renderScope(
+    ['scopes' => [['storageNodeIDs' => [3]] + $scope[0]]] + $base + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, '#harness-node-reads 0'),
+    'a scope with an explicit list resolves no hostname'
+];
+$out = renderScope($base + ['host' => scopeTask($deploy)]);
+$results[] = [
+    $has($out, '#harness-node-reads 1'),
+    'a scope with no explicit list resolves the hostnames once'
 ];
 
 // Node 2 is eligible only in group 2, which is the image's second group.
@@ -165,11 +268,21 @@ $out = renderScope($secondary);
 $results[] = [
     $has($out, 'storage=10.0.0.2:/images/') && $has($out, '#harness-task-node 2')
         && $has($out, '#harness-task-group 2'),
-    'a scope node eligible only in a secondary group is chosen, and its group is the task group'
+    'a site node eligible only in a secondary group is chosen, and its group is the task group'
+];
+
+// Each group has a site node; the lower load wins across groups.
+$across = $base + ['host' => scopeTask($deploy, ['storagegroups' => [1, 2]])];
+$across['scopeEligible'] = [1 => [2], 2 => [3]];
+$across['nodeLoads'] = [2 => 0.7, 3 => 0.1];
+$out = renderScope($across);
+$results[] = [
+    $has($out, 'storage=10.0.0.3:/images/') && $has($out, '#harness-task-group 2'),
+    'the lowest load wins across groups, and its group is the task group'
 ];
 
 // The image lists the primary group in a later position: it is still asked
-// first, and wins when both groups find the node eligible.
+// first, and wins a tie when both groups find the node eligible.
 $both = $base + ['host' => scopeTask($deploy, ['storagegroups' => [2, 1]])];
 $both['scopeEligible'] = [1 => [2], 2 => [2]];
 $out = renderScope($both);
@@ -178,14 +291,23 @@ $results[] = [
     'the primary group is asked before the others'
 ];
 
-// No group finds the node eligible: the getter's node.
+// No group finds a site node eligible: the getter's node.
 $none = $base + ['host' => scopeTask($deploy, ['storagegroups' => [1, 2]])];
 $none['scopeEligible'] = [];
 $out = renderScope($none);
 $results[] = [
     $has($out, 'storage=10.0.0.1:/images/') && $has($out, '#harness-task-node 1')
         && $has($out, '#harness-task-group 1'),
-    'an ineligible scope node falls back to the least-loaded node'
+    'no eligible site node falls back to the least-loaded node'
+];
+
+// A scope with an empty set (no node inside it, no list).
+$out = renderScope(
+    ['siteNodes' => [1 => '10.0.0.1']] + $base + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/') && $has($out, '#harness-task-node 1'),
+    'a scope with an empty set gets the least-loaded node'
 ];
 
 // The client address is in no scope.
@@ -197,13 +319,13 @@ $results[] = [
     'a client outside every scope gets the least-loaded node'
 ];
 
-// A scope that names no node, and a request with no address.
+// No scopes at all.
 $out = renderScope(
     ['scopes' => []] + $base + ['host' => scopeTask($deploy)]
 );
 $results[] = [
     $has($out, 'storage=10.0.0.1:/images/'),
-    'no scope that names a node: the least-loaded node'
+    'no scopes: the least-loaded node'
 ];
 
 // A request with no address (an empty REMOTE_ADDR) holds in no scope.
@@ -213,9 +335,10 @@ $results[] = [
     'a request with no address gets the least-loaded node'
 ];
 
-// A plugin sets node 3 in the hook events: it beats the scope node 2.
+// A plugin sets node 3 in the hook events: it beats the site choice (node 2).
 $hook = $base + [
     'host' => scopeTask($deploy),
+    'nodeLoads' => [2 => 0.0, 3 => 0.9],
     'hookMutations' => [
         'BOOT_TASK_NEW_SETTINGS' => ['StorageNode' => ['storagenode' => 3]],
     ],
@@ -244,13 +367,16 @@ $results[] = [
     'a full plugin node is still moved by the overflow step'
 ];
 
-// The scope node is full: it stays, and the overflow step is not asked.
-$out = renderScope($base + ['host' => scopeTask($deploy), 'overflowTo' => 3]);
+// Every site node is full: the chosen one stays, and the overflow step is
+// not asked, so the client waits at check-in instead of crossing the WAN.
+$out = renderScope(
+    $base + ['host' => scopeTask($deploy), 'overflowTo' => 4, 'nodeLoads' => [2 => 1.0, 3 => 1.2]]
+);
 $results[] = [
     $has($out, 'storage=10.0.0.2:/images/')
         && $has($out, '#harness-task-node 2')
         && $has($out, '#harness-overflow-asked []'),
-    'a full scope node is not moved'
+    'a full site node is not moved out of the set'
 ];
 
 // A node picked by the getter is still moved when it is full.
@@ -268,18 +394,18 @@ $results[] = [
 $out = renderScope($base + ['host' => scopeTask($capture)]);
 $results[] = [
     $has($out, 'storage=10.0.0.1:/images/') && $has($out, '#harness-task-node 1'),
-    'a capture ignores the scope node'
+    'a capture ignores the site nodes'
 ];
 
 // A debug boot is not an imaging task.
 $out = renderScope($base + ['host' => scopeTask($debug)]);
 $results[] = [
     !$has($out, 'storage=10.0.0.2:') && $has($out, '#harness-task-node 1'),
-    'a debug boot ignores the scope node'
+    'a debug boot ignores the site nodes'
 ];
 
 // A multicast task streams from the master, scope or not. In getTasking()
-// the master getter already keeps it off the scope node; the shared gate's
+// the master getter already keeps it off the site nodes; the shared gate's
 // multicast arm is pinned in tests/hostinfo-scope-node.test.php, where no
 // getter guard stands in front of it.
 $multicast = [
@@ -302,7 +428,7 @@ $results[] = [
     $has($out, 'storage=10.0.0.1:/images/')
         && !$has($out, 'storage=10.0.0.2:')
         && $has($out, '#harness-task-node 1'),
-    'a multicast task ignores the scope node'
+    'a multicast task ignores the site nodes'
 ];
 
 // A wipe and an inventory boot image nothing: they keep today's node.
@@ -312,7 +438,7 @@ $wipe = [
 $out = renderScope($base + ['host' => scopeTask($wipe)]);
 $results[] = [
     !$has($out, 'storage=10.0.0.2:') && $has($out, '#harness-task-node 1'),
-    'a wipe boot ignores the scope node'
+    'a wipe boot ignores the site nodes'
 ];
 $inventory = [
     'id' => 10, 'imaging' => false, 'initneeded' => true, 'kernelArgs' => '',
@@ -320,7 +446,7 @@ $inventory = [
 $out = renderScope($base + ['host' => scopeTask($inventory)]);
 $results[] = [
     !$has($out, 'storage=10.0.0.2:') && $has($out, '#harness-task-node 1'),
-    'an inventory boot ignores the scope node'
+    'an inventory boot ignores the site nodes'
 ];
 
 // falseTasking(): a pending host's Deploy Image, and the boot-PIN deploy.
@@ -331,16 +457,18 @@ $image = [
 $false = [
     'request' => ['arch' => 'x86_64', 'platform' => 'bios'],
     'requestMacs' => ['aa:bb:cc:dd:ee:ff'],
-    'extraStorageNodes' => [$node(2), $node(3)],
+    'extraStorageNodes' => [$node(2), $node(3), $node(4)],
     'scopes' => $scope,
+    'siteNodes' => $siteNodes,
     'remoteaddr' => '172.16.2.40',
-    'scopeEligible' => [1 => [2]],
+    'scopeEligible' => [1 => [2, 3, 4]],
+    'nodeLoads' => [2 => 0.9, 3 => 0.2],
     'falseTasking' => $image,
 ];
 $out = renderScope($false);
 $results[] = [
-    $has($out, 'storage=10.0.0.2:/images/'),
-    'falseTasking: a unicast deploy takes the scope node'
+    $has($out, 'storage=10.0.0.3:/images/'),
+    'falseTasking: a unicast deploy takes the least-loaded site node'
 ];
 $out = renderScope(
     ['falseTasking' => $image + ['storagegroups' => [1, 2]],
@@ -348,12 +476,12 @@ $out = renderScope(
 );
 $results[] = [
     $has($out, 'storage=10.0.0.2:/images/'),
-    'falseTasking: a node eligible only in a secondary group is chosen'
+    'falseTasking: a site node eligible only in a secondary group is chosen'
 ];
 $out = renderScope(['scopeEligible' => []] + $false);
 $results[] = [
     $has($out, 'storage=10.0.0.1:/images/'),
-    'falseTasking: an ineligible scope node falls back'
+    'falseTasking: no eligible site node falls back'
 ];
 $out = renderScope(['remoteaddr' => '192.168.9.9'] + $false);
 $results[] = [
@@ -365,8 +493,8 @@ $out = renderScope(
 );
 $results[] = [
     $has($out, 'storage=10.0.0.1:/images/')
-        && !$has($out, 'storage=10.0.0.2:'),
-    'falseTasking: a multicast join ignores the scope node'
+        && !$has($out, 'storage=10.0.0.3:'),
+    'falseTasking: a multicast join ignores the site nodes'
 ];
 
 $failed = 0;

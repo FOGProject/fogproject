@@ -1,19 +1,24 @@
 <?php
 /**
- * A DHCP scope names a preferred storage node.
+ * A network scope has a set of site storage nodes.
  *
  * A client that PXE boots from an address inside a scope deploys from the
- * node the scope names, when that node is eligible. What this pins:
+ * least-loaded eligible node of the scope's set. What this pins:
  *
- *   A  NetworkScopes::preferredNodeID(): an IPv4 address inside and outside a
- *      scope, an IPv4-mapped IPv6 address, an IPv6 /64 inside and outside, a
- *      scope that names no node, and no scopes at all
- *   B  NetworkScopes::storageNode(): none, an existing id, a missing id, and
- *      text that is no id
+ *   A  NetworkScopes::siteNodeIDs(): the explicit list wins; otherwise the
+ *      nodes whose address is an IP literal inside the scope (IPv4 by prefix,
+ *      IPv6 /64, IPv4-mapped IPv6 as IPv4); a node with several addresses
+ *      matches on any one; an empty result
+ *   A2 NetworkScopes::nodeAddresses() and addressesByNode(): an IP literal
+ *      comes back unchanged, `localhost` resolves to 127.0.0.1 and a name
+ *      that cannot resolve (.invalid) gives []; both names answer the same on
+ *      any box
+ *   B  NetworkScopes::storageNodes(): none, a list of existing ids, a missing
+ *      id, text that is no id, and a value that is no list
  *   C  NetworkScopes::nodeEligible(): a member that is online, a node that is
  *      not a member, an offline node, and an id that is not a node id
  *
- * DB-free: every helper is pure.
+ * DB-free: every helper is pure, except the two that resolve a name.
  *
  * Usage: php tests/network-scope-storage-node.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -27,54 +32,95 @@ FogTestHarness::boot('network-scope-storage-node');
 
 $t = new FogChecks();
 
-// ---- A: the node that the scope of an address names ----------------------
-$rows = [
-    ['network' => '10.9.8.0', 'prefix' => 24, 'storageNodeID' => 4],
-    ['network' => '172.16.4.0', 'prefix' => 22, 'storageNodeID' => null],
-    ['network' => '2001:db8:50::', 'prefix' => 64, 'family' => 'v6', 'storageNodeID' => 9],
-    ['network' => '2001:db8:51::', 'prefix' => 64, 'family' => 'v6', 'storageNodeID' => null],
+// ---- A: the site nodes of a scope -----------------------------------------
+// node id => the node's addresses, as nodeAddresses() resolves them. 8 stands
+// for a DNS name that resolved to two addresses, one of them inside 172.16.2.0/24.
+$nodes = [
+    5 => ['172.16.2.5'],
+    6 => ['172.16.2.6'],
+    7 => ['172.16.3.7'],
+    8 => ['203.0.113.8', '172.16.2.8'],
+    9 => ['2001:db8:50::9'],
+    10 => ['2001:db8:51::10'],
+    11 => ['::ffff:172.16.2.11'],
+    12 => ['203.0.113.12', '2001:db8:60::12'],
+    13 => [],
 ];
-$t->check('an IPv4 address inside a scope gets its node', 4 === N::preferredNodeID('10.9.8.77', $rows));
-$t->check('the id is an int', is_int(N::preferredNodeID('10.9.8.77', $rows)));
-$t->check('an IPv4 address outside every scope gets none', null === N::preferredNodeID('203.0.113.5', $rows));
-$t->check('an IPv4-mapped IPv6 address is the IPv4 address', 4 === N::preferredNodeID('::ffff:10.9.8.5', $rows));
-$t->check('an IPv4-mapped address outside gets none', null === N::preferredNodeID('::ffff:10.9.9.5', $rows));
-$t->check('an IPv6 address inside a /64 gets its node', 9 === N::preferredNodeID('2001:db8:50::77', $rows));
-$t->check('an IPv6 address in the next /64 gets none', null === N::preferredNodeID('2001:db8:52::1', $rows));
-$t->check('a scope with a null storageNodeID gets none', null === N::preferredNodeID('172.16.5.9', $rows));
-$t->check('an IPv6 scope with a null storageNodeID gets none', null === N::preferredNodeID('2001:db8:51::5', $rows));
+$v4 = ['network' => '172.16.2.0', 'prefix' => 24, 'family' => 'v4', 'storageNodeIDs' => []];
+$v6 = ['network' => '2001:db8:50::', 'prefix' => 64, 'family' => 'v6', 'storageNodeIDs' => []];
+
 $t->check(
-    'a scope that holds the address but has no storageNodeID key gets none',
-    null === N::preferredNodeID('10.9.8.5', [['network' => '10.9.8.0', 'prefix' => 24]])
+    'a v4 scope takes the nodes whose address is inside it (mapped v4 too)',
+    [5, 6, 8, 11] === N::siteNodeIDs($v4, $nodes)
 );
-$t->check('no scopes, no node', null === N::preferredNodeID('10.9.8.5', []));
-$t->check('garbage is in no scope', null === N::preferredNodeID('garbage', $rows));
-// As the manager shapes it: a string id from a raw row still reads as an int.
+$t->check('a node outside the network is not in the set', !in_array(7, N::siteNodeIDs($v4, $nodes), true));
+$t->check('a node matches when any one of its addresses is inside', in_array(8, N::siteNodeIDs($v4, $nodes), true));
 $t->check(
-    'a node id that arrives as text is an int',
-    7 === N::preferredNodeID('10.1.1.1', [['network' => '10.1.1.0', 'prefix' => 24, 'storageNodeID' => '7']])
+    'a node with no address inside, or none at all, does not match',
+    !in_array(12, N::siteNodeIDs($v4, $nodes), true) && !in_array(13, N::siteNodeIDs($v4, $nodes), true)
+);
+$t->check('the ids are ints', [5, 6, 8, 11] === N::siteNodeIDs($v4, $nodes));
+$t->check('a v6 scope takes the nodes inside its /64 only', [9] === N::siteNodeIDs($v6, $nodes));
+$t->check(
+    'an IPv4 node is not in a v6 scope and an IPv6 node is not in a v4 scope',
+    [] === N::siteNodeIDs($v6, [5 => '172.16.2.5']) && [] === N::siteNodeIDs($v4, [9 => '2001:db8:50::9'])
+);
+$wide = ['network' => '172.16.0.0', 'prefix' => 22, 'family' => 'v4', 'storageNodeIDs' => []];
+$t->check('the prefix decides: a /22 holds both .2 and .3', [5, 6, 7, 8, 11] === N::siteNodeIDs($wide, $nodes));
+$t->check(
+    'the automatic set is ascending whatever the order of the nodes',
+    [5, 6] === N::siteNodeIDs($v4, [6 => '172.16.2.6', 5 => '172.16.2.5'])
+);
+$t->check('no node inside the scope gives an empty set', [] === N::siteNodeIDs($v4, [7 => ['172.16.3.7'], 8 => ['siteb']]));
+$t->check('no nodes at all gives an empty set', [] === N::siteNodeIDs($v4, []));
+$explicit = $v4;
+$explicit['storageNodeIDs'] = [7, 9];
+$t->check('a non-empty explicit list wins over the automatic set', [7, 9] === N::siteNodeIDs($explicit, $nodes));
+$explicit['storageNodeIDs'] = [9, 7];
+$t->check('the explicit list comes back ascending', [7, 9] === N::siteNodeIDs($explicit, $nodes));
+$explicit['storageNodeIDs'] = ['7'];
+$t->check('an explicit id given as text is an int', [7] === N::siteNodeIDs($explicit, $nodes));
+$noKey = ['network' => '172.16.2.0', 'prefix' => 24];
+$t->check('a scope with no storageNodeIDs key uses the automatic set', [5, 6, 8, 11] === N::siteNodeIDs($noKey, $nodes));
+
+// ---- A2: the addresses of a node hostname ---------------------------------
+$t->check('an IPv4 literal is its own address', ['172.16.2.5'] === N::nodeAddresses('172.16.2.5'));
+$t->check('an IPv6 literal is its own address', ['2001:db8:50::9'] === N::nodeAddresses('2001:db8:50::9'));
+$t->check('a name that cannot resolve gives none', [] === N::nodeAddresses('no-such-host.invalid'));
+$t->check('an empty hostname gives none', [] === N::nodeAddresses(''));
+$t->check('localhost resolves to 127.0.0.1', in_array('127.0.0.1', N::nodeAddresses('localhost'), true));
+$byNode = N::addressesByNode([
+    3 => ['name' => 'a', 'group' => 'g', 'address' => '172.16.2.5'],
+    4 => ['name' => 'b', 'group' => 'g', 'address' => 'localhost'],
+    5 => ['name' => 'c', 'group' => 'g', 'address' => 'no-such-host.invalid'],
+]);
+$t->check(
+    'addressesByNode() answers node id => addresses, as nodeAddresses() does',
+    ['172.16.2.5'] === $byNode[3] && in_array('127.0.0.1', $byNode[4], true) && [] === $byNode[5]
 );
 
-// ---- B: the node id of a scope --------------------------------------------
+// ---- B: the explicit site nodes of a scope --------------------------------
 $existing = [3, 4, 9];
-$node = function ($v) use ($existing) {
-    return N::storageNode($v, $existing);
+$list = function ($v) use ($existing) {
+    return N::storageNodes($v, $existing);
 };
-foreach ([null, '', '0'] as $none) {
-    $r = $node($none);
-    $t->check('no node ' . json_encode($none) . ' is stored as NULL', null === $r['id'] && '' === $r['error']);
+foreach ([null, '', []] as $none) {
+    $r = $list($none);
+    $t->check('no list ' . json_encode($none) . ' is stored as none', [] === $r['ids'] && '' === $r['error']);
 }
-$t->check('an existing id is kept as an int', 4 === $node('4')['id'] && '' === $node('4')['error']);
-$t->check('the last existing id is kept', 9 === $node('9')['id']);
-$t->check('an existing id given as text of ints in the list still works', 3 === N::storageNode('3', ['3', '4'])['id']);
-$t->check('an int is not posted text, so it is refused', 'invalid' === $node(9)['error']);
-$t->check('a missing id is refused', 'invalid' === $node('99')['error'] && null === $node('99')['id']);
-foreach (['abc', '-1', '4.5', '04', '4 or 1', [4], '99999999999'] as $bad) {
-    $t->check('the id ' . json_encode($bad) . ' is refused', 'invalid' === $node($bad)['error']);
+$r = $list(['9', '4']);
+$t->check('existing ids are kept, sorted, as ints', [4, 9] === $r['ids'] && '' === $r['error']);
+$t->check('a repeated id is kept once', [4] === $list(['4', '4'])['ids']);
+$t->check('ids of text in the existing list still work', [3] === N::storageNodes(['3'], ['3', '4'])['ids']);
+$r = $list(['4', '99']);
+$t->check('one missing id refuses the whole list', 'invalid' === $r['error'] && [] === $r['ids']);
+foreach (['abc', '-1', '4.5', '04', '4 or 1', '0', '', [4], 4, '99999999999'] as $bad) {
+    $t->check('the item ' . json_encode($bad) . ' is refused', 'invalid' === $list([$bad])['error']);
 }
-$t->check('with no nodes at all, every id is refused', 'invalid' === N::storageNode('4', [])['error']);
+$t->check('a bare id that is not in a list is refused', 'invalid' === $list('4')['error']);
+$t->check('with no nodes at all, every id is refused', 'invalid' === N::storageNodes(['4'], [])['error']);
 
-// ---- C: whether a preferred node can serve a group ------------------------
+// ---- C: whether a site node can serve a group -----------------------------
 $t->check('a member of the enabled nodes that is online is eligible', N::nodeEligible(4, [3, 4], true));
 $t->check('ids given as text compare as ints', N::nodeEligible(4, ['3', '4'], true));
 $t->check('a node that is not in the enabled nodes is not eligible', !N::nodeEligible(5, [3, 4], true));

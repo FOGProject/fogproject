@@ -271,13 +271,29 @@ foreach ((array)($scenario['extraStorageNodes'] ?? []) as $node) {
 }
 \FOG\StorageGroup::$overflowTo = $scenario['overflowTo'] ?? null;
 /*
- * The scopes that name a preferred storage node, and the node ids each
- * storage group finds eligible for it (scope-node-at-pxe-boot.test.php).
- * The scope match itself is the real NetworkScopes, a pure class.
+ * The scopes with their explicit site nodes, the storage nodes with their
+ * addresses, the load of each node, and the node ids each storage group
+ * finds eligible (scope-node-at-pxe-boot.test.php). The scope match and
+ * the site set are the real NetworkScopes. Most scenario addresses are IP
+ * literals, which nodeAddresses() returns unresolved. A few use the real
+ * resolver: `localhost` and a `.invalid` name, which resolve the same on
+ * any box.
  */
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/NetworkSettings.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/NetworkScopes.php';
-\FOG\NetworkScopeManager::$preferring = (array)($scenario['scopes'] ?? []);
+\FOG\NetworkScopeManager::$scopes = (array)($scenario['scopes'] ?? []);
+\FOG\NetworkScopeManager::$nodes = [];
+foreach ((array)($scenario['siteNodes'] ?? []) as $nodeID => $address) {
+    \FOG\NetworkScopeManager::$nodes[(int)$nodeID] = [
+        'name' => 'Node' . $nodeID,
+        'group' => 'default',
+        'address' => (string)$address,
+    ];
+}
+\FOG\StorageNode::$loads = [];
+foreach ((array)($scenario['nodeLoads'] ?? []) as $nodeID => $load) {
+    \FOG\StorageNode::$loads[(int)$nodeID] = (float)$load;
+}
 \FOG\StorageGroup::$eligible = (array)($scenario['scopeEligible'] ?? []);
 
 /*
@@ -552,6 +568,8 @@ register_shutdown_function(
                 FOGBase::$Host->get('task')->get('storagegroupID'), "\n";
             echo '#harness-overflow-asked ',
                 json_encode(\FOG\StorageGroup::$overflowAsked), "\n";
+            echo '#harness-node-reads ',
+                \FOG\NetworkScopeManager::$nodeReads, "\n";
         }
     }
 );

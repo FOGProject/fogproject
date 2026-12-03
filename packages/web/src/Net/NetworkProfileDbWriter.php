@@ -112,7 +112,8 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
     /**
      * Stores a scope, as netscopesPost() does.
      *
-     * @param array $values  the validated row, regProfileID and storageNodeID
+     * @param array $values  the validated row, regProfileID and
+     *                       storageNodeIDs (int[], empty means automatic)
      * @param bool  $enabled whether the scope is on
      *
      * @return int the row id
@@ -135,7 +136,8 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
      *
      * @param int   $id             the row id
      * @param array $values         the validated row, regProfileID and
-     *                              storageNodeID
+     *                              storageNodeIDs (int[], empty means
+     *                              automatic)
      * @param bool  $enabled        whether the scope is on
      * @param bool  $enabledChanged whether $enabled differs from the row
      *

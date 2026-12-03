@@ -161,7 +161,7 @@ try {
              * made, so the client's network scope must choose it here. Without
              * this, a scoped client that registers and deploys at once images
              * from the load-based node. The rule is getTasking()'s: a plugin's
-             * node wins, and only a unicast deploy takes the scope node.
+             * node wins, and only a unicast deploy takes a site node.
              * Recording it on the task makes check-in count the node FOS
              * mounts.
              */

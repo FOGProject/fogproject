@@ -458,14 +458,14 @@ class StorageGroup extends FOGController
         return $StorageNode;
     }
     /**
-     * The node a network scope prefers, when this group can use it.
+     * A site node of a network scope, when this group can use it.
      *
      * The node is eligible when its id is in this group's enablednodes, which
      * already drops a disabled node and one with Max Clients 0, and the node
      * item reports online (the probe getOptimalStorageNode() reads). There is
      * no capacity check: the boot path decides what a full node means.
      *
-     * @param int $nodeID the storage node id the scope names
+     * @param int $nodeID the storage node id, one of the scope's site nodes
      *
      * @return StorageNode|null the node, null when it is not eligible
      */

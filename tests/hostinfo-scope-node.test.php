@@ -43,12 +43,16 @@ $node = function ($id) {
         'isMaster' => 0,
     ];
 };
-// Node 1 is the harness default and the load-based pick. The scope names 2.
+// Node 1 is the harness default and the load-based pick. The scope's site
+// nodes are 2 and 3 (their addresses are inside 172.16.2.0/24), with equal
+// loads, so node 2 wins the tie.
 $extra = [
     'extraStorageNodes' => [$node(2), $node(3)],
-    'scopes' => [['network' => '172.16.2.0', 'prefix' => 24, 'storageNodeID' => 2]],
+    'scopes' => [['network' => '172.16.2.0', 'prefix' => 24, 'family' => 'v4', 'storageNodeIDs' => []]],
+    'siteNodes' => [1 => '10.0.0.1', 2 => '172.16.2.5', 3 => '172.16.2.6'],
+    'nodeLoads' => [2 => 0.5, 3 => 0.5],
     'remoteaddr' => '172.16.2.40',
-    'scopeEligible' => [1 => [2]],
+    'scopeEligible' => [1 => [2, 3]],
     'printTaskNode' => true,
     'hostinfoTaskNode' => [1, 1],
 ];
@@ -78,6 +82,26 @@ $t->check(
 $t->check(
     'the task records the scope node and its group',
     '2' === $node2 && '1' === $group
+);
+
+// The less-loaded site node wins, and the task records it.
+list($storage, $node2, $group) = scopeReply(
+    PARITY_DEPLOY,
+    ['nodeLoads' => [2 => 0.9, 3 => 0.1]] + $extra
+);
+$t->check(
+    'a registration-made deploy mounts the less-loaded site node, and the task records it',
+    '10.0.0.3:/images/' === $storage && '3' === $node2 && '1' === $group
+);
+
+// The site node 2 is offline: only node 3 is a candidate.
+list($storage, $node2) = scopeReply(
+    PARITY_DEPLOY,
+    ['scopeEligible' => [1 => [3]], 'nodeLoads' => [2 => 0.0, 3 => 0.9]] + $extra
+);
+$t->check(
+    'a site node that is not eligible is no candidate',
+    '10.0.0.3:/images/' === $storage && '3' === $node2
 );
 
 // The scope node is eligible only in group 2, a secondary group of the image.

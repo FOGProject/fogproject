@@ -102,10 +102,11 @@ $t->check(
     && false !== strpos($post, '$manager->edit($id, $values)')
 );
 $t->check(
-    'the write checks the storage node with NetworkScopes::storageNode() against the nodes that exist, puts an error on storageNodeID, and stores the id',
-    1 === preg_match('/NetworkScopes::storageNode\(\s*\$read\(\'storageNodeID\'\),\s*array_keys\(\$this->_storageNodes\(\)\)\s*\)/', $post)
-    && false !== strpos($post, "\$errors['storageNodeID'] = \$node['error']")
-    && false !== strpos($post, "'storageNodeID' => \$node['id']")
+    'the write reads storageNodeIDs as an array, checks it with NetworkScopes::storageNodes() against the nodes that exist, puts an error on storageNodeIDs, and stores the ids',
+    1 === preg_match('/filter_input\(\s*INPUT_POST,\s*\'storageNodeIDs\',\s*FILTER_UNSAFE_RAW,\s*FILTER_REQUIRE_ARRAY\s*\)/', $post)
+    && 1 === preg_match('/false === \$postedNodes\s*\? \[\'ids\' => \[\], \'error\' => \'invalid\'\]\s*: NetworkScopes::storageNodes\(\s*\$postedNodes,\s*array_keys\(\$this->_storageNodes\(\)\)\s*\)/', $post)
+    && false !== strpos($post, "\$errors['storageNodeIDs'] = \$nodeCheck['error']")
+    && false !== strpos($post, "'storageNodeIDs' => \$nodeCheck['ids']")
 );
 $t->check(
     'the write gives the validator the VLAN rows, so a direct scope cannot name an unconfirmed VLAN',
@@ -271,27 +272,30 @@ $html = (string)$modals->invoke(
     $page,
     ['NET_interface' => 'no-such-if'],
     [],
-    [4 => ['name' => 'siteb-node', 'group' => 'default'], 9 => ['name' => '<b>x</b>', 'group' => 'Site "B"']]
+    [
+        9 => ['name' => '<b>x</b>', 'group' => 'Site "B"', 'address' => '10.0.0.9'],
+        5 => ['name' => 'zeta', 'group' => 'default', 'address' => '10.0.0.5'],
+        4 => ['name' => 'siteb-node', 'group' => 'default', 'address' => '10.0.0.4']
+    ]
 );
 $t->check(
-    'the scope form has a Preferred storage node select: None first, then "group / node" with the node id, escaped',
+    'the scope form has a Site storage nodes multi-select with no None option: "group / node" sorted by group then node, with the node id, escaped',
     1 === preg_match(
-        '#<label class="form-label" for="scope-storageNodeID">Preferred storage node</label>'
-        . '<select class="form-select" name="storageNodeID" id="scope-storageNodeID">'
-        . '<option value="">None \(least-loaded node\)</option>'
+        '#<label class="form-label" for="scope-storageNodeIDs">Site storage nodes</label>'
+        . '<select multiple class="form-select" name="storageNodeIDs\[\]" id="scope-storageNodeIDs">'
         . '<option value="4">default / siteb-node</option>'
+        . '<option value="5">default / zeta</option>'
         . '<option value="9">Site &quot;B&quot; / &lt;b&gt;x&lt;/b&gt;</option></select>#',
         $html
     )
 );
 $t->check(
-    'the storage node help text is the decided sentence',
-    false !== strpos($html, "Clients that PXE boot from this network deploy from this node when the image is assigned to the node&#039;s storage group and the node is online. Otherwise FOG picks the least-loaded node in the group.")
-    || false !== strpos($html, "Clients that PXE boot from this network deploy from this node when the image is assigned to the node's storage group and the node is online. Otherwise FOG picks the least-loaded node in the group.")
+    'the site storage nodes help text is the decided sentence',
+    false !== strpos($html, 'Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online.')
 );
 $t->check(
-    'the storage node has a field for its error',
-    false !== strpos($html, 'data-field="storageNodeID"')
+    'the site storage nodes have a field for their error',
+    false !== strpos($html, 'data-field="storageNodeIDs"')
 );
 $t->check(
     'the scope form has an IP version select with IPv4 and IPv6, and a row id for the router',
@@ -324,19 +328,42 @@ $t->check(
     false !== strpos($listSrc, "_('IP version')") && false !== strpos($listSrc, "data-family=\"' . \$e(\$r['family'])")
 );
 $t->check(
-    'the list has a Storage node column after the registration profile, each row carries its node id for the edit form',
-    1 === preg_match("/_\('Registration profile'\)\).*?_\('Storage node'\)\).*?_\('Limited menu entries'\)/s", $listSrc)
-    && false !== strpos($listSrc, "data-storagenodeid=\"'")
-    && false !== strpos($listSrc, "\$nodes[(int)\$r['storageNodeID']]['group'] . ' / '")
+    'the list has a Site storage nodes column after the registration profile, filled by _siteNodesCell(); each row carries its explicit ids for the edit form',
+    1 === preg_match("/_\('Registration profile'\)\).*?_\('Site storage nodes'\)\).*?_\('Limited menu entries'\)/s", $listSrc)
+    && false !== strpos($listSrc, "\$this->_siteNodesCell(\$r, \$nodes, \$nodeAddresses)")
+    && false !== strpos($listSrc, 'NetworkScopes::addressesByNode($nodes)')
+    && false !== strpos($listSrc, "data-storagenodeids=\"'")
+    && false !== strpos($listSrc, "implode(',', array_map('intval', \$r['storageNodeIDs']))")
+);
+$cell = new \ReflectionMethod(NetworkManagement::class, '_siteNodesCell');
+$cell->setAccessible(true);
+// IP-literal fixtures: no DNS is used. $addr is what nodeAddresses() returns.
+$siteNodes = [
+    4 => ['name' => 'siteb-1', 'group' => 'default', 'address' => '172.16.2.5'],
+    5 => ['name' => 'siteb-2', 'group' => 'default', 'address' => '172.16.2.6'],
+    6 => ['name' => '<i>far</i>', 'group' => 'default', 'address' => '10.9.9.9'],
+    7 => ['name' => 'sited', 'group' => 'default', 'address' => 'unresolved.invalid']
+];
+$addr = [4 => ['172.16.2.5'], 5 => ['172.16.2.6'], 6 => ['10.9.9.9'], 7 => []];
+$scopeB = ['network' => '172.16.2.0', 'prefix' => 24, 'family' => 'v4', 'storageNodeIDs' => []];
+$t->check(
+    'a scope with an explicit list shows those names joined by a comma, escaped, with no Automatic prefix',
+    'siteb-1, &lt;i&gt;far&lt;/i&gt;' === $cell->invoke($page, ['storageNodeIDs' => [4, 6]] + $scopeB, $siteNodes, $addr)
 );
 $t->check(
-    'a scope with no storage node shows an em dash like the other empty cells',
-    1 === preg_match("/\\\$nodes\[\(int\)\\\$r\['storageNodeID'\]\]\['name'\]\s*\)\s*:\s*'&mdash;'\) \. '<\/td>'/", $listSrc)
+    'a scope with no list shows Automatic and the names of the nodes inside its network',
+    'Automatic: siteb-1, siteb-2' === $cell->invoke($page, $scopeB, $siteNodes, $addr)
 );
 $t->check(
-    'the import state carries storageNodes, and the script reads and posts storageNodeID',
+    'a scope with no list and no node inside its network shows an em dash like the other empty cells',
+    '&mdash;' === $cell->invoke($page, ['network' => '192.168.77.0'] + $scopeB, $siteNodes, $addr)
+);
+$t->check(
+    'the import state carries storageNodes, and the script reads and posts storageNodeIDs as a list',
     false !== strpos(methodBody($pageSrc, '_profileState'), "'storageNodes' => \$storageNodes")
-    && false !== strpos($js, "'regProfileID', 'storageNodeID'")
+    && false !== strpos($js, "'regProfileID', 'storageNodeIDs'")
+    && false !== strpos($js, "val(row[field] ? row[field].split(',') : [])")
+    && false !== strpos($js, "$('#scope-form').serialize()")
 );
 $t->check('the list says dnsmasq serves direct IPv6 scopes only, when that is the engine', false !== strpos($listSrc, "'dnsmasq' === strtolower((string)(\$config['DHCP_engine']"));
 $t->check(

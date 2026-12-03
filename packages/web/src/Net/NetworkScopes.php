@@ -728,30 +728,40 @@ class NetworkScopes
         return ['id' => (int)$text, 'error' => ''];
     }
     /**
-     * Checks the preferred storage node a scope names.
+     * Checks the site storage nodes a scope names.
      *
-     * Not part of validate(): the daemon runs validate() again, and the node
-     * is not DHCP data. Pure: the caller passes the ids of the storage nodes
+     * Not part of validate(): the daemon runs validate() again, and the nodes
+     * are not DHCP data. Pure: the caller passes the ids of the storage nodes
      * that exist.
      *
-     * @param mixed $value    the posted text; '', '0' and null name none
+     * @param mixed $value    the posted list; null, '' and [] name none
      * @param array $existing the ids of the storage nodes that exist
      *
-     * @return array 'id' => int|null (null names none), 'error' => '' or
-     *               'invalid' (the id is not a storage node)
+     * @return array 'ids' => int[] (sorted, distinct; [] names none),
+     *               'error' => '' or 'invalid' (the value is not a list of
+     *               ids of storage nodes that exist)
      */
-    public static function storageNode($value, array $existing): array
+    public static function storageNodes($value, array $existing): array
     {
-        if (null === $value || '' === $value || '0' === $value) {
-            return ['id' => null, 'error' => ''];
+        if (null === $value || '' === $value || [] === $value) {
+            return ['ids' => [], 'error' => ''];
         }
-        $text = is_string($value) ? $value : '';
-        if (1 !== preg_match('/^[1-9][0-9]{0,9}$/D', $text)
-            || !in_array((int)$text, array_map('intval', $existing), true)
-        ) {
-            return ['id' => null, 'error' => 'invalid'];
+        if (!is_array($value)) {
+            return ['ids' => [], 'error' => 'invalid'];
         }
-        return ['id' => (int)$text, 'error' => ''];
+        $known = array_map('intval', $existing);
+        $ids = [];
+        foreach ($value as $item) {
+            if (!is_string($item)
+                || 1 !== preg_match('/^[1-9][0-9]{0,9}$/D', $item)
+                || !in_array((int)$item, $known, true)
+            ) {
+                return ['ids' => [], 'error' => 'invalid'];
+            }
+            $ids[(int)$item] = (int)$item;
+        }
+        sort($ids);
+        return ['ids' => $ids, 'error' => ''];
     }
     /**
      * Checks the networks a menu entry is limited to (#2313).
@@ -854,30 +864,102 @@ class NetworkScopes
         return null;
     }
     /**
-     * The storage node that the scope holding an address names.
+     * The site storage nodes of a scope.
      *
-     * @param string $ip   the client address (REMOTE_ADDR)
-     * @param array  $rows scopes: network, prefix, storageNodeID
+     * The explicit list when it is not empty. Otherwise every node with an
+     * address inside the scope network, matched as scopeForAddress() matches
+     * a client. Pure: the caller resolves the addresses (nodeAddresses()).
      *
-     * @return int|null the node id, null when no scope holds the address or
-     *                  the scope that does names no node
+     * @param array $scope scope: network, prefix, family, storageNodeIDs
+     * @param array $nodes node id => string[] (the addresses of that node)
+     *
+     * @return int[] node ids, ascending
      */
-    public static function preferredNodeID(string $ip, array $rows): ?int
+    public static function siteNodeIDs(array $scope, array $nodes): array
     {
-        $row = self::scopeForAddress($ip, $rows);
-        if (null === $row || empty($row['storageNodeID'])) {
-            return null;
+        $explicit = array_map('intval', (array)($scope['storageNodeIDs'] ?? []));
+        if ([] !== $explicit) {
+            sort($explicit);
+            return $explicit;
         }
-        return (int)$row['storageNodeID'];
+        $ids = [];
+        foreach ($nodes as $id => $addresses) {
+            foreach ((array)$addresses as $address) {
+                if (null !== self::scopeForAddress((string)$address, [$scope])) {
+                    $ids[] = (int)$id;
+                    break;
+                }
+            }
+        }
+        sort($ids);
+        return $ids;
     }
     /**
-     * Whether a scope's preferred node can serve a storage group.
+     * The addresses of a storage node's hostname.
+     *
+     * An IP literal is its own address. A name is resolved: A records by
+     * gethostbynamel(), AAAA records by dns_get_record(). Not pure. The
+     * online probe already reaches the node by this name on every boot, so
+     * resolving it adds no new dependency class.
+     *
+     * @param string $hostname the node's ngmHostname
+     *
+     * @return string[] distinct addresses; [] when the name does not resolve
+     */
+    public static function nodeAddresses(string $hostname): array
+    {
+        $hostname = trim($hostname);
+        if ('' === $hostname) {
+            return [];
+        }
+        if (false !== @inet_pton($hostname)) {
+            return [$hostname];
+        }
+        $addresses = [];
+        $a = @gethostbynamel($hostname);
+        foreach (is_array($a) ? $a : [] as $address) {
+            $addresses[] = (string)$address;
+        }
+        $aaaa = @dns_get_record($hostname, DNS_AAAA);
+        foreach (is_array($aaaa) ? $aaaa : [] as $record) {
+            if (!empty($record['ipv6'])) {
+                $addresses[] = (string)$record['ipv6'];
+            }
+        }
+        return array_values(array_unique($addresses));
+    }
+    /**
+     * The addresses of many storage nodes, resolved once per hostname.
+     *
+     * Memoized for the life of the request, keyed by hostname, so two nodes
+     * with one name and two calls resolve that name once. Not pure (DNS).
+     *
+     * @param array $nodes node id => ['address' => ngmHostname, ...], the
+     *                     shape NetworkScopeManager::storageNodes() answers
+     *
+     * @return array node id => string[], as nodeAddresses() answers
+     */
+    public static function addressesByNode(array $nodes): array
+    {
+        static $resolved = [];
+        $addresses = [];
+        foreach ($nodes as $id => $node) {
+            $hostname = (string)($node['address'] ?? '');
+            if (!isset($resolved[$hostname])) {
+                $resolved[$hostname] = self::nodeAddresses($hostname);
+            }
+            $addresses[$id] = $resolved[$hostname];
+        }
+        return $addresses;
+    }
+    /**
+     * Whether a site storage node of a scope can serve a storage group.
      *
      * Pure, so the rule itself is unit-tested. The node is eligible when its
      * id is in the group's enabled nodes (a disabled node and a node with
      * Max Clients 0 are not) and the node reports online.
      *
-     * @param int   $nodeID         the preferred node id
+     * @param int   $nodeID         the site node id
      * @param array $enabledNodeIDs the ids in the group's enablednodes
      * @param bool  $online         whether the node item reports online
      *

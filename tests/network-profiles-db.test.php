@@ -99,7 +99,7 @@ FogTestHarness::setStatic('FOGBase', 'DB', $fake);
 FogTestHarness::setStatic('DatabaseManager', 'DB', $fake);
 $tables = ['networkScopes', 'networkReservations', 'networkVlans', 'networkSettingsRequests',
     'pxeMenu', 'pxeMenuScopes', 'regProfiles', 'hosts', 'hostMAC', 'tasks',
-    'nfsGroups', 'nfsGroupMembers'];
+    'nfsGroups', 'nfsGroupMembers', 'networkScopeNodes'];
 // The managers' own SELECTs and writes go through query()/fetch()/get(); run
 // them on the real connection. Anything else (the hook event lookup, the audit
 // row) falls through to the fake.
@@ -241,7 +241,7 @@ $source = [
         ['name' => 'Branch', 'description' => 'Branch office', 'family' => 'v4', 'vlan' => 20, 'kind' => 'relay',
             'interface' => '', 'network' => '10.20.0.0', 'prefix' => 24, 'rangeStart' => '10.20.0.100',
             'rangeEnd' => '10.20.0.200', 'router' => '10.20.0.1', 'dns' => '10.20.0.2', 'leaseTime' => 3600,
-            'enabled' => true, 'regProfile' => 'Lab Registration', 'storageNode' => 'siteb-node'],
+            'enabled' => true, 'regProfile' => 'Lab Registration', 'storageNodes' => ['siteb-node', 'main-node']],
         ['name' => 'Lab', 'description' => '', 'family' => 'v4', 'vlan' => null, 'kind' => 'direct',
             'interface' => 'eth1', 'network' => '203.0.113.0', 'prefix' => 24, 'rangeStart' => '203.0.113.100',
             'rangeEnd' => '203.0.113.200', 'router' => '', 'dns' => '', 'leaseTime' => null,
@@ -266,10 +266,19 @@ $t->check(
     1 === (int)$row['nsRegProfileID'] && 20 === (int)$row['nsVLAN'] && 3600 === (int)$row['nsLeaseTime']
     && '10.20.0.0' === $row['nsNetwork'] && 1 === (int)$row['nsEnabled'] && 'pending' === $row['nsState']
 );
-$t->check('B a scope is stored with the id of its preferred storage node', 2 === (int)$row['nsStorageNodeID']);
+$nodeIdsOf = function ($name) use ($pdo) {
+    return array_map(
+        'intval',
+        $pdo->query(
+            'SELECT `nsnNodeID` FROM `networkScopeNodes` JOIN `networkScopes` ON `nsID` = `nsnScopeID` '
+            . "WHERE `nsName` = '$name' ORDER BY `nsnNodeID`"
+        )->fetchAll(\PDO::FETCH_COLUMN)
+    );
+};
+$t->check('B a scope is stored with the ids of its site storage nodes', [1, 2] === $nodeIdsOf('Branch'));
 $row = $pdo->query("SELECT * FROM `networkScopes` WHERE `nsName` = 'Lab'")->fetch();
 $t->check('B a scope that the file turns off is stored off', 0 === (int)$row['nsEnabled'] && null === $row['nsRegProfileID']);
-$t->check('B a scope that names no node stores NULL', null === $row['nsStorageNodeID']);
+$t->check('B a scope that names no node stores no junction rows', [] === $nodeIdsOf('Lab'));
 // PHP 7.4's pdo_mysql returns integer columns as strings (8.1+ returns
 // ints), and CI runs this test on 7.4, so the raw reads are cast here.
 $rows = array_map(
@@ -324,12 +333,12 @@ $t->check(
     'C the export of the database holds every object, by name',
     ['Branch', 'Lab'] === array_column($doc1['scopes'], 'name')
     && 'Lab Registration' === $doc1['scopes'][0]['regProfile']
-    && 'siteb-node' === $doc1['scopes'][0]['storageNode'] && !array_key_exists('storageNode', $doc1['scopes'][1])
+    && ['main-node', 'siteb-node'] === $doc1['scopes'][0]['storageNodes'] && !array_key_exists('storageNodes', $doc1['scopes'][1])
     && [['parent' => 'eth2', 'vid' => 30, 'address' => '10.30.0.1/24']] === $doc1['vlans']
     && 2 === count($doc1['reservations']) && false === $doc1['reservations'][1]['enabled']
     && [['menu' => 'Boot A', 'scope' => 'Branch'], ['menu' => 'Boot A', 'scope' => 'Lab'], ['menu' => 'Boot B', 'scope' => 'Branch']] === $doc1['menuLimits']
 );
-foreach (['networkScopes', 'networkReservations', 'networkVlans', 'networkSettingsRequests', 'pxeMenuScopes'] as $table) {
+foreach (['networkScopes', 'networkReservations', 'networkVlans', 'networkSettingsRequests', 'pxeMenuScopes', 'networkScopeNodes'] as $table) {
     $pdo->exec("DELETE FROM `$table`");
 }
 $t->check('C the database is empty of the profile', [] === $export()['scopes'] && [] === $export()['menuLimits']);
@@ -345,31 +354,40 @@ $t->check(
 );
 
 // ---- D: the other writers of a scope keep the node ---------------------------------
-$nodeOf = function () use ($pdo) {
-    return (int)$pdo->query("SELECT `nsStorageNodeID` FROM `networkScopes` WHERE `nsName` = 'Branch'")->fetchColumn();
+$nodeOf = function () use ($nodeIdsOf) {
+    return $nodeIdsOf('Branch');
 };
 $branch = $pdo->query("SELECT `nsID` FROM `networkScopes` WHERE `nsName` = 'Branch'")->fetchColumn();
 $scopes->setEnabled((int)$branch, false);
 $scopes->setEnabled((int)$branch, true);
-$t->check('D the enable and disable toggle keeps the preferred node', 2 === $nodeOf());
+$t->check('D the enable and disable toggle keeps the site storage nodes', [1, 2] === $nodeOf());
 $edit = json_decode(json_encode($doc2), true);
 $edit['scopes'][0]['description'] = 'Moved';
 list($plan5) = $import($edit);
 $t->check(
-    'D an import that edits the scope and names its node keeps the node',
-    1 === $plan5['counts']['change'] && 2 === $nodeOf()
+    'D an import that edits the scope and names its nodes keeps the nodes',
+    1 === $plan5['counts']['change'] && [1, 2] === $nodeOf()
 );
 $gone = $edit;
-$gone['scopes'][0]['storageNode'] = 'no-such-node';
+$gone['scopes'][0]['storageNodes'] = ['main-node', 'no-such-node'];
 list($plan6) = $import($gone);
 $t->check(
-    'D an import that names a node this server lacks refuses the scope and keeps the node',
-    1 === $plan6['counts']['refused'] && 2 === $nodeOf()
+    'D an import that names a node this server lacks refuses the scope and keeps the nodes',
+    1 === $plan6['counts']['refused'] && [1, 2] === $nodeOf()
 );
-$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 2');
+$shrink = $edit;
+$shrink['scopes'][0]['storageNodes'] = ['siteb-node'];
+list($plan7) = $import($shrink);
 $t->check(
-    'D an export after the node is deleted names no node (no FK in this fixture, the id is simply unknown)',
-    !array_key_exists('storageNode', $export()['scopes'][0])
+    'D an import with a shorter list replaces the set',
+    1 === $plan7['counts']['change'] && [2] === $nodeOf()
+);
+$clear = $edit;
+unset($clear['scopes'][0]['storageNodes']);
+list($plan8) = $import($clear);
+$t->check(
+    'D an import with no storageNodes key empties the set',
+    1 === $plan8['counts']['change'] && [] === $nodeOf() && !array_key_exists('storageNodes', $export()['scopes'][0])
 );
 
 $t->finish();

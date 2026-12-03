@@ -2391,12 +2391,13 @@ class IpxeBootMenu extends BootMenuBase
         );
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = null;
-        // A unicast deploy takes the node its client's network scope names,
-        // as getTasking() does, and its group with it: the boot token below
-        // records the node's own group. A multicast join streams from the
-        // master. No overflow step here, as before. This path has no Task
-        // yet, so it cannot call BootMenuBase::scopeNodeFor(); its `!$mc`
-        // gate is the same rule for a boot that is always an imaging deploy.
+        // A unicast deploy takes the least-loaded site node of its client's
+        // network scope, as getTasking() does, and its group with it: the
+        // boot token below records the node's own group. A multicast join
+        // streams from the master. No overflow step here, as before. This
+        // path has no Task yet, so it cannot call
+        // BootMenuBase::scopeNodeFor(); its `!$mc` gate is the same rule
+        // for a boot that is always an imaging deploy.
         if (!$mc) {
             $scopeHit = self::scopeNode($Image, (string)self::$remoteaddr);
             if ($scopeHit) {

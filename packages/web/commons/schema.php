@@ -13986,22 +13986,22 @@ $this->schema[] = [
 ];
 // 513
 $this->schema[] = [
-    // The preferred storage node of a network scope. A client that PXE boots
-    // from an address inside the scope deploys from this node when it is in
-    // the image's storage group and online. NULL means the scope names none,
-    // and the least-loaded node applies as before. The column is not DHCP
-    // data: the root daemon and /opt/fog/.fogscopes ignore it. The type is
-    // that of nfsGroupMembers.ngmID, int(11) signed, because a foreign key
-    // needs both sides to match. The foreign key is declared in
-    // commons/schema-constraints.php (group 15) with SET NULL: a node may be
-    // deleted, and the scope must survive it. The reconciler applies group 15
-    // on every update, so this step adds no constraint itself. On an upgrade
-    // from 1.5, a reconcile in an earlier step may add the column from the
-    // manifest first. The ADD COLUMN then fails with 1060, which the updater
-    // tolerates.
-    "ALTER TABLE `networkScopes` "
-    . "ADD COLUMN `nsStorageNodeID` int(11) DEFAULT NULL",
-    // The key is its own statement, so a 1060 on the column does not skip it.
-    "ALTER TABLE `networkScopes` "
-    . "ADD KEY `nsStorageNodeID` (`nsStorageNodeID`)",
+    // The site storage nodes of a network scope. A client that PXE boots from
+    // an address inside the scope deploys from the least-loaded of these
+    // nodes. A scope with no rows here uses every node whose address is
+    // inside its network. The table is not DHCP data: the root daemon and
+    // /opt/fog/.fogscopes ignore it. nsnScopeID matches networkScopes.nsID
+    // (int(10) unsigned) and nsnNodeID matches nfsGroupMembers.ngmID
+    // (int(11) signed), because a foreign key needs both sides to match.
+    // Both foreign keys are declared in commons/schema-constraints.php
+    // (group 15, junction, CASCADE): a row means nothing once the scope or
+    // the node is gone.
+    "CREATE TABLE IF NOT EXISTS `networkScopeNodes` ( "
+    . "`nsnID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`nsnScopeID` int(10) unsigned NOT NULL, "
+    . "`nsnNodeID` int(11) NOT NULL, "
+    . "PRIMARY KEY (`nsnID`), "
+    . "UNIQUE KEY `nsnScopeNode` (`nsnScopeID`,`nsnNodeID`), "
+    . "KEY `nsnNodeID` (`nsnNodeID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];

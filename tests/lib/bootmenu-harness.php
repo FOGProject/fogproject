@@ -1734,6 +1734,22 @@ class StorageNode extends StubModel
         parent::__construct($found);
     }
     /**
+     * The load of each node as a scenario sets it: node id => load. A node
+     * with no entry has no load.
+     *
+     * @var array
+     */
+    public static $loads = [];
+    /**
+     * This node's load of clients.
+     *
+     * @return float
+     */
+    public function getClientLoad()
+    {
+        return (float)(self::$loads[(int)$this->get('id')] ?? 0);
+    }
+    /**
      * Returns the owning group.
      *
      * @return StubModel
@@ -1811,19 +1827,42 @@ class NetworkScopeManager
         return [];
     }
     /**
-     * The scopes a scenario gives, each naming a storage node.
+     * The scopes a scenario gives: network, prefix, family, storageNodeIDs.
      *
      * @var array
      */
-    public static $preferring = [];
+    public static $scopes = [];
     /**
-     * The scopes that name a preferred storage node.
+     * The storage nodes a scenario gives: id => name, group, address.
+     *
+     * @var array
+     */
+    public static $nodes = [];
+    /**
+     * How many times storageNodes() was read. The boot menu reads it only to
+     * resolve hostnames, so 0 means no name reached the resolver.
+     *
+     * @var int
+     */
+    public static $nodeReads = 0;
+    /**
+     * Every scope.
      *
      * @return array
      */
-    public function preferring()
+    public function all()
     {
-        return self::$preferring;
+        return self::$scopes;
+    }
+    /**
+     * The storage nodes, with the address of each.
+     *
+     * @return array
+     */
+    public function storageNodes()
+    {
+        self::$nodeReads++;
+        return self::$nodes;
     }
 }
 
