@@ -11894,6 +11894,17 @@ class Route extends FOGBase
                 $vars
             );
         }
+        // The storage-group rule reads the values after the body is
+        // applied, so it runs on an unsaved copy of every object first: a
+        // spanning schedule second in the list must not leave the first
+        // saved (#2313).
+        if ('scheduledtask' === $classname) {
+            foreach ($classes->data as $row) {
+                $copy = self::getClass($classname, $row->id);
+                self::_applyEditFields($copy, $classname, $classVars, $vars);
+                self::_assertScheduledMulticastOneGroup($copy, $classname);
+            }
+        }
         foreach ($classes->data as &$c) {
             $c = self::getClass($classname, $c->id);
             // Mirrors edit(), so one object behaves the same through
@@ -11902,7 +11913,6 @@ class Route extends FOGBase
             self::_assertTaskTypeOf($c, $classname);
             self::_applyEditFields($c, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($c, $classname);
-            self::_assertScheduledMulticastOneGroup($c, $classname);
             self::_applyJoiningAssociations($c, $classname, $vars);
             // Store the data and recreate.
             // If failed present so.
