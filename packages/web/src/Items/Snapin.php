@@ -19,6 +19,7 @@ use FOG\Exception\UploadException;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\Route;
+use FOG\Util\SyncPathRules;
 
 /**
  * The snapin object.
@@ -184,6 +185,39 @@ class Snapin extends FOGController
      */
     public function save()
     {
+        // The file is one plain name inside the node's snapin folder. The
+        // replicator copies it as root, so a name like ../../tftpboot/x is
+        // refused here (#2336). Checked only for a new row or a changed
+        // name, as Image::save() does for its path, so a stored row that
+        // has an odd name still saves its other fields.
+        $file = (string)$this->get('file');
+        if ((int)$this->get('id') < 1
+            || !array_key_exists('file', $this->original)
+            || (string)$this->original['file'] !== $file
+        ) {
+            $why = SyncPathRules::snapinFileRefusal($file);
+            if (null !== $why) {
+                throw new \InvalidArgumentException($why, 400);
+            }
+        }
+        // The name goes into the transfer log name that the lftp script
+        // holds, and lftp splits that script at a newline. So a new or a
+        // changed name may not have a control character.
+        $name = (string)$this->get('name');
+        if ((int)$this->get('id') < 1
+            || !array_key_exists('name', $this->original)
+            || (string)$this->original['name'] !== $name
+        ) {
+            if (SyncPathRules::hasControlChar($name)) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('The snapin name %s has a control character.'),
+                        addcslashes($name, "\0..\37\177")
+                    ),
+                    400
+                );
+            }
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.

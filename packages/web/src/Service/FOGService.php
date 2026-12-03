@@ -733,19 +733,28 @@ abstract class FOGService extends FOGBase
         // A sync item (#2336) never copies a symlink or a key file, and it
         // lists hidden files: every file of ssl/CA is a dotfile.
         $isSyncItem = 'SyncPath' === $objType;
+        // A snapin is one file in the node's snapin folder. It gets the same
+        // rules as a sync item: its file name and both folders are checked
+        // on every pass, and lftp runs as root.
+        $isSnapin = 'Snapin' === $objType;
         $groupOrNodeCount = count($StorageNodes);
         $counttest = 2;
         if (!$master) {
             $groupOrNodeCount--;
             $counttest--;
         }
+        $name = $Obj->get('name');
+        // A name can hold a newline, which would forge a log line. The log
+        // lines below show it escaped; the raw name stays the key. A literal
+        // mask, not a constant: the tests lift this method out of the class.
+        $shownName = addcslashes((string)$name, "\0..\37\177");
         if ($groupOrNodeCount < $counttest) {
             self::outall(
                 ' * ' . _('Not syncing') . ' ' . $objType . ' '
                 . _('between') . ' ' . _($itemType) . 's'
             );
             self::outall(
-                ' | ' . $objType . ' ' . _('Name') . ': ' . $Obj->get('name')
+                ' | ' . $objType . ' ' . _('Name') . ': ' . $shownName
             );
             self::outall(
                 ' | ' . _('There are no members to sync to')
@@ -761,10 +770,9 @@ abstract class FOGService extends FOGBase
                 _($itemType) . 's'
             )
         );
-        $name = $Obj->get('name');
         self::outall(
             ' | ' . _($objType)
-            . ' ' . _('Name') . ': ' . $name
+            . ' ' . _('Name') . ': ' . $shownName
         );
         $pathField = 'ftppath';
         $fileField = 'path';
@@ -780,48 +788,79 @@ abstract class FOGService extends FOGBase
         // naming the node that is skipped. The row can be edited in the
         // database directly, so every pass checks it again. A log line, not
         // UI: the reason is a whole sentence that names the path, as data.
-        $refuseSync = function ($reason, $node = null) use ($Obj, $name) {
+        // A snapin uses the same closure, with its own whole-sentence line.
+        $refuseSync = function ($reason, $node = null) use ($Obj, $shownName, $isSnapin) {
+            // A reason can quote a path or a node field. Escape it too, so
+            // no value can forge a log line. The escape skips `\`, so an
+            // already escaped value stays as it is.
+            $reason = addcslashes((string)$reason, "\0..\37\177");
             if (null === $node) {
+                $format = $isSnapin
+                    ? _('Not syncing snapin %1$s (id %2$d): %3$s')
+                    : _('Not syncing sync path %1$s (id %2$d): %3$s');
                 self::outall(
                     ' * ' . sprintf(
-                        _('Not syncing sync path %1$s (id %2$d): %3$s'),
-                        $name,
+                        $format,
+                        $shownName,
                         $Obj->get('id'),
                         $reason
                     )
                 );
                 return;
             }
+            $node = addcslashes((string)$node, "\0..\37\177");
+            $format = $isSnapin
+                ? _('Not syncing snapin %1$s (id %2$d) to %3$s: %4$s')
+                : _('Not syncing sync path %1$s (id %2$d) to %3$s: %4$s');
             self::outall(
                 ' * ' . sprintf(
-                    _('Not syncing sync path %1$s (id %2$d) to %3$s: %4$s'),
-                    $name,
+                    $format,
+                    $shownName,
                     $Obj->get('id'),
                     $node,
                     $reason
                 )
             );
         };
+        // The reason when rule D finds a symlink on the master, here and in
+        // the late re-check before lftp starts.
+        $symlinkReason = $isSnapin
+            ? sprintf(
+                _('The snapin file %s is a symlink, or a folder in its path is.'),
+                $myFile
+            )
+            : sprintf(
+                _('A folder in the path %s is a symlink.'),
+                $myFile
+            );
         // The master's real path of a sync item, once rule D has checked it.
         $realAdd = false;
-        if ($isSyncItem) {
-            // Rule A: the stored path is in its canonical form. This refuses
-            // `..`, a leading `/`, a dot-folder and a key file name.
+        if ($isSyncItem || $isSnapin) {
             $reason = null;
-            try {
-                if (SyncPathRules::normalize((string)$myFile) !== $myFile) {
-                    $reason = sprintf(
-                        _('The path %s is not in its canonical form.'),
-                        $myFile
-                    );
+            if ($isSnapin) {
+                // Rule A: the file is one plain name. A row can be edited in
+                // the database, so ../../tftpboot/ipxe.efi is checked here.
+                $reason = SyncPathRules::snapinFileRefusal((string)$myFile);
+            } else {
+                // Rule A: the stored path is in its canonical form. This
+                // refuses `..`, a leading `/`, a dot-folder and a key file
+                // name.
+                try {
+                    if (SyncPathRules::normalize((string)$myFile) !== $myFile) {
+                        $reason = sprintf(
+                            _('The path %s is not in its canonical form.'),
+                            $myFile
+                        );
+                    }
+                } catch (\InvalidArgumentException $e) {
+                    $reason = $e->getMessage();
                 }
-            } catch (\InvalidArgumentException $e) {
-                $reason = $e->getMessage();
             }
-            // Rule D: the master's real path is ftppath/rel, so no component
-            // is a symlink (ftppath itself may be one), the deny list holds
-            // on the real path, and the item is a folder. A path that is not
-            // there is left to the "cannot be reached" check below.
+            // Rule D: the master's real path is base/rel, so no component is
+            // a symlink (the base itself may be one), the deny list holds on
+            // the real path, and the item is a folder (a sync item) or a
+            // regular file (a snapin). A path that is not there is left to
+            // the "cannot be reached" check below.
             if (null === $reason && file_exists($myAdd)) {
                 // realpath() answers from PHP's realpath cache, which another
                 // process's rename or symlink does not clear. The daemon is
@@ -832,10 +871,15 @@ abstract class FOGService extends FOGBase
                 if (false === $realDir || false === $realAdd
                     || $realAdd !== rtrim($realDir, '/') . '/' . $myFile
                 ) {
-                    $reason = sprintf(
-                        _('A folder in the path %s is a symlink.'),
-                        $myFile
-                    );
+                    $reason = $symlinkReason;
+                } elseif ($isSnapin) {
+                    $reason = SyncPathRules::snapinBaseRefusal($realDir);
+                    if (null === $reason && !is_file($realAdd)) {
+                        $reason = sprintf(
+                            _('The snapin file %s is not a regular file.'),
+                            $myFile
+                        );
+                    }
                 } else {
                     $reason = SyncPathRules::fullPathRefusal($realDir, $myFile);
                     if (null === $reason && !is_dir($realAdd)) {
@@ -900,9 +944,10 @@ abstract class FOGService extends FOGBase
                 );
                 continue;
             }
-            // A sync item that was not there for rule D is not there now.
+            // A sync item or snapin that was not there for rule D is not
+            // there now.
             if (!file_exists($myAdd) || !is_readable($myAdd)
-                || ($isSyncItem && false === $realAdd)
+                || (($isSyncItem || $isSnapin) && false === $realAdd)
             ) {
                 self::outall(
                     ' * ' . _('Not syncing') . ' ' . $objType
@@ -910,21 +955,38 @@ abstract class FOGService extends FOGBase
                 );
                 self::outall(
                     ' | ' . _($objType)
-                    . ' ' . _('Name') . ': ' . $name
+                    . ' ' . _('Name') . ': ' . $shownName
                 );
                 self::outall(
                     ' | ' . _('File or path cannot be reached')
                 );
                 continue;
             }
-            // Rule C on this node's full path, before any connection.
-            // fullPathRefusal() refuses a `..` in ftppath, and resolves `.`
-            // and `//` in the text.
-            if ($isSyncItem) {
-                $reason = SyncPathRules::fullPathRefusal(
-                    (string)$StorageNode->{$pathField},
-                    (string)$myFile
+            // The file was a regular file for rule D. If it is not now, there
+            // is nothing to copy as a snapin.
+            if ($isSnapin && !is_file($realAdd)) {
+                $refuseSync(
+                    sprintf(
+                        _('The snapin file %s is not a regular file.'),
+                        $myFile
+                    ),
+                    $StorageNode->name
                 );
+                continue;
+            }
+            // Rule C on this node's path text, before any connection. A sync
+            // item: fullPathRefusal() refuses a `..` in ftppath, and resolves
+            // `.` and `//` in the text. A snapin: snapinBaseRefusal() on the
+            // snapinpath.
+            if ($isSyncItem || $isSnapin) {
+                $reason = $isSnapin
+                    ? SyncPathRules::snapinBaseRefusal(
+                        (string)$StorageNode->{$pathField}
+                    )
+                    : SyncPathRules::fullPathRefusal(
+                        (string)$StorageNode->{$pathField},
+                        (string)$myFile
+                    );
                 if (null !== $reason) {
                     $refuseSync($reason, $StorageNode->name);
                     continue;
@@ -978,27 +1040,47 @@ abstract class FOGService extends FOGBase
             // of the path, or anywhere below it, skips the node, because lftp
             // writes through it. A folder that cannot be listed skips the node
             // too: what is in it is unknown.
+            // The same two rules run for a snapin: the real path of its
+            // snapinpath passes the base rule, and the file on the target is
+            // no symlink. A regular file there is fine (the third argument
+            // of hasSymlinkIn()).
             $syncTargetDir = '';
-            if ($isSyncItem) {
+            if ($isSyncItem || $isSnapin) {
                 $reason = null;
                 $realBase = self::$FOGFTP->realDir(
                     '/' . trim($StorageNode->{$pathField}, '/')
                 );
                 if (false === $realBase) {
-                    $reason = sprintf(
-                        _('The storage path %s cannot be entered.'),
-                        $StorageNode->{$pathField}
-                    );
+                    $reason = $isSnapin
+                        ? sprintf(
+                            _('The snapin path %s cannot be entered.'),
+                            $StorageNode->{$pathField}
+                        )
+                        : sprintf(
+                            _('The storage path %s cannot be entered.'),
+                            $StorageNode->{$pathField}
+                        );
                 } else {
-                    $reason = SyncPathRules::fullPathRefusal($realBase, $myFile);
+                    $reason = $isSnapin
+                        ? SyncPathRules::snapinBaseRefusal($realBase)
+                        : SyncPathRules::fullPathRefusal($realBase, $myFile);
                 }
                 if (null === $reason) {
                     try {
-                        if (self::$FOGFTP->hasSymlinkIn($realBase, $myFile)) {
-                            $reason = sprintf(
-                                _('A folder in the path %s, or something below it, is a symlink.'),
-                                $myFile
-                            );
+                        if (self::$FOGFTP->hasSymlinkIn(
+                            $realBase,
+                            $myFile,
+                            $isSnapin
+                        )) {
+                            $reason = $isSnapin
+                                ? sprintf(
+                                    _('The snapin file %s on the target is a symlink.'),
+                                    $myFile
+                                )
+                                : sprintf(
+                                    _('A folder in the path %s, or something below it, is a symlink.'),
+                                    $myFile
+                                );
                         }
                     } catch (\RuntimeException $e) {
                         $reason = $e->getMessage();
@@ -1012,9 +1094,9 @@ abstract class FOGService extends FOGBase
             }
             $encpassword = urlencode($password);
             $removeDir = '/' . trim($StorageNode->{$pathField}, '/') . '/';
-            // A sync item is compared and copied to the real path it was
-            // checked on, not the ftppath text.
-            if ($isSyncItem) {
+            // A sync item or snapin is compared and copied to the real path
+            // it was checked on, not the ftppath text.
+            if ($isSyncItem || $isSnapin) {
                 $removeDir = $syncTargetDir;
             }
             $removeFile = $myFile;
@@ -1052,20 +1134,35 @@ abstract class FOGService extends FOGBase
             $remotefilescheck = [];
             // A sync item is always a folder (rule D above), so it never
             // takes the single-file branch.
-            if (!$isSyncItem && is_file($myAdd)) {
+            // A snapin lists and sends the real path that rule D checked,
+            // not the joined text.
+            $srcAdd = $isSnapin ? $realAdd : $myAdd;
+            if (!$isSyncItem && is_file($srcAdd)) {
                 $remItem = dirname("{$removeDir}{$removeFile}");
                 $path = $remItem;
                 $removeFile = basename($removeFile);
                 $opts = '-R -i';
                 $includeFile = basename($myFile);
-                if (!$myAddItem) {
-                    $myAddItem = dirname($myAdd);
+                // lftp reads -i as an unanchored regex, so the bare name
+                // would also send every file whose name contains it. A snapin
+                // gets the whole name, with each regex metacharacter escaped.
+                if ($isSnapin) {
+                    $includeFile = '^' . preg_replace(
+                        '/[.\[\](){}*+?|^$\\\\]/',
+                        '\\\\$0',
+                        $includeFile
+                    ) . '$';
                 }
-                $localfilescheck[0] = $myAdd;
+                if (!$myAddItem) {
+                    $myAddItem = dirname($srcAdd);
+                }
+                $localfilescheck[0] = $srcAdd;
                 if (file_exists($ftpstart.$remItem.'/'.$removeFile)) {
                     $remotefilescheck[0] = $remItem . '/' . $removeFile;
                 }
-            } elseif (is_dir($myAdd)) {
+            } elseif (!$isSnapin && is_dir($myAdd)) {
+                // A snapin is a regular file (rule D), so it never takes
+                // this branch.
                 $remItem = "{$removeDir}{$removeFile}";
                 $path = realpath($myAdd);
                 // A sync item lists and sends the real path that rule D
@@ -1130,7 +1227,7 @@ abstract class FOGService extends FOGBase
                     $allsynced = false;
                     self::outall(
                         '  # '
-                        . $name
+                        . $shownName
                         . ': '
                         . _('File does not exist')
                         . ' '
@@ -1147,7 +1244,7 @@ abstract class FOGService extends FOGBase
                         self::outall(
                             sprintf(
                                 '  # %s: %s',
-                                $name,
+                                $shownName,
                                 sprintf(
                                     _('File exists only on the target, keeping it: %s on %s'),
                                     $filename,
@@ -1159,7 +1256,7 @@ abstract class FOGService extends FOGBase
                     }
                     self::outall(
                         '  # '
-                        . $name
+                        . $shownName
                         . ': '
                         . _('File does not exist on master node, deleting')
                         . ' '
@@ -1247,7 +1344,7 @@ abstract class FOGService extends FOGBase
                         $filesequal = true;
                     } else {
                         $errorMsg = '  # '
-                            . $name
+                            . $shownName
                             . ':'
                             . ' '
                             . _('File hash mismatch')
@@ -1260,7 +1357,7 @@ abstract class FOGService extends FOGBase
                     }
                 } else {
                     $errorMsg = '  # '
-                        . $name
+                        . $shownName
                         . ':'
                         . ' '
                         . _('File size mismatch')
@@ -1273,7 +1370,7 @@ abstract class FOGService extends FOGBase
                 }
                 if ($filesequal) {
                     self::outall(
-                        ' | ' . $name . ': ' . _('No need to sync')
+                        ' | ' . $shownName . ': ' . _('No need to sync')
                         . ' ' . $filename . ' ' . _('file to')
                         . ' ' . $nodename
                     );
@@ -1329,46 +1426,66 @@ abstract class FOGService extends FOGBase
              * $logname keeps its bare form now, which also stops wlog()
              * creating transfer logs with literal double quotes in the name.
              */
-            $script = 'set xfer:log 1; set xfer:log-file '
-                . self::_lftpQuote($logname) . ';';
-            $script .= "set ftp:list-options -a;set net:max-retries ";
-            $script .= "10;set net:timeout 30;$limit mirror -c --parallel=20 ";
-            $script .= "$opts ";
-            if (!empty($includeFile)) {
-                $script .= self::_lftpQuote($includeFile) . ' ';
+            // _lftpQuote() refuses a control character: lftp splits its -e
+            // script at a newline even inside double quotes, so a value with
+            // one would run a command as root. Any item kind can reach this
+            // (an image name sits in $logname), so a refusal skips the node.
+            try {
+                $script = 'set xfer:log 1; set xfer:log-file '
+                    . self::_lftpQuote($logname) . ';';
+                $script .= "set ftp:list-options -a;set net:max-retries ";
+                $script .= "10;set net:timeout 30;$limit mirror -c --parallel=20 ";
+                $script .= "$opts ";
+                if (!empty($includeFile)) {
+                    $script .= self::_lftpQuote($includeFile) . ' ';
+                }
+                // The --exclude is SyncPath::EXCLUDED_REGEX, which the
+                // listings of a sync item skip too.
+                $script .= "--ignore-time -vvv --exclude \".srvprivate\" ";
+                // A sync item or a snapin never copies a symlink. The master's
+                // ssl/CA holds links into /opt/fog/pki. A sync item also
+                // leaves out a key file. The options are fixed text, never
+                // built from item data.
+                if ($isSyncItem || $isSnapin) {
+                    $script .= '--no-symlinks ';
+                }
+                if ($isSyncItem) {
+                    $script .= '--exclude-glob '
+                        . self::_lftpQuote('*' . SyncPath::EXCLUDED_SUFFIX) . ' ';
+                }
+                $script .= self::_lftpQuote($myAddItem)
+                    . ' '
+                    . self::_lftpQuote($remItem)
+                    . ';';
+                $script .= 'exit';
+            } catch (\InvalidArgumentException $e) {
+                // The value has a control character, so print it escaped.
+                self::outall(
+                    ' * ' . sprintf(
+                        _('Not syncing %1$s %2$s to %3$s: %4$s'),
+                        $objType,
+                        $shownName,
+                        $nodename,
+                        $e->getMessage()
+                    )
+                );
+                continue;
             }
-            // The --exclude is SyncPath::EXCLUDED_REGEX, which the listings of
-            // a sync item skip too.
-            $script .= "--ignore-time -vvv --exclude \".srvprivate\" ";
-            // Sync items never copy a symlink or a key file. The master's
-            // ssl/CA holds links into /opt/fog/pki. The options are fixed
-            // text, never built from item data. A snapin file may have any
-            // name, so only a sync path gets them.
-            if ($isSyncItem) {
-                $script .= '--no-symlinks --exclude-glob '
-                    . self::_lftpQuote('*' . SyncPath::EXCLUDED_SUFFIX) . ' ';
-            }
-            $script .= self::_lftpQuote($myAddItem)
-                . ' '
-                . self::_lftpQuote($remItem)
-                . ';';
-            $script .= 'exit';
             // Rule D again, just before lftp starts. The compare loop above
             // can take a long time, and the storage account owns this tree on
             // the master, so a folder of the checked path could have been
             // swapped for a symlink since. lftp runs as root and would follow
             // it. This narrows that window; it cannot close it. The cache is
             // cleared first: a swap by the storage account does not clear it,
-            // and the cached answer would still match.
-            if ($isSyncItem) {
+            // and the cached answer would still match. A snapin is also still
+            // a regular file.
+            if ($isSyncItem || $isSnapin) {
                 clearstatcache(true);
-                if (realpath($myAddItem) !== $myAddItem) {
-                    $refuseSync(
-                        sprintf(
-                            _('A folder in the path %s is a symlink.'),
-                            $myFile
-                        )
-                    );
+                if ($isSnapin
+                    ? (realpath($myAdd) !== $realAdd || !is_file($realAdd))
+                    : realpath($myAddItem) !== $myAddItem
+                ) {
+                    $refuseSync($symlinkReason);
                     continue;
                 }
             }
@@ -1405,7 +1522,7 @@ abstract class FOGService extends FOGBase
                 . ' '
                 . $objType
                 . ' '
-                . $name
+                . $shownName
                 . ' - '
                 . print_r($this->procRef[$itemType][$name][$i], true)
             );
@@ -1423,12 +1540,29 @@ abstract class FOGService extends FOGBase
      * spaces, quotes or metacharacters from splitting into extra lftp
      * commands. Introduced with GHSA-2hqx-5ffg-w4c3.
      *
+     * That is not enough for a newline. lftp splits its -e script at a
+     * newline even inside double quotes, so a value with one starts a new
+     * command, and `!cmd` runs a shell command as root. No escape of a
+     * newline survives lftp's parser, so a value with any control character
+     * (a newline, a carriage return, NUL, DEL) is refused, not quoted.
+     *
      * @param string $value the value to quote
+     *
+     * @throws \InvalidArgumentException When the value has a control
+     *                                   character. The message does not
+     *                                   repeat the value.
      *
      * @return string
      */
     protected static function _lftpQuote($value)
     {
+        // The same test as SyncPathRules::hasControlChar(). It stays a
+        // literal here because the tests lift this method alone.
+        if (1 === preg_match('/[\x00-\x1F\x7F]/', (string)$value)) {
+            throw new \InvalidArgumentException(
+                _('A value in the lftp command has a control character, so it is not sent.')
+            );
+        }
         return '"'
             . str_replace(
                 ['\\', '"'],

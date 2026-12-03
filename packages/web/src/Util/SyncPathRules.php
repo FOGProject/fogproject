@@ -269,6 +269,128 @@ final class SyncPathRules
         return null;
     }
     /**
+     * Whether a value has a control character (0x00-0x1F or DEL).
+     *
+     * lftp splits its script at a newline, even inside quotes, so such a
+     * value may not reach it.
+     *
+     * @param string $value The value.
+     *
+     * @return bool
+     */
+    public static function hasControlChar(string $value): bool
+    {
+        return 1 === preg_match('/[\x00-\x1F\x7F]/', $value);
+    }
+    /**
+     * Why a snapin file name is refused, or null.
+     *
+     * A snapin file is one name inside the node's snapin folder. It is
+     * refused when it is empty, is `.` or `..`, or holds `/`, a backslash or
+     * a control character (a newline, a NUL byte, DEL). A newline would split
+     * the lftp script. The name `ssl` is not refused: a stored row may have
+     * it.
+     *
+     * @param string $file The snapin file name, as stored or typed.
+     *
+     * @return ?string The translated reason, or null when it is allowed.
+     */
+    public static function snapinFileRefusal(string $file): ?string
+    {
+        // Each reason is one whole sentence, with the name as data.
+        if ('' === $file) {
+            return _('The snapin file name is empty.');
+        }
+        if ('.' === $file || '..' === $file) {
+            return sprintf(
+                _('The snapin file name %s is a folder, not a file.'),
+                $file
+            );
+        }
+        // lftp splits its script at a newline, even inside quotes. This
+        // also refuses a NUL byte. It runs before the / check, so the /
+        // message never shows the raw name.
+        if (self::hasControlChar($file)) {
+            return sprintf(
+                _('The snapin file name %s has a control character.'),
+                addcslashes($file, "\0..\37\177")
+            );
+        }
+        if (false !== strpbrk($file, '/\\')) {
+            return sprintf(
+                _('The snapin file name %s has a / or a backslash.'),
+                $file
+            );
+        }
+        return null;
+    }
+    /**
+     * Why a storage node's snapin path is refused, or null.
+     *
+     * The caller runs this on the text of snapinpath, and again on its real
+     * path over FTP. A snapin path is refused when:
+     *  - it has a `..` folder;
+     *  - it is `/`;
+     *  - any folder in it is named `.ssh`;
+     *  - it equals a folder in DENIED, or is a folder above one (/opt and
+     *    /var are refused);
+     *  - it is under a folder in DENIED, except under /opt/fog;
+     *  - it is under /opt/fog but is not /opt/fog/snapins or a folder below
+     *    it. So /opt/fog/secureboot, which holds the signing material, and
+     *    /opt/fog/snapinsX are refused, and the default /opt/fog/snapins
+     *    and /opt/fog/snapins/x are allowed.
+     *
+     * @param string $base The storage node's snapin path.
+     *
+     * @return ?string The translated reason, or null when it is allowed.
+     */
+    public static function snapinBaseRefusal(string $base): ?string
+    {
+        // Each reason is one whole sentence, with the path as data.
+        if (in_array('..', self::_folders($base), true)) {
+            return sprintf(
+                _('The snapin path %s has a .. folder.'),
+                $base
+            );
+        }
+        $segments = self::_resolve(self::_folders($base));
+        if (!$segments) {
+            return _('The snapin path is /, so no snapin is synced there.');
+        }
+        $full = '/' . implode('/', $segments);
+        if (in_array('.ssh', $segments, true)) {
+            return sprintf(
+                _('The snapin path %s has a folder named .ssh.'),
+                $full
+            );
+        }
+        foreach (self::DENIED as $denied) {
+            $under = 0 === strpos($full, $denied . '/');
+            if ($full === $denied
+                || 0 === strpos($denied, $full . '/')
+                || ($under && '/opt/fog' !== $denied)
+            ) {
+                return sprintf(
+                    _('The snapin path %1$s is %2$s, or a folder above or below it.'),
+                    $full,
+                    $denied
+                );
+            }
+        }
+        // Under /opt/fog only the snapin folder is allowed.
+        $store = '/opt/fog/snapins';
+        if (0 === strpos($full, '/opt/fog/')
+            && $full !== $store
+            && 0 !== strpos($full, $store . '/')
+        ) {
+            return sprintf(
+                _('The snapin path %s is under /opt/fog but not in /opt/fog/snapins.'),
+                $full
+            );
+        }
+        return null;
+    }
+    /**
      * Why a sync item path overlaps a path in use, or null.
      *
      * Rule B. Two paths overlap when they are equal, or when one is a folder

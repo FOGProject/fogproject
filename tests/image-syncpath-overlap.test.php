@@ -118,6 +118,27 @@ foreach (['./drivers', 'x/../drivers', '../x', 'x/./win', 'a/../b', 'win/.'] as 
         )
     );
 }
+// A control character in the name or the path would split the lftp script.
+$t->check(
+    'Image::save() refuses a new image with a newline in the name',
+    'The image name x\\n!echo INJECTED # has a control character.' === $save(function () {
+        return (new FOG\Items\Image())
+            ->set('name', "x\n!echo INJECTED #")
+            ->set('path', 'win10')
+            ->set('imageTypeID', 1)
+            ->set('osID', 9);
+    })
+);
+$t->check(
+    'Image::save() refuses a new image with a newline in the path',
+    'The image path win\\n10 has a control character.' === $save($newImage("win\n10"))
+);
+$t->check(
+    'Image::save() refuses a changed stored image name with a newline',
+    'The image name a\\rb has a control character.' === $save(function () {
+        return (new FOG\Items\Image(5))->set('name', "a\rb");
+    })
+);
 $t->check(
     'Image::save() writes a new image at a free path',
     'wrote' === $save($newImage('win10'))

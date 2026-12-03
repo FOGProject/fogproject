@@ -83,6 +83,8 @@ file_put_contents("$dir/test", "payload\n");
 $harness = <<<'HARNESS'
 namespace FOGTest;
 
+use FOG\Util\SyncPathRules;
+
 class Connected extends \Exception
 {
     public $username;
@@ -117,6 +119,19 @@ class FakeFtp
             throw $e;
         }
         return $this;
+    }
+
+    // A snapin asks the real folder and the symlink probe after the login.
+    // This test is about the login, so the folder is its own real path and
+    // nothing is a symlink.
+    public function realDir($path)
+    {
+        return $path;
+    }
+
+    public function hasSymlinkIn($base, $rel)
+    {
+        return false;
     }
 }
 
@@ -239,6 +254,8 @@ HARNESS;
 
 $harness .= "\n" . $method . "\n}\n";
 
+// A snapin now runs the path rules, so load the real class they live in.
+require_once __DIR__ . '/../packages/web/src/Util/SyncPathRules.php';
 eval($harness);
 
 /**

@@ -214,6 +214,24 @@ class Image extends FOGController
      */
     public function save()
     {
+        // The name goes into the transfer log name that the lftp script
+        // holds, and lftp splits that script at a newline. So a new or a
+        // changed name may not have a control character.
+        $imageName = (string)$this->get('name');
+        if ((int)$this->get('id') < 1
+            || !array_key_exists('name', $this->original)
+            || (string)$this->original['name'] !== $imageName
+        ) {
+            if (SyncPathRules::hasControlChar($imageName)) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('The image name %s has a control character.'),
+                        addcslashes($imageName, "\0..\37\177")
+                    ),
+                    400
+                );
+            }
+        }
         // An image path may not overlap a sync item (#2336). The replicator
         // deletes what is not in the image on a target, and an image delete
         // "and file" removes the folder, so either one would remove the
@@ -224,6 +242,16 @@ class Image extends FOGController
             || !array_key_exists('path', $this->original)
             || (string)$this->original['path'] !== $path
         ) {
+            // The path reaches the lftp script too: no control character.
+            if (SyncPathRules::hasControlChar($path)) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('The image path %s has a control character.'),
+                        addcslashes($path, "\0..\37\177")
+                    ),
+                    400
+                );
+            }
             // A `.` or `..` folder makes the path mean another folder on
             // the node, or one outside ftppath: the same escape as #2336.
             // Checked first, so its own message shows, not an overlap.

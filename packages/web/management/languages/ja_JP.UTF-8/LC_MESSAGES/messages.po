@@ -921,6 +921,9 @@ msgstr "このユーザー名は既に存在します！"
 msgid "A valid database connection could not be made"
 msgstr "有効なデータベース接続を確立できませんでした"
 
+msgid "A value in the lftp command has a control character, so it is not sent."
+msgstr ""
+
 msgid "A wildcard name is not allowed. Add each name."
 msgstr ""
 
@@ -7895,6 +7898,10 @@ msgstr "サインインしていません"
 msgid "Not syncing"
 msgstr "同期していません"
 
+#, fuzzy, php-format
+msgid "Not syncing %1$s %2$s to %3$s: %4$s"
+msgstr "%3$s 上の %2$s の %1$s: %4$s"
+
 msgid "Not syncing Image"
 msgstr "イメージを同期していません"
 
@@ -7903,6 +7910,14 @@ msgstr "スナップインを同期していません"
 
 #, fuzzy
 msgid "Not syncing Sync Path"
+msgstr "スナップインを同期していません"
+
+#, fuzzy, php-format
+msgid "Not syncing snapin %1$s (id %2$d) to %3$s: %4$s"
+msgstr "スナップインを同期していません"
+
+#, fuzzy, php-format
+msgid "Not syncing snapin %1$s (id %2$d): %3$s"
 msgstr "スナップインを同期していません"
 
 #, php-format
@@ -11992,9 +12007,17 @@ msgstr ""
 msgid "The image is not enabled."
 msgstr "イメージが有効ではありません"
 
+#, fuzzy, php-format
+msgid "The image name %s has a control character."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
 #, php-format
 msgid "The image path %s has a . or .. folder. Use a path without them."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The image path %s has a control character."
+msgstr "ファイルまたはパスにアクセスできません"
 
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
@@ -12540,6 +12563,61 @@ msgid "The signing request could not be generated"
 msgstr "証明書署名要求を生成できませんでした"
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
+msgstr ""
+
+#, php-format
+msgid "The snapin file %s is a symlink, or a folder in its path is."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The snapin file %s is not a regular file."
+msgstr "ホストが無効です"
+
+#, php-format
+msgid "The snapin file %s on the target is a symlink."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The snapin file name %s has a / or a backslash."
+msgstr "インデックス %d のファイルにファイル名が設定されていません"
+
+#, fuzzy, php-format
+msgid "The snapin file name %s has a control character."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy, php-format
+msgid "The snapin file name %s is a folder, not a file."
+msgstr "月の値が無効です"
+
+#, fuzzy
+msgid "The snapin file name is empty."
+msgstr "空です"
+
+#, fuzzy, php-format
+msgid "The snapin name %s has a control character."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, php-format
+msgid "The snapin path %1$s is %2$s, or a folder above or below it."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The snapin path %s cannot be entered."
+msgstr "ファイルまたはパスにアクセスできません"
+
+#, fuzzy, php-format
+msgid "The snapin path %s has a .. folder."
+msgstr "ファイルまたはパスにアクセスできません"
+
+#, fuzzy, php-format
+msgid "The snapin path %s has a folder named .ssh."
+msgstr "インデックス %d のファイルにファイル名が設定されていません"
+
+#, php-format
+msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
+msgstr ""
+
+msgid "The snapin path is /, so no snapin is synced there."
 msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."

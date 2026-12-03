@@ -400,6 +400,17 @@ $failed = [
         ]),
         'The folder /images/drivers/win10/sub cannot be listed.',
     ],
+    // A regular file at the last component is walked like a folder for a
+    // sync item, and vsftpd lists a file path as its own line, with no `.`.
+    // Only a snapin may end on a file (hasSymlinkIn's third argument).
+    'a regular file at the last component' => [
+        [
+            '/images' => [['drivers', 'd', 4096]],
+            '/images/drivers' => [['win10', '-', 5]],
+            '/images/drivers/win10' => 'unreadable',
+        ],
+        'The folder /images/drivers/win10 cannot be listed.',
+    ],
     'a listing error on the ftppath' => [
         ['/images' => false],
         'The folder /images cannot be listed.',
