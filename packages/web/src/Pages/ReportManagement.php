@@ -482,7 +482,9 @@ class ReportManagement extends FOGPage
      *
      * A cell that a spreadsheet would run as a formula (first character
      * = + - @ tab or CR) gets a leading single quote, through
-     * FOGPage::csvFormulaSafe(), which every CSV writer shares.
+     * FOGPage::csvFormulaSafe(). A report is never imported, so the quote
+     * costs nothing here; the node export, which import reads back, does
+     * not quote.
      *
      * @param mixed $value the row value
      *

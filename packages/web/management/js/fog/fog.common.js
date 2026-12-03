@@ -751,7 +751,9 @@ function fogExportAll(dt, format) {
  * FOGPage::csvFormulaSafe(). A value that starts with = + - @ tab or CR gets
  * a leading single quote; a plain negative number is left alone. Host names,
  * disk models and serials are partly client-supplied, so the grid's own Copy
- * and CSV buttons need the same guard as the server's CSV writers.
+ * and CSV buttons need the same guard as the report export. Import never
+ * reads these files; the import source is the server's "CSV (All)", which
+ * stays unquoted so it round-trips.
  *
  * @param {*} value the cell text, already stripped of markup
  *

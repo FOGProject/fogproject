@@ -101,9 +101,10 @@ $t->check(
  * 3. The cell writer. A grid column can carry markup -- the host name is a
  *    link, the MAC carries a vendor icon -- because the browser renders it.
  *    A spreadsheet does not, so the raw value would put `<a href=...>` in
- *    the cell. Driven, not grepped. The same writer, and the node export's,
- *    also quote a cell a spreadsheet would run as a formula (= + - @ tab CR),
- *    since host names, disk models and serials can come from a client.
+ *    the cell. Driven, not grepped. The same writer also quotes a cell a
+ *    spreadsheet would run as a formula (= + - @ tab CR), since host names,
+ *    disk models and serials can come from a client. The node export does
+ *    NOT quote: import reads that file back, so it must round-trip as is.
  */
 $cell = new \ReflectionMethod('FOG\Pages\ReportManagement', '_exportCell');
 $cell->setAccessible(true);
@@ -165,7 +166,8 @@ $t->check(
 
 // The shared guard, and the node-export writer's per-row line builder.
 // exportAll() ends in exit, so the line it writes is built by _csvLine(),
-// which is driven here.
+// which is driven here. The node export is an import source, so its cells
+// leave exactly as stored: a quote would come back as part of the value.
 $t->check(
     'FOGPage::csvFormulaSafe quotes =1+1 and keeps -5 and text',
     "'=1+1" === FOGPage::csvFormulaSafe('=1+1')
@@ -176,11 +178,11 @@ $t->check(
 $csvLine = new \ReflectionMethod(FOGPage::class, '_csvLine');
 $csvLine->setAccessible(true);
 $t->check(
-    'FOGPage node export line: formula cells quoted, header order kept, missing key empty',
-    ["'=1+1", 'host-01', '', '-5'] === $csvLine->invoke(
+    'FOGPage node export line: values unquoted (import round-trip), header order kept, missing key empty',
+    ['-silent', 'host-01', '', '=1+1'] === $csvLine->invoke(
         null,
-        ['name', 'host', 'gone', 'n'],
-        ['host' => 'host-01', 'name' => '=1+1', 'n' => -5]
+        ['args', 'host', 'gone', 'name'],
+        ['host' => 'host-01', 'args' => '-silent', 'name' => '=1+1']
     )
 );
 
