@@ -106,7 +106,7 @@ if (isset($_GET['case'])) {
  *
  * @return array [marker line, list of WRITE lines, raw output]
  */
-function restCall(array $body)
+function createGroupCall(array $body)
 {
     $body = json_encode($body);
     $bin = trim((string)@shell_exec('command -v php-cgi 2>/dev/null'));
@@ -153,12 +153,12 @@ function restCall(array $body)
 /**
  * The writes in a list whose text contains a substring.
  *
- * @param array  $writes restCall()'s write lines
+ * @param array  $writes createGroupCall()'s write lines
  * @param string $match  a substring
  *
  * @return array the matching lines
  */
-function writesMatching(array $writes, $match)
+function createGroupWrites(array $writes, $match)
 {
     return array_values(
         array_filter(
@@ -212,14 +212,14 @@ $t = new FogChecks();
 
 // --- check 1: a create with grants -----------------------------------------
 
-list($line, $writes) = restCall(
+list($line, $writes) = createGroupCall(
     ['name' => 'lab', 'printers' => [5], 'snapins' => [6], 'modules' => [7]]
 );
 $t->check(
     'POST /group/create with grants is not refused',
     0 === strpos($line, 'ALLOWED')
 );
-$groupInsert = writesMatching($writes, 'INTO `groups`');
+$groupInsert = createGroupWrites($writes, 'INTO `groups`');
 $t->check(
     'POST /group/create inserts the group',
     1 === count($groupInsert)
@@ -229,7 +229,7 @@ foreach ([
     'snapin' => 'INTO `groupSnapinAssoc`',
     'module' => 'INTO `groupModuleAssoc`'
 ] as $what => $table) {
-    $rows = writesMatching($writes, $table);
+    $rows = createGroupWrites($writes, $table);
     $t->check(
         "POST /group/create inserts the $what join row with the new group id",
         carriesNewId($rows)
@@ -238,16 +238,16 @@ foreach ([
 
 // --- check 2: control, a create without grants ------------------------------
 
-list(, $writes) = restCall(['name' => 'lab']);
+list(, $writes) = createGroupCall(['name' => 'lab']);
 $t->check(
     'POST /group/create without grants inserts the group',
-    1 === count(writesMatching($writes, 'INTO `groups`'))
+    1 === count(createGroupWrites($writes, 'INTO `groups`'))
 );
 $t->check(
     'POST /group/create without grants writes no printer, snapin or module row',
-    0 === count(writesMatching($writes, 'INTO `groupPrinterAssoc`'))
-    && 0 === count(writesMatching($writes, 'INTO `groupSnapinAssoc`'))
-    && 0 === count(writesMatching($writes, 'INTO `groupModuleAssoc`'))
+    0 === count(createGroupWrites($writes, 'INTO `groupPrinterAssoc`'))
+    && 0 === count(createGroupWrites($writes, 'INTO `groupSnapinAssoc`'))
+    && 0 === count(createGroupWrites($writes, 'INTO `groupModuleAssoc`'))
 );
 
 $t->finish();
