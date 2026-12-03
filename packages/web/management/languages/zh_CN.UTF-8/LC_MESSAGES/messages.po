@@ -21,9 +21,6 @@ msgstr ""
 msgid " * File delete queue is globally disabled"
 msgstr "管理单元与该名称已经存在"
 
-msgid " * Image replication is globally disabled"
-msgstr ""
-
 #, fuzzy
 msgid " * Image size is globally disabled"
 msgstr "管理单元与该名称已经存在"
@@ -6185,9 +6182,6 @@ msgstr "受保护"
 msgid "Image Replicate"
 msgstr "图像复制"
 
-msgid "Image Replicator"
-msgstr "图像复制"
-
 #, fuzzy
 msgid "Image Size"
 msgstr "图片名称"
@@ -6274,6 +6268,10 @@ msgstr "受保护"
 
 msgid "Image is protected and cannot be deleted"
 msgstr "图像被保护，不能被删除"
+
+#, fuzzy
+msgid "Image replication is turned off."
+msgstr "管理单元复制"
 
 #, fuzzy
 msgid "Image to deploy"
@@ -18095,6 +18093,9 @@ msgstr ""
 
 #~ msgid "Image History"
 #~ msgstr "历史形象"
+
+#~ msgid "Image Replicator"
+#~ msgstr "图像复制"
 
 #, fuzzy
 #~ msgid "Imaging History"

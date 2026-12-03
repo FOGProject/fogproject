@@ -15,9 +15,6 @@ msgstr ""
 msgid " * File delete queue is globally disabled"
 msgstr " * ファイル削除キューは全体設定で無効になっています"
 
-msgid " * Image replication is globally disabled"
-msgstr " * イメージレプリケーションは全体設定で無効になっています"
-
 msgid " * Image size is globally disabled"
 msgstr " * イメージサイズ機能は全体設定で無効になっています"
 
@@ -5536,9 +5533,6 @@ msgstr "イメージ保護"
 msgid "Image Replicate"
 msgstr "イメージをレプリケーション"
 
-msgid "Image Replicator"
-msgstr "イメージレプリケーター"
-
 msgid "Image Size"
 msgstr "イメージサイズ"
 
@@ -5608,6 +5602,10 @@ msgstr "イメージは保護されています"
 
 msgid "Image is protected and cannot be deleted"
 msgstr "イメージは保護されているため削除できません"
+
+#, fuzzy
+msgid "Image replication is turned off."
+msgstr "スナップインレプリケーション"
 
 #, fuzzy
 msgid "Image to deploy"
@@ -15805,6 +15803,9 @@ msgstr ""
 msgid "{node}"
 msgstr "{node}"
 
+#~ msgid " * Image replication is globally disabled"
+#~ msgstr " * イメージレプリケーションは全体設定で無効になっています"
+
 #~ msgid " * Snapin replication is globally disabled"
 #~ msgstr " * スナップインレプリケーションは全体設定で無効になっています"
 
@@ -16852,6 +16853,9 @@ msgstr "{node}"
 
 #~ msgid "Image Membership"
 #~ msgstr "イメージの所属情報"
+
+#~ msgid "Image Replicator"
+#~ msgstr "イメージレプリケーター"
 
 #~ msgid "Image Size: ON CLIENT"
 #~ msgstr "イメージサイズ: クライアント上"

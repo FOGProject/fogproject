@@ -335,7 +335,6 @@ return array(
     'FOG\\Service\\FOGReplicator' => $baseDir . '/src/Service/FOGReplicator.php',
     'FOG\\Service\\FOGService' => $baseDir . '/src/Service/FOGService.php',
     'FOG\\Service\\FileDeleter' => $baseDir . '/src/Service/FileDeleter.php',
-    'FOG\\Service\\ImageReplicator' => $baseDir . '/src/Service/ImageReplicator.php',
     'FOG\\Service\\ImageSize' => $baseDir . '/src/Service/ImageSize.php',
     'FOG\\Service\\MulticastManager' => $baseDir . '/src/Service/MulticastManager.php',
     'FOG\\Service\\MulticastTask' => $baseDir . '/src/Service/MulticastTask.php',

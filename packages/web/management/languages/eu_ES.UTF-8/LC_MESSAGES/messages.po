@@ -16,9 +16,6 @@ msgstr ""
 msgid " * File delete queue is globally disabled"
 msgstr " * Imagegröße ist global deaktiviert"
 
-msgid " * Image replication is globally disabled"
-msgstr "* Imagereplikation ist global deaktiviert"
-
 #, fuzzy
 msgid " * Image size is globally disabled"
 msgstr " * Imagegröße ist global deaktiviert"
@@ -6186,9 +6183,6 @@ msgstr "Geschützt"
 msgid "Image Replicate"
 msgstr "Image-Replikator"
 
-msgid "Image Replicator"
-msgstr "Image-Replikator"
-
 #, fuzzy
 msgid "Image Size"
 msgstr "Imagegröße"
@@ -6275,6 +6269,10 @@ msgstr "Geschützt"
 
 msgid "Image is protected and cannot be deleted"
 msgstr "Image ist geschützt und kann nicht gelöscht werden"
+
+#, fuzzy
+msgid "Image replication is turned off."
+msgstr "Snapin-Replikation"
 
 #, fuzzy
 msgid "Image to deploy"
@@ -17536,6 +17534,9 @@ msgstr ""
 msgid "{node}"
 msgstr ""
 
+#~ msgid " * Image replication is globally disabled"
+#~ msgstr "* Imagereplikation ist global deaktiviert"
+
 #~ msgid " * Snapin replication is globally disabled"
 #~ msgstr "* Snapin Replikation ist global deaktiviert"
 
@@ -18146,6 +18147,9 @@ msgstr ""
 
 #~ msgid "Image History"
 #~ msgstr "Image-Verlauf"
+
+#~ msgid "Image Replicator"
+#~ msgstr "Image-Replikator"
 
 #, fuzzy
 #~ msgid "Imaging History"

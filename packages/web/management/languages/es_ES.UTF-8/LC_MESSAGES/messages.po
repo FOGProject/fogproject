@@ -21,9 +21,6 @@ msgstr ""
 msgid " * File delete queue is globally disabled"
 msgstr ""
 
-msgid " * Image replication is globally disabled"
-msgstr ""
-
 msgid " * Image size is globally disabled"
 msgstr ""
 
@@ -6226,9 +6223,6 @@ msgstr "Protegido"
 msgid "Image Replicate"
 msgstr "replicador de imagen"
 
-msgid "Image Replicator"
-msgstr "replicador de imagen"
-
 #, fuzzy
 msgid "Image Size"
 msgstr "Nombre de la imagen"
@@ -6317,6 +6311,10 @@ msgstr "Protegido"
 #, fuzzy
 msgid "Image is protected and cannot be deleted"
 msgstr "está protegido, no se permite la eliminación"
+
+#, fuzzy
+msgid "Image replication is turned off."
+msgstr "snapin replicador"
 
 #, fuzzy
 msgid "Image to deploy"
@@ -18197,6 +18195,9 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Image History"
+#~ msgstr "replicador de imagen"
+
+#~ msgid "Image Replicator"
 #~ msgstr "replicador de imagen"
 
 #, fuzzy

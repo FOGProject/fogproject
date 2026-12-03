@@ -15,6 +15,7 @@ namespace FOG\Pages;
 
 use FOG\Base\FOGPage;
 use FOG\Router\Route;
+use FOG\Service\SyncReplicator;
 
 /**
  * Log Viewer.
@@ -146,7 +147,6 @@ class LogViewerManagement extends FOGPage
                 list(
                     $agentreleasesynclogname,
                     $filedeletelogname,
-                    $imagereplicatorlogname,
                     $imagesizelogname,
                     $multicastlogname,
                     $netserviceslogname,
@@ -160,7 +160,6 @@ class LogViewerManagement extends FOGPage
                 ) = self::getSetting([
                     'AGENTRELEASESYNCLOGFILENAME',
                     'FILEDELETEQUEUELOGFILENAME',
-                    'IMAGEREPLICATORLOGFILENAME',
                     'IMAGESIZELOGFILENAME',
                     'MULTICASTLOGFILENAME',
                     'FOGNETSERVICESLOGFILENAME',
@@ -182,11 +181,6 @@ class LogViewerManagement extends FOGPage
                     $fogfiles
                 );
                 $schedulerlog = array_shift($schedulerlog);
-                $imgrepliclog = preg_grep(
-                    '#('.$imagereplicatorlogname.'$)#i',
-                    $fogfiles
-                );
-                $imgrepliclog = array_shift($imgrepliclog);
                 $imagesizelog = preg_grep(
                     '#('.$imagesizelogname.'$)#i',
                     $fogfiles
@@ -237,9 +231,11 @@ class LogViewerManagement extends FOGPage
                     $fogfiles
                 );
                 $svcmasterlog = array_shift($svcmasterlog);
+                // The image pass of FOGSyncReplicator names its transfer logs
+                // after one shared constant (the transferLog descriptor key).
                 $imgtransferlogs = self::_transferLogs(
                     $fogfiles,
-                    $imagereplicatorlogname
+                    SyncReplicator::IMAGE_TRANSFER_LOG
                 );
                 $synctransferlogs = self::_transferLogs(
                     $fogfiles,
@@ -271,15 +267,6 @@ class LogViewerManagement extends FOGPage
                     ) => (
                         $schedulerlog ?
                         $schedulerlog :
-                        null
-                    ),
-                    (
-                        $imgrepliclog ?
-                        _('Image Replicator') :
-                        null
-                    ) => (
-                        $imgrepliclog ?
-                        $imgrepliclog :
                         null
                     ),
                     (

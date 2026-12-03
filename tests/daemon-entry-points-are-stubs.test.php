@@ -52,7 +52,7 @@ $fails = [];
 /**
  * Does $class, or anything it extends inside src/Service/, declare run()?
  *
- * Walks the chain rather than assuming a depth: ImageReplicator extends
+ * Walks the chain rather than assuming a depth: SyncReplicator extends
  * FOGReplicator extends FOGService, and ImageSize goes through
  * FOGItemScanner. Hard-coding "own file or FOGService.php" would pass today
  * and quietly stop meaning anything the moment somebody puts run() on an

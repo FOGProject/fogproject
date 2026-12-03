@@ -18,7 +18,7 @@ use FOG\Router\Route;
 /**
  * Shared group-to-group and group-to-node replication.
  *
- * ImageReplicator and the old SnapinReplicator were ~90% the same file.
+ * The old ImageReplicator and SnapinReplicator were ~90% the same file.
  * The sequence they share is the whole daemon: prove we are the group
  * manager, resolve the group, count what is enabled and associated, bail
  * out early if either is zero, push the extra paths, then replicate the
@@ -66,7 +66,7 @@ abstract class FOGReplicator extends FOGService
      * Everything that differs between the replicators, as one table.
      *
      * Required keys:
-     *   prefix      settings-key prefix, e.g. 'IMAGEREPLICATOR'
+     *   prefix      settings-key prefix, e.g. 'SYNCREPLICATOR'
      *   log         default log filename
      *   dev         default console device
      *   route       route class for the item, e.g. 'image'
@@ -85,10 +85,14 @@ abstract class FOGReplicator extends FOGService
      *               the group has no associated item), kindOff (read when
      *               enabledSetting is set)
      *
-     * Optional key:
+     * Optional keys:
      *   enabledSetting  the settings key of a kind switch for this pass.
      *               A row with a value below 1 skips the pass and logs
      *               msg.kindOff; a missing row is on
+     *   transferLog  a log file name. The pass names its transfer logs
+     *               <transferLog minus .log>.<item>.transfer.<node>.log in
+     *               the service's log folder, not after the service log
+     *               (#2336: images keep fogreplicator.log)
      *
      * @return array
      */
@@ -264,6 +268,9 @@ abstract class FOGReplicator extends FOGService
                     }
                 }
                 $this->_current = $desc;
+                $this->transferLogPath = empty($desc['transferLog']) ?
+                    '' :
+                    dirname(static::$log) . DS . $desc['transferLog'];
                 try {
                     foreach ($StorageNodes as $StorageNode) {
                         $this->_replicateGroup($StorageNode);
@@ -279,6 +286,7 @@ abstract class FOGReplicator extends FOGService
                     );
                 } finally {
                     $this->_current = null;
+                    $this->transferLogPath = '';
                 }
             }
         } catch (\Exception $e) {

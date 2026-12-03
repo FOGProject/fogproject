@@ -21,9 +21,6 @@ msgstr ""
 msgid " * File delete queue is globally disabled"
 msgstr "Snapin with that name already exists"
 
-msgid " * Image replication is globally disabled"
-msgstr ""
-
 #, fuzzy
 msgid " * Image size is globally disabled"
 msgstr "Snapin with that name already exists"
@@ -6185,9 +6182,6 @@ msgstr "Protected"
 msgid "Image Replicate"
 msgstr "Image Replicator"
 
-msgid "Image Replicator"
-msgstr "Image Replicator"
-
 #, fuzzy
 msgid "Image Size"
 msgstr "Image Name"
@@ -6274,6 +6268,10 @@ msgstr "Protected"
 
 msgid "Image is protected and cannot be deleted"
 msgstr "Image is protected and cannot be deleted"
+
+#, fuzzy
+msgid "Image replication is turned off."
+msgstr "Snapin Replicator"
 
 #, fuzzy
 msgid "Image to deploy"
@@ -18106,6 +18104,9 @@ msgstr ""
 
 #~ msgid "Image History"
 #~ msgstr "Image History"
+
+#~ msgid "Image Replicator"
+#~ msgstr "Image Replicator"
 
 #, fuzzy
 #~ msgid "Imaging History"

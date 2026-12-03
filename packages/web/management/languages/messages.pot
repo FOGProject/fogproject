@@ -1,9 +1,6 @@
 msgid " * File delete queue is globally disabled"
 msgstr ""
 
-msgid " * Image replication is globally disabled"
-msgstr ""
-
 msgid " * Image size is globally disabled"
 msgstr ""
 
@@ -5366,9 +5363,6 @@ msgstr ""
 msgid "Image Replicate"
 msgstr ""
 
-msgid "Image Replicator"
-msgstr ""
-
 msgid "Image Size"
 msgstr ""
 
@@ -5437,6 +5431,9 @@ msgid "Image is protected"
 msgstr ""
 
 msgid "Image is protected and cannot be deleted"
+msgstr ""
+
+msgid "Image replication is turned off."
 msgstr ""
 
 msgid "Image to deploy"
