@@ -1158,6 +1158,9 @@ msgstr ""
 msgid "Add a Server Name"
 msgstr "Nazwa serwera LDAP"
 
+msgid "Add an address range before you enable this scope."
+msgstr ""
+
 msgid "Add broadcast failed!"
 msgstr "Nie udało się dodać: rozgłaszanie!"
 
@@ -4156,6 +4159,9 @@ msgid "FOG database you can do so using"
 msgstr "Bazę danych FOG można obsłużyć przez"
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
+msgstr ""
+
+msgid "FOG does not hand out addresses on this server. A scope here names a site: its subnet, its storage nodes and its registration profile."
 msgstr ""
 
 msgid "FOG does not know the DHCP engine of this server."
@@ -10583,6 +10589,10 @@ msgid "Site added!"
 msgstr "Dodano: lokalizacja!"
 
 #, fuzzy
+msgid "Site only"
+msgstr "Tylko komputery"
+
+#, fuzzy
 msgid "Site storage nodes"
 msgstr "Węzły magazynu"
 
@@ -13303,6 +13313,9 @@ msgstr "Ten harmonogram nie przewiduje żadnego uruchomienia w ciągu pięciu la
 #, fuzzy
 msgid "This scope does not exist."
 msgstr "Obraz nie istnieje."
+
+msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
+msgstr ""
 
 msgid "This scope is disabled. Enable it on the DHCP Scopes page."
 msgstr ""

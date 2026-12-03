@@ -619,6 +619,88 @@ $t->check(
 $mgr->remove($sN);
 $t->check('deleting a scope cascades its junction rows and leaves the others', [] === $nodeIDs($sN) && [7] === $nodeIDs($sO));
 
+// ---- site-only scopes: no DHCP data (a server that does not manage DHCP) -----------------------
+// The page path: validateSite(), then siteRow() with the stored row (null for
+// a new scope), then the manager. A new scope is stored disabled in the same
+// INSERT; an edit of a full scope changes the site fields only.
+$siteIn = function (array $over = []) {
+    return $over + [
+        'name' => 'Site B', 'description' => 'Branch B', 'vlan' => '',
+        'network' => '172.16.2.0', 'prefix' => '24', 'family' => 'v4',
+    ];
+};
+$siteOthers = $mgr->all();
+$siteRes = \FOG\Net\NetworkScopes::validateSite($siteIn(), $siteOthers);
+$t->check('validateSite() takes the new site against the real rows', [] === $siteRes['errors']);
+$siteVals = \FOG\Net\NetworkScopes::siteRow($siteRes['values'], null) + ['regProfileID' => null, 'storageNodeIDs' => [], 'enabled' => false];
+$sSite = $mgr->add($siteVals, 1, '2026-12-03 09:00:00');
+$r = $row($sSite);
+$t->check(
+    'a site-only add stores kind relay, no interface, an empty range, no router, no DNS, no lease, and enabled 0',
+    'relay' === $r['nsKind'] && '' === $r['nsInterface'] && '' === $r['nsRangeStart'] && '' === $r['nsRangeEnd']
+    && '' === $r['nsRouter'] && '' === $r['nsDNS'] && null === $r['nsLeaseTime'] && 0 === (int)$r['nsEnabled']
+    && '172.16.2.0' === $r['nsNetwork'] && 24 === (int)$r['nsPrefix'] && 'Site B' === $r['nsName']
+);
+$t->check(
+    'the daemon never reads it: enabled() leaves it out, all() and find() read it back with an empty range',
+    !in_array($sSite, array_column($mgr->enabled(), 'id'), true)
+    && in_array($sSite, array_column($mgr->all(), 'id'), true)
+    && '' === $mgr->find($sSite)['rangeStart'] && !$mgr->find($sSite)['enabled']
+);
+$t->check(
+    'a row that says nothing about enabled is still stored enabled, as before',
+    1 === (int)$row($mgr->add(['name' => 'Plain', 'network' => '10.61.0.0', 'prefix' => 24] + $v1, 1))['nsEnabled']
+);
+// A site-only edit of a FULL scope: the range, router, DNS, lease, kind, the
+// interface and the enabled flag stay as stored.
+$full = $mgr->add(['name' => 'Full', 'network' => '10.62.0.0', 'prefix' => 24, 'rangeStart' => '10.62.0.100', 'rangeEnd' => '10.62.0.200', 'router' => '10.62.0.1', 'dns' => '10.62.0.2', 'leaseTime' => 7200, 'enabled' => true] + $v1, 1, '2026-12-03 09:01:00');
+$storedFull = $mgr->find($full);
+$others = array_values(array_filter($mgr->all(), function ($o) use ($full) {
+    return $o['id'] !== $full;
+}));
+$edit = \FOG\Net\NetworkScopes::siteSave($siteIn(['name' => 'Full renamed', 'description' => 'now a site', 'vlan' => '40', 'network' => '10.62.0.0']), $others, $storedFull);
+$t->check('siteSave() takes the edit of the full scope: same network and prefix', [] === $edit['errors']);
+$editVals = $edit['values'] + ['regProfileID' => null, 'storageNodeIDs' => []];
+$mgr->edit($full, $editVals, '2026-12-03 09:02:00');
+$r = $row($full);
+$t->check(
+    'a site-only edit changes the name, description and VLAN',
+    'Full renamed' === $r['nsName'] && 'now a site' === $r['nsDescription'] && 40 === (int)$r['nsVLAN']
+);
+$t->check(
+    'a site-only edit of a full scope keeps its range, router, DNS, lease time, kind and enabled flag',
+    '10.62.0.100' === $r['nsRangeStart'] && '10.62.0.200' === $r['nsRangeEnd'] && '10.62.0.1' === $r['nsRouter']
+    && '10.62.0.2' === $r['nsDNS'] && 7200 === (int)$r['nsLeaseTime'] && 'relay' === $r['nsKind']
+    && 1 === (int)$r['nsEnabled'] && 'pending' === $r['nsState']
+);
+// A stored scope with an address range keeps its network: the range and the
+// router sit inside it, and nothing here re-checks them.
+$storedFull = $mgr->find($full);
+$t->check(
+    'a site-only edit that moves the network of a scope with a range is refused on the network field, and stores nothing',
+    ['network' => 'has_range'] === \FOG\Net\NetworkScopes::siteSave($siteIn(['name' => 'Full renamed', 'network' => '10.63.0.0']), $others, $storedFull)['errors']
+    && [] === \FOG\Net\NetworkScopes::siteSave($siteIn(['name' => 'Full renamed', 'network' => '10.63.0.0']), $others, $storedFull)['values']
+    && '10.62.0.0' === $row($full)['nsNetwork']
+);
+$t->check(
+    'a site-only edit that changes only the prefix of a scope with a range is refused too',
+    ['network' => 'has_range'] === \FOG\Net\NetworkScopes::siteSave($siteIn(['name' => 'Full renamed', 'network' => '10.62.0.0', 'prefix' => '23']), $others, $storedFull)['errors']
+);
+$storedSite = $mgr->find($sSite);
+$siteOthers2 = array_values(array_filter($mgr->all(), function ($o) use ($sSite) {
+    return $o['id'] !== $sSite;
+}));
+$moved = \FOG\Net\NetworkScopes::siteSave($siteIn(['network' => '172.16.7.0']), $siteOthers2, $storedSite);
+$t->check(
+    'a site-only scope with no range may move its network',
+    [] === $moved['errors'] && '172.16.7.0' === $moved['values']['network']
+);
+$t->check(
+    'a site-only add that overlaps a stored scope is refused by validateSite() against the real rows',
+    ['network' => 'overlaps'] === \FOG\Net\NetworkScopes::validateSite($siteIn(['name' => 'Site C', 'network' => '10.62.0.0', 'prefix' => '16']), $mgr->all())['errors']
+    && ['name' => 'duplicate'] === \FOG\Net\NetworkScopes::validateSite($siteIn(['name' => 'site b', 'network' => '172.16.9.0']), $mgr->all())['errors']
+);
+
 // ---- no upsert, ever -----------------------------------------------------------------------------
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkScopeManager.php');
 $code = preg_replace(['#/\*.*?\*/#s', '#//[^\n]*#'], '', $src);

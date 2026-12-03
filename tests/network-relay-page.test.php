@@ -127,6 +127,20 @@ $t->check('the scope name is escaped', false === strpos($html, '<script>x') && f
 $html = $render($in(['scopes' => [$scope(['kind' => 'direct', 'name' => 'Local'])]]));
 $t->check('a direct scope is not listed', false === strpos($html, 'Local') && false === strpos($html, 'relayTable'));
 
+// A site-only scope (no range) is kind relay in the table but hands out
+// nothing: it is not listed and has no problem list.
+$siteOnly = $scope(['id' => 8, 'name' => 'SiteB', 'network' => '172.16.2.0', 'rangeStart' => '', 'rangeEnd' => '', 'router' => '', 'enabled' => false]);
+$html = $render($in(['scopes' => [$siteOnly]]));
+$t->check(
+    'a site-only relay scope is not listed, has no problem list, and the page says there is no relay scope',
+    false === strpos($html, 'SiteB') && false === strpos($html, '172.16.2.0') && false === strpos($html, 'relayTable')
+    && false === strpos($html, 'text-bg-danger') && false !== strpos($html, 'There is no relay scope yet.')
+);
+$html = $render($in(['scopes' => [$scope(), $siteOnly]]));
+$t->check('a site-only relay scope next to a real one: only the real one is listed', false !== strpos($html, 'Branch') && false === strpos($html, 'SiteB'));
+$siteOnly6 = $siteOnly + ['family' => 'v6'];
+$t->check('a site-only IPv6 scope makes no IPv6 note', false === strpos($render($in(['scopes' => [$siteOnly6]])), 'relayV6Note'));
+
 // ---- an IPv6 relay scope (#2313) ----------------------------------------
 $s6 = $scope(['id' => 9, 'name' => 'Six', 'family' => 'v6', 'network' => '2001:db8:50::', 'prefix' => 64, 'router' => '']);
 $html = $render($in(['scopes' => [$scope(), $s6]]));

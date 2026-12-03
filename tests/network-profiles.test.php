@@ -416,6 +416,110 @@ $item = $only($preview(['scopes' => [$new]], ['disabled' => ['scopes' => 'No DHC
 $t->check('C scopes on a server that cannot save them are Refused with the reason', 'refused' === $item['status'] && 'disabled' === $item['errors'][0]['code']);
 $t->check('C a scope the file lacks is left alone: no item for it', 1 === count($only($preview(['scopes' => [$s[0]]]), 'scopes')));
 
+// C2b site-only scopes: no range in the file, or a server that hands out no addresses
+// Managed server, a scope with an empty range: it imports as a DISABLED site-only scope.
+$siteDoc = $new;
+$siteDoc['name'] = 'Annex Site';
+$siteDoc['network'] = '10.41.0.0';
+$siteDoc['rangeStart'] = '';
+$siteDoc['rangeEnd'] = '';
+$siteDoc['router'] = '';
+$siteDoc['dns'] = '';
+$siteDoc['leaseTime'] = null;
+$item = $only($preview(['scopes' => [$siteDoc]]), 'scopes')[0];
+$t->check(
+    'C2b a scope with an empty range is Add, disabled, with no DHCP data (managed server)',
+    'add' === $item['status'] && false === $item['op']['enabled']
+    && '' === $item['op']['values']['rangeStart'] && '' === $item['op']['values']['rangeEnd']
+    && 'relay' === $item['op']['values']['kind'] && '' === $item['op']['values']['interface']
+    && '' === $item['op']['values']['router'] && null === $item['op']['values']['leaseTime']
+);
+$siteEnabled = $siteDoc;
+$siteEnabled['enabled'] = true;
+$item = $only($preview(['scopes' => [$siteEnabled]]), 'scopes')[0];
+$t->check('C2b a scope with an empty range stays disabled even when the file says enabled', 'add' === $item['status'] && false === $item['op']['enabled']);
+$siteGone = $siteDoc;
+unset($siteGone['rangeStart'], $siteGone['rangeEnd']);
+$item = $only($preview(['scopes' => [$siteGone]]), 'scopes')[0];
+$t->check('C2b a scope whose file has no range keys is a site-only scope too', 'add' === $item['status'] && false === $item['op']['enabled']);
+$siteHalf = $siteDoc;
+$siteHalf['rangeStart'] = '10.41.0.100';
+$item = $only($preview(['scopes' => [$siteHalf]]), 'scopes')[0];
+$t->check('C2b half a range is not a site-only scope: it is Refused by the validator', 'refused' === $item['status'] && in_array('rangeEnd:invalid', $codes($item), true));
+$siteOverlap = $siteDoc;
+$siteOverlap['network'] = '10.20.0.0';
+$item = $only($preview(['scopes' => [$siteOverlap]]), 'scopes')[0];
+$t->check('C2b a site-only scope on a taken network is Refused: overlap is checked', 'refused' === $item['status'] && in_array('network:overlaps', $codes($item), true));
+// An existing scope: the file with an empty range changes the site fields only.
+$siteOld = $s[0];
+$siteOld['description'] = 'Now a site';
+$siteOld['rangeStart'] = '';
+$siteOld['rangeEnd'] = '';
+$item = $only($preview(['scopes' => [$siteOld]]), 'scopes')[0];
+$t->check(
+    'C2b an existing scope with an empty range in the file changes its site fields and keeps its range, router, DNS, lease time and enabled flag',
+    'change' === $item['status'] && 'edit' === $item['op']['kind']
+    && [['field' => 'description', 'old' => 'Branch office', 'new' => 'Now a site']] === $item['changes']
+    && '10.20.0.100' === $item['op']['values']['rangeStart'] && '10.20.0.200' === $item['op']['values']['rangeEnd']
+    && '10.20.0.1' === $item['op']['values']['router'] && 3600 === $item['op']['values']['leaseTime']
+    && true === $item['op']['enabled'] && false === $item['op']['enabledChanged']
+);
+// A server that hands out no addresses: every scope is read as a site.
+$siteState = [
+    'config' => ['DHCP_enabled' => 'no'] + $config,
+    'siteOnly' => true,
+    'disabled' => ['settings' => 'FOG does not manage DHCP on this server.', 'scopes' => '', 'reservations' => 'FOG does not manage DHCP on this server.'],
+];
+$sitePreview = function (array $docScopes, array $over = []) use ($preview, $siteState) {
+    return $preview(['scopes' => $docScopes], $over + $siteState);
+};
+$item = $only($sitePreview([$new]), 'scopes')[0];
+$t->check(
+    'C2b DHCP not managed: a full scope of the file is Add as a disabled site-only scope, its range, router and kind ignored',
+    'add' === $item['status'] && false === $item['op']['enabled'] && 'Annex 10.40.0.0/24' === $item['label']
+    && '' === $item['op']['values']['rangeStart'] && '' === $item['op']['values']['router']
+    && 'relay' === $item['op']['values']['kind'] && null === $item['op']['values']['leaseTime']
+);
+$directDoc = $new;
+$directDoc['kind'] = 'direct';
+$directDoc['interface'] = 'no-such-if';
+$directDoc['rangeStart'] = 'banana';
+$item = $only($sitePreview([$directDoc]), 'scopes')[0];
+$t->check('C2b DHCP not managed: a bad DHCP value of the file is not read', 'add' === $item['status'] && 'relay' === $item['op']['values']['kind']);
+$item = $only($sitePreview([$s[0]]), 'scopes')[0];
+$t->check('C2b DHCP not managed: the export of a full scope is Same, its DHCP data kept', 'same' === $item['status'] && '10.20.0.100' === $item['op']['values']['rangeStart'] && true === $item['op']['enabled']);
+$offDoc = $s[0];
+$offDoc['name'] = 'Branch';
+$offDoc['description'] = 'Renamed site';
+$offDoc['enabled'] = false;
+$offDoc['rangeEnd'] = '10.20.0.250';
+$item = $only($sitePreview([$offDoc]), 'scopes')[0];
+$t->check(
+    'C2b DHCP not managed: an existing scope takes the site fields only; "enabled" and the range of the file change nothing',
+    'change' === $item['status'] && [['field' => 'description', 'old' => 'Branch office', 'new' => 'Renamed site']] === $item['changes']
+    && '10.20.0.200' === $item['op']['values']['rangeEnd'] && true === $item['op']['enabled'] && false === $item['op']['enabledChanged']
+);
+// An existing scope with a range keeps its network when this server hands out no addresses.
+$moveDoc = $s[0];
+$moveDoc['network'] = '10.77.0.0';
+$item = $only($sitePreview([$moveDoc]), 'scopes')[0];
+$t->check(
+    'C2b DHCP not managed: a file that moves the network of an existing scope with a range is Refused on the network field',
+    'refused' === $item['status'] && ['network:has_range'] === $codes($item)
+);
+$movePrefix = $s[0];
+$movePrefix['prefix'] = 23;
+$item = $only($sitePreview([$movePrefix]), 'scopes')[0];
+$t->check('C2b DHCP not managed: a file that changes only the prefix is Refused too', 'refused' === $item['status'] && ['network:has_range'] === $codes($item));
+$item = $only($sitePreview([$siteOverlap]), 'scopes')[0];
+$t->check('C2b DHCP not managed: overlap is refused', 'refused' === $item['status'] && in_array('network:overlaps', $codes($item), true));
+$p = $sitePreview([$siteDoc, $siteDoc]);
+$t->check('C2b DHCP not managed: the same scope twice in the file: the second is Refused', ['add', 'refused'] === array_column($only($p, 'scopes'), 'status'));
+$item = $only($preview(['scopes' => [$new]], ['disabled' => ['scopes' => 'Not the master node.'] + $siteState['disabled']] + $siteState), 'scopes')[0];
+$t->check('C2b DHCP not managed on a server that is not the master node: still Refused with the reason', 'refused' === $item['status'] && 'disabled' === $item['errors'][0]['code']);
+$item = $only($sitePreview([$new], ['siteOnly' => false, 'config' => $config]), 'scopes')[0];
+$t->check('C2b a managed server reads the same full scope as a full scope: enabled', 'add' === $item['status'] && true === $item['op']['enabled'] && '10.40.0.100' === $item['op']['values']['rangeStart']);
+
 // C3 reservations
 $r = $doc['reservations'];
 $p = $preview(['reservations' => $r]);
@@ -649,6 +753,13 @@ $t->check(
 $w = new RecordingWriter();
 P::apply($preview($doc), $w);
 $t->check('D a file equal to the server writes nothing', [] === $w->calls);
+// A site-only scope is written disabled (a new one) or with its flag unchanged (an existing one).
+$w = new RecordingWriter();
+P::apply($preview(['scopes' => [$siteDoc, $siteOld]]), $w);
+$t->check(
+    'D a site-only scope is written as a disabled add, and an existing one as an edit with its flag unchanged',
+    [['scope+', 'Annex Site', false], ['scope~', 1, 'Branch', true, false]] === $w->calls
+);
 $w = new RecordingWriter();
 P::apply($preview($fileDoc, [], ['settings' => false, 'vlans' => false, 'scopes' => false, 'reservations' => false, 'menuLimits' => false]), $w);
 $t->check('D a user with no section permission writes nothing', [] === $w->calls);

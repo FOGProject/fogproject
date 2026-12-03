@@ -1149,6 +1149,9 @@ msgstr "MAC アドレスを追加"
 msgid "Add a Server Name"
 msgstr "LDAP サーバー名"
 
+msgid "Add an address range before you enable this scope."
+msgstr ""
+
 msgid "Add broadcast failed!"
 msgstr "ブロードキャストの追加に失敗しました！"
 
@@ -4179,6 +4182,9 @@ msgid "FOG database you can do so using"
 msgstr "FOG データベースは、次を使用して操作できます"
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
+msgstr ""
+
+msgid "FOG does not hand out addresses on this server. A scope here names a site: its subnet, its storage nodes and its registration profile."
 msgstr ""
 
 msgid "FOG does not know the DHCP engine of this server."
@@ -10679,6 +10685,10 @@ msgid "Site added!"
 msgstr "サイトを追加しました！"
 
 #, fuzzy
+msgid "Site only"
+msgstr "ホストのみ"
+
+#, fuzzy
 msgid "Site storage nodes"
 msgstr "ストレージノード"
 
@@ -13426,6 +13436,9 @@ msgstr ""
 #, fuzzy
 msgid "This scope does not exist."
 msgstr "ファイルが存在しません"
+
+msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
+msgstr ""
 
 msgid "This scope is disabled. Enable it on the DHCP Scopes page."
 msgstr ""

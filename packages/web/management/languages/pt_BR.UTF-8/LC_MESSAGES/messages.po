@@ -1244,6 +1244,9 @@ msgstr ""
 msgid "Add a Server Name"
 msgstr "Nome do servidor LDAP"
 
+msgid "Add an address range before you enable this scope."
+msgstr ""
+
 #, fuzzy
 msgid "Add broadcast failed!"
 msgstr "Adicionar snap-in falhou!"
@@ -4647,6 +4650,9 @@ msgid "FOG database you can do so using"
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
+msgstr ""
+
+msgid "FOG does not hand out addresses on this server. A scope here names a site: its subnet, its storage nodes and its registration profile."
 msgstr ""
 
 msgid "FOG does not know the DHCP engine of this server."
@@ -11943,6 +11949,10 @@ msgid "Site added!"
 msgstr "Nome da impressora"
 
 #, fuzzy
+msgid "Site only"
+msgstr "Lista de Host"
+
+#, fuzzy
 msgid "Site storage nodes"
 msgstr "Nó de armazenamento"
 
@@ -14899,6 +14909,9 @@ msgstr ""
 #, fuzzy
 msgid "This scope does not exist."
 msgstr "O método não existe"
+
+msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
+msgstr ""
 
 msgid "This scope is disabled. Enable it on the DHCP Scopes page."
 msgstr ""

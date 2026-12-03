@@ -265,6 +265,12 @@ $t->check(
     [] === $missing
 );
 
+$t->check(
+    'siteSave() code has_range has the decided whole-phrase message, not the fallback',
+    'This scope has an address range. Its network cannot change while FOG does not hand out addresses.' === $method->invoke($page, 'has_range')
+    && $fallback !== $method->invoke($page, 'has_range')
+);
+
 // ---- IPv6 scopes: the form, the list and the script (#2313) --------------
 $modals = new \ReflectionMethod(NetworkManagement::class, '_scopeModals');
 $modals->setAccessible(true);
@@ -276,7 +282,8 @@ $html = (string)$modals->invoke(
         9 => ['name' => '<b>x</b>', 'group' => 'Site "B"', 'address' => '10.0.0.9'],
         5 => ['name' => 'zeta', 'group' => 'default', 'address' => '10.0.0.5'],
         4 => ['name' => 'siteb-node', 'group' => 'default', 'address' => '10.0.0.4']
-    ]
+    ],
+    false
 );
 $t->check(
     'the scope form has a Site storage nodes multi-select with no None option: "group / node" sorted by group then node, with the node id, escaped',
@@ -432,6 +439,123 @@ $t->check(
     'the count loader builds no Host object per row',
     false === stripos(methodBody($pageSrc, '_scopeCounts'), 'new Host')
     && false === stripos(methodBody($pageSrc, '_scopeCounts'), 'foreach ($hosts')
+);
+
+// ---- Site-only scopes: a server that does not manage DHCP ----------------
+// The gate is split in two. A hard block (no settings, not the master node)
+// keeps the page read-only. "Hands out no addresses" is NOT a block: it
+// makes the page save site-only scopes.
+$gate = methodBody($pageSrc, '_scopesDisabled');
+$t->check(
+    'the hard block names no settings file and no master node check besides its own two, and never reads NetworkScopes::unavailable() or the DHCP-managed test',
+    false !== strpos($gate, '[] === $config')
+    && false !== strpos($gate, '$this->_netIsMasterNode()')
+    && false === strpos($gate, 'NetworkScopes::unavailable')
+    && false === strpos($gate, '_netSettingsDisabled')
+    && false === strpos($gate, 'NetworkSettings::unavailable')
+);
+$gateCall = function ($name, array $config) use ($page) {
+    $m = new \ReflectionMethod($page, $name);
+    $m->setAccessible(true);
+    return $m->invoke($page, $config);
+};
+$t->check(
+    'no network settings is a hard block with a sentence',
+    '' !== $gateCall('_scopesDisabled', [])
+);
+$managed = ['DHCP_enabled' => 'yes', 'DHCP_engine' => 'dnsmasq', 'DHCP_proxy' => ''];
+$t->check(
+    'DHCP not managed, an unknown engine and dnsmasq proxy mode are site-only reasons, each with a sentence',
+    '' !== $gateCall('_scopesSiteReason', ['DHCP_enabled' => 'no'])
+    && '' !== $gateCall('_scopesSiteReason', ['DHCP_enabled' => 'yes', 'DHCP_engine' => 'nope'])
+    && '' !== $gateCall('_scopesSiteReason', ['DHCP_proxy' => 'yes'] + $managed)
+);
+$t->check(
+    'a server that manages DHCP has no site-only reason',
+    '' === $gateCall('_scopesSiteReason', $managed)
+);
+$siteHtml = (string)$modals->invoke($page, ['NET_interface' => 'no-such-if'], [], [], true);
+$t->check(
+    'the site-only form has the name, description, IP version, VLAN, network, prefix, registration profile and site storage nodes fields',
+    8 === preg_match_all(
+        '#name="(name|description|family|vlan|network|prefix|regProfileID|storageNodeIDs\[\])"#',
+        $siteHtml
+    )
+);
+$hidden = [];
+foreach (['kind', 'interface', 'rangeStart', 'rangeEnd', 'router', 'dns', 'leaseTime'] as $f) {
+    if (false !== strpos($siteHtml, 'name="' . $f . '"') || false !== strpos($siteHtml, 'id="scope-' . $f . '"')) {
+        $hidden[] = $f;
+    }
+}
+$t->check(
+    'the site-only form has no kind, interface, range, router, DNS or lease time field'
+    . ([] === $hidden ? '' : ' (shown: ' . implode(', ', $hidden) . ')'),
+    [] === $hidden
+);
+$shown = [];
+foreach (['kind', 'interface', 'rangeStart', 'rangeEnd', 'router', 'dns', 'leaseTime'] as $f) {
+    if (false === strpos($html, 'name="' . $f . '"')) {
+        $shown[] = $f;
+    }
+}
+$t->check(
+    'the managed form still has all seven DHCP fields'
+    . ([] === $shown ? '' : ' (missing: ' . implode(', ', $shown) . ')'),
+    [] === $shown
+);
+$t->check(
+    'the page offers no Enable or Disable button in site-only mode, and prints Site only and a dash for the range of a row with no range',
+    1 === preg_match('/if \(!\$siteOnly\) \{\s*\$actions \.= [^;]*scope-toggle/s', $scopesPage)
+    && false !== strpos($scopesPage, "\$state = \$e(_('Site only'));")
+    && 1 === preg_match("/\\\$noRange\s*\?\s*'&mdash;'\s*:\s*\\\$e\(\\\$r\['rangeStart'\]/", $scopesPage)
+);
+$t->check(
+    'the page shows the one-sentence intro in site-only mode, and a hard block still shows its alert',
+    false !== strpos($scopesPage, "_('FOG does not hand out addresses on this server. A scope here '")
+    && false !== strpos($scopesPage, "'names a site: its subnet, its storage nodes and its '")
+    && false !== strpos($scopesPage, "'registration profile.')")
+    && false !== strpos($scopesPage, '$body .= $siteOnly ? $intro :')
+    && false !== strpos($scopesPage, "alert alert-warning")
+    && false !== strpos($scopesPage, "\$siteOnly = '' === \$reason")
+);
+$t->check(
+    'the buttons still need settings.edit and no hard block, and the form gets the site-only flag',
+    false !== strpos($scopesPage, "Authorization::can('settings.edit') && '' === \$reason")
+    && false !== strpos($scopesPage, '$this->_scopeModals($config, $profiles, $nodes, $siteOnly)')
+);
+$t->check(
+    'the write refuses action=toggle in site-only mode with the site-only reason, before it reads the row',
+    1 === preg_match(
+        "/if \(\\\$siteOnly && 'toggle' === \\\$action\) \{\s*\\\$this->_jsonExit\(\s*HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,\s*\['error' => \\\$siteReason/",
+        $post
+    )
+    && strpos($post, "'toggle' === \$action") < strpos($post, '$manager->find($id)')
+);
+$t->check(
+    'the write refuses to enable a scope with no range, with the decided sentence, before it enables',
+    1 === preg_match(
+        "/if \(\\\$enable && NetworkScopes::isSiteOnly\(\\\$row\)\) \{.*?Add an address range before you enable '\s*\.\s*'this scope\./s",
+        $post
+    )
+    && strpos($post, 'NetworkScopes::isSiteOnly($row)') < strpos($post, '$manager->setEnabled($id, $enable)')
+);
+$t->check(
+    'the write in site-only mode reads only the site fields, saves with siteSave() (validateSite(), the range lock, the stored DHCP data of an edit), and stores a new scope disabled',
+    1 === preg_match('/\$fields = \$siteOnly\s*\?\s*NetworkScopes::SITE_FIELDS\s*:\s*NetworkScopes::FIELDS;/', $post)
+    && false !== strpos($post, 'NetworkScopes::siteSave($input, $others, $stored)')
+    && false === strpos($post, 'NetworkScopes::validateSite(')
+    && 1 === preg_match("/if \(\\\$siteOnly && 'add' === \\\$action\) \{\s*\\\$values\['enabled'\] = false;/", $post)
+);
+$t->check(
+    'the import state tells the profile planner whether this server is site-only',
+    false !== strpos(methodBody($pageSrc, '_profileState'), "\$state['siteOnly'] = '' !== \$this->_scopesSiteReason(\$config)")
+    && false !== strpos(methodBody($pageSrc, '_profileState'), "'scopes' => \$this->_scopesDisabled(\$config)")
+);
+$t->check(
+    'the manager stores a new row disabled when its values say so, and enabled when they say nothing',
+    false !== strpos($mgrCode, "(\$values['enabled'] ?? true) ? 1 : 0")
+    && false !== strpos($mgrCode, '`nsCreatedAt`,`nsEnabled`)')
 );
 
 $t->finish();
