@@ -14005,3 +14005,137 @@ $this->schema[] = [
     . "KEY `nsnNodeID` (`nsnNodeID`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 514
+$this->schema[] = [
+    // taskLog records the image by id (#2402). The Images Overview found an
+    // image's runs by logImageName, so renaming an image hid its earlier
+    // runs. logImageName stays as the display snapshot, the way logHostName
+    // sits beside logHostID.
+    //
+    // NULL DEFAULT NULL: the key ends in "id", so FOGController::save()
+    // omits it when unset, and NULL means "no image id known". The Overview
+    // falls back to the name for those rows only.
+    //
+    // The backfill takes the exact source first and the name last. Each
+    // pass fills only rows that are still NULL, so a re-run is a no-op:
+    //   1. unicast: tasks.taskImageID, where the task exists and the row
+    //      has an image name (an imaging run);
+    //   2. multicast, where taskImageID is 0 or NULL: the image of the task's
+    //      session, found by tasks.taskMulticastSessionID (the lasting
+    //      link);
+    //   3. multicast, a task with no link yet: the session found by its
+    //      multicastSessionsAssoc row (tID is the task id);
+    //   4. the name of a legacy multicast run, which recorded none: the
+    //      image its new id points at, joined by id only;
+    //   5. a named run no exact source reaches: its task is gone (deleting
+    //      a host deletes its tasks), or its multicast session holds no
+    //      usable id. The image of that name, if one exists.
+    //      images.imageName is a UNIQUE key, so the name names at most one
+    //      image. The Overview already matches such a run by
+    //      name on every read; doing it once here gives the same answer
+    //      now and keeps it after a rename, which is the point of #2402.
+    // Passes 2-5 touch only 'state' rows. The live writers record no image
+    // on an error or warning row (TaskError::_logRow()), and the dashboard
+    // fold reads every named row, so an image there would move a run.
+    // Passes 1-3 take the id from the run's own source and never join
+    // `images`. For a run an
+    // exact source reaches, an image deleted since still gets its id and a
+    // new image of the same name never takes the run over. Pass 5 runs
+    // last, so a name never overrides an exact source. A run with no exact
+    // source does go to a new image of its name, as the Overview's name
+    // match already shows it there.
+    //
+    // multicastSessions.msImage is a longtext holding the image id, and
+    // 1.5 data can hold '' or text there. The REGEXP filters the rows
+    // BEFORE the CAST, so no row ever compares or casts a non-numeric
+    // string (error 1292 in strict mode). The pattern is a positive id of
+    // up to nine digits, which fits INT(11); the NOT REGEXP '[^0-9]'
+    // refuses a trailing newline, which `$` would let through.
+    // TaskLog::recordStates() reads msImage by the same rule, and
+    // recordState() by it after the model's trim. A row no pass resolves
+    // stays NULL.
+    // A multicast row needs no image name: a legacy one (taskImageID 0)
+    // recorded none, and pass 4 fills it from its id.
+    //
+    // No index: the Overview reads taskLog by its createTime window
+    // (idx_taskLogCreateTime) and tests the image id only on those rows.
+    //
+    // A closure for the same reason as step 509: ADD COLUMN has no
+    // IF NOT EXISTS below MariaDB 10.0.2/MySQL 8.0.29.
+    function () {
+        $have = self::$DB->query(
+            "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+            . "WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'taskLog' "
+            . "AND `COLUMN_NAME` = 'logImageID'"
+        )->fetch()->get('n');
+        if ((int)$have < 1) {
+            self::$DB->query(
+                "ALTER TABLE `taskLog` "
+                . "ADD `logImageID` INT(11) NULL DEFAULT NULL "
+                . "AFTER `logImageName`"
+            );
+        }
+        self::$DB->query(
+            "UPDATE `taskLog` "
+            . "JOIN `tasks` ON `tasks`.`taskID` = `taskLog`.`taskID` "
+            . "SET `taskLog`.`logImageID` = `tasks`.`taskImageID` "
+            . "WHERE `taskLog`.`logImageID` IS NULL "
+            . "AND `taskLog`.`logImageName` <> '' "
+            . "AND `tasks`.`taskImageID` > 0"
+        );
+        self::$DB->query(
+            "UPDATE `taskLog` "
+            . "JOIN `tasks` ON `tasks`.`taskID` = `taskLog`.`taskID` "
+            . "JOIN `multicastSessions` "
+            . "ON `multicastSessions`.`msID` = `tasks`.`taskMulticastSessionID` "
+            . "SET `taskLog`.`logImageID` = "
+            . "CAST(`multicastSessions`.`msImage` AS UNSIGNED) "
+            . "WHERE `taskLog`.`logImageID` IS NULL "
+            . "AND `taskLog`.`logType` = 'state' "
+            . "AND COALESCE(`tasks`.`taskImageID`, 0) = 0 "
+            . "AND `multicastSessions`.`msImage` REGEXP '^0*[1-9][0-9]{0,8}$' "
+            . "AND `multicastSessions`.`msImage` NOT REGEXP '[^0-9]'"
+        );
+        self::$DB->query(
+            "UPDATE `taskLog` "
+            . "JOIN `multicastSessionsAssoc` "
+            . "ON `multicastSessionsAssoc`.`tID` = `taskLog`.`taskID` "
+            . "JOIN `multicastSessions` "
+            . "ON `multicastSessions`.`msID` = `multicastSessionsAssoc`.`msID` "
+            . "SET `taskLog`.`logImageID` = "
+            . "CAST(`multicastSessions`.`msImage` AS UNSIGNED) "
+            . "WHERE `taskLog`.`logImageID` IS NULL "
+            . "AND `taskLog`.`logType` = 'state' "
+            . "AND `multicastSessions`.`msImage` REGEXP '^0*[1-9][0-9]{0,8}$' "
+            . "AND `multicastSessions`.`msImage` NOT REGEXP '[^0-9]'"
+        );
+        // 4. A legacy multicast run (taskImageID 0) recorded no image name,
+        //    so passes 2 and 3 above cannot require one. Give such a row the
+        //    name of the image its id now points at: an int-to-int join on
+        //    the id just found, never a match by name. An image deleted
+        //    since leaves the name empty, so the row stays out of the
+        //    imaging counts, as before.
+        self::$DB->query(
+            "UPDATE `taskLog` "
+            . "JOIN `images` ON `images`.`imageID` = `taskLog`.`logImageID` "
+            . "SET `taskLog`.`logImageName` = `images`.`imageName` "
+            . "WHERE `taskLog`.`logImageName` = '' "
+            . "AND `taskLog`.`logType` = 'state' "
+            . "AND `taskLog`.`logImageID` IS NOT NULL"
+        );
+        // 5. A named run that passes 1-3 could not reach, mostly because its
+        //    task was deleted with its host. images.imageName is UNIQUE, so
+        //    this matches at most one image; a run whose image is gone
+        //    stays NULL. Last, so it never overrides an exact source.
+        self::$DB->query(
+            "UPDATE `taskLog` "
+            . "JOIN `images` ON `images`.`imageName` = `taskLog`.`logImageName` "
+            . "SET `taskLog`.`logImageID` = `images`.`imageID` "
+            . "WHERE `taskLog`.`logImageID` IS NULL "
+            . "AND `taskLog`.`logType` = 'state' "
+            . "AND `taskLog`.`logImageName` <> ''"
+        );
+
+        return true;
+    },
+];

@@ -152,6 +152,25 @@ $t->check(
     false !== strpos($dbm, "'error' => 'FOG is applying a database schema")
 );
 
+// A stopped database also reads as schema 0, so the same branch runs during a
+// database outage. It must not tell the admin a schema update is pending
+// then (forum topic 18345).
+// From the agent branch to the redirect that follows it: the whole branch,
+// whatever its length.
+$agentBranch = substr($dbm, $agentAt, $redirectAt - $agentAt);
+$t->check(
+    'with no database link it names the outage, not a schema update',
+    false !== strpos($agentBranch, "'status' => 'database_unavailable'")
+);
+$t->check(
+    'and that answer is chosen by whether the database link exists',
+    1 === preg_match(
+        '/self::getLink\(\)\s*\?\s*\[\s*\'status\' => \'schema_update_pending\''
+            . '.*?\]\s*:\s*\[\s*\'status\' => \'database_unavailable\'/s',
+        $agentBranch
+    )
+);
+
 // ---------------------------------------------------------- and nothing more
 
 $t->check(

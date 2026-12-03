@@ -322,6 +322,9 @@ class SchemaUpdaterPage extends FOGPage
         echo _('Click ');
         echo '<a href="../management/index.php">';
         echo _('here');
+        // Close the link. It was left open, so every panel after it rendered
+        // as part of one link.
+        echo '</a>';
         echo _(' to login');
         echo '</p>';
         echo '</div>';
@@ -330,14 +333,16 @@ class SchemaUpdaterPage extends FOGPage
         echo '<div class="d-none" id="stoppeddb">';
         echo '<p class="form-text">';
         printf(
-            '%s. %s. %s. %s %s%s%s. %s. %s, %s, %s.',
+            '%s. %s. %s. %s %s. %s. %s, %s, %s.',
             _('Your database connection appears to be invalid'),
             _('FOG is unable to communicate with the database'),
             _('There are many reasons why this could be the case'),
             _('Please check your credentials in'),
-            dirname(dirname(__FILE__)),
-            DS,
-            'fog' . DS . 'config.class.php',
+            // The installer writes the config to commons/. The old text named
+            // src/fog/config.class.php, a path that does not exist.
+            \Initiator::e(
+                dirname(__DIR__, 2) . DS . 'commons' . DS . 'config.class.php'
+            ),
             _('Also confirm that the database is indeed running'),
             _('If credentials are correct'),
             _('and if the Database service is running'),

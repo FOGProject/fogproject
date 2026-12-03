@@ -12,8 +12,10 @@
  *     are not scoped.
  *   - The search is a literal name match: % and _ are not wildcards.
  *   - The list is capped, and 'more' says so.
- *   - The runs are one image's: every statement takes :image, bound to the
- *     image's name, and the dashboard's own call (no image) takes none.
+ *   - The runs are one image's: every statement matches :imageID, and
+ *     :image (the name) only for a row with no recorded id. getOverview()
+ *     binds the page's own image id. A name without an id is refused. The
+ *     dashboard's own call (no image) takes neither.
  *   - The runs carry the host scope on logHostID whenever one is given,
  *     with or without an image. The dashboard passes none, so its
  *     statement is unchanged.
@@ -114,7 +116,7 @@ $t->check(
 
 // 3. The runs are one image's.
 $db->reset();
-$act = ImageManagement::overviewActivity('Win 11 Lab');
+$act = ImageManagement::overviewActivity('Win 11 Lab', 12);
 // The canceled-state lookup and the hooks run their own statements; the runs
 // are the ones that read taskLog.
 $runIdx = array_keys(
@@ -129,11 +131,78 @@ $t->check('the runs run two taskLog statements', 2 === count($runIdx));
 $allByImage = count($runIdx) > 0;
 foreach ($runIdx as $i) {
     $sql = $db->sql[$i];
+    // Whitespace folded, so the clause is pinned and not its layout.
+    $flat = preg_replace('/\s+/', ' ', $sql);
     $allByImage = $allByImage
-        && false !== strpos($sql, '`logImageName` = :image')
-        && 'Win 11 Lab' === ($db->binds[$i][':image'] ?? null);
+        && false !== strpos(
+            $flat,
+            'AND (`logImageID` = :imageID OR (`logImageID` IS NULL '
+            . 'AND `logImageName` = :image))'
+        )
+        && 'Win 11 Lab' === ($db->binds[$i][':image'] ?? null)
+        && 12 === ($db->binds[$i][':imageID'] ?? null);
 }
-$t->check('every runs statement is narrowed to the image', $allByImage);
+$t->check(
+    'every runs statement matches by image id, then by name for rows with no id',
+    $allByImage
+);
+$threw = false;
+try {
+    ImagingStats::runsPerDayByKind(
+        new \DateTimeImmutable('2026-01-01 00:00:00'),
+        new \DateTimeImmutable('2026-01-02 23:59:59'),
+        'Win 11 Lab'
+    );
+} catch (\InvalidArgumentException $e) {
+    $threw = true;
+}
+$t->check('an image name without an image id is refused', $threw);
+// getOverview() itself, with a stub image of id 12. jsonSend() exits, so a
+// subclass turns it into an exception once the activity statements have run.
+$page = new class extends ImageManagement {
+    public function __construct()
+    {
+    }
+    protected static function jsonSend($code, $body)
+    {
+        throw new \RuntimeException('sent');
+    }
+    public function useObj($obj)
+    {
+        $this->obj = $obj;
+    }
+};
+$page->useObj(
+    new class {
+        public function get($key)
+        {
+            return ['id' => 12, 'name' => 'Win 11 Lab'][$key] ?? '';
+        }
+    }
+);
+$db->reset();
+$sentByStub = false;
+try {
+    $page->getOverview();
+} catch (\RuntimeException $e) {
+    // Only the stub's own exception is the expected way out; any other
+    // RuntimeException is a real fault and must fail the run.
+    if ('sent' !== $e->getMessage()) {
+        throw $e;
+    }
+    $sentByStub = true;
+}
+$t->check('getOverview() reached jsonSend()', $sentByStub);
+$idBinds = [];
+foreach ($db->sql as $i => $sql) {
+    if (false !== strpos($sql, 'FROM `taskLog`')) {
+        $idBinds[] = $db->binds[$i][':imageID'] ?? null;
+    }
+}
+$t->check(
+    'getOverview binds the image id of its image, not only the name',
+    [12, 12] === $idBinds
+);
 $t->check(
     'the runs answer one series per kind and an empty last run',
     ['deploy', 'capture', 'multicast', 'other']
@@ -149,6 +218,11 @@ $t->check(
     false === strpos($db->sql[0], ':image')
         && !array_key_exists(':image', $db->binds[0])
 );
+$t->check(
+    'the dashboard statement carries no image id clause or bind',
+    false === strpos($db->sql[0], 'logImageID')
+        && !array_key_exists(':imageID', $db->binds[0])
+);
 $dashboardSql = $db->sql[0];
 $t->check(
     'the dashboard statement carries no host scope',
@@ -158,7 +232,7 @@ $t->check(
 // The dashboard itself passes none, so its statement above is unchanged.
 $scopeFrag = '`taskLog`.`logHostID` IN (SELECT 7)';
 $db->reset();
-ImagingStats::runsPerDayByKind($start, $end, null, $scopeFrag);
+ImagingStats::runsPerDayByKind($start, $end, null, null, $scopeFrag);
 $t->check(
     'a scope given without an image is applied, not dropped',
     1 === substr_count($db->sql[0], 'AND (' . $scopeFrag . ')')
@@ -167,7 +241,7 @@ $t->check(
 // 3a. The runs are scoped to the user's sites.
 $scopeClause = 'AND (' . $scopeFrag . ')';
 $db->reset();
-ImageManagement::overviewActivity('Win 11 Lab', $scopeFrag);
+ImageManagement::overviewActivity('Win 11 Lab', 12, $scopeFrag);
 $runIdx = array_keys(
     array_filter(
         $db->sql,
@@ -190,14 +264,14 @@ $t->check(
     $allScoped
 );
 $db->reset();
-ImageManagement::overviewActivity('Win 11 Lab');
+ImageManagement::overviewActivity('Win 11 Lab', 12);
 $noneScoped = true;
 foreach ($db->sql as $sql) {
     $noneScoped = $noneScoped && false === strpos($sql, 'logHostID');
 }
 $t->check('unscoped user: no scope on any runs statement', $noneScoped);
 $db->reset();
-ImageManagement::overviewActivity('Win 11 Lab', '1=0');
+ImageManagement::overviewActivity('Win 11 Lab', 12, '1=0');
 $t->check(
     'a user who reaches no site gets the deny-all fragment in the runs',
     false !== strpos(implode("\n", $db->sql), 'AND (1=0)')

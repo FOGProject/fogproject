@@ -761,8 +761,10 @@ tasklog	12	logTaskTypeName	taskTypeName	-	-
 tasklog	13	logImageName	imageName	-	-
 tasklog	14	logMAC	mac	-	-
 tasklog	15	logTaskTypeID	taskTypeID	-	-
-tasklog	16	taskStateID	statename	f:taskStates	-
-tasklog	17	-	summary	f:classname,taskStates	-
+tasklog	16	logImageID	imageID	-	-
+tasklog	17	logImageID	imageLink	f:classname	image
+tasklog	18	taskStateID	statename	f:taskStates	-
+tasklog	19	-	summary	f:classname,taskStates	-
 taskstate	0	tsID	id	-	-
 taskstate	1	tsID	DT_RowId	f	-
 taskstate	2	tsName	name	-	-
