@@ -6975,6 +6975,25 @@ class Route extends FOGBase
                 }
                 break;
             case 'group':
+                // The hosts first, in memory (save() writes them later), so
+                // the grant check below sees the members the group will
+                // hold after this request (#2384). The grants and removals
+                // write at once, so nothing may refuse after them.
+                if (isset($vars->hosts)) {
+                    $hostsToAdd = array_diff(
+                        (array)$vars->hosts,
+                        $class->get('hosts')
+                    );
+                    // A hidden member is never removed (#2295).
+                    $hostsToRem = array_diff(
+                        self::_visibleMembers('host', (array)$class->get('hosts')),
+                        (array)$vars->hosts
+                    );
+                    $class
+                        ->removeHost($hostsToRem)
+                        ->addHost($hostsToAdd);
+                }
+                self::_assertGroupGrantInScope($class, $vars);
                 if (isset($vars->snapins)) {
                     $snapins = Route::getIds('snapin', false);
                     $snapinsToRem = array_diff(
@@ -7004,20 +7023,6 @@ class Route extends FOGBase
                     $class
                         ->removeModule($modulesToRem)
                         ->addModule($vars->modules);
-                }
-                if (isset($vars->hosts)) {
-                    $hostsToAdd = array_diff(
-                        (array)$vars->hosts,
-                        $class->get('hosts')
-                    );
-                    // A hidden member is never removed (#2295).
-                    $hostsToRem = array_diff(
-                        self::_visibleMembers('host', (array)$class->get('hosts')),
-                        (array)$vars->hosts
-                    );
-                    $class
-                        ->removeHost($hostsToRem)
-                        ->addHost($hostsToAdd);
                 }
                 if (isset($vars->imageID)) {
                     $class
@@ -7167,6 +7172,178 @@ class Route extends FOGBase
         }
     }
     /**
+     * Refuse a scheduled group task for a group with a member outside the
+     * user's sites (#2384).
+     *
+     * The task runs later on every member, with no user. A host schedule and
+     * other classes pass through.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     *
+     * @throws \Exception code 403 when a member is outside the user's sites
+     *
+     * @return void
+     */
+    private static function _assertScheduledGroupInScope($class, $classname)
+    {
+        if ('scheduledtask' !== $classname || !$class->isGroupBased()) {
+            return;
+        }
+        $class->getGroup()->assertScheduleInScope();
+    }
+    /**
+     * Every field of a scheduled task, as text, to tell what an edit changed.
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the reflected class variables
+     *
+     * @return array field => value, or [] for another class
+     */
+    private static function _scheduledKey($class, $classname, array $classVars)
+    {
+        if ('scheduledtask' !== $classname) {
+            return [];
+        }
+        $key = [];
+        foreach (array_keys($classVars['databaseFields']) as $field) {
+            $key[$field] = (string)$class->get($field);
+        }
+        return $key;
+    }
+    /**
+     * Refuse a scheduled task edit that changes what a mixed group's task
+     * does (#2384).
+     *
+     * The task runs later on every member, with no user. On a group task
+     * for a group with a member outside the user's sites, an edit passes
+     * only when every changed field is a name, a description, a schedule
+     * field (type, time or cron), or isActive set to 0. Any other change
+     * (task type, image or other task parameters, hostID, isGroupTask,
+     * reactivating) is refused. A task that is not a group task after the
+     * edit passes.
+     *
+     * @param object $class     the entity, after the body is applied
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the reflected class variables
+     * @param array  $before    _scheduledKey() before the body was applied
+     *
+     * @throws \Exception code 403 when a member is outside the user's sites
+     *
+     * @return void
+     */
+    private static function _assertScheduledEditInScope(
+        $class,
+        $classname,
+        array $classVars,
+        array $before
+    ) {
+        $now = self::_scheduledKey($class, $classname, $classVars);
+        if ([] === $now) {
+            return;
+        }
+        $allowed = [
+            'name', 'description', 'type', 'minute', 'hour', 'dayOfMonth',
+            'month', 'dayOfWeek', 'scheduleTime'
+        ];
+        foreach ($now as $field => $value) {
+            if (($before[$field] ?? null) === $value) {
+                continue;
+            }
+            if (in_array($field, $allowed, true)
+                || ('isActive' === $field && !(int)$value)
+            ) {
+                continue;
+            }
+            self::_assertScheduledGroupInScope($class, $classname);
+            return;
+        }
+    }
+    /**
+     * The group and software a groupsoftwareassociation row names.
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [groupID, softwareID], or [] for another class
+     */
+    private static function _groupSoftwareKey($class, $classname)
+    {
+        if ('groupsoftwareassociation' !== $classname) {
+            return [];
+        }
+        return [
+            (int)$class->get('groupID'),
+            (int)$class->get('softwareID')
+        ];
+    }
+    /**
+     * Refuse a software grant on a group with a member outside the user's
+     * sites (#2384).
+     *
+     * Only a row that names a group or software it did not name before is a
+     * new grant. An edit that keeps both (sequence, state) only orders or
+     * flags a grant that exists, and passes. Other classes pass through.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     * @param array  $before    _groupSoftwareKey() before the edit, or []
+     *
+     * @throws \Exception code 403 when a member is outside the user's sites
+     *
+     * @return void
+     */
+    private static function _assertGroupSoftwareGrantInScope(
+        $class,
+        $classname,
+        array $before = []
+    ) {
+        $key = self::_groupSoftwareKey($class, $classname);
+        if ([] === $key || $key === $before) {
+            return;
+        }
+        (new Group($key[0]))->assertNewGrantInScope(
+            'groupsoftwareassociation',
+            'softwareID',
+            [$key[1]]
+        );
+    }
+    /**
+     * Refuse a group body that grants a printer, snapin or module when the
+     * group has a member outside the user's sites (#2384).
+     *
+     * Called with the body's hosts already applied to $group in memory, so
+     * the members are the ones the group will hold after the request. It
+     * runs before the first grant or removal is written, so a refusal
+     * leaves nothing changed. Only an id the group does not hold yet adds
+     * reach, so a list of held ids, or an empty one, passes.
+     *
+     * @param Group  $group the group, with the body's hosts applied
+     * @param object $vars  the decoded request body
+     *
+     * @throws \Exception code 403 when a member is outside the user's sites
+     *
+     * @return void
+     */
+    private static function _assertGroupGrantInScope($group, $vars)
+    {
+        $grants = [
+            'snapins' => ['groupsnapinassociation', 'snapinID'],
+            'printers' => ['groupprinterassociation', 'printerID'],
+            'modules' => ['groupmoduleassociation', 'moduleID']
+        ];
+        foreach ($grants as $key => $spec) {
+            if (isset($vars->{$key})) {
+                $group->assertNewGrantInScope(
+                    $spec[0],
+                    $spec[1],
+                    $vars->{$key}
+                );
+            }
+        }
+    }
+    /**
      * Enables editing/updating a specified object.
      *
      * @param string $class The class to work with.
@@ -7183,12 +7360,25 @@ class Route extends FOGBase
             self::_requireFound($class);
             $vars = self::_requestObject();
             self::_assertEditName($class, $classname, $vars);
+            $grantBefore = self::_groupSoftwareKey($class, $classname);
+            $schedBefore = self::_scheduledKey($class, $classname, $classVars);
             // Both ends: editing a task of a type the role may not start
             // is refused, and so is changing one into such a type.
             self::_assertTaskTypeOf($class, $classname);
             self::_applyEditFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
             self::_assertScheduledMulticastOneGroup($class, $classname);
+            self::_assertScheduledEditInScope(
+                $class,
+                $classname,
+                $classVars,
+                $schedBefore
+            );
+            self::_assertGroupSoftwareGrantInScope(
+                $class,
+                $classname,
+                $grantBefore
+            );
             self::_applyEditAssociations($class, $classname, $vars, $id);
             // Store the data and recreate.
             // If failed present so.
@@ -7608,6 +7798,8 @@ class Route extends FOGBase
             self::_applyCreateFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
             self::_assertScheduledMulticastOneGroup($class, $classname);
+            self::_assertScheduledGroupInScope($class, $classname);
+            self::_assertGroupSoftwareGrantInScope($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
             // Store the data and recreate.
@@ -11904,14 +12096,47 @@ class Route extends FOGBase
         // object first, in edit()'s order: a refusal on the second object
         // must not leave the first saved (#2313). The save loop repeats the
         // task-type gate; it can no longer refuse there.
-        if (in_array($classname, ['task', 'scheduledtask'], true)) {
+        // The #2384 refusals (a scheduled task, a grant) run here too, for
+        // the classes they apply to, so they are not met after the first
+        // object is saved.
+        if (in_array(
+            $classname,
+            ['task', 'scheduledtask', 'group', 'groupsoftwareassociation'],
+            true
+        )) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
+                if ('group' === $classname) {
+                    // The body's hosts in memory, so the members are the
+                    // ones the group will hold.
+                    if (isset($vars->hosts)) {
+                        $copy->addHost($vars->hosts);
+                    }
+                    self::_assertGroupGrantInScope($copy, $vars);
+                    continue;
+                }
+                $grantBefore = self::_groupSoftwareKey($copy, $classname);
+                $schedBefore = self::_scheduledKey(
+                    $copy,
+                    $classname,
+                    $classVars
+                );
                 self::_assertEditName($copy, $classname, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
                 self::_applyEditFields($copy, $classname, $classVars, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
                 self::_assertScheduledMulticastOneGroup($copy, $classname);
+                self::_assertScheduledEditInScope(
+                    $copy,
+                    $classname,
+                    $classVars,
+                    $schedBefore
+                );
+                self::_assertGroupSoftwareGrantInScope(
+                    $copy,
+                    $classname,
+                    $grantBefore
+                );
             }
         }
         foreach ($classes->data as &$c) {
