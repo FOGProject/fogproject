@@ -240,6 +240,10 @@ class Svc
     }
     public function killTasking($randind, $itemType, $name) {}
     protected static function _lftpQuote($v) { return '"' . $v . '"'; }
+    protected static function _transferLogName($log, $type, $name, $node)
+    {
+        return 'transfer.log';
+    }
     // The real lookup is tested in tests/replication-running-guard. Here the
     // test chooses the answer: null (nothing running) for the credential
     // run, a handle for the run that proves the call site skips.

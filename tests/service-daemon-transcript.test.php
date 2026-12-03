@@ -4,7 +4,9 @@
  *
  * ImageReplicator/SnapinReplicator were ~90% the same file and now share
  * FOGReplicator (SnapinReplicator is now the second pass of SyncReplicator,
- * #2336, so its transcript is the snapin half of the sync one); ImageSize/SnapinHash likewise now share FOGItemScanner. Moving a sequence into a base does not break parsing, so
+ * #2336, so its transcript is the snapin half of the sync one);
+ * ImageSize/SnapinHash likewise now share FOGItemScanner. Moving a sequence
+ * into a base does not break parsing, so
  * `php -l` proves nothing here; what breaks is the ORDER of the calls or one
  * of the messages, in a daemon nobody watches, on a branch that only runs
  * when a storage group is misconfigured.

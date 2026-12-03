@@ -237,13 +237,13 @@ class LogViewerManagement extends FOGPage
                     $fogfiles
                 );
                 $svcmasterlog = array_shift($svcmasterlog);
-                $imgtransferlogs = preg_grep(
-                    '#('.$imagereplicatorlogname.'.transfer)#i',
-                    $fogfiles
+                $imgtransferlogs = self::_transferLogs(
+                    $fogfiles,
+                    $imagereplicatorlogname
                 );
-                $synctransferlogs = preg_grep(
-                    '#('.$syncreplicatorlogname.'.transfer)#i',
-                    $fogfiles
+                $synctransferlogs = self::_transferLogs(
+                    $fogfiles,
+                    $syncreplicatorlogname
                 );
                 $files[$StorageNode->name] = [
                     (
@@ -375,33 +375,25 @@ class LogViewerManagement extends FOGPage
                 foreach ((array)$apacheacclog as $log) {
                     $logparse($log, $StorageNode);
                 }
-                foreach ((array)$imgtransferlogs as &$file) {
-                    $str = self::stringBetween(
-                        $file,
-                        'transfer.',
-                        '.log'
-                    );
-                    $str = sprintf(
-                        '%s %s',
-                        $str,
-                        _('Image Transfer Log')
-                    );
+                foreach ($imgtransferlogs as $str => $file) {
+                    $str = sprintf(_('%s Image Transfer Log'), $str);
                     $files[$StorageNode->name][$str] = $file;
-                    unset($file);
                 }
-                foreach ((array)$synctransferlogs as &$file) {
-                    $str = self::stringBetween(
-                        $file,
-                        'transfer.',
-                        '.log'
-                    );
-                    $str = sprintf(
-                        '%s %s',
-                        $str,
-                        _('Sync Path Transfer Log')
-                    );
+                // The sync replicator runs sync paths and snapins, and its
+                // log names start with the kind (#2336).
+                foreach ($synctransferlogs as $str => $file) {
+                    if (0 === strpos($str, 'snapin.')) {
+                        $str = sprintf(
+                            _('%s Snapin Transfer Log'),
+                            substr($str, 7)
+                        );
+                    } else {
+                        $str = sprintf(
+                            _('%s Sync Path Transfer Log'),
+                            preg_replace('#^syncpath\.#', '', $str)
+                        );
+                    }
                     $files[$StorageNode->name][$str] = $file;
-                    unset($file);
                 }
                 $files[$StorageNode->name] = array_filter(
                     (array)$files[$StorageNode->name]
@@ -552,5 +544,34 @@ class LogViewerManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</form>';
+    }
+    /**
+     * Picks a replicator's transfer logs out of a node's log file list.
+     *
+     * The replicator names each one <log>.<item>.transfer.<node>.log, where
+     * <log> is its log file name without ".log". The old "<log>.transfer"
+     * pattern kept the ".log", so it never matched one.
+     *
+     * @param array  $files   The node's log file paths.
+     * @param string $logname The replicator's log file name.
+     *
+     * @return array "<item> (<node>)" => path
+     */
+    private static function _transferLogs($files, $logname)
+    {
+        $prefix = rtrim(substr((string)$logname, 0, -4), '.');
+        if ('' === $prefix) {
+            return [];
+        }
+        $pattern = '#(^|/)' . preg_quote($prefix, '#')
+            . '\.(.+)\.transfer\.(.+)\.log$#i';
+        $logs = [];
+        foreach ((array)$files as $file) {
+            if (preg_match($pattern, (string)$file, $m)) {
+                $logs[$m[2] . ' (' . $m[3] . ')'] = $file;
+            }
+        }
+
+        return $logs;
     }
 }

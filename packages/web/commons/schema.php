@@ -13863,9 +13863,11 @@ $this->schema[] = [
     //
     // The sleep time becomes the smaller of the two. A pass with nothing
     // changed only compares, so a shorter interval moves no data. Each side
-    // is its effective value first, as the daemon computes it (`$zzz ?: 600`):
-    // a missing, empty, zero, negative or non-numeric value runs at 600. A
-    // missing sync row is inserted, as for the switch.
+    // is its effective value first: a missing, empty or zero value runs at
+    // the default 600 (the daemon's `$zzz ?: 600`). A negative or
+    // non-numeric value also counts as 600, the default, because the daemon
+    // reads it as no wait or as a stray prefix. A missing sync row is
+    // inserted, as for the switch.
     //
     // A closure because the new value depends on two old ones. A plain
     // UPDATE cannot read the table it writes (MySQL error 1093). The
@@ -13888,11 +13890,13 @@ $this->schema[] = [
             return $has && ctype_digit($v) && (int)$v > 0 ? (int)$v : 600;
         };
         // Writes one sync setting: UPDATE when the row exists, else INSERT.
+        // The description changes too: the setting now covers snapins.
         $put = function ($key, $value, $desc, $category) use ($row) {
             list($has) = $row($key);
             if ($has) {
                 self::$DB->query(
                     "UPDATE `globalSettings` SET `settingValue` = '" . $value
+                    . "', `settingDesc` = '" . $desc
                     . "' WHERE `settingKey` = '" . $key . "'"
                 );
                 return;
@@ -13904,12 +13908,14 @@ $this->schema[] = [
                 . $category . "')"
             );
         };
-        // Already merged: the step deletes all four rows, and a missing
-        // switch row would read as "enabled" on a re-run and undo it.
+        $snapinKeys = "('SNAPINREPLICATORGLOBALENABLED','SNAPINREPSLEEPTIME',"
+            . "'SNAPINREPLICATORLOGFILENAME','SNAPINREPLICATORDEVICEOUTPUT')";
+        // Already merged: the step deletes all four rows. On a re-run the
+        // missing snapin switch would read as off, so a sync-on install
+        // would turn every snapin off.
         $left = self::$DB->query(
             "SELECT COUNT(*) AS `n` FROM `globalSettings` WHERE `settingKey` IN "
-            . "('SNAPINREPLICATORGLOBALENABLED','SNAPINREPSLEEPTIME',"
-            . "'SNAPINREPLICATORLOGFILENAME','SNAPINREPLICATORDEVICEOUTPUT')"
+            . $snapinKeys
         )->fetch()->get('n');
         if ((int)$left < 1) {
             return true;
@@ -13937,9 +13943,7 @@ $this->schema[] = [
             'FOG Linux Service Sleep Times'
         );
         self::$DB->query(
-            "DELETE FROM `globalSettings` WHERE `settingKey` IN "
-            . "('SNAPINREPLICATORGLOBALENABLED','SNAPINREPSLEEPTIME',"
-            . "'SNAPINREPLICATORLOGFILENAME','SNAPINREPLICATORDEVICEOUTPUT')"
+            "DELETE FROM `globalSettings` WHERE `settingKey` IN " . $snapinKeys
         );
 
         return true;

@@ -1395,9 +1395,12 @@ abstract class FOGService extends FOGBase
                 );
                 continue;
             }
-            $logname = rtrim(substr(static::$log, 0, -4), '.')
-                . '.' . strtolower($objType) . '.' . basename($name)
-                . '.transfer.' . $nodename . '.log';
+            $logname = self::_transferLogName(
+                static::$log,
+                $objType,
+                $name,
+                $nodename
+            );
             if (!$i) {
                 self::outall(
                     ' * ' . _('Starting Sync Actions')
@@ -1533,6 +1536,28 @@ abstract class FOGService extends FOGBase
             );
             unset($StorageNode);
         }
+    }
+    /**
+     * Names one item's transfer log: <log>.<item>.transfer.<node>.log.
+     *
+     * FOGSyncReplicator runs sync paths and snapins in one process, so its
+     * name also carries the kind: a sync path and a snapin with the same
+     * name must not share one log. Images run in their own service and keep
+     * the old name. The Log Viewer reads both forms.
+     *
+     * @param string $log      the service log file name, e.g. fogreplicator.log
+     * @param string $objType  the item's short class name
+     * @param string $name     the item name
+     * @param string $nodename the target node name
+     *
+     * @return string
+     */
+    protected static function _transferLogName($log, $objType, $name, $nodename)
+    {
+        return rtrim(substr($log, 0, -4), '.')
+            . ('Image' === $objType ? '' : '.' . strtolower($objType))
+            . '.' . basename($name)
+            . '.transfer.' . $nodename . '.log';
     }
     /**
      * Quotes a value for lftp's own script parser.

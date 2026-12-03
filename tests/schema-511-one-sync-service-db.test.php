@@ -13,9 +13,9 @@
  *   sync off, snapin on : switch on, every sync path spToReplicate = 0
  *   sync off, snapin off: switch off, no flag changed
  *
- * plus: the sleep time is the smaller of the two old values, an empty or
- * non-positive value is ignored, a missing snapin row counts as 600 and a
- * missing switch row as enabled, the four SNAPINREP* rows are deleted, other
+ * plus: the sleep time is the smaller of the two old values, a missing,
+ * empty, zero, negative or non-numeric sleep value counts as 600, a missing
+ * switch row counts as off, the four SNAPINREP* rows are deleted, other
  * settings are left alone, and a second run changes nothing.
  *
  * Usage:
@@ -197,6 +197,15 @@ foreach ($combos as $name => $c) {
     }
     $expect("$name unrelated rows kept", $got['settings']['IMAGEREPSLEEPTIME'] ?? null, '77');
     $expect("$name sync log kept", $got['settings']['SYNCREPLICATORLOGFILENAME'] ?? null, 'fogsyncreplicator.log');
+    // The rows existed (seeded with an empty description), so the UPDATE
+    // path must write the new text: the settings now cover snapins too.
+    $desc = $pdo->query(
+        "SELECT `settingKey`, `settingDesc` FROM `globalSettings` WHERE `settingKey` "
+        . "IN ('SYNCREPLICATORGLOBALENABLED','SYNCREPSLEEPTIME')"
+    )->fetchAll(\PDO::FETCH_KEY_PAIR);
+    foreach ($desc as $k => $d) {
+        $expect("$name $k description names snapins", false !== stripos($d, 'snapin'), true);
+    }
     // A second run reads the merged switch and changes nothing.
     $step[0]();
     $expect("$name second run", snapshot($pdo), $got);

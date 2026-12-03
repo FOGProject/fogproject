@@ -4,10 +4,9 @@
  *
  * This drives the REAL FOGReplicator::serviceRun() -> _replicateGroup() for the
  * REAL SyncReplicator (sync path pass, then snapin pass) and ImageReplicator
- * descriptors. Only
- * the outside world is stubbed: the router, the models and the service base,
- * whose replicateItems() records each call it receives. Assertions are on
- * those calls, not on the shape of the source.
+ * descriptors. Only the outside world is stubbed: the router, the models and
+ * the service base, whose replicateItems() records each call it receives.
+ * Assertions are on those calls, not on the shape of the source.
  *
  * The rules, from Tom:
  *  - group -> group: only from the master of the item's PRIMARY group, and
@@ -297,7 +296,7 @@ abstract class FOGService
         World::$calls[] = [
             // The model's short name: SyncReplicator now runs a snapin pass
             // after the sync path pass (#2336).
-            'kind' => substr(strrchr(get_class($item), '\\'), 1),
+            'kind' => $kind,
             'item' => (int)$item->id,
             'groupToGroup' => (bool)$primary,
             'delete' => $delete

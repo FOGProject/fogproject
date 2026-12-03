@@ -52,6 +52,7 @@ final class ReplicateItemsHarness
                 FogTestHarness::liftMethod($service, 'syncLocalFiles')
             )
             . FogTestHarness::liftMethod($service, '_lftpQuote')
+            . FogTestHarness::liftMethod($service, '_transferLogName')
             . FogTestHarness::liftMethod($base, 'fastmerge')
             . FogTestHarness::liftMethod($base, 'getFilesize')
             . FogTestHarness::liftMethod($base, 'getHash')
