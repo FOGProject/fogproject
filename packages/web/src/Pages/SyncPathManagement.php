@@ -338,13 +338,14 @@ class SyncPathManagement extends FOGPage
         );
     }
     /**
-     * Answers that a sync path cannot be deleted.
+     * Answers that a delete is refused, with the reason.
+     *
+     * @param string $error The translated reason.
      *
      * @return void
      */
-    private static function _refuseDelete()
+    private static function _refuseDelete($error)
     {
-        $error = _('A sync path cannot be deleted. The set is fixed.');
         Audit::markOutcome(Audit::FAILED, $error);
         header('Content-type: application/json');
         self::jsonSend(
@@ -367,7 +368,9 @@ class SyncPathManagement extends FOGPage
     public function delete()
     {
         if ($this->obj->isBuiltIn()) {
-            self::_refuseDelete();
+            self::_refuseDelete(
+                _('A built-in sync item cannot be deleted.')
+            );
         }
         parent::delete();
     }
@@ -379,7 +382,9 @@ class SyncPathManagement extends FOGPage
      */
     public function deletemulti()
     {
-        self::_refuseDelete();
+        self::_refuseDelete(
+            _('Delete sync items one at a time, from each item\'s page.')
+        );
     }
     /**
      * The General tab: enabled and replicate. The name and the path are
