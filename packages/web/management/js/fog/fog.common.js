@@ -746,6 +746,41 @@ function fogExportAll(dt, format) {
   );
 }
 
+/**
+ * A cell a spreadsheet will not run as a formula: the browser twin of
+ * FOGPage::csvFormulaSafe(). A value that starts with = + - @ tab or CR gets
+ * a leading single quote; a plain negative number is left alone. Host names,
+ * disk models and serials are partly client-supplied, so the grid's own Copy
+ * and CSV buttons need the same guard as the server's CSV writers.
+ *
+ * @param {*} value the cell text, already stripped of markup
+ *
+ * @return {*}
+ */
+function fogCsvFormulaSafe(value) {
+  if (typeof value !== 'string' || !/^[=+\-@\t\r]/.test(value)) {
+    return value;
+  }
+  // A plain negative number, written in digits: the same values PHP's
+  // is_numeric() accepts, so "-Infinity" is quoted on both sides.
+  if (/^-(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(value)) {
+    return value;
+  }
+  return "'" + value;
+}
+
+// exportOptions for the client-side Copy and CSV buttons. customizeData runs
+// after DataTables has stripped each cell's markup, so the guard sees the
+// text that is written out. The Excel button needs none: it stores every
+// cell as a text string, which a spreadsheet never runs.
+var fogFormulaSafeExport = {
+  customizeData: function(data) {
+    data.body = data.body.map(function(row) {
+      return row.map(fogCsvFormulaSafe);
+    });
+  }
+};
+
 var deleteConfirmModal,
   deleteConfirmButton,
   deleteLang,
@@ -865,7 +900,8 @@ var deleteConfirmModal,
   exportButtons = [
     {
       extend: 'copy',
-      text: '<i class="fas fa-copy"></i> Copy'
+      text: '<i class="fas fa-copy"></i> Copy',
+      exportOptions: fogFormulaSafeExport
     },
     {
       text: '<i class="far fa-file-excel"></i> CSV (All)',
@@ -920,11 +956,13 @@ var deleteConfirmModal,
   reportButtons = [
     {
       extend: 'copy',
-      text: '<i class="fas fa-copy"></i> Copy'
+      text: '<i class="fas fa-copy"></i> Copy',
+      exportOptions: fogFormulaSafeExport
     },
     {
       extend: 'csv',
-      text: '<i class="far fa-file-excel"></i> CSV'
+      text: '<i class="far fa-file-excel"></i> CSV',
+      exportOptions: fogFormulaSafeExport
     },
     {
       extend: 'excel',

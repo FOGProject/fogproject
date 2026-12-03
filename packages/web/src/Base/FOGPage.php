@@ -8160,14 +8160,30 @@ abstract class FOGPage extends FOGBase
         fwrite($fh, "\xEF\xBB\xBF");
         fputcsv($fh, $headers);
         foreach ($data as $row) {
-            $line = [];
-            foreach ($headers as $key) {
-                $line[] = isset($row[$key]) ? $row[$key] : '';
-            }
-            fputcsv($fh, $line);
+            fputcsv($fh, self::_csvLine($headers, $row));
         }
         fclose($fh);
         exit;
+    }
+    /**
+     * One CSV line of the node export: the row's value for each header, in
+     * header order, each made formula-safe. A missing key is an empty cell.
+     *
+     * @param array $headers The export column keys.
+     * @param array $row     One export row, keyed by column.
+     *
+     * @return array
+     */
+    protected static function _csvLine(array $headers, array $row): array
+    {
+        $line = [];
+        foreach ($headers as $key) {
+            $line[] = isset($row[$key])
+                ? self::csvFormulaSafe((string) $row[$key])
+                : '';
+        }
+
+        return $line;
     }
     /**
      * The export columns and rows for one DataTables request.
@@ -8303,6 +8319,29 @@ abstract class FOGPage extends FOGBase
             $data,
             $truncated
         );
+    }
+    /**
+     * A CSV cell a spreadsheet will not run as a formula.
+     *
+     * A cell whose first character is = + - @ tab or CR gets a leading
+     * single quote (OWASP CSV injection guidance). Host names, models and
+     * serials are partly client-supplied, so every CSV writer calls this.
+     * A plain negative number is left alone so numeric columns stay numeric.
+     *
+     * @param string $value The cell text.
+     *
+     * @return string
+     */
+    public static function csvFormulaSafe(string $value): string
+    {
+        if (1 !== preg_match('#^[=+\-@\t\r]#', $value)) {
+            return $value;
+        }
+        if ('-' === $value[0] && is_numeric($value)) {
+            return $value;
+        }
+
+        return "'" . $value;
     }
     /**
      * The JSON export document: an envelope around the rows.

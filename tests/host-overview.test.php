@@ -79,9 +79,11 @@ $active = [1, 2, 3];
 
 // 1. Scope reaches every query. Ping on, and the stub returns no rows, so
 // the offline-list query is not run; section 3 covers it on a real DB.
+// The fifth is the disk issues tile's list of hosts with a report (#2354);
+// it finds none here, so the health query itself is not run.
 $frag = '`hosts`.`hostID` IN (SELECT 7)';
 HostManagement::overviewData($frag, true, $active);
-$t->check('four queries run with no offline host', 4 === count($db->sql));
+$t->check('five queries run with no offline host', 5 === count($db->sql));
 foreach ($db->sql as $i => $sql) {
     $t->check("query $i carries the scope fragment", false !== strpos($sql, $frag));
 }

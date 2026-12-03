@@ -21,12 +21,14 @@ use FOG\Base\FOGPage;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
 use FOG\Items\GroupPowerManagement;
+use FOG\Items\HostDiskHealth;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Managers\GroupManager;
+use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\ImageManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Net\Ping;
@@ -1231,7 +1233,13 @@ class GroupManagement extends FOGPage
             // The Agent Versions card, the same words as Hosts -> Overview.
             'onTarget' => _('%1$d of %2$d agents on %3$s'),
             'noAgents' => _('No agent has reported a version yet.'),
-            'unknownVersion' => _('unknown')
+            'unknownVersion' => _('unknown'),
+            // The Disk health column badge, the words the host's Disk
+            // Health tab shows (#2354).
+            'diskFailing' => HostDiskHealth::resultLabel('failing'),
+            'diskHot' => HostDiskHealth::resultLabel('hot'),
+            'diskPassed' => HostDiskHealth::resultLabel('passed'),
+            'diskUnknown' => HostDiskHealth::resultLabel('unknown')
         ];
         // data-group-id: the page polls only while this group's pane is
         // on screen (fog.group.overview.js).
@@ -1266,6 +1274,11 @@ class GroupManagement extends FOGPage
                     'id' => 'group-overview-tile-tasks',
                     'value' => '—',
                     'label' => _('Active Tasks')
+                ],
+                [
+                    'id' => 'group-overview-tile-disk',
+                    'value' => '—',
+                    'label' => _('Disk issues')
                 ]
             ],
             3
@@ -1403,7 +1416,8 @@ class GroupManagement extends FOGPage
                 _('Online'),
                 _('Image'),
                 _('Current Task'),
-                _('Last Deploy')
+                _('Last Deploy'),
+                _('Disk health')
             ] as $heading
         ) {
             echo '<th>' . \Initiator::e($heading) . '</th>';
@@ -1673,6 +1687,9 @@ class GroupManagement extends FOGPage
      * @param int   $progressState  The state id that means running.
      * @param array $imagingTypeIDs The task type ids that image.
      * @param bool  $pingActive     Whether host lookup (ping) is on.
+     * @param array $health         Map of host id => the row
+     *                              HostDiskHealthManager::currentWorst()
+     *                              returns. A host with none gets ''.
      *
      * @return array
      */
@@ -1685,7 +1702,8 @@ class GroupManagement extends FOGPage
         array $queuedStates,
         int $progressState,
         array $imagingTypeIDs,
-        bool $pingActive
+        bool $pingActive,
+        array $health = []
     ) {
         $rows = [];
         foreach ($hosts as $host) {
@@ -1710,7 +1728,9 @@ class GroupManagement extends FOGPage
                     $progressState,
                     $imagingTypeIDs
                 ),
-                'deployed' => (string)($host['deployed'] ?? '')
+                'deployed' => (string)($host['deployed'] ?? ''),
+                // failing, hot, unknown or passed. '' is no report yet.
+                'disk' => (string)($health[$hostID]['result'] ?? '')
             ];
         }
         return $rows;
@@ -1787,6 +1807,7 @@ class GroupManagement extends FOGPage
         $macs = [];
         $recent = [];
         $imageNames = [];
+        $health = [];
         // Read once. They fire hooks, and the summary takes them as input.
         $queuedStates = array_map('intval', TaskState::getQueuedStates());
         $progressState = (int)TaskState::getProgressState();
@@ -1884,6 +1905,9 @@ class GroupManagement extends FOGPage
                 $macRows[] = $row;
             }
             $macs = self::overviewPrimaryMacs($macRows);
+            // The worst current disk result of each visible member, one
+            // query (#2354). $ids is already site-scoped.
+            $health = HostDiskHealthManager::currentWorst($ids);
             // The last five finished tasks of the members, one bounded
             // query. Route::getList() has no limit, so this is raw SQL as
             // DashboardPage does. Every value is a bound parameter: the
@@ -1980,8 +2004,11 @@ class GroupManagement extends FOGPage
             $queuedStates,
             $progressState,
             array_merge($taskType->isDeploy(true), $taskType->isCapture(true)),
-            $pingActive
+            $pingActive,
+            $health
         );
+        // Members whose current disk health is failing or hot (#2354).
+        $data['diskIssues'] = count(HostDiskHealthManager::issues($health));
         $data['profiles'] = $profiles;
         $data['recent'] = $recent;
         $data['agents'] = self::overviewAgents($ids, $hostWhere);

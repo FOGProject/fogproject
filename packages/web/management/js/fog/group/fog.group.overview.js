@@ -182,7 +182,8 @@
                 {data: 'ping'},
                 {data: 'image'},
                 {data: 'task'},
-                {data: 'deployed'}
+                {data: 'deployed'},
+                {data: 'disk'}
             ],
             columnDefs: [
                 {
@@ -241,6 +242,32 @@
                         return type === 'display'
                             ? '<span class="text-muted">&mdash;</span>' : '';
                     }
+                },
+                {
+                    // Disk health (#2354): the worst result of the host's
+                    // latest report, linked to its Disk Health tab. No
+                    // report yet is an empty cell.
+                    targets: 7,
+                    render: function(data, type, row) {
+                        var badge = {
+                                failing: ['text-bg-danger', i18n.diskFailing],
+                                hot: ['text-bg-warning', i18n.diskHot],
+                                passed: ['text-bg-success', i18n.diskPassed],
+                                unknown: ['text-bg-secondary', i18n.diskUnknown]
+                            }[data];
+                        if (!badge) {
+                            return '';
+                        }
+                        if (type !== 'display') {
+                            return String(badge[1] || '');
+                        }
+                        return '<a href="../management/index.php?node=host'
+                            + '&sub=edit&id=' + parseInt(row.id, 10)
+                            + '#host-diskhealth"><span class="badge '
+                            + badge[0] + '">'
+                            + $.escapeHtml(String(badge[1] || ''))
+                            + '</span></a>';
+                    }
                 }
             ],
             rowId: 'id',
@@ -275,6 +302,12 @@
             d.pingActive && d.offline > 0
         );
         overviewTile('group-overview-tile-tasks', d.queued + d.running, false);
+        // Members whose current disk health is failing or hot (#2354).
+        overviewTile(
+            'group-overview-tile-disk',
+            d.diskIssues || 0,
+            d.diskIssues > 0
+        );
         $('#group-overview-ping-off').toggleClass('d-none', !!d.pingActive);
 
         // 2. Details. One image, or a warning when the hosts differ.
