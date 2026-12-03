@@ -5149,8 +5149,24 @@ msgid "Forbidden (invalid CSRF token)"
 msgstr ""
 
 #, fuzzy
+msgid "Force Start"
+msgstr "Estado del servicio"
+
+#, fuzzy
+msgid "Force Start Failed"
+msgstr "Descarga fracasó"
+
+#, fuzzy
 msgid "Force netboot over HTTPS"
 msgstr "Reiniciar"
+
+#, fuzzy
+msgid "Force start"
+msgstr "Estado del servicio"
+
+#, fuzzy
+msgid "Forced"
+msgstr "Fuerza"
 
 #, fuzzy
 msgid "Foreign key preparation"
@@ -8890,6 +8906,10 @@ msgstr ""
 msgid "No such route."
 msgstr ""
 
+#, fuzzy
+msgid "No such task."
+msgstr "Imagen"
+
 msgid "No such token."
 msgstr ""
 
@@ -9355,6 +9375,9 @@ msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
 msgid "Only a confirmed VLAN can be removed."
+msgstr ""
+
+msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -12442,6 +12465,9 @@ msgstr "Iniciar la sesión de multidifusión"
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
+msgid "Start this task now, even if its storage node has no free slot?"
+msgstr ""
+
 #, fuzzy
 msgid "Started"
 msgstr "comienzo"
@@ -13121,6 +13147,10 @@ msgstr "Carga ha fallado: %s"
 #, fuzzy
 msgid "Task finished"
 msgstr "Nombre de la tarea"
+
+#, fuzzy
+msgid "Task forced to start."
+msgstr "No se ha podido destruir"
 
 #, fuzzy
 msgid "Task is not active and cannot be canceled"
@@ -15093,6 +15123,13 @@ msgstr "No hay grupos en este servidor."
 #, fuzzy
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "No hay grupos en este servidor."
+
+#, fuzzy
+msgid "This task is already forced to start."
+msgstr "Impresora ya existe"
+
+msgid "This task is not waiting to start."
+msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
@@ -18006,9 +18043,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Failed to update/create image log"
 #~ msgstr "No se pudo crear Complemento de empleo"
-
-#~ msgid "Force"
-#~ msgstr "Fuerza"
 
 #, fuzzy
 #~ msgid "Green FOG"

@@ -4605,8 +4605,24 @@ msgstr "アクセスが拒否されました（許可されていない Referer�
 msgid "Forbidden (invalid CSRF token)"
 msgstr "アクセスが拒否されました（無効な CSRF トークン）"
 
+#, fuzzy
+msgid "Force Start"
+msgstr "サービス開始"
+
+#, fuzzy
+msgid "Force Start Failed"
+msgstr "ダウンロードの開始に失敗しました"
+
 msgid "Force netboot over HTTPS"
 msgstr "HTTPS 経由のネットワークブートを強制"
+
+#, fuzzy
+msgid "Force start"
+msgstr "タスクを強制開始"
+
+#, fuzzy
+msgid "Forced"
+msgstr "強制"
 
 msgid "Foreign key preparation"
 msgstr "外部キーの準備"
@@ -7854,6 +7870,10 @@ msgstr "該当するオブジェクトが存在しません。"
 msgid "No such route."
 msgstr "該当するユーザーが存在しません。"
 
+#, fuzzy
+msgid "No such task."
+msgstr "該当するトークンが存在しません。"
+
 msgid "No such token."
 msgstr "該当するトークンが存在しません。"
 
@@ -8285,6 +8305,9 @@ msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
 msgid "Only a confirmed VLAN can be removed."
+msgstr ""
+
+msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
 #, fuzzy
@@ -11028,6 +11051,9 @@ msgstr "マルチキャストセッション"
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
+msgid "Start this task now, even if its storage node has no free slot?"
+msgstr ""
+
 msgid "Started"
 msgstr "開始済み"
 
@@ -11598,6 +11624,10 @@ msgstr "タスクに失敗しました"
 
 msgid "Task finished"
 msgstr "タスクが終了しました"
+
+#, fuzzy
+msgid "Task forced to start."
+msgstr "タスクを強制開始しました"
 
 msgid "Task is not active and cannot be canceled"
 msgstr "タスクは実行中ではないため、キャンセルできません"
@@ -13519,6 +13549,14 @@ msgstr "このイメージがサーバー上で使用しているディスク容
 #, fuzzy
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
+#, fuzzy
+msgid "This task is already forced to start."
+msgstr "タスクを強制開始しました"
+
+#, fuzzy
+msgid "This task is not waiting to start."
+msgstr "このタスクはイメージ処理タスクではありません"
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "この設定により、ホスト名の変更や AD への参加時に、クライアントへ強制再起動を指示します。"
@@ -16538,12 +16576,6 @@ msgstr "{node}"
 #~ msgid "For example, a GPO policy to push"
 #~ msgstr "たとえば、配布用の GPO ポリシー"
 
-#~ msgid "Force"
-#~ msgstr "強制"
-
-#~ msgid "Force task to start"
-#~ msgstr "タスクを強制開始"
-
 #~ msgid "Found login information"
 #~ msgstr "ログイン情報が見つかりました"
 
@@ -17895,12 +17927,6 @@ msgstr "{node}"
 
 #~ msgid "Task Type General"
 #~ msgstr "タスクタイプ全般"
-
-#~ msgid "Task forced to start"
-#~ msgstr "タスクを強制開始しました"
-
-#~ msgid "Task is not an imaging task"
-#~ msgstr "このタスクはイメージ処理タスクではありません"
 
 #~ msgid "Tasked successfully, click active tasks to view in line."
 #~ msgstr "タスクを登録しました。キューの状況は「実行中のタスク」で確認してください。"

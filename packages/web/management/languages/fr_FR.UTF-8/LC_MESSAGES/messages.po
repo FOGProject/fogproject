@@ -4608,8 +4608,24 @@ msgstr "Interdit (référent non autorisé)"
 msgid "Forbidden (invalid CSRF token)"
 msgstr "Interdit (jeton CSRF invalide)"
 
+#, fuzzy
+msgid "Force Start"
+msgstr "Démarrage du service"
+
+#, fuzzy
+msgid "Force Start Failed"
+msgstr "Échec du téléchargement"
+
 msgid "Force netboot over HTTPS"
 msgstr "Forcer le démarrage réseau via HTTPS"
+
+#, fuzzy
+msgid "Force start"
+msgstr "Démarrage du service"
+
+#, fuzzy
+msgid "Forced"
+msgstr "Forcer"
 
 msgid "Foreign key preparation"
 msgstr "Préparation des clés étrangères"
@@ -7847,6 +7863,10 @@ msgstr "Cet objet n'existe pas."
 msgid "No such route."
 msgstr "Cette route n'existe pas."
 
+#, fuzzy
+msgid "No such task."
+msgstr "Jeton inexistant."
+
 msgid "No such token."
 msgstr "Jeton inexistant."
 
@@ -8277,6 +8297,9 @@ msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
 msgid "Only a confirmed VLAN can be removed."
+msgstr ""
+
+msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -11014,6 +11037,9 @@ msgstr "sessions multicast"
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
+msgid "Start this task now, even if its storage node has no free slot?"
+msgstr ""
+
 msgid "Started"
 msgstr "Commencé"
 
@@ -11581,6 +11607,10 @@ msgstr "La tâche a échoué"
 
 msgid "Task finished"
 msgstr "Tâche terminée"
+
+#, fuzzy
+msgid "Task forced to start."
+msgstr "échec du démarrage"
 
 msgid "Task is not active and cannot be canceled"
 msgstr "La tâche n'est pas active et ne peut pas être annulée."
@@ -13498,6 +13528,14 @@ msgstr "qu’occupe cette image sur le serveur."
 #, fuzzy
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "qu’occupe cette image sur le serveur."
+
+#, fuzzy
+msgid "This task is already forced to start."
+msgstr "Cette session a déjà démarré."
+
+#, fuzzy
+msgid "This task is not waiting to start."
+msgstr "Ce module ne comporte aucun paramètre à configurer."
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Cela indique au client de forcer les redémarrages pour le changement de nom d'hôte et l'intégration à Active Directory."
@@ -16166,9 +16204,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Files do not match on server"
 #~ msgstr "Je ne suis pas le serveur web de brouillard"
-
-#~ msgid "Force"
-#~ msgstr "Forcer"
 
 #~ msgid "Graphical"
 #~ msgstr "Graphique"

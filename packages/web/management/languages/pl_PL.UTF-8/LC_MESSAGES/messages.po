@@ -4576,8 +4576,24 @@ msgstr "Zabronione (niedozwolony nagłówek Referer)"
 msgid "Forbidden (invalid CSRF token)"
 msgstr "Zabronione (nieprawidłowy token CSRF)"
 
+#, fuzzy
+msgid "Force Start"
+msgstr "Uruchomienie usługi"
+
+#, fuzzy
+msgid "Force Start Failed"
+msgstr "Nie udało się rozpocząć pobierania"
+
 msgid "Force netboot over HTTPS"
 msgstr "Wymuś rozruch sieciowy przez HTTPS"
+
+#, fuzzy
+msgid "Force start"
+msgstr "Uruchomienie usługi"
+
+#, fuzzy
+msgid "Forced"
+msgstr "Wymuś"
 
 msgid "Foreign key preparation"
 msgstr "Przygotowanie kluczy obcych"
@@ -7791,6 +7807,10 @@ msgstr "Nie istnieje taki obiekt."
 msgid "No such route."
 msgstr "Nie istnieje taka trasa API."
 
+#, fuzzy
+msgid "No such task."
+msgstr "Nie istnieje taki token."
+
 msgid "No such token."
 msgstr "Nie istnieje taki token."
 
@@ -8218,6 +8238,9 @@ msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
 msgid "Only a confirmed VLAN can be removed."
+msgstr ""
+
+msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -10925,6 +10948,9 @@ msgstr "Sesje multicast"
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
+msgid "Start this task now, even if its storage node has no free slot?"
+msgstr ""
+
 msgid "Started"
 msgstr "Uruchomiono"
 
@@ -11493,6 +11519,10 @@ msgstr "Zadanie nie powiodło się"
 
 msgid "Task finished"
 msgstr "Zadanie zakończone"
+
+#, fuzzy
+msgid "Task forced to start."
+msgstr "nie udało się uruchomić"
 
 msgid "Task is not active and cannot be canceled"
 msgstr "Zadanie nie jest aktywne i nie można go anulować"
@@ -13395,6 +13425,14 @@ msgstr "miejsce zajmowane przez ten obraz na serwerze."
 #, fuzzy
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
+#, fuzzy
+msgid "This task is already forced to start."
+msgstr "Ta sesja została już uruchomiona"
+
+#, fuzzy
+msgid "This task is not waiting to start."
+msgstr "Ten moduł nie ma ustawień do skonfigurowania."
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Nakazuje klientowi wymuszać restart po zmianie nazwy komputera i dołączeniu do AD."
@@ -15775,9 +15813,6 @@ msgstr "{node}"
 
 #~ msgid "Failed to destroy Storage Node"
 #~ msgstr "Nie udało się usunąć węzła magazynu"
-
-#~ msgid "Force"
-#~ msgstr "Wymuś"
 
 #~ msgid "Graphical"
 #~ msgstr "Graficzny"

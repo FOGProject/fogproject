@@ -5047,8 +5047,24 @@ msgid "Forbidden (invalid CSRF token)"
 msgstr ""
 
 #, fuzzy
+msgid "Force Start"
+msgstr "Servizio avviato"
+
+#, fuzzy
+msgid "Force Start Failed"
+msgstr "Scaricamento fallito"
+
+#, fuzzy
 msgid "Force netboot over HTTPS"
 msgstr "Riavvio"
+
+#, fuzzy
+msgid "Force start"
+msgstr "Servizio avviato"
+
+#, fuzzy
+msgid "Forced"
+msgstr "Forza"
 
 #, fuzzy
 msgid "Foreign key preparation"
@@ -8644,6 +8660,10 @@ msgstr ""
 msgid "No such route."
 msgstr ""
 
+#, fuzzy
+msgid "No such task."
+msgstr "Non sincronizzare l'immagine"
+
 msgid "No such token."
 msgstr ""
 
@@ -9106,6 +9126,9 @@ msgid "Only a CSV or JSON file can be imported."
 msgstr ""
 
 msgid "Only a confirmed VLAN can be removed."
+msgstr ""
+
+msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
 msgid "Only a task in a queued or in-progress state can be canceled. Naming a resource whose task has already finished -- Complete, Canceled or Failed -- answers 409 rather than reporting a success it did not perform. A success answers 200 with no object or message."
@@ -12111,6 +12134,9 @@ msgstr "Sessione multicast non valida"
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
+msgid "Start this task now, even if its storage node has no free slot?"
+msgstr ""
+
 #, fuzzy
 msgid "Started"
 msgstr "Inizio"
@@ -12753,6 +12779,10 @@ msgstr "Caricamento non riuscito"
 #, fuzzy
 msgid "Task finished"
 msgstr "Attività iniziata"
+
+#, fuzzy
+msgid "Task forced to start."
+msgstr "non è riuscito a iniziare"
 
 #, fuzzy
 msgid "Task is not active and cannot be canceled"
@@ -14720,6 +14750,14 @@ msgstr "Non ci sono snapins su questo server"
 #, fuzzy
 msgid "This subnet overlaps another VLAN of FOG."
 msgstr "Non ci sono snapins su questo server"
+
+#, fuzzy
+msgid "This task is already forced to start."
+msgstr "Questo host esiste già"
+
+#, fuzzy
+msgid "This task is not waiting to start."
+msgstr "Impossibile modificare l'immagine durante l'attività"
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr ""
@@ -17566,9 +17604,6 @@ msgstr ""
 #~ msgid "Files do not match on server"
 #~ msgstr "Io non sono il server web fog"
 
-#~ msgid "Force"
-#~ msgstr "Forza"
-
 #~ msgid "Graphical"
 #~ msgstr "grafico"
 
@@ -18211,10 +18246,6 @@ msgstr ""
 
 #~ msgid "Task Reboot"
 #~ msgstr "Task Reboot"
-
-#, fuzzy
-#~ msgid "Task is not an imaging task"
-#~ msgstr "Impossibile modificare l'immagine durante l'attività"
 
 #, fuzzy
 #~ msgid "Task run time"
