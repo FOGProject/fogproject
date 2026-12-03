@@ -932,6 +932,9 @@ msgstr "Ta nazwa użytkownika jest już zajęta!"
 msgid "A valid database connection could not be made"
 msgstr "Nie udało się nawiązać poprawnego połączenia z bazą danych"
 
+msgid "A value in the lftp command has a control character, so it is not sent."
+msgstr ""
+
 msgid "A wildcard name is not allowed. Add each name."
 msgstr ""
 
@@ -7820,6 +7823,10 @@ msgstr "Niezalogowany"
 msgid "Not syncing"
 msgstr "Brak synchronizacji"
 
+#, fuzzy, php-format
+msgid "Not syncing %1$s %2$s to %3$s: %4$s"
+msgstr "%1$s z %2$s na %3$s: %4$s"
+
 msgid "Not syncing Image"
 msgstr "Brak synchronizacji obrazu"
 
@@ -7828,6 +7835,14 @@ msgstr "Brak synchronizacji pakietu"
 
 #, fuzzy
 msgid "Not syncing Sync Path"
+msgstr "Brak synchronizacji pakietu"
+
+#, fuzzy, php-format
+msgid "Not syncing snapin %1$s (id %2$d) to %3$s: %4$s"
+msgstr "Brak synchronizacji pakietu"
+
+#, fuzzy, php-format
+msgid "Not syncing snapin %1$s (id %2$d): %3$s"
 msgstr "Brak synchronizacji pakietu"
 
 #, php-format
@@ -11864,9 +11879,17 @@ msgstr "ID obrazu jako ciąg znaków, a gdy sesja nie ma obrazu — pusty ciąg 
 msgid "The image is not enabled."
 msgstr "Obraz nie jest włączony."
 
+#, fuzzy, php-format
+msgid "The image name %s has a control character."
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
+
 #, php-format
 msgid "The image path %s has a . or .. folder. Use a path without them."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The image path %s has a control character."
+msgstr "Plik lub ścieżka są niedostępne"
 
 msgid "The image storage group assigned is not valid"
 msgstr "Przypisana grupa magazynowania obrazu jest nieprawidłowa"
@@ -12409,6 +12432,61 @@ msgstr "Nie udało się wygenerować żądania podpisania"
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr "Identyfikator może zawierać małe litery, cyfry i łączniki, musi zaczynać się od litery lub cyfry i może mieć najwyżej 64 znaki."
+
+#, php-format
+msgid "The snapin file %s is a symlink, or a folder in its path is."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The snapin file %s is not a regular file."
+msgstr "Komputer jest nieprawidłowy"
+
+#, php-format
+msgid "The snapin file %s on the target is a symlink."
+msgstr ""
+
+#, php-format
+msgid "The snapin file name %s has a / or a backslash."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The snapin file name %s has a control character."
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
+
+#, fuzzy, php-format
+msgid "The snapin file name %s is a folder, not a file."
+msgstr "Wartość miesiąca jest nieprawidłowa"
+
+#, fuzzy
+msgid "The snapin file name is empty."
+msgstr "który jest pusty"
+
+#, fuzzy, php-format
+msgid "The snapin name %s has a control character."
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
+
+#, php-format
+msgid "The snapin path %1$s is %2$s, or a folder above or below it."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The snapin path %s cannot be entered."
+msgstr "Plik lub ścieżka są niedostępne"
+
+#, fuzzy, php-format
+msgid "The snapin path %s has a .. folder."
+msgstr "Plik lub ścieżka są niedostępne"
+
+#, fuzzy, php-format
+msgid "The snapin path %s has a folder named .ssh."
+msgstr "Plik lub ścieżka są niedostępne"
+
+#, php-format
+msgid "The snapin path %s is under /opt/fog but not in /opt/fog/snapins."
+msgstr ""
+
+msgid "The snapin path is /, so no snapin is synced there."
+msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."
 msgstr "Przygotowana wtyczka nie zgadza się już ze swoim manifestem."
