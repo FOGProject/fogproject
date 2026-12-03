@@ -244,6 +244,13 @@ class DatabaseManager extends FOGCore
                     'error' => 'the FOG server cannot reach its database;'
                         . ' the agent API resumes when the database is back',
                 ];
+            if ('database_unavailable' === $body['status']) {
+                // Name a full disk, the usual reason the database stopped.
+                $diskNote = self::fullDiskNote();
+                if ('' !== $diskNote) {
+                    $body['error'] .= '; ' . $diskNote;
+                }
+            }
             die(json_encode($body));
         }
         if (!in_array($filename, $okayFiles) && !$isLoginPost && !$isLogout) {
@@ -294,6 +301,77 @@ class DatabaseManager extends FOGCore
     public static function getLink()
     {
         return self::$DB->link();
+    }
+    /**
+     * Names a nearly full filesystem (under 1 GB free) that a local database
+     * writes to, or ''.
+     *
+     * A full disk stops MariaDB, and it cannot restart until space is freed.
+     * FOG then reports only "Connection refused", which reads the same as a
+     * service that was stopped by hand. Callers append this to that message
+     * when the connection fails, so the admin sees which one it is.
+     *
+     * Only a local database can be checked this way, so a remote
+     * DATABASE_HOST gets no note: this server's disk says nothing about it.
+     * /var/lib/mysql is the datadir the installer uses on every distribution
+     * it supports, and / is where it lives when /var/lib/mysql is not its own
+     * filesystem or is not there. The first one under 1 GB free is named.
+     *
+     * @param callable|null $space Returns the free bytes for a path, or false.
+     *                             Defaults to disk_free_space(). Tests pass
+     *                             their own.
+     *
+     * @return string
+     */
+    public static function fullDiskNote(?callable $space = null)
+    {
+        if (!self::isLocalDatabaseHost(
+            defined('DATABASE_HOST') ? (string)DATABASE_HOST : ''
+        )) {
+            return '';
+        }
+        $paths = ['/var/lib/mysql', '/'];
+        $space = $space ?? function ($path) {
+            return @disk_free_space($path);
+        };
+        foreach ($paths as $path) {
+            $free = $space($path);
+            if (false === $free) {
+                continue;
+            }
+            // A fixed amount, not a share of the disk: 1% of a 4 TB image
+            // disk is 40 GB, plenty for MariaDB, and a percentage would blame
+            // the disk for an outage it did not cause. Under 1 GB keeps a
+            // margin above the point where MariaDB stops. disk_free_space()
+            // already excludes the blocks ext4 reserves for root. Decimal,
+            // so the "1 GB" in the note is exact.
+            // No byte counts: dbrunning.php and the agent API answer before
+            // any login, so name only the fixed threshold.
+            if ($free < 1000 ** 3) {
+                return sprintf(
+                    'the filesystem holding %s is nearly full (under 1 GB'
+                    . ' free); the database cannot run until space is freed',
+                    $path
+                );
+            }
+        }
+        return '';
+    }
+    /**
+     * Whether a DATABASE_HOST value names this machine.
+     *
+     * PDODB strips a "p:" persistent prefix, and the value may carry a
+     * ";port=N" suffix (see the DSN built in PDODB). An empty host means the
+     * local socket.
+     *
+     * @param string $host The DATABASE_HOST value.
+     *
+     * @return bool
+     */
+    public static function isLocalDatabaseHost(string $host)
+    {
+        $host = strtolower(trim(explode(';', preg_replace('#^p:#i', '', $host))[0]));
+        return in_array($host, ['', 'localhost', '127.0.0.1', '::1', '[::1]'], true);
     }
     /**
      * Returns the DB object
