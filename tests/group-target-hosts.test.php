@@ -30,8 +30,9 @@
  * clearAES() and addImage() also run with a scope that really is the
  * empty array (a site that holds no host at all).
  *
- * The scope is the real one: a user in site 7, a site that holds hosts 1
- * and 2, answered by the fake database to SiteScope's own queries.
+ * The scope is the real one: a user in site 7, answered by the fake
+ * database to SiteScope's own queries. Each section sets which hosts the
+ * site holds in $world['members'] (hosts 1 and 2 unless it says otherwise).
  *
  * Usage: php tests/group-target-hosts.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -394,6 +395,13 @@ $t->check(
     'clearAES() resets the reachable members (control: one UPDATE, 202)',
     202 === $code && 1 === $updates
 );
+// A site that holds only non-members of the group.
+list($body, $code, $updates) = runClearAES('8,9');
+$t->check(
+    'clearAES() for a site of non-members runs no UPDATE hosts, answers 202',
+    0 === $updates && 202 === $code
+);
+// A site that holds no host at all: the scope is the empty array.
 list($body, $code, $updates) = runClearAES('');
 $t->check(
     'clearAES() for a user who reaches no member runs no UPDATE hosts',
