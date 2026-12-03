@@ -12,7 +12,7 @@
  * to the node and group it was created with (hostinfoTaskNode):
  *
  *   - a unicast deploy takes the scope node, and the task records it;
- *   - a capture is unaffected;
+ *   - a capture, a multicast task and a wipe task are unaffected;
  *   - a node a plugin sets in the hook wins over the scope;
  *   - taskinfo=1 (a boot from the boot menu) keeps the recorded node;
  *   - a client in no scope keeps today's fallback.
@@ -100,6 +100,29 @@ list($storage, $recorded) = scopeReply(PARITY_CAPTURE, $extra);
 $t->check(
     'a capture ignores the scope node',
     '10.0.0.1:/images/dev/' === $storage && '1' === $recorded
+);
+
+// hostinfo.php has no getter guard in front of the shared gate, so these two
+// cases are what pins its multicast and non-imaging arms.
+list($storage, $recorded) = scopeReply(
+    PARITY_MULTICAST,
+    $extra + [
+        'mcastAssoc' => [[
+            'id' => 1, 'taskID' => 1, 'msID' => 1, 'image' => 1,
+            'port' => 53000, 'maxwait' => 7,
+        ]],
+    ],
+    ['imageID' => 1]
+);
+$t->check(
+    'a multicast task ignores the scope node',
+    '10.0.0.2:/images/' !== $storage && '1' === $recorded
+);
+
+list($storage, $recorded) = scopeReply(PARITY_WIPE, $extra);
+$t->check(
+    'a wipe task ignores the scope node',
+    '10.0.0.2:/images/' !== $storage && '1' === $recorded
 );
 
 $plugin = $extra + [

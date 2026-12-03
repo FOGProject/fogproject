@@ -278,8 +278,10 @@ $results[] = [
     'a debug boot ignores the scope node'
 ];
 
-// A multicast task streams from the master, scope or not. The task type is
-// an imaging type, so only the multicast arm of the shared gate stops it.
+// A multicast task streams from the master, scope or not. In getTasking()
+// the master getter already keeps it off the scope node; the shared gate's
+// multicast arm is pinned in tests/hostinfo-scope-node.test.php, where no
+// getter guard stands in front of it.
 $multicast = [
     'id' => 8,
     'imaging' => true,
