@@ -11894,14 +11894,17 @@ class Route extends FOGBase
                 $vars
             );
         }
-        // The storage-group rule reads the values after the body is
-        // applied, so it runs on an unsaved copy of every object first: a
-        // spanning schedule second in the list must not leave the first
-        // saved (#2313).
-        if ('scheduledtask' === $classname) {
+        // The task-type gate and the storage-group rule read the values
+        // after the body is applied, so they run on an unsaved copy of every
+        // object first, in edit()'s order: a refusal on the second object
+        // must not leave the first saved (#2313). The save loop repeats the
+        // task-type gate; it can no longer refuse there.
+        if (in_array($classname, ['task', 'scheduledtask'], true)) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
+                self::_assertTaskTypeOf($copy, $classname);
                 self::_applyEditFields($copy, $classname, $classVars, $vars);
+                self::_assertTaskTypeOf($copy, $classname);
                 self::_assertScheduledMulticastOneGroup($copy, $classname);
             }
         }

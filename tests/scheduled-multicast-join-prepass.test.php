@@ -20,8 +20,12 @@
  *      answer is a 400 and NO write reaches scheduledTasks, for A or for B.
  *   2. The same rows with isActive 0: both are saved. Deactivating a schedule
  *      stays possible.
- *   3. A host schedule (not a group task) is never checked, even beside a
- *      group schedule that is refused nowhere.
+ *   3. A host schedule (not a group task) is never checked, even when its
+ *      owner column holds the id of a group that spans.
+ *   4. A caller who may not start B's stored task type gets a 403 with a
+ *      denied audit row, and A is not saved first.
+ *   5. B spans storage groups and its type is refused: the answer is the 403,
+ *      not the storage-group 400.
  *
  * DB-free.
  *
@@ -72,11 +76,11 @@ $GLOBALS['hookMap'] = [3 => ['group' => 4]];
  *
  * @return array
  */
-function scheduleRow($id, $owner, $isGroup)
+function scheduleRow($id, $owner, $isGroup, $typeID = 8)
 {
     return row('ScheduledTask', [
         'stID' => $id, 'stName' => 'sched' . $id, 'stType' => 'S',
-        'stTaskTypeID' => 8, 'stIsGroup' => $isGroup,
+        'stTaskTypeID' => $typeID, 'stIsGroup' => $isGroup,
         'stGroupHostID' => $owner, 'stActive' => 0, 'stImageID' => 7,
         'stDateTime' => 4102444800
     ]);
@@ -84,7 +88,14 @@ function scheduleRow($id, $owner, $isGroup)
 $fixture['scheduledTasks'] = [
     scheduleRow(1, 10, 1),
     scheduleRow(2, 11, 1),
-    scheduleRow(3, 3, 0),
+    // A host schedule. Its owner column holds 11, the id of the group that
+    // spans: were it read as a group, the check would refuse it.
+    scheduleRow(3, 11, 0),
+    // A deploy of group 10, a task type the limited caller below may start.
+    scheduleRow(4, 10, 1, 1),
+    // A multicast of group 10, one storage group, with the higher id: the
+    // join loads rows in id order, so it is saved after row 4.
+    scheduleRow(5, 10, 1, 8),
 ];
 
 $admin = (new User())->set('id', 1)->set('name', 'fog');
@@ -137,6 +148,23 @@ $scheduleWrites = function () use (&$updates, &$inserts) {
     return $writes;
 };
 
+/**
+ * How many inserts in the last join were an audit row for a denied task type.
+ *
+ * @return int
+ */
+$deniedAudits = function () {
+    $n = 0;
+    foreach ((array)$GLOBALS['inserts'] as $w) {
+        if (false !== stripos($w['sql'], 'audit')
+            && in_array('tasktype.8', array_map('strval', $w['params']), true)
+        ) {
+            $n++;
+        }
+    }
+    return $n;
+};
+
 // The listener really splits group 11 and not group 10: the same rule the
 // refusal is built on.
 $one = (new \FOG\Items\Group(10));
@@ -170,10 +198,29 @@ $err = $join(['ids' => [1, 2], 'isActive' => 0]);
 $t->check("join with isActive 0 completes (got: '$err')", '' === $err);
 $t->check('and saves both schedules', 2 === count($scheduleWrites()));
 
-// 3. A host schedule is never checked.
-$err = $join(['ids' => [3, 1], 'isActive' => 1]);
-$t->check("a host schedule and a one-group schedule join (got: '$err')", '' === $err);
-$t->check('and both are saved', 2 === count($scheduleWrites()));
+// 3. A host schedule is never checked, even when its owner column holds the
+// id of a group that spans.
+$err = $join(['ids' => [3], 'isActive' => 1]);
+$t->check("a host schedule is not refused (got: '$err')", '' === $err);
+$t->check('and it is saved', 1 === count($scheduleWrites()));
+
+// 4 and 5. The caller may start deploys (type 1) and not multicasts (type 8).
+// The task-type gate runs in the pre-pass too: a refusal on the second row
+// is a 403 that saves nothing, and it outranks the storage-group 400.
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['tasktype.1']]);
+// 4. A is a permitted deploy, B is a multicast the caller may not start.
+$err = $join(['ids' => [4, 5], 'isActive' => 1]);
+$t->check('a type the caller may not start is a 403 (code ' . ($GLOBALS['lastCode'] ?? 'none') . ")", 403 === ($GLOBALS['lastCode'] ?? 0) && false !== strpos($err, 'do not have permission'));
+$t->check('and A is not saved first (' . count($scheduleWrites()) . ' writes)', [] === $scheduleWrites());
+$t->check('and the refusal is audited as denied', $deniedAudits() >= 1);
+// 5. B also spans storage groups: the 403 comes first.
+$err = $join(['ids' => [4, 2], 'isActive' => 1]);
+$t->check('a spanning schedule of a refused type is a 403, not the storage-group 400 (code ' . ($GLOBALS['lastCode'] ?? 'none') . ")", 403 === ($GLOBALS['lastCode'] ?? 0) && false === strpos($err, 'must use one storage group'));
+$t->check('and nothing is saved', [] === $scheduleWrites());
+// Once the type is permitted, the storage-group 400 returns.
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['tasktype.1', 'tasktype.8']]);
+$err = $join(['ids' => [4, 2], 'isActive' => 1]);
+$t->check('with the type permitted, the same join is the storage-group 400', 400 === ($GLOBALS['lastCode'] ?? 0) && [] === $scheduleWrites());
 
 $GLOBALS['reported'] = true;
 $t->finish();
