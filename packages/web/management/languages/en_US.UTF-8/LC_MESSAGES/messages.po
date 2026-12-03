@@ -8763,7 +8763,11 @@ msgid "Not syncing Sync Path"
 msgstr "No connection to get snapin"
 
 #, php-format
-msgid "Not syncing sync path %s: it is a symlink or a key file."
+msgid "Not syncing sync path %1$s (id %2$d) to %3$s: the path %4$s is refused: %5$s"
+msgstr ""
+
+#, php-format
+msgid "Not syncing sync path %1$s (id %2$d): the path %3$s is refused: %4$s"
 msgstr ""
 
 msgid "Not yet seen"
@@ -15669,6 +15673,15 @@ msgstr ""
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr ""
 
+msgid "a folder in it is a symlink"
+msgstr ""
+
+msgid "a folder in it is named .ssh"
+msgstr ""
+
+msgid "a folder in it, or something below it, is a symlink"
+msgstr ""
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
 
@@ -16212,6 +16225,10 @@ msgstr ""
 msgid "is there one enabled"
 msgstr "Image is not enabled"
 
+#, fuzzy
+msgid "it is not a folder"
+msgstr "Host is not valid"
+
 msgid "item"
 msgstr ""
 
@@ -16634,6 +16651,9 @@ msgstr "Pending hosts"
 msgid "that there is or is not an issue. It just gives you an idea"
 msgstr ""
 
+msgid "the FTP path of the storage node is /"
+msgstr ""
+
 #, fuzzy
 msgid "the IPv4 address of this server"
 msgstr "There are no snapins on this server."
@@ -16645,7 +16665,23 @@ msgstr ""
 msgid "the file cannot be read"
 msgstr " | File or path cannot be reached"
 
+#, fuzzy, php-format
+msgid "the folder %s cannot be listed"
+msgstr " | File or path cannot be reached"
+
+#, php-format
+msgid "the folder name %s ends in .key or contains .srvprivate"
+msgstr ""
+
+#, php-format
+msgid "the folder name %s is not allowed: use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters"
+msgstr ""
+
 msgid "the following command in a terminal"
+msgstr ""
+
+#, php-format
+msgid "the full path %1$s is %2$s, or a folder above or below it"
 msgstr ""
 
 #, fuzzy
@@ -16660,6 +16696,38 @@ msgstr ""
 
 #, php-format
 msgid "the local login form stays available at %s"
+msgstr ""
+
+msgid "the path has an empty folder name"
+msgstr ""
+
+#, php-format
+msgid "the path has more than %d folders"
+msgstr ""
+
+#, fuzzy
+msgid "the path is empty"
+msgstr "Task type is not valid"
+
+#, php-format
+msgid "the path is longer than %d characters"
+msgstr ""
+
+msgid "the path is not in its canonical form"
+msgstr ""
+
+msgid "the path starts with /"
+msgstr ""
+
+msgid "the path starts with dev, the capture upload folder"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "the storage path %s cannot be entered"
+msgstr " | File or path cannot be reached"
+
+#, php-format
+msgid "the storage path %s contains .."
 msgstr ""
 
 msgid "the web server may not read this file"
