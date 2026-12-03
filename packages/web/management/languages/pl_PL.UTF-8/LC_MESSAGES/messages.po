@@ -6540,10 +6540,12 @@ msgstr ""
 msgid "Lists"
 msgstr "Listy"
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+#, fuzzy
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr "Wyświetla wydania projektu FOS z GitHub (api.github.com), a nie obrazy init zainstalowane na tym serwerze. Serwer wymaga połączenia wychodzącego z GitHub. Każdy wiersz zawiera id, date, version, type, arch, download i tag_name."
 
-msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, version, type, arch, download and tag_name."
+#, fuzzy
+msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr "Wyświetla wydania projektu FOS z GitHub (api.github.com), a nie jądra zainstalowane na tym serwerze. Serwer wymaga połączenia wychodzącego z GitHub. Każdy wiersz zawiera id, date, version, type, arch, download i tag_name."
 
 msgid "Load Average"

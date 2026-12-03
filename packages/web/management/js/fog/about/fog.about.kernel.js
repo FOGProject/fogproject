@@ -92,6 +92,15 @@
           var disabled = selected.count() == 0;
           downloadSelected.prop('disabled', disabled);
         };
+        // The Date column shows `date` and sorts by `created`, a Unix
+        // timestamp, so the sort follows the date and not the date text.
+        var dateData = {_: 'date', sort: 'created', type: 'created'};
+        // Newest release first; the tag breaks a tie. rowGroup groups by
+        // `date`, and a group stays in one block only when the sort follows
+        // the date. A function, so each caller gets its own array.
+        function defaultOrder() {
+          return [[4, 'desc'], [0, 'desc']];
+        }
         var downloadModal = $('#downloadModal'),
           confirmDownloadBtn = $('#confirmDownload'),
           companionBlock = $('#companion-block'),
@@ -109,9 +118,7 @@
               // the row's selection.
               selector: 'td:not(.fog-row-action)'
             },
-            order: [
-              [0, 'desc']
-            ],
+            order: defaultOrder(),
             columns: [
               {data: 'tag_name'},
               // Version and arch stay beside the row's Download button on a
@@ -119,7 +126,7 @@
               {data: 'version', responsivePriority: 2},
               {data: 'arch', responsivePriority: 2},
               {data: 'type'},
-              {data: 'date'},
+              {data: dateData},
               // Per-row Download (#2340). Highest responsive priority, so a
               // narrow screen collapses the other columns before this one.
               {
@@ -133,6 +140,24 @@
                   + rowButtonLabel + '</button>'
               }
             ],
+            // Each user's sort is saved for a year (registerTable stateSave).
+            // A layout saved before the date sort has no `fogDateSort` mark
+            // and still carries the old tag sort, so it would hide the new
+            // default. Replace that sort once; the mark is saved with the
+            // next save, and later sorts the user picks are kept.
+            // `fogOrder` names the sorted columns by their data key, and
+            // registerTable's fogApplyOrder() uses it to move the sort back
+            // to the right column after a column drag. So it gets the same
+            // sort, by key.
+            stateLoadParams: function(settings, data) {
+              if (!data.fogDateSort) {
+                data.order = defaultOrder();
+                data.fogOrder = [[dateData, 'desc'], ['tag_name', 'desc']];
+              }
+            },
+            stateSaveParams: function(settings, data) {
+              data.fogDateSort = 1;
+            },
             rowId: 'download',
             buttons: [],
             rowGroup: {
