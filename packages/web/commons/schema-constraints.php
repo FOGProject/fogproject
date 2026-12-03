@@ -449,6 +449,10 @@ return [
     // (#2313). SET NULL: the row is the scope, and it stays when the profile
     // is deleted, naming none.
     ['child' => 'networkScopes', 'column' => 'nsRegProfileID', 'parent' => 'regProfiles', 'pcolumn' => 'rpID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // A scope names the storage node its clients deploy from (schema 513).
+    // SET NULL: the row is the scope, and it stays when the node is deleted,
+    // naming none.
+    ['child' => 'networkScopes', 'column' => 'nsStorageNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     // The networks a menu entry is limited to (schema 498, #2313). `junction`
     // and CASCADE both ways: a row links an entry to a scope, and means
     // nothing once either is gone. The table is new, so there is nothing to

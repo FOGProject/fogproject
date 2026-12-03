@@ -72,7 +72,8 @@ class NetworkScopeManager extends FOGManagerController
     const COLUMNS = '`nsID`,`nsName`,`nsDescription`,`nsVLAN`,`nsKind`,'
         . '`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,`nsRangeEnd`,'
         . '`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsEnabled`,`nsState`,'
-        . '`nsMessage`,`nsUpdatedAt`,`nsRegProfileID`,`nsFamily`';
+        . '`nsMessage`,`nsUpdatedAt`,`nsRegProfileID`,`nsFamily`,'
+        . '`nsStorageNodeID`';
     /**
      * Turns a table row into the shape the page and the daemon read.
      *
@@ -82,7 +83,7 @@ class NetworkScopeManager extends FOGManagerController
      *               interface, network, prefix, rangeStart, rangeEnd, router,
      *               dns, leaseTime (null for none), enabled, state, message,
      *               updatedAt (null for none), regProfileID (null for none),
-     *               family (v4 or v6)
+     *               family (v4 or v6), storageNodeID (null for none)
      */
     private function _shape(array $r)
     {
@@ -112,6 +113,9 @@ class NetworkScopeManager extends FOGManagerController
                 ? null
                 : (int)$r['nsRegProfileID'],
             'family' => (string)($r['nsFamily'] ?? 'v4'),
+            'storageNodeID' => null === ($r['nsStorageNodeID'] ?? null)
+                ? null
+                : (int)$r['nsStorageNodeID'],
         ];
     }
     /**
@@ -120,11 +124,14 @@ class NetworkScopeManager extends FOGManagerController
      *
      * @param array $values the VALIDATED row, NetworkScopes::validate(),
      *                      and regProfileID (NetworkScopes::regProfile());
-     *                      a row with no regProfileID names no profile
+     *                      a row with no regProfileID names no profile, and a
+     *                      row with no storageNodeID
+     *                      (NetworkScopes::storageNode()) names no node
      *
      * @return array name, description, vlan, kind, interface, network, prefix,
      *               rangeStart, rangeEnd, router, dns, leaseTime,
-     *               regProfileID, family (v4 when the row has none)
+     *               regProfileID, storageNodeID, family (v4 when the row has
+     *               none)
      */
     private function _bind(array $values)
     {
@@ -142,6 +149,7 @@ class NetworkScopeManager extends FOGManagerController
             (string)$values['dns'],
             null === $values['leaseTime'] ? null : (int)$values['leaseTime'],
             empty($values['regProfileID']) ? null : (int)$values['regProfileID'],
+            empty($values['storageNodeID']) ? null : (int)$values['storageNodeID'],
             'v6' === ($values['family'] ?? 'v4') ? 'v6' : 'v4',
         ];
     }
@@ -165,7 +173,8 @@ class NetworkScopeManager extends FOGManagerController
             'INSERT INTO `networkScopes` (`nsName`,`nsDescription`,`nsVLAN`,'
             . '`nsKind`,`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,'
             . '`nsRangeEnd`,`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsRegProfileID`,'
-            . '`nsFamily`,`nsCreatedBy`,`nsCreatedAt`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+            . '`nsStorageNodeID`,`nsFamily`,`nsCreatedBy`,`nsCreatedAt`) '
+            . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
         )->execute(
             array_merge(
                 $this->_bind($values),
@@ -194,7 +203,7 @@ class NetworkScopeManager extends FOGManagerController
             . '`nsVLAN` = ?,`nsKind` = ?,`nsInterface` = ?,`nsNetwork` = ?,'
             . '`nsPrefix` = ?,`nsRangeStart` = ?,`nsRangeEnd` = ?,'
             . '`nsRouter` = ?,`nsDNS` = ?,`nsLeaseTime` = ?,'
-            . '`nsRegProfileID` = ?,`nsFamily` = ?,`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
+            . '`nsRegProfileID` = ?,`nsStorageNodeID` = ?,`nsFamily` = ?,`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
             . self::NEXT_UPDATE . ' WHERE `nsID` = ?'
         )->execute(
             array_merge(
@@ -288,6 +297,21 @@ class NetworkScopeManager extends FOGManagerController
     {
         return $this->_select(
             'WHERE `nsRegProfileID` IS NOT NULL',
+            NetworkScopes::MAX_SCOPES
+        );
+    }
+    /**
+     * The scopes that name a preferred storage node, enabled or not. A
+     * disabled scope still counts, as in bound(): a site with outside DHCP
+     * defines a scope only to name its network.
+     *
+     * @return array each the _shape() of a row, at most
+     *               NetworkScopes::MAX_SCOPES
+     */
+    public function preferring()
+    {
+        return $this->_select(
+            'WHERE `nsStorageNodeID` IS NOT NULL',
             NetworkScopes::MAX_SCOPES
         );
     }

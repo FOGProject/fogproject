@@ -728,6 +728,32 @@ class NetworkScopes
         return ['id' => (int)$text, 'error' => ''];
     }
     /**
+     * Checks the preferred storage node a scope names.
+     *
+     * Not part of validate(): the daemon runs validate() again, and the node
+     * is not DHCP data. Pure: the caller passes the ids of the storage nodes
+     * that exist.
+     *
+     * @param mixed $value    the posted text; '', '0' and null name none
+     * @param array $existing the ids of the storage nodes that exist
+     *
+     * @return array 'id' => int|null (null names none), 'error' => '' or
+     *               'invalid' (the id is not a storage node)
+     */
+    public static function storageNode($value, array $existing): array
+    {
+        if (null === $value || '' === $value || '0' === $value) {
+            return ['id' => null, 'error' => ''];
+        }
+        $text = is_string($value) ? $value : '';
+        if (1 !== preg_match('/^[1-9][0-9]{0,9}$/D', $text)
+            || !in_array((int)$text, array_map('intval', $existing), true)
+        ) {
+            return ['id' => null, 'error' => 'invalid'];
+        }
+        return ['id' => (int)$text, 'error' => ''];
+    }
+    /**
      * Checks the networks a menu entry is limited to (#2313).
      *
      * Pure: the caller passes the ids of the scopes that exist.
@@ -826,6 +852,45 @@ class NetworkScopes
             }
         }
         return null;
+    }
+    /**
+     * The storage node that the scope holding an address names.
+     *
+     * @param string $ip   the client address (REMOTE_ADDR)
+     * @param array  $rows scopes: network, prefix, storageNodeID
+     *
+     * @return int|null the node id, null when no scope holds the address or
+     *                  the scope that does names no node
+     */
+    public static function preferredNodeID(string $ip, array $rows): ?int
+    {
+        $row = self::scopeForAddress($ip, $rows);
+        if (null === $row || empty($row['storageNodeID'])) {
+            return null;
+        }
+        return (int)$row['storageNodeID'];
+    }
+    /**
+     * Whether a scope's preferred node can serve a storage group.
+     *
+     * Pure, so the rule itself is unit-tested. The node is eligible when its
+     * id is in the group's enabled nodes (a disabled node and a node with
+     * Max Clients 0 are not) and the node reports online.
+     *
+     * @param int   $nodeID         the preferred node id
+     * @param array $enabledNodeIDs the ids in the group's enablednodes
+     * @param bool  $online         whether the node item reports online
+     *
+     * @return bool
+     */
+    public static function nodeEligible(
+        int $nodeID,
+        array $enabledNodeIDs,
+        bool $online
+    ): bool {
+        return $nodeID > 0
+            && $online
+            && in_array($nodeID, array_map('intval', $enabledNodeIDs), true);
     }
     /**
      * The IPv4 mask of a prefix length.

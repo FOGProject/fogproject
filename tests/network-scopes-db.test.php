@@ -150,6 +150,16 @@ foreach ($step505 as $sql) {
 }
 // The first statement of the step is repeatable, as the updater may run it twice.
 $pdo->exec($step505[0]);
+// Step 513 adds nsStorageNodeID, the preferred storage node. Its constraint
+// is declared in schema-constraints.php (group 15) and applied by the
+// reconciler, not by the step. The foreign key test below applies it.
+if (!preg_match('/\n\/\/ 513\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m513)) {
+    fwrite(STDERR, "FAIL: step 513 not found in schema.php\n");
+    exit(1);
+}
+foreach (eval('return ' . $m513[1] . ';') as $sql) {
+    $pdo->exec($sql);
+}
 
 $cols = $pdo->query(
     'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE` FROM `information_schema`.`COLUMNS`'
@@ -159,7 +169,11 @@ $byName = array_column($cols, null, 'COLUMN_NAME');
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $t->check(
     'the table has the columns the manifest lists, in its order',
-    array_keys($manifest['tables']['networkScopes']['columns']) === array_keys($byName) && 21 === count($cols)
+    array_keys($manifest['tables']['networkScopes']['columns']) === array_keys($byName) && 22 === count($cols)
+);
+$t->check(
+    'step 513: nsStorageNodeID is int(11) signed and nullable, as nfsGroupMembers.ngmID is int(11)',
+    'int(11)' === $byName['nsStorageNodeID']['COLUMN_TYPE'] && 'YES' === $byName['nsStorageNodeID']['IS_NULLABLE']
 );
 $t->check(
     'step 505: nsFamily is char(2) NOT NULL default v4, and the address columns hold an IPv6 address',
@@ -193,6 +207,7 @@ $t->check(
     && [0, 'nsNetwork,nsPrefix'] === ($keyMap['nsNetwork'] ?? null)
     && [1, 'nsCreatedBy'] === ($keyMap['nsCreatedBy'] ?? null)
     && [1, 'nsRegProfileID'] === ($keyMap['nsRegProfileID'] ?? null)
+    && [1, 'nsStorageNodeID'] === ($keyMap['nsStorageNodeID'] ?? null)
 );
 
 $mgr = new NetworkScopeManager();
@@ -449,6 +464,63 @@ $t->check('menuLimits() on a missing table is [], before step 498', [] === $mgr-
 $pdo->exec('RENAME TABLE `pxeMenuScopesHold` TO `pxeMenuScopes`');
 $mgr->setMenuScopes(11, []);
 $t->check('setMenuScopes(): an empty list clears the entry', [] === $mgr->menuScopeIDs(11));
+
+// ---- the preferred storage node (step 513) ----------------------------------------------------------
+$sN = $mgr->add(['name' => 'Node A', 'network' => '10.50.0.0', 'prefix' => 24, 'storageNodeID' => 5] + $v1, 1);
+$sO = $mgr->add(['name' => 'Node none', 'network' => '10.51.0.0', 'prefix' => 24] + $v1, 1);
+$sP = $mgr->add(['name' => 'Node empty', 'network' => '10.52.0.0', 'prefix' => 24, 'storageNodeID' => ''] + $v1, 1);
+$t->check(
+    'add(): the node id is stored, and a row with none or an empty one is stored as NULL',
+    5 === (int)$row($sN)['nsStorageNodeID'] && null === $row($sO)['nsStorageNodeID'] && null === $row($sP)['nsStorageNodeID']
+);
+$t->check(
+    'find() shapes storageNodeID as an int, or null for none',
+    5 === $mgr->find($sN)['storageNodeID'] && null === $mgr->find($sO)['storageNodeID']
+);
+$mgr->edit($sO, ['name' => 'Node none', 'network' => '10.51.0.0', 'prefix' => 24, 'storageNodeID' => 6] + $v1, '2026-12-01 14:00:00');
+$t->check('edit(): sets the node id', 6 === (int)$row($sO)['nsStorageNodeID']);
+$mgr->edit($sO, ['name' => 'Node none', 'network' => '10.51.0.0', 'prefix' => 24] + $v1, '2026-12-01 14:01:00');
+$t->check('edit(): a row with no storageNodeID clears it, as regProfileID does', null === $row($sO)['nsStorageNodeID']);
+$mgr->setEnabled($sN, false);
+$pref = $mgr->preferring();
+$t->check(
+    'preferring(): only the rows that name a node, enabled or not, in the shape of a row',
+    [$sN] === array_column($pref, 'id') && 5 === $pref[0]['storageNodeID'] && false === $pref[0]['enabled']
+);
+$t->check('preferring(): the same rows are in all(), which also holds the rows with none', count($mgr->all()) > count($pref));
+
+// The foreign key, as schema-constraints.php declares it: a node may be
+// deleted, and the scope stays with the column NULL.
+$fkRow = null;
+foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php' as $rel) {
+    if ('networkScopes' === $rel['child'] && 'nsStorageNodeID' === $rel['column']) {
+        $fkRow = $rel;
+    }
+}
+$t->check(
+    'schema-constraints.php declares the node foreign key: nfsGroupMembers.ngmID, SET NULL, group 15, enabled',
+    null !== $fkRow && 'nfsGroupMembers' === $fkRow['parent'] && 'ngmID' === $fkRow['pcolumn']
+    && 'SET NULL' === $fkRow['action'] && 15 === $fkRow['group'] && true === $fkRow['enabled']
+);
+$pdo->exec('CREATE TABLE `nfsGroupMembers` (`ngmID` int(11) NOT NULL AUTO_INCREMENT, PRIMARY KEY (`ngmID`)) ENGINE=InnoDB');
+$pdo->exec('INSERT INTO `nfsGroupMembers` (`ngmID`) VALUES (5)');
+$pdo->exec(
+    'ALTER TABLE `networkScopes` ADD CONSTRAINT `fk_networkScopes_nsStorageNodeID` FOREIGN KEY (`nsStorageNodeID`)'
+    . ' REFERENCES `nfsGroupMembers` (`ngmID`) ON DELETE SET NULL'
+);
+$refused = false;
+try {
+    $mgr->add(['name' => 'Node bad', 'network' => '10.53.0.0', 'prefix' => 24, 'storageNodeID' => 77] + $v1, 1);
+} catch (\Throwable $e) {
+    $refused = true;
+}
+$t->check('with the key, a scope that names a node that does not exist is refused', $refused);
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 5');
+$t->check(
+    'deleting the node sets nsStorageNodeID NULL and keeps the scope',
+    null === $row($sN)['nsStorageNodeID'] && 'Node A' === $row($sN)['nsName']
+);
+$t->check('preferring(): the scope no longer names a node, so it is gone', [] === $mgr->preferring());
 
 // ---- no upsert, ever -----------------------------------------------------------------------------
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkScopeManager.php');

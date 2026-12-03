@@ -72,6 +72,10 @@ class NetworkScope extends FOGController
         // registers with. NULL names none. Not DHCP data: the daemon and
         // .fogscopes ignore it (#2313).
         'regProfileID' => 'nsRegProfileID',
+        // The storage node a client on this network deploys from, when it is
+        // eligible for the image's group. NULL names none (step 513). Not DHCP
+        // data: the daemon and .fogscopes ignore it.
+        'storageNodeID' => 'nsStorageNodeID',
         // v4 or v6 (step 505). A v6 scope is a /64.
         'family' => 'nsFamily'
     ];
