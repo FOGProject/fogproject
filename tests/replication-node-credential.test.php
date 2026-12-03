@@ -233,7 +233,14 @@ class Svc
     // The lftp argv startTasking() was handed, and the ftp:// URLs probed.
     public static $cmds = [];
     public static $urls = [];
-    public function startTasking($cmd, $logname, $randind, $itemType, $name)
+    // Seam for the run-as account and setpriv (#2366); only the -p and -u
+    // values are read here.
+    protected static function _runAsAccount()
+    {
+        return ['uid' => 4242, 'gid' => 4343, 'name' => 'fakeacct', 'dir' => '/home/fakeacct'];
+    }
+    protected static function _setprivPath() { return '/usr/bin/setpriv'; }
+    public function startTasking($cmd, $logname, $randind, $itemType, $name, $runAs = null)
     {
         self::$cmds[] = $cmd;
         $this->procRef[$itemType][$name][$randind] = 'started';

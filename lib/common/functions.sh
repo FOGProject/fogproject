@@ -5185,6 +5185,21 @@ pkgFirstInstalled() {
 epelIsConfigured() {
     rpm -q --whatprovides epel-release
 }
+# Prints the first setpriv that is not busybox's, and returns 0; else returns 1.
+# The replicators need util-linux's setpriv for --init-groups (#2366). On
+# Alpine /bin/setpriv is a link to busybox, which lacks it, so a bare
+# `command -v setpriv` would pass on a box where every transfer fails. The
+# order matches FOGService::_setprivPath().
+findSetpriv() {
+    local c
+    for c in /usr/bin/setpriv /usr/sbin/setpriv /bin/setpriv /sbin/setpriv; do
+        [[ -x $c ]] || continue
+        [[ $(basename "$(readlink -f "$c")") == busybox ]] && continue
+        echo "$c"
+        return 0
+    done
+    return 1
+}
 installPackages() {
     [[ ${FOG_install_lang} == yes ]] && FOG_packages="${FOG_packages} gettext"
     FOG_packages="${FOG_packages} jq"
@@ -5216,6 +5231,13 @@ installPackages() {
     # exist") and _ensureEfitools() builds it from source as a last resort,
     # right before _publishSecureBootAuthVars needs it.
     FOG_packages="${FOG_packages} efitools"
+    # setpriv runs the replication lftp as the storage account (#2366). The
+    # replicators refuse every transfer without it. It ships in util-linux on
+    # most distros and in the setpriv package on Alpine (whose base one is
+    # busybox's, which lacks --init-groups); the name is resolved in
+    # the alternatives case below. Added here and not only in the distro
+    # lists, for the reason sudo is: an upgrade reuses the recorded list.
+    FOG_packages="${FOG_packages} setpriv"
     FOG_packages="${FOG_packages} ${WEB_server_engine}"
     # -E, not -P: busybox grep has no -P at all, so on Alpine this printed a
     # full usage screen to the console and the sftp adjustment never ran. \s
@@ -5458,6 +5480,19 @@ installPackages() {
                 altpkg=$(pkgFirstAvailable sbsigntool sbsigntools)
                 [[ -n $altpkg ]] && x=$altpkg
                 ;;
+            setpriv)
+                # The util-linux command may already be there. A busybox one
+                # does not count. If not, a package named setpriv (Alpine)
+                # comes first, then the util-linux ones. Leaving x alone when
+                # none resolves lets the checks below skip it; the probe
+                # after the install is what fails the run.
+                if findSetpriv >/dev/null; then
+                    x=""
+                else
+                    altpkg=$(pkgFirstAvailable setpriv util-linux-misc util-linux)
+                    [[ -n $altpkg ]] && x=$altpkg
+                fi
+                ;;
             php-mysql*)
                 altpkg=$(pkgFirstAvailable php-mysqlnd php-mysql)
                 [[ -n $altpkg ]] && x=$altpkg
@@ -5517,6 +5552,29 @@ installPackages() {
             done
             [[ -n $failedPack ]] && echo -e " * Packages that could not be installed:\n\n\t$failedPack\n"
         fi
+    fi
+    # The replicators run lftp as the storage account through setpriv, and
+    # refuse every transfer without it (#2366), so a server with no setpriv
+    # is not a working install. Same exit as checkPhpRequirements.
+    # The probe runs the real options, as nobody: this step comes before
+    # configureUsers, so the service account may not exist yet. A busybox
+    # setpriv never reaches the probe (findSetpriv skips it). The probe uses
+    # the number 65534 for both ids, not a name: the nobody group is
+    # "nogroup" on Debian and "nobody" on EL, and a number works on both.
+    dots "Checking for setpriv"
+    local setprivBin
+    setprivBin=$(findSetpriv)
+    if [[ -n $setprivBin ]] && "$setprivBin" --reuid=65534 --regid=65534 --init-groups -- true >>$error_log 2>&1; then
+        echo "OK"
+    else
+        echo "Failed!"
+        echo
+        echo "   A working setpriv (util-linux) is not installed. FOG needs it"
+        echo "   to run replication as the storage account. Install the package"
+        echo "   that provides it (util-linux, or setpriv on Alpine), then"
+        echo "   run the installer again."
+        echo
+        [[ -z $exitFail ]] && exit 1
     fi
     dots "Updating packages as needed"
     # Re-read the installed set: the install above changed it.
