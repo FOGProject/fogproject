@@ -1626,10 +1626,10 @@ class NetworkManagement extends FOGPage
         return (new NetworkScopeManager())->regProfiles();
     }
     /**
-     * The storage nodes a scope can prefer.
+     * The storage nodes a scope can name as site nodes.
      *
-     * @return array id => ['name' => node name, 'group' => group name],
-     *               by group name, then node name
+     * @return array id => ['name' => node name, 'group' => group name,
+     *               'address' => ngmHostname], by group name, then node name
      */
     private function _storageNodes()
     {
