@@ -4908,6 +4908,9 @@ class FOGConfigurationPage extends FOGPage
             'IMAGESIZEGLOBALENABLED' => true,
             'IMAGEREPLICATORGLOBALENABLED' => true,
             'SYNCREPLICATORGLOBALENABLED' => true,
+            // The sync replicator's kind switches (schema 511 and 512).
+            'SYNCREPLICATORSYNCPATHSENABLED' => true,
+            'SYNCREPLICATORSNAPINSENABLED' => true,
             'SNAPINHASHGLOBALENABLED' => true,
             'FOG_QUICKREG_IMG_WHEN_REG' => true,
             'FOG_QUICKREG_PROD_KEY_BIOS' => true,

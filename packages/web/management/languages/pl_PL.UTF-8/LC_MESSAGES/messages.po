@@ -10670,6 +10670,10 @@ msgstr "Pakiet jest chroniony i nie można go usunąć"
 msgid "Snapin jobs"
 msgstr "Zadania pakietów"
 
+#, fuzzy
+msgid "Snapin replication is turned off."
+msgstr "replikacja pakietów"
+
 msgid "Snapin runs"
 msgstr "Uruchomienia pakietów"
 
@@ -11188,6 +11192,9 @@ msgstr "Replikuj pakiet"
 
 msgid "Sync finished - "
 msgstr "Synchronizacja zakończona — "
+
+msgid "Sync item replication is turned off."
+msgstr ""
 
 msgid "System"
 msgstr "System"

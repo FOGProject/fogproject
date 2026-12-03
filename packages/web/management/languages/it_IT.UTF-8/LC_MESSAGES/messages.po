@@ -11838,6 +11838,10 @@ msgid "Snapin jobs"
 msgstr "snapins"
 
 #, fuzzy
+msgid "Snapin replication is turned off."
+msgstr "Replica snapin"
+
+#, fuzzy
 msgid "Snapin runs"
 msgstr "Argomenti Snapin"
 
@@ -12424,6 +12428,9 @@ msgid "Sync Replicate"
 msgstr "Snapin Replicator"
 
 msgid "Sync finished - "
+msgstr ""
+
+msgid "Sync item replication is turned off."
 msgstr ""
 
 #, fuzzy

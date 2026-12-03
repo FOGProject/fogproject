@@ -82,7 +82,13 @@ abstract class FOGReplicator extends FOGService
      *               on a target is deleted, or null to always delete
      *   msg         disabled, starting, kind, none, associate, notSyncing,
      *               notAssociated (read when nodesInEveryGroup is set and
-     *               the group has no associated item)
+     *               the group has no associated item), kindOff (read when
+     *               enabledSetting is set)
+     *
+     * Optional key:
+     *   enabledSetting  the settings key of a kind switch for this pass.
+     *               A row with a value below 1 skips the pass and logs
+     *               msg.kindOff; a missing row is on
      *
      * @return array
      */
@@ -241,6 +247,22 @@ abstract class FOGReplicator extends FOGService
             // The first pass's exception is logged here so it does not
             // end the cycle for the pass after it.
             foreach ($this->descriptors() as $desc) {
+                // A kind switch turns one pass off and leaves the item flags
+                // alone. A missing row (null) is on, so an install that has
+                // no row yet keeps copying. getSetting() re-reads on the
+                // daemon's settings TTL, like the service switch above.
+                if (!empty($desc['enabledSetting'])) {
+                    $kindOn = self::getSetting($desc['enabledSetting']);
+                    if (null !== $kindOn && (int) $kindOn < 1) {
+                        self::outall(
+                            sprintf(
+                                ' * %s',
+                                $desc['msg']['kindOff']
+                            )
+                        );
+                        continue;
+                    }
+                }
                 $this->_current = $desc;
                 try {
                     foreach ($StorageNodes as $StorageNode) {

@@ -233,6 +233,10 @@ abstract class FOGService
         if (false !== strpos((string)$keys, 'GLOBALENABLED')) {
             return Scenario::$enabled;
         }
+        // A kind switch has no row here, and a missing row reads as on.
+        if (0 === strpos((string)$keys, 'SYNCREPLICATOR')) {
+            return null;
+        }
         return '';
     }
     /**
