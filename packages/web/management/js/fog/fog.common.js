@@ -6118,8 +6118,8 @@ $.fn.registerExportTable = function(columns, opts) {
   // columns and every *.export.js page at once, instead of hand-patching one.
   // The t === 'display' guard is load-bearing: the Buttons copy export asks
   // for other types, and escaping those would put &amp;/&lt; into the copied
-  // text. A column that intentionally emits markup
-  // opts out simply by supplying its own render.
+  // text. A column that intentionally emits markup opts out simply by
+  // supplying its own render.
   columns = (columns || []).map(function(col) {
     if (!col || col.render !== undefined) {
       return col;

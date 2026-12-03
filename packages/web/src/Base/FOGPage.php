@@ -8173,8 +8173,9 @@ abstract class FOGPage extends FOGBase
      * is an import source: import reads it back with fgetcsv() and stores
      * each cell as it is. A guard quote would come back as part of the value,
      * so a snapin argument "-silent" would return as "'-silent". The report
-     * export uses csvFormulaSafe(); the grids' Copy and CSV buttons use its
-     * JS twin, fogCsvFormulaSafe().
+     * export uses csvFormulaSafe(); the report grids' Copy and CSV buttons,
+     * and the export grids' Copy button, use its JS twin,
+     * fogCsvFormulaSafe().
      *
      * @param array $headers The export column keys.
      * @param array $row     One export row, keyed by column.
