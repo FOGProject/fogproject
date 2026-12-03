@@ -28,7 +28,7 @@
 use FOG\Net\NetworkScopes as N;
 
 require __DIR__ . '/lib/fog-test-harness.php';
-require __DIR__ . '/lib/menu-networks-post-fixture.php';
+require __DIR__ . '/lib/pages-filter-input-fixture.php';
 
 FogTestHarness::boot('network-menu-scopes');
 $db = FogTestHarness::fakeDb();

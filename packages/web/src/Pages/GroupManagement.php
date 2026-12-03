@@ -956,9 +956,11 @@ class GroupManagement extends FOGPage
                 // a task against the membership at this instant. Wake is the
                 // one the server performs itself, because a sleeping machine
                 // cannot ask for anything.
-                $hostIDs = (array)$this->obj->get('hosts');
+                //
+                // Only the members the user can reach (#2384).
+                $hostIDs = $this->obj->targetHostIDs();
                 if ('wol' === $action) {
-                    $this->obj->wakeOnLAN();
+                    $this->obj->wakeOnLAN($hostIDs);
                     return;
                 }
                 $items = [];
@@ -1031,10 +1033,16 @@ class GroupManagement extends FOGPage
         if (isset($_POST['pmdelete'])) {
             // The legacy sweep -- member hosts' own rows, not this group's
             // grants. See groupPowermanagement().
-            Route::deletemass(
-                'powermanagement',
-                ['hostID' => (array)$this->obj->get('hosts')]
-            );
+            //
+            // Only the members the user can reach (#2384). An empty hostID
+            // filter would match every host's rows, so none means no delete.
+            $hostIDs = $this->obj->targetHostIDs();
+            if (count($hostIDs) > 0) {
+                Route::deletemass(
+                    'powermanagement',
+                    ['hostID' => $hostIDs]
+                );
+            }
         }
     }
     /**
@@ -1205,7 +1213,9 @@ class GroupManagement extends FOGPage
     public function groupOverview()
     {
         $groupID = (int)$this->obj->get('id');
-        $hostCount = (int)$this->obj->getHostCount();
+        // The hosts a group action reaches: the members in the user's sites
+        // (#2384). Read once; the buttons and confirmations use it.
+        $targetCount = count($this->obj->targetHostIDs());
         // Text for the script, so it is translated here and not in JS. The
         // %d is replaced by the count. The wording has no plural form.
         $i18n = [
@@ -1235,11 +1245,11 @@ class GroupManagement extends FOGPage
         ];
         // data-group-id: the page polls only while this group's pane is
         // on screen (fog.group.overview.js).
-        // data-action-count: Restart all and Shutdown all reach every
-        // member, so their confirmation states that count, not the scoped
-        // count the tiles show. The quick-task confirmation does the same.
+        // data-action-count: the hosts Restart all and Shutdown all reach,
+        // the members in the user's sites (#2384), the same hosts the tiles
+        // count. The confirmation states it.
         echo '<div id="group-overview-card" data-group-id="' . $groupID
-            . '" data-action-count="' . $hostCount
+            . '" data-action-count="' . $targetCount
             . '" data-i18n="'
             . \Initiator::e((string)json_encode($i18n))
             . '">';
@@ -1308,7 +1318,9 @@ class GroupManagement extends FOGPage
         // destructive one) comes first and sits on the left, and the quick
         // tasks are pushed to the right edge with ms-auto.
         $quick = '';
-        if ($hostCount > 0) {
+        // The confirmation counts the hosts the task will reach, not every
+        // member (#2384).
+        if ($targetCount > 0) {
             // Deploy and Multi-Cast open the task form that asks for the
             // image (#2213), and that form lives on the group's own page.
             // So this pane links there, to the info card that holds both.
@@ -1324,7 +1336,7 @@ class GroupManagement extends FOGPage
                 $groupID,
                 [TaskType::WAKE_UP, TaskType::INVENTORY],
                 '',
-                $this->_quickTaskLive($hostCount)
+                $this->_quickTaskLive($targetCount)
             );
         }
         // Restart and Shutdown post to the group Power Management tab's own
@@ -2773,7 +2785,8 @@ class GroupManagement extends FOGPage
      * same sentence. The raw format goes to the client too, so the
      * confirmation can show the count as it is after an add or remove.
      *
-     * @param int $hostCount The member count on this render.
+     * @param int $hostCount The count of hosts the task reaches on this
+     *                       render (Group::targetHostIDs()).
      *
      * @return array
      */
@@ -2821,14 +2834,18 @@ class GroupManagement extends FOGPage
         // The member count goes in the confirmation, not just the name. A
         // group's size is the fact that decides whether you meant to press
         // this, and it is the one thing the button itself cannot show.
-        if ($hostCount > 0) {
+        //
+        // The count is the hosts the task will reach, not every member
+        // (#2384).
+        $targetCount = count($this->obj->targetHostIDs());
+        if ($targetCount > 0) {
             $this->noteActions = self::renderQuickTaskActions(
                 'group',
                 (int)$this->obj->get('id'),
                 [TaskType::DEPLOY, TaskType::MULTICAST],
                 // Built from the live array, so no finished sentence here.
                 '',
-                $this->_quickTaskLive($hostCount)
+                $this->_quickTaskLive($targetCount)
             );
         }
         // Where the Overview tab used to be (#2379): one click to this
@@ -3464,7 +3481,8 @@ class GroupManagement extends FOGPage
             $imagingTypes = $TaskType->isImagingTask();
             $iscapturetask = $TaskType->isCapture();
             $isdebug = $TaskType->isDebug();
-            $hosts = $this->obj->get('hosts');
+            // The hosts the task reaches: the members the user can reach (#2384).
+            $hosts = $this->obj->targetHostIDs();
 
             if (!$TaskType->isValid()) {
                 throw new \Exception(_('Task type is invalid'));
@@ -3614,16 +3632,17 @@ class GroupManagement extends FOGPage
                 'group',
                 $this->obj->get('id')
             );
-            // Host checks:
-            $hosts = $this->obj->get('hosts');
+            // Host checks. Only the members the user can reach (#2384). An
+            // empty id filter matches every host, so none is refused here.
+            $hosts = $this->obj->targetHostIDs();
             $find = [
                 'id' => $hosts,
                 'pending' => ['', 0]
             ];
-            $hosts = Route::getIds(
+            $hosts = count($hosts) > 0 ? Route::getIds(
                 'host',
                 $find
-            );
+            ) : [];
             if (count($hosts ?: []) < 1) {
                 throw new \Exception(_('No hosts available to be tasked'));
             }

@@ -7951,13 +7951,18 @@ class Route extends FOGBase
                     //
                     // TaskManager::cancel() is the established bulk path and
                     // re-applies the same state filter itself.
-                    $taskIDs = self::getIds(
+                    //
+                    // Only the members the user can reach (#2384). An empty
+                    // hostID filter would match every active task, so no
+                    // target means no ids.
+                    $targets = $class->targetHostIDs();
+                    $taskIDs = count($targets) > 0 ? self::getIds(
                         'task',
                         [
-                            'hostID' => $class->get('hosts'),
+                            'hostID' => $targets,
                             'stateID' => $states
                         ]
-                    );
+                    ) : [];
                     if (count($taskIDs) < 1) {
                         self::_notCancellable(
                             _('No active tasks to cancel for this group')
@@ -8033,7 +8038,6 @@ class Route extends FOGBase
                             )
                         );
                     }
-                    $class->cancel();
                     $class->cancel();
             }
         } catch (\Exception $e) {
