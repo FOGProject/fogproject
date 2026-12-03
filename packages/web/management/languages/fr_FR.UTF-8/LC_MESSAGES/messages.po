@@ -2206,6 +2206,9 @@ msgstr "La mise à jour de Capone a échoué !"
 msgid "Capone updated!"
 msgstr "Capone a été mis à jour !"
 
+msgid "Capture"
+msgstr "Capturer une image"
+
 msgid "Capture Complete"
 msgstr "Capture terminée"
 
@@ -3319,6 +3322,9 @@ msgstr "Refuser les agents en attente"
 
 msgid "Deny selected"
 msgstr "Refuser la sélection"
+
+msgid "Deploy"
+msgstr "Déployer"
 
 msgid "Deploy Complete"
 msgstr "Déploiement terminé"
@@ -15628,9 +15634,6 @@ msgstr "{node}"
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossible de se connecter à la base de données"
 
-#~ msgid "Capture"
-#~ msgstr "Capturer une image"
-
 #~ msgid "Check that database is running"
 #~ msgstr "Vérifiez que la base de données est en cours d'exécution"
 
@@ -15693,9 +15696,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Delete All"
 #~ msgstr "Supprimer les données de fichiers"
-
-#~ msgid "Deploy"
-#~ msgstr "Déployer"
 
 #~ msgid "Deploy Method"
 #~ msgstr "Méthode de déploiement"

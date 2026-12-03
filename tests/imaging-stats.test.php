@@ -73,6 +73,23 @@ foreach (['taskID', 'createTime', 'logImageName', 'taskStateID'] as $needed) {
     );
 }
 
+// The per-kind series (#2371) sorts by the type ID the run recorded. The
+// name can be renamed, and the task row is deleted with its host.
+$kindSql = FogTestHarness::callStatic(
+    'FOG\Audit\ImagingStats',
+    '_runsPerDayByKindSql'
+);
+$t->check(
+    'the per-kind query reads logTaskTypeID, a real taskLog column',
+    in_array('logTaskTypeID', $columns, true)
+        && false !== strpos($kindSql, '`l`.`logTaskTypeID`')
+);
+$t->check(
+    'the per-kind query uses neither the type name nor the tasks table',
+    false === strpos($kindSql, 'logTaskTypeName')
+        && false === strpos($kindSql, '`tasks`')
+);
+
 /*
  * 2. Nothing is interpolated. The window and the canceled state are the
  *    only values in the statement and both must be placeholders -- a state
@@ -225,6 +242,52 @@ $t->check(
 $t->check(
     'the canceled state reaches the query',
     5 === (int)($asked[':canceled'] ?? 0)
+);
+
+/*
+ * 4a. The per-kind series (#2371), through the same fake connection.
+ *
+ *     Every kind is a full zero-filled series over the same days, so a
+ *     stacked chart can draw them index for index. A kind the query does
+ *     not know is folded into 'other' rather than dropped, so the kinds of
+ *     a day still add up to its total.
+ */
+$db->responder = function ($sql) {
+    if (false === strpos($sql, 'taskLog')) {
+        return null;
+    }
+    return [
+        ['d' => '2026-03-02 09:00', 'k' => 'deploy', 'c' => '3'],
+        ['d' => '2026-03-02 10:15', 'k' => 'capture', 'c' => '1'],
+        ['d' => '2026-03-04 11:30', 'k' => 'multicast', 'c' => '5'],
+        ['d' => '2026-03-04 11:30', 'k' => 'surprise', 'c' => '2'],
+    ];
+};
+$byKind = ImagingStats::runsPerDayByKind(
+    new \DateTimeImmutable('2026-03-01 00:00:00', new \DateTimeZone('UTC')),
+    new \DateTimeImmutable('2026-03-05 23:59:59', new \DateTimeZone('UTC'))
+);
+$t->check(
+    'the per-kind series has every kind, in stacking order',
+    ['deploy', 'capture', 'multicast', 'other'] === array_keys($byKind)
+);
+$sameDays = true;
+foreach ($byKind as $series) {
+    $sameDays = $sameDays && 5 === count($series)
+        && ['2026-03-01', '2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05']
+            === array_column($series, 'date');
+}
+$t->check('each kind is zero filled over the same days', $sameDays);
+$t->check(
+    'each kind carries its own counts',
+    3 === $byKind['deploy'][1]['count']
+        && 1 === $byKind['capture'][1]['count']
+        && 5 === $byKind['multicast'][3]['count']
+        && 0 === $byKind['deploy'][3]['count']
+);
+$t->check(
+    'an unknown kind is counted as other, not dropped',
+    2 === $byKind['other'][3]['count']
 );
 
 /*
@@ -418,7 +481,7 @@ $t->check(
  *    bars up -- so it has to be asserted rather than noticed.
  */
 $sqlFold = FogTestHarness::callStatic('FOG\Audit\ImagingStats', '_foldSql');
-foreach (['_runsPerDaySql', '_runsByImageSql', '_runsSql'] as $builder) {
+foreach (['_runsPerDaySql', '_runsPerDayByKindSql', '_runsByImageSql', '_runsSql'] as $builder) {
     $t->check(
         "$builder reads through the shared fold",
         false !== strpos(
@@ -701,6 +764,67 @@ $t->check(
 $t->check(
     'and so does the per-image chart',
     array_sum($images) === count($runRows)
+);
+
+/*
+ * 11. The job kind (#2371), for real.
+ *
+ *     The kind is the run's own logTaskTypeID (schema 509), read off its
+ *     last row. Not the type name, which a site can rename. A NULL id (a run
+ *     step 509 could not resolve) is 'other', and the kinds add up to the
+ *     per-day total.
+ */
+// Task 1 deploy (its row was named 'Image It' by a rename: the id decides),
+// 3 capture, 4 multicast, 7 a capture-debug. Task 8 has no id: other.
+$typeOf = [1 => 1, 3 => 2, 4 => 8, 7 => 16];
+$setType = $pdo->prepare(
+    'UPDATE `taskLog` SET `logTaskTypeID` = ? WHERE `taskID` = ?'
+);
+foreach ($typeOf as $task => $type) {
+    $setType->execute([$type, $task]);
+}
+$pdo->exec(
+    "UPDATE `taskLog` SET `logTaskTypeName` = 'Image It' WHERE `taskID` = 1"
+);
+$ins->execute([8, $COMPLETE, '2026-03-07 15:00:00', 'win11']);
+$kindStmt = $pdo->prepare(
+    FogTestHarness::callStatic('FOG\Audit\ImagingStats', '_runsPerDayByKindSql')
+);
+$kindStmt->execute($params);
+$kinds = [];
+foreach ($kindStmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+    $key = substr($row['d'], 0, 10) . '/' . $row['k'];
+    $kinds[$key] = ($kinds[$key] ?? 0) + (int)$row['c'];
+}
+$t->check(
+    'a renamed deploy type still counts as deploy, by its id',
+    1 === ($kinds['2026-03-01/deploy'] ?? null)
+);
+$t->check(
+    'a capture task counts as capture',
+    1 === ($kinds['2026-03-03/capture'] ?? null)
+);
+$t->check(
+    'a multicast task counts as multicast, not deploy',
+    1 === ($kinds['2026-03-04/multicast'] ?? null)
+        && !isset($kinds['2026-03-04/deploy'])
+);
+$t->check(
+    'a capture-debug task counts as capture',
+    1 === ($kinds['2026-03-07/capture'] ?? null)
+);
+$t->check(
+    'a run with no type id is other, and still counts',
+    1 === ($kinds['2026-03-07/other'] ?? null)
+);
+$perDay->execute($params);
+$dayTotal = 0;
+foreach ($perDay->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+    $dayTotal += (int)$row['c'];
+}
+$t->check(
+    'the kinds add up to the per-day total',
+    array_sum($kinds) === $dayTotal
 );
 
 $t->finish();

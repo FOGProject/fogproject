@@ -352,6 +352,7 @@ class TaskError extends FOGBase
             ->set('hostName', self::$Host->get('name'))
             ->set('mac', (string)$Task->get('mac'))
             ->set('taskTypeName', $Task->getTaskTypeText())
+            ->set('taskTypeID', (int)$Task->get('typeID'))
             ->save();
     }
     /**

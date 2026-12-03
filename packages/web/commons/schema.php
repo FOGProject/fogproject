@@ -13723,3 +13723,54 @@ $this->schema[] = [
     // part of the change.
     "ALTER TABLE `hosts` MODIFY `hostIP` varchar(45) NOT NULL DEFAULT ''",
 ];
+
+// 509
+$this->schema[] = [
+    // taskLog records the task type by id (#2371). The dashboard splits each
+    // day's imaging runs into deploy, capture and multicast. logTaskTypeName
+    // cannot decide that, because a site can rename a task type, and the
+    // task row that holds the id is deleted with its host. So the id is
+    // copied here, as step 341 copied the host name.
+    //
+    // NULL DEFAULT NULL: the key ends in "id", so FOGController::save()
+    // omits it when unset, and NULL then means "not known", which the
+    // dashboard counts as Other.
+    //
+    // The backfill runs in two passes, and each fills only rows still NULL,
+    // so a re-run is a no-op. First from the task row, where it still exists.
+    // Then from the recorded name, matched to a current type (ttName is a
+    // unique key, so a match is one type); a name renamed since stays NULL.
+    // A row with neither has lost its type for good.
+    //
+    // A closure for the same reasons as steps 341 and 373: ADD COLUMN has no
+    // IF NOT EXISTS below MariaDB 10.0.2/MySQL 8.0.29.
+    function () {
+        $have = self::$DB->query(
+            "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+            . "WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'taskLog' "
+            . "AND `COLUMN_NAME` = 'logTaskTypeID'"
+        )->fetch()->get('n');
+        if ((int)$have < 1) {
+            self::$DB->query(
+                "ALTER TABLE `taskLog` "
+                . "ADD `logTaskTypeID` INT(11) NULL DEFAULT NULL"
+            );
+        }
+        self::$DB->query(
+            "UPDATE `taskLog` "
+            . "JOIN `tasks` ON `tasks`.`taskID` = `taskLog`.`taskID` "
+            . "SET `taskLog`.`logTaskTypeID` = `tasks`.`taskTypeID` "
+            . "WHERE `taskLog`.`logTaskTypeID` IS NULL"
+        );
+        self::$DB->query(
+            "UPDATE `taskLog` "
+            . "JOIN `taskTypes` "
+            . "ON `taskTypes`.`ttName` = `taskLog`.`logTaskTypeName` "
+            . "SET `taskLog`.`logTaskTypeID` = `taskTypes`.`ttID` "
+            . "WHERE `taskLog`.`logTaskTypeID` IS NULL "
+            . "AND `taskLog`.`logTaskTypeName` <> ''"
+        );
+
+        return true;
+    },
+];

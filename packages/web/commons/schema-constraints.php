@@ -205,6 +205,7 @@ return [
     ['child' => 'taskLog', 'column' => 'taskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'taskStateID', 'parent' => 'taskStates', 'pcolumn' => 'tsID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'taskLog', 'column' => 'logHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'audit', 'action' => 'none'],
+    ['child' => 'taskLog', 'column' => 'logTaskTypeID', 'parent' => 'taskTypes', 'pcolumn' => 'ttID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'auditChange', 'column' => 'acAuditID', 'parent' => 'auditLog', 'pcolumn' => 'alID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'userTracking', 'column' => 'utHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'nfsFailures', 'column' => 'nfNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'audit', 'action' => 'none'],

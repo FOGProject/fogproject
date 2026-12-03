@@ -13,6 +13,8 @@
 
 namespace FOG\Audit;
 
+use FOG\Items\TaskType;
+
 /**
  * How many machines were imaged, and when.
  *
@@ -158,6 +160,57 @@ class ImagingStats extends WindowedStats
     }
 
     /**
+     * The job kinds the per-type series reports, in stacking order.
+     *
+     * 'other' catches any type outside the three named ones, and a run whose
+     * type cannot be resolved, so the kinds still add up to runsPerDay().
+     */
+    const KINDS = ['deploy', 'capture', 'multicast', 'other'];
+
+    /**
+     * Runs per day and job kind, counted off the fold.
+     *
+     * THE TYPE IS THE RUN'S OWN `logTaskTypeID` (schema 509), read off its
+     * last row like the image name. Not logTaskTypeName: a site can rename a
+     * task type (the class docblock), and a renamed "Deploy" must still count
+     * as a deploy. Not a join to `tasks`: the task row is deleted with its
+     * host (Route::deletemass('host') cascades to `tasks`). Step 509
+     * backfilled what history could still be resolved; a run it could not
+     * resolve is NULL here and counts as 'other'.
+     *
+     * The kind is computed in a derived table before the per-day GROUP BY, so
+     * the outer query groups on two plain columns.
+     *
+     * @return string SQL taking :start, :end and :canceled.
+     */
+    private static function _runsPerDayByKindSql()
+    {
+        // Integer constants, inlined rather than bound: they are the class'
+        // own ids, and binding a list needs one placeholder per member.
+        $capture = implode(',', array_map('intval', TaskType::CAPTURETASKS));
+        $multicast = (int)TaskType::MULTICAST;
+        // DEPLOYTASKS includes MULTICAST. The CASE tests multicast first, so
+        // a multicast run never reaches the deploy branch.
+        $deploy = implode(',', array_map('intval', TaskType::DEPLOYTASKS));
+        $typeID = "`l`.`logTaskTypeID`";
+
+        return "SELECT " . self::daySlot('`started`') . " AS `d`,
+                       `kind` AS `k`, COUNT(*) AS `c`
+                  FROM (
+                    SELECT `runs`.`started` AS `started`,
+                           CASE
+                             WHEN $typeID IN ($capture) THEN 'capture'
+                             WHEN $typeID = $multicast THEN 'multicast'
+                             WHEN $typeID IN ($deploy) THEN 'deploy'
+                             ELSE 'other'
+                           END AS `kind`
+                      FROM (" . self::_foldSql() . ") AS `runs`
+                      JOIN `taskLog` AS `l` ON `l`.`id` = `runs`.`lastID`
+                  ) AS `kinds`
+                 GROUP BY " . self::daySlot('`started`') . ", `kind`";
+    }
+
+    /**
      * Runs per image, counted off the fold.
      *
      * The image name comes from the run's LAST row rather than from the
@@ -239,6 +292,47 @@ class ImagingStats extends WindowedStats
 
         // taskLog.createTime is a TIMESTAMP, so it is UTC for every row.
         return self::dailySeries($rows, $start, $end, 'd', 'c', false);
+    }
+
+    /**
+     * Imaging runs per day, split by job kind, with no gaps.
+     *
+     * Zero filled per kind, for the same reason as runsPerDay(). Each kind is
+     * a full series over the same days, so a stacked chart can draw them
+     * index for index, and the kinds of one day add up to that day's
+     * runsPerDay() count.
+     *
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     *
+     * @return array kind => ordered list of ['date' => 'Y-m-d',
+     *               'count' => int], one entry per kind in KINDS order.
+     */
+    public static function runsPerDayByKind(
+        \DateTimeInterface $start,
+        \DateTimeInterface $end
+    ) {
+        $rows = self::_read(self::_runsPerDayByKindSql(), $start, $end);
+
+        $byKind = array_fill_keys(self::KINDS, []);
+        foreach ($rows as $row) {
+            $kind = (string)($row['k'] ?? '');
+            $byKind[isset($byKind[$kind]) ? $kind : 'other'][] = $row;
+        }
+        $out = [];
+        foreach ($byKind as $kind => $kindRows) {
+            // taskLog.createTime is a TIMESTAMP, as in runsPerDay().
+            $out[$kind] = self::dailySeries(
+                $kindRows,
+                $start,
+                $end,
+                'd',
+                'c',
+                false
+            );
+        }
+
+        return $out;
     }
 
     /**

@@ -2438,6 +2438,10 @@ msgid "Capone updated!"
 msgstr "更新管理单元"
 
 #, fuzzy
+msgid "Capture"
+msgstr "创建"
+
+#, fuzzy
 msgid "Capture Complete"
 msgstr "完成"
 
@@ -3688,6 +3692,9 @@ msgstr "待定的MAC"
 #, fuzzy
 msgid "Deny selected"
 msgstr "删除所选"
+
+msgid "Deploy"
+msgstr "部署"
 
 #, fuzzy
 msgid "Deploy Complete"
@@ -17368,10 +17375,6 @@ msgstr ""
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "无法连接到数据库"
 
-#, fuzzy
-#~ msgid "Capture"
-#~ msgstr "创建"
-
 #~ msgid "Check that database is running"
 #~ msgstr "检查数据库运行"
 
@@ -17435,9 +17438,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Delete All"
 #~ msgstr "删除的文件数据"
-
-#~ msgid "Deploy"
-#~ msgstr "部署"
 
 #~ msgid "Deploy Method"
 #~ msgstr "部署方法"

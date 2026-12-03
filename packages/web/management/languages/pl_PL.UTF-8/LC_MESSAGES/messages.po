@@ -2183,6 +2183,9 @@ msgstr "Aktualizacja Capone nie powiodła się!"
 msgid "Capone updated!"
 msgstr "Zaktualizowano Capone!"
 
+msgid "Capture"
+msgstr "Przechwyć obraz"
+
 msgid "Capture Complete"
 msgstr "Przechwytywanie obrazu zakończone"
 
@@ -3293,6 +3296,9 @@ msgstr "Odrzuć oczekujących agentów"
 
 msgid "Deny selected"
 msgstr "Odrzuć wybrane"
+
+msgid "Deploy"
+msgstr "Wdróż obraz"
 
 msgid "Deploy Complete"
 msgstr "Wdrożenie zakończone"
@@ -15348,9 +15354,6 @@ msgstr "{node}"
 #~ msgid "All Storage Nodes"
 #~ msgstr "Wszystkie węzły magazynowania"
 
-#~ msgid "Capture"
-#~ msgstr "Przechwyć obraz"
-
 #~ msgid "Change the name and params on the profile."
 #~ msgstr "Zmień nazwę i parametry profilu."
 
@@ -15368,9 +15371,6 @@ msgstr "{node}"
 
 #~ msgid "Day of week value is not valid"
 #~ msgstr "Wartość dnia tygodnia jest nieprawidłowa"
-
-#~ msgid "Deploy"
-#~ msgstr "Wdróż obraz"
 
 #~ msgid "Deploy Method"
 #~ msgstr "Metoda wdrażania"
