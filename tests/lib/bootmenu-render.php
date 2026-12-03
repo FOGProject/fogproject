@@ -270,6 +270,31 @@ foreach ((array)($scenario['extraStorageNodes'] ?? []) as $node) {
     Route::$rows['storagenode'][] = (object)$node;
 }
 \FOG\StorageGroup::$overflowTo = $scenario['overflowTo'] ?? null;
+/*
+ * The scopes with their explicit site nodes, the storage nodes with their
+ * addresses, the load of each node, and the node ids each storage group
+ * finds eligible (scope-node-at-pxe-boot.test.php). The scope match and
+ * the site set are the real NetworkScopes. Most scenario addresses are IP
+ * literals, which nodeAddresses() returns unresolved. A few use the real
+ * resolver: `localhost` and a `.invalid` name, which resolve the same on
+ * any box.
+ */
+require_once dirname(__DIR__, 2) . '/packages/web/src/Net/NetworkSettings.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Net/NetworkScopes.php';
+\FOG\NetworkScopeManager::$scopes = (array)($scenario['scopes'] ?? []);
+\FOG\NetworkScopeManager::$nodes = [];
+foreach ((array)($scenario['siteNodes'] ?? []) as $nodeID => $address) {
+    \FOG\NetworkScopeManager::$nodes[(int)$nodeID] = [
+        'name' => 'Node' . $nodeID,
+        'group' => 'default',
+        'address' => (string)$address,
+    ];
+}
+\FOG\StorageNode::$loads = [];
+foreach ((array)($scenario['nodeLoads'] ?? []) as $nodeID => $load) {
+    \FOG\StorageNode::$loads[(int)$nodeID] = (float)$load;
+}
+\FOG\StorageGroup::$eligible = (array)($scenario['scopeEligible'] ?? []);
 
 /*
  * The host row Route::getItem('host', id) returns, which generateIpxeItems()
@@ -287,7 +312,8 @@ if (!empty($hostData['id'])) {
 
 FOGBase::$Host = new StubHost($hostData);
 FOGBase::$HookManager = new StubHookManager(
-    (array)($scenario['hookMutations'] ?? [])
+    (array)($scenario['hookMutations'] ?? []),
+    (array)($scenario['hookFirstOnly'] ?? [])
 );
 
 $_GET = (array)($scenario['request'] ?? []);
@@ -486,6 +512,12 @@ register_shutdown_function(
             if (isset($scenario['host']['task']['imageID'])) {
                 $Task->set('imageID', $scenario['host']['task']['imageID']);
             }
+            // A task made by registration never went through getTasking(),
+            // so it still holds the node and group it was created with.
+            if (isset($scenario['hostinfoTaskNode'])) {
+                $Task->set('storagenodeID', $scenario['hostinfoTaskNode'][0]);
+                $Task->set('storagegroupID', $scenario['hostinfoTaskNode'][1]);
+            }
             $TaskType = $Task->getTaskType();
             $Image = $Task->getImage();
             $HookManager = FOGBase::$HookManager;
@@ -532,8 +564,12 @@ register_shutdown_function(
         if (!empty($scenario['printTaskNode'])) {
             echo '#harness-task-node ',
                 FOGBase::$Host->get('task')->get('storagenodeID'), "\n";
+            echo '#harness-task-group ',
+                FOGBase::$Host->get('task')->get('storagegroupID'), "\n";
             echo '#harness-overflow-asked ',
                 json_encode(\FOG\StorageGroup::$overflowAsked), "\n";
+            echo '#harness-node-reads ',
+                \FOG\NetworkScopeManager::$nodeReads, "\n";
         }
     }
 );

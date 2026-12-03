@@ -82,9 +82,10 @@ class NetworkScopeManager extends FOGManagerController
      *               interface, network, prefix, rangeStart, rangeEnd, router,
      *               dns, leaseTime (null for none), enabled, state, message,
      *               updatedAt (null for none), regProfileID (null for none),
-     *               family (v4 or v6)
+     *               family (v4 or v6), storageNodeIDs (the explicit site
+     *               storage nodes, ascending; [] for none)
      */
-    private function _shape(array $r)
+    private function _shape(array $r, array $nodeIDs = [])
     {
         return [
             'id' => (int)$r['nsID'],
@@ -112,7 +113,54 @@ class NetworkScopeManager extends FOGManagerController
                 ? null
                 : (int)$r['nsRegProfileID'],
             'family' => (string)($r['nsFamily'] ?? 'v4'),
+            'storageNodeIDs' => $nodeIDs,
         ];
+    }
+    /**
+     * The explicit site storage nodes of scopes, in one query.
+     *
+     * @param array $ids the scope ids
+     *
+     * @return array scope id => node ids, ascending; a scope with none has
+     *               no key
+     */
+    private function _nodesOf(array $ids)
+    {
+        if ([] === $ids) {
+            return [];
+        }
+        $rows = (array)self::$DB->query(
+            'SELECT `nsnScopeID`,`nsnNodeID` FROM `networkScopeNodes` '
+            . 'WHERE `nsnScopeID` IN (' . implode(',', array_map('intval', $ids))
+            . ') ORDER BY `nsnNodeID`'
+        )->fetch('', 'fetch_all')->get();
+        $nodes = [];
+        foreach ($rows as $row) {
+            $nodes[(int)$row['nsnScopeID']][] = (int)$row['nsnNodeID'];
+        }
+        return $nodes;
+    }
+    /**
+     * Replaces the explicit site storage nodes of a scope.
+     *
+     * @param int   $id      the scope id
+     * @param array $nodeIDs the node ids; [] names none
+     *
+     * @return void
+     */
+    private function _setNodes($id, array $nodeIDs)
+    {
+        $db = self::$DB->link();
+        $db->prepare(
+            'DELETE FROM `networkScopeNodes` WHERE `nsnScopeID` = ?'
+        )->execute([(int)$id]);
+        $insert = $db->prepare(
+            'INSERT INTO `networkScopeNodes` (`nsnScopeID`,`nsnNodeID`) '
+            . 'VALUES (?,?)'
+        );
+        foreach (array_unique(array_map('intval', $nodeIDs)) as $nodeID) {
+            $insert->execute([(int)$id, $nodeID]);
+        }
     }
     /**
      * The values of a write, in the order of the placeholders of add() and
@@ -151,7 +199,9 @@ class NetworkScopeManager extends FOGManagerController
      * A plain INSERT. A name or a subnet that is already used makes the
      * unique key refuse it, and the PDOException reaches the caller.
      *
-     * @param array  $values the VALIDATED row, NetworkScopes::validate()
+     * @param array  $values the VALIDATED row, NetworkScopes::validate(), and
+     *                       storageNodeIDs (NetworkScopes::storageNodes());
+     *                       a row with none names no explicit site nodes
      * @param int    $userId the acting user's id, 0 when there is none
      * @param string $now    the storage-zone datetime; only a test passes it
      *
@@ -161,18 +211,31 @@ class NetworkScopeManager extends FOGManagerController
     {
         $now = null === $now ? self::storageNow() : (string)$now;
         $db = self::$DB->link();
-        $db->prepare(
-            'INSERT INTO `networkScopes` (`nsName`,`nsDescription`,`nsVLAN`,'
-            . '`nsKind`,`nsInterface`,`nsNetwork`,`nsPrefix`,`nsRangeStart`,'
-            . '`nsRangeEnd`,`nsRouter`,`nsDNS`,`nsLeaseTime`,`nsRegProfileID`,'
-            . '`nsFamily`,`nsCreatedBy`,`nsCreatedAt`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
-        )->execute(
-            array_merge(
-                $this->_bind($values),
-                [(int)$userId > 0 ? (int)$userId : null, $now]
-            )
+        // One transaction: the row and its site nodes commit or fail
+        // together, so a refused node never leaves a scope with no nodes.
+        return (int)self::$DB->transaction(
+            function () use ($db, $values, $userId, $now) {
+                $db->prepare(
+                    'INSERT INTO `networkScopes` (`nsName`,`nsDescription`,'
+                    . '`nsVLAN`,`nsKind`,`nsInterface`,`nsNetwork`,`nsPrefix`,'
+                    . '`nsRangeStart`,`nsRangeEnd`,`nsRouter`,`nsDNS`,'
+                    . '`nsLeaseTime`,`nsRegProfileID`,`nsFamily`,`nsCreatedBy`,'
+                    . '`nsCreatedAt`) '
+                    . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                )->execute(
+                    array_merge(
+                        $this->_bind($values),
+                        [(int)$userId > 0 ? (int)$userId : null, $now]
+                    )
+                );
+                $id = (int)$db->lastInsertId();
+                $this->_setNodes(
+                    $id,
+                    (array)($values['storageNodeIDs'] ?? [])
+                );
+                return $id;
+            }
         );
-        return (int)$db->lastInsertId();
     }
     /**
      * Changes a scope, and makes it pending again.
@@ -181,7 +244,9 @@ class NetworkScopeManager extends FOGManagerController
      * the unique key, and the PDOException reaches the caller.
      *
      * @param int    $id     the row id
-     * @param array  $values the VALIDATED row
+     * @param array  $values the VALIDATED row; its storageNodeIDs REPLACE the
+     *                       scope's explicit site nodes, so every write
+     *                       passes them and an empty list clears them
      * @param string $now    the storage-zone datetime; only a test passes it
      *
      * @return void
@@ -189,18 +254,31 @@ class NetworkScopeManager extends FOGManagerController
     public function edit($id, array $values, $now = null)
     {
         $now = null === $now ? self::storageNow() : (string)$now;
-        self::$DB->link()->prepare(
-            'UPDATE `networkScopes` SET `nsName` = ?,`nsDescription` = ?,'
-            . '`nsVLAN` = ?,`nsKind` = ?,`nsInterface` = ?,`nsNetwork` = ?,'
-            . '`nsPrefix` = ?,`nsRangeStart` = ?,`nsRangeEnd` = ?,'
-            . '`nsRouter` = ?,`nsDNS` = ?,`nsLeaseTime` = ?,'
-            . '`nsRegProfileID` = ?,`nsFamily` = ?,`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
-            . self::NEXT_UPDATE . ' WHERE `nsID` = ?'
-        )->execute(
-            array_merge(
-                $this->_bind($values),
-                ['pending', '', $now, $now, (int)$id]
-            )
+        // One transaction: the UPDATE comes first, so a name or subnet the
+        // unique key refuses leaves the old site nodes in place.
+        self::$DB->transaction(
+            function () use ($id, $values, $now) {
+                self::$DB->link()->prepare(
+                    'UPDATE `networkScopes` SET `nsName` = ?,'
+                    . '`nsDescription` = ?,'
+                    . '`nsVLAN` = ?,`nsKind` = ?,`nsInterface` = ?,'
+                    . '`nsNetwork` = ?,'
+                    . '`nsPrefix` = ?,`nsRangeStart` = ?,`nsRangeEnd` = ?,'
+                    . '`nsRouter` = ?,`nsDNS` = ?,`nsLeaseTime` = ?,'
+                    . '`nsRegProfileID` = ?,`nsFamily` = ?,'
+                    . '`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
+                    . self::NEXT_UPDATE . ' WHERE `nsID` = ?'
+                )->execute(
+                    array_merge(
+                        $this->_bind($values),
+                        ['pending', '', $now, $now, (int)$id]
+                    )
+                );
+                $this->_setNodes(
+                    $id,
+                    (array)($values['storageNodeIDs'] ?? [])
+                );
+            }
         );
     }
     /**
@@ -252,7 +330,11 @@ class NetworkScopeManager extends FOGManagerController
         $st->execute([(int)$id]);
         $r = $st->fetch(\PDO::FETCH_ASSOC);
         $st->closeCursor();
-        return false === $r ? null : $this->_shape($r);
+        if (false === $r) {
+            return null;
+        }
+        $nodes = $this->_nodesOf([(int)$r['nsID']]);
+        return $this->_shape($r, $nodes[(int)$r['nsID']] ?? []);
     }
     /**
      * Every scope, for the checks of a new or changed one.
@@ -447,6 +529,31 @@ class NetworkScopeManager extends FOGManagerController
         return $profiles;
     }
     /**
+     * The storage nodes a scope can prefer.
+     *
+     * @return array id => ['name' => node name, 'group' => group name,
+     *               'address' => the node's ngmHostname], by group name,
+     *               then node name
+     */
+    public function storageNodes()
+    {
+        $rows = (array)self::$DB->query(
+            'SELECT `ngmID`,`ngmMemberName`,`ngmHostname`,`ngName` '
+            . 'FROM `nfsGroupMembers` '
+            . 'INNER JOIN `nfsGroups` ON `ngmGroupID` = `ngID` '
+            . 'ORDER BY `ngName`,`ngmMemberName`'
+        )->fetch('', 'fetch_all')->get();
+        $nodes = [];
+        foreach ($rows as $row) {
+            $nodes[(int)$row['ngmID']] = [
+                'name' => (string)$row['ngmMemberName'],
+                'group' => (string)$row['ngName'],
+                'address' => (string)$row['ngmHostname']
+            ];
+        }
+        return $nodes;
+    }
+    /**
      * Limits a menu entry to the scopes another entry is limited to.
      *
      * @param int $fromID the entry to copy from
@@ -527,7 +634,13 @@ class NetworkScopeManager extends FOGManagerController
             )
             ->fetch('', 'fetch_all')
             ->get();
-        return array_map([$this, '_shape'], $rows);
+        // One query for the explicit site nodes of every row, not one per row.
+        $nodes = $this->_nodesOf(array_column($rows, 'nsID'));
+        $shaped = [];
+        foreach ($rows as $row) {
+            $shaped[] = $this->_shape($row, $nodes[(int)$row['nsID']] ?? []);
+        }
+        return $shaped;
     }
     /**
      * Records what the daemon did with each row.

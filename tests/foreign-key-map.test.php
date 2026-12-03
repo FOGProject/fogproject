@@ -411,6 +411,10 @@ $expected = [
     // The registration profile a scope names (schema 497, #2313). SET NULL:
     // the scope stays when the profile is deleted.
     'networkScopes.nsRegProfileID',
+    // The site storage nodes of a scope (schema 513). `junction` and CASCADE
+    // both ways.
+    'networkScopeNodes.nsnScopeID',
+    'networkScopeNodes.nsnNodeID',
     // The networks a menu entry is limited to (schema 498, #2313). `junction`
     // and CASCADE both ways.
     'pxeMenuScopes.pmsMenuID',

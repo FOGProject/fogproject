@@ -13984,3 +13984,24 @@ $this->schema[] = [
     . "(SELECT 1 FROM `globalSettings` WHERE "
     . "`settingKey` = 'SYNCREPLICATORSNAPINSENABLED')",
 ];
+// 513
+$this->schema[] = [
+    // The site storage nodes of a network scope. A client that PXE boots from
+    // an address inside the scope deploys from the least-loaded of these
+    // nodes. A scope with no rows here uses every node whose address is
+    // inside its network. The table is not DHCP data: the root daemon and
+    // /opt/fog/.fogscopes ignore it. nsnScopeID matches networkScopes.nsID
+    // (int(10) unsigned) and nsnNodeID matches nfsGroupMembers.ngmID
+    // (int(11) signed), because a foreign key needs both sides to match.
+    // Both foreign keys are declared in commons/schema-constraints.php
+    // (group 15, junction, CASCADE): a row means nothing once the scope or
+    // the node is gone.
+    "CREATE TABLE IF NOT EXISTS `networkScopeNodes` ( "
+    . "`nsnID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`nsnScopeID` int(10) unsigned NOT NULL, "
+    . "`nsnNodeID` int(11) NOT NULL, "
+    . "PRIMARY KEY (`nsnID`), "
+    . "UNIQUE KEY `nsnScopeNode` (`nsnScopeID`,`nsnNodeID`), "
+    . "KEY `nsnNodeID` (`nsnNodeID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];

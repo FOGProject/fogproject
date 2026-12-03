@@ -1826,6 +1826,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "Inscription automatique (Configuration/Mode personnalisé)"
 
+#, fuzzy
+msgid "Automatic:"
+msgstr "automatiquement"
+
 msgid "Available downloads"
 msgstr "Téléchargements disponibles"
 
@@ -2521,6 +2525,9 @@ msgstr "Les clients ayant déjà activé le démarrage sécurisé ne peuvent pas
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr "Les clients en mode configuration peuvent être inscrits en planifiant la tâche « Inscrire le démarrage sécurisé » : aucun périphérique USB, image live, écran MOK Manager ni mot de passe ne sont nécessaires."
+
+msgid "Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online."
+msgstr ""
 
 msgid "Clone"
 msgstr ""
@@ -7790,6 +7797,10 @@ msgstr "Aucun groupe de stockage n'est attribué à ce snapin."
 msgid "No storage node can serve the file."
 msgstr "Aucun nœud de stockage ne peut servir le fichier."
 
+#, fuzzy
+msgid "No storage node on this server has this name."
+msgstr "Une entrée de menu existe déjà sous ce nom !"
+
 msgid "No storage node with that id."
 msgstr "Aucun nœud de stockage ne correspond à cet identifiant."
 
@@ -10655,6 +10666,10 @@ msgstr "Associations de groupes d'utilisateurs du site"
 
 msgid "Site added!"
 msgstr "Site ajouté !"
+
+#, fuzzy
+msgid "Site storage nodes"
+msgstr "nœuds de stockage"
 
 msgid "Site update failed!"
 msgstr "La mise à jour du site a échoué !"

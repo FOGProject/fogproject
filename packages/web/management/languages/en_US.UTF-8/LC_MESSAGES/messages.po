@@ -2007,6 +2007,9 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
+msgid "Automatic:"
+msgstr ""
+
 #, fuzzy
 msgid "Available downloads"
 msgstr "No file was uploaded"
@@ -2777,6 +2780,9 @@ msgid "Clients already enforcing Secure Boot cannot run this task -- they will n
 msgstr ""
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
+msgstr ""
+
+msgid "Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online."
 msgstr ""
 
 msgid "Clone"
@@ -8770,6 +8776,10 @@ msgid "No storage node can serve the file."
 msgstr "Add snapin failed!"
 
 #, fuzzy
+msgid "No storage node on this server has this name."
+msgstr "An image already exists with this name!"
+
+#, fuzzy
 msgid "No storage node with that id."
 msgstr "No valid class sent"
 
@@ -11944,6 +11954,10 @@ msgstr "Storage Node Created"
 #, fuzzy
 msgid "Site added!"
 msgstr "Printer Name"
+
+#, fuzzy
+msgid "Site storage nodes"
+msgstr "Storage Node"
 
 #, fuzzy
 msgid "Site update failed!"

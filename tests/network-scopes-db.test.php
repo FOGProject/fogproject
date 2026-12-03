@@ -76,6 +76,27 @@ class RealLinkDb extends FogFakeDb
     {
         return $this->real;
     }
+
+    /**
+     * PDODB::transaction() on the real connection, so a rollback undoes the
+     * rows that the manager wrote through link().
+     *
+     * @param callable $work the writes
+     *
+     * @return mixed what $work returns
+     */
+    public function transaction(callable $work)
+    {
+        $this->real->beginTransaction();
+        try {
+            $result = $work();
+            $this->real->commit();
+            return $result;
+        } catch (\Throwable $e) {
+            $this->real->rollBack();
+            throw $e;
+        }
+    }
 }
 
 FogTestHarness::boot('network-scopes-db');
@@ -103,7 +124,9 @@ $fake->responder = function ($sql, $params) use ($pdo) {
         $fake->affected = $st->rowCount();
         return [];
     }
-    return false === strpos($sql, 'networkScopes')
+    // The site nodes join table and the node list are the manager's too.
+    return false === strpos($sql, 'networkScopes') && false === strpos($sql, 'networkScopeNodes')
+        && false === strpos($sql, 'nfsGroupMembers')
         ? null
         : $pdo->query($sql)->fetchAll();
 };
@@ -150,6 +173,17 @@ foreach ($step505 as $sql) {
 }
 // The first statement of the step is repeatable, as the updater may run it twice.
 $pdo->exec($step505[0]);
+// Step 513 adds the networkScopeNodes table, the site storage nodes of a
+// scope. Its constraints are declared in schema-constraints.php (group 15)
+// and applied by the reconciler, not by the step. The foreign key test below
+// applies them.
+if (!preg_match('/\n\/\/ 513\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m513)) {
+    fwrite(STDERR, "FAIL: step 513 not found in schema.php\n");
+    exit(1);
+}
+foreach (eval('return ' . $m513[1] . ';') as $sql) {
+    $pdo->exec($sql);
+}
 
 $cols = $pdo->query(
     'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE` FROM `information_schema`.`COLUMNS`'
@@ -160,6 +194,18 @@ $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.ph
 $t->check(
     'the table has the columns the manifest lists, in its order',
     array_keys($manifest['tables']['networkScopes']['columns']) === array_keys($byName) && 21 === count($cols)
+);
+$t->check('step 513: networkScopes has no nsStorageNodeID column', !isset($byName['nsStorageNodeID']));
+$jcols = $pdo->query(
+    'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE` FROM `information_schema`.`COLUMNS`'
+    . " WHERE `TABLE_SCHEMA` = '$dbName' AND `TABLE_NAME` = 'networkScopeNodes'"
+)->fetchAll();
+$jby = array_column($jcols, null, 'COLUMN_NAME');
+$t->check(
+    'step 513: networkScopeNodes.nsnScopeID is int(10) unsigned as nsID is, nsnNodeID int(11) signed as ngmID is, both NOT NULL',
+    'int(10) unsigned' === $jby['nsnScopeID']['COLUMN_TYPE'] && 'int(11)' === $jby['nsnNodeID']['COLUMN_TYPE']
+    && 'NO' === $jby['nsnScopeID']['IS_NULLABLE'] && 'NO' === $jby['nsnNodeID']['IS_NULLABLE']
+    && array_keys($manifest['tables']['networkScopeNodes']['columns']) === array_keys($jby)
 );
 $t->check(
     'step 505: nsFamily is char(2) NOT NULL default v4, and the address columns hold an IPv6 address',
@@ -193,6 +239,19 @@ $t->check(
     && [0, 'nsNetwork,nsPrefix'] === ($keyMap['nsNetwork'] ?? null)
     && [1, 'nsCreatedBy'] === ($keyMap['nsCreatedBy'] ?? null)
     && [1, 'nsRegProfileID'] === ($keyMap['nsRegProfileID'] ?? null)
+);
+$jkeys = $pdo->query(
+    'SELECT `INDEX_NAME`,`NON_UNIQUE`,GROUP_CONCAT(`COLUMN_NAME` ORDER BY `SEQ_IN_INDEX`) AS `c`'
+    . ' FROM `information_schema`.`STATISTICS`'
+    . " WHERE `TABLE_SCHEMA` = '$dbName' AND `TABLE_NAME` = 'networkScopeNodes' GROUP BY `INDEX_NAME`,`NON_UNIQUE`"
+)->fetchAll();
+$jkeyMap = [];
+foreach ($jkeys as $k) {
+    $jkeyMap[$k['INDEX_NAME']] = [(int)$k['NON_UNIQUE'], $k['c']];
+}
+$t->check(
+    'networkScopeNodes: unique on the pair, a plain key on the node',
+    [0, 'nsnScopeID,nsnNodeID'] === ($jkeyMap['nsnScopeNode'] ?? null) && [1, 'nsnNodeID'] === ($jkeyMap['nsnNodeID'] ?? null)
 );
 
 $mgr = new NetworkScopeManager();
@@ -449,6 +508,116 @@ $t->check('menuLimits() on a missing table is [], before step 498', [] === $mgr-
 $pdo->exec('RENAME TABLE `pxeMenuScopesHold` TO `pxeMenuScopes`');
 $mgr->setMenuScopes(11, []);
 $t->check('setMenuScopes(): an empty list clears the entry', [] === $mgr->menuScopeIDs(11));
+
+// ---- the site storage nodes (step 513) --------------------------------------------------------------
+$nodeIDs = function ($id) use ($pdo) {
+    return array_map(
+        'intval',
+        $pdo->query('SELECT `nsnNodeID` FROM `networkScopeNodes` WHERE `nsnScopeID` = ' . (int)$id . ' ORDER BY `nsnNodeID`')
+            ->fetchAll(\PDO::FETCH_COLUMN)
+    );
+};
+// The parents, and the constraints as schema-constraints.php declares them.
+$pdo->exec('CREATE TABLE `nfsGroups` (`ngID` int(11) NOT NULL AUTO_INCREMENT, `ngName` varchar(250) NOT NULL, PRIMARY KEY (`ngID`)) ENGINE=InnoDB');
+$pdo->exec(
+    'CREATE TABLE `nfsGroupMembers` (`ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL,'
+    . ' `ngmHostname` varchar(250) NOT NULL, `ngmGroupID` int(11) NOT NULL, PRIMARY KEY (`ngmID`)) ENGINE=InnoDB'
+);
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`,`ngName`) VALUES (1,'default')");
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`,`ngmMemberName`,`ngmHostname`,`ngmGroupID`) VALUES'
+    . " (5,'siteb-1','172.16.2.5',1),(6,'siteb-2','siteb-2.example.org',1),(7,'sitec-1','172.16.3.7',1)"
+);
+$fkRows = [];
+foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php' as $rel) {
+    if ('networkScopeNodes' === $rel['child']) {
+        $fkRows[$rel['column']] = $rel;
+    }
+}
+$t->check(
+    'schema-constraints.php declares both junction keys: scope -> networkScopes.nsID, node -> nfsGroupMembers.ngmID, junction CASCADE, group 15, enabled',
+    2 === count($fkRows)
+    && 'networkScopes' === $fkRows['nsnScopeID']['parent'] && 'nsID' === $fkRows['nsnScopeID']['pcolumn']
+    && 'nfsGroupMembers' === $fkRows['nsnNodeID']['parent'] && 'ngmID' === $fkRows['nsnNodeID']['pcolumn']
+    && 'junction' === $fkRows['nsnScopeID']['class'] && 'junction' === $fkRows['nsnNodeID']['class']
+    && 'CASCADE' === $fkRows['nsnScopeID']['action'] && 'CASCADE' === $fkRows['nsnNodeID']['action']
+    && 15 === $fkRows['nsnScopeID']['group'] && 15 === $fkRows['nsnNodeID']['group']
+    && true === $fkRows['nsnScopeID']['enabled'] && true === $fkRows['nsnNodeID']['enabled']
+);
+foreach ($fkRows as $col => $rel) {
+    $pdo->exec(
+        'ALTER TABLE `networkScopeNodes` ADD CONSTRAINT `fk_networkScopeNodes_' . $col . '` FOREIGN KEY (`' . $col . '`)'
+        . ' REFERENCES `' . $rel['parent'] . '` (`' . $rel['pcolumn'] . '`) ON DELETE CASCADE'
+    );
+}
+
+$sN = $mgr->add(['name' => 'Node A', 'network' => '10.50.0.0', 'prefix' => 24, 'storageNodeIDs' => [6, 5]] + $v1, 1);
+$sO = $mgr->add(['name' => 'Node none', 'network' => '10.51.0.0', 'prefix' => 24] + $v1, 1);
+$sP = $mgr->add(['name' => 'Node empty', 'network' => '10.52.0.0', 'prefix' => 24, 'storageNodeIDs' => []] + $v1, 1);
+$t->check(
+    'add(): the list is stored, and a row with none or an empty list stores no rows',
+    [5, 6] === $nodeIDs($sN) && [] === $nodeIDs($sO) && [] === $nodeIDs($sP)
+);
+$t->check(
+    'find() shapes storageNodeIDs as ascending ints, [] for none',
+    [5, 6] === $mgr->find($sN)['storageNodeIDs'] && [] === $mgr->find($sO)['storageNodeIDs']
+);
+$mgr->edit($sO, ['name' => 'Node none', 'network' => '10.51.0.0', 'prefix' => 24, 'storageNodeIDs' => [7]] + $v1, '2026-12-01 14:00:00');
+$t->check('edit(): sets the list', [7] === $nodeIDs($sO));
+$mgr->edit($sO, ['name' => 'Node none', 'network' => '10.51.0.0', 'prefix' => 24, 'storageNodeIDs' => [5, 7]] + $v1, '2026-12-01 14:00:30');
+$t->check('edit(): a new list REPLACES the old one', [5, 7] === $nodeIDs($sO));
+$mgr->edit($sO, ['name' => 'Node none', 'network' => '10.51.0.0', 'prefix' => 24, 'storageNodeIDs' => []] + $v1, '2026-12-01 14:01:00');
+$t->check('edit(): an empty list clears it', [] === $nodeIDs($sO));
+$mgr->edit($sO, ['name' => 'Node none', 'network' => '10.51.0.0', 'prefix' => 24, 'storageNodeIDs' => [7]] + $v1, '2026-12-01 14:01:30');
+$mgr->edit($sO, ['name' => 'Node none', 'network' => '10.51.0.0', 'prefix' => 24] + $v1, '2026-12-01 14:02:00');
+$t->check('edit(): a row with no storageNodeIDs clears it too, as every write passes the list', [] === $nodeIDs($sO));
+$mgr->setEnabled($sN, false);
+$t->check('setEnabled() keeps the set', [5, 6] === $nodeIDs($sN));
+$byID = array_column($mgr->all(), null, 'id');
+$t->check(
+    'all() rows carry storageNodeIDs, from one extra query, and a scope with none has []',
+    [5, 6] === $byID[$sN]['storageNodeIDs'] && [] === $byID[$sO]['storageNodeIDs'] && [] === $byID[$sP]['storageNodeIDs']
+);
+$byID = array_column($mgr->enabled(), null, 'id');
+$t->check('enabled() and bound() rows carry storageNodeIDs too', isset($byID[$sP]) && [] === $byID[$sP]['storageNodeIDs'] && !isset($byID[$sN]));
+$nodes = $mgr->storageNodes();
+$t->check(
+    'storageNodes() carries the address (ngmHostname) beside name and group',
+    ['name' => 'siteb-1', 'group' => 'default', 'address' => '172.16.2.5'] === $nodes[5]
+    && 'siteb-2.example.org' === $nodes[6]['address']
+);
+$refused = false;
+try {
+    $mgr->add(['name' => 'Node bad', 'network' => '10.53.0.0', 'prefix' => 24, 'storageNodeIDs' => [77]] + $v1, 1);
+} catch (\Throwable $e) {
+    $refused = true;
+}
+$t->check('with the keys, a scope that names a node that does not exist is refused', $refused);
+// Atomic saves: the scope row and its site nodes commit or fail together.
+$t->check(
+    'add(): a refused node insert leaves NO scope row behind',
+    0 === (int)$pdo->query("SELECT COUNT(*) FROM `networkScopes` WHERE `nsName` = 'Node bad'")->fetchColumn()
+);
+$before = $nodeIDs($sO);
+$dup = false;
+try {
+    // The name of another scope: the unique key refuses the UPDATE.
+    $mgr->edit($sO, ['name' => 'Node empty', 'network' => '10.51.0.0', 'prefix' => 24, 'storageNodeIDs' => [6]] + $v1, '2026-12-01 14:02:00');
+} catch (\Throwable $e) {
+    $dup = true;
+}
+$t->check(
+    'edit(): an UPDATE the unique key refuses leaves the site nodes unchanged',
+    $dup && $before === $nodeIDs($sO) && 'Node none' === $row($sO)['nsName']
+);
+$mgr->edit($sO, ['name' => 'Node none', 'network' => '10.51.0.0', 'prefix' => 24, 'storageNodeIDs' => [5, 7]] + $v1, '2026-12-01 14:03:00');
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 5');
+$t->check(
+    'deleting a node cascades its junction rows and keeps the scopes',
+    [6] === $nodeIDs($sN) && [7] === $nodeIDs($sO) && 'Node A' === $row($sN)['nsName'] && 'Node none' === $row($sO)['nsName']
+);
+$mgr->remove($sN);
+$t->check('deleting a scope cascades its junction rows and leaves the others', [] === $nodeIDs($sN) && [7] === $nodeIDs($sO));
 
 // ---- no upsert, ever -----------------------------------------------------------------------------
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkScopeManager.php');

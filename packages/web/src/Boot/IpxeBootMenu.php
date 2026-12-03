@@ -2390,7 +2390,23 @@ class IpxeBootMenu extends BootMenuBase
             self::$Host->isValid() ? (string)self::$Host->get('kernelArgs') : ''
         );
         $StorageGroup = $Image->getStorageGroup();
-        $StorageNode = $StorageGroup->getOptimalStorageNode();
+        $StorageNode = null;
+        // A unicast deploy takes the least-loaded site node of its client's
+        // network scope, as getTasking() does, and its group with it: the
+        // boot token below records the node's own group. A multicast join
+        // streams from the master. No overflow step here, as before. This
+        // path has no Task yet, so it cannot call
+        // BootMenuBase::scopeNodeFor(); its `!$mc` gate is the same rule
+        // for a boot that is always an imaging deploy.
+        if (!$mc) {
+            $scopeHit = self::scopeNode($Image, (string)self::$remoteaddr);
+            if ($scopeHit) {
+                list($StorageGroup, $StorageNode) = $scopeHit;
+            }
+        }
+        if (!$StorageNode) {
+            $StorageNode = $StorageGroup->getOptimalStorageNode();
+        }
         $osid = $Image->get('osID');
         $osfamily = $Image->getOSFamily();
         // A multicast session sent in one IP family (#2152): storage=,

@@ -19,6 +19,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
+use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
@@ -266,6 +267,15 @@ class TaskQueue extends TaskingElement
                             'Host' => &self::$Host
                         ]
                     );
+                    // FOS mounted the node PXE boot chose, from `storage=`, and
+                    // never asks again. Re-picking by load here would write a
+                    // node the client does not use into the task (forums
+                    // 18310). So keep the boot node while it is valid and
+                    // enabled in the task's group, which must be one of the
+                    // image's groups. A plugin's TASK_NODE still wins.
+                    if (!$this->StorageNode || !$this->StorageNode->isValid()) {
+                        $this->StorageNode = $this->_keptBootNode();
+                    }
                     if (!$this->StorageNode || !$this->StorageNode->isValid()) {
                         $this->StorageNode = $this->Image
                             ->getStorageGroup()
@@ -367,6 +377,31 @@ class TaskQueue extends TaskingElement
         } catch (\Exception $e) {
             echo \Initiator::e($e->getMessage());
         }
+    }
+    /**
+     * The node PXE boot recorded on the task, when check-in may keep it.
+     *
+     * The rule: the task's node is valid, it is in the enablednodes of the
+     * task's own storage group, and that group is one of the image's
+     * storagegroups.
+     *
+     * @return StorageNode|null the node to keep, null when the rule fails
+     */
+    private function _keptBootNode(): ?StorageNode
+    {
+        $BootNode = new StorageNode($this->Task->get('storagenodeID'));
+        $BootGroup = new StorageGroup($this->Task->get('storagegroupID'));
+        if ($BootNode->isValid()
+            && $BootGroup->hasEnabledNode((int)$BootNode->get('id'))
+            && in_array(
+                (int)$BootGroup->get('id'),
+                array_map('intval', (array)$this->Image->get('storagegroups')),
+                true
+            )
+        ) {
+            return $BootNode;
+        }
+        return null;
     }
     /**
      * Handles the email sending.

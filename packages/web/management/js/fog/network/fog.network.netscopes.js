@@ -11,7 +11,7 @@
     delModal = $('#scopeDeleteModal'),
     fields = ['name', 'description', 'family', 'vlan', 'kind', 'interface',
       'network', 'prefix', 'rangeStart', 'rangeEnd', 'router', 'dns',
-      'leaseTime', 'regProfileID'],
+      'leaseTime', 'regProfileID', 'storageNodeIDs'],
     deleteId = 0;
 
   function clearErrors() {
@@ -54,6 +54,13 @@
     $('#scope-action').val(action);
     $('#scope-id').val(row.id || 0);
     $.each(fields, function(i, field) {
+      if (field === 'storageNodeIDs') {
+        // A multi-select: the row holds the explicit ids as a comma list, and
+        // an empty list selects nothing (automatic). The form posts
+        // storageNodeIDs[] with serialize().
+        $('#scope-' + field).val(row[field] ? row[field].split(',') : []);
+        return;
+      }
       $('#scope-' + field).val(row[field] || '');
     });
     if (!row.kind) {

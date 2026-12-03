@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Managers\StorageNodeManager;
+use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 
 /**
@@ -455,6 +456,51 @@ class StorageGroup extends FOGController
             throw new \Exception(_('No nodes available'));
         }
         return $StorageNode;
+    }
+    /**
+     * A site node of a network scope, when this group can use it.
+     *
+     * The node is eligible when its id is in this group's enablednodes, which
+     * already drops a disabled node and one with Max Clients 0, and the node
+     * item reports online (the probe getOptimalStorageNode() reads). There is
+     * no capacity check: the boot path decides what a full node means.
+     *
+     * @param int $nodeID the storage node id, one of the scope's site nodes
+     *
+     * @return StorageNode|null the node, null when it is not eligible
+     */
+    public function preferredNode(int $nodeID): ?StorageNode
+    {
+        if ($nodeID < 1) {
+            return null;
+        }
+        $item = Route::getItem('storagenode', $nodeID);
+        $online = $item && !empty($item->online);
+        // nodeEligible() is the whole rule (id, membership, online); this
+        // method only reads its inputs.
+        return NetworkScopes::nodeEligible(
+            $nodeID,
+            (array)$this->get('enablednodes'),
+            (bool)$online
+        ) ? new StorageNode($nodeID) : null;
+    }
+
+    /**
+     * Whether a node is in this group's enablednodes.
+     *
+     * Ids compare as ints, since the list can hold text.
+     *
+     * @param int $nodeID the storage node id
+     *
+     * @return bool
+     */
+    public function hasEnabledNode(int $nodeID): bool
+    {
+        return in_array(
+            $nodeID,
+            array_map('intval', (array)$this->get('enablednodes')),
+            true
+        );
     }
     /**
      * Picks another node in this group when the given node is over capacity.

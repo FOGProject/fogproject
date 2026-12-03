@@ -440,7 +440,9 @@ class Image extends StubModel
      */
     public function getStorageGroup()
     {
-        return new StorageGroup(['id' => 1, 'name' => 'default']);
+        return new StorageGroup(
+            ['id' => (int)($this->data['primaryGroupID'] ?? 1), 'name' => 'default']
+        );
     }
     /**
      * Returns the group a capture writes to.
@@ -504,6 +506,36 @@ class Ipxe extends StubModel
 }
 class StorageGroup extends StubModel
 {
+    /**
+     * Takes the fields, or a group id as the real model does.
+     *
+     * @param mixed $data the field data, or the group id
+     */
+    public function __construct($data = [])
+    {
+        parent::__construct(is_scalar($data) ? ['id' => (int)$data] : $data);
+    }
+    /**
+     * The node ids each group finds eligible for a scope's node, as a
+     * scenario sets them: group id => [node ids]. A group with no entry
+     * finds none eligible.
+     *
+     * @var array
+     */
+    public static $eligible = [];
+    /**
+     * The scope's node, when this group finds it eligible. The rule itself
+     * (enabled and online) is tests/network-scope-storage-node.test.php's.
+     *
+     * @param int $nodeID the node id
+     *
+     * @return StorageNode|null
+     */
+    public function preferredNode(int $nodeID)
+    {
+        $ids = self::$eligible[(int)$this->get('id')] ?? [];
+        return in_array($nodeID, $ids, true) ? new StorageNode($nodeID) : null;
+    }
     /**
      * The node a deploy reads from.
      *
@@ -740,13 +772,23 @@ class StubHookManager
      */
     public $mutate = [];
     /**
+     * Names of events whose override applies the first time only, as a
+     * plugin that sets a node in the first BOOT_TASK_NEW_SETTINGS and does
+     * nothing in the second.
+     *
+     * @var array
+     */
+    public $firstOnly = [];
+    /**
      * Instantiates the manager.
      *
-     * @param array $mutate the plugin-like overrides to apply
+     * @param array $mutate    the plugin-like overrides to apply
+     * @param array $firstOnly event names whose override applies once
      */
-    public function __construct(array $mutate = [])
+    public function __construct(array $mutate = [], array $firstOnly = [])
     {
         $this->mutate = $mutate;
+        $this->firstOnly = $firstOnly;
     }
     /**
      * Records an event, then applies any configured overrides.
@@ -769,6 +811,15 @@ class StubHookManager
             'args' => array_keys((array)$arguments),
             'scalars' => $scalars,
         ];
+        $seenBefore = 0;
+        foreach ($this->fired as $one) {
+            $seenBefore += $one['event'] === $event ? 1 : 0;
+        }
+        // The current entry is already in $this->fired, so it counts as one:
+        // more than one means this event fired before.
+        if (in_array($event, $this->firstOnly, true) && $seenBefore > 1) {
+            return;
+        }
         foreach ((array)($this->mutate[$event] ?? []) as $key => $value) {
             // A scenario is JSON, which cannot carry an object. A node is
             // written as {"storagenode": <id>} and built here, so a test
@@ -1683,6 +1734,22 @@ class StorageNode extends StubModel
         parent::__construct($found);
     }
     /**
+     * The load of each node as a scenario sets it: node id => load. A node
+     * with no entry has no load.
+     *
+     * @var array
+     */
+    public static $loads = [];
+    /**
+     * This node's load of clients.
+     *
+     * @return float
+     */
+    public function getClientLoad()
+    {
+        return (float)(self::$loads[(int)$this->get('id')] ?? 0);
+    }
+    /**
      * Returns the owning group.
      *
      * @return StubModel
@@ -1758,6 +1825,44 @@ class NetworkScopeManager
     public function bound()
     {
         return [];
+    }
+    /**
+     * The scopes a scenario gives: network, prefix, family, storageNodeIDs.
+     *
+     * @var array
+     */
+    public static $scopes = [];
+    /**
+     * The storage nodes a scenario gives: id => name, group, address.
+     *
+     * @var array
+     */
+    public static $nodes = [];
+    /**
+     * How many times storageNodes() was read. The boot menu reads it only to
+     * resolve hostnames, so 0 means no name reached the resolver.
+     *
+     * @var int
+     */
+    public static $nodeReads = 0;
+    /**
+     * Every scope.
+     *
+     * @return array
+     */
+    public function all()
+    {
+        return self::$scopes;
+    }
+    /**
+     * The storage nodes, with the address of each.
+     *
+     * @return array
+     */
+    public function storageNodes()
+    {
+        self::$nodeReads++;
+        return self::$nodes;
     }
 }
 

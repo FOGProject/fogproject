@@ -156,6 +156,38 @@ try {
                     'StorageGroup' => &$StorageGroup
                 ]
             );
+            /*
+             * The boot menu never chose a node for a task that registration
+             * made, so the client's network scope must choose it here. Without
+             * this, a scoped client that registers and deploys at once images
+             * from the load-based node. The rule is getTasking()'s: a plugin's
+             * node wins, and only a unicast deploy takes a site node.
+             * Recording it on the task makes check-in count the node FOS
+             * mounts.
+             */
+            if (!$StorageNode || !$StorageNode->isValid()) {
+                $scopeHit = BootMenuBase::scopeNodeFor(
+                    $Task,
+                    $TaskType,
+                    $Image,
+                    (string)FOGCore::$remoteaddr
+                );
+                if ($scopeHit) {
+                    list($StorageGroup, $StorageNode) = $scopeHit;
+                    $changed = false;
+                    if ($Task->get('storagenodeID') != $StorageNode->get('id')) {
+                        $Task->set('storagenodeID', $StorageNode->get('id'));
+                        $changed = true;
+                    }
+                    if ($Task->get('storagegroupID') != $StorageGroup->get('id')) {
+                        $Task->set('storagegroupID', $StorageGroup->get('id'));
+                        $changed = true;
+                    }
+                    if ($changed) {
+                        $Task->save();
+                    }
+                }
+            }
         }
         if (!$StorageGroup || !$StorageGroup->isValid()) {
             $StorageGroup = $Image->getStorageGroup();

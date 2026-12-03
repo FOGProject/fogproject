@@ -1819,6 +1819,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "自動登録（セットアップ/カスタムモード）"
 
+#, fuzzy
+msgid "Automatic:"
+msgstr "自動的に"
+
 msgid "Available downloads"
 msgstr "ダウンロード可能なファイル"
 
@@ -2512,6 +2516,9 @@ msgstr "既に Secure Boot が強制されているクライアントでは、�
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr "セットアップモードのクライアントは、「Enroll Secure Boot」タスクをスケジュールすることで登録できます。USB メモリ、ライブイメージ、MOK Manager 画面、パスワードは必要ありません"
+
+msgid "Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online."
+msgstr ""
 
 msgid "Clone"
 msgstr ""
@@ -7796,6 +7803,10 @@ msgid "No storage node can serve the file."
 msgstr "ファイルを配信できるストレージノードがありません。"
 
 #, fuzzy
+msgid "No storage node on this server has this name."
+msgstr "この名前のメニュー項目は既に存在します！"
+
+#, fuzzy
 msgid "No storage node with that id."
 msgstr "指定した ID のプラグインは存在しません。"
 
@@ -10666,6 +10677,10 @@ msgstr "サイトとユーザーグループの関連付け"
 
 msgid "Site added!"
 msgstr "サイトを追加しました！"
+
+#, fuzzy
+msgid "Site storage nodes"
+msgstr "ストレージノード"
 
 msgid "Site update failed!"
 msgstr "サイトの更新に失敗しました！"

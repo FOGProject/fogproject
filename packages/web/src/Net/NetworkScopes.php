@@ -728,6 +728,42 @@ class NetworkScopes
         return ['id' => (int)$text, 'error' => ''];
     }
     /**
+     * Checks the site storage nodes a scope names.
+     *
+     * Not part of validate(): the daemon runs validate() again, and the nodes
+     * are not DHCP data. Pure: the caller passes the ids of the storage nodes
+     * that exist.
+     *
+     * @param mixed $value    the posted list; null, '' and [] name none
+     * @param array $existing the ids of the storage nodes that exist
+     *
+     * @return array 'ids' => int[] (sorted, distinct; [] names none),
+     *               'error' => '' or 'invalid' (the value is not a list of
+     *               ids of storage nodes that exist)
+     */
+    public static function storageNodes($value, array $existing): array
+    {
+        if (null === $value || '' === $value || [] === $value) {
+            return ['ids' => [], 'error' => ''];
+        }
+        if (!is_array($value)) {
+            return ['ids' => [], 'error' => 'invalid'];
+        }
+        $known = array_map('intval', $existing);
+        $ids = [];
+        foreach ($value as $item) {
+            if (!is_string($item)
+                || 1 !== preg_match('/^[1-9][0-9]{0,9}$/D', $item)
+                || !in_array((int)$item, $known, true)
+            ) {
+                return ['ids' => [], 'error' => 'invalid'];
+            }
+            $ids[(int)$item] = (int)$item;
+        }
+        sort($ids);
+        return ['ids' => $ids, 'error' => ''];
+    }
+    /**
      * Checks the networks a menu entry is limited to (#2313).
      *
      * Pure: the caller passes the ids of the scopes that exist.
@@ -826,6 +862,117 @@ class NetworkScopes
             }
         }
         return null;
+    }
+    /**
+     * The site storage nodes of a scope.
+     *
+     * The explicit list when it is not empty. Otherwise every node with an
+     * address inside the scope network, matched as scopeForAddress() matches
+     * a client. Pure: the caller resolves the addresses (nodeAddresses()).
+     *
+     * @param array $scope scope: network, prefix, family, storageNodeIDs
+     * @param array $nodes node id => string[] (the addresses of that node)
+     *
+     * @return int[] node ids, ascending
+     */
+    public static function siteNodeIDs(array $scope, array $nodes): array
+    {
+        $explicit = array_map('intval', (array)($scope['storageNodeIDs'] ?? []));
+        if ([] !== $explicit) {
+            sort($explicit);
+            return $explicit;
+        }
+        $ids = [];
+        foreach ($nodes as $id => $addresses) {
+            foreach ((array)$addresses as $address) {
+                if (null !== self::scopeForAddress((string)$address, [$scope])) {
+                    $ids[] = (int)$id;
+                    break;
+                }
+            }
+        }
+        sort($ids);
+        return $ids;
+    }
+    /**
+     * The addresses of a storage node's hostname.
+     *
+     * An IP literal is its own address. A name is resolved: A records by
+     * gethostbynamel(), AAAA records by dns_get_record(). Not pure. The
+     * online probe already reaches the node by this name on every boot, so
+     * resolving it adds no new dependency class.
+     *
+     * @param string $hostname the node's ngmHostname
+     *
+     * @return string[] distinct addresses; [] when the name does not resolve
+     */
+    public static function nodeAddresses(string $hostname): array
+    {
+        $hostname = trim($hostname);
+        if ('' === $hostname) {
+            return [];
+        }
+        if (false !== @inet_pton($hostname)) {
+            return [$hostname];
+        }
+        $addresses = [];
+        $a = @gethostbynamel($hostname);
+        foreach (is_array($a) ? $a : [] as $address) {
+            $addresses[] = (string)$address;
+        }
+        $aaaa = @dns_get_record($hostname, DNS_AAAA);
+        foreach (is_array($aaaa) ? $aaaa : [] as $record) {
+            if (!empty($record['ipv6'])) {
+                $addresses[] = (string)$record['ipv6'];
+            }
+        }
+        return array_values(array_unique($addresses));
+    }
+    /**
+     * The addresses of many storage nodes, resolved once per hostname.
+     *
+     * Memoized for the life of the request, keyed by hostname, so two nodes
+     * with one name and two calls resolve that name once. Not pure (DNS).
+     *
+     * @param array $nodes node id => ['address' => ngmHostname, ...], the
+     *                     shape NetworkScopeManager::storageNodes() answers
+     *
+     * @return array node id => string[], as nodeAddresses() answers
+     */
+    public static function addressesByNode(array $nodes): array
+    {
+        static $resolved = [];
+        $addresses = [];
+        foreach ($nodes as $id => $node) {
+            $hostname = (string)($node['address'] ?? '');
+            if (!isset($resolved[$hostname])) {
+                $resolved[$hostname] = self::nodeAddresses($hostname);
+            }
+            $addresses[$id] = $resolved[$hostname];
+        }
+        return $addresses;
+    }
+    /**
+     * Whether a site storage node of a scope can serve a storage group.
+     *
+     * Pure, so the rule itself is unit-tested. The node is eligible when its
+     * id is in the group's enabled nodes (a disabled node and a node with
+     * Max Clients 0 are not) and the node reports online.
+     *
+     * @param int   $nodeID         the site node id
+     * @param array $enabledNodeIDs the ids in the group's enablednodes
+     * @param bool  $online         whether the node item reports online
+     *
+     * @return bool
+     */
+    public static function nodeEligible(
+        int $nodeID,
+        array $enabledNodeIDs,
+        bool $online
+    ): bool {
+        return $nodeID > 0
+            && $online
+            && in_array($nodeID, array_map('intval', $enabledNodeIDs), true);
     }
     /**
      * The IPv4 mask of a prefix length.
