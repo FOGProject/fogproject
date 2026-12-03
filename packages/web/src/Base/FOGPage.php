@@ -8172,9 +8172,9 @@ abstract class FOGPage extends FOGBase
      * Values are written exactly as stored, with NO formula guard. This file
      * is an import source: import reads it back with fgetcsv() and stores
      * each cell as it is. A guard quote would come back as part of the value,
-     * so a snapin argument "-silent" would return as "'-silent". The
-     * read-only exports (reports, the grids' Copy and CSV buttons) use
-     * csvFormulaSafe() instead.
+     * so a snapin argument "-silent" would return as "'-silent". The report
+     * export uses csvFormulaSafe(); the grids' Copy and CSV buttons use its
+     * JS twin, fogCsvFormulaSafe().
      *
      * @param array $headers The export column keys.
      * @param array $row     One export row, keyed by column.
@@ -8330,10 +8330,11 @@ abstract class FOGPage extends FOGBase
      *
      * A cell whose first character is = + - @ tab or CR gets a leading
      * single quote (OWASP CSV injection guidance). Host names, models and
-     * serials are partly client-supplied, so every read-only CSV export
-     * calls this: the report export. The node export does not, because import
-     * reads that file back (see _csvLine()). A plain negative number is left
-     * alone so numeric columns stay numeric.
+     * serials are partly client-supplied, so the report export calls this,
+     * and fogCsvFormulaSafe() in fog.common.js mirrors it for the grids. The
+     * node export does not, because import reads that file back (see
+     * _csvLine()). A plain negative number is left alone so numeric columns
+     * stay numeric.
      *
      * @param string $value The cell text.
      *

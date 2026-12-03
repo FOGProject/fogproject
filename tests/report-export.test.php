@@ -164,7 +164,8 @@ $t->check(
     "'=1+1" === $cell->invoke(null, '<a href="x">=1+1</a>')
 );
 
-// The shared guard, and the node-export writer's per-row line builder.
+// The report export's guard, and the node export's per-row line builder
+// (no guard).
 // exportAll() ends in exit, so the line it writes is built by _csvLine(),
 // which is driven here. The node export is an import source, so its cells
 // leave exactly as stored: a quote would come back as part of the value.

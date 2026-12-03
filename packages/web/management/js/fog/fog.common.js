@@ -6116,9 +6116,9 @@ $.fn.registerExportTable = function(columns, opts) {
   // keyset path, the inventory fields, etc), and DataTables writes cell data as
   // HTML by default. Escaping here covers productKey plus the ~30 other raw
   // columns and every *.export.js page at once, instead of hand-patching one.
-  // The t === 'display' guard is load-bearing: the Buttons CSV/copy exports ask
-  // for other types, and escaping those would put &amp;/&lt; into exported files
-  // and break import round-tripping. A column that intentionally emits markup
+  // The t === 'display' guard is load-bearing: the Buttons copy export asks
+  // for other types, and escaping those would put &amp;/&lt; into the copied
+  // text. A column that intentionally emits markup
   // opts out simply by supplying its own render.
   columns = (columns || []).map(function(col) {
     if (!col || col.render !== undefined) {
