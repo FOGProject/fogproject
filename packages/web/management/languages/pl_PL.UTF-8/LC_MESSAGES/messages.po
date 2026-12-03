@@ -13,9 +13,6 @@ msgstr ""
 msgid " * File delete queue is globally disabled"
 msgstr " * Kolejka usuwania plików jest globalnie wyłączona"
 
-msgid " * Image replication is globally disabled"
-msgstr " * Replikacja obrazów jest globalnie wyłączona"
-
 msgid " * Image size is globally disabled"
 msgstr " * Sprawdzanie rozmiaru obrazów jest globalnie wyłączone"
 
@@ -5503,9 +5500,6 @@ msgstr "Obraz chroniony"
 msgid "Image Replicate"
 msgstr "Replikuj obraz"
 
-msgid "Image Replicator"
-msgstr "Replikacja obrazów"
-
 msgid "Image Size"
 msgstr "Rozmiar obrazu"
 
@@ -5575,6 +5569,10 @@ msgstr "Obraz jest chroniony"
 
 msgid "Image is protected and cannot be deleted"
 msgstr "Obraz jest chroniony i nie można go usunąć"
+
+#, fuzzy
+msgid "Image replication is turned off."
+msgstr "replikacja pakietów"
 
 msgid "Image to deploy"
 msgstr "Obraz do wdrożenia"
@@ -15676,6 +15674,9 @@ msgstr "{action} (ten komputer)"
 msgid "{node}"
 msgstr "{node}"
 
+#~ msgid " * Image replication is globally disabled"
+#~ msgstr " * Replikacja obrazów jest globalnie wyłączona"
+
 #~ msgid " * Snapin replication is globally disabled"
 #~ msgstr " * Replikacja pakietów jest globalnie wyłączona"
 
@@ -15799,6 +15800,9 @@ msgstr "{node}"
 
 #~ msgid "Image History"
 #~ msgstr "Historia obrazów"
+
+#~ msgid "Image Replicator"
+#~ msgstr "Replikacja obrazów"
 
 #~ msgid "Imaging Log"
 #~ msgstr "Dziennik obrazowania"
