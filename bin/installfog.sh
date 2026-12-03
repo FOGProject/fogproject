@@ -293,6 +293,11 @@ usage() {
     echo -e "\t                       \t\tkeep (default 3). Restore one with"
     echo -e "\t                       \t\tbin/restorekernel.sh. See"
     echo -e "\t                       \t\tdocs/SUPPORTED_CUSTOMIZATIONS.md"
+    echo -e "\t      --fos-channel\t\tWhich FOS kernel/init a release install"
+    echo -e "\t                       \t\tdownloads: release (default, the FOS build"
+    echo -e "\t                       \t\tthat matches this FOG release) or latest"
+    echo -e "\t                       \t\t(the newest FOS build). Recorded in"
+    echo -e "\t                       \t\t.fogsettings, so updates keep it"
     echo -e "\t      --channel\t\t\tUpdate channel this server tracks: stable,"
     echo -e "\t                       \t\tpatches, beta or rc. Recorded in .fogsettings"
     echo -e "\t                       \t\tand used by bin/updatefog.sh to pick a branch."
@@ -355,7 +360,7 @@ usage() {
 sextraServerNames=()
 
 shortopts="h?odEUHSCKYyXTFf:c:W:D:B:s:e:N:l"
-longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,kernel-backup-count:,restore-kernel-backup,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
+longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
 
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && usage
@@ -932,6 +937,18 @@ while :; do
             srestoreKernelBackup=1
             shift
             ;;
+        --fos-channel)
+            # GH-2369: which FOS release downloadfiles() fetches on a release
+            # install. Validated here so a typo stops the run before it starts.
+            if [[ ${2} == release || ${2} == latest ]]; then
+                sBOOT_fos_channel="${2}"
+            else
+                echo "$1 requires one of: release, latest"
+                usage
+                exit 3
+            fi
+            shift 2
+            ;;
         --)
             shift
             break
@@ -1354,6 +1371,9 @@ fi
 [[ -n ${sPKI_sb_codesign_cert} ]] && PKI_sb_codesign_cert=${sPKI_sb_codesign_cert}
 [[ -n ${sPKI_sb_enabled} ]] && PKI_sb_enabled=${sPKI_sb_enabled}
 [[ -n ${sBOOT_kernel_backups_kept} ]] && BOOT_kernel_backups_kept=${sBOOT_kernel_backups_kept}
+# Applied after .fogsettings is sourced, and only when given, so a plain re-run
+# or updatefog.sh keeps the FOS channel this server already recorded.
+[[ -n ${sBOOT_fos_channel} ]] && BOOT_fos_channel=${sBOOT_fos_channel}
 # Applied here, after .fogsettings has been sourced, so an explicit --channel
 # wins over the recorded one -- and only when given, so a plain re-run never
 # silently retargets a server that already chose a channel. config.sh has

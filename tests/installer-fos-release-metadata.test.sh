@@ -4,7 +4,8 @@
 # downloads.
 #
 # A release build (FOG_VERSION X.Y.Z, e.g. master's 1.6.1) downloads the FOS
-# release of the same tag; any other build downloads Latest. The tag_name and
+# release of the same tag; any other build downloads Latest, and so does a
+# release with BOOT_fos_channel=latest (--fos-channel, GH-2369). The tag_name and
 # the kernel and Buildroot versions stamped on the files were always read from
 # releases/latest, so a release install stamped its FOS 1.6.1 files with the
 # newest EXP build's tag and kernel. This runs the selection block itself for
@@ -42,15 +43,19 @@ if [[ -z $sel ]]; then
     bad "downloadfiles() has no isRelease selection"
 else
     pick() {
-        local version="$1"
+        local version="$1" BOOT_fos_channel="$2"
         eval "$(printf '%s\n' "$sel" | sed 's/^[[:space:]]*local[[:space:]]*//')"
         echo "$isRelease $fosRelease"
     }
-    for c in "1.6.2|1 releases/tags/1.6.2" "1.6.1.295|0 releases/latest" "|0 releases/latest"; do
-        v="${c%%|*}"
-        want="${c#*|}"
-        got="$(pick "$v")"
-        [[ $got == "$want" ]] && ok "version '$v' -> $want" || bad "version '$v' -> '$got', want '$want'"
+    # version|BOOT_fos_channel|want. GH-2369: --fos-channel latest sends a
+    # release down the Latest path; release, or unset, keeps the matching tag.
+    for c in "1.6.2||1 releases/tags/1.6.2" "1.6.1.295||0 releases/latest" "||0 releases/latest" \
+             "1.6.2|release|1 releases/tags/1.6.2" "1.6.2|latest|0 releases/latest" \
+             "1.6.1.295|latest|0 releases/latest"; do
+        IFS='|' read -r v ch want <<<"$c"
+        got="$(pick "$v" "$ch")"
+        [[ $got == "$want" ]] && ok "version '$v', fos channel '$ch' -> $want" \
+            || bad "version '$v', fos channel '$ch' -> '$got', want '$want'"
     done
 fi
 
