@@ -12203,6 +12203,9 @@ msgstr "Snapin aktualisiert"
 msgid "Snapins"
 msgstr "Snapins"
 
+msgid "Snapins are set up on each snapin's own page. The Storage Sync service copies them."
+msgstr ""
+
 msgid "Snapins run in this order. The order only changes execution when \"Abort snapin sequence on failure\" is enabled for the task; otherwise it sets the order snapins are sent."
 msgstr ""
 
