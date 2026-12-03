@@ -34,7 +34,7 @@ $t = new FogChecks();
 /** The fixture the responder reads. */
 // A stdClass, so the analyzer reads each property as mixed: the child
 // process fills it in, which the analyzer cannot see.
-$siteBadgeWorld = new stdClass();
+$siteBadgeWorld = new \stdClass();
 $siteBadgeWorld->siteCount = 0;
 $siteBadgeWorld->inScope = [];
 $siteBadgeWorld->hostSites = [];
