@@ -281,34 +281,26 @@ class SchemaUpdaterPage extends FOGPage
         // DB Running
         echo '<div class="d-none runningdb" id="runningdb">';
         echo '<p class="form-text">';
-        printf(
-            '%s %s %s %s %s (%s->%s->%s), %s %s.',
-            _('If you would like to backup your'),
-            _('FOG database you can do so using'),
-            _('MySQL Administrator or by running'),
-            _('the following command in a terminal'),
-            _('window'),
-            _('Applications'),
-            _('System Tools'),
-            _('Terminal'),
-            _('this will save the backup in your home'),
-            _('directory')
+        // Each sentence is one msgid, so a translator can reorder its words
+        // (GH-2409). They used to be built from fragments.
+        echo _(
+            'To back up your FOG database yourself, run the command below in'
+            . ' a terminal. It saves the backup in the directory you run it'
+            . ' from.'
         );
         echo '</p>';
         echo '<hr/>';
         echo '<p class="form-text">';
         printf(
-            '%s, %s %s. %s, %s %s %s. %s, %s %s.',
-            _('Your FOG database schema is not up to date'),
-            _('either because you have updated'),
-            _('or this is a new FOG installation'),
-            _('If this is an upgrade'),
-            _('there will be a database backup stored on your'),
-            _('FOG server defaulting under the folder'),
-            '/home/fogDBbackups',
-            _('Should anything go wrong'),
-            _('this backup will enable you to return to the'),
-            _('previous install if needed')
+            _(
+                'Your FOG database schema is not up to date, either because'
+                . ' you have updated or because this is a new FOG'
+                . ' installation. If this is an upgrade, a database backup is'
+                . ' stored on your FOG server, by default under %s. If'
+                . ' anything goes wrong, this backup lets you return to the'
+                . ' previous install.'
+            ),
+            '/home/fogDBbackups'
         );
         echo '</p>';
         echo '<pre>';
@@ -319,13 +311,14 @@ class SchemaUpdaterPage extends FOGPage
         // Completed Update.
         echo '<div class="d-none" id="completed">';
         echo '<p class="form-text">';
-        echo _('Click ');
-        echo '<a href="../management/index.php">';
-        echo _('here');
-        // Close the link. It was left open, so every panel after it rendered
-        // as part of one link.
-        echo '</a>';
-        echo _(' to login');
+        // The link markup is passed in, so the translation carries only the
+        // words, and the link is always closed. It was once left open, and
+        // every panel after it rendered as part of one link.
+        printf(
+            _('Click %shere%s to log in.'),
+            '<a href="../management/index.php">',
+            '</a>'
+        );
         echo '</p>';
         echo '</div>';
 
@@ -333,20 +326,18 @@ class SchemaUpdaterPage extends FOGPage
         echo '<div class="d-none" id="stoppeddb">';
         echo '<p class="form-text">';
         printf(
-            '%s. %s. %s. %s %s. %s. %s, %s, %s.',
-            _('Your database connection appears to be invalid'),
-            _('FOG is unable to communicate with the database'),
-            _('There are many reasons why this could be the case'),
-            _('Please check your credentials in'),
+            _(
+                'Your database connection appears to be invalid. FOG is'
+                . ' unable to communicate with the database. Please check'
+                . ' your credentials in %s. Also confirm that the database'
+                . ' service is running and that its filesystem has enough'
+                . ' free space.'
+            ),
             // The installer writes the config to commons/. The old text named
             // src/fog/config.class.php, a path that does not exist.
             \Initiator::e(
                 dirname(__DIR__, 2) . DS . 'commons' . DS . 'config.class.php'
-            ),
-            _('Also confirm that the database is indeed running'),
-            _('If credentials are correct'),
-            _('and if the Database service is running'),
-            _('check to ensure your filesystem has enough space')
+            )
         );
         echo '</p>';
         echo '<pre id="dberror" class="d-none"></pre>';
