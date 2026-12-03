@@ -1140,7 +1140,10 @@ abstract class FOGPage extends FOGBase
                 // which assign over it. They are also the two the GH-435 reporter
                 // actually cited -- machine and image are both feminine, so
                 // `Creer un nouveau %s` was wrong for exactly them.
-                return ['list' => _('List All Hosts'),
+                // Overview first: the fleet dashboard (#2375) is where the
+                // Hosts section starts. It needs host.view, as list does.
+                return ['overview' => _('Overview'),
+                        'list' => _('List All Hosts'),
                         'add' => _('Create New Host')];
             case 'image':
                 return ['list' => _('List All Images'),
