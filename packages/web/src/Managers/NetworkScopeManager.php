@@ -201,7 +201,8 @@ class NetworkScopeManager extends FOGManagerController
      *
      * @param array  $values the VALIDATED row, NetworkScopes::validate(), and
      *                       storageNodeIDs (NetworkScopes::storageNodes());
-     *                       a row with none names no explicit site nodes
+     *                       a row with none names no explicit site nodes.
+     *                       enabled (bool) is optional: absent means true
      * @param int    $userId the acting user's id, 0 when there is none
      * @param string $now    the storage-zone datetime; only a test passes it
      *
@@ -220,12 +221,20 @@ class NetworkScopeManager extends FOGManagerController
                     . '`nsVLAN`,`nsKind`,`nsInterface`,`nsNetwork`,`nsPrefix`,'
                     . '`nsRangeStart`,`nsRangeEnd`,`nsRouter`,`nsDNS`,'
                     . '`nsLeaseTime`,`nsRegProfileID`,`nsFamily`,`nsCreatedBy`,'
-                    . '`nsCreatedAt`) '
-                    . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                    . '`nsCreatedAt`,`nsEnabled`) '
+                    . 'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
                 )->execute(
                     array_merge(
                         $this->_bind($values),
-                        [(int)$userId > 0 ? (int)$userId : null, $now]
+                        [
+                            (int)$userId > 0 ? (int)$userId : null,
+                            $now,
+                            // A site-only scope (no DHCP data) is stored
+                            // disabled in the same statement, so the daemon
+                            // never reads it enabled. A row that says
+                            // nothing is enabled, as the column default is.
+                            ($values['enabled'] ?? true) ? 1 : 0
+                        ]
                     )
                 );
                 $id = (int)$db->lastInsertId();

@@ -102,6 +102,15 @@ class NetworkScopes
         'family',
     ];
     /**
+     * The fields of a site-only scope: the ones that carry no DHCP data.
+     * validateSite() reads these and no others.
+     *
+     * @var array
+     */
+    const SITE_FIELDS = [
+        'name', 'description', 'vlan', 'network', 'prefix', 'family'
+    ];
+    /**
      * An IPv6 scope is a /64: dnsmasq and Kea hand out addresses from one.
      *
      * @var int
@@ -186,31 +195,12 @@ class NetworkScopes
             return ['values' => [], 'errors' => $why];
         }
         $errors = [];
-        $in = [];
-        $required = ['name', 'kind', 'network', 'prefix', 'rangeStart', 'rangeEnd'];
-        foreach (self::FIELDS as $key) {
-            if (!array_key_exists($key, $input)) {
-                if (in_array($key, $required, true)) {
-                    $errors[$key] = 'missing';
-                }
-                $in[$key] = '';
-                continue;
-            }
-            $val = $input[$key];
-            if (null === $val && !in_array($key, $required, true)) {
-                $val = '';
-            }
-            if (is_int($val) && in_array($key, ['vlan', 'prefix', 'leaseTime'], true)) {
-                $val = (string)$val;
-            }
-            if (!is_string($val)) {
-                $errors[$key] = 'invalid';
-            } elseif (strlen($val) > self::MAX_LENGTH) {
-                $errors[$key] = 'too_long';
-            } else {
-                $in[$key] = $val;
-            }
-        }
+        $in = self::_readInput(
+            $input,
+            self::FIELDS,
+            ['name', 'kind', 'network', 'prefix', 'rangeStart', 'rangeEnd'],
+            $errors
+        );
         if (count($others) >= self::MAX_SCOPES) {
             $errors['scopes'] = 'too_many';
         }
@@ -233,46 +223,12 @@ class NetworkScopes
         }
 
         // ---- the text and the numbers -------------------------------------
-        $name = isset($in['name']) && !isset($errors['name']) ? trim($in['name']) : '';
-        if (!isset($errors['name'])) {
-            if ('' === $name || !self::_textOk($name, self::NAME_MAX)) {
-                $errors['name'] = 'invalid';
-            } else {
-                $lower = mb_strtolower($name, 'UTF-8');
-                foreach ($others as $other) {
-                    if (mb_strtolower((string)($other['name'] ?? ''), 'UTF-8') === $lower) {
-                        $errors['name'] = 'duplicate';
-                        break;
-                    }
-                }
-            }
-        }
-        $description = isset($in['description']) && !isset($errors['description'])
-            ? trim($in['description'])
-            : '';
-        if (!isset($errors['description'])
-            && !self::_textOk($description, self::DESCRIPTION_MAX)
-        ) {
-            $errors['description'] = 'invalid';
-        }
-        $vlan = null;
-        if (!isset($errors['vlan']) && '' !== $in['vlan']) {
-            $vlan = self::_number($in['vlan'], 1, self::VLAN_MAX);
-            if (null === $vlan) {
-                $errors['vlan'] = 'invalid';
-            }
-        }
+        list($name, $description, $vlan) = self::_commonFields($in, $errors, $others);
         $kind = $in['kind'] ?? '';
         if (!isset($errors['kind']) && !in_array($kind, ['relay', 'direct'], true)) {
             $errors['kind'] = 'invalid';
         }
-        $prefix = null;
-        if (!isset($errors['prefix']) && 'v4' === $family) {
-            $prefix = self::_number($in['prefix'], self::PREFIX_MIN, self::PREFIX_MAX);
-            if (null === $prefix) {
-                $errors['prefix'] = 'invalid';
-            }
-        }
+        $prefix = 'v4' === $family ? self::_prefix4($in, $errors) : null;
         $lease = null;
         if (!isset($errors['leaseTime']) && '' !== $in['leaseTime']) {
             $lease = self::_number($in['leaseTime'], self::LEASE_MIN, self::LEASE_MAX);
@@ -300,23 +256,7 @@ class NetworkScopes
         }
 
         // ---- the addresses ------------------------------------------------
-        $network = null;
-        if (!isset($errors['network'])) {
-            $network = NetworkSettings::ipv4($in['network']);
-            if (null === $network) {
-                $errors['network'] = 'invalid';
-            }
-        }
-        $net = null;
-        $mask = 0;
-        if (null !== $network && null !== $prefix) {
-            $mask = self::maskOf($prefix);
-            $net = ip2long($network);
-            if (($net & $mask) !== $net) {
-                $errors['network'] = 'notnetwork';
-                $net = null;
-            }
-        }
+        list($network, $net, $mask) = self::_network4($in, $errors, $prefix);
         $first = null;
         $last = null;
         if (null !== $net) {
@@ -395,6 +335,353 @@ class NetworkScopes
         ];
     }
     /**
+     * Reads the fields of a form or a document into the checked strings of a
+     * validator, and notes the errors of the shape of a value.
+     *
+     * @param array $input    the raw fields
+     * @param array $fields   the field names to read
+     * @param array $required the names that must be present
+     * @param array $errors   the errors so far, by reference
+     *
+     * @return array field => string; an absent or refused field reads ''
+     *               or is not set, and has an error when it is required
+     */
+    private static function _readInput(
+        array $input,
+        array $fields,
+        array $required,
+        array &$errors
+    ): array {
+        $in = [];
+        foreach ($fields as $key) {
+            if (!array_key_exists($key, $input)) {
+                if (in_array($key, $required, true)) {
+                    $errors[$key] = 'missing';
+                }
+                $in[$key] = '';
+                continue;
+            }
+            $val = $input[$key];
+            if (null === $val && !in_array($key, $required, true)) {
+                $val = '';
+            }
+            if (is_int($val) && in_array($key, ['vlan', 'prefix', 'leaseTime'], true)) {
+                $val = (string)$val;
+            }
+            if (!is_string($val)) {
+                $errors[$key] = 'invalid';
+            } elseif (strlen($val) > self::MAX_LENGTH) {
+                $errors[$key] = 'too_long';
+            } else {
+                $in[$key] = $val;
+            }
+        }
+        return $in;
+    }
+    /**
+     * The checks of the fields every scope has, whatever its kind: the name
+     * (required, unique), the description and the VLAN label.
+     *
+     * @param array $in     the fields, from _readInput()
+     * @param array $errors the errors so far, by reference
+     * @param array $others the other scopes (name)
+     *
+     * @return array the name, the description and the VLAN (int|null)
+     */
+    private static function _commonFields(array $in, array &$errors, array $others): array
+    {
+        $name = isset($in['name']) && !isset($errors['name']) ? trim($in['name']) : '';
+        if (!isset($errors['name'])) {
+            if ('' === $name || !self::_textOk($name, self::NAME_MAX)) {
+                $errors['name'] = 'invalid';
+            } else {
+                $lower = mb_strtolower($name, 'UTF-8');
+                foreach ($others as $other) {
+                    if (mb_strtolower((string)($other['name'] ?? ''), 'UTF-8') === $lower) {
+                        $errors['name'] = 'duplicate';
+                        break;
+                    }
+                }
+            }
+        }
+        $description = isset($in['description']) && !isset($errors['description'])
+            ? trim($in['description'])
+            : '';
+        if (!isset($errors['description'])
+            && !self::_textOk($description, self::DESCRIPTION_MAX)
+        ) {
+            $errors['description'] = 'invalid';
+        }
+        $vlan = null;
+        if (!isset($errors['vlan']) && '' !== $in['vlan']) {
+            $vlan = self::_number($in['vlan'], 1, self::VLAN_MAX);
+            if (null === $vlan) {
+                $errors['vlan'] = 'invalid';
+            }
+        }
+        return [$name, $description, $vlan];
+    }
+    /**
+     * The IPv4 prefix check of validate() and validateSite(): 8 to 30.
+     *
+     * @param array $in     the fields, from _readInput()
+     * @param array $errors the errors so far, by reference
+     *
+     * @return int|null the prefix, null when it is refused or already refused
+     */
+    private static function _prefix4(array $in, array &$errors): ?int
+    {
+        if (isset($errors['prefix'])) {
+            return null;
+        }
+        $prefix = self::_number($in['prefix'], self::PREFIX_MIN, self::PREFIX_MAX);
+        if (null === $prefix) {
+            $errors['prefix'] = 'invalid';
+        }
+        return $prefix;
+    }
+    /**
+     * The IPv4 network check of validate() and validateSite(): an address,
+     * and the network address for the prefix.
+     *
+     * @param array    $in     the fields, from _readInput()
+     * @param array    $errors the errors so far, by reference
+     * @param int|null $prefix the prefix, from _prefix4()
+     *
+     * @return array the network text (null when refused), the network as an
+     *               int (null when it is refused or has host bits), the mask
+     *               (0 until a network and a prefix are both valid)
+     */
+    private static function _network4(array $in, array &$errors, ?int $prefix): array
+    {
+        $network = null;
+        if (!isset($errors['network'])) {
+            $network = NetworkSettings::ipv4($in['network']);
+            if (null === $network) {
+                $errors['network'] = 'invalid';
+            }
+        }
+        $net = null;
+        $mask = 0;
+        if (null !== $network && null !== $prefix) {
+            $mask = self::maskOf($prefix);
+            $net = ip2long($network);
+            if (($net & $mask) !== $net) {
+                $errors['network'] = 'notnetwork';
+                $net = null;
+            }
+        }
+        return [$network, $net, $mask];
+    }
+    /**
+     * The IPv6 prefix and network checks of validate() and validateSite(): a
+     * /64, in canonical form, with the host bits zero.
+     *
+     * @param array $in     the fields, from _readInput()
+     * @param array $errors the errors so far, by reference
+     *
+     * @return array the network text (null when refused) and the network as
+     *               16 bytes (null when it is refused)
+     */
+    private static function _network6(array $in, array &$errors): array
+    {
+        if (!isset($errors['prefix']) && (string)self::PREFIX6 !== $in['prefix']) {
+            $errors['prefix'] = 'prefix64';
+        }
+        $network = null;
+        $net = null;
+        if (!isset($errors['network'])) {
+            $network = NetworkSettings::ipv6($in['network']);
+            if (null === $network) {
+                $errors['network'] = 'invalid';
+            } else {
+                $net = (string)inet_pton($network);
+                if (!NetworkSettings::isScopeable6($net)) {
+                    // ::/64, fe80::/64 and ff00::/64 would let a client on
+                    // the loopback or the local link match the scope.
+                    $errors['network'] = 'notglobal';
+                    $net = null;
+                } elseif (!NetworkSettings::isNetwork64($net)) {
+                    $errors['network'] = 'notnetwork';
+                    $net = null;
+                }
+            }
+        }
+        return [$network, $net];
+    }
+    /**
+     * Validates one SITE-ONLY scope: a name for a subnet, with no DHCP data.
+     *
+     * A server that does not manage DHCP (unavailable() is not empty) cannot
+     * hand out addresses, but it can still name a site: the subnet, its site
+     * storage nodes and its registration profile. So this check needs no
+     * installer settings and no interface list. It checks the name (required,
+     * unique), the VLAN label, the network and the prefix (v4 8 to 30, v6 a
+     * /64), and that the network overlaps no other scope. It does not check
+     * the Primary network or the interfaces of this server: a site scope may
+     * name any subnet that no other scope names.
+     *
+     * @param array $input  the fields of SITE_FIELDS; name, network and prefix
+     *                      are required. Any other key is not read.
+     * @param array $others the other scopes' canonical values (name, family,
+     *                      network, prefix); the row being edited is not one
+     *
+     * @return array 'values' => the canonical row of a NEW site-only scope: the
+     *               site fields, kind relay, interface, rangeStart, rangeEnd,
+     *               router and dns empty, leaseTime null; [] when there is an
+     *               error. 'errors' => field => code, one of: missing,
+     *               invalid, too_long, duplicate, notnetwork, overlaps,
+     *               too_many, prefix64, notglobal.
+     */
+    public static function validateSite(array $input, array $others): array
+    {
+        $errors = [];
+        $in = self::_readInput(
+            $input,
+            self::SITE_FIELDS,
+            ['name', 'network', 'prefix'],
+            $errors
+        );
+        if (count($others) >= self::MAX_SCOPES) {
+            $errors['scopes'] = 'too_many';
+        }
+        $family = isset($errors['family']) ? '' : (string)($in['family'] ?? '');
+        if ('' === $family && !isset($errors['family'])) {
+            $family = 'v4';
+        }
+        if (!in_array($family, ['v4', 'v6'], true) && !isset($errors['family'])) {
+            $errors['family'] = 'invalid';
+        }
+        list($name, $description, $vlan) = self::_commonFields($in, $errors, $others);
+
+        // The prefix and network checks are the ones validate() makes.
+        $network = null;
+        $prefix = null;
+        if ('v6' === $family) {
+            $prefix = self::PREFIX6;
+            list($network, $net) = self::_network6($in, $errors);
+            if (null !== $net) {
+                $code = self::_overlapOthers6($net, $others);
+                if (null !== $code) {
+                    $errors['network'] = $code;
+                }
+            }
+        } elseif ('v4' === $family) {
+            $prefix = self::_prefix4($in, $errors);
+            list($network, $net, $mask) = self::_network4($in, $errors, $prefix);
+            if (null !== $net) {
+                $code = self::_overlapOthers($net, $mask, $others);
+                if (null !== $code) {
+                    $errors['network'] = $code;
+                }
+            }
+        }
+        if ([] !== $errors) {
+            return ['values' => [], 'errors' => $errors];
+        }
+        return [
+            'values' => [
+                'name' => $name,
+                'description' => $description,
+                'vlan' => $vlan,
+                'kind' => 'relay',
+                'interface' => '',
+                'network' => (string)$network,
+                'prefix' => (int)$prefix,
+                'rangeStart' => '',
+                'rangeEnd' => '',
+                'router' => '',
+                'dns' => '',
+                'leaseTime' => null,
+                'family' => $family,
+            ],
+            'errors' => [],
+        ];
+    }
+    /**
+     * The row a site-only save stores.
+     *
+     * A new scope is the validateSite() row. An EXISTING scope keeps what it
+     * has for every DHCP field (kind, interface, range, router, DNS, lease
+     * time) and takes only the site fields, so editing a full scope on a
+     * server that does not manage DHCP loses none of its DHCP data. The
+     * enabled flag is not in the row, so a save never changes it either.
+     *
+     * @param array      $site   the 'values' of validateSite()
+     * @param array|null $stored the existing row (NetworkScopeManager shape),
+     *                           null for a new scope
+     *
+     * @return array a row for NetworkScopeManager::add() or edit()
+     */
+    public static function siteRow(array $site, ?array $stored): array
+    {
+        if (null === $stored) {
+            return $site;
+        }
+        $row = $site;
+        foreach (self::FIELDS as $key) {
+            if (!in_array($key, self::SITE_FIELDS, true)) {
+                $row[$key] = $stored[$key];
+            }
+        }
+        return $row;
+    }
+    /**
+     * One site-only save, for the page and for the profile import.
+     *
+     * Reads the SITE_FIELDS of the input, runs validateSite(), and refuses a
+     * change of the network or the prefix of a stored scope that has an
+     * address range: the range and the router sit inside that network, and
+     * this server does not hand out addresses, so nothing re-checks them. On
+     * success the row is siteRow(): a new scope, or the stored one with the
+     * site fields changed.
+     *
+     * @param array      $input  the raw fields; a key outside SITE_FIELDS is
+     *                           not read
+     * @param array      $others the other scopes (name, family, network, prefix)
+     * @param array|null $stored the existing row, null for a new scope
+     *
+     * @return array 'values' => the row, [] when there is an error;
+     *               'errors' => field => code, those of validateSite() and
+     *               has_range
+     */
+    public static function siteSave(array $input, array $others, ?array $stored): array
+    {
+        $site = [];
+        foreach (self::SITE_FIELDS as $key) {
+            if (array_key_exists($key, $input)) {
+                $site[$key] = $input[$key];
+            }
+        }
+        $result = self::validateSite($site, $others);
+        if ([] !== $result['errors']) {
+            return $result;
+        }
+        if (null !== $stored && !self::isSiteOnly($stored)
+            && ($result['values']['network'] !== (string)$stored['network']
+            || $result['values']['prefix'] !== (int)$stored['prefix'])
+        ) {
+            return ['values' => [], 'errors' => ['network' => 'has_range']];
+        }
+        return [
+            'values' => self::siteRow($result['values'], $stored),
+            'errors' => []
+        ];
+    }
+    /**
+     * Whether a scope row has no address range: a site-only scope. Such a
+     * row hands out nothing, so every reader treats it as having no pool.
+     *
+     * @param array $row a scope row (rangeStart, rangeEnd)
+     *
+     * @return bool
+     */
+    public static function isSiteOnly(array $row): bool
+    {
+        return '' === trim((string)($row['rangeStart'] ?? ''))
+            && '' === trim((string)($row['rangeEnd'] ?? ''));
+    }
+    /**
      * Whether an IPv6 scope can be served on this server.
      *
      * @param array $config the installer's network settings
@@ -444,29 +731,7 @@ class NetworkScopes
         ) {
             $errors['kind'] = 'v6_relay_engine';
         }
-        if (!isset($errors['prefix']) && (string)self::PREFIX6 !== $in['prefix']) {
-            $errors['prefix'] = 'prefix64';
-        }
-        // The network is the /64 in canonical form, with the host bits zero.
-        $network = null;
-        $net = null;
-        if (!isset($errors['network'])) {
-            $network = NetworkSettings::ipv6($in['network']);
-            if (null === $network) {
-                $errors['network'] = 'invalid';
-            } else {
-                $net = (string)inet_pton($network);
-                if (!NetworkSettings::isScopeable6($net)) {
-                    // ::/64, fe80::/64 and ff00::/64 would let a client on
-                    // the loopback or the local link match the scope.
-                    $errors['network'] = 'notglobal';
-                    $net = null;
-                } elseif (!NetworkSettings::isNetwork64($net)) {
-                    $errors['network'] = 'notnetwork';
-                    $net = null;
-                }
-            }
-        }
+        list($network, $net) = self::_network6($in, $errors);
         if (null !== $net) {
             $code = self::_overlap6($net, $config, $interfaces, $others);
             if (null !== $code) {
@@ -591,6 +856,20 @@ class NetworkScopes
         if (in_array($head, $primary, true)) {
             return 'overlapsprimary';
         }
+        return self::_overlapOthers6($net, $others);
+    }
+    /**
+     * The IPv6 overlap rule against the other scopes only (see
+     * _overlapOthers()).
+     *
+     * @param string $net    the /64 as 16 bytes of binary
+     * @param array  $others the other scopes (network)
+     *
+     * @return string|null overlaps, or null
+     */
+    private static function _overlapOthers6(string $net, array $others): ?string
+    {
+        $head = NetworkSettings::head64($net);
         foreach ($others as $other) {
             $addr = NetworkSettings::ipv6((string)($other['network'] ?? ''));
             if (null !== $addr && NetworkSettings::head64((string)inet_pton($addr)) === $head) {
@@ -1238,6 +1517,21 @@ class NetworkScopes
                 return 'overlapsprimary';
             }
         }
+        return self::_overlapOthers($net, $mask, $others);
+    }
+    /**
+     * The IPv4 overlap rule against the other scopes only. validate() and
+     * validateSite() share it, so a site-only scope refuses an overlap in
+     * the same way a full scope does.
+     *
+     * @param int   $net    the network as int
+     * @param int   $mask   the mask as int
+     * @param array $others the other scopes (network, prefix)
+     *
+     * @return string|null overlaps, or null
+     */
+    private static function _overlapOthers(int $net, int $mask, array $others): ?string
+    {
         foreach ($others as $other) {
             $addr = NetworkSettings::ipv4((string)($other['network'] ?? ''));
             $bits = (int)($other['prefix'] ?? 0);

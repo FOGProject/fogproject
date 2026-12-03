@@ -133,6 +133,13 @@ foreach ($tables as $table) {
     }
     $pdo->exec($manifest['tables'][$table]['create']);
 }
+// A log of the nsEnabled each INSERT carried. A row that is inserted enabled
+// and disabled a moment later ends up off, so only the INSERT shows it.
+$pdo->exec('CREATE TABLE `scopeInsertLog` (`name` VARCHAR(255), `enabled` TINYINT)');
+$pdo->exec(
+    'CREATE TRIGGER `scopeInsertLogger` AFTER INSERT ON `networkScopes` FOR EACH ROW '
+    . 'INSERT INTO `scopeInsertLog` VALUES (NEW.`nsName`, NEW.`nsEnabled`)'
+);
 
 // ---- The server ---------------------------------------------------------------
 $config = [
@@ -279,6 +286,14 @@ $t->check('B a scope is stored with the ids of its site storage nodes', [1, 2] =
 $row = $pdo->query("SELECT * FROM `networkScopes` WHERE `nsName` = 'Lab'")->fetch();
 $t->check('B a scope that the file turns off is stored off', 0 === (int)$row['nsEnabled'] && null === $row['nsRegProfileID']);
 $t->check('B a scope that names no node stores no junction rows', [] === $nodeIdsOf('Lab'));
+$inserted = [];
+foreach ($pdo->query('SELECT `name`, `enabled` FROM `scopeInsertLog`')->fetchAll() as $logged) {
+    $inserted[$logged['name']] = (int)$logged['enabled'];
+}
+$t->check(
+    'B a scope the file turns off is INSERTED off: the row is never enabled, not even for a moment',
+    ['Branch' => 1, 'Lab' => 0] === $inserted
+);
 // PHP 7.4's pdo_mysql returns integer columns as strings (8.1+ returns
 // ints), and CI runs this test on 7.4, so the raw reads are cast here.
 $rows = array_map(

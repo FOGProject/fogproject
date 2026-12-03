@@ -121,12 +121,13 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
     public function addScope(array $values, bool $enabled): int
     {
         $manager = new NetworkScopeManager();
-        $id = $manager->add($values, $this->_userId);
+        // The row is stored with its flag in the same statement, so no
+        // moment exists where a disabled scope is enabled.
+        $id = $manager->add($values + ['enabled' => $enabled], $this->_userId);
         $what = $values['name'] . ' ' . $values['network'] . '/'
             . $values['prefix'];
         $this->_audit('netscope.added', $id, 'dhcp scope', $what);
         if (!$enabled) {
-            $manager->setEnabled($id, false);
             $this->_audit('netscope.disabled', $id, 'dhcp scope', $what);
         }
         return $id;

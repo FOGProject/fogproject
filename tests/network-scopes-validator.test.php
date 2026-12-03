@@ -15,6 +15,7 @@
  *   G  a relay scope: no interface, and no local network
  *   H  the servers where no scope can be made, and the limit
  *   I  render(): the exact bytes, the order, the "-" fields, the second wall
+ *   J  validateSite(), siteRow(), isSiteOnly(): a scope with no DHCP data
  *
  * Usage: php tests/network-scopes-validator.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -487,5 +488,170 @@ foreach (['::', 'fe80::', 'ff00::'] as $n) {
 }
 $t->check('render() writes no v6 line for an IPv4 row that has a v6 network', 0 === substr_count(N::render([['family' => 'v4'] + $row6]), "\nv6 "));
 $t->check('render() of a row with no family is still v4', 1 === substr_count(N::render([$rowsOut[1]]), "\nv4 "));
+
+// ---- J  validateSite(): a scope that names a site and hands out nothing ----
+// A server that does not manage DHCP saves these. The check needs no settings
+// and no interfaces, and reads only the site fields.
+$site = function (array $over = []) {
+    return $over + [
+        'name' => 'Site B',
+        'description' => 'Branch B',
+        'vlan' => '',
+        'network' => '172.16.2.0',
+        'prefix' => '24',
+        'family' => 'v4',
+    ];
+};
+$siteErr = function (array $over, array $others = []) use ($site) {
+    return N::validateSite($site($over), $others)['errors'];
+};
+$good = N::validateSite($site(), []);
+$t->check(
+    'validateSite() gives the canonical site-only row: kind relay, no interface, no range, no router, no DNS, no lease',
+    [] === $good['errors']
+    && [
+        'name' => 'Site B', 'description' => 'Branch B', 'vlan' => null,
+        'kind' => 'relay', 'interface' => '', 'network' => '172.16.2.0',
+        'prefix' => 24, 'rangeStart' => '', 'rangeEnd' => '', 'router' => '',
+        'dns' => '', 'leaseTime' => null, 'family' => 'v4',
+    ] === $good['values']
+);
+$t->check(
+    'validateSite() works with DHCP off: validate() refuses the same row with dhcp_not_managed, validateSite() takes it',
+    ['DHCP_enabled' => 'dhcp_not_managed'] === N::validate($relay(), $config(['DHCP_enabled' => 'no']), [], $ifaces)['errors']
+    && [] === $siteErr([])
+);
+$t->check(
+    'validateSite() does not read the DHCP fields: a bad range, router, DNS, kind or lease in the input is ignored',
+    [] === N::validateSite(
+        $site(['rangeStart' => ['x'], 'rangeEnd' => 'nope', 'router' => 7, 'dns' => 'zz', 'kind' => 'direct', 'leaseTime' => '1', 'interface' => 'eth9']),
+        []
+    )['errors']
+);
+foreach (['name', 'network', 'prefix'] as $key) {
+    $in = $site();
+    unset($in[$key]);
+    $t->check("validateSite() requires $key", $key === key(N::validateSite($in, [])['errors']) && 'missing' === N::validateSite($in, [])['errors'][$key]);
+}
+$t->check('validateSite() refuses a blank name', ['name' => 'invalid'] === $siteErr(['name' => '   ']));
+$t->check(
+    'validateSite() refuses a name another scope has, whatever the case, and takes the same name for the row being edited (it is not in $others)',
+    ['name' => 'duplicate'] === $siteErr(['name' => 'branch'], [['name' => 'Branch', 'network' => '10.0.0.0', 'prefix' => 24]])
+    && [] === $siteErr(['name' => 'branch'], [])
+);
+foreach (['7' => 'invalid', '8' => '', '30' => '', '31' => 'invalid', '024' => 'invalid', 'x' => 'invalid'] as $p => $code) {
+    $err = $siteErr(['prefix' => $p, 'network' => '10.0.0.0']);
+    $t->check(
+        "validateSite() prefix $p " . ('' === $code ? 'is accepted' : 'is refused'),
+        '' === $code ? [] === $err : (isset($err['prefix']) && $code === $err['prefix'])
+    );
+}
+$t->check('validateSite() refuses a network with host bits', ['network' => 'notnetwork'] === $siteErr(['network' => '172.16.2.5']));
+$t->check('validateSite() refuses a network that is not an address', ['network' => 'invalid'] === $siteErr(['network' => '172.16.2']));
+$other = ['name' => 'Other', 'network' => '172.16.0.0', 'prefix' => 16, 'family' => 'v4'];
+$t->check(
+    'validateSite() refuses a network inside another scope, and one that holds another scope',
+    ['network' => 'overlaps'] === $siteErr([], [$other])
+    && ['network' => 'overlaps'] === $siteErr(['network' => '172.0.0.0', 'prefix' => '8'], [$other])
+);
+$t->check(
+    'validateSite() takes a network no other scope has',
+    [] === $siteErr(['network' => '172.17.2.0'], [$other])
+);
+$t->check(
+    'validateSite() does not know the primary network of the server: a subnet validate() calls overlapsprimary is taken',
+    'overlapsprimary' === (N::validate($relay(['network' => '192.0.2.0', 'rangeStart' => '192.0.2.100', 'rangeEnd' => '192.0.2.200', 'router' => '']), $config(), [], $ifaces)['errors']['network'] ?? '')
+    && [] === $siteErr(['network' => '192.0.2.0'])
+);
+foreach (['0', '4095', 'x'] as $v) {
+    $t->check("validateSite() refuses VLAN $v", ['vlan' => 'invalid'] === $siteErr(['vlan' => $v]));
+}
+$t->check('validateSite() takes VLAN 20 as an int', 20 === N::validateSite($site(['vlan' => 20]), [])['values']['vlan']);
+$t->check('validateSite() refuses a family that is neither v4 nor v6', ['family' => 'invalid'] === $siteErr(['family' => 'v5']));
+$t->check(
+    'validateSite() refuses the 257th scope',
+    ['scopes' => 'too_many'] === $siteErr([], array_fill(0, N::MAX_SCOPES, ['name' => 'x', 'network' => '10.0.0.0', 'prefix' => 8]))
+);
+$v6 = ['network' => '2001:db8:50::', 'prefix' => '64', 'family' => 'v6'];
+$t->check(
+    'validateSite() takes an IPv6 /64 and stores kind relay, no range',
+    [] === $siteErr($v6)
+    && 64 === N::validateSite($site($v6), [])['values']['prefix']
+    && 'v6' === N::validateSite($site($v6), [])['values']['family']
+    && '' === N::validateSite($site($v6), [])['values']['rangeStart']
+);
+$t->check('validateSite() refuses an IPv6 prefix other than 64', ['prefix' => 'prefix64'] === $siteErr(['prefix' => '48'] + $v6));
+$t->check('validateSite() refuses an IPv6 link-local network', ['network' => 'notglobal'] === $siteErr(['network' => 'fe80::'] + $v6));
+$t->check('validateSite() refuses an IPv6 network with host bits', ['network' => 'notnetwork'] === $siteErr(['network' => '2001:db8:50::1'] + $v6));
+$t->check(
+    'validateSite() refuses an IPv6 /64 another scope has, and takes another one',
+    ['network' => 'overlaps'] === $siteErr($v6, [['name' => 'O', 'network' => '2001:db8:50::', 'prefix' => 64, 'family' => 'v6']])
+    && [] === $siteErr($v6, [['name' => 'O', 'network' => '2001:db8:51::', 'prefix' => 64, 'family' => 'v6']])
+);
+// siteRow(): what a save stores.
+$stored = [
+    'id' => 3, 'name' => 'Old', 'description' => '', 'vlan' => 30, 'kind' => 'direct',
+    'interface' => 'eth1', 'network' => '203.0.113.0', 'prefix' => 24,
+    'rangeStart' => '203.0.113.100', 'rangeEnd' => '203.0.113.200',
+    'router' => '203.0.113.1', 'dns' => '203.0.113.2', 'leaseTime' => 7200,
+    'enabled' => true, 'family' => 'v4',
+];
+$edited = N::siteRow(N::validateSite($site(['name' => 'New', 'network' => '203.0.113.0']), [])['values'], $stored);
+$t->check(
+    'siteRow() of an existing scope takes the site fields and keeps kind, interface, range, router, DNS and lease time',
+    'New' === $edited['name'] && 'Branch B' === $edited['description'] && null === $edited['vlan']
+    && 'direct' === $edited['kind'] && 'eth1' === $edited['interface']
+    && '203.0.113.100' === $edited['rangeStart'] && '203.0.113.200' === $edited['rangeEnd']
+    && '203.0.113.1' === $edited['router'] && '203.0.113.2' === $edited['dns']
+    && 7200 === $edited['leaseTime'] && !array_key_exists('enabled', $edited)
+);
+$t->check(
+    'siteRow() of a new scope is the validateSite() row, unchanged',
+    $good['values'] === N::siteRow($good['values'], null)
+);
+$t->check(
+    'isSiteOnly() is true for an empty or blank range and false for a range, or half of one',
+    N::isSiteOnly(['rangeStart' => '', 'rangeEnd' => ''])
+    && N::isSiteOnly([])
+    && !N::isSiteOnly(['rangeStart' => '10.0.0.5', 'rangeEnd' => '10.0.0.9'])
+    && !N::isSiteOnly(['rangeStart' => '10.0.0.5', 'rangeEnd' => ''])
+);
+// siteSave(): the one site-only save of the page and the profile import.
+$ss = N::siteSave($site(['name' => 'New', 'network' => '203.0.113.0']) +['rangeStart' => 'ignored', 'kind' => 'direct'], [], $stored);
+$t->check(
+    'siteSave() of an existing scope with the same network and prefix is siteRow() of validateSite(): site fields taken, DHCP data kept, other keys not read',
+    [] === $ss['errors'] && 'New' === $ss['values']['name'] && 'direct' === $ss['values']['kind']
+    && '203.0.113.100' === $ss['values']['rangeStart']
+);
+$t->check(
+    'siteSave() of a new scope is the validateSite() row',
+    $good['values'] === N::siteSave($site(), [], null)['values'] && [] === N::siteSave($site(), [], null)['errors']
+);
+$t->check(
+    'siteSave() refuses a new network for a stored scope with a range, on the network field, with no row',
+    ['network' => 'has_range'] === N::siteSave($site(['network' => '203.0.114.0']), [], $stored)['errors']
+    && [] === N::siteSave($site(['network' => '203.0.114.0']), [], $stored)['values']
+);
+$t->check(
+    'siteSave() refuses a new prefix for a stored scope with a range',
+    ['network' => 'has_range'] === N::siteSave($site(['network' => '203.0.113.0', 'prefix' => '25']), [], $stored)['errors']
+);
+$storedSite = ['rangeStart' => '', 'rangeEnd' => ''] + $stored;
+$t->check(
+    'siteSave() lets a stored site-only scope (no range) change its network and prefix',
+    [] === N::siteSave($site(['network' => '203.0.114.0', 'prefix' => '25']), [], $storedSite)['errors']
+    && '203.0.114.0' === N::siteSave($site(['network' => '203.0.114.0', 'prefix' => '25']), [], $storedSite)['values']['network']
+);
+$t->check(
+    'siteSave() reports a validateSite() error as it is, not has_range',
+    ['network' => 'notnetwork'] === N::siteSave($site(['network' => '203.0.113.5']), [], $stored)['errors']
+);
+// validate() is unchanged by the shared helpers: the overlap with another
+// scope still wins over nothing else, and the name rule is the same.
+$t->check(
+    'validate() still refuses a duplicate name and an overlap with another scope after the shared helpers moved',
+    ['name' => 'duplicate'] === (N::validate($relay(['name' => 'branch']), $config(), [['name' => 'Branch', 'network' => '10.99.0.0', 'prefix' => 24]], $ifaces)['errors'])
+    && 'overlaps' === (N::validate($relay(), $config(), [['name' => 'x', 'network' => '10.20.0.0', 'prefix' => 16]], $ifaces)['errors']['network'] ?? '')
+);
 
 $t->finish();

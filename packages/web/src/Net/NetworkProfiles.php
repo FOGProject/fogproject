@@ -114,6 +114,21 @@ class NetworkProfiles
             : '';
     }
     /**
+     * Whether a key of an object is absent, null or an empty string.
+     *
+     * @param mixed  $object the object
+     * @param string $key    the key
+     *
+     * @return bool
+     */
+    private static function _missingOrEmpty($object, string $key): bool
+    {
+        return !is_array($object)
+            || !array_key_exists($key, $object)
+            || null === $object[$key]
+            || '' === $object[$key];
+    }
+    /**
      * Builds the document of this server.
      *
      * @param array  $state  config (NetworkServices::config()), scopes
@@ -864,13 +879,25 @@ class NetworkProfiles
                     $others[] = $row;
                 }
             }
-            $result = NetworkScopes::validate(
-                $input,
-                (array)($state['config'] ?? []),
-                $others,
-                (array)($state['interfaces'] ?? []),
-                $work['vlans']
-            );
+            // A scope is SITE-ONLY (no DHCP data) when this server hands out
+            // no addresses, or when the document gives it no range. The
+            // first reads only the site fields; the second would otherwise
+            // fail validate() on the missing range.
+            $site = !empty($state['siteOnly'])
+                || (self::_missingOrEmpty($obj, 'rangeStart')
+                && self::_missingOrEmpty($obj, 'rangeEnd'));
+            if ($site) {
+                // An existing scope keeps its DHCP data.
+                $result = NetworkScopes::siteSave($obj, $others, $matched);
+            } else {
+                $result = NetworkScopes::validate(
+                    $input,
+                    (array)($state['config'] ?? []),
+                    $others,
+                    (array)($state['interfaces'] ?? []),
+                    $work['vlans']
+                );
+            }
             $errors = $errors + $result['errors'];
             if ([] !== $errors) {
                 $items[] = self::_item('refused', $label($obj), [], self::_errors($errors));
@@ -883,6 +910,11 @@ class NetworkProfiles
             $on = null === $enabled
                 ? (null === $matched ? true : (bool)$matched['enabled'])
                 : $enabled;
+            // A site-only scope hands out nothing: a new one is disabled,
+            // and an existing one keeps its flag.
+            if ($site) {
+                $on = null !== $matched && (bool)$matched['enabled'];
+            }
             $row = $values + ['enabled' => $on];
             if (null === $matched) {
                 $items[] = self::_item(

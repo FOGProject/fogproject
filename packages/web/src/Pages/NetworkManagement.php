@@ -1520,18 +1520,39 @@ class NetworkManagement extends FOGPage
         );
     }
     /**
-     * Why a scope cannot be saved on this server.
+     * Why no scope can be saved on this server at all (the hard block): there
+     * are no network settings, or this is not the master node. The page is
+     * then read-only. A server that does not manage DHCP is NOT blocked: it
+     * saves site-only scopes (see _scopesSiteReason()).
      *
      * @param array $config the installer's network settings
      *
-     * @return string the translated reason, '' when it can be
+     * @return string the translated reason, '' when a scope can be saved
      */
     private function _scopesDisabled(array $config)
     {
-        $reason = $this->_netSettingsDisabled($config);
-        if ('' !== $reason) {
-            return $reason;
+        if ([] === $config) {
+            return _('FOG has no network settings for this server. Re-run the '
+                . 'installer.');
         }
+        if (!$this->_netIsMasterNode()) {
+            return _('This is not the master node. Change the network '
+                . 'settings on the master node.');
+        }
+        return '';
+    }
+    /**
+     * Why this server saves site-only scopes only: it hands out no addresses
+     * (DHCP is not managed, the engine is unknown, or it is a proxy). Such a
+     * scope names a site (its subnet, site storage nodes and registration
+     * profile) and carries no DHCP data.
+     *
+     * @param array $config the installer's network settings
+     *
+     * @return string the translated reason, '' when scopes are full scopes
+     */
+    private function _scopesSiteReason(array $config)
+    {
         foreach (NetworkScopes::unavailable($config) as $code) {
             return $this->_netScopeError($code);
         }
@@ -1573,6 +1594,9 @@ class NetworkManagement extends FOGPage
                 return _('A scope with this name already exists.');
             case 'notnetwork':
                 return _('This is not the network address for this prefix.');
+            case 'has_range':
+                return _('This scope has an address range. Its network cannot '
+                    . 'change while FOG does not hand out addresses.');
             case 'notglobal':
                 return _('An IPv6 scope needs a global address (2000::/3) or a '
                     . 'unique local address (fc00::/7). The unspecified, '
@@ -1751,6 +1775,10 @@ class NetworkManagement extends FOGPage
         // save a scope. $reason says why a scope cannot be saved.
         $reason = $this->_scopesDisabled($config);
         $canEdit = Authorization::can('settings.edit') && '' === $reason;
+        // Site-only mode: the server can save scopes but hands out no
+        // addresses, so a scope here is a site with no DHCP data.
+        $siteOnly = '' === $reason
+            && '' !== $this->_scopesSiteReason($config);
         $kinds = ['relay' => _('Relay'), 'direct' => _('Direct')];
         // The Primary network is the one the rest of the module uses: the
         // server address and a valid mask, else the FOG interface.
@@ -1838,15 +1866,23 @@ class NetworkManagement extends FOGPage
                     . '</button> '
                     . '<button type="button" class="btn btn-secondary '
                     . 'btn-sm scope-edit">' . $e(_('Edit'))
-                    . '</button> '
-                    . '<button type="button" class="btn btn-warning '
-                    . 'btn-sm scope-toggle">'
-                    . $e($r['enabled'] ? _('Disable') : _('Enable'))
                     . '</button>';
+                // A server that hands out no addresses has nothing to
+                // enable, and netscopesPost() refuses the toggle there.
+                if (!$siteOnly) {
+                    $actions .= ' <button type="button" class="btn '
+                        . 'btn-warning btn-sm scope-toggle">'
+                        . $e($r['enabled'] ? _('Disable') : _('Enable'))
+                        . '</button>';
+                }
             }
             $state = '&mdash;';
-            // A disabled row is not written, so it has no state to show.
-            if ($r['enabled']) {
+            $noRange = NetworkScopes::isSiteOnly($r);
+            // A disabled row is not written, so it has no state to show. A
+            // row with no range is a site: it hands out nothing.
+            if ($noRange) {
+                $state = $e(_('Site only'));
+            } elseif ($r['enabled']) {
                 $state = $e($this->_netStateLabel($r['state']));
                 if ('' !== $r['message']) {
                     $state .= '<br><small>' . $e($r['message']) . '</small>';
@@ -1886,7 +1922,9 @@ class NetworkManagement extends FOGPage
                     ? '&mdash;'
                     : $e($r['interface'])) . '</td>'
                 . '<td>' . $e($r['network'] . '/' . $r['prefix']) . '</td>'
-                . '<td>' . $e($r['rangeStart'] . ' - ' . $r['rangeEnd'])
+                . '<td>' . ($noRange
+                    ? '&mdash;'
+                    : $e($r['rangeStart'] . ' - ' . $r['rangeEnd']))
                 . '</td>'
                 . '<td>' . ('' === $r['router']
                     ? '&mdash;'
@@ -1907,7 +1945,14 @@ class NetworkManagement extends FOGPage
             $body .= '<div class="alert alert-warning">' . $e($reason)
                 . '</div>';
         }
-        $body .= '<p>' . $e(
+        // A server that hands out no addresses has no DHCP kinds to explain:
+        // one sentence says what a scope is here.
+        $intro = '<p>' . $e(
+            _('FOG does not hand out addresses on this server. A scope here '
+                . 'names a site: its subnet, its storage nodes and its '
+                . 'registration profile.')
+        ) . '</p>';
+        $body .= $siteOnly ? $intro : '<p>' . $e(
             _('A relay scope is a routed network. A DHCP relay forwards the '
                 . 'requests of its clients to this server. A direct scope is '
                 . 'a network on a local interface of this server.')
@@ -1933,8 +1978,8 @@ class NetworkManagement extends FOGPage
                     _('dnsmasq serves direct IPv6 scopes only. Use Kea to '
                         . 'serve a relayed IPv6 scope.')
                 ) . '</p>'
-                : '')
-            . '<div class="table-responsive">'
+                : '');
+        $body .= '<div class="table-responsive">'
             . '<table class="table table-sm table-striped align-middle"'
             . ' id="scopesTable"><thead><tr>'
             . '<th>' . $e(_('Name')) . '</th>'
@@ -1964,7 +2009,7 @@ class NetworkManagement extends FOGPage
                 'btn btn-primary float-end',
                 'type="button"'
             ) . '<div class="clearfix"></div>';
-            $modals = $this->_scopeModals($config, $profiles, $nodes);
+            $modals = $this->_scopeModals($config, $profiles, $nodes, $siteOnly);
         }
         echo '<div id="scopes" data-can-edit="' . ($canEdit ? 1 : 0) . '">'
             . $this->_box(_('DHCP Scopes'), $body, ['footer' => $modals])
@@ -2028,7 +2073,9 @@ class NetworkManagement extends FOGPage
         $rows = '';
         $v6relay = 0;
         foreach ((array)$in['scopes'] as $r) {
-            if ('relay' !== $r['kind']) {
+            // A site-only scope (no range) hands out nothing, so there is
+            // nothing to relay and no check to run. It is not listed.
+            if ('relay' !== $r['kind'] || NetworkScopes::isSiteOnly($r)) {
                 continue;
             }
             // The checks below read IPv4 routes and leases. An IPv6 relay
@@ -2251,11 +2298,19 @@ class NetworkManagement extends FOGPage
      * @param array $config   the installer's network settings
      * @param array $profiles _regProfiles(), already read for the table
      * @param array $nodes    _storageNodes(), already read for the table
+     * @param bool  $siteOnly this server hands out no addresses: the form
+     *                        has no kind, interface, range, router, DNS or
+     *                        lease time field, so the browser cannot send
+     *                        DHCP data for a scope here
      *
      * @return string the markup
      */
-    private function _scopeModals(array $config, array $profiles, array $nodes)
-    {
+    private function _scopeModals(
+        array $config,
+        array $profiles,
+        array $nodes,
+        bool $siteOnly
+    ) {
         $e = ['Initiator', 'e'];
         $labels = [
             'name' => _('Name'),
@@ -2346,27 +2401,32 @@ class NetworkManagement extends FOGPage
                 ' id="scope-family-row"'
             )
             . $field('vlan', $text('vlan', 4))
-            . $field(
+            // In site-only mode the DHCP fields are not in the form at all.
+            . ($siteOnly ? '' : $field(
                 'kind',
                 '<select class="form-select" name="kind" id="scope-kind">'
                 . '<option value="relay">' . $e(_('Relay')) . '</option>'
                 . '<option value="direct">' . $e(_('Direct')) . '</option>'
                 . '</select>'
-            )
-            . $field(
+            ) . $field(
                 'interface',
                 '<select class="form-select" name="interface"'
                 . ' id="scope-interface">' . $options . '</select>',
                 '',
                 ' id="scope-interface-row"'
-            )
+            ))
             . $field('network', $text('network', 45))
             . $field('prefix', $text('prefix', 2))
-            . $field('rangeStart', $text('rangeStart', 45))
-            . $field('rangeEnd', $text('rangeEnd', 45))
-            . $field('router', $text('router', 15), '', ' id="scope-router-row"')
-            . $field('dns', $text('dns', 255))
-            . $field('leaseTime', $text('leaseTime', 7))
+            . ($siteOnly ? '' : $field('rangeStart', $text('rangeStart', 45))
+                . $field('rangeEnd', $text('rangeEnd', 45))
+                . $field(
+                    'router',
+                    $text('router', 15),
+                    '',
+                    ' id="scope-router-row"'
+                )
+                . $field('dns', $text('dns', 255))
+                . $field('leaseTime', $text('leaseTime', 7)))
             . $field(
                 'regProfileID',
                 '<select class="form-select" name="regProfileID"'
@@ -2469,6 +2529,16 @@ class NetworkManagement extends FOGPage
         };
         $action = $read('action');
         $id = (int)$read('id');
+        // Site-only mode: this server hands out no addresses, so a scope
+        // here is saved with no DHCP data and is never enabled.
+        $siteReason = $this->_scopesSiteReason($config);
+        $siteOnly = '' !== $siteReason;
+        if ($siteOnly && 'toggle' === $action) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                ['error' => $siteReason, 'title' => $title]
+            );
+        }
         $manager = new NetworkScopeManager();
         $userId = (int)self::$FOGUser->get('id');
         $audit = function ($type, $subject, $text) {
@@ -2499,6 +2569,18 @@ class NetworkManagement extends FOGPage
                 );
             }
             $enable = '1' === $read('enabled');
+            // A scope with no range hands out nothing, and the daemon would
+            // refuse it. Say so here, where the administrator can act.
+            if ($enable && NetworkScopes::isSiteOnly($row)) {
+                $this->_jsonExit(
+                    HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                    [
+                        'error' => _('Add an address range before you enable '
+                            . 'this scope.'),
+                        'title' => $title
+                    ]
+                );
+            }
             $manager->setEnabled($id, $enable);
             $audit(
                 $enable ? 'netscope.enabled' : 'netscope.disabled',
@@ -2521,7 +2603,8 @@ class NetworkManagement extends FOGPage
                 ['error' => _('This action is not known.'), 'title' => $title]
             );
         }
-        if ('edit' === $action && null === $manager->find($id)) {
+        $stored = 'edit' === $action ? $manager->find($id) : null;
+        if ('edit' === $action && null === $stored) {
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 [
@@ -2539,16 +2622,28 @@ class NetworkManagement extends FOGPage
             }
         }
         $input = [];
-        foreach (NetworkScopes::FIELDS as $field) {
+        // Site-only mode reads the site fields and no others: a DHCP value
+        // that a client sends anyway is never read.
+        $fields = $siteOnly
+            ? NetworkScopes::SITE_FIELDS
+            : NetworkScopes::FIELDS;
+        foreach ($fields as $field) {
             $input[$field] = $read($field);
         }
-        $result = NetworkScopes::validate(
-            $input,
-            $config,
-            $others,
-            $ns->interfaces(),
-            (new NetworkVlanManager())->listing()
-        );
+        if ($siteOnly) {
+            // A new scope is a site with no DHCP data. An edit keeps the
+            // DHCP data and the enabled flag of the stored row.
+            $result = NetworkScopes::siteSave($input, $others, $stored);
+        } else {
+            $result = NetworkScopes::validate(
+                $input,
+                $config,
+                $others,
+                $ns->interfaces(),
+                // Only a full scope checks its VLAN against the list.
+                (new NetworkVlanManager())->listing()
+            );
+        }
         // The registration profile is not DHCP data, so the daemon never
         // sees it and validate() does not check it (#2313).
         $reg = NetworkScopes::regProfile(
@@ -2582,6 +2677,11 @@ class NetworkManagement extends FOGPage
             'regProfileID' => $reg['id'],
             'storageNodeIDs' => $nodeCheck['ids']
         ];
+        // A site-only scope is always stored disabled: it hands out nothing.
+        // An edit has no enabled value, so the stored flag stays.
+        if ($siteOnly && 'add' === $action) {
+            $values['enabled'] = false;
+        }
         if ([] === $errors) {
             try {
                 if ('add' === $action) {
@@ -3947,6 +4047,9 @@ class NetworkManagement extends FOGPage
                 'scopes' => $this->_scopesDisabled($config),
                 'reservations' => $this->_reservationsDisabled($config)
             ];
+            // A server that hands out no addresses takes the scopes of a
+            // profile as site-only scopes (NetworkProfiles::_scopes()).
+            $state['siteOnly'] = '' !== $this->_scopesSiteReason($config);
         }
         return $state;
     }
@@ -4152,19 +4255,16 @@ class NetworkManagement extends FOGPage
      */
     private function _netSettingsDisabled(array $config)
     {
+        // The "no settings" and "not master" reasons are the scope page's
+        // hard block; read them from there so the two pages cannot drift.
         if ([] === $config) {
-            return _('FOG has no network settings for this server. Re-run the '
-                . 'installer.');
+            return $this->_scopesDisabled($config);
         }
         $code = NetworkSettings::unavailable($config);
         if ('' !== $code) {
             return $this->_netSettingsError($code);
         }
-        if (!$this->_netIsMasterNode()) {
-            return _('This is not the master node. Change the network '
-                . 'settings on the master node.');
-        }
-        return '';
+        return $this->_scopesDisabled($config);
     }
     /**
      * Whether this machine is an enabled master storage node. The test

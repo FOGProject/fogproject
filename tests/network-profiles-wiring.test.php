@@ -184,7 +184,7 @@ $t->check(
 );
 $t->check(
     'D scopes and reservations go through their managers and the pages\' audit types',
-    false !== strpos($wr, '$manager->add($values, $this->_userId)')
+    false !== strpos($wr, "\$manager->add(\$values + ['enabled' => \$enabled], \$this->_userId)")
     && false !== strpos($wr, '$manager->edit($id, $values)')
     && false !== strpos($wr, "'netscope.added'") && false !== strpos($wr, "'netscope.changed'")
     && false !== strpos($wr, "'netreservation.added'") && false !== strpos($wr, "'netreservation.changed'")
