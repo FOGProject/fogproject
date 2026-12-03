@@ -4713,6 +4713,9 @@ msgstr ""
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
 msgstr ""
 
+msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
+msgstr ""
+
 msgid "FOG test email"
 msgstr ""
 
@@ -5879,6 +5882,10 @@ msgid "Hosts"
 msgstr "Hosts"
 
 #, fuzzy
+msgid "Hosts Assigned"
+msgstr "zugeordneter Host"
+
+#, fuzzy
 msgid "Hosts Overview"
 msgstr "Systemübersicht"
 
@@ -5893,6 +5900,10 @@ msgstr "Verzeichnis"
 #, fuzzy
 msgid "Hosts assigned"
 msgstr "zugeordneter Host"
+
+#, fuzzy, php-format
+msgid "Hosts in %d sites"
+msgstr "Host-Image"
 
 #, fuzzy
 msgid "Hosts in directory group"
@@ -6297,6 +6308,10 @@ msgid "Images"
 msgstr "Images"
 
 #, fuzzy
+msgid "Images Overview"
+msgstr "Systemübersicht"
+
+#, fuzzy
 msgid "Images added per day"
 msgstr "Image hinzugefügt"
 
@@ -6331,6 +6346,10 @@ msgstr "Imaging in den letzten 30 Tagen"
 #, fuzzy
 msgid "Imaging Report"
 msgstr "Imaging Log"
+
+#, php-format
+msgid "Imaging Runs, Last %d Days"
+msgstr ""
 
 #, fuzzy
 msgid "Imaging Started"
@@ -7161,6 +7180,10 @@ msgid "Last Agent Check-In"
 msgstr ""
 
 #, fuzzy
+msgid "Last Capture"
+msgstr "Zuletzt hochgeladen"
+
+#, fuzzy
 msgid "Last Captured"
 msgstr "Zuletzt hochgeladen"
 
@@ -7815,6 +7838,10 @@ msgid "Master"
 msgstr "Master-Knoten"
 
 msgid "Master Node"
+msgstr "Master-Knoten"
+
+#, fuzzy
+msgid "Master node"
 msgstr "Master-Knoten"
 
 #, fuzzy, php-format
@@ -8543,12 +8570,20 @@ msgstr "Keine Symbole gefunden"
 msgid "No image"
 msgstr "Image"
 
+#, fuzzy
+msgid "No image matches."
+msgstr "Host Standort"
+
 msgid "No image specified"
 msgstr "Kein Image angegeben"
 
 #, fuzzy
 msgid "No images associated with this group as master"
 msgstr "Keine Images mit dieser Gruppe als Master verknüpft"
+
+#, fuzzy, php-format
+msgid "No imaging run in the last %d days."
+msgstr "Imaging in den letzten 30 Tagen"
 
 #, fuzzy
 msgid "No inventory"
@@ -8709,6 +8744,10 @@ msgstr "(empfohlen)"
 msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
 msgstr ""
 
+#, fuzzy
+msgid "No storage group is assigned to this image."
+msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -8855,6 +8894,9 @@ msgstr ""
 msgid "None -- top level"
 msgstr ""
 
+msgid "None in the last year"
+msgstr ""
+
 #, fuzzy
 msgid "None of the selected hosts can be retried."
 msgstr "Keine Hosts für Aufgaben (Task) verfügbar"
@@ -8937,6 +8979,9 @@ msgstr "(empfohlen)"
 msgid "Not recoverable"
 msgstr "(empfohlen)"
 
+msgid "Not replicated: Replicate is off for this image."
+msgstr ""
+
 #, fuzzy
 msgid "Not reported"
 msgstr "(empfohlen)"
@@ -8969,6 +9014,30 @@ msgstr "Nicht synchronisieren"
 #, fuzzy, php-format
 msgid "Not syncing %1$s %2$s to %3$s: %4$s"
 msgstr "Snapin wird nicht synchronisiert"
+
+#, php-format
+msgid "Not syncing %1$s %2$s to %3$s: cannot give the transfer log to the storage account."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Not syncing %1$s %2$s to %3$s: lftp could not be started."
+msgstr "Snapin wird nicht synchronisiert"
+
+#, fuzzy, php-format
+msgid "Not syncing %1$s %2$s to %3$s: lftp did not accept its commands."
+msgstr "Snapin wird nicht synchronisiert"
+
+#, php-format
+msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the setpriv command is not installed."
+msgstr ""
+
+#, php-format
+msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the storage account does not exist on this server."
+msgstr ""
+
+#, php-format
+msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the storage account is root."
+msgstr ""
 
 msgid "Not syncing Image"
 msgstr "Image wird nicht synchronisiert"
@@ -10629,8 +10698,15 @@ msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate
 msgstr ""
 
 #, fuzzy
+msgid "Replica node"
+msgstr "Replizieren"
+
+#, fuzzy
 msgid "Replicate"
 msgstr "Replizieren"
+
+msgid "Replicated to the other nodes of the group."
+msgstr ""
 
 #, fuzzy
 msgid "Replicates"
@@ -11329,6 +11405,10 @@ msgstr ""
 msgid "Search groups"
 msgstr "Suche"
 
+#, fuzzy
+msgid "Search images"
+msgstr "Suche"
+
 msgid "Search results returned false"
 msgstr "Die Suche lieferte kein passendes Ergebnis"
 
@@ -11410,6 +11490,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select an image to deploy"
+msgstr "Wählen Sie ein gültiges Abbild"
+
+#, fuzzy
+msgid "Select an image to see its summary."
 msgstr "Wählen Sie ein gültiges Abbild"
 
 #, fuzzy
@@ -11696,6 +11780,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -12329,6 +12417,10 @@ msgstr ""
 
 msgid "Stop snapins if this fails"
 msgstr ""
+
+#, fuzzy
+msgid "Storage"
+msgstr "Storage Node"
 
 msgid "Storage Group"
 msgstr "Speichergruppe"
@@ -14504,6 +14596,9 @@ msgstr ""
 msgid "This file is not valid JSON."
 msgstr "Monats-Wert ist nicht gültig"
 
+msgid "This group has hosts outside your sites"
+msgstr ""
+
 msgid "This group has hosts outside your sites. A power schedule runs on every member, so you cannot add one to this group. Ask an administrator."
 msgstr ""
 
@@ -15140,6 +15235,10 @@ msgstr "Fehler beim Aktualisieren des Tasks"
 
 #, fuzzy
 msgid "Unable to load this group."
+msgstr "Datei kann zum Lesen nicht geöffnet werden"
+
+#, fuzzy
+msgid "Unable to load this image."
 msgstr "Datei kann zum Lesen nicht geöffnet werden"
 
 #, fuzzy

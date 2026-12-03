@@ -83,19 +83,22 @@ class ImagingStats extends WindowedStats
      * @param string             $sql   one of the _*Sql() statements
      * @param \DateTimeInterface $start the lower bound as given
      * @param \DateTimeInterface $end   the upper bound as given
+     * @param array              $extra more binds, for a statement that
+     *                                  takes one (:image)
      *
      * @return array
      */
     private static function _read(
         $sql,
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        array $extra = []
     ) {
         return self::readWindow(
             $sql,
             $start,
             $end,
-            [':canceled' => self::getCancelledState()]
+            array_merge([':canceled' => self::getCancelledState()], $extra)
         );
     }
 
@@ -131,10 +134,20 @@ class ImagingStats extends WindowedStats
      * that cannot reach this can only pin that the rules were once written
      * down.
      *
-     * @return string SQL taking :start, :end and :canceled. Columns:
-     *                taskID, started, ended, lastID.
+     * @param bool $byImage Also take :image, and keep only that image's runs
+     *                      (the Images Overview). The name is the one the
+     *                      run recorded, so a renamed image's old runs do
+     *                      not follow it.
+     *
+     * @param string|null $hostWhere The host scope, a
+     *                      fragment from Authorization::scopedObjectWhere()
+     *                      on `taskLog`.`logHostID`. Null adds nothing. It is
+     *                      SQL the scope code built, never user input.
+     *
+     * @return string SQL taking :start, :end and :canceled (and :image when
+     *                $byImage). Columns: taskID, started, ended, lastID.
      */
-    private static function _foldSql()
+    private static function _foldSql($byImage = false, $hostWhere = null)
     {
         return "SELECT `taskID`,
                        MIN(`createTime`) AS `started`,
@@ -142,7 +155,13 @@ class ImagingStats extends WindowedStats
                        MAX(`id`) AS `lastID`
                   FROM `taskLog`
                  WHERE `createTime` BETWEEN :start AND :end
-                   AND `logImageName` <> ''
+                   AND `logImageName` <> ''"
+                . ($byImage ? "
+                   AND `logImageName` = :image" : "")
+                // Applied whenever given, image or not: a scope passed in must
+                // never be dropped silently. The dashboard passes none.
+                . (null !== $hostWhere ? "
+                   AND (" . $hostWhere . ")" : "") . "
                  GROUP BY `taskID`
                 HAVING SUM(`taskStateID` <> :canceled) > 0";
     }
@@ -181,9 +200,34 @@ class ImagingStats extends WindowedStats
      * The kind is computed in a derived table before the per-day GROUP BY, so
      * the outer query groups on two plain columns.
      *
-     * @return string SQL taking :start, :end and :canceled.
+     * @param bool        $byImage   Keep one image's runs; see _foldSql().
+     * @param string|null $hostWhere The host scope; see _foldSql().
+     *
+     * @return string SQL taking :start, :end and :canceled (and :image when
+     *                $byImage).
      */
-    private static function _runsPerDayByKindSql()
+    private static function _runsPerDayByKindSql(
+        $byImage = false,
+        $hostWhere = null
+    ) {
+        return "SELECT " . self::daySlot('`started`') . " AS `d`,
+                       `kind` AS `k`, COUNT(*) AS `c`
+                  FROM (" . self::_kindedRunsSql($byImage, $hostWhere) . ") AS `kinds`
+                 GROUP BY " . self::daySlot('`started`') . ", `kind`";
+    }
+
+    /**
+     * One row per run with its kind: the derived table under the per-kind
+     * statements. Split out of _runsPerDayByKindSql() so the Images Overview's
+     * last-run query counts a kind exactly as the chart does.
+     *
+     * @param bool        $byImage   Keep one image's runs; see _foldSql().
+     * @param string|null $hostWhere The host scope; see _foldSql().
+     *
+     * @return string SQL taking :start, :end and :canceled (and :image when
+     *                $byImage). Columns: started, kind.
+     */
+    private static function _kindedRunsSql($byImage = false, $hostWhere = null)
     {
         // Integer constants, inlined rather than bound: they are the class'
         // own ids, and binding a list needs one placeholder per member.
@@ -194,20 +238,30 @@ class ImagingStats extends WindowedStats
         $deploy = implode(',', array_map('intval', TaskType::DEPLOYTASKS));
         $typeID = "`l`.`logTaskTypeID`";
 
-        return "SELECT " . self::daySlot('`started`') . " AS `d`,
-                       `kind` AS `k`, COUNT(*) AS `c`
-                  FROM (
-                    SELECT `runs`.`started` AS `started`,
+        return "SELECT `runs`.`started` AS `started`,
                            CASE
                              WHEN $typeID IN ($capture) THEN 'capture'
                              WHEN $typeID = $multicast THEN 'multicast'
                              WHEN $typeID IN ($deploy) THEN 'deploy'
                              ELSE 'other'
                            END AS `kind`
-                      FROM (" . self::_foldSql() . ") AS `runs`
-                      JOIN `taskLog` AS `l` ON `l`.`id` = `runs`.`lastID`
-                  ) AS `kinds`
-                 GROUP BY " . self::daySlot('`started`') . ", `kind`";
+                      FROM (" . self::_foldSql($byImage, $hostWhere) . ") AS `runs`
+                      JOIN `taskLog` AS `l` ON `l`.`id` = `runs`.`lastID`";
+    }
+
+    /**
+     * The newest run of each kind, one image's.
+     *
+     * @param string|null $hostWhere The host scope; see _foldSql().
+     *
+     * @return string SQL taking :start, :end, :canceled and :image. Columns:
+     *                kind, last.
+     */
+    private static function _lastRunByKindSql($hostWhere = null)
+    {
+        return "SELECT `kind` AS `k`, MAX(`started`) AS `last`
+                  FROM (" . self::_kindedRunsSql(true, $hostWhere) . ") AS `kinds`
+                 GROUP BY `kind`";
     }
 
     /**
@@ -305,14 +359,30 @@ class ImagingStats extends WindowedStats
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
      *
+     * @param string|null $imageName Only this image's runs (the Images
+     *                               Overview), by the name each run recorded.
+     *                               Null counts every image, as the dashboard
+     *                               does.
+     * @param string|null $hostWhere The host scope,
+     *                               Authorization::scopedObjectWhere('host',
+     *                               '`taskLog`.`logHostID`'). Null is no scope.
+     *
      * @return array kind => ordered list of ['date' => 'Y-m-d',
      *               'count' => int], one entry per kind in KINDS order.
      */
     public static function runsPerDayByKind(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        $imageName = null,
+        $hostWhere = null
     ) {
-        $rows = self::_read(self::_runsPerDayByKindSql(), $start, $end);
+        $byImage = null !== $imageName;
+        $rows = self::_read(
+            self::_runsPerDayByKindSql($byImage, $hostWhere),
+            $start,
+            $end,
+            $byImage ? [':image' => (string)$imageName] : []
+        );
 
         $byKind = array_fill_keys(self::KINDS, []);
         foreach ($rows as $row) {
@@ -333,6 +403,50 @@ class ImagingStats extends WindowedStats
         }
 
         return $out;
+    }
+
+    /**
+     * When one image was last captured and last deployed, inside a window.
+     *
+     * The newest run's START of each kind, off the same fold and kind rule
+     * as runsPerDayByKind(). Multicast is a deploy here, as it is for
+     * TaskType::DEPLOYTASKS and the image's own last-deploy stamp.
+     *
+     * @param string             $imageName The image's name.
+     * @param \DateTimeInterface $start     Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end       Inclusive upper bound, FOG's clock.
+     * @param string|null        $hostWhere The host scope, as in
+     *                                      runsPerDayByKind(). Null is none.
+     *
+     * @return array ['capture' => string|null, 'deploy' => string|null], the
+     *               taskLog timestamp, or null when no run is in the window.
+     */
+    public static function lastRunsOfImage(
+        $imageName,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        $hostWhere = null
+    ) {
+        $rows = self::_read(
+            self::_lastRunByKindSql($hostWhere),
+            $start,
+            $end,
+            [':image' => (string)$imageName]
+        );
+        $last = ['capture' => null, 'deploy' => null];
+        foreach ($rows as $row) {
+            $kind = (string)($row['k'] ?? '');
+            // A multicast run is a deploy; the later of the two wins.
+            $kind = 'multicast' === $kind ? 'deploy' : $kind;
+            if (!array_key_exists($kind, $last) || empty($row['last'])) {
+                continue;
+            }
+            if (null === $last[$kind] || (string)$row['last'] > $last[$kind]) {
+                $last[$kind] = (string)$row['last'];
+            }
+        }
+
+        return $last;
     }
 
     /**

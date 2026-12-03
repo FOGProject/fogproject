@@ -13,6 +13,7 @@
 
 namespace FOG\Pages;
 
+use FOG\Audit\ImagingStats;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Db\DatabaseManager;
@@ -2474,5 +2475,414 @@ class ImageManagement extends FOGPage
                 'disablebtn' => false
             ]
         ));
+    }
+    /**
+     * How many images the Overview's list shows for one search.
+     *
+     * @var int
+     */
+    const OVERVIEW_IMAGE_ROWS = 200;
+    /**
+     * How many days the Overview's deploys chart covers, today included.
+     *
+     * @var int
+     */
+    const OVERVIEW_CHART_DAYS = 30;
+    /**
+     * Images -> Overview (#2399): the images on the left, one image's
+     * summary on the right. The shape of Groups -> Overview (#2379).
+     *
+     * The page needs image.view, as List All Images does:
+     * Authorization::_subToAction() maps a GET of 'overview',
+     * 'overviewPane' and every 'get*' sub to view. With ?id=N the page opens
+     * with image N selected. Images are not site-scoped; the host counts are.
+     *
+     * @return void
+     */
+    public function overview()
+    {
+        if (false === self::$showhtml) {
+            return;
+        }
+        $this->title = _('Images Overview');
+        $selected = isset($this->obj) && $this->obj->isValid()
+            ? (int)$this->obj->get('id')
+            : 0;
+        $i18n = [
+            'noImages' => _('No image matches.'),
+            'more' => _('Showing the first %d images. Search to narrow the list.'),
+            'loadFail' => _('Unable to load this image.')
+        ];
+        echo '<div id="images-overview" data-selected="' . $selected
+            . '" data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '">';
+        echo '<div class="row">';
+        // The image list.
+        echo '<div class="col-lg-3">';
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Images') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body p-2">';
+        echo '<input type="search" class="form-control form-control-sm mb-2" '
+            . 'id="images-overview-search" placeholder="'
+            . \Initiator::e(_('Search images')) . '" aria-label="'
+            . \Initiator::e(_('Search images')) . '">';
+        echo '<div class="list-group list-group-flush" id="images-overview-list"></div>';
+        echo '<p class="small text-muted mb-0 mt-2" id="images-overview-more"></p>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+        // The selected image's summary, fetched from overviewPane().
+        echo '<div class="col-lg-9" id="images-overview-pane">';
+        echo '<p class="text-muted" id="images-overview-empty">'
+            . _('Select an image to see its summary.') . '</p>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+    }
+    /**
+     * One image's summary, as an HTML fragment for the Overview page.
+     *
+     * The markup ships with empty placeholders. fog.image.overview.js fills
+     * it from getOverview() every 10 seconds.
+     *
+     * @return void
+     */
+    public function overviewPane()
+    {
+        if (!isset($this->obj) || !$this->obj->isValid()) {
+            return;
+        }
+        $imageID = (int)$this->obj->get('id');
+        // Text for the script, so it is translated here and not in JS.
+        $i18n = [
+            'noNodes' => _('No storage group is assigned to this image.'),
+            'noActivity' => sprintf(
+                _('No imaging run in the last %d days.'),
+                self::OVERVIEW_CHART_DAYS
+            ),
+            'noRun' => _('None in the last year'),
+            'master' => _('Master node'),
+            'replica' => _('Replica node'),
+            'enabled' => _('Enabled'),
+            'disabled' => _('Disabled'),
+            'replicateOn' => _('Replicated to the other nodes of the group.'),
+            'replicateOff' => _('Not replicated: Replicate is off for this image.'),
+            'primary' => _('Primary')
+        ];
+        echo '<h3 class="h5 mb-3">';
+        echo '<a href="?node=image&sub=edit&id=' . $imageID . '">'
+            . \Initiator::e((string)$this->obj->get('name')) . '</a>';
+        echo '</h3>';
+        echo '<div id="image-overview-card" data-image-id="' . $imageID
+            . '" data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '">';
+        // 1. Stat tiles. Initial value is a dash; the script fills them in.
+        echo self::renderStatTiles(
+            [
+                [
+                    'id' => 'image-overview-tile-hosts',
+                    'value' => '—',
+                    'label' => _('Hosts Assigned')
+                ],
+                [
+                    'id' => 'image-overview-tile-capture',
+                    'value' => '—',
+                    'label' => _('Last Capture')
+                ],
+                [
+                    'id' => 'image-overview-tile-deploy',
+                    'value' => '—',
+                    'label' => _('Last Deploy')
+                ]
+            ],
+            4
+        );
+        // 2. Deploys over time, one bar per day stacked by job kind.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">'
+            . sprintf(
+                _('Imaging Runs, Last %d Days'),
+                self::OVERVIEW_CHART_DAYS
+            )
+            . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<div id="image-overview-chart" class="d-flex align-items-end" '
+            . 'style="height:120px;"></div>';
+        echo '<p class="small mb-0 mt-2" id="image-overview-legend"></p>';
+        echo '</div>';
+        echo '</div>';
+        // 3. Size and replication, per storage node.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Storage') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<p class="mb-2" id="image-overview-replicate"></p>';
+        echo '<table id="image-overview-nodes" '
+            . 'class="table table-sm table-striped mb-0">';
+        echo '<thead><tr>';
+        foreach (
+            [
+                _('Storage Group'),
+                _('Storage Node'),
+                _('Role'),
+                _('Status'),
+                _('Size')
+            ] as $heading
+        ) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '<p class="form-text mb-0">'
+            . _('FOG stores one size per image, measured on the master node. It does not record what each node holds.')
+            . '</p>';
+        echo '</div>';
+        echo '</div>';
+        echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
+        echo '</div>';
+    }
+    /**
+     * The image list for the Overview page, as JSON.
+     *
+     * @return void
+     */
+    public function getOverviewImages()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                self::overviewImages(
+                    trim((string)self::requestParam('search', '')),
+                    Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                )
+            )
+        );
+    }
+    /**
+     * The images, filtered by name.
+     *
+     * Images are not site-scoped, so the list has no image scope. One query:
+     * the host count is a correlated COUNT, not an Image object per row, and
+     * it counts only the hosts the user's sites reach.
+     *
+     * @param string      $search    Text the name must contain; '' for all.
+     * @param string|null $hostWhere The host scope fragment, or null for none.
+     *
+     * @return array ['images' => [id, name, hosts], 'more' => bool]
+     */
+    public static function overviewImages($search, $hostWhere = null)
+    {
+        $sql = 'SELECT `images`.`imageID` AS `id`, `images`.`imageName` AS `name`, '
+            . '(SELECT COUNT(*) FROM `hosts` '
+            . 'WHERE `hosts`.`hostImage` = `images`.`imageID`'
+            . (null === $hostWhere ? '' : ' AND (' . $hostWhere . ')')
+            . ') AS `hosts` '
+            . 'FROM `images` WHERE 1=1';
+        $binds = [];
+        if ('' !== $search) {
+            // A literal match: % and _ in the search are not wildcards.
+            $sql .= " AND `images`.`imageName` LIKE :search ESCAPE '!'";
+            $binds[':search'] = '%'
+                . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search)
+                . '%';
+        }
+        $sql .= ' ORDER BY `images`.`imageName` ASC LIMIT '
+            . (self::OVERVIEW_IMAGE_ROWS + 1);
+        $rows = self::$DB->query($sql, [], $binds)
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach (array_slice($rows, 0, self::OVERVIEW_IMAGE_ROWS) as $row) {
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name'],
+                'hosts' => (int)$row['hosts']
+            ];
+        }
+        return [
+            'images' => $out,
+            'more' => count($rows) > self::OVERVIEW_IMAGE_ROWS
+        ];
+    }
+    /**
+     * How many hosts have this image assigned (hosts.hostImage).
+     *
+     * Pending hosts count: the image's Hosts tab lists them too.
+     *
+     * @param int         $imageID   The image.
+     * @param string|null $hostWhere The host scope fragment, or null for none.
+     *
+     * @return int
+     */
+    public static function overviewAssigned($imageID, $hostWhere = null)
+    {
+        return (int)self::$DB->query(
+            'SELECT COUNT(*) AS `n` FROM `hosts` WHERE `hosts`.`hostImage` = :image'
+            . (null === $hostWhere ? '' : ' AND (' . $hostWhere . ')'),
+            [],
+            [':image' => (int)$imageID]
+        )->fetch()->get('n');
+    }
+    /**
+     * The image's storage groups and their nodes.
+     *
+     * Named columns only: `nfsGroupMembers` carries the node's credentials
+     * in the same row (StorageStats says the same).
+     *
+     * @param int $imageID The image.
+     *
+     * @return array List of [id, name, primary, nodes => [id, name, master,
+     *               enabled]]. A group with no node has an empty list.
+     */
+    public static function overviewNodes($imageID)
+    {
+        $rows = self::$DB->query(
+            'SELECT `nfsGroups`.`ngID` AS `gid`, `nfsGroups`.`ngName` AS `gname`, '
+            . '`imageGroupAssoc`.`igaPrimary` AS `isprimary`, '
+            . '`nfsGroupMembers`.`ngmID` AS `nid`, '
+            . '`nfsGroupMembers`.`ngmMemberName` AS `nname`, '
+            . '`nfsGroupMembers`.`ngmIsMasterNode` AS `master`, '
+            . '`nfsGroupMembers`.`ngmIsEnabled` AS `enabled` '
+            . 'FROM `imageGroupAssoc` '
+            . 'JOIN `nfsGroups` ON `nfsGroups`.`ngID` = '
+            . '`imageGroupAssoc`.`igaStorageGroupID` '
+            . 'LEFT OUTER JOIN `nfsGroupMembers` ON '
+            . '`nfsGroupMembers`.`ngmGroupID` = `nfsGroups`.`ngID` '
+            . 'WHERE `imageGroupAssoc`.`igaImageID` = :image '
+            . 'ORDER BY `imageGroupAssoc`.`igaPrimary` DESC, '
+            . '`nfsGroups`.`ngName` ASC, `nfsGroupMembers`.`ngmIsMasterNode` DESC, '
+            . '`nfsGroupMembers`.`ngmMemberName` ASC',
+            [],
+            [':image' => (int)$imageID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = is_array($rows) ? $rows : [];
+        $groups = [];
+        foreach ($rows as $row) {
+            $gid = (int)$row['gid'];
+            if (!isset($groups[$gid])) {
+                $groups[$gid] = [
+                    'id' => $gid,
+                    'name' => (string)$row['gname'],
+                    'primary' => 1 === (int)$row['isprimary'],
+                    'nodes' => []
+                ];
+            }
+            // The LEFT JOIN gives a group with no node one row of NULLs.
+            if (null !== $row['nid']) {
+                $groups[$gid]['nodes'][] = [
+                    'id' => (int)$row['nid'],
+                    'name' => (string)$row['nname'],
+                    'master' => '1' === (string)$row['master'],
+                    'enabled' => '1' === (string)$row['enabled']
+                ];
+            }
+        }
+        return array_values($groups);
+    }
+    /**
+     * One image's imaging runs: the chart and the last capture and deploy.
+     *
+     * Read off the imaging log through ImagingStats, the dashboard chart's
+     * query narrowed to the image (the name each run recorded). The last
+     * runs look back a year, the widest window ImagingStats reads.
+     *
+     * A scoped user sees only the runs of hosts their sites reach. A run
+     * whose host was deleted (or never registered) has no site, so it is
+     * hidden from them too.
+     *
+     * @param string      $imageName The image's name.
+     * @param string|null $hostWhere Authorization::scopedObjectWhere('host',
+     *                               '`taskLog`.`logHostID`'); null is none.
+     *
+     * @return array ['kinds' => [key, label, total, data], 'last' =>
+     *               [capture, deploy]] where data is [[date, count], ...].
+     */
+    public static function overviewActivity($imageName, $hostWhere = null)
+    {
+        // The viewer's days, as DashboardPage::get30day() takes them.
+        $end = self::toDisplay('now')->setTime(23, 59, 59);
+        $start = self::toDisplay('now')
+            ->setTime(0, 0, 0)
+            ->modify('-' . (self::OVERVIEW_CHART_DAYS - 1) . ' days');
+        $labels = [
+            'deploy' => _('Deploy'),
+            'capture' => _('Capture'),
+            'multicast' => _('Multicast'),
+            'other' => _('Other')
+        ];
+        $kinds = [];
+        foreach (
+            ImagingStats::runsPerDayByKind(
+                $start,
+                $end,
+                $imageName,
+                $hostWhere
+            ) as $kind => $series
+        ) {
+            $points = [];
+            $total = 0;
+            foreach ($series as $point) {
+                $points[] = [$point['date'], (int)$point['count']];
+                $total += (int)$point['count'];
+            }
+            $kinds[] = [
+                'key' => $kind,
+                'label' => $labels[$kind] ?? $kind,
+                'total' => $total,
+                'data' => $points
+            ];
+        }
+        $last = ImagingStats::lastRunsOfImage(
+            $imageName,
+            self::toDisplay('now')->setTime(0, 0, 0)->modify(
+                '-' . (ImagingStats::MAX_DAYS - 1) . ' days'
+            ),
+            $end,
+            $hostWhere
+        );
+        foreach ($last as $kind => $when) {
+            $last[$kind] = null === $when
+                ? ''
+                : self::formatTime($when, 'Y-m-d H:i');
+        }
+        return ['kinds' => $kinds, 'last' => $last];
+    }
+    /**
+     * Sends the overview numbers as JSON.
+     *
+     * The get prefix maps to the view permission in Authorization.
+     *
+     * @return void
+     */
+    public function getOverview()
+    {
+        header('Content-type: application/json');
+        $imageID = (int)$this->obj->get('id');
+        // Only the hosts the user's sites reach: the host count and the runs.
+        $activity = self::overviewActivity(
+            (string)$this->obj->get('name'),
+            Authorization::scopedObjectWhere('host', '`taskLog`.`logHostID`')
+        );
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'hosts' => self::overviewAssigned(
+                        $imageID,
+                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    ),
+                    'lastCapture' => $activity['last']['capture'],
+                    'lastDeploy' => $activity['last']['deploy'],
+                    'kinds' => $activity['kinds'],
+                    'replicate' => (bool)$this->obj->get('toReplicate'),
+                    'size' => self::formatByteSize($this->obj->get('srvsize')),
+                    'groups' => self::overviewNodes($imageID)
+                ]
+            )
+        );
     }
 }

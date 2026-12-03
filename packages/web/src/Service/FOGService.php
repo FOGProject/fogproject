@@ -48,6 +48,18 @@ abstract class FOGService extends FOGBase
      */
     const IDLE_TICK_CAP = 5;
     /**
+     * The causes startTasking() leaves in $startFailure when it refuses.
+     *
+     * START_FAILED_LOG: the transfer log cannot be given to the account.
+     * START_FAILED_LAUNCH: proc_open() cannot start the command.
+     * START_FAILED_STDIN: the command cannot take its stdin text (#2392).
+     *
+     * @var string
+     */
+    const START_FAILED_LOG = 'log';
+    const START_FAILED_LAUNCH = 'launch';
+    const START_FAILED_STDIN = 'stdin';
+    /**
      * The path for the log
      *
      * @var string
@@ -95,6 +107,12 @@ abstract class FOGService extends FOGBase
      * @var array
      */
     public $procPipes = [];
+    /**
+     * Why the last startTasking() returned false (a START_FAILED_* constant)
+     *
+     * @var string
+     */
+    public $startFailure = '';
     /**
      * Node IPs we have in the database to check in service startup
      *
@@ -765,6 +783,24 @@ abstract class FOGService extends FOGBase
             );
             return;
         }
+        // #2366: lftp runs as the storage account through setpriv. Refuse
+        // the whole transfer here, before the compare loop deletes any
+        // node file. Refusing later would delete a mismatched file every
+        // cycle and never send its replacement. Never fall back to root.
+        $runAs = self::_runAsAccount();
+        $setpriv = self::_setprivPath();
+        $runAsFormat = '';
+        if (!$runAs) {
+            $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account does not exist on this server.');
+        } elseif (0 === $runAs['uid'] || 0 === $runAs['gid']) {
+            $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account is root.');
+        } elseif (!$setpriv) {
+            $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the setpriv command is not installed.');
+        }
+        if ('' !== $runAsFormat) {
+            self::outall(' * ' . sprintf($runAsFormat, $objType, $shownName));
+            return;
+        }
         self::outall(
             ' * ' . _('Found') . ' ' . _($objType) . ' ' . _('to transfer to')
             . ' ' . $groupOrNodeCount . ' '
@@ -1173,7 +1209,8 @@ abstract class FOGService extends FOGBase
                 // checked, not a path that resolves again. Residual: a folder
                 // of that real path that is swapped for a symlink after the
                 // check, and before lftp reads it, is still followed, and
-                // lftp runs as root here. Closing that needs an open by
+                // lftp runs as the storage account (#2366), so it reads only
+                // what that account can. Closing the swap needs an open by
                 // folder handle, which lftp does not take.
                 if ($isSyncItem) {
                     $path = $realAdd;
@@ -1434,10 +1471,12 @@ abstract class FOGService extends FOGBase
              * $logname keeps its bare form now, which also stops wlog()
              * creating transfer logs with literal double quotes in the name.
              */
-            // _lftpQuote() refuses a control character: lftp splits its -e
-            // script at a newline even inside double quotes, so a value with
-            // one would run a command as root. Any item kind can reach this
-            // (an image name sits in $logname), so a refusal skips the node.
+            // The commands go to lftp on stdin (#2392). lftp ends a command
+            // at a newline even inside double quotes, so a value with one
+            // would run an injected lftp command (as root before #2366, as
+            // the storage account now). _lftpQuote() therefore refuses a
+            // control character. Any item kind can reach this (an image name
+            // sits in $logname), so a refusal skips the node.
             try {
                 $script = 'set xfer:log 1; set xfer:log-file '
                     . self::_lftpQuote($logname) . ';';
@@ -1466,6 +1505,20 @@ abstract class FOGService extends FOGBase
                     . self::_lftpQuote($remItem)
                     . ';';
                 $script .= 'exit';
+                // #2392: the login goes to lftp on stdin, not on its argv.
+                // Any local user can read /proc/<pid>/cmdline, so a
+                // credential in argv shows to every account on the server
+                // for the length of the transfer. A pipe is private to the
+                // two processes. The environment is not an option, because
+                // #2398 replaces it with a clean set. A file would put the
+                // credential on disk. lftp splits -u at the FIRST comma, so
+                // a comma in the password is safe; user and password are
+                // quoted together as one word for lftp's parser.
+                $stdin = 'open -u '
+                    . self::_lftpQuote("{$username},{$password}")
+                    . ' -p ' . (int)$ftpPort . ' '
+                    . self::_lftpQuote($ip) . "\n"
+                    . $script . "\n";
             } catch (\InvalidArgumentException $e) {
                 // The value has a control character, so print it escaped.
                 self::outall(
@@ -1482,11 +1535,11 @@ abstract class FOGService extends FOGBase
             // Rule D again, just before lftp starts. The compare loop above
             // can take a long time, and the storage account owns this tree on
             // the master, so a folder of the checked path could have been
-            // swapped for a symlink since. lftp runs as root and would follow
-            // it. This narrows that window; it cannot close it. The cache is
-            // cleared first: a swap by the storage account does not clear it,
-            // and the cached answer would still match. A snapin is also still
-            // a regular file.
+            // swapped for a symlink since. lftp would follow it, as the
+            // storage account (#2366). This narrows that window; it cannot
+            // close it. The cache is cleared first: a swap by the storage
+            // account does not clear it, and the cached answer would still
+            // match. A snapin is also still a regular file.
             if ($isSyncItem || $isSnapin) {
                 clearstatcache(true);
                 if ($isSnapin
@@ -1503,27 +1556,60 @@ abstract class FOGService extends FOGBase
             // moved off 21 failed to replicate. $ftpPort is the target
             // node's own port (else FOG_FTP_PORT, else 21), resolved above
             // for the FOGFTP connect, so both halves dial the same port.
+            // #2366: lftp runs as the storage account, not as root. That
+            // account owns the image and snapin trees, so it can swap a
+            // folder for a symlink after the checks above. A root lftp would
+            // follow the link and upload any file on this server. As the
+            // account, lftp cannot read what the account cannot read.
+            // setpriv execs in place, so the tracked pid is still lftp's.
+            // The account and setpriv are checked at the top of this method,
+            // before any remote delete: there is no fallback to root.
             $cmd = [
-                'lftp',
-                '-e',
-                $script,
-                '-p',
-                (string)$ftpPort,
-                '-u',
-                "{$username},{$password}",
-                $ip
+                $setpriv,
+                '--reuid=' . $runAs['uid'],
+                '--regid=' . $runAs['gid'],
+                '--init-groups',
+                '--',
+                'lftp'
             ];
+            // The log shows the commands lftp reads from stdin, with the
+            // password redacted. The text in $stdin is never logged.
             self::outall(
-                " | CMD: lftp -e '$script' -p $ftpPort -u $username,[redacted] $ip"
+                " | CMD: $setpriv --reuid={$runAs['uid']} --regid={$runAs['gid']}"
+                . " --init-groups -- lftp (commands on stdin:"
+                . " open -u $username,[redacted] -p $ftpPort $ip;"
+                . " $script)"
             );
             unset($includeFile, $remItem, $myAddItem);
-            $this->startTasking(
+            $started = $this->startTasking(
                 $cmd,
                 $logname,
                 $i,
                 $itemType,
-                $procKey
+                $procKey,
+                $runAs,
+                $stdin
             );
+            unset($stdin);
+            if (false === $started) {
+                // One line per cause of the refusal (see startTasking()).
+                if (self::START_FAILED_LAUNCH === $this->startFailure) {
+                    $why = _('Not syncing %1$s %2$s to %3$s: lftp could not be started.');
+                } elseif (self::START_FAILED_STDIN === $this->startFailure) {
+                    $why = _('Not syncing %1$s %2$s to %3$s: lftp did not accept its commands.');
+                } else {
+                    $why = _('Not syncing %1$s %2$s to %3$s: cannot give the transfer log to the storage account.');
+                }
+                self::outall(
+                    ' * ' . sprintf(
+                        $why,
+                        $objType,
+                        $shownName,
+                        $nodename
+                    )
+                );
+                continue;
+            }
             self::outall(
                 ' * '
                 . _('Started sync for')
@@ -1536,6 +1622,66 @@ abstract class FOGService extends FOGBase
             );
             unset($StorageNode);
         }
+    }
+    /**
+     * Looks up the account the replication lftp runs as (#2366).
+     *
+     * The storage account is STORAGE_FTP_USERNAME. The lookup is made at
+     * each launch, so an account added or removed takes effect at once.
+     *
+     * @return array|null ['uid', 'gid', 'name', 'dir'], or null when there is
+     *                    no such account. The caller refuses uid or gid 0.
+     */
+    protected static function _runAsAccount()
+    {
+        // An undefined or empty name finds no account: posix_getpwnam('')
+        // is false, so those cases refuse the transfer like a missing user.
+        $pw = defined('STORAGE_FTP_USERNAME')
+            ? posix_getpwnam(STORAGE_FTP_USERNAME)
+            : false;
+        if (!$pw) {
+            return null;
+        }
+        return [
+            'uid' => (int)$pw['uid'],
+            'gid' => (int)$pw['gid'],
+            'name' => $pw['name'],
+            'dir' => $pw['dir']
+        ];
+    }
+    /**
+     * Finds setpriv, the command that drops root before lftp runs (#2366).
+     *
+     * A busybox setpriv is skipped. On Alpine /bin/setpriv is a link to
+     * busybox, and that applet has no --init-groups, so it would fail every
+     * transfer. The util-linux one lives in /usr/bin. The installer's
+     * findSetpriv() in lib/common/functions.sh keeps the same list and skip;
+     * change both together.
+     *
+     * @param array|null $candidates the paths to try; null for the system's.
+     *
+     * @return string|null the full path, or null when none is usable.
+     */
+    protected static function _setprivPath($candidates = null)
+    {
+        if (null === $candidates) {
+            $candidates = [
+                '/usr/bin/setpriv',
+                '/usr/sbin/setpriv',
+                '/bin/setpriv',
+                '/sbin/setpriv'
+            ];
+        }
+        foreach ($candidates as $path) {
+            if (!is_executable($path)) {
+                continue;
+            }
+            if ('busybox' === basename((string)realpath($path))) {
+                continue;
+            }
+            return $path;
+        }
+        return null;
     }
     /**
      * Names one item's transfer log: <log>.<item>.transfer.<node>.log.
@@ -1612,41 +1758,123 @@ abstract class FOGService extends FOGBase
      * @param int    $index    The index to store tasking reference
      * @param mixed  $itemType The type of the item
      * @param mixed  $filename Filename extra
+     * @param mixed  $runAs    null, or the account the command runs as:
+     *                         ['uid', 'gid', 'name', 'dir']. The transfer
+     *                         log is given to it, and the command gets a
+     *                         clean environment (#2366).
      *
-     * @return void
+     * @param string|null $stdin null, or the text the command reads on stdin
+     *                         (#2392). It is written to the pipe after the
+     *                         start and never logged. replicateItems() sends
+     *                         the lftp login this way, so no credential is
+     *                         in the argv that /proc shows to every user.
+     *
+     * @return bool false when the transfer log cannot be given to the
+     *              account, the command cannot start (only when $stdin is
+     *              given), or the stdin text cannot be written, and
+     *              nothing was left running; true otherwise. The cause is
+     *              left in $startFailure, as one of the START_FAILED_*
+     *              constants.
      */
     public function startTasking(
         $cmd,
         $logname,
         $index = 0,
         $itemType = false,
-        $filename = false
+        $filename = false,
+        $runAs = null,
+        $stdin = null
     ) {
         if (isset($this->altLog)) {
             $log = $this->altLog;
         } else {
             $log = static::$log;
         }
+        // A caller reads the cause only after a false return, but a stale
+        // cause from an earlier call must never show.
+        $this->startFailure = '';
         self::wlog(_('Task started'), $logname);
+        if (is_array($runAs)) {
+            // Root made the log, so the account cannot write it. Only this
+            // file changes owner: the log directory stays root's, so the
+            // account cannot plant a link there.
+            if (is_link($logname)
+                || !@chown($logname, (int)$runAs['uid'])
+                || !@chgrp($logname, (int)$runAs['gid'])
+            ) {
+                $this->startFailure = self::START_FAILED_LOG;
+                return false;
+            }
+        }
         $descriptor = [
             0 => ['pipe', 'r'],
             2 => ['file', $log, 'a']
         ];
+        // A command that runs as the account gets a clean environment. The
+        // daemon's own environment is root's and must not reach lftp. This
+        // replaces setpriv --reset-env, which EL8's util-linux 2.32 lacks.
+        // null keeps the old behavior: the child inherits the daemon's.
+        $env = null;
+        if (is_array($runAs)) {
+            $env = [
+                'HOME' => (string)$runAs['dir'],
+                'USER' => (string)$runAs['name'],
+                'LOGNAME' => (string)$runAs['name'],
+                'PATH' => '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+                'LANG' => 'C'
+            ];
+        }
+        $proc = proc_open($cmd, $descriptor, $pipes, null, $env);
+        if (null !== $stdin && !is_resource($proc)) {
+            $this->startFailure = self::START_FAILED_LAUNCH;
+            return false;
+        }
+        if (null !== $stdin) {
+            // Write the whole text, then close, so the command sees EOF.
+            // fwrite() may take only part of it, so loop. A write that
+            // fails, or takes nothing, ends the command: it would wait on
+            // a login that never comes.
+            $sent = isset($pipes[0])
+                && $this->_writeAll($pipes[0], (string)$stdin);
+            if (isset($pipes[0]) && is_resource($pipes[0])) {
+                fclose($pipes[0]);
+            }
+            if (!$sent) {
+                proc_terminate($proc);
+                $this->_closePipes($pipes);
+                proc_close($proc);
+                $this->startFailure = self::START_FAILED_STDIN;
+                return false;
+            }
+        }
         if ($itemType === false) {
-            $this->procRef[$index] = proc_open(
-                $cmd,
-                $descriptor,
-                $pipes
-            );
+            $this->procRef[$index] = $proc;
             $this->procPipes[$index] = $pipes;
         } else {
-            $this->procRef[$itemType][$filename][$index] = proc_open(
-                $cmd,
-                $descriptor,
-                $pipes
-            );
+            $this->procRef[$itemType][$filename][$index] = $proc;
             $this->procPipes[$itemType][$filename][$index] = $pipes;
         }
+        return true;
+    }
+    /**
+     * Writes all of a string to a stream, across partial writes.
+     *
+     * @param resource $stream The stream to write to.
+     * @param string   $text   The text to write.
+     *
+     * @return bool true when every byte was written.
+     */
+    private function _writeAll($stream, $text)
+    {
+        $length = strlen($text);
+        for ($done = 0; $done < $length;) {
+            $n = @fwrite($stream, substr($text, $done));
+            if (false === $n || 0 === $n) {
+                return false;
+            }
+            $done += $n;
+        }
+        return true;
     }
     /**
      * Signals a process and every descendant, parent first
