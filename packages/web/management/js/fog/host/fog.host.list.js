@@ -885,27 +885,51 @@
                         'click',
                         function(e) {
                             e.stopImmediatePropagation();
-                            // Read the selection again HERE. The grid is
-                            // still live behind the modal, so what was ticked
-                            // when the form was fetched is not necessarily
-                            // what is ticked now, and the ids are what the
-                            // server tasks.
-                            var current = $.getSelectedIds(table);
-                            $('input.queued-host', form).remove();
-                            $.each(current, function(i, id) {
-                                $('<input>').attr({
-                                    type: 'hidden',
-                                    name: 'hosts[]',
-                                    'class': 'queued-host'
-                                }).val(id).appendTo(form);
-                            });
-                            form.processForm(function(err) {
-                                if (err) {
-                                    return;
-                                }
-                                queueTaskModal.modal('hide');
-                                table.rows({selected: true}).deselect();
-                            });
+                            // A multicast of hosts in several storage groups
+                            // answers 409 and creates nothing (#2313). The
+                            // admin confirms one session for each group, and
+                            // the same form is posted again with
+                            // splitByStorageGroup set. A confirmation covers
+                            // one deploy only.
+                            var clearSplit = function() {
+                                $('input[name="splitByStorageGroup"]', form).remove();
+                            };
+                            var send = function() {
+                                // Read the selection again HERE. The grid is
+                                // still live behind the modal, so what was
+                                // ticked when the form was fetched is not
+                                // necessarily what is ticked now, and the
+                                // ids are what the server tasks.
+                                var current = $.getSelectedIds(table);
+                                $('input.queued-host', form).remove();
+                                $.each(current, function(i, id) {
+                                    $('<input>').attr({
+                                        type: 'hidden',
+                                        name: 'hosts[]',
+                                        'class': 'queued-host'
+                                    }).val(id).appendTo(form);
+                                });
+                                form.processForm(function(err) {
+                                    if (err) {
+                                        if ($.groupTaskSplit(err, function() {
+                                            clearSplit();
+                                            $('<input>').attr({
+                                                type: 'hidden',
+                                                name: 'splitByStorageGroup'
+                                            }).val('1').appendTo(form);
+                                            send();
+                                        }, clearSplit)) {
+                                            return;
+                                        }
+                                        clearSplit();
+                                        return;
+                                    }
+                                    queueTaskModal.modal('hide');
+                                    table.rows({selected: true}).deselect();
+                                });
+                            };
+                            clearSplit();
+                            send();
                         }
                     );
                 },

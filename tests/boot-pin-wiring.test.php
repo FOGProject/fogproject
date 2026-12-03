@@ -793,17 +793,18 @@ foreach ($packageArgCounts as $file => $counts) {
     }
 }
 $t->check(
-    'and no other caller passes it: past 17 arguments only the Group page (a Group), the image PIN (18) and Retry incomplete hosts (18, #2259) go',
+    'and no other caller passes it: past 17 arguments only the Group page (a Group), the host list selection (a Group, #2313), the image PIN (18) and Retry incomplete hosts (18, #2259) go',
     count($packageArgCounts) >= 6
     && [18] === ($wide['IpxeBootMenu.php'] ?? [])
     && [18] === ($wide['MulticastSession.php'] ?? [])
     && 1 === count($wide['GroupManagement.php'] ?? [])
-    && 3 === count($wide)
+    && 1 === count($wide['HostManagement.php'] ?? [])
+    && 4 === count($wide)
 );
 $t->check(
     'the REST route sends $replaceTaskIDs only on the Group branch, as a spread',
     1 === preg_match(
-        '/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;\s*\}\s*\$class->createImagePackage\(\.\.\.\$packageArgs\);/',
+        '/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;[^}]*\}\s*\$class->createImagePackage\(\.\.\.\$packageArgs\);/',
         $routeSrc
     )
     && 1 === count($packageArgCounts['Route.php'] ?? [])

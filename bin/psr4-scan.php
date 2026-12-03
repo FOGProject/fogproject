@@ -354,6 +354,9 @@ const TABLE = [
     'StorageScripts' => 'Util',
     'ShellScriptCheck' => 'Util',
     'StorageScriptConflict' => 'Exception',
+    // The refusal of a group multicast deploy that spans storage groups
+    // (#2313). No class it extends is placed by RULES.
+    'MulticastSplitRequired' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'UploadException' => 'Exception',
 ];

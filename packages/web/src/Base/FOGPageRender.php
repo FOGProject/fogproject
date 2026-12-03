@@ -27,6 +27,7 @@ namespace FOG\Base;
 use FOG\Agent\SoftwareSet;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
+use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\NodeAddress;
 use FOG\Items\Site;
 use FOG\Items\TaskType;
@@ -1813,6 +1814,65 @@ trait FOGPageRender
             );
         }
         return $family;
+    }
+
+    /**
+     * The 409 body for a multicast deploy whose hosts span storage groups
+     * (#2313).
+     *
+     * Shared by the group and the host list deploy, so both ask the same
+     * question and the browser helper reads one shape: `splits` lists each
+     * storage group and its host count, and `labels` holds the text. The
+     * browser re-posts with splitByStorageGroup=1 when the admin confirms.
+     *
+     * @param MulticastSplitRequired $e The refusal Group::createImagePackage()
+     *                                  threw.
+     *
+     * @return string JSON.
+     */
+    protected static function multicastSplitBody(MulticastSplitRequired $e)
+    {
+        $splits = $e->getBuckets();
+        if ($e->isScheduled()) {
+            // A schedule cannot be split. The browser shows the groups and
+            // a Stop button, with no start button: `start` is absent.
+            return json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Hosts are in different storage groups'),
+                    'splits' => $splits,
+                    'labels' => [
+                        'heading' => $e->getMessage(),
+                        'group' => _('Storage group'),
+                        'hosts' => _('Hosts'),
+                        'stop' => _('Close')
+                    ]
+                ]
+            );
+        }
+        return json_encode(
+            [
+                'error' => $e->getMessage(),
+                'title' => _('Hosts are in different storage groups'),
+                'splits' => $splits,
+                'labels' => [
+                    'heading' => _('A multicast session streams from one storage group, so each group below needs its own session.'),
+                    'group' => _('Storage group'),
+                    'hosts' => _('Hosts'),
+                    'question' => sprintf(
+                        /* translators: %d is a number of sessions */
+                        ngettext(
+                            'Start %d multicast session?',
+                            'Start %d multicast sessions?',
+                            count($splits)
+                        ),
+                        count($splits)
+                    ),
+                    'start' => _('Start the sessions'),
+                    'stop' => _('Stop')
+                ]
+            ]
+        );
     }
 
     /**
