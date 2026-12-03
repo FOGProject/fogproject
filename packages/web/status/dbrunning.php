@@ -48,6 +48,12 @@ $ret = [
  */
 if (!$link) {
     $ret['error'] = DatabaseManager::getDB()->connectError();
+    // A full disk is the usual reason a local database stopped. Name it, so
+    // "Connection refused" does not read the same as a stopped service.
+    $diskNote = DatabaseManager::fullDiskNote();
+    if ('' !== $diskNote) {
+        $ret['error'] .= '; ' . $diskNote;
+    }
 }
 http_response_code(
     $ret['running'] ?
