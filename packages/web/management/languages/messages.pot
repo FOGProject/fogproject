@@ -2140,6 +2140,9 @@ msgstr ""
 msgid "Capone updated!"
 msgstr ""
 
+msgid "Capture"
+msgstr ""
+
 msgid "Capture Complete"
 msgstr ""
 
@@ -3215,6 +3218,9 @@ msgid "Deny Pending Agents"
 msgstr ""
 
 msgid "Deny selected"
+msgstr ""
+
+msgid "Deploy"
 msgstr ""
 
 msgid "Deploy Complete"
