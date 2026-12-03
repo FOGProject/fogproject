@@ -110,7 +110,10 @@ function nodeRow($id, $group, $master)
         'ngmFTPPath' => '/images',
         'ngmUser' => 'fog',
         'ngmPass' => 'x',
-        'ngmMaxClients' => 10
+        'ngmMaxClients' => 10,
+        // Distinct per node, so a test can tell whose settings were read.
+        'ngmMaxBitrate' => 'rate' . $id,
+        'ngmHelloInterval' => 100 + $id
     ]));
 }
 

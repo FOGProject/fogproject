@@ -1151,7 +1151,15 @@ class MulticastSession extends FOGController
                 'leftOut' => $plan['leftOut']
             ];
         }
-        $StorageGroup = $Image->getStorageGroup();
+        // This session's own group and its master, not the image's: a group
+        // deploy split by storage group (#2313) made this session in one of
+        // several groups, and the retried hosts belong with its sender. A
+        // session saved with no valid group falls back to the image's, where
+        // every session used to be made.
+        $StorageGroup = new StorageGroup($this->get('storagegroupID'));
+        if (!$StorageGroup->isValid()) {
+            $StorageGroup = $Image->getStorageGroup();
+        }
         if (!$StorageGroup->isValid()) {
             throw new \Exception(
                 _('The image storage group assigned is not valid'),
