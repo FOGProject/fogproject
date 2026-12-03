@@ -417,7 +417,7 @@ class FOGFTP
     {
         if ($depth > 32) {
             throw new \RuntimeException(
-                sprintf(_('the folder %s cannot be listed'), $dir)
+                sprintf(_('The folder %s cannot be listed.'), $dir)
             );
         }
         foreach ($this->_probeList($dir) as $name => $type) {
@@ -457,14 +457,14 @@ class FOGFTP
             // drops, collides the same way.
             if (array_key_exists($name, $entries)) {
                 throw new \RuntimeException(
-                    sprintf(_('the folder %s cannot be listed'), $dir)
+                    sprintf(_('The folder %s cannot be listed.'), $dir)
                 );
             }
             $entries[$name] = substr((string)$line, 0, 1);
         }
         if ('d' !== ($entries['.'] ?? null)) {
             throw new \RuntimeException(
-                sprintf(_('the folder %s cannot be listed'), $dir)
+                sprintf(_('The folder %s cannot be listed.'), $dir)
             );
         }
         unset($entries['.'], $entries['..']);

@@ -121,16 +121,20 @@ final class SyncPathRules
         if ('/' === substr($path, -1)) {
             $path = substr($path, 0, -1);
         }
+        // Each reason is one whole sentence, with the path as data.
         if ('' === $path) {
-            throw new \InvalidArgumentException(_('the path is empty'));
+            throw new \InvalidArgumentException(_('The path is empty.'));
         }
         if ('/' === $path[0]) {
-            throw new \InvalidArgumentException(_('the path starts with /'));
+            throw new \InvalidArgumentException(
+                sprintf(_('The path %s starts with /.'), $path)
+            );
         }
         if (strlen($path) > self::MAX_LENGTH) {
             throw new \InvalidArgumentException(
                 sprintf(
-                    _('the path is longer than %d characters'),
+                    _('The path %1$s is longer than %2$d characters.'),
+                    $path,
                     self::MAX_LENGTH
                 )
             );
@@ -139,7 +143,8 @@ final class SyncPathRules
         if (count($segments) > self::MAX_SEGMENTS) {
             throw new \InvalidArgumentException(
                 sprintf(
-                    _('the path has more than %d folders'),
+                    _('The path %1$s has more than %2$d folders.'),
+                    $path,
                     self::MAX_SEGMENTS
                 )
             );
@@ -147,13 +152,14 @@ final class SyncPathRules
         foreach ($segments as $segment) {
             if ('' === $segment) {
                 throw new \InvalidArgumentException(
-                    _('the path has an empty folder name')
+                    sprintf(_('The path %s has an empty folder name.'), $path)
                 );
             }
             if (1 !== preg_match(self::SEGMENT, $segment)) {
                 throw new \InvalidArgumentException(
                     sprintf(
-                        _('the folder name %s is not allowed: use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters'),
+                        _('The path %1$s has a folder named %2$s. Use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters.'),
+                        $path,
                         $segment
                     )
                 );
@@ -163,7 +169,8 @@ final class SyncPathRules
             ) {
                 throw new \InvalidArgumentException(
                     sprintf(
-                        _('the folder name %s ends in .key or contains .srvprivate'),
+                        _('The path %1$s has a folder named %2$s, which ends in .key or contains .srvprivate.'),
+                        $path,
                         $segment
                     )
                 );
@@ -174,7 +181,10 @@ final class SyncPathRules
             && !in_array($path, $builtIn, true)
         ) {
             throw new \InvalidArgumentException(
-                _('the path starts with dev, the capture upload folder')
+                sprintf(
+                    _('The path %s starts with dev, the capture upload folder.'),
+                    $path
+                )
             );
         }
         return $path;
@@ -199,27 +209,37 @@ final class SyncPathRules
      */
     public static function fullPathRefusal(string $ftppath, string $rel): ?string
     {
+        // Each reason is one whole sentence, with the paths as data.
         if (in_array('..', self::_folders($ftppath), true)) {
-            return sprintf(_('the storage path %s contains ..'), $ftppath);
+            return sprintf(
+                _('The storage path %s has a .. folder.'),
+                $ftppath
+            );
         }
         $base = self::_resolve(self::_folders($ftppath));
         if (!$base) {
-            return _('the FTP path of the storage node is /');
+            return sprintf(
+                _('The FTP path of the storage node is /, so the path %s is not synced there.'),
+                $rel
+            );
         }
         $segments = self::_resolve(
             array_merge($base, self::_folders($rel))
         );
-        if (in_array('.ssh', $segments, true)) {
-            return _('a folder in it is named .ssh');
-        }
         $full = '/' . implode('/', $segments);
+        if (in_array('.ssh', $segments, true)) {
+            return sprintf(
+                _('The full path %s has a folder named .ssh.'),
+                $full
+            );
+        }
         foreach (self::DENIED as $denied) {
             if ($full === $denied
                 || 0 === strpos($full, $denied . '/')
                 || 0 === strpos($denied, $full . '/')
             ) {
                 return sprintf(
-                    _('the full path %1$s is %2$s, or a folder above or below it'),
+                    _('The full path %1$s is %2$s, or a folder above or below it.'),
                     $full,
                     $denied
                 );

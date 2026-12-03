@@ -72,20 +72,20 @@ foreach ($accept as $raw => $want) {
 // ---------------------------------------------------------------------------
 // Rule A, refused: raw => a fragment of the reason.
 // ---------------------------------------------------------------------------
-$notAllowed = 'is not allowed';
+$notAllowed = 'Use letters, digits, _, . and -';
 $refuse = [
-    '' => 'the path is empty',
-    '   ' => 'the path is empty',
-    '/' => 'the path is empty',
-    '/etc' => 'the path starts with /',
-    '/images/drivers' => 'the path starts with /',
+    '' => 'The path is empty.',
+    '   ' => 'The path is empty.',
+    '/' => 'The path is empty.',
+    '/etc' => 'The path /etc starts with /.',
+    '/images/drivers' => 'The path /images/drivers starts with /.',
+    'a/.ssh' => 'The path a/.ssh has a folder named .ssh.',
     '..' => $notAllowed,
     '.' => $notAllowed,
     '../../outside' => $notAllowed,
     'a/../../etc' => $notAllowed,
     'a/..' => $notAllowed,
     '.hidden' => $notAllowed,
-    'a/.ssh' => $notAllowed,
     '-x' => $notAllowed,
     'a/-x' => $notAllowed,
     'a b' => $notAllowed,
@@ -111,7 +111,7 @@ $refuse = [
     // The capture upload area. Only the exact built-in path is exempt.
     'dev' => 'the capture upload folder',
     'dev/' => 'the capture upload folder',
-    'dev/x' => 'the capture upload folder',
+    'dev/x' => 'The path dev/x starts with dev, the capture upload folder.',
     'Dev/x' => 'the capture upload folder',
     'DEV/x' => 'the capture upload folder',
     'Dev/postinitscripts' => 'the capture upload folder',
@@ -120,22 +120,33 @@ $refuse = [
 ];
 foreach ($refuse as $raw => $fragment) {
     $why = syncPathRefusal((string)$raw);
+    // A whole sentence that names the path as data, unless it is empty.
+    // The name is the path as normalize() reads it: trimmed, one
+    // trailing / removed.
+    $name = trim((string)$raw);
+    if ('/' === substr($name, -1)) {
+        $name = substr($name, 0, -1);
+    }
+    $named = '' === $name
+        || false !== strpos((string)$why, 'The path ' . $name . ' ');
     $t->check(
         sprintf('A refuses %s: %s', json_encode((string)$raw), $fragment),
         is_string($why) && false !== strpos($why, $fragment)
+        && 0 === strpos($why, 'The path ') && '.' === substr($why, -1)
+        && $named
     );
 }
 
 // ---------------------------------------------------------------------------
 // Rule C: [ftppath, rel] => a fragment of the reason, or null.
 // ---------------------------------------------------------------------------
-$root = 'the FTP path of the storage node is /';
-$ssh = 'a folder in it is named .ssh';
+$root = 'The FTP path of the storage node is /, so the path';
+$ssh = 'has a folder named .ssh.';
 $deny = function ($full, $denied) {
-    return sprintf('the full path %s is %s,', $full, $denied);
+    return sprintf('The full path %s is %s, or a folder above or below it.', $full, $denied);
 };
 $dotdot = function ($ftppath) {
-    return sprintf('the storage path %s contains ..', $ftppath);
+    return sprintf('The storage path %s has a .. folder.', $ftppath);
 };
 $cases = [
     ['/images', 'postdownloadscripts', null],

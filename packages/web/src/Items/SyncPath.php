@@ -203,18 +203,12 @@ class SyncPath extends FOGController
             );
         }
         $this->set('name', $name);
-        $raw = (string)$this->get('path');
+        // normalize() throws a whole sentence that names the path; it is
+        // thrown as is, with the code the page reads.
         try {
-            $path = SyncPathRules::normalize($raw);
+            $path = SyncPathRules::normalize((string)$this->get('path'));
         } catch (\InvalidArgumentException $e) {
-            throw new \InvalidArgumentException(
-                sprintf(
-                    _('The path %1$s is refused: %2$s'),
-                    $raw,
-                    $e->getMessage()
-                ),
-                400
-            );
+            throw new \InvalidArgumentException($e->getMessage(), 400);
         }
         $this->set('path', $path);
         if (0 !== (int)$this->get('deleteOnTarget')) {

@@ -445,8 +445,9 @@ $t->check(
 
 // A new item: the path rules, and each overlap.
 $newRefusals = [
-    ['../etc', 'is not allowed'],
-    ['a/../../etc', 'is not allowed'],
+    // normalize()'s sentence is thrown as is, with no second wrapper.
+    ['../etc', 'The path ../etc has a folder named ... Use letters'],
+    ['a/../../etc', 'The path a/../../etc has a folder named ... Use letters'],
     ['/images/drivers', 'starts with /'],
     ['dev/x', 'the capture upload folder'],
     ['postdownloadscripts', 'the built-in sync item postdownloadscripts'],
