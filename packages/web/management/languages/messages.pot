@@ -5466,6 +5466,9 @@ msgstr ""
 msgid "Images added per day"
 msgstr ""
 
+msgid "Images are set up on each image's own page. The Storage Sync service copies them."
+msgstr ""
+
 msgid "Images only"
 msgstr ""
 
