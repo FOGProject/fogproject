@@ -169,7 +169,7 @@ check('the route never answers 409 for this', false === strpos($task, 'HTTP_CONF
 check('the task body documents conflicts', 1 === preg_match("/'conflicts' => \[\s+'type' => 'string',\s+'enum' => \['exclude', 'replace'\]/", $openapi), $fails, $checks);
 
 // The replace parameters of createImagePackage().
-check('createImagePackage takes the replace ids and a left-out out-param', 1 === preg_match('/\$imageID = 0,\s+array \$replaceTaskIDs = \[\],\s+&\$leftOutHostIDs = null\s+\) \{/', $groupSrc), $fails, $checks);
+check('createImagePackage takes the replace ids and a left-out out-param', 1 === preg_match('/\$imageID = 0,\s+array \$replaceTaskIDs = \[\],\s+&\$leftOutHostIDs = null,\s+\$splitByStorageGroup = false\s+\) \{/', $groupSrc), $fails, $checks);
 check('a host whose only tasks are to be replaced is not skipped', 1 === preg_match('/if \(!in_array\(\(int\)\$active\[\'id\'\], \$replaceTaskIDs, true\)\) \{\s+\$busy\[\] = \$active\[\'hostID\'\];/', $groupSrc), $fails, $checks);
 check('the cancel re-reads the state and takes only a queued task', 1 === preg_match('/\$cancelable = in_array\(\(int\)\$task\[\'id\'\], \$replaceTaskIDs, true\)\s+&& \(int\)\$task\[\'stateID\'\] === \$queued;\s+if \(!\$cancelable\) \{\s+\$dropped\[/', $groupSrc), $fails, $checks);
 check('the cancel lives in the helper', 1 === preg_match('/function _cancelReplaced\(.*?\(new TaskManager\(\)\)->cancel\(\$cancelIDs\)/s', $groupSrc), $fails, $checks);
@@ -180,7 +180,7 @@ preg_match_all('/\$hostids = \$this->_cancelReplaced\(/', $cip, $calls, PREG_OFF
 check('both imaging arms cancel through the helper', 2 === count($calls[0]), $fails, $checks);
 $first = $calls[0][0][1] ?? 0;
 $second = $calls[0][1][1] ?? 0;
-check('the multicast arm cancels after its capacity and node checks', $first > (int)strpos($cip, 'MulticastSession::assertCapacity()') && $first > (int)strpos($cip, 'Unable to find master Storage Node'), $fails, $checks);
+check('the multicast arm cancels after its capacity and node checks', $first > (int)strpos($cip, 'MulticastSession::assertCapacity(count($buckets))') && $first > (int)strpos($cip, 'Unable to find master Storage Node'), $fails, $checks);
 check('the unicast arm cancels after its one-host check', $second > (int)strpos($cip, 'can only be run on one host at a time'), $fails, $checks);
 check('each cancel comes before the snapin cancel and the task rows', 2 === preg_match_all('/_cancelReplaced\([^;]*\);\s+if \(\$cancelFirst\) \{\s+Host::cancelQueuedSnapins/', $cip) && $second < (int)strpos($cip, 'insertBatch', $second) && $first < (int)strpos($cip, 'insertBatch', $first), $fails, $checks);
 check('the left-out hosts are reported back', 1 === preg_match('/\$leftOutHostIDs = array_map\(\'intval\', array_keys\(\$dropped\)\);/', $cip), $fails, $checks);

@@ -287,14 +287,14 @@ $db->responder = function ($sql, $params) use ($db, &$inserts, &$updates) {
             // next insert id is a new one, as on the real table.
             $port = 0;
             foreach ($params as $key => $val) {
-                if (preg_match('/^:?port_/', $key)) {
+                if (preg_match('/^:?msBasePort_/', $key)) {
                     $port = (int)$val;
                 }
             }
             $db->nextInsertId = 100 + count($GLOBALS['mcSessions']);
             $GLOBALS['mcSessions'][] = row('MulticastSession', [
                 'msID' => $db->nextInsertId,
-                'msPort' => $port,
+                'msBasePort' => $port,
                 'msState' => 1
             ]);
         }
@@ -368,6 +368,25 @@ $hookManager->register(
         }
     }
 );
+
+/**
+ * Sets FOG_MULTICAST_MAX_SESSIONS. The settings cache lasts the whole
+ * process, so the value is written into it as well as into the fixture.
+ *
+ * @param int $max The cap; 0 is no cap.
+ *
+ * @return void
+ */
+function setMaxSessions($max)
+{
+    $GLOBALS['mcMax'] = $max;
+    FogTestHarness::setStatic(
+        'FOGBase',
+        '_settingsCache',
+        ['FOG_MULTICAST_MAX_SESSIONS' => ['value' => (string)$max, 'ts' => time()]]
+    );
+    FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+}
 
 /**
  * The object the callers pass: the tasktype getter's output, not a TaskType.
