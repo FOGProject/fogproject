@@ -45,10 +45,6 @@ msgstr "管理单元与该名称已经存在"
 msgid " * Task Scheduler is globally disabled"
 msgstr ""
 
-#, fuzzy
-msgid " to login"
-msgstr "登录失败"
-
 msgid " | This is not the master node"
 msgstr "|这不是主节点"
 
@@ -1625,10 +1621,6 @@ msgstr "已注册为"
 msgid "Already impersonating; end the current session first."
 msgstr ""
 
-#, fuzzy
-msgid "Also confirm that the database is indeed running"
-msgstr "检查数据库运行"
-
 msgid "Also download the matching initrd from this release"
 msgstr ""
 
@@ -1785,10 +1777,6 @@ msgstr ""
 
 msgid "Anyone whose group claim carries this value receives these roles on sign in. Roles are recomputed from the provider each time, so removing someone from the group downgrades them at their next login."
 msgstr ""
-
-#, fuzzy
-msgid "Applications"
-msgstr "操作"
 
 msgid "Applied"
 msgstr ""
@@ -2734,11 +2722,11 @@ msgstr[1] ""
 msgid "Click"
 msgstr "点击"
 
-#, fuzzy
-msgid "Click "
-msgstr "点击"
-
 msgid "Click \"CSV (All)\" or \"JSON (All)\" to export every matching item."
+msgstr ""
+
+#, php-format
+msgid "Click %shere%s to log in."
 msgstr ""
 
 msgid "Click Here"
@@ -4643,9 +4631,6 @@ msgstr "BIOS版本"
 msgid "FOG Version Information"
 msgstr "FOG版本信息"
 
-msgid "FOG database you can do so using"
-msgstr ""
-
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
 
@@ -4672,9 +4657,6 @@ msgstr "FOG论坛"
 #, fuzzy
 msgid "FOG interface"
 msgstr "接口"
-
-msgid "FOG is unable to communicate with the database"
-msgstr ""
 
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr ""
@@ -4708,9 +4690,6 @@ msgid "FOG removes this interface and its address. A DHCP scope on it stops serv
 msgstr ""
 
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
-msgstr ""
-
-msgid "FOG server defaulting under the folder"
 msgstr ""
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
@@ -6054,9 +6033,6 @@ msgstr ""
 msgid "If FOG cannot be reached on its own address after the change, do nothing: the server undoes the change by itself."
 msgstr ""
 
-msgid "If credentials are correct"
-msgstr ""
-
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr ""
 
@@ -6069,13 +6045,7 @@ msgstr ""
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
 msgstr ""
 
-msgid "If this is an upgrade"
-msgstr ""
-
 msgid "If you are looking to configure settings for a specific host"
-msgstr ""
-
-msgid "If you would like to backup your"
 msgstr ""
 
 #, fuzzy
@@ -8181,9 +8151,6 @@ msgstr ""
 msgid "Must match the operation in the current ready plan."
 msgstr ""
 
-msgid "MySQL Administrator or by running"
-msgstr ""
-
 #, fuzzy
 msgid "N for a full server, S for a storage node."
 msgstr "无效的存储节点"
@@ -9692,9 +9659,6 @@ msgstr ""
 
 msgid "Please Select an option"
 msgstr "请选择一个选项"
-
-msgid "Please check your credentials in"
-msgstr ""
 
 #, fuzzy
 msgid "Please choose a different filename/path as this is reserved"
@@ -11768,9 +11732,6 @@ msgstr ""
 msgid "Short Name"
 msgstr "主机名"
 
-msgid "Should anything go wrong"
-msgstr ""
-
 msgid "Show"
 msgstr ""
 
@@ -12831,10 +12792,6 @@ msgstr "系统产品"
 msgid "System Serial"
 msgstr "系统序列"
 
-#, fuzzy
-msgid "System Tools"
-msgstr "系统类型"
-
 msgid "System Type"
 msgstr "系统类型"
 
@@ -13079,10 +13036,6 @@ msgstr "球队"
 
 msgid "Temp (C)"
 msgstr ""
-
-#, fuzzy
-msgid "Terminal"
-msgstr "串行"
 
 #, fuzzy
 msgid "Test Email Failed"
@@ -14426,9 +14379,6 @@ msgstr ""
 msgid "There are"
 msgstr "有"
 
-msgid "There are many reasons why this could be the case"
-msgstr ""
-
 #, fuzzy, php-format
 msgid "There are no %s on this server"
 msgstr "有此服务器上没有组。"
@@ -15061,6 +15011,9 @@ msgid "To"
 msgstr ""
 
 msgid "To PXE boot with Secure Boot on"
+msgstr ""
+
+msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
 msgstr ""
 
 msgid "To get started please select an item from the menu."
@@ -16338,10 +16291,12 @@ msgstr ""
 msgid "You will see FOG exactly as the person you choose sees it -- their permissions, their sites, their timezone and theme. Impersonation is read-only apart from their own preferences, and every action you take is recorded against YOUR name."
 msgstr ""
 
-msgid "Your FOG database schema is not up to date"
+#, php-format
+msgid "Your FOG database schema is not up to date, either because you have updated or because this is a new FOG installation. If this is an upgrade, a database backup is stored on your FOG server, by default under %s. If anything goes wrong, this backup lets you return to the previous install."
 msgstr ""
 
-msgid "Your database connection appears to be invalid"
+#, php-format
+msgid "Your database connection appears to be invalid. FOG is unable to communicate with the database. Please check your credentials in %s. Also confirm that the database service is running and that its filesystem has enough free space."
 msgstr ""
 
 msgid "Your request arrived on this interface. Removing it cuts you off from FOG."
@@ -16396,10 +16351,6 @@ msgstr ""
 #, fuzzy
 msgid "an unnamed image"
 msgstr "图片无效"
-
-#, fuzzy
-msgid "and if the Database service is running"
-msgstr "检查数据库运行"
 
 msgid "and the FOG client."
 msgstr ""
@@ -16486,9 +16437,6 @@ msgstr ""
 msgid "captured before FOG tracked this. Set it on the General tab, or it will be set the next time this image is captured."
 msgstr ""
 
-msgid "check to ensure your filesystem has enough space"
-msgstr ""
-
 #, fuzzy
 msgid "client"
 msgstr "客户"
@@ -16551,10 +16499,6 @@ msgid "directive specified in the HTML form"
 msgstr "上传的文件超过了HTML表单中指定的MAX_FILE_SIZE指令"
 
 #, fuzzy
-msgid "directory"
-msgstr "目录"
-
-#, fuzzy
 msgid "disabled"
 msgstr "启用"
 
@@ -16583,9 +16527,6 @@ msgid "e.g. nightly inventory script"
 msgstr ""
 
 msgid "either already selected or uploaded"
-msgstr ""
-
-msgid "either because you have updated"
 msgstr ""
 
 msgid "empty means never install Chocolatey"
@@ -17127,9 +17068,6 @@ msgstr "要么"
 msgid "or start to operate"
 msgstr ""
 
-msgid "or this is a new FOG installation"
-msgstr ""
-
 #, php-format
 msgid "orphaned udp-sender pid"
 msgstr ""
@@ -17156,9 +17094,6 @@ msgid "plugins need a database update"
 msgstr ""
 
 msgid "present"
-msgstr ""
-
-msgid "previous install if needed"
 msgstr ""
 
 msgid "re-run the installer and check the installation log for a key generation or signing failure"
@@ -17341,9 +17276,6 @@ msgstr ""
 msgid "the file cannot be read"
 msgstr "|文件或无法达成通道"
 
-msgid "the following command in a terminal"
-msgstr ""
-
 #, fuzzy
 msgid "the group has no enabled master node"
 msgstr "存储组更新"
@@ -17368,17 +17300,11 @@ msgstr ""
 msgid "the web server may not run external commands"
 msgstr ""
 
-msgid "there will be a database backup stored on your"
-msgstr ""
-
 #, fuzzy, php-format
 msgid "this %s"
 msgstr "%s是必需的"
 
 msgid "this account has no role, so it has no access to any management page. Ask an administrator to assign it a role."
-msgstr ""
-
-msgid "this backup will enable you to return to the"
 msgstr ""
 
 msgid "this filesystem does not carry extended attributes"
@@ -17402,9 +17328,6 @@ msgstr "%s是必需的"
 #, fuzzy
 msgid "this request"
 msgstr "%s是必需的"
-
-msgid "this will save the backup in your home"
-msgstr ""
 
 #, fuzzy
 msgid "to apply the update."
@@ -17519,10 +17442,6 @@ msgstr ""
 msgid "what this token is for"
 msgstr ""
 
-#, fuzzy
-msgid "window"
-msgstr "Windows 7的"
-
 msgid "with status code"
 msgstr ""
 
@@ -17548,6 +17467,10 @@ msgstr ""
 
 msgid "{node}"
 msgstr ""
+
+#, fuzzy
+#~ msgid " to login"
+#~ msgstr "登录失败"
 
 #, fuzzy, php-format
 #~ msgid "%d expected"
@@ -17707,12 +17630,20 @@ msgstr ""
 #~ msgstr "所有存储节点"
 
 #, fuzzy
+#~ msgid "Also confirm that the database is indeed running"
+#~ msgstr "检查数据库运行"
+
+#, fuzzy
 #~ msgid "An accesscontrol already exists with this name!"
 #~ msgstr "图像已经存在具有此名称！"
 
 #, fuzzy
 #~ msgid "An accesscontrol with this name already exists!"
 #~ msgstr "使用此名称的主机名已经存在。"
+
+#, fuzzy
+#~ msgid "Applications"
+#~ msgstr "操作"
 
 #, fuzzy
 #~ msgid "Attempting to ping host"
@@ -17732,6 +17663,10 @@ msgstr ""
 
 #~ msgid "Check that database is running"
 #~ msgstr "检查数据库运行"
+
+#, fuzzy
+#~ msgid "Click "
+#~ msgstr "点击"
 
 #~ msgid "Client"
 #~ msgstr "客户"
@@ -18536,12 +18471,20 @@ msgstr ""
 #~ msgid "Successfully added hosts to the provided groups!"
 #~ msgstr "成功关联主机与本集团"
 
+#, fuzzy
+#~ msgid "System Tools"
+#~ msgstr "系统类型"
+
 #~ msgid "Task Reboot"
 #~ msgstr "任务重新启动"
 
 #, fuzzy
 #~ msgid "Task run time"
 #~ msgstr "任务登录时间"
+
+#, fuzzy
+#~ msgid "Terminal"
+#~ msgstr "串行"
 
 #~ msgid "Text"
 #~ msgstr "文本"
@@ -18693,12 +18636,20 @@ msgstr ""
 #~ msgid "and"
 #~ msgstr "结束"
 
+#, fuzzy
+#~ msgid "and if the Database service is running"
+#~ msgstr "检查数据库运行"
+
 #~ msgid "before me"
 #~ msgstr "我面前"
 
 #, fuzzy
 #~ msgid "completed imaging"
 #~ msgstr "完成"
+
+#, fuzzy
+#~ msgid "directory"
+#~ msgstr "目录"
 
 #, fuzzy
 #~ msgid "disabled (all)"
@@ -18752,3 +18703,7 @@ msgstr ""
 #, fuzzy
 #~ msgid "username"
 #~ msgstr "用户名"
+
+#, fuzzy
+#~ msgid "window"
+#~ msgstr "Windows 7的"

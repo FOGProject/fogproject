@@ -40,10 +40,6 @@ msgstr "* Snapin Replikation ist global deaktiviert"
 msgid " * Task Scheduler is globally disabled"
 msgstr "* Taskplaner ist global deaktiviert"
 
-#, fuzzy
-msgid " to login"
-msgstr "Anmelden fehlgeschlagen"
-
 msgid " | This is not the master node"
 msgstr " | Dies ist nicht der Master-Knoten"
 
@@ -1623,10 +1619,6 @@ msgstr "Bereits erstellt"
 msgid "Already impersonating; end the current session first."
 msgstr ""
 
-#, fuzzy
-msgid "Also confirm that the database is indeed running"
-msgstr "Überprüfen Sie auch, ob die Datenbank tatsächlich ausgeführt wird"
-
 msgid "Also download the matching initrd from this release"
 msgstr ""
 
@@ -1783,10 +1775,6 @@ msgstr ""
 
 msgid "Anyone whose group claim carries this value receives these roles on sign in. Roles are recomputed from the provider each time, so removing someone from the group downgrades them at their next login."
 msgstr ""
-
-#, fuzzy
-msgid "Applications"
-msgstr "Anwendungen"
 
 msgid "Applied"
 msgstr ""
@@ -2734,11 +2722,11 @@ msgstr[1] ""
 msgid "Click"
 msgstr "Klicken Sie"
 
-#, fuzzy
-msgid "Click "
-msgstr "Klicken Sie"
-
 msgid "Click \"CSV (All)\" or \"JSON (All)\" to export every matching item."
+msgstr ""
+
+#, php-format
+msgid "Click %shere%s to log in."
 msgstr ""
 
 msgid "Click Here"
@@ -4644,9 +4632,6 @@ msgstr "BIOS-Version"
 msgid "FOG Version Information"
 msgstr "FOG-Versionsinformationen"
 
-msgid "FOG database you can do so using"
-msgstr "sichern möchten, können Sie das mit"
-
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
 
@@ -4673,9 +4658,6 @@ msgstr "FOG-Forum"
 #, fuzzy
 msgid "FOG interface"
 msgstr "Schnittstelle"
-
-msgid "FOG is unable to communicate with the database"
-msgstr "FOG kann nicht mit der Datenbank verbinden."
 
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
 msgstr ""
@@ -4710,9 +4692,6 @@ msgstr ""
 
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
 msgstr ""
-
-msgid "FOG server defaulting under the folder"
-msgstr "FOG-Server im Standard-Ordner."
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
 msgstr ""
@@ -6055,9 +6034,6 @@ msgstr ""
 msgid "If FOG cannot be reached on its own address after the change, do nothing: the server undoes the change by itself."
 msgstr ""
 
-msgid "If credentials are correct"
-msgstr "Falls die Zugangsdaten korrekt sind,"
-
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr ""
 
@@ -6070,14 +6046,8 @@ msgstr ""
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
 msgstr ""
 
-msgid "If this is an upgrade"
-msgstr "Falls dies ein Upgrade ist,"
-
 msgid "If you are looking to configure settings for a specific host"
 msgstr "Falls Sie einen einzelnen Host konfigurieren möchten, "
-
-msgid "If you would like to backup your"
-msgstr "Wenn Sie die FOG Datenbank"
 
 #, fuzzy
 msgid "Ignore Client"
@@ -8185,9 +8155,6 @@ msgstr "Zum Erstellen der Tabelle muss sie einen Namen haben"
 msgid "Must match the operation in the current ready plan."
 msgstr ""
 
-msgid "MySQL Administrator or by running"
-msgstr "dem MySQL Administrator oder mit"
-
 #, fuzzy
 msgid "N for a full server, S for a storage node."
 msgstr "momentanen Speicherknoten löschen."
@@ -9699,9 +9666,6 @@ msgstr ""
 
 msgid "Please Select an option"
 msgstr "Bitte wählen Sie eine Option"
-
-msgid "Please check your credentials in"
-msgstr "Bitte überprüfen Sie die Zugangsdaten."
 
 #, fuzzy
 msgid "Please choose a different filename/path as this is reserved"
@@ -11776,9 +11740,6 @@ msgstr ""
 msgid "Short Name"
 msgstr "Host-Name"
 
-msgid "Should anything go wrong"
-msgstr "Sollte etwas schief gehen,"
-
 msgid "Show"
 msgstr ""
 
@@ -12841,10 +12802,6 @@ msgstr "Systemprodukt"
 msgid "System Serial"
 msgstr "Seriennummer"
 
-#, fuzzy
-msgid "System Tools"
-msgstr "System Tools"
-
 msgid "System Type"
 msgstr "Systemtyp"
 
@@ -13089,10 +13046,6 @@ msgstr "Team"
 
 msgid "Temp (C)"
 msgstr ""
-
-#, fuzzy
-msgid "Terminal"
-msgstr "Terminal"
 
 #, fuzzy
 msgid "Test Email Failed"
@@ -14436,9 +14389,6 @@ msgstr ""
 msgid "There are"
 msgstr "Es gibt"
 
-msgid "There are many reasons why this could be the case"
-msgstr "Es gibt mehrere Möglichkeiten, wieso das so ist."
-
 #, fuzzy, php-format
 msgid "There are no %s on this server"
 msgstr "Es gibt keine Gruppen auf diesem Server."
@@ -15071,6 +15021,9 @@ msgid "To"
 msgstr ""
 
 msgid "To PXE boot with Secure Boot on"
+msgstr ""
+
+msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
 msgstr ""
 
 msgid "To get started please select an item from the menu."
@@ -16349,11 +16302,13 @@ msgstr ""
 msgid "You will see FOG exactly as the person you choose sees it -- their permissions, their sites, their timezone and theme. Impersonation is read-only apart from their own preferences, and every action you take is recorded against YOUR name."
 msgstr ""
 
-msgid "Your FOG database schema is not up to date"
-msgstr "Ihr FOG-Datenbankschema ist nicht aktuell"
+#, php-format
+msgid "Your FOG database schema is not up to date, either because you have updated or because this is a new FOG installation. If this is an upgrade, a database backup is stored on your FOG server, by default under %s. If anything goes wrong, this backup lets you return to the previous install."
+msgstr ""
 
-msgid "Your database connection appears to be invalid"
-msgstr "Ihre Datenbankverbindung scheint ungültig zu sein"
+#, php-format
+msgid "Your database connection appears to be invalid. FOG is unable to communicate with the database. Please check your credentials in %s. Also confirm that the database service is running and that its filesystem has enough free space."
+msgstr ""
 
 msgid "Your request arrived on this interface. Removing it cuts you off from FOG."
 msgstr ""
@@ -16407,10 +16362,6 @@ msgstr ""
 #, fuzzy
 msgid "an unnamed image"
 msgstr "Ungültiges Image"
-
-#, fuzzy
-msgid "and if the Database service is running"
-msgstr "und die Datenbank läuft,"
 
 #, fuzzy
 msgid "and the FOG client."
@@ -16498,9 +16449,6 @@ msgstr ""
 msgid "captured before FOG tracked this. Set it on the General tab, or it will be set the next time this image is captured."
 msgstr ""
 
-msgid "check to ensure your filesystem has enough space"
-msgstr "prüfen Sie bitte, ob sie genügend Speicherplatz haben."
-
 #, fuzzy
 msgid "client"
 msgstr "Client"
@@ -16564,10 +16512,6 @@ msgid "directive specified in the HTML form"
 msgstr "Die hochgeladene Datei überschreitet die Max_file_size-Richtlinie im HTML-Formular"
 
 #, fuzzy
-msgid "directory"
-msgstr "Home-Verzeichnis speichern"
-
-#, fuzzy
 msgid "disabled"
 msgstr "Deaktiviert"
 
@@ -16597,9 +16541,6 @@ msgstr ""
 
 msgid "either already selected or uploaded"
 msgstr "ob bereits ausgewählt oder hochgeladen"
-
-msgid "either because you have updated"
-msgstr "entweder weil Sie aktualisiert haben"
 
 msgid "empty means never install Chocolatey"
 msgstr ""
@@ -17141,9 +17082,6 @@ msgstr "oder"
 msgid "or start to operate"
 msgstr "oder Start zum Ausführen"
 
-msgid "or this is a new FOG installation"
-msgstr "oder weil dies eine neue FOG-Installation ist."
-
 #, php-format
 msgid "orphaned udp-sender pid"
 msgstr ""
@@ -17171,9 +17109,6 @@ msgstr ""
 
 msgid "present"
 msgstr ""
-
-msgid "previous install if needed"
-msgstr "Installation zurück zu kehren, falls erforderlich."
 
 msgid "re-run the installer and check the installation log for a key generation or signing failure"
 msgstr ""
@@ -17356,9 +17291,6 @@ msgstr "aktualisieren, der genutzt wird um"
 msgid "the file cannot be read"
 msgstr " | Datei oder Pfad ist nicht erreichbar"
 
-msgid "the following command in a terminal"
-msgstr "den folgenden Terminalbefehlen tun"
-
 #, fuzzy
 msgid "the group has no enabled master node"
 msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
@@ -17383,18 +17315,12 @@ msgstr ""
 msgid "the web server may not run external commands"
 msgstr ""
 
-msgid "there will be a database backup stored on your"
-msgstr "existiert ein Backup, gespeichert auf dem"
-
 #, fuzzy, php-format
 msgid "this %s"
 msgstr "%s ist erforderlich"
 
 msgid "this account has no role, so it has no access to any management page. Ask an administrator to assign it a role."
 msgstr ""
-
-msgid "this backup will enable you to return to the"
-msgstr "wird dieses Backup helfen, zur vorherigen"
 
 msgid "this filesystem does not carry extended attributes"
 msgstr ""
@@ -17417,9 +17343,6 @@ msgstr "(empfohlen)"
 #, fuzzy
 msgid "this request"
 msgstr "%s ist erforderlich"
-
-msgid "this will save the backup in your home"
-msgstr "Das wird Ihr Backup in Ihrem "
 
 #, fuzzy
 msgid "to apply the update."
@@ -17535,10 +17458,6 @@ msgstr ""
 msgid "what this token is for"
 msgstr ""
 
-#, fuzzy
-msgid "window"
-msgstr "Windows"
-
 msgid "with status code"
 msgstr ""
 
@@ -17567,6 +17486,10 @@ msgstr ""
 
 #~ msgid " * Snapin replication is globally disabled"
 #~ msgstr "* Snapin Replikation ist global deaktiviert"
+
+#, fuzzy
+#~ msgid " to login"
+#~ msgstr "Anmelden fehlgeschlagen"
 
 #, fuzzy, php-format
 #~ msgid "%d expected"
@@ -17729,12 +17652,20 @@ msgstr ""
 #~ msgstr "Alle Speicherknoten"
 
 #, fuzzy
+#~ msgid "Also confirm that the database is indeed running"
+#~ msgstr "Überprüfen Sie auch, ob die Datenbank tatsächlich ausgeführt wird"
+
+#, fuzzy
 #~ msgid "An accesscontrol already exists with this name!"
 #~ msgstr "Eine Rolle mit diesem Namen ist bereits vorhanden!"
 
 #, fuzzy
 #~ msgid "An accesscontrol with this name already exists!"
 #~ msgstr "Ein Host mit diesem Namen ist bereits vorhanden."
+
+#, fuzzy
+#~ msgid "Applications"
+#~ msgstr "Anwendungen"
 
 #, fuzzy
 #~ msgid "Attempting to ping host"
@@ -17754,6 +17685,10 @@ msgstr ""
 
 #~ msgid "Check that database is running"
 #~ msgstr "Überprüfen Sie, ob die Datenbank ausgeführt wird"
+
+#, fuzzy
+#~ msgid "Click "
+#~ msgstr "Klicken Sie"
 
 #~ msgid "Client"
 #~ msgstr "Client"
@@ -17894,6 +17829,15 @@ msgstr ""
 
 #~ msgid "FOG Sourceforge Page"
 #~ msgstr "FOG Sourceforge-Website"
+
+#~ msgid "FOG database you can do so using"
+#~ msgstr "sichern möchten, können Sie das mit"
+
+#~ msgid "FOG is unable to communicate with the database"
+#~ msgstr "FOG kann nicht mit der Datenbank verbinden."
+
+#~ msgid "FOG server defaulting under the folder"
+#~ msgstr "FOG-Server im Standard-Ordner."
 
 #~ msgid "FTP Path"
 #~ msgstr "FTP-Pfad"
@@ -18136,8 +18080,17 @@ msgstr ""
 #~ msgid "Icon File not found"
 #~ msgstr "Icon-Datei nicht gefunden"
 
+#~ msgid "If credentials are correct"
+#~ msgstr "Falls die Zugangsdaten korrekt sind,"
+
+#~ msgid "If this is an upgrade"
+#~ msgstr "Falls dies ein Upgrade ist,"
+
 #~ msgid "If you add a blank node"
 #~ msgstr "Wenn Sie einen leeren Knoten hinzufügen,"
+
+#~ msgid "If you would like to backup your"
+#~ msgstr "Wenn Sie die FOG Datenbank"
 
 #~ msgid "Image Association"
 #~ msgstr "Imagezuordnung"
@@ -18280,6 +18233,9 @@ msgstr ""
 #~ msgid "Module Associated"
 #~ msgstr "zugeordneter Host"
 
+#~ msgid "MySQL Administrator or by running"
+#~ msgstr "dem MySQL Administrator oder mit"
+
 #~ msgid "N/A"
 #~ msgstr "nicht verfügbar"
 
@@ -18380,6 +18336,9 @@ msgstr ""
 #, fuzzy
 #~ msgid "Please Enter an admin or mobile lookup name"
 #~ msgstr "Bitte geben Sie einen Namen für einen Admin oder einen mobilen Lookup ein."
+
+#~ msgid "Please check your credentials in"
+#~ msgstr "Bitte überprüfen Sie die Zugangsdaten."
 
 #~ msgid "Please confirm you want to delete"
 #~ msgstr "Löschen bitte bestätigen"
@@ -18509,6 +18468,9 @@ msgstr ""
 #~ msgid "Session timeout"
 #~ msgstr "Session-Timeout"
 
+#~ msgid "Should anything go wrong"
+#~ msgstr "Sollte etwas schief gehen,"
+
 #, fuzzy
 #~ msgid "Site Association"
 #~ msgstr "Site Zugehörigkeit"
@@ -18589,6 +18551,10 @@ msgstr ""
 #~ msgid "Successfully added hosts to the provided groups!"
 #~ msgstr "ausgewählte Hosts erfolgreich zur Gruppe hinzugefügt "
 
+#, fuzzy
+#~ msgid "System Tools"
+#~ msgstr "System Tools"
+
 #~ msgid "Task Reboot"
 #~ msgstr "Task Neustart"
 
@@ -18599,6 +18565,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "Task run time"
 #~ msgstr "Task Eincheckzeit"
+
+#, fuzzy
+#~ msgid "Terminal"
+#~ msgstr "Terminal"
 
 #~ msgid "Text"
 #~ msgstr "Text"
@@ -18617,6 +18587,9 @@ msgstr ""
 
 #~ msgid "The storage groups associated storage node is not valid"
 #~ msgstr "Der einer/mehrere Speichergruppen zugeordnete Speicherknoten ist ungültig"
+
+#~ msgid "There are many reasons why this could be the case"
+#~ msgstr "Es gibt mehrere Möglichkeiten, wieso das so ist."
 
 #, fuzzy
 #~ msgid "There are no "
@@ -18744,6 +18717,12 @@ msgstr ""
 #~ msgid "You must have at least one Storage Group"
 #~ msgstr "Sie müssen mindestens eine Speichergruppe haben"
 
+#~ msgid "Your FOG database schema is not up to date"
+#~ msgstr "Ihr FOG-Datenbankschema ist nicht aktuell"
+
+#~ msgid "Your database connection appears to be invalid"
+#~ msgstr "Ihre Datenbankverbindung scheint ungültig zu sein"
+
 #, fuzzy
 #~ msgid "Your system PHP Version is not sufficient"
 #~ msgstr "Ihre PHP-Version ist nicht ausreichend. Sie haben Version %s, Version %s ist erforderlich."
@@ -18760,6 +18739,10 @@ msgstr ""
 #~ msgid "and below"
 #~ msgstr "Nur Teilstruktur"
 
+#, fuzzy
+#~ msgid "and if the Database service is running"
+#~ msgstr "und die Datenbank läuft,"
+
 #~ msgid "and node A only has a 5Mbps and you want the speed"
 #~ msgstr "und Knoten A hat nur 5MBit/s, und Sie wollen die Geschwindigkeit"
 
@@ -18772,9 +18755,16 @@ msgstr ""
 #~ msgid "but"
 #~ msgstr "aber "
 
+#~ msgid "check to ensure your filesystem has enough space"
+#~ msgstr "prüfen Sie bitte, ob sie genügend Speicherplatz haben."
+
 #, fuzzy
 #~ msgid "completed imaging"
 #~ msgstr "Abgeschlossen"
+
+#, fuzzy
+#~ msgid "directory"
+#~ msgstr "Home-Verzeichnis speichern"
 
 #, fuzzy
 #~ msgid "disabled (all)"
@@ -18782,6 +18772,9 @@ msgstr ""
 
 #~ msgid "e.g."
 #~ msgstr "z.B."
+
+#~ msgid "either because you have updated"
+#~ msgstr "entweder weil Sie aktualisiert haben"
 
 #, fuzzy
 #~ msgid "enabled (all)"
@@ -18834,9 +18827,27 @@ msgstr ""
 #~ msgid "not found on disk"
 #~ msgstr "auf diesem Knoten nicht gefunden"
 
+#~ msgid "or this is a new FOG installation"
+#~ msgstr "oder weil dies eine neue FOG-Installation ist."
+
+#~ msgid "previous install if needed"
+#~ msgstr "Installation zurück zu kehren, falls erforderlich."
+
+#~ msgid "the following command in a terminal"
+#~ msgstr "den folgenden Terminalbefehlen tun"
+
 #, fuzzy
 #~ msgid "there one enabled within this Storage Group"
 #~ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
+
+#~ msgid "there will be a database backup stored on your"
+#~ msgstr "existiert ein Backup, gespeichert auf dem"
+
+#~ msgid "this backup will enable you to return to the"
+#~ msgstr "wird dieses Backup helfen, zur vorherigen"
+
+#~ msgid "this will save the backup in your home"
+#~ msgstr "Das wird Ihr Backup in Ihrem "
 
 #, fuzzy
 #~ msgid "to all nodes in the group"
@@ -18849,6 +18860,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "username"
 #~ msgstr "Benutzername"
+
+#, fuzzy
+#~ msgid "window"
+#~ msgstr "Windows"
 
 #~ msgid "wipe out all of your images stored on"
 #~ msgstr "alle Images auf sämtlichen"

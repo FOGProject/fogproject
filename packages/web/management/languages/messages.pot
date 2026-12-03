@@ -22,9 +22,6 @@ msgstr ""
 msgid " * Task Scheduler is globally disabled"
 msgstr ""
 
-msgid " to login"
-msgstr ""
-
 msgid " | This is not the master node"
 msgstr ""
 
@@ -1436,9 +1433,6 @@ msgstr ""
 msgid "Already impersonating; end the current session first."
 msgstr ""
 
-msgid "Also confirm that the database is indeed running"
-msgstr ""
-
 msgid "Also download the matching initrd from this release"
 msgstr ""
 
@@ -1584,9 +1578,6 @@ msgid "Anyone signing in through one of these provider groups receives this role
 msgstr ""
 
 msgid "Anyone whose group claim carries this value receives these roles on sign in. Roles are recomputed from the provider each time, so removing someone from the group downgrades them at their next login."
-msgstr ""
-
-msgid "Applications"
 msgstr ""
 
 msgid "Applied"
@@ -2401,10 +2392,11 @@ msgstr[1] ""
 msgid "Click"
 msgstr ""
 
-msgid "Click "
+msgid "Click \"CSV (All)\" or \"JSON (All)\" to export every matching item."
 msgstr ""
 
-msgid "Click \"CSV (All)\" or \"JSON (All)\" to export every matching item."
+#, php-format
+msgid "Click %shere%s to log in."
 msgstr ""
 
 msgid "Click Here"
@@ -4044,9 +4036,6 @@ msgstr ""
 msgid "FOG Version Information"
 msgstr ""
 
-msgid "FOG database you can do so using"
-msgstr ""
-
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
 
@@ -4069,9 +4058,6 @@ msgid "FOG host"
 msgstr ""
 
 msgid "FOG interface"
-msgstr ""
-
-msgid "FOG is unable to communicate with the database"
 msgstr ""
 
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
@@ -4106,9 +4092,6 @@ msgid "FOG removes this interface and its address. A DHCP scope on it stops serv
 msgstr ""
 
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
-msgstr ""
-
-msgid "FOG server defaulting under the folder"
 msgstr ""
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
@@ -5254,9 +5237,6 @@ msgstr ""
 msgid "If FOG cannot be reached on its own address after the change, do nothing: the server undoes the change by itself."
 msgstr ""
 
-msgid "If credentials are correct"
-msgstr ""
-
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr ""
 
@@ -5269,13 +5249,7 @@ msgstr ""
 msgid "If the served certificate carries no name the netboot URL could use, the install STOPS and prints the names it does carry, rather than writing a default.ipxe that cannot boot. Re-issue for the name you need, or set this back to http."
 msgstr ""
 
-msgid "If this is an upgrade"
-msgstr ""
-
 msgid "If you are looking to configure settings for a specific host"
-msgstr ""
-
-msgid "If you would like to backup your"
 msgstr ""
 
 msgid "Ignore Client"
@@ -7061,9 +7035,6 @@ msgstr ""
 msgid "Must match the operation in the current ready plan."
 msgstr ""
 
-msgid "MySQL Administrator or by running"
-msgstr ""
-
 msgid "N for a full server, S for a storage node."
 msgstr ""
 
@@ -8373,9 +8344,6 @@ msgid "Platform"
 msgstr ""
 
 msgid "Please Select an option"
-msgstr ""
-
-msgid "Please check your credentials in"
 msgstr ""
 
 msgid "Please choose a different filename/path as this is reserved"
@@ -10157,9 +10125,6 @@ msgstr ""
 msgid "Short Name"
 msgstr ""
 
-msgid "Should anything go wrong"
-msgstr ""
-
 msgid "Show"
 msgstr ""
 
@@ -11037,9 +11002,6 @@ msgstr ""
 msgid "System Serial"
 msgstr ""
 
-msgid "System Tools"
-msgstr ""
-
 msgid "System Type"
 msgstr ""
 
@@ -11240,9 +11202,6 @@ msgid "Team"
 msgstr ""
 
 msgid "Temp (C)"
-msgstr ""
-
-msgid "Terminal"
 msgstr ""
 
 msgid "Test Email Failed"
@@ -12474,9 +12433,6 @@ msgstr ""
 msgid "There are"
 msgstr ""
 
-msgid "There are many reasons why this could be the case"
-msgstr ""
-
 #, php-format
 msgid "There are no %s on this server"
 msgstr ""
@@ -13058,6 +13014,9 @@ msgid "To"
 msgstr ""
 
 msgid "To PXE boot with Secure Boot on"
+msgstr ""
+
+msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
 msgstr ""
 
 msgid "To get started please select an item from the menu."
@@ -14165,10 +14124,12 @@ msgstr ""
 msgid "You will see FOG exactly as the person you choose sees it -- their permissions, their sites, their timezone and theme. Impersonation is read-only apart from their own preferences, and every action you take is recorded against YOUR name."
 msgstr ""
 
-msgid "Your FOG database schema is not up to date"
+#, php-format
+msgid "Your FOG database schema is not up to date, either because you have updated or because this is a new FOG installation. If this is an upgrade, a database backup is stored on your FOG server, by default under %s. If anything goes wrong, this backup lets you return to the previous install."
 msgstr ""
 
-msgid "Your database connection appears to be invalid"
+#, php-format
+msgid "Your database connection appears to be invalid. FOG is unable to communicate with the database. Please check your credentials in %s. Also confirm that the database service is running and that its filesystem has enough free space."
 msgstr ""
 
 msgid "Your request arrived on this interface. Removing it cuts you off from FOG."
@@ -14218,9 +14179,6 @@ msgid "all %1$d hosts in group \"%2$s\""
 msgstr ""
 
 msgid "an unnamed image"
-msgstr ""
-
-msgid "and if the Database service is running"
 msgstr ""
 
 msgid "and the FOG client."
@@ -14301,9 +14259,6 @@ msgstr ""
 msgid "captured before FOG tracked this. Set it on the General tab, or it will be set the next time this image is captured."
 msgstr ""
 
-msgid "check to ensure your filesystem has enough space"
-msgstr ""
-
 msgid "client"
 msgstr ""
 
@@ -14358,9 +14313,6 @@ msgstr ""
 msgid "directive specified in the HTML form"
 msgstr ""
 
-msgid "directory"
-msgstr ""
-
 msgid "disabled"
 msgstr ""
 
@@ -14387,9 +14339,6 @@ msgid "e.g. nightly inventory script"
 msgstr ""
 
 msgid "either already selected or uploaded"
-msgstr ""
-
-msgid "either because you have updated"
 msgstr ""
 
 msgid "empty means never install Chocolatey"
@@ -14865,9 +14814,6 @@ msgstr ""
 msgid "or start to operate"
 msgstr ""
 
-msgid "or this is a new FOG installation"
-msgstr ""
-
 #, php-format
 msgid "orphaned udp-sender pid"
 msgstr ""
@@ -14891,9 +14837,6 @@ msgid "plugins need a database update"
 msgstr ""
 
 msgid "present"
-msgstr ""
-
-msgid "previous install if needed"
 msgstr ""
 
 msgid "re-run the installer and check the installation log for a key generation or signing failure"
@@ -15057,9 +15000,6 @@ msgstr ""
 msgid "the file cannot be read"
 msgstr ""
 
-msgid "the following command in a terminal"
-msgstr ""
-
 msgid "the group has no enabled master node"
 msgstr ""
 
@@ -15083,17 +15023,11 @@ msgstr ""
 msgid "the web server may not run external commands"
 msgstr ""
 
-msgid "there will be a database backup stored on your"
-msgstr ""
-
 #, php-format
 msgid "this %s"
 msgstr ""
 
 msgid "this account has no role, so it has no access to any management page. Ask an administrator to assign it a role."
-msgstr ""
-
-msgid "this backup will enable you to return to the"
 msgstr ""
 
 msgid "this filesystem does not carry extended attributes"
@@ -15112,9 +15046,6 @@ msgid "this record"
 msgstr ""
 
 msgid "this request"
-msgstr ""
-
-msgid "this will save the backup in your home"
 msgstr ""
 
 msgid "to apply the update."
@@ -15214,9 +15145,6 @@ msgid "weekday"
 msgstr ""
 
 msgid "what this token is for"
-msgstr ""
-
-msgid "window"
 msgstr ""
 
 msgid "with status code"
