@@ -7776,6 +7776,14 @@ msgid "Not syncing %1$s %2$s to %3$s: cannot give the transfer log to the storag
 msgstr ""
 
 #, php-format
+msgid "Not syncing %1$s %2$s to %3$s: lftp could not be started."
+msgstr ""
+
+#, php-format
+msgid "Not syncing %1$s %2$s to %3$s: lftp did not accept its commands."
+msgstr ""
+
+#, php-format
 msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the setpriv command is not installed."
 msgstr ""
 

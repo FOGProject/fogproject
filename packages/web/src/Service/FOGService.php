@@ -48,6 +48,18 @@ abstract class FOGService extends FOGBase
      */
     const IDLE_TICK_CAP = 5;
     /**
+     * The causes startTasking() leaves in $startFailure when it refuses.
+     *
+     * START_FAILED_LOG: the transfer log cannot be given to the account.
+     * START_FAILED_LAUNCH: proc_open() cannot start the command.
+     * START_FAILED_STDIN: the command cannot take its stdin text (#2392).
+     *
+     * @var string
+     */
+    const START_FAILED_LOG = 'log';
+    const START_FAILED_LAUNCH = 'launch';
+    const START_FAILED_STDIN = 'stdin';
+    /**
      * The path for the log
      *
      * @var string
@@ -95,6 +107,12 @@ abstract class FOGService extends FOGBase
      * @var array
      */
     public $procPipes = [];
+    /**
+     * Why the last startTasking() returned false (a START_FAILED_* constant)
+     *
+     * @var string
+     */
+    public $startFailure = '';
     /**
      * Node IPs we have in the database to check in service startup
      *
@@ -1453,11 +1471,12 @@ abstract class FOGService extends FOGBase
              * $logname keeps its bare form now, which also stops wlog()
              * creating transfer logs with literal double quotes in the name.
              */
-            // _lftpQuote() refuses a control character: lftp splits its -e
-            // script at a newline even inside double quotes, so a value with
-            // one would run an injected lftp command (as root before #2366,
-            // as the storage account now). Any item kind can reach this
-            // (an image name sits in $logname), so a refusal skips the node.
+            // The commands go to lftp on stdin (#2392). lftp ends a command
+            // at a newline even inside double quotes, so a value with one
+            // would run an injected lftp command (as root before #2366, as
+            // the storage account now). _lftpQuote() therefore refuses a
+            // control character. Any item kind can reach this (an image name
+            // sits in $logname), so a refusal skips the node.
             try {
                 $script = 'set xfer:log 1; set xfer:log-file '
                     . self::_lftpQuote($logname) . ';';
@@ -1486,6 +1505,20 @@ abstract class FOGService extends FOGBase
                     . self::_lftpQuote($remItem)
                     . ';';
                 $script .= 'exit';
+                // #2392: the login goes to lftp on stdin, not on its argv.
+                // Any local user can read /proc/<pid>/cmdline, so a
+                // credential in argv shows to every account on the server
+                // for the length of the transfer. A pipe is private to the
+                // two processes. The environment is not an option, because
+                // #2398 replaces it with a clean set. A file would put the
+                // credential on disk. lftp splits -u at the FIRST comma, so
+                // a comma in the password is safe; user and password are
+                // quoted together as one word for lftp's parser.
+                $stdin = 'open -u '
+                    . self::_lftpQuote("{$username},{$password}")
+                    . ' -p ' . (int)$ftpPort . ' '
+                    . self::_lftpQuote($ip) . "\n"
+                    . $script . "\n";
             } catch (\InvalidArgumentException $e) {
                 // The value has a control character, so print it escaped.
                 self::outall(
@@ -1537,19 +1570,15 @@ abstract class FOGService extends FOGBase
                 '--regid=' . $runAs['gid'],
                 '--init-groups',
                 '--',
-                'lftp',
-                '-e',
-                $script,
-                '-p',
-                (string)$ftpPort,
-                '-u',
-                "{$username},{$password}",
-                $ip
+                'lftp'
             ];
+            // The log shows the commands lftp reads from stdin, with the
+            // password redacted. The text in $stdin is never logged.
             self::outall(
                 " | CMD: $setpriv --reuid={$runAs['uid']} --regid={$runAs['gid']}"
-                . " --init-groups -- lftp -e '$script' -p $ftpPort"
-                . " -u $username,[redacted] $ip"
+                . " --init-groups -- lftp (commands on stdin:"
+                . " open -u $username,[redacted] -p $ftpPort $ip;"
+                . " $script)"
             );
             unset($includeFile, $remItem, $myAddItem);
             $started = $this->startTasking(
@@ -1558,12 +1587,22 @@ abstract class FOGService extends FOGBase
                 $i,
                 $itemType,
                 $procKey,
-                $runAs
+                $runAs,
+                $stdin
             );
+            unset($stdin);
             if (false === $started) {
+                // One line per cause of the refusal (see startTasking()).
+                if (self::START_FAILED_LAUNCH === $this->startFailure) {
+                    $why = _('Not syncing %1$s %2$s to %3$s: lftp could not be started.');
+                } elseif (self::START_FAILED_STDIN === $this->startFailure) {
+                    $why = _('Not syncing %1$s %2$s to %3$s: lftp did not accept its commands.');
+                } else {
+                    $why = _('Not syncing %1$s %2$s to %3$s: cannot give the transfer log to the storage account.');
+                }
                 self::outall(
                     ' * ' . sprintf(
-                        _('Not syncing %1$s %2$s to %3$s: cannot give the transfer log to the storage account.'),
+                        $why,
                         $objType,
                         $shownName,
                         $nodename
@@ -1724,8 +1763,18 @@ abstract class FOGService extends FOGBase
      *                         log is given to it, and the command gets a
      *                         clean environment (#2366).
      *
+     * @param string|null $stdin null, or the text the command reads on stdin
+     *                         (#2392). It is written to the pipe after the
+     *                         start and never logged. replicateItems() sends
+     *                         the lftp login this way, so no credential is
+     *                         in the argv that /proc shows to every user.
+     *
      * @return bool false when the transfer log cannot be given to the
-     *              account and nothing was started; true otherwise.
+     *              account, the command cannot start (only when $stdin is
+     *              given), or the stdin text cannot be written, and
+     *              nothing was left running; true otherwise. The cause is
+     *              left in $startFailure, as one of the START_FAILED_*
+     *              constants.
      */
     public function startTasking(
         $cmd,
@@ -1733,13 +1782,17 @@ abstract class FOGService extends FOGBase
         $index = 0,
         $itemType = false,
         $filename = false,
-        $runAs = null
+        $runAs = null,
+        $stdin = null
     ) {
         if (isset($this->altLog)) {
             $log = $this->altLog;
         } else {
             $log = static::$log;
         }
+        // A caller reads the cause only after a false return, but a stale
+        // cause from an earlier call must never show.
+        $this->startFailure = '';
         self::wlog(_('Task started'), $logname);
         if (is_array($runAs)) {
             // Root made the log, so the account cannot write it. Only this
@@ -1749,6 +1802,7 @@ abstract class FOGService extends FOGBase
                 || !@chown($logname, (int)$runAs['uid'])
                 || !@chgrp($logname, (int)$runAs['gid'])
             ) {
+                $this->startFailure = self::START_FAILED_LOG;
                 return false;
             }
         }
@@ -1770,24 +1824,55 @@ abstract class FOGService extends FOGBase
                 'LANG' => 'C'
             ];
         }
+        $proc = proc_open($cmd, $descriptor, $pipes, null, $env);
+        if (null !== $stdin && !is_resource($proc)) {
+            $this->startFailure = self::START_FAILED_LAUNCH;
+            return false;
+        }
+        if (null !== $stdin) {
+            // Write the whole text, then close, so the command sees EOF.
+            // fwrite() may take only part of it, so loop. A write that
+            // fails, or takes nothing, ends the command: it would wait on
+            // a login that never comes.
+            $sent = isset($pipes[0])
+                && $this->_writeAll($pipes[0], (string)$stdin);
+            if (isset($pipes[0]) && is_resource($pipes[0])) {
+                fclose($pipes[0]);
+            }
+            if (!$sent) {
+                proc_terminate($proc);
+                $this->_closePipes($pipes);
+                proc_close($proc);
+                $this->startFailure = self::START_FAILED_STDIN;
+                return false;
+            }
+        }
         if ($itemType === false) {
-            $this->procRef[$index] = proc_open(
-                $cmd,
-                $descriptor,
-                $pipes,
-                null,
-                $env
-            );
+            $this->procRef[$index] = $proc;
             $this->procPipes[$index] = $pipes;
         } else {
-            $this->procRef[$itemType][$filename][$index] = proc_open(
-                $cmd,
-                $descriptor,
-                $pipes,
-                null,
-                $env
-            );
+            $this->procRef[$itemType][$filename][$index] = $proc;
             $this->procPipes[$itemType][$filename][$index] = $pipes;
+        }
+        return true;
+    }
+    /**
+     * Writes all of a string to a stream, across partial writes.
+     *
+     * @param resource $stream The stream to write to.
+     * @param string   $text   The text to write.
+     *
+     * @return bool true when every byte was written.
+     */
+    private function _writeAll($stream, $text)
+    {
+        $length = strlen($text);
+        for ($done = 0; $done < $length;) {
+            $n = @fwrite($stream, substr($text, $done));
+            if (false === $n || 0 === $n) {
+                return false;
+            }
+            $done += $n;
         }
         return true;
     }

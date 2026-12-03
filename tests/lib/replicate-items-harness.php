@@ -22,11 +22,29 @@ require_once __DIR__ . '/fog-test-harness.php';
 final class ReplicateItemsHarness
 {
     /**
+     * The START_FAILED_* constant declarations of FOGService, as PHP source.
+     *
+     * Read from the real file, so a stub class carries the real values.
+     *
+     * @return string
+     */
+    public static function startFailureConsts()
+    {
+        $src = file_get_contents(
+            dirname(__DIR__, 2) . '/packages/web/src/Service/FOGService.php'
+        );
+        preg_match_all("/^    const START_FAILED_\\w+ = '[a-z]+';$/m", $src, $m);
+        return implode("\n", $m[0]) . "\n";
+    }
+
+    /**
      * Defines FOGTest\Route, StorageNode, UrlRequests, Item, Ftp and Svc.
      *
      * Svc::startTasking() keeps each lftp command: as one string in
-     * $started, and as the argv in $startedArgv. syncLocalFiles() counts its
-     * calls, so a runaway recursion ends in an exception a check can report.
+     * $started (the argv, a newline, then the stdin text, #2392), as the
+     * argv in $startedArgv and as the stdin text in $startedStdin.
+     * syncLocalFiles() counts its calls, so a runaway recursion ends in an
+     * exception a check can report.
      *
      * @param string $ftpMembers PHP source of the Ftp members that stand for
      *                           the server. It declares `public $_link`,
@@ -40,6 +58,7 @@ final class ReplicateItemsHarness
      */
     public static function load($ftpMembers, $realGuard = false)
     {
+        $consts = self::startFailureConsts();
         $root = dirname(__DIR__, 2) . '/packages/web/src';
         $service = $root . '/Service/FOGService.php';
         $base = $root . '/Base/FOGBase.php';
@@ -111,6 +130,7 @@ final class ReplicateItemsHarness
             . "    public \$procRef = [];\n"
             . "    public \$started = [];\n"
             . "    public \$startedArgv = [];\n"
+            . "    public \$startedStdin = [];\n"
             . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
             . "    public static function shortName(\$o) { return \$o->type; }\n"
             // The seam for the run-as account and setpriv (#2366). A test sets
@@ -121,6 +141,11 @@ final class ReplicateItemsHarness
             . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
             . "    public \$startedRunAs = [];\n"
             . "    public \$startReturn = null;\n"
+            // Why a refused start reports (startTasking() sets this):
+            // one of the START_FAILED_* constants.
+            . $consts . "\n"
+            . "    public \$startFailure = '';\n"
+            . "    public \$startReason = self::START_FAILED_LOG;\n"
             . ($realGuard
                 ? "    public function isRunning(\$p) { return 'stub' === \$p; }\n"
                     . str_replace(
@@ -132,12 +157,13 @@ final class ReplicateItemsHarness
             . "    public \$startedLogs = [];\n"
             . "    public function getPID(\$p) { return 0; }\n"
             . "    public function killTasking(\$i, \$t, \$n) { }\n"
-            . "    public function startTasking(\$cmd, \$log, \$i, \$t, \$n, \$runAs = null) {\n"
+            . "    public function startTasking(\$cmd, \$log, \$i, \$t, \$n, \$runAs = null, \$stdin = null) {\n"
             . "        \$this->startedRunAs[] = \$runAs;\n"
-            . "        if (false === \$this->startReturn) { return false; }\n"
+            . "        if (false === \$this->startReturn) { \$this->startFailure = \$this->startReason; return false; }\n"
             . "        \$this->startedLogs[] = \$log;\n"
-            . "        \$this->started[] = implode(' ', (array)\$cmd);\n"
+            . "        \$this->started[] = implode(' ', (array)\$cmd) . (null === \$stdin ? '' : \"\\n\" . \$stdin);\n"
             . "        \$this->startedArgv[] = (array)\$cmd;\n"
+            . "        \$this->startedStdin[] = \$stdin;\n"
             . "        \$this->procRef[\$t][\$n][\$i] = 'stub';\n"
             . "    }\n"
             . "    public static \$log = 'x.log';\n"
