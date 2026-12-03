@@ -61,8 +61,8 @@ of them only after measuring 122 stray requests, is the argument for the rule
 being stated once rather than re-derived.
 
 The fifth chain, `schema/fog.schema.js`, has no guard **and does not need one**:
-it polls `status/dbrunning.php` only while the database is down, aborts and
-clears itself the moment the database answers, and while the database is down
+it polls `status/dbrunning.php` only while the database is down, stops
+scheduling the moment the database answers, and while the database is down
 there is no working UI to navigate away to. Left as it is.
 
 ## Decision

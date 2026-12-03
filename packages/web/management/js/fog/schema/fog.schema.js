@@ -3,9 +3,7 @@
         schemaUpdateBtn = $('#schema-send'),
         dbrunningShow = $('.runningdb'),
         dbstoppedShow = $('#stoppeddb'),
-        completedupdt = $('#completed'),
-        dbcheckintrvl,
-        dbcheckajxrun;
+        completedupdt = $('#completed');
 
     // Prevent the screen from refreshing when the form is submitted.
     schemaUpdateForm.on('submit', function(e) {
@@ -27,43 +25,55 @@
         });
     });
 
+    // Shows the "database is not running" panel, with the reason when the
+    // server gave one.
+    var showDbStopped = function(data) {
+        dbrunningShow.addClass('d-none');
+        dbstoppedShow.removeClass('d-none');
+        var dberror = $('#dberror');
+        if (data && data.error) {
+            dberror.text(data.error).removeClass('d-none');
+        } else {
+            dberror.text('').addClass('d-none');
+        }
+    };
+
     // Simply checks the database for status.
     // If it's up, it will present the form, it will not continuously check
     // status once an up status is detected.
     // If it's down, it will recheck every two seconds.
     var rundbcheck = function() {
         Pace.ignore(function() {
-            dbcheckajxrun = $.ajax({
+            // The next check is scheduled when this one finishes. It used to
+            // be scheduled in beforeSend, which aborted any check still in
+            // flight after 2 seconds. A database host that is slow to refuse
+            // then never let an answer through, and the page stayed empty.
+            var running = false;
+            $.ajax({
                 url: '../status/dbrunning.php',
                 dataType: 'json',
-                beforeSend: function() {
-                    if (dbcheckajxrun) {
-                        dbcheckajxrun.abort();
-                    }
-                    if (dbcheckintrvl) {
-                        clearTimeout(dbcheckintrvl);
-                    }
-                    dbcheckintrvl = setTimeout(rundbcheck, 2000);
-                },
+                // A check that never answers still ends, so complete runs
+                // and the next check is scheduled.
+                timeout: 10000,
                 success: function(data) {
-                    if (data.running) {
+                    running = !!(data && data.running);
+                    if (running) {
                         dbrunningShow.removeClass('d-none');
                         dbstoppedShow.addClass('d-none');
-                        if (dbcheckajxrun) {
-                            dbcheckajxrun.abort();
-                        }
-                        if (dbcheckintrvl) {
-                            clearTimeout(dbcheckintrvl);
-                        }
                     } else {
-                        dbrunningShow.addClass('d-none');
-                        dbstoppedShow.removeClass('d-none');
-                        var dberror = $('#dberror');
-                        if (data.error) {
-                            dberror.text(data.error).removeClass('d-none');
-                        } else {
-                            dberror.text('').addClass('d-none');
-                        }
+                        showDbStopped(data);
+                    }
+                },
+                // dbrunning.php answers HTTP 500 when the database is down,
+                // so jQuery calls this handler, not success. Without it the
+                // page showed neither the button nor this panel: an empty
+                // card with nothing to click (forum topic 18345).
+                error: function(xhr) {
+                    showDbStopped(xhr.responseJSON);
+                },
+                complete: function() {
+                    if (!running) {
+                        setTimeout(rundbcheck, 2000);
                     }
                 }
             });

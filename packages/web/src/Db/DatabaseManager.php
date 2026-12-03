@@ -229,15 +229,22 @@ class DatabaseManager extends FOGCore
         if ($isAgentApi) {
             header('Content-type: application/json');
             http_response_code(HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE);
-            die(
-                json_encode(
-                    [
-                        'status' => 'schema_update_pending',
-                        'error' => 'FOG is applying a database schema update;'
-                            . ' the agent API resumes when it finishes',
-                    ]
-                )
-            );
+            // No link means the database is down, not that the schema is
+            // old: _getVersion() reads 0 when it cannot query. Say which, so
+            // the agent log does not send an admin to the schema updater
+            // during a database outage (forum topic 18345).
+            $body = self::getLink()
+                ? [
+                    'status' => 'schema_update_pending',
+                    'error' => 'FOG is applying a database schema update;'
+                        . ' the agent API resumes when it finishes',
+                ]
+                : [
+                    'status' => 'database_unavailable',
+                    'error' => 'the FOG server cannot reach its database;'
+                        . ' the agent API resumes when the database is back',
+                ];
+            die(json_encode($body));
         }
         if (!in_array($filename, $okayFiles) && !$isLoginPost && !$isLogout) {
             /**
