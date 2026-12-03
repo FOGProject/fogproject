@@ -139,25 +139,52 @@ class SyncPathManagement extends FOGPage
         // The service copies snapins as well as sync items (#2386), so the
         // list shows them (#2336). A user without snapin.view gets no card.
         if (Authorization::can('snapin.view')) {
-            echo $this->_snapinCard();
+            echo $this->_itemCard(
+                _('Snapins'),
+                _(
+                    'Snapins are set up on each snapin\'s own page. The Storage '
+                    . 'Sync service copies them.'
+                ),
+                'syncpath-snapins',
+                _('File')
+            );
+        }
+        // The service copies images too, so the list shows them (#2336
+        // step 5). A user without image.view gets no card.
+        if (Authorization::can('image.view')) {
+            echo $this->_itemCard(
+                _('Images'),
+                _(
+                    'Images are set up on each image\'s own page. The Storage '
+                    . 'Sync service copies them.'
+                ),
+                'syncpath-images',
+                _('Path')
+            );
         }
     }
     /**
-     * The read-only Snapins card under the sync items grid (#2336).
+     * A read-only card under the sync items grid (#2336).
      *
-     * The grid has its own id, so its saved layout is its own. It has no
-     * select, delete or create: a snapin is set up on its own page, and the
-     * Storage Sync service copies it (#2386).
+     * Shared by the Snapins card and the Images card (#2336 step 5). The
+     * grid has its own id, so its saved layout is its own. It has no select,
+     * delete or create: the item is set up on its own page, and the Storage
+     * Sync service copies it (#2386).
+     *
+     * @param string $title    the card title
+     * @param string $help     the help line under the title
+     * @param string $tableId  the id of the grid
+     * @param string $fileHead the header of the second column
      *
      * @return string
      */
-    private function _snapinCard()
+    private function _itemCard($title, $help, $tableId, $fileHead)
     {
         $savedHeader = $this->headerData;
         $savedAttributes = $this->attributes;
         $this->headerData = [
             _('Name'),
-            _('File'),
+            $fileHead,
             _('Enabled'),
             _('Replicate'),
             _('Primary Storage Group'),
@@ -169,16 +196,11 @@ class SyncPathManagement extends FOGPage
         $this->attributes = $savedAttributes;
         return '<div class="card">'
             . '<div class="card-header">'
-            . '<h4 class="card-title">' . _('Snapins') . '</h4>'
+            . '<h4 class="card-title">' . $title . '</h4>'
             . '</div>'
             . '<div class="card-body">'
-            . '<p class="form-text">'
-            . _(
-                'Snapins are set up on each snapin\'s own page. The Storage '
-                . 'Sync service copies them.'
-            )
-            . '</p>'
-            . '<table id="syncpath-snapins" '
+            . '<p class="form-text">' . $help . '</p>'
+            . '<table id="' . $tableId . '" '
             . 'class="display table table-bordered table-striped">'
             . '<thead>' . $header . '</thead>'
             . '<tbody></tbody>'
@@ -237,30 +259,75 @@ class SyncPathManagement extends FOGPage
      */
     public function getSnapinList()
     {
-        Authorization::requirePagePermission('snapin', 'list');
+        self::_itemList(
+            'snapin',
+            'snapingroupassociation',
+            'snapinID',
+            'file'
+        );
+    }
+    /**
+     * The shared body of getSnapinList() and getImageList() (#2336 step 5).
+     *
+     * The permission check is the first thing this does, before the header
+     * and before any read. Each public sub calls it as its first statement,
+     * so the check is still the first thing the request does.
+     *
+     * @param string $node       the item node, also the permission page
+     * @param string $assocRoute the route of the item's group association
+     * @param string $idKey      the association field that holds the item id
+     * @param string $fileField  the row field that holds the file or path
+     *
+     * @return void
+     */
+    private static function _itemList($node, $assocRoute, $idKey, $fileField)
+    {
+        Authorization::requirePagePermission($node, 'list');
         header('Content-type: application/json');
-        Route::listem('snapin');
+        Route::listem($node);
         $data = json_decode(Route::getData());
         foreach ((array)$data->data as &$row) {
             // _groupCells() casts both lists to int.
             $groups = (array)Route::getIds(
-                'snapingroupassociation',
-                ['snapinID' => $row->id],
+                $assocRoute,
+                [$idKey => $row->id],
                 'storagegroupID'
             );
             $flagged = (array)Route::getIds(
-                'snapingroupassociation',
+                $assocRoute,
                 [
-                    'snapinID' => $row->id,
+                    $idKey => $row->id,
                     'primary' => [1]
                 ],
                 'storagegroupID'
             );
             self::_groupCells($row, $groups, $flagged);
-            $row->file = \Initiator::e((string)($row->file ?? ''));
+            $row->{$fileField} = \Initiator::e(
+                (string)($row->{$fileField} ?? '')
+            );
             unset($row);
         }
         self::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
+    }
+    /**
+     * The images the Storage Sync service copies, for the Images card.
+     *
+     * A new sub, not the image page's own list: that list has no group
+     * columns. It answers only to a user who holds image.view, the
+     * permission of the image list (#2336 step 5). requirePagePermission()
+     * refuses the way every page refuses (403 JSON) and writes the audit row.
+     *
+     * The Primary column shows the stored primary flag, which is what the
+     * service copies from. An image with groups and no flag shows None. The
+     * association table is read directly because Image::getPrimaryGroup()
+     * and Image::getStorageGroup() write a row when an image has none, and a
+     * list must not write.
+     *
+     * @return void
+     */
+    public function getImageList()
+    {
+        self::_itemList('image', 'imageassociation', 'imageID', 'path');
     }
     /**
      * The help text under the path input, on the create and edit forms.

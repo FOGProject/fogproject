@@ -46,18 +46,22 @@
         }
     });
 
-    // The Snapins card (#2336): the snapins the service copies since #2386.
-    // Read-only, so no select. The page renders the card only for a user who
-    // holds snapin.view. The table has its own id, so its saved layout is
-    // its own and not the sync items grid's.
-    if ($('#syncpath-snapins').length) {
-        $('#syncpath-snapins').registerTable(null, {
+    // The Snapins card (#2336) and the Images card (#2336 step 5): the items
+    // the service copies since #2386. Read-only, so no select. The page
+    // renders each card only for a user who holds snapin.view or image.view.
+    // Each table has its own id, so its saved layout is its own and not the
+    // sync items grid's.
+    function itemTable(selector, fileField, sub) {
+        if (!$(selector).length) {
+            return;
+        }
+        $(selector).registerTable(null, {
             order: [
                 [0, 'asc']
             ],
             columns: [
                 {data: 'mainlink'},
-                {data: 'file'},
+                {data: fileField},
                 {data: 'isEnabled'},
                 {data: 'toReplicate'},
                 {data: 'primarygroup'},
@@ -75,9 +79,11 @@
             serverSide: true,
             ajax: {
                 url: '../management/index.php?node=' + Common.node +
-                    '&sub=getSnapinList',
+                    '&sub=' + sub,
                 type: 'post'
             }
         });
     }
+    itemTable('#syncpath-snapins', 'file', 'getSnapinList');
+    itemTable('#syncpath-images', 'path', 'getImageList');
 })(jQuery);

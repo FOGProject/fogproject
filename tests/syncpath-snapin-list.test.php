@@ -129,7 +129,9 @@ function runChild($case)
     register_shutdown_function(function () use ($db) {
         // Only the snapin reads: the whole log would fill the stderr pipe
         // before the parent reads it.
-        $reads = array_values(array_filter($db->log, function ($sql) {
+        // Both logs: listem()'s SELECT goes to the PDO log, not the DB log.
+        $all = array_merge($db->log, $db->pdo->log);
+        $reads = array_values(array_filter($all, function ($sql) {
             return false !== stripos((string)$sql, 'FROM `snapins`');
         }));
         fwrite(STDERR, 'SQL:' . json_encode($reads) . "\n");
@@ -178,8 +180,12 @@ $reads = array_filter($log, function ($sql) {
     return false !== stripos((string)$sql, 'FROM `snapins`');
 });
 $t->check(
-    'without snapin.view the endpoint answers 403 and reads no snapin',
-    isset(json_decode($out, true)['error']) && 0 === count($reads)
+    'without snapin.view the endpoint answers 403',
+    isset(json_decode($out, true)['error'])
+);
+$t->check(
+    'without snapin.view the endpoint reads no snapin',
+    0 === count($reads)
 );
 
 list($out) = runSnapinCase('allowed:list');
