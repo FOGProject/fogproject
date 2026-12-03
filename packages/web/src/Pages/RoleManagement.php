@@ -77,7 +77,7 @@ class RoleManagement extends FOGPage
             'role' => _('Roles'),
             'storagenode' => _('Storage Nodes'),
             'storagegroup' => _('Storage Groups'),
-            'syncpath' => _('Storage Sync (decides which storage groups receive the root-run scripts)'),
+            'syncpath' => _('Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)'),
             'ipxe' => _('iPXE Menu'),
             'postdownload' => _('Post-download Scripts (runs as root on every deploy)'),
             'task' => _('Tasks'),

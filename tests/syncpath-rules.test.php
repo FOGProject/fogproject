@@ -1,7 +1,8 @@
 <?php
 /**
- * The path rules of a sync item (#2336): SyncPathRules::normalize() (rule A)
- * and SyncPathRules::fullPathRefusal() (rule C).
+ * The path rules of a sync item (#2336): SyncPathRules::normalize() (rule A),
+ * SyncPathRules::overlapReason() (rule B) with relativeInside(), and
+ * SyncPathRules::fullPathRefusal() (rule C).
  *
  * A table of accepted and refused paths. Each refused path names the reason
  * it must give, so a refusal by the wrong rule is a failure too.
@@ -203,6 +204,75 @@ foreach ($cases as list($ftppath, $rel, $fragment)) {
         null === $fragment
             ? null === $why
             : is_string($why) && false !== strpos($why, $fragment)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Rule B: [path, taken] => the label of what it overlaps, or null. The
+// built-in items are always in the set, without the caller passing them.
+// ---------------------------------------------------------------------------
+$item = ['the sync item Drivers', 'drivers'];
+$image = ['the image path win10', 'win10'];
+$deep = ['the image path deep', 'images/deep/one'];
+$snapins = ['the snapin path of storage node N', 'snapins'];
+$store = ['the snapin path of storage node M', ''];
+$builtInPost = 'the built-in sync item postdownloadscripts';
+$builtInInit = 'the built-in sync item dev/postinitscripts';
+$overlap = [
+    // Equal, below, above.
+    ['drivers', [$item], 'the sync item Drivers'],
+    ['drivers/win10', [$item], 'the sync item Drivers'],
+    ['win10', [$item, $image], 'the image path win10'],
+    ['images', [$deep], 'the image path deep'],
+    ['images/deep', [$deep], 'the image path deep'],
+    ['images/deep/one/two', [$deep], 'the image path deep'],
+    // Letter case is ignored, and a trailing / or // is only a separator.
+    ['DRIVERS', [$item], 'the sync item Drivers'],
+    ['Win10/x', [['the image path Win10', 'WIN10/']], 'the image path Win10'],
+    ['drivers', [['the sync item X', 'drivers//']], 'the sync item X'],
+    // The built-in items, with no caller entry.
+    ['postdownloadscripts', [], $builtInPost],
+    ['postdownloadscripts/x', [], $builtInPost],
+    ['PostDownloadScripts', [], $builtInPost],
+    ['dev/postinitscripts', [], $builtInInit],
+    // A store inside ftppath, and a store that IS ftppath.
+    ['snapins/x', [$snapins], 'the snapin path of storage node N'],
+    ['anything', [$store], 'the snapin path of storage node M'],
+    // No overlap: a name that only starts the same, or a sibling.
+    ['driversx', [$item], null],
+    ['driver', [$item], null],
+    ['images/deeper', [$deep], null],
+    ['images/deep/two', [$deep], null],
+    ['win', [$image], null],
+    ['postdownloadscripts2', [], null],
+    ['tools', [$item, $image, $deep, $snapins], null],
+];
+foreach ($overlap as list($path, $taken, $fragment)) {
+    $why = SyncPathRules::overlapReason($path, $taken);
+    $t->check(
+        sprintf('B %s: %s', json_encode($path), $fragment ?? 'allowed'),
+        null === $fragment
+            ? null === $why
+            : is_string($why)
+                && false !== strpos($why, $fragment)
+                && false !== strpos($why, 'or a folder above or below it')
+    );
+}
+
+// relativeInside(): a node's store, relative to its ftppath.
+$inside = [
+    ['/images', '/images/snapins', 'snapins'],
+    ['/images/', '/images//snapins/ssl/', 'snapins/ssl'],
+    ['/Images', '/images/snapins', 'snapins'],
+    ['/images', '/images', ''],
+    ['/images', '/opt/fog/snapins', null],
+    ['/images', '/imagesx/snapins', null],
+    ['/images/a', '/images', null],
+];
+foreach ($inside as list($ftppath, $full, $want)) {
+    $t->check(
+        sprintf('relativeInside(%s, %s) is %s', $ftppath, $full, json_encode($want)),
+        $want === SyncPathRules::relativeInside($ftppath, $full)
     );
 }
 

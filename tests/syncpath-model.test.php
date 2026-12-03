@@ -12,6 +12,10 @@
  * promoted. save() keeps the primary of a group that stays associated and
  * never puts back one that was removed.
  *
+ * save() and destroy() (#2336): an administrator's item is created and
+ * checked (name, path rules, overlap, deleteOnTarget 0), a built-in item
+ * keeps its name and path, and destroy() refuses a built-in item.
+ *
  * Usage: php tests/syncpath-model.test.php
  * Exit status 0 = pass, 1 = fail.
  */
@@ -321,23 +325,84 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
-// save() refuses a new row and a changed path: the REST routes reach this
-// model, and the path names the folder FOG copies to other nodes.
-// Row 7 of syncPaths is postdownloadscripts; nothing may be written.
+// save() and destroy() (#2336). A built-in row keeps its name and path and
+// is never deleted. An administrator's row is checked: the name, the path
+// rules, the overlap with the other items, the images and the node stores,
+// and deleteOnTarget stays 0.
+//
+// The responder is a small syncPaths table plus the image paths and one
+// storage node. Row 7 is the built-in postdownloadscripts; row 9 is an
+// administrator's item `Tools` at `tools`.
 // ---------------------------------------------------------------------------
 $assocResponder = $db->responder;
-$db->responder = function ($sql) {
+$spRow = function ($id, $name, $path) {
+    return [
+        'spID' => $id,
+        'spName' => $name,
+        'spPath' => $path,
+        'spIsEnabled' => 1,
+        'spToReplicate' => 1,
+        'spDeleteOnTarget' => 0,
+        'spCreatedTime' => '2026-12-02 00:00:00',
+        'spCreatedBy' => '',
+    ];
+};
+$syncRows = [
+    7 => $spRow(7, 'Post-download scripts', 'postdownloadscripts'),
+    9 => $spRow(9, 'Tools', 'tools'),
+];
+/**
+ * The bound values of the last INSERT into syncPaths.
+ */
+class SyncPathInserts
+{
+    /** @var array<string, mixed> */
+    public $last = [];
+
+    /**
+     * The values. A method, so a test reads the live value.
+     *
+     * @return array<string, mixed>
+     */
+    public function values()
+    {
+        return $this->last;
+    }
+}
+$inserts = new SyncPathInserts();
+// Every column of the node, so the load reads a whole row.
+$nodeRow = array_merge(
+    array_fill_keys(array_values($columnsOf('FOG\Items\StorageNode')), ''),
+    [
+        'ngmID' => 3,
+        'ngmMemberName' => 'Node3',
+        'ngmFTPPath' => '/images',
+        'ngmSnapinPath' => '/images/snapins',
+        'ngmSSLPath' => '/opt/fog/snapins/ssl',
+    ]
+);
+$db->responder = function ($sql, $params) use ($syncRows, $inserts, $nodeRow) {
+    if (0 === strpos($sql, 'INSERT INTO `syncPaths`')) {
+        $inserts->last = $params;
+        return null;
+    }
     if (preg_match('/FROM `syncPaths`\s+WHERE `spID`/', $sql)) {
-        return [
-            'spID' => 7,
-            'spName' => 'Post-download scripts',
-            'spPath' => 'postdownloadscripts',
-            'spIsEnabled' => 1,
-            'spToReplicate' => 1,
-            'spDeleteOnTarget' => 0,
-            'spCreatedTime' => '2026-12-02 00:00:00',
-            'spCreatedBy' => '',
-        ];
+        $id = (int)($params[':id'] ?? 0);
+        return $syncRows[$id] ?? [];
+    }
+    if (preg_match('/^SELECT `spID` FROM `syncPaths`/', $sql)) {
+        return array_map(function ($row) {
+            return ['spID' => $row['spID']];
+        }, array_values($syncRows));
+    }
+    if (preg_match('/^SELECT `imagePath` FROM `images`/', $sql)) {
+        return [['imagePath' => 'win10'], ['imagePath' => '']];
+    }
+    if (preg_match('/^SELECT `ngmID` FROM `nfsGroupMembers`/', $sql)) {
+        return [['ngmID' => 3]];
+    }
+    if (preg_match('/FROM `nfsGroupMembers`.*WHERE `ngmID`/s', $sql)) {
+        return $nodeRow;
     }
     return null;
 };
@@ -352,20 +417,81 @@ $refusal = function (callable $save) use ($db) {
     $wrote = (bool)preg_grep('/^\s*(INSERT|UPDATE|REPLACE)\b.*syncPaths/is', $db->log);
     return $wrote ? 'wrote' : $message;
 };
+$create = function ($name, $path, $deleteOnTarget = 0) use ($refusal) {
+    return $refusal(function () use ($name, $path, $deleteOnTarget) {
+        (new FOG\Items\SyncPath())
+            ->set('name', $name)
+            ->set('path', $path)
+            ->set('deleteOnTarget', $deleteOnTarget)
+            ->save();
+    });
+};
+// A valid item is created, with the path stored in its canonical form.
 $t->check(
-    'save() refuses to create a sync path',
-    false !== strpos(
-        $refusal(function () {
-            (new FOG\Items\SyncPath())
-                ->set('name', 'Everything')
-                ->set('path', 'ssl')
-                ->save();
-        }),
-        'cannot be created'
-    )
+    'save() creates an administrator\'s sync item',
+    'wrote' === $create('  Drivers  ', ' drivers/win10/ ')
+);
+$inserted = $inserts->values();
+$t->check(
+    'and stores the trimmed name and the normalized path',
+    'Drivers' === ($inserted[':spName_insert'] ?? null)
+    && 'drivers/win10' === ($inserted[':spPath_insert'] ?? null)
+);
+
+// A new item: the path rules, and each overlap.
+$newRefusals = [
+    ['../etc', 'is not allowed'],
+    ['a/../../etc', 'is not allowed'],
+    ['/images/drivers', 'starts with /'],
+    ['dev/x', 'the capture upload folder'],
+    ['postdownloadscripts', 'the built-in sync item postdownloadscripts'],
+    ['postdownloadscripts/x', 'the built-in sync item postdownloadscripts'],
+    ['dev/postinitscripts', 'the built-in sync item dev/postinitscripts'],
+    ['win10', 'the image path win10'],
+    ['WIN10/drivers', 'the image path win10'],
+    ['tools', 'the sync item Tools'],
+    ['Tools/sub', 'the sync item Tools'],
+    ['snapins', 'the snapin path of storage node Node3'],
+    ['snapins/x', 'the snapin path of storage node Node3'],
+];
+foreach ($newRefusals as list($path, $fragment)) {
+    $why = $create('New item', $path);
+    $t->check(
+        "save() refuses a new item at $path: $fragment",
+        false !== strpos($why, 'is refused')
+        && false !== strpos($why, $fragment)
+    );
+}
+$t->check(
+    'a node store outside its ftppath is not an overlap',
+    'wrote' === $create('Elsewhere', 'opt/fog/snapins/ssl')
 );
 $t->check(
-    'save() refuses to change the path of a sync path',
+    'save() refuses a new item that removes files only on a target',
+    false !== strpos($create('New item', 'drivers', 1), 'only on a target node')
+);
+
+// The name.
+$nameRefusals = [
+    'empty' => ['   ', 'must have 1 to 250 characters'],
+    'too long' => [str_repeat('n', 251), 'must have 1 to 250 characters'],
+    'a control character' => ["New\titem", 'no control characters'],
+    'a name in use, in another letter case' => ['TOOLS', 'with this name exists'],
+];
+foreach ($nameRefusals as $what => list($name, $fragment)) {
+    $t->check(
+        "save() refuses a name that is $what",
+        false !== strpos($create($name, 'drivers'), $fragment)
+    );
+}
+$t->check(
+    'save() accepts a name of 250 characters',
+    'wrote' === $create(str_repeat('n', 250), 'drivers')
+);
+
+// A built-in row: the name and the path are locked.
+$t->check(
+    'save() refuses to change the path of a built-in item',
     false !== strpos(
         $refusal(function () {
             (new FOG\Items\SyncPath(7))->set('path', 'ssl')->save();
@@ -374,10 +500,74 @@ $t->check(
     )
 );
 $t->check(
+    'save() refuses to change the name of a built-in item',
+    false !== strpos(
+        $refusal(function () {
+            (new FOG\Items\SyncPath(7))->set('name', 'Mine')->save();
+        }),
+        'The name of a built-in sync item cannot be changed'
+    )
+);
+$t->check(
     'save() with the path unchanged reaches the write',
     'wrote' === $refusal(function () {
         (new FOG\Items\SyncPath(7))->set('isEnabled', 0)->save();
     })
+);
+
+// An administrator's row: renamed and re-pathed, checked again without
+// itself, and never set to remove files on a target.
+$t->check(
+    'save() renames an administrator\'s item, its own path not counted as an overlap',
+    'wrote' === $refusal(function () {
+        (new FOG\Items\SyncPath(9))->set('name', 'Utilities')->save();
+    })
+);
+$t->check(
+    'save() moves an administrator\'s item to a free path',
+    'wrote' === $refusal(function () {
+        (new FOG\Items\SyncPath(9))->set('path', 'tools2')->save();
+    })
+);
+$t->check(
+    'save() refuses to move an administrator\'s item onto an image path',
+    false !== strpos(
+        $refusal(function () {
+            (new FOG\Items\SyncPath(9))->set('path', 'win10/x')->save();
+        }),
+        'the image path win10'
+    )
+);
+$t->check(
+    'save() refuses an administrator\'s item that removes files only on a target',
+    false !== strpos(
+        $refusal(function () {
+            (new FOG\Items\SyncPath(9))->set('deleteOnTarget', 1)->save();
+        }),
+        'only on a target node'
+    )
+);
+
+// destroy(): a built-in row is refused, and nothing is deleted.
+$db->log = [];
+try {
+    (new FOG\Items\SyncPath(7))->destroy();
+    $destroyed = 'no refusal';
+} catch (\InvalidArgumentException $e) {
+    $destroyed = $e->getMessage();
+}
+$t->check(
+    'destroy() refuses a built-in item',
+    false !== strpos($destroyed, 'A built-in sync item cannot be deleted')
+    && !preg_grep('/^\s*DELETE\b/i', $db->log)
+);
+$db->log = [];
+$gone = (new FOG\Items\SyncPath(9))->destroy();
+$t->check(
+    'destroy() removes an administrator\'s item and its storage group rows',
+    true === $gone
+    && preg_grep('/^\s*DELETE\b.*`syncPaths`/is', $db->log)
+    && preg_grep('/^\s*DELETE\b.*`syncPathGroupAssoc`/is', $db->log)
 );
 
 // ---------------------------------------------------------------------------

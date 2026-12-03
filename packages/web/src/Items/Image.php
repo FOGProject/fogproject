@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 use FOG\Managers\HostManager;
 use FOG\Router\Route;
+use FOG\Util\SyncPathRules;
 
 /**
  * The image object
@@ -213,6 +214,36 @@ class Image extends FOGController
      */
     public function save()
     {
+        // An image path may not overlap a sync item (#2336). The replicator
+        // deletes what is not in the image on a target, and an image delete
+        // "and file" removes the folder, so either one would remove the
+        // files of the sync item. Checked only for a new or a changed path,
+        // so an unrelated save of an image never reads the sync items.
+        $path = (string)$this->get('path');
+        if ((int)$this->get('id') < 1
+            || !array_key_exists('path', $this->original)
+            || (string)$this->original['path'] !== $path
+        ) {
+            $items = [];
+            foreach ((array)Route::getIds('syncpath') as $syncPathID) {
+                $item = new SyncPath((int)$syncPathID);
+                $items[] = [
+                    sprintf(_('the sync item %s'), (string)$item->get('name')),
+                    (string)$item->get('path')
+                ];
+            }
+            $why = SyncPathRules::overlapReason($path, $items);
+            if (null !== $why) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('The image path %1$s is refused: %2$s'),
+                        $path,
+                        $why
+                    ),
+                    400
+                );
+            }
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.

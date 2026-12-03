@@ -27,9 +27,11 @@ namespace FOG\Util;
  * InvalidArgumentException with the reason. fullPathRefusal() is the absolute
  * deny list for the full path ftppath/rel. FOGService::replicateItems() runs
  * both on every pass, the built-in items included, because a row can be
- * edited in the database directly.
+ * edited in the database directly. overlapReason() is the overlap rule that
+ * SyncPath::save() and Image::save() run: a sync item may not share a folder
+ * with another sync item, an image, or a node's snapin or SSL store.
  *
- * Both methods are pure: no database, no file, no FTP. The caller passes
+ * Every method is pure: no database, no file, no FTP. The caller passes
  * everything it reads, and checks the real file system itself.
  *
  * @category SyncPathRules
@@ -213,6 +215,74 @@ final class SyncPathRules
             }
         }
         return null;
+    }
+    /**
+     * Why a sync item path overlaps a path in use, or null.
+     *
+     * Rule B. Two paths overlap when they are equal, or when one is a folder
+     * above the other. The compare is by folder name and ignores letter
+     * case, so `Drivers` and `drivers/win10` overlap.
+     *
+     * The built-in items (StorageScripts::ROOTS) are always in the set. The
+     * caller passes the rest: the other sync items, the image paths, and the
+     * snapin and SSL paths of each storage node that lie inside its ftppath
+     * (relativeInside()). A path with no folder names overlaps every path.
+     *
+     * @param string $path  The path, relative to ftppath.
+     * @param array  $taken Each entry is [label, path]: the translated name
+     *                      of what holds the path, and that path, relative
+     *                      to ftppath.
+     *
+     * @return ?string The translated reason, or null when it is allowed.
+     */
+    public static function overlapReason(string $path, array $taken): ?string
+    {
+        $all = [];
+        foreach (StorageScripts::ROOTS as $root) {
+            $all[] = [
+                sprintf(_('the built-in sync item %s'), $root['dir']),
+                $root['dir']
+            ];
+        }
+        foreach ($taken as $entry) {
+            $all[] = $entry;
+        }
+        $mine = array_map('strtolower', self::_folders($path));
+        foreach ($all as list($label, $other)) {
+            $theirs = array_map('strtolower', self::_folders((string)$other));
+            $common = min(count($mine), count($theirs));
+            if (array_slice($mine, 0, $common) === array_slice($theirs, 0, $common)) {
+                return sprintf(
+                    _('the path %1$s is %2$s, or a folder above or below it'),
+                    $path,
+                    $label
+                );
+            }
+        }
+        return null;
+    }
+    /**
+     * The path of $full relative to $ftppath, or null when it is not inside.
+     *
+     * The compare is by folder name and ignores letter case, as
+     * overlapReason() does. '' means $full is $ftppath itself.
+     *
+     * @param string $ftppath The storage node's ftppath.
+     * @param string $full    An absolute path on the same node.
+     *
+     * @return ?string
+     */
+    public static function relativeInside(string $ftppath, string $full): ?string
+    {
+        $base = self::_folders($ftppath);
+        $folders = self::_folders($full);
+        if (count($folders) < count($base)
+            || array_map('strtolower', array_slice($folders, 0, count($base)))
+                !== array_map('strtolower', $base)
+        ) {
+            return null;
+        }
+        return implode('/', array_slice($folders, count($base)));
     }
     /**
      * The folder names of a path, without the empty ones that a leading, a

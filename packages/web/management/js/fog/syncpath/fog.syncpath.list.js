@@ -1,6 +1,8 @@
 /**
- * The Storage Sync list (#2322): the fixed set of sync paths. The grid does
- * not select, and there is no create or delete.
+ * The Storage Sync list (#2322): the built-in items and the items an
+ * administrator added (#2336). The grid does not select, so there is no
+ * delete selected. An item is created from the menu and deleted from its
+ * own page.
  */
 (function($) {
     var yes = '<span class="badge text-bg-success"><i class="fas fa-circle-check"></i></span>',
@@ -22,6 +24,7 @@
         columns: [
             {data: 'mainlink'},
             {data: 'path'},
+            {data: 'kind'},
             {data: 'isEnabled'},
             {data: 'toReplicate'},
             {data: 'primarygroup'},
@@ -30,9 +33,10 @@
         rowId: 'id',
         columnDefs: [
             {responsivePriority: -1, targets: 0},
-            {render: flag('isEnabled'), targets: 2},
-            {render: flag('toReplicate'), targets: 3},
-            {orderable: false, targets: [4, 5]}
+            {render: flag('isEnabled'), targets: 3},
+            {render: flag('toReplicate'), targets: 4},
+            // Built by the page, not a column of the table.
+            {orderable: false, targets: [2, 5, 6]}
         ],
         processing: true,
         serverSide: true,
