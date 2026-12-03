@@ -55,6 +55,8 @@ if [[ ! $EUID -eq 0 ]]; then
     exit 1
 fi
 
+# Prints only. The caller picks the exit status, so an error path's own
+# `exit N` runs.
 usage() {
     echo -e "Usage: $0 [-h?] [--checkout] [--restore-db <dump>] [--yes]"
     echo -e "\t-h -? --help\t\tDisplay this info"
@@ -65,13 +67,12 @@ usage() {
     echo -e "\t-y    --yes\t\tSkip the confirmation prompt"
     echo
     echo -e "With no action, reports what could be reverted and changes nothing."
-    exit 0
 }
 
 shortopts="h?y"
 longopts="help,checkout,restore-db:,yes"
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
-[[ $? -ne 0 ]] && usage
+[[ $? -ne 0 ]] && { usage; exit 1; }
 eval set -- "$optargs"
 
 doCheckout=0
@@ -81,6 +82,7 @@ while :; do
     case $1 in
         -h | -\? | --help)
             usage
+            exit 0
             ;;
         --checkout)
             doCheckout=1

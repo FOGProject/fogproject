@@ -66,6 +66,8 @@ for sbindir in /usr/local/sbin /usr/sbin /sbin; do
 done
 export PATH
 
+# Prints only. The caller picks the exit status, so an error path's own
+# `exit N` runs.
 usage() {
     echo -e "Usage: $0 [-h?y] [--channel stable|patches|beta|rc] [--fos-channel release|latest] [--branch <name>] [--git-path </path>]"
     echo -e "\t-h -? --help\t\tDisplay this info"
@@ -90,13 +92,12 @@ usage() {
     echo -e "\t  cd ${bindir} && ./installfog.sh --help"
     echo -e "\n\tWhat survives an update, and where to put customizations so"
     echo -e "\tthey do: docs/SUPPORTED_CUSTOMIZATIONS.md"
-    exit 0
 }
 
 shortopts="h?y"
 longopts="help,channel:,fos-channel:,branch:,git-path:,yes"
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
-[[ $? -ne 0 ]] && usage
+[[ $? -ne 0 ]] && { usage; exit 1; }
 eval set -- "$optargs"
 
 # Kept before the option loop shifts them away: the re-exec below needs the
@@ -107,6 +108,7 @@ while :; do
     case $1 in
         -h | -\? | --help)
             usage
+            exit 0
             ;;
         --channel)
             schannel="$2"
@@ -117,8 +119,8 @@ while :; do
             if [[ ${2} == release || ${2} == latest ]]; then
                 sfoschannel="$2"
             else
-                # Not usage(): it exits 0, and a typo under cron must not
-                # read as a successful update.
+                # No usage dump here: a typo under cron must exit non-zero
+                # so it does not read as a successful update.
                 echo "Error: --fos-channel requires one of: release, latest"
                 exit 1
             fi
@@ -134,6 +136,7 @@ while :; do
             else
                 echo "Error: --git-path requires an absolute path"
                 usage
+                exit 1
             fi
             shift 2
             ;;

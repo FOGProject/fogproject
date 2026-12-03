@@ -63,6 +63,8 @@ if [[ ! $EUID -eq 0 ]]; then
     exit 1
 fi
 
+# Prints only. The caller picks the exit status, so an error path's own
+# `exit N` runs.
 usage() {
     echo -e "Usage: $0 [-h?y] [--list] [--dump <path>] [--kernel-generation <N>] [--dry-run]"
     echo -e "\t-h -? --help\t\tDisplay this info"
@@ -80,13 +82,12 @@ usage() {
     echo -e "\n\tWhy a down-migration of schema steps is not offered, and what an"
     echo -e "\tadmin has to have done BEFORE upgrading for this to work at all:"
     echo -e "\tdocs/development/reverting-an-upgrade.md"
-    exit 0
 }
 
 shortopts="h?y"
 longopts="help,list,dump:,kernel-generation:,dry-run,yes"
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
-[[ $? -ne 0 ]] && usage
+[[ $? -ne 0 ]] && { usage; exit 1; }
 eval set -- "$optargs"
 
 doList=0
@@ -98,6 +99,7 @@ while :; do
     case $1 in
         -h | -\? | --help)
             usage
+            exit 0
             ;;
         --list)
             doList=1
