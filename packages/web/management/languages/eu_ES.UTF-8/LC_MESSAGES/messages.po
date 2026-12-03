@@ -3725,6 +3725,9 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "Host-Registrierung"
 
+msgid "Deploy or Multi-Cast"
+msgstr ""
+
 msgid "Depth"
 msgstr ""
 
@@ -5442,6 +5445,10 @@ msgid "Groups"
 msgstr "Gruppen"
 
 #, fuzzy
+msgid "Groups Overview"
+msgstr "Gruppe"
+
+#, fuzzy
 msgid "Groups cannot create capture tasks"
 msgstr "und kann nicht hochgeladen werden"
 
@@ -5917,7 +5924,7 @@ msgstr ""
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr ""
 
-msgid "How many hosts this group should hold, such as the seats in a classroom. The Overview tab compares the member count against it. 0 means not set."
+msgid "How many hosts this group should hold, such as the seats in a classroom. Groups Overview compares the member count against it. 0 means not set."
 msgstr ""
 
 #, php-format
@@ -8449,6 +8456,10 @@ msgstr "Keinen aktiven Task gefunden für Host"
 #, fuzzy
 msgid "No group exists with that ID"
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
+
+#, fuzzy
+msgid "No group matches."
+msgstr "Host Standort"
 
 #, php-format
 msgid "No group named \"%s\" exists to remove hosts from"
@@ -11292,6 +11303,10 @@ msgstr ""
 msgid "Search every class at once (path form)"
 msgstr ""
 
+#, fuzzy
+msgid "Search groups"
+msgstr "Suche"
+
 msgid "Search results returned false"
 msgstr "Die Suche lieferte kein passendes Ergebnis"
 
@@ -11361,6 +11376,9 @@ msgstr "Host Snapinverlauf"
 
 msgid "Select a cron type"
 msgstr "Wählen Sie einen Crontyp"
+
+msgid "Select a group to see its summary."
+msgstr ""
 
 msgid "Select a valid image"
 msgstr "Wählen Sie ein gültiges Abbild"
@@ -11652,6 +11670,10 @@ msgid "Show password"
 msgstr "Passwort ändern"
 
 msgid "Show with"
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d groups. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -15089,6 +15111,10 @@ msgid "Unable to find the Deploy task type"
 msgstr "Fehler beim Aktualisieren des Tasks"
 
 #, fuzzy
+msgid "Unable to load this group."
+msgstr "Datei kann zum Lesen nicht geöffnet werden"
+
+#, fuzzy
 msgid "Unable to move the captured image into place"
 msgstr "Fehler beim Aktualisieren des Tasks"
 
@@ -17815,10 +17841,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Group OU Updated!"
 #~ msgstr "Gruppe aktualisiert"
-
-#, fuzzy
-#~ msgid "Group Overview"
-#~ msgstr "Gruppe"
 
 #~ msgid "Group Primary Disk"
 #~ msgstr "Primäre Festplatte der Gruppe"

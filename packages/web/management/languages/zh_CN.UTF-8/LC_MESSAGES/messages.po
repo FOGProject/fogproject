@@ -3726,6 +3726,9 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "主机注册"
 
+msgid "Deploy or Multi-Cast"
+msgstr ""
+
 msgid "Depth"
 msgstr ""
 
@@ -5442,6 +5445,10 @@ msgstr "主机位置"
 msgid "Groups"
 msgstr "组"
 
+#, fuzzy
+msgid "Groups Overview"
+msgstr "组"
+
 msgid "Groups cannot create capture tasks"
 msgstr ""
 
@@ -5917,7 +5924,7 @@ msgstr ""
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr ""
 
-msgid "How many hosts this group should hold, such as the seats in a classroom. The Overview tab compares the member count against it. 0 means not set."
+msgid "How many hosts this group should hold, such as the seats in a classroom. Groups Overview compares the member count against it. 0 means not set."
 msgstr ""
 
 #, php-format
@@ -8445,6 +8452,10 @@ msgstr "发现主机没有活动任务"
 #, fuzzy
 msgid "No group exists with that ID"
 msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
+msgid "No group matches."
+msgstr "主机位置"
 
 #, php-format
 msgid "No group named \"%s\" exists to remove hosts from"
@@ -11284,6 +11295,10 @@ msgstr ""
 msgid "Search every class at once (path form)"
 msgstr ""
 
+#, fuzzy
+msgid "Search groups"
+msgstr "搜索"
+
 msgid "Search results returned false"
 msgstr ""
 
@@ -11353,6 +11368,9 @@ msgstr "历史管理单元"
 
 msgid "Select a cron type"
 msgstr "选择一个cron类型"
+
+msgid "Select a group to see its summary."
+msgstr ""
 
 msgid "Select a valid image"
 msgstr "选择一个有效的图像"
@@ -11644,6 +11662,10 @@ msgid "Show password"
 msgstr "管理密码"
 
 msgid "Show with"
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d groups. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -15078,6 +15100,10 @@ msgid "Unable to find the Deploy task type"
 msgstr "无法更新任务"
 
 #, fuzzy
+msgid "Unable to load this group."
+msgstr "无法打开文件进行读取"
+
+#, fuzzy
 msgid "Unable to move the captured image into place"
 msgstr "无法更新任务"
 
@@ -17793,10 +17819,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Group OU Updated!"
 #~ msgstr "集团补充"
-
-#, fuzzy
-#~ msgid "Group Overview"
-#~ msgstr "组"
 
 #~ msgid "Group Primary Disk"
 #~ msgstr "集团主磁盘"
