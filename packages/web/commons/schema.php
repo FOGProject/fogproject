@@ -13850,12 +13850,18 @@ $this->schema[] = [
     // is gone, so its switch, schedule, log and tty settings go with it, and
     // FOGSyncReplicator's one switch and one schedule govern both passes.
     //
-    // Each install keeps what it does today, through the per-item flags the
-    // replicator already reads:
-    //   sync on,  snapin on : switch on
-    //   sync on,  snapin off: switch on, every snapin sReplicate = 0
-    //   sync off, snapin on : switch on, every sync path spToReplicate = 0
-    //   sync off, snapin off: switch off
+    // Each install keeps what it does today, through two kind switches. No
+    // item flag changes: clearing every snapin sReplicate or sync path
+    // spToReplicate would lose each item's own choice, and nothing could
+    // restore it.
+    //   sync on,  snapin on : service on,  sync items on,  snapins on
+    //   sync on,  snapin off: service on,  sync items on,  snapins off
+    //   sync off, snapin on : service on,  sync items off, snapins on
+    //   sync off, snapin off: service off, sync items on,  snapins on
+    // With the service off both kind switches stay on, so turning the
+    // service on later gives the default. A kind row that is missing reads
+    // as on in the daemon, so an install that ran an earlier form of this
+    // step keeps copying.
     // Each switch is read the way the daemon reads it: (int) of the value,
     // 1 or more is on. A missing row is null, which is 0, so a missing
     // switch is OFF. If the sync switch has no row but the merged value is
@@ -13871,8 +13877,7 @@ $this->schema[] = [
     //
     // A closure because the new value depends on two old ones. A plain
     // UPDATE cannot read the table it writes (MySQL error 1093). The
-    // snapin flags and the sync flags are written before the switch, so a
-    // re-run reads the merged switch and changes nothing more.
+    // snapin rows are deleted last, so a re-run changes nothing more.
     function () {
         $row = function ($key) {
             $r = self::$DB->query(
@@ -13922,15 +13927,24 @@ $this->schema[] = [
         }
         $syncOn = $enabled('SYNCREPLICATORGLOBALENABLED');
         $snapinOn = $enabled('SNAPINREPLICATORGLOBALENABLED');
-        if ($syncOn && !$snapinOn) {
-            self::$DB->query("UPDATE `snapins` SET `sReplicate` = '0'");
-        }
-        if (!$syncOn && $snapinOn) {
-            self::$DB->query("UPDATE `syncPaths` SET `spToReplicate` = 0");
-        }
+        $serviceOn = $syncOn || $snapinOn;
+        $put(
+            'SYNCREPLICATORSYNCPATHSENABLED',
+            !$serviceOn || $syncOn ? '1' : '0',
+            'This setting defines if the sync replicator copies the sync '
+            . 'items (Default is enabled)',
+            'FOG Linux Service Enabled'
+        );
+        $put(
+            'SYNCREPLICATORSNAPINSENABLED',
+            !$serviceOn || $snapinOn ? '1' : '0',
+            'This setting defines if the sync replicator copies the snapins '
+            . '(Default is enabled)',
+            'FOG Linux Service Enabled'
+        );
         $put(
             'SYNCREPLICATORGLOBALENABLED',
-            $syncOn || $snapinOn ? '1' : '0',
+            $serviceOn ? '1' : '0',
             'This setting defines if replication of sync paths and snapins '
             . 'should occur (Default is enabled)',
             'FOG Linux Service Enabled'
@@ -13948,4 +13962,25 @@ $this->schema[] = [
 
         return true;
     },
+];
+// 512
+$this->schema[] = [
+    // The two sync replicator kind switches, for servers that ran the first
+    // version of step 511. That version wrote no kind rows, and the settings
+    // page shows only rows that exist. A missing row already reads as on, so
+    // value '1' keeps behavior. INSERT IGNORE never changes an existing row.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`,`settingDesc`,`settingValue`,`settingCategory`) "
+    . "SELECT 'SYNCREPLICATORSYNCPATHSENABLED','This setting defines if the "
+    . "sync replicator copies the sync items (Default is enabled)','1',"
+    . "'FOG Linux Service Enabled' FROM DUAL WHERE NOT EXISTS "
+    . "(SELECT 1 FROM `globalSettings` WHERE "
+    . "`settingKey` = 'SYNCREPLICATORSYNCPATHSENABLED')",
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`,`settingDesc`,`settingValue`,`settingCategory`) "
+    . "SELECT 'SYNCREPLICATORSNAPINSENABLED','This setting defines if the "
+    . "sync replicator copies the snapins (Default is enabled)','1',"
+    . "'FOG Linux Service Enabled' FROM DUAL WHERE NOT EXISTS "
+    . "(SELECT 1 FROM `globalSettings` WHERE "
+    . "`settingKey` = 'SYNCREPLICATORSNAPINSENABLED')",
 ];

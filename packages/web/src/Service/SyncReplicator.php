@@ -65,7 +65,9 @@ class SyncReplicator extends FOGReplicator
             'model' => 'SyncPath',
             'nodesInEveryGroup' => true,
             'deleteField' => 'deleteOnTarget',
+            'enabledSetting' => 'SYNCREPLICATORSYNCPATHSENABLED',
             'msg' => [
+                'kindOff' => _('Sync item replication is turned off.'),
                 'disabled' => _(' * Sync path replication is globally disabled'),
                 'starting' => _('Starting Sync Path Replication'),
                 'kind' => _('sync path replication'),
@@ -80,8 +82,9 @@ class SyncReplicator extends FOGReplicator
      * The passes of one cycle: the sync paths, then the snapins (#2336).
      *
      * Only the first descriptor's service-level keys count: one switch
-     * (SYNCREPLICATORGLOBALENABLED), one schedule and one log. A pass entry
-     * after the first carries only the keys a pass reads: no prefix, log or
+     * (SYNCREPLICATORGLOBALENABLED), one schedule and one log. Each pass also
+     * has a kind switch (enabledSetting), read when the pass starts. A pass
+     * entry after the first carries only the keys a pass reads: no prefix, log or
      * dev, no msg.disabled, and no msg.notAssociated unless the pass sets
      * nodesInEveryGroup.
      *
@@ -101,7 +104,9 @@ class SyncReplicator extends FOGReplicator
                 // with, and a target-only file is always deleted.
                 'nodesInEveryGroup' => false,
                 'deleteField' => null,
+                'enabledSetting' => 'SYNCREPLICATORSNAPINSENABLED',
                 'msg' => [
+                    'kindOff' => _('Snapin replication is turned off.'),
                     'starting' => _('Starting Snapin Replication'),
                     'kind' => _('snapin replication'),
                     'none' => _('There are no snapins available!'),

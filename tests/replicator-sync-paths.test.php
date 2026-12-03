@@ -50,6 +50,11 @@ class World
     public static $deleteOnTarget = [];
     /** @var array The replicateItems() calls. */
     public static $calls = [];
+    /** @var array Setting key => scripted value; null is a missing row. */
+    public static $settings = [
+        'SYNCREPLICATORSYNCPATHSENABLED' => null,
+        'SYNCREPLICATORSNAPINSENABLED' => null
+    ];
     /** @var string|null The model whose replicateItems() throws an Error. */
     public static $errorFor = null;
 }
@@ -220,6 +225,11 @@ abstract class FOGService
      */
     public static function getSetting($keys)
     {
+        // A scripted setting wins. The kind switches default to a missing
+        // row (null), which the daemon reads as on.
+        if (is_string($keys) && array_key_exists($keys, World::$settings)) {
+            return World::$settings[$keys];
+        }
         return is_array($keys) ? ['', '', ''] : 1;
     }
     /**
@@ -508,6 +518,42 @@ check(
     [] === phase($calls, true) && [] === phase($calls, false)
     && [6 => true] === phase($calls, true, 'Snapin')
     && [6 => true] === phase($calls, false, 'Snapin')
+);
+// A kind switch at 0 skips only its own pass, through the real serviceRun().
+// A missing row (the default above) runs both, as the checks before this one
+// already rely on.
+World::$settings['SYNCREPLICATORSNAPINSENABLED'] = '0';
+$calls = pass('SyncReplicator', 1);
+World::$settings['SYNCREPLICATORSNAPINSENABLED'] = null;
+check(
+    'the snapins kind switch at 0 skips only the snapin pass',
+    [1, 2] === array_keys(phase($calls, false))
+    && [] === phase($calls, true, 'Snapin')
+    && [] === phase($calls, false, 'Snapin')
+);
+World::$settings['SYNCREPLICATORSYNCPATHSENABLED'] = '0';
+$calls = pass('SyncReplicator', 1);
+World::$settings['SYNCREPLICATORSYNCPATHSENABLED'] = null;
+check(
+    'the sync items kind switch at 0 skips only the sync item pass',
+    [] === phase($calls, true) && [] === phase($calls, false)
+    && [6 => true] === phase($calls, false, 'Snapin')
+);
+check(
+    'a missing kind row runs both passes',
+    ['SyncPath', 'Snapin'] === array_values(
+        array_unique(array_column(pass('SyncReplicator', 1), 'kind'))
+    )
+);
+// The image replicator has no kind switch, so a kind row never reaches it.
+World::$settings['SYNCREPLICATORSNAPINSENABLED'] = '0';
+World::$settings['SYNCREPLICATORSYNCPATHSENABLED'] = '0';
+$calls = pass('ImageReplicator', 1);
+World::$settings['SYNCREPLICATORSNAPINSENABLED'] = null;
+World::$settings['SYNCREPLICATORSYNCPATHSENABLED'] = null;
+check(
+    'the kind switches do not touch the image replicator',
+    [5 => true] === phase($calls, true, 'Image')
 );
 // ssl/CA is not replicated at all (#2336): no call but the items above.
 check(

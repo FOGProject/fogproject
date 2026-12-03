@@ -8,10 +8,15 @@
  * closure against a scratch database and checks, for each of the four old
  * switch combinations, that the install keeps doing what it did:
  *
- *   sync on,  snapin on : switch on, no flag changed
- *   sync on,  snapin off: switch on, every snapin sReplicate = 0
- *   sync off, snapin on : switch on, every sync path spToReplicate = 0
- *   sync off, snapin off: switch off, no flag changed
+ *   sync on,  snapin on : service on,  sync items on,  snapins on
+ *   sync on,  snapin off: service on,  sync items on,  snapins off
+ *   sync off, snapin on : service on,  sync items off, snapins on
+ *   sync off, snapin off: service off, sync items on,  snapins on
+ *
+ * No item flag (snapins.sReplicate, syncPaths.spToReplicate) changes in any
+ * case: clearing them loses each item's own choice, and nothing restores it.
+ * The kind switches (SYNCREPLICATORSYNCPATHSENABLED and
+ * SYNCREPLICATORSNAPINSENABLED) carry the old per-service choice instead.
  *
  * plus: the sleep time is the smaller of the two old values, a missing,
  * empty, zero, negative or non-numeric sleep value counts as 600, a missing
@@ -61,7 +66,7 @@ require __DIR__ . '/lib/fog-schema-collector.php';
 $steps = fogCollectSchemaSteps(
     dirname(__DIR__) . '/packages/web/commons/schema.php',
     $db,
-    511
+    512
 );
 $step = $steps[510] ?? null;
 if (!is_array($step) || 1 !== count($step) || !($step[0] instanceof \Closure)
@@ -176,11 +181,12 @@ $gone = [
     'SNAPINREPLICATORLOGFILENAME', 'SNAPINREPLICATORDEVICEOUTPUT',
 ];
 $combos = [
-    // sync, snapin => switch, snapins still on, sync paths still on
-    'on/on' => ['1', '1', '1', 2, 2],
-    'on/off' => ['1', '0', '1', 0, 2],
-    'off/on' => ['0', '1', '1', 2, 0],
-    'off/off' => ['0', '0', '0', 2, 2],
+    // sync, snapin => service, snapins still on, sync paths still on,
+    // sync items kind, snapins kind
+    'on/on' => ['1', '1', '1', 2, 2, '1', '1'],
+    'on/off' => ['1', '0', '1', 2, 2, '1', '0'],
+    'off/on' => ['0', '1', '1', 2, 2, '0', '1'],
+    'off/off' => ['0', '0', '0', 2, 2, '1', '1'],
 ];
 foreach ($combos as $name => $c) {
     $got = $scenario([
@@ -192,6 +198,8 @@ foreach ($combos as $name => $c) {
     $expect("$name switch", $got['settings']['SYNCREPLICATORGLOBALENABLED'] ?? null, $c[2]);
     $expect("$name snapins still replicating", $got['snapinsOn'], $c[3]);
     $expect("$name sync paths still replicating", $got['syncOn'], $c[4]);
+    $expect("$name sync items kind switch", $got['settings']['SYNCREPLICATORSYNCPATHSENABLED'] ?? null, $c[5]);
+    $expect("$name snapins kind switch", $got['settings']['SYNCREPLICATORSNAPINSENABLED'] ?? null, $c[6]);
     foreach ($gone as $k) {
         $expect("$name $k deleted", array_key_exists($k, $got['settings']), false);
     }
@@ -206,10 +214,35 @@ foreach ($combos as $name => $c) {
     foreach ($desc as $k => $d) {
         $expect("$name $k description names snapins", false !== stripos($d, 'snapin'), true);
     }
+    // The kind rows are inserted with a category and a whole-sentence text.
+    $kinds = $pdo->query(
+        "SELECT `settingKey`, `settingCategory` FROM `globalSettings` WHERE `settingKey` "
+        . "IN ('SYNCREPLICATORSYNCPATHSENABLED','SYNCREPLICATORSNAPINSENABLED')"
+    )->fetchAll(\PDO::FETCH_KEY_PAIR);
+    $expect("$name kind rows category", array_values($kinds), ['FOG Linux Service Enabled', 'FOG Linux Service Enabled']);
     // A second run reads the merged switch and changes nothing.
     $step[0]();
     $expect("$name second run", snapshot($pdo), $got);
 }
+
+// Kind rows that already exist take the UPDATE path and get the new value.
+$got = $scenario([
+    'SYNCREPLICATORGLOBALENABLED' => '1',
+    'SNAPINREPLICATORGLOBALENABLED' => '0',
+    'SYNCREPSLEEPTIME' => '600',
+    'SNAPINREPSLEEPTIME' => '600',
+    'SYNCREPLICATORSYNCPATHSENABLED' => '0',
+    'SYNCREPLICATORSNAPINSENABLED' => '1',
+]);
+$expect('existing sync items kind row is updated', $got['settings']['SYNCREPLICATORSYNCPATHSENABLED'] ?? null, '1');
+$expect('existing snapins kind row is updated', $got['settings']['SYNCREPLICATORSNAPINSENABLED'] ?? null, '0');
+// A fresh install has both switches on: both kinds stay on.
+$got = $scenario([
+    'SYNCREPLICATORGLOBALENABLED' => '1',
+    'SNAPINREPLICATORGLOBALENABLED' => '1',
+]);
+$expect('fresh install: sync items on', $got['settings']['SYNCREPLICATORSYNCPATHSENABLED'] ?? null, '1');
+$expect('fresh install: snapins on', $got['settings']['SYNCREPLICATORSNAPINSENABLED'] ?? null, '1');
 
 // Sleep time: the smaller wins, from either side.
 $sleeps = [
@@ -262,20 +295,27 @@ $got = $scenario([
 $expect('missing snapin switch row is off: switch stays off', $got['settings']['SYNCREPLICATORGLOBALENABLED'] ?? null, '0');
 $expect('missing snapin switch row is off: sync paths untouched', $got['syncOn'], 2);
 $expect('missing snapin switch row is off: snapins untouched', $got['snapinsOn'], 2);
-// A missing snapin switch next to a sync switch that is on: snapins go off.
+$expect('missing snapin switch row is off: kinds stay on', [
+    $got['settings']['SYNCREPLICATORSYNCPATHSENABLED'] ?? null,
+    $got['settings']['SYNCREPLICATORSNAPINSENABLED'] ?? null,
+], ['1', '1']);
+// A missing snapin switch next to a sync switch that is on: the snapins kind
+// goes off, and no snapin flag changes.
 $got = $scenario([
     'SYNCREPLICATORGLOBALENABLED' => '1',
 ]);
 $expect('missing snapin switch row is off, sync on: switch on', $got['settings']['SYNCREPLICATORGLOBALENABLED'] ?? null, '1');
-$expect('missing snapin switch row is off, sync on: snapins off', $got['snapinsOn'], 0);
+$expect('missing snapin switch row is off, sync on: snapins flags untouched', $got['snapinsOn'], 2);
+$expect('missing snapin switch row is off, sync on: snapins kind off', $got['settings']['SYNCREPLICATORSNAPINSENABLED'] ?? null, '0');
 // A missing sync switch row is off. With the snapin switch on, the merged
 // value is on, so the row is INSERTed (an UPDATE writes nothing) and the
-// sync paths stop replicating.
+// sync items kind goes off.
 $got = $scenario([
     'SNAPINREPLICATORGLOBALENABLED' => '1',
 ]);
 $expect('missing sync switch row is inserted as on', $got['settings']['SYNCREPLICATORGLOBALENABLED'] ?? null, '1');
-$expect('missing sync switch row: sync paths off', $got['syncOn'], 0);
+$expect('missing sync switch row: sync path flags untouched', $got['syncOn'], 2);
+$expect('missing sync switch row: sync items kind off', $got['settings']['SYNCREPLICATORSYNCPATHSENABLED'] ?? null, '0');
 $expect('missing sync switch row: snapins untouched', $got['snapinsOn'], 2);
 $count = (int)$pdo->query(
     "SELECT COUNT(*) FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORGLOBALENABLED'"
@@ -286,11 +326,48 @@ $before = snapshot($pdo);
 $step[0]();
 $expect('missing sync switch row: second run', snapshot($pdo), $before);
 
+// Step 512 adds the two kind rows for servers that ran the first version of
+// step 511 (no rows). It is a list of SQL statements.
+$step512 = $steps[511] ?? null;
+if (!is_array($step512) || 2 !== count($step512) || !is_string($step512[0])) {
+    $failures[] = 'schema 512 must be the two kind-row INSERT statements at index 511';
+    $step512 = [];
+}
+$run512 = function () use ($pdo, $step512) {
+    foreach ($step512 as $sql) {
+        $pdo->exec($sql);
+    }
+};
+$kindRows = function () use ($pdo) {
+    return $pdo->query(
+        "SELECT `settingKey`, CONCAT(`settingValue`, '|', `settingCategory`) "
+        . 'FROM `globalSettings` WHERE `settingKey` IN '
+        . "('SYNCREPLICATORSYNCPATHSENABLED','SYNCREPLICATORSNAPINSENABLED') "
+        . 'ORDER BY `settingKey`'
+    )->fetchAll(\PDO::FETCH_KEY_PAIR);
+};
+// Missing rows are inserted as 1 with the category.
+$pdo->exec('DELETE FROM `globalSettings`');
+$run512();
+$expect('512 inserts missing kind rows as 1 with the category', $kindRows(), [
+    'SYNCREPLICATORSNAPINSENABLED' => '1|FOG Linux Service Enabled',
+    'SYNCREPLICATORSYNCPATHSENABLED' => '1|FOG Linux Service Enabled',
+]);
+// An existing row is never changed, and a re-run is a no-op.
+$pdo->exec(
+    "UPDATE `globalSettings` SET `settingValue` = '0' "
+    . "WHERE `settingKey` = 'SYNCREPLICATORSNAPINSENABLED'"
+);
+$before = snapshot($pdo);
+$run512();
+$expect('512 leaves an existing 0 row at 0', $kindRows()['SYNCREPLICATORSNAPINSENABLED'] ?? null, '0|FOG Linux Service Enabled');
+$expect('512 re-run is a no-op', snapshot($pdo), $before);
+
 $pdo->exec("DROP DATABASE IF EXISTS `$db`");
 
 $sys = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Base/System.php');
-if (!preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $sys, $m) || (int)$m[1] < 511) {
-    $failures[] = 'FOG_SCHEMA is below 511';
+if (!preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $sys, $m) || (int)$m[1] < 512) {
+    $failures[] = 'FOG_SCHEMA is below 512';
 }
 
 if ($failures) {
