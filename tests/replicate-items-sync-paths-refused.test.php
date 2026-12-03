@@ -133,6 +133,39 @@ register_shutdown_function(function () use ($work) {
 });
 
 /**
+ * Swap the master's drivers/win10 for a symlink, in another process, as the
+ * storage account would. PHP's own rename() and symlink() clear the realpath
+ * cache; a swap by another process does not.
+ *
+ * @return void
+ */
+function swapToSymlink()
+{
+    global $mftp, $work;
+    shell_exec(
+        'mv ' . escapeshellarg($mftp . '/drivers/win10')
+        . ' ' . escapeshellarg($mftp . '/drivers/win10.bak')
+        . ' && ln -s ' . escapeshellarg($work . '/outside')
+        . ' ' . escapeshellarg($mftp . '/drivers/win10')
+    );
+}
+
+/**
+ * Undo swapToSymlink(), only if the swap happened, so a run where it did not
+ * leaves the tree as it was for the later checks.
+ *
+ * @return void
+ */
+function restoreSwap()
+{
+    global $mftp;
+    if (is_link($mftp . '/drivers/win10')) {
+        unlink($mftp . '/drivers/win10');
+        rename($mftp . '/drivers/win10.bak', $mftp . '/drivers/win10');
+    }
+}
+
+/**
  * Runs the real method for one sync item, with one master and two targets.
  *
  * @param string $path    The stored sync item path.
@@ -425,24 +458,15 @@ list($started, $out) = runSync(
     [],
     ['10.0.0.2' => $good, '10.0.0.3' => $good],
     [],
-    function () use (&$swapped, $mftp, $work) {
+    function () use (&$swapped) {
         if ($swapped) {
             return;
         }
         $swapped = true;
-        // In another process, as the storage account would: PHP's own
-        // rename() and symlink() clear the realpath cache, a real swap
-        // does not.
-        shell_exec(
-            'mv ' . escapeshellarg($mftp . '/drivers/win10')
-            . ' ' . escapeshellarg($mftp . '/drivers/win10.bak')
-            . ' && ln -s ' . escapeshellarg($work . '/outside')
-            . ' ' . escapeshellarg($mftp . '/drivers/win10')
-        );
+        swapToSymlink();
     }
 );
-unlink($mftp . '/drivers/win10');
-rename($mftp . '/drivers/win10.bak', $mftp . '/drivers/win10');
+restoreSwap();
 $t->check(
     'a master folder swapped for a symlink after rule D: no lftp starts',
     $swapped && [] === $started
@@ -452,19 +476,13 @@ $t->check(
 // leaves the item's real path in PHP's realpath cache; the swap happens in
 // another process, which does not clear it.
 runSync('drivers/win10', [], ['10.0.0.2' => $good, '10.0.0.3' => $good]);
-shell_exec(
-    'mv ' . escapeshellarg($mftp . '/drivers/win10')
-    . ' ' . escapeshellarg($mftp . '/drivers/win10.bak')
-    . ' && ln -s ' . escapeshellarg($work . '/outside')
-    . ' ' . escapeshellarg($mftp . '/drivers/win10')
-);
+swapToSymlink();
 list($started, $out) = runSync(
     'drivers/win10',
     [],
     ['10.0.0.2' => $good, '10.0.0.3' => $good]
 );
-unlink($mftp . '/drivers/win10');
-rename($mftp . '/drivers/win10.bak', $mftp . '/drivers/win10');
+restoreSwap();
 $t->check(
     'a swap between two passes: rule D reads the file system, not the cache',
     [] === $started

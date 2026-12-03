@@ -1351,10 +1351,10 @@ abstract class FOGService extends FOGBase
             // and the cached answer would still match.
             if ($isSyncItem) {
                 clearstatcache(true);
-            }
-            if ($isSyncItem && realpath($myAddItem) !== $myAddItem) {
-                $refuseSync(_('a folder in it is a symlink'));
-                continue;
+                if (realpath($myAddItem) !== $myAddItem) {
+                    $refuseSync(_('a folder in it is a symlink'));
+                    continue;
+                }
             }
             // The port was never passed here, so replication always dialed
             // port 21 while FOGFTP::connect() -- the other half of the same
