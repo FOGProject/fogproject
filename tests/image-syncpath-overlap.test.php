@@ -97,11 +97,6 @@ $refused = [
     'drivers/win10' => 'the sync item Drivers',
     'postdownloadscripts' => 'the built-in sync item postdownloadscripts',
     'dev' => 'the built-in sync item dev/postinitscripts',
-    // `.` and `..` are resolved before the overlap compare.
-    './drivers' => 'the sync item Drivers',
-    'x/../drivers' => 'the sync item Drivers',
-    // Above ftppath: overlaps everything, so the first built-in item.
-    '../x' => 'the built-in sync item postdownloadscripts',
 ];
 foreach ($refused as $path => $fragment) {
     $why = $save($newImage($path));
@@ -111,8 +106,10 @@ foreach ($refused as $path => $fragment) {
         && false !== strpos($why, $fragment)
     );
 }
-// A `.` or `..` folder that overlaps nothing is still refused.
-foreach (['x/./win', 'a/../b', 'win/.'] as $path) {
+// A `.` or `..` folder is refused with its own message, before the overlap
+// compare: one that overlaps a sync item (./drivers, x/../drivers), one
+// above ftppath (../x), and ones that overlap nothing.
+foreach (['./drivers', 'x/../drivers', '../x', 'x/./win', 'a/../b', 'win/.'] as $path) {
     $t->check(
         "Image::save() refuses a new image at $path: a . or .. folder",
         false !== strpos(

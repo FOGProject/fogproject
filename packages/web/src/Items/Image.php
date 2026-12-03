@@ -224,17 +224,10 @@ class Image extends FOGController
             || !array_key_exists('path', $this->original)
             || (string)$this->original['path'] !== $path
         ) {
-            $why = SyncPathRules::overlapReason(
-                $path,
-                SyncPath::itemEntries(SyncPath::others())
-            );
-            if (null !== $why) {
-                throw new \InvalidArgumentException($why, 400);
-            }
             // A `.` or `..` folder makes the path mean another folder on
             // the node, or one outside ftppath: the same escape as #2336.
-            $folders = explode('/', $path);
-            if (in_array('.', $folders, true) || in_array('..', $folders, true)) {
+            // Checked first, so its own message shows, not an overlap.
+            if (SyncPathRules::hasDotFolder($path)) {
                 throw new \InvalidArgumentException(
                     sprintf(
                         _('The image path %s has a . or .. folder. Use a path without them.'),
@@ -242,6 +235,13 @@ class Image extends FOGController
                     ),
                     400
                 );
+            }
+            $why = SyncPathRules::overlapReason(
+                $path,
+                SyncPath::itemEntries(SyncPath::others())
+            );
+            if (null !== $why) {
+                throw new \InvalidArgumentException($why, 400);
             }
         }
         // Propagate a failed write rather than reporting success; the

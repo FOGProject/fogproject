@@ -62,16 +62,37 @@ final class SyncPathRules
      * @var int
      */
     public const MAX_LENGTH = 250;
+    // What holds a path that overlapReason() compares against. Each kind
+    // has its own whole-sentence message in _overlapSentence().
     /**
-     * What holds a path that overlapReason() compares against. Each kind
-     * has its own whole-sentence message.
+     * A built-in sync item.
      *
      * @var string
      */
     public const KIND_BUILTIN = 'builtin';
+    /**
+     * A sync item that an administrator added.
+     *
+     * @var string
+     */
     public const KIND_ITEM = 'item';
+    /**
+     * An image path.
+     *
+     * @var string
+     */
     public const KIND_IMAGE = 'image';
+    /**
+     * A storage node's snapin path, inside its ftppath.
+     *
+     * @var string
+     */
     public const KIND_SNAPIN = 'snapin';
+    /**
+     * A storage node's SSL path, inside its ftppath.
+     *
+     * @var string
+     */
     public const KIND_SSL = 'ssl';
     /**
      * The folders a full path may not equal, lie under, or lie above. The
@@ -360,10 +381,24 @@ final class SyncPathRules
         return $resolved;
     }
     /**
+     * Whether a path has a `.` or a `..` folder, which makes it mean another
+     * folder, or one outside ftppath.
+     *
+     * @param string $path The path.
+     *
+     * @return bool
+     */
+    public static function hasDotFolder(string $path): bool
+    {
+        $folders = self::_folders($path);
+        return in_array('.', $folders, true) || in_array('..', $folders, true);
+    }
+    /**
      * The path of $full relative to $ftppath, or null when it is not inside.
      *
      * The compare is by folder name and ignores letter case, as
-     * overlapReason() does. '' means $full is $ftppath itself.
+     * overlapReason() does. '' means $full is $ftppath itself. Both paths
+     * are resolved first, so `/x/../images/drivers` is inside `/images/.`.
      *
      * @param string $ftppath The storage node's ftppath.
      * @param string $full    An absolute path on the same node.
@@ -372,8 +407,8 @@ final class SyncPathRules
      */
     public static function relativeInside(string $ftppath, string $full): ?string
     {
-        $base = self::_folders($ftppath);
-        $folders = self::_folders($full);
+        $base = self::_resolve(self::_folders($ftppath));
+        $folders = self::_resolve(self::_folders($full));
         if (count($folders) < count($base)
             || array_map('strtolower', array_slice($folders, 0, count($base)))
                 !== array_map('strtolower', $base)

@@ -301,6 +301,10 @@ $inside = [
     ['/images', '/opt/fog/snapins', null],
     ['/images', '/imagesx/snapins', null],
     ['/images/a', '/images', null],
+    // `.` and `..` are resolved on both sides first.
+    ['/images', '/x/../images/drivers', 'drivers'],
+    ['/images/.', '/images/drivers', 'drivers'],
+    ['/images', '/images/../opt/snapins', null],
 ];
 foreach ($inside as list($ftppath, $full, $want)) {
     $t->check(
