@@ -6311,6 +6311,9 @@ msgstr "系统总览"
 msgid "Images added per day"
 msgstr "图片名称"
 
+msgid "Images are set up on each image's own page. The Storage Sync service copies them."
+msgstr ""
+
 #, fuzzy
 msgid "Images only"
 msgstr "图片"
