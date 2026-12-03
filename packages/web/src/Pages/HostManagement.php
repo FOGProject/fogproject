@@ -385,7 +385,7 @@ class HostManagement extends FOGPage
             (bool)self::$fogpingactive,
             array_merge(self::getQueuedStates(), [self::getProgressState()])
         );
-        $data['agents']['desired'] = self::_agentTarget();
+        $data['agents']['desired'] = self::agentTarget();
         $this->jsonSend(
             HTTPResponseCodes::HTTP_SUCCESS,
             json_encode($data)
@@ -485,7 +485,7 @@ class HostManagement extends FOGPage
             'tasks' => $tasks,
             'offlineHosts' => $offline,
             'offlineMore' => $offlineMore,
-            'agents' => self::_agentCensus($scope)
+            'agents' => self::agentCensus($scope)
         ];
     }
     /**
@@ -532,12 +532,13 @@ class HostManagement extends FOGPage
      * Moved from DashboardPage::agentversions(), which counted every
      * enrolled host whatever the user's sites. Same shape as before: the
      * versions highest first, the update states, the total and the target.
+     * Public: the Groups Overview passes a fragment for one group's members.
      *
      * @param string $scope '' or ' AND (<scope fragment>)'.
      *
      * @return array total, desired, versions, states
      */
-    private static function _agentCensus($scope)
+    public static function agentCensus($scope)
     {
         $rows = self::$DB->query(
             'SELECT `hostAgentVersion` AS `version`, '
@@ -591,11 +592,12 @@ class HostManagement extends FOGPage
      * Pinned: the pinned version. Latest: the newest release, which ring 0
      * gets first. Off: none. FOG_AGENT_MIN_VERSION raises each, and in Off
      * mode it is the target itself, because hosts below it are raised to it.
-     * Moved from DashboardPage with the Agent Versions card.
+     * Moved from DashboardPage with the Agent Versions card. Public for the
+     * Groups Overview.
      *
      * @return string
      */
-    private static function _agentTarget()
+    public static function agentTarget()
     {
         $fleet = \FOG\Agent\Update::fleet();
         $target = '';

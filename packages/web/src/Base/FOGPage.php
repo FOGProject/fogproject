@@ -1131,7 +1131,9 @@ abstract class FOGPage extends FOGBase
     {
         switch ($node) {
             case 'group':
-                return ['list' => _('List All Groups'),
+                // Overview first, as for hosts (#2379). group.view.
+                return ['overview' => _('Overview'),
+                        'list' => _('List All Groups'),
                         'add' => _('Create New Group')];
             case 'host':
                 // host and image reach here too. The switch below only INSERTS

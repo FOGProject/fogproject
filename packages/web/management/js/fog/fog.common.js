@@ -1096,6 +1096,80 @@ $.escapeHtml = function(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
+// The Agent Versions card of Hosts -> Overview and Groups -> Overview.
+// agents is HostManagement::agentCensus() plus 'desired'. t holds the
+// translated words: onTarget ('%1$d of %2$d agents on %3$s'), noAgents,
+// and unknown (the label of an empty version).
+$.fogRenderAgentVersions = function(box, headline, agents, t) {
+  var total = parseInt(agents.total, 10) || 0,
+    versions = agents.versions || [];
+  if (!total || !versions.length) {
+    headline.text('');
+    box.html('<p class="text-muted mb-0">' + $.escapeHtml(t.noAgents) + '</p>');
+    return;
+  }
+  // The headline answers "how far has the rollout got" in one line. There
+  // is nothing to measure against when no target is set.
+  var onTarget = 0;
+  $.each(versions, function(i, row) {
+    if (agents.desired && row.version === agents.desired) {
+      onTarget = parseInt(row.count, 10) || 0;
+    }
+  });
+  headline.text(
+    agents.desired
+      ? String(t.onTarget || '')
+        .replace('%1$d', onTarget)
+        .replace('%2$d', total)
+        .replace('%3$s', agents.desired)
+      : ''
+  );
+  var html = '<table class="table table-sm mb-2"><tbody>';
+  $.each(versions, function(i, row) {
+    var count = parseInt(row.count, 10) || 0,
+      pct = Math.round((count / total) * 100),
+      isTarget = agents.desired && row.version === agents.desired,
+      label = $.escapeHtml(row.version === '' ? t.unknown : row.version),
+      text = isTarget ? '<b>' + label + '</b>' : label;
+    // Each known version opens the host list filtered to it
+    // (fog.host.list.js reads ?agentVersion=). Unknown is not linked: the
+    // list cannot tell an enrolled host with no version yet from a host
+    // with no agent at all.
+    if (row.version !== '') {
+      text = '<a href="?node=host&agentVersion='
+        + $.escapeHtml(encodeURIComponent(row.version)) + '">' + text + '</a>';
+    }
+    html += '<tr>'
+      + '<td class="text-nowrap">' + text + '</td>'
+      + '<td class="w-100 align-middle">'
+      + '<div class="progress" style="height:6px;">'
+      + '<div class="progress-bar" role="progressbar" style="width:' + pct + '%;"></div>'
+      + '</div></td>'
+      + '<td class="text-end text-nowrap">' + count + '</td>'
+      + '</tr>';
+  });
+  html += '</tbody></table>';
+  // The state line answers "is the remainder still working on it, or has it
+  // stopped". The words are the stored values, as the host list's Agent
+  // Update State column shows them. 'refused' and 'cannot' need action, so
+  // they get a color and a link to the hosts in that state.
+  var stateClass = {refused: 'text-danger', cannot: 'text-warning'},
+    states = agents.states || {},
+    parts = [];
+  $.each(['ok', 'pending', 'refused', 'cannot', 'unmanaged'], function(i, k) {
+    var n = parseInt(states[k], 10) || 0;
+    if (!n) {
+      return;
+    }
+    var span = '<span class="' + (stateClass[k] || 'text-muted') + '">'
+      + n + ' ' + k + '</span>';
+    if (stateClass[k]) {
+      span = '<a href="?node=host&agentUpdateState=' + k + '">' + span + '</a>';
+    }
+    parts.push(span);
+  });
+  box.html(html + '<p class="mb-0 small">' + parts.join(' &middot; ') + '</p>');
+};
 // The "Create new tasking" modal's form fetch failed: say why IN the modal.
 //
 // The host, group and task list pages each opened the modal on "Loading,

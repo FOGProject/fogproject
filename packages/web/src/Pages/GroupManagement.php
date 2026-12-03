@@ -352,7 +352,7 @@ class GroupManagement extends FOGPage
             ) . '<p class="form-text">'
             . _(
                 'How many hosts this group should hold, such as the seats in '
-                . 'a classroom. The Overview tab compares the member count '
+                . 'a classroom. Groups Overview compares the member count '
                 . 'against it. 0 means not set.'
             )
             . '</p>',
@@ -1038,12 +1038,167 @@ class GroupManagement extends FOGPage
         }
     }
     /**
-     * Displays the group overview tab.
+     * How many groups the Overview's list shows for one search.
+     *
+     * @var int
+     */
+    const OVERVIEW_GROUP_ROWS = 200;
+    /**
+     * Groups -> Overview (#2379): the groups on the left, one group's
+     * summary on the right.
+     *
+     * The page needs group.view, as List All Groups does:
+     * Authorization::_subToAction() maps a GET of 'overview',
+     * 'overviewPane' and every 'get*' sub to view. With ?id=N the page opens
+     * with group N selected; FOGPageManager has already checked that N is in
+     * the user's scope (Authorization::requirePageObjectScope()).
+     *
+     * @return void
+     */
+    public function overview()
+    {
+        if (false === self::$showhtml) {
+            return;
+        }
+        $this->title = _('Groups Overview');
+        $selected = isset($this->obj) && $this->obj->isValid()
+            ? (int)$this->obj->get('id')
+            : 0;
+        $i18n = [
+            'noGroups' => _('No group matches.'),
+            'more' => _('Showing the first %d groups. Search to narrow the list.'),
+            'loadFail' => _('Unable to load this group.')
+        ];
+        echo '<div id="groups-overview" data-selected="' . $selected
+            . '" data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '">';
+        echo '<div class="row">';
+        // The group list.
+        echo '<div class="col-lg-3">';
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Groups') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body p-2">';
+        echo '<input type="search" class="form-control form-control-sm mb-2" '
+            . 'id="groups-overview-search" placeholder="'
+            . \Initiator::e(_('Search groups')) . '" aria-label="'
+            . \Initiator::e(_('Search groups')) . '">';
+        echo '<div class="list-group list-group-flush" id="groups-overview-list"></div>';
+        echo '<p class="small text-muted mb-0 mt-2" id="groups-overview-more"></p>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+        // The selected group's summary, fetched from overviewPane().
+        echo '<div class="col-lg-9" id="groups-overview-pane">';
+        echo '<p class="text-muted" id="groups-overview-empty">'
+            . _('Select a group to see its summary.') . '</p>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+    }
+    /**
+     * One group's summary, as an HTML fragment for the Overview page.
+     *
+     * The same markup the group edit page's Overview tab used to show, so
+     * the numbers come from the same getOverview() endpoint.
+     *
+     * @return void
+     */
+    public function overviewPane()
+    {
+        if (!isset($this->obj) || !$this->obj->isValid()) {
+            return;
+        }
+        echo '<h3 class="h5 mb-3">';
+        echo '<a href="?node=group&sub=edit&id=' . (int)$this->obj->get('id') . '">'
+            . \Initiator::e((string)$this->obj->get('name')) . '</a>';
+        echo '</h3>';
+        $this->groupOverview();
+    }
+    /**
+     * The group list for the Overview page, as JSON.
+     *
+     * @return void
+     */
+    public function getOverviewGroups()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                self::overviewGroups(
+                    Authorization::scopedObjectWhere('group', '`groups`.`groupID`'),
+                    trim((string)self::requestParam('search', '')),
+                    Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                )
+            )
+        );
+    }
+    /**
+     * The groups the user can see, filtered by name.
+     *
+     * Bounded by the user's group scope, as the group list is. One query:
+     * the member count is a correlated COUNT, not a Group object per row.
+     *
+     * @param string|null $where     The group scope fragment, or null for none.
+     * @param string      $search    Text the name must contain; '' for all.
+     * @param string|null $hostWhere The host scope fragment, or null for
+     *                               none. The member count counts only the
+     *                               members it reaches, as the pane does.
+     *
+     * @return array ['groups' => [id, name, members], 'more' => bool]
+     */
+    public static function overviewGroups($where, $search, $hostWhere = null)
+    {
+        // Only members whose host exists, as the pane's Members tile counts:
+        // groupMembers has no foreign key, so a deleted host can leave a row.
+        $memberScope = ' AND `groupMembers`.`gmHostID` IN '
+            . '(SELECT `hosts`.`hostID` FROM `hosts`'
+            . (null === $hostWhere ? '' : ' WHERE (' . $hostWhere . ')')
+            . ')';
+        $sql = 'SELECT `groups`.`groupID` AS `id`, `groups`.`groupName` AS `name`, '
+            . '(SELECT COUNT(*) FROM `groupMembers` '
+            . 'WHERE `groupMembers`.`gmGroupID` = `groups`.`groupID`'
+            . $memberScope . ') AS `members` '
+            . 'FROM `groups` WHERE 1=1';
+        $binds = [];
+        if (null !== $where) {
+            $sql .= ' AND (' . $where . ')';
+        }
+        if ('' !== $search) {
+            // A literal match: % and _ in the search are not wildcards.
+            $sql .= " AND `groups`.`groupName` LIKE :search ESCAPE '!'";
+            $binds[':search'] = '%'
+                . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search)
+                . '%';
+        }
+        $sql .= ' ORDER BY `groups`.`groupName` ASC LIMIT '
+            . (self::OVERVIEW_GROUP_ROWS + 1);
+        $rows = self::$DB->query($sql, [], $binds)
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach (array_slice($rows, 0, self::OVERVIEW_GROUP_ROWS) as $row) {
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name'],
+                'members' => (int)$row['members']
+            ];
+        }
+        return [
+            'groups' => $out,
+            'more' => count($rows) > self::OVERVIEW_GROUP_ROWS
+        ];
+    }
+    /**
+     * Displays one group's summary, the right pane of Groups -> Overview.
      *
      * A classroom dashboard (#2253): stat tiles, a details card, an action
-     * bar, a hosts table and the recent tasks. The markup ships with empty
-     * placeholders. fog.group.edit.js fills them from getOverview() and
-     * refreshes them every 10 seconds.
+     * bar, a hosts table, the recent tasks and the agent versions. The
+     * markup ships with empty placeholders. overviewPane() returns it, and
+     * fog.group.overview.js fills it from getOverview() every 10 seconds.
+     * It was the group edit page's Overview tab until #2379.
      *
      * @return void
      */
@@ -1072,9 +1227,20 @@ class GroupManagement extends FOGPage
             'shutdownConfirm' => _('Shut down all %d hosts in this group?'),
             // The DataTables search and empty-table text come from the
             // global language setup, so only this page's own words are here.
-            'noHosts' => _('No hosts in this group.')
+            'noHosts' => _('No hosts in this group.'),
+            // The Agent Versions card, the same words as Hosts -> Overview.
+            'onTarget' => _('%1$d of %2$d agents on %3$s'),
+            'noAgents' => _('No agent has reported a version yet.'),
+            'unknownVersion' => _('unknown')
         ];
-        echo '<div id="group-overview-card" data-i18n="'
+        // data-group-id: the page polls only while this group's pane is
+        // on screen (fog.group.overview.js).
+        // data-action-count: Restart all and Shutdown all reach every
+        // member, so their confirmation states that count, not the scoped
+        // count the tiles show. The quick-task confirmation does the same.
+        echo '<div id="group-overview-card" data-group-id="' . $groupID
+            . '" data-action-count="' . $hostCount
+            . '" data-i18n="'
             . \Initiator::e((string)json_encode($i18n))
             . '">';
         // 1. Stat tiles. Initial value is a dash; the script fills them in.
@@ -1143,9 +1309,17 @@ class GroupManagement extends FOGPage
         // tasks are pushed to the right edge with ms-auto.
         $quick = '';
         if ($hostCount > 0) {
-            // Deploy and Multi-Cast are not repeated: the info card above
-            // the tabs already shows them. Same confirmation as the card.
-            $quick = self::renderQuickTaskActions(
+            // Deploy and Multi-Cast open the task form that asks for the
+            // image (#2213), and that form lives on the group's own page.
+            // So this pane links there, to the info card that holds both.
+            if (Authorization::can('group.task')) {
+                $quick .= '<a class="btn btn-secondary me-2" '
+                    . 'href="?node=group&sub=edit&id=' . $groupID . '">'
+                    . '<i class="fas fa-download"></i> '
+                    . _('Deploy or Multi-Cast') . '</a>';
+            }
+            // Same confirmation as the info card's buttons.
+            $quick .= self::renderQuickTaskActions(
                 'group',
                 $groupID,
                 [TaskType::WAKE_UP, TaskType::INVENTORY],
@@ -1261,17 +1435,26 @@ class GroupManagement extends FOGPage
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
-        // 6.
+        // 6. Agent versions of the members, as on Hosts -> Overview (#2379).
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Agent Versions') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<p class="mb-2" id="group-overview-agent-headline"></p>';
+        echo '<div id="group-overview-agents"></div>';
+        echo '</div>';
+        echo '</div>';
+        // 7.
         echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
-        // Outside the cards. The quick-task confirm modal: the info card
-        // prints it when one of its buttons survived the role check; if it
-        // printed none, this tab prints the one the buttons above need.
+        // Outside the cards. The quick-task confirm modal for the buttons
+        // above. Groups -> Overview has no info card, so the pane prints it.
         echo self::takeTabQuickTaskModal();
         echo $powerModal;
         echo '</div>';
     }
     /**
-     * Summarizes the group's member hosts for the overview tab.
+     * Summarizes the group's member hosts for the Overview pane.
      *
      * Pure on purpose: it reads no database, so a test can call it. The
      * caller gathers the rows and the task state ids.
@@ -1586,7 +1769,17 @@ class GroupManagement extends FOGPage
      */
     public function getOverview()
     {
-        $ids = array_values(array_filter((array)$this->obj->get('hosts')));
+        // Only the members the user's sites reach (#2379). Every query
+        // below reads this list, so the tiles, the tables and the agent
+        // card all count the same hosts.
+        $hostWhere = Authorization::scopedObjectWhere(
+            'host',
+            '`hosts`.`hostID`'
+        );
+        $ids = self::overviewVisibleIds(
+            (array)$this->obj->get('hosts'),
+            $hostWhere
+        );
         $hosts = [];
         $activeTasks = [];
         $taskRows = [];
@@ -1714,7 +1907,7 @@ class GroupManagement extends FOGPage
                 $stateMarks[] = ':s' . $i;
                 $params[':s' . $i] = [$stateID, \PDO::PARAM_INT];
             }
-            $logRows = (array)self::$DB->query(
+            $logRows = self::$DB->query(
                 'SELECT `createTime`, `logHostName`, `logTaskTypeName`, '
                 . '`logImageName`, `taskStateID` FROM `taskLog` '
                 . 'WHERE `logHostID` IN (' . implode(',', $hostMarks) . ') '
@@ -1724,6 +1917,8 @@ class GroupManagement extends FOGPage
                 [],
                 $params
             )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            // No rows is false, and (array)false would be one [false] row.
+            $logRows = is_array($logRows) ? $logRows : [];
             $logShaped = [];
             foreach ($logRows as $row) {
                 $logShaped[] = [
@@ -1789,8 +1984,72 @@ class GroupManagement extends FOGPage
         );
         $data['profiles'] = $profiles;
         $data['recent'] = $recent;
+        $data['agents'] = self::overviewAgents($ids, $hostWhere);
+        $data['agents']['desired'] = HostManagement::agentTarget();
         header('Content-type: application/json');
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
+    }
+    /**
+     * The member ids the user's host scope reaches (#2379).
+     *
+     * Every number and row of the group summary is built from this list,
+     * so a member outside the user's sites is neither counted nor listed.
+     * No scope returns the ids unchanged. No ids runs no query.
+     *
+     * @param array       $ids   The member host ids.
+     * @param string|null $where The host scope fragment, or null for none.
+     *
+     * @return int[]
+     */
+    public static function overviewVisibleIds(array $ids, $where)
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids)));
+        if (!$ids || null === $where) {
+            return $ids;
+        }
+        // The ids are ints, so the list is safe to write into the SQL.
+        $rows = self::$DB->query(
+            'SELECT `hosts`.`hostID` AS `id` FROM `hosts` '
+            . 'WHERE `hosts`.`hostID` IN (' . implode(',', $ids) . ') '
+            . 'AND (' . $where . ')'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        return is_array($rows)
+            ? array_map('intval', array_column($rows, 'id'))
+            : [];
+    }
+    /**
+     * The agent version census of a group's members (#2379).
+     *
+     * The members are ANDed with the user's host scope, so a member outside
+     * the user's sites is not counted. The Hosts Overview card has the same
+     * rule (HostManagement::agentCensus()). No members means no query: an
+     * empty IN () is invalid SQL, and the census of nothing is all zeros.
+     *
+     * @param array       $ids   The member host ids.
+     * @param string|null $where The host scope fragment, or null for none.
+     *
+     * @return array total, desired, versions, states
+     */
+    public static function overviewAgents(array $ids, $where)
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids)));
+        if (!$ids) {
+            return [
+                'total' => 0,
+                'desired' => '',
+                'versions' => [],
+                'states' => []
+            ];
+        }
+        // The ids are ints, so the list is safe to write into the SQL.
+        $scope = ' AND `hosts`.`hostID` IN (' . implode(',', $ids) . ')';
+        // getOverview() passes ids that are already scoped. The scope is
+        // applied here again on purpose, so no caller can skip it.
+        if (null !== $where) {
+            $scope .= ' AND (' . $where . ')';
+        }
+        return HostManagement::agentCensus($scope);
     }
     /**
      * Displays Group Host Inventories
@@ -2510,7 +2769,7 @@ class GroupManagement extends FOGPage
     /**
      * The live-count settings the group quick-task buttons need.
      *
-     * One place, so the info card and the Overview tab confirm with the
+     * One place, so the info card and the Overview pane confirm with the
      * same sentence. The raw format goes to the client too, so the
      * confirmation can show the count as it is after an add or remove.
      *
@@ -2572,6 +2831,13 @@ class GroupManagement extends FOGPage
                 $this->_quickTaskLive($hostCount)
             );
         }
+        // Where the Overview tab used to be (#2379): one click to this
+        // group's summary on Groups -> Overview. Secondary: it navigates,
+        // it does not act on the group.
+        $this->noteActions = (string)$this->noteActions
+            . ' <a class="btn btn-secondary btn-sm" href="?node=group&sub=overview&id='
+            . (int)$this->obj->get('id') . '"><i class="fas fa-chart-pie"></i> '
+            . _('Overview') . '</a>';
         $tabData = [];
 
         // General
@@ -2583,14 +2849,8 @@ class GroupManagement extends FOGPage
             }
         ];
 
-        // Overview: member count, online state, tasks, and images (#2253).
-        $tabData[] = [
-            'name' => _('Overview'),
-            'id' => 'group-overview',
-            'generator' => function () {
-                $this->groupOverview();
-            }
-        ];
+        // The Overview tab moved to Groups -> Overview (#2379); the info
+        // card's Overview button opens it with this group selected.
 
         // Tasks
         $tabData[] = [
