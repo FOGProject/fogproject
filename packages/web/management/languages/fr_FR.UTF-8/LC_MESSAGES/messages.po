@@ -10755,6 +10755,10 @@ msgstr "Le snapin est protégé et ne peut pas être supprimé."
 msgid "Snapin jobs"
 msgstr "Tâches de snapins"
 
+#, fuzzy
+msgid "Snapin replication is turned off."
+msgstr "réplication de snapin"
+
 msgid "Snapin runs"
 msgstr "Exécutions de snapins"
 
@@ -11276,6 +11280,9 @@ msgstr "Répliquer le snapin"
 
 msgid "Sync finished - "
 msgstr "Synchronisation terminée - "
+
+msgid "Sync item replication is turned off."
+msgstr ""
 
 msgid "System"
 msgstr "Système"

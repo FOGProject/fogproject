@@ -10405,6 +10405,9 @@ msgstr ""
 msgid "Snapin jobs"
 msgstr ""
 
+msgid "Snapin replication is turned off."
+msgstr ""
+
 msgid "Snapin runs"
 msgstr ""
 
@@ -10899,6 +10902,9 @@ msgid "Sync Replicate"
 msgstr ""
 
 msgid "Sync finished - "
+msgstr ""
+
+msgid "Sync item replication is turned off."
 msgstr ""
 
 msgid "System"

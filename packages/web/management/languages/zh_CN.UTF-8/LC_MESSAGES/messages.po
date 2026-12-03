@@ -12073,6 +12073,10 @@ msgid "Snapin jobs"
 msgstr "Snapins"
 
 #, fuzzy
+msgid "Snapin replication is turned off."
+msgstr "管理单元复制"
+
+#, fuzzy
 msgid "Snapin runs"
 msgstr "管理单元参数"
 
@@ -12676,6 +12680,9 @@ msgid "Sync Replicate"
 msgstr "管理单元复制"
 
 msgid "Sync finished - "
+msgstr ""
+
+msgid "Sync item replication is turned off."
 msgstr ""
 
 #, fuzzy
