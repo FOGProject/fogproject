@@ -1061,6 +1061,10 @@ msgstr ""
 msgid "Abort snapin sequence on failure"
 msgstr ""
 
+#, fuzzy
+msgid "Aborted"
+msgstr "Relatório"
+
 #, php-format
 msgid "Aborted due to failure of \"%s\" with exit code %s"
 msgstr ""
@@ -3745,6 +3749,9 @@ msgstr ""
 msgid "Device must be a string"
 msgstr "Evento deve ser uma string"
 
+msgid "Diagnostics"
+msgstr ""
+
 msgid "Diff parameter must be numeric"
 msgstr ""
 
@@ -3830,6 +3837,9 @@ msgid "Disabled items are not displayed. Legacy items are removed."
 msgstr ""
 
 msgid "Disk"
+msgstr ""
+
+msgid "Disk Health"
 msgstr ""
 
 msgid "Disk MB/s"
@@ -4853,6 +4863,10 @@ msgstr "Falha ao atualizar / criar log tarefa"
 msgid "Failed to write file to disk"
 msgstr "Falha ao gravar arquivo em disco"
 
+#, fuzzy
+msgid "Failing"
+msgstr "fracassado"
+
 msgid "Failing since"
 msgstr ""
 
@@ -5616,6 +5630,10 @@ msgstr "Item padrão:"
 
 msgid "Host Description"
 msgstr "anfitrião Descrição"
+
+#, fuzzy
+msgid "Host Disk Health"
+msgstr "Lista de Host"
 
 msgid "Host EFI Exit Type"
 msgstr "Hospedar EFI Tipo Exit"
@@ -7790,6 +7808,10 @@ msgid "May be sent with Content-Encoding: gzip; a host's software list is a few 
 msgstr ""
 
 #, fuzzy
+msgid "Media errors"
+msgstr "Erro"
+
+#, fuzzy
 msgid "Member"
 msgstr "Membros"
 
@@ -8360,6 +8382,10 @@ msgstr "Não há dados retornados"
 msgid "No database to work off"
 msgstr "Nenhum banco de dados para trabalhar fora"
 
+#, fuzzy
+msgid "No disk health has been reported for this host."
+msgstr "está aberto, mas recentemente falhou para este alojamento"
+
 msgid "No external data to download the file from"
 msgstr ""
 
@@ -8855,6 +8881,10 @@ msgid "Not reported yet: %s."
 msgstr "Inventário"
 
 #, fuzzy
+msgid "Not run"
+msgstr "Ícone do Arquivo não encontrado"
+
+#, fuzzy
 msgid "Not set"
 msgstr "Inventário"
 
@@ -9345,6 +9375,13 @@ msgstr "partclone"
 msgid "Partimage"
 msgstr "Partimage"
 
+#, fuzzy
+msgid "Passed"
+msgstr "Senha"
+
+msgid "Passed (hot)"
+msgstr ""
+
 msgid "Passphrase, if the PKCS#12 file or the key has one"
 msgstr ""
 
@@ -9809,6 +9846,9 @@ msgstr "Gerenciamento de usuários"
 msgid "Power action sent to %d host(s)"
 msgstr ""
 
+msgid "Power-on hours"
+msgstr ""
+
 msgid "PowerShell Script"
 msgstr ""
 
@@ -10182,6 +10222,10 @@ msgstr ""
 #, fuzzy
 msgid "Real Time"
 msgstr "Anfitrião Update Failed"
+
+#, fuzzy
+msgid "Reallocated"
+msgstr "No nó associado"
 
 msgid "Reason"
 msgstr ""
@@ -11284,6 +11328,10 @@ msgstr "foi atualizado com sucesso"
 msgid "Self-signed"
 msgstr ""
 
+#, fuzzy
+msgid "Self-test"
+msgstr "Replicar?"
+
 msgid "Send a test email to"
 msgstr ""
 
@@ -11298,6 +11346,10 @@ msgstr ""
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
 msgstr ""
+
+#, fuzzy
+msgid "Serial"
+msgstr "Serial sistema"
 
 msgid "Serial Number"
 msgstr "Número de série"
@@ -12826,6 +12878,9 @@ msgstr "tarefas"
 
 msgid "Team"
 msgstr "Equipe"
+
+msgid "Temp (C)"
+msgstr ""
 
 #, fuzzy
 msgid "Terminal"
@@ -14716,6 +14771,10 @@ msgid "Time since last imaged"
 msgstr ""
 
 #, fuzzy
+msgid "Timed out"
+msgstr "Tempo"
+
+#, fuzzy
 msgid "Timeout"
 msgstr "Tempo"
 
@@ -15141,6 +15200,10 @@ msgstr ""
 #, fuzzy
 msgid "Unset storage group as primary group"
 msgstr "Grupo primário de actualização"
+
+#, fuzzy
+msgid "Unsupported"
+msgstr "Relatório"
 
 msgid "Unsupported URL Scheme"
 msgstr ""
@@ -15603,6 +15666,9 @@ msgstr "Nome Storage Node"
 #, fuzzy
 msgid "We cannot connect to LDAP server"
 msgstr "Não é possível conectar ao banco de dados"
+
+msgid "Wear (%)"
+msgstr ""
 
 msgid "Web CA"
 msgstr ""
@@ -17696,9 +17762,6 @@ msgstr ""
 #~ msgid "Host Ext Variable"
 #~ msgstr "atualização do utilizador falhou"
 
-#~ msgid "Host List"
-#~ msgstr "Lista de Host"
-
 #, fuzzy
 #~ msgid "Host Screen Resolution"
 #~ msgstr "Registro de acolhimento"
@@ -18104,10 +18167,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Padrão Refresh Rate"
-
-#, fuzzy
-#~ msgid "Serial"
-#~ msgstr "Serial sistema"
 
 #~ msgid "Server Shell"
 #~ msgstr "Shell servidor"

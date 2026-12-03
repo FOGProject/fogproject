@@ -1061,6 +1061,10 @@ msgstr ""
 msgid "Abort snapin sequence on failure"
 msgstr ""
 
+#, fuzzy
+msgid "Aborted"
+msgstr "报告"
+
 #, php-format
 msgid "Aborted due to failure of \"%s\" with exit code %s"
 msgstr ""
@@ -3745,6 +3749,9 @@ msgstr ""
 msgid "Device must be a string"
 msgstr "事件必须是字符串"
 
+msgid "Diagnostics"
+msgstr ""
+
 msgid "Diff parameter must be numeric"
 msgstr ""
 
@@ -3830,6 +3837,9 @@ msgid "Disabled items are not displayed. Legacy items are removed."
 msgstr ""
 
 msgid "Disk"
+msgstr ""
+
+msgid "Disk Health"
 msgstr ""
 
 msgid "Disk MB/s"
@@ -4853,6 +4863,10 @@ msgstr "无法更新/创建任务日志"
 msgid "Failed to write file to disk"
 msgstr "无法写入文件到磁盘"
 
+#, fuzzy
+msgid "Failing"
+msgstr "失败"
+
 msgid "Failing since"
 msgstr ""
 
@@ -5616,6 +5630,10 @@ msgstr "默认项："
 
 msgid "Host Description"
 msgstr "主机描述"
+
+#, fuzzy
+msgid "Host Disk Health"
+msgstr "主机列表"
 
 msgid "Host EFI Exit Type"
 msgstr "主持人EFI退出类型"
@@ -7790,6 +7808,10 @@ msgid "May be sent with Content-Encoding: gzip; a host's software list is a few 
 msgstr ""
 
 #, fuzzy
+msgid "Media errors"
+msgstr "错误"
+
+#, fuzzy
 msgid "Member"
 msgstr "会员"
 
@@ -8360,6 +8382,10 @@ msgstr "无数据返回"
 msgid "No database to work off"
 msgstr "没有数据库工作关闭"
 
+#, fuzzy
+msgid "No disk health has been reported for this host."
+msgstr "是开放的，但最近没有这个主机"
+
 msgid "No external data to download the file from"
 msgstr ""
 
@@ -8855,6 +8881,10 @@ msgid "Not reported yet: %s."
 msgstr "库存"
 
 #, fuzzy
+msgid "Not run"
+msgstr "图标文件未找到"
+
+#, fuzzy
 msgid "Not set"
 msgstr "库存"
 
@@ -9345,6 +9375,13 @@ msgstr "Partclone"
 msgid "Partimage"
 msgstr "Partimage"
 
+#, fuzzy
+msgid "Passed"
+msgstr "密码"
+
+msgid "Passed (hot)"
+msgstr ""
+
 msgid "Passphrase, if the PKCS#12 file or the key has one"
 msgstr ""
 
@@ -9809,6 +9846,9 @@ msgstr "用户管理"
 msgid "Power action sent to %d host(s)"
 msgstr ""
 
+msgid "Power-on hours"
+msgstr ""
+
 msgid "PowerShell Script"
 msgstr ""
 
@@ -10182,6 +10222,10 @@ msgstr ""
 #, fuzzy
 msgid "Real Time"
 msgstr "主机更新失败"
+
+#, fuzzy
+msgid "Reallocated"
+msgstr "无关联的节点"
 
 msgid "Reason"
 msgstr ""
@@ -11284,6 +11328,10 @@ msgstr "已成功更新"
 msgid "Self-signed"
 msgstr ""
 
+#, fuzzy
+msgid "Self-test"
+msgstr "复制？"
+
 msgid "Send a test email to"
 msgstr ""
 
@@ -11298,6 +11346,10 @@ msgstr ""
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
 msgstr ""
+
+#, fuzzy
+msgid "Serial"
+msgstr "系统序列"
 
 msgid "Serial Number"
 msgstr "序列号"
@@ -12826,6 +12878,9 @@ msgstr "任务"
 
 msgid "Team"
 msgstr "球队"
+
+msgid "Temp (C)"
+msgstr ""
 
 #, fuzzy
 msgid "Terminal"
@@ -14716,6 +14771,10 @@ msgid "Time since last imaged"
 msgstr ""
 
 #, fuzzy
+msgid "Timed out"
+msgstr "时间"
+
+#, fuzzy
 msgid "Timeout"
 msgstr "时间"
 
@@ -15141,6 +15200,10 @@ msgstr ""
 #, fuzzy
 msgid "Unset storage group as primary group"
 msgstr "更新主要组"
+
+#, fuzzy
+msgid "Unsupported"
+msgstr "报告"
 
 msgid "Unsupported URL Scheme"
 msgstr ""
@@ -15603,6 +15666,9 @@ msgstr "存储节点名称"
 #, fuzzy
 msgid "We cannot connect to LDAP server"
 msgstr "无法连接到数据库"
+
+msgid "Wear (%)"
+msgstr ""
 
 msgid "Web CA"
 msgstr ""
@@ -17696,9 +17762,6 @@ msgstr ""
 #~ msgid "Host Ext Variable"
 #~ msgstr "用户更新失败"
 
-#~ msgid "Host List"
-#~ msgstr "主机列表"
-
 #, fuzzy
 #~ msgid "Host Screen Resolution"
 #~ msgstr "主机注册"
@@ -18104,10 +18167,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "默认刷新频率"
-
-#, fuzzy
-#~ msgid "Serial"
-#~ msgstr "系统序列"
 
 #~ msgid "Server Shell"
 #~ msgstr "服务器外壳"

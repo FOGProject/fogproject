@@ -996,6 +996,10 @@ msgstr "ARM 64-bitowy"
 msgid "Abort snapin sequence on failure"
 msgstr "Przerwij sekwencję pakietów w razie błędu"
 
+#, fuzzy
+msgid "Aborted"
+msgstr "Zgłoszono"
+
 #, php-format
 msgid "Aborted due to failure of \"%s\" with exit code %s"
 msgstr "Przerwano z powodu niepowodzenia „%s” (kod wyjścia %s)"
@@ -3342,6 +3346,9 @@ msgstr "URI urządzenia"
 msgid "Device must be a string"
 msgstr "Urządzenie musi być łańcuchem znaków"
 
+msgid "Diagnostics"
+msgstr ""
+
 msgid "Diff parameter must be numeric"
 msgstr "Parametr Diff musi być liczbą"
 
@@ -3418,6 +3425,9 @@ msgstr "Wyłączone elementy nie są wyświetlane. Starsze wpisy są usuwane."
 
 msgid "Disk"
 msgstr "Dysk"
+
+msgid "Disk Health"
+msgstr ""
 
 msgid "Disk MB/s"
 msgstr "Prędkość dysku (MB/s)"
@@ -4332,6 +4342,10 @@ msgstr "Nie udało się zaktualizować lub utworzyć dziennika zadań"
 msgid "Failed to write file to disk"
 msgstr "Nie udało się zapisać pliku na dysku"
 
+#, fuzzy
+msgid "Failing"
+msgstr "Błędy występują od"
+
 msgid "Failing since"
 msgstr "Błędy występują od"
 
@@ -4988,6 +5002,10 @@ msgstr "Domyślna drukarka komputera"
 
 msgid "Host Description"
 msgstr "Opis komputera"
+
+#, fuzzy
+msgid "Host Disk Health"
+msgstr "Lista komputerów"
 
 msgid "Host EFI Exit Type"
 msgstr "Tryb wyjścia EFI komputera"
@@ -6867,6 +6885,10 @@ msgstr[2] "Maksimum: %d minut"
 msgid "May be sent with Content-Encoding: gzip; a host's software list is a few hundred KB of JSON and about a tenth of that compressed."
 msgstr "Można wysyłać z nagłówkiem Content-Encoding: gzip; lista oprogramowania komputera zajmuje kilkaset KB w JSON, a po kompresji około jednej dziesiątej tego rozmiaru."
 
+#, fuzzy
+msgid "Media errors"
+msgstr "Ostatni błąd"
+
 msgid "Member"
 msgstr "Członek"
 
@@ -7369,6 +7391,10 @@ msgstr "Brak danych do dodania"
 msgid "No database to work off"
 msgstr "Brak bazy danych do wykorzystania"
 
+#, fuzzy
+msgid "No disk health has been reported for this host."
+msgstr "ale ostatnio wystąpił błąd na tym komputerze"
+
 msgid "No external data to download the file from"
 msgstr "Brak zewnętrznego źródła pobierania pliku"
 
@@ -7811,6 +7837,10 @@ msgstr "Nie zgłoszono"
 #, php-format
 msgid "Not reported yet: %s."
 msgstr "Jeszcze nie zgłoszono: %s."
+
+#, fuzzy
+msgid "Not run"
+msgstr "Nie znaleziono"
 
 #, fuzzy
 msgid "Not set"
@@ -8260,6 +8290,13 @@ msgstr "Partclone Zstd, podział co 200 MiB"
 msgid "Partimage"
 msgstr "Partimage"
 
+#, fuzzy
+msgid "Passed"
+msgstr "Hasło"
+
+msgid "Passed (hot)"
+msgstr ""
+
 msgid "Passphrase, if the PKCS#12 file or the key has one"
 msgstr "Hasło zabezpieczające, jeśli plik PKCS#12 lub klucz go wymaga"
 
@@ -8647,6 +8684,9 @@ msgstr "Czas wykonania zadania zarządzania zasilaniem"
 msgid "Power action sent to %d host(s)"
 msgstr "Polecenie zasilania wysłano do %d komputerów"
 
+msgid "Power-on hours"
+msgstr ""
+
 msgid "PowerShell Script"
 msgstr "Skrypt PowerShell"
 
@@ -8978,6 +9018,10 @@ msgstr "Gotowe"
 
 msgid "Real Time"
 msgstr "W czasie rzeczywistym"
+
+#, fuzzy
+msgid "Reallocated"
+msgstr "Przydzielono"
 
 msgid "Reason"
 msgstr "Powód"
@@ -9974,6 +10018,10 @@ msgstr "Anulowano zaznaczone zadania!"
 msgid "Self-signed"
 msgstr "Podpisany samodzielnie"
 
+#, fuzzy
+msgid "Self-test"
+msgstr "najnowszy"
+
 msgid "Send a test email to"
 msgstr "Wyślij testową wiadomość e-mail do"
 
@@ -9988,6 +10036,10 @@ msgstr "Wysyłany samodzielnie w nagłówku Authorization: Bearer &mdash; nie tr
 
 msgid "Separate from the HTTP redirect above, which never applies to the paths a bootloader fetches for itself -- netboot is excluded from that redirect even when it is on. Left off, FOG derives the transport on every run from the two settings above. Turning it on records BOOT_url_proto_forced and stops that: https is kept even if those settings later change. If iPXE cannot validate the certificate this server serves, every netboot stops at boot.php and nothing server-side says why -- and the machines it stops are the ones that cannot fix themselves. Turning it back off returns to deriving."
 msgstr "To ustawienie jest niezależne od przekierowania HTTP powyżej, które nigdy nie dotyczy ścieżek pobieranych przez bootloader — netboot jest z niego wyłączony. Przy wyłączonej opcji FOG ustala protokół przy każdym uruchomieniu na podstawie dwóch powyższych ustawień. Włączenie zapisuje BOOT_url_proto_forced i wymusza HTTPS nawet po zmianach ustawień. Jeśli iPXE nie potrafi zweryfikować certyfikatu serwera, każdy netboot zatrzyma się na boot.php, bez wyjaśnienia w logach serwera — i dotknie to komputerów, które nie naprawią tego same. Ponowne wyłączenie przywraca automatyczny wybór."
+
+#, fuzzy
+msgid "Serial"
+msgstr "Numer seryjny obudowy"
 
 msgid "Serial Number"
 msgstr "Numer seryjny"
@@ -11291,6 +11343,9 @@ msgstr "Zadania"
 
 msgid "Team"
 msgstr "Zespół"
+
+msgid "Temp (C)"
+msgstr ""
 
 msgid "Terminal"
 msgstr "Terminal"
@@ -13114,6 +13169,10 @@ msgstr "Czas"
 msgid "Time since last imaged"
 msgstr "Czas od ostatniego obrazowania"
 
+#, fuzzy
+msgid "Timed out"
+msgstr "Limit czasu"
+
 msgid "Timeout"
 msgstr "Limit czasu"
 
@@ -13482,6 +13541,10 @@ msgstr "Usuń ustawienie drukarki domyślnej"
 
 msgid "Unset storage group as primary group"
 msgstr "Usuń ustawienie głównej grupy magazynu"
+
+#, fuzzy
+msgid "Unsupported"
+msgstr "Nieobsługiwany schemat URL"
 
 msgid "Unsupported URL Scheme"
 msgstr "Nieobsługiwany schemat URL"
@@ -13884,6 +13947,9 @@ msgstr "Nazwa naszego węzła"
 
 msgid "We cannot connect to LDAP server"
 msgstr "Nie można połączyć się z serwerem LDAP"
+
+msgid "Wear (%)"
+msgstr ""
 
 msgid "Web CA"
 msgstr "Web CA"
@@ -15426,9 +15492,6 @@ msgstr "{node}"
 
 #~ msgid "Group is not valid"
 #~ msgstr "Grupa jest nieprawidłowa"
-
-#~ msgid "Host List"
-#~ msgstr "Lista komputerów"
 
 #~ msgid "Hostname Changer"
 #~ msgstr "Zmiana nazwy hosta"
