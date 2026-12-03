@@ -223,13 +223,7 @@ class SyncPath extends FOGController
                 400
             );
         }
-        $id = (int)$this->get('id');
-        $others = [];
-        foreach ((array)Route::getIds('syncpath') as $otherID) {
-            if ((int)$otherID !== $id) {
-                $others[] = new self((int)$otherID);
-            }
-        }
+        $others = self::others((int)$this->get('id'));
         foreach ($others as $other) {
             if (0 === strcasecmp($name, trim((string)$other->get('name')))) {
                 throw new \InvalidArgumentException(
@@ -241,13 +235,47 @@ class SyncPath extends FOGController
         if (null !== $stored && (string)$stored->get('path') === $path) {
             return;
         }
-        $why = SyncPathRules::overlapReason($path, self::takenPaths($others));
+        $why = SyncPathRules::overlapReason($path, self::_takenPaths($others));
         if (null !== $why) {
-            throw new \InvalidArgumentException(
-                sprintf(_('The path %1$s is refused: %2$s'), $path, $why),
-                400
-            );
+            throw new \InvalidArgumentException($why, 400);
         }
+    }
+    /**
+     * The sync items other than one, as loaded objects.
+     *
+     * @param int $exceptID The item to leave out, or 0 for none.
+     *
+     * @return self[]
+     */
+    public static function others($exceptID = 0)
+    {
+        $others = [];
+        foreach ((array)Route::getIds('syncpath') as $otherID) {
+            if ((int)$otherID !== (int)$exceptID) {
+                $others[] = new self((int)$otherID);
+            }
+        }
+        return $others;
+    }
+    /**
+     * The sync items as SyncPathRules::overlapReason() entries. Shared by
+     * this class and Image::save(), so both compare the same list.
+     *
+     * @param self[] $items The sync items, from others().
+     *
+     * @return array
+     */
+    public static function itemEntries(array $items)
+    {
+        $entries = [];
+        foreach ($items as $item) {
+            $entries[] = [
+                SyncPathRules::KIND_ITEM,
+                (string)$item->get('name'),
+                (string)$item->get('path')
+            ];
+        }
+        return $entries;
     }
     /**
      * The paths that a sync item path may not overlap, except the built-in
@@ -255,27 +283,22 @@ class SyncPath extends FOGController
      *
      * The other sync items, every image path, and the snapin and SSL paths
      * of each storage node that lie inside that node's ftppath. Each entry
-     * is [label, path], the shape overlapReason() reads.
+     * is [kind, name, path], the shape overlapReason() reads.
      *
      * @param self[] $others The other sync items.
      *
      * @return array
      */
-    public static function takenPaths(array $others)
+    private static function _takenPaths(array $others)
     {
-        $taken = [];
-        foreach ($others as $other) {
-            $taken[] = [
-                sprintf(_('the sync item %s'), (string)$other->get('name')),
-                (string)$other->get('path')
-            ];
-        }
+        $taken = self::itemEntries($others);
         foreach ((array)Route::getIds('image', [], 'path') as $imagePath) {
             if ('' === trim((string)$imagePath)) {
                 continue;
             }
             $taken[] = [
-                sprintf(_('the image path %s'), (string)$imagePath),
+                SyncPathRules::KIND_IMAGE,
+                (string)$imagePath,
                 (string)$imagePath
             ];
         }
@@ -283,10 +306,10 @@ class SyncPath extends FOGController
             $node = new StorageNode((int)$nodeID);
             $ftppath = (string)$node->get('ftppath');
             $stores = [
-                _('the snapin path of storage node %s') => 'snapinpath',
-                _('the SSL path of storage node %s') => 'sslpath'
+                SyncPathRules::KIND_SNAPIN => 'snapinpath',
+                SyncPathRules::KIND_SSL => 'sslpath'
             ];
-            foreach ($stores as $format => $field) {
+            foreach ($stores as $kind => $field) {
                 $full = trim((string)$node->get($field));
                 if ('' === $full) {
                     continue;
@@ -295,10 +318,7 @@ class SyncPath extends FOGController
                 if (null === $rel) {
                     continue;
                 }
-                $taken[] = [
-                    sprintf($format, (string)$node->get('name')),
-                    $rel
-                ];
+                $taken[] = [$kind, (string)$node->get('name'), $rel];
             }
         }
         return $taken;

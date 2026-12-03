@@ -208,16 +208,18 @@ foreach ($cases as list($ftppath, $rel, $fragment)) {
 }
 
 // ---------------------------------------------------------------------------
-// Rule B: [path, taken] => the label of what it overlaps, or null. The
-// built-in items are always in the set, without the caller passing them.
+// Rule B: [path, taken] => the end of the sentence that names what it
+// overlaps, or null. The built-in items are always in the set, without the
+// caller passing them.
 // ---------------------------------------------------------------------------
-$item = ['the sync item Drivers', 'drivers'];
-$image = ['the image path win10', 'win10'];
-$deep = ['the image path deep', 'images/deep/one'];
-$snapins = ['the snapin path of storage node N', 'snapins'];
-$store = ['the snapin path of storage node M', ''];
-$builtInPost = 'the built-in sync item postdownloadscripts';
-$builtInInit = 'the built-in sync item dev/postinitscripts';
+$item = [SyncPathRules::KIND_ITEM, 'Drivers', 'drivers'];
+$image = [SyncPathRules::KIND_IMAGE, 'win10', 'win10'];
+$deep = [SyncPathRules::KIND_IMAGE, 'deep', 'images/deep/one'];
+$snapins = [SyncPathRules::KIND_SNAPIN, 'N', 'snapins'];
+$store = [SyncPathRules::KIND_SNAPIN, 'M', ''];
+$ssl = [SyncPathRules::KIND_SSL, 'S', 'ssl'];
+$builtInPost = 'the built-in sync item postdownloadscripts.';
+$builtInInit = 'the built-in sync item dev/postinitscripts.';
 $overlap = [
     // Equal, below, above.
     ['drivers', [$item], 'the sync item Drivers'],
@@ -228,13 +230,33 @@ $overlap = [
     ['images/deep/one/two', [$deep], 'the image path deep'],
     // Letter case is ignored, and a trailing / or // is only a separator.
     ['DRIVERS', [$item], 'the sync item Drivers'],
-    ['Win10/x', [['the image path Win10', 'WIN10/']], 'the image path Win10'],
-    ['drivers', [['the sync item X', 'drivers//']], 'the sync item X'],
+    ['Win10/x', [[SyncPathRules::KIND_IMAGE, 'WIN10/', 'WIN10/']], 'the image path WIN10/'],
+    ['drivers', [[SyncPathRules::KIND_ITEM, 'X', 'drivers//']], 'the sync item X'],
+    // `.` and `..` are resolved on both sides before the compare.
+    ['./drivers', [$item], 'the sync item Drivers'],
+    ['x/../drivers', [$item], 'the sync item Drivers'],
+    ['drivers', [[SyncPathRules::KIND_IMAGE, 'x/../drivers', 'x/../drivers']], 'the image path x/../drivers'],
+    ['drivers', [[SyncPathRules::KIND_IMAGE, './drivers/.', './drivers/.']], 'the image path ./drivers/.'],
+    ['a/b/../../drivers/x', [$item], 'the sync item Drivers'],
+    // A `..` above ftppath overlaps everything: it fails closed.
+    ['../x', [$item], $builtInPost],
+    ['a/../../x', [], $builtInPost],
+    ['tools', [[SyncPathRules::KIND_IMAGE, '../x', '../x']], 'the image path ../x'],
+    // Resolved away from the item: no overlap.
+    ['drivers/../tools', [$item], null],
+    ['tools', [[SyncPathRules::KIND_ITEM, 'Up', 'a/../..']], 'the sync item Up'],
+    // The SSL store has its own sentence.
+    ['ssl/x', [$ssl], 'the SSL path of storage node S'],
     // The built-in items, with no caller entry.
     ['postdownloadscripts', [], $builtInPost],
     ['postdownloadscripts/x', [], $builtInPost],
     ['PostDownloadScripts', [], $builtInPost],
     ['dev/postinitscripts', [], $builtInInit],
+    // Each kind is one whole sentence.
+    ['drivers', [$item], 'overlaps the sync item Drivers.'],
+    ['win10', [$image], 'overlaps the image path win10.'],
+    ['snapins', [$snapins], 'overlaps the snapin path of storage node N.'],
+    ['postdownloadscripts', [], 'overlaps the built-in sync item postdownloadscripts.'],
     // A store inside ftppath, and a store that IS ftppath.
     ['snapins/x', [$snapins], 'the snapin path of storage node N'],
     ['anything', [$store], 'the snapin path of storage node M'],
@@ -255,7 +277,7 @@ foreach ($overlap as list($path, $taken, $fragment)) {
             ? null === $why
             : is_string($why)
                 && false !== strpos($why, $fragment)
-                && false !== strpos($why, 'or a folder above or below it')
+                && 0 === strpos($why, 'The path ' . $path . ' overlaps ')
     );
 }
 

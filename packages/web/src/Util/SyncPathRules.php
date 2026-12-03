@@ -63,6 +63,17 @@ final class SyncPathRules
      */
     public const MAX_LENGTH = 250;
     /**
+     * What holds a path that overlapReason() compares against. Each kind
+     * has its own whole-sentence message.
+     *
+     * @var string
+     */
+    public const KIND_BUILTIN = 'builtin';
+    public const KIND_ITEM = 'item';
+    public const KIND_IMAGE = 'image';
+    public const KIND_SNAPIN = 'snapin';
+    public const KIND_SSL = 'ssl';
+    /**
      * The folders a full path may not equal, lie under, or lie above. The
      * storage account owns some of them, and the rest are the system.
      *
@@ -223,43 +234,110 @@ final class SyncPathRules
      * above the other. The compare is by folder name and ignores letter
      * case, so `Drivers` and `drivers/win10` overlap.
      *
+     * Both paths are resolved by their text first: `//` and `.` are
+     * dropped, and a `..` removes the folder before it. So `./drivers` and
+     * `x/../drivers` are `drivers`. A path whose `..` goes above ftppath
+     * overlaps every path: it fails closed.
+     *
      * The built-in items (StorageScripts::ROOTS) are always in the set. The
      * caller passes the rest: the other sync items, the image paths, and the
      * snapin and SSL paths of each storage node that lie inside its ftppath
      * (relativeInside()). A path with no folder names overlaps every path.
      *
      * @param string $path  The path, relative to ftppath.
-     * @param array  $taken Each entry is [label, path]: the translated name
-     *                      of what holds the path, and that path, relative
-     *                      to ftppath.
+     * @param array  $taken Each entry is [kind, name, path]: a KIND_*
+     *                      constant, the name of what holds the path (the
+     *                      item, the image path or the node), and that path,
+     *                      relative to ftppath.
      *
-     * @return ?string The translated reason, or null when it is allowed.
+     * @return ?string The translated sentence, or null when it is allowed.
      */
     public static function overlapReason(string $path, array $taken): ?string
     {
         $all = [];
         foreach (StorageScripts::ROOTS as $root) {
-            $all[] = [
-                sprintf(_('the built-in sync item %s'), $root['dir']),
-                $root['dir']
-            ];
+            $all[] = [self::KIND_BUILTIN, $root['dir'], $root['dir']];
         }
         foreach ($taken as $entry) {
             $all[] = $entry;
         }
-        $mine = array_map('strtolower', self::_folders($path));
-        foreach ($all as list($label, $other)) {
-            $theirs = array_map('strtolower', self::_folders((string)$other));
-            $common = min(count($mine), count($theirs));
-            if (array_slice($mine, 0, $common) === array_slice($theirs, 0, $common)) {
-                return sprintf(
-                    _('the path %1$s is %2$s, or a folder above or below it'),
-                    $path,
-                    $label
-                );
+        $mine = self::_canonical($path);
+        foreach ($all as list($kind, $name, $other)) {
+            $theirs = self::_canonical((string)$other);
+            $overlaps = null === $mine || null === $theirs;
+            if (!$overlaps) {
+                $common = min(count($mine), count($theirs));
+                $overlaps = array_slice($mine, 0, $common)
+                    === array_slice($theirs, 0, $common);
+            }
+            if ($overlaps) {
+                return self::_overlapSentence($kind, $path, (string)$name);
             }
         }
         return null;
+    }
+    /**
+     * The sentence for an overlap, one whole msgid per kind.
+     *
+     * @param string $kind A KIND_* constant.
+     * @param string $path The path that is refused.
+     * @param string $name The name of what holds the other path.
+     *
+     * @throws \LogicException An unknown kind: a caller bug, not a refusal.
+     *
+     * @return string
+     */
+    private static function _overlapSentence(
+        string $kind,
+        string $path,
+        string $name
+    ): string {
+        switch ($kind) {
+            case self::KIND_BUILTIN:
+                $format = _('The path %1$s overlaps the built-in sync item %2$s.');
+                break;
+            case self::KIND_ITEM:
+                $format = _('The path %1$s overlaps the sync item %2$s.');
+                break;
+            case self::KIND_IMAGE:
+                $format = _('The path %1$s overlaps the image path %2$s.');
+                break;
+            case self::KIND_SNAPIN:
+                $format = _('The path %1$s overlaps the snapin path of storage node %2$s.');
+                break;
+            case self::KIND_SSL:
+                $format = _('The path %1$s overlaps the SSL path of storage node %2$s.');
+                break;
+            default:
+                throw new \LogicException('Unknown overlap kind: ' . $kind);
+        }
+        return sprintf($format, $path, $name);
+    }
+    /**
+     * The lowercase folder names of a path, resolved by their text, or null
+     * when a `..` goes above the start of the path.
+     *
+     * @param string $path The path.
+     *
+     * @return ?array
+     */
+    private static function _canonical(string $path): ?array
+    {
+        $resolved = [];
+        foreach (self::_folders($path) as $folder) {
+            if ('.' === $folder) {
+                continue;
+            }
+            if ('..' === $folder) {
+                if (!$resolved) {
+                    return null;
+                }
+                array_pop($resolved);
+                continue;
+            }
+            $resolved[] = strtolower($folder);
+        }
+        return $resolved;
     }
     /**
      * The path of $full relative to $ftppath, or null when it is not inside.

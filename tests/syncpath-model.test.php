@@ -396,7 +396,12 @@ $db->responder = function ($sql, $params) use ($syncRows, $inserts, $nodeRow) {
         }, array_values($syncRows));
     }
     if (preg_match('/^SELECT `imagePath` FROM `images`/', $sql)) {
-        return [['imagePath' => 'win10'], ['imagePath' => '']];
+        // x/../legacy stands for a stored image path with a `..` in it.
+        return [
+            ['imagePath' => 'win10'],
+            ['imagePath' => ''],
+            ['imagePath' => 'x/../legacy'],
+        ];
     }
     if (preg_match('/^SELECT `ngmID` FROM `nfsGroupMembers`/', $sql)) {
         return [['ngmID' => 3]];
@@ -453,12 +458,15 @@ $newRefusals = [
     ['Tools/sub', 'the sync item Tools'],
     ['snapins', 'the snapin path of storage node Node3'],
     ['snapins/x', 'the snapin path of storage node Node3'],
+    // A stored image path with `..` is resolved before the compare.
+    ['legacy', 'the image path x/../legacy'],
+    ['Legacy/sub', 'the image path x/../legacy'],
 ];
 foreach ($newRefusals as list($path, $fragment)) {
     $why = $create('New item', $path);
     $t->check(
         "save() refuses a new item at $path: $fragment",
-        false !== strpos($why, 'is refused')
+        0 === strpos($why, 'The path ')
         && false !== strpos($why, $fragment)
     );
 }

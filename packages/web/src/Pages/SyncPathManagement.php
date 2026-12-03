@@ -147,6 +147,17 @@ class SyncPathManagement extends FOGPage
         $this->indexDivDisplay();
     }
     /**
+     * The help text under the path input, on the create and edit forms.
+     *
+     * @return string
+     */
+    private static function _pathHelp()
+    {
+        return '<div class="form-text">'
+            . _('relative to each storage node\'s FTP path, for example drivers')
+            . '</div>';
+    }
+    /**
      * The create form fields, shared by add() and addModal().
      *
      * @return array
@@ -194,9 +205,7 @@ class SyncPathManagement extends FOGPage
                 -1,
                 SyncPathRules::MAX_LENGTH
             )
-            . '<div class="form-text">'
-            . _('relative to each storage node\'s FTP path, for example drivers')
-            . '</div>',
+            . self::_pathHelp(),
             self::makeLabel(
                 $labelClass,
                 'isEnabled',
@@ -367,6 +376,8 @@ class SyncPathManagement extends FOGPage
      */
     public function delete()
     {
+        // Duplicates SyncPath::destroy()'s guard so a built-in item gets a
+        // 405, as deletemulti does, and not the 400 of a failed destroy().
         if ($this->obj->isBuiltIn()) {
             self::_refuseDelete(
                 _('A built-in sync item cannot be deleted.')
@@ -460,11 +471,7 @@ class SyncPathManagement extends FOGPage
                 $builtIn
             )
             . (
-                $builtIn
-                ? ''
-                : '<div class="form-text">'
-                    . _('relative to each storage node\'s FTP path, for example drivers')
-                    . '</div>'
+                $builtIn ? '' : self::_pathHelp()
             ),
             self::makeLabel(
                 $labelClass,

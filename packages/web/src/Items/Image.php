@@ -224,21 +224,21 @@ class Image extends FOGController
             || !array_key_exists('path', $this->original)
             || (string)$this->original['path'] !== $path
         ) {
-            $items = [];
-            foreach ((array)Route::getIds('syncpath') as $syncPathID) {
-                $item = new SyncPath((int)$syncPathID);
-                $items[] = [
-                    sprintf(_('the sync item %s'), (string)$item->get('name')),
-                    (string)$item->get('path')
-                ];
-            }
-            $why = SyncPathRules::overlapReason($path, $items);
+            $why = SyncPathRules::overlapReason(
+                $path,
+                SyncPath::itemEntries(SyncPath::others())
+            );
             if (null !== $why) {
+                throw new \InvalidArgumentException($why, 400);
+            }
+            // A `.` or `..` folder makes the path mean another folder on
+            // the node, or one outside ftppath: the same escape as #2336.
+            $folders = explode('/', $path);
+            if (in_array('.', $folders, true) || in_array('..', $folders, true)) {
                 throw new \InvalidArgumentException(
                     sprintf(
-                        _('The image path %1$s is refused: %2$s'),
-                        $path,
-                        $why
+                        _('The image path %s has a . or .. folder. Use a path without them.'),
+                        $path
                     ),
                     400
                 );
