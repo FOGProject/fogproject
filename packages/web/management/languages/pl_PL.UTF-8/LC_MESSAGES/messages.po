@@ -7733,7 +7733,11 @@ msgid "Not syncing Sync Path"
 msgstr "Brak synchronizacji pakietu"
 
 #, php-format
-msgid "Not syncing sync path %s: it is a symlink or a key file."
+msgid "Not syncing sync path %1$s (id %2$d) to %3$s: the path %4$s is refused: %5$s"
+msgstr ""
+
+#, php-format
+msgid "Not syncing sync path %1$s (id %2$d): the path %3$s is refused: %4$s"
 msgstr ""
 
 msgid "Not yet seen"
@@ -13946,6 +13950,15 @@ msgstr "Twoje zapisane preferencje"
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr "Zawsze Twoje. Usunięcie globalnego filtra wymaga savedfilter.delete. Wszystkie udostępnienia zostaną usunięte razem z nim dzięki kluczowi obcemu."
 
+msgid "a folder in it is a symlink"
+msgstr ""
+
+msgid "a folder in it is named .ssh"
+msgstr ""
+
+msgid "a folder in it, or something below it, is a symlink"
+msgstr ""
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr "Konto techniczne: może przechowywać tokeny API, ale nigdy nie może zalogować się do panelu"
 
@@ -14421,6 +14434,10 @@ msgstr "jest otwarty"
 msgid "is there one enabled"
 msgstr "czy jest włączony"
 
+#, fuzzy
+msgid "it is not a folder"
+msgstr "Komputer jest nieprawidłowy"
+
 msgid "item"
 msgstr "element"
 
@@ -14809,6 +14826,9 @@ msgstr "zamykanie w celu ponownego uruchomienia"
 msgid "that there is or is not an issue. It just gives you an idea"
 msgstr "czy jest problem, czy nie. To jedynie daje pewien pogląd"
 
+msgid "the FTP path of the storage node is /"
+msgstr ""
+
 #, fuzzy
 msgid "the IPv4 address of this server"
 msgstr "miejsce zajmowane przez ten obraz na serwerze."
@@ -14819,8 +14839,24 @@ msgstr "jądro Linuksa, które służy do"
 msgid "the file cannot be read"
 msgstr "nie można odczytać pliku"
 
+#, fuzzy, php-format
+msgid "the folder %s cannot be listed"
+msgstr "nie można odczytać pliku"
+
+#, php-format
+msgid "the folder name %s ends in .key or contains .srvprivate"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "the folder name %s is not allowed: use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters"
+msgstr "Identyfikator może zawierać małe litery, cyfry i łączniki, musi zaczynać się od litery lub cyfry i może mieć najwyżej 64 znaki."
+
 msgid "the following command in a terminal"
 msgstr "poniższe polecenie w terminalu"
+
+#, php-format
+msgid "the full path %1$s is %2$s, or a folder above or below it"
+msgstr ""
 
 msgid "the group has no enabled master node"
 msgstr "grupa nie ma włączonego węzła głównego"
@@ -14838,6 +14874,38 @@ msgstr "lokalny formularz logowania pozostaje dostępny pod %s"
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "Usunięto %1$d sesji multicast bez grupy magazynu"
+
+msgid "the path has an empty folder name"
+msgstr ""
+
+#, php-format
+msgid "the path has more than %d folders"
+msgstr ""
+
+#, fuzzy
+msgid "the path is empty"
+msgstr "który jest pusty"
+
+#, fuzzy, php-format
+msgid "the path is longer than %d characters"
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
+
+msgid "the path is not in its canonical form"
+msgstr ""
+
+msgid "the path starts with /"
+msgstr ""
+
+msgid "the path starts with dev, the capture upload folder"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "the storage path %s cannot be entered"
+msgstr "Plik lub ścieżka są niedostępne"
+
+#, php-format
+msgid "the storage path %s contains .."
+msgstr ""
 
 msgid "the web server may not read this file"
 msgstr "serwer WWW nie może odczytywać tego pliku"
@@ -15391,9 +15459,6 @@ msgstr "{node}"
 
 #~ msgid "to all nodes in the group"
 #~ msgstr "do wszystkich węzłów grupy"
-
-#~ msgid "which is empty"
-#~ msgstr "który jest pusty"
 
 #~ msgid "wipe out all of your images stored on"
 #~ msgstr "usunąć wszystkie obrazy przechowywane na"
