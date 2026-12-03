@@ -123,6 +123,8 @@ backupconfig=""
 fogSshKeyAuthorized=""
 . ../lib/common/functions.sh
 . ../lib/common/uninstall.sh
+# Prints only. The caller picks the exit status, so an error path's own
+# `exit N` runs.
 usage() {
     echo -e "Usage: $0 [-h?odEUHSCKYyXTFl] [-f <filename>] [-N <databasename>]"
     echo -e "\t\t[-D </directory/to/document/root/>] [-c <ssl-path>]"
@@ -350,7 +352,6 @@ usage() {
     echo -e "\t                      \t\t\tand no 'Enroll Secure Boot Key' menu"
     echo -e "\t                      \t\t\tentry. Binaries are still signed -- a"
     echo -e "\t                      \t\t\tsignature is inert with Secure Boot off"
-    exit 0
 }
 
 # Declared so ${#sextraServerNames[@]} is safe before any --extra-server-name is
@@ -363,7 +364,7 @@ shortopts="h?odEUHSCKYyXTFf:c:W:D:B:s:e:N:l"
 longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
 
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
-[[ $? -ne 0 ]] && usage
+[[ $? -ne 0 ]] && { usage; exit 3; }
 eval set -- "$optargs"
 
 while :; do

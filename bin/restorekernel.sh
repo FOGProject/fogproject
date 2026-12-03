@@ -36,6 +36,8 @@ if [[ ! $EUID -eq 0 ]]; then
     exit 1
 fi
 
+# Prints only. The caller picks the exit status, so an error path's own
+# `exit N` runs.
 usage() {
     echo -e "Usage: $0 [-h?] (--list | --generation <N>) [--yes]"
     echo -e "\t-h -? --help\t\tDisplay this info"
@@ -46,13 +48,12 @@ usage() {
     echo -e "\t                 \t\ttaken at the START of the last install/update"
     echo -e "\t                 \t\t-- so it holds what was running BEFORE it"
     echo -e "\t-y    --yes\t\tSkip the confirmation prompt"
-    exit 0
 }
 
 shortopts="h?y"
 longopts="help,list,generation:,yes"
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
-[[ $? -ne 0 ]] && usage
+[[ $? -ne 0 ]] && { usage; exit 1; }
 eval set -- "$optargs"
 
 doList=0
@@ -62,6 +63,7 @@ while :; do
     case $1 in
         -h | -\? | --help)
             usage
+            exit 0
             ;;
         --list)
             doList=1
@@ -186,6 +188,7 @@ fi
 if [[ -z $generation ]]; then
     echo " * Pass --list to see what is stored, or --generation <N> to restore."
     usage
+    exit 1
 fi
 if [[ ! $generation =~ ^[0-9]+$ || $generation -lt 1 ]]; then
     echo " * --generation takes a positive integer (1 is the most recent)."
