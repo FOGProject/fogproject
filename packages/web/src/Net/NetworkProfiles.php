@@ -1027,8 +1027,10 @@ class NetworkProfiles
         $menus = (array)($state['menus'] ?? []);
         $managed = (array)($state['managedMenus'] ?? []);
         $pairs = [];
+        $limited = [];
         foreach ((array)($state['menuPairs'] ?? []) as $p) {
             $pairs[(int)$p['menuID'] . ':' . (int)$p['scopeID']] = true;
+            $limited[(int)$p['menuID']] = true;
         }
         $items = [];
         $seen = [];
@@ -1092,15 +1094,24 @@ class NetworkProfiles
             }
             // A scope this import adds has a negative working id: it cannot
             // be in a stored pair yet.
-            $items[] = isset($pairs[$menuId . ':' . $scopeId])
-                ? self::_item('same', $label($obj))
-                : self::_item(
-                    'add',
-                    $label($obj),
-                    [],
-                    [],
-                    ['menuID' => $menuId, 'scopeName' => $scopeName]
-                );
+            if (isset($pairs[$menuId . ':' . $scopeId])) {
+                $items[] = self::_item('same', $label($obj));
+                continue;
+            }
+            $item = self::_item(
+                'add',
+                $label($obj),
+                [],
+                [],
+                ['menuID' => $menuId, 'scopeName' => $scopeName]
+            );
+            // An entry with no limit shows on every network. Its first limit
+            // hides it on the others.
+            if (!isset($limited[$menuId])) {
+                $item['notes'] = ['limits_hide_others'];
+                $limited[$menuId] = true;
+            }
+            $items[] = $item;
         }
         return $items;
     }
@@ -1171,7 +1182,7 @@ class NetworkProfiles
                     $result['failed'][] = [
                         'section' => $name,
                         'label' => $item['label'],
-                        'error' => get_class($e)
+                        'error' => (new \ReflectionClass($e))->getName()
                     ];
                 }
             }

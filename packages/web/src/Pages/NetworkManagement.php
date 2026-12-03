@@ -24,6 +24,7 @@ use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Managers\NetworkVlanManager;
 use FOG\Managers\TaskManager;
+use FOG\Net\NetworkAuditRows;
 use FOG\Net\NetworkCounts;
 use FOG\Net\NetworkNames;
 use FOG\Net\NetworkProfileDbWriter;
@@ -1370,15 +1371,7 @@ class NetworkManagement extends FOGPage
         $userId = (int)self::$FOGUser->get('id');
         $audit = function ($type, $subject, $text) {
             Audit::record(
-                [
-                    'type' => $type,
-                    'subjectType' => 'setting',
-                    'subjectID' => $subject,
-                    'subjectLabel' => 'dhcp reservation',
-                    'permission' => 'settings.edit',
-                    'text' => substr($text, 0, Audit::MAX_DETAIL),
-                    'renderable' => 1
-                ]
+                NetworkAuditRows::setting($type, $subject, 'dhcp reservation', $text)
             );
         };
 
@@ -1630,18 +1623,7 @@ class NetworkManagement extends FOGPage
      */
     private function _regProfiles()
     {
-        $rows = (array)self::$DB->query(
-            'SELECT `rpID`,`rpName`,`rpEnabled` FROM `regProfiles` '
-            . 'ORDER BY `rpName`'
-        )->fetch('', 'fetch_all')->get();
-        $profiles = [];
-        foreach ($rows as $row) {
-            $profiles[(int)$row['rpID']] = [
-                'name' => (string)$row['rpName'],
-                'enabled' => 1 === (int)$row['rpEnabled'],
-            ];
-        }
-        return $profiles;
+        return (new NetworkScopeManager())->regProfiles();
     }
     /**
      * The counts of the DHCP Scopes table (#2313).
@@ -2404,15 +2386,7 @@ class NetworkManagement extends FOGPage
         $userId = (int)self::$FOGUser->get('id');
         $audit = function ($type, $subject, $text) {
             Audit::record(
-                [
-                    'type' => $type,
-                    'subjectType' => 'setting',
-                    'subjectID' => $subject,
-                    'subjectLabel' => 'dhcp scope',
-                    'permission' => 'settings.edit',
-                    'text' => substr($text, 0, Audit::MAX_DETAIL),
-                    'renderable' => 1
-                ]
+                NetworkAuditRows::setting($type, $subject, 'dhcp scope', $text)
             );
         };
 
@@ -3221,19 +3195,7 @@ class NetworkManagement extends FOGPage
         $userId = (int)self::$FOGUser->get('id');
         $audit = function ($type, $row, $text, $outcome) {
             Audit::record(
-                [
-                    'type' => $type,
-                    'subjectType' => 'networkVlan',
-                    'subjectID' => (int)($row['id'] ?? 0),
-                    'subjectLabel' => isset($row['parent'])
-                        ? NetworkVlans::interfaceName($row['parent'], (int)$row['vid'])
-                        : '',
-                    'permission' => 'network.vlan',
-                    'outcome' => $outcome,
-                    'affectedCount' => 1,
-                    'text' => substr($text, 0, Audit::MAX_DETAIL),
-                    'renderable' => 1
-                ]
+                NetworkAuditRows::vlan($type, (array)$row, $text, $outcome)
             );
         };
         $result = self::vlanRequest(
@@ -3518,19 +3480,7 @@ class NetworkManagement extends FOGPage
             (int)self::$FOGUser->get('id')
         );
         Audit::record(
-            [
-                'type' => 'netsettings.requested',
-                'subjectType' => 'setting',
-                'subjectID' => $id,
-                'subjectLabel' => 'network settings',
-                'permission' => 'settings.edit',
-                'text' => substr(
-                    (string)json_encode($result['values']),
-                    0,
-                    Audit::MAX_DETAIL
-                ),
-                'renderable' => 1
-            ]
+            NetworkAuditRows::settingsRequested($id, $result['values'])
         );
         $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
         echo $this->_netSettingsView(
@@ -3619,7 +3569,7 @@ class NetworkManagement extends FOGPage
                     'type="button"'
                 ) . '<div class="clearfix"></div>';
         }
-        echo '<div id="profiles" data-can-edit="' . ($canEdit ? 1 : 0) . '">'
+        echo '<div id="profiles">'
             . $this->_box(_('Export'), $export)
             . ('' === $import ? '' : $this->_box(_('Import'), $import))
             . '</div>';
@@ -3864,23 +3814,8 @@ class NetworkManagement extends FOGPage
         foreach ($this->_regProfiles() as $id => $row) {
             $profiles[$id] = $row['name'];
         }
-        $menus = [];
-        $rows = (array)self::$DB->query(
-            'SELECT `pxeID`,`pxeName` FROM `pxeMenu`'
-        )->fetch('', 'fetch_all')->get();
-        foreach ($rows as $row) {
-            $menus[(int)$row['pxeID']] = (string)$row['pxeName'];
-        }
-        // A menu entry a registration profile owns: its networks are the
-        // profile's, and the iPXE form refuses to change them.
-        $managed = [];
-        $rows = (array)self::$DB->query(
-            'SELECT `rpMenuID`,`rpName` FROM `regProfiles` '
-            . 'WHERE `rpMenuID` IS NOT NULL'
-        )->fetch('', 'fetch_all')->get();
-        foreach ($rows as $row) {
-            $managed[(int)$row['rpMenuID']] = (string)$row['rpName'];
-        }
+        $menus = $scopes->menuNames();
+        $managed = $scopes->managedMenus();
         $state = [
             'config' => $config,
             'interfaces' => $ns->interfaces(),
@@ -3903,6 +3838,21 @@ class NetworkManagement extends FOGPage
         return $state;
     }
     /**
+     * The translated name of each section of a profile.
+     *
+     * @return array section => name
+     */
+    private function _netProfileSectionNames()
+    {
+        return [
+            'settings' => _('Network Settings'),
+            'vlans' => _('VLANs'),
+            'scopes' => _('DHCP Scopes'),
+            'reservations' => _('Reservations'),
+            'menuLimits' => _('Menu limits')
+        ];
+    }
+    /**
      * The sentence for a file the import cannot read.
      *
      * @param string $code    NetworkProfiles::parse() error
@@ -3912,6 +3862,8 @@ class NetworkManagement extends FOGPage
      */
     private function _netProfileFileError($code, $section)
     {
+        // The name the page shows for the section, not its key in the file.
+        $section = $this->_netProfileSectionNames()[$section] ?? $section;
         switch ($code) {
             case 'too_large':
                 return sprintf(
@@ -4006,13 +3958,7 @@ class NetworkManagement extends FOGPage
     private function _netProfileHtml(array $plan, $result)
     {
         $e = ['Initiator', 'e'];
-        $names = [
-            'settings' => _('Network Settings'),
-            'vlans' => _('VLANs'),
-            'scopes' => _('DHCP Scopes'),
-            'reservations' => _('Reservations'),
-            'menuLimits' => _('Menu limits')
-        ];
+        $names = $this->_netProfileSectionNames();
         $badges = [
             'add' => ['bg-success', _('Add')],
             'change' => ['bg-warning text-dark', _('Change')],
@@ -4044,6 +3990,15 @@ class NetworkManagement extends FOGPage
                             : $e($error['field']) . ': ')
                         . $e($this->_netProfileReason($section, $item, $error))
                         . '</div>';
+                }
+                foreach ((array)($item['notes'] ?? []) as $note) {
+                    $detail .= '<div class="text-warning">'
+                        . $e(
+                            'limits_hide_others' === $note
+                                ? _('This entry will stop showing on networks '
+                                    . 'other than its limited ones.')
+                                : ''
+                        ) . '</div>';
                 }
                 $rows .= '<tr><td><span class="badge '
                     . $badges[$item['status']][0] . '">'

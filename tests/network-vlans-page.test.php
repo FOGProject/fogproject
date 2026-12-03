@@ -320,7 +320,8 @@ $t->check(
     && false !== strpos($post, "(in_array(\$action, self::VLAN_ACTIONS, true) ? \$action : 'invalid')")
     && false !== strpos(methodBody($pageSrc, 'vlanRequest'), 'in_array($action, self::VLAN_ACTIONS, true)')
     && 1 === preg_match("/const VLAN_ACTIONS = \['add', 'remove', 'confirm'\];/", $pageSrc)
-    && false !== strpos($post, "'permission' => 'network.vlan'")
+    && false !== strpos($post, 'NetworkAuditRows::vlan($type, (array)$row, $text, $outcome)')
+    && false !== strpos($src('src/Net/NetworkAuditRows.php'), "'permission' => 'network.vlan'")
     && 1 === preg_match('/const VLAN_REQUESTED/', $src('src/Audit/Audit.php'))
 );
 

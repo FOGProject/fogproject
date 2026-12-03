@@ -39,7 +39,8 @@
       data.append('digest', digest);
     }
     btn.prop('disabled', true);
-    // processData=false is apiCall's FormData mode.
+    // The fifth argument, false, is apiCall's FormData mode (processData).
+    // Without it jQuery tries to serialize the FormData and throws.
     $.apiCall('post', url, data, function(err, res) {
       btn.prop('disabled', false);
       if (err || !res) {
@@ -56,7 +57,7 @@
       // Applied. Another apply of the same preview would find only Same.
       digest = '';
       showApply(false);
-    });
+    }, false);
   }
 
   file.on('change', function() {

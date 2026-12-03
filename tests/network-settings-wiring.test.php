@@ -215,8 +215,9 @@ $t->check(
 $t->check(
     'the save writes an audit entry, permission settings.edit',
     false !== strpos($post, 'Audit::record(')
-    && false !== strpos($post, "'type' => 'netsettings.requested'")
-    && false !== strpos($post, "'permission' => 'settings.edit'")
+    && false !== strpos($post, 'NetworkAuditRows::settingsRequested($id, $result[\'values\'])')
+    && false !== strpos((string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Net/NetworkAuditRows.php'), "'type' => 'netsettings.requested'")
+    && false !== strpos((string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Net/NetworkAuditRows.php'), "'permission' => 'settings.edit'")
 );
 $t->check(
     'the confirmation names the FOGNetworkServices service and reads its interval from FOGNETSERVICESSLEEPTIME',

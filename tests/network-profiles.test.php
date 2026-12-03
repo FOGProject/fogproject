@@ -218,7 +218,8 @@ $t->check(
 $none = P::export($state, ['settings' => false, 'vlans' => false], 'now', 'v');
 $t->check(
     'A without settings.view every section is left out and named',
-    ['vlans', 'settings', 'scopes', 'reservations', 'menuLimits'] === array_values(array_unique(array_merge(['vlans'], array_keys($none['omitted']))))
+    ['settings' => 'permission', 'scopes' => 'permission', 'reservations' => 'permission',
+        'vlans' => 'permission', 'menuLimits' => 'permission'] === $none['omitted']
     && !array_key_exists('settings', $none) && !array_key_exists('scopes', $none)
     && !array_key_exists('reservations', $none) && !array_key_exists('menuLimits', $none)
 );
@@ -425,7 +426,6 @@ $t->check('C one VLAN change at a time: the second new VLAN of a file is Refused
 $t->check('C a VLAN given as text for its id is read the same', 'add' === $only($preview(['vlans' => [['parent' => 'eth2', 'vid' => '40', 'address' => '10.40.5.1/24']]]), 'vlans')[0]['status']);
 $t->check('C a VLAN with a field of the wrong type is Refused', 'refused' === $only($preview(['vlans' => [['parent' => 'eth2', 'vid' => [40], 'address' => '10.40.5.1/24']]]), 'vlans')[0]['status']);
 $t->check('C a VLAN without network.vlan is Refused', ['permission'] === $codes($only($preview(['vlans' => [$newVlan]], [], ['vlans' => false] + $all), 'vlans')[0]));
-$unsup = $preview(['vlans' => [$newVlan]], [], null);
 $envOff = ['supported' => false] + $env;
 $off = P::preview(['vlans' => [$newVlan]], $state, $all, function (array $i, array $rows) use ($envOff) {
     return NetworkManagement::vlanRequest('add', $i, $rows, $envOff);
@@ -452,6 +452,19 @@ $t->check('C a limit to a scope that the same file adds is Add', ['add'] === arr
 $p = $preview(['scopes' => [$noProfile], 'menuLimits' => [['menu' => 'Boot B', 'scope' => 'Annex']]]);
 $t->check('C a limit to a scope that was Refused is Refused', ['refused'] === array_column($only($p, 'menuLimits'), 'status'));
 $t->check('C the same limit twice in the file: the second is Refused', ['add', 'refused'] === array_column($only($preview(['menuLimits' => [$addM, $addM]]), 'menuLimits'), 'status'));
+$first = ['menu' => 'Boot B', 'scope' => 'Branch'];
+$second = ['menu' => 'Boot B', 'scope' => 'Lab'];
+$p = $preview(['menuLimits' => [$first, $second, $addM]]);
+$notes = array_map(
+    function ($i) {
+        return $i['notes'] ?? [];
+    },
+    $only($p, 'menuLimits')
+);
+$t->check(
+    'C the first limit on an entry with none carries the note that it hides the entry elsewhere; a second one, and an entry that is already limited, do not',
+    [['limits_hide_others'], [], []] === $notes
+);
 $t->check('C a menu limit without ipxe.edit is Refused', ['permission'] === $codes($only($preview(['menuLimits' => [$addM]], [], ['menuLimits' => false] + $all), 'menuLimits')[0]));
 $t->check('C a limit that the file lacks is left alone: no item for it', [] === $only($preview(['menuLimits' => []]), 'menuLimits'));
 

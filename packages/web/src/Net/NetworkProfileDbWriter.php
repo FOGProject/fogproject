@@ -67,17 +67,7 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
      */
     private function _audit(string $type, int $subject, string $label, string $text): void
     {
-        Audit::record(
-            [
-                'type' => $type,
-                'subjectType' => 'setting',
-                'subjectID' => $subject,
-                'subjectLabel' => $label,
-                'permission' => 'settings.edit',
-                'text' => substr($text, 0, Audit::MAX_DETAIL),
-                'renderable' => 1
-            ]
-        );
+        Audit::record(NetworkAuditRows::setting($type, $subject, $label, $text));
     }
     /**
      * Stores a network settings request, as netsettingsPost() does.
@@ -92,21 +82,7 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
             $values,
             $this->_userId
         );
-        Audit::record(
-            [
-                'type' => 'netsettings.requested',
-                'subjectType' => 'setting',
-                'subjectID' => $id,
-                'subjectLabel' => 'network settings',
-                'permission' => 'settings.edit',
-                'text' => substr(
-                    (string)json_encode($values),
-                    0,
-                    Audit::MAX_DETAIL
-                ),
-                'renderable' => 1
-            ]
-        );
+        Audit::record(NetworkAuditRows::settingsRequested($id, $values));
         return $id;
     }
     /**
@@ -121,27 +97,15 @@ class NetworkProfileDbWriter implements NetworkProfileWriter
     {
         $id = (new NetworkVlanManager())->add($values, $this->_userId);
         Audit::record(
-            [
-                'type' => Audit::VLAN_REQUESTED,
-                'subjectType' => 'networkVlan',
-                'subjectID' => $id,
-                'subjectLabel' => NetworkVlans::interfaceName(
+            NetworkAuditRows::vlan(
+                Audit::VLAN_REQUESTED,
+                ['id' => $id, 'parent' => $values['parent'], 'vid' => $values['vid']],
+                'add ' . NetworkVlans::interfaceName(
                     $values['parent'],
                     (int)$values['vid']
-                ),
-                'permission' => 'network.vlan',
-                'outcome' => Audit::ALLOWED,
-                'affectedCount' => 1,
-                'text' => substr(
-                    'add ' . NetworkVlans::interfaceName(
-                        $values['parent'],
-                        (int)$values['vid']
-                    ) . ' ' . $values['address'],
-                    0,
-                    Audit::MAX_DETAIL
-                ),
-                'renderable' => 1
-            ]
+                ) . ' ' . $values['address'],
+                Audit::ALLOWED
+            )
         );
         return $id;
     }

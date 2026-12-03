@@ -175,12 +175,12 @@ $wrCode = $code($wr);
 $coreCode = $code($core);
 $t->check(
     'D settings go through the request manager and the page\'s audit type',
-    false !== strpos($wr, '(new NetworkSettingsRequestManager())->submit(') && false !== strpos($wr, "'type' => 'netsettings.requested'")
+    false !== strpos($wr, '(new NetworkSettingsRequestManager())->submit(') && false !== strpos($wr, 'NetworkAuditRows::settingsRequested($id, $values)')
 );
 $t->check(
     'D a VLAN goes through the VLAN manager as a request, and audits as the VLANs page does',
     false !== strpos($wr, '(new NetworkVlanManager())->add($values, $this->_userId)')
-    && false !== strpos($wr, 'Audit::VLAN_REQUESTED') && false !== strpos($wr, "'permission' => 'network.vlan'")
+    && false !== strpos($wr, 'NetworkAuditRows::vlan(') && false !== strpos($wr, 'Audit::VLAN_REQUESTED')
 );
 $t->check(
     'D scopes and reservations go through their managers and the pages\' audit types',
@@ -230,6 +230,13 @@ $plan = ['counts' => [], 'sections' => [
 ]];
 $html = $call('_netProfileHtml', [$plan, ['failed' => [['section' => 'scopes', 'label' => $evil, 'error' => 'X']], 'sections' => []]]);
 $t->check('E every value of the file is escaped in the preview', false === strpos($html, '<script>') && false !== strpos($html, '&lt;script&gt;'));
+$noted = $call('_netProfileHtml', [['counts' => [], 'sections' => ['menuLimits' => [
+    ['status' => 'add', 'label' => 'a', 'changes' => [], 'errors' => [], 'notes' => ['limits_hide_others'], 'op' => []],
+]]], null]);
+$t->check(
+    'E the preview says that a first limit hides the entry on other networks',
+    false !== strpos($noted, 'This entry will stop showing on networks other than its limited ones.')
+);
 $t->check('E the preview says that the import never deletes', false !== strpos($html, 'never deletes'));
 $t->check('E the preview shows the old and the new value of a change', false !== strpos($html, '<del>') && false !== strpos($html, '<ins>'));
 $own = [
@@ -267,6 +274,15 @@ foreach (['too_large', 'not_json', 'not_profile', 'bad_version', 'bad_section', 
     $t->check("E there is a sentence for the file error $code", '' !== $call('_netProfileFileError', [$code, 'scopes']));
 }
 
+foreach (['bad_section', 'too_many'] as $code) {
+    $sentence = $call('_netProfileFileError', [$code, 'menuLimits']);
+    $t->check(
+        "E the $code sentence names the section as the page shows it, not as the file keys it",
+        false !== strpos($sentence, 'Menu limits') && false === strpos($sentence, 'menuLimits')
+    );
+}
+$t->check('E the Profiles page prints no attribute that nothing reads', false === strpos(methodBody($pageSrc, 'netprofiles'), 'data-can-edit'));
+
 // ---- F: the menu entry and the script ----------------------------------------------
 $t->check(
     'F the Network menu lists Profiles after Settings, in both copies',
@@ -274,7 +290,11 @@ $t->check(
     && 1 === preg_match("/'netsettings' => _\('Settings'\),\s*'netprofiles' => _\('Profiles'\)/", $src('src/Hooks/SubMenuData.php'))
 );
 $js = $src('management/js/fog/network/fog.network.netprofiles.js');
-$t->check('F the script exists and posts the file with FormData through apiCall', '' !== $js && false !== strpos($js, 'new FormData()') && false !== strpos($js, '$.apiCall('));
+$t->check(
+    'F the script posts the FormData through apiCall with processData false',
+    '' !== $js && false !== strpos($js, 'new FormData()')
+    && 1 === preg_match('/\$\.apiCall\(\s*\'post\',\s*url,\s*data,\s*function\(err, res\) \{.*?\n    \}, false\);/s', $js)
+);
 $t->check('F the script posts the digest only with apply', 1 === preg_match("/if \(action === 'apply'\) \{\s*data\.append\('digest', digest\);/", $js));
 $t->check('F the script never builds markup from the file: it sets the server\'s html', false !== strpos($js, 'result.html(res.html') && false === strpos($js, 'innerHTML'));
 
