@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # A page script must not call a bare escapeHtml() it does not define (#2393).
 #
 # The shared helper is $.escapeHtml() in fog.common.js. A bare escapeHtml()
@@ -17,9 +17,11 @@ while IFS= read -r -d '' f; do
     if grep -qE '(var|let|const|function)[[:space:]]+escapeHtml\b' "$f"; then
         continue
     fi
-    # A call not preceded by "." (so $.escapeHtml and obj.escapeHtml pass).
-    # Comment lines (// or a block-comment *) are skipped.
-    hits="$(grep -nE '(^|[^.[:alnum:]_$])escapeHtml[[:space:]]*\(' "$f" \
+    # Any reference not reached through an object: a call, the function
+    # passed by name (.map(escapeHtml)), or window.escapeHtml. $.escapeHtml
+    # and other obj.escapeHtml pass. Comment lines (// or a block-comment *)
+    # are skipped.
+    hits="$(grep -nE '((^|[^.[:alnum:]_$])|window\.)escapeHtml\b' "$f" \
         | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)')"
     if [ -n "$hits" ]; then
         echo "FAIL: bare escapeHtml() in ${f#$root/}:"
