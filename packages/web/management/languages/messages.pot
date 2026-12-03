@@ -2491,6 +2491,9 @@ msgstr ""
 msgid "Computer account FOG binds this host to"
 msgstr ""
 
+msgid "Computers Imaged"
+msgstr ""
+
 msgid "Config File"
 msgstr ""
 

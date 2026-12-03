@@ -2794,6 +2794,10 @@ msgstr "Cerca Base DN"
 msgid "Computer account FOG binds this host to"
 msgstr ""
 
+#, fuzzy
+msgid "Computers Imaged"
+msgstr "Modello di computer"
+
 msgid "Config File"
 msgstr "File di configurazione"
 
