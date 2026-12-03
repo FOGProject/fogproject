@@ -549,20 +549,22 @@
         columnDefs: [
             {
                 targets: 0,
-                // The five cron fields joined for display. escapeHtml on each
-                // rather than $.escapedColumn on the column, because the cell
-                // is built from five values and there is no single one to
-                // escape.
+                // The five cron fields joined for display. $.escapeHtml on
+                // each rather than $.escapedColumn on the column, because the
+                // cell is built from five values and there is no single one
+                // to escape. The bare escapeHtml call this used is defined
+                // only inside fog.host.edit.js, so it threw a ReferenceError
+                // here and the table drew no rows (#2393).
                 render: function(data, type, row) {
-                    return escapeHtml(row.min)
+                    return $.escapeHtml(row.min)
                         + ' '
-                        + escapeHtml(row.hour)
+                        + $.escapeHtml(row.hour)
                         + ' '
-                        + escapeHtml(row.dom)
+                        + $.escapeHtml(row.dom)
                         + ' '
-                        + escapeHtml(row.month)
+                        + $.escapeHtml(row.month)
                         + ' '
-                        + escapeHtml(row.dow);
+                        + $.escapeHtml(row.dow);
                 }
             }
         ],
