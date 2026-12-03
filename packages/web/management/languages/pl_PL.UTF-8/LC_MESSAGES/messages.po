@@ -3328,6 +3328,9 @@ msgstr "Wdróż obraz za pomocą PIN-u"
 msgid "Deploy after registration"
 msgstr "Wdróż po rejestracji"
 
+msgid "Deploy or Multi-Cast"
+msgstr ""
+
 msgid "Depth"
 msgstr "Głębokość"
 
@@ -4840,6 +4843,10 @@ msgstr "Wyniki pogrupowane."
 msgid "Groups"
 msgstr "Grupy"
 
+#, fuzzy
+msgid "Groups Overview"
+msgstr "Kolejność grup"
+
 msgid "Groups cannot create capture tasks"
 msgstr "Nie można przechwytywać obrazu dla całej grupy komputerów"
 
@@ -5246,7 +5253,7 @@ msgstr "Wygląd FOG dopasowany do Twoich preferencji. „System” używa ustawi
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr "Dostępne filtry kolumn, według nazw: „date”, „num”, „string” lub false, jeśli kolumny nie można przeszukiwać. Wartości wynikają z typów kolumn serwera, bez potrzeby odczytu wierszy."
 
-msgid "How many hosts this group should hold, such as the seats in a classroom. The Overview tab compares the member count against it. 0 means not set."
+msgid "How many hosts this group should hold, such as the seats in a classroom. Groups Overview compares the member count against it. 0 means not set."
 msgstr ""
 
 #, php-format
@@ -7452,6 +7459,10 @@ msgstr "Nie znaleziono aktywnego zadania dla tego komputera"
 
 msgid "No group exists with that ID"
 msgstr "Nie istnieje grupa o takim ID"
+
+#, fuzzy
+msgid "No group matches."
+msgstr "Wyniki pogrupowane."
 
 #, php-format
 msgid "No group named \"%s\" exists to remove hosts from"
@@ -9984,6 +9995,10 @@ msgstr "Przeszukaj wszystkie klasy jednocześnie (POST)"
 msgid "Search every class at once (path form)"
 msgstr "Przeszukaj wszystkie klasy jednocześnie (wersja ścieżkowa)"
 
+#, fuzzy
+msgid "Search groups"
+msgstr "Szukaj %s"
+
 msgid "Search results returned false"
 msgstr "Wyszukiwanie zwróciło false"
 
@@ -10046,6 +10061,9 @@ msgstr "Wybierz pakiet do uruchomienia"
 
 msgid "Select a cron type"
 msgstr "Wybierz typ harmonogramu cron"
+
+msgid "Select a group to see its summary."
+msgstr ""
 
 msgid "Select a valid image"
 msgstr "Wybierz prawidłowy obraz"
@@ -10304,6 +10322,10 @@ msgstr "Pokaż hasło"
 
 msgid "Show with"
 msgstr "Pokaż z"
+
+#, php-format
+msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
 
 #, php-format
 msgid "Showing the first %s of %s leases."
@@ -13454,6 +13476,10 @@ msgstr "Nie można znaleźć głównego węzła magazynu"
 msgid "Unable to find the Deploy task type"
 msgstr "Nie można zaktualizować zadania"
 
+#, fuzzy
+msgid "Unable to load this group."
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
 msgid "Unable to move the captured image into place"
 msgstr "Nie można przenieść przechwyconego obrazu do docelowej lokalizacji"
 
@@ -15595,10 +15621,6 @@ msgstr "{node}"
 
 #~ msgid "Graphical"
 #~ msgstr "Graficzny"
-
-#, fuzzy
-#~ msgid "Group Overview"
-#~ msgstr "Kolejność grup"
 
 #~ msgid "Group is not valid"
 #~ msgstr "Grupa jest nieprawidłowa"

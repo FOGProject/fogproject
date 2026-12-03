@@ -3249,6 +3249,9 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr ""
 
+msgid "Deploy or Multi-Cast"
+msgstr ""
+
 msgid "Depth"
 msgstr ""
 
@@ -4728,6 +4731,9 @@ msgstr ""
 msgid "Groups"
 msgstr ""
 
+msgid "Groups Overview"
+msgstr ""
+
 msgid "Groups cannot create capture tasks"
 msgstr ""
 
@@ -5126,7 +5132,7 @@ msgstr ""
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr ""
 
-msgid "How many hosts this group should hold, such as the seats in a classroom. The Overview tab compares the member count against it. 0 means not set."
+msgid "How many hosts this group should hold, such as the seats in a classroom. Groups Overview compares the member count against it. 0 means not set."
 msgstr ""
 
 #, php-format
@@ -7285,6 +7291,9 @@ msgid "No free name was found for the copy."
 msgstr ""
 
 msgid "No group exists with that ID"
+msgstr ""
+
+msgid "No group matches."
 msgstr ""
 
 #, php-format
@@ -9738,6 +9747,9 @@ msgstr ""
 msgid "Search every class at once (path form)"
 msgstr ""
 
+msgid "Search groups"
+msgstr ""
+
 msgid "Search results returned false"
 msgstr ""
 
@@ -9799,6 +9811,9 @@ msgid "Select Snapin to run"
 msgstr ""
 
 msgid "Select a cron type"
+msgstr ""
+
+msgid "Select a group to see its summary."
 msgstr ""
 
 msgid "Select a valid image"
@@ -10047,6 +10062,10 @@ msgid "Show password"
 msgstr ""
 
 msgid "Show with"
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d groups. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -13066,6 +13085,9 @@ msgid "Unable to find master Storage Node"
 msgstr ""
 
 msgid "Unable to find the Deploy task type"
+msgstr ""
+
+msgid "Unable to load this group."
 msgstr ""
 
 msgid "Unable to move the captured image into place"

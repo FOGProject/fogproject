@@ -3743,6 +3743,9 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "Lista de host"
 
+msgid "Deploy or Multi-Cast"
+msgstr ""
+
 msgid "Depth"
 msgstr ""
 
@@ -5470,6 +5473,10 @@ msgstr "Lista de host"
 msgid "Groups"
 msgstr "Grupo"
 
+#, fuzzy
+msgid "Groups Overview"
+msgstr "Grupo"
+
 msgid "Groups cannot create capture tasks"
 msgstr ""
 
@@ -5957,7 +5964,7 @@ msgstr ""
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr ""
 
-msgid "How many hosts this group should hold, such as the seats in a classroom. The Overview tab compares the member count against it. 0 means not set."
+msgid "How many hosts this group should hold, such as the seats in a classroom. Groups Overview compares the member count against it. 0 means not set."
 msgstr ""
 
 #, php-format
@@ -8520,6 +8527,10 @@ msgstr "No se encontró Clase FOGPage para este nodo"
 #, fuzzy
 msgid "No group exists with that ID"
 msgstr "Una imagen ya existe con este nombre!"
+
+#, fuzzy
+msgid "No group matches."
+msgstr "Lista de host"
 
 #, php-format
 msgid "No group named \"%s\" exists to remove hosts from"
@@ -11370,6 +11381,10 @@ msgstr ""
 msgid "Search every class at once (path form)"
 msgstr ""
 
+#, fuzzy
+msgid "Search groups"
+msgstr "Buscar"
+
 msgid "Search results returned false"
 msgstr ""
 
@@ -11439,6 +11454,9 @@ msgstr "Camino snapin"
 
 msgid "Select a cron type"
 msgstr "Seleccione un tipo de cron"
+
+msgid "Select a group to see its summary."
+msgstr ""
 
 msgid "Select a valid image"
 msgstr "Seleccionar una imagen válida"
@@ -11732,6 +11750,10 @@ msgid "Show password"
 msgstr "La gestión de contraseñas"
 
 msgid "Show with"
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d groups. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -15175,6 +15197,10 @@ msgid "Unable to find the Deploy task type"
 msgstr "No se pudo crear la tarea"
 
 #, fuzzy
+msgid "Unable to load this group."
+msgstr "No se puede abrir archivo para lectura"
+
+#, fuzzy
 msgid "Unable to move the captured image into place"
 msgstr "No se pudo crear la tarea"
 
@@ -17892,10 +17918,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Group OU Updated!"
 #~ msgstr "grupo añadió"
-
-#, fuzzy
-#~ msgid "Group Overview"
-#~ msgstr "Grupo"
 
 #~ msgid "Group Primary Disk"
 #~ msgstr "Disco de grupo primario"

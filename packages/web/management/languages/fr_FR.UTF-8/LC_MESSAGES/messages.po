@@ -3355,6 +3355,9 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "Enregistrement de l'hôte"
 
+msgid "Deploy or Multi-Cast"
+msgstr ""
+
 msgid "Depth"
 msgstr "Profondeur"
 
@@ -4872,6 +4875,10 @@ msgstr "Correspondances regroupées."
 msgid "Groups"
 msgstr "Groupes"
 
+#, fuzzy
+msgid "Groups Overview"
+msgstr "Ordre des groupes"
+
 msgid "Groups cannot create capture tasks"
 msgstr "Les groupes ne peuvent pas créer de tâches de capture"
 
@@ -5280,7 +5287,7 @@ msgstr "Aspect de FOG. « Système » utilise le thème défini sur votre appare
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr "Le filtrage de chaque colonne est possible grâce à son nom : « date », « num », « string » ou « false » (la colonne ne doit pas être prise en compte). Ce filtrage est déterminé par le type de colonne sur le serveur et peut donc être appliqué sans avoir à lire de lignes."
 
-msgid "How many hosts this group should hold, such as the seats in a classroom. The Overview tab compares the member count against it. 0 means not set."
+msgid "How many hosts this group should hold, such as the seats in a classroom. Groups Overview compares the member count against it. 0 means not set."
 msgstr ""
 
 #, php-format
@@ -7503,6 +7510,10 @@ msgstr "Aucune tâche active trouvée pour cet hôte"
 
 msgid "No group exists with that ID"
 msgstr "Aucun groupe n'existe avec cet identifiant."
+
+#, fuzzy
+msgid "No group matches."
+msgstr "Correspondances regroupées."
 
 #, php-format
 msgid "No group named \"%s\" exists to remove hosts from"
@@ -10071,6 +10082,10 @@ msgstr "Recherche dans toutes les classes en une seule fois (POST)"
 msgid "Search every class at once (path form)"
 msgstr "Recherche dans toutes les classes simultanément (forme de chemin)"
 
+#, fuzzy
+msgid "Search groups"
+msgstr "Rechercher %s"
+
 msgid "Search results returned false"
 msgstr "Les résultats de la recherche ont renvoyé faux"
 
@@ -10133,6 +10148,9 @@ msgstr "Sélectionner le snapin à exécuter"
 
 msgid "Select a cron type"
 msgstr "Sélectionnez un type de cron"
+
+msgid "Select a group to see its summary."
+msgstr ""
 
 msgid "Select a valid image"
 msgstr "Sélectionnez une image valide"
@@ -10391,6 +10409,10 @@ msgstr "Afficher le mot de passe"
 
 msgid "Show with"
 msgstr "Afficher avec"
+
+#, php-format
+msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
 
 #, php-format
 msgid "Showing the first %s of %s leases."
@@ -13557,6 +13579,10 @@ msgstr "Impossible de trouver le nœud de stockage principal."
 msgid "Unable to find the Deploy task type"
 msgstr "Impossible de mettre à jour la tâche"
 
+#, fuzzy
+msgid "Unable to load this group."
+msgstr "Impossible de définir la profondeur des groupes imbriqués."
+
 msgid "Unable to move the captured image into place"
 msgstr "Impossible de déplacer l'image capturée à l'endroit souhaité."
 
@@ -16047,10 +16073,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Group OU Updated!"
 #~ msgstr "Groupe ajouté"
-
-#, fuzzy
-#~ msgid "Group Overview"
-#~ msgstr "Ordre des groupes"
 
 #~ msgid "Group Primary Disk"
 #~ msgstr "Primary Disk Group"

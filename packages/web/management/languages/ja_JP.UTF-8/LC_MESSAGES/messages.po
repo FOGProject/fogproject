@@ -3346,6 +3346,9 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "ホスト登録"
 
+msgid "Deploy or Multi-Cast"
+msgstr ""
+
 msgid "Depth"
 msgstr "階層の深さ"
 
@@ -4872,6 +4875,10 @@ msgstr "グループ別の一致結果。"
 msgid "Groups"
 msgstr "グループ"
 
+#, fuzzy
+msgid "Groups Overview"
+msgstr "グループの順序"
+
 msgid "Groups cannot create capture tasks"
 msgstr "グループからキャプチャタスクを作成することはできません"
 
@@ -5281,7 +5288,7 @@ msgstr "FOG の画面表示を設定します。「システム」を選ぶと�
 msgid "How each column may be filtered, keyed by the column name: \"date\", \"num\", \"string\", or false where the column may not be searched at all. Derived from the column type on the server, so it is answerable without reading any rows."
 msgstr "各列で使用できるフィルターの種類を列名ごとに返します。値は「date」「num」「string」、または検索できない列を示す false です。サーバー上の列の型から判定するため、データ行を読み込まずに取得できます。"
 
-msgid "How many hosts this group should hold, such as the seats in a classroom. The Overview tab compares the member count against it. 0 means not set."
+msgid "How many hosts this group should hold, such as the seats in a classroom. Groups Overview compares the member count against it. 0 means not set."
 msgstr ""
 
 #, php-format
@@ -7507,6 +7514,10 @@ msgstr "このホストに実行中のタスクが見つかりません"
 #, fuzzy
 msgid "No group exists with that ID"
 msgstr "この名前のストレージグループは既に存在します！"
+
+#, fuzzy
+msgid "No group matches."
+msgstr "グループ別の一致結果。"
 
 #, php-format
 msgid "No group named \"%s\" exists to remove hosts from"
@@ -10087,6 +10098,10 @@ msgstr "すべてのクラスを一括検索"
 msgid "Search every class at once (path form)"
 msgstr "すべてのクラスを一括検索（パス形式）"
 
+#, fuzzy
+msgid "Search groups"
+msgstr "%s を検索"
+
 msgid "Search results returned false"
 msgstr "検索結果が false を返しました"
 
@@ -10149,6 +10164,9 @@ msgstr "実行するスナップインを選択"
 
 msgid "Select a cron type"
 msgstr "cron の種類を選択してください"
+
+msgid "Select a group to see its summary."
+msgstr ""
 
 msgid "Select a valid image"
 msgstr "有効なイメージを選択してください"
@@ -10405,6 +10423,10 @@ msgstr "パスワードを表示"
 
 msgid "Show with"
 msgstr "次を使用して表示"
+
+#, php-format
+msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
 
 #, php-format
 msgid "Showing the first %s of %s leases."
@@ -13579,6 +13601,10 @@ msgstr "マスターストレージノードが見つかりません"
 msgid "Unable to find the Deploy task type"
 msgstr "タスクを更新できません"
 
+#, fuzzy
+msgid "Unable to load this group."
+msgstr "ネストされたグループの階層数を設定できません。"
+
 msgid "Unable to move the captured image into place"
 msgstr "キャプチャしたイメージを所定の場所へ移動できません"
 
@@ -16430,10 +16456,6 @@ msgstr "{node}"
 
 #~ msgid "Group OU Updated!"
 #~ msgstr "グループの OU を更新しました！"
-
-#, fuzzy
-#~ msgid "Group Overview"
-#~ msgstr "グループの順序"
 
 #~ msgid "Group Power Management Remove"
 #~ msgstr "グループの電源管理設定を削除"
