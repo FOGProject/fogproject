@@ -16,7 +16,10 @@ namespace FOG\Boot;
 use FOG\Base\FOGBase;
 use FOG\Items\Image;
 use FOG\Items\MulticastSessionAssociation;
+use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Managers\NetworkScopeManager;
+use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 
 /**
@@ -162,6 +165,25 @@ abstract class BootMenuBase extends FOGBase
                 if ($TaskType->isMulticast()) {
                     $getter = 'getMasterStorageNode';
                 }
+                // The node the client's network scope names, when the image
+                // can use it. A plugin's node from the first hook wins, so
+                // this runs only when that hook left none. FOS mounts
+                // `storage=` once, so a client on a remote site must get its
+                // site's node now: it cannot move later without crossing the
+                // WAN. Only an imaging deploy takes it (the overflow gate
+                // below): capture and multicast use the master, and a debug,
+                // wipe or inventory boot keeps today's node.
+                $scopeNodeID = 0;
+                if ((!$StorageNode || !$StorageNode->isValid())
+                    && 'getOptimalStorageNode' === $getter
+                    && $imagingTasks
+                ) {
+                    $scopeHit = self::scopeNode($Image, (string)self::$remoteaddr);
+                    if ($scopeHit) {
+                        list($StorageGroup, $StorageNode) = $scopeHit;
+                        $scopeNodeID = (int)$StorageNode->get('id');
+                    }
+                }
                 if (!$StorageNode || !$StorageNode->isValid()) {
                     $StorageNode = $StorageGroup->{$getter}();
                 }
@@ -187,8 +209,17 @@ abstract class BootMenuBase extends FOGBase
                 // to a free node in the same group (forums 18310). This runs
                 // after the second hook because a plugin, such as a location
                 // with a fixed node, sets the node again there. Captures and
-                // multicast stay on the master.
-                if ('getOptimalStorageNode' === $getter && $imagingTasks) {
+                // multicast stay on the master. A node the scope chose is not
+                // moved while it is still the node after the second hook: a
+                // full site node queues its clients at check-in, because
+                // overflow picks any node in the group, which can be another
+                // site across the WAN. A plugin that sets another node in
+                // either hook gets the overflow step as before.
+                if ('getOptimalStorageNode' === $getter
+                    && $imagingTasks
+                    && !($scopeNodeID
+                        && (int)$StorageNode->get('id') === $scopeNodeID)
+                ) {
                     $Overflow = $StorageGroup->getOverflowNode(
                         $StorageNode,
                         self::$Host->get('id')
@@ -233,6 +264,52 @@ abstract class BootMenuBase extends FOGBase
                 $this->_printTasking($kernelArgsArray);
             }
         }
+    }
+
+    /**
+     * The node the booting client's network scope prefers, and its group.
+     *
+     * The one rule both deploy paths share: getTasking() for a host with a
+     * task, and IpxeBootMenu::falseTasking() for a pending host or a boot
+     * PIN. The scope that holds the address names a node. The node counts in
+     * any storage group the image is assigned to, because a multi-site
+     * install gives each site its own group. The image's primary group is
+     * asked first, then the rest in the order the image lists them; the
+     * first group that finds the node eligible wins. The caller then boots
+     * with that group, so the task's storagegroupID matches its node.
+     *
+     * @param Image  $Image the image to deploy
+     * @param string $ip    the booting client's address
+     *
+     * @return array|null [StorageGroup, StorageNode], null when no scope
+     *                    holds the address, it names no node, or no group
+     *                    of the image finds the node eligible
+     */
+    public static function scopeNode(Image $Image, string $ip): ?array
+    {
+        $nodeID = NetworkScopes::preferredNodeID(
+            $ip,
+            (new NetworkScopeManager())->preferring()
+        );
+        if (null === $nodeID) {
+            return null;
+        }
+        $groups = [$Image->getStorageGroup()];
+        $seen = [(int)$groups[0]->get('id')];
+        foreach ((array)$Image->get('storagegroups') as $groupID) {
+            if (in_array((int)$groupID, $seen, true)) {
+                continue;
+            }
+            $seen[] = (int)$groupID;
+            $groups[] = new StorageGroup($groupID);
+        }
+        foreach ($groups as $group) {
+            $node = $group->preferredNode($nodeID);
+            if ($node) {
+                return [$group, $node];
+            }
+        }
+        return null;
     }
 
     /**

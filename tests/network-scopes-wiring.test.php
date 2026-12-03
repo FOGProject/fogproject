@@ -102,6 +102,12 @@ $t->check(
     && false !== strpos($post, '$manager->edit($id, $values)')
 );
 $t->check(
+    'the write checks the storage node with NetworkScopes::storageNode() against the nodes that exist, puts an error on storageNodeID, and stores the id',
+    1 === preg_match('/NetworkScopes::storageNode\(\s*\$read\(\'storageNodeID\'\),\s*array_keys\(\$this->_storageNodes\(\)\)\s*\)/', $post)
+    && false !== strpos($post, "\$errors['storageNodeID'] = \$node['error']")
+    && false !== strpos($post, "'storageNodeID' => \$node['id']")
+);
+$t->check(
     'the write gives the validator the VLAN rows, so a direct scope cannot name an unconfirmed VLAN',
     1 === preg_match('/NetworkScopes::validate\(.*?\(new NetworkVlanManager\(\)\)->listing\(\)\s*\);/s', $post)
 );
@@ -261,7 +267,32 @@ $t->check(
 // ---- IPv6 scopes: the form, the list and the script (#2313) --------------
 $modals = new \ReflectionMethod(NetworkManagement::class, '_scopeModals');
 $modals->setAccessible(true);
-$html = (string)$modals->invoke($page, ['NET_interface' => 'no-such-if'], []);
+$html = (string)$modals->invoke(
+    $page,
+    ['NET_interface' => 'no-such-if'],
+    [],
+    [4 => ['name' => 'siteb-node', 'group' => 'default'], 9 => ['name' => '<b>x</b>', 'group' => 'Site "B"']]
+);
+$t->check(
+    'the scope form has a Preferred storage node select: None first, then "group / node" with the node id, escaped',
+    1 === preg_match(
+        '#<label class="form-label" for="scope-storageNodeID">Preferred storage node</label>'
+        . '<select class="form-select" name="storageNodeID" id="scope-storageNodeID">'
+        . '<option value="">None \(least-loaded node\)</option>'
+        . '<option value="4">default / siteb-node</option>'
+        . '<option value="9">Site &quot;B&quot; / &lt;b&gt;x&lt;/b&gt;</option></select>#',
+        $html
+    )
+);
+$t->check(
+    'the storage node help text is the decided sentence',
+    false !== strpos($html, "Clients that PXE boot from this network deploy from this node when the image is assigned to the node&#039;s storage group and the node is online. Otherwise FOG picks the least-loaded node in the group.")
+    || false !== strpos($html, "Clients that PXE boot from this network deploy from this node when the image is assigned to the node's storage group and the node is online. Otherwise FOG picks the least-loaded node in the group.")
+);
+$t->check(
+    'the storage node has a field for its error',
+    false !== strpos($html, 'data-field="storageNodeID"')
+);
 $t->check(
     'the scope form has an IP version select with IPv4 and IPv6, and a row id for the router',
     1 === preg_match('#<select[^>]*name="family"[^>]*id="scope-family">\s*<option value="v4">IPv4</option><option value="v6">IPv6</option>#', $html)
@@ -291,6 +322,21 @@ $listSrc = methodBody($pageSrc, 'netscopes');
 $t->check(
     'the list has an IP version column, and each row carries its family for the edit form',
     false !== strpos($listSrc, "_('IP version')") && false !== strpos($listSrc, "data-family=\"' . \$e(\$r['family'])")
+);
+$t->check(
+    'the list has a Storage node column after the registration profile, each row carries its node id for the edit form',
+    1 === preg_match("/_\('Registration profile'\)\).*?_\('Storage node'\)\).*?_\('Limited menu entries'\)/s", $listSrc)
+    && false !== strpos($listSrc, "data-storagenodeid=\"'")
+    && false !== strpos($listSrc, "\$nodes[(int)\$r['storageNodeID']]['group'] . ' / '")
+);
+$t->check(
+    'a scope with no storage node shows an em dash like the other empty cells',
+    1 === preg_match("/\\\$nodes\[\(int\)\\\$r\['storageNodeID'\]\]\['name'\]\s*\)\s*:\s*'&mdash;'\) \. '<\/td>'/", $listSrc)
+);
+$t->check(
+    'the import state carries storageNodes, and the script reads and posts storageNodeID',
+    false !== strpos(methodBody($pageSrc, '_profileState'), "'storageNodes' => \$storageNodes")
+    && false !== strpos($js, "'regProfileID', 'storageNodeID'")
 );
 $t->check('the list says dnsmasq serves direct IPv6 scopes only, when that is the engine', false !== strpos($listSrc, "'dnsmasq' === strtolower((string)(\$config['DHCP_engine']"));
 $t->check(

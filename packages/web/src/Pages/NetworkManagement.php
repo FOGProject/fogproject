@@ -1626,6 +1626,16 @@ class NetworkManagement extends FOGPage
         return (new NetworkScopeManager())->regProfiles();
     }
     /**
+     * The storage nodes a scope can prefer.
+     *
+     * @return array id => ['name' => node name, 'group' => group name],
+     *               by group name, then node name
+     */
+    private function _storageNodes()
+    {
+        return (new NetworkScopeManager())->storageNodes();
+    }
+    /**
      * The counts of the DHCP Scopes table (#2313).
      *
      * Three reads, whatever the number of hosts or leases: the registered
@@ -1747,6 +1757,7 @@ class NetworkManagement extends FOGPage
         $subnets = NetworkSettings::subnets($config, $ns->interfaces());
         $primarySubnet = NetworkCounts::primarySubnet4($subnets);
         $profiles = $this->_regProfiles();
+        $nodes = $this->_storageNodes();
         $scopeManager = new NetworkScopeManager();
         $scopeRows = $scopeManager->listing();
         $primarySubnet6 = NetworkCounts::primarySubnet6($config);
@@ -1778,6 +1789,7 @@ class NetworkManagement extends FOGPage
                 : $e($config['DHCP_router'])) . '</td>'
             . '<td>&mdash;</td>'
             . '<td>&mdash;</td>'
+            . '<td>&mdash;</td>'
             . $this->_scopeCountCells($counts['primary4'] ?? null)
             . '<td><a href="' . $e('?node=network&sub=netsettings') . '">'
             . $e(_('Network → Settings')) . '</a></td>'
@@ -1797,6 +1809,7 @@ class NetworkManagement extends FOGPage
                     ($config['DHCP6_range_start'] ?? '') . ' - '
                     . ($config['DHCP6_range_end'] ?? '')
                 ) . '</td>'
+                . '<td>&mdash;</td>'
                 . '<td>&mdash;</td>'
                 . '<td>&mdash;</td>'
                 . '<td>&mdash;</td>'
@@ -1848,6 +1861,9 @@ class NetworkManagement extends FOGPage
                 . ' data-regprofileid="'
                 . (null === $r['regProfileID'] ? '' : (int)$r['regProfileID'])
                 . '"'
+                . ' data-storagenodeid="'
+                . (null === $r['storageNodeID'] ? '' : (int)$r['storageNodeID'])
+                . '"'
                 . ' data-enabled="' . ($r['enabled'] ? 1 : 0) . '">'
                 . '<td>' . $e($r['name']) . '</td>'
                 . '<td>' . (null === $r['vlan']
@@ -1867,6 +1883,12 @@ class NetworkManagement extends FOGPage
                     : $e($r['router'])) . '</td>'
                 . '<td>' . (isset($profiles[(int)$r['regProfileID']])
                     ? $e($profiles[(int)$r['regProfileID']]['name'])
+                    : '&mdash;') . '</td>'
+                . '<td>' . (isset($nodes[(int)$r['storageNodeID']])
+                    ? $e(
+                        $nodes[(int)$r['storageNodeID']]['group'] . ' / '
+                        . $nodes[(int)$r['storageNodeID']]['name']
+                    )
                     : '&mdash;') . '</td>'
                 . '<td>' . (int)($menuCounts[(int)$r['id']] ?? 0) . '</td>'
                 . $this->_scopeCountCells($counts['scope' . (int)$r['id']] ?? null)
@@ -1918,6 +1940,7 @@ class NetworkManagement extends FOGPage
             . '<th>' . $e(_('Range')) . '</th>'
             . '<th>' . $e(_('Router')) . '</th>'
             . '<th>' . $e(_('Registration profile')) . '</th>'
+            . '<th>' . $e(_('Storage node')) . '</th>'
             . '<th>' . $e(_('Limited menu entries')) . '</th>'
             . '<th>' . $e(_('Hosts')) . '</th>'
             . '<th>' . $e(_('Leases')) . '</th>'
@@ -1935,7 +1958,7 @@ class NetworkManagement extends FOGPage
                 'btn btn-primary float-end',
                 'type="button"'
             ) . '<div class="clearfix"></div>';
-            $modals = $this->_scopeModals($config, $profiles);
+            $modals = $this->_scopeModals($config, $profiles, $nodes);
         }
         echo '<div id="scopes" data-can-edit="' . ($canEdit ? 1 : 0) . '">'
             . $this->_box(_('DHCP Scopes'), $body, ['footer' => $modals])
@@ -2188,10 +2211,11 @@ class NetworkManagement extends FOGPage
      *
      * @param array $config   the installer's network settings
      * @param array $profiles _regProfiles(), already read for the table
+     * @param array $nodes    _storageNodes(), already read for the table
      *
      * @return string the markup
      */
-    private function _scopeModals(array $config, array $profiles)
+    private function _scopeModals(array $config, array $profiles, array $nodes)
     {
         $e = ['Initiator', 'e'];
         $labels = [
@@ -2208,7 +2232,8 @@ class NetworkManagement extends FOGPage
             'router' => _('Router'),
             'dns' => _('DNS servers (up to 4, separated by commas)'),
             'leaseTime' => _('Lease time (seconds, 300 to 2592000)'),
-            'regProfileID' => _('Registration profile')
+            'regProfileID' => _('Registration profile'),
+            'storageNodeID' => _('Preferred storage node')
         ];
         $field = function ($name, $control, $help = '', $row = '') use (
             $e,
@@ -2247,6 +2272,12 @@ class NetworkManagement extends FOGPage
                         ? $profile['name']
                         : sprintf(_('%s (disabled)'), $profile['name'])
                 ) . '</option>';
+        }
+        $nodeOptions = '<option value="">'
+            . $e(_('None (least-loaded node)')) . '</option>';
+        foreach ($nodes as $id => $node) {
+            $nodeOptions .= '<option value="' . (int)$id . '">'
+                . $e($node['group'] . ' / ' . $node['name']) . '</option>';
         }
         $form = '<form id="scope-form" autocomplete="off">'
             . '<div class="alert alert-danger d-none" id="scope-error"></div>'
@@ -2296,6 +2327,15 @@ class NetworkManagement extends FOGPage
                 . ' id="scope-regProfileID">' . $profileOptions . '</select>',
                 _('An unregistered client on this network registers with this '
                     . 'profile. A client on any other network cannot use it.')
+            )
+            . $field(
+                'storageNodeID',
+                '<select class="form-select" name="storageNodeID"'
+                . ' id="scope-storageNodeID">' . $nodeOptions . '</select>',
+                _('Clients that PXE boot from this network deploy from this '
+                    . 'node when the image is assigned to the node\'s storage '
+                    . 'group and the node is online. Otherwise FOG picks the '
+                    . 'least-loaded node in the group.')
             )
             . '</form>';
         return self::makeModal(
@@ -2468,11 +2508,22 @@ class NetworkManagement extends FOGPage
             $read('regProfileID'),
             array_keys($this->_regProfiles())
         );
+        // The preferred storage node is not DHCP data either.
+        $node = NetworkScopes::storageNode(
+            $read('storageNodeID'),
+            array_keys($this->_storageNodes())
+        );
         $errors = $result['errors'];
         if ('' !== $reg['error']) {
             $errors['regProfileID'] = $reg['error'];
         }
-        $values = $result['values'] + ['regProfileID' => $reg['id']];
+        if ('' !== $node['error']) {
+            $errors['storageNodeID'] = $node['error'];
+        }
+        $values = $result['values'] + [
+            'regProfileID' => $reg['id'],
+            'storageNodeID' => $node['id']
+        ];
         if ([] === $errors) {
             try {
                 if ('add' === $action) {
@@ -3810,10 +3861,13 @@ class NetworkManagement extends FOGPage
         $ns = new NetworkServices();
         $config = $ns->config();
         $scopes = new NetworkScopeManager();
-        $profiles = [];
-        foreach ($this->_regProfiles() as $id => $row) {
-            $profiles[$id] = $row['name'];
-        }
+        // id => name, for the profile document.
+        // array_map keeps the ids as keys; array_column would renumber them.
+        $names = function ($row) {
+            return $row['name'];
+        };
+        $profiles = array_map($names, $this->_regProfiles());
+        $storageNodes = array_map($names, $this->_storageNodes());
         $menus = $scopes->menuNames();
         $managed = $scopes->managedMenus();
         $state = [
@@ -3823,6 +3877,7 @@ class NetworkManagement extends FOGPage
             'reservations' => (new NetworkReservationManager())->all(),
             'vlans' => (new NetworkVlanManager())->listing(),
             'regProfiles' => $profiles,
+            'storageNodes' => $storageNodes,
             'menus' => $menus,
             'managedMenus' => $managed,
             'menuPairs' => $scopes->menuPairs(),
@@ -3915,6 +3970,9 @@ class NetworkManagement extends FOGPage
                 if ('regProfile' === $field) {
                     return _('No registration profile on this server has '
                         . 'this name.');
+                }
+                if ('storageNode' === $field) {
+                    return _('No storage node on this server has this name.');
                 }
                 return 'menu' === $field
                     ? _('No menu entry on this server has this name.')

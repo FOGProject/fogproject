@@ -104,7 +104,7 @@ $state = [
     'interfaces' => $ifaces,
     'disabled' => ['settings' => '', 'scopes' => '', 'reservations' => ''],
     'scopes' => [
-        $scopeRow([]),
+        $scopeRow(['storageNodeID' => 21]),
         $scopeRow([
             'id' => 2, 'name' => 'Lab', 'description' => '', 'vlan' => null,
             'kind' => 'direct', 'interface' => 'eth1', 'network' => '203.0.113.0',
@@ -119,6 +119,7 @@ $state = [
         $vlanRow(['id' => 3, 'vid' => 32, 'address' => '10.32.0.1/24', 'state' => 'removed']),
     ],
     'regProfiles' => [7 => 'Lab Registration', 8 => 'Spare'],
+    'storageNodes' => [21 => 'siteb-node', 22 => 'sitea-node'],
     'menus' => [3 => 'Boot A', 4 => 'Managed Menu', 5 => 'Boot B'],
     'managedMenus' => [4 => 'Lab Registration'],
     'menuPairs' => [['menuID' => 3, 'scopeID' => 1]],
@@ -194,6 +195,19 @@ $t->check(
     'A a scope is keyed by its name, with its registration profile by name',
     'Branch' === $doc['scopes'][0]['name'] && 'Lab Registration' === $doc['scopes'][0]['regProfile']
     && null === $doc['scopes'][1]['regProfile'] && true === $doc['scopes'][0]['enabled']
+);
+$t->check(
+    'A a scope that names a storage node exports its name, and only then',
+    'siteb-node' === $doc['scopes'][0]['storageNode']
+    && !array_key_exists('storageNode', $doc['scopes'][1])
+);
+$t->check(
+    'A an export with no preferred node has no storageNode key at all',
+    false === strpos(P::encode(P::export(['scopes' => [$scopeRow(['storageNodeID' => null])]] + $state, ['settings' => true], 'T', 'V')), 'storageNode')
+);
+$t->check(
+    'A a storage node id the server no longer knows exports no key',
+    !array_key_exists('storageNode', P::export(['scopes' => [$scopeRow(['storageNodeID' => 99])]] + $state, ['settings' => true], 'T', 'V')['scopes'][0])
 );
 $t->check(
     'A a reservation is keyed by family and client, and carries its state on or off',
@@ -346,6 +360,36 @@ $t->check('C the other scopes of the file are still sorted', ['refused', 'add'] 
 $ref['regProfile'] = 'spare';
 $item = $only($preview(['scopes' => [$ref]]), 'scopes')[0];
 $t->check('C a registration profile is found by name, not by case, and gives its id', 'add' === $item['status'] && 8 === $item['op']['values']['regProfileID']);
+$node = $new;
+$node['storageNode'] = 'SITEA-node';
+$item = $only($preview(['scopes' => [$node]]), 'scopes')[0];
+$t->check('C a storage node is found by name, not by case, and gives its id', 'add' === $item['status'] && 22 === $item['op']['values']['storageNodeID']);
+$bare = $new;
+unset($bare['storageNode']);
+$item = $only($preview(['scopes' => [$bare]]), 'scopes')[0];
+$t->check('C a scope with no storageNode key names no node', 'add' === $item['status'] && null === $item['op']['values']['storageNodeID']);
+$node['storageNode'] = 'no-such-node';
+$p = $preview(['scopes' => [$node, $other]]);
+$item = $only($p, 'scopes')[0];
+$t->check('C a storage node that does not exist refuses that scope only', 'refused' === $item['status'] && ['storageNode:missing_reference'] === $codes($item) && 'add' === $only($p, 'scopes')[1]['status']);
+$node['storageNode'] = 5;
+$item = $only($preview(['scopes' => [$node]]), 'scopes')[0];
+$t->check('C a storage node that is not text is Refused', 'refused' === $item['status'] && ['storageNode:invalid'] === $codes($item));
+$chgNode = $s[0];
+$chgNode['storageNode'] = 'sitea-node';
+$item = $only($preview(['scopes' => [$chgNode]]), 'scopes')[0];
+$t->check(
+    'C a changed storage node is Change, with the old and the new name',
+    'change' === $item['status'] && [['field' => 'storageNode', 'old' => 'siteb-node', 'new' => 'sitea-node']] === $item['changes']
+    && 22 === $item['op']['values']['storageNodeID']
+);
+unset($chgNode['storageNode']);
+$item = $only($preview(['scopes' => [$chgNode]]), 'scopes')[0];
+$t->check(
+    'C a file with no storageNode clears the node of a matched scope, shown as old and ""',
+    'change' === $item['status'] && [['field' => 'storageNode', 'old' => 'siteb-node', 'new' => '']] === $item['changes']
+    && null === $item['op']['values']['storageNodeID']
+);
 $dupName = $preview(['scopes' => [$new, $new]]);
 $t->check('C the same scope twice in the file: the second is Refused', ['add', 'refused'] === array_column($only($dupName, 'scopes'), 'status') && in_array('name:duplicate_in_document', $codes($only($dupName, 'scopes')[1]), true));
 $unk = $new + ['id' => 5];

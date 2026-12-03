@@ -98,7 +98,8 @@ $fake->real = $pdo;
 FogTestHarness::setStatic('FOGBase', 'DB', $fake);
 FogTestHarness::setStatic('DatabaseManager', 'DB', $fake);
 $tables = ['networkScopes', 'networkReservations', 'networkVlans', 'networkSettingsRequests',
-    'pxeMenu', 'pxeMenuScopes', 'regProfiles', 'hosts', 'hostMAC', 'tasks'];
+    'pxeMenu', 'pxeMenuScopes', 'regProfiles', 'hosts', 'hostMAC', 'tasks',
+    'nfsGroups', 'nfsGroupMembers'];
 // The managers' own SELECTs and writes go through query()/fetch()/get(); run
 // them on the real connection. Anything else (the hook event lookup, the audit
 // row) falls through to the fake.
@@ -158,6 +159,13 @@ $pdo->exec(
     . "('Lab Registration','lab','LAB-##',2,1),('Spare','spare','SP-##',NULL,0)"
 );
 
+// Two storage nodes, in two groups: a scope can prefer one of them.
+$pdo->exec("INSERT INTO `nfsGroups` (`ngName`) VALUES ('default'),('siteb')");
+$pdo->exec(
+    "INSERT INTO `nfsGroupMembers` (`ngmMemberName`,`ngmGroupID`,`ngmRootPath`,`ngmFTPPath`,`ngmHostname`,`ngmUser`,`ngmPass`) VALUES "
+    . "('main-node',1,'/images','/images','10.0.0.1','fog','x'),('siteb-node',2,'/images','/images','10.0.0.2','fog','x')"
+);
+
 $scopes = new NetworkScopeManager();
 
 // ---- A: the reads ---------------------------------------------------------------
@@ -179,7 +187,7 @@ $t->check('A menuPairs is empty while no entry is limited', [] === $scopes->menu
 // ---- B: the writes of the import ---------------------------------------------------
 $env = ['supported' => true, 'interfaces' => $ifaces, 'scopes' => [], 'routes' => '',
     'vlanConfig' => '', 'serverAddress' => '192.0.2.10'];
-$stateOf = function () use ($config, $ifaces, $scopes) {
+$stateOf = function () use ($config, $ifaces, $scopes, $pdo) {
     return [
         'config' => $config,
         'interfaces' => $ifaces,
@@ -193,6 +201,9 @@ $stateOf = function () use ($config, $ifaces, $scopes) {
             },
             $scopes->regProfiles()
         ),
+        'storageNodes' => $pdo->query(
+            'SELECT `ngmID`,`ngmMemberName` FROM `nfsGroupMembers`'
+        )->fetchAll(\PDO::FETCH_KEY_PAIR),
         'menus' => $scopes->menuNames(),
         'managedMenus' => $scopes->managedMenus(),
         'menuPairs' => $scopes->menuPairs(),
@@ -230,7 +241,7 @@ $source = [
         ['name' => 'Branch', 'description' => 'Branch office', 'family' => 'v4', 'vlan' => 20, 'kind' => 'relay',
             'interface' => '', 'network' => '10.20.0.0', 'prefix' => 24, 'rangeStart' => '10.20.0.100',
             'rangeEnd' => '10.20.0.200', 'router' => '10.20.0.1', 'dns' => '10.20.0.2', 'leaseTime' => 3600,
-            'enabled' => true, 'regProfile' => 'Lab Registration'],
+            'enabled' => true, 'regProfile' => 'Lab Registration', 'storageNode' => 'siteb-node'],
         ['name' => 'Lab', 'description' => '', 'family' => 'v4', 'vlan' => null, 'kind' => 'direct',
             'interface' => 'eth1', 'network' => '203.0.113.0', 'prefix' => 24, 'rangeStart' => '203.0.113.100',
             'rangeEnd' => '203.0.113.200', 'router' => '', 'dns' => '', 'leaseTime' => null,
@@ -255,8 +266,10 @@ $t->check(
     1 === (int)$row['nsRegProfileID'] && 20 === (int)$row['nsVLAN'] && 3600 === (int)$row['nsLeaseTime']
     && '10.20.0.0' === $row['nsNetwork'] && 1 === (int)$row['nsEnabled'] && 'pending' === $row['nsState']
 );
+$t->check('B a scope is stored with the id of its preferred storage node', 2 === (int)$row['nsStorageNodeID']);
 $row = $pdo->query("SELECT * FROM `networkScopes` WHERE `nsName` = 'Lab'")->fetch();
 $t->check('B a scope that the file turns off is stored off', 0 === (int)$row['nsEnabled'] && null === $row['nsRegProfileID']);
+$t->check('B a scope that names no node stores NULL', null === $row['nsStorageNodeID']);
 // PHP 7.4's pdo_mysql returns integer columns as strings (8.1+ returns
 // ints), and CI runs this test on 7.4, so the raw reads are cast here.
 $rows = array_map(
@@ -311,6 +324,7 @@ $t->check(
     'C the export of the database holds every object, by name',
     ['Branch', 'Lab'] === array_column($doc1['scopes'], 'name')
     && 'Lab Registration' === $doc1['scopes'][0]['regProfile']
+    && 'siteb-node' === $doc1['scopes'][0]['storageNode'] && !array_key_exists('storageNode', $doc1['scopes'][1])
     && [['parent' => 'eth2', 'vid' => 30, 'address' => '10.30.0.1/24']] === $doc1['vlans']
     && 2 === count($doc1['reservations']) && false === $doc1['reservations'][1]['enabled']
     && [['menu' => 'Boot A', 'scope' => 'Branch'], ['menu' => 'Boot A', 'scope' => 'Lab'], ['menu' => 'Boot B', 'scope' => 'Branch']] === $doc1['menuLimits']
@@ -328,6 +342,34 @@ list($plan4) = $import(json_decode(json_encode($doc2), true));
 $t->check(
     'C the same file imported again is all Same',
     0 === $plan4['counts']['add'] + $plan4['counts']['change'] + $plan4['counts']['refused']
+);
+
+// ---- D: the other writers of a scope keep the node ---------------------------------
+$nodeOf = function () use ($pdo) {
+    return (int)$pdo->query("SELECT `nsStorageNodeID` FROM `networkScopes` WHERE `nsName` = 'Branch'")->fetchColumn();
+};
+$branch = $pdo->query("SELECT `nsID` FROM `networkScopes` WHERE `nsName` = 'Branch'")->fetchColumn();
+$scopes->setEnabled((int)$branch, false);
+$scopes->setEnabled((int)$branch, true);
+$t->check('D the enable and disable toggle keeps the preferred node', 2 === $nodeOf());
+$edit = json_decode(json_encode($doc2), true);
+$edit['scopes'][0]['description'] = 'Moved';
+list($plan5) = $import($edit);
+$t->check(
+    'D an import that edits the scope and names its node keeps the node',
+    1 === $plan5['counts']['change'] && 2 === $nodeOf()
+);
+$gone = $edit;
+$gone['scopes'][0]['storageNode'] = 'no-such-node';
+list($plan6) = $import($gone);
+$t->check(
+    'D an import that names a node this server lacks refuses the scope and keeps the node',
+    1 === $plan6['counts']['refused'] && 2 === $nodeOf()
+);
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 2');
+$t->check(
+    'D an export after the node is deleted names no node (no FK in this fixture, the id is simply unknown)',
+    !array_key_exists('storageNode', $export()['scopes'][0])
 );
 
 $t->finish();

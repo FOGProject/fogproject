@@ -120,7 +120,8 @@ class NetworkProfiles
      *                       (NetworkScopeManager::all()), reservations
      *                       (NetworkReservationManager::all()), vlans
      *                       (NetworkVlanManager::listing()), regProfiles (id
-     *                       => name), menus (id => name) and menuPairs (each
+     *                       => name), storageNodes (id => node name), menus
+     *                       (id => name) and menuPairs (each
      *                       menuID and scopeID)
      * @param array  $can    settings (bool), vlans (bool): the sections the
      *                       user may read. A section the user may not read is
@@ -155,8 +156,9 @@ class NetworkProfiles
                 (array)($state['config'] ?? [])
             );
             $scopes = [];
+            $nodes = (array)($state['storageNodes'] ?? []);
             foreach ($scopeRows as $r) {
-                $scopes[] = [
+                $one = [
                     'name' => $r['name'],
                     'description' => $r['description'],
                     'family' => $r['family'],
@@ -175,6 +177,16 @@ class NetworkProfiles
                         ? null
                         : ($profiles[(int)$r['regProfileID']] ?? null)
                 ];
+                // Only a scope that names a node has the key, so an export
+                // with no preferred node still imports on a server without
+                // this field.
+                $nodeName = null === ($r['storageNodeID'] ?? null)
+                    ? null
+                    : ($nodes[(int)$r['storageNodeID']] ?? null);
+                if (null !== $nodeName) {
+                    $one['storageNode'] = $nodeName;
+                }
+                $scopes[] = $one;
             }
             usort(
                 $scopes,
@@ -412,6 +424,41 @@ class NetworkProfiles
         return $items;
     }
     /**
+     * Finds the one id whose name matches a given name, ignoring case.
+     *
+     * @param string $given  the name in the document
+     * @param array  $map    id => name
+     * @param string $key    the field the error goes on
+     * @param array  $errors the item's errors; gets missing_reference or
+     *                       ambiguous
+     *
+     * @return int|null the id, null when none or more than one matches
+     */
+    private static function _resolveByName(
+        string $given,
+        array $map,
+        string $key,
+        array &$errors
+    ): ?int {
+        $hits = array_keys(
+            array_filter(
+                $map,
+                function ($name) use ($given) {
+                    return 0 === strcasecmp((string)$name, $given);
+                }
+            )
+        );
+        if ([] === $hits) {
+            $errors[$key] = 'missing_reference';
+            return null;
+        }
+        if (count($hits) > 1) {
+            $errors[$key] = 'ambiguous';
+            return null;
+        }
+        return (int)$hits[0];
+    }
+    /**
      * Turns an errors map into the list of an item.
      *
      * @param array $errors field => code
@@ -457,7 +504,8 @@ class NetworkProfiles
      *                               the page cannot save, '' when it can),
      *                               scopes, vlans, reservations (each the
      *                               manager's rows), regProfiles (id =>
-     *                               name), menus (id => name), managedMenus
+     *                               name), storageNodes (id => node name),
+     *                               menus (id => name), managedMenus
      *                               (menu id => profile name), menuPairs
      * @param array    $can          settings, vlans, scopes, reservations,
      *                               menuLimits: bool, the permission to
@@ -717,7 +765,11 @@ class NetworkProfiles
             return self::_refuseAll($objects, $label, 'disabled', $reason);
         }
         $profiles = (array)($state['regProfiles'] ?? []);
-        $known = array_merge(NetworkScopes::FIELDS, ['enabled', 'regProfile']);
+        $nodes = (array)($state['storageNodes'] ?? []);
+        $known = array_merge(
+            NetworkScopes::FIELDS,
+            ['enabled', 'regProfile', 'storageNode']
+        );
         $items = [];
         $seen = [];
         $planned = 0;
@@ -751,21 +803,33 @@ class NetworkProfiles
                     $errors['regProfile'] = 'invalid';
                 } else {
                     $regName = $given;
-                    $hits = array_keys(
-                        array_filter(
-                            $profiles,
-                            function ($name) use ($given) {
-                                return 0 === strcasecmp((string)$name, $given);
-                            }
-                        )
+                    $regId = self::_resolveByName(
+                        $given,
+                        $profiles,
+                        'regProfile',
+                        $errors
                     );
-                    if ([] === $hits) {
-                        $errors['regProfile'] = 'missing_reference';
-                    } elseif (count($hits) > 1) {
-                        $errors['regProfile'] = 'ambiguous';
-                    } else {
-                        $regId = (int)$hits[0];
-                    }
+                }
+            }
+            // The preferred storage node is a name too. ngmMemberName is a
+            // UNIQUE KEY on a utf8mb3_general_ci column, so two names that
+            // differ only in case cannot coexist there and the 'ambiguous'
+            // arm does not fire. A server whose column was converted to a
+            // case-sensitive collation could still reach it.
+            $nodeId = null;
+            $nodeName = '';
+            $given = $obj['storageNode'] ?? null;
+            if (null !== $given && '' !== $given) {
+                if (!is_string($given)) {
+                    $errors['storageNode'] = 'invalid';
+                } else {
+                    $nodeName = $given;
+                    $nodeId = self::_resolveByName(
+                        $given,
+                        $nodes,
+                        'storageNode',
+                        $errors
+                    );
                 }
             }
             $name = is_string($obj['name'] ?? null) ? trim($obj['name']) : '';
@@ -800,7 +864,10 @@ class NetworkProfiles
                 $items[] = self::_item('refused', $label($obj), [], self::_errors($errors));
                 continue;
             }
-            $values = $result['values'] + ['regProfileID' => $regId];
+            $values = $result['values'] + [
+                'regProfileID' => $regId,
+                'storageNodeID' => $nodeId
+            ];
             $on = null === $enabled
                 ? (null === $matched ? true : (bool)$matched['enabled'])
                 : $enabled;
@@ -832,6 +899,12 @@ class NetworkProfiles
             $new['regProfile'] = null === $regId
                 ? ''
                 : (string)($profiles[$regId] ?? $regName);
+            $old['storageNode'] = null === ($matched['storageNodeID'] ?? null)
+                ? ''
+                : (string)($nodes[(int)$matched['storageNodeID']] ?? '');
+            $new['storageNode'] = null === $nodeId
+                ? ''
+                : (string)($nodes[$nodeId] ?? $nodeName);
             $old['enabled'] = $matched['enabled'] ? 'yes' : 'no';
             $new['enabled'] = $on ? 'yes' : 'no';
             $changes = self::_diff($old, $new);

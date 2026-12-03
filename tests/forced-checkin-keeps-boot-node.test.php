@@ -1,0 +1,219 @@
+<?php
+/**
+ * A forced deploy at check-in keeps the node PXE boot chose.
+ *
+ * FOS mounts the node named in `storage=` at PXE boot and never asks again.
+ * TaskQueue::checkIn() used to re-pick a forced deploy's node by load, which
+ * wrote a node into the task that the client never used (forums 18310). Now
+ * the task's node stays when it is valid and in the enabled nodes of the
+ * task's group, and that group is one of the image's groups. The cases:
+ *
+ *   boot node valid, in the task group's enabled nodes, group in the image
+ *                       -> the task keeps the boot node
+ *   boot node not enabled in the group  -> the getter's node
+ *   task group not one of the image's   -> the getter's node
+ *   boot node invalid                   -> the getter's node
+ *
+ * The real TaskQueue::checkIn() runs. The harness declares cut-down
+ * StorageNode and StorageGroup before the autoloader can load the real ones,
+ * as tests/lib/bootmenu-harness.php does, so the node and group lookups
+ * need no database.
+ *
+ * Usage: php tests/forced-checkin-keeps-boot-node.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+namespace FOG\Items {
+    /**
+     * A node, valid when the scenario lists its id.
+     */
+    class StorageNode
+    {
+        /** @var array ids that exist */
+        public static $exists = [];
+        /** @var array fields */
+        private $_data;
+        public function __construct($id = 0)
+        {
+            $this->_data = ['id' => in_array((int)$id, self::$exists, true) ? (int)$id : 0];
+        }
+        public function isValid()
+        {
+            return $this->_data['id'] > 0;
+        }
+        public function get($key = '')
+        {
+            return $this->_data[$key] ?? '';
+        }
+        // PHPStan sees this stub as FOG\Items\StorageNode for every other
+        // test too, so it carries the real model's setter.
+        public function set($key, $value)
+        {
+            $this->_data[$key] = $value;
+            return $this;
+        }
+    }
+    /**
+     * A group, with the enabled nodes the scenario gives it.
+     */
+    class StorageGroup
+    {
+        /** @var array group id => enabled node ids */
+        public static $enabled = [];
+        /** @var array fields */
+        private $_data;
+        public function __construct($id = 0)
+        {
+            $this->_data = [
+                'id' => (int)$id,
+                'enablednodes' => self::$enabled[(int)$id] ?? [],
+            ];
+        }
+        public function get($key = '')
+        {
+            return $this->_data[$key] ?? '';
+        }
+        /** The load-based pick: a node no boot ever chose. */
+        public function getOptimalStorageNode()
+        {
+            StorageNode::$exists[] = 99;
+            return new StorageNode(99);
+        }
+        public function getMasterStorageNode()
+        {
+            return $this->getOptimalStorageNode();
+        }
+    }
+}
+
+namespace {
+    use FOG\Items\Image;
+    use FOG\Items\StorageGroup;
+    use FOG\Items\StorageNode;
+    use FOG\Items\Task;
+
+    require __DIR__ . '/lib/fog-test-harness.php';
+
+    \FogTestHarness::boot('forced-checkin-keeps-boot-node');
+    \FogTestHarness::fakeDb();
+    error_reporting(E_ERROR | E_PARSE);
+
+    /**
+     * A forced deploy task. Nothing here reads a database.
+     */
+    class ForcedTask extends Task
+    {
+        /** @var array fields */
+        public $fields = [];
+        public function __construct()
+        {
+        }
+        public function taskCheckIn()
+        {
+        }
+        public function isCapture($nums = false)
+        {
+            return false;
+        }
+        public function isMulticast($nums = false)
+        {
+            return false;
+        }
+        public function isForced()
+        {
+            return true;
+        }
+        public function get($key = '')
+        {
+            return $this->fields[$key] ?? '';
+        }
+        public function set($key, $value)
+        {
+            $this->fields[$key] = $value;
+            return $this;
+        }
+    }
+
+    /**
+     * An image in the groups the scenario lists.
+     */
+    class ForcedImage extends Image
+    {
+        /** @var array group ids */
+        public $groups = [];
+        public function __construct()
+        {
+        }
+        public function get($key = '')
+        {
+            return 'storagegroups' === $key ? $this->groups : '';
+        }
+        public function getStorageGroup()
+        {
+            return new StorageGroup($this->groups[0] ?? 1);
+        }
+    }
+
+    /**
+     * Runs checkIn() for one forced deploy and returns the node the task
+     * ends up naming.
+     *
+     * @param array $task   storagenodeID and storagegroupID of the task
+     * @param array $image  group ids of the image
+     * @param array $groups group id => enabled node ids
+     * @param array $nodes  node ids that exist
+     *
+     * @return int
+     */
+    function forcedNode(array $task, array $image, array $groups, array $nodes)
+    {
+        StorageNode::$exists = $nodes;
+        StorageGroup::$enabled = $groups;
+        $Task = new ForcedTask();
+        $Task->fields = $task;
+        $Img = new ForcedImage();
+        $Img->groups = $image;
+        $tq = (new \ReflectionClass('FOG\TaskHandling\TaskQueue'))
+            ->newInstanceWithoutConstructor();
+        foreach ([
+            'Task' => $Task,
+            'imagingTask' => true,
+            'Image' => $Img,
+        ] as $name => $value) {
+            $p = new \ReflectionProperty('FOG\TaskHandling\TaskingElement', $name);
+            $p->setAccessible(true);
+            $p->setValue($tq, $value);
+        }
+        \FogTestHarness::setStatic('FOGBase', 'Host', new \FOG\Items\Host());
+        ob_start();
+        $tq->checkIn();
+        ob_end_clean();
+        return (int)$Task->get('storagenodeID');
+    }
+
+    $t = new \FogChecks();
+    $boot = ['storagenodeID' => 2, 'storagegroupID' => 4];
+
+    $t->check(
+        'the boot node, enabled in the task group, is kept',
+        2 === forcedNode($boot, [3, 4], [4 => [2, 5]], [2, 5])
+    );
+    $t->check(
+        'a boot node that is not enabled in the task group is re-picked',
+        99 === forcedNode($boot, [3, 4], [4 => [5]], [2, 5])
+    );
+    $t->check(
+        'a task group that is not one of the image groups is re-picked',
+        99 === forcedNode($boot, [3], [4 => [2]], [2])
+    );
+    $t->check(
+        'a boot node that no longer exists is re-picked',
+        99 === forcedNode($boot, [4], [4 => [2]], [])
+    );
+    $t->check(
+        'a task with no group is re-picked',
+        99 === forcedNode(['storagenodeID' => 2, 'storagegroupID' => 0], [4], [], [2])
+    );
+
+    $t->finish();
+}

@@ -1,0 +1,344 @@
+<?php
+/**
+ * A client in a network scope deploys from the node the scope names.
+ *
+ * The scope names a storage node (networkScopes.nsStorageNodeID). FOS mounts
+ * the node in the kernel argument `storage=` and never asks again, so the
+ * boot menu applies the preference at PXE boot. This renders the real
+ * IpxeBootMenu (BootMenuBase::getTasking() and IpxeBootMenu::falseTasking())
+ * through the boot menu harness and checks, for each case, the node in
+ * `storage=` and the group and node the task records:
+ *
+ *   - a scope node eligible in the image's primary group is chosen;
+ *   - one eligible only in a secondary group is chosen, and the task takes
+ *     that group;
+ *   - one no group finds eligible, or a client outside every scope, falls
+ *     back to the least-loaded node;
+ *   - a node a plugin sets in the first hook beats the scope, and a full one
+ *     is still moved by the overflow step;
+ *   - a full scope node is not moved;
+ *   - a capture and a debug boot are unchanged;
+ *   - falseTasking() takes the preference for a unicast deploy, not for a
+ *     multicast join.
+ *
+ * The eligibility rule is tests/network-scope-storage-node.test.php's. The
+ * harness StorageGroup says which node ids each group finds eligible.
+ *
+ * Usage: php tests/scope-node-at-pxe-boot.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+$renderer = __DIR__ . '/lib/bootmenu-render.php';
+$classFile = dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php';
+
+/**
+ * Renders one scenario in its own process.
+ *
+ * @param array $scenario the scenario
+ *
+ * @return string
+ */
+function renderScope(array $scenario)
+{
+    global $renderer, $classFile;
+    $cmd = sprintf(
+        '%s %s %s %s 2>&1',
+        escapeshellarg(PHP_BINARY),
+        escapeshellarg($renderer),
+        escapeshellarg((string)json_encode($scenario)),
+        escapeshellarg($classFile)
+    );
+    $out = shell_exec($cmd);
+    $out = null === $out ? '' : (string)$out;
+    scopeRenders($out);
+    return $out;
+}
+
+/**
+ * The renders so far, one per case in order, so a failing case can print
+ * its own. Pass an output to record it.
+ *
+ * @param string|null $add a render to record
+ *
+ * @return array
+ */
+function scopeRenders($add = null)
+{
+    static $renders = [];
+    if (null !== $add) {
+        $renders[] = $add;
+    }
+    return $renders;
+}
+
+/**
+ * A task for host 1, starting on node 1 in group 1.
+ *
+ * @param array $tasktype the task type fields
+ * @param array $image    extra image fields
+ *
+ * @return array
+ */
+function scopeTask(array $tasktype, array $image = [])
+{
+    return [
+        'id' => 1,
+        'name' => 'testhost',
+        'task' => [
+            'id' => 1,
+            'typeID' => $tasktype['id'],
+            'storagenodeID' => 1,
+            'storagegroupID' => 1,
+            'tasktype' => $tasktype,
+            'image' => $image + [
+                'id' => 1,
+                'osID' => 50,
+                'path' => 'testimage',
+                'format' => 5,
+                'imagetype' => 'mps',
+                'partitiontype' => 'all',
+            ],
+        ],
+    ];
+}
+
+$deploy = [
+    'id' => 1,
+    'imaging' => true,
+    'initneeded' => true,
+    'kernelArgs' => 'type=down',
+];
+$capture = [
+    'id' => 2,
+    'imaging' => true,
+    'initneeded' => true,
+    'capture' => true,
+    'kernelArgs' => 'type=up',
+];
+$debug = [
+    'id' => 3,
+    'imaging' => false,
+    'initneeded' => true,
+    'debug' => true,
+    'kernelArgs' => '',
+];
+$node = function ($id) {
+    return [
+        'id' => $id,
+        'name' => 'Node' . $id,
+        'ip' => '10.0.0.' . $id,
+        'path' => '/images/',
+        'isEnabled' => 1,
+        'isMaster' => 0,
+    ];
+};
+// Node 1 (10.0.0.1) is the harness default and the least-loaded pick.
+$scope = [
+    ['network' => '172.16.2.0', 'prefix' => 24, 'storageNodeID' => 2],
+];
+$base = [
+    'request' => ['arch' => 'x86_64', 'platform' => 'bios'],
+    'printTaskNode' => true,
+    'extraStorageNodes' => [$node(2), $node(3)],
+    'scopes' => $scope,
+    'remoteaddr' => '172.16.2.40',
+    // Group 1 finds node 2 eligible.
+    'scopeEligible' => [1 => [2]],
+];
+
+$results = [];
+$has = function ($out, $needle) {
+    return false !== strpos($out, $needle);
+};
+
+$out = renderScope($base + ['host' => scopeTask($deploy)]);
+$results[] = [
+    $has($out, 'storage=10.0.0.2:/images/') && $has($out, '#harness-task-node 2')
+        && $has($out, '#harness-task-group 1'),
+    'a scope node eligible in the primary group is in storage= and the task'
+];
+
+// Node 2 is eligible only in group 2, which is the image's second group.
+$secondary = $base + ['host' => scopeTask($deploy, ['storagegroups' => [1, 2]])];
+$secondary['scopeEligible'] = [2 => [2]];
+$out = renderScope($secondary);
+$results[] = [
+    $has($out, 'storage=10.0.0.2:/images/') && $has($out, '#harness-task-node 2')
+        && $has($out, '#harness-task-group 2'),
+    'a scope node eligible only in a secondary group is chosen, and its group is the task group'
+];
+
+// The image lists the primary group in a later position: it is still asked
+// first, and wins when both groups find the node eligible.
+$both = $base + ['host' => scopeTask($deploy, ['storagegroups' => [2, 1]])];
+$both['scopeEligible'] = [1 => [2], 2 => [2]];
+$out = renderScope($both);
+$results[] = [
+    $has($out, '#harness-task-group 1'),
+    'the primary group is asked before the others'
+];
+
+// No group finds the node eligible: the getter's node.
+$none = $base + ['host' => scopeTask($deploy, ['storagegroups' => [1, 2]])];
+$none['scopeEligible'] = [];
+$out = renderScope($none);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/') && $has($out, '#harness-task-node 1')
+        && $has($out, '#harness-task-group 1'),
+    'an ineligible scope node falls back to the least-loaded node'
+];
+
+// The client address is in no scope.
+$out = renderScope(
+    ['remoteaddr' => '192.168.9.9'] + $base + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/') && $has($out, '#harness-task-node 1'),
+    'a client outside every scope gets the least-loaded node'
+];
+
+// A scope that names no node, and a request with no address.
+$out = renderScope(
+    ['scopes' => []] + $base + ['host' => scopeTask($deploy)]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/'),
+    'no scope that names a node: the least-loaded node'
+];
+
+// A request with no address (an empty REMOTE_ADDR) holds in no scope.
+$out = renderScope(['remoteaddr' => ''] + $base + ['host' => scopeTask($deploy)]);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/') && $has($out, '#harness-task-node 1'),
+    'a request with no address gets the least-loaded node'
+];
+
+// A plugin sets node 3 in the hook events: it beats the scope node 2.
+$hook = $base + [
+    'host' => scopeTask($deploy),
+    'hookMutations' => [
+        'BOOT_TASK_NEW_SETTINGS' => ['StorageNode' => ['storagenode' => 3]],
+    ],
+];
+$out = renderScope($hook);
+$results[] = [
+    $has($out, 'storage=10.0.0.3:/images/') && $has($out, '#harness-task-node 3'),
+    'a node a plugin sets in the first hook wins over the scope'
+];
+
+// The plugin sets its node in the first hook only: the scope still must not
+// replace it.
+$out = renderScope(
+    $hook + ['hookFirstOnly' => ['BOOT_TASK_NEW_SETTINGS']]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.3:/images/') && $has($out, '#harness-task-node 3'),
+    'a node set in the first hook only still wins over the scope'
+];
+
+// That plugin node is full: the overflow step still moves it.
+$out = renderScope($hook + ['overflowTo' => 1]);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/')
+        && $has($out, '#harness-overflow-asked [3]'),
+    'a full plugin node is still moved by the overflow step'
+];
+
+// The scope node is full: it stays, and the overflow step is not asked.
+$out = renderScope($base + ['host' => scopeTask($deploy), 'overflowTo' => 3]);
+$results[] = [
+    $has($out, 'storage=10.0.0.2:/images/')
+        && $has($out, '#harness-task-node 2')
+        && $has($out, '#harness-overflow-asked []'),
+    'a full scope node is not moved'
+];
+
+// A node picked by the getter is still moved when it is full.
+$out = renderScope(
+    ['remoteaddr' => '192.168.9.9'] + $base
+    + ['host' => scopeTask($deploy), 'overflowTo' => 3]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.3:/images/')
+        && $has($out, '#harness-overflow-asked [1]'),
+    'a full getter node is still moved by the overflow step'
+];
+
+// A capture writes to the master, scope or not.
+$out = renderScope($base + ['host' => scopeTask($capture)]);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/') && $has($out, '#harness-task-node 1'),
+    'a capture ignores the scope node'
+];
+
+// A debug boot is not an imaging task.
+$out = renderScope($base + ['host' => scopeTask($debug)]);
+$results[] = [
+    !$has($out, 'storage=10.0.0.2:') && $has($out, '#harness-task-node 1'),
+    'a debug boot ignores the scope node'
+];
+
+// falseTasking(): a pending host's Deploy Image, and the boot-PIN deploy.
+$image = [
+    'id' => 1, 'osID' => 50, 'path' => 'testimage', 'format' => 5,
+    'imagetype' => 'mps', 'partitiontype' => 'all', 'compress' => '3',
+];
+$false = [
+    'request' => ['arch' => 'x86_64', 'platform' => 'bios'],
+    'requestMacs' => ['aa:bb:cc:dd:ee:ff'],
+    'extraStorageNodes' => [$node(2), $node(3)],
+    'scopes' => $scope,
+    'remoteaddr' => '172.16.2.40',
+    'scopeEligible' => [1 => [2]],
+    'falseTasking' => $image,
+];
+$out = renderScope($false);
+$results[] = [
+    $has($out, 'storage=10.0.0.2:/images/'),
+    'falseTasking: a unicast deploy takes the scope node'
+];
+$out = renderScope(
+    ['falseTasking' => $image + ['storagegroups' => [1, 2]],
+     'scopeEligible' => [2 => [2]]] + $false
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.2:/images/'),
+    'falseTasking: a node eligible only in a secondary group is chosen'
+];
+$out = renderScope(['scopeEligible' => []] + $false);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/'),
+    'falseTasking: an ineligible scope node falls back'
+];
+$out = renderScope(['remoteaddr' => '192.168.9.9'] + $false);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/'),
+    'falseTasking: a client outside every scope gets the least-loaded node'
+];
+$out = renderScope(
+    $false + ['falseTaskingSession' => ['id' => 1, 'port' => 53000, 'family' => 0]]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/')
+        && !$has($out, 'storage=10.0.0.2:'),
+    'falseTasking: a multicast join ignores the scope node'
+];
+
+$failed = 0;
+$firstFail = null;
+foreach ($results as $i => [$ok, $what]) {
+    printf("%s  %s\n", $ok ? 'PASS' : 'FAIL', $what);
+    if (!$ok && null === $firstFail) {
+        $firstFail = $i;
+    }
+    $failed += $ok ? 0 : 1;
+}
+if ($failed) {
+    // Each case has one render, in order. If the counts differ, the
+    // pairing is unknown, so print the last render instead.
+    $renders = scopeRenders();
+    $paired = count($renders) === count($results);
+    echo $paired ? "--- first failing render ---\n" : "--- last render ---\n";
+    echo $paired ? $renders[$firstFail] : end($renders);
+}
+exit($failed ? 1 : 0);

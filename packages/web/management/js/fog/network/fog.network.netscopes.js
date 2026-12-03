@@ -11,7 +11,7 @@
     delModal = $('#scopeDeleteModal'),
     fields = ['name', 'description', 'family', 'vlan', 'kind', 'interface',
       'network', 'prefix', 'rangeStart', 'rangeEnd', 'router', 'dns',
-      'leaseTime', 'regProfileID'],
+      'leaseTime', 'regProfileID', 'storageNodeID'],
     deleteId = 0;
 
   function clearErrors() {

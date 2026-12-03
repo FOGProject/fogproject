@@ -203,7 +203,8 @@ class NetworkScopeManager extends FOGManagerController
             . '`nsVLAN` = ?,`nsKind` = ?,`nsInterface` = ?,`nsNetwork` = ?,'
             . '`nsPrefix` = ?,`nsRangeStart` = ?,`nsRangeEnd` = ?,'
             . '`nsRouter` = ?,`nsDNS` = ?,`nsLeaseTime` = ?,'
-            . '`nsRegProfileID` = ?,`nsStorageNodeID` = ?,`nsFamily` = ?,`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
+            . '`nsRegProfileID` = ?,`nsStorageNodeID` = ?,`nsFamily` = ?,'
+            . '`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
             . self::NEXT_UPDATE . ' WHERE `nsID` = ?'
         )->execute(
             array_merge(
@@ -469,6 +470,28 @@ class NetworkScopeManager extends FOGManagerController
             ];
         }
         return $profiles;
+    }
+    /**
+     * The storage nodes a scope can prefer.
+     *
+     * @return array id => ['name' => node name, 'group' => group name],
+     *               by group name, then node name
+     */
+    public function storageNodes()
+    {
+        $rows = (array)self::$DB->query(
+            'SELECT `ngmID`,`ngmMemberName`,`ngName` FROM `nfsGroupMembers` '
+            . 'INNER JOIN `nfsGroups` ON `ngmGroupID` = `ngID` '
+            . 'ORDER BY `ngName`,`ngmMemberName`'
+        )->fetch('', 'fetch_all')->get();
+        $nodes = [];
+        foreach ($rows as $row) {
+            $nodes[(int)$row['ngmID']] = [
+                'name' => (string)$row['ngmMemberName'],
+                'group' => (string)$row['ngName']
+            ];
+        }
+        return $nodes;
     }
     /**
      * Limits a menu entry to the scopes another entry is limited to.
