@@ -476,11 +476,30 @@ class StorageGroup extends FOGController
         }
         $item = Route::getItem('storagenode', $nodeID);
         $online = $item && !empty($item->online);
+        // The membership read lives in hasEnabledNode(); nodeEligible() gets
+        // the node itself or nothing, so it still applies the id and online rules.
         return NetworkScopes::nodeEligible(
             $nodeID,
-            (array)$this->get('enablednodes'),
+            $this->hasEnabledNode($nodeID) ? [$nodeID] : [],
             (bool)$online
         ) ? new StorageNode($nodeID) : null;
+    }
+    /**
+     * Whether a node is in this group's enablednodes.
+     *
+     * Ids compare as ints, since the list can hold text.
+     *
+     * @param int $nodeID the storage node id
+     *
+     * @return bool
+     */
+    public function hasEnabledNode(int $nodeID): bool
+    {
+        return in_array(
+            $nodeID,
+            array_map('intval', (array)$this->get('enablednodes')),
+            true
+        );
     }
     /**
      * Picks another node in this group when the given node is over capacity.

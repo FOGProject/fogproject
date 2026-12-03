@@ -391,12 +391,13 @@ class TaskQueue extends TaskingElement
     {
         $BootNode = new StorageNode($this->Task->get('storagenodeID'));
         $BootGroup = new StorageGroup($this->Task->get('storagegroupID'));
-        $has = static function ($id, $list): bool {
-            return in_array((int)$id, array_map('intval', (array)$list), true);
-        };
         if ($BootNode->isValid()
-            && $has($BootNode->get('id'), $BootGroup->get('enablednodes'))
-            && $has($BootGroup->get('id'), $this->Image->get('storagegroups'))
+            && $BootGroup->hasEnabledNode((int)$BootNode->get('id'))
+            && in_array(
+                (int)$BootGroup->get('id'),
+                array_map('intval', (array)$this->Image->get('storagegroups')),
+                true
+            )
         ) {
             return $BootNode;
         }

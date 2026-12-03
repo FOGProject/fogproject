@@ -58,12 +58,13 @@ $extra = [
  *
  * @param array $taskType the task type
  * @param array $extra    scenario keys added
+ * @param array $task     task fields added
  *
  * @return array [storage, task node, task group]
  */
-function scopeReply(array $taskType, array $extra)
+function scopeReply(array $taskType, array $extra, array $task = [])
 {
-    list(, $fields, $out) = renderParity(parityScenario($taskType, [], [], $extra));
+    list(, $fields, $out) = renderParity(parityScenario($taskType, [], $task, $extra));
     $node = preg_match('/^#harness-task-node (\S+)$/m', $out, $m) ? $m[1] : '?';
     $group = preg_match('/^#harness-task-group (\S+)$/m', $out, $g) ? $g[1] : '?';
     return [(string)($fields['storage'] ?? '(absent)'), $node, $group];
@@ -77,6 +78,22 @@ $t->check(
 $t->check(
     'the task records the scope node and its group',
     '2' === $node2 && '1' === $group
+);
+
+// The scope node is eligible only in group 2, a secondary group of the image.
+$secondary = ['scopeEligible' => [2 => [2]]] + $extra;
+list($storage, $node2, $group) = scopeReply(
+    PARITY_DEPLOY,
+    $secondary,
+    ['image' => parityImage(['storagegroups' => [1, 2]])]
+);
+$t->check(
+    'a scope node eligible only in a secondary group is mounted',
+    '10.0.0.2:/images/' === $storage
+);
+$t->check(
+    'the task records that node and the secondary group',
+    '2' === $node2 && '2' === $group
 );
 
 list($storage, $recorded) = scopeReply(PARITY_CAPTURE, $extra);

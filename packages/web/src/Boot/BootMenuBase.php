@@ -176,9 +176,13 @@ abstract class BootMenuBase extends FOGBase
                 $scopeNodeID = 0;
                 if ((!$StorageNode || !$StorageNode->isValid())
                     && 'getOptimalStorageNode' === $getter
-                    && $imagingTasks
                 ) {
-                    $scopeHit = self::scopeNode($Image, (string)self::$remoteaddr);
+                    $scopeHit = self::scopeNodeFor(
+                        $Task,
+                        $TaskType,
+                        $Image,
+                        (string)self::$remoteaddr
+                    );
                     if ($scopeHit) {
                         list($StorageGroup, $StorageNode) = $scopeHit;
                         $scopeNodeID = (int)$StorageNode->get('id');
@@ -310,6 +314,38 @@ abstract class BootMenuBase extends FOGBase
             }
         }
         return null;
+    }
+
+    /**
+     * The scope node for a task, when its type takes one.
+     *
+     * The one gate for "this boot takes the scope node": an imaging task that
+     * is not a capture (Task or TaskType) and not multicast. Capture and
+     * multicast use the master; a debug, wipe or inventory boot keeps
+     * today's node. getTasking() and service/hostinfo.php both call this.
+     *
+     * @param object $Task     the host's task
+     * @param object $TaskType the task's type
+     * @param Image  $Image    the image to deploy
+     * @param string $ip       the booting client's address
+     *
+     * @return array|null [StorageGroup, StorageNode], null when the type
+     *                    takes no scope node or scopeNode() finds none
+     */
+    public static function scopeNodeFor(
+        $Task,
+        $TaskType,
+        Image $Image,
+        string $ip
+    ): ?array {
+        if (!$TaskType->isImagingTask()
+            || $Task->isCapture()
+            || $TaskType->isCapture()
+            || $TaskType->isMulticast()
+        ) {
+            return null;
+        }
+        return self::scopeNode($Image, $ip);
     }
 
     /**

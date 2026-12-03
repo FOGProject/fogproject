@@ -73,6 +73,14 @@ namespace FOG\Items {
         {
             return $this->_data[$key] ?? '';
         }
+        public function hasEnabledNode(int $nodeID): bool
+        {
+            return in_array(
+                $nodeID,
+                array_map('intval', (array)$this->_data['enablednodes']),
+                true
+            );
+        }
         /** The load-based pick: a node no boot ever chose. */
         public function getOptimalStorageNode()
         {

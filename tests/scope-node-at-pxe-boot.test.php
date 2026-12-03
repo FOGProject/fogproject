@@ -278,6 +278,49 @@ $results[] = [
     'a debug boot ignores the scope node'
 ];
 
+// A multicast task streams from the master, scope or not. The task type is
+// an imaging type, so only the multicast arm of the shared gate stops it.
+$multicast = [
+    'id' => 8,
+    'imaging' => true,
+    'initneeded' => true,
+    'multicast' => true,
+    'kernelArgs' => 'type=down mc=yes',
+];
+$out = renderScope(
+    $base + [
+        'host' => scopeTask($multicast),
+        'mcastAssoc' => [[
+            'id' => 1, 'taskID' => 1, 'msID' => 1, 'image' => 1,
+            'port' => 53000, 'maxwait' => 7, 'family' => 0,
+        ]],
+    ]
+);
+$results[] = [
+    $has($out, 'storage=10.0.0.1:/images/')
+        && !$has($out, 'storage=10.0.0.2:')
+        && $has($out, '#harness-task-node 1'),
+    'a multicast task ignores the scope node'
+];
+
+// A wipe and an inventory boot image nothing: they keep today's node.
+$wipe = [
+    'id' => 18, 'imaging' => false, 'initneeded' => true, 'kernelArgs' => '',
+];
+$out = renderScope($base + ['host' => scopeTask($wipe)]);
+$results[] = [
+    !$has($out, 'storage=10.0.0.2:') && $has($out, '#harness-task-node 1'),
+    'a wipe boot ignores the scope node'
+];
+$inventory = [
+    'id' => 10, 'imaging' => false, 'initneeded' => true, 'kernelArgs' => '',
+];
+$out = renderScope($base + ['host' => scopeTask($inventory)]);
+$results[] = [
+    !$has($out, 'storage=10.0.0.2:') && $has($out, '#harness-task-node 1'),
+    'an inventory boot ignores the scope node'
+];
+
 // falseTasking(): a pending host's Deploy Image, and the boot-PIN deploy.
 $image = [
     'id' => 1, 'osID' => 50, 'path' => 'testimage', 'format' => 5,

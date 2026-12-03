@@ -165,13 +165,10 @@ try {
              * Recording it on the task makes check-in count the node FOS
              * mounts.
              */
-            if ((!$StorageNode || !$StorageNode->isValid())
-                && $TaskType->isImagingTask()
-                && !$Task->isCapture()
-                && !$TaskType->isCapture()
-                && !$TaskType->isMulticast()
-            ) {
-                $scopeHit = BootMenuBase::scopeNode(
+            if (!$StorageNode || !$StorageNode->isValid()) {
+                $scopeHit = BootMenuBase::scopeNodeFor(
+                    $Task,
+                    $TaskType,
                     $Image,
                     (string)FOGCore::$remoteaddr
                 );
