@@ -172,21 +172,46 @@
                         // hold a task (#2213): the task modal stays open
                         // under the conflict modal, and a choice posts the
                         // same form again with `conflicts` set.
+                        //
+                        // A second 409 asks whether a multicast deploy may
+                        // make one session for each storage group its hosts
+                        // are in (#2313). Each 409 asks one question and the
+                        // answer to the other stays in the form, so the
+                        // admin is never asked twice for the same post: a
+                        // conflict choice survives the split re-post, and a
+                        // split confirmation survives a conflict re-post.
+                        var answer = function(name, value) {
+                            var field = $('input[name="' + name + '"]', $(groupDeployForm));
+                            if (!field.length) {
+                                field = $('<input type="hidden" name="' + name + '"/>')
+                                    .appendTo($(groupDeployForm));
+                            }
+                            field.val(value);
+                        };
+                        // An answer covers one deploy only, so a retry after
+                        // a refusal or a stop asks again.
+                        var clearAnswers = function() {
+                            $(
+                                'input[name="conflicts"],input[name="splitByStorageGroup"]',
+                                $(groupDeployForm)
+                            ).remove();
+                        };
                         var send = function() {
                             $(groupDeployForm).processForm(function(err) {
-                                // A choice covers one post only, so a retry
-                                // after a refusal asks again.
-                                $('input[name="conflicts"]', $(groupDeployForm)).remove();
                                 if (err) {
-                                    $.groupTaskConflicts(err, function(choice) {
-                                        var field = $('input[name="conflicts"]', $(groupDeployForm));
-                                        if (!field.length) {
-                                            field = $('<input type="hidden" name="conflicts"/>')
-                                                .appendTo($(groupDeployForm));
-                                        }
-                                        field.val(choice);
+                                    if ($.groupTaskConflicts(err, function(choice) {
+                                        answer('conflicts', choice);
                                         send();
-                                    });
+                                    }, clearAnswers)) {
+                                        return;
+                                    }
+                                    if ($.groupTaskSplit(err, function() {
+                                        answer('splitByStorageGroup', '1');
+                                        send();
+                                    }, clearAnswers)) {
+                                        return;
+                                    }
+                                    clearAnswers();
                                     return;
                                 }
                                 taskModal.modal('hide');

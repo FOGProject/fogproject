@@ -18,6 +18,7 @@ use FOG\Assign\Resolver;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
+use FOG\Exception\MulticastSplitRequired;
 use FOG\Managers\GroupModuleAssociationManager;
 use FOG\Managers\GroupPrinterAssociationManager;
 use FOG\Managers\GroupSnapinAssociationManager;
@@ -708,6 +709,186 @@ class Group extends FOGController
         return $this;
     }
     /**
+     * Sorts hosts into one bucket for each storage group (#2313).
+     *
+     * Pure: it reads nothing. The caller resolves each host's group, and the
+     * order of the buckets does not depend on the order of the hosts, so the
+     * same selection always lists the groups the same way.
+     *
+     * @param array $groupByHost hostID => storage group id.
+     *
+     * @return array<int, array<int>> group id => host ids, by group id.
+     */
+    public static function bucketByStorageGroup(array $groupByHost)
+    {
+        $buckets = [];
+        foreach ($groupByHost as $hostID => $groupID) {
+            $buckets[(int)$groupID][] = (int)$hostID;
+        }
+        ksort($buckets);
+        return $buckets;
+    }
+    /**
+     * Resolves the storage group and master node of each host (#2313).
+     *
+     * Each host goes through Host::resolveStorageTarget(), the rule a
+     * single-host task uses, so a Location plugin answers here as it does
+     * there. The hosts are then bucketed by group. With no listener on
+     * HOST_NEW_SETTINGS every host gets the image's group, which is one
+     * answer, so it is read once and the hosts are not loaded. A host that
+     * cannot be resolved refuses the whole deploy and the message names it.
+     *
+     * Reads and fires a hook. Writes nothing.
+     *
+     * @param array  $hostIDs  The hosts to task.
+     * @param Image  $Image    The image.
+     * @param object $TaskType The task type, as Route::getItem('tasktype')
+     *                         returns it.
+     *
+     * @throws \Exception When a host's group is not valid, lacks the image or
+     *                    has no master node.
+     *
+     * @return array One entry for each group, by group id: group
+     *               (StorageGroup), node (its master StorageNode) and
+     *               hostIDs.
+     */
+    private function _multicastBuckets(array $hostIDs, $Image, $TaskType)
+    {
+        // The shortcut rule: when nothing listens on HOST_NEW_SETTINGS, the
+        // target depends only on the image, so one resolution serves every host.
+        $listening = self::$HookManager->hasListeners('HOST_NEW_SETTINGS');
+        $shared = null;
+        $targets = [];
+        $groupByHost = [];
+        foreach ($hostIDs as $hostID) {
+            // A copy for each host: the hook receives the type by reference.
+            $type = $TaskType;
+            if (!$listening) {
+                if (null === $shared) {
+                    $shared = (new Host())
+                        ->resolveStorageTarget($Image, $type, true);
+                }
+                $target = $shared;
+            } else {
+                $Host = new Host($hostID);
+                try {
+                    $target = $Host->resolveStorageTarget($Image, $type, true);
+                } catch (\Exception $e) {
+                    throw new \Exception(
+                        sprintf('%s: %s', $Host->get('name'), $e->getMessage()),
+                        (int)$e->getCode()
+                    );
+                }
+            }
+            $groupID = (int)$target['group']->get('id');
+            $targets[$groupID] = $target;
+            $groupByHost[$hostID] = $groupID;
+        }
+        $buckets = [];
+        foreach (self::bucketByStorageGroup($groupByHost) as $groupID => $ids) {
+            $buckets[$groupID] = [
+                'group' => $targets[$groupID]['group'],
+                'node' => $targets[$groupID]['node'],
+                'hostIDs' => $ids
+            ];
+        }
+        return $buckets;
+    }
+    /**
+     * The groups and host counts of a set of buckets, as a list and as text.
+     *
+     * @param array $buckets The result of _multicastBuckets().
+     *
+     * @return array list (groupID, name, hostCount for each) and text.
+     */
+    private static function _bucketSummary(array $buckets)
+    {
+        $parts = [];
+        $list = [];
+        foreach ($buckets as $groupID => $bucket) {
+            $name = (string)$bucket['group']->get('name');
+            $count = count($bucket['hostIDs']);
+            $list[] = [
+                'groupID' => (int)$groupID,
+                'name' => $name,
+                'hostCount' => $count
+            ];
+            $parts[] = sprintf(
+                /* translators: %1$s is a storage group name,
+                   %2$d a number of hosts */
+                ngettext(
+                    '%1$s: %2$d host',
+                    '%1$s: %2$d hosts',
+                    $count
+                ),
+                $name,
+                $count
+            );
+        }
+        return ['list' => $list, 'text' => implode(', ', $parts)];
+    }
+    /**
+     * Refuses a scheduled multicast whose hosts use two or more storage
+     * groups (#2313).
+     *
+     * A schedule has nobody to ask at run time, and it cannot hold a split
+     * confirmation, so a spanning one would be skipped at every run. Refuse it
+     * when it is saved. Location can still change after the save, so the
+     * scheduler keeps its own skip as a backstop. Reads and fires a hook;
+     * writes nothing.
+     *
+     * @param object $TaskType The task type, as Route::getItem('tasktype')
+     *                         returns it.
+     * @param int    $imageID  The image the schedule picked, or 0 for the
+     *                         lowest image id among the hosts, as a run
+     *                         chooses.
+     *
+     * @throws MulticastSplitRequired When the hosts use two or more groups.
+     *                                Its code is 400 and it is marked
+     *                                scheduled.
+     *
+     * @return void
+     */
+    public function assertScheduledMulticastUsesOneGroup($TaskType, $imageID = 0)
+    {
+        $hostIDs = array_values((array)$this->get('hosts'));
+        if (!$TaskType->isMulticast || count($hostIDs) < 1) {
+            return;
+        }
+        if ((int)$imageID > 0) {
+            $Image = new Image((int)$imageID);
+        } else {
+            $Image = new Image(
+                self::minId(Route::getIds('host', ['id' => $hostIDs], 'imageID'))
+            );
+        }
+        if (!$Image->isValid()) {
+            return;
+        }
+        $buckets = $this->_multicastBuckets($hostIDs, $Image, $TaskType);
+        if (count($buckets) < 2) {
+            return;
+        }
+        $summary = self::_bucketSummary($buckets);
+        throw new MulticastSplitRequired(
+            sprintf(
+                /* translators: %1$d is a number of storage groups, %2$s the
+                   groups and their host counts */
+                _(
+                    'A scheduled multicast must use one storage group, and '
+                    . 'these hosts use %1$d (%2$s). Start it now and split '
+                    . 'it, or schedule the hosts of each storage group '
+                    . 'separately.'
+                ),
+                count($buckets),
+                $summary['text']
+            ),
+            $summary['list'],
+            \FOG\Router\HTTPResponseCodes::HTTP_BAD_REQUEST,
+            true
+        );
+    }
+    /**
      * The filter for the active tasks that keep a host out of a group task.
      *
      * One definition, so createImagePackage() and getTaskConflicts() agree on
@@ -856,7 +1037,24 @@ class Group extends FOGController
      *
      * @param-out array<int> $leftOutHostIDs
      *
-     * @return array
+     * @param bool   $splitByStorageGroup confirms a multicast deploy whose
+     *                                hosts resolve to different storage groups
+     *                                (#2313). One session has one sender, which
+     *                                runs on one group's master node, so the
+     *                                deploy then makes one session for each
+     *                                group. Without it such a deploy creates
+     *                                nothing and throws
+     *                                MulticastSplitRequired. A deploy whose
+     *                                hosts share one group ignores it.
+     *
+     * @throws \FOG\Exception\MulticastSplitRequired When the hosts span
+     *                                storage groups and the split is not
+     *                                confirmed.
+     *
+     * @return array For a multicast deploy, `sessions`: one entry for each
+     *               session made, with sessionID, taskIDs, storageGroupID,
+     *               storageGroup (name) and hostIDs. For any other task the
+     *               batch insert's result.
      */
     public function createImagePackage(
         $TaskType,
@@ -877,7 +1075,8 @@ class Group extends FOGController
         $family = NodeAddress::FAMILY_AUTO,
         $imageID = 0,
         array $replaceTaskIDs = [],
-        &$leftOutHostIDs = null
+        &$leftOutHostIDs = null,
+        $splitByStorageGroup = false
     ) {
         $leftOutHostIDs = [];
         $dropped = [];
@@ -960,16 +1159,63 @@ class Group extends FOGController
                 throw new \Exception(_('Unable to find master Storage Node'));
             }
             if ($TaskType->isMulticast) {
-                // Capacity and the port come first, as they always did, so a
+                // Each host goes to the storage group the single-host path
+                // would pick for it (#2313), so a Location plugin decides
+                // here as it does for one host. Hosts in one group make one
+                // session, as before. Hosts in several cannot share one: the
+                // sender runs on a single group's master. Nothing is written
+                // until the admin has confirmed the split.
+                $buckets = $this->_multicastBuckets(
+                    array_values($hostids),
+                    $Image,
+                    $TaskType
+                );
+                if (count($buckets) > 1 && !$splitByStorageGroup) {
+                    $summary = self::_bucketSummary($buckets);
+                    throw new MulticastSplitRequired(
+                        sprintf(
+                            /* translators: %1$d is a number of storage
+                               groups, %2$s the groups and their host counts */
+                            _(
+                                'The hosts use %1$d storage groups (%2$s). '
+                                . 'A multicast session streams from one '
+                                . 'storage group, so each group needs its '
+                                . 'own session.'
+                            ),
+                            count($buckets),
+                            $summary['text']
+                        ),
+                        $summary['list']
+                    );
+                }
+                // Capacity and the ports come first, as they always did, so a
                 // full server or an exhausted port pool refuses before
-                // anything is canceled below. The port goes to the helper
-                // (#2259).
-                MulticastSession::assertCapacity();
-                $port = MulticastSession::allocatePort();
+                // anything is canceled below. Every session's share is asked
+                // for here, before the first is saved, so a split never
+                // leaves the first sessions standing when a later one is
+                // refused (#2313). The ports are picked together: the saved
+                // sessions are all activePorts() can see, so each pick has to
+                // be told the ones already taken (#2259).
+                MulticastSession::assertCapacity(count($buckets));
+                $ports = [];
+                foreach ($buckets as $groupID => $bucket) {
+                    $ports[$groupID] = MulticastSession::allocatePort(
+                        array_values($ports)
+                    );
+                }
                 // Past assertCapacity() and every other check: cancel the
                 // leftover snapins of the hosts being tasked, just before
                 // their task rows are written (forum 18325). The tasks to
                 // replace go first, in the same place (#2213).
+                //
+                // NOT ATOMIC. The replace-cancel and the snapin cancel run
+                // before any session is created, and nothing undoes them. The
+                // sessions below are created one after another, each by
+                // createForHosts() with no transaction around the set. A
+                // database failure after the first session leaves that
+                // session standing, with its tasks, and the later groups get
+                // none. Capacity and the ports are checked above so that the
+                // failures that can be expected leave nothing behind.
                 $hostids = $this->_cancelReplaced(
                     $hostids,
                     $TaskType->initIDs,
@@ -979,25 +1225,47 @@ class Group extends FOGController
                 if ($cancelFirst) {
                     Host::cancelQueuedSnapins(array_values($hostids));
                 }
+                // A host the cancel above dropped is no longer tasked.
+                $remaining = array_map('intval', array_values($hostids));
+                $stat = ['sessions' => []];
                 // The session, its task rows and their association rows are
                 // one helper now, shared with Retry incomplete hosts (#2259).
                 // The session is saved after the cancels above instead of
                 // before them, so a refused cancel leaves no empty session.
-                MulticastSession::createForHosts(
-                    array_values($hostids),
-                    $TaskType,
-                    $Image,
-                    $StorageGroup,
-                    $StorageNode,
-                    $taskName,
-                    $username,
-                    $shutdown,
-                    $debug,
-                    $wol,
-                    $passreset,
-                    $family,
-                    $port
-                );
+                foreach ($buckets as $groupID => $bucket) {
+                    $bucketHosts = array_values(
+                        array_intersect($bucket['hostIDs'], $remaining)
+                    );
+                    if (count($bucketHosts) < 1) {
+                        continue;
+                    }
+                    // Two sessions of one deploy must differ by name.
+                    $sessionName = count($buckets) > 1
+                        ? $taskName . ' - ' . $bucket['group']->get('name')
+                        : $taskName;
+                    $made = MulticastSession::createForHosts(
+                        $bucketHosts,
+                        $TaskType,
+                        $Image,
+                        $bucket['group'],
+                        $bucket['node'],
+                        $sessionName,
+                        $username,
+                        $shutdown,
+                        $debug,
+                        $wol,
+                        $passreset,
+                        $family,
+                        $ports[$groupID]
+                    );
+                    $stat['sessions'][] = [
+                        'sessionID' => $made['sessionID'],
+                        'taskIDs' => $made['taskIDs'],
+                        'storageGroupID' => (int)$groupID,
+                        'storageGroup' => (string)$bucket['group']->get('name'),
+                        'hostIDs' => $bucketHosts
+                    ];
+                }
                 $this->_createSnapinTasking($now, -1, $snapinAbortOnFailure);
             } elseif ($TaskType->isDeploy || $TaskType->isCapture) {
                 // Capture shares the deploy insert: the two differ only by

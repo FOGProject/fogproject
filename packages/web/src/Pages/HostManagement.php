@@ -26,6 +26,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
+use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Architecture;
 use FOG\Items\Group;
 use FOG\Items\Host;
@@ -8503,7 +8504,10 @@ class HostManagement extends FOGPage
      * multicast session has to cover the whole selection: one port, one
      * sender, one row per host in multicastSessionsAssoc. Looping
      * Host::createImagePackage() would create a separate session per host
-     * and none of them would ever stream.
+     * and none of them would ever stream. Hosts that resolve to different
+     * storage groups cannot share a sender: the post answers 409 with the
+     * groups and, once the admin confirms (splitByStorageGroup=1), makes one
+     * session for each (#2313).
      *
      * @return void
      */
@@ -8655,6 +8659,9 @@ class HostManagement extends FOGPage
                     )
                 );
             }
+            // Filled by reference; this list has no use for it.
+            /** @var array<int> $leftOutIDs */
+            $leftOutIDs = [];
             // Opt-in for a capture: createImagePackage() cancels the hosts'
             // queued snapins once the task is certain, so the capture is not
             // refused over them (forum 18325).
@@ -8675,7 +8682,15 @@ class HostManagement extends FOGPage
                 0,
                 isset($_POST['cancelSnapins']),
                 $family,
-                $imageID
+                $imageID,
+                [],
+                $leftOutIDs,
+                // The admin's answer to the 409 below: one multicast
+                // session for each storage group (#2313).
+                '1' === (string)filter_input(
+                    INPUT_POST,
+                    'splitByStorageGroup'
+                )
             );
 
             $code = HTTPResponseCodes::HTTP_CREATED;
@@ -8699,6 +8714,13 @@ class HostManagement extends FOGPage
                     'title' => _('Create Task Success')
                 ]
             );
+        } catch (MulticastSplitRequired $e) {
+            // The selection spans storage groups and nothing was created.
+            // 409 with the groups, so the browser asks and posts again with
+            // splitByStorageGroup=1 (#2313).
+            $code = HTTPResponseCodes::HTTP_CONFLICT;
+            $hook = 'HOST_DEPLOY_FAIL';
+            $msg = self::multicastSplitBody($e);
         } catch (\Exception $e) {
             // 400, unlike deployPost(), except a task type the role may not
             // start, which is 403. Everything else this method can

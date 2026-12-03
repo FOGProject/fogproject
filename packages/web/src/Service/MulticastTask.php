@@ -16,6 +16,7 @@ namespace FOG\Service;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
+use FOG\Items\StorageGroup;
 use FOG\Items\Task;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Router\Route;
@@ -690,15 +691,35 @@ class MulticastTask extends FOGService
         );
     }
     /**
+     * The master node of the group this session streams from.
+     *
+     * The session's own group, not the image's: a group deploy split by
+     * storage group makes a session in each group (#2313), and the sender
+     * runs on that group's master, so its bitrate and hello interval are the
+     * ones that apply. A session saved with no valid group falls back to the
+     * image's group, which is where every session used to be made.
+     *
+     * @return object
+     */
+    private function _senderMaster()
+    {
+        $StorageGroup = new StorageGroup(
+            $this->_MultiSess->get('storagegroupID')
+        );
+        if (!$StorageGroup->isValid()) {
+            $StorageGroup = (new Image($this->_MultiSess->get('image')))
+                ->getStorageGroup();
+        }
+        return $StorageGroup->getMasterStorageNode();
+    }
+    /**
      * Returns the bitrate max
      *
      * @return string
      */
     public function getBitrate()
     {
-        return (new Image($this->_MultiSess->get('image')))->getStorageGroup()
-        ->getMasterStorageNode()
-        ->get('bitrate');
+        return $this->_senderMaster()->get('bitrate');
     }
     /**
      * Returns the rexmit-hello-interval
@@ -707,9 +728,7 @@ class MulticastTask extends FOGService
      */
     public function getHelloInterval()
     {
-        return (new Image($this->_MultiSess->get('image')))->getStorageGroup()
-        ->getMasterStorageNode()
-        ->get('helloInterval');
+        return $this->_senderMaster()->get('helloInterval');
     }
     /**
      * Returns the partition id to be cloned, 0 for all

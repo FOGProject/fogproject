@@ -1120,6 +1120,36 @@ $.taskFormFailed = function(jqXHR, taskName) {
   );
   $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
 };
+// What a modal that opened above another must put back when it closes.
+//
+// Closing it makes Bootstrap 5.3.3 undo what the modal under it still needs
+// (_hideModal): the body's modal-open class and the focus trap. Put them
+// back. The guards keep a renamed private member from throwing.
+//
+// The scroll lock needs nothing: the closing modal saved the body's overflow
+// when it opened, which was already the lock from the modal below, and its
+// close restores exactly that. Calling _scrollBar.hide() here saved the lock
+// as the "original" value, so the lock outlived both modals (seen live on the
+// lab).
+//
+// Shared by the conflict modal and the storage group split modal.
+$.restoreModalBelow = function(modal) {
+  var below = $('.modal.show').not(modal).first();
+  if (below.length) {
+    $('body').addClass('modal-open');
+    var inst = window.bootstrap && bootstrap.Modal
+      && bootstrap.Modal.getInstance(below[0]);
+    // deactivate() first: the trap below still thinks it is active (this
+    // modal's trap took the document listeners without telling it), and
+    // activate() does nothing while _isActive is set.
+    if (inst && inst._focustrap
+      && typeof inst._focustrap.activate === 'function'
+      && typeof inst._focustrap.deactivate === 'function') {
+      inst._focustrap.deactivate();
+      inst._focustrap.activate();
+    }
+  }
+};
 // A group task skips member hosts that already hold an active task. The
 // server answers such a post with 409 and the list of those hosts (#2213);
 // this shows the list and lets the admin choose.
@@ -1205,31 +1235,7 @@ $.groupTaskConflicts = function(jqXHR, resubmit, onDismiss) {
       $('.modal-backdrop').last().css('z-index', 1060);
     })
     .on('hidden.bs.modal.fogTaskConflict', function() {
-      // Closing this modal makes Bootstrap 5.3.3 undo what the modal under
-      // it still needs (_hideModal): the body's modal-open class and the
-      // focus trap. Put them back. The guards keep a renamed private member
-      // from throwing.
-      //
-      // The scroll lock needs nothing: this modal saved the body's overflow
-      // when it opened, which was already the lock from the modal below,
-      // and its close restores exactly that. Calling _scrollBar.hide() here
-      // saved the lock as the "original" value, so the lock outlived both
-      // modals (seen live on the lab).
-      var below = $('.modal.show').not(modal).first();
-      if (below.length) {
-        $('body').addClass('modal-open');
-        var inst = window.bootstrap && bootstrap.Modal
-          && bootstrap.Modal.getInstance(below[0]);
-        // deactivate() first: the trap below still thinks it is active
-        // (this modal's trap took the document listeners without telling
-        // it), and activate() does nothing while _isActive is set.
-        if (inst && inst._focustrap
-          && typeof inst._focustrap.activate === 'function'
-          && typeof inst._focustrap.deactivate === 'function') {
-          inst._focustrap.deactivate();
-          inst._focustrap.activate();
-        }
-      }
+      $.restoreModalBelow(modal);
       if (null === choice && typeof onDismiss === 'function') {
         onDismiss();
       }
@@ -1246,6 +1252,97 @@ $.groupTaskConflicts = function(jqXHR, resubmit, onDismiss) {
       modal.modal('hide');
     })
     .on('click.fogTaskConflict', '#task-conflict-stop', function() {
+      modal.modal('hide');
+    });
+  modal.modal('show');
+  return true;
+};
+// A multicast deploy streams each session from one storage group. When the
+// hosts of a group or of a host list selection fall in several groups, the
+// server answers 409 with `splits` (each group and its host count) and
+// creates nothing (#2313). This shows the list and asks to start one session
+// for each group.
+//
+// jqXHR     the error $.apiCall passed to its callback.
+// resubmit  called, with no argument, when the admin confirms. The caller
+//           posts the same request again with `splitByStorageGroup` set to 1.
+// onDismiss optional, called when the modal closes with no confirmation.
+//
+// Returns false when jqXHR is not that 409, so the caller handles it as any
+// other error. Returns true once the modal is shown. The conflict 409 of
+// $.groupTaskConflicts() has `conflicts` and this one has `splits`, so one
+// error handler can offer both.
+//
+// Stacking is as for the conflict modal. Group names are admin data: they
+// only ever go in with .text().
+$.groupTaskSplit = function(jqXHR, resubmit, onDismiss) {
+  if (!jqXHR || jqXHR.status !== 409 || !jqXHR.responseJSON
+    || !Array.isArray(jqXHR.responseJSON.splits)) {
+    return false;
+  }
+  var res = jqXHR.responseJSON,
+    labels = res.labels || {},
+    modal = $('#task-split-modal'),
+    confirmed = false;
+  if (!modal.length) {
+    modal = $(
+      '<div class="modal fade" id="task-split-modal" tabindex="-1" '
+      + 'role="dialog" aria-hidden="true">'
+      + '<div class="modal-dialog"><div class="modal-content">'
+      + '<div class="modal-header"><h4 class="modal-title"></h4></div>'
+      + '<div class="modal-body"><p class="task-split-heading"></p>'
+      + '<table class="table table-sm"><thead><tr><th></th><th></th>'
+      + '</tr></thead><tbody></tbody></table>'
+      + '<p class="task-split-question fw-bold mb-0"></p></div>'
+      + '<div class="modal-footer">'
+      + '<button type="button" id="task-split-stop" '
+      + 'class="btn btn-outline-secondary float-start"></button>'
+      + '<button type="button" id="task-split-start" '
+      + 'class="btn btn-primary float-end"></button>'
+      + '</div></div></div></div>'
+    ).appendTo('body');
+  }
+  modal.find('.modal-title').text(res.title || '');
+  modal.find('.task-split-heading').text(labels.heading || '');
+  modal.find('.task-split-question').text(labels.question || '');
+  modal.find('thead th').eq(0).text(labels.group || '');
+  modal.find('thead th').eq(1).text(labels.hosts || '');
+  var tbody = modal.find('tbody').empty();
+  res.splits.forEach(function(s) {
+    tbody.append(
+      $('<tr>').append(
+        $('<td>').text(s.name || ''),
+        $('<td>').text(String(s.hostCount))
+      )
+    );
+  });
+  $('#task-split-stop').text(labels.stop || '');
+  // A scheduled multicast cannot be split. The server sends no `start` label
+  // for it, so only the stop button shows and nothing is re-posted.
+  $('#task-split-start').text(labels.start || '').toggle(!!labels.start);
+  modal.find('.task-split-question').toggle(!!labels.question);
+  // Namespaced .off().on(): a repeat open must not stack handlers.
+  modal
+    .off('.fogTaskSplit')
+    .on('show.bs.modal.fogTaskSplit', function() {
+      modal.css('z-index', 1065);
+    })
+    .on('shown.bs.modal.fogTaskSplit', function() {
+      $('.modal-backdrop').last().css('z-index', 1060);
+    })
+    .on('hidden.bs.modal.fogTaskSplit', function() {
+      $.restoreModalBelow(modal);
+      if (!confirmed && typeof onDismiss === 'function') {
+        onDismiss();
+      }
+    });
+  modal.find('.modal-footer').off('.fogTaskSplit')
+    .on('click.fogTaskSplit', '#task-split-start', function() {
+      confirmed = true;
+      resubmit();
+      modal.modal('hide');
+    })
+    .on('click.fogTaskSplit', '#task-split-stop', function() {
       modal.modal('hide');
     });
   modal.modal('show');

@@ -130,6 +130,11 @@ msgstr "%2$s 上の %1$s: %3$s"
 msgid "%1$s via %2$s"
 msgstr "%2$s 上の %1$s"
 
+#, fuzzy, php-format
+msgid "%1$s: %2$d host"
+msgid_plural "%1$s: %2$d hosts"
+msgstr[0] "%1$s: %2$s"
+
 #, php-format
 msgid "%1$s: %2$s"
 msgstr "%1$s: %2$s"
@@ -251,6 +256,10 @@ msgstr "無効"
 #, fuzzy, php-format
 msgid "%s (unregistered)"
 msgstr "登録済み"
+
+#, php-format
+msgid "%s Send splitByStorageGroup as true to start one session for each group."
+msgstr ""
 
 #, php-format
 msgid "%s added. Install it to set up its database."
@@ -673,6 +682,9 @@ msgstr "ここで許可したモジュールは、後から追加されたホス
 msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
+msgid "A multicast session streams from one storage group, so each group below needs its own session."
+msgstr ""
+
 msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
@@ -762,6 +774,10 @@ msgstr "このページからアップロードされたルート CA 証明書�
 #, php-format
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
 msgstr "証明書とともにルート証明書（%s）が提供されました。FOG は、証明書に同梱されているというだけではルート証明書を信頼しません。「外部ルート CA」タブで明示的にインポートしてから、採用処理を行ってください。"
+
+#, php-format
+msgid "A scheduled multicast must use one storage group, and these hosts use %1$d (%2$s). Start it now and split it, or schedule the hosts of each storage group separately."
+msgstr ""
 
 msgid "A scheduled task can only use the Auto multicast IP family"
 msgstr ""
@@ -1826,7 +1842,7 @@ msgid "Blocked"
 msgstr ""
 
 #, fuzzy
-msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr "リクエスト本文には taskTypeID、taskName、shutdown、debug、deploySnapins、passreset、sessionjoin、wol を指定できます。Wake-on-LAN は独立したルートではなく、このルートで wol を指定して実行します。呼び出し元には tasktype.{taskTypeID}（または tasktype.*）の権限も必要です。この権限がない場合は 403 が返されます。task および scheduledtask の汎用作成・更新ルートでも、対象レコードのタスクタイプに対して同じ権限を確認します。"
 
 msgid "Boot File Deleted"
@@ -4743,6 +4759,9 @@ msgstr "グループの既定値:"
 msgid "Group membership search failed"
 msgstr "グループの所属情報の検索に失敗しました"
 
+msgid "Group only, for a Multi-Cast task. The hosts of a group resolve to storage groups the way a single host does, so a Location plugin decides. When they resolve to two or more, one session cannot reach them all: with this true the task starts one session for each storage group, named for it and streamed from its master node. Omitted or false, such a task creates nothing and answers 400 with each group and its host count. A task whose hosts share one group ignores it. A value that is not a boolean answers 400."
+msgstr ""
+
 msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never canceled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
 msgstr ""
 
@@ -5106,6 +5125,10 @@ msgstr "ホスト"
 
 msgid "Hosts and images"
 msgstr "ホストとイメージ"
+
+#, fuzzy
+msgid "Hosts are in different storage groups"
+msgstr "ディレクトリグループ内のホスト"
 
 msgid "Hosts assigned"
 msgstr "割り当て済みホスト"
@@ -5929,6 +5952,10 @@ msgstr "無効なアップロード"
 
 msgid "Invalid upload."
 msgstr "無効なアップロードです。"
+
+#, fuzzy
+msgid "Invalid value for splitByStorageGroup"
+msgstr "無効なストレージグループ"
 
 msgid "Inventoried"
 msgstr "インベントリ取得済み"
@@ -7775,11 +7802,7 @@ msgid "Not syncing Sync Path"
 msgstr "スナップインを同期していません"
 
 #, php-format
-msgid "Not syncing sync path %1$s (id %2$d) to %3$s: the path %4$s is refused: %5$s"
-msgstr ""
-
-#, php-format
-msgid "Not syncing sync path %1$s (id %2$d): the path %3$s is refused: %4$s"
+msgid "Not syncing sync path %s: it is a symlink or a key file."
 msgstr ""
 
 msgid "Not yet seen"
@@ -10603,6 +10626,11 @@ msgstr "スプーラー"
 msgid "Stale"
 msgstr "期間内未展開"
 
+#, fuzzy, php-format
+msgid "Start %d multicast session?"
+msgid_plural "Start %d multicast sessions?"
+msgstr[0] "マルチキャストセッション"
+
 msgid "Start Download Fail"
 msgstr "ダウンロードの開始に失敗しました"
 
@@ -10619,6 +10647,10 @@ msgstr "開始時刻"
 
 msgid "Start one directory rejoin attempt"
 msgstr ""
+
+#, fuzzy
+msgid "Start the sessions"
+msgstr "マルチキャストセッション"
 
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
@@ -11725,6 +11757,10 @@ msgid "The hostname mask needs at least one * for the host number."
 msgstr ""
 
 msgid "The hosts changed. Reload the page and try again."
+msgstr ""
+
+#, php-format
+msgid "The hosts use %1$d storage groups (%2$s). A multicast session streams from one storage group, so each group needs its own session."
 msgstr ""
 
 msgid "The id as \"row_<id>\", for DataTables."
@@ -14057,15 +14093,6 @@ msgstr "保存済みの個人設定"
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr "自分が所有するフィルターはいつでも削除できます。全体共有フィルターの削除には savedfilter.delete 権限が必要です。削除すると、外部キー制約によりすべての共有設定も一緒に削除されます。"
 
-msgid "a folder in it is a symlink"
-msgstr ""
-
-msgid "a folder in it is named .ssh"
-msgstr ""
-
-msgid "a folder in it, or something below it, is a symlink"
-msgstr ""
-
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr "サービスアカウント: API トークンを保持できますが、この画面にはサインインできません"
 
@@ -14539,10 +14566,6 @@ msgstr "空いています"
 msgid "is there one enabled"
 msgstr "有効なものがあるかどうか"
 
-#, fuzzy
-msgid "it is not a folder"
-msgstr "ホストが無効です"
-
 msgid "item"
 msgstr "項目"
 
@@ -14938,9 +14961,6 @@ msgstr "再起動できるように終了しています"
 msgid "that there is or is not an issue. It just gives you an idea"
 msgstr "問題の有無を確定するものではありません。あくまで判断の目安を示します"
 
-msgid "the FTP path of the storage node is /"
-msgstr ""
-
 #, fuzzy
 msgid "the IPv4 address of this server"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
@@ -14951,24 +14971,8 @@ msgstr "次の処理に使用する Linux カーネル"
 msgid "the file cannot be read"
 msgstr "ファイルを読み取れません"
 
-#, fuzzy, php-format
-msgid "the folder %s cannot be listed"
-msgstr "ファイルを読み取れません"
-
-#, php-format
-msgid "the folder name %s ends in .key or contains .srvprivate"
-msgstr ""
-
-#, php-format
-msgid "the folder name %s is not allowed: use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters"
-msgstr ""
-
 msgid "the following command in a terminal"
 msgstr "ターミナルで次のコマンドを実行してください"
-
-#, php-format
-msgid "the full path %1$s is %2$s, or a folder above or below it"
-msgstr ""
 
 msgid "the group has no enabled master node"
 msgstr "グループに有効なマスターノードがありません"
@@ -14983,38 +14987,9 @@ msgstr "次のものとともに使用される Initrd（初期 RAM ディスク
 msgid "the local login form stays available at %s"
 msgstr "ローカルログインフォームは %s で引き続き利用できます"
 
-#, fuzzy
-msgid "the path has an empty folder name"
-msgstr "インデックス %d のファイルにファイル名が設定されていません"
-
-#, php-format
-msgid "the path has more than %d folders"
-msgstr ""
-
-#, fuzzy
-msgid "the path is empty"
-msgstr "空です"
-
 #, fuzzy, php-format
-msgid "the path is longer than %d characters"
-msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
-
-msgid "the path is not in its canonical form"
-msgstr ""
-
-msgid "the path starts with /"
-msgstr ""
-
-msgid "the path starts with dev, the capture upload folder"
-msgstr ""
-
-#, fuzzy, php-format
-msgid "the storage path %s cannot be entered"
-msgstr "ファイルまたはパスにアクセスできません"
-
-#, php-format
-msgid "the storage path %s contains .."
-msgstr ""
+msgid "the multicast spans %d storage groups"
+msgstr "ストレージグループが設定されていないマルチキャストセッションを %1$d 件削除しました"
 
 msgid "the web server may not read this file"
 msgstr "Web サーバーがこのファイルを読み取れない可能性があります"
@@ -15896,6 +15871,10 @@ msgstr "{node}"
 
 #~ msgid "File Integrity Management"
 #~ msgstr "ファイル整合性管理"
+
+#, php-format
+#~ msgid "File at index %d has an empty filename"
+#~ msgstr "インデックス %d のファイルにファイル名が設定されていません"
 
 #~ msgid "File must be a csv"
 #~ msgstr "ファイルは CSV である必要があります"
@@ -17936,6 +17915,9 @@ msgstr "{node}"
 
 #~ msgid "where to download the snapin"
 #~ msgstr "スナップインのダウンロード元"
+
+#~ msgid "which is empty"
+#~ msgstr "空です"
 
 #~ msgid "wipe out all of your images stored on"
 #~ msgstr "次の場所に保存されているすべてのイメージを消去します"

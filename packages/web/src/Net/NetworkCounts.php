@@ -75,15 +75,10 @@ final class NetworkCounts
         }
         $hostKey = [];
         foreach ($hosts as $id => $ip) {
+            // hosts.hostIP holds a full IPv6 address since schema step 508
+            // (#2359). A value cut short before that step is replaced at the
+            // host's next check-in.
             $ip = trim((string)$ip);
-            // hosts.hostIP is varchar(25) and a full IPv6 address can be
-            // longer, so a stored address of 25 or more characters may have
-            // been cut short. A cut address can still parse, into the wrong
-            // /64. Such a host is counted nowhere rather than in a wrong
-            // network.
-            if (strlen($ip) >= 25 && false !== strpos($ip, ':')) {
-                continue;
-            }
             $row = NetworkScopes::scopeForAddress($ip, $rows);
             if (null === $row) {
                 continue;

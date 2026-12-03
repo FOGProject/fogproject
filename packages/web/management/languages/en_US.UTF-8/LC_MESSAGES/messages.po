@@ -141,6 +141,12 @@ msgstr "Printer already exists"
 msgid "%1$s via %2$s"
 msgstr "Printer already exists"
 
+#, fuzzy, php-format
+msgid "%1$s: %2$d host"
+msgid_plural "%1$s: %2$d hosts"
+msgstr[0] "Printer already exists"
+msgstr[1] "Printer already exists"
+
 #, php-format
 msgid "%1$s: %2$s"
 msgstr ""
@@ -268,6 +274,10 @@ msgstr "Enabled"
 #, fuzzy, php-format
 msgid "%s (unregistered)"
 msgstr "Registered"
+
+#, php-format
+msgid "%s Send splitByStorageGroup as true to start one session for each group."
+msgstr ""
 
 #, php-format
 msgid "%s added. Install it to set up its database."
@@ -715,6 +725,9 @@ msgstr ""
 msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
+msgid "A multicast session streams from one storage group, so each group below needs its own session."
+msgstr ""
+
 msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
@@ -809,6 +822,10 @@ msgstr ""
 
 #, php-format
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
+msgstr ""
+
+#, php-format
+msgid "A scheduled multicast must use one storage group, and these hosts use %1$d (%2$s). Start it now and split it, or schedule the hosts of each storage group separately."
 msgstr ""
 
 msgid "A scheduled task can only use the Auto multicast IP family"
@@ -2016,7 +2033,7 @@ msgstr ""
 msgid "Blocked"
 msgstr ""
 
-msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr ""
 
 #, fuzzy
@@ -5308,6 +5325,9 @@ msgstr "Update Printer"
 msgid "Group membership search failed"
 msgstr "User update failed"
 
+msgid "Group only, for a Multi-Cast task. The hosts of a group resolve to storage groups the way a single host does, so a Location plugin decides. When they resolve to two or more, one session cannot reach them all: with this true the task starts one session for each storage group, named for it and streamed from its master node. Omitted or false, such a task creates nothing and answers 400 with each group and its host count. A task whose hosts share one group ignores it. A value that is not a boolean answers 400."
+msgstr ""
+
 msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never canceled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
 msgstr ""
 
@@ -5731,6 +5751,10 @@ msgstr "Hosts"
 #, fuzzy
 msgid "Hosts and images"
 msgstr "Host Image"
+
+#, fuzzy
+msgid "Hosts are in different storage groups"
+msgstr "Directory"
 
 #, fuzzy
 msgid "Hosts assigned"
@@ -6684,6 +6708,10 @@ msgstr "Invalid Class"
 #, fuzzy
 msgid "Invalid upload."
 msgstr "Invalid Class"
+
+#, fuzzy
+msgid "Invalid value for splitByStorageGroup"
+msgstr "Invalid Storage Group"
 
 #, fuzzy
 msgid "Inventoried"
@@ -8763,11 +8791,7 @@ msgid "Not syncing Sync Path"
 msgstr "No connection to get snapin"
 
 #, php-format
-msgid "Not syncing sync path %1$s (id %2$d) to %3$s: the path %4$s is refused: %5$s"
-msgstr ""
-
-#, php-format
-msgid "Not syncing sync path %1$s (id %2$d): the path %3$s is refused: %4$s"
+msgid "Not syncing sync path %s: it is a symlink or a key file."
 msgstr ""
 
 msgid "Not yet seen"
@@ -11930,6 +11954,12 @@ msgstr ""
 msgid "Stale"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Start %d multicast session?"
+msgid_plural "Start %d multicast sessions?"
+msgstr[0] "Start Multicast Session"
+msgstr[1] "Start Multicast Session"
+
 #, fuzzy
 msgid "Start Download Fail"
 msgstr "Download Failed"
@@ -11947,6 +11977,10 @@ msgstr "Start Time"
 
 msgid "Start one directory rejoin attempt"
 msgstr ""
+
+#, fuzzy
+msgid "Start the sessions"
+msgstr "Start Multicast Session"
 
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
@@ -13185,6 +13219,10 @@ msgid "The hostname mask needs at least one * for the host number."
 msgstr ""
 
 msgid "The hosts changed. Reload the page and try again."
+msgstr ""
+
+#, php-format
+msgid "The hosts use %1$d storage groups (%2$s). A multicast session streams from one storage group, so each group needs its own session."
 msgstr ""
 
 msgid "The id as \"row_<id>\", for DataTables."
@@ -15673,15 +15711,6 @@ msgstr ""
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr ""
 
-msgid "a folder in it is a symlink"
-msgstr ""
-
-msgid "a folder in it is named .ssh"
-msgstr ""
-
-msgid "a folder in it, or something below it, is a symlink"
-msgstr ""
-
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
 
@@ -16225,10 +16254,6 @@ msgstr ""
 msgid "is there one enabled"
 msgstr "Image is not enabled"
 
-#, fuzzy
-msgid "it is not a folder"
-msgstr "Host is not valid"
-
 msgid "item"
 msgstr ""
 
@@ -16651,9 +16676,6 @@ msgstr "Pending hosts"
 msgid "that there is or is not an issue. It just gives you an idea"
 msgstr ""
 
-msgid "the FTP path of the storage node is /"
-msgstr ""
-
 #, fuzzy
 msgid "the IPv4 address of this server"
 msgstr "There are no snapins on this server."
@@ -16665,23 +16687,7 @@ msgstr ""
 msgid "the file cannot be read"
 msgstr " | File or path cannot be reached"
 
-#, fuzzy, php-format
-msgid "the folder %s cannot be listed"
-msgstr " | File or path cannot be reached"
-
-#, php-format
-msgid "the folder name %s ends in .key or contains .srvprivate"
-msgstr ""
-
-#, php-format
-msgid "the folder name %s is not allowed: use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters"
-msgstr ""
-
 msgid "the following command in a terminal"
-msgstr ""
-
-#, php-format
-msgid "the full path %1$s is %2$s, or a folder above or below it"
 msgstr ""
 
 #, fuzzy
@@ -16698,37 +16704,9 @@ msgstr ""
 msgid "the local login form stays available at %s"
 msgstr ""
 
-msgid "the path has an empty folder name"
-msgstr ""
-
-#, php-format
-msgid "the path has more than %d folders"
-msgstr ""
-
-#, fuzzy
-msgid "the path is empty"
-msgstr "Task type is not valid"
-
-#, php-format
-msgid "the path is longer than %d characters"
-msgstr ""
-
-msgid "the path is not in its canonical form"
-msgstr ""
-
-msgid "the path starts with /"
-msgstr ""
-
-msgid "the path starts with dev, the capture upload folder"
-msgstr ""
-
 #, fuzzy, php-format
-msgid "the storage path %s cannot be entered"
-msgstr " | File or path cannot be reached"
-
-#, php-format
-msgid "the storage path %s contains .."
-msgstr ""
+msgid "the multicast spans %d storage groups"
+msgstr "Primary Storage Group"
 
 msgid "the web server may not read this file"
 msgstr ""

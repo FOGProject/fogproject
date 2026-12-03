@@ -18,6 +18,7 @@ namespace FOG\Pages;
 use FOG\Assign\SoftwareGrid;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
 use FOG\Items\GroupPowerManagement;
 use FOG\Items\ScheduledTask;
@@ -3583,7 +3584,14 @@ class GroupManagement extends FOGPage
                     $family,
                     $imageID,
                     $replaceTaskIDs,
-                    $leftOutIDs
+                    $leftOutIDs,
+                    // The admin's answer to the 409 below, which asks before
+                    // a multicast deploy makes one session per storage group
+                    // (#2313). Re-posted with the conflicts choice above.
+                    '1' === (string)filter_input(
+                        INPUT_POST,
+                        'splitByStorageGroup'
+                    )
                 );
                 // Hosts whose task checked in before the cancel ran were
                 // left out too.
@@ -3594,6 +3602,17 @@ class GroupManagement extends FOGPage
                 }
                 $leftOut = array_values(array_unique($leftOut));
             } else {
+                // A schedule cannot hold a split confirmation, so a
+                // multicast whose hosts use several storage groups is
+                // refused now, before the row is saved. The scheduler would
+                // skip it at every run otherwise (#2313).
+                $schedType = Route::getItem('tasktype', $type);
+                if ($schedType) {
+                    $this->obj->assertScheduledMulticastUsesOneGroup(
+                        $schedType,
+                        $imageID
+                    );
+                }
                 $ScheduledTask = (new ScheduledTask())
                     ->set('taskTypeID', $type)
                     ->set('name', $taskName)
@@ -3647,6 +3666,13 @@ class GroupManagement extends FOGPage
                     'title' => _('Create Task Success')
                 ]
             );
+        } catch (MulticastSplitRequired $e) {
+            // The hosts span storage groups and nothing was created. Answer
+            // 409 with the groups, so the browser asks, then posts again
+            // with splitByStorageGroup=1 (#2313).
+            $code = HTTPResponseCodes::HTTP_CONFLICT;
+            $hook = 'GROUP_DEPLOY_FAIL';
+            $msg = self::multicastSplitBody($e);
         } catch (\Exception $e) {
             // 403 for a task type the role may not start.
             $code = (

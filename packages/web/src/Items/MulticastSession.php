@@ -189,13 +189,18 @@ class MulticastSession extends FOGController
      * group or a booting machine walked straight past it and the setting
      * never meant what it said.
      *
+     * @param int $sessions How many new sessions the caller is about to
+     *                      create. A group deploy split by storage group
+     *                      (#2313) asks for all of them at once, so a full
+     *                      server refuses before the first is created.
+     *
      * @throws Exception
      * @return void
      */
-    public static function assertCapacity()
+    public static function assertCapacity($sessions = 1)
     {
         $max = (int)self::getSetting('FOG_MULTICAST_MAX_SESSIONS');
-        if ($max > 0 && self::activeCount() >= $max) {
+        if ($max > 0 && self::activeCount() + max(1, (int)$sessions) > $max) {
             throw new \Exception(
                 sprintf(
                     // FOG_MULTICAST_MAX_SESSIONS of 1 is a normal setting on
@@ -271,16 +276,22 @@ class MulticastSession extends FOGController
      * -- a bounded window plus random selection collides constantly, which is
      * the bug the rotation was papering over in the first place.
      *
+     * @param array $taken Ports the caller already picked for sessions it
+     *                     has not saved yet. A group deploy split by storage
+     *                     group (#2313) picks every port before it saves the
+     *                     first session, and the saved sessions are the only
+     *                     thing activePorts() can see.
+     *
      * @throws Exception
      * @return int
      */
-    public static function allocatePort()
+    public static function allocatePort(array $taken = [])
     {
         $pool = self::portPool();
         if (!count($pool)) {
             $pool = self::defaultPortPool();
         }
-        $inUse = self::activePorts();
+        $inUse = array_merge(self::activePorts(), array_map('intval', $taken));
         foreach ($pool as $port) {
             if (!in_array($port, $inUse, true)) {
                 return $port;
@@ -1140,7 +1151,15 @@ class MulticastSession extends FOGController
                 'leftOut' => $plan['leftOut']
             ];
         }
-        $StorageGroup = $Image->getStorageGroup();
+        // This session's own group and its master, not the image's: a group
+        // deploy split by storage group (#2313) made this session in one of
+        // several groups, and the retried hosts belong with its sender. A
+        // session saved with no valid group falls back to the image's, where
+        // every session used to be made.
+        $StorageGroup = new StorageGroup($this->get('storagegroupID'));
+        if (!$StorageGroup->isValid()) {
+            $StorageGroup = $Image->getStorageGroup();
+        }
         if (!$StorageGroup->isValid()) {
             throw new \Exception(
                 _('The image storage group assigned is not valid'),
