@@ -45,4 +45,39 @@
             type: 'post'
         }
     });
+
+    // The Snapins card (#2336): the snapins the service copies since #2386.
+    // Read-only, so no select. The page renders the card only for a user who
+    // holds snapin.view. The table has its own id, so its saved layout is
+    // its own and not the sync items grid's.
+    if ($('#syncpath-snapins').length) {
+        $('#syncpath-snapins').registerTable(null, {
+            order: [
+                [0, 'asc']
+            ],
+            columns: [
+                {data: 'mainlink'},
+                {data: 'file'},
+                {data: 'isEnabled'},
+                {data: 'toReplicate'},
+                {data: 'primarygroup'},
+                {data: 'othergroups'}
+            ],
+            rowId: 'id',
+            columnDefs: [
+                {responsivePriority: -1, targets: 0},
+                {render: flag('isEnabled'), targets: 2},
+                {render: flag('toReplicate'), targets: 3},
+                // Built by the page, not a column of the table.
+                {orderable: false, targets: [4, 5]}
+            ],
+            processing: true,
+            serverSide: true,
+            ajax: {
+                url: '../management/index.php?node=' + Common.node +
+                    '&sub=getSnapinList',
+                type: 'post'
+            }
+        });
+    }
 })(jQuery);
