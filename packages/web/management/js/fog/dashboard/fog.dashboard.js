@@ -5,7 +5,7 @@
  * implementation):
  *   - Storage Group Activity   doughnut, polled every 5 min
  *   - Storage Node Disk Usage  doughnut, polled every 5 min
- *   - Imaging history          stacked bar/time by job kind, polled every 5 min
+ *   - Imaging history          stacked bar/time by job kind + total line, polled every 5 min
  *   - Bandwidth                line/time, live (polled every 2.5 s)
  *
  * Server JSON contracts are unchanged from the Flot version; only the client
@@ -529,8 +529,30 @@
     function datasets(arr) {
       return (arr || []).map(function (s) {
         var col = KIND_COLORS[s.key] || KIND_COLORS.other;
+        if (s.key === 'total') {
+          // 'total' is the series DashboardPage::get30day() adds.
+          // The day's total (#2382): a line over the bars, in its own stack
+          // so the stacked axis does not add it to the kinds. A lower order
+          // draws later, so the line sits on top.
+          return {
+            fogKey: s.key,
+            type: 'line',
+            stack: 'total',
+            order: 0,
+            label: s.label,
+            data: (s.data || []).map(function (p) { return { x: p[0], y: p[1] }; }),
+            borderColor: chrome().legend,
+            backgroundColor: chrome().legend,
+            borderWidth: 2,
+            pointRadius: 2,
+            tension: 0.2,
+            fill: false,
+            hidden: isHidden(SEL, s.key)
+          };
+        }
         return {
           fogKey: s.key,
+          order: 1,
           label: s.label,
           data: (s.data || []).map(function (p) { return { x: p[0], y: p[1] }; }),
           backgroundColor: col,
