@@ -101,7 +101,9 @@ $t->check(
  * 3. The cell writer. A grid column can carry markup -- the host name is a
  *    link, the MAC carries a vendor icon -- because the browser renders it.
  *    A spreadsheet does not, so the raw value would put `<a href=...>` in
- *    the cell. Driven, not grepped.
+ *    the cell. Driven, not grepped. The same writer, and the node export's,
+ *    also quote a cell a spreadsheet would run as a formula (= + - @ tab CR),
+ *    since host names, disk models and serials can come from a client.
  */
 $cell = new \ReflectionMethod('FOG\Pages\ReportManagement', '_exportCell');
 $cell->setAccessible(true);

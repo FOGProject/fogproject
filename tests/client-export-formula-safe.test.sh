@@ -9,7 +9,7 @@
 # is opened or the copy is pasted into a spreadsheet. Disk models, serials and
 # host names are partly client-supplied, so the browser export needs the same
 # guard as FOGPage::csvFormulaSafe() on the server. The two must agree; the
-# cases below are the server test's cases.
+# cases below include the server test's cases (tests/report-export.test.php).
 #
 # The function is cut out of fog.common.js and run by node, so this checks
 # the shipped code, not a copy of it. That the buttons call it is checked in a
