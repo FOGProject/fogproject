@@ -31,11 +31,27 @@ namespace FOG\Items {
     {
         /** @var array ids that exist */
         public static $exists = [];
+        /** @var int the Max Clients of every node */
+        public static $maxClients = 10;
+        /** @var int the slots in use on every node */
+        public static $usedSlots = 0;
         /** @var array fields */
         private $_data;
         public function __construct($id = 0)
         {
-            $this->_data = ['id' => in_array((int)$id, self::$exists, true) ? (int)$id : 0];
+            $this->_data = [
+                'id' => in_array((int)$id, self::$exists, true) ? (int)$id : 0,
+                'maxClients' => self::$maxClients,
+            ];
+        }
+        // The slot wait of an unforced task reads these two.
+        public function getUsedSlotCount()
+        {
+            return self::$usedSlots;
+        }
+        public function getNodeFailure($Host)
+        {
+            return false;
         }
         public function isValid()
         {
@@ -127,9 +143,24 @@ namespace {
         {
             return false;
         }
+        /** @var bool the task's isForced flag */
+        public $forced = true;
         public function isForced()
         {
+            return $this->forced;
+        }
+        /** @var bool whether checkIn() got as far as saving the task */
+        public $saved = false;
+        // checkIn() saves the task only once it has let it start.
+        public function save()
+        {
+            $this->saved = true;
             return true;
+        }
+        // The queue position an unforced task reports while it waits.
+        public function getInFrontOfHostCount()
+        {
+            return 0;
         }
         public function get($key = '')
         {
@@ -181,6 +212,22 @@ namespace {
         $Task->fields = $task;
         $Img = new ForcedImage();
         $Img->groups = $image;
+        runCheckIn($Task, $Img);
+        return (int)$Task->get('storagenodeID');
+    }
+
+    /**
+     * Runs the real TaskQueue::checkIn() for a task and returns what it
+     * printed. checkIn() catches its own exceptions and prints the message,
+     * so "No open slots" is read from this output.
+     *
+     * @param ForcedTask $Task the task
+     * @param ForcedImage $Img the image
+     *
+     * @return string
+     */
+    function runCheckIn($Task, $Img)
+    {
         $tq = (new \ReflectionClass('FOG\TaskHandling\TaskQueue'))
             ->newInstanceWithoutConstructor();
         foreach ([
@@ -195,8 +242,7 @@ namespace {
         \FogTestHarness::setStatic('FOGBase', 'Host', new \FOG\Items\Host());
         ob_start();
         $tq->checkIn();
-        ob_end_clean();
-        return (int)$Task->get('storagenodeID');
+        return (string)ob_get_clean();
     }
 
     $t = new \FogChecks();
@@ -221,6 +267,37 @@ namespace {
     $t->check(
         'a task with no group is re-picked',
         99 === forcedNode(['storagenodeID' => 2, 'storagegroupID' => 0], [4], [], [2])
+    );
+
+    // The slot wait. Node 2 has Max Clients 1 and one task in progress, so it
+    // is full. A task that is not forced waits ("No open slots"); the same
+    // task, forced at Active Tasks (Force start), takes the forced arm and
+    // is let through. Driven through the real checkIn(), which is the caller
+    // that decides which arm runs.
+    StorageNode::$exists = [2];
+    StorageNode::$maxClients = 1;
+    StorageNode::$usedSlots = 1;
+    $slotImg = new ForcedImage();
+    $slotImg->groups = [4];
+    StorageGroup::$enabled = [4 => [2]];
+
+    $waiting = new ForcedTask();
+    $waiting->fields = $boot;
+    $waiting->forced = false;
+    $waitOut = runCheckIn($waiting, $slotImg);
+    $t->check(
+        'an unforced task on a full node is told "No open slots"',
+        false !== strpos($waitOut, 'No open slots')
+        && !$waiting->saved
+    );
+
+    $forcedTask = new ForcedTask();
+    $forcedTask->fields = $boot;
+    $forcedOut = runCheckIn($forcedTask, $slotImg);
+    $t->check(
+        'a forced task on the same full node skips the wait and starts',
+        false === strpos($forcedOut, 'No open slots')
+        && $forcedTask->saved
     );
 
     $t->finish();
