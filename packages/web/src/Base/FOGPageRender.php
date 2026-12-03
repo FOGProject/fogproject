@@ -1833,6 +1833,23 @@ trait FOGPageRender
     protected static function multicastSplitBody(MulticastSplitRequired $e)
     {
         $splits = $e->getBuckets();
+        if ($e->isScheduled()) {
+            // A schedule cannot be split. The browser shows the groups and
+            // a Stop button, with no start button: `start` is absent.
+            return json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Hosts are in different storage groups'),
+                    'splits' => $splits,
+                    'labels' => [
+                        'heading' => $e->getMessage(),
+                        'group' => _('Storage group'),
+                        'hosts' => _('Hosts'),
+                        'stop' => _('Close')
+                    ]
+                ]
+            );
+        }
         return json_encode(
             [
                 'error' => $e->getMessage(),

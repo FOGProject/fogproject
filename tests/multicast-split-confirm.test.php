@@ -64,6 +64,23 @@ $t->check('the body has the labels the modal reads', 5 === count(array_filter(['
 })));
 $t->check('the body has no `conflicts` list, so it is not the conflict modal\'s', !array_key_exists('conflicts', $body));
 
+// A scheduled refusal offers no split: it has no start label and no question.
+$sched = json_decode($m->invoke(null, new MulticastSplitRequired('A scheduled multicast must use one storage group', $buckets, 400, true)), true);
+$t->check('a scheduled body lists the groups', ($sched['splits'] ?? null) === $buckets);
+$t->check('a scheduled body has no start label and no question', !isset($sched['labels']['start']) && !isset($sched['labels']['question']));
+$t->check('a scheduled body carries the rule as the heading, and a stop label', 'A scheduled multicast must use one storage group' === ($sched['labels']['heading'] ?? '') && '' !== ($sched['labels']['stop'] ?? ''));
+
+// ---- the schedule is refused when it is saved -------------------------------
+$gm = (string)substr($group, (int)strpos($group, 'function deployPost'));
+$gm = (string)substr($gm, 0, (int)strpos($gm, 'function getLoginHist'));
+$sPos = (int)strpos($gm, 'assertScheduledMulticastUsesOneGroup(');
+$t->check('deployPost checks the schedule before the row is saved', $sPos > 0 && $sPos < (int)strpos($gm, '$ScheduledTask->save()') && $sPos > (int)strpos($gm, '$ScheduledTask = (new ScheduledTask())') - 600);
+$t->check('the page answers the scheduled refusal through the same 409 catch', false !== strpos($gm, '$msg = self::multicastSplitBody($e);'));
+$t->check('the route checks a scheduled group task on create, edit and join', 3 === substr_count($route, 'self::_assertScheduledMulticastOneGroup($'));
+$t->check('the route answers 400, whatever the body says', 1 === preg_match('/function _assertScheduledMulticastOneGroup.*?catch \(MulticastSplitRequired \$e\) \{\s+self::setErrorMessage\(\s+\$e->getMessage\(\),\s+HTTPResponseCodes::HTTP_BAD_REQUEST/s', $route));
+$schedSrc = $read('src/Service/TaskScheduler.php');
+$t->check('the scheduler keeps its skip and names the reason', 1 === preg_match('/catch \(MulticastSplitRequired \$e\) \{.*?the multicast spans %d storage groups.*?\} catch \(\\\\Exception \$e\)/s', $schedSrc));
+
 // ---- the group deploy page -------------------------------------------------
 $deploy = (string)substr($group, (int)strpos($group, 'function deployPost'));
 $deploy = (string)substr($deploy, 0, (int)strpos($deploy, 'function getLoginHist'));
@@ -91,7 +108,7 @@ $t->check('the route takes a boolean and refuses anything else with 400', 1 === 
 $t->check('the route checks it outside the try, before the task type is read', (int)strpos($task, 'FILTER_NULL_ON_FAILURE') < (int)strpos($task, "Route::indiv('tasktype'") && (int)strpos($task, "Route::indiv('tasktype'") < (int)strpos($task, 'try {', (int)strpos($task, "Route::indiv('tasktype'")));
 $t->check('the route hands the value to a group only', 1 === preg_match('/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;[^}]*\$packageArgs\[\] = &\$leftOut;\s*\$packageArgs\[\] = \$splitByStorageGroup;\s*\}/', $task));
 $t->check('the route answers the split as 400', 1 === preg_match('/catch \(MulticastSplitRequired \$e\) \{.*?HTTPResponseCodes::HTTP_BAD_REQUEST\s+\);\s+\} catch \(\\\\Exception \$e\)/s', $task));
-$t->check('the answer names the groups and the field', 1 === preg_match('/\$e->getMessage\(\)\s+\. \' \'\s+\. _\(\'Send splitByStorageGroup as true/', $task));
+$t->check('the answer names the groups and the field, in one msgid', 1 === preg_match('/sprintf\(\s*\/\*[^*]*\*\/\s*_\(\'%s Send splitByStorageGroup as true[^\']*\'\),\s*\$e->getMessage\(\)\s*\)/', $task));
 $t->check('the route still never answers 409 for a task', false === strpos($task, 'HTTP_CONFLICT'));
 
 // ---- the OpenAPI document --------------------------------------------------
@@ -111,6 +128,8 @@ $t->check('the conflict helper still keys on its own list, so each ignores the o
 $t->check('the split helper binds namespaced and unbinds first', 1 === preg_match('/\.off\(\'\.fogTaskSplit\'\)\s+\.on\(\'show\.bs\.modal\.fogTaskSplit\'/', $common));
 $t->check('the split helper builds names with .text()', 1 === preg_match('/\$\(\'<td>\'\)\.text\(s\.name/', $common));
 $t->check('confirming resubmits, stopping does not', 1 === preg_match('/#task-split-start\', function\(\) \{\s+confirmed = true;\s+resubmit\(\);/', $common) && 1 === preg_match('/#task-split-stop\', function\(\) \{\s+modal\.modal\(\'hide\'\);/', $common));
+$t->check('the commit button is primary and floats end, as the dismiss floats start', 1 === preg_match('/id="task-split-start" \'\s+\+ \'class="btn btn-primary float-end"/', $common) && 1 === preg_match('/id="task-split-stop" \'\s+\+ \'class="btn btn-outline-secondary float-start"/', $common));
+$t->check('no start label hides the start button and the question', 1 === preg_match('/\.text\(labels\.start \|\| \'\'\)\.toggle\(!!labels\.start\)/', $common) && 1 === preg_match('/task-split-question\'\)\.toggle\(!!labels\.question\)/', $common));
 $t->check('a close with no confirmation calls onDismiss', 1 === preg_match('/if \(!confirmed && typeof onDismiss === \'function\'\) \{\s+onDismiss\(\);/', $common));
 $t->check('both modals restore the modal below through one helper', 2 === substr_count($common, '$.restoreModalBelow(modal);') && 1 === substr_count($common, '$.restoreModalBelow = function(modal)'));
 

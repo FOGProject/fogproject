@@ -754,6 +754,8 @@ class Group extends FOGController
      */
     private function _multicastBuckets(array $hostIDs, $Image, $TaskType)
     {
+        // The shortcut rule: when nothing listens on HOST_NEW_SETTINGS, the
+        // target depends only on the image, so one resolution serves every host.
         $listening = self::$HookManager->hasListeners('HOST_NEW_SETTINGS');
         $shared = null;
         $targets = [];
@@ -791,6 +793,100 @@ class Group extends FOGController
             ];
         }
         return $buckets;
+    }
+    /**
+     * The groups and host counts of a set of buckets, as a list and as text.
+     *
+     * @param array $buckets The result of _multicastBuckets().
+     *
+     * @return array list (groupID, name, hostCount for each) and text.
+     */
+    private static function _bucketSummary(array $buckets)
+    {
+        $parts = [];
+        $list = [];
+        foreach ($buckets as $groupID => $bucket) {
+            $name = (string)$bucket['group']->get('name');
+            $count = count($bucket['hostIDs']);
+            $list[] = [
+                'groupID' => (int)$groupID,
+                'name' => $name,
+                'hostCount' => $count
+            ];
+            $parts[] = sprintf(
+                /* translators: %1$s is a storage group name,
+                   %2$d a number of hosts */
+                ngettext(
+                    '%1$s: %2$d host',
+                    '%1$s: %2$d hosts',
+                    $count
+                ),
+                $name,
+                $count
+            );
+        }
+        return ['list' => $list, 'text' => implode(', ', $parts)];
+    }
+    /**
+     * Refuses a scheduled multicast whose hosts use two or more storage
+     * groups (#2313).
+     *
+     * A schedule has nobody to ask at run time, and it cannot hold a split
+     * confirmation, so a spanning one would be skipped at every run. Refuse it
+     * when it is saved. Location can still change after the save, so the
+     * scheduler keeps its own skip as a backstop. Reads and fires a hook;
+     * writes nothing.
+     *
+     * @param object $TaskType The task type, as Route::getItem('tasktype')
+     *                         returns it.
+     * @param int    $imageID  The image the schedule picked, or 0 for the
+     *                         lowest image id among the hosts, as a run
+     *                         chooses.
+     *
+     * @throws MulticastSplitRequired When the hosts use two or more groups.
+     *                                Its code is 400 and it is marked
+     *                                scheduled.
+     *
+     * @return void
+     */
+    public function assertScheduledMulticastUsesOneGroup($TaskType, $imageID = 0)
+    {
+        $hostIDs = array_values((array)$this->get('hosts'));
+        if (!$TaskType->isMulticast || count($hostIDs) < 1) {
+            return;
+        }
+        if ((int)$imageID > 0) {
+            $Image = new Image((int)$imageID);
+        } else {
+            $Image = new Image(
+                self::minId(Route::getIds('host', ['id' => $hostIDs], 'imageID'))
+            );
+        }
+        if (!$Image->isValid()) {
+            return;
+        }
+        $buckets = $this->_multicastBuckets($hostIDs, $Image, $TaskType);
+        if (count($buckets) < 2) {
+            return;
+        }
+        $summary = self::_bucketSummary($buckets);
+        throw new MulticastSplitRequired(
+            sprintf(
+                /* translators: %1$d is a number of storage groups, %2$s the
+                   groups and their host counts */
+                _(
+                    'A scheduled multicast must use one storage group, and '
+                    . 'these hosts use %1$d (%2$s). Start it now and split '
+                    . 'it, or schedule the hosts of each storage group '
+                    . 'separately.'
+                ),
+                count($buckets),
+                $summary['text']
+            ),
+            $summary['list'],
+            \FOG\Router\HTTPResponseCodes::HTTP_BAD_REQUEST,
+            true
+        );
     }
     /**
      * The filter for the active tasks that keep a host out of a group task.
@@ -1075,28 +1171,7 @@ class Group extends FOGController
                     $TaskType
                 );
                 if (count($buckets) > 1 && !$splitByStorageGroup) {
-                    $parts = [];
-                    $list = [];
-                    foreach ($buckets as $groupID => $bucket) {
-                        $name = (string)$bucket['group']->get('name');
-                        $count = count($bucket['hostIDs']);
-                        $list[] = [
-                            'groupID' => (int)$groupID,
-                            'name' => $name,
-                            'hostCount' => $count
-                        ];
-                        $parts[] = sprintf(
-                            /* translators: %1$s is a storage group name,
-                               %2$d a number of hosts */
-                            ngettext(
-                                '%1$s: %2$d host',
-                                '%1$s: %2$d hosts',
-                                $count
-                            ),
-                            $name,
-                            $count
-                        );
-                    }
+                    $summary = self::_bucketSummary($buckets);
                     throw new MulticastSplitRequired(
                         sprintf(
                             /* translators: %1$d is a number of storage
@@ -1108,9 +1183,9 @@ class Group extends FOGController
                                 . 'own session.'
                             ),
                             count($buckets),
-                            implode(', ', $parts)
+                            $summary['text']
                         ),
-                        $list
+                        $summary['list']
                     );
                 }
                 // Capacity and the ports come first, as they always did, so a
@@ -1132,6 +1207,15 @@ class Group extends FOGController
                 // leftover snapins of the hosts being tasked, just before
                 // their task rows are written (forum 18325). The tasks to
                 // replace go first, in the same place (#2213).
+                //
+                // NOT ATOMIC. The replace-cancel and the snapin cancel run
+                // before any session is created, and nothing undoes them. The
+                // sessions below are created one after another, each by
+                // createForHosts() with no transaction around the set. A
+                // database failure after the first session leaves that
+                // session standing, with its tasks, and the later groups get
+                // none. Capacity and the ports are checked above so that the
+                // failures that can be expected leave nothing behind.
                 $hostids = $this->_cancelReplaced(
                     $hostids,
                     $TaskType->initIDs,

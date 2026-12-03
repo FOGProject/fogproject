@@ -42,20 +42,42 @@ class MulticastSplitRequired extends \Exception
     private $_buckets;
 
     /**
+     * Whether a schedule, not an instant deploy, raised the error.
+     *
+     * @var bool
+     */
+    private $_scheduled;
+
+    /**
      * Builds the error.
      *
-     * @param string $message The text for a caller with no list to show.
-     * @param array  $buckets One entry per storage group: groupID, name and
-     *                        hostCount.
-     * @param int    $code    The exception code.
+     * @param string $message   The text for a caller with no list to show.
+     * @param array  $buckets   One entry per storage group: groupID, name and
+     *                          hostCount.
+     * @param int    $code      The exception code.
+     * @param bool   $scheduled True when a schedule raised it. A schedule
+     *                          cannot be split, so the caller offers no
+     *                          confirmation.
      */
     public function __construct(
         string $message,
         array $buckets,
-        int $code = 0
+        int $code = 0,
+        bool $scheduled = false
     ) {
         parent::__construct($message, $code);
         $this->_buckets = $buckets;
+        $this->_scheduled = $scheduled;
+    }
+
+    /**
+     * Whether a schedule raised the error, so a split cannot resolve it.
+     *
+     * @return bool
+     */
+    public function isScheduled(): bool
+    {
+        return $this->_scheduled;
     }
 
     /**

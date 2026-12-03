@@ -1298,7 +1298,7 @@ $.groupTaskSplit = function(jqXHR, resubmit, onDismiss) {
       + '<button type="button" id="task-split-stop" '
       + 'class="btn btn-outline-secondary float-start"></button>'
       + '<button type="button" id="task-split-start" '
-      + 'class="btn btn-primary"></button>'
+      + 'class="btn btn-primary float-end"></button>'
       + '</div></div></div></div>'
     ).appendTo('body');
   }
@@ -1317,7 +1317,10 @@ $.groupTaskSplit = function(jqXHR, resubmit, onDismiss) {
     );
   });
   $('#task-split-stop').text(labels.stop || '');
-  $('#task-split-start').text(labels.start || '');
+  // A scheduled multicast cannot be split. The server sends no `start` label
+  // for it, so only the stop button shows and nothing is re-posted.
+  $('#task-split-start').text(labels.start || '').toggle(!!labels.start);
+  modal.find('.task-split-question').toggle(!!labels.question);
   // Namespaced .off().on(): a repeat open must not stack handlers.
   modal
     .off('.fogTaskSplit')

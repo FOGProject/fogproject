@@ -7130,6 +7130,42 @@ class Route extends FOGBase
         );
     }
     /**
+     * Refuse an active scheduled group multicast whose hosts use two or more
+     * storage groups (#2313).
+     *
+     * A schedule has nobody to confirm a split, so the scheduler would skip it
+     * at every run. The body field splitByStorageGroup does not apply here.
+     * Answers through setErrorMessage(), which throws, so this either returns
+     * having found nothing wrong or does not return at all. Other classes, a
+     * host schedule, and an inactive row pass through.
+     *
+     * @param object $class     the entity being written
+     * @param string $classname the lowercased class name
+     *
+     * @return void
+     */
+    private static function _assertScheduledMulticastOneGroup($class, $classname)
+    {
+        if ('scheduledtask' !== $classname
+            || !$class->isGroupBased()
+            || !$class->isActive()
+            || !$class->isMulticast()
+        ) {
+            return;
+        }
+        try {
+            $class->getGroup()->assertScheduledMulticastUsesOneGroup(
+                self::getItem('tasktype', $class->get('taskTypeID')),
+                (int)$class->get('imageID')
+            );
+        } catch (MulticastSplitRequired $e) {
+            self::setErrorMessage(
+                $e->getMessage(),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
      * Enables editing/updating a specified object.
      *
      * @param string $class The class to work with.
@@ -7151,6 +7187,7 @@ class Route extends FOGBase
             self::_assertTaskTypeOf($class, $classname);
             self::_applyEditFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_applyEditAssociations($class, $classname, $vars, $id);
             // Store the data and recreate.
             // If failed present so.
@@ -7313,9 +7350,12 @@ class Route extends FOGBase
             // caller never gets a session that cannot reach some of its
             // hosts (#2313). Not a 409: this route answers none for tasks.
             self::setErrorMessage(
-                $e->getMessage()
-                . ' '
-                . _('Send splitByStorageGroup as true to start one session for each group.'),
+                sprintf(
+                    /* translators: %s is the sentence that names the storage
+                       groups */
+                    _('%s Send splitByStorageGroup as true to start one session for each group.'),
+                    $e->getMessage()
+                ),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         } catch (\Exception $e) {
@@ -7566,6 +7606,7 @@ class Route extends FOGBase
             self::_assertCreateName($classname, $vars);
             self::_applyCreateFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
+            self::_assertScheduledMulticastOneGroup($class, $classname);
             self::_applyCreateAssociations($class, $classname, $vars);
             self::_assertCreateRequired($class, $classVars);
             // Store the data and recreate.
@@ -11861,6 +11902,7 @@ class Route extends FOGBase
             self::_assertTaskTypeOf($c, $classname);
             self::_applyEditFields($c, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($c, $classname);
+            self::_assertScheduledMulticastOneGroup($c, $classname);
             self::_applyJoiningAssociations($c, $classname, $vars);
             // Store the data and recreate.
             // If failed present so.

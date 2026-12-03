@@ -224,6 +224,45 @@ check('one running and room for one: a one-session deploy goes through', true ==
 check('and it takes a port the running session does not hold', 63102 === (int)(insertedRows('multicastSessions')[0]['msBasePort'] ?? 0), $fails, $checks);
 setMaxSessions(0);
 
+// ---- a schedule that spans groups is refused when it is saved ---------------
+/**
+ * Run the schedule-time check for hosts 1 to 4 and a task type.
+ *
+ * @param int $typeID The task type id.
+ *
+ * @return \Exception|null What the check threw.
+ */
+function scheduleCheck($typeID)
+{
+    $Group = (new Group())->set('name', 'lab')->set('hosts', [1, 2, 3, 4]);
+    try {
+        $Group->assertScheduledMulticastUsesOneGroup(twoGroupTaskType($typeID), 0);
+        return null;
+    } catch (\Exception $x) {
+        return $x;
+    }
+}
+$GLOBALS['holds4'] = true;
+$GLOBALS['hookMap'] = [1 => ['group' => 4], 2 => ['node' => 7]];
+$inserts = [];
+$updates = [];
+$GLOBALS['mcSessions'] = [];
+$e = scheduleCheck(8);
+check('a scheduled multicast over two groups is refused', $e instanceof MulticastSplitRequired, $fails, $checks);
+check('the refusal is marked scheduled and is a 400', $e instanceof MulticastSplitRequired && $e->isScheduled() && 400 === $e->getCode(), $fails, $checks);
+check('the message says it must use one storage group, and how to proceed', $e && 0 === strpos($e->getMessage(), 'A scheduled multicast must use one storage group') && false !== strpos($e->getMessage(), 'Start it now and split it') && false !== strpos($e->getMessage(), 'Building 1: 2 hosts') && false !== strpos($e->getMessage(), 'Building 2: 2 hosts'), $fails, $checks);
+check('it lists both groups', $e instanceof MulticastSplitRequired && 2 === count($e->getBuckets()), $fails, $checks);
+check('the check writes nothing', 0 === sessionWrites() && [] === $GLOBALS['updates'], $fails, $checks);
+$GLOBALS['hookMap'] = [];
+$e = scheduleCheck(8);
+check('a scheduled multicast in one group is accepted (got: ' . ($e ? $e->getMessage() : '') . ')', null === $e, $fails, $checks);
+$GLOBALS['hookMap'] = [1 => ['group' => 4], 2 => ['node' => 7]];
+check('a scheduled deploy that is not a multicast is never refused', null === scheduleCheck(1), $fails, $checks);
+// The instant split is unchanged by the schedule check.
+list($made, $e) = deploy(true);
+check('an instant split still starts one session for each group (got: ' . ($e ? $e->getMessage() : '') . ')', null === $e && 2 === count(insertedRows('multicastSessions')), $fails, $checks);
+$GLOBALS['hookMap'] = [];
+
 // ---- a host that cannot be resolved refuses the whole deploy ---------------
 $GLOBALS['holds4'] = false;
 $GLOBALS['hookMap'] = [2 => ['group' => 4]];

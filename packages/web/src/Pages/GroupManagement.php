@@ -3602,6 +3602,17 @@ class GroupManagement extends FOGPage
                 }
                 $leftOut = array_values(array_unique($leftOut));
             } else {
+                // A schedule cannot hold a split confirmation, so a
+                // multicast whose hosts use several storage groups is
+                // refused now, before the row is saved. The scheduler would
+                // skip it at every run otherwise (#2313).
+                $schedType = Route::getItem('tasktype', $type);
+                if ($schedType) {
+                    $this->obj->assertScheduledMulticastUsesOneGroup(
+                        $schedType,
+                        $imageID
+                    );
+                }
                 $ScheduledTask = (new ScheduledTask())
                     ->set('taskTypeID', $type)
                     ->set('name', $taskName)
