@@ -74,7 +74,10 @@ class TaskLog extends FOGController
         // The type by id (schema 509, #2371). taskTypeName can be renamed;
         // the id is what the dashboard sorts a run into deploy/capture by.
         // Last, so the task log grid's existing column positions stay put.
-        'taskTypeID' => 'logTaskTypeID'
+        'taskTypeID' => 'logTaskTypeID',
+        // The image by id (schema 514, #2402). imageName is the display
+        // snapshot; the id is what finds a renamed image's runs.
+        'imageID' => 'logImageID'
     ];
     /**
      * The grid list query, with the host joined in.
@@ -209,10 +212,33 @@ class TaskLog extends FOGController
         // Only an imaging task has an image; every other type leaves this empty
         // and the dashboard chart counts rows where it is not.
         $imageName = '';
+        $imageID = 0;
         if ($Task->isImagingTask()) {
             $Image = $Task->getImage();
+            // A multicast task made before the task carried its image has
+            // taskImageID 0; its session knows the image (#2402). Such a run
+            // used to log an empty image name, so the dashboard and the
+            // Images Overview never saw it. It now records the session
+            // image's name and id.
+            if ((!($Image instanceof Image) || !$Image->isValid())
+                && (int)$Task->get('multicastSessionID') > 0
+            ) {
+                // msImage is a longtext. Read it by the same digits-only rule
+                // as schema step 514 and recordStates(): '05' is image 5, but
+                // '2.0', '+2' or '1e0' is no id (is_numeric() would accept
+                // them). One difference stays: the model load trims the
+                // value (FOGBase::arrayChangeKey()), so a hand-edited ' 2' or
+                // '2\n' is image 2 here and no id in the SQL paths.
+                $msImage = (string)(new MulticastSession(
+                    (int)$Task->get('multicastSessionID')
+                ))->get('image');
+                if (preg_match('/^0*[1-9][0-9]{0,8}\z/', $msImage)) {
+                    $Image = new Image((int)$msImage);
+                }
+            }
             if ($Image && $Image->isValid()) {
                 $imageName = $Image->get('name');
+                $imageID = (int)$Image->get('id');
             }
         }
 
@@ -228,6 +254,8 @@ class TaskLog extends FOGController
             ->set('taskTypeName', $Task->getTaskTypeText())
             ->set('taskTypeID', (int)$Task->get('typeID'))
             ->set('imageName', $imageName)
+            // save() writes a 0 as NULL here, so a row with no image has no id.
+            ->set('imageID', $imageID)
             // The MAC of a hostless task; '' for a task with a host.
             ->set('mac', (string)$Task->get('mac'))
             ->save();
@@ -291,7 +319,10 @@ class TaskLog extends FOGController
             . "`hosts`.`hostID` AS `hostID`, "
             . "COALESCE(`hosts`.`hostName`, '') AS `hostName`, "
             . "COALESCE(`taskTypes`.`ttName`, '') AS `taskTypeName`, "
-            . "COALESCE(`images`.`imageName`, '') AS `imageName` "
+            . "COALESCE(`images`.`imageName`, `sessImages`.`imageName`, '') "
+            . "AS `imageName`, "
+            . "COALESCE(`images`.`imageID`, `sessImages`.`imageID`) "
+            . "AS `imageID` "
             . "FROM `tasks` "
             . "LEFT OUTER JOIN `hosts` "
             . "ON `hosts`.`hostID` = `tasks`.`taskHostID` "
@@ -299,6 +330,20 @@ class TaskLog extends FOGController
             . "ON `taskTypes`.`ttID` = `tasks`.`taskTypeID` "
             . "LEFT OUTER JOIN `images` "
             . "ON `images`.`imageID` = `tasks`.`taskImageID` "
+            // A multicast task whose own image is gone or 0 takes its
+            // session's image, as recordState() does (#2402).
+            . "LEFT OUTER JOIN `multicastSessions` "
+            . "ON `multicastSessions`.`msID` = `tasks`.`taskMulticastSessionID` "
+            // msImage is a longtext holding the image id. It is read by the
+            // same rule as schema step 514: digits only ('05' is image 5),
+            // so '5abc', '' or a trailing newline match no image. The CASE
+            // casts only a value that passed the test, so no row converts
+            // a non-numeric string.
+            . "LEFT OUTER JOIN `images` AS `sessImages` "
+            . "ON `sessImages`.`imageID` = CASE "
+            . "WHEN `multicastSessions`.`msImage` REGEXP '^0*[1-9][0-9]{0,8}$' "
+            . "AND `multicastSessions`.`msImage` NOT REGEXP '[^0-9]' "
+            . "THEN CAST(`multicastSessions`.`msImage` AS UNSIGNED) END "
             . "WHERE `tasks`.`taskID` IN (" . implode(',', $ids) . ")"
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (!count((array)$rows ?: [])) {
@@ -329,6 +374,7 @@ class TaskLog extends FOGController
             'taskTypeName',
             'taskTypeID',
             'imageName',
+            'imageID',
             'mac'
         ];
         $now = self::niceDate()->format('Y-m-d H:i:s');
@@ -357,6 +403,14 @@ class TaskLog extends FOGController
                     in_array((int)$row['typeID'], $imagingTypes)
                     ? (string)$row['imageName']
                     : ''
+                ),
+                // NULL, not 0: a batch write does not go through save()'s
+                // 0-to-NULL step.
+                (
+                    in_array((int)$row['typeID'], $imagingTypes)
+                    && (int)$row['imageID'] > 0
+                    ? (int)$row['imageID']
+                    : null
                 ),
                 (string)$row['mac']
             ];

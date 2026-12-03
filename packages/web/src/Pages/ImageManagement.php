@@ -2795,14 +2795,20 @@ class ImageManagement extends FOGPage
      * hidden from them too.
      *
      * @param string      $imageName The image's name.
+     * @param int         $imageID   The image's id. A run is the image's by
+     *                               the id it recorded, so a rename keeps its
+     *                               runs (#2402). Required.
      * @param string|null $hostWhere Authorization::scopedObjectWhere('host',
      *                               '`taskLog`.`logHostID`'); null is none.
      *
      * @return array ['kinds' => [key, label, total, data], 'last' =>
      *               [capture, deploy]] where data is [[date, count], ...].
      */
-    public static function overviewActivity($imageName, $hostWhere = null)
-    {
+    public static function overviewActivity(
+        $imageName,
+        $imageID,
+        $hostWhere = null
+    ) {
         // The viewer's days, as DashboardPage::get30day() takes them.
         $end = self::toDisplay('now')->setTime(23, 59, 59);
         $start = self::toDisplay('now')
@@ -2820,6 +2826,7 @@ class ImageManagement extends FOGPage
                 $start,
                 $end,
                 $imageName,
+                $imageID,
                 $hostWhere
             ) as $kind => $series
         ) {
@@ -2838,6 +2845,7 @@ class ImageManagement extends FOGPage
         }
         $last = ImagingStats::lastRunsOfImage(
             $imageName,
+            $imageID,
             self::toDisplay('now')->setTime(0, 0, 0)->modify(
                 '-' . (ImagingStats::MAX_DAYS - 1) . ' days'
             ),
@@ -2865,6 +2873,7 @@ class ImageManagement extends FOGPage
         // Only the hosts the user's sites reach: the host count and the runs.
         $activity = self::overviewActivity(
             (string)$this->obj->get('name'),
+            $imageID,
             Authorization::scopedObjectWhere('host', '`taskLog`.`logHostID`')
         );
         $this->jsonSend(
