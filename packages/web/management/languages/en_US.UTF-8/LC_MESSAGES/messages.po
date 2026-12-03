@@ -66,6 +66,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, fuzzy, php-format
+msgid "%1$d of %2$d agents on %3$s"
+msgstr "Printer already exists"
+
+#, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "Could not read temp file"
 
@@ -210,6 +214,10 @@ msgid "%d module"
 msgid_plural "%d modules"
 msgstr[0] "Module Name"
 msgstr[1] "Module Name"
+
+#, php-format
+msgid "%d more offline hosts are not listed."
+msgstr ""
 
 #, php-format
 msgid "%d over"
@@ -1499,6 +1507,10 @@ msgstr "Access Token"
 
 msgid "Agent updates are off, and no host or minimum version needs a release"
 msgstr ""
+
+#, fuzzy
+msgid "Agents Enrolled"
+msgstr "has been successfully updated"
 
 msgid "Ago must be boolean"
 msgstr ""
@@ -5816,6 +5828,10 @@ msgid "Hosts"
 msgstr "Hosts"
 
 #, fuzzy
+msgid "Hosts Overview"
+msgstr "System Overview"
+
+#, fuzzy
 msgid "Hosts and images"
 msgstr "Host Image"
 
@@ -8337,6 +8353,10 @@ msgid "No agent"
 msgstr ""
 
 #, fuzzy
+msgid "No agent has reported a version yet."
+msgstr "There are no snapins associated with this host"
+
+#, fuzzy
 msgid "No archive was uploaded."
 msgstr "No file was uploaded"
 
@@ -8427,6 +8447,10 @@ msgstr "There are no snapins associated with this host"
 
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
 msgstr ""
+
+#, fuzzy
+msgid "No host is offline."
+msgstr "Add snapin failed!"
 
 msgid "No hosts are assigned an image"
 msgstr ""
@@ -9051,6 +9075,10 @@ msgid "Offline"
 msgstr ""
 
 #, fuzzy
+msgid "Offline Hosts"
+msgstr "Ping Hosts"
+
+#, fuzzy
 msgid "Old key must be a string"
 msgstr "Event must be a string"
 
@@ -9399,6 +9427,10 @@ msgstr "Pending..."
 
 #, fuzzy
 msgid "Pending Agents"
+msgstr "Pending MACs"
+
+#, fuzzy
+msgid "Pending Approval"
 msgstr "Pending MACs"
 
 msgid "Pending Hosts"

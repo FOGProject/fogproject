@@ -55,6 +55,10 @@ msgstr[1] ""
 msgstr[2] ""
 
 #, fuzzy, php-format
+msgid "%1$d of %2$d agents on %3$s"
+msgstr "%1$s z %2$s na %3$s: %4$s"
+
+#, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "nie można ukończyć"
 
@@ -202,6 +206,10 @@ msgid_plural "%d modules"
 msgstr[0] "%d moduł"
 msgstr[1] "%d moduły"
 msgstr[2] "%d modułów"
+
+#, php-format
+msgid "%d more offline hosts are not listed."
+msgstr ""
 
 #, php-format
 msgid "%d over"
@@ -1358,6 +1366,10 @@ msgstr "Usunięto instancję agenta"
 
 msgid "Agent updates are off, and no host or minimum version needs a release"
 msgstr "Aktualizacje agenta są wyłączone; żaden komputer ani minimalna wersja nie wymagają nowego wydania"
+
+#, fuzzy
+msgid "Agents Enrolled"
+msgstr "Co jest rejestrowane"
 
 msgid "Ago must be boolean"
 msgstr "Parametr Ago musi mieć wartość logiczną"
@@ -5154,6 +5166,10 @@ msgstr "Nazwa komputera jest już używana, spróbuj ponownie"
 msgid "Hosts"
 msgstr "Komputery"
 
+#, fuzzy
+msgid "Hosts Overview"
+msgstr "Przegląd systemu"
+
 msgid "Hosts and images"
 msgstr "Komputery i obrazy"
 
@@ -7336,6 +7352,10 @@ msgstr "Nie wybrano żadnych adresów"
 msgid "No agent"
 msgstr "Brak agenta"
 
+#, fuzzy
+msgid "No agent has reported a version yet."
+msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
+
 msgid "No archive was uploaded."
 msgstr "Nie przesłano archiwum."
 
@@ -7421,6 +7441,10 @@ msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
 msgstr "Żaden komputer tej grupy nie może wykonać rejestracji Secure Boot. Wszystkie zgłosiły stan UEFI, z którym zadanie nie działa — zobacz kolumnę Secure Boot na liście komputerów."
+
+#, fuzzy
+msgid "No host is offline."
+msgstr "Nie powiązano żadnego oprogramowania."
 
 msgid "No hosts are assigned an image"
 msgstr "Żaden komputer nie ma przypisanego obrazu"
@@ -7974,6 +7998,10 @@ msgstr "Dostępne każdemu użytkownikowi tej tabeli."
 msgid "Offline"
 msgstr "Dostępny"
 
+#, fuzzy
+msgid "Offline Hosts"
+msgstr "Dostępny"
+
 msgid "Old key must be a string"
 msgstr "Stary klucz musi być łańcuchem znaków"
 
@@ -8295,6 +8323,10 @@ msgstr "Oczekujące"
 
 msgid "Pending Agents"
 msgstr "Oczekujący agenci"
+
+#, fuzzy
+msgid "Pending Approval"
+msgstr "Oczekujące adresy MAC"
 
 msgid "Pending Hosts"
 msgstr "Oczekujące komputery"

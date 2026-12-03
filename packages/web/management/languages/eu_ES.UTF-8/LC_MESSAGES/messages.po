@@ -61,6 +61,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, fuzzy, php-format
+msgid "%1$d of %2$d agents on %3$s"
+msgstr "Dieser Host ist bereits vorhanden."
+
+#, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
@@ -205,6 +209,10 @@ msgid "%d module"
 msgid_plural "%d modules"
 msgstr[0] "Modulname"
 msgstr[1] "Modulname"
+
+#, php-format
+msgid "%d more offline hosts are not listed."
+msgstr ""
 
 #, php-format
 msgid "%d over"
@@ -1497,6 +1505,10 @@ msgstr "API-Zugangstoken"
 
 msgid "Agent updates are off, and no host or minimum version needs a release"
 msgstr ""
+
+#, fuzzy
+msgid "Agents Enrolled"
+msgstr "wurde abgebrochen"
 
 msgid "Ago must be boolean"
 msgstr "Ago muss boolean sein"
@@ -5816,6 +5828,10 @@ msgid "Hosts"
 msgstr "Hosts"
 
 #, fuzzy
+msgid "Hosts Overview"
+msgstr "Systemübersicht"
+
+#, fuzzy
 msgid "Hosts and images"
 msgstr "Host-Image"
 
@@ -8328,6 +8344,10 @@ msgid "No agent"
 msgstr ""
 
 #, fuzzy
+msgid "No agent has reported a version yet."
+msgstr "Keine Snapins mit dieser Gruppe als Master verbunden"
+
+#, fuzzy
 msgid "No archive was uploaded."
 msgstr "Keine Datei wurde hochgeladen"
 
@@ -8418,6 +8438,10 @@ msgstr "Keine Snapins mit dieser Gruppe als Master verbunden"
 
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
 msgstr ""
+
+#, fuzzy
+msgid "No host is offline."
+msgstr "Hinzufügen eines Hosts fehlgeschlagen!"
 
 msgid "No hosts are assigned an image"
 msgstr ""
@@ -9044,6 +9068,10 @@ msgid "Offline"
 msgstr ""
 
 #, fuzzy
+msgid "Offline Hosts"
+msgstr "Hosts anpingen"
+
+#, fuzzy
 msgid "Old key must be a string"
 msgstr "Alter Schlüsselname muss eine Zeichenfolge sein."
 
@@ -9393,6 +9421,10 @@ msgstr "Ausstehend..."
 
 #, fuzzy
 msgid "Pending Agents"
+msgstr "Ausstehende MACs"
+
+#, fuzzy
+msgid "Pending Approval"
 msgstr "Ausstehende MACs"
 
 msgid "Pending Hosts"

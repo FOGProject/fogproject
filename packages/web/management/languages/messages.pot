@@ -41,6 +41,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
+msgid "%1$d of %2$d agents on %3$s"
+msgstr ""
+
+#, php-format
 msgid "%1$d of %2$d complete"
 msgstr ""
 
@@ -185,6 +189,10 @@ msgid "%d module"
 msgid_plural "%d modules"
 msgstr[0] ""
 msgstr[1] ""
+
+#, php-format
+msgid "%d more offline hosts are not listed."
+msgstr ""
 
 #, php-format
 msgid "%d over"
@@ -1323,6 +1331,9 @@ msgid "Agent seat removed"
 msgstr ""
 
 msgid "Agent updates are off, and no host or minimum version needs a release"
+msgstr ""
+
+msgid "Agents Enrolled"
 msgstr ""
 
 msgid "Ago must be boolean"
@@ -5040,6 +5051,9 @@ msgstr ""
 msgid "Hosts"
 msgstr ""
 
+msgid "Hosts Overview"
+msgstr ""
+
 msgid "Hosts and images"
 msgstr ""
 
@@ -7180,6 +7194,9 @@ msgstr ""
 msgid "No agent"
 msgstr ""
 
+msgid "No agent has reported a version yet."
+msgstr ""
+
 msgid "No archive was uploaded."
 msgstr ""
 
@@ -7260,6 +7277,9 @@ msgid "No host has joined this session yet."
 msgstr ""
 
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
+msgstr ""
+
+msgid "No host is offline."
 msgstr ""
 
 msgid "No hosts are assigned an image"
@@ -7794,6 +7814,9 @@ msgstr ""
 msgid "Offline"
 msgstr ""
 
+msgid "Offline Hosts"
+msgstr ""
+
 msgid "Old key must be a string"
 msgstr ""
 
@@ -8107,6 +8130,9 @@ msgid "Pending"
 msgstr ""
 
 msgid "Pending Agents"
+msgstr ""
+
+msgid "Pending Approval"
 msgstr ""
 
 msgid "Pending Hosts"
