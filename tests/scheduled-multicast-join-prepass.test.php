@@ -212,7 +212,13 @@ FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['tasktype.1']]);
 $err = $join(['ids' => [4, 5], 'isActive' => 1]);
 $t->check('a type the caller may not start is a 403 (code ' . ($GLOBALS['lastCode'] ?? 'none') . ")", 403 === ($GLOBALS['lastCode'] ?? 0) && false !== strpos($err, 'do not have permission'));
 $t->check('and A is not saved first (' . count($scheduleWrites()) . ' writes)', [] === $scheduleWrites());
-$t->check('and the refusal is audited as denied', $deniedAudits() >= 1);
+$t->check('and the refusal is audited as denied exactly once (' . $deniedAudits() . ')', 1 === $deniedAudits());
+// An empty name is refused first, as edit() refuses it, with no denied row.
+$err = $join(['ids' => [4, 5], 'isActive' => 1, 'name' => '']);
+$t->check(
+    'an empty name is the name 400 before the task-type 403, with no denied audit (code ' . ($GLOBALS['lastCode'] ?? 'none') . ')',
+    400 === ($GLOBALS['lastCode'] ?? 0) && 0 === $deniedAudits() && [] === $scheduleWrites()
+);
 // 5. B also spans storage groups: the 403 comes first.
 $err = $join(['ids' => [4, 2], 'isActive' => 1]);
 $t->check('a spanning schedule of a refused type is a 403, not the storage-group 400 (code ' . ($GLOBALS['lastCode'] ?? 'none') . ")", 403 === ($GLOBALS['lastCode'] ?? 0) && false === strpos($err, 'must use one storage group'));
@@ -221,6 +227,7 @@ $t->check('and nothing is saved', [] === $scheduleWrites());
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['tasktype.1', 'tasktype.8']]);
 $err = $join(['ids' => [4, 2], 'isActive' => 1]);
 $t->check('with the type permitted, the same join is the storage-group 400', 400 === ($GLOBALS['lastCode'] ?? 0) && [] === $scheduleWrites());
+$t->check('and an allowed type writes no denied audit', 0 === $deniedAudits());
 
 $GLOBALS['reported'] = true;
 $t->finish();

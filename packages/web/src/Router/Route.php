@@ -11902,6 +11902,7 @@ class Route extends FOGBase
         if (in_array($classname, ['task', 'scheduledtask'], true)) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
+                self::_assertEditName($copy, $classname, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
                 self::_applyEditFields($copy, $classname, $classVars, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
