@@ -70,7 +70,11 @@ class TaskLog extends FOGController
         'hostName' => 'logHostName',
         'taskTypeName' => 'logTaskTypeName',
         'imageName' => 'logImageName',
-        'mac' => 'logMAC'
+        'mac' => 'logMAC',
+        // The type by id (schema 509, #2371). taskTypeName can be renamed;
+        // the id is what the dashboard sorts a run into deploy/capture by.
+        // Last, so the task log grid's existing column positions stay put.
+        'taskTypeID' => 'logTaskTypeID'
     ];
     /**
      * The grid list query, with the host joined in.
@@ -222,6 +226,7 @@ class TaskLog extends FOGController
             ->set('hostID', ($hasHost ? $Host->get('id') : 0))
             ->set('hostName', ($hasHost ? $Host->get('name') : ''))
             ->set('taskTypeName', $Task->getTaskTypeText())
+            ->set('taskTypeID', (int)$Task->get('typeID'))
             ->set('imageName', $imageName)
             // The MAC of a hostless task; '' for a task with a host.
             ->set('mac', (string)$Task->get('mac'))
@@ -322,6 +327,7 @@ class TaskLog extends FOGController
             'hostID',
             'hostName',
             'taskTypeName',
+            'taskTypeID',
             'imageName',
             'mac'
         ];
@@ -346,6 +352,7 @@ class TaskLog extends FOGController
                 (int)$row['hostID'],
                 (string)$row['hostName'],
                 (string)$row['taskTypeName'],
+                (int)$row['typeID'],
                 (
                     in_array((int)$row['typeID'], $imagingTypes)
                     ? (string)$row['imageName']

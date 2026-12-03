@@ -436,6 +436,7 @@ class TaskManager extends FOGManagerController
                 (int)($row['hostFound'] ?: 0),
                 (string)$row['hostName'],
                 (string)$row['taskTypeName'],
+                (int)$row['typeID'],
                 // The MAC of a hostless task; '' for a task with a host.
                 (string)$row['mac']
             ];
@@ -475,6 +476,7 @@ class TaskManager extends FOGManagerController
                     'hostID',
                     'hostName',
                     'taskTypeName',
+                    'taskTypeID',
                     'mac'
                 ],
                 $logRows
@@ -525,6 +527,7 @@ class TaskManager extends FOGManagerController
             "SELECT `tasks`.`taskID` AS `taskID`, "
             . "`tasks`.`taskCreateBy` AS `createdBy`, "
             . "`tasks`.`taskMAC` AS `mac`, "
+            . "`tasks`.`taskTypeID` AS `typeID`, "
             . "COALESCE(`taskTypes`.`ttName`, '') AS `taskTypeName` "
             . "FROM `tasks` "
             . "LEFT OUTER JOIN `taskTypes` "
@@ -561,6 +564,7 @@ class TaskManager extends FOGManagerController
                 0,
                 '',
                 (string)$row['taskTypeName'],
+                (int)$row['typeID'],
                 (string)$row['mac']
             ];
         }
@@ -626,6 +630,7 @@ class TaskManager extends FOGManagerController
                     'hostID',
                     'hostName',
                     'taskTypeName',
+                    'taskTypeID',
                     'mac'
                 ],
                 $logRows
