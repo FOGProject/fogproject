@@ -404,7 +404,9 @@ $t->check(
 );
 $t->check(
     'deployMultiPost() passes the image to createImagePackage()',
-    1 === preg_match('/\$family,\s*\$imageID\s*\);/', $create)
+    // The replace pair, the left-out list and the split confirmation (#2313)
+    // follow it.
+    1 === preg_match('/\$family,\s*\$imageID,\s*\[\],\s*\$leftOutIDs,\s*(?:\/\/[^\n]*\s*)*\'1\' === \(string\)filter_input\(/', $create)
 );
 $t->check(
     'Deploy keeps dropping hosts with no image and refusing when none have one',

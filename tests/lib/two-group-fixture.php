@@ -17,7 +17,7 @@
  *
  * Every row is built from the model's own $databaseFields by row(), so a
  * column rename in a model breaks the fixture instead of passing quietly.
- * The tables the multicast session code writes are modelled on the live
+ * The tables the multicast session code writes are modeled on the live
  * schema columns that code names; an INSERT into multicastSessions is added
  * to the active list, as the real table would answer the next read.
  *
