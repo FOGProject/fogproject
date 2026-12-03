@@ -1213,19 +1213,29 @@ class NetworkScopes
      * Memoized for the life of the request, keyed by hostname, so two nodes
      * with one name and two calls resolve that name once. Not pure (DNS).
      *
-     * @param array $nodes node id => ['address' => ngmHostname, ...], the
-     *                     shape NetworkScopeManager::storageNodes() answers
+     * @param array         $nodes   node id => ['address' => ngmHostname,
+     *                               ...], the shape
+     *                               NetworkScopeManager::storageNodes() answers
+     * @param callable|null $resolve hostname => string[]; null is
+     *                               nodeAddresses(). The seam lets a test
+     *                               count the lookups without DNS. The memo
+     *                               is shared across resolvers, so a test
+     *                               must use hostnames no earlier call
+     *                               resolved.
      *
      * @return array node id => string[], as nodeAddresses() answers
      */
-    public static function addressesByNode(array $nodes): array
-    {
+    public static function addressesByNode(
+        array $nodes,
+        ?callable $resolve = null
+    ): array {
         static $resolved = [];
+        $resolve = $resolve ?? [self::class, 'nodeAddresses'];
         $addresses = [];
         foreach ($nodes as $id => $node) {
             $hostname = (string)($node['address'] ?? '');
             if (!isset($resolved[$hostname])) {
-                $resolved[$hostname] = self::nodeAddresses($hostname);
+                $resolved[$hostname] = $resolve($hostname);
             }
             $addresses[$id] = $resolved[$hostname];
         }

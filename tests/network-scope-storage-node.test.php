@@ -98,6 +98,30 @@ $t->check(
     'addressesByNode() answers node id => addresses, as nodeAddresses() does',
     ['172.16.2.5'] === $byNode[3] && in_array('127.0.0.1', $byNode[4], true) && [] === $byNode[5]
 );
+// The memo: a boot resolves each hostname once, however many nodes share it
+// and however many times the boot path asks. A counting resolver stands in
+// for DNS; the names are unique to this test, so no earlier call primed them.
+$lookups = [];
+$counting = function ($hostname) use (&$lookups) {
+    $lookups[] = $hostname;
+    return ['10.9.9.9'];
+};
+$shared = [
+    21 => ['address' => 'memo-a.test.invalid'],
+    22 => ['address' => 'memo-a.test.invalid'],
+    23 => ['address' => 'memo-b.test.invalid'],
+];
+$first = N::addressesByNode($shared, $counting);
+$second = N::addressesByNode($shared, $counting);
+$t->check(
+    'two nodes with one name, asked twice, resolve that name once (lookups: '
+    . implode(',', $lookups) . ')',
+    ['memo-a.test.invalid', 'memo-b.test.invalid'] === $lookups
+);
+$t->check(
+    'the memoized answer is the resolver\'s, for every node and both calls',
+    $first === $second && ['10.9.9.9'] === $first[22] && ['10.9.9.9'] === $first[23]
+);
 
 // ---- B: the explicit site nodes of a scope --------------------------------
 $existing = [3, 4, 9];
