@@ -62,6 +62,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, fuzzy, php-format
+msgid "%1$d of %2$d agents on %3$s"
+msgstr "%1$s de %2$s sur %3$s : %4$s"
+
+#, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "n'a pas pu être terminé"
 
@@ -206,6 +210,10 @@ msgid "%d module"
 msgid_plural "%d modules"
 msgstr[0] "%d module"
 msgstr[1] "%d modules"
+
+#, php-format
+msgid "%d more offline hosts are not listed."
+msgstr ""
 
 #, php-format
 msgid "%d over"
@@ -1376,6 +1384,10 @@ msgstr "Le chemin d'accès au fichier supprimé était"
 
 msgid "Agent updates are off, and no host or minimum version needs a release"
 msgstr "Les mises à jour des agents sont désactivées et aucun hôte ni aucune version minimale n’exige de nouvelle version."
+
+#, fuzzy
+msgid "Agents Enrolled"
+msgstr "Qu'est-ce qui est inscrit ?"
 
 msgid "Ago must be boolean"
 msgstr "Le champ « ago » doit être un booléen."
@@ -5209,6 +5221,10 @@ msgstr "Nom d'hôte déjà utilisé, veuillez réessayer"
 msgid "Hosts"
 msgstr "Hôtes"
 
+#, fuzzy
+msgid "Hosts Overview"
+msgstr "Présentation du système"
+
 msgid "Hosts and images"
 msgstr "Hôtes et images"
 
@@ -7412,6 +7428,10 @@ msgstr "Aucun hôte n'est sélectionné"
 msgid "No agent"
 msgstr "agent"
 
+#, fuzzy
+msgid "No agent has reported a version yet."
+msgstr "Aucun hôte associé à ce groupe pour le moment"
+
 msgid "No archive was uploaded."
 msgstr "Aucune archive n'a été téléversée."
 
@@ -7501,6 +7521,10 @@ msgstr "Aucun hôte associé à ce groupe pour le moment"
 
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
 msgstr "Aucun hôte de ce groupe ne peut exécuter l'inscription au démarrage sécurisé. Tous les membres ont signalé un état de firmware incompatible avec cette tâche ; consultez la colonne « Démarrage sécurisé » dans la liste des hôtes."
+
+#, fuzzy
+msgid "No host is offline."
+msgstr "L'ajout du logiciel a échoué !"
 
 msgid "No hosts are assigned an image"
 msgstr "Aucun hôte ne se voit attribuer d'image"
@@ -8078,6 +8102,10 @@ msgstr "Proposé à tous les utilisateurs de cette grille."
 msgid "Offline"
 msgstr "En ligne"
 
+#, fuzzy
+msgid "Offline Hosts"
+msgstr "En ligne"
+
 msgid "Old key must be a string"
 msgstr "L'ancienne clé doit être une chaîne de caractères"
 
@@ -8411,6 +8439,10 @@ msgstr "En attente"
 
 msgid "Pending Agents"
 msgstr "Agents en attente"
+
+#, fuzzy
+msgid "Pending Approval"
+msgstr "Adresses MAC en attente"
 
 msgid "Pending Hosts"
 msgstr "Hôtes en attente"

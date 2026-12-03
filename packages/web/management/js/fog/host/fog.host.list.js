@@ -593,20 +593,25 @@
         };
     });
 
-    // Deep link from the dashboard's Agent Versions card:
+    // Deep links from the Hosts Overview's Agent Versions card:
     // ?node=host&agentVersion=0.0.9 opens the grid filtered to hosts running
-    // exactly that version. Sent as an initial column search in the same
-    // "condition, separator, value" form the Column search row writes, so the
-    // server applies its exact-match condition rather than contains-anywhere
-    // (a plain search for 0.1.1 would also match 0.1.11).
+    // exactly that version, and ?node=host&agentUpdateState=refused to hosts
+    // in exactly that update state. Each is sent as an initial column search
+    // in the same "condition, separator, value" form the Column search row
+    // writes, so the server applies its exact-match condition rather than
+    // contains-anywhere (a plain search for 0.1.1 would also match 0.1.11).
     var searchCols = [];
-    var agentVersion = $_GET['agentVersion'];
-    var linkedVersion = !!agentVersion && 'agentVersion' in colIndex;
-    if (linkedVersion) {
-        searchCols[colIndex.agentVersion] = {
-            search: '=' + columnSearchSeparator + agentVersion
+    var linkedCols = [];
+    $.each(['agentVersion', 'agentUpdateState'], function(i, col) {
+        var value = $_GET[col];
+        if (!value || !(col in colIndex)) {
+            return;
+        }
+        searchCols[colIndex[col]] = {
+            search: '=' + columnSearchSeparator + value
         };
-    }
+        linkedCols.push(col);
+    });
 
     var table = $('#dataTable').registerTable(onSelect, {
         extraButtons: quickButtons,
@@ -639,12 +644,12 @@
     // and value appear and can be cleared. Done after init, because the saved
     // layout (which may hide the column) loads asynchronously and would
     // otherwise be applied over this.
-    if (linkedVersion) {
+    if (linkedCols.length) {
         var showLinkedFilter = function() {
             // Found by data source, not colIndex: a saved layout can have
             // dragged the column, and colIndex is the header's own order.
             table.columns().every(function() {
-                if (this.dataSrc() === 'agentVersion') {
+                if (linkedCols.indexOf(this.dataSrc()) !== -1) {
                     this.visible(true);
                 }
             });

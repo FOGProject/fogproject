@@ -265,6 +265,351 @@ class HostManagement extends FOGPage
         );
     }
     /**
+     * How many offline hosts the Overview lists by name.
+     *
+     * @var int
+     */
+    const OVERVIEW_OFFLINE_ROWS = 25;
+    /**
+     * The fleet Overview (#2375): tiles, the offline list, agent versions.
+     *
+     * The markup ships with placeholders. fog.host.overview.js fills them
+     * from getOverview() and refreshes them while the page is open. The
+     * page needs host.view, the permission of List All Hosts:
+     * Authorization::_subToAction() maps the GET of 'overview' and every
+     * 'get*' sub to view, so neither is in SUB_OVERRIDES.
+     *
+     * @return void
+     */
+    public function overview()
+    {
+        if (false === self::$showhtml) {
+            return;
+        }
+        $this->title = _('Hosts Overview');
+        // Text for the script, so it is translated here and not in JS.
+        $i18n = [
+            'never' => _('Never'),
+            'noOffline' => _('No host is offline.'),
+            'more' => _('%d more offline hosts are not listed.'),
+            'onTarget' => _('%1$d of %2$d agents on %3$s'),
+            'noAgents' => _('No agent has reported a version yet.'),
+            'unknown' => _('unknown')
+        ];
+        echo '<div id="host-overview" data-i18n="'
+            . \Initiator::e((string)json_encode($i18n))
+            . '">';
+        // A dash until the script fills them. Cards, as the group Overview.
+        // key => [label, link]. The key names the tile's element,
+        // host-overview-tile-<key>, which fog.host.overview.js fills.
+        $tiles = [
+            'hosts' => [_('Hosts'), '?node=host&sub=list'],
+            'online' => [_('Online'), ''],
+            'offline' => [_('Offline'), ''],
+            'pending' => [_('Pending Approval'), '?node=host&sub=pending'],
+            'tasks' => [_('Active Tasks'), '?node=task&sub=active'],
+            'agents' => [_('Agents Enrolled'), '']
+        ];
+        $render = [];
+        $links = '';
+        foreach ($tiles as $key => list($label, $link)) {
+            $render[] = [
+                'id' => 'host-overview-tile-' . $key,
+                'value' => '—',
+                'label' => $label
+            ];
+            if ('' !== $link) {
+                $links .= ' data-' . $key . '="' . \Initiator::e($link) . '"';
+            }
+        }
+        echo self::renderStatTiles($render, 2);
+        // The links the script puts on a tile's number. Kept here so every
+        // URL is written once, by the server.
+        echo '<div id="host-overview-links" class="d-none"' . $links . '></div>';
+        echo '<p id="host-overview-ping-off" class="form-text d-none">';
+        echo _(
+            'Host lookup is off (FOG_HOST_LOOKUP), so online state is unknown.'
+        );
+        echo '</p>';
+        echo '<div class="row">';
+        // Offline hosts.
+        echo '<div class="col-md-6">';
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Offline Hosts') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<table class="table table-sm mb-2" id="host-overview-offline">';
+        echo '<thead><tr>';
+        echo '<th>' . _('Host') . '</th>';
+        echo '<th>' . _('IP') . '</th>';
+        echo '<th>' . _('Last Seen') . '</th>';
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '<p class="mb-0 small text-muted" id="host-overview-offline-more"></p>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+        // Agent versions, moved here from the Dashboard.
+        echo '<div class="col-md-6">';
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Agent Versions') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<p class="mb-2" id="host-overview-agent-headline"></p>';
+        echo '<div id="host-overview-agents"></div>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+    }
+    /**
+     * The numbers behind the Overview, as JSON.
+     *
+     * EVERY QUERY IS BOUNDED BY THE USER'S SITE SCOPE. A count of hosts the
+     * user cannot list tells them how much exists outside their sites, which
+     * is the disclosure ADR 0019 was written against. The Dashboard's
+     * Agent Versions card had exactly that gap; it lives here now.
+     *
+     * Aggregates only. A fleet has thousands of hosts, and loading one
+     * object per host is the grid out-of-memory bug class.
+     *
+     * @return void
+     */
+    public function getOverview()
+    {
+        header('Content-type: application/json');
+        $data = self::overviewData(
+            Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
+            (bool)self::$fogpingactive,
+            array_merge(self::getQueuedStates(), [self::getProgressState()])
+        );
+        $data['agents']['desired'] = self::_agentTarget();
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode($data)
+        );
+    }
+    /**
+     * Runs the Overview's queries inside a site-scope fragment.
+     *
+     * Split from getOverview() so a test can pass the fragment in and see
+     * that every query carries it. The fragment is
+     * Authorization::scopedObjectWhere()'s: null for no boundary, '1=0' for
+     * a user who reaches nothing, else an IN () on `hosts`.`hostID`.
+     *
+     * @param string|null $where        The scope fragment, or null.
+     * @param bool        $pingActive   Whether host lookup (ping) is on.
+     * @param array       $activeStates The task state ids that are active.
+     *
+     * @return array the getOverview() JSON, less the agent target
+     */
+    public static function overviewData($where, bool $pingActive, array $activeStates)
+    {
+        $scope = (null === $where) ? '' : ' AND (' . $where . ')';
+
+        // One row per distinct ping code, classified in PHP by the group
+        // Overview's own rule, so the two pages cannot count differently.
+        $codeRows = self::$DB->query(
+            "SELECT `hostPingCode` AS `code`, COUNT(*) AS `n` FROM `hosts` "
+            . "WHERE `hostPending` = 0" . $scope
+            . " GROUP BY `hostPingCode`"
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $counts = self::overviewCounts(
+            is_array($codeRows) ? $codeRows : [],
+            $pingActive
+        );
+
+        $pending = (int)self::$DB->query(
+            "SELECT COUNT(*) AS `n` FROM `hosts` "
+            . "WHERE `hostPending` = 1" . $scope
+        )->fetch()->get('n');
+
+        // Active = queued or running, as the Active Tasks page counts them.
+        // Cast to int, so the list is safe to write into the SQL.
+        $stateList = implode(',', array_map('intval', $activeStates) ?: [0]);
+        // Unscoped, every active task counts, hostless ones included. Scoped,
+        // only the tasks of hosts in scope: a hostless task has no site.
+        $tasks = (int)self::$DB->query(
+            null === $where
+                ? "SELECT COUNT(*) AS `n` FROM `tasks` "
+                    . "WHERE `taskStateID` IN ($stateList)"
+                : "SELECT COUNT(*) AS `n` FROM `tasks` "
+                    . "JOIN `hosts` ON `hosts`.`hostID` = `tasks`.`taskHostID` "
+                    . "WHERE `tasks`.`taskStateID` IN ($stateList)" . $scope
+        )->fetch()->get('n');
+
+        $offline = [];
+        $offlineMore = 0;
+        if ($counts['offlineCodes']) {
+            $binds = [];
+            $holders = [];
+            foreach ($counts['offlineCodes'] as $i => $code) {
+                $holders[] = ':c' . $i;
+                $binds[':c' . $i] = (string)$code;
+            }
+            $rows = self::$DB->query(
+                "SELECT `hostID` AS `id`, `hostName` AS `name`, "
+                . "`hostIP` AS `ip`, `hostLastPing` AS `lastping` "
+                . "FROM `hosts` WHERE `hostPending` = 0" . $scope
+                . " AND `hostPingCode` IN (" . implode(',', $holders) . ")"
+                . " ORDER BY `hostLastPing` IS NULL, `hostLastPing` DESC,"
+                . " `hostName` ASC LIMIT " . (self::OVERVIEW_OFFLINE_ROWS + 1),
+                [],
+                $binds
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $rows = is_array($rows) ? $rows : [];
+            foreach (array_slice($rows, 0, self::OVERVIEW_OFFLINE_ROWS) as $row) {
+                $offline[] = [
+                    'id' => (int)$row['id'],
+                    'name' => (string)$row['name'],
+                    'ip' => (string)$row['ip'],
+                    // The host list's own formatter for this column.
+                    'lastping' => self::validDate($row['lastping'])
+                        ? self::niceDate($row['lastping'])->format('Y-m-d H:i:s')
+                        : ''
+                ];
+            }
+            $offlineMore = max(0, $counts['offline'] - count($offline));
+        }
+
+        return [
+            'pingActive' => $pingActive,
+            'hosts' => $counts['hosts'],
+            'online' => $counts['online'],
+            'offline' => $counts['offline'],
+            'unknown' => $counts['unknown'],
+            'pending' => $pending,
+            'tasks' => $tasks,
+            'offlineHosts' => $offline,
+            'offlineMore' => $offlineMore,
+            'agents' => self::_agentCensus($scope)
+        ];
+    }
+    /**
+     * Online, offline and unknown counts from rows grouped by ping code.
+     *
+     * Each distinct code is classified once by
+     * GroupManagement::overviewPingState(), the rule the group Overview's
+     * tiles and host table use. With lookup off, nothing is online or
+     * offline and no code is listed as offline.
+     *
+     * @param array $codeRows   Rows of ['code' => hostPingCode, 'n' => count].
+     * @param bool  $pingActive Whether host lookup (ping) is on.
+     *
+     * @return array hosts, online, offline, unknown, offlineCodes
+     */
+    public static function overviewCounts(array $codeRows, bool $pingActive)
+    {
+        $out = [
+            'hosts' => 0,
+            'online' => 0,
+            'offline' => 0,
+            'unknown' => 0,
+            'offlineCodes' => []
+        ];
+        foreach ($codeRows as $row) {
+            $n = (int)($row['n'] ?? 0);
+            $code = $row['code'] ?? null;
+            $out['hosts'] += $n;
+            $state = GroupManagement::overviewPingState($code, $pingActive);
+            if ('online' === $state) {
+                $out['online'] += $n;
+            } elseif ('offline' === $state) {
+                $out['offline'] += $n;
+                $out['offlineCodes'][] = (string)$code;
+            } elseif ('unknown' === $state) {
+                $out['unknown'] += $n;
+            }
+        }
+        return $out;
+    }
+    /**
+     * The agent version census, bounded by the caller's scope.
+     *
+     * Moved from DashboardPage::agentversions(), which counted every
+     * enrolled host whatever the user's sites. Same shape as before: the
+     * versions highest first, the update states, the total and the target.
+     *
+     * @param string $scope '' or ' AND (<scope fragment>)'.
+     *
+     * @return array total, desired, versions, states
+     */
+    private static function _agentCensus($scope)
+    {
+        $rows = self::$DB->query(
+            'SELECT `hostAgentVersion` AS `version`, '
+            . '`hostAgentUpdateState` AS `state`, COUNT(*) AS `total` '
+            . 'FROM `hosts` '
+            . 'WHERE `hostAgentFingerprint` <> \'\'' . $scope
+            . ' GROUP BY `hostAgentVersion`, `hostAgentUpdateState`'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = is_array($rows) ? $rows : [];
+        $versions = [];
+        $states = [];
+        $total = 0;
+        foreach ($rows as $row) {
+            $count = (int)($row['total'] ?? 0);
+            $version = (string)($row['version'] ?? '');
+            $state = (string)($row['state'] ?? '');
+            $total += $count;
+            $versions[$version] = ($versions[$version] ?? 0) + $count;
+            // An empty state is "nothing has been asked of this host", the
+            // shipped default, and is not a problem. It is reported as
+            // 'unmanaged' so the numbers still add up to the fleet.
+            $key = '' === $state ? 'unmanaged' : $state;
+            $states[$key] = ($states[$key] ?? 0) + $count;
+        }
+        // Highest version first, unknown last. version_compare, because a
+        // string sort puts 0.4.10 below 0.4.9.
+        uksort(
+            $versions,
+            function ($a, $b) {
+                if ('' === $a || '' === $b) {
+                    return '' === $a ? 1 : -1;
+                }
+                return version_compare($b, $a);
+            }
+        );
+        $out = [];
+        foreach ($versions as $version => $count) {
+            $out[] = ['version' => (string)$version, 'count' => $count];
+        }
+        return [
+            'total' => $total,
+            // getOverview() sets it. It reads settings, not hosts.
+            'desired' => '',
+            'versions' => $out,
+            'states' => $states
+        ];
+    }
+    /**
+     * The version the fleet is being moved to (schema 438).
+     *
+     * Pinned: the pinned version. Latest: the newest release, which ring 0
+     * gets first. Off: none. FOG_AGENT_MIN_VERSION raises each, and in Off
+     * mode it is the target itself, because hosts below it are raised to it.
+     * Moved from DashboardPage with the Agent Versions card.
+     *
+     * @return string
+     */
+    private static function _agentTarget()
+    {
+        $fleet = \FOG\Agent\Update::fleet();
+        $target = '';
+        if (\FOG\Agent\Update::MODE_PINNED === $fleet['mode']) {
+            $target = $fleet['pinned'];
+        } elseif (\FOG\Agent\Update::MODE_LATEST === $fleet['mode']) {
+            $target = \FOG\Agent\Releases::latest($fleet['firstSeen'], 0, '', $fleet['now']);
+        }
+        if ('' === $target || \FOG\Agent\Update::belowMinimum($target, $fleet['min'])) {
+            $target = \FOG\Agent\Releases::isVersion($fleet['min']) ? $fleet['min'] : $target;
+        }
+        return $target;
+    }
+    /**
      * Lists the pending hosts
      *
      * @return false

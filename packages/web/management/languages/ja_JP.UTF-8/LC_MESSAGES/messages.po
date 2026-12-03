@@ -55,6 +55,10 @@ msgid_plural "%1$d hosts already had a task and were left out: %2$s."
 msgstr[0] ""
 
 #, fuzzy, php-format
+msgid "%1$d of %2$d agents on %3$s"
+msgstr "%3$s 上の %2$s の %1$s: %4$s"
+
+#, fuzzy, php-format
 msgid "%1$d of %2$d complete"
 msgstr "完了できませんでした"
 
@@ -196,6 +200,10 @@ msgstr "不足"
 msgid "%d module"
 msgid_plural "%d modules"
 msgstr[0] "%d 件のモジュール"
+
+#, php-format
+msgid "%d more offline hosts are not listed."
+msgstr ""
 
 #, php-format
 msgid "%d over"
@@ -1363,6 +1371,10 @@ msgstr "エージェントトークン"
 
 msgid "Agent updates are off, and no host or minimum version needs a release"
 msgstr "エージェントの更新が無効で、リリースを必要とするホストや最低バージョンの要件もありません"
+
+#, fuzzy
+msgid "Agents Enrolled"
+msgstr "登録される内容"
 
 msgid "Ago must be boolean"
 msgstr "Ago はブール値である必要があります"
@@ -5210,6 +5222,10 @@ msgstr "このホスト名は既に使用されています。別の名前で再
 msgid "Hosts"
 msgstr "ホスト"
 
+#, fuzzy
+msgid "Hosts Overview"
+msgstr "システム概要"
+
 msgid "Hosts and images"
 msgstr "ホストとイメージ"
 
@@ -7415,6 +7431,10 @@ msgstr "ホストが選択されていません"
 msgid "No agent"
 msgstr "エージェント"
 
+#, fuzzy
+msgid "No agent has reported a version yet."
+msgstr "このグループにはまだホストが関連付けられていません"
+
 msgid "No archive was uploaded."
 msgstr "アーカイブがアップロードされていません。"
 
@@ -7505,6 +7525,10 @@ msgstr "このグループにはまだホストが関連付けられていませ
 
 msgid "No host in this group can run Secure Boot enrollment. Every member last reported a firmware state the task cannot work on -- see the Secure Boot column on the host list."
 msgstr "このグループには Secure Boot 登録タスクを実行できるホストがありません。すべての所属ホストが最後に報告したファームウェアの状態は、このタスクに対応していません。ホスト一覧の Secure Boot 列を確認してください。"
+
+#, fuzzy
+msgid "No host is offline."
+msgstr "ソフトウェアの追加に失敗しました！"
 
 msgid "No hosts are assigned an image"
 msgstr "イメージが割り当てられているホストがありません"
@@ -8087,6 +8111,10 @@ msgstr "このグリッドのすべてのユーザーに提供されます。"
 msgid "Offline"
 msgstr "オンライン"
 
+#, fuzzy
+msgid "Offline Hosts"
+msgstr "オンライン"
+
 msgid "Old key must be a string"
 msgstr "古いキーは文字列で指定してください"
 
@@ -8420,6 +8448,10 @@ msgstr "保留中"
 
 msgid "Pending Agents"
 msgstr "保留中のエージェント"
+
+#, fuzzy
+msgid "Pending Approval"
+msgstr "保留中のすべての MAC アドレスを承認しました"
 
 msgid "Pending Hosts"
 msgstr "保留中のホスト"
@@ -15787,9 +15819,6 @@ msgstr "{node}"
 
 #~ msgid "After image Action"
 #~ msgstr "イメージ処理後の操作"
-
-#~ msgid "All Pending MACs approved"
-#~ msgstr "保留中のすべての MAC アドレスを承認しました"
 
 #~ msgid "All Storage Groups"
 #~ msgstr "すべてのストレージグループ"
