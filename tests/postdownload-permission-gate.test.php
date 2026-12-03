@@ -100,8 +100,9 @@ $sync = function ($sub, $post) {
     return FOG\Auth\Authorization::resolvePagePermission('syncpath', $sub, $post);
 };
 $t->check(
-    'syncpath is registered with view and edit, and nothing else',
-    isset($registry['syncpath']) && ['view', 'edit'] === $registry['syncpath']
+    'syncpath is registered with view, create, edit and delete (#2336)',
+    isset($registry['syncpath'])
+        && ['view', 'create', 'edit', 'delete'] === $registry['syncpath']
 );
 $t->check(
     'a role may be granted syncpath.* as a core node',
@@ -120,9 +121,15 @@ $t->check(
     'syncpath.edit' === $sync('edit', true)
 );
 $t->check(
-    'there is no syncpath create or delete to grant',
-    !in_array('create', $registry['syncpath'], true)
-    && !in_array('delete', $registry['syncpath'], true)
+    'the create page and its POST need syncpath.create',
+    'syncpath.create' === $sync('add', false)
+    && 'syncpath.create' === $sync('add', true)
+    && 'syncpath.create' === $sync('addModal', false)
+);
+$t->check(
+    'a delete needs syncpath.delete',
+    'syncpath.delete' === $sync('delete', true)
+    && 'syncpath.delete' === $sync('deletemulti', true)
 );
 $t->check(
     'the REST classes of a sync path map onto the syncpath node',
@@ -142,6 +149,72 @@ $t->check(
 $t->check(
     'a holder of * can edit Storage Sync',
     FOG\Auth\Authorization::can('syncpath.edit', 1)
+);
+$t->check(
+    'a holder of * can create and delete a Storage Sync item; a viewer cannot',
+    FOG\Auth\Authorization::can('syncpath.create', 1)
+    && FOG\Auth\Authorization::can('syncpath.delete', 1)
+    && !FOG\Auth\Authorization::can('syncpath.create', 3)
+    && !FOG\Auth\Authorization::can('syncpath.delete', 3)
+);
+
+// The sidebar: the create link shows only to a holder of syncpath.create.
+$subMenu = new \ReflectionMethod('FOG\\Base\\FOGPage', '_buildSubMenuItems');
+$subMenu->setAccessible(true);
+$menuFor = function ($userID) use ($subMenu) {
+    $user = (new \FOG\Items\User())->set('id', $userID)->set('name', 'u' . $userID);
+    foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $user);
+    }
+    return $subMenu->invoke(null, 'syncpath');
+};
+$adminMenu = $menuFor(1);
+$t->check(
+    'a holder of * sees "Create New Storage Sync Item" in the sidebar',
+    'Create New Storage Sync Item' === ($adminMenu['add'] ?? null)
+    && 'List All Storage Sync Items' === ($adminMenu['list'] ?? null)
+);
+FogTestHarness::setStatic(
+    'Authorization',
+    '_permCache',
+    [
+        1 => ['*'],
+        2 => ['host.view', 'host.edit', 'image.view', 'task.view', 'task.task'],
+        3 => ['postdownload.view', 'syncpath.view'],
+        4 => ['syncpath.view', 'syncpath.edit'],
+        5 => ['syncpath.view', 'syncpath.create'],
+    ]
+);
+$t->check(
+    'a viewer and an editor see no create link',
+    !isset($menuFor(3)['add']) && !isset($menuFor(4)['add'])
+);
+$t->check(
+    'a holder of syncpath.create sees the create link',
+    isset($menuFor(5)['add'])
+);
+
+// REST stays read-only for a sync item: POST /syncpath matches no route.
+$prop = new \ReflectionProperty('FOG\Router\Route', 'router');
+$prop->setAccessible(true);
+$define = new \ReflectionMethod('FOG\Router\Route', 'defineRoutes');
+$define->setAccessible(true);
+$router = \FastRoute\simpleDispatcher(
+    function (\FastRoute\RouteCollector $r) use ($define) {
+        $define->invoke(null, $r);
+    }
+);
+$prop->setValue(null, $router);
+foreach ([['POST', '/syncpath'], ['PUT', '/syncpath/5'], ['DELETE', '/syncpath/5']] as $w) {
+    $t->check(
+        "$w[0] $w[1] matches no route",
+        \FastRoute\Dispatcher::FOUND !== $router->dispatch($w[0], $w[1])[0]
+    );
+}
+$t->check(
+    'control: GET /syncpath and POST /storagegroup still match',
+    \FastRoute\Dispatcher::FOUND === $router->dispatch('GET', '/syncpath')[0]
+    && \FastRoute\Dispatcher::FOUND === $router->dispatch('POST', '/storagegroup')[0]
 );
 
 $t->finish();

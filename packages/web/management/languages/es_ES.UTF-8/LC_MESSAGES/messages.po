@@ -594,6 +594,10 @@ msgid "A broadcast already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
 #, fuzzy
+msgid "A built-in sync item cannot be deleted."
+msgstr "está protegido, no se permite la eliminación"
+
+#, fuzzy
 msgid "A client ID is required"
 msgstr "Se requiere un nombre de imagen!"
 
@@ -641,6 +645,14 @@ msgstr ""
 #, fuzzy
 msgid "A filter needs a name"
 msgstr "Por favor introduce un nombre de sesión"
+
+#, php-format
+msgid "A folder in the path %s is a symlink."
+msgstr ""
+
+#, php-format
+msgid "A folder in the path %s, or something below it, is a symlink."
+msgstr ""
 
 #, fuzzy
 msgid "A group already exists with this name!"
@@ -922,12 +934,12 @@ msgstr "Una imagen ya existe con este nombre!"
 msgid "A subnet group is already using this group."
 msgstr "Una imagen ya existe con este nombre!"
 
-#, fuzzy
-msgid "A sync path cannot be created here."
-msgstr "está protegido, no se permite la eliminación"
-
-msgid "A sync path cannot be deleted. The set is fixed."
+msgid "A sync item that an administrator adds cannot remove files that are only on a target node."
 msgstr ""
+
+#, fuzzy
+msgid "A sync item with this name exists."
+msgstr "Sesión con ese nombre ya existe"
 
 #, fuzzy
 msgid "A task state already exists with this name!"
@@ -2177,6 +2189,9 @@ msgstr "Directorio"
 msgid "Building the blobs failed."
 msgstr "Carga ha fallado: %s"
 
+msgid "Built-in"
+msgstr ""
+
 #, php-format
 msgid "Bulk edit %s"
 msgstr ""
@@ -3208,6 +3223,10 @@ msgid "Create New Storage Node"
 msgstr "Crear nuevo nodo de almacenamiento"
 
 #, fuzzy
+msgid "Create New Storage Sync Item"
+msgstr "Crear nuevo nodo de almacenamiento"
+
+#, fuzzy
 msgid "Create New Subnet Group"
 msgstr "Crear nuevo grupo"
 
@@ -3350,6 +3369,9 @@ msgid "Current Task"
 msgstr "Registros actuales"
 
 msgid "Current directory observation does not match this host"
+msgstr ""
+
+msgid "Custom"
 msgstr ""
 
 msgid "DHCP Leases"
@@ -3630,6 +3652,9 @@ msgstr "Eliminar seleccionado"
 #, fuzzy
 msgid "Delete selected"
 msgstr "Eliminar seleccionado"
+
+msgid "Delete sync items one at a time, from each item's page."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
@@ -4647,6 +4672,9 @@ msgstr ""
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
 msgstr ""
 
+msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
+msgstr ""
+
 msgid "FOG test email"
 msgstr ""
 
@@ -4959,6 +4987,9 @@ msgstr "No se ha podido destruir nodo de almacenamiento"
 #, fuzzy
 msgid "Files Deleted List"
 msgstr "Eliminar los datos del archivo"
+
+msgid "Files already copied to nodes are not removed."
+msgstr ""
 
 #, fuzzy
 msgid "Files only on a target node"
@@ -7398,6 +7429,10 @@ msgid "List All Storage Nodes"
 msgstr "Listar todos los nodos de almacenamiento"
 
 #, fuzzy
+msgid "List All Storage Sync Items"
+msgstr "Listar todos los nodos de almacenamiento"
+
+#, fuzzy
 msgid "List All Task States"
 msgstr "Nombre de la tarea"
 
@@ -8651,6 +8686,9 @@ msgstr "ID de inventario"
 msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
 msgstr ""
 
+msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
+msgstr ""
+
 #, fuzzy
 msgid "No storage groups take part in this sync path"
 msgstr "Marque aquí para ver los grupos no asignado esta imagen"
@@ -8911,11 +8949,11 @@ msgid "Not syncing Sync Path"
 msgstr ""
 
 #, php-format
-msgid "Not syncing sync path %1$s (id %2$d) to %3$s: the path %4$s is refused: %5$s"
+msgid "Not syncing sync path %1$s (id %2$d) to %3$s: %4$s"
 msgstr ""
 
 #, php-format
-msgid "Not syncing sync path %1$s (id %2$d): the path %3$s is refused: %4$s"
+msgid "Not syncing sync path %1$s (id %2$d): %3$s"
 msgstr ""
 
 msgid "Not yet seen"
@@ -12436,8 +12474,20 @@ msgstr "ID de host"
 msgid "Storage Sync"
 msgstr "nodo de almacenamiento"
 
-msgid "Storage Sync (decides which storage groups receive the root-run scripts)"
+msgid "Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)"
 msgstr ""
+
+#, fuzzy
+msgid "Storage Sync Item Create Fail"
+msgstr "nodo de almacenamiento"
+
+#, fuzzy
+msgid "Storage Sync Item Create Success"
+msgstr "nodo de almacenamiento"
+
+#, fuzzy
+msgid "Storage Sync Item Created"
+msgstr "nodo de almacenamiento"
 
 #, fuzzy
 msgid "Storage Sync Update Fail"
@@ -13094,6 +13144,10 @@ msgstr ""
 msgid "The FOG server could not check for a newer version, so this is the last version it cached: %s"
 msgstr ""
 
+#, php-format
+msgid "The FTP path of the storage node is /, so the path %s is not synced there."
+msgstr ""
+
 msgid "The ID token carries no subject"
 msgstr ""
 
@@ -13381,6 +13435,18 @@ msgstr ""
 msgid "The fog-export document."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The folder %s cannot be listed."
+msgstr "No se pudo leer el archivo temporal"
+
+#, php-format
+msgid "The full path %1$s is %2$s, or a folder above or below it."
+msgstr ""
+
+#, php-format
+msgid "The full path %s has a folder named .ssh."
+msgstr ""
+
 #, fuzzy
 msgid "The grid key."
 msgstr "No se pudo crear la tarea"
@@ -13470,6 +13536,10 @@ msgstr ""
 #, fuzzy
 msgid "The image is not enabled."
 msgstr "La imagen no está habilitada"
+
+#, php-format
+msgid "The image path %s has a . or .. folder. Use a path without them."
+msgstr ""
 
 #, fuzzy
 msgid "The image storage group assigned is not valid"
@@ -13623,6 +13693,14 @@ msgstr "Nombre de usuario"
 msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
 msgstr ""
 
+#, fuzzy
+msgid "The name of a built-in sync item cannot be changed."
+msgstr "está protegido, no se permite la eliminación"
+
+#, php-format
+msgid "The name of a sync item must have 1 to %d characters and no control characters."
+msgstr ""
+
 msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
 
@@ -13696,8 +13774,68 @@ msgstr ""
 msgid "The password can be at most %d bytes."
 msgstr ""
 
+#, php-format
+msgid "The path %1$s has a folder named %2$s, which ends in .key or contains .srvprivate."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s has a folder named %2$s. Use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s has more than %2$d folders."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s is longer than %2$d characters."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s overlaps the SSL path of storage node %2$s."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s overlaps the built-in sync item %2$s."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s overlaps the image path %2$s."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s overlaps the snapin path of storage node %2$s."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s overlaps the sync item %2$s."
+msgstr ""
+
+#, php-format
+msgid "The path %s has an empty folder name."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The path %s is not a folder."
+msgstr "tipo de tarea no es válida"
+
+#, php-format
+msgid "The path %s is not in its canonical form."
+msgstr ""
+
+#, php-format
+msgid "The path %s starts with /."
+msgstr ""
+
+#, php-format
+msgid "The path %s starts with dev, the capture upload folder."
+msgstr ""
+
 #, fuzzy
-msgid "The path of a sync path cannot be changed."
+msgid "The path is empty."
+msgstr "tipo de tarea no es válida"
+
+#, fuzzy
+msgid "The path of a built-in sync item cannot be changed."
 msgstr "está protegido, no se permite la eliminación"
 
 msgid "The path requested is already in use by another image!"
@@ -13971,6 +14109,14 @@ msgstr ""
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The storage path %s cannot be entered."
+msgstr "está protegido, no se permite la eliminación"
+
+#, fuzzy, php-format
+msgid "The storage path %s has a .. folder."
+msgstr "está protegido, no se permite la eliminación"
 
 #, fuzzy
 msgid "The stored copy of this version is damaged. It cannot be restored."
@@ -15952,15 +16098,6 @@ msgstr ""
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr ""
 
-msgid "a folder in it is a symlink"
-msgstr ""
-
-msgid "a folder in it is named .ssh"
-msgstr ""
-
-msgid "a folder in it, or something below it, is a symlink"
-msgstr ""
-
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
 
@@ -16503,10 +16640,6 @@ msgstr ""
 msgid "is there one enabled"
 msgstr "La imagen no está habilitada"
 
-#, fuzzy
-msgid "it is not a folder"
-msgstr "tipo de tarea no es válida"
-
 msgid "item"
 msgstr ""
 
@@ -16799,6 +16932,9 @@ msgstr "Carga ha fallado: %s"
 msgid "rejoin result unknown"
 msgstr ""
 
+msgid "relative to each storage node's FTP path, for example drivers"
+msgstr ""
+
 #, fuzzy
 msgid "removed"
 msgstr "retirar"
@@ -16926,9 +17062,6 @@ msgstr "anfitriones pendientes"
 msgid "that there is or is not an issue. It just gives you an idea"
 msgstr ""
 
-msgid "the FTP path of the storage node is /"
-msgstr ""
-
 #, fuzzy
 msgid "the IPv4 address of this server"
 msgstr "No hay grupos en este servidor."
@@ -16940,23 +17073,7 @@ msgstr ""
 msgid "the file cannot be read"
 msgstr "No se pudo leer el archivo temporal"
 
-#, fuzzy, php-format
-msgid "the folder %s cannot be listed"
-msgstr "No se pudo leer el archivo temporal"
-
-#, php-format
-msgid "the folder name %s ends in .key or contains .srvprivate"
-msgstr ""
-
-#, php-format
-msgid "the folder name %s is not allowed: use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters"
-msgstr ""
-
 msgid "the following command in a terminal"
-msgstr ""
-
-#, php-format
-msgid "the full path %1$s is %2$s, or a folder above or below it"
 msgstr ""
 
 #, fuzzy
@@ -16976,38 +17093,6 @@ msgstr ""
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "Grupo de almacenamiento primaria"
-
-msgid "the path has an empty folder name"
-msgstr ""
-
-#, php-format
-msgid "the path has more than %d folders"
-msgstr ""
-
-#, fuzzy
-msgid "the path is empty"
-msgstr "tipo de tarea no es válida"
-
-#, php-format
-msgid "the path is longer than %d characters"
-msgstr ""
-
-msgid "the path is not in its canonical form"
-msgstr ""
-
-msgid "the path starts with /"
-msgstr ""
-
-msgid "the path starts with dev, the capture upload folder"
-msgstr ""
-
-#, fuzzy, php-format
-msgid "the storage path %s cannot be entered"
-msgstr "está protegido, no se permite la eliminación"
-
-#, php-format
-msgid "the storage path %s contains .."
-msgstr ""
 
 msgid "the web server may not read this file"
 msgstr ""
@@ -18172,10 +18257,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Storage Node Associated"
-#~ msgstr "nodo de almacenamiento"
-
-#, fuzzy
-#~ msgid "Storage Node Created"
 #~ msgstr "nodo de almacenamiento"
 
 #, fuzzy

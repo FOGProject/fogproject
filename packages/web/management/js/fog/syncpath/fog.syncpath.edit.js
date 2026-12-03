@@ -1,13 +1,16 @@
 /**
  * The Storage Sync edit page (#2322). Same wiring as the image page: the
  * General form, the storage group association tab, and the primary group
- * selector. There is no rename and no delete.
+ * selector. An item that an administrator added can be renamed and deleted
+ * (#2336). A built-in item has a read-only name and no delete button.
  */
 (function($) {
     // ---------------------------------------------------------------
     // GENERAL TAB
     $.registerGeneralTab({
-        formSel: '#syncpath-general-form'
+        nameInputSel: '#syncpath-name',
+        formSel: '#syncpath-general-form',
+        trimName: true
     });
 
     // ---------------------------------------------------------------

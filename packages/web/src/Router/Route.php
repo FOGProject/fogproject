@@ -1006,10 +1006,11 @@ class Route extends FOGBase
      *
      * `syncpath` and `syncpathassociation` (#2322) are read-only for a
      * different reason. A sync path names the folder that replication copies
-     * to other storage nodes, root-run scripts included. The set comes only
-     * from schema steps, and the Storage Sync page is the one place its
-     * groups change. SyncPath::save() refuses a new row or a changed path as
-     * well.
+     * to other storage nodes, root-run scripts included. The Storage Sync
+     * page is the one place an item is created, changed or deleted, and the
+     * one place its groups change (#2336). SyncPath::save() checks the path
+     * of every row it writes, so opening REST later needs no second copy of
+     * the rules.
      *
      * An unmatched route is a 404, not a 403, and that is the honest answer:
      * the operation does not exist rather than being withheld.

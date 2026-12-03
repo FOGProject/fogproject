@@ -314,7 +314,7 @@ foreach ($links as $what => list($at, $entry)) {
     $t->check(
         "ssl/CA: $what on the target skips the node, and no lftp",
         [] === $started
-            && [' * Not syncing sync path ssl/CA (id 0) to node2: the path ssl/CA is refused: a folder in it, or something below it, is a symlink']
+            && [' * Not syncing sync path ssl/CA (id 0) to node2: A folder in the path ssl/CA, or something below it, is a symlink.']
                 === array_values(preg_grep('/^ \* Not syncing/', $out))
     );
 }
@@ -340,19 +340,19 @@ list($started, $out) = runItem($sp('ssl/plain.pem'));
 $t->check(
     'a sync path that is a plain file is refused, with a log line, and never transferred',
     [] === $started
-        && 1 === count(preg_grep('/^ \* Not syncing sync path .* is refused: it is not a folder$/', $out))
+        && 1 === count(preg_grep('/^ \* Not syncing sync path .*: The path ssl\/plain\.pem is not a folder\.$/', $out))
 );
 list($started, $out) = runItem($sp('ssl/link.pem'));
 $t->check(
     'a sync path that is a symlink is skipped, with a log line, and never transferred',
     [] === $started
-        && 1 === count(preg_grep('/^ \* Not syncing sync path .* is refused: a folder in it is a symlink$/', $out))
+        && 1 === count(preg_grep('/^ \* Not syncing sync path .*: A folder in the path ssl\/link\.pem is a symlink\.$/', $out))
 );
 list($started, $out) = runItem($sp('ssl/solo.key'));
 $t->check(
     'a sync path that is a key file is skipped, with a log line, and never transferred',
     [] === $started
-        && 1 === count(preg_grep('/^ \* Not syncing sync path .* is refused: the folder name solo\.key ends in \.key/', $out))
+        && 1 === count(preg_grep('/^ \* Not syncing sync path .*: The path ssl\/solo\.key has a folder named solo\.key, which ends in \.key/', $out))
 );
 
 // ---------------------------------------------------------------------------

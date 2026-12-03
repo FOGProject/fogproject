@@ -15,6 +15,8 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Router\Route;
+use FOG\Util\StorageScripts;
+use FOG\Util\SyncPathRules;
 
 /**
  * The sync path object.
@@ -23,6 +25,11 @@ use FOG\Router\Route;
  * from the primary storage group to the other groups it is associated with
  * (#2322). It has the model of an image: a name, an enabled flag, a
  * replicate flag and a list of storage groups with one primary.
+ *
+ * A built-in item is a row whose path is one of StorageScripts::ROOTS. A
+ * schema step seeds it, and its name and path never change. Any other row
+ * is an item that an administrator added (#2336). Its path is checked by
+ * SyncPathRules, and it never removes a file that is only on a target.
  *
  * @category SyncPath
  * @package  FOGProject
@@ -79,8 +86,8 @@ class SyncPath extends FOGController
     protected $databaseFields = [
         'id' => 'spID',
         'name' => 'spName',
-        // Relative to a storage node's ftppath. Fixed by the schema step that
-        // seeds the row; save() refuses a new row and a changed path.
+        // Relative to a storage node's ftppath. A built-in row keeps the path
+        // its schema step seeded. save() checks the path of any other row.
         'path' => 'spPath',
         'isEnabled' => 'spIsEnabled',
         'toReplicate' => 'spToReplicate',
@@ -113,23 +120,28 @@ class SyncPath extends FOGController
      */
     public function save()
     {
-        // Sync paths come only from a schema step, and a path never changes:
-        // the REST routes reach this model, so the rule is enforced here, not
-        // only by the page offering no path field. A path names the folder
-        // FOG copies to other nodes, root-run scripts included (#2322).
+        // The rules are enforced here, not only by the page: a path names
+        // the folder FOG copies to other nodes, root-run scripts included
+        // (#2322), and the storage account can reach the whole file system
+        // over FTP (#2336).
         $id = (int)$this->get('id');
-        if ($id < 1) {
-            throw new \InvalidArgumentException(
-                _('A sync path cannot be created here.'),
-                400
-            );
-        }
-        $stored = (string)(new self($id))->get('path');
-        if ($stored !== (string)$this->get('path')) {
-            throw new \InvalidArgumentException(
-                _('The path of a sync path cannot be changed.'),
-                400
-            );
+        $stored = $id > 0 ? new self($id) : null;
+        if (null !== $stored && $stored->isBuiltIn()) {
+            // A built-in row: a schema step seeded the name and the path.
+            if ((string)$stored->get('path') !== (string)$this->get('path')) {
+                throw new \InvalidArgumentException(
+                    _('The path of a built-in sync item cannot be changed.'),
+                    400
+                );
+            }
+            if ((string)$stored->get('name') !== (string)$this->get('name')) {
+                throw new \InvalidArgumentException(
+                    _('The name of a built-in sync item cannot be changed.'),
+                    400
+                );
+            }
+        } else {
+            $this->_checkAdminItem($stored);
         }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either.
@@ -158,6 +170,204 @@ class SyncPath extends FOGController
             }
         }
         return $this->load();
+    }
+    /**
+     * Checks a row that an administrator adds or edits.
+     *
+     * The name is trimmed, 1 to 250 characters, with no control character,
+     * and no other item has it. The path is stored in the form
+     * SyncPathRules::normalize() gives. A new path, or a changed one, may not
+     * overlap a path in use (SyncPathRules::overlapReason()). The item never
+     * removes a file that is only on a target: one wrong path would remove
+     * files on every node.
+     *
+     * @param ?self $stored The row as stored, or null for a new row.
+     *
+     * @throws \InvalidArgumentException The translated reason.
+     *
+     * @return void
+     */
+    private function _checkAdminItem(?self $stored)
+    {
+        $name = trim((string)$this->get('name'));
+        if ('' === $name
+            || mb_strlen($name, 'UTF-8') > SyncPathRules::MAX_LENGTH
+            || 1 === preg_match('/[\x00-\x1F\x7F]/', $name)
+        ) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('The name of a sync item must have 1 to %d characters and no control characters.'),
+                    SyncPathRules::MAX_LENGTH
+                ),
+                400
+            );
+        }
+        $this->set('name', $name);
+        // normalize() throws a whole sentence that names the path; it is
+        // thrown as is, with the code the page reads.
+        try {
+            $path = SyncPathRules::normalize((string)$this->get('path'));
+        } catch (\InvalidArgumentException $e) {
+            throw new \InvalidArgumentException($e->getMessage(), 400);
+        }
+        $this->set('path', $path);
+        if (0 !== (int)$this->get('deleteOnTarget')) {
+            throw new \InvalidArgumentException(
+                _('A sync item that an administrator adds cannot remove files that are only on a target node.'),
+                400
+            );
+        }
+        $others = self::others((int)$this->get('id'));
+        foreach ($others as $other) {
+            if (0 === strcasecmp($name, trim((string)$other->get('name')))) {
+                throw new \InvalidArgumentException(
+                    _('A sync item with this name exists.'),
+                    400
+                );
+            }
+        }
+        if (null !== $stored && (string)$stored->get('path') === $path) {
+            return;
+        }
+        $why = SyncPathRules::overlapReason($path, self::_takenPaths($others));
+        if (null !== $why) {
+            throw new \InvalidArgumentException($why, 400);
+        }
+    }
+    /**
+     * The sync items other than one, as loaded objects.
+     *
+     * @param int $exceptID The item to leave out, or 0 for none.
+     *
+     * @return self[]
+     */
+    public static function others($exceptID = 0)
+    {
+        $others = [];
+        foreach ((array)Route::getIds('syncpath') as $otherID) {
+            if ((int)$otherID !== (int)$exceptID) {
+                $others[] = new self((int)$otherID);
+            }
+        }
+        return $others;
+    }
+    /**
+     * The sync items as SyncPathRules::overlapReason() entries. Shared by
+     * this class and Image::save(), so both compare the same list.
+     *
+     * @param self[] $items The sync items, from others().
+     *
+     * @return array
+     */
+    public static function itemEntries(array $items)
+    {
+        $entries = [];
+        foreach ($items as $item) {
+            $entries[] = [
+                SyncPathRules::KIND_ITEM,
+                (string)$item->get('name'),
+                (string)$item->get('path')
+            ];
+        }
+        return $entries;
+    }
+    /**
+     * The paths that a sync item path may not overlap, except the built-in
+     * ones, which SyncPathRules::overlapReason() adds itself.
+     *
+     * The other sync items, every image path, and the snapin and SSL paths
+     * of each storage node that lie inside that node's ftppath. Each entry
+     * is [kind, name, path], the shape overlapReason() reads.
+     *
+     * @param self[] $others The other sync items.
+     *
+     * @return array
+     */
+    private static function _takenPaths(array $others)
+    {
+        $taken = self::itemEntries($others);
+        foreach ((array)Route::getIds('image', [], 'path') as $imagePath) {
+            if ('' === trim((string)$imagePath)) {
+                continue;
+            }
+            $taken[] = [
+                SyncPathRules::KIND_IMAGE,
+                (string)$imagePath,
+                (string)$imagePath
+            ];
+        }
+        foreach ((array)Route::getIds('storagenode') as $nodeID) {
+            $node = new StorageNode((int)$nodeID);
+            $ftppath = (string)$node->get('ftppath');
+            $stores = [
+                SyncPathRules::KIND_SNAPIN => 'snapinpath',
+                SyncPathRules::KIND_SSL => 'sslpath'
+            ];
+            foreach ($stores as $kind => $field) {
+                $full = trim((string)$node->get($field));
+                if ('' === $full) {
+                    continue;
+                }
+                $rel = SyncPathRules::relativeInside($ftppath, $full);
+                if (null === $rel) {
+                    continue;
+                }
+                $taken[] = [$kind, (string)$node->get('name'), $rel];
+            }
+        }
+        return $taken;
+    }
+    /**
+     * Whether a path is the path of a built-in item.
+     *
+     * @param string $path The path as stored.
+     *
+     * @return bool
+     */
+    public static function isBuiltInPath($path)
+    {
+        return in_array(
+            (string)$path,
+            array_column(StorageScripts::ROOTS, 'dir'),
+            true
+        );
+    }
+    /**
+     * Whether this row is a built-in item, by its path.
+     *
+     * @return bool
+     */
+    public function isBuiltIn()
+    {
+        return self::isBuiltInPath($this->get('path'));
+    }
+    /**
+     * Removes the item and its storage group rows.
+     *
+     * A built-in item is refused: the post-download and post-init scripts
+     * depend on it. No file on any node is removed. The files already
+     * copied stay where they are.
+     *
+     * @param string $key the key to remove
+     *
+     * @throws \InvalidArgumentException For a built-in item.
+     *
+     * @return bool
+     */
+    public function destroy($key = 'id')
+    {
+        if ($this->isBuiltIn()) {
+            throw new \InvalidArgumentException(
+                _('A built-in sync item cannot be deleted.'),
+                400
+            );
+        }
+        $id = (int)$this->get('id');
+        if (!parent::destroy($key)) {
+            return false;
+        }
+        Route::deletemass('syncpathassociation', ['syncpathID' => $id]);
+        return true;
     }
     /**
      * Loads the storage groups of this sync path.

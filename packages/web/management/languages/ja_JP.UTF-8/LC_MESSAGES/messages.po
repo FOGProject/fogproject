@@ -566,6 +566,10 @@ msgstr "このプロダクトキーを持つ Windows キーは既に存在しま
 msgid "A broadcast already exists with this name!"
 msgstr "この名前のブロードキャストは既に存在します！"
 
+#, fuzzy
+msgid "A built-in sync item cannot be deleted."
+msgstr "ファイルまたはパスにアクセスできません"
+
 msgid "A client ID is required"
 msgstr "クライアント ID は必須です"
 
@@ -608,6 +612,14 @@ msgstr "フィルターにはグリッドと名前が必要です"
 
 msgid "A filter needs a name"
 msgstr "フィルターには名前が必要です"
+
+#, php-format
+msgid "A folder in the path %s is a symlink."
+msgstr ""
+
+#, php-format
+msgid "A folder in the path %s, or something below it, is a symlink."
+msgstr ""
 
 msgid "A group already exists with this name!"
 msgstr "この名前のグループは既に存在します！"
@@ -865,12 +877,12 @@ msgstr "この名前のサブネットグループは既に存在します！"
 msgid "A subnet group is already using this group."
 msgstr "このグループは既にサブネットグループで使用されています。"
 
-#, fuzzy
-msgid "A sync path cannot be created here."
-msgstr "ファイルまたはパスにアクセスできません"
-
-msgid "A sync path cannot be deleted. The set is fixed."
+msgid "A sync item that an administrator adds cannot remove files that are only on a target node."
 msgstr ""
+
+#, fuzzy
+msgid "A sync item with this name exists."
+msgstr "この名前のロールは既に存在します！"
 
 msgid "A task state already exists with this name!"
 msgstr "この名前のタスク状態は既に存在します！"
@@ -1960,6 +1972,9 @@ msgstr "ディレクトリを参照"
 msgid "Building the blobs failed."
 msgstr "BLOB データの生成に失敗しました。"
 
+msgid "Built-in"
+msgstr ""
+
 #, php-format
 msgid "Bulk edit %s"
 msgstr "%s を一括編集"
@@ -2871,6 +2886,10 @@ msgstr "新しいストレージグループを作成"
 msgid "Create New Storage Node"
 msgstr "新しいストレージノードを作成"
 
+#, fuzzy
+msgid "Create New Storage Sync Item"
+msgstr "新しいストレージノードを作成"
+
 msgid "Create New Subnet Group"
 msgstr "新しいサブネットグループを作成"
 
@@ -2993,6 +3012,9 @@ msgid "Current Task"
 msgstr "現在のレコード"
 
 msgid "Current directory observation does not match this host"
+msgstr ""
+
+msgid "Custom"
 msgstr ""
 
 msgid "DHCP Leases"
@@ -3242,6 +3264,9 @@ msgstr "選択項目を削除"
 
 msgid "Delete selected"
 msgstr "選択項目を削除"
+
+msgid "Delete sync items one at a time, from each item's page."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "Delete the script %s? This cannot be undone."
@@ -4160,6 +4185,9 @@ msgstr "FOG サーバーは次のフォルダーを既定で使用します"
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
 msgstr ""
 
+msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
+msgstr ""
+
 #, fuzzy
 msgid "FOG test email"
 msgstr "FOG には少なくとも"
@@ -4425,6 +4453,9 @@ msgstr "ファイルをストレージノードへアップロードしました
 
 msgid "Files Deleted List"
 msgstr "削除済みファイル一覧"
+
+msgid "Files already copied to nodes are not removed."
+msgstr ""
 
 #, fuzzy
 msgid "Files only on a target node"
@@ -6514,6 +6545,10 @@ msgstr "すべてのストレージグループを一覧表示"
 msgid "List All Storage Nodes"
 msgstr "すべてのストレージノードを一覧表示"
 
+#, fuzzy
+msgid "List All Storage Sync Items"
+msgstr "すべてのストレージノードを一覧表示"
+
 msgid "List All Task States"
 msgstr "すべてのタスク状態を一覧表示"
 
@@ -7618,6 +7653,9 @@ msgstr "未報告"
 msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
 msgstr ""
 
+msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
+msgstr ""
+
 #, fuzzy
 msgid "No storage groups take part in this sync path"
 msgstr "このスナップインに割り当てられたストレージグループがありません"
@@ -7862,12 +7900,12 @@ msgid "Not syncing Sync Path"
 msgstr "スナップインを同期していません"
 
 #, php-format
-msgid "Not syncing sync path %1$s (id %2$d) to %3$s: the path %4$s is refused: %5$s"
+msgid "Not syncing sync path %1$s (id %2$d) to %3$s: %4$s"
 msgstr ""
 
-#, php-format
-msgid "Not syncing sync path %1$s (id %2$d): the path %3$s is refused: %4$s"
-msgstr ""
+#, fuzzy, php-format
+msgid "Not syncing sync path %1$s (id %2$d): %3$s"
+msgstr "スナップインを同期していません"
 
 msgid "Not yet seen"
 msgstr "未確認"
@@ -10974,8 +11012,20 @@ msgstr "ストレージレポート"
 msgid "Storage Sync"
 msgstr "ストレージ"
 
-msgid "Storage Sync (decides which storage groups receive the root-run scripts)"
+msgid "Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)"
 msgstr ""
+
+#, fuzzy
+msgid "Storage Sync Item Create Fail"
+msgstr "ストレージノードの更新に失敗しました"
+
+#, fuzzy
+msgid "Storage Sync Item Create Success"
+msgstr "ストレージノードを更新しました"
+
+#, fuzzy
+msgid "Storage Sync Item Created"
+msgstr "ストレージノードを作成しました"
 
 #, fuzzy
 msgid "Storage Sync Update Fail"
@@ -11548,6 +11598,10 @@ msgstr "このプラグインを更新する前に FOG のデータベースス�
 msgid "The FOG server could not check for a newer version, so this is the last version it cached: %s"
 msgstr ""
 
+#, php-format
+msgid "The FTP path of the storage node is /, so the path %s is not synced there."
+msgstr ""
+
 msgid "The ID token carries no subject"
 msgstr "ID トークンに subject（sub）が含まれていません"
 
@@ -11833,6 +11887,18 @@ msgstr ""
 msgid "The fog-export document."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The folder %s cannot be listed."
+msgstr "ファイルを読み取れません"
+
+#, php-format
+msgid "The full path %1$s is %2$s, or a folder above or below it."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The full path %s has a folder named .ssh."
+msgstr "インデックス %d のファイルにファイル名が設定されていません"
+
 msgid "The grid key."
 msgstr "グリッドキー。"
 
@@ -11919,6 +11985,10 @@ msgstr ""
 #, fuzzy
 msgid "The image is not enabled."
 msgstr "イメージが有効ではありません"
+
+#, php-format
+msgid "The image path %s has a . or .. folder. Use a path without them."
+msgstr ""
 
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
@@ -12069,6 +12139,14 @@ msgstr "ユーザー名が空欄です"
 msgid "The name must start with a letter, a digit or an underscore. It may hold only letters, digits, dots, hyphens and underscores, and 128 characters at most."
 msgstr ""
 
+#, fuzzy
+msgid "The name of a built-in sync item cannot be changed."
+msgstr "ファイルまたはパスにアクセスできません"
+
+#, php-format
+msgid "The name of a sync item must have 1 to %d characters and no control characters."
+msgstr ""
+
 msgid "The names come from the settings the installer last wrote and the names added on this page. The certificate names come from the certificate this server serves over HTTPS."
 msgstr ""
 
@@ -12141,8 +12219,68 @@ msgstr ""
 msgid "The password can be at most %d bytes."
 msgstr ""
 
+#, php-format
+msgid "The path %1$s has a folder named %2$s, which ends in .key or contains .srvprivate."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s has a folder named %2$s. Use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The path %1$s has more than %2$d folders."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, fuzzy, php-format
+msgid "The path %1$s is longer than %2$d characters."
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
+
+#, php-format
+msgid "The path %1$s overlaps the SSL path of storage node %2$s."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s overlaps the built-in sync item %2$s."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s overlaps the image path %2$s."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s overlaps the snapin path of storage node %2$s."
+msgstr ""
+
+#, php-format
+msgid "The path %1$s overlaps the sync item %2$s."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The path %s has an empty folder name."
+msgstr "インデックス %d のファイルにファイル名が設定されていません"
+
+#, fuzzy, php-format
+msgid "The path %s is not a folder."
+msgstr "ホストが無効です"
+
+#, php-format
+msgid "The path %s is not in its canonical form."
+msgstr ""
+
+#, php-format
+msgid "The path %s starts with /."
+msgstr ""
+
+#, php-format
+msgid "The path %s starts with dev, the capture upload folder."
+msgstr ""
+
 #, fuzzy
-msgid "The path of a sync path cannot be changed."
+msgid "The path is empty."
+msgstr "空です"
+
+#, fuzzy
+msgid "The path of a built-in sync item cannot be changed."
 msgstr "ファイルまたはパスにアクセスできません"
 
 msgid "The path requested is already in use by another image!"
@@ -12404,6 +12542,14 @@ msgstr "準備されたプラグインの内容がマニフェストと一致し
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The storage path %s cannot be entered."
+msgstr "ファイルまたはパスにアクセスできません"
+
+#, fuzzy, php-format
+msgid "The storage path %s has a .. folder."
+msgstr "ファイルまたはパスにアクセスできません"
 
 #, fuzzy
 msgid "The stored copy of this version is damaged. It cannot be restored."
@@ -14247,15 +14393,6 @@ msgstr "保存済みの個人設定"
 msgid "Yours, always. A global one requires savedfilter.delete. Every share of it goes with it, by foreign key."
 msgstr "自分が所有するフィルターはいつでも削除できます。全体共有フィルターの削除には savedfilter.delete 権限が必要です。削除すると、外部キー制約によりすべての共有設定も一緒に削除されます。"
 
-msgid "a folder in it is a symlink"
-msgstr ""
-
-msgid "a folder in it is named .ssh"
-msgstr ""
-
-msgid "a folder in it, or something below it, is a symlink"
-msgstr ""
-
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr "サービスアカウント: API トークンを保持できますが、この画面にはサインインできません"
 
@@ -14729,10 +14866,6 @@ msgstr "空いています"
 msgid "is there one enabled"
 msgstr "有効なものがあるかどうか"
 
-#, fuzzy
-msgid "it is not a folder"
-msgstr "ホストが無効です"
-
 msgid "item"
 msgstr "項目"
 
@@ -15007,6 +15140,9 @@ msgstr "ログインに失敗しました"
 msgid "rejoin result unknown"
 msgstr ""
 
+msgid "relative to each storage node's FTP path, for example drivers"
+msgstr ""
+
 #, fuzzy
 msgid "removed"
 msgstr "削除済み"
@@ -15128,9 +15264,6 @@ msgstr "再起動できるように終了しています"
 msgid "that there is or is not an issue. It just gives you an idea"
 msgstr "問題の有無を確定するものではありません。あくまで判断の目安を示します"
 
-msgid "the FTP path of the storage node is /"
-msgstr ""
-
 #, fuzzy
 msgid "the IPv4 address of this server"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
@@ -15141,24 +15274,8 @@ msgstr "次の処理に使用する Linux カーネル"
 msgid "the file cannot be read"
 msgstr "ファイルを読み取れません"
 
-#, fuzzy, php-format
-msgid "the folder %s cannot be listed"
-msgstr "ファイルを読み取れません"
-
-#, php-format
-msgid "the folder name %s ends in .key or contains .srvprivate"
-msgstr ""
-
-#, php-format
-msgid "the folder name %s is not allowed: use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters"
-msgstr ""
-
 msgid "the following command in a terminal"
 msgstr "ターミナルで次のコマンドを実行してください"
-
-#, php-format
-msgid "the full path %1$s is %2$s, or a folder above or below it"
-msgstr ""
 
 msgid "the group has no enabled master node"
 msgstr "グループに有効なマスターノードがありません"
@@ -15176,39 +15293,6 @@ msgstr "ローカルログインフォームは %s で引き続き利用でき�
 #, fuzzy, php-format
 msgid "the multicast spans %d storage groups"
 msgstr "ストレージグループが設定されていないマルチキャストセッションを %1$d 件削除しました"
-
-#, fuzzy
-msgid "the path has an empty folder name"
-msgstr "インデックス %d のファイルにファイル名が設定されていません"
-
-#, php-format
-msgid "the path has more than %d folders"
-msgstr ""
-
-#, fuzzy
-msgid "the path is empty"
-msgstr "空です"
-
-#, fuzzy, php-format
-msgid "the path is longer than %d characters"
-msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
-
-msgid "the path is not in its canonical form"
-msgstr ""
-
-msgid "the path starts with /"
-msgstr ""
-
-msgid "the path starts with dev, the capture upload folder"
-msgstr ""
-
-#, fuzzy, php-format
-msgid "the storage path %s cannot be entered"
-msgstr "ファイルまたはパスにアクセスできません"
-
-#, php-format
-msgid "the storage path %s contains .."
-msgstr ""
 
 msgid "the web server may not read this file"
 msgstr "Web サーバーがこのファイルを読み取れない可能性があります"
@@ -17408,9 +17492,6 @@ msgstr "{node}"
 #~ msgid "Storage Management"
 #~ msgstr "ストレージ管理"
 
-#~ msgid "Storage Node Created"
-#~ msgstr "ストレージノードを作成しました"
-
 #~ msgid "Storage Node FTP Password"
 #~ msgstr "ストレージノードの FTP パスワード"
 
@@ -18079,6 +18160,10 @@ msgstr "{node}"
 
 #~ msgid "the main and the host"
 #~ msgstr "メイン設定とホスト設定"
+
+#, fuzzy, php-format
+#~ msgid "the path is longer than %d characters"
+#~ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
 #~ msgid "the way in which FOG operates"
 #~ msgstr "FOG の動作方式"

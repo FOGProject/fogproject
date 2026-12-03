@@ -27,9 +27,11 @@ namespace FOG\Util;
  * InvalidArgumentException with the reason. fullPathRefusal() is the absolute
  * deny list for the full path ftppath/rel. FOGService::replicateItems() runs
  * both on every pass, the built-in items included, because a row can be
- * edited in the database directly.
+ * edited in the database directly. overlapReason() is the overlap rule that
+ * SyncPath::save() and Image::save() run: a sync item may not share a folder
+ * with another sync item, an image, or a node's snapin or SSL store.
  *
- * Both methods are pure: no database, no file, no FTP. The caller passes
+ * Every method is pure: no database, no file, no FTP. The caller passes
  * everything it reads, and checks the real file system itself.
  *
  * @category SyncPathRules
@@ -60,6 +62,38 @@ final class SyncPathRules
      * @var int
      */
     public const MAX_LENGTH = 250;
+    // What holds a path that overlapReason() compares against. Each kind
+    // has its own whole-sentence message in _overlapSentence().
+    /**
+     * A built-in sync item.
+     *
+     * @var string
+     */
+    public const KIND_BUILTIN = 'builtin';
+    /**
+     * A sync item that an administrator added.
+     *
+     * @var string
+     */
+    public const KIND_ITEM = 'item';
+    /**
+     * An image path.
+     *
+     * @var string
+     */
+    public const KIND_IMAGE = 'image';
+    /**
+     * A storage node's snapin path, inside its ftppath.
+     *
+     * @var string
+     */
+    public const KIND_SNAPIN = 'snapin';
+    /**
+     * A storage node's SSL path, inside its ftppath.
+     *
+     * @var string
+     */
+    public const KIND_SSL = 'ssl';
     /**
      * The folders a full path may not equal, lie under, or lie above. The
      * storage account owns some of them, and the rest are the system.
@@ -108,16 +142,20 @@ final class SyncPathRules
         if ('/' === substr($path, -1)) {
             $path = substr($path, 0, -1);
         }
+        // Each reason is one whole sentence, with the path as data.
         if ('' === $path) {
-            throw new \InvalidArgumentException(_('the path is empty'));
+            throw new \InvalidArgumentException(_('The path is empty.'));
         }
         if ('/' === $path[0]) {
-            throw new \InvalidArgumentException(_('the path starts with /'));
+            throw new \InvalidArgumentException(
+                sprintf(_('The path %s starts with /.'), $path)
+            );
         }
         if (strlen($path) > self::MAX_LENGTH) {
             throw new \InvalidArgumentException(
                 sprintf(
-                    _('the path is longer than %d characters'),
+                    _('The path %1$s is longer than %2$d characters.'),
+                    $path,
                     self::MAX_LENGTH
                 )
             );
@@ -126,7 +164,8 @@ final class SyncPathRules
         if (count($segments) > self::MAX_SEGMENTS) {
             throw new \InvalidArgumentException(
                 sprintf(
-                    _('the path has more than %d folders'),
+                    _('The path %1$s has more than %2$d folders.'),
+                    $path,
                     self::MAX_SEGMENTS
                 )
             );
@@ -134,13 +173,14 @@ final class SyncPathRules
         foreach ($segments as $segment) {
             if ('' === $segment) {
                 throw new \InvalidArgumentException(
-                    _('the path has an empty folder name')
+                    sprintf(_('The path %s has an empty folder name.'), $path)
                 );
             }
             if (1 !== preg_match(self::SEGMENT, $segment)) {
                 throw new \InvalidArgumentException(
                     sprintf(
-                        _('the folder name %s is not allowed: use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters'),
+                        _('The path %1$s has a folder named %2$s. Use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters.'),
+                        $path,
                         $segment
                     )
                 );
@@ -150,7 +190,8 @@ final class SyncPathRules
             ) {
                 throw new \InvalidArgumentException(
                     sprintf(
-                        _('the folder name %s ends in .key or contains .srvprivate'),
+                        _('The path %1$s has a folder named %2$s, which ends in .key or contains .srvprivate.'),
+                        $path,
                         $segment
                     )
                 );
@@ -161,7 +202,10 @@ final class SyncPathRules
             && !in_array($path, $builtIn, true)
         ) {
             throw new \InvalidArgumentException(
-                _('the path starts with dev, the capture upload folder')
+                sprintf(
+                    _('The path %s starts with dev, the capture upload folder.'),
+                    $path
+                )
             );
         }
         return $path;
@@ -186,33 +230,192 @@ final class SyncPathRules
      */
     public static function fullPathRefusal(string $ftppath, string $rel): ?string
     {
+        // Each reason is one whole sentence, with the paths as data.
         if (in_array('..', self::_folders($ftppath), true)) {
-            return sprintf(_('the storage path %s contains ..'), $ftppath);
+            return sprintf(
+                _('The storage path %s has a .. folder.'),
+                $ftppath
+            );
         }
         $base = self::_resolve(self::_folders($ftppath));
         if (!$base) {
-            return _('the FTP path of the storage node is /');
+            return sprintf(
+                _('The FTP path of the storage node is /, so the path %s is not synced there.'),
+                $rel
+            );
         }
         $segments = self::_resolve(
             array_merge($base, self::_folders($rel))
         );
-        if (in_array('.ssh', $segments, true)) {
-            return _('a folder in it is named .ssh');
-        }
         $full = '/' . implode('/', $segments);
+        if (in_array('.ssh', $segments, true)) {
+            return sprintf(
+                _('The full path %s has a folder named .ssh.'),
+                $full
+            );
+        }
         foreach (self::DENIED as $denied) {
             if ($full === $denied
                 || 0 === strpos($full, $denied . '/')
                 || 0 === strpos($denied, $full . '/')
             ) {
                 return sprintf(
-                    _('the full path %1$s is %2$s, or a folder above or below it'),
+                    _('The full path %1$s is %2$s, or a folder above or below it.'),
                     $full,
                     $denied
                 );
             }
         }
         return null;
+    }
+    /**
+     * Why a sync item path overlaps a path in use, or null.
+     *
+     * Rule B. Two paths overlap when they are equal, or when one is a folder
+     * above the other. The compare is by folder name and ignores letter
+     * case, so `Drivers` and `drivers/win10` overlap.
+     *
+     * Both paths are resolved by their text first: `//` and `.` are
+     * dropped, and a `..` removes the folder before it. So `./drivers` and
+     * `x/../drivers` are `drivers`. A path whose `..` goes above ftppath
+     * overlaps every path: it fails closed.
+     *
+     * The built-in items (StorageScripts::ROOTS) are always in the set. The
+     * caller passes the rest: the other sync items, the image paths, and the
+     * snapin and SSL paths of each storage node that lie inside its ftppath
+     * (relativeInside()). A path with no folder names overlaps every path.
+     *
+     * @param string $path  The path, relative to ftppath.
+     * @param array  $taken Each entry is [kind, name, path]: a KIND_*
+     *                      constant, the name of what holds the path (the
+     *                      item, the image path or the node), and that path,
+     *                      relative to ftppath.
+     *
+     * @return ?string The translated sentence, or null when it is allowed.
+     */
+    public static function overlapReason(string $path, array $taken): ?string
+    {
+        $all = [];
+        foreach (StorageScripts::ROOTS as $root) {
+            $all[] = [self::KIND_BUILTIN, $root['dir'], $root['dir']];
+        }
+        foreach ($taken as $entry) {
+            $all[] = $entry;
+        }
+        $mine = self::_canonical($path);
+        foreach ($all as list($kind, $name, $other)) {
+            $theirs = self::_canonical((string)$other);
+            $overlaps = null === $mine || null === $theirs;
+            if (!$overlaps) {
+                $common = min(count($mine), count($theirs));
+                $overlaps = array_slice($mine, 0, $common)
+                    === array_slice($theirs, 0, $common);
+            }
+            if ($overlaps) {
+                return self::_overlapSentence($kind, $path, (string)$name);
+            }
+        }
+        return null;
+    }
+    /**
+     * The sentence for an overlap, one whole msgid per kind.
+     *
+     * @param string $kind A KIND_* constant.
+     * @param string $path The path that is refused.
+     * @param string $name The name of what holds the other path.
+     *
+     * @throws \LogicException An unknown kind: a caller bug, not a refusal.
+     *
+     * @return string
+     */
+    private static function _overlapSentence(
+        string $kind,
+        string $path,
+        string $name
+    ): string {
+        switch ($kind) {
+            case self::KIND_BUILTIN:
+                $format = _('The path %1$s overlaps the built-in sync item %2$s.');
+                break;
+            case self::KIND_ITEM:
+                $format = _('The path %1$s overlaps the sync item %2$s.');
+                break;
+            case self::KIND_IMAGE:
+                $format = _('The path %1$s overlaps the image path %2$s.');
+                break;
+            case self::KIND_SNAPIN:
+                $format = _('The path %1$s overlaps the snapin path of storage node %2$s.');
+                break;
+            case self::KIND_SSL:
+                $format = _('The path %1$s overlaps the SSL path of storage node %2$s.');
+                break;
+            default:
+                throw new \LogicException('Unknown overlap kind: ' . $kind);
+        }
+        return sprintf($format, $path, $name);
+    }
+    /**
+     * The lowercase folder names of a path, resolved by their text, or null
+     * when a `..` goes above the start of the path.
+     *
+     * @param string $path The path.
+     *
+     * @return ?array
+     */
+    private static function _canonical(string $path): ?array
+    {
+        $resolved = [];
+        foreach (self::_folders($path) as $folder) {
+            if ('.' === $folder) {
+                continue;
+            }
+            if ('..' === $folder) {
+                if (!$resolved) {
+                    return null;
+                }
+                array_pop($resolved);
+                continue;
+            }
+            $resolved[] = strtolower($folder);
+        }
+        return $resolved;
+    }
+    /**
+     * Whether a path has a `.` or a `..` folder, which makes it mean another
+     * folder, or one outside ftppath.
+     *
+     * @param string $path The path.
+     *
+     * @return bool
+     */
+    public static function hasDotFolder(string $path): bool
+    {
+        $folders = self::_folders($path);
+        return in_array('.', $folders, true) || in_array('..', $folders, true);
+    }
+    /**
+     * The path of $full relative to $ftppath, or null when it is not inside.
+     *
+     * The compare is by folder name and ignores letter case, as
+     * overlapReason() does. '' means $full is $ftppath itself. Both paths
+     * are resolved first, so `/x/../images/drivers` is inside `/images/.`.
+     *
+     * @param string $ftppath The storage node's ftppath.
+     * @param string $full    An absolute path on the same node.
+     *
+     * @return ?string
+     */
+    public static function relativeInside(string $ftppath, string $full): ?string
+    {
+        $base = self::_resolve(self::_folders($ftppath));
+        $folders = self::_resolve(self::_folders($full));
+        if (count($folders) < count($base)
+            || array_map('strtolower', array_slice($folders, 0, count($base)))
+                !== array_map('strtolower', $base)
+        ) {
+            return null;
+        }
+        return implode('/', array_slice($folders, count($base)));
     }
     /**
      * The folder names of a path, without the empty ones that a leading, a

@@ -25,6 +25,7 @@ use FOG\Items\Image;
 use FOG\Items\PxeMenuPassword;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
+use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\HostManager;
@@ -1174,6 +1175,9 @@ abstract class FOGPage extends FOGBase
             case 'storagenode':
                 return ['list' => _('List All Storage Nodes'),
                         'add' => _('Create New Storage Node')];
+            case 'syncpath':
+                return ['list' => _('List All Storage Sync Items'),
+                        'add' => _('Create New Storage Sync Item')];
             case 'user':
                 return ['list' => _('List All Users'),
                         'add' => _('Create New User')];
@@ -3599,6 +3603,10 @@ abstract class FOGPage extends FOGBase
                 . ' '
                 . _('Remove file data')
             );
+        } elseif ($this->obj instanceof SyncPath) {
+            // Deleting a sync item removes the row only (#2336).
+            $extra .= '<br/>';
+            $extra .= _('Files already copied to nodes are not removed.');
         }
         return self::makeModal(
             'deleteModal',

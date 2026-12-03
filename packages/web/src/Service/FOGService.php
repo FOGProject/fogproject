@@ -778,15 +778,15 @@ abstract class FOGService extends FOGBase
         // A sync item path is refused with a log line (#2336): one for the
         // item when the master refuses it, one per node when a target does,
         // naming the node that is skipped. The row can be edited in the
-        // database directly, so every pass checks it again.
-        $refuseSync = function ($reason, $node = null) use ($Obj, $name, $myFile) {
+        // database directly, so every pass checks it again. A log line, not
+        // UI: the reason is a whole sentence that names the path, as data.
+        $refuseSync = function ($reason, $node = null) use ($Obj, $name) {
             if (null === $node) {
                 self::outall(
                     ' * ' . sprintf(
-                        _('Not syncing sync path %1$s (id %2$d): the path %3$s is refused: %4$s'),
+                        _('Not syncing sync path %1$s (id %2$d): %3$s'),
                         $name,
                         $Obj->get('id'),
-                        $myFile,
                         $reason
                     )
                 );
@@ -794,11 +794,10 @@ abstract class FOGService extends FOGBase
             }
             self::outall(
                 ' * ' . sprintf(
-                    _('Not syncing sync path %1$s (id %2$d) to %3$s: the path %4$s is refused: %5$s'),
+                    _('Not syncing sync path %1$s (id %2$d) to %3$s: %4$s'),
                     $name,
                     $Obj->get('id'),
                     $node,
-                    $myFile,
                     $reason
                 )
             );
@@ -811,7 +810,10 @@ abstract class FOGService extends FOGBase
             $reason = null;
             try {
                 if (SyncPathRules::normalize((string)$myFile) !== $myFile) {
-                    $reason = _('the path is not in its canonical form');
+                    $reason = sprintf(
+                        _('The path %s is not in its canonical form.'),
+                        $myFile
+                    );
                 }
             } catch (\InvalidArgumentException $e) {
                 $reason = $e->getMessage();
@@ -830,11 +832,17 @@ abstract class FOGService extends FOGBase
                 if (false === $realDir || false === $realAdd
                     || $realAdd !== rtrim($realDir, '/') . '/' . $myFile
                 ) {
-                    $reason = _('a folder in it is a symlink');
+                    $reason = sprintf(
+                        _('A folder in the path %s is a symlink.'),
+                        $myFile
+                    );
                 } else {
                     $reason = SyncPathRules::fullPathRefusal($realDir, $myFile);
                     if (null === $reason && !is_dir($realAdd)) {
-                        $reason = _('it is not a folder');
+                        $reason = sprintf(
+                            _('The path %s is not a folder.'),
+                            $myFile
+                        );
                     }
                 }
             }
@@ -978,7 +986,7 @@ abstract class FOGService extends FOGBase
                 );
                 if (false === $realBase) {
                     $reason = sprintf(
-                        _('the storage path %s cannot be entered'),
+                        _('The storage path %s cannot be entered.'),
                         $StorageNode->{$pathField}
                     );
                 } else {
@@ -987,7 +995,10 @@ abstract class FOGService extends FOGBase
                 if (null === $reason) {
                     try {
                         if (self::$FOGFTP->hasSymlinkIn($realBase, $myFile)) {
-                            $reason = _('a folder in it, or something below it, is a symlink');
+                            $reason = sprintf(
+                                _('A folder in the path %s, or something below it, is a symlink.'),
+                                $myFile
+                            );
                         }
                     } catch (\RuntimeException $e) {
                         $reason = $e->getMessage();
@@ -1352,7 +1363,12 @@ abstract class FOGService extends FOGBase
             if ($isSyncItem) {
                 clearstatcache(true);
                 if (realpath($myAddItem) !== $myAddItem) {
-                    $refuseSync(_('a folder in it is a symlink'));
+                    $refuseSync(
+                        sprintf(
+                            _('A folder in the path %s is a symlink.'),
+                            $myFile
+                        )
+                    );
                     continue;
                 }
             }

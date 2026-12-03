@@ -1,7 +1,8 @@
 <?php
 /**
- * The path rules of a sync item (#2336): SyncPathRules::normalize() (rule A)
- * and SyncPathRules::fullPathRefusal() (rule C).
+ * The path rules of a sync item (#2336): SyncPathRules::normalize() (rule A),
+ * SyncPathRules::overlapReason() (rule B) with relativeInside(), and
+ * SyncPathRules::fullPathRefusal() (rule C).
  *
  * A table of accepted and refused paths. Each refused path names the reason
  * it must give, so a refusal by the wrong rule is a failure too.
@@ -71,20 +72,20 @@ foreach ($accept as $raw => $want) {
 // ---------------------------------------------------------------------------
 // Rule A, refused: raw => a fragment of the reason.
 // ---------------------------------------------------------------------------
-$notAllowed = 'is not allowed';
+$notAllowed = 'Use letters, digits, _, . and -';
 $refuse = [
-    '' => 'the path is empty',
-    '   ' => 'the path is empty',
-    '/' => 'the path is empty',
-    '/etc' => 'the path starts with /',
-    '/images/drivers' => 'the path starts with /',
+    '' => 'The path is empty.',
+    '   ' => 'The path is empty.',
+    '/' => 'The path is empty.',
+    '/etc' => 'The path /etc starts with /.',
+    '/images/drivers' => 'The path /images/drivers starts with /.',
+    'a/.ssh' => 'The path a/.ssh has a folder named .ssh.',
     '..' => $notAllowed,
     '.' => $notAllowed,
     '../../outside' => $notAllowed,
     'a/../../etc' => $notAllowed,
     'a/..' => $notAllowed,
     '.hidden' => $notAllowed,
-    'a/.ssh' => $notAllowed,
     '-x' => $notAllowed,
     'a/-x' => $notAllowed,
     'a b' => $notAllowed,
@@ -110,7 +111,7 @@ $refuse = [
     // The capture upload area. Only the exact built-in path is exempt.
     'dev' => 'the capture upload folder',
     'dev/' => 'the capture upload folder',
-    'dev/x' => 'the capture upload folder',
+    'dev/x' => 'The path dev/x starts with dev, the capture upload folder.',
     'Dev/x' => 'the capture upload folder',
     'DEV/x' => 'the capture upload folder',
     'Dev/postinitscripts' => 'the capture upload folder',
@@ -119,22 +120,33 @@ $refuse = [
 ];
 foreach ($refuse as $raw => $fragment) {
     $why = syncPathRefusal((string)$raw);
+    // A whole sentence that names the path as data, unless it is empty.
+    // The name is the path as normalize() reads it: trimmed, one
+    // trailing / removed.
+    $name = trim((string)$raw);
+    if ('/' === substr($name, -1)) {
+        $name = substr($name, 0, -1);
+    }
+    $named = '' === $name
+        || false !== strpos((string)$why, 'The path ' . $name . ' ');
     $t->check(
         sprintf('A refuses %s: %s', json_encode((string)$raw), $fragment),
         is_string($why) && false !== strpos($why, $fragment)
+        && 0 === strpos($why, 'The path ') && '.' === substr($why, -1)
+        && $named
     );
 }
 
 // ---------------------------------------------------------------------------
 // Rule C: [ftppath, rel] => a fragment of the reason, or null.
 // ---------------------------------------------------------------------------
-$root = 'the FTP path of the storage node is /';
-$ssh = 'a folder in it is named .ssh';
+$root = 'The FTP path of the storage node is /, so the path';
+$ssh = 'has a folder named .ssh.';
 $deny = function ($full, $denied) {
-    return sprintf('the full path %s is %s,', $full, $denied);
+    return sprintf('The full path %s is %s, or a folder above or below it.', $full, $denied);
 };
 $dotdot = function ($ftppath) {
-    return sprintf('the storage path %s contains ..', $ftppath);
+    return sprintf('The storage path %s has a .. folder.', $ftppath);
 };
 $cases = [
     ['/images', 'postdownloadscripts', null],
@@ -203,6 +215,101 @@ foreach ($cases as list($ftppath, $rel, $fragment)) {
         null === $fragment
             ? null === $why
             : is_string($why) && false !== strpos($why, $fragment)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Rule B: [path, taken] => the end of the sentence that names what it
+// overlaps, or null. The built-in items are always in the set, without the
+// caller passing them.
+// ---------------------------------------------------------------------------
+$item = [SyncPathRules::KIND_ITEM, 'Drivers', 'drivers'];
+$image = [SyncPathRules::KIND_IMAGE, 'win10', 'win10'];
+$deep = [SyncPathRules::KIND_IMAGE, 'deep', 'images/deep/one'];
+$snapins = [SyncPathRules::KIND_SNAPIN, 'N', 'snapins'];
+$store = [SyncPathRules::KIND_SNAPIN, 'M', ''];
+$ssl = [SyncPathRules::KIND_SSL, 'S', 'ssl'];
+$builtInPost = 'the built-in sync item postdownloadscripts.';
+$builtInInit = 'the built-in sync item dev/postinitscripts.';
+$overlap = [
+    // Equal, below, above.
+    ['drivers', [$item], 'the sync item Drivers'],
+    ['drivers/win10', [$item], 'the sync item Drivers'],
+    ['win10', [$item, $image], 'the image path win10'],
+    ['images', [$deep], 'the image path deep'],
+    ['images/deep', [$deep], 'the image path deep'],
+    ['images/deep/one/two', [$deep], 'the image path deep'],
+    // Letter case is ignored, and a trailing / or // is only a separator.
+    ['DRIVERS', [$item], 'the sync item Drivers'],
+    ['Win10/x', [[SyncPathRules::KIND_IMAGE, 'WIN10/', 'WIN10/']], 'the image path WIN10/'],
+    ['drivers', [[SyncPathRules::KIND_ITEM, 'X', 'drivers//']], 'the sync item X'],
+    // `.` and `..` are resolved on both sides before the compare.
+    ['./drivers', [$item], 'the sync item Drivers'],
+    ['x/../drivers', [$item], 'the sync item Drivers'],
+    ['drivers', [[SyncPathRules::KIND_IMAGE, 'x/../drivers', 'x/../drivers']], 'the image path x/../drivers'],
+    ['drivers', [[SyncPathRules::KIND_IMAGE, './drivers/.', './drivers/.']], 'the image path ./drivers/.'],
+    ['a/b/../../drivers/x', [$item], 'the sync item Drivers'],
+    // A `..` above ftppath overlaps everything: it fails closed.
+    ['../x', [$item], $builtInPost],
+    ['a/../../x', [], $builtInPost],
+    ['tools', [[SyncPathRules::KIND_IMAGE, '../x', '../x']], 'the image path ../x'],
+    // Resolved away from the item: no overlap.
+    ['drivers/../tools', [$item], null],
+    ['tools', [[SyncPathRules::KIND_ITEM, 'Up', 'a/../..']], 'the sync item Up'],
+    // The SSL store has its own sentence.
+    ['ssl/x', [$ssl], 'the SSL path of storage node S'],
+    // The built-in items, with no caller entry.
+    ['postdownloadscripts', [], $builtInPost],
+    ['postdownloadscripts/x', [], $builtInPost],
+    ['PostDownloadScripts', [], $builtInPost],
+    ['dev/postinitscripts', [], $builtInInit],
+    // Each kind is one whole sentence.
+    ['drivers', [$item], 'overlaps the sync item Drivers.'],
+    ['win10', [$image], 'overlaps the image path win10.'],
+    ['snapins', [$snapins], 'overlaps the snapin path of storage node N.'],
+    ['postdownloadscripts', [], 'overlaps the built-in sync item postdownloadscripts.'],
+    // A store inside ftppath, and a store that IS ftppath.
+    ['snapins/x', [$snapins], 'the snapin path of storage node N'],
+    ['anything', [$store], 'the snapin path of storage node M'],
+    // No overlap: a name that only starts the same, or a sibling.
+    ['driversx', [$item], null],
+    ['driver', [$item], null],
+    ['images/deeper', [$deep], null],
+    ['images/deep/two', [$deep], null],
+    ['win', [$image], null],
+    ['postdownloadscripts2', [], null],
+    ['tools', [$item, $image, $deep, $snapins], null],
+];
+foreach ($overlap as list($path, $taken, $fragment)) {
+    $why = SyncPathRules::overlapReason($path, $taken);
+    $t->check(
+        sprintf('B %s: %s', json_encode($path), $fragment ?? 'allowed'),
+        null === $fragment
+            ? null === $why
+            : is_string($why)
+                && false !== strpos($why, $fragment)
+                && 0 === strpos($why, 'The path ' . $path . ' overlaps ')
+    );
+}
+
+// relativeInside(): a node's store, relative to its ftppath.
+$inside = [
+    ['/images', '/images/snapins', 'snapins'],
+    ['/images/', '/images//snapins/ssl/', 'snapins/ssl'],
+    ['/Images', '/images/snapins', 'snapins'],
+    ['/images', '/images', ''],
+    ['/images', '/opt/fog/snapins', null],
+    ['/images', '/imagesx/snapins', null],
+    ['/images/a', '/images', null],
+    // `.` and `..` are resolved on both sides first.
+    ['/images', '/x/../images/drivers', 'drivers'],
+    ['/images/.', '/images/drivers', 'drivers'],
+    ['/images', '/images/../opt/snapins', null],
+];
+foreach ($inside as list($ftppath, $full, $want)) {
+    $t->check(
+        sprintf('relativeInside(%s, %s) is %s', $ftppath, $full, json_encode($want)),
+        $want === SyncPathRules::relativeInside($ftppath, $full)
     );
 }
 

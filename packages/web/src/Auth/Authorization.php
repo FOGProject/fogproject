@@ -574,7 +574,7 @@ class Authorization extends FOGBase
         'storagegroup' => 'storagegroup',
         'storagenode' => 'storagenode',
         // Sync paths (#2322). Both classes map to the node `syncpath`. The
-        // registry declares it with view and edit and no default grant, so
+        // registry declares it with no default grant, so
         // only a holder of '*' has syncpath.* until an administrator grants
         // it.
         'syncpath' => 'syncpath',
@@ -787,9 +787,11 @@ class Authorization extends FOGBase
             // Storage Sync (#2322). syncpath.edit decides which storage
             // group's root-run scripts replace which other groups', so it
             // equals admin. No schema step seeds it, so only '*' holders get
-            // it until an administrator grants it. No create or delete: the
-            // set of sync paths is fixed by schema steps.
-            'syncpath' => ['view', 'edit'],
+            // it until an administrator grants it. create and delete add and
+            // remove the items an administrator owns (#2336). They equal
+            // admin too: an item names a folder that is copied to every
+            // node. The built-in items are never deleted.
+            'syncpath' => ['view', 'create', 'edit', 'delete'],
             // create/edit/delete are here because they are REACHABLE, not
             // because anything new was opened up. Eleven classes map onto
             // this node -- task, tasklog, taskstate, tasktype, snapinjob,

@@ -233,7 +233,7 @@ function refusals($out)
  */
 function node2Refused($reason)
 {
-    return [' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: ' . $reason];
+    return [' * Not syncing sync path Item (id 7) to node2: ' . $reason];
 }
 
 /**
@@ -251,24 +251,22 @@ function onlyNode3($started)
 }
 
 $t = new FogChecks();
-$symlinkReason = 'a folder in it, or something below it, is a symlink';
+$symlinkReason = 'A folder in the path drivers/win10, or something below it, is a symlink.';
 
 // ---------------------------------------------------------------------------
-// Rule A and D on the master: the item is refused before any node.
+// Rule A and D on the master: the item is refused before any node. The
+// reason is one sentence that names the path; the log line adds no second
+// "is refused" around it.
 // ---------------------------------------------------------------------------
 $master = [
-    '../../outside' => 'the folder name .. is not allowed',
-    'linked' => 'a folder in it is a symlink',
-    'a/b' => 'a folder in it is a symlink',
-    'afile' => 'it is not a folder',
+    '../../outside' => 'The path ../../outside has a folder named ... Use letters',
+    'linked' => 'A folder in the path linked is a symlink.',
+    'a/b' => 'A folder in the path a/b is a symlink.',
+    'afile' => 'The path afile is not a folder.',
 ];
 foreach ($master as $path => $reason) {
     list($started, $out, $ftp) = runSync($path);
-    $want = [sprintf(
-        ' * Not syncing sync path Item (id 7): the path %s is refused: %s',
-        $path,
-        $reason
-    )];
+    $want = [' * Not syncing sync path Item (id 7): ' . $reason];
     $t->check(
         sprintf('%s: refused with one log line: %s', $path, $reason),
         0 === strpos(refusals($out)[0] ?? '', $want[0])
@@ -342,8 +340,8 @@ list($started, $out) = runSync('drivers/win10', [], $trees);
 $t->check(
     'target symlink on both nodes: one refusal line per node, and no lftp',
     [
-        ' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: ' . $symlinkReason,
-        ' * Not syncing sync path Item (id 7) to node3: the path drivers/win10 is refused: ' . $symlinkReason,
+        ' * Not syncing sync path Item (id 7) to node2: ' . $symlinkReason,
+        ' * Not syncing sync path Item (id 7) to node3: ' . $symlinkReason,
     ] === refusals($out)
         && [] === $started
 );
@@ -385,30 +383,30 @@ foreach ($below as $what => $extra) {
 $failed = [
     'an unreadable middle folder' => [
         ['/images' => [['drivers', 'd', 4096]], '/images/drivers' => 'unreadable'],
-        'the folder /images/drivers cannot be listed',
+        'The folder /images/drivers cannot be listed.',
     ],
     'a middle folder that lists nothing' => [
         ['/images' => [['drivers', 'd', 4096]], '/images/drivers' => 'empty'],
-        'the folder /images/drivers cannot be listed',
+        'The folder /images/drivers cannot be listed.',
     ],
     'an unreadable item folder' => [
         array_merge($good, ['/images/drivers/win10' => 'unreadable']),
-        'the folder /images/drivers/win10 cannot be listed',
+        'The folder /images/drivers/win10 cannot be listed.',
     ],
     'an unreadable folder below the item' => [
         array_merge($good, [
             '/images/drivers/win10' => [['sub', 'd', 4096]],
             '/images/drivers/win10/sub' => 'unreadable',
         ]),
-        'the folder /images/drivers/win10/sub cannot be listed',
+        'The folder /images/drivers/win10/sub cannot be listed.',
     ],
     'a listing error on the ftppath' => [
         ['/images' => false],
-        'the folder /images cannot be listed',
+        'The folder /images cannot be listed.',
     ],
     'a listing error on a middle folder' => [
         ['/images' => [['drivers', 'd', 4096]], '/images/drivers' => false],
-        'the folder /images/drivers cannot be listed',
+        'The folder /images/drivers cannot be listed.',
     ],
     // A file whose name holds a newline forges a second line: here a `d`
     // line after the real `l` line for the same name. The later line must
@@ -417,14 +415,14 @@ $failed = [
         array_merge($good, [
             '/images/drivers/win10' => [['evil', 'l', 10], ['evil', 'd', 4096]],
         ]),
-        'the folder /images/drivers/win10 cannot be listed',
+        'The folder /images/drivers/win10 cannot be listed.',
     ],
     // _listName() drops a leading space, so ` x` and `x` are one key.
     'two names that differ by a leading space' => [
         array_merge($good, [
             '/images/drivers/win10' => [['x', 'd', 4096], [' x', 'd', 4096]],
         ]),
-        'the folder /images/drivers/win10 cannot be listed',
+        'The folder /images/drivers/win10 cannot be listed.',
     ],
 ];
 // A folder chain deeper than the walk allows: a loop the listing could not
@@ -437,7 +435,7 @@ for ($level = 0; $level < 40; $level++) {
 }
 $failed['a folder chain deeper than 32 levels'] = [
     $deep,
-    'the folder /images/drivers/win10' . str_repeat('/a', 33) . ' cannot be listed',
+    'The folder /images/drivers/win10' . str_repeat('/a', 33) . ' cannot be listed.',
 ];
 foreach ($failed as $what => list($tree, $reason)) {
     list($started, $out) = runSync(
@@ -470,7 +468,7 @@ restoreSwap();
 $t->check(
     'a master folder swapped for a symlink after rule D: no lftp starts',
     $swapped && [] === $started
-        && [] !== preg_grep('/a folder in it is a symlink/', refusals($out))
+        && [] !== preg_grep('/A folder in the path drivers\/win10 is a symlink\./', refusals($out))
 );
 // Rule D on a later pass, in the same long-lived process. The first pass
 // leaves the item's real path in PHP's realpath cache; the swap happens in
@@ -486,7 +484,7 @@ restoreSwap();
 $t->check(
     'a swap between two passes: rule D reads the file system, not the cache',
     [] === $started
-        && 1 === count(preg_grep('/a folder in it is a symlink/', refusals($out)))
+        && 1 === count(preg_grep('/A folder in the path drivers\/win10 is a symlink\./', refusals($out)))
 );
 list($started, $out, $ftp) = runSync('drivers/win10', [], ['10.0.0.3' => $good]);
 $t->check(
@@ -503,20 +501,20 @@ $t->check(
 list($started, $out) = runSync('tftpboot', [], [], ['10.0.0.2' => ['/images' => '/']]);
 $t->check(
     'target /images is a symlink to /: item tftpboot is refused for the real path, the other proceeds',
-    [' * Not syncing sync path Item (id 7) to node2: the path tftpboot is refused: the FTP path of the storage node is /']
+    [' * Not syncing sync path Item (id 7) to node2: The FTP path of the storage node is /, so the path tftpboot is not synced there.']
         === refusals($out)
         && onlyNode3($started)
 );
 list($started, $out) = runSync('drivers/win10', [], ['10.0.0.3' => $good], ['10.0.0.2' => ['/images' => '/var/www/html']]);
 $t->check(
     'target /images is a symlink into /var/www: refused for the real path',
-    node2Refused('the full path /var/www/html/drivers/win10 is /var/www, or a folder above or below it') === refusals($out)
+    node2Refused('The full path /var/www/html/drivers/win10 is /var/www, or a folder above or below it.') === refusals($out)
         && onlyNode3($started)
 );
 list($started, $out) = runSync('drivers/win10', [], ['10.0.0.3' => $good], ['10.0.0.2' => ['/images' => false]]);
 $t->check(
     'target ftppath that cannot be entered: that node is skipped',
-    node2Refused('the storage path /images cannot be entered') === refusals($out)
+    node2Refused('The storage path /images cannot be entered.') === refusals($out)
         && onlyNode3($started)
 );
 list($started, $out, $ftp) = runSync(
@@ -538,7 +536,7 @@ $t->check(
 list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/']);
 $t->check(
     'target ftppath /: one refusal line, the reason is the FTP path',
-    node2Refused('the FTP path of the storage node is /') === refusals($out)
+    node2Refused('The FTP path of the storage node is /, so the path drivers/win10 is not synced there.') === refusals($out)
 );
 $t->check(
     'target ftppath /: that node is never connected; the other node gets lftp',
@@ -558,7 +556,7 @@ foreach (['/images/../etc', '/images/../..', '/images/x/../images'] as $tpath) {
     list($started, $out, $ftp) = runSync('drivers/win10', [2 => $tpath]);
     $t->check(
         "target ftppath $tpath: refused for its .., never connected, the other node proceeds",
-        node2Refused('the storage path ' . $tpath . ' contains ..') === refusals($out)
+        node2Refused('The storage path ' . $tpath . ' has a .. folder.') === refusals($out)
             && ['10.0.0.3'] === $ftp->connected
             && onlyNode3($started)
     );
@@ -566,7 +564,7 @@ foreach (['/images/../etc', '/images/../..', '/images/x/../images'] as $tpath) {
 list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/./etc/.']);
 $t->check(
     'target ftppath /./etc/.: resolves to /etc and is refused, never connected',
-    node2Refused('the full path /etc/drivers/win10 is /etc, or a folder above or below it') === refusals($out)
+    node2Refused('The full path /etc/drivers/win10 is /etc, or a folder above or below it.') === refusals($out)
         && ['10.0.0.3'] === $ftp->connected
 );
 list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/images/./x//']);
@@ -586,7 +584,7 @@ foreach ([$mftp . '/../ftp//', $mftp . '/./dev/..'] as $mpath) {
 list($started, $out) = runSync('linked', [1 => $mftp . '/../ftp//']);
 $t->check(
     'master ftppath with .. and //: a symlinked item is still refused',
-    1 === count(preg_grep('/is refused: a folder in it is a symlink$/', refusals($out)))
+    1 === count(preg_grep('/: A folder in the path linked is a symlink\.$/', refusals($out)))
         && [] === $started
 );
 
