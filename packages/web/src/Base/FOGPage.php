@@ -4135,25 +4135,31 @@ abstract class FOGPage extends FOGBase
         if ($groupid < 1) {
             $hosts = $id;
         } else {
+            // Only the members the user can reach (#2384).
             $hosts = (new Group($groupid))
-                ->get('hosts');
+                ->targetHostIDs();
         }
-        (new HostManager())
-            ->update(
-                ['id' => $hosts],
-                '',
-                [
-                    'pub_key' => '',
-                    'sec_tok' => '',
-                    // Reset must leave nothing behind that authorize() would
-                    // still accept, grace token included.
-                    'prev_sec_tok' => '',
-                    // GH-1245: no expiry, not an expiry in the year zero.
-                    'sec_time' => null,
-                    // The vouch belonged to the key just cleared.
-                    'sec_vouched' => 0
-                ]
-            );
+        // An empty id filter would match every host, so a user who reaches
+        // no member resets nothing. The reply is the same either way, so
+        // the page's modal still gets its JSON.
+        if ($hosts) {
+            (new HostManager())
+                ->update(
+                    ['id' => $hosts],
+                    '',
+                    [
+                        'pub_key' => '',
+                        'sec_tok' => '',
+                        // Reset must leave nothing behind that authorize()
+                        // would still accept, grace token included.
+                        'prev_sec_tok' => '',
+                        // GH-1245: no expiry, not an expiry in the year zero.
+                        'sec_time' => null,
+                        // The vouch belonged to the key just cleared.
+                        'sec_vouched' => 0
+                    ]
+                );
+        }
         $this->jsonSend(HTTPResponseCodes::HTTP_ACCEPTED, json_encode(
             [
                 'msg' => _('Encryption Data Reset'),
@@ -4176,8 +4182,9 @@ abstract class FOGPage extends FOGBase
         if ($groupid < 1) {
             return;
         }
+        // Only the members the user can reach (#2384).
         $hosts = (new Group($groupid))
-            ->get('hosts');
+            ->targetHostIDs();
         if (count($hosts ?: [])) {
             Route::deletemass(
                 'powermanagement',
@@ -4233,18 +4240,23 @@ abstract class FOGPage extends FOGBase
                 // the field with 0 means no. $.deleteSelected posts the
                 // field either way, so bare isset() read its "no" as yes.
                 if (isset($_POST['andHosts']) && $_POST['andHosts'] == 1) {
-                    $del = ['id' => $this->obj->get('hosts')];
-                    Route::deletemass(
-                        'host',
-                        $del
-                    );
-                    $hcount = Route::getCount(
-                        'host',
-                        $del
-                    );
-                    if ($hcount) {
-                        $serverFault = true;
-                        throw new \Exception(_('Failed to remove hosts'));
+                    // Only the members the user can reach are deleted (#2384).
+                    // An empty id filter would match every host.
+                    $targets = $this->obj->targetHostIDs();
+                    if (count($targets) > 0) {
+                        $del = ['id' => $targets];
+                        Route::deletemass(
+                            'host',
+                            $del
+                        );
+                        $hcount = Route::getCount(
+                            'host',
+                            $del
+                        );
+                        if ($hcount) {
+                            $serverFault = true;
+                            throw new \Exception(_('Failed to remove hosts'));
+                        }
                     }
                 }
             }

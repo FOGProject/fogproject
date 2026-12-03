@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Agent\WakeRelay;
 use FOG\Assign\Resolver;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
@@ -134,6 +135,40 @@ class Group extends FOGController
         return $this
             ->assocSetter('Group', 'host')
             ->load();
+    }
+    /**
+     * The member hosts a group action may act on: the members the acting
+     * user can reach (#2384).
+     *
+     * Membership is unchanged. get('hosts') is NOT scoped, because save()
+     * syncs it to groupMembers and a scoped list would delete the hidden
+     * memberships. Every action that tasks, writes to, or deletes member
+     * hosts reads this list instead.
+     *
+     * Authorization::scopedObjectIDs('host') returns null when no boundary
+     * applies (a '*' holder, no sites, a catch-all site, or the scheduler
+     * and other service contexts, which have no user): every member is
+     * returned. An array narrows the members to the ids in it, and an empty
+     * array means the user reaches no member, so the result is [] and the
+     * action must do nothing. Callers must test for an empty result, because
+     * an empty id filter means "no filter" in several manager calls.
+     *
+     * @return int[]
+     */
+    public function targetHostIDs()
+    {
+        $members = array_values(
+            array_filter(
+                array_map('intval', (array)$this->get('hosts'))
+            )
+        );
+        $scope = Authorization::scopedObjectIDs('host');
+        if (null === $scope) {
+            return $members;
+        }
+        return array_values(
+            array_intersect($members, array_map('intval', (array)$scope))
+        );
     }
     /**
      * Returns the host count.
@@ -616,16 +651,22 @@ class Group extends FOGController
      */
     public function setAlo($time)
     {
+        // Only the members the user can reach (#2384). An empty list is
+        // refused here: an empty hostID filter would match every host.
+        $targets = $this->targetHostIDs();
+        if (count($targets) < 1) {
+            return $this;
+        }
         Route::deletemass(
             'hostautologout',
-            ['hostID' => $this->get('hosts')]
+            ['hostID' => $targets]
         );
         $insert_fields = [
             'hostID',
             'time',
         ];
         $insert_items = [];
-        foreach ((array) $this->get('hosts') as &$hostID) {
+        foreach ($targets as &$hostID) {
             $insert_items[] = [
                 $hostID,
                 $time,
@@ -689,10 +730,16 @@ class Group extends FOGController
             self::getQueuedStates(),
             (array)self::getProgressState()
         );
+        // Only the members the user can reach (#2384). Nothing to act on means
+        // nothing to write: an empty id filter would match every host.
+        $targets = $this->targetHostIDs();
+        if (count($targets) < 1) {
+            return $this;
+        }
         $TaskCount = Route::getCount(
             'task',
             [
-                'hostID' => $this->get('hosts'),
+                'hostID' => $targets,
                 'stateID' => $states
             ]
         );
@@ -701,7 +748,7 @@ class Group extends FOGController
         }
         (new HostManager())
             ->update(
-                ['id' => $this->get('hosts')],
+                ['id' => $targets],
                 '',
                 ['imageID' => $imageID]
             );
@@ -945,7 +992,9 @@ class Group extends FOGController
      */
     public function getTaskConflicts(array $typeIDs)
     {
-        $hostids = (array)$this->get('hosts');
+        // The same hosts createImagePackage() acts on (#2384), so a conflict
+        // list never names a host the user cannot reach.
+        $hostids = $this->targetHostIDs();
         if (count($hostids) < 1) {
             return [];
         }
@@ -1092,11 +1141,19 @@ class Group extends FOGController
             . $this->get('name')
             . ' '
             . self::niceDate()->format('Y-m-d H:i:s');
-        $hostCount = $this->getHostCount();
+        // Only the members the user can reach are tasked (#2384). The list is
+        // read once and passed on: the helpers below take it, they do not
+        // read get('hosts') again.
+        $targets = $this->targetHostIDs();
+        // Two lists on purpose. $targets is every member the user can reach:
+        // the "No hosts to task" check, wake-on-LAN, and the non-imaging
+        // arms. $hostids starts as the same list and shrinks to the members
+        // the IMAGING arms task: busy hosts and replaced-task drops leave it.
+        $hostids = $targets;
+        $hostCount = count($targets);
         if ($hostCount < 1) {
             throw new \Exception(_('No hosts to task'));
         }
-        $hostids = $this->get('hosts');
         // A host is skipped when it holds an active task, unless every such
         // task is one to replace (canceled later, past the checks).
         $busy = [];
@@ -1266,7 +1323,12 @@ class Group extends FOGController
                         'hostIDs' => $bucketHosts
                     ];
                 }
-                $this->_createSnapinTasking($now, -1, $snapinAbortOnFailure);
+                $this->_createSnapinTasking(
+                    $now,
+                    -1,
+                    $snapinAbortOnFailure,
+                    $remaining
+                );
             } elseif ($TaskType->isDeploy || $TaskType->isCapture) {
                 // Capture shares the deploy insert: the two differ only by
                 // typeID, which is already a parameter. There used to be no
@@ -1374,15 +1436,20 @@ class Group extends FOGController
                     $this->_createSnapinTasking(
                         $now,
                         $deploySnapins,
-                        $snapinAbortOnFailure
+                        $snapinAbortOnFailure,
+                        $hostIDs
                     );
                 }
             }
         } elseif ($TaskType->isSnapinTasking) {
+            // $targets, not $hostids: a non-imaging task never skips a busy
+            // host, the same rule the single-host path uses
+            // (Host::createImagePackage).
             $hostIDs = $this->_createSnapinTasking(
                 $now,
                 $deploySnapins,
-                $snapinAbortOnFailure
+                $snapinAbortOnFailure,
+                array_values($targets)
             );
             $hostCount = count($hostIDs ?: []);
             $batchFields = [
@@ -1412,7 +1479,10 @@ class Group extends FOGController
             }
         } else {
             if ($TaskType->id != TaskType::WAKE_UP) {
-                $hostIDs = $this->get('hosts');
+                // $targets, not $hostids: a non-imaging task never skips a
+                // busy host, the same rule the single-host path uses
+                // (Host::createImagePackage).
+                $hostIDs = array_values($targets);
                 // Drop members the Secure Boot enrollment task cannot run on.
                 //
                 // The same refusal Host::createImagePackage() makes, at the
@@ -1469,7 +1539,8 @@ class Group extends FOGController
                     }
                     $hostIDs = $eligible;
                 }
-                $hostCount = count($hostIDs ?: []);
+                // $targets is never empty here: it is refused above.
+                $hostCount = count($hostIDs);
                 $batchFields = [
                     'name',
                     'createdBy',
@@ -1489,16 +1560,15 @@ class Group extends FOGController
                         $wol,
                     ];
                 }
-                if (count($batchTask ?: []) > 0) {
-                    $stat = (new TaskManager())
-                        ->insertBatch($batchFields, $batchTask);
-                }
+                // One row for each host, and $hostIDs holds at least one.
+                $stat = (new TaskManager())
+                    ->insertBatch($batchFields, $batchTask);
             }
         }
         if ($wol) {
             ignore_user_abort(true);
             set_time_limit(0);
-            $this->wakeOnLAN();
+            $this->wakeOnLAN($targets);
         }
         // Batched, not one materialize() per host: queuing this group task
         // may have just tasked 100+ hosts, and that should open one SSH
@@ -1579,14 +1649,26 @@ class Group extends FOGController
         return $hostids;
     }
     /**
-     * Perform wake on lan to all hosts in group.
+     * Perform wake on lan to the group's member hosts the user can reach
+     * (#2384).
+     *
+     * @param array|null $hostIDs The hosts to wake, when the caller already
+     *                            resolved them with targetHostIDs(). Null
+     *                            resolves them here.
      *
      * @return void
      */
-    public function wakeOnLAN()
+    public function wakeOnLAN($hostIDs = null)
     {
+        $hostIDs = null === $hostIDs
+            ? $this->targetHostIDs()
+            : array_values((array)$hostIDs);
+        // An empty hostID filter would match every MAC.
+        if (count($hostIDs) < 1) {
+            return;
+        }
         $find = [
-            'hostID' => $this->get('hosts'),
+            'hostID' => $hostIDs,
             'pending' => [0, '']
         ];
         $hostMACs = Route::getIds(
@@ -1607,24 +1689,32 @@ class Group extends FOGController
         // woken so its result has a row to land on -- and because the
         // neighbor that can reach one host on a link is not necessarily
         // the one that can reach another.
-        foreach ((array)$this->get('hosts') as $hostID) {
+        foreach ($hostIDs as $hostID) {
             WakeRelay::request(new Host($hostID), 'group wake');
         }
     }
     /**
      * Create snapin tasks for hosts.
      *
-     * @param mixed $now    the current time
-     * @param int   $snapin the snapin to task (all is -1)
+     * @param mixed $now            the current time
+     * @param int   $snapin         the snapin to task (all is -1)
+     * @param bool  $abortOnFailure abort the remaining snapins on failure
+     * @param array $hostIDs        the hosts to task: those the caller tasks,
+     *                              drawn from targetHostIDs() (#2384). Never
+     *                              get('hosts'), which is not site-scoped.
      *
      * @return array
      */
-    private function _createSnapinTasking($now, $snapin = -1, $abortOnFailure = false)
-    {
+    private function _createSnapinTasking(
+        $now,
+        $snapin,
+        $abortOnFailure,
+        array $hostIDs
+    ) {
         if ($snapin === false) {
             return;
         }
-        $hostIDs = $this->get('hosts');
+        $hostIDs = array_values($hostIDs);
         $snapins = [];
         $snapinJobs = [];
         // ADR 0038 decision 4: the "all snapins" list is RESOLVED here, at
@@ -1779,10 +1869,13 @@ class Group extends FOGController
         if ($pass !== null) {
             $update['ADPass'] = $pass;
         }
-        if (count($update) > 0) {
+        // Only the members the user can reach (#2384). An empty id filter
+        // would match every host, so no target means no write.
+        $targets = $this->targetHostIDs();
+        if (count($update) > 0 && count($targets) > 0) {
             (new HostManager())
                 ->update(
-                    ['id' => $this->get('hosts')],
+                    ['id' => $targets],
                     '',
                     $update
                 );

@@ -1,0 +1,41 @@
+<?php
+/**
+ * Gives a page class in FOG\Pages a request to read under the CLI.
+ *
+ * Same shape as filter-input-fixture.php, which answers for FOG\Base only.
+ * filter_input() reads the SAPI's own request and returns null under the CLI.
+ * PHP resolves an unqualified call inside a namespace to the namespaced
+ * function first, so this one answers for FOG\Pages only. A test sets
+ * $GLOBALS['filter_input_fixture'][INPUT_POST|INPUT_GET][name] to a string;
+ * a missing entry is null, as for an absent parameter.
+ *
+ * One more input, for IpxeManagement's "networks" field:
+ * $GLOBALS['menu_networks_post'] is an array of ids, false for a value that
+ * is not an array (what the real function returns with
+ * FILTER_REQUIRE_ARRAY), or null for a field that is not posted. It answers
+ * only when 'filter_input_fixture' has no entry for the field.
+ *
+ * Two tests share this file, so the declaration is guarded.
+ */
+
+namespace FOG\Pages;
+
+if (!function_exists(__NAMESPACE__ . '\filter_input')) {
+    /**
+     * @param int    $type    INPUT_POST or INPUT_GET.
+     * @param string $name    The field.
+     * @param int    $filter  Ignored.
+     * @param mixed  $options Ignored.
+     *
+     * @return mixed
+     */
+    function filter_input($type, $name, $filter = FILTER_DEFAULT, $options = 0)
+    {
+        if (isset($GLOBALS['filter_input_fixture'][$type][$name])) {
+            return $GLOBALS['filter_input_fixture'][$type][$name];
+        }
+        return 'networks' === $name
+            ? ($GLOBALS['menu_networks_post'] ?? null)
+            : null;
+    }
+}
