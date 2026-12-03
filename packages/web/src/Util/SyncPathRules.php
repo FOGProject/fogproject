@@ -1,0 +1,225 @@
+<?php
+/**
+ * The path rules of a sync item.
+ *
+ * PHP version 7.4+
+ *
+ * @category SyncPathRules
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+declare(strict_types=1);
+
+namespace FOG\Util;
+
+/**
+ * The path rules of a sync item (#2336).
+ *
+ * A sync item is a folder relative to each storage node's ftppath. The
+ * replicator joins the two as a string, and the storage account can reach the
+ * whole file system over FTP (vsftpd has no chroot). So the path is checked
+ * here, by FOG, and not left to the FTP server.
+ *
+ * normalize() is the syntax rule: one canonical relative path, or an
+ * InvalidArgumentException with the reason. fullPathRefusal() is the absolute
+ * deny list for the full path ftppath/rel. FOGService::replicateItems() runs
+ * both on every pass, the built-in items included, because a row can be
+ * edited in the database directly.
+ *
+ * Both methods are pure: no database, no file, no FTP. The caller passes
+ * everything it reads, and checks the real file system itself.
+ *
+ * @category SyncPathRules
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class SyncPathRules
+{
+    /**
+     * One folder name. The first character refuses `.`, `..`, a dot-folder
+     * and a leading `-`. The class refuses a space, a quote, a glob
+     * character, a backslash and non-ASCII.
+     *
+     * @var string
+     */
+    public const SEGMENT = '/^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/D';
+    /**
+     * The most folder names in one path.
+     *
+     * @var int
+     */
+    public const MAX_SEGMENTS = 8;
+    /**
+     * The longest path, the width of syncPaths.spPath.
+     *
+     * @var int
+     */
+    public const MAX_LENGTH = 250;
+    /**
+     * The folders a full path may not equal, lie under, or lie above. The
+     * storage account owns some of them, and the rest are the system.
+     *
+     * @var array
+     */
+    public const DENIED = [
+        '/etc',
+        '/root',
+        '/boot',
+        '/bin',
+        '/sbin',
+        '/lib',
+        '/lib64',
+        '/usr',
+        '/proc',
+        '/sys',
+        '/dev',
+        '/run',
+        '/opt/fog',
+        '/var/www',
+        '/tftpboot',
+        '/var/lib/tftpboot',
+        '/srv/tftp',
+    ];
+    /**
+     * The canonical form of a sync item path, or the reason it is refused.
+     *
+     * The path is trimmed, and one trailing `/` is removed. It may not be
+     * empty or start with `/`, and no folder name may be empty. Each folder
+     * name matches SEGMENT. A folder name that ends in `.key` or contains
+     * `.srvprivate` is refused: the copy never sends those. A first folder
+     * named `dev`, in any letter case, is the capture upload area and is
+     * refused, except for the exact path of a built-in item
+     * (StorageScripts::ROOTS, which holds `dev/postinitscripts`).
+     *
+     * @param string $raw The path as stored or typed.
+     *
+     * @throws \InvalidArgumentException The translated reason.
+     *
+     * @return string
+     */
+    public static function normalize(string $raw): string
+    {
+        $path = trim($raw);
+        if ('/' === substr($path, -1)) {
+            $path = substr($path, 0, -1);
+        }
+        if ('' === $path) {
+            throw new \InvalidArgumentException(_('the path is empty'));
+        }
+        if ('/' === $path[0]) {
+            throw new \InvalidArgumentException(_('the path starts with /'));
+        }
+        if (strlen($path) > self::MAX_LENGTH) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('the path is longer than %d characters'),
+                    self::MAX_LENGTH
+                )
+            );
+        }
+        $segments = explode('/', $path);
+        if (count($segments) > self::MAX_SEGMENTS) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('the path has more than %d folders'),
+                    self::MAX_SEGMENTS
+                )
+            );
+        }
+        foreach ($segments as $segment) {
+            if ('' === $segment) {
+                throw new \InvalidArgumentException(
+                    _('the path has an empty folder name')
+                );
+            }
+            if (1 !== preg_match(self::SEGMENT, $segment)) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('the folder name %s is not allowed: use letters, digits, _, . and -, start with a letter, a digit or _, and use at most 64 characters'),
+                        $segment
+                    )
+                );
+            }
+            if ('.key' === substr($segment, -4)
+                || false !== strpos($segment, '.srvprivate')
+            ) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('the folder name %s ends in .key or contains .srvprivate'),
+                        $segment
+                    )
+                );
+            }
+        }
+        $builtIn = array_column(StorageScripts::ROOTS, 'dir');
+        if (0 === strcasecmp($segments[0], 'dev')
+            && !in_array($path, $builtIn, true)
+        ) {
+            throw new \InvalidArgumentException(
+                _('the path starts with dev, the capture upload folder')
+            );
+        }
+        return $path;
+    }
+    /**
+     * Why the full path ftppath/rel is refused, or null.
+     *
+     * Refused when ftppath is `/`, when the full path is equal to, under, or
+     * above a folder in DENIED, and when any folder in it is named `.ssh`.
+     * The comparison is by folder name, so a repeated `/` changes nothing.
+     * A `..` is not resolved here: the replicator passes the real path of
+     * the master's side, and normalize() refuses `..` in rel.
+     *
+     * @param string $ftppath The storage node's ftppath.
+     * @param string $rel     The sync item path, relative to ftppath.
+     *
+     * @return ?string The translated reason, or null when it is allowed.
+     */
+    public static function fullPathRefusal(string $ftppath, string $rel): ?string
+    {
+        $base = self::_folders($ftppath);
+        if (!$base) {
+            return _('the FTP path of the storage node is /');
+        }
+        $segments = array_merge($base, self::_folders($rel));
+        if (in_array('.ssh', $segments, true)) {
+            return _('a folder in it is named .ssh');
+        }
+        $full = '/' . implode('/', $segments);
+        foreach (self::DENIED as $denied) {
+            if ($full === $denied
+                || 0 === strpos($full, $denied . '/')
+                || 0 === strpos($denied, $full . '/')
+            ) {
+                return sprintf(
+                    _('the full path %1$s is %2$s, or a folder above or below it'),
+                    $full,
+                    $denied
+                );
+            }
+        }
+        return null;
+    }
+    /**
+     * The folder names of a path, without the empty ones that a leading, a
+     * trailing or a repeated `/` leaves.
+     *
+     * @param string $path The path.
+     *
+     * @return array
+     */
+    private static function _folders(string $path): array
+    {
+        return array_values(array_filter(
+            explode('/', $path),
+            function (string $folder): bool {
+                return '' !== $folder;
+            }
+        ));
+    }
+}

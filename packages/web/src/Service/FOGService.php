@@ -18,6 +18,7 @@ use FOG\Db\DatabaseManager;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
 use FOG\Router\Route;
+use FOG\Util\SyncPathRules;
 
 /**
  * Handles the fog linux services
@@ -774,19 +775,58 @@ abstract class FOGService extends FOGBase
         $myDir = '/' . trim($myStorageNode->{$pathField}, '/') . '/';
         $myFile = $Obj->get($fileField);
         $myAdd = "{$myDir}{$myFile}";
-        if ($isSyncItem
-            && (is_link($myAdd) || SyncPath::isExcluded((string)$myFile))
-        ) {
-            // The path itself is a symlink or a key file. is_file() follows
-            // a link, so without this the single-file branch would send the
-            // target of the link.
+        // A sync item path is refused, and the item or one node skipped, with
+        // one log line per item per call (#2336). The row can be edited in
+        // the database directly, so every pass checks it again.
+        $syncRefused = false;
+        $refuseSync = function ($reason) use ($Obj, $name, $myFile, &$syncRefused) {
+            if ($syncRefused) {
+                return;
+            }
+            $syncRefused = true;
             self::outall(
                 ' * ' . sprintf(
-                    _('Not syncing sync path %s: it is a symlink or a key file.'),
-                    $name
+                    _('Not syncing sync path %1$s (id %2$d): the path %3$s is refused: %4$s'),
+                    $name,
+                    $Obj->get('id'),
+                    $myFile,
+                    $reason
                 )
             );
-            return;
+        };
+        if ($isSyncItem) {
+            // Rule A: the stored path is in its canonical form. This refuses
+            // `..`, a leading `/`, a dot-folder and a key file name.
+            $reason = null;
+            try {
+                if (SyncPathRules::normalize((string)$myFile) !== $myFile) {
+                    $reason = _('the path is not in its canonical form');
+                }
+            } catch (\InvalidArgumentException $e) {
+                $reason = $e->getMessage();
+            }
+            // Rule D: the master's real path is ftppath/rel, so no component
+            // is a symlink (ftppath itself may be one), the deny list holds
+            // on the real path, and the item is a folder. A path that is not
+            // there is left to the "cannot be reached" check below.
+            if (null === $reason && file_exists($myAdd)) {
+                $realDir = realpath($myDir);
+                $realAdd = realpath($myAdd);
+                if (false === $realDir || false === $realAdd
+                    || $realAdd !== rtrim($realDir, '/') . '/' . $myFile
+                ) {
+                    $reason = _('a folder in it is a symlink');
+                } else {
+                    $reason = SyncPathRules::fullPathRefusal($realDir, $myFile);
+                    if (null === $reason && !is_dir($realAdd)) {
+                        $reason = _('it is not a folder');
+                    }
+                }
+            }
+            if (null !== $reason) {
+                $refuseSync($reason);
+                return;
+            }
         }
         $myAddItem = false;
         foreach ($StorageNodes as $i => &$StorageNode) {
@@ -851,6 +891,17 @@ abstract class FOGService extends FOGBase
                 );
                 continue;
             }
+            // Rule C on this node's full path, before any connection.
+            if ($isSyncItem) {
+                $reason = SyncPathRules::fullPathRefusal(
+                    (string)$StorageNode->{$pathField},
+                    (string)$myFile
+                );
+                if (null !== $reason) {
+                    $refuseSync($reason);
+                    continue;
+                }
+            }
             $username = self::$FOGFTP->username = $nodeUser;
             $password = self::$FOGFTP->password = $nodePass;
             $ip = self::$FOGFTP->host = $StorageNode->ip;
@@ -892,6 +943,19 @@ abstract class FOGService extends FOGBase
                 }
                 continue;
             }
+            // Rule E: a symlink in any folder of the path on this node skips
+            // the node. lftp would follow it out of ftppath.
+            if ($isSyncItem
+                && self::$FOGFTP->hasSymlinkIn(
+                    $StorageNode->{$pathField},
+                    $myFile
+                )
+            ) {
+                $refuseSync(
+                    sprintf(_('a folder in it is a symlink on %s'), $nodename)
+                );
+                continue;
+            }
             $encpassword = urlencode($password);
             $removeDir = '/' . trim($StorageNode->{$pathField}, '/') . '/';
             $removeFile = $myFile;
@@ -927,7 +991,9 @@ abstract class FOGService extends FOGBase
             // dropped it on this line.
             $localfilescheck = [];
             $remotefilescheck = [];
-            if (is_file($myAdd)) {
+            // A sync item is always a folder (rule D above), so it never
+            // takes the single-file branch.
+            if (!$isSyncItem && is_file($myAdd)) {
                 $remItem = dirname("{$removeDir}{$removeFile}");
                 $path = $remItem;
                 $removeFile = basename($removeFile);

@@ -1,0 +1,185 @@
+<?php
+/**
+ * The path rules of a sync item (#2336): SyncPathRules::normalize() (rule A)
+ * and SyncPathRules::fullPathRefusal() (rule C).
+ *
+ * A table of accepted and refused paths. Each refused path names the reason
+ * it must give, so a refusal by the wrong rule is a failure too.
+ *
+ * Usage: php tests/syncpath-rules.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('syncpath-rules');
+
+use FOG\Util\SyncPathRules;
+
+$t = new FogChecks();
+
+/**
+ * The reason normalize() gives, or null when it accepts.
+ *
+ * @param string $raw  The path.
+ * @param string $norm Set to the canonical path when accepted.
+ *
+ * @return ?string
+ */
+function syncPathRefusal($raw, &$norm = null)
+{
+    try {
+        $norm = SyncPathRules::normalize($raw);
+        return null;
+    } catch (\InvalidArgumentException $e) {
+        return $e->getMessage();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rule A, accepted: raw => canonical.
+// ---------------------------------------------------------------------------
+$seg64 = str_repeat('a', 64);
+$len250 = implode('/', [$seg64, $seg64, $seg64, str_repeat('b', 55)]);
+$accept = [
+    'postdownloadscripts' => 'postdownloadscripts',
+    'dev/postinitscripts' => 'dev/postinitscripts',
+    'drivers' => 'drivers',
+    'drivers/win10' => 'drivers/win10',
+    '  drivers/win10/  ' => 'drivers/win10',
+    'drivers/' => 'drivers',
+    'a_b-c.d' => 'a_b-c.d',
+    '_x' => '_x',
+    '9lives' => '9lives',
+    'devices/x' => 'devices/x',
+    'x/dev' => 'x/dev',
+    'a..b' => 'a..b',
+    'x.keys' => 'x.keys',
+    $seg64 => $seg64,
+    'a/b/c/d/e/f/g/h' => 'a/b/c/d/e/f/g/h',
+    $len250 => $len250,
+];
+foreach ($accept as $raw => $want) {
+    $norm = null;
+    $why = syncPathRefusal((string)$raw, $norm);
+    $t->check(
+        sprintf('A accepts %s as %s', json_encode((string)$raw), $want),
+        null === $why && $want === $norm
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Rule A, refused: raw => a fragment of the reason.
+// ---------------------------------------------------------------------------
+$notAllowed = 'is not allowed';
+$refuse = [
+    '' => 'the path is empty',
+    '   ' => 'the path is empty',
+    '/' => 'the path is empty',
+    '/etc' => 'the path starts with /',
+    '/images/drivers' => 'the path starts with /',
+    '..' => $notAllowed,
+    '.' => $notAllowed,
+    '../../outside' => $notAllowed,
+    'a/../../etc' => $notAllowed,
+    'a/..' => $notAllowed,
+    '.hidden' => $notAllowed,
+    'a/.ssh' => $notAllowed,
+    '-x' => $notAllowed,
+    'a/-x' => $notAllowed,
+    'a b' => $notAllowed,
+    'a"b' => $notAllowed,
+    "a'b" => $notAllowed,
+    'a*' => $notAllowed,
+    'a?' => $notAllowed,
+    'a[b]' => $notAllowed,
+    'a{b}' => $notAllowed,
+    'a\\b' => $notAllowed,
+    'a$b' => $notAllowed,
+    "caf\u{e9}" => $notAllowed,
+    "a\tb" => $notAllowed,
+    $seg64 . 'a' => $notAllowed,
+    'a//b' => 'empty folder name',
+    'a//' => 'empty folder name',
+    'x.key' => 'ends in .key or contains .srvprivate',
+    'a/b.key' => 'ends in .key or contains .srvprivate',
+    'a.srvprivate' => 'ends in .key or contains .srvprivate',
+    'a/x.srvprivate.d' => 'ends in .key or contains .srvprivate',
+    'a/b/c/d/e/f/g/h/i' => 'more than 8 folders',
+    $len250 . 'b' => 'longer than 250 characters',
+    // The capture upload area. Only the exact built-in path is exempt.
+    'dev' => 'the capture upload folder',
+    'dev/' => 'the capture upload folder',
+    'dev/x' => 'the capture upload folder',
+    'Dev/x' => 'the capture upload folder',
+    'DEV/x' => 'the capture upload folder',
+    'Dev/postinitscripts' => 'the capture upload folder',
+    'dev/postinitscripts/sub' => 'the capture upload folder',
+    'dev/postdownloadscripts' => 'the capture upload folder',
+];
+foreach ($refuse as $raw => $fragment) {
+    $why = syncPathRefusal((string)$raw);
+    $t->check(
+        sprintf('A refuses %s: %s', json_encode((string)$raw), $fragment),
+        is_string($why) && false !== strpos($why, $fragment)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Rule C: [ftppath, rel] => a fragment of the reason, or null.
+// ---------------------------------------------------------------------------
+$root = 'the FTP path of the storage node is /';
+$ssh = 'a folder in it is named .ssh';
+$deny = function ($full, $denied) {
+    return sprintf('the full path %s is %s,', $full, $denied);
+};
+$cases = [
+    ['/images', 'postdownloadscripts', null],
+    ['/images/', 'dev/postinitscripts', null],
+    ['/images//', 'drivers//win10', null],
+    ['/home/fogproject/images', 'drivers', null],
+    ['/images', 'usr', null],
+    ['/etcetera', 'x', null],
+    ['/var/www2', 'x', null],
+    ['/srv', 'other', null],
+    ['/opt', 'fogx', null],
+    ['/', 'x', $root],
+    ['', 'x', $root],
+    ['//', 'x', $root],
+    ['/', 'etc', $root],
+    ['/images', '.ssh', $ssh],
+    ['/home/fogproject', '.ssh', $ssh],
+    ['/home/fogproject/.ssh', 'x', $ssh],
+    ['/etc', 'x', $deny('/etc/x', '/etc')],
+    ['/var', 'www', $deny('/var/www', '/var/www')],
+    ['/var', 'lib', $deny('/var/lib', '/var/lib/tftpboot')],
+    ['/var/lib', 'tftpboot/x', $deny('/var/lib/tftpboot/x', '/var/lib/tftpboot')],
+    ['/opt', 'fog', $deny('/opt/fog', '/opt/fog')],
+    ['/opt/fog/snapins', 'x', $deny('/opt/fog/snapins/x', '/opt/fog')],
+    ['/srv', 'tftp', $deny('/srv/tftp', '/srv/tftp')],
+    ['/srv/tftp/', 'x', $deny('/srv/tftp/x', '/srv/tftp')],
+    ['/tftpboot', 'x', $deny('/tftpboot/x', '/tftpboot')],
+    ['/var/www/fog', 'service/ipxe', $deny('/var/www/fog/service/ipxe', '/var/www')],
+];
+// Each denied folder: equal to it, and under it. A top-level folder can only
+// be reached as equal with an ftppath of /, which is refused first.
+foreach (SyncPathRules::DENIED as $d) {
+    $cases[] = [
+        dirname($d),
+        basename($d),
+        '/' === dirname($d) ? $root : $deny($d, $d)
+    ];
+    $cases[] = [$d, 'x', $deny($d . '/x', $d)];
+}
+foreach ($cases as list($ftppath, $rel, $fragment)) {
+    $why = SyncPathRules::fullPathRefusal($ftppath, $rel);
+    $label = sprintf('C %s + %s: %s', json_encode($ftppath), json_encode($rel), $fragment ?? 'allowed');
+    $t->check(
+        $label,
+        null === $fragment
+            ? null === $why
+            : is_string($why) && false !== strpos($why, $fragment)
+    );
+}
+
+$t->finish();

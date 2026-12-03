@@ -10,7 +10,8 @@
  *    the lftp options leave them out, so such a file is never "missing" on
  *    the target for ever;
  *  - lftp gets --no-symlinks and --exclude-glob "*.key";
- *  - a sync path that is itself a symlink or a key file is skipped.
+ *  - a sync path that is itself a symlink, a key file or a plain file is
+ *    refused (#2336, rules A and D).
  * An image keeps the glob, the plain listing and its lftp options.
  *
  * This runs the REAL replicateItems(), syncLocalFiles() and
@@ -53,10 +54,14 @@ $ftpBody = str_replace(
     'Svc::',
     FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', 'listrecursive')
     . FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', '_listFrom')
+    // The real symlink probe of the target path (#2336, rule E).
+    . FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', 'hasSymlinkIn')
+    . FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', '_listName')
 );
 
 $harness = "namespace FOGTest;\n"
     . "use FOG\\Items\\SyncPath;\n"
+    . "use FOG\\Util\\SyncPathRules;\n"
     . "class Route {\n"
     . "    public static \$nodes = [];\n"
     . "    public static function getList(\$c, \$f) { return array_values(self::\$nodes); }\n"
@@ -94,6 +99,12 @@ $harness = "namespace FOGTest;\n"
     . "        \$path = \$all ? substr(\$arg, 3) : \$arg;\n"
     . "        \$rel = ltrim(substr(\$path, strlen(\$this->root)), '/');\n"
     . "        \$entries = \$this->tree[\$rel] ?? [];\n"
+    // A folder above the item root (the symlink probe lists those) holds the
+    // next folder of the root, as a real directory.
+    . "        if (0 === strpos(\$this->root, \$path . '/')) {\n"
+    . "            \$next = explode('/', substr(\$this->root, strlen(\$path) + 1))[0];\n"
+    . "            \$entries = [[\$next, 'd', 4096]];\n"
+    . "        }\n"
     . "        if (\$all) {\n"
     . "            array_unshift(\$entries, ['.', 'd', 4096], ['..', 'd', 4096]);\n"
     . "        }\n"
@@ -336,6 +347,9 @@ $seen = implode("\n", preg_grep('/^  # /', $out));
 $t->check(
     'ssl/CA: the remote listing asks for hidden files and enters only the real directory',
     [
+        // The symlink probe of each folder of the path, then the listing.
+        '-a ' . $dirs['tftp'],
+        '-a ' . $dirs['tftp'] . '/ssl',
         '-a ' . $dirs['tftp'] . '/ssl/CA',
         '-a ' . $dirs['tftp'] . '/ssl/CA/sub'
     ] === $ftp->listArgs
@@ -357,24 +371,25 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
-// A sync path that is one file.
+// A sync path that is one file. A sync item is a folder (#2336, rule D).
 // ---------------------------------------------------------------------------
-list($started) = runItem($sp('ssl/plain.pem'));
+list($started, $out) = runItem($sp('ssl/plain.pem'));
 $t->check(
-    'a sync path that is a plain file still transfers',
-    1 === count($started)
+    'a sync path that is a plain file is refused, with a log line, and never transferred',
+    [] === $started
+        && 1 === count(preg_grep('/^ \* Not syncing sync path .* is refused: it is not a folder$/', $out))
 );
 list($started, $out) = runItem($sp('ssl/link.pem'));
 $t->check(
     'a sync path that is a symlink is skipped, with a log line, and never transferred',
     [] === $started
-        && 1 === count(preg_grep('/is a symlink or a key file/', $out))
+        && 1 === count(preg_grep('/^ \* Not syncing sync path .* is refused: a folder in it is a symlink$/', $out))
 );
 list($started, $out) = runItem($sp('ssl/solo.key'));
 $t->check(
     'a sync path that is a key file is skipped, with a log line, and never transferred',
     [] === $started
-        && 1 === count(preg_grep('/is a symlink or a key file/', $out))
+        && 1 === count(preg_grep('/^ \* Not syncing sync path .* is refused: the folder name solo\.key ends in \.key/', $out))
 );
 
 // ---------------------------------------------------------------------------

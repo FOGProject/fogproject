@@ -2786,7 +2786,7 @@ parameters:
 		-
 			message: '#^Call to an undefined method FOG\\Net\\FOGFTP\:\:rawlist\(\)\.$#'
 			identifier: method.notFound
-			count: 3
+			count: 4
 			path: packages/web/src/Net/FOGFTP.php
 
 		-

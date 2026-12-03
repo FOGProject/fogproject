@@ -335,6 +335,41 @@ class FOGFTP
         return $result;
     }
     /**
+     * Whether a folder of a sync item is a symlink on this server (#2336).
+     *
+     * Lists the parent of each component of $rel with `LIST -a`, the same
+     * listing as _listFrom(), and reads the type of the component's line. A
+     * line that starts with `l` is a symlink. The walk stops at the first
+     * component that is not there yet: lftp creates it as a folder. $base
+     * itself is not checked, as on the master, where ftppath may be a link.
+     *
+     * @param string $base The node's ftppath.
+     * @param string $rel  The sync item path, relative to $base.
+     *
+     * @return bool
+     */
+    public function hasSymlinkIn($base, $rel)
+    {
+        $dir = '/' . trim((string)$base, '/');
+        foreach (explode('/', trim((string)$rel, '/')) as $component) {
+            $type = null;
+            foreach ((array)$this->rawlist("-a $dir") as $line) {
+                if ($component === self::_listName($line)) {
+                    $type = substr((string)$line, 0, 1);
+                    break;
+                }
+            }
+            if ('l' === $type) {
+                return true;
+            }
+            if (null === $type) {
+                return false;
+            }
+            $dir = rtrim($dir, '/') . '/' . $component;
+        }
+        return false;
+    }
+    /**
      * Rename function
      *
      * @param string $oldname the old name
