@@ -335,18 +335,45 @@ class FOGFTP
         return $result;
     }
     /**
-     * Whether a folder of a sync item is a symlink on this server (#2336).
+     * The real path of a folder on this server, or false (#2336).
+     *
+     * vsftpd answers PWD with the working folder after symlinks are
+     * resolved, so `/images` that links to `/mnt/store/images` reads back as
+     * `/mnt/store/images`. False when the folder cannot be entered.
+     *
+     * @param string $path The folder.
+     *
+     * @return string|false
+     */
+    public function realDir($path)
+    {
+        if (!@ftp_chdir($this->_link, (string)$path)) {
+            return false;
+        }
+        $real = @ftp_pwd($this->_link);
+        if (!is_string($real) || '/' !== substr($real, 0, 1)) {
+            return false;
+        }
+        return $real;
+    }
+    /**
+     * Whether a sync item path has a symlink on this server (#2336).
      *
      * Lists the parent of each component of $rel with `LIST -a`, the same
      * listing as _listFrom(), and reads the type of the component's line. A
      * line that starts with `l` is a symlink. The walk stops at the first
      * component that is not there yet: lftp creates it as a folder. $base
-     * itself is not checked, as on the master, where ftppath may be a link.
+     * itself is not checked: the caller passes its real path (realDir()).
      *
-     * A listing that fails (rawlist() returns false) throws: the folder is
-     * there, and what is in it is not known, so the caller skips the node.
+     * When the whole path is there, every folder below it is listed too.
+     * lftp `mirror -R --no-symlinks` skips a symlink on the master, but it
+     * writes through a symlinked folder that is already on the target.
      *
-     * @param string $base The node's ftppath.
+     * The walk fails closed. vsftpd lists `.` for `LIST -a` of a folder it
+     * can read. A folder it cannot read lists as its own line, and a folder
+     * that is not there lists nothing. So a listing with no `.` throws.
+     *
+     * @param string $base The real path of the node's ftppath.
      * @param string $rel  The sync item path, relative to $base.
      *
      * @throws \RuntimeException The translated reason, when a listing fails.
@@ -357,19 +384,7 @@ class FOGFTP
     {
         $dir = '/' . trim((string)$base, '/');
         foreach (explode('/', trim((string)$rel, '/')) as $component) {
-            $type = null;
-            $lines = $this->rawlist("-a $dir");
-            if (!is_array($lines)) {
-                throw new \RuntimeException(
-                    sprintf(_('the folder %s cannot be listed'), $dir)
-                );
-            }
-            foreach ($lines as $line) {
-                if ($component === self::_listName($line)) {
-                    $type = substr((string)$line, 0, 1);
-                    break;
-                }
-            }
+            $type = $this->_probeList($dir)[$component] ?? null;
             if ('l' === $type) {
                 return true;
             }
@@ -378,7 +393,57 @@ class FOGFTP
             }
             $dir = rtrim($dir, '/') . '/' . $component;
         }
+        return $this->_symlinkBelow($dir);
+    }
+    /**
+     * Whether anything below a folder is a symlink.
+     *
+     * @param string $dir The folder, which is there.
+     *
+     * @throws \RuntimeException When a listing fails, see hasSymlinkIn().
+     *
+     * @return bool
+     */
+    private function _symlinkBelow($dir)
+    {
+        foreach ($this->_probeList($dir) as $name => $type) {
+            if ('l' === $type) {
+                return true;
+            }
+            if ('d' === $type
+                && $this->_symlinkBelow(rtrim($dir, '/') . '/' . $name)
+            ) {
+                return true;
+            }
+        }
         return false;
+    }
+    /**
+     * The entries of a folder, name => type, from `LIST -a`.
+     *
+     * The type is the first character of the line: d, l or -. `.` and `..`
+     * are left out.
+     *
+     * @param string $dir The folder.
+     *
+     * @throws \RuntimeException When the listing has no `.` line.
+     *
+     * @return array
+     */
+    private function _probeList($dir)
+    {
+        $lines = $this->rawlist("-a $dir");
+        $entries = [];
+        foreach (is_array($lines) ? $lines : [] as $line) {
+            $entries[self::_listName($line)] = substr((string)$line, 0, 1);
+        }
+        if ('d' !== ($entries['.'] ?? null)) {
+            throw new \RuntimeException(
+                sprintf(_('the folder %s cannot be listed'), $dir)
+            );
+        }
+        unset($entries['.'], $entries['..']);
+        return $entries;
     }
     /**
      * Rename function

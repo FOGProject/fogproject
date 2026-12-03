@@ -5,7 +5,10 @@
  * A sync path is a folder of hidden files (ssl/CA holds only dotfiles) that
  * can hold symlinks into /opt/fog/pki and key files. For a sync item only:
  *  - the local and the remote listing include hidden files (`LIST -a`);
- *  - a symlink is never listed and never entered, on either side;
+ *  - a symlink on the master is never listed and never entered;
+ *  - a symlink on the target, anywhere in or below the item, skips that
+ *    node (rule E): lftp would write through it. FOGFTP::listrecursive()
+ *    still never lists one;
  *  - a *.key file and a .srvprivate path are left out of both listings, as
  *    the lftp options leave them out, so such a file is never "missing" on
  *    the target for ever;
@@ -14,83 +17,37 @@
  *    refused (#2336, rules A and D).
  * An image keeps the glob, the plain listing and its lftp options.
  *
- * This runs the REAL replicateItems(), syncLocalFiles() and
- * FOGFTP::listrecursive(), lifted out of the shipped files. Only the outside
- * world is stubbed: the FTP connection (its rawlist() answers in the shapes
- * vsftpd gives for `LIST -a`, with `.`, `..`, directory and symlink lines),
- * the HTTP probes, the route lookups and the lftp launch. The master's
- * folders are real directories with real symlinks.
+ * This runs the REAL replicateItems(), syncLocalFiles() and the FOGFTP
+ * listing and probe methods, lifted out of the shipped files by
+ * tests/lib/replicate-items-harness.php. Only the outside world is stubbed:
+ * the FTP connection (its rawlist() answers in the shapes vsftpd gives for
+ * `LIST -a`, with `.`, `..`, directory and symlink lines), the HTTP probes,
+ * the route lookups and the lftp launch. The master's folders are real
+ * directories with real symlinks.
  *
  * Usage: php tests/replicate-items-sync-listing.test.php
  * Exit status 0 = pass, 1 = fail.
  */
 
-require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/replicate-items-harness.php';
 
 FogTestHarness::boot('replicate-items-sync-listing');
 
-$root = dirname(__DIR__) . '/packages/web/src';
-
-$service = $root . '/Service/FOGService.php';
-$base = $root . '/Base/FOGBase.php';
-
-$svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
-    . FogTestHarness::liftMethod($service, 'globrecursive')
-    // syncLocalFiles() with a call counter, so a runaway recursion ends in an
-    // exception the checks can report, and not in a stack overflow.
-    . str_replace(
-        "{\n        \$dir =",
-        "{\n        if (++self::\$syncCalls > 50) { throw new \\RuntimeException('runaway recursion'); }\n        \$dir =",
-        FogTestHarness::liftMethod($service, 'syncLocalFiles')
-    )
-    . FogTestHarness::liftMethod($service, '_lftpQuote')
-    . FogTestHarness::liftMethod($base, 'fastmerge')
-    . FogTestHarness::liftMethod($base, 'getFilesize')
-    . FogTestHarness::liftMethod($base, 'urlHost')
-    . FogTestHarness::liftMethod($base, 'byteconvert');
-// The real listrecursive(), over a stubbed rawlist().
-$ftpBody = str_replace(
-    'FOGCore::',
-    'Svc::',
-    FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', 'listrecursive')
-    . FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', '_listFrom')
-    // The real symlink probe of the target path (#2336, rule E).
-    . FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', 'hasSymlinkIn')
-    . FogTestHarness::liftMethod($root . '/Net/FOGFTP.php', '_listName')
-);
-
-$harness = "namespace FOGTest;\n"
-    . "use FOG\\Items\\SyncPath;\n"
-    . "use FOG\\Util\\SyncPathRules;\n"
-    . "class Route {\n"
-    . "    public static \$nodes = [];\n"
-    . "    public static function getList(\$c, \$f) { return array_values(self::\$nodes); }\n"
-    . "    public static function getItem(\$c, \$id) { return self::\$nodes[\$id] ?? null; }\n"
-    . "}\n"
-    . "class StorageNode {\n"
-    . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"
-    . "}\n"
-    . "class UrlRequests {\n"
-    . "    public function isAvailable() { return []; }\n"
-    . "    public function process() { return []; }\n"
-    . "}\n"
-    // An item: its type is what shortName() reports.
-    . "class Item {\n"
-    . "    public \$type; public \$fields;\n"
-    . "    public function __construct(\$type, \$fields) { \$this->type = \$type; \$this->fields = \$fields; }\n"
-    . "    public function get(\$f) { return \$this->fields[\$f] ?? ''; }\n"
-    . "}\n"
-    . "class Ftp {\n"
-    . "    public \$username; public \$password; public \$host;\n"
-    // The target's tree: folder (relative to \$root) => [[name, type, size]].
+ReplicateItemsHarness::load(
+    // The target's tree: folder (relative to $root) => [[name, type, size]].
     // Type - is a file, d a directory, l a symlink.
-    . "    public \$tree = [];\n"
+    "    public \$tree = [];\n"
     . "    public \$root = '';\n"
     . "    public \$listArgs = [];\n"
-    . "    public function connect() { return true; }\n"
+    . "    public \$_link;\n"
+    . "    public \$cwd = '';\n"
+    . "    public function connect() { \$this->_link = \$this; return true; }\n"
     . "    public function lastFailure() { return ''; }\n"
     . "    public function size(\$p) { return 99; }\n"
     . "    public function delete(\$p) { }\n"
+    // No folder of this target is a symlink: PWD reads back the path.
+    . "    public function chdirStub(\$p) { \$this->cwd = \$p; return true; }\n"
+    . "    public function pwdStub() { return \$this->cwd; }\n"
     // What vsftpd answers: `.` and `..` and hidden names only for -a, and a
     // symlink line is `name -> target`.
     . "    public function rawlist(\$arg) {\n"
@@ -117,30 +74,7 @@ $harness = "namespace FOGTest;\n"
     . "        }\n"
     . "        return \$lines;\n"
     . "    }\n"
-    . $ftpBody . "\n"
-    . "}\n"
-    . "class Svc {\n"
-    . "    public static \$FOGFTP;\n"
-    . "    public static \$FOGURLRequests;\n"
-    . "    public static \$out = [];\n"
-    . "    public static \$syncCalls = 0;\n"
-    . "    public \$procRef = [];\n"
-    . "    public \$started = [];\n"
-    . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
-    . "    public static function shortName(\$o) { return \$o->type; }\n"
-    . "    public function _transferRunning(\$t, \$n, \$i) { return null; }\n"
-    . "    public function getPID(\$p) { return 0; }\n"
-    . "    public function killTasking(\$i, \$t, \$n) { }\n"
-    . "    public function startTasking(\$cmd, \$log, \$i, \$t, \$n) {\n"
-    // The command is a string or an argv array: keep it as one string.
-    . "        \$this->started[] = implode(' ', (array)\$cmd);\n"
-    . "        \$this->procRef[\$t][\$n][\$i] = 'stub';\n"
-    . "    }\n"
-    . "    public static \$log = 'x.log';\n"
-    . $svcBody . "\n"
-    . "}\n";
-
-eval($harness);
+);
 
 // The master's tree, as the installer leaves ssl/CA: every name is a
 // dotfile, and the Web CA key is a symlink into the pki tree.
@@ -319,16 +253,13 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
-// ssl/CA against a target that holds everything vsftpd can show for it. Only
-// the two real files compare; nothing else is listed as missing or as only on
-// the target, and no symlinked directory is asked for.
+// ssl/CA against a target that holds files the copy leaves out. Only the two
+// real files compare; nothing else is listed as missing or as only on the
+// target.
 // ---------------------------------------------------------------------------
 $tree = [
     '' => [
         ['.fogCA.pem', '-', 99],
-        ['.fogWebCA.pem', 'l', 30],
-        ['.fogWebCA.key', 'l', 30],
-        ['linkdir', 'l', 30],
         ['old.key', '-', 5],
         ['.srvprivate.crt', '-', 5],
         ['sub', 'd', 4096],
@@ -337,27 +268,22 @@ $tree = [
         ['.sub.pem', '-', 99],
         ['y.key', '-', 5],
     ],
-    'linkdir' => [
-        ['inner.pem', '-', 5],
-    ],
 ];
 list($started, $out, $ftp) = runItem($sp('ssl/CA'), $tree);
 // The compare lines only: the CMD line names --exclude ".srvprivate".
 $seen = implode("\n", preg_grep('/^  # /', $out));
 $t->check(
-    'ssl/CA: the remote listing asks for hidden files and enters only the real directory',
+    'ssl/CA: the probe, then the remote listing, ask for hidden files and enter the real directory',
     [
-        // The symlink probe of each folder of the path, then the listing.
+        // The symlink probe of each folder of the path and below it.
         '-a ' . $dirs['tftp'],
         '-a ' . $dirs['tftp'] . '/ssl',
         '-a ' . $dirs['tftp'] . '/ssl/CA',
+        '-a ' . $dirs['tftp'] . '/ssl/CA/sub',
+        // The listing the compare reads.
+        '-a ' . $dirs['tftp'] . '/ssl/CA',
         '-a ' . $dirs['tftp'] . '/ssl/CA/sub'
     ] === $ftp->listArgs
-);
-$t->check(
-    'ssl/CA: a remote symlink line (file, key or directory) is never listed',
-    false === strpos($seen, '.fogWebCA') && false === strpos($seen, 'linkdir')
-        && false === strpos($seen, 'inner.pem')
 );
 $t->check(
     'ssl/CA: a remote *.key file and a remote .srvprivate file are never listed',
@@ -368,6 +294,43 @@ $t->check(
     'ssl/CA: the two real files are compared and nothing is missing',
     [] === missing($out)
         && 2 === count(preg_grep('/File size mismatch/', $out))
+);
+
+// ---------------------------------------------------------------------------
+// A target that has a symlink in the item, as a file, a key or a folder, at
+// any depth: that node is skipped (rule E). lftp writes through a symlinked
+// folder on the target.
+// ---------------------------------------------------------------------------
+$links = [
+    'a symlinked file' => ['', ['.fogWebCA.pem', 'l', 30]],
+    'a symlinked key' => ['', ['.fogWebCA.key', 'l', 30]],
+    'a symlinked folder' => ['', ['linkdir', 'l', 30]],
+    'a symlinked folder one level down' => ['sub', ['deep', 'l', 30]],
+];
+foreach ($links as $what => list($at, $entry)) {
+    $linked = $tree;
+    $linked[$at][] = $entry;
+    list($started, $out) = runItem($sp('ssl/CA'), $linked);
+    $t->check(
+        "ssl/CA: $what on the target skips the node, and no lftp",
+        [] === $started
+            && [' * Not syncing sync path ssl/CA (id 0) to node2: the path ssl/CA is refused: a folder in it, or something below it, is a symlink']
+                === array_values(preg_grep('/^ \* Not syncing/', $out))
+    );
+}
+// listrecursive() itself still never lists a symlink, nor enters one.
+$linked = $tree;
+$linked[''][] = ['.fogWebCA.pem', 'l', 30];
+$linked[''][] = ['linkdir', 'l', 30];
+$linked['linkdir'] = [['inner.pem', '-', 5]];
+$ftp = new \FOGTest\Ftp();
+$ftp->tree = $linked;
+$ftp->root = $dirs['tftp'] . '/ssl/CA';
+$listed = $ftp->listrecursive($ftp->root, true);
+$t->check(
+    'listrecursive() of a sync item: a symlink line is never listed or entered',
+    [] === preg_grep('/fogWebCA|linkdir|inner/', $listed)
+        && 2 === count($listed)
 );
 
 // ---------------------------------------------------------------------------

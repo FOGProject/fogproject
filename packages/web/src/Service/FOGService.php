@@ -803,6 +803,8 @@ abstract class FOGService extends FOGBase
                 )
             );
         };
+        // The master's real path of a sync item, once rule D has checked it.
+        $realAdd = false;
         if ($isSyncItem) {
             // Rule A: the stored path is in its canonical form. This refuses
             // `..`, a leading `/`, a dot-folder and a key file name.
@@ -886,7 +888,10 @@ abstract class FOGService extends FOGBase
                 );
                 continue;
             }
-            if (!file_exists($myAdd) || !is_readable($myAdd)) {
+            // A sync item that was not there for rule D is not there now.
+            if (!file_exists($myAdd) || !is_readable($myAdd)
+                || ($isSyncItem && false === $realAdd)
+            ) {
                 self::outall(
                     ' * ' . _('Not syncing') . ' ' . $objType
                     . ' ' . _('between') . ' ' . _($itemType) . 's'
@@ -954,28 +959,49 @@ abstract class FOGService extends FOGBase
                 }
                 continue;
             }
-            // Rule E: a symlink in any folder of the path on this node skips
-            // the node. lftp would follow it out of ftppath. A folder that
-            // cannot be listed skips the node too: what is in it is unknown.
+            // Rule C again, on the real path of this node's ftppath: the text
+            // above cannot see an ftppath that is a symlink (to / say). A
+            // link to a real store, /images -> /mnt/store/images, still
+            // syncs. Then rule E below the real path: a symlink in any folder
+            // of the path, or anywhere below it, skips the node, because lftp
+            // writes through it. A folder that cannot be listed skips the node
+            // too: what is in it is unknown.
+            $syncTargetDir = '';
             if ($isSyncItem) {
                 $reason = null;
-                try {
-                    if (self::$FOGFTP->hasSymlinkIn(
-                        $StorageNode->{$pathField},
-                        $myFile
-                    )) {
-                        $reason = _('a folder in it is a symlink');
+                $realBase = self::$FOGFTP->realDir(
+                    '/' . trim($StorageNode->{$pathField}, '/')
+                );
+                if (false === $realBase) {
+                    $reason = sprintf(
+                        _('the storage path %s cannot be entered'),
+                        $StorageNode->{$pathField}
+                    );
+                } else {
+                    $reason = SyncPathRules::fullPathRefusal($realBase, $myFile);
+                }
+                if (null === $reason) {
+                    try {
+                        if (self::$FOGFTP->hasSymlinkIn($realBase, $myFile)) {
+                            $reason = _('a folder in it, or something below it, is a symlink');
+                        }
+                    } catch (\RuntimeException $e) {
+                        $reason = $e->getMessage();
                     }
-                } catch (\RuntimeException $e) {
-                    $reason = $e->getMessage();
                 }
                 if (null !== $reason) {
                     $refuseSync($reason, $nodename);
                     continue;
                 }
+                $syncTargetDir = rtrim((string)$realBase, '/') . '/';
             }
             $encpassword = urlencode($password);
             $removeDir = '/' . trim($StorageNode->{$pathField}, '/') . '/';
+            // A sync item is compared and copied to the real path it was
+            // checked on, not the ftppath text.
+            if ($isSyncItem) {
+                $removeDir = $syncTargetDir;
+            }
             $removeFile = $myFile;
             $limitmain = self::byteconvert($myStorageNode->bandwidth);
             $limitsend = self::byteconvert($StorageNode->bandwidth);
@@ -1027,6 +1053,15 @@ abstract class FOGService extends FOGBase
             } elseif (is_dir($myAdd)) {
                 $remItem = "{$removeDir}{$removeFile}";
                 $path = realpath($myAdd);
+                // A sync item lists and sends the real path that rule D
+                // checked, not a path that resolves again. Residual: a folder
+                // of that real path that is swapped for a symlink after the
+                // check, and before lftp reads it, is still followed, and
+                // lftp runs as root here. Closing that needs an open by
+                // folder handle, which lftp does not take.
+                if ($isSyncItem) {
+                    $path = $realAdd;
+                }
                 // A sync item lists hidden files and leaves out a symlink and
                 // what the lftp options below exclude, so the compare and
                 // the transfer agree. The glob never matches a dotfile.
@@ -1046,7 +1081,7 @@ abstract class FOGService extends FOGBase
                 $opts = '-R';
                 $includeFile = '';
                 if (!$myAddItem) {
-                    $myAddItem = $myAdd;
+                    $myAddItem = $isSyncItem ? $realAdd : $myAdd;
                 }
             }
             foreach ($localfilescheck as $lin => &$lfn) {

@@ -1,0 +1,129 @@
+<?php
+/**
+ * The shared harness of the replicateItems() tests for sync items (#2336).
+ *
+ * It lifts the REAL replicateItems() and its helpers out of FOGService, and
+ * the real listing and probe methods out of FOGFTP, into namespace FOGTest.
+ * It stubs only the outside world: the route lookups, the HTTP probes and
+ * the lftp launch. The FTP connection is the caller's: it passes the members
+ * of the Ftp class (connect(), rawlist(), size(), delete(), lastFailure()),
+ * as a stub or as a real connection, and the real FOGFTP methods are added
+ * to them.
+ *
+ * Used by tests/replicate-items-sync-listing.test.php and
+ * tests/replicate-items-sync-paths-refused.test.php.
+ */
+
+require_once __DIR__ . '/fog-test-harness.php';
+
+/**
+ * Defines the FOGTest classes for a replicateItems() test.
+ */
+final class ReplicateItemsHarness
+{
+    /**
+     * Defines FOGTest\Route, StorageNode, UrlRequests, Item, Ftp and Svc.
+     *
+     * Svc::startTasking() keeps each lftp command: as one string in
+     * $started, and as the argv in $startedArgv. syncLocalFiles() counts its
+     * calls, so a runaway recursion ends in an exception a check can report.
+     *
+     * @param string $ftpMembers       PHP source of the Ftp members that
+     *                                 stand for the server. It declares
+     *                                 `public $_link`, which realDir() reads.
+     * @param bool   $stubFtpFunctions True: FOGTest\ftp_chdir() and
+     *                                 ftp_pwd() call chdirStub() and
+     *                                 pwdStub() on the link, so realDir()
+     *                                 runs on the stub. False: PHP's own, for
+     *                                 a real server.
+     *
+     * @return void
+     */
+    public static function load($ftpMembers, $stubFtpFunctions = true)
+    {
+        $root = dirname(__DIR__, 2) . '/packages/web/src';
+        $service = $root . '/Service/FOGService.php';
+        $base = $root . '/Base/FOGBase.php';
+        $ftp = $root . '/Net/FOGFTP.php';
+        $svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
+            . FogTestHarness::liftMethod($service, 'globrecursive')
+            . str_replace(
+                "{\n        \$dir =",
+                "{\n        if (++self::\$syncCalls > 50) { throw new \\RuntimeException('runaway recursion'); }\n        \$dir =",
+                FogTestHarness::liftMethod($service, 'syncLocalFiles')
+            )
+            . FogTestHarness::liftMethod($service, '_lftpQuote')
+            . FogTestHarness::liftMethod($base, 'fastmerge')
+            . FogTestHarness::liftMethod($base, 'getFilesize')
+            . FogTestHarness::liftMethod($base, 'getHash')
+            . FogTestHarness::liftMethod($base, 'urlHost')
+            . FogTestHarness::liftMethod($base, 'byteconvert');
+        $ftpBody = '';
+        foreach ([
+            'listrecursive',
+            '_listFrom',
+            'realDir',
+            'hasSymlinkIn',
+            '_symlinkBelow',
+            '_probeList',
+            '_listName',
+        ] as $method) {
+            $ftpBody .= FogTestHarness::liftMethod($ftp, $method);
+        }
+        $ftpBody = str_replace('FOGCore::', 'Svc::', $ftpBody);
+
+        $code = "namespace FOGTest;\n"
+            . "use FOG\\Items\\SyncPath;\n"
+            . "use FOG\\Util\\SyncPathRules;\n";
+        if ($stubFtpFunctions) {
+            $code .= "function ftp_chdir(\$link, \$path) { return \$link->chdirStub(\$path); }\n"
+                . "function ftp_pwd(\$link) { return \$link->pwdStub(); }\n";
+        }
+        $code .= "class Route {\n"
+            . "    public static \$nodes = [];\n"
+            . "    public static function getList(\$c, \$f) { return array_values(self::\$nodes); }\n"
+            . "    public static function getItem(\$c, \$id) { return self::\$nodes[\$id] ?? null; }\n"
+            . "}\n"
+            . "class StorageNode {\n"
+            . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"
+            . "}\n"
+            // Nothing answers HTTP, so sizes come from the FTP listing.
+            . "class UrlRequests {\n"
+            . "    public function isAvailable() { return []; }\n"
+            . "    public function process() { return []; }\n"
+            . "}\n"
+            // An item: its type is what shortName() reports.
+            . "class Item {\n"
+            . "    public \$type; public \$fields;\n"
+            . "    public function __construct(\$type, \$fields) { \$this->type = \$type; \$this->fields = \$fields; }\n"
+            . "    public function get(\$f) { return \$this->fields[\$f] ?? ''; }\n"
+            . "}\n"
+            . "class Ftp {\n"
+            . "    public \$username; public \$password; public \$host;\n"
+            . $ftpMembers . "\n"
+            . $ftpBody . "\n"
+            . "}\n"
+            . "class Svc {\n"
+            . "    public static \$FOGFTP;\n"
+            . "    public static \$FOGURLRequests;\n"
+            . "    public static \$out = [];\n"
+            . "    public static \$syncCalls = 0;\n"
+            . "    public \$procRef = [];\n"
+            . "    public \$started = [];\n"
+            . "    public \$startedArgv = [];\n"
+            . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
+            . "    public static function shortName(\$o) { return \$o->type; }\n"
+            . "    public function _transferRunning(\$t, \$n, \$i) { return null; }\n"
+            . "    public function getPID(\$p) { return 0; }\n"
+            . "    public function killTasking(\$i, \$t, \$n) { }\n"
+            . "    public function startTasking(\$cmd, \$log, \$i, \$t, \$n) {\n"
+            . "        \$this->started[] = implode(' ', (array)\$cmd);\n"
+            . "        \$this->startedArgv[] = (array)\$cmd;\n"
+            . "        \$this->procRef[\$t][\$n][\$i] = 'stub';\n"
+            . "    }\n"
+            . "    public static \$log = 'x.log';\n"
+            . $svcBody . "\n"
+            . "}\n";
+        eval($code);
+    }
+}
