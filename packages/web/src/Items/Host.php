@@ -1363,6 +1363,128 @@ class Host extends FOGController
         return $filter;
     }
     /**
+     * The storage group and node an imaging task for this host is sent to.
+     *
+     * One rule for a single-host task and for each host of a group multicast
+     * deploy (#2313). Plugins pick first: HOST_NEW_SETTINGS lets the Location
+     * plugin name a node or a group. Every other place that resolves a node
+     * for a host -- TaskingElement and IpxeBootMenu -- already fires it, but
+     * tasking never did, so the Location plugin had no say in where a task
+     * was pointed. For multicast that was decisive: the session is stamped
+     * with the node's group, so it always landed in the image's group no
+     * matter where the host was, only that group's master ever ran a
+     * udp-sender, and clients at every other site waited on a stream that
+     * could not reach them (#815). With the hook each location's hosts get a
+     * session in their own group, served by the node next to them.
+     *
+     * A node carries its own group, and it is the node that ends up serving
+     * the task, so that pairing wins over any group the hook set separately.
+     * Otherwise the session could be stamped with one group while a node from
+     * another streams it. With no answer from the hook the image's group is
+     * used.
+     *
+     * Only a hook-chosen group is checked for the image; the image's own
+     * group holds it by definition. Without the check the task is created
+     * happily and the miss surfaces much later as a client sitting at gparted
+     * until it times out, so say it here instead. Captures are exempt: they
+     * write the image to the node rather than read it, and a first capture of
+     * a new image has no association to find yet.
+     *
+     * This method reads and fires a hook. It does not check permissions and
+     * writes nothing.
+     *
+     * @param Image  $Image      The image the task carries.
+     * @param object $TaskType   The task type, as Route::getItem('tasktype')
+     *                           returns it. By reference, as the hook gets
+     *                           it that way.
+     * @param bool   $masterNode True for a group multicast: one session has
+     *                           one sender, which runs on the group's master,
+     *                           so the node is the master of the chosen
+     *                           group. A node the hook set then fixes the
+     *                           group only.
+     *
+     * @throws \Exception When the group is not valid, does not hold the image,
+     *                    or has no node.
+     *
+     * @return array group (StorageGroup) and node (StorageNode).
+     */
+    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false)
+    {
+        $isCapture = $TaskType->isCapture;
+        $Host = $this;
+        $StorageGroup = $StorageNode = null;
+        self::$HookManager->processEvent(
+            'HOST_NEW_SETTINGS',
+            [
+                'Host' => &$Host,
+                'StorageNode' => &$StorageNode,
+                'StorageGroup' => &$StorageGroup,
+                'TaskType' => &$TaskType
+            ]
+        );
+        if ($StorageNode instanceof StorageNode
+            && $StorageNode->isValid()
+        ) {
+            $StorageGroup = $StorageNode->getStorageGroup();
+        }
+        $hookGroup = (
+            $StorageGroup instanceof StorageGroup
+            && $StorageGroup->isValid()
+        );
+        if (!$hookGroup) {
+            $StorageGroup = $Image->getStorageGroup();
+        }
+        if (!$StorageGroup->isValid()) {
+            throw new \Exception(_('The image storage group assigned is not valid'));
+        }
+        if ($hookGroup && !$isCapture) {
+            $inGroup = Route::getIds(
+                'imageassociation',
+                [
+                    'imageID' => $Image->get('id'),
+                    'storagegroupID' => $StorageGroup->get('id')
+                ]
+            );
+            if (count($inGroup ?: []) < 1) {
+                throw new \Exception(
+                    sprintf(
+                        '%s: %s -> %s',
+                        _('Image is not replicated to this storage group'),
+                        $Image->get('name'),
+                        $StorageGroup->get('name')
+                    )
+                );
+            }
+        }
+        if ($masterNode) {
+            // The group's master serves the session, whichever node the hook
+            // named. The message is the one the group deploy always gave.
+            $StorageNode = $StorageGroup->getMasterStorageNode();
+            if (!$StorageNode->isValid()) {
+                throw new \Exception(_('Unable to find master Storage Node'));
+            }
+            return ['group' => $StorageGroup, 'node' => $StorageNode];
+        }
+        $getNode = 'getOptimalStorageNode';
+        if ($isCapture) {
+            $getNode = 'getMasterStorageNode';
+        }
+        if (!($StorageNode instanceof StorageNode)
+            || !$StorageNode->isValid()
+        ) {
+            $StorageNode = $StorageGroup->{$getNode}();
+        }
+        if (!$StorageNode->isValid()) {
+            $msg = sprintf(
+                '%s %s',
+                _('Could not find any'),
+                _('nodes containing this image')
+            );
+            throw new \Exception($msg);
+        }
+        return ['group' => $StorageGroup, 'node' => $StorageNode];
+    }
+    /**
      * Creates tasking for the host based on the type
      *
      * @param object $TaskType        the task type, as
@@ -1613,92 +1735,11 @@ class Host extends FOGController
                         )
                     );
                 }
-                // Let plugins pick the group/node before falling back to the
-                // image's primary group. Every other place that resolves a
-                // node for a host -- TaskingElement and IpxeBootMenu -- already
-                // fires this, but tasking never did, so the Location plugin
-                // had no say in where a task was pointed. For multicast that
-                // was decisive: the session is stamped below with the node's
-                // group, so it always landed in the image's group no matter
-                // where the host was, only that group's master ever ran a
-                // udp-sender, and clients at every other site waited on a
-                // stream that could not reach them (#815). With the hook here
-                // each location's hosts get a session in their own group,
-                // served by the node next to them.
-                $Host = $this;
-                $StorageGroup = $StorageNode = null;
-                self::$HookManager->processEvent(
-                    'HOST_NEW_SETTINGS',
-                    [
-                        'Host' => &$Host,
-                        'StorageNode' => &$StorageNode,
-                        'StorageGroup' => &$StorageGroup,
-                        'TaskType' => &$TaskType
-                    ]
-                );
-                // A node carries its own group, and it is the node that ends
-                // up serving the task, so that pairing wins over any group
-                // the hook set separately -- otherwise the session could be
-                // stamped with one group while a node from another streams
-                // it.
-                if ($StorageNode instanceof StorageNode
-                    && $StorageNode->isValid()
-                ) {
-                    $StorageGroup = $StorageNode->getStorageGroup();
-                }
-                $hookGroup = (
-                    $StorageGroup instanceof StorageGroup
-                    && $StorageGroup->isValid()
-                );
-                if (!$hookGroup) {
-                    $StorageGroup = $Image->getStorageGroup();
-                }
-                if (!$StorageGroup->isValid()) {
-                    throw new \Exception(_('The image storage group assigned is not valid'));
-                }
-                // Only a hook-chosen group needs checking; the image's own
-                // group holds the image by definition. Without this the task
-                // is created happily and the miss surfaces much later as a
-                // client sitting at gparted until it times out, so say it
-                // here instead. Captures are exempt: they write the image to
-                // the node rather than read it, and a first capture of a new
-                // image has no association to find yet.
-                if ($hookGroup && !$isCapture) {
-                    $inGroup = Route::getIds(
-                        'imageassociation',
-                        [
-                            'imageID' => $Image->get('id'),
-                            'storagegroupID' => $StorageGroup->get('id')
-                        ]
-                    );
-                    if (count($inGroup ?: []) < 1) {
-                        throw new \Exception(
-                            sprintf(
-                                '%s: %s -> %s',
-                                _('Image is not replicated to this storage group'),
-                                $Image->get('name'),
-                                $StorageGroup->get('name')
-                            )
-                        );
-                    }
-                }
-                $getNode = 'getOptimalStorageNode';
-                if ($isCapture) {
-                    $getNode = 'getMasterStorageNode';
-                }
-                if (!($StorageNode instanceof StorageNode)
-                    || !$StorageNode->isValid()
-                ) {
-                    $StorageNode = $StorageGroup->{$getNode}();
-                }
-                if (!$StorageNode->isValid()) {
-                    $msg = sprintf(
-                        '%s %s',
-                        _('Could not find any'),
-                        _('nodes containing this image')
-                    );
-                    throw new \Exception($msg);
-                }
+                // Where the task goes is one rule, shared with the group
+                // multicast deploy (#2313): see resolveStorageTarget().
+                $target = $this->resolveStorageTarget($Image, $TaskType);
+                $StorageGroup = $target['group'];
+                $StorageNode = $target['node'];
                 // A picked image leaves the host alone: its assigned image
                 // is not changed in memory, so there is nothing to restore
                 // or to save.
