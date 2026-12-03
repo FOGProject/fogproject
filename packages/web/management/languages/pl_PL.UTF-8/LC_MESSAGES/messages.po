@@ -1813,6 +1813,10 @@ msgstr "Tryb automatyczny używa adresu węzła magazynowania. Wybór IPv4 lub I
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "Automatyczna rejestracja (tryb instalacji / niestandardowy)"
 
+#, fuzzy
+msgid "Automatic:"
+msgstr "automatycznie"
+
 msgid "Available downloads"
 msgstr "Dostępne pliki do pobrania"
 
@@ -2497,6 +2501,9 @@ msgstr "Klienci z już wymuszonym Secure Boot nie mogą wykonać tego zadania �
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr "Klientów w trybie Setup Mode można zarejestrować za pomocą zadania „Enroll Secure Boot” — bez USB, obrazu Live, ekranu MOK Manager i hasła"
+
+msgid "Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online."
+msgstr ""
 
 msgid "Clone"
 msgstr ""
@@ -7737,6 +7744,10 @@ msgstr "Do tego pakietu nie przypisano grup magazynów"
 msgid "No storage node can serve the file."
 msgstr "Żaden węzeł magazynu nie może udostępnić pliku."
 
+#, fuzzy
+msgid "No storage node on this server has this name."
+msgstr "Pozycja menu o tej nazwie już istnieje!"
+
 msgid "No storage node with that id."
 msgstr "Nie istnieje węzeł magazynu o takim ID."
 
@@ -10570,6 +10581,10 @@ msgstr "Powiązania grup użytkowników z lokalizacjami"
 
 msgid "Site added!"
 msgstr "Dodano: lokalizacja!"
+
+#, fuzzy
+msgid "Site storage nodes"
+msgstr "Węzły magazynu"
 
 msgid "Site update failed!"
 msgstr "Aktualizacja lokalizacji nie powiodła się!"

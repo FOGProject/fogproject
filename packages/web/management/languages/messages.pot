@@ -1773,6 +1773,9 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
+msgid "Automatic:"
+msgstr ""
+
 msgid "Available downloads"
 msgstr ""
 
@@ -2438,6 +2441,9 @@ msgid "Clients already enforcing Secure Boot cannot run this task -- they will n
 msgstr ""
 
 msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
+msgstr ""
+
+msgid "Clients that PXE boot from this network deploy from the least-loaded of these nodes. Leave empty to use every storage node whose address is inside this network. A node is used only when the image is assigned to its storage group and the node is online."
 msgstr ""
 
 msgid "Clone"
@@ -7547,6 +7553,9 @@ msgstr ""
 msgid "No storage node can serve the file."
 msgstr ""
 
+msgid "No storage node on this server has this name."
+msgstr ""
+
 msgid "No storage node with that id."
 msgstr ""
 
@@ -10293,6 +10302,9 @@ msgid "Site User Group Associations"
 msgstr ""
 
 msgid "Site added!"
+msgstr ""
+
+msgid "Site storage nodes"
 msgstr ""
 
 msgid "Site update failed!"
