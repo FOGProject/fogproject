@@ -26,6 +26,8 @@ use FOG\Managers\NetworkVlanManager;
 use FOG\Managers\TaskManager;
 use FOG\Net\NetworkCounts;
 use FOG\Net\NetworkNames;
+use FOG\Net\NetworkProfileDbWriter;
+use FOG\Net\NetworkProfiles;
 use FOG\Net\NetworkReservations;
 use FOG\Net\NetworkScopes;
 use FOG\Net\NetworkServices;
@@ -54,6 +56,10 @@ use FOG\Service\NetworkServiceRunner;
  * network.vlan (Authorization::SUB_OVERRIDES).
  * netdns (DNS Names) keeps its GET on settings.view, and its POST, which adds
  * or removes a server name (#2313), takes network.dns.
+ * netprofiles (Profiles, #2313) takes the default: a GET, and the export
+ * download netprofilesexport, are settings.view, and the import POST is
+ * settings.edit. Inside the import, the VLAN section needs network.vlan and
+ * the menu limits need ipxe.edit.
  *
  * @category NetworkManagement
  * @package  FOGProject
@@ -3538,6 +3544,533 @@ class NetworkManagement extends FOGPage
                 $every > 0 ? $every : NetworkServiceRunner::$sleepdefault
             )
         );
+    }
+    /**
+     * The Network Profiles page: export the network configuration of this
+     * server as one file, and import such a file with a preview (#2313).
+     *
+     * Its place is the Network menu, after Settings: a profile holds every
+     * Network page's data, so the page sits beside them and not in one of
+     * them. A GET resolves to settings.view (Authorization::_subToAction()).
+     * The Import card exists only for settings.edit.
+     *
+     * @return void
+     */
+    public function netprofiles()
+    {
+        $this->title = _('Network Profiles');
+        $e = ['Initiator', 'e'];
+        $canEdit = Authorization::can('settings.edit');
+
+        $export = '<p>' . $e(
+            _('A network profile is one JSON file. It holds the Network '
+                . 'Settings, the DHCP scopes, the reservations, the VLANs and '
+                . 'the menu limits of this server.')
+        ) . '</p><p>' . $e(
+            _('The file names each object. It holds no database id, no '
+                . 'password and no key. It holds no lease and no request '
+                . 'queue.')
+        ) . '</p><p>' . $e(
+            _('The DNS Names list is not part of a profile. The VLANs are '
+                . 'in the file only if you may manage VLANs.')
+        ) . '</p>'
+            . '<a id="profileExport" class="btn btn-primary float-end" '
+            . 'href="' . $e('?node=network&sub=netprofilesexport') . '">'
+            . $e(_('Download profile')) . '</a><div class="clearfix"></div>';
+
+        $import = '';
+        if ($canEdit) {
+            $import = '<p>' . $e(
+                _('To restore a profile, import the file you exported '
+                    . 'earlier. Choose the file and click Preview. Nothing '
+                    . 'is written until you click Apply.')
+            ) . '</p><p>' . $e(
+                _('The import never deletes. A scope, reservation, VLAN or '
+                    . 'menu limit that the file does not hold stays on this '
+                    . 'server.')
+            ) . '</p><p>' . $e(
+                _('The import checks each object like the page of that '
+                    . 'object does. You need network.vlan for the VLANs and '
+                    . 'ipxe.edit for the menu limits.')
+            ) . '</p><p>' . $e(
+                _('A VLAN in the file is requested, not made. The service '
+                    . 'applies it, and you confirm it on the VLANs page.')
+            ) . '</p>'
+                . '<form id="profile-form" enctype="multipart/form-data">'
+                . '<div class="input-group mb-3">'
+                . '<label class="btn btn-info" for="profile-file">'
+                . $e(_('Browse'))
+                . '<input type="file" class="d-none" id="profile-file" '
+                . 'name="file" accept=".json,application/json"></label>'
+                . '<input type="text" class="form-control filedisp" '
+                . 'readonly="readonly" placeholder="'
+                . $e(_('Choose a profile file')) . '"></div></form>'
+                . '<div id="profile-result"></div>'
+                . self::makeButton(
+                    'profileApply',
+                    _('Apply'),
+                    'btn btn-primary float-end d-none',
+                    'type="button"'
+                )
+                . self::makeButton(
+                    'profilePreview',
+                    _('Preview'),
+                    'btn btn-primary float-end',
+                    'type="button"'
+                ) . '<div class="clearfix"></div>';
+        }
+        echo '<div id="profiles" data-can-edit="' . ($canEdit ? 1 : 0) . '">'
+            . $this->_box(_('Export'), $export)
+            . ('' === $import ? '' : $this->_box(_('Import'), $import))
+            . '</div>';
+    }
+    /**
+     * Sends the profile of this server as a JSON download.
+     *
+     * A GET: sub=netprofilesexport resolves to settings.view. The permission
+     * is checked again here. The VLAN section is in the file only for
+     * network.vlan, and the file says so when it is left out.
+     *
+     * @return void
+     */
+    public function netprofilesexport()
+    {
+        self::is_authorized();
+        if (!Authorization::can('settings.view')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to export the '
+                        . 'network profile.'),
+                    'title' => _('Network Profiles')
+                ]
+            );
+        }
+        $doc = NetworkProfiles::export(
+            $this->_profileState(false),
+            [
+                'settings' => true,
+                'vlans' => Authorization::can('network.vlan')
+            ],
+            gmdate('Y-m-d\TH:i:s\Z'),
+            (string)FOG_VERSION
+        );
+        $text = NetworkProfiles::encode($doc);
+        // The output buffer collapses whitespace: drop it so the file is
+        // written as it is.
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/json; charset=UTF-8');
+        header(
+            'Content-Disposition: attachment; filename="fog-network-profile-'
+            . gmdate('Ymd-His') . '.json"'
+        );
+        header('Cache-Control: private');
+        header('Content-Length: ' . strlen($text));
+        echo $text;
+        exit;
+    }
+    /**
+     * Previews or applies an uploaded network profile.
+     *
+     * sub=netprofiles on a POST resolves to settings.edit by the default rule
+     * (Authorization::resolvePagePermission()), and the permission is checked
+     * again here. Each section needs its own permission too: network.vlan for
+     * the VLANs and ipxe.edit for the menu limits, as the pages of those
+     * objects need. A section the user may not import is refused, never
+     * written.
+     *
+     * The page posts the same file for both actions. Apply computes the
+     * preview again from the posted file and writes that: the preview of an
+     * earlier request is never trusted. The digest says which file the
+     * administrator previewed, so a different file is not applied by mistake.
+     *
+     * @return void
+     */
+    public function netprofilesPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('Network Profile');
+
+        if (!Authorization::can('settings.edit')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to import a '
+                        . 'network profile.'),
+                    'title' => $title
+                ]
+            );
+        }
+        $action = filter_input(INPUT_POST, 'action', FILTER_UNSAFE_RAW);
+        if (!in_array($action, ['preview', 'apply'], true)) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                ['error' => _('This action is not known.'), 'title' => $title]
+            );
+        }
+        // The upload is read like every other import: the same type check and
+        // the same upload errors.
+        $serverFault = false;
+        try {
+            if (!isset($_FILES['file']['name'])
+                || !is_string($_FILES['file']['name'])
+            ) {
+                throw new \Exception(_('Choose a profile file.'));
+            }
+            list($fh) = $this->openImportUpload($serverFault);
+            $text = (string)stream_get_contents(
+                $fh,
+                NetworkProfiles::MAX_BYTES + 1
+            );
+            fclose($fh);
+        } catch (\Exception $e) {
+            list($code, $body) = self::importFailure($e, $serverFault);
+            $body['title'] = $title;
+            $this->_jsonExit($code, $body);
+        }
+        $parsed = NetworkProfiles::parse($text);
+        if ('' !== $parsed['error']) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                [
+                    'error' => $this->_netProfileFileError(
+                        $parsed['error'],
+                        $parsed['section']
+                    ),
+                    'title' => $title
+                ]
+            );
+        }
+        $digest = hash('sha256', $text);
+        if ('apply' === $action) {
+            $given = filter_input(INPUT_POST, 'digest', FILTER_UNSAFE_RAW);
+            if (!is_string($given) || !hash_equals($digest, $given)) {
+                $this->_jsonExit(
+                    HTTPResponseCodes::HTTP_CONFLICT,
+                    [
+                        'error' => _('This is not the file you previewed. '
+                            . 'Preview it again.'),
+                        'title' => $title
+                    ]
+                );
+            }
+        }
+        $state = $this->_profileState(true);
+        $env = $this->_vlanEnv();
+        $plan = NetworkProfiles::preview(
+            $parsed['doc'],
+            $state,
+            [
+                'settings' => true,
+                'scopes' => true,
+                'reservations' => true,
+                'vlans' => Authorization::can('network.vlan'),
+                'menuLimits' => Authorization::can('ipxe.edit')
+            ],
+            function (array $input, array $rows) use ($env) {
+                return self::vlanRequest('add', $input, $rows, $env);
+            }
+        );
+        $counts = $plan['counts'];
+        if ('preview' === $action) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                [
+                    'msg' => sprintf(
+                        _('Preview: %d to add, %d to change, %d the same, '
+                            . '%d refused. Nothing is written yet.'),
+                        $counts['add'],
+                        $counts['change'],
+                        $counts['same'],
+                        $counts['refused']
+                    ),
+                    'title' => $title,
+                    'digest' => $digest,
+                    'writes' => $counts['add'] + $counts['change'],
+                    'html' => $this->_netProfileHtml($plan, null)
+                ]
+            );
+        }
+
+        $result = NetworkProfiles::apply(
+            $plan,
+            new NetworkProfileDbWriter((int)self::$FOGUser->get('id'))
+        );
+        $total = ['add' => 0, 'change' => 0, 'same' => 0, 'refused' => 0, 'failed' => 0];
+        $parts = [];
+        foreach ($result['sections'] as $name => $count) {
+            foreach ($count as $key => $n) {
+                $total[$key] += $n;
+            }
+            $parts[] = $name . ' ' . $count['add'] . '/' . $count['change']
+                . '/' . $count['same'] . '/' . $count['refused'] . '/'
+                . $count['failed'];
+        }
+        // One row for the import: the counts of each section, as
+        // added/changed/same/refused/failed. Each object has its own row too,
+        // written by the writer the way its page writes it.
+        Audit::record(
+            [
+                'type' => 'netprofile.imported',
+                'subjectType' => 'setting',
+                'subjectID' => 0,
+                'subjectLabel' => 'network profile',
+                'permission' => 'settings.edit',
+                'affectedCount' => $total['add'] + $total['change'],
+                'text' => substr(implode('; ', $parts), 0, Audit::MAX_DETAIL),
+                'renderable' => 1
+            ]
+        );
+        $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
+        $msg = sprintf(
+            _('Imported: %d added, %d changed, %d the same, %d refused, %d '
+                . 'failed. The FOGNetworkServices service applies it within '
+                . '%d seconds.'),
+            $total['add'],
+            $total['change'],
+            $total['same'],
+            $total['refused'],
+            $total['failed'],
+            $every > 0 ? $every : NetworkServiceRunner::$sleepdefault
+        );
+        if ($result['sections']['vlans']['add'] > 0) {
+            $msg .= ' ' . _('Confirm each new VLAN on the VLANs page after '
+                . 'the service applies it.');
+        }
+        $body = [
+            'title' => $title,
+            'html' => $this->_netProfileHtml($plan, $result)
+        ];
+        $body[$total['failed'] > 0 ? 'warning' : 'msg'] = $msg;
+        $this->_jsonExit(HTTPResponseCodes::HTTP_SUCCESS, $body);
+    }
+    /**
+     * What the profile reads from this server.
+     *
+     * @param bool $forImport true to add the reasons the pages cannot save
+     *                        (the checks of the import)
+     *
+     * @return array NetworkProfiles::export() and preview() $state
+     */
+    private function _profileState($forImport)
+    {
+        $ns = new NetworkServices();
+        $config = $ns->config();
+        $scopes = new NetworkScopeManager();
+        $profiles = [];
+        foreach ($this->_regProfiles() as $id => $row) {
+            $profiles[$id] = $row['name'];
+        }
+        $menus = [];
+        $rows = (array)self::$DB->query(
+            'SELECT `pxeID`,`pxeName` FROM `pxeMenu`'
+        )->fetch('', 'fetch_all')->get();
+        foreach ($rows as $row) {
+            $menus[(int)$row['pxeID']] = (string)$row['pxeName'];
+        }
+        // A menu entry a registration profile owns: its networks are the
+        // profile's, and the iPXE form refuses to change them.
+        $managed = [];
+        $rows = (array)self::$DB->query(
+            'SELECT `rpMenuID`,`rpName` FROM `regProfiles` '
+            . 'WHERE `rpMenuID` IS NOT NULL'
+        )->fetch('', 'fetch_all')->get();
+        foreach ($rows as $row) {
+            $managed[(int)$row['rpMenuID']] = (string)$row['rpName'];
+        }
+        $state = [
+            'config' => $config,
+            'interfaces' => $ns->interfaces(),
+            'scopes' => $scopes->all(),
+            'reservations' => (new NetworkReservationManager())->all(),
+            'vlans' => (new NetworkVlanManager())->listing(),
+            'regProfiles' => $profiles,
+            'menus' => $menus,
+            'managedMenus' => $managed,
+            'menuPairs' => $scopes->menuPairs(),
+            'disabled' => []
+        ];
+        if ($forImport) {
+            $state['disabled'] = [
+                'settings' => $this->_netSettingsDisabled($config),
+                'scopes' => $this->_scopesDisabled($config),
+                'reservations' => $this->_reservationsDisabled($config)
+            ];
+        }
+        return $state;
+    }
+    /**
+     * The sentence for a file the import cannot read.
+     *
+     * @param string $code    NetworkProfiles::parse() error
+     * @param string $section the section it names
+     *
+     * @return string
+     */
+    private function _netProfileFileError($code, $section)
+    {
+        switch ($code) {
+            case 'too_large':
+                return sprintf(
+                    _('The file is too large. The most is %d bytes.'),
+                    NetworkProfiles::MAX_BYTES
+                );
+            case 'not_profile':
+                return _('This file is not a FOG network profile.');
+            case 'bad_version':
+                return sprintf(
+                    _('This profile has a version that this server does not '
+                        . 'read. It reads version %d.'),
+                    NetworkProfiles::VERSION
+                );
+            case 'bad_section':
+                return sprintf(
+                    _('The %s section of the file has the wrong shape.'),
+                    $section
+                );
+            case 'too_many':
+                return sprintf(
+                    _('The %s section of the file holds too many objects.'),
+                    $section
+                );
+        }
+        return _('This file is not valid JSON.');
+    }
+    /**
+     * The sentence for a reason an object is refused.
+     *
+     * @param string $section the section
+     * @param array  $item    the preview item
+     * @param array  $error   field, code, text
+     *
+     * @return string
+     */
+    private function _netProfileReason($section, array $item, array $error)
+    {
+        $code = $error['code'];
+        $field = $error['field'];
+        switch ($code) {
+            case 'permission':
+                return _('You do not have permission to import this section.');
+            case 'disabled':
+                return (string)$error['text'];
+            case 'duplicate_in_document':
+                return _('This object is in the file twice.');
+            case 'missing_reference':
+                if ('regProfile' === $field) {
+                    return _('No registration profile on this server has '
+                        . 'this name.');
+                }
+                return 'menu' === $field
+                    ? _('No menu entry on this server has this name.')
+                    : _('No scope has this name.');
+            case 'ambiguous':
+                return _('More than one object on this server has this name.');
+            case 'managed':
+                return _('A registration profile manages the networks of '
+                    . 'this menu entry.');
+            case 'vlan_exists':
+                return _('This VLAN exists or is in flight. The import never '
+                    . 'changes a VLAN.');
+        }
+        if ('*' === $field && 'unknown_key' === $code) {
+            return _('The file has a field that this version does not know.');
+        }
+        switch ($section) {
+            case 'scopes':
+                return $this->_netScopeError($code);
+            case 'reservations':
+                return $this->_netReservationError(
+                    $code,
+                    'address' === $field ? (array)($item['op']['detail'] ?? []) : []
+                );
+            case 'vlans':
+                return $this->_netVlanError($code);
+        }
+        return $this->_netSettingsError($code);
+    }
+    /**
+     * The preview, and the result of an apply, as markup.
+     *
+     * Every value of the file goes through Initiator::e(): it is text from an
+     * upload.
+     *
+     * @param array      $plan   NetworkProfiles::preview()
+     * @param array|null $result NetworkProfiles::apply(), null for a preview
+     *
+     * @return string
+     */
+    private function _netProfileHtml(array $plan, $result)
+    {
+        $e = ['Initiator', 'e'];
+        $names = [
+            'settings' => _('Network Settings'),
+            'vlans' => _('VLANs'),
+            'scopes' => _('DHCP Scopes'),
+            'reservations' => _('Reservations'),
+            'menuLimits' => _('Menu limits')
+        ];
+        $badges = [
+            'add' => ['bg-success', _('Add')],
+            'change' => ['bg-warning text-dark', _('Change')],
+            'same' => ['bg-secondary', _('Same')],
+            'refused' => ['bg-danger', _('Refused')]
+        ];
+        $out = '<p>' . $e(
+            _('The import never deletes. An object that the file does not '
+                . 'hold stays on this server.')
+        ) . '</p>';
+        foreach ($plan['sections'] as $section => $items) {
+            if ([] === $items) {
+                continue;
+            }
+            $rows = '';
+            foreach ($items as $item) {
+                $detail = '';
+                foreach ($item['changes'] as $change) {
+                    $detail .= '<div>' . $e($change['field']) . ': <del>'
+                        . $e('' === $change['old'] ? '-' : $change['old'])
+                        . '</del> &rarr; <ins>'
+                        . $e('' === $change['new'] ? '-' : $change['new'])
+                        . '</ins></div>';
+                }
+                foreach ($item['errors'] as $error) {
+                    $detail .= '<div class="text-danger">'
+                        . ('' === $error['field'] || '*' === $error['field']
+                            ? ''
+                            : $e($error['field']) . ': ')
+                        . $e($this->_netProfileReason($section, $item, $error))
+                        . '</div>';
+                }
+                $rows .= '<tr><td><span class="badge '
+                    . $badges[$item['status']][0] . '">'
+                    . $e($badges[$item['status']][1]) . '</span></td><td>'
+                    . $e($item['label']) . '</td><td>' . $detail
+                    . '</td></tr>';
+            }
+            $out .= '<h5>' . $e($names[$section]) . '</h5>'
+                . '<div class="table-responsive">'
+                . '<table class="table table-sm table-striped align-middle">'
+                . '<thead><tr><th>' . $e(_('Result')) . '</th><th>'
+                . $e(_('Object')) . '</th><th>' . $e(_('Detail'))
+                . '</th></tr></thead><tbody>' . $rows
+                . '</tbody></table></div>';
+        }
+        if (null !== $result && [] !== $result['failed']) {
+            $out .= '<div class="alert alert-danger"><p>' . $e(
+                _('These objects were not written. Preview the file again '
+                    . 'to see why.')
+            ) . '</p><ul class="mb-0">';
+            foreach ($result['failed'] as $one) {
+                $out .= '<li>' . $e($names[$one['section']] . ': '
+                    . $one['label']) . '</li>';
+            }
+            $out .= '</ul></div>';
+        }
+        return $out;
     }
     /**
      * Why the Network Settings form cannot be used on this server.

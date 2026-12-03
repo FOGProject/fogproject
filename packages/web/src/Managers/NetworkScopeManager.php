@@ -367,6 +367,31 @@ class NetworkScopeManager extends FOGManagerController
         );
     }
     /**
+     * Every menu limit: which menu entry is limited to which scope, for the
+     * network profile export (#2313).
+     *
+     * @return array each menuID and scopeID; [] when no entry is limited,
+     *               and when the table does not exist yet
+     */
+    public function menuPairs()
+    {
+        $result = self::$DB->query(
+            'SELECT `pmsMenuID`,`pmsScopeID` FROM `pxeMenuScopes` '
+            . 'ORDER BY `pmsMenuID`,`pmsScopeID`'
+        );
+        if (false !== $result->error) {
+            return [];
+        }
+        $pairs = [];
+        foreach ((array)$result->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+            $pairs[] = [
+                'menuID' => (int)$row['pmsMenuID'],
+                'scopeID' => (int)$row['pmsScopeID']
+            ];
+        }
+        return $pairs;
+    }
+    /**
      * Limits a menu entry to the scopes another entry is limited to.
      *
      * @param int $fromID the entry to copy from
