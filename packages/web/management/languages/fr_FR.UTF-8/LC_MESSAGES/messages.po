@@ -3490,6 +3490,17 @@ msgstr ""
 msgid "Disk MB/s"
 msgstr "Disque Mo/s"
 
+#, fuzzy
+msgid "Disk health"
+msgstr "Liste des hôtes"
+
+#, fuzzy
+msgid "Disk issues"
+msgstr "Disque Mo/s"
+
+msgid "Disks with an issue"
+msgstr ""
+
 msgid "Display Name Attribute"
 msgstr "Attribut Nom d'affichage"
 
@@ -5272,6 +5283,9 @@ msgstr "Les hôtes configurés pour utiliser Active Directory sont listés ci-de
 
 msgid "Hosts whose FOG Client was refused by this server and has not authenticated since. A host leaves this list on its next successful check-in. The handshake identifies a host by its MAC address, so compare the From address with the host before acting on a row."
 msgstr "Hôtes dont le client FOG a été refusé par ce serveur et qui ne se sont pas authentifiés depuis. Un hôte quitte cette liste lors de sa prochaine connexion réussie. L'établissement de la liaison identifie un hôte par son adresse MAC ; comparez donc l'adresse d'envoi avec l'hôte avant de traiter une entrée."
+
+msgid "Hosts whose most recent disk health report holds a failing or hot disk. A host leaves this list when its next report is clean."
+msgstr ""
 
 msgid "Hosts with printer management switched on, with what each one last reported about itself. A printer in Missing was assigned and is not on the machine."
 msgstr "Hôtes dont la gestion des imprimantes est activée, avec le dernier rapport d'activité de chacun. Une imprimante manquante a été attribuée mais n'est pas installée sur la machine."
@@ -14379,6 +14393,10 @@ msgstr "Dans un délai de 30 jours"
 
 msgid "Without one, the host waits under Hosts, Pending Agents for an admin to approve it."
 msgstr "Sans cela, l'hôte attend, dans la section Hôtes, Agents en attente, qu'un administrateur l'approuve."
+
+#, fuzzy
+msgid "Worst result"
+msgstr "hôte Créé"
 
 #, fuzzy
 msgid "Y-m-d H:i:s, server storage zone."

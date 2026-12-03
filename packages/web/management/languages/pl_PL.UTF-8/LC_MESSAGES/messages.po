@@ -3463,6 +3463,17 @@ msgstr ""
 msgid "Disk MB/s"
 msgstr "Prędkość dysku (MB/s)"
 
+#, fuzzy
+msgid "Disk health"
+msgstr "Lista komputerów"
+
+#, fuzzy
+msgid "Disk issues"
+msgstr "Prędkość dysku (MB/s)"
+
+msgid "Disks with an issue"
+msgstr ""
+
 msgid "Display Name Attribute"
 msgstr "Atrybut nazwy wyświetlanej"
 
@@ -5238,6 +5249,9 @@ msgstr "Komputery skonfigurowane do używania Active Directory wraz z ostatnio z
 
 msgid "Hosts whose FOG Client was refused by this server and has not authenticated since. A host leaves this list on its next successful check-in. The handshake identifies a host by its MAC address, so compare the From address with the host before acting on a row."
 msgstr "Komputery, których klient FOG został odrzucony przez ten serwer i od tamtej pory się nie uwierzytelnił. Komputer znika z listy po następnym poprawnym zgłoszeniu. Identyfikacja podczas uzgadniania odbywa się przez adres MAC, dlatego przed działaniem porównaj adres źródłowy z komputerem."
+
+msgid "Hosts whose most recent disk health report holds a failing or hot disk. A host leaves this list when its next report is clean."
+msgstr ""
 
 msgid "Hosts with printer management switched on, with what each one last reported about itself. A printer in Missing was assigned and is not on the machine."
 msgstr "Komputery z włączonym zarządzaniem drukarkami, wraz z ostatnio zgłoszonymi danymi. Drukarka oznaczona jako „Brakująca” została przypisana, lecz nie znajduje się na komputerze."
@@ -14270,6 +14284,10 @@ msgstr "W ciągu 30 dni"
 
 msgid "Without one, the host waits under Hosts, Pending Agents for an admin to approve it."
 msgstr "Bez tokenu komputer będzie czekał na zatwierdzenie przez administratora na stronie Komputery → Oczekujący agenci."
+
+#, fuzzy
+msgid "Worst result"
+msgstr "Ostatni wynik"
 
 msgid "Y-m-d H:i:s, server storage zone."
 msgstr "Y-m-d H:i:s, strefa czasowa używana do zapisu danych na serwerze."

@@ -3876,6 +3876,16 @@ msgid "Disk MB/s"
 msgstr ""
 
 #, fuzzy
+msgid "Disk health"
+msgstr "Hostliste"
+
+msgid "Disk issues"
+msgstr ""
+
+msgid "Disks with an issue"
+msgstr ""
+
+#, fuzzy
 msgid "Display Name Attribute"
 msgstr "Benutzername Attribut"
 
@@ -5903,6 +5913,9 @@ msgid "Hosts set to use Active Directory, with what each one last reported about
 msgstr ""
 
 msgid "Hosts whose FOG Client was refused by this server and has not authenticated since. A host leaves this list on its next successful check-in. The handshake identifies a host by its MAC address, so compare the From address with the host before acting on a row."
+msgstr ""
+
+msgid "Hosts whose most recent disk health report holds a failing or hot disk. A host leaves this list when its next report is clean."
 msgstr ""
 
 msgid "Hosts with printer management switched on, with what each one last reported about itself. A printer in Missing was assigned and is not on the machine."
@@ -16019,6 +16032,10 @@ msgstr ""
 
 msgid "Without one, the host waits under Hosts, Pending Agents for an admin to approve it."
 msgstr ""
+
+#, fuzzy
+msgid "Worst result"
+msgstr "Zuletzt hochgeladen"
 
 msgid "Y-m-d H:i:s, server storage zone."
 msgstr ""
