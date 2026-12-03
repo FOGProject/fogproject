@@ -4250,6 +4250,9 @@ msgstr ""
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
 msgstr ""
 
+msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
+msgstr ""
+
 #, fuzzy
 msgid "FOG test email"
 msgstr "FOG a besoin d'au moins"
@@ -5253,6 +5256,10 @@ msgid "Hosts"
 msgstr "Hôtes"
 
 #, fuzzy
+msgid "Hosts Assigned"
+msgstr "Hôtes assignés"
+
+#, fuzzy
 msgid "Hosts Overview"
 msgstr "Présentation du système"
 
@@ -5620,6 +5627,10 @@ msgstr "Images déployées sur la période"
 msgid "Images"
 msgstr "Images"
 
+#, fuzzy
+msgid "Images Overview"
+msgstr "Présentation du système"
+
 msgid "Images added per day"
 msgstr "Images créées par jour"
 
@@ -5646,6 +5657,10 @@ msgstr "Déploiements d'images sur les derniers"
 
 msgid "Imaging Report"
 msgstr "Rapport de déploiement d'images"
+
+#, php-format
+msgid "Imaging Runs, Last %d Days"
+msgstr ""
 
 msgid "Imaging Started"
 msgstr "Déploiement d'image démarré"
@@ -6354,6 +6369,10 @@ msgstr "Images les plus grandes"
 msgid "Last Agent Check-In"
 msgstr "Dernier contact de l'agent"
 
+#, fuzzy
+msgid "Last Capture"
+msgstr "Dernière capture"
+
 msgid "Last Captured"
 msgstr "Dernière capture"
 
@@ -6935,6 +6954,10 @@ msgid "Master"
 msgstr "Maître"
 
 msgid "Master Node"
+msgstr "Nœud maître"
+
+#, fuzzy
+msgid "Master node"
 msgstr "Nœud maître"
 
 #, fuzzy, php-format
@@ -7593,11 +7616,19 @@ msgstr "Aucune icône trouvée"
 msgid "No image"
 msgstr "image"
 
+#, fuzzy
+msgid "No image matches."
+msgstr "Correspondances regroupées."
+
 msgid "No image specified"
 msgstr "Aucune image spécifiée"
 
 msgid "No images associated with this group as master"
 msgstr "Aucune image associée à ce groupe en tant que maître"
+
+#, fuzzy, php-format
+msgid "No imaging run in the last %d days."
+msgstr "Déploiements d'images sur les derniers"
 
 msgid "No inventory"
 msgstr "Aucun inventaire"
@@ -7741,6 +7772,10 @@ msgstr "Aucun statut signalé"
 msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
 msgstr ""
 
+#, fuzzy
+msgid "No storage group is assigned to this image."
+msgstr "Aucun groupe de stockage n'est associé à cette image."
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -7873,6 +7908,9 @@ msgstr "Aucun"
 msgid "None -- top level"
 msgstr ""
 
+msgid "None in the last year"
+msgstr ""
+
 #, fuzzy
 msgid "None of the selected hosts can be retried."
 msgstr "Hôtes sur Task"
@@ -7949,6 +7987,9 @@ msgstr "Non enregistré"
 #, fuzzy
 msgid "Not recoverable"
 msgstr "Non enregistré"
+
+msgid "Not replicated: Replicate is off for this image."
+msgstr ""
 
 msgid "Not reported"
 msgstr "Non signalé"
@@ -9482,8 +9523,15 @@ msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate
 msgstr "Remplacer le certificat racine lui-même (afin que l'ancre de FOG devienne une ancre intermédiaire de la vôtre) constitue une migration et non une simple modification de configuration. Cette opération modifie le certificat que chaque client FOG enregistré épingle, ce qui empêche toute authentification jusqu'à ce que le certificat soit réépinglé. Cette opération ne pouvant être effectuée en un seul clic via un formulaire web, elle n'est pas décrite sur cette page."
 
 #, fuzzy
+msgid "Replica node"
+msgstr "Réplique"
+
+#, fuzzy
 msgid "Replicate"
 msgstr "Réplique"
+
+msgid "Replicated to the other nodes of the group."
+msgstr ""
 
 msgid "Replicates"
 msgstr "Réplique"
@@ -10126,6 +10174,10 @@ msgstr "Recherche dans toutes les classes simultanément (forme de chemin)"
 msgid "Search groups"
 msgstr "Rechercher %s"
 
+#, fuzzy
+msgid "Search images"
+msgstr "Rechercher %s"
+
 msgid "Search results returned false"
 msgstr "Les résultats de la recherche ont renvoyé faux"
 
@@ -10200,6 +10252,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select an image to deploy"
+msgstr "Sélectionnez une image valide"
+
+#, fuzzy
+msgid "Select an image to see its summary."
 msgstr "Sélectionnez une image valide"
 
 msgid "Selectable on"
@@ -10452,6 +10508,10 @@ msgstr "Afficher avec"
 
 #, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -10996,6 +11056,10 @@ msgstr ""
 
 msgid "Stop snapins if this fails"
 msgstr ""
+
+#, fuzzy
+msgid "Storage"
+msgstr "Nœud de stockage"
 
 msgid "Storage Group"
 msgstr "Groupe de stockage"
@@ -13627,6 +13691,10 @@ msgstr "Impossible de mettre à jour la tâche"
 
 #, fuzzy
 msgid "Unable to load this group."
+msgstr "Impossible de définir la profondeur des groupes imbriqués."
+
+#, fuzzy
+msgid "Unable to load this image."
 msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 msgid "Unable to move the captured image into place"

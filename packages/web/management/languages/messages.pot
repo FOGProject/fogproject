@@ -4111,6 +4111,9 @@ msgstr ""
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
 msgstr ""
 
+msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
+msgstr ""
+
 msgid "FOG test email"
 msgstr ""
 
@@ -5096,6 +5099,9 @@ msgstr ""
 msgid "Hosts"
 msgstr ""
 
+msgid "Hosts Assigned"
+msgstr ""
+
 msgid "Hosts Overview"
 msgstr ""
 
@@ -5455,6 +5461,9 @@ msgstr ""
 msgid "Images"
 msgstr ""
 
+msgid "Images Overview"
+msgstr ""
+
 msgid "Images added per day"
 msgstr ""
 
@@ -5480,6 +5489,10 @@ msgid "Imaging Over the last"
 msgstr ""
 
 msgid "Imaging Report"
+msgstr ""
+
+#, php-format
+msgid "Imaging Runs, Last %d Days"
 msgstr ""
 
 msgid "Imaging Started"
@@ -6173,6 +6186,9 @@ msgstr ""
 msgid "Last Agent Check-In"
 msgstr ""
 
+msgid "Last Capture"
+msgstr ""
+
 msgid "Last Captured"
 msgstr ""
 
@@ -6741,6 +6757,9 @@ msgid "Master"
 msgstr ""
 
 msgid "Master Node"
+msgstr ""
+
+msgid "Master node"
 msgstr ""
 
 #, php-format
@@ -7366,10 +7385,17 @@ msgstr ""
 msgid "No image"
 msgstr ""
 
+msgid "No image matches."
+msgstr ""
+
 msgid "No image specified"
 msgstr ""
 
 msgid "No images associated with this group as master"
+msgstr ""
+
+#, php-format
+msgid "No imaging run in the last %d days."
 msgstr ""
 
 msgid "No inventory"
@@ -7505,6 +7531,9 @@ msgstr ""
 msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
 msgstr ""
 
+msgid "No storage group is assigned to this image."
+msgstr ""
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -7631,6 +7660,9 @@ msgstr ""
 msgid "None -- top level"
 msgstr ""
 
+msgid "None in the last year"
+msgstr ""
+
 msgid "None of the selected hosts can be retried."
 msgstr ""
 
@@ -7701,6 +7733,9 @@ msgid "Not recorded"
 msgstr ""
 
 msgid "Not recoverable"
+msgstr ""
+
+msgid "Not replicated: Replicate is off for this image."
 msgstr ""
 
 msgid "Not reported"
@@ -9176,7 +9211,13 @@ msgstr ""
 msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate of yours -- is a migration rather than a setting. It changes the certificate every registered fog-client pins, so every one of them stops authenticating until it is re-pinned. That is not something a web form should be able to do in one click, so it is not on this page."
 msgstr ""
 
+msgid "Replica node"
+msgstr ""
+
 msgid "Replicate"
+msgstr ""
+
+msgid "Replicated to the other nodes of the group."
 msgstr ""
 
 msgid "Replicates"
@@ -9787,6 +9828,9 @@ msgstr ""
 msgid "Search groups"
 msgstr ""
 
+msgid "Search images"
+msgstr ""
+
 msgid "Search results returned false"
 msgstr ""
 
@@ -9860,6 +9904,9 @@ msgid "Select a version to compare it with the editor."
 msgstr ""
 
 msgid "Select an image to deploy"
+msgstr ""
+
+msgid "Select an image to see its summary."
 msgstr ""
 
 msgid "Selectable on"
@@ -10103,6 +10150,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -10632,6 +10683,9 @@ msgid "Stop managing (leave installed)"
 msgstr ""
 
 msgid "Stop snapins if this fails"
+msgstr ""
+
+msgid "Storage"
 msgstr ""
 
 msgid "Storage Group"
@@ -13131,6 +13185,9 @@ msgid "Unable to find the Deploy task type"
 msgstr ""
 
 msgid "Unable to load this group."
+msgstr ""
+
+msgid "Unable to load this image."
 msgstr ""
 
 msgid "Unable to move the captured image into place"

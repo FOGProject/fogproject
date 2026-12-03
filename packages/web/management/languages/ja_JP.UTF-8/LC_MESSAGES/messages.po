@@ -4245,6 +4245,9 @@ msgstr ""
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
 msgstr ""
 
+msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
+msgstr ""
+
 #, fuzzy
 msgid "FOG test email"
 msgstr "FOG には少なくとも"
@@ -5253,6 +5256,10 @@ msgid "Hosts"
 msgstr "ホスト"
 
 #, fuzzy
+msgid "Hosts Assigned"
+msgstr "割り当て済みホスト"
+
+#, fuzzy
 msgid "Hosts Overview"
 msgstr "システム概要"
 
@@ -5620,6 +5627,10 @@ msgstr "指定期間内にイメージ処理済み"
 msgid "Images"
 msgstr "イメージ"
 
+#, fuzzy
+msgid "Images Overview"
+msgstr "システム概要"
+
 msgid "Images added per day"
 msgstr "日別のイメージ追加数"
 
@@ -5646,6 +5657,10 @@ msgstr "イメージ処理の対象期間: 過去 "
 
 msgid "Imaging Report"
 msgstr "イメージ処理レポート"
+
+#, php-format
+msgid "Imaging Runs, Last %d Days"
+msgstr ""
 
 msgid "Imaging Started"
 msgstr "イメージ処理を開始しました"
@@ -6354,6 +6369,10 @@ msgstr "サイズの大きいイメージ"
 msgid "Last Agent Check-In"
 msgstr "エージェントの最終チェックイン"
 
+#, fuzzy
+msgid "Last Capture"
+msgstr "最終キャプチャ"
+
 msgid "Last Captured"
 msgstr "最終キャプチャ"
 
@@ -6937,6 +6956,10 @@ msgid "Master"
 msgstr "マスター"
 
 msgid "Master Node"
+msgstr "マスターノード"
+
+#, fuzzy
+msgid "Master node"
 msgstr "マスターノード"
 
 #, fuzzy, php-format
@@ -7596,11 +7619,19 @@ msgstr "アイコンが見つかりません"
 msgid "No image"
 msgstr "イメージ"
 
+#, fuzzy
+msgid "No image matches."
+msgstr "グループ別の一致結果。"
+
 msgid "No image specified"
 msgstr "イメージが指定されていません"
 
 msgid "No images associated with this group as master"
 msgstr "このグループにマスターとして関連付けられたイメージはありません"
+
+#, fuzzy, php-format
+msgid "No imaging run in the last %d days."
+msgstr "イメージ処理の対象期間: 過去 "
 
 msgid "No inventory"
 msgstr "インベントリ情報がありません"
@@ -7746,6 +7777,10 @@ msgstr "未報告"
 msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
 msgstr ""
 
+#, fuzzy
+msgid "No storage group is assigned to this image."
+msgstr "このイメージに割り当てられたストレージグループがありません"
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -7880,6 +7915,9 @@ msgstr "なし"
 msgid "None -- top level"
 msgstr ""
 
+msgid "None in the last year"
+msgstr ""
+
 #, fuzzy
 msgid "None of the selected hosts can be retried."
 msgstr "追加するホストが選択されていません"
@@ -7957,6 +7995,9 @@ msgstr "未記録"
 #, fuzzy
 msgid "Not recoverable"
 msgstr "未記録"
+
+msgid "Not replicated: Replicate is off for this image."
+msgstr ""
 
 msgid "Not reported"
 msgstr "未報告"
@@ -9493,8 +9534,15 @@ msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate
 msgstr "ルート CA 自体を置き換えて FOG の信頼の起点を組織の CA の中間 CA にすることは、単なる設定変更ではなく移行作業です。登録済みの各 fog-client がピン留めしている証明書が変わるため、すべてのクライアントは証明書を再度ピン留めするまで認証できなくなります。このような変更を Web フォームからワンクリックで実行できるようにすべきではないため、このページには機能を設けていません。"
 
 #, fuzzy
+msgid "Replica node"
+msgstr "レプリケーションする"
+
+#, fuzzy
 msgid "Replicate"
 msgstr "レプリケーションする"
+
+msgid "Replicated to the other nodes of the group."
+msgstr ""
 
 msgid "Replicates"
 msgstr "レプリケーションする"
@@ -10141,6 +10189,10 @@ msgstr "すべてのクラスを一括検索（パス形式）"
 msgid "Search groups"
 msgstr "%s を検索"
 
+#, fuzzy
+msgid "Search images"
+msgstr "%s を検索"
+
 msgid "Search results returned false"
 msgstr "検索結果が false を返しました"
 
@@ -10215,6 +10267,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select an image to deploy"
+msgstr "有効なイメージを選択してください"
+
+#, fuzzy
+msgid "Select an image to see its summary."
 msgstr "有効なイメージを選択してください"
 
 msgid "Selectable on"
@@ -10465,6 +10521,10 @@ msgstr "次を使用して表示"
 
 #, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -11011,6 +11071,10 @@ msgstr "インストールするスナップイン"
 
 msgid "Stop snapins if this fails"
 msgstr ""
+
+#, fuzzy
+msgid "Storage"
+msgstr "ストレージノード"
 
 msgid "Storage Group"
 msgstr "ストレージグループ"
@@ -13648,6 +13712,10 @@ msgstr "タスクを更新できません"
 
 #, fuzzy
 msgid "Unable to load this group."
+msgstr "ネストされたグループの階層数を設定できません。"
+
+#, fuzzy
+msgid "Unable to load this image."
 msgstr "ネストされたグループの階層数を設定できません。"
 
 msgid "Unable to move the captured image into place"

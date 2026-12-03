@@ -4222,6 +4222,9 @@ msgstr ""
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted."
 msgstr ""
 
+msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
+msgstr ""
+
 msgid "FOG test email"
 msgstr "Testowa wiadomość e-mail FOG"
 
@@ -5219,6 +5222,10 @@ msgid "Hosts"
 msgstr "Komputery"
 
 #, fuzzy
+msgid "Hosts Assigned"
+msgstr "Przypisane komputery"
+
+#, fuzzy
 msgid "Hosts Overview"
 msgstr "Przegląd systemu"
 
@@ -5582,6 +5589,10 @@ msgstr "Obrazowane w przedziale"
 msgid "Images"
 msgstr "Obrazy"
 
+#, fuzzy
+msgid "Images Overview"
+msgstr "Przegląd systemu"
+
 msgid "Images added per day"
 msgstr "Obrazy dodawane dziennie"
 
@@ -5608,6 +5619,10 @@ msgstr "Obrazowanie w ciągu ostatnich"
 
 msgid "Imaging Report"
 msgstr "Raport obrazowania"
+
+#, php-format
+msgid "Imaging Runs, Last %d Days"
+msgstr ""
 
 msgid "Imaging Started"
 msgstr "Rozpoczęto obrazowanie"
@@ -6315,6 +6330,10 @@ msgstr "Największe obrazy"
 msgid "Last Agent Check-In"
 msgstr "Ostatnie zgłoszenie agenta"
 
+#, fuzzy
+msgid "Last Capture"
+msgstr "Ostatnio przechwycono"
+
 msgid "Last Captured"
 msgstr "Ostatnio przechwycono"
 
@@ -6890,6 +6909,10 @@ msgid "Master"
 msgstr "Główny"
 
 msgid "Master Node"
+msgstr "Węzeł główny"
+
+#, fuzzy
+msgid "Master node"
 msgstr "Węzeł główny"
 
 #, fuzzy, php-format
@@ -7542,11 +7565,19 @@ msgstr "Nie znaleziono ikon"
 msgid "No image"
 msgstr "obraz"
 
+#, fuzzy
+msgid "No image matches."
+msgstr "Wyniki pogrupowane."
+
 msgid "No image specified"
 msgstr "Nie wskazano obrazu"
 
 msgid "No images associated with this group as master"
 msgstr "Brak obrazów powiązanych z tą grupą jako główną"
+
+#, fuzzy, php-format
+msgid "No imaging run in the last %d days."
+msgstr "Obrazowanie w ciągu ostatnich"
 
 msgid "No inventory"
 msgstr "Brak inwentaryzacji"
@@ -7688,6 +7719,10 @@ msgstr "Nie zgłoszono statusu"
 msgid "No storage group can be edited: every group receives this folder from Storage Sync, and none is the central group. Pick a central group under Storage Sync."
 msgstr ""
 
+#, fuzzy
+msgid "No storage group is assigned to this image."
+msgstr "Do tego obrazu nie przypisano grup magazynów"
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -7817,6 +7852,9 @@ msgstr "Brak"
 msgid "None -- top level"
 msgstr ""
 
+msgid "None in the last year"
+msgstr ""
+
 msgid "None of the selected hosts can be retried."
 msgstr ""
 
@@ -7892,6 +7930,9 @@ msgstr "Nie zapisano"
 #, fuzzy
 msgid "Not recoverable"
 msgstr "Nie zapisano"
+
+msgid "Not replicated: Replicate is off for this image."
+msgstr ""
 
 msgid "Not reported"
 msgstr "Nie zgłoszono"
@@ -9402,8 +9443,15 @@ msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate
 msgstr "Zastąpienie głównego CA — tak aby główny certyfikat FOG stał się Twoim pośrednim — to migracja, a nie zwykłe ustawienie. Zmienia certyfikat przypięty przez wszystkich zarejestrowanych klientów fog-client, którzy przestaną się uwierzytelniać do ponownego przypięcia. Formularz WWW nie powinien umożliwiać tego jednym kliknięciem, dlatego nie ma tu takiej opcji."
 
 #, fuzzy
+msgid "Replica node"
+msgstr "Replikuje"
+
+#, fuzzy
 msgid "Replicate"
 msgstr "Replikuje"
+
+msgid "Replicated to the other nodes of the group."
+msgstr ""
 
 msgid "Replicates"
 msgstr "Replikuje"
@@ -10039,6 +10087,10 @@ msgstr "Przeszukaj wszystkie klasy jednocześnie (wersja ścieżkowa)"
 msgid "Search groups"
 msgstr "Szukaj %s"
 
+#, fuzzy
+msgid "Search images"
+msgstr "Szukaj %s"
+
 msgid "Search results returned false"
 msgstr "Wyszukiwanie zwróciło false"
 
@@ -10112,6 +10164,10 @@ msgid "Select a version to compare it with the editor."
 msgstr ""
 
 msgid "Select an image to deploy"
+msgstr "Wybierz obraz do wdrożenia"
+
+#, fuzzy
+msgid "Select an image to see its summary."
 msgstr "Wybierz obraz do wdrożenia"
 
 msgid "Selectable on"
@@ -10365,6 +10421,10 @@ msgstr "Pokaż z"
 
 #, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -10908,6 +10968,10 @@ msgstr "Zakończ zarządzanie (pozostaw zainstalowane)"
 
 msgid "Stop snapins if this fails"
 msgstr "Wstrzymaj pakiety w razie niepowodzenia"
+
+#, fuzzy
+msgid "Storage"
+msgstr "Węzeł magazynowania"
 
 msgid "Storage Group"
 msgstr "Grupa magazynowania"
@@ -13524,6 +13588,10 @@ msgstr "Nie można zaktualizować zadania"
 
 #, fuzzy
 msgid "Unable to load this group."
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
+#, fuzzy
+msgid "Unable to load this image."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 msgid "Unable to move the captured image into place"
