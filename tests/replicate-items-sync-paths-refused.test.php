@@ -614,7 +614,9 @@ foreach ([
     $logname = 'x.syncpath.Item.transfer.node%d.log';
     $cmd = function ($n) use ($path, $rmftp, $logname) {
         $log = sprintf($logname, $n);
-        return 'lftp -e set xfer:log 1; set xfer:log-file "' . $log . '";'
+        // #2366: lftp starts through setpriv, as the (stub) storage account.
+        return '/usr/bin/setpriv --reuid=4242 --regid=4343 --init-groups -- '
+            . 'lftp -e set xfer:log 1; set xfer:log-file "' . $log . '";'
             . 'set ftp:list-options -a;set net:max-retries 10;'
             . 'set net:timeout 30; mirror -c --parallel=20 -R '
             . '--ignore-time -vvv --exclude ".srvprivate" '

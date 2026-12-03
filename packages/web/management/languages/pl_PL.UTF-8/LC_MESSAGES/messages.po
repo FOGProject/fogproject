@@ -7924,6 +7924,22 @@ msgstr "Brak synchronizacji"
 msgid "Not syncing %1$s %2$s to %3$s: %4$s"
 msgstr "%1$s z %2$s na %3$s: %4$s"
 
+#, php-format
+msgid "Not syncing %1$s %2$s to %3$s: cannot give the transfer log to the storage account."
+msgstr ""
+
+#, php-format
+msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the setpriv command is not installed."
+msgstr ""
+
+#, php-format
+msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the storage account does not exist on this server."
+msgstr ""
+
+#, php-format
+msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the storage account is root."
+msgstr ""
+
 msgid "Not syncing Image"
 msgstr "Brak synchronizacji obrazu"
 

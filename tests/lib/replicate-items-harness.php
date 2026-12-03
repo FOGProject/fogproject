@@ -113,6 +113,14 @@ final class ReplicateItemsHarness
             . "    public \$startedArgv = [];\n"
             . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
             . "    public static function shortName(\$o) { return \$o->type; }\n"
+            // The seam for the run-as account and setpriv (#2366). A test sets
+            // $account to null, or $setpriv to null, to refuse the transfer.
+            . "    public static \$account = ['uid' => 4242, 'gid' => 4343, 'name' => 'fakeacct', 'dir' => '/home/fakeacct'];\n"
+            . "    public static \$setpriv = '/usr/bin/setpriv';\n"
+            . "    protected static function _runAsAccount() { return self::\$account; }\n"
+            . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
+            . "    public \$startedRunAs = [];\n"
+            . "    public \$startReturn = null;\n"
             . ($realGuard
                 ? "    public function isRunning(\$p) { return 'stub' === \$p; }\n"
                     . str_replace(
@@ -124,7 +132,9 @@ final class ReplicateItemsHarness
             . "    public \$startedLogs = [];\n"
             . "    public function getPID(\$p) { return 0; }\n"
             . "    public function killTasking(\$i, \$t, \$n) { }\n"
-            . "    public function startTasking(\$cmd, \$log, \$i, \$t, \$n) {\n"
+            . "    public function startTasking(\$cmd, \$log, \$i, \$t, \$n, \$runAs = null) {\n"
+            . "        \$this->startedRunAs[] = \$runAs;\n"
+            . "        if (false === \$this->startReturn) { return false; }\n"
             . "        \$this->startedLogs[] = \$log;\n"
             . "        \$this->started[] = implode(' ', (array)\$cmd);\n"
             . "        \$this->startedArgv[] = (array)\$cmd;\n"
