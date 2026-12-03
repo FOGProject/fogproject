@@ -19,6 +19,7 @@ use FOG\Base\FOGBase;
 use FOG\Items\Host;
 use FOG\Items\HostFactState;
 use FOG\Items\PowerManagement;
+use FOG\Items\TaskType;
 use FOG\Router\Route;
 
 /**
@@ -610,6 +611,13 @@ class State extends FOGBase
         // One seat answer for the whole poll: the fact hash skip below and
         // the placement move after the loop must agree on it.
         $directorySeat = Seat::isDirectorySeat($Host);
+        // A Deploy replaces the disk, and with it the agent's own record of
+        // what it last sent. An image can carry an older record that matches
+        // the new disk, so the agent sends nothing and the server keeps the
+        // old disk's facts for good (forum 18344: a re-imaged workgroup PC
+        // stayed "joined" and every rejoin blocked). A hash stored before the
+        // host's last completed Deploy is treated as missing, once.
+        $deployEnd = self::_lastDeployEnd($hostID);
         foreach (self::FACT_REPORTS as $kind => $class) {
             // DirectoryFacts::report() drops a block from any seat but the
             // directory seat. The hash is per host, so storing it for that
@@ -622,7 +630,8 @@ class State extends FOGBase
             }
             // The stored hash key; the answer key below stays want_<kind>.
             $key = self::_factKey($kind);
-            $stored = self::_factHash($hostID, $key);
+            list($stored, $updated) = self::_factState($hostID, $key);
+            $stale = '' !== $stored && self::factPredatesDeploy($updated, $deployEnd);
             $block = $body[$kind] ?? null;
             if (is_array($block)) {
                 $hash = substr(
@@ -630,7 +639,10 @@ class State extends FOGBase
                     0,
                     16
                 );
-                if ($hash !== $stored) {
+                // A stale hash is stored again in full even when the new disk
+                // sends the same content, so the row's report time moves past
+                // the Deploy (Directory Membership "Reported").
+                if ($stale || $hash !== $stored) {
                     $class::report($Host, $block);
                     self::_setFactHash($hostID, $key, $hash);
                     $stored = $hash;
@@ -639,8 +651,10 @@ class State extends FOGBase
                     // record: this is the host's last known good report.
                     self::_setFactHash($hostID, $key, $hash);
                 }
+                // Sent from the current disk, so the stored hash is now fresh.
+                $stale = false;
             }
-            $answer['want_' . $kind] = '' === $stored;
+            $answer['want_' . $kind] = '' === $stored || $stale;
         }
 
         // The acting half of directory membership (design 0009 section 5),
@@ -752,21 +766,81 @@ class State extends FOGBase
     }
 
     /**
-     * The hash the server holds for one host and fact kind.
+     * The hash the server holds for one host and fact kind, and when it
+     * recorded it. One row read for both.
      *
      * @param int    $hostID the host
      * @param string $kind   the fact kind
      *
-     * @return string the stored hash, '' when there is no row
+     * @return string[] [hash, updated], both '' when there is no row
      */
-    private static function _factHash($hostID, $kind)
+    private static function _factState($hostID, $kind)
     {
         $id = self::_factStateID($hostID, $kind);
         if (0 === $id) {
+            return ['', ''];
+        }
+        $row = new HostFactState($id);
+
+        return [(string)$row->get('hash'), (string)$row->get('updated')];
+    }
+
+    /**
+     * When the host's newest Deploy task completed, '' when it has none.
+     * Only the newest Deploy counts: an older complete one is already
+     * covered by the facts sent after it.
+     *
+     * @param int $hostID the host
+     *
+     * @return string the task's end time in the storage zone, or ''
+     */
+    private static function _lastDeployEnd($hostID)
+    {
+        $q = self::$DB->link()->prepare(
+            'SELECT taskStateID, taskStateChangedTime FROM tasks WHERE taskHostID = ? AND taskTypeID IN ('
+            . implode(',', array_map('intval', TaskType::DEPLOYTASKS))
+            . ') ORDER BY taskID DESC LIMIT 1'
+        );
+        $q->execute([(int)$hostID]);
+        $row = $q->fetch(\PDO::FETCH_ASSOC);
+        $q->closeCursor();
+        if (!is_array($row) || (int)$row['taskStateID'] !== (int)self::getCompleteState()) {
             return '';
         }
 
-        return (string)(new HostFactState($id))->get('hash');
+        return (string)$row['taskStateChangedTime'];
+    }
+
+    /**
+     * Whether a stored fact was recorded before a Deploy ended. Pure, so the
+     * tests can run it without a database. Both times are in the storage
+     * zone. An unreadable stored time counts as before the Deploy: asking
+     * the agent again costs one block, and keeping a wrong record costs
+     * the host its directory actions.
+     *
+     * @param string $updated   the hostFactState time
+     * @param string $deployEnd the Deploy's end time, '' for no Deploy
+     *
+     * @return bool
+     */
+    public static function factPredatesDeploy($updated, $deployEnd)
+    {
+        if ('' === (string)$deployEnd) {
+            return false;
+        }
+        try {
+            $end = new \DateTimeImmutable((string)$deployEnd, self::storageTimeZone());
+            if ((int)$end->format('Y') < 1970) {
+                return false; // A zero date is no Deploy end.
+            }
+            if ('' === trim((string)$updated)) {
+                return true;
+            }
+            $at = new \DateTimeImmutable((string)$updated, self::storageTimeZone());
+            return (int)$at->format('Y') < 1970 || $at < $end;
+        } catch (\Throwable $e) {
+            return true;
+        }
     }
 
     /**
