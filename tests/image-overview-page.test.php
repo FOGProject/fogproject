@@ -1,0 +1,292 @@
+<?php
+/**
+ * Images -> Overview (#2399): the image list, the host count and the runs.
+ *
+ * ImageManagement::overviewImages() lists the images for the left list,
+ * overviewAssigned() counts the hosts that have one image assigned, and
+ * overviewActivity() reads the imaging runs of one image. The rules pinned:
+ *
+ *   - Every host count carries the host scope fragment when there is one,
+ *     and none does when there is not. A count outside the user's sites
+ *     tells them how much exists there (ADR 0019). The images themselves
+ *     are not scoped.
+ *   - The search is a literal name match: % and _ are not wildcards.
+ *   - The list is capped, and 'more' says so.
+ *   - The runs are one image's: every statement takes :image, bound to the
+ *     image's name, and the dashboard's own call (no image) takes none.
+ *   - The runs carry the host scope on logHostID whenever one is given,
+ *     with or without an image. The dashboard passes none, so its
+ *     statement is unchanged.
+ *   - The page needs image.view, as List All Images does, on all four subs.
+ *   - Overview is first in the Images menu, and the pane polls with a
+ *     setInterval that guards on its own element (ADR 0012).
+ *
+ * Usage: php tests/image-overview-page.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Auth\Authorization;
+use FOG\Audit\ImagingStats;
+use FOG\Pages\ImageManagement;
+
+require __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('image-overview-page');
+
+$t = new FogChecks();
+$root = dirname(__DIR__) . '/packages/web';
+
+/**
+ * Records each statement and its binds. FogFakeDb answers with no rows, and
+ * refuses a statement whose placeholders and binds disagree.
+ */
+class ImageOverviewDb
+{
+    /** @var FogFakeDb */
+    public $db;
+    /** @var string[] */
+    public $sql = [];
+    /** @var array[] */
+    public $binds = [];
+    public function __construct()
+    {
+        $this->db = FogTestHarness::fakeDb();
+        $this->db->responder = function ($sql, $binds) {
+            $this->sql[] = $sql;
+            $this->binds[] = $binds;
+            return null;
+        };
+    }
+    public function reset()
+    {
+        $this->sql = [];
+        $this->binds = [];
+    }
+}
+
+$db = new ImageOverviewDb();
+
+// 1. The image list: scope, search, cap.
+$frag = '`hosts`.`hostID` IN (SELECT 7)';
+$out = ImageManagement::overviewImages('', $frag);
+$t->check('one query for the list', 1 === count($db->sql));
+$t->check(
+    'the list host count carries the host scope',
+    false !== strpos($db->sql[0], 'AND (' . $frag . ')')
+);
+$t->check('no rows is an empty list, not [false]', [] === $out['images']);
+$db->reset();
+ImageManagement::overviewImages('');
+$t->check(
+    'unscoped: no scope clause on the host count',
+    false === strpos($db->sql[0], 'AND (')
+);
+$t->check(
+    'the images themselves have no scope clause',
+    false === strpos($db->sql[0], 'imageID` IN')
+);
+$db->reset();
+ImageManagement::overviewImages('50%_a!');
+$t->check(
+    'the search is bound and its wildcards escaped',
+    ['%50!%!_a!!%'] === array_values($db->binds[0])
+        && false === strpos($db->sql[0], '50%')
+);
+
+// 2. Hosts assigned: scope and the image bind.
+$db->reset();
+ImageManagement::overviewAssigned(5, $frag);
+$t->check(
+    'hosts assigned carries the host scope',
+    false !== strpos($db->sql[0], 'AND (' . $frag . ')')
+);
+$t->check(
+    'hosts assigned counts the image given, bound',
+    [':image' => 5] === $db->binds[0]
+        && false !== strpos($db->sql[0], '`hostImage` = :image')
+);
+$db->reset();
+ImageManagement::overviewAssigned(5);
+$t->check(
+    'hosts assigned unscoped: no scope clause',
+    false === strpos($db->sql[0], 'AND (')
+);
+
+// 3. The runs are one image's.
+$db->reset();
+$act = ImageManagement::overviewActivity('Win 11 Lab');
+// The canceled-state lookup and the hooks run their own statements; the runs
+// are the ones that read taskLog.
+$runIdx = array_keys(
+    array_filter(
+        $db->sql,
+        function ($sql) {
+            return false !== strpos($sql, 'FROM `taskLog`');
+        }
+    )
+);
+$t->check('the runs run two taskLog statements', 2 === count($runIdx));
+$allByImage = count($runIdx) > 0;
+foreach ($runIdx as $i) {
+    $sql = $db->sql[$i];
+    $allByImage = $allByImage
+        && false !== strpos($sql, '`logImageName` = :image')
+        && 'Win 11 Lab' === ($db->binds[$i][':image'] ?? null);
+}
+$t->check('every runs statement is narrowed to the image', $allByImage);
+$t->check(
+    'the runs answer one series per kind and an empty last run',
+    ['deploy', 'capture', 'multicast', 'other']
+        === array_column($act['kinds'], 'key')
+        && ['capture' => '', 'deploy' => ''] === $act['last']
+);
+$db->reset();
+$start = new \DateTimeImmutable('2026-01-01 00:00:00');
+$end = new \DateTimeImmutable('2026-01-02 23:59:59');
+ImagingStats::runsPerDayByKind($start, $end);
+$t->check(
+    'the dashboard call stays unscoped: no :image',
+    false === strpos($db->sql[0], ':image')
+        && !array_key_exists(':image', $db->binds[0])
+);
+$dashboardSql = $db->sql[0];
+$t->check(
+    'the dashboard statement carries no host scope',
+    false === strpos($dashboardSql, 'logHostID')
+);
+// A scope handed to the no-image call is applied, never dropped silently.
+// The dashboard itself passes none, so its statement above is unchanged.
+$scopeFrag = '`taskLog`.`logHostID` IN (SELECT 7)';
+$db->reset();
+ImagingStats::runsPerDayByKind($start, $end, null, $scopeFrag);
+$t->check(
+    'a scope given without an image is applied, not dropped',
+    1 === substr_count($db->sql[0], 'AND (' . $scopeFrag . ')')
+);
+
+// 3a. The runs are scoped to the user's sites.
+$scopeClause = 'AND (' . $scopeFrag . ')';
+$db->reset();
+ImageManagement::overviewActivity('Win 11 Lab', $scopeFrag);
+$runIdx = array_keys(
+    array_filter(
+        $db->sql,
+        function ($sql) {
+            return false !== strpos($sql, 'FROM `taskLog`');
+        }
+    )
+);
+$allScoped = 2 === count($runIdx);
+foreach ($runIdx as $i) {
+    $sql = $db->sql[$i];
+    // The scope is inside the fold, ahead of its GROUP BY, once.
+    $allScoped = $allScoped
+        && 1 === substr_count($sql, $scopeClause)
+        && strpos($sql, $scopeClause) < strpos($sql, 'GROUP BY `taskID`')
+        && strpos($sql, $scopeClause) > strpos($sql, '`logImageName` = :image');
+}
+$t->check(
+    'scoped user: every per-image runs/last-run statement carries the scope',
+    $allScoped
+);
+$db->reset();
+ImageManagement::overviewActivity('Win 11 Lab');
+$noneScoped = true;
+foreach ($db->sql as $sql) {
+    $noneScoped = $noneScoped && false === strpos($sql, 'logHostID');
+}
+$t->check('unscoped user: no scope on any runs statement', $noneScoped);
+$db->reset();
+ImageManagement::overviewActivity('Win 11 Lab', '1=0');
+$t->check(
+    'a user who reaches no site gets the deny-all fragment in the runs',
+    false !== strpos(implode("\n", $db->sql), 'AND (1=0)')
+);
+
+// 3b. The storage nodes: grouped, no credential column, an empty group kept.
+$db->reset();
+$db->db->responder = function ($sql, $binds) use ($db) {
+    if (false === strpos($sql, 'imageGroupAssoc')) {
+        return null;
+    }
+    $db->sql[] = $sql;
+    return [
+        ['gid' => '1', 'gname' => 'A', 'isprimary' => '1', 'nid' => '10',
+            'nname' => 'a1', 'master' => '1', 'enabled' => '1'],
+        ['gid' => '1', 'gname' => 'A', 'isprimary' => '1', 'nid' => '11',
+            'nname' => 'a2', 'master' => '0', 'enabled' => '0'],
+        ['gid' => '2', 'gname' => 'B', 'isprimary' => '0', 'nid' => null,
+            'nname' => null, 'master' => null, 'enabled' => null]
+    ];
+};
+$groups = ImageManagement::overviewNodes(5);
+$t->check(
+    'nodes group by storage group, an empty group has no nodes',
+    2 === count($groups) && 2 === count($groups[0]['nodes'])
+        && [] === $groups[1]['nodes'] && $groups[0]['primary']
+        && $groups[0]['nodes'][0]['master'] && !$groups[0]['nodes'][1]['enabled']
+);
+$t->check(
+    'the node query selects no node credential',
+    1 === count($db->sql)
+        && 1 !== preg_match('/ngm(User|Pass|Key)/', $db->sql[0])
+);
+
+// 4. Permission: image.view on all four subs, as List All Images.
+foreach (['overview', 'overviewPane', 'getOverview', 'getOverviewImages'] as $sub) {
+    $t->check(
+        "GET $sub needs image.view",
+        'image.view' === Authorization::resolvePagePermission('image', $sub, false)
+    );
+}
+$t->check(
+    'List All Images needs the same permission',
+    Authorization::resolvePagePermission('image', 'list', false)
+        === Authorization::resolvePagePermission('image', 'overview', false)
+);
+
+// 5. The menu: Overview first.
+$menu = FogTestHarness::callStatic('FOG\Base\FOGPage', '_nodeMenuStrings', ['image']);
+$t->check(
+    'Overview is the first Images menu entry',
+    'overview' === array_key_first($menu) && 'list' === array_keys($menu)[1]
+);
+
+// 6. The script: guarded poll on its own element, one setInterval.
+$js = file_get_contents($root . '/management/js/fog/image/fog.image.overview.js');
+$t->check(
+    'the poll guards on the pane element before the request',
+    1 === preg_match(
+        "/function loadImageOverview\(\) \{.*?querySelector\('#image-overview-card'\)"
+        . ".*?return;.*?\\\$\.ajax/s",
+        $js
+    )
+);
+$t->check(
+    'the pane refreshes on setInterval, not a setTimeout chain',
+    1 === preg_match('/setInterval\(loadImageOverview,/', $js)
+        && false === strpos($js, 'setTimeout(loadImageOverview')
+);
+
+// 7. Text and headers.
+$page = file_get_contents($root . '/src/Pages/ImageManagement.php');
+$t->check(
+    'the chart days come from OVERVIEW_CHART_DAYS, not a hardcoded 30',
+    false === strpos($page, 'last 30 days')
+        && false === strpos($page, 'Last 30 Days')
+);
+$t->check(
+    'getOverview sends the JSON content type',
+    1 === preg_match(
+        "/function getOverview\(\)\s*\{\s*header\('Content-type: application\/json'\)/",
+        $page
+    )
+);
+$t->check(
+    'an empty last run says "None in the last year", not a dash',
+    false !== strpos($page, "_('None in the last year')")
+        && false !== strpos($js, "i18n.noRun")
+        && false === strpos($js, "|| '—'")
+);
+
+$t->finish();
