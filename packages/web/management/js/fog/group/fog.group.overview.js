@@ -310,6 +310,22 @@
         );
         $('#group-overview-ping-off').toggleClass('d-none', !!d.pingActive);
 
+        // Site badge (#2400). One element, reset on every poll, so a
+        // refresh never stacks a second badge. The server sends siteCount
+        // to a user with no site boundary and outsideSites to a limited
+        // one, never both.
+        var sites = $('#group-overview-sites')
+            .removeClass('text-bg-info text-bg-warning d-none').text('');
+        if (d.outsideSites === true) {
+            sites.addClass('text-bg-warning')
+                .text(String(i18n.outsideSites || ''));
+        } else if (parseInt(d.siteCount, 10) > 1) {
+            sites.addClass('text-bg-info')
+                .text(fmt('sites', parseInt(d.siteCount, 10)));
+        } else {
+            sites.addClass('d-none');
+        }
+
         // 2. Details. One image, or a warning when the hosts differ.
         var image = $('#group-overview-image');
         if (d.mixedImages) {

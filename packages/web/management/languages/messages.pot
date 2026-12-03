@@ -5108,6 +5108,10 @@ msgstr ""
 msgid "Hosts assigned"
 msgstr ""
 
+#, php-format
+msgid "Hosts in %d sites"
+msgstr ""
+
 msgid "Hosts in directory group"
 msgstr ""
 
@@ -12551,6 +12555,9 @@ msgid "This file is not a FOG network profile."
 msgstr ""
 
 msgid "This file is not valid JSON."
+msgstr ""
+
+msgid "This group has hosts outside your sites"
 msgstr ""
 
 msgid "This group has hosts outside your sites. A power schedule runs on every member, so you cannot add one to this group. Ask an administrator."

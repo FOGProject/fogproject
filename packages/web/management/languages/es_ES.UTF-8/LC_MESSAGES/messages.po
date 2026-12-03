@@ -5934,6 +5934,10 @@ msgstr "Directorio"
 msgid "Hosts assigned"
 msgstr "No nodo asociado"
 
+#, fuzzy, php-format
+msgid "Hosts in %d sites"
+msgstr "nombre de host"
+
 #, fuzzy
 msgid "Hosts in directory group"
 msgstr "Directorio"
@@ -14612,6 +14616,9 @@ msgstr ""
 #, fuzzy
 msgid "This file is not valid JSON."
 msgstr "tipo de tarea no es válida"
+
+msgid "This group has hosts outside your sites"
+msgstr ""
 
 msgid "This group has hosts outside your sites. A power schedule runs on every member, so you cannot add one to this group. Ask an administrator."
 msgstr ""
