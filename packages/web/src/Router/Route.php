@@ -26,6 +26,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Boot\SecureBootState;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
+use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\APIToken;
 use FOG\Items\BootPin;
 use FOG\Items\Group;
@@ -7217,6 +7218,25 @@ class Route extends FOGBase
                 return;
             }
         }
+        // Group only (#2313): `splitByStorageGroup` is absent or a boolean.
+        // The check sits out here with the one above, for the same reason.
+        $splitByStorageGroup = false;
+        if ($class instanceof Group && isset($task->splitByStorageGroup)) {
+            $splitByStorageGroup = filter_var(
+                $task->splitByStorageGroup,
+                FILTER_VALIDATE_BOOLEAN,
+                FILTER_NULL_ON_FAILURE
+            );
+            if (null === $splitByStorageGroup) {
+                self::_sendCaught(
+                    new \Exception(
+                        _('Invalid value for splitByStorageGroup'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    )
+                );
+                return;
+            }
+        }
         Route::indiv('tasktype', $task->taskTypeID);
         $TaskType = json_decode(Route::getData());
         try {
@@ -7280,8 +7300,24 @@ class Route extends FOGBase
                 // Group only: slot 18 is $replaceTaskIDs on a Group but
                 // $taskImageID on a Host, so a Host never receives it.
                 $packageArgs[] = $replaceTaskIDs;
+                // Slots 19 and 20: the left-out out-parameter, which this
+                // route has no use for, then the split confirmation (#2313).
+                $leftOut = [];
+                $packageArgs[] = &$leftOut;
+                $packageArgs[] = $splitByStorageGroup;
             }
             $class->createImagePackage(...$packageArgs);
+        } catch (MulticastSplitRequired $e) {
+            // The hosts span storage groups and the body did not confirm.
+            // Nothing was created. A 400 that names the groups, so an API
+            // caller never gets a session that cannot reach some of its
+            // hosts (#2313). Not a 409: this route answers none for tasks.
+            self::setErrorMessage(
+                $e->getMessage()
+                . ' '
+                . _('Send splitByStorageGroup as true to start one session for each group.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
         } catch (\Exception $e) {
             self::setErrorMessage(
                 $e->getMessage(),

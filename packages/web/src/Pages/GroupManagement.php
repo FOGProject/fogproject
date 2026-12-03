@@ -18,6 +18,7 @@ namespace FOG\Pages;
 use FOG\Assign\SoftwareGrid;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
 use FOG\Items\GroupPowerManagement;
 use FOG\Items\ScheduledTask;
@@ -3583,7 +3584,14 @@ class GroupManagement extends FOGPage
                     $family,
                     $imageID,
                     $replaceTaskIDs,
-                    $leftOutIDs
+                    $leftOutIDs,
+                    // The admin's answer to the 409 below, which asks before
+                    // a multicast deploy makes one session per storage group
+                    // (#2313). Re-posted with the conflicts choice above.
+                    '1' === (string)filter_input(
+                        INPUT_POST,
+                        'splitByStorageGroup'
+                    )
                 );
                 // Hosts whose task checked in before the cancel ran were
                 // left out too.
@@ -3647,6 +3655,13 @@ class GroupManagement extends FOGPage
                     'title' => _('Create Task Success')
                 ]
             );
+        } catch (MulticastSplitRequired $e) {
+            // The hosts span storage groups and nothing was created. Answer
+            // 409 with the groups, so the browser asks, then posts again
+            // with splitByStorageGroup=1 (#2313).
+            $code = HTTPResponseCodes::HTTP_CONFLICT;
+            $hook = 'GROUP_DEPLOY_FAIL';
+            $msg = self::multicastSplitBody($e);
         } catch (\Exception $e) {
             // 403 for a task type the role may not start.
             $code = (

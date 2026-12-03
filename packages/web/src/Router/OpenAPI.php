@@ -1768,7 +1768,13 @@ class OpenAPI extends FOGBase
                         . 'and conflicts (group only: "replace" cancels the '
                         . 'queued tasks of members that already have one; '
                         . 'exclude or omitted skips them; any other value '
-                        . 'answers 400). '
+                        . 'answers 400) '
+                        . 'and splitByStorageGroup (group only, Multi-Cast: '
+                        . 'true starts one session for each storage group '
+                        . 'the hosts resolve to). Without it, hosts in two '
+                        . 'or more storage groups create nothing and answer '
+                        . '400 with the groups and their host counts in the '
+                        . 'error. '
                         . 'A success answers '
                         . '200 with no body content, so read the queued task '
                         . 'from the task list. '
@@ -2535,6 +2541,21 @@ class OpenAPI extends FOGBase
                         . 'never canceled. Needs task.task, or the answer '
                         . 'is 403. Omitted or "exclude" skips those hosts. '
                         . 'Any other value answers 400.')
+                ],
+                // Group only (#2313), read at Route::task() with
+                // filter_var(): a value that is not a boolean answers 400.
+                'splitByStorageGroup' => self::_oneOfTypes(['string', 'boolean']) + [
+                    'description' => _('Group only, for a Multi-Cast task. '
+                        . 'The hosts of a group resolve to storage groups '
+                        . 'the way a single host does, so a Location plugin '
+                        . 'decides. When they resolve to two or more, one '
+                        . 'session cannot reach them all: with this true the '
+                        . 'task starts one session for each storage group, '
+                        . 'named for it and streamed from its master node. '
+                        . 'Omitted or false, such a task creates nothing and '
+                        . 'answers 400 with each group and its host count. '
+                        . 'A task whose hosts share one group ignores it. A '
+                        . 'value that is not a boolean answers 400.')
                 ]
             ]
         ];
