@@ -13318,6 +13318,9 @@ msgstr ""
 msgid "Update Not Required"
 msgstr ""
 
+msgid "Update State"
+msgstr ""
+
 #, php-format
 msgid "Update a %s"
 msgstr ""

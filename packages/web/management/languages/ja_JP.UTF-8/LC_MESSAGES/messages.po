@@ -13842,6 +13842,10 @@ msgstr "MAC アドレス一覧を更新"
 msgid "Update Not Required"
 msgstr "更新は不要です"
 
+#, fuzzy
+msgid "Update State"
+msgstr "エージェント更新状態"
+
 #, php-format
 msgid "Update a %s"
 msgstr "%s を更新"

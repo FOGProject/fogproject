@@ -15475,6 +15475,10 @@ msgstr "Actualizar impresora"
 msgid "Update Not Required"
 msgstr "Avanzada Menú Inicio de sesión"
 
+#, fuzzy
+msgid "Update State"
+msgstr "creado por el usuario"
+
 #, fuzzy, php-format
 msgid "Update a %s"
 msgstr "Actualizar"

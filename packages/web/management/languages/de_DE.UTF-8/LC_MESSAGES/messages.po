@@ -15387,6 +15387,10 @@ msgstr "Sites aktualisieren"
 msgid "Update Not Required"
 msgstr "Erweiterte Anmeldung erforderlich"
 
+#, fuzzy
+msgid "Update State"
+msgstr "Modulupdate erfolgreich"
+
 #, fuzzy, php-format
 msgid "Update a %s"
 msgstr "Update"
