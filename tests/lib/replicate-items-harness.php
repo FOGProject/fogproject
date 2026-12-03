@@ -128,6 +128,8 @@ final class ReplicateItemsHarness
             . "    public static \$out = [];\n"
             . "    public static \$syncCalls = 0;\n"
             . "    public \$procRef = [];\n"
+            // The pass's own transfer log path (FOGService::\$transferLogPath).
+            . "    public \$transferLogPath = '';\n"
             . "    public \$started = [];\n"
             . "    public \$startedArgv = [];\n"
             . "    public \$startedStdin = [];\n"

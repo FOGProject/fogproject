@@ -3,8 +3,9 @@
  * The paired daemons still do the same things in the same order.
  *
  * ImageReplicator/SnapinReplicator were ~90% the same file and now share
- * FOGReplicator (SnapinReplicator is now the second pass of SyncReplicator,
- * #2336, so its transcript is the snapin half of the sync one);
+ * FOGReplicator (SnapinReplicator and ImageReplicator are now the second and
+ * third passes of SyncReplicator, #2336, so their transcripts are the snapin
+ * and image halves of the sync one);
  * ImageSize/SnapinHash likewise now share FOGItemScanner. Moving a sequence
  * into a base does not break parsing, so
  * `php -l` proves nothing here; what breaks is the ORDER of the calls or one
@@ -23,9 +24,9 @@
  *
  * If this test fails, do not edit the fixture until you have run:
  *
- *   git show <before>:packages/web/src/Service/ImageReplicator.php \
- *     > /tmp/old/imagereplicator.class.php
- *   php tests/lib/replicator-transcript.php ImageReplicator /tmp/old
+ *   git show <before>:packages/web/src/Service/SyncReplicator.php \
+ *     > /tmp/old/SyncReplicator.php
+ *   php tests/lib/replicator-transcript.php SyncReplicator /tmp/old
  *
  * and satisfied yourself the difference is one you meant.
  *
@@ -35,7 +36,6 @@
 
 $root = dirname(__DIR__);
 $daemons = [
-    'ImageReplicator' => 'replicator',
     'SyncReplicator' => 'replicator',
     'ImageSize' => 'scanner',
     'SnapinHash' => 'scanner'

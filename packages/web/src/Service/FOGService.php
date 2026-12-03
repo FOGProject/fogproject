@@ -102,6 +102,15 @@ abstract class FOGService extends FOGBase
      */
     public $procRef = [];
     /**
+     * The log path that names the transfer logs of the running pass.
+     *
+     * Empty means the service log, static::$log. FOGReplicator sets it for a
+     * pass whose descriptor has a transferLog key (#2336).
+     *
+     * @var string
+     */
+    protected $transferLogPath = '';
+    /**
      * Process pipes
      *
      * @var array
@@ -1433,7 +1442,9 @@ abstract class FOGService extends FOGBase
                 continue;
             }
             $logname = self::_transferLogName(
-                static::$log,
+                empty($this->transferLogPath) ?
+                static::$log :
+                $this->transferLogPath,
                 $objType,
                 $name,
                 $nodename
@@ -1686,10 +1697,11 @@ abstract class FOGService extends FOGBase
     /**
      * Names one item's transfer log: <log>.<item>.transfer.<node>.log.
      *
-     * FOGSyncReplicator runs sync paths and snapins in one process, so its
-     * name also carries the kind: a sync path and a snapin with the same
-     * name must not share one log. Images run in their own service and keep
-     * the old name. The Log Viewer reads both forms.
+     * FOGSyncReplicator runs sync paths, snapins and images in one process,
+     * so its name also carries the kind: a sync path and a snapin with the
+     * same name must not share one log. Images keep the old name, because
+     * their pass names its transfer logs after fogreplicator.log (the
+     * transferLog descriptor key). The Log Viewer reads both forms.
      *
      * @param string $log      the service log file name, e.g. fogreplicator.log
      * @param string $objType  the item's short class name

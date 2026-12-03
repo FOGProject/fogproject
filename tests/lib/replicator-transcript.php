@@ -13,7 +13,7 @@
  * branch of the sequence once.
  *
  * Usage: php tests/lib/replicator-transcript.php <class> [<dir>]
- *   class  ImageReplicator | SyncReplicator
+ *   class  SyncReplicator
  *   dir    directory holding the *.class.php files, for running an older
  *          copy of the daemon against the same stubs
  */
@@ -204,6 +204,8 @@ abstract class FOGService
     public static $zzz = 0;
     public $procRef = [];
     public $procPipes = [];
+    // The real FOGService declares this; FOGReplicator sets it per pass.
+    protected $transferLogPath = '';
     /**
      * Builds the stub.
      */
@@ -308,7 +310,7 @@ abstract class FOGService
         $delete = true
     ) {
         Scenario::$out[] = sprintf(
-            '[replicateItems group=%d node=%d item=%s#%d primary=%s%s]',
+            '[replicateItems group=%d node=%d item=%s#%d primary=%s%s%s]',
             $groupID,
             $nodeID,
             get_class($item),
@@ -316,7 +318,12 @@ abstract class FOGService
             $primary ? 'yes' : 'no',
             // Printed only when it is off, so the image and snapin
             // transcripts that predate the flag stay as they were.
-            $delete ? '' : ' keepTargetOnly=yes'
+            $delete ? '' : ' keepTargetOnly=yes',
+            // Printed only when a pass names its transfer logs after another
+            // log (the image pass, #2336).
+            '' === $this->transferLogPath
+                ? ''
+                : ' transferLog=' . basename($this->transferLogPath)
         );
     }
     /**
@@ -330,7 +337,7 @@ abstract class FOGService
     }
 }
 
-$class = $argv[1] ?? 'ImageReplicator';
+$class = $argv[1] ?? 'SyncReplicator';
 $dir = $argv[2] ?? (dirname(__DIR__, 2) . '/packages/web/src/Service');
 
 if (is_readable($dir . '/FOGReplicator.php')) {

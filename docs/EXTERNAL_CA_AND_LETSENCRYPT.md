@@ -460,7 +460,7 @@ cert in place:
 **On FOG_WEB_HOST and the background services — checked, not a problem.**
 There is a long-standing suspicion that pointing `FOG_WEB_HOST` at an FQDN
 (rather than an IP) upsets the PHP CLI daemons — `FOGFileDeleter`,
-`FOGImageReplicator`, `FOGTaskScheduler` and the rest. Every one of them
+`FOGSyncReplicator`, `FOGTaskScheduler` and the rest. Every one of them
 calls `waitInterfaceReady()` (`packages/web/lib/service/fogservice.class.php:152`)
 before starting, which refuses to proceed while:
 

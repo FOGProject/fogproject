@@ -4906,11 +4906,11 @@ class FOGConfigurationPage extends FOGPage
             // as a checkbox here rather than a free-text box.
             'PINGHOSTUSEICMP' => true,
             'IMAGESIZEGLOBALENABLED' => true,
-            'IMAGEREPLICATORGLOBALENABLED' => true,
             'SYNCREPLICATORGLOBALENABLED' => true,
-            // The sync replicator's kind switches (schema 511 and 512).
+            // The sync replicator's kind switches (schema 511, 512 and 515).
             'SYNCREPLICATORSYNCPATHSENABLED' => true,
             'SYNCREPLICATORSNAPINSENABLED' => true,
+            'SYNCREPLICATORIMAGESENABLED' => true,
             'SNAPINHASHGLOBALENABLED' => true,
             'FOG_QUICKREG_IMG_WHEN_REG' => true,
             'FOG_QUICKREG_PROD_KEY_BIOS' => true,
@@ -4952,7 +4952,6 @@ class FOGConfigurationPage extends FOGPage
             'SYNCREPSLEEPTIME' => true,
             'SCHEDULERSLEEPTIME' => true,
             'FILEDELETEQUEUESLEEPTIME' => true,
-            'IMAGEREPSLEEPTIME' => true,
             'MULTICASESLEEPTIME' => true,
             // FOG Quick Registration
             'FOG_QUICKREG_IMG_ID' => ['set' => self::fastmerge((array)0, $imageids)],

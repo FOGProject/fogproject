@@ -323,7 +323,6 @@ fogproject/
 ├── packages/
 │   ├── service/                # PHP CLI background daemons
 │   │   ├── FOGTaskScheduler/
-│   │   ├── FOGImageReplicator/
 │   │   ├── FOGSyncReplicator/
 │   │   ├── FOGMulticastManager/
 │   │   ├── FOGPingHosts/

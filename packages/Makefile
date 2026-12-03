@@ -7,7 +7,6 @@ all:
 update-web:
 	bin/update_web.bash .. /var/www/fog
 	service apache2 restart
-	service FOGImageReplicator restart
 	service FOGMulticastManager restart
 	service FOGScheduler restart
 	service FOGSyncReplicator restart
@@ -15,7 +14,6 @@ update-web:
 update-services:
 	bin/update_services.bash .. /opt/fog/service
 	service apache2 restart
-	service FOGImageReplicator restart
 	service FOGMulticastManager restart
 	service FOGScheduler restart
 	service FOGSyncReplicator restart

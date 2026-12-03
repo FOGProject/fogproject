@@ -14139,3 +14139,139 @@ $this->schema[] = [
         return true;
     },
 ];
+// 515
+$this->schema[] = [
+    // One sync service carries the images too (#2336). FOGImageReplicator is
+    // gone, so its switch, schedule, log and tty settings go with it, and
+    // FOGSyncReplicator's one switch and one schedule govern all three passes.
+    //
+    // Each install keeps what it does today, through a third kind switch
+    // (SYNCREPLICATORIMAGESENABLED). No item flag changes: clearing
+    // images.imageReplicate would lose each image's own choice, and nothing
+    // could restore it. S is the old sync switch, I the old image switch.
+    // Each is read the way the daemon reads it: (int) of the value, 1 or
+    // more is on, and a missing row is off. sp and sn are the two kind rows,
+    // which the daemon reads the other way: a missing row is on.
+    //   S on,  I on : service on,  sync items sp, snapins sn, images on
+    //   S on,  I off: service on,  sync items sp, snapins sn, images off
+    //   S off, I on : service on,  sync items off, snapins off, images on
+    //   S off, I off: service off, sync kinds unchanged,       images on
+    // The third row is the one to read twice. The old sync service was off,
+    // so it copied nothing, and the merged service is on only for the
+    // images. Left alone, the sync kind switches (on by default) would start
+    // copying sync items and snapins, so both are written 0. Turning the
+    // sync service on later is then the admin's choice. With the service off
+    // the images kind is on, so turning the service on later gives the
+    // default, as in step 511.
+    //
+    // The sleep time becomes the smaller of the two. Each side is its
+    // effective value first, as in step 511: a missing, empty, zero,
+    // negative or non-numeric value runs at the default 600.
+    //
+    // A closure because the new values depend on several old ones. A plain
+    // UPDATE cannot read the table it writes (MySQL error 1093).
+    //
+    // The re-run guard is the images kind row this step writes. No database
+    // from before this step has it, so the first run always applies the
+    // table, even where an admin deleted every IMAGEREP* row (I is then off,
+    // as the old daemon read it). A re-run finds the row and changes
+    // nothing: without the guard, the deleted image switch would read as
+    // off and turn the images off.
+    function () {
+        $row = function ($key) {
+            $r = self::$DB->query(
+                "SELECT COUNT(*) AS `n`, MAX(`settingValue`) AS `v` "
+                . "FROM `globalSettings` WHERE `settingKey` = '" . $key . "'"
+            )->fetch();
+            return [(int)$r->get('n') > 0, trim((string)$r->get('v'))];
+        };
+        $enabled = function ($key) use ($row) {
+            list($has, $v) = $row($key);
+            return $has && (int)$v >= 1;
+        };
+        // A kind switch: a missing row is on, as the daemon reads it.
+        $kindOn = function ($key) use ($row) {
+            list($has, $v) = $row($key);
+            return !$has || (int)$v >= 1;
+        };
+        $sleep = function ($key) use ($row) {
+            list($has, $v) = $row($key);
+            return $has && ctype_digit($v) && (int)$v > 0 ? (int)$v : 600;
+        };
+        // Writes one setting: UPDATE when the row exists, else INSERT. The
+        // description changes too: the setting now covers images.
+        $put = function ($key, $value, $desc, $category) use ($row) {
+            list($has) = $row($key);
+            if ($has) {
+                self::$DB->query(
+                    "UPDATE `globalSettings` SET `settingValue` = '" . $value
+                    . "', `settingDesc` = '" . $desc
+                    . "' WHERE `settingKey` = '" . $key . "'"
+                );
+                return;
+            }
+            self::$DB->query(
+                "INSERT INTO `globalSettings` "
+                . "(`settingKey`,`settingDesc`,`settingValue`,`settingCategory`) "
+                . "VALUES ('" . $key . "','" . $desc . "','" . $value . "','"
+                . $category . "')"
+            );
+        };
+        $imageKeys = "('IMAGEREPLICATORGLOBALENABLED','IMAGEREPSLEEPTIME',"
+            . "'IMAGEREPLICATORLOGFILENAME','IMAGEREPLICATORDEVICEOUTPUT')";
+        list($migrated) = $row('SYNCREPLICATORIMAGESENABLED');
+        if ($migrated) {
+            return true;
+        }
+        $syncOn = $enabled('SYNCREPLICATORGLOBALENABLED');
+        $imageOn = $enabled('IMAGEREPLICATORGLOBALENABLED');
+        $serviceOn = $syncOn || $imageOn;
+        $category = 'FOG Linux Service Enabled';
+        if ($serviceOn) {
+            // A sync service that was off copies no sync item and no snapin.
+            $put(
+                'SYNCREPLICATORSYNCPATHSENABLED',
+                $syncOn && $kindOn('SYNCREPLICATORSYNCPATHSENABLED') ? '1' : '0',
+                'This setting defines if the sync replicator copies the sync '
+                . 'items (Default is enabled)',
+                $category
+            );
+            $put(
+                'SYNCREPLICATORSNAPINSENABLED',
+                $syncOn && $kindOn('SYNCREPLICATORSNAPINSENABLED') ? '1' : '0',
+                'This setting defines if the sync replicator copies the '
+                . 'snapins (Default is enabled)',
+                $category
+            );
+        }
+        $put(
+            'SYNCREPLICATORGLOBALENABLED',
+            $serviceOn ? '1' : '0',
+            'This setting defines if replication of sync items, snapins and '
+            . 'images should occur (Default is enabled)',
+            $category
+        );
+        $put(
+            'SYNCREPSLEEPTIME',
+            (string)min($sleep('SYNCREPSLEEPTIME'), $sleep('IMAGEREPSLEEPTIME')),
+            'The amount of time between sync item, snapin and image '
+            . 'replicator service runs. Value is in seconds. (Default 600)',
+            'FOG Linux Service Sleep Times'
+        );
+        // The images kind row is the re-run guard, so it is written after
+        // every other value. A run that dies before this line runs again in
+        // full and writes the same values.
+        $put(
+            'SYNCREPLICATORIMAGESENABLED',
+            !$serviceOn || $imageOn ? '1' : '0',
+            'This setting defines if the sync replicator copies the images '
+            . '(Default is enabled)',
+            $category
+        );
+        self::$DB->query(
+            "DELETE FROM `globalSettings` WHERE `settingKey` IN " . $imageKeys
+        );
+
+        return true;
+    },
+];

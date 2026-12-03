@@ -3,9 +3,10 @@
  * The replicator's transfer log names, and the Log Viewer that lists them.
  *
  * FOGService::_transferLogName() names each item's transfer log
- * <log>.<item>.transfer.<node>.log. FOGSyncReplicator runs sync paths and
- * snapins in one process (#2336), so its names also carry the kind; image
- * names are as before.
+ * <log>.<item>.transfer.<node>.log. FOGSyncReplicator runs sync paths,
+ * snapins and images in one process (#2336), so its names also carry the
+ * kind; image names are as before, because the image pass names them after
+ * fogreplicator.log.
  *
  * LogViewerManagement::_transferLogs() picks those files out of a node's log
  * list. Its old pattern was "<log>.transfer" with the ".log" still on, so it
@@ -83,6 +84,46 @@ $check(
 $check(
     'an empty log name setting lists nothing',
     [] === TransferLogNames::_transferLogs($files, '')
+);
+
+// The image pass of the sync service (#2336) keeps the image log name, and the
+// viewer reads it with the constant, not the deleted IMAGEREPLICATORLOGFILENAME
+// setting. An image transfer log is still labeled "Image Transfer Log".
+$viewer = (string)file_get_contents($web . 'Pages/LogViewerManagement.php');
+$check(
+    'the viewer lists image transfer logs by SyncReplicator::IMAGE_TRANSFER_LOG',
+    1 === preg_match(
+        '/_transferLogs\(\s*\$fogfiles,\s*SyncReplicator::IMAGE_TRANSFER_LOG\s*\)/',
+        $viewer
+    )
+);
+$check(
+    'the viewer no longer reads the deleted image log setting',
+    false === strpos($viewer, 'IMAGEREPLICATORLOGFILENAME')
+);
+$check(
+    'an image transfer log is labeled Image Transfer Log',
+    false !== strpos($viewer, "_('%s Image Transfer Log')")
+);
+$sync = (string)file_get_contents($web . 'Service/SyncReplicator.php');
+$check(
+    'the image pass names its transfer logs after the shared constant',
+    false !== strpos($sync, "'transferLog' => self::IMAGE_TRANSFER_LOG")
+);
+// Round trip: a log written under the name the descriptor uses is found by the
+// viewer under the name the viewer passes. Both read the one constant.
+$haveConst = 1 === preg_match(
+    "/const IMAGE_TRANSFER_LOG = '([^']+)';/",
+    $sync,
+    $cm
+);
+$check('the constant is declared once with a log name', $haveConst);
+$constName = $haveConst ? $cm[1] : '';
+$written = $dir . $name($constName, 'Image', 'Win11', 'node9');
+$check(
+    'the viewer finds an image transfer log written under the descriptor name',
+    ['Win11 (node9)' => $written]
+        === TransferLogNames::_transferLogs([$written], $constName)
 );
 
 echo $fails ? "$fails failed\n" : "all passed\n";

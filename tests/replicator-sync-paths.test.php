@@ -3,7 +3,7 @@
  * The sync path replicator copies like an image, with two differences (#2322).
  *
  * This drives the REAL FOGReplicator::serviceRun() -> _replicateGroup() for the
- * REAL SyncReplicator (sync path pass, then snapin pass) and ImageReplicator
+ * REAL SyncReplicator (sync path pass, snapin pass, then image pass)
  * descriptors. Only the outside world is stubbed: the router, the models and
  * the service base, whose replicateItems() records each call it receives.
  * Assertions are on those calls, not on the shape of the source.
@@ -17,7 +17,7 @@
  *    deleteOnTarget is 0: replicateItems() gets $deleteTargetOnlyFiles false.
  *  - A disabled item, or one with toReplicate off, is skipped (the router is
  *    asked only for enabled, replicable items).
- *  - The image replicator no longer touches the script directories, and the
+ *  - The image pass no longer touches the script directories, and the
  *    sync replicator's snapin pass no longer mirrors ssl/CA (#2336: it is not
  *    replicated).
  *
@@ -53,7 +53,8 @@ class World
     /** @var array Setting key => scripted value; null is a missing row. */
     public static $settings = [
         'SYNCREPLICATORSYNCPATHSENABLED' => null,
-        'SYNCREPLICATORSNAPINSENABLED' => null
+        'SYNCREPLICATORSNAPINSENABLED' => null,
+        'SYNCREPLICATORIMAGESENABLED' => null
     ];
     /** @var string|null The model whose replicateItems() throws an Error. */
     public static $errorFor = null;
@@ -210,6 +211,8 @@ abstract class FOGService
     public static $log = '';
     public static $dev = '';
     public static $zzz = 0;
+    // The real FOGService declares this; FOGReplicator sets it per pass.
+    protected $transferLogPath = '';
     /**
      * Builds the stub.
      */
@@ -309,7 +312,9 @@ abstract class FOGService
             'kind' => $kind,
             'item' => (int)$item->id,
             'groupToGroup' => (bool)$primary,
-            'delete' => $delete
+            'delete' => $delete,
+            // The log name a transfer log would take: the pass's own, or ''.
+            'transferLog' => basename($this->transferLogPath)
         ];
     }
     /**
@@ -331,7 +336,6 @@ class_alias(FOGService::class, 'FOG\\Service\\FOGService');
 $svc = dirname(__DIR__) . '/packages/web/src/Service';
 require_once $svc . '/FOGReplicator.php';
 require_once $svc . '/SyncReplicator.php';
-require_once $svc . '/ImageReplicator.php';
 
 /**
  * The assertion tally. Static, so that phpstan does not read the counts as
@@ -469,26 +473,42 @@ World::$enabled['syncpath'] = [1, 2];
 
 // The image replicator no longer touches the script directories, and its
 // node pass stays opt-in: group 2 holds no image, so it copies none.
-$calls = pass('ImageReplicator', 1);
+$calls = pass('SyncReplicator', 1);
 check(
-    'the image replicator copies its associated image, deleting target-only files',
+    'the image pass copies its associated image, deleting target-only files',
     [5 => true] === phase($calls, true, 'Image')
     && [5 => true] === phase($calls, false, 'Image')
 );
 check(
-    'the image replicator copies nothing to the nodes of a group it is not associated with',
-    [] === pass('ImageReplicator', 2)
+    'the image pass copies nothing for a group it is not associated with',
+    [] === phase(pass('SyncReplicator', 2), true, 'Image')
+    && [] === phase(pass('SyncReplicator', 2), false, 'Image')
+);
+// The image pass names its transfer logs after the old image log; the
+// sync path and snapin passes name them after the service log, which the stub
+// leaves empty, so no call but an image call carries a name.
+$names = [];
+foreach ($calls as $call) {
+    $names[$call['kind']][$call['transferLog']] = true;
+}
+check(
+    'the image pass names its transfer logs after fogreplicator.log',
+    ['fogreplicator.log' => true] === $names['Image']
+);
+check(
+    'the sync path and snapin passes keep the service log name for transfer logs',
+    ['' => true] === $names['SyncPath'] && ['' => true] === $names['Snapin']
 );
 
-// One sync service pass runs the sync paths first and the snapins after them
-// (#2336). Snapin 6 is associated with group 1 only, keeps the snapin rules
-// (always deletes target-only files, opt-in nodes pass), and the sync path
-// calls come first in the order of the calls.
+// One sync service pass runs the sync paths first, the snapins after them,
+// and the images last (#2336). Snapin 6 is associated with group 1 only, keeps
+// the snapin rules (always deletes target-only files, opt-in nodes pass), and
+// the calls arrive in that order.
 $calls = pass('SyncReplicator', 1);
 $kinds = array_values(array_unique(array_column($calls, 'kind')));
 check(
-    'one sync pass runs the sync path pass, then the snapin pass',
-    ['SyncPath', 'Snapin'] === $kinds
+    'one sync pass runs the sync path pass, then the snapin pass, then the image pass',
+    ['SyncPath', 'Snapin', 'Image'] === $kinds
 );
 check(
     'the snapin pass copies its associated snapin group to group and to nodes, deleting target-only files',
@@ -540,20 +560,70 @@ check(
     && [6 => true] === phase($calls, false, 'Snapin')
 );
 check(
-    'a missing kind row runs both passes',
-    ['SyncPath', 'Snapin'] === array_values(
+    'a missing kind row runs all three passes',
+    ['SyncPath', 'Snapin', 'Image'] === array_values(
         array_unique(array_column(pass('SyncReplicator', 1), 'kind'))
     )
 );
-// The image replicator has no kind switch, so a kind row never reaches it.
+// The images kind switch at 0 skips only the image pass.
+World::$settings['SYNCREPLICATORIMAGESENABLED'] = '0';
+$calls = pass('SyncReplicator', 1);
+World::$settings['SYNCREPLICATORIMAGESENABLED'] = null;
+check(
+    'the images kind switch at 0 skips only the image pass',
+    [1, 2] === array_keys(phase($calls, false))
+    && [6 => true] === phase($calls, false, 'Snapin')
+    && [] === phase($calls, true, 'Image')
+    && [] === phase($calls, false, 'Image')
+);
+// The other two kind switches at 0 leave the image pass running.
 World::$settings['SYNCREPLICATORSNAPINSENABLED'] = '0';
 World::$settings['SYNCREPLICATORSYNCPATHSENABLED'] = '0';
-$calls = pass('ImageReplicator', 1);
+$calls = pass('SyncReplicator', 1);
 World::$settings['SYNCREPLICATORSNAPINSENABLED'] = null;
 World::$settings['SYNCREPLICATORSYNCPATHSENABLED'] = null;
 check(
-    'the kind switches do not touch the image replicator',
-    [5 => true] === phase($calls, true, 'Image')
+    'the other kind switches at 0 do not touch the image pass',
+    ['Image'] === array_values(array_unique(array_column($calls, 'kind')))
+    && [5 => true] === phase($calls, true, 'Image')
+);
+// An Error in the snapin pass is caught where the pass runs, so the image
+// pass still runs. The sync path pass before it is unaffected.
+World::$errorFor = 'Snapin';
+$calls = pass('SyncReplicator', 1);
+World::$errorFor = null;
+check(
+    'an Error in the snapin pass does not stop the image pass',
+    [] === phase($calls, true, 'Snapin') && [] === phase($calls, false, 'Snapin')
+    && [1 => false, 2 => true] === phase($calls, true)
+    && [5 => true] === phase($calls, true, 'Image')
+    && [5 => true] === phase($calls, false, 'Image')
+);
+// An Error in the image pass, the last pass, ends the cycle cleanly: the
+// serviceRun() call returns and the passes before it keep their calls.
+World::$errorFor = 'Image';
+$ended = false;
+$calls = [];
+try {
+    $calls = pass('SyncReplicator', 1);
+    $ended = true;
+} catch (\Throwable $e) {
+    $ended = false;
+}
+World::$errorFor = null;
+check(
+    'an Error in the image pass ends the cycle cleanly and keeps the earlier passes',
+    $ended
+    && [] === phase($calls, true, 'Image') && [] === phase($calls, false, 'Image')
+    && [6 => true] === phase($calls, false, 'Snapin')
+    && [1, 2] === array_keys(phase($calls, false))
+);
+// The transfer log name does not leak out of the image pass into the next
+// cycle's first pass.
+$calls = pass('SyncReplicator', 1);
+check(
+    'the image transfer log name does not carry into the next cycle',
+    '' === $calls[0]['transferLog']
 );
 // ssl/CA is not replicated at all (#2336): no call but the items above.
 check(

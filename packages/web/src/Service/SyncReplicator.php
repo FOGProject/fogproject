@@ -15,11 +15,12 @@ namespace FOG\Service;
 /**
  * Sync path replicator service.
  *
- * The sequence lives in FOGReplicator, shared with ImageReplicator. All that
- * is here is what genuinely differs.
+ * The sequence lives in FOGReplicator. All that is here is what genuinely
+ * differs.
  *
- * One cycle runs two passes: the sync paths, then the snapins. The snapin
- * pass used to be its own daemon, FOGSnapinReplicator (#2336).
+ * One cycle runs three passes: the sync paths, the snapins, then the images.
+ * The snapin and image passes used to be their own daemons,
+ * FOGSnapinReplicator and FOGImageReplicator (#2336).
  *
  * A sync path is a directory under a node's ftppath (the post-download and
  * post-init scripts, #2322). It replicates like an image: from the master of
@@ -42,6 +43,13 @@ namespace FOG\Service;
  */
 class SyncReplicator extends FOGReplicator
 {
+    /**
+     * The log name the image transfer logs hang from, and the Log Viewer
+     * reads them by: fogreplicator.<image>.transfer.<node>.log.
+     *
+     * @var string
+     */
+    const IMAGE_TRANSFER_LOG = 'fogreplicator.log';
     /**
      * Where to get the services sleeptime
      *
@@ -79,7 +87,9 @@ class SyncReplicator extends FOGReplicator
         ];
     }
     /**
-     * The passes of one cycle: the sync paths, then the snapins (#2336).
+     * The passes of one cycle: the sync paths, the snapins, then the images
+     * (#2336). The long image compares come last so they never delay the
+     * scripts or the snapins.
      *
      * Only the first descriptor's service-level keys count: one switch
      * (SYNCREPLICATORGLOBALENABLED), one schedule and one log. Each pass also
@@ -112,6 +122,28 @@ class SyncReplicator extends FOGReplicator
                     'none' => _('There are no snapins available!'),
                     'associate' => _('snapins to a storage group'),
                     'notSyncing' => _('Not syncing Snapin')
+                ]
+            ],
+            [
+                'route' => 'image',
+                'assocRoute' => 'imageassociation',
+                'assocField' => 'imageID',
+                'model' => 'Image',
+                // An image group takes the plain "associate" branch, like a
+                // snapin, and a target-only file is always deleted.
+                'nodesInEveryGroup' => false,
+                'deleteField' => null,
+                'enabledSetting' => 'SYNCREPLICATORIMAGESENABLED',
+                // The image transfer logs keep the name admins and the KB
+                // know, fogreplicator.<image>.transfer.<node>.log.
+                'transferLog' => self::IMAGE_TRANSFER_LOG,
+                'msg' => [
+                    'kindOff' => _('Image replication is turned off.'),
+                    'starting' => _('Starting Image Replication'),
+                    'kind' => _('image replication'),
+                    'none' => _('There are no images available!'),
+                    'associate' => _('images to a storage group'),
+                    'notSyncing' => _('Not syncing Image')
                 ]
             ]
         ];

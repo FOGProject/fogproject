@@ -77,7 +77,7 @@ module fog 1.2.0;
 #             runs unconfined. Only the OUTBOUND side needed anything, and
 #             that is the ssh_port_t rule below.
 #
-#   The FOG   FOGImageReplicator, FOGSyncReplicator and friends are
+#   The FOG   FOGSyncReplicator, FOGScheduler and friends are
 #   daemons   systemd services with no policy of their own, so they run as
 #             unconfined_service_t and are not restricted. It is the
 #             RECEIVING node's vsftpd that needs the rules below, not the

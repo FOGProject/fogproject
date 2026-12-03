@@ -3,7 +3,7 @@
  * The daemon descriptors still say what the four daemons used to say.
  *
  * ImageReplicator/SnapinReplicator were ~90% the same file and now share
- * FOGReplicator; ImageSize/SnapinHash likewise now share FOGItemScanner. The sequence moving into a base is safe; what is not
+ * FOGReplicator (both are passes of SyncReplicator since #2336); ImageSize/SnapinHash likewise now share FOGItemScanner. The sequence moving into a base is safe; what is not
  * safe is the configuration that came with it, because it is now a table of
  * bare strings and a transcription error in one of them is silent:
  *
@@ -68,7 +68,6 @@ require_once __DIR__ . '/lib/stub-buckets.php';
 
 $svcdir = dirname(__DIR__) . '/packages/web/src/Service';
 require_once $svcdir . '/FOGReplicator.php';
-require_once $svcdir . '/ImageReplicator.php';
 require_once $svcdir . '/SyncReplicator.php';
 require_once $svcdir . '/FOGItemScanner.php';
 require_once $svcdir . '/ImageSize.php';
@@ -127,7 +126,8 @@ function check($label, $cond)
 function descriptorOf($class)
 {
     // 'Class#1' is the second descriptor of descriptors(): the snapin pass
-    // that SyncReplicator runs after the sync paths (#2336).
+    // that SyncReplicator runs after the sync paths, and 'Class#2' the image
+    // pass after that (#2336).
     $pass = null;
     if (false !== strpos($class, '#')) {
         list($class, $pass) = explode('#', $class);
@@ -143,25 +143,26 @@ function descriptorOf($class)
 // --- the tables, as they stood before the base existed ---------------------
 
 $expected = [
-    'FOG\Service\ImageReplicator' => [
-        'sleeptime' => 'IMAGEREPSLEEPTIME',
-        'prefix' => 'IMAGEREPLICATOR',
-        'log' => 'fogreplicator.log',
-        'dev' => '/dev/tty1',
+    // The image pass of the sync service (#2336). It is the old image table,
+    // except that the service-level keys now name the one sync service, and
+    // it names its transfer logs after the old image log.
+    'FOG\Service\SyncReplicator#2' => [
+        'sleeptime' => 'SYNCREPSLEEPTIME',
         'route' => 'image',
         'assocRoute' => 'imageassociation',
         'assocField' => 'imageID',
         'model' => 'Image',
         'nodesInEveryGroup' => false,
         'deleteField' => null,
+        'enabledSetting' => 'SYNCREPLICATORIMAGESENABLED',
+        'transferLog' => 'fogreplicator.log',
         'msg' => [
-            'disabled' => ' * Image replication is globally disabled',
+            'kindOff' => 'Image replication is turned off.',
             'starting' => 'Starting Image Replication',
             'kind' => 'image replication',
             'none' => 'There are no images available!',
             'associate' => 'images to a storage group',
-            'notSyncing' => 'Not syncing Image',
-            'notAssociated' => ''
+            'notSyncing' => 'Not syncing Image'
         ]
     ],
     // The snapin pass of the sync service. It is the old snapin table, except
@@ -281,7 +282,7 @@ foreach ($expected as $class => $want) {
 // and keeps covering a key added later.
 
 $bases = [
-    'FOG\Service\ImageReplicator' => 'FOGReplicator',
+    'FOG\Service\SyncReplicator#2' => 'FOGReplicator',
     'FOG\Service\SyncReplicator#1' => 'FOGReplicator',
     'FOG\Service\SyncReplicator' => 'FOGReplicator',
     'FOG\Service\ImageSize' => 'FOGItemScanner',
@@ -344,7 +345,7 @@ foreach ($expected as $class => $want) {
 
 // --- the msgids stay literal ----------------------------------------------
 
-foreach (['ImageReplicator', 'SyncReplicator', 'ImageSize', 'SnapinHash'] as $file) {
+foreach (['SyncReplicator', 'ImageSize', 'SnapinHash'] as $file) {
     $src = file_get_contents($svcdir . '/' . $file . '.php');
     $short = $file;
     check(

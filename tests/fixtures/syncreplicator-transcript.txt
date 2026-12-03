@@ -11,6 +11,8 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    * Skipping, no such storage group: 3
   [wlog groupmanager.log]  * I am the group manager
    * Skipping, no such storage group: 3
+  [wlog groupmanager.log]  * I am the group manager
+   * Skipping, no such storage group: 3
   [serviceRun end]
 
 === SyncReplicator :: nothing enabled to replicate ===
@@ -31,6 +33,13 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    * Attempting to perform Group -> Group snapin replication.
   [getIds snapin field=- find={"isEnabled":[1],"toReplicate":[1]}]
    | There are no snapins available!.
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Image Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group image replication.
+  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
+   | There are no images available!.
   [serviceRun end]
 
 === SyncReplicator :: enabled but nothing associated ===
@@ -57,6 +66,15 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
   [getCount snapingroupassociation find={"storagegroupID":3,"snapinID":[11,22]}]
    | There is nothing to replicate.
    | Please physically associate snapins to a storage group.
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Image Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group image replication.
+  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount imageassociation find={"storagegroupID":3,"imageID":[11,22]}]
+   | There is nothing to replicate.
+   | Please physically associate images to a storage group.
   [serviceRun end]
 
 === SyncReplicator :: two items, one primary to this group ===
@@ -93,6 +111,21 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    * Attempting to perform Group -> Nodes snapin replication.
   [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no]
   [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=no]
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Image Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group image replication.
+  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount imageassociation find={"storagegroupID":3,"imageID":[11,22]}]
+  [getIds imageassociation field=imageID find={"storagegroupID":3,"imageID":[11,22]}]
+  [getList image]
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=yes transferLog=fogreplicator.log]
+   | Not syncing Image: item22
+   | This is not the primary group.
+   * Attempting to perform Group -> Nodes image replication.
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=no transferLog=fogreplicator.log]
+  [replicateItems group=3 node=7 item=FOG\Image#22 primary=no transferLog=fogreplicator.log]
   [serviceRun end]
 
 === SyncReplicator :: one item deletes target-only files ===
@@ -127,6 +160,20 @@ log=/var/log/fogcustom/fogsyncreplicator.log dev=/dev/tty5 zzz=600
    * Attempting to perform Group -> Nodes snapin replication.
   [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no]
   [replicateItems group=3 node=7 item=FOG\Snapin#22 primary=no]
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Image Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group image replication.
+  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount imageassociation find={"storagegroupID":3,"imageID":[11,22]}]
+  [getIds imageassociation field=imageID find={"storagegroupID":3,"imageID":[11,22]}]
+  [getList image]
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=yes transferLog=fogreplicator.log]
+  [replicateItems group=3 node=7 item=FOG\Image#22 primary=yes transferLog=fogreplicator.log]
+   * Attempting to perform Group -> Nodes image replication.
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=no transferLog=fogreplicator.log]
+  [replicateItems group=3 node=7 item=FOG\Image#22 primary=no transferLog=fogreplicator.log]
   [serviceRun end]
 
 === SyncReplicator :: log path and console device configured ===
@@ -157,5 +204,17 @@ log=/var/log/fogcustom/custom-name.log dev=/dev/tty9 zzz=600
   [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=yes]
    * Attempting to perform Group -> Nodes snapin replication.
   [replicateItems group=3 node=7 item=FOG\Snapin#11 primary=no]
+  [wlog groupmanager.log]  * I am the group manager
+   * Starting Image Replication.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Attempting to perform Group -> Group image replication.
+  [getIds image field=- find={"isEnabled":[1],"toReplicate":[1]}]
+  [getCount imageassociation find={"storagegroupID":3,"imageID":[11]}]
+  [getIds imageassociation field=imageID find={"storagegroupID":3,"imageID":[11]}]
+  [getList image]
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=yes transferLog=fogreplicator.log]
+   * Attempting to perform Group -> Nodes image replication.
+  [replicateItems group=3 node=7 item=FOG\Image#11 primary=no transferLog=fogreplicator.log]
   [serviceRun end]
 

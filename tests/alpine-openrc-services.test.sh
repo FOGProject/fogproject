@@ -81,7 +81,7 @@ systemctl_cmd=""            # not used; kept out of the way of $systemctl below
 systemctl=no
 error_log="$WORK/error.log"
 initdpath="$WORK/initd"
-serviceList="FOGImageReplicator FOGScheduler FOGPluginRunner"
+serviceList="FOGSyncReplicator FOGScheduler FOGPluginRunner"
 mkdir -p "$initdpath"
 for s in $serviceList; do : > "$initdpath/$s"; done
 

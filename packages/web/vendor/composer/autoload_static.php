@@ -372,7 +372,6 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Service\\FOGReplicator' => __DIR__ . '/../..' . '/src/Service/FOGReplicator.php',
         'FOG\\Service\\FOGService' => __DIR__ . '/../..' . '/src/Service/FOGService.php',
         'FOG\\Service\\FileDeleter' => __DIR__ . '/../..' . '/src/Service/FileDeleter.php',
-        'FOG\\Service\\ImageReplicator' => __DIR__ . '/../..' . '/src/Service/ImageReplicator.php',
         'FOG\\Service\\ImageSize' => __DIR__ . '/../..' . '/src/Service/ImageSize.php',
         'FOG\\Service\\MulticastManager' => __DIR__ . '/../..' . '/src/Service/MulticastManager.php',
         'FOG\\Service\\MulticastTask' => __DIR__ . '/../..' . '/src/Service/MulticastTask.php',
