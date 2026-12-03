@@ -141,6 +141,12 @@ msgstr "Questo host esiste già"
 msgid "%1$s via %2$s"
 msgstr "Questo host esiste già"
 
+#, fuzzy, php-format
+msgid "%1$s: %2$d host"
+msgid_plural "%1$s: %2$d hosts"
+msgstr[0] "Questo host esiste già"
+msgstr[1] "Questo host esiste già"
+
 #, php-format
 msgid "%1$s: %2$s"
 msgstr ""
@@ -268,6 +274,10 @@ msgstr "Disabilitato"
 #, fuzzy, php-format
 msgid "%s (unregistered)"
 msgstr "Registrato"
+
+#, php-format
+msgid "%s Send splitByStorageGroup as true to start one session for each group."
+msgstr ""
 
 #, php-format
 msgid "%s added. Install it to set up its database."
@@ -707,6 +717,9 @@ msgstr ""
 msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
+msgid "A multicast session streams from one storage group, so each group below needs its own session."
+msgstr ""
+
 msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
@@ -801,6 +814,10 @@ msgstr ""
 
 #, php-format
 msgid "A root was supplied alongside it (%s). FOG does not trust a root just because it arrived beside a certificate -- import it deliberately on the External root CA tab, then adopt."
+msgstr ""
+
+#, php-format
+msgid "A scheduled multicast must use one storage group, and these hosts use %1$d (%2$s). Start it now and split it, or schedule the hosts of each storage group separately."
 msgstr ""
 
 msgid "A scheduled task can only use the Auto multicast IP family"
@@ -1986,7 +2003,7 @@ msgstr ""
 msgid "Blocked"
 msgstr ""
 
-msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400). A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
+msgid "Body accepts taskTypeID (required), taskName, shutdown, debug, deploySnapins, snapinAbortOnFailure, cancelSnapins (capture only), passreset, sessionjoin, wol, imageID (group only) and conflicts (group only: \"replace\" cancels the queued tasks of members that already have one; exclude or omitted skips them; any other value answers 400) and splitByStorageGroup (group only, Multi-Cast: true starts one session for each storage group the hosts resolve to). Without it, hosts in two or more storage groups create nothing and answer 400 with the groups and their host counts in the error. A success answers 200 with no body content, so read the queued task from the task list. Wake-on-lan is this route with wol set, not a route of its own. The caller also needs tasktype.{taskTypeID} (or tasktype.*); without it the answer is 403. The generic create and update routes for task and scheduledtask check the same permission against the row's type."
 msgstr ""
 
 #, fuzzy
@@ -5221,6 +5238,9 @@ msgstr "Aggiorna la stampante predefinita"
 msgid "Group membership search failed"
 msgstr "Aggiornamento utente non riuscita"
 
+msgid "Group only, for a Multi-Cast task. The hosts of a group resolve to storage groups the way a single host does, so a Location plugin decides. When they resolve to two or more, one session cannot reach them all: with this true the task starts one session for each storage group, named for it and streamed from its master node. Omitted or false, such a task creates nothing and answers 400 with each group and its host count. A task whose hosts share one group ignores it. A value that is not a boolean answers 400."
+msgstr ""
+
 msgid "Group only. \"replace\" cancels the queued tasks of member hosts that already have one, so they are tasked too. A running task is never canceled. Needs task.task, or the answer is 403. Omitted or \"exclude\" skips those hosts. Any other value answers 400."
 msgstr ""
 
@@ -5634,6 +5654,10 @@ msgstr "host"
 #, fuzzy
 msgid "Hosts and images"
 msgstr "immagine host"
+
+#, fuzzy
+msgid "Hosts are in different storage groups"
+msgstr "elenco"
 
 #, fuzzy
 msgid "Hosts assigned"
@@ -6553,6 +6577,10 @@ msgstr "Classe non valido"
 #, fuzzy
 msgid "Invalid upload."
 msgstr "Classe non valido"
+
+#, fuzzy
+msgid "Invalid value for splitByStorageGroup"
+msgstr "Gruppo di archiviazione non valido"
 
 #, fuzzy
 msgid "Inventoried"
@@ -11677,6 +11705,12 @@ msgstr ""
 msgid "Stale"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Start %d multicast session?"
+msgid_plural "Start %d multicast sessions?"
+msgstr[0] "Sessione multicast non valida"
+msgstr[1] "Sessione multicast non valida"
+
 #, fuzzy
 msgid "Start Download Fail"
 msgstr "Scaricamento fallito"
@@ -11694,6 +11728,10 @@ msgstr "Ora di inizio"
 
 msgid "Start one directory rejoin attempt"
 msgstr ""
+
+#, fuzzy
+msgid "Start the sessions"
+msgstr "Sessione multicast non valida"
 
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
@@ -12901,6 +12939,10 @@ msgid "The hostname mask needs at least one * for the host number."
 msgstr ""
 
 msgid "The hosts changed. Reload the page and try again."
+msgstr ""
+
+#, php-format
+msgid "The hosts use %1$d storage groups (%2$s). A multicast session streams from one storage group, so each group needs its own session."
 msgstr ""
 
 msgid "The id as \"row_<id>\", for DataTables."
@@ -16314,6 +16356,10 @@ msgstr ""
 #, php-format
 msgid "the local login form stays available at %s"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "the multicast spans %d storage groups"
+msgstr "Immagini in un gruppo di archiviazione"
 
 msgid "the web server may not read this file"
 msgstr ""
