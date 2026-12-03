@@ -5266,6 +5266,10 @@ msgstr "ディレクトリグループ内のホスト"
 msgid "Hosts assigned"
 msgstr "割り当て済みホスト"
 
+#, fuzzy, php-format
+msgid "Hosts in %d sites"
+msgstr "ホストとユーザー"
+
 msgid "Hosts in directory group"
 msgstr "ディレクトリグループ内のホスト"
 
@@ -13032,6 +13036,10 @@ msgstr ""
 msgid "This file is not valid JSON."
 msgstr "月の値が無効です"
 
+#, fuzzy
+msgid "This group has hosts outside your sites"
+msgstr "このモジュールには設定可能な項目がありません。"
+
 msgid "This group has hosts outside your sites. A power schedule runs on every member, so you cannot add one to this group. Ask an administrator."
 msgstr ""
 
@@ -16684,9 +16692,6 @@ msgstr "{node}"
 
 #~ msgid "Hostname Changer"
 #~ msgstr "ホスト名変更"
-
-#~ msgid "Hosts And Users"
-#~ msgstr "ホストとユーザー"
 
 #~ msgid "Hour value is not valid"
 #~ msgstr "時間の値が無効です"
