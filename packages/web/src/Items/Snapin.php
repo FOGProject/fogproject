@@ -755,7 +755,7 @@ class Snapin extends FOGController
      * path over SFTP. Pure transport — no Snapin DB rows are created
      * or modified. Companion to Route::uploadSnapinFiles, which
      * normally targets the Master Node of a Storage Group so the
-     * FOGSnapinReplicator can propagate from there.
+     * FOGSyncReplicator can propagate from there.
      *
      * All files are validated up front; the SFTP session is opened
      * once, used for every transfer, then closed in a finally so

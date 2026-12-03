@@ -18,12 +18,12 @@ use FOG\Router\Route;
 /**
  * Shared group-to-group and group-to-node replication.
  *
- * ImageReplicator and SnapinReplicator were ~90% the same file. The sequence
- * they share is the whole daemon: prove we are the group manager, resolve the
- * group, count what is enabled and associated, bail out early if either is
- * zero, push the extra paths, then replicate the items twice -- once
- * group-to-group for the items this group is primary for, once group-to-node
- * for all of them.
+ * ImageReplicator and the old SnapinReplicator were ~90% the same file.
+ * The sequence they share is the whole daemon: prove we are the group
+ * manager, resolve the group, count what is enabled and associated, bail
+ * out early if either is zero, push the extra paths, then replicate the
+ * items twice -- once group-to-group for the items this group is primary
+ * for, once group-to-node for all of them.
  *
  * That duplication was not harmless. It had already produced drift in the log
  * formats ('* %s' against ' * %s'), a doubled "nothing to replicate" message
@@ -57,6 +57,12 @@ abstract class FOGReplicator extends FOGService
      */
     private static $_repOn = 0;
     /**
+     * The descriptor of the pass that is running, or null outside a pass.
+     *
+     * @var array|null
+     */
+    private $_current = null;
+    /**
      * Everything that differs between the replicators, as one table.
      *
      * Required keys:
@@ -82,6 +88,19 @@ abstract class FOGReplicator extends FOGService
      */
     abstract protected function descriptor();
     /**
+     * Every descriptor this service runs in one pass, in order.
+     *
+     * One entry unless a subclass overrides it. The service-level keys
+     * (prefix, log, dev) always come from descriptor(), whatever this
+     * returns, so a service has one switch, one schedule and one log.
+     *
+     * @return array A list of descriptor arrays.
+     */
+    protected function descriptors()
+    {
+        return [$this->descriptor()];
+    }
+    /**
      * Reads one descriptor key, or dies saying which one is missing.
      *
      * A typo in the table is otherwise a silent null: the wrong settings
@@ -96,7 +115,9 @@ abstract class FOGReplicator extends FOGService
      */
     private function _d($key, $sub = '')
     {
-        $desc = $this->descriptor();
+        // Outside a pass (the constructor, the enable check) this is the
+        // service-level descriptor.
+        $desc = $this->_current ?: $this->descriptor();
         if (!array_key_exists($key, $desc)) {
             throw new \Exception(
                 sprintf(
@@ -214,8 +235,29 @@ abstract class FOGReplicator extends FOGService
             if (self::$_repOn < 1) {
                 throw new \Exception($this->_d('msg', 'disabled'));
             }
-            foreach ($this->checkIfNodeMaster() as $StorageNode) {
-                $this->_replicateGroup($StorageNode);
+            $StorageNodes = $this->checkIfNodeMaster();
+            // One pass per descriptor, in order. The finally resets the
+            // current descriptor so the next read is service-level again.
+            // The first pass's exception is logged here so it does not
+            // end the cycle for the pass after it.
+            foreach ($this->descriptors() as $desc) {
+                $this->_current = $desc;
+                try {
+                    foreach ($StorageNodes as $StorageNode) {
+                        $this->_replicateGroup($StorageNode);
+                    }
+                } catch (\Throwable $e) {
+                    // A failed pass must not starve the next one, and a
+                    // TypeError is an Error, not an Exception.
+                    self::outall(
+                        sprintf(
+                            ' * %s',
+                            $e->getMessage()
+                        )
+                    );
+                } finally {
+                    $this->_current = null;
+                }
             }
         } catch (\Exception $e) {
             self::outall(

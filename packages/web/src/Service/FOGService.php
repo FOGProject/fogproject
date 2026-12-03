@@ -748,6 +748,10 @@ abstract class FOGService extends FOGBase
         // lines below show it escaped; the raw name stays the key. A literal
         // mask, not a constant: the tests lift this method out of the class.
         $shownName = addcslashes((string)$name, "\0..\37\177");
+        // The key of this item in the process table. One daemon now runs a
+        // sync path and a snapin in turn (#2336), and the two can share a
+        // name, so the kind is part of the key.
+        $procKey = $objType . ':' . $name;
         if ($groupOrNodeCount < $counttest) {
             self::outall(
                 ' * ' . _('Not syncing') . ' ' . $objType . ' '
@@ -936,7 +940,7 @@ abstract class FOGService extends FOGBase
             // Skip an item whose transfer is still going. Without this the
             // checks below see the half-copied remote file, delete it for a
             // size mismatch, and killTasking() restarts lftp from nothing.
-            $running = $this->_transferRunning($itemType, $name, $i);
+            $running = $this->_transferRunning($itemType, $procKey, $i);
             if (null !== $running) {
                 self::outall(
                     ' | ' . _('Replication already running with PID')
@@ -1392,7 +1396,8 @@ abstract class FOGService extends FOGBase
                 continue;
             }
             $logname = rtrim(substr(static::$log, 0, -4), '.')
-                . '.' . basename($name) . '.transfer.' . $nodename . '.log';
+                . '.' . strtolower($objType) . '.' . basename($name)
+                . '.transfer.' . $nodename . '.log';
             if (!$i) {
                 self::outall(
                     ' * ' . _('Starting Sync Actions')
@@ -1401,7 +1406,7 @@ abstract class FOGService extends FOGBase
             $this->killTasking(
                 $i,
                 $itemType,
-                $name
+                $procKey
             );
             /**
              * GHSA-2hqx-5ffg-w4c3: this used to build one shell string and
@@ -1514,7 +1519,7 @@ abstract class FOGService extends FOGBase
                 $logname,
                 $i,
                 $itemType,
-                $name
+                $procKey
             );
             self::outall(
                 ' * '
@@ -1524,7 +1529,7 @@ abstract class FOGService extends FOGBase
                 . ' '
                 . $shownName
                 . ' - '
-                . print_r($this->procRef[$itemType][$name][$i], true)
+                . print_r($this->procRef[$itemType][$procKey][$i], true)
             );
             unset($StorageNode);
         }

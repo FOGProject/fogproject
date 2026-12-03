@@ -4854,7 +4854,7 @@ class OpenAPI extends FOGBase
             'snapinCreateWithFile',
             _('Create a snapin and upload its file'),
             _('multipart/form-data, not JSON. The file goes to the master '
-                . 'storage node of the group given, and FOGSnapinReplicator '
+                . 'storage node of the group given, and FOGSyncReplicator '
                 . 'propagates it to the rest of the group on its normal '
                 . 'cycle. A file already present under the same basename is '
                 . 'overwritten, matching the UI. Names matching /ssl/i are '
