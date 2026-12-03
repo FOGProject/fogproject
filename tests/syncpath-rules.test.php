@@ -313,4 +313,85 @@ foreach ($inside as list($ftppath, $full, $want)) {
     );
 }
 
+// ---------------------------------------------------------------------------
+// snapinFileRefusal(): one plain file name. `ssl` stays allowed, because a
+// stored row may have it.
+// ---------------------------------------------------------------------------
+$fileAllowed = ['openssl.exe', 'setup.msi', 'a b.exe', 'ssl', '.hidden', 'a..b', '...'];
+foreach ($fileAllowed as $file) {
+    $t->check(
+        sprintf('snapinFileRefusal(%s) allows it', json_encode($file)),
+        null === SyncPathRules::snapinFileRefusal($file)
+    );
+}
+$fileRefused = [
+    '' => 'The snapin file name is empty.',
+    '.' => 'The snapin file name . is a folder, not a file.',
+    '..' => 'The snapin file name .. is a folder, not a file.',
+    'a/b' => 'The snapin file name a/b has a / or a backslash.',
+    '../x' => 'The snapin file name ../x has a / or a backslash.',
+    '/etc/shadow' => 'The snapin file name /etc/shadow has a / or a backslash.',
+    'a\\b' => 'The snapin file name a\\b has a / or a backslash.',
+    // NUL is a control character, shown escaped.
+    "a\0b" => 'The snapin file name a\\000b has a control character.',
+    // A control character splits the lftp script. It is shown escaped.
+    "a\nb" => 'The snapin file name a\\nb has a control character.',
+    "a\rb" => 'The snapin file name a\\rb has a control character.',
+    "a\x7fb" => 'The snapin file name a\\177b has a control character.',
+    "\n!echo x" => 'The snapin file name \\n!echo x has a control character.',
+    // The control character check runs before the / check, so this message
+    // never holds the raw newline.
+    "a/\nb" => 'The snapin file name a/\\nb has a control character.',
+];
+foreach ($fileRefused as $file => $reason) {
+    $t->check(
+        sprintf('snapinFileRefusal(%s) refuses: %s', json_encode((string)$file), $reason),
+        $reason === SyncPathRules::snapinFileRefusal((string)$file)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// snapinBaseRefusal(): a node's snapin path. Never a folder above or at a
+// deny-list entry, and under one only when it is /opt/fog.
+// ---------------------------------------------------------------------------
+$baseAllowed = [
+    '/opt/fog/snapins', '/opt/fog/snapins/', '/images/snapins', '/data/snaps',
+    '/opt/fog/snapins/x', '/opt/fog/snapins/a/b',
+    '/opt/fog/./snapins', '//opt//fog//snapins', '/var/lib/snapins',
+];
+foreach ($baseAllowed as $base) {
+    $t->check(
+        sprintf('snapinBaseRefusal(%s) allows it', $base),
+        null === SyncPathRules::snapinBaseRefusal($base)
+    );
+}
+$baseRefused = [
+    'a/../b' => 'The snapin path a/../b has a .. folder.',
+    '/opt/fog/../../etc' => 'The snapin path /opt/fog/../../etc has a .. folder.',
+    '/' => 'The snapin path is /, so no snapin is synced there.',
+    '' => 'The snapin path is /, so no snapin is synced there.',
+    '/./' => 'The snapin path is /, so no snapin is synced there.',
+    '/images/.ssh' => 'The snapin path /images/.ssh has a folder named .ssh.',
+    '/opt/fog/.ssh/x' => 'The snapin path /opt/fog/.ssh/x has a folder named .ssh.',
+    '/opt/fog' => 'The snapin path /opt/fog is /opt/fog, or a folder above or below it.',
+    '/opt/fog/secureboot' => 'The snapin path /opt/fog/secureboot is under /opt/fog but not in /opt/fog/snapins.',
+    '/opt/fog/secureboot/snapins' => 'The snapin path /opt/fog/secureboot/snapins is under /opt/fog but not in /opt/fog/snapins.',
+    '/opt/fog/snapinsX' => 'The snapin path /opt/fog/snapinsX is under /opt/fog but not in /opt/fog/snapins.',
+    '/opt/fog/pki' => 'The snapin path /opt/fog/pki is under /opt/fog but not in /opt/fog/snapins.',
+    '/opt' => 'The snapin path /opt is /opt/fog, or a folder above or below it.',
+    '/var' => 'The snapin path /var is /var/www, or a folder above or below it.',
+    '/var/lib' => 'The snapin path /var/lib is /var/lib/tftpboot, or a folder above or below it.',
+    '/etc' => 'The snapin path /etc is /etc, or a folder above or below it.',
+    '/etc/snapins' => 'The snapin path /etc/snapins is /etc, or a folder above or below it.',
+    '/tftpboot/x' => 'The snapin path /tftpboot/x is /tftpboot, or a folder above or below it.',
+    '/var/www/html/snapins' => 'The snapin path /var/www/html/snapins is /var/www, or a folder above or below it.',
+    '/usr' => 'The snapin path /usr is /usr, or a folder above or below it.',
+];
+foreach ($baseRefused as $base => $reason) {
+    $t->check(
+        sprintf('snapinBaseRefusal(%s) refuses: %s', $base, $reason),
+        $reason === SyncPathRules::snapinBaseRefusal((string)$base)
+    );
+}
+
 $t->finish();

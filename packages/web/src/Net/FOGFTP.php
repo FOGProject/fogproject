@@ -367,6 +367,11 @@ class FOGFTP
      * component that is not there yet: lftp creates it as a folder. $base
      * itself is not checked: the caller passes its real path (realDir()).
      *
+     * With $fileAllowed, as for a snapin file, the last component may be a
+     * regular file. The walk ends there and returns false: there is nothing
+     * below it. Without it, as for a sync item, a file there is walked like
+     * a folder, and fails closed.
+     *
      * When the whole path is there, every folder below it is listed too.
      * lftp `mirror -R --no-symlinks` skips a symlink on the master, but it
      * writes through a symlinked folder that is already on the target.
@@ -375,22 +380,31 @@ class FOGFTP
      * can read. A folder it cannot read lists as its own line, and a folder
      * that is not there lists nothing. So a listing with no `.` throws.
      *
-     * @param string $base The real path of the node's ftppath.
-     * @param string $rel  The sync item path, relative to $base.
+     * @param string $base        The real path of the node's ftppath.
+     * @param string $rel         The sync item path or snapin file, relative
+     *                            to $base.
+     * @param bool   $fileAllowed Whether the last component may be a file.
      *
      * @throws \RuntimeException The translated reason, when a listing fails.
      *
      * @return bool
      */
-    public function hasSymlinkIn($base, $rel)
+    public function hasSymlinkIn($base, $rel, $fileAllowed = false)
     {
         $dir = '/' . trim((string)$base, '/');
-        foreach (explode('/', trim((string)$rel, '/')) as $component) {
+        $components = explode('/', trim((string)$rel, '/'));
+        $last = count($components) - 1;
+        foreach ($components as $index => $component) {
             $type = $this->_probeList($dir)[$component] ?? null;
             if ('l' === $type) {
                 return true;
             }
             if (null === $type) {
+                return false;
+            }
+            // A regular file at the end of $rel (a snapin file) has nothing
+            // below it to walk.
+            if ($fileAllowed && '-' === $type && $index === $last) {
                 return false;
             }
             $dir = rtrim($dir, '/') . '/' . $component;

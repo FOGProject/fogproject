@@ -192,7 +192,7 @@ class SyncPath extends FOGController
         $name = trim((string)$this->get('name'));
         if ('' === $name
             || mb_strlen($name, 'UTF-8') > SyncPathRules::MAX_LENGTH
-            || 1 === preg_match('/[\x00-\x1F\x7F]/', $name)
+            || SyncPathRules::hasControlChar($name)
         ) {
             throw new \InvalidArgumentException(
                 sprintf(
