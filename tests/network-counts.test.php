@@ -100,19 +100,18 @@ $t->check(
 $t->check('no data gives zero rows, not an error', 0 === C::count([], [], [], [], $nets)['p4']['hosts']);
 $t->check('no networks gives no rows', [] === C::count($hosts, $tasks, $leases4, $leases6, []));
 
-// ---- A hostIP that varchar(25) may have cut short ----------------------------
+// ---- A full IPv6 hostIP (hostIP is varchar(45) since step 508, #2359) --------
 $net6 = [['key' => 'a', 'network' => '2001:db8:1::', 'prefix' => 64]];
-$h24 = '2001:db8:1::aaaa:bbbb:' . str_repeat('c', 2);
-$h25 = $h24 . 'c';
-$t->check('an IPv6 hostIP of 24 characters counts', 1 === C::count([1 => $h24], [], [], [], $net6)['a']['hosts']);
-$t->check('an IPv6 hostIP of 25 characters may be cut, so it counts nowhere', 0 === C::count([1 => $h25], [], [], [], $net6)['a']['hosts']);
+$h25 = '2001:db8:1::aaaa:bbbb:ccc';
+$h39 = '2001:0db8:0001:0000:aaaa:bbbb:cccc:dddd';
+$t->check('an IPv6 hostIP of 25 characters counts', 1 === C::count([1 => $h25], [], [], [], $net6)['a']['hosts']);
 $t->check(
-    'a longer one counts nowhere, and its task goes with it',
-    0 === C::count([1 => $h25 . 'dd'], [1], [], [], $net6)['a']['hosts']
-    && 0 === C::count([1 => $h25 . 'dd'], [1], [], [], $net6)['a']['tasks']
+    'a full 39-character IPv6 hostIP counts, and so does its task',
+    1 === C::count([1 => $h39], [1], [], [], $net6)['a']['hosts']
+    && 1 === C::count([1 => $h39], [1], [], [], $net6)['a']['tasks']
 );
 $t->check(
-    'an IPv4 hostIP is never cut by the 25-character rule (padded to 25 still counts)',
+    'an IPv4 hostIP with stray spaces still counts (it is trimmed)',
     1 === C::count([1 => '10.0.0.5' . str_repeat(' ', 17)], [], [], [], [['key' => 'a', 'network' => '10.0.0.0', 'prefix' => 24]])['a']['hosts']
 );
 
