@@ -7716,16 +7716,12 @@ class Route extends FOGBase
                 }
                 break;
             case 'group':
-                if (isset($vars->snapins)) {
-                    $class->addSnapin($vars->snapins);
-                }
-                if (isset($vars->printers)) {
-                    $class
-                        ->addPrinter($vars->printers);
-                }
-                if (isset($vars->modules)) {
-                    $class->addModule($vars->modules);
-                }
+                // snapins, printers and modules are NOT applied here: the
+                // Group add methods write their join rows at once, keyed on
+                // the group id, and a new group has no id until save(). They
+                // returned early and the grants were dropped while the
+                // create answered 200 (#2395). create() applies them after
+                // save(), like a host's secondary MACs.
                 if (isset($vars->hosts)) {
                     $class->addHost($vars->hosts);
                     if (isset($vars->imageID)) {
@@ -7809,6 +7805,19 @@ class Route extends FOGBase
                 $class = new $class($id);
                 if ('host' === $classname && !empty($vars->macs)) {
                     $class->addMAC($vars->macs);
+                }
+                // A group's grants need its id; see the group arm of
+                // _applyCreateAssociations() (#2395).
+                if ('group' === $classname) {
+                    if (isset($vars->snapins)) {
+                        $class->addSnapin($vars->snapins);
+                    }
+                    if (isset($vars->printers)) {
+                        $class->addPrinter($vars->printers);
+                    }
+                    if (isset($vars->modules)) {
+                        $class->addModule($vars->modules);
+                    }
                 }
             } else {
                 self::sendResponse(
