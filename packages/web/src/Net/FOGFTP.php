@@ -400,8 +400,11 @@ class FOGFTP
     /**
      * Whether anything below a folder is a symlink.
      *
-     * The walk stops, and throws, below 32 levels, so a loop that the
-     * listing could not show as a symlink cannot recurse without end.
+     * The walk throws on a folder more than 32 levels below the item, so a
+     * loop that the listing could not show as a symlink cannot recurse
+     * without end. It throws the same message as a failed listing on
+     * purpose: both mean "cannot prove this tree safe", and the caller
+     * refuses the node either way.
      *
      * @param string $dir   The folder, which is there.
      * @param int    $depth How many folders deep the walk is.
