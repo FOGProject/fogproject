@@ -251,6 +251,31 @@ class SiteScope extends FOGBase
         return true;
     }
     /**
+     * How many distinct sites the given hosts belong to (#2400).
+     *
+     * Reads siteHostMembers, the table the host scope itself reads. A host
+     * in no site adds nothing. The ids are not scoped here: the caller
+     * decides who may be told the number, and tells only a user with no
+     * site boundary.
+     *
+     * @param int[] $hostIDs the host ids
+     *
+     * @return int
+     */
+    public static function distinctSiteCount(array $hostIDs)
+    {
+        $hostIDs = array_values(array_filter(array_map('intval', $hostIDs)));
+        if (!$hostIDs) {
+            return 0;
+        }
+        // The ids are ints, so the list is safe to write into the SQL.
+        return self::_count(
+            'SELECT COUNT(DISTINCT `shmSiteID`) AS `cnt` '
+            . 'FROM `siteHostMembers` '
+            . 'WHERE `shmHostID` IN (' . implode(',', $hostIDs) . ')'
+        );
+    }
+    /**
      * Is this user a member of a catch-all site?
      *
      * @param int $userID the acting user id

@@ -17,6 +17,7 @@ namespace FOG\Pages;
 
 use FOG\Assign\SoftwareGrid;
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
@@ -1234,6 +1235,10 @@ class GroupManagement extends FOGPage
             'missing' => _('%d missing'),
             'over' => _('%d over'),
             'mixed' => _('Mixed images (%d)'),
+            // The site badge (#2400). Two whole phrases. Only the first
+            // takes a count, and it shows only for two sites or more.
+            'sites' => _('Hosts in %d sites'),
+            'outsideSites' => _('This group has hosts outside your sites'),
             'none' => _('None'),
             'notSet' => _('Not set'),
             'online' => _('Online'),
@@ -1314,6 +1319,9 @@ class GroupManagement extends FOGPage
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">' . _('Group Details') . '</h4>';
+        // The site badge (#2400). Hidden until the poll says to show it.
+        echo ' <span id="group-overview-sites" '
+            . 'class="badge ms-2 d-none"></span>';
         echo '</div>';
         echo '<div class="card-body">';
         echo '<div class="row">';
@@ -2035,8 +2043,31 @@ class GroupManagement extends FOGPage
         $data['recent'] = $recent;
         $data['agents'] = self::overviewAgents($ids, $hostWhere);
         $data['agents']['desired'] = HostManagement::agentTarget();
+        // The site badge (#2400). One key or the other, never both.
+        $data += self::overviewSiteBadge($this->obj, $ids);
         header('Content-type: application/json');
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
+    }
+    /**
+     * The site fact the Overview badge shows (#2400).
+     *
+     * A user with no site boundary gets siteCount, the number of sites the
+     * members belong to. A site-limited user gets outsideSites, a yes/no
+     * from Group::hasMembersOutsideScope(), and never a count: a number of
+     * hidden hosts or sites would disclose what the scope hides. The scoped
+     * answer carries no siteCount key at all.
+     *
+     * @param Group $group The group.
+     * @param array $ids   The member ids the user can see.
+     *
+     * @return array siteCount, or outsideSites
+     */
+    public static function overviewSiteBadge($group, array $ids)
+    {
+        if (null === Authorization::scopedObjectIDs('host')) {
+            return ['siteCount' => SiteScope::distinctSiteCount($ids)];
+        }
+        return ['outsideSites' => (bool)$group->hasMembersOutsideScope()];
     }
     /**
      * The member ids the user's host scope reaches (#2379).
