@@ -2854,6 +2854,10 @@ msgid "Computer account FOG binds this host to"
 msgstr ""
 
 #, fuzzy
+msgid "Computers Imaged"
+msgstr "Modelo de impresora"
+
+#, fuzzy
 msgid "Config File"
 msgstr "Archivo de configuración de la impresora"
 

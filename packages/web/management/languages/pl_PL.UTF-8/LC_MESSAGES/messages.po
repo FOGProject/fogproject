@@ -2551,6 +2551,10 @@ msgstr "Baza wyszukiwania komputerów"
 msgid "Computer account FOG binds this host to"
 msgstr ""
 
+#, fuzzy
+msgid "Computers Imaged"
+msgstr "SID komputera"
+
 msgid "Config File"
 msgstr "Plik konfiguracyjny"
 
