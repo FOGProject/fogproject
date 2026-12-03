@@ -8,8 +8,8 @@
  *  - rule A: the stored path is canonical (SyncPathRules::normalize());
  *  - rule D: on the master, the real path is ftppath/rel (no symlink in any
  *    folder of it), rule C holds on the real path, and it is a folder;
- *  - rule C: on each target, the full path, resolved by its text, is not /
- *    and not a system folder;
+ *  - rule C: on each target, the ftppath has no `..`, and the full path,
+ *    with `.` and `//` resolved, is not / and not a system folder;
  *  - rule E: on each target, no folder of the path is a symlink, and every
  *    folder that is there can be listed (FOGFTP::hasSymlinkIn()).
  * A refusal on the master writes one log line for the item. A refusal on a
@@ -384,23 +384,28 @@ $t->check(
         && 1 === count(preg_grep('/ to node3: /', refusals($out)))
         && [] === $ftp->connected && [] === $started
 );
-// The target ftppath is resolved by its text before rule C.
-list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/images/../etc']);
+// A `..` in a target ftppath is refused: the FTP server resolves it on the
+// file system, not by its text. `.` and `//` are resolved by the text.
+foreach (['/images/../etc', '/images/../..', '/images/x/../images'] as $tpath) {
+    list($started, $out, $ftp) = runSync('drivers/win10', [2 => $tpath]);
+    $t->check(
+        "target ftppath $tpath: refused for its .., never connected, the other node proceeds",
+        [' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: the storage path ' . $tpath . ' contains ..']
+            === refusals($out)
+            && ['10.0.0.3'] === $ftp->connected
+            && 1 === count($started)
+    );
+}
+list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/./etc/.']);
 $t->check(
-    'target ftppath /images/../etc: refused as /etc, never connected',
+    'target ftppath /./etc/.: resolves to /etc and is refused, never connected',
     [' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: the full path /etc/drivers/win10 is /etc, or a folder above or below it']
         === refusals($out)
         && ['10.0.0.3'] === $ftp->connected
 );
-list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/images/../..']);
+list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/images/./x//']);
 $t->check(
-    'target ftppath /images/../..: a .. above / stays at /, refused as the FTP path /',
-    [' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: the FTP path of the storage node is /']
-        === refusals($out)
-);
-list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/images/./x/..//']);
-$t->check(
-    'target ftppath /images/./x/..//: resolves to /images, allowed, and the copy runs',
+    'target ftppath /images/./x//: allowed, and the copy runs',
     [] === refusals($out) && 2 === count($started)
 );
 // The master's ftppath is compared by its real path, so `..` and `//` in it

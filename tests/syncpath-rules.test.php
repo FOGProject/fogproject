@@ -133,6 +133,9 @@ $ssh = 'a folder in it is named .ssh';
 $deny = function ($full, $denied) {
     return sprintf('the full path %s is %s,', $full, $denied);
 };
+$dotdot = function ($ftppath) {
+    return sprintf('the storage path %s contains ..', $ftppath);
+};
 $cases = [
     ['/images', 'postdownloadscripts', null],
     ['/images/', 'dev/postinitscripts', null],
@@ -160,18 +163,27 @@ $cases = [
     ['/srv/tftp/', 'x', $deny('/srv/tftp/x', '/srv/tftp')],
     ['/tftpboot', 'x', $deny('/tftpboot/x', '/tftpboot')],
     ['/var/www/fog', 'service/ipxe', $deny('/var/www/fog/service/ipxe', '/var/www')],
-    // The paths are resolved by their text: `.`, `..` and `//`.
-    ['/images/../etc', 'x', $deny('/etc/x', '/etc')],
-    ['/images/../../../etc', 'x', $deny('/etc/x', '/etc')],
-    ['/srv/x/../tftp', 'y', $deny('/srv/tftp/y', '/srv/tftp')],
-    ['/images/./../var/./www/', 'x', $deny('/var/www/x', '/var/www')],
-    ['/home/fog/x/..', '.ssh', $ssh],
-    ['/images/..', 'x', $root],
-    ['/images/../..', 'x', $root],
+    // A `..` in ftppath is refused, whatever it would resolve to.
+    ['/images/../etc', 'x', $dotdot('/images/../etc')],
+    ['/images/../../../etc', 'x', $dotdot('/images/../../../etc')],
+    ['/srv/x/../tftp', 'y', $dotdot('/srv/x/../tftp')],
+    ['/images/./../var/./www/', 'x', $dotdot('/images/./../var/./www/')],
+    ['/home/fog/x/..', '.ssh', $dotdot('/home/fog/x/..')],
+    ['/images/..', 'x', $dotdot('/images/..')],
+    ['/images/../..', 'x', $dotdot('/images/../..')],
+    ['/..', 'x', $dotdot('/..')],
+    ['/images/drivers/..', 'x', $dotdot('/images/drivers/..')],
+    ['/images/.ssh/..', 'x', $dotdot('/images/.ssh/..')],
+    // A folder whose name only starts with two dots is not `..`.
+    ['/images/..x', 'y', null],
+    // `.` and `//` in ftppath are resolved by their text.
     ['/./', 'x', $root],
-    ['/images/./drivers/..', 'x', null],
-    ['//images//x//..//', 'drivers', null],
-    ['/images/.ssh/..', 'x', null],
+    ['/./etc/.', 'x', $deny('/etc/x', '/etc')],
+    ['/images/./x//', 'drivers', null],
+    ['//images//x//', 'drivers', null],
+    // A `..` in rel is resolved, and never goes above /.
+    ['/images', 'a/../../etc', $deny('/etc', '/etc')],
+    ['/images', '../../../../var/www', $deny('/var/www', '/var/www')],
 ];
 // Each denied folder: equal to it, and under it. A top-level folder can only
 // be reached as equal with an ftppath of /, which is refused first.

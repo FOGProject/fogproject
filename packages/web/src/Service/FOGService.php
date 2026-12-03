@@ -901,7 +901,8 @@ abstract class FOGService extends FOGBase
                 continue;
             }
             // Rule C on this node's full path, before any connection.
-            // fullPathRefusal() resolves `.`, `..` and `//` in the text.
+            // fullPathRefusal() refuses a `..` in ftppath, and resolves `.`
+            // and `//` in the text.
             if ($isSyncItem) {
                 $reason = SyncPathRules::fullPathRefusal(
                     (string)$StorageNode->{$pathField},
