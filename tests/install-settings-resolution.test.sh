@@ -412,7 +412,7 @@ done
 # The 16 DHCP_ and DHCP6_ keys are not in the list: #2267 moved them to
 # .fognetwork (pinned by tests/fognetwork-file.test.sh).
 #
-# All 65 keys of the model are managed, and NOTHING ELSE is: adding a key to
+# All 66 keys of the model are managed, and NOTHING ELSE is: adding a key to
 # this array turns a hand-set key into a managed one, and the admin's value
 # starts being overwritten. That is a behavior change even though it looks
 # like documentation, so the count is asserted as well as the membership.
@@ -423,7 +423,7 @@ done
 # has no effect on what gets checked out, so having the installer overwrite an
 # admin's value is correct rather than a loss.
 modelKeys="
-    BOOT_dhcp_delay_seconds BOOT_external_tftp_server BOOT_kernel_backups_kept BOOT_rebuild_ipxe_with_my_ca
+    BOOT_dhcp_delay_seconds BOOT_external_tftp_server BOOT_fos_channel BOOT_kernel_backups_kept BOOT_rebuild_ipxe_with_my_ca
     BOOT_tftp_options BOOT_uefi_bootfile BOOT_url_proto BOOT_url_proto_forced DB_backup_path
     DB_external DB_host DB_name DB_password
     DB_user

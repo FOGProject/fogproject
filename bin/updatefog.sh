@@ -67,12 +67,16 @@ done
 export PATH
 
 usage() {
-    echo -e "Usage: $0 [-h?y] [--channel stable|patches|beta|rc] [--branch <name>] [--git-path </path>]"
+    echo -e "Usage: $0 [-h?y] [--channel stable|patches|beta|rc] [--fos-channel release|latest] [--branch <name>] [--git-path </path>]"
     echo -e "\t-h -? --help\t\tDisplay this info"
     echo -e "\t      --channel\tUpdate channel to track: stable, patches, beta or rc"
     echo -e "\t               \t\tdefaults to whatever this server already tracks."
     echo -e "\t               \t\trc follows the newest published rc-* branch"
     echo -e "\t               \t\tForwarded to installfog.sh, which records it"
+    echo -e "\t      --fos-channel\tWhich FOS kernel/init to download: release"
+    echo -e "\t               \t\t(the build matching this FOG release) or latest"
+    echo -e "\t               \t\t(the newest FOS build). Forwarded to"
+    echo -e "\t               \t\tinstallfog.sh, which records it"
     echo -e "\t      --branch\tCheck out an arbitrary branch instead of a channel"
     echo -e "\t               \t\t(e.g. to test a PR/feature branch). One-off: does"
     echo -e "\t               \t\tnot change the tracked channel for future runs"
@@ -90,7 +94,7 @@ usage() {
 }
 
 shortopts="h?y"
-longopts="help,channel:,branch:,git-path:,yes"
+longopts="help,channel:,fos-channel:,branch:,git-path:,yes"
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && usage
 eval set -- "$optargs"
@@ -106,6 +110,18 @@ while :; do
             ;;
         --channel)
             schannel="$2"
+            shift 2
+            ;;
+        --fos-channel)
+            # GH-2369. Validated here, before the checkout moves anything.
+            if [[ ${2} == release || ${2} == latest ]]; then
+                sfoschannel="$2"
+            else
+                # Not usage(): it exits 0, and a typo under cron must not
+                # read as a successful update.
+                echo "Error: --fos-channel requires one of: release, latest"
+                exit 1
+            fi
             shift 2
             ;;
         --branch)
@@ -374,9 +390,24 @@ fi
 # is identical whether or not this script invoked it.
 yesFlag=()
 [[ -n $autoYes ]] && yesFlag=(-Y)
+# GH-2369: forwarded only when given, like --channel, so a plain run keeps the
+# FOS channel .fogsettings holds. The installer that runs is the one just
+# checked out, and a branch older than this option would refuse it as unknown
+# and fail the whole update. So ask that installer first, and say so plainly
+# when it cannot take the option.
+fosChannelArgs=()
+if [[ -n $sfoschannel ]]; then
+    if grep -q 'fos-channel:' "${FOG_git_path}/bin/installfog.sh" 2>/dev/null; then
+        fosChannelArgs=(--fos-channel "$sfoschannel")
+    else
+        echo " * The installer on ${branch} does not support --fos-channel yet."
+        echo " | Updating without it. The FOS channel is unchanged."
+        echo
+    fi
+fi
 # PIPESTATUS, not $?: piping into tee makes $? tee's status, which is 0 even
 # when the installer failed.
-(cd "${FOG_git_path}/bin" && bash installfog.sh "${yesFlag[@]}" "${channelArgs[@]}" 2>&1 | tee -a "$error_log"; exit "${PIPESTATUS[0]}")
+(cd "${FOG_git_path}/bin" && bash installfog.sh "${yesFlag[@]}" "${channelArgs[@]}" "${fosChannelArgs[@]}" 2>&1 | tee -a "$error_log"; exit "${PIPESTATUS[0]}")
 installStatus=$?
 cd "$workingdir"
 

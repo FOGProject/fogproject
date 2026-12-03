@@ -10444,6 +10444,12 @@ writeUpdateFile() {
         # deeper history must keep it across every future upgrade, or the
         # generations they were relying on get evicted by the next run.
         BOOT_kernel_backups_kept
+        # Which FOS release downloadfiles() fetches on a release install:
+        # release (unset means this) or latest. A genuine preference, set by
+        # --fos-channel (GH-2369): an admin who chose newest FOS must keep it on
+        # every update, or the next update quietly takes them back to the
+        # matching build.
+        BOOT_fos_channel
 
         # --- STORAGE_: image storage and its NFS export
         STORAGE_image_share_path STORAGE_rebuild_nfs_exports
@@ -17204,8 +17210,12 @@ downloadfiles() {
     # kernel and Buildroot versions stamped on the files must come from the
     # release that is downloaded. Reading them from Latest stamped a release's
     # FOS 1.6.1 files with the newest EXP build's tag and kernel.
+    #
+    # BOOT_fos_channel=latest (--fos-channel, GH-2369) sends a release down the
+    # Latest path too. It goes through this same test, so the metadata still
+    # comes from the release whose files are downloaded.
     local isRelease=0 fosRelease="releases/latest"
-    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ ]]; then
+    if [[ $version =~ ^[0-9]\.[0-9]\.[0-9]+$ && ${BOOT_fos_channel} != latest ]]; then
         isRelease=1
         fosRelease="releases/tags/${version}"
     fi
