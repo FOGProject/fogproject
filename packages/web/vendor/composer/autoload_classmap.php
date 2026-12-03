@@ -343,7 +343,6 @@ return array(
     'FOG\\Service\\PluginRunner' => $baseDir . '/src/Service/PluginRunner.php',
     'FOG\\Service\\RetentionRunner' => $baseDir . '/src/Service/RetentionRunner.php',
     'FOG\\Service\\SnapinHash' => $baseDir . '/src/Service/SnapinHash.php',
-    'FOG\\Service\\SnapinReplicator' => $baseDir . '/src/Service/SnapinReplicator.php',
     'FOG\\Service\\TaskScheduler' => $baseDir . '/src/Service/TaskScheduler.php',
     'FOG\\TaskHandling\\TaskError' => $baseDir . '/src/TaskHandling/TaskError.php',
     'FOG\\TaskHandling\\TaskQueue' => $baseDir . '/src/TaskHandling/TaskQueue.php',

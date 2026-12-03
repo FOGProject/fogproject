@@ -380,7 +380,6 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Service\\PluginRunner' => __DIR__ . '/../..' . '/src/Service/PluginRunner.php',
         'FOG\\Service\\RetentionRunner' => __DIR__ . '/../..' . '/src/Service/RetentionRunner.php',
         'FOG\\Service\\SnapinHash' => __DIR__ . '/../..' . '/src/Service/SnapinHash.php',
-        'FOG\\Service\\SnapinReplicator' => __DIR__ . '/../..' . '/src/Service/SnapinReplicator.php',
         'FOG\\Service\\TaskScheduler' => __DIR__ . '/../..' . '/src/Service/TaskScheduler.php',
         'FOG\\TaskHandling\\TaskError' => __DIR__ . '/../..' . '/src/TaskHandling/TaskError.php',
         'FOG\\TaskHandling\\TaskQueue' => __DIR__ . '/../..' . '/src/TaskHandling/TaskQueue.php',

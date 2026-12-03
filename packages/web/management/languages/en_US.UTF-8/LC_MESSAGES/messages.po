@@ -38,9 +38,6 @@ msgstr ""
 msgid " * Snapin hash is globally disabled"
 msgstr "Snapin with that name already exists"
 
-msgid " * Snapin replication is globally disabled"
-msgstr ""
-
 #, fuzzy
 msgid " * Sync path replication is globally disabled"
 msgstr "Snapin with that name already exists"
@@ -283,9 +280,21 @@ msgstr "Enabled"
 msgid "%s (unregistered)"
 msgstr "Registered"
 
+#, fuzzy, php-format
+msgid "%s Image Transfer Log"
+msgstr "Image Transfer Log"
+
 #, php-format
 msgid "%s Send splitByStorageGroup as true to start one session for each group."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s Snapin Transfer Log"
+msgstr "Snapin Transfer Log"
+
+#, fuzzy, php-format
+msgid "%s Sync Path Transfer Log"
+msgstr "Snapin Transfer Log"
 
 #, php-format
 msgid "%s added. Install it to set up its database."
@@ -6173,9 +6182,6 @@ msgstr "Storage Node Created"
 msgid "Image Task Completed"
 msgstr "after task completion"
 
-msgid "Image Transfer Log"
-msgstr "Image Transfer Log"
-
 msgid "Image Type"
 msgstr "Image Type"
 
@@ -12027,9 +12033,6 @@ msgstr "Snapin updated"
 msgid "Snapin Replicate"
 msgstr "Snapin Replicator"
 
-msgid "Snapin Replicator"
-msgstr "Snapin Replicator"
-
 #, fuzzy
 msgid "Snapin Report"
 msgstr "Snapin Replicator"
@@ -12054,9 +12057,6 @@ msgstr "Snapin Template"
 #, fuzzy
 msgid "Snapin Timeout"
 msgstr "Session timeout"
-
-msgid "Snapin Transfer Log"
-msgstr "Snapin Transfer Log"
 
 #, fuzzy
 msgid "Snapin Type"
@@ -12683,10 +12683,6 @@ msgstr "Snapin Enabled"
 #, fuzzy
 msgid "Sync Path Replicator"
 msgstr "Snapin Replicator"
-
-#, fuzzy
-msgid "Sync Path Transfer Log"
-msgstr "Snapin Transfer Log"
 
 #, fuzzy
 msgid "Sync Replicate"
@@ -16833,7 +16829,7 @@ msgstr "Monthly"
 msgid "multi-block MSZIP not supported"
 msgstr ""
 
-msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSnapinReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
+msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
 msgstr ""
 
 msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place."
@@ -18337,6 +18333,9 @@ msgstr ""
 
 #~ msgid "Snapin Path"
 #~ msgstr "Snapin Path"
+
+#~ msgid "Snapin Replicator"
+#~ msgstr "Snapin Replicator"
 
 #~ msgid "Snapins Are already deployed to this host"
 #~ msgstr "Snapins Are already deployed to this host"

@@ -13,7 +13,7 @@
  * branch of the sequence once.
  *
  * Usage: php tests/lib/replicator-transcript.php <class> [<dir>]
- *   class  ImageReplicator | SnapinReplicator | SyncReplicator
+ *   class  ImageReplicator | SyncReplicator
  *   dir    directory holding the *.class.php files, for running an older
  *          copy of the daemon against the same stubs
  */

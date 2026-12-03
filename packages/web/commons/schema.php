@@ -13843,3 +13843,109 @@ $this->schema[] = [
     . "this window is recorded in the audit trail before it takes "
     . "effect.','0','Logging Settings')",
 ];
+
+// 511
+$this->schema[] = [
+    // One sync service carries the snapins too (#2336). FOGSnapinReplicator
+    // is gone, so its switch, schedule, log and tty settings go with it, and
+    // FOGSyncReplicator's one switch and one schedule govern both passes.
+    //
+    // Each install keeps what it does today, through the per-item flags the
+    // replicator already reads:
+    //   sync on,  snapin on : switch on
+    //   sync on,  snapin off: switch on, every snapin sReplicate = 0
+    //   sync off, snapin on : switch on, every sync path spToReplicate = 0
+    //   sync off, snapin off: switch off
+    // Each switch is read the way the daemon reads it: (int) of the value,
+    // 1 or more is on. A missing row is null, which is 0, so a missing
+    // switch is OFF. If the sync switch has no row but the merged value is
+    // on, the row is inserted: an UPDATE would write nothing.
+    //
+    // The sleep time becomes the smaller of the two. A pass with nothing
+    // changed only compares, so a shorter interval moves no data. Each side
+    // is its effective value first: a missing, empty or zero value runs at
+    // the default 600 (the daemon's `$zzz ?: 600`). A negative or
+    // non-numeric value also counts as 600, the default, because the daemon
+    // reads it as no wait or as a stray prefix. A missing sync row is
+    // inserted, as for the switch.
+    //
+    // A closure because the new value depends on two old ones. A plain
+    // UPDATE cannot read the table it writes (MySQL error 1093). The
+    // snapin flags and the sync flags are written before the switch, so a
+    // re-run reads the merged switch and changes nothing more.
+    function () {
+        $row = function ($key) {
+            $r = self::$DB->query(
+                "SELECT COUNT(*) AS `n`, MAX(`settingValue`) AS `v` "
+                . "FROM `globalSettings` WHERE `settingKey` = '" . $key . "'"
+            )->fetch();
+            return [(int)$r->get('n') > 0, trim((string)$r->get('v'))];
+        };
+        $enabled = function ($key) use ($row) {
+            list($has, $v) = $row($key);
+            return $has && (int)$v >= 1;
+        };
+        $sleep = function ($key) use ($row) {
+            list($has, $v) = $row($key);
+            return $has && ctype_digit($v) && (int)$v > 0 ? (int)$v : 600;
+        };
+        // Writes one sync setting: UPDATE when the row exists, else INSERT.
+        // The description changes too: the setting now covers snapins.
+        $put = function ($key, $value, $desc, $category) use ($row) {
+            list($has) = $row($key);
+            if ($has) {
+                self::$DB->query(
+                    "UPDATE `globalSettings` SET `settingValue` = '" . $value
+                    . "', `settingDesc` = '" . $desc
+                    . "' WHERE `settingKey` = '" . $key . "'"
+                );
+                return;
+            }
+            self::$DB->query(
+                "INSERT INTO `globalSettings` "
+                . "(`settingKey`,`settingDesc`,`settingValue`,`settingCategory`) "
+                . "VALUES ('" . $key . "','" . $desc . "','" . $value . "','"
+                . $category . "')"
+            );
+        };
+        $snapinKeys = "('SNAPINREPLICATORGLOBALENABLED','SNAPINREPSLEEPTIME',"
+            . "'SNAPINREPLICATORLOGFILENAME','SNAPINREPLICATORDEVICEOUTPUT')";
+        // Already merged: the step deletes all four rows. On a re-run the
+        // missing snapin switch would read as off, so a sync-on install
+        // would turn every snapin off.
+        $left = self::$DB->query(
+            "SELECT COUNT(*) AS `n` FROM `globalSettings` WHERE `settingKey` IN "
+            . $snapinKeys
+        )->fetch()->get('n');
+        if ((int)$left < 1) {
+            return true;
+        }
+        $syncOn = $enabled('SYNCREPLICATORGLOBALENABLED');
+        $snapinOn = $enabled('SNAPINREPLICATORGLOBALENABLED');
+        if ($syncOn && !$snapinOn) {
+            self::$DB->query("UPDATE `snapins` SET `sReplicate` = '0'");
+        }
+        if (!$syncOn && $snapinOn) {
+            self::$DB->query("UPDATE `syncPaths` SET `spToReplicate` = 0");
+        }
+        $put(
+            'SYNCREPLICATORGLOBALENABLED',
+            $syncOn || $snapinOn ? '1' : '0',
+            'This setting defines if replication of sync paths and snapins '
+            . 'should occur (Default is enabled)',
+            'FOG Linux Service Enabled'
+        );
+        $put(
+            'SYNCREPSLEEPTIME',
+            (string)min($sleep('SYNCREPSLEEPTIME'), $sleep('SNAPINREPSLEEPTIME')),
+            'The amount of time between sync path and snapin replicator '
+            . 'service runs. Value is in seconds. (Default 600)',
+            'FOG Linux Service Sleep Times'
+        );
+        self::$DB->query(
+            "DELETE FROM `globalSettings` WHERE `settingKey` IN " . $snapinKeys
+        );
+
+        return true;
+    },
+];

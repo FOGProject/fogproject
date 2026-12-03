@@ -16,9 +16,6 @@ msgstr ""
 msgid " * Snapin hash is globally disabled"
 msgstr ""
 
-msgid " * Snapin replication is globally disabled"
-msgstr ""
-
 msgid " * Sync path replication is globally disabled"
 msgstr ""
 
@@ -259,7 +256,19 @@ msgid "%s (unregistered)"
 msgstr ""
 
 #, php-format
+msgid "%s Image Transfer Log"
+msgstr ""
+
+#, php-format
 msgid "%s Send splitByStorageGroup as true to start one session for each group."
+msgstr ""
+
+#, php-format
+msgid "%s Snapin Transfer Log"
+msgstr ""
+
+#, php-format
+msgid "%s Sync Path Transfer Log"
 msgstr ""
 
 #, php-format
@@ -5352,9 +5361,6 @@ msgstr ""
 msgid "Image Task Completed"
 msgstr ""
 
-msgid "Image Transfer Log"
-msgstr ""
-
 msgid "Image Type"
 msgstr ""
 
@@ -10357,9 +10363,6 @@ msgstr ""
 msgid "Snapin Replicate"
 msgstr ""
 
-msgid "Snapin Replicator"
-msgstr ""
-
 msgid "Snapin Report"
 msgstr ""
 
@@ -10379,9 +10382,6 @@ msgid "Snapin Template"
 msgstr ""
 
 msgid "Snapin Timeout"
-msgstr ""
-
-msgid "Snapin Transfer Log"
 msgstr ""
 
 msgid "Snapin Type"
@@ -10893,9 +10893,6 @@ msgid "Sync Enabled"
 msgstr ""
 
 msgid "Sync Path Replicator"
-msgstr ""
-
-msgid "Sync Path Transfer Log"
 msgstr ""
 
 msgid "Sync Replicate"
@@ -14589,7 +14586,7 @@ msgstr ""
 msgid "multi-block MSZIP not supported"
 msgstr ""
 
-msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSnapinReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
+msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
 msgstr ""
 
 msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place."

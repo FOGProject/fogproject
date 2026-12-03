@@ -324,7 +324,6 @@ fogproject/
 │   ├── service/                # PHP CLI background daemons
 │   │   ├── FOGTaskScheduler/
 │   │   ├── FOGImageReplicator/
-│   │   ├── FOGSnapinReplicator/
 │   │   ├── FOGSyncReplicator/
 │   │   ├── FOGMulticastManager/
 │   │   ├── FOGPingHosts/

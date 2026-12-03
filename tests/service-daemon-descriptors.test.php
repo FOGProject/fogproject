@@ -69,7 +69,6 @@ require_once __DIR__ . '/lib/stub-buckets.php';
 $svcdir = dirname(__DIR__) . '/packages/web/src/Service';
 require_once $svcdir . '/FOGReplicator.php';
 require_once $svcdir . '/ImageReplicator.php';
-require_once $svcdir . '/SnapinReplicator.php';
 require_once $svcdir . '/SyncReplicator.php';
 require_once $svcdir . '/FOGItemScanner.php';
 require_once $svcdir . '/ImageSize.php';
@@ -127,11 +126,18 @@ function check($label, $cond)
  */
 function descriptorOf($class)
 {
+    // 'Class#1' is the second descriptor of descriptors(): the snapin pass
+    // that SyncReplicator runs after the sync paths (#2336).
+    $pass = null;
+    if (false !== strpos($class, '#')) {
+        list($class, $pass) = explode('#', $class);
+    }
     $ref = new \ReflectionClass($class);
     $obj = $ref->newInstanceWithoutConstructor();
-    $method = $ref->getMethod('descriptor');
+    $method = $ref->getMethod(null === $pass ? 'descriptor' : 'descriptors');
     $method->setAccessible(true);
-    return (array)$method->invoke($obj);
+    $got = (array)$method->invoke($obj);
+    return null === $pass ? $got : (array)$got[(int)$pass];
 }
 
 // --- the tables, as they stood before the base existed ---------------------
@@ -158,11 +164,10 @@ $expected = [
             'notAssociated' => ''
         ]
     ],
-    'FOG\Service\SnapinReplicator' => [
-        'sleeptime' => 'SNAPINREPSLEEPTIME',
-        'prefix' => 'SNAPINREPLICATOR',
-        'log' => 'fogsnapinrep.log',
-        'dev' => '/dev/tty4',
+    // The snapin pass of the sync service. It is the old snapin table, except
+    // that the service-level keys now name the one sync service (#2336).
+    'FOG\Service\SyncReplicator#1' => [
+        'sleeptime' => 'SYNCREPSLEEPTIME',
         'route' => 'snapin',
         'assocRoute' => 'snapingroupassociation',
         'assocField' => 'snapinID',
@@ -170,13 +175,11 @@ $expected = [
         'nodesInEveryGroup' => false,
         'deleteField' => null,
         'msg' => [
-            'disabled' => ' * Snapin replication is globally disabled',
             'starting' => 'Starting Snapin Replication',
             'kind' => 'snapin replication',
             'none' => 'There are no snapins available!',
             'associate' => 'snapins to a storage group',
-            'notSyncing' => 'Not syncing Snapin',
-            'notAssociated' => ''
+            'notSyncing' => 'Not syncing Snapin'
         ]
     ],
     'FOG\Service\SyncReplicator' => [
@@ -254,8 +257,9 @@ foreach ($expected as $class => $want) {
     $short = substr($class, strrpos($class, '\\') + 1);
     $desc = descriptorOf($class);
 
+    $realClass = explode('#', $class)[0];
     is($short . ' reads its sleeptime from the same setting',
-        $class::$sleeptime, $want['sleeptime']);
+        $realClass::$sleeptime, $want['sleeptime']);
 
     foreach ($want as $key => $value) {
         if ('sleeptime' === $key || 'msg' === $key) {
@@ -278,7 +282,7 @@ foreach ($expected as $class => $want) {
 
 $bases = [
     'FOG\Service\ImageReplicator' => 'FOGReplicator',
-    'FOG\Service\SnapinReplicator' => 'FOGReplicator',
+    'FOG\Service\SyncReplicator#1' => 'FOGReplicator',
     'FOG\Service\SyncReplicator' => 'FOGReplicator',
     'FOG\Service\ImageSize' => 'FOGItemScanner',
     'FOG\Service\SnapinHash' => 'FOGItemScanner'
@@ -307,6 +311,22 @@ foreach ($expected as $class => $want) {
     foreach ($m as $use) {
         $key = $use[1];
         $sub = $use[2] ?? '';
+        // A pass entry after the first carries pass keys only. The base
+        // reads the rest from the service descriptor, outside any pass, and
+        // msg.notAssociated only when the pass sets nodesInEveryGroup.
+        if (false !== strpos($class, '#')
+            && (in_array($key, ['prefix', 'log', 'dev'], true)
+                || 'disabled' === $sub
+                || ('notAssociated' === $sub && !$desc['nodesInEveryGroup']))
+        ) {
+            check(
+                sprintf('%s leaves out "%s%s"', $short, $key, '' === $sub ? '' : '.' . $sub),
+                !array_key_exists($key, $desc)
+                || '' === $sub
+                || !array_key_exists($sub, (array)$desc[$key])
+            );
+            continue;
+        }
         if ('' === $sub) {
             check(
                 sprintf('%s supplies "%s", which the base reads', $short, $key),
@@ -324,7 +344,7 @@ foreach ($expected as $class => $want) {
 
 // --- the msgids stay literal ----------------------------------------------
 
-foreach (['ImageReplicator', 'SnapinReplicator', 'SyncReplicator', 'ImageSize', 'SnapinHash'] as $file) {
+foreach (['ImageReplicator', 'SyncReplicator', 'ImageSize', 'SnapinHash'] as $file) {
     $src = file_get_contents($svcdir . '/' . $file . '.php');
     $short = $file;
     check(

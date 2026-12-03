@@ -10,7 +10,6 @@ update-web:
 	service FOGImageReplicator restart
 	service FOGMulticastManager restart
 	service FOGScheduler restart
-	service FOGSnapinReplicator restart
 	service FOGSyncReplicator restart
 
 update-services:
@@ -19,7 +18,6 @@ update-services:
 	service FOGImageReplicator restart
 	service FOGMulticastManager restart
 	service FOGScheduler restart
-	service FOGSnapinReplicator restart
 	service FOGSyncReplicator restart
 
 

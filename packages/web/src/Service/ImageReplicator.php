@@ -15,7 +15,7 @@ namespace FOG\Service;
 /**
  * Image replicator service.
  *
- * The sequence lives in FOGReplicator, shared with SnapinReplicator. All that is
+ * The sequence lives in FOGReplicator, shared with SyncReplicator. All that is
  * here is what genuinely differs.
  *
  * The messages are literal _() calls rather than something the base builds

@@ -6519,7 +6519,60 @@ enableInitScript() {
         errorStat $?
     done
 }
+# Stops, disables and deletes each service in $retiredServiceList. Runs on
+# every install and update, so it must be safe to repeat: a missing unit or
+# init script is not an error. Without it an update leaves the old daemon
+# running beside the one that replaced it.
+retireInitScript() {
+    local retired
+    for retired in $retiredServiceList; do
+        [[ -e $initdpath/$retired ]] || continue
+        dots "Removing retired $retired Service"
+        if [[ $systemctl == yes ]]; then
+            systemctl stop $retired >>$error_log 2>&1 || true
+            systemctl disable $retired >>$error_log 2>&1 || true
+        else
+            [[ -x $initdpath/$retired ]] \
+                && $initdpath/$retired stop >>$error_log 2>&1
+            case ${FOG_os_id} in
+                1)
+                    chkconfig $retired off >>$error_log 2>&1
+                    chkconfig --del $retired >>$error_log 2>&1
+                    ;;
+                2)
+                    # The tools enableInitScript() enrolls with, in reverse.
+                    # insserv needs the script, so this runs before the rm.
+                    sysv-rc-conf $retired off >>$error_log 2>&1
+                    case $linuxReleaseName_lower in
+                        *ubuntu*|*mint*)
+                            /usr/lib/insserv/insserv -r $initdpath/$retired >>$error_log 2>&1
+                            ;;
+                        *)
+                            insserv -r $initdpath/$retired >>$error_log 2>&1
+                            ;;
+                    esac
+                    ;;
+                3)
+                    rc-update del $retired default >>$error_log 2>&1
+                    ;;
+            esac
+        fi
+        rm -f $initdpath/$retired >>$error_log 2>&1
+        echo "OK"
+    done
+    # The installed service folder. Guarded so an empty $servicedst or an
+    # empty name can never make this rm -rf /FOGSnapinReplicator or worse.
+    for retired in $retiredServiceList; do
+        retired=${retired%.service}
+        if [[ -n ${servicedst%/} && -n $retired && -d ${servicedst%/}/$retired ]]; then
+            rm -rf "${servicedst%/}/$retired" >>$error_log 2>&1
+        fi
+    done
+    [[ $systemctl == yes ]] && systemctl daemon-reload >>$error_log 2>&1
+    return 0
+}
 installInitScript() {
+    retireInitScript
     dots "Installing FOG System Scripts"
     cp -f $initdsrc/* $initdpath/ >>$error_log 2>&1
     local cpstat=$? unitfile

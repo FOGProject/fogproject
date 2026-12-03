@@ -36,9 +36,6 @@ msgstr " * La fonction Ping des hôtes est désactivée globalement."
 msgid " * Snapin hash is globally disabled"
 msgstr " * Le calcul de l'empreinte des snapins est désactivé globalement."
 
-msgid " * Snapin replication is globally disabled"
-msgstr " * La réplication des snapins est globalement désactivée."
-
 #, fuzzy
 msgid " * Sync path replication is globally disabled"
 msgstr " * La réplication des snapins est globalement désactivée."
@@ -279,9 +276,21 @@ msgstr "désactivé"
 msgid "%s (unregistered)"
 msgstr "Inscrit"
 
+#, fuzzy, php-format
+msgid "%s Image Transfer Log"
+msgstr "Journal des transferts d'images"
+
 #, php-format
 msgid "%s Send splitByStorageGroup as true to start one session for each group."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s Snapin Transfer Log"
+msgstr "Journal des transferts de snapins"
+
+#, fuzzy, php-format
+msgid "%s Sync Path Transfer Log"
+msgstr "Journal des transferts de snapins"
 
 #, php-format
 msgid "%s added. Install it to set up its database."
@@ -5514,9 +5523,6 @@ msgstr "Associations entre images et groupes de stockage"
 msgid "Image Task Completed"
 msgstr "Tâche d'image terminée"
 
-msgid "Image Transfer Log"
-msgstr "Journal des transferts d'images"
-
 msgid "Image Type"
 msgstr "Type d'image"
 
@@ -10707,9 +10713,6 @@ msgstr "Snapin protégé"
 msgid "Snapin Replicate"
 msgstr "Répliquer le snapin"
 
-msgid "Snapin Replicator"
-msgstr "Service de réplication des snapins"
-
 msgid "Snapin Report"
 msgstr "Rapport des snapins"
 
@@ -10730,9 +10733,6 @@ msgstr "Modèle de snapin"
 
 msgid "Snapin Timeout"
 msgstr "Délai d'exécution du snapin"
-
-msgid "Snapin Transfer Log"
-msgstr "Journal des transferts de snapins"
 
 msgid "Snapin Type"
 msgstr "Type de snapin"
@@ -11269,10 +11269,6 @@ msgstr "Snapin activé"
 #, fuzzy
 msgid "Sync Path Replicator"
 msgstr "Service de réplication des snapins"
-
-#, fuzzy
-msgid "Sync Path Transfer Log"
-msgstr "Journal des transferts de snapins"
 
 #, fuzzy
 msgid "Sync Replicate"
@@ -15112,7 +15108,8 @@ msgstr "mois"
 msgid "multi-block MSZIP not supported"
 msgstr ""
 
-msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSnapinReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
+#, fuzzy
+msgid "multipart/form-data, not JSON. The file goes to the master storage node of the group given, and FOGSyncReplicator propagates it to the rest of the group on its normal cycle. A file already present under the same basename is overwritten, matching the UI. Names matching /ssl/i are refused -- that path is reserved."
 msgstr "Le format multipart/form-data est utilisé, et non JSON. Le fichier est placé sur le nœud de stockage principal du groupe spécifié, puis FOGSnapinReplicator le propage aux autres nœuds du groupe selon son cycle normal. Tout fichier existant portant le même nom de base est écrasé, conformément à l'interface utilisateur. Les noms correspondant à /ssl/i sont refusés : ce chemin est réservé."
 
 msgid "multipart/form-data, not JSON. Transport only -- no snapin row is created or touched, so this is how a caller pre-stages files to attach later. The field name must be snapinfiles[] even for a single file. Every file is validated before any transfer begins, but a failure part way through a batch leaves the earlier files in place."
@@ -15647,6 +15644,9 @@ msgstr ""
 
 msgid "{node}"
 msgstr "{node}"
+
+#~ msgid " * Snapin replication is globally disabled"
+#~ msgstr " * La réplication des snapins est globalement désactivée."
 
 #, fuzzy, php-format
 #~ msgid "%d expected"
@@ -16579,6 +16579,9 @@ msgstr "{node}"
 
 #~ msgid "Snapin Path"
 #~ msgstr "Chemin du snapin"
+
+#~ msgid "Snapin Replicator"
+#~ msgstr "Service de réplication des snapins"
 
 #~ msgid "Snapins Are already deployed to this host"
 #~ msgstr "Les snapins ont déjà été déployés sur cet hôte."
