@@ -171,9 +171,11 @@ final class SyncPathRules
      *
      * Refused when ftppath is `/`, when the full path is equal to, under, or
      * above a folder in DENIED, and when any folder in it is named `.ssh`.
-     * The comparison is by folder name, so a repeated `/` changes nothing.
-     * A `..` is not resolved here: the replicator passes the real path of
-     * the master's side, and normalize() refuses `..` in rel.
+     * The comparison is by folder name, and both paths are resolved by
+     * their text first: `//` and `.` are dropped, and `..` removes the
+     * folder before it, but never goes above `/`. So `/images/../etc` is
+     * refused as `/etc`. The text is not the file system: a `..` after a
+     * symlink resolves elsewhere on the server.
      *
      * @param string $ftppath The storage node's ftppath.
      * @param string $rel     The sync item path, relative to ftppath.
@@ -182,11 +184,13 @@ final class SyncPathRules
      */
     public static function fullPathRefusal(string $ftppath, string $rel): ?string
     {
-        $base = self::_folders($ftppath);
+        $base = self::_resolve(self::_folders($ftppath));
         if (!$base) {
             return _('the FTP path of the storage node is /');
         }
-        $segments = array_merge($base, self::_folders($rel));
+        $segments = self::_resolve(
+            array_merge($base, self::_folders($rel))
+        );
         if (in_array('.ssh', $segments, true)) {
             return _('a folder in it is named .ssh');
         }
@@ -221,5 +225,28 @@ final class SyncPathRules
                 return '' !== $folder;
             }
         ));
+    }
+    /**
+     * The folder names with `.` dropped and each `..` applied to the folder
+     * before it. A `..` at `/` stays at `/`.
+     *
+     * @param array $folders The folder names, from _folders().
+     *
+     * @return array
+     */
+    private static function _resolve(array $folders): array
+    {
+        $resolved = [];
+        foreach ($folders as $folder) {
+            if ('.' === $folder) {
+                continue;
+            }
+            if ('..' === $folder) {
+                array_pop($resolved);
+                continue;
+            }
+            $resolved[] = $folder;
+        }
+        return $resolved;
     }
 }

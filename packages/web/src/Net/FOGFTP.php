@@ -343,8 +343,13 @@ class FOGFTP
      * component that is not there yet: lftp creates it as a folder. $base
      * itself is not checked, as on the master, where ftppath may be a link.
      *
+     * A listing that fails (rawlist() returns false) throws: the folder is
+     * there, and what is in it is not known, so the caller skips the node.
+     *
      * @param string $base The node's ftppath.
      * @param string $rel  The sync item path, relative to $base.
+     *
+     * @throws \RuntimeException The translated reason, when a listing fails.
      *
      * @return bool
      */
@@ -353,7 +358,13 @@ class FOGFTP
         $dir = '/' . trim((string)$base, '/');
         foreach (explode('/', trim((string)$rel, '/')) as $component) {
             $type = null;
-            foreach ((array)$this->rawlist("-a $dir") as $line) {
+            $lines = $this->rawlist("-a $dir");
+            if (!is_array($lines)) {
+                throw new \RuntimeException(
+                    sprintf(_('the folder %s cannot be listed'), $dir)
+                );
+            }
+            foreach ($lines as $line) {
                 if ($component === self::_listName($line)) {
                     $type = substr((string)$line, 0, 1);
                     break;

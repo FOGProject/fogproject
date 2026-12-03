@@ -8,11 +8,13 @@
  *  - rule A: the stored path is canonical (SyncPathRules::normalize());
  *  - rule D: on the master, the real path is ftppath/rel (no symlink in any
  *    folder of it), rule C holds on the real path, and it is a folder;
- *  - rule C: on each target, the full path is not / and not a system folder;
- *  - rule E: on each target, no folder of the path is a symlink
- *    (FOGFTP::hasSymlinkIn()). A refusal there skips only that node.
- * A refusal writes one log line per item and starts no lftp. The built-in
- * items mirror exactly as before.
+ *  - rule C: on each target, the full path, resolved by its text, is not /
+ *    and not a system folder;
+ *  - rule E: on each target, no folder of the path is a symlink, and every
+ *    folder that is there can be listed (FOGFTP::hasSymlinkIn()).
+ * A refusal on the master writes one log line for the item. A refusal on a
+ * target writes one line that names the node, and skips only that node. No
+ * refusal starts lftp. The built-in items mirror exactly as before.
  *
  * This runs the REAL replicateItems(), syncLocalFiles(), listrecursive() and
  * hasSymlinkIn(), lifted out of the shipped files. Only the outside world is
@@ -88,6 +90,8 @@ $harness = "namespace FOGTest;\n"
     . "        \$this->listed[] = \$this->host . ' ' . \$arg;\n"
     . "        \$path = 0 === strpos(\$arg, '-a ') ? substr(\$arg, 3) : \$arg;\n"
     . "        \$entries = \$this->trees[\$this->host][\$path] ?? [];\n"
+    // A folder set to false fails to list, as ftp_rawlist() does on error.
+    . "        if (false === \$entries) { return false; }\n"
     . "        array_unshift(\$entries, ['.', 'd', 4096], ['..', 'd', 4096]);\n"
     . "        \$perms = ['-' => '-rw-r--r--', 'd' => 'drwxr-xr-x', 'l' => 'lrwxrwxrwx'];\n"
     . "        \$lines = [];\n"
@@ -167,7 +171,8 @@ register_shutdown_function(function () use ($work) {
  * Runs the real method for one sync item, with one master and two targets.
  *
  * @param string $path    The stored sync item path.
- * @param array  $ftppath The target ftppath by node id (2 and 3).
+ * @param array  $ftppath The ftppath by node id: 1 the master, 2 and 3 the
+ *                        targets.
  * @param array  $trees   The target trees by host, see the Ftp stub.
  *
  * @return array [started lftp commands, log lines, the FTP stub]
@@ -184,7 +189,7 @@ function runSync($path, $ftppath = [], $trees = [])
         ];
     };
     \FOGTest\Route::$nodes = [
-        1 => $mk(1, true, $mftp),
+        1 => $mk(1, true, $ftppath[1] ?? $mftp),
         2 => $mk(2, false, $ftppath[2] ?? '/images'),
         3 => $mk(3, false, $ftppath[3] ?? '/images'),
     ];
@@ -266,7 +271,7 @@ $trees = [
 list($started, $out, $ftp) = runSync('drivers/win10', [], $trees);
 $t->check(
     'target symlink: one refusal line names the node',
-    [' * Not syncing sync path Item (id 7): the path drivers/win10 is refused: a folder in it is a symlink on node2']
+    [' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: a folder in it is a symlink']
         === refusals($out)
 );
 $t->check(
@@ -298,6 +303,63 @@ $t->check(
     1 === count(refusals($out)) && 1 === count($started)
         && false !== strpos($started[0], '10.0.0.3')
 );
+// Both targets show a symlink: one line per node, each naming its node.
+$trees['10.0.0.3'] = $trees['10.0.0.2'];
+list($started, $out) = runSync('drivers/win10', [], $trees);
+$t->check(
+    'target symlink on both nodes: one refusal line per node, and no lftp',
+    [
+        ' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: a folder in it is a symlink',
+        ' * Not syncing sync path Item (id 7) to node3: the path drivers/win10 is refused: a folder in it is a symlink',
+    ] === refusals($out)
+        && [] === $started
+);
+
+// ---------------------------------------------------------------------------
+// Rule E fails closed: a folder that exists and cannot be listed skips the
+// node. A folder that is not in its parent's listing ends the probe.
+// ---------------------------------------------------------------------------
+$good = [
+    '/images' => [['drivers', 'd', 4096]],
+    '/images/drivers' => [['win10', 'd', 4096]],
+];
+list($started, $out, $ftp) = runSync(
+    'drivers/win10',
+    [],
+    ['10.0.0.2' => ['/images' => false], '10.0.0.3' => $good]
+);
+$t->check(
+    'listing error on ftppath: that node is skipped with the folder named, the other proceeds',
+    [' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: the folder /images cannot be listed']
+        === refusals($out)
+        && 1 === count($started)
+        && false !== strpos($started[0], '10.0.0.3')
+);
+list($started, $out, $ftp) = runSync(
+    'drivers/win10',
+    [],
+    [
+        '10.0.0.2' => [
+            '/images' => [['drivers', 'd', 4096]],
+            '/images/drivers' => false,
+        ],
+        '10.0.0.3' => $good,
+    ]
+);
+$t->check(
+    'listing error on a middle folder: that node is skipped with the folder named, the other proceeds',
+    [' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: the folder /images/drivers cannot be listed']
+        === refusals($out)
+        && 1 === count($started)
+        && false !== strpos($started[0], '10.0.0.3')
+);
+list($started, $out, $ftp) = runSync('drivers/win10', [], ['10.0.0.3' => $good]);
+$t->check(
+    'a folder not there yet on a target ends the probe, and the copy runs',
+    [] === refusals($out) && 2 === count($started)
+        && ['10.0.0.2 -a /images', '10.0.0.2 -a /images/drivers/win10']
+            === array_values(preg_grep('/^10\.0\.0\.2 /', $ftp->listed))
+);
 
 // ---------------------------------------------------------------------------
 // Rule C on a target: an ftppath of / is refused before any connection.
@@ -305,7 +367,7 @@ $t->check(
 list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/']);
 $t->check(
     'target ftppath /: one refusal line, the reason is the FTP path',
-    [' * Not syncing sync path Item (id 7): the path drivers/win10 is refused: the FTP path of the storage node is /']
+    [' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: the FTP path of the storage node is /']
         === refusals($out)
 );
 $t->check(
@@ -316,8 +378,45 @@ $t->check(
 );
 list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/var/www', 3 => '/var/www']);
 $t->check(
-    'target ftppath under /var/www on both nodes: one log line for the item, no connection, no lftp',
-    1 === count(refusals($out)) && [] === $ftp->connected && [] === $started
+    'target ftppath under /var/www on both nodes: one line per node, no connection, no lftp',
+    2 === count(refusals($out))
+        && 1 === count(preg_grep('/ to node2: /', refusals($out)))
+        && 1 === count(preg_grep('/ to node3: /', refusals($out)))
+        && [] === $ftp->connected && [] === $started
+);
+// The target ftppath is resolved by its text before rule C.
+list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/images/../etc']);
+$t->check(
+    'target ftppath /images/../etc: refused as /etc, never connected',
+    [' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: the full path /etc/drivers/win10 is /etc, or a folder above or below it']
+        === refusals($out)
+        && ['10.0.0.3'] === $ftp->connected
+);
+list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/images/../..']);
+$t->check(
+    'target ftppath /images/../..: a .. above / stays at /, refused as the FTP path /',
+    [' * Not syncing sync path Item (id 7) to node2: the path drivers/win10 is refused: the FTP path of the storage node is /']
+        === refusals($out)
+);
+list($started, $out, $ftp) = runSync('drivers/win10', [2 => '/images/./x/..//']);
+$t->check(
+    'target ftppath /images/./x/..//: resolves to /images, allowed, and the copy runs',
+    [] === refusals($out) && 2 === count($started)
+);
+// The master's ftppath is compared by its real path, so `..` and `//` in it
+// change nothing.
+foreach ([$mftp . '/../ftp//', $mftp . '/./dev/..'] as $mpath) {
+    list($started, $out) = runSync('postdownloadscripts', [1 => $mpath]);
+    $t->check(
+        "master ftppath $mpath: no refusal, and lftp starts for both nodes",
+        [] === refusals($out) && 2 === count($started)
+    );
+}
+list($started, $out) = runSync('linked', [1 => $mftp . '/../ftp//']);
+$t->check(
+    'master ftppath with .. and //: a symlinked item is still refused',
+    1 === count(preg_grep('/is refused: a folder in it is a symlink$/', refusals($out)))
+        && [] === $started
 );
 
 // ---------------------------------------------------------------------------

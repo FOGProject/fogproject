@@ -775,20 +775,29 @@ abstract class FOGService extends FOGBase
         $myDir = '/' . trim($myStorageNode->{$pathField}, '/') . '/';
         $myFile = $Obj->get($fileField);
         $myAdd = "{$myDir}{$myFile}";
-        // A sync item path is refused, and the item or one node skipped, with
-        // one log line per item per call (#2336). The row can be edited in
-        // the database directly, so every pass checks it again.
-        $syncRefused = false;
-        $refuseSync = function ($reason) use ($Obj, $name, $myFile, &$syncRefused) {
-            if ($syncRefused) {
+        // A sync item path is refused with a log line (#2336): one for the
+        // item when the master refuses it, one per node when a target does,
+        // naming the node that is skipped. The row can be edited in the
+        // database directly, so every pass checks it again.
+        $refuseSync = function ($reason, $node = null) use ($Obj, $name, $myFile) {
+            if (null === $node) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('Not syncing sync path %1$s (id %2$d): the path %3$s is refused: %4$s'),
+                        $name,
+                        $Obj->get('id'),
+                        $myFile,
+                        $reason
+                    )
+                );
                 return;
             }
-            $syncRefused = true;
             self::outall(
                 ' * ' . sprintf(
-                    _('Not syncing sync path %1$s (id %2$d): the path %3$s is refused: %4$s'),
+                    _('Not syncing sync path %1$s (id %2$d) to %3$s: the path %4$s is refused: %5$s'),
                     $name,
                     $Obj->get('id'),
+                    $node,
                     $myFile,
                     $reason
                 )
@@ -892,13 +901,14 @@ abstract class FOGService extends FOGBase
                 continue;
             }
             // Rule C on this node's full path, before any connection.
+            // fullPathRefusal() resolves `.`, `..` and `//` in the text.
             if ($isSyncItem) {
                 $reason = SyncPathRules::fullPathRefusal(
                     (string)$StorageNode->{$pathField},
                     (string)$myFile
                 );
                 if (null !== $reason) {
-                    $refuseSync($reason);
+                    $refuseSync($reason, $StorageNode->name);
                     continue;
                 }
             }
@@ -944,17 +954,24 @@ abstract class FOGService extends FOGBase
                 continue;
             }
             // Rule E: a symlink in any folder of the path on this node skips
-            // the node. lftp would follow it out of ftppath.
-            if ($isSyncItem
-                && self::$FOGFTP->hasSymlinkIn(
-                    $StorageNode->{$pathField},
-                    $myFile
-                )
-            ) {
-                $refuseSync(
-                    sprintf(_('a folder in it is a symlink on %s'), $nodename)
-                );
-                continue;
+            // the node. lftp would follow it out of ftppath. A folder that
+            // cannot be listed skips the node too: what is in it is unknown.
+            if ($isSyncItem) {
+                $reason = null;
+                try {
+                    if (self::$FOGFTP->hasSymlinkIn(
+                        $StorageNode->{$pathField},
+                        $myFile
+                    )) {
+                        $reason = _('a folder in it is a symlink');
+                    }
+                } catch (\RuntimeException $e) {
+                    $reason = $e->getMessage();
+                }
+                if (null !== $reason) {
+                    $refuseSync($reason, $nodename);
+                    continue;
+                }
             }
             $encpassword = urlencode($password);
             $removeDir = '/' . trim($StorageNode->{$pathField}, '/') . '/';
