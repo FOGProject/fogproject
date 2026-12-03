@@ -1096,34 +1096,56 @@ $.escapeHtml = function(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
-// The Agent Versions card of Hosts -> Overview and Groups -> Overview.
-// agents is HostManagement::agentCensus() plus 'desired'. t holds the
-// translated words: onTarget ('%1$d of %2$d agents on %3$s'), noAgents,
-// and unknown (the label of an empty version).
-$.fogRenderAgentVersions = function(box, headline, agents, t) {
+// The rollout headline, "N of M agents on X", in one line. Empty when no
+// target is set (nothing to measure against) or no agent has reported.
+// Shared: the Hosts Overview table (#2385) and the version summary below.
+// agents is HostManagement::agentCensus() plus 'desired'; t.onTarget is
+// '%1$d of %2$d agents on %3$s'.
+$.fogAgentHeadline = function(headline, agents, t) {
   var total = parseInt(agents.total, 10) || 0,
-    versions = agents.versions || [];
-  if (!total || !versions.length) {
-    headline.text('');
-    box.html('<p class="text-muted mb-0">' + $.escapeHtml(t.noAgents) + '</p>');
-    return;
-  }
-  // The headline answers "how far has the rollout got" in one line. There
-  // is nothing to measure against when no target is set.
-  var onTarget = 0;
-  $.each(versions, function(i, row) {
+    onTarget = 0;
+  $.each(agents.versions || [], function(i, row) {
     if (agents.desired && row.version === agents.desired) {
       onTarget = parseInt(row.count, 10) || 0;
     }
   });
   headline.text(
-    agents.desired
+    total && agents.desired
       ? String(t.onTarget || '')
         .replace('%1$d', onTarget)
         .replace('%2$d', total)
         .replace('%3$s', agents.desired)
       : ''
   );
+};
+// The update states that need action, and their colors. 'refused' and
+// 'cannot' link to the hosts in that state. One map for both cards.
+$.fogAgentStateClass = {refused: 'text-danger', cannot: 'text-warning'};
+// html wrapped in a link to the host list filtered to an agent version
+// (fog.host.list.js reads ?agentVersion=). html is already escaped.
+$.fogAgentVersionLink = function(version, html) {
+  return '<a href="?node=host&agentVersion='
+    + $.escapeHtml(encodeURIComponent(version)) + '">' + html + '</a>';
+};
+// html wrapped in a link to the hosts in an update state (?agentUpdateState=),
+// in that state's color. html is already escaped.
+$.fogAgentStateLink = function(state, html) {
+  return '<a href="?node=host&agentUpdateState='
+    + $.escapeHtml(encodeURIComponent(state)) + '" class="'
+    + ($.fogAgentStateClass[state] || '') + '">' + html + '</a>';
+};
+// The version summary card of Groups -> Overview: a bar per version and a
+// state line. agents is HostManagement::agentCensus() plus 'desired'. t
+// holds the translated words: onTarget, noAgents, and unknown (the label of
+// an empty version).
+$.fogRenderAgentVersions = function(box, headline, agents, t) {
+  var total = parseInt(agents.total, 10) || 0,
+    versions = agents.versions || [];
+  $.fogAgentHeadline(headline, agents, t);
+  if (!total || !versions.length) {
+    box.html('<p class="text-muted mb-0">' + $.escapeHtml(t.noAgents) + '</p>');
+    return;
+  }
   var html = '<table class="table table-sm mb-2"><tbody>';
   $.each(versions, function(i, row) {
     var count = parseInt(row.count, 10) || 0,
@@ -1136,8 +1158,7 @@ $.fogRenderAgentVersions = function(box, headline, agents, t) {
     // list cannot tell an enrolled host with no version yet from a host
     // with no agent at all.
     if (row.version !== '') {
-      text = '<a href="?node=host&agentVersion='
-        + $.escapeHtml(encodeURIComponent(row.version)) + '">' + text + '</a>';
+      text = $.fogAgentVersionLink(row.version, text);
     }
     html += '<tr>'
       + '<td class="text-nowrap">' + text + '</td>'
@@ -1153,7 +1174,7 @@ $.fogRenderAgentVersions = function(box, headline, agents, t) {
   // stopped". The words are the stored values, as the host list's Agent
   // Update State column shows them. 'refused' and 'cannot' need action, so
   // they get a color and a link to the hosts in that state.
-  var stateClass = {refused: 'text-danger', cannot: 'text-warning'},
+  var stateClass = $.fogAgentStateClass,
     states = agents.states || {},
     parts = [];
   $.each(['ok', 'pending', 'refused', 'cannot', 'unmanaged'], function(i, k) {
@@ -1164,7 +1185,7 @@ $.fogRenderAgentVersions = function(box, headline, agents, t) {
     var span = '<span class="' + (stateClass[k] || 'text-muted') + '">'
       + n + ' ' + k + '</span>';
     if (stateClass[k]) {
-      span = '<a href="?node=host&agentUpdateState=' + k + '">' + span + '</a>';
+      span = $.fogAgentStateLink(k, span);
     }
     parts.push(span);
   });

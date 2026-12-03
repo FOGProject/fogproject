@@ -15377,6 +15377,10 @@ msgstr "更新打印机"
 msgid "Update Not Required"
 msgstr "高级需要登录"
 
+#, fuzzy
+msgid "Update State"
+msgstr "用户创建"
+
 #, fuzzy, php-format
 msgid "Update a %s"
 msgstr "更新"

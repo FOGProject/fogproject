@@ -15377,6 +15377,10 @@ msgstr "Atualizar impressora"
 msgid "Update Not Required"
 msgstr "Avançada Login obrigatório"
 
+#, fuzzy
+msgid "Update State"
+msgstr "usuário criado"
+
 #, fuzzy, php-format
 msgid "Update a %s"
 msgstr "Atualizar"

@@ -13712,6 +13712,10 @@ msgstr "Zaktualizuj wpisy MAC"
 msgid "Update Not Required"
 msgstr "Aktualizacja nie jest wymagana"
 
+#, fuzzy
+msgid "Update State"
+msgstr "Stan aktualizacji agenta"
+
 #, php-format
 msgid "Update a %s"
 msgstr "Zaktualizuj %s"

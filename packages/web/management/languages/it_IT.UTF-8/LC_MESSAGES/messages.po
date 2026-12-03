@@ -15094,6 +15094,10 @@ msgstr "Aggiornamento Siti"
 msgid "Update Not Required"
 msgstr "Avanzata Login Richiesto"
 
+#, fuzzy
+msgid "Update State"
+msgstr "Aggiornamento del modulo completato"
+
 #, fuzzy, php-format
 msgid "Update a %s"
 msgstr "Aggiornare"
