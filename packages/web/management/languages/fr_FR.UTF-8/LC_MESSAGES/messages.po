@@ -569,6 +569,9 @@ msgstr[1] ""
 msgid "A TCP/IP port printer requires an IP address or hostname."
 msgstr "Une imprimante à port TCP/IP nécessite une adresse IP ou un nom d'hôte."
 
+msgid "A VLAN in the file is requested, not made. The service applies it, and you confirm it on the VLANs page."
+msgstr ""
+
 msgid "A Windows Key already exists with this name!"
 msgstr "Une clé Windows porte déjà ce nom !"
 
@@ -713,6 +716,9 @@ msgstr "Un nom doit être défini si l'on utilise la propriété « name »."
 msgid "A name that is not already a group is created when you add. Remove only works on groups that exist."
 msgstr "Lors de l'ajout, un nom qui n'est pas encore associé à un groupe est créé. La suppression ne fonctionne que sur les groupes existants."
 
+msgid "A network profile is one JSON file. It holds the Network Settings, the DHCP scopes, the reservations, the VLANs and the menu limits of this server."
+msgstr ""
+
 msgid "A page of results."
 msgstr "Une page de résultats."
 
@@ -755,6 +761,10 @@ msgstr "La profondeur d'imbrication doit être un nombre."
 #, fuzzy
 msgid "A referenced object does not exist."
 msgstr "Le fichier ou le chemin d'accès est introuvable."
+
+#, fuzzy
+msgid "A registration profile manages the networks of this menu entry."
+msgstr "L'ajout du nœud de stockage a échoué !"
 
 msgid "A relay scope is a routed network. A DHCP relay forwards the requests of its clients to this server. A direct scope is a network on a local interface of this server."
 msgstr ""
@@ -2246,6 +2256,10 @@ msgstr "Certificats"
 msgid "Chain - LDAP_MATCHING_RULE_IN_CHAIN (AD only)"
 msgstr "Chaîne – LDAP_MATCHING_RULE_IN_CHAIN (AD uniquement)"
 
+#, fuzzy
+msgid "Change"
+msgstr "Canal"
+
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr "Modifiez les paramètres de tous les hôtes de ce groupe en une seule étape. Cette action s'applique aux hôtes actuellement membres. Un hôte ajouté ultérieurement au groupe ne bénéficiera pas de ces modifications."
 
@@ -2325,6 +2339,14 @@ msgstr "Script d'installation de Chocolatey"
 
 msgid "Chocolatey Package Source"
 msgstr "Source des paquets Chocolatey"
+
+#, fuzzy
+msgid "Choose a profile file"
+msgstr "Choisissez un utilisateur"
+
+#, fuzzy
+msgid "Choose a profile file."
+msgstr "Choisissez un utilisateur"
 
 #, fuzzy
 msgid "Choose a storage group."
@@ -2537,6 +2559,9 @@ msgstr "Confirmer la nouvelle tentative"
 
 msgid "Confirm delete"
 msgstr "Confirmer la suppression"
+
+msgid "Confirm each new VLAN on the VLANs page after the service applies it."
+msgstr ""
 
 #, fuzzy
 msgid "Confirm power action"
@@ -3528,6 +3553,10 @@ msgstr "Échec du téléchargement"
 
 msgid "Download Starting"
 msgstr "Démarrage du téléchargement"
+
+#, fuzzy
+msgid "Download profile"
+msgstr "Échec du téléchargement"
 
 msgid "Download the FOG Agent"
 msgstr "Téléchargez l'agent FOG"
@@ -5665,6 +5694,10 @@ msgstr "Importé avec succès !"
 msgid "Imported. A \"warning\" in place of \"msg\" lists the rows that had a problem."
 msgstr ""
 
+#, php-format
+msgid "Imported: %d added, %d changed, %d the same, %d refused, %d failed. The FOGNetworkServices service applies it within %d seconds."
+msgstr ""
+
 msgid "In"
 msgstr "Dans"
 
@@ -6878,6 +6911,10 @@ msgstr "Menu ajouté !"
 msgid "Menu cloned!"
 msgstr "Menu ajouté !"
 
+#, fuzzy
+msgid "Menu limits"
+msgstr "Paramètres du menu"
+
 msgid "Menu update failed!"
 msgstr "La mise à jour du menu a échoué !"
 
@@ -7004,6 +7041,9 @@ msgid "More than %s rows match this range. Everything below covers the first %s 
 msgstr "Plus de %s lignes correspondent à cette plage. Les données ci-dessous ne concernent que les %s premières lignes ; pour obtenir des chiffres exacts, veuillez affiner la période."
 
 msgid "More than one non-Windows agent seat; no seat owns the directory."
+msgstr ""
+
+msgid "More than one object on this server has this name."
 msgstr ""
 
 msgid "Most Frequent Host IDs"
@@ -7173,6 +7213,14 @@ msgid "Network MB/s"
 msgstr "Réseau (Mo/s)"
 
 msgid "Network Printer"
+msgstr "Imprimante réseau"
+
+#, fuzzy
+msgid "Network Profile"
+msgstr "Imprimante réseau"
+
+#, fuzzy
+msgid "Network Profiles"
 msgstr "Imprimante réseau"
 
 #, fuzzy
@@ -7441,6 +7489,10 @@ msgstr "Aucun nœud maître disponible"
 msgid "No matching computer account was found."
 msgstr "Aucun compte d'ordinateur correspondant n'a été trouvé."
 
+#, fuzzy
+msgid "No menu entry on this server has this name."
+msgstr "Une entrée de menu existe déjà sous ce nom !"
+
 msgid "No menu items were sent."
 msgstr ""
 
@@ -7508,6 +7560,10 @@ msgstr "Aucune requête n'a été transmise."
 msgid "No query result, use query() first"
 msgstr "Aucun résultat de requête ; utilisez d'abord query()."
 
+#, fuzzy
+msgid "No registration profile on this server has this name."
+msgstr "Ce certificat n'est pas disponible sur ce serveur."
+
 msgid "No report text supplied"
 msgstr "Aucun texte de rapport fourni"
 
@@ -7527,6 +7583,10 @@ msgstr ""
 #, php-format
 msgid "No run time within five years for cron expression: \"%s\""
 msgstr "Aucune exécution prévue dans les cinq prochaines années pour l'expression cron : « %s »"
+
+#, fuzzy
+msgid "No scope has this name."
+msgstr "La préférence a été enregistrée."
 
 msgid "No settings match your search."
 msgstr "Aucun paramètre ne correspond à votre recherche."
@@ -7890,6 +7950,10 @@ msgstr "OU mis à jour !"
 
 msgid "OUs"
 msgstr "OU"
+
+#, fuzzy
+msgid "Object"
+msgstr "objet"
 
 msgid "Observed OU"
 msgstr "OU observé"
@@ -8650,6 +8714,14 @@ msgid "Present means the snapin runs before the host's software."
 msgstr "« Présent » signifie masqué dans la liste de l'interface utilisateur."
 
 #, fuzzy
+msgid "Preview"
+msgstr "à examiner."
+
+#, php-format
+msgid "Preview: %d to add, %d to change, %d the same, %d refused. Nothing is written yet."
+msgstr ""
+
+#, fuzzy
 msgid "Previous problem"
 msgstr "Problème"
 
@@ -8754,6 +8826,10 @@ msgstr "Processeurs"
 
 msgid "Product Key"
 msgstr "Clé de produit"
+
+#, fuzzy
+msgid "Profiles"
+msgstr "Fichiers locaux"
 
 msgid "Progress"
 msgstr "Avancement"
@@ -9641,6 +9717,9 @@ msgstr "La connexion SSH a échoué."
 
 msgid "SSH Port"
 msgstr "Port SSH"
+
+msgid "Same"
+msgstr ""
 
 msgid "Save"
 msgstr "Enregistrer"
@@ -11379,6 +11458,14 @@ msgstr "L'utilisateur actuel n'est pas valide."
 msgid "The %s package is not installed and could not be built from source."
 msgstr "Le paquet %s n'est pas installé et n'a pas pu être compilé à partir des sources."
 
+#, php-format
+msgid "The %s section of the file has the wrong shape."
+msgstr ""
+
+#, php-format
+msgid "The %s section of the file holds too many objects."
+msgstr ""
+
 msgid "The API is disabled"
 msgstr "L'API est désactivée"
 
@@ -11405,6 +11492,9 @@ msgid "The DHCP engine of this server does not serve IPv6 scopes. Use dnsmasq or
 msgstr ""
 
 msgid "The DHCP engine of this server has no IPv6 reservations."
+msgstr ""
+
+msgid "The DNS Names list is not part of a profile. The VLANs are in the file only if you may manage VLANs."
 msgstr ""
 
 msgid "The Enroll Secure Boot task type does all of this for you: schedule it against a host or a group from Task Scheduling and the client boots FOS, which stages the request itself -- or enrolls outright with nothing to confirm, if the machine is in Setup Mode. The Enroll Secure Boot Key menu item stays for answering a pending request by hand, or for enrolling from local media on a machine FOS cannot boot."
@@ -11668,12 +11758,20 @@ msgid "The file could not be deleted."
 msgstr "L'archive n'a pas pu être extraite."
 
 #, fuzzy
+msgid "The file has a field that this version does not know."
+msgstr "L'agent utilise un protocole que ce serveur ne prend pas en charge."
+
+#, fuzzy
 msgid "The file has no rows to import."
 msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
 msgstr "La valeur du mois est invalide"
+
+#, fuzzy, php-format
+msgid "The file is too large. The most is %d bytes."
+msgstr "Ce fichier est trop volumineux pour être un certificat."
 
 msgid "The file itself."
 msgstr "Le fichier lui-même."
@@ -11682,6 +11780,9 @@ msgid "The file must be CSV with a header row, or JSON."
 msgstr ""
 
 msgid "The file must be an iPXE menu export, CSV with a header row or JSON."
+msgstr ""
+
+msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
 msgstr ""
 
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
@@ -11797,6 +11898,9 @@ msgstr "L'image n'est pas activée."
 msgid "The image storage group assigned is not valid"
 msgstr "Le groupe de stockage attribué à l’image n’est pas valide."
 
+msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
+msgstr ""
+
 #, fuzzy
 msgid "The import failed on the server."
 msgstr "L'autorité de certification racine importée a été supprimée."
@@ -11808,6 +11912,12 @@ msgstr "L'importation a échoué !"
 #, fuzzy
 msgid "The import failed. Nothing was imported."
 msgstr "L'autorité de certification racine importée a été supprimée."
+
+msgid "The import never deletes. A scope, reservation, VLAN or menu limit that the file does not hold stays on this server."
+msgstr ""
+
+msgid "The import never deletes. An object that the file does not hold stays on this server."
+msgstr ""
 
 msgid "The imported root CA has been removed."
 msgstr "L'autorité de certification racine importée a été supprimée."
@@ -12422,6 +12532,9 @@ msgstr "Ces paramètres déterminent le comportement du prochain programme d'ins
 msgid "These hosts already have a task and are not included. Choose what to do with them."
 msgstr ""
 
+msgid "These objects were not written. Preview the file again to see why."
+msgstr ""
+
 #, php-format
 msgid "These plugins are still installed on disk, so forgetting them would achieve nothing: %s. Uninstall them instead."
 msgstr "Ces plugins sont toujours installés sur le disque, les oublier ne servirait à rien : %s. Désinstallez-les plutôt."
@@ -12432,6 +12545,9 @@ msgstr "Ce serveur FOG"
 #, fuzzy
 msgid "This VLAN does not exist."
 msgstr "Le fichier n'existe pas."
+
+msgid "This VLAN exists or is in flight. The import never changes a VLAN."
+msgstr ""
 
 msgid "This VLAN is not confirmed yet. Confirm it on the VLANs page first."
 msgstr ""
@@ -12498,6 +12614,9 @@ msgstr "Ce point de terminaison accepte uniquement les requêtes POST."
 msgid "This endpoint only accepts POST."
 msgstr "Ce point de terminaison n'accepte que les requêtes POST."
 
+msgid "This entry will stop showing on networks other than its limited ones."
+msgstr ""
+
 msgid "This export was made by a newer FOG. Update FOG to import it."
 msgstr ""
 
@@ -12507,6 +12626,13 @@ msgstr ""
 #, php-format
 msgid "This file is a %s export. Import it on the %s page."
 msgstr ""
+
+msgid "This file is not a FOG network profile."
+msgstr ""
+
+#, fuzzy
+msgid "This file is not valid JSON."
+msgstr "La valeur du mois est invalide"
 
 msgid "This group has no hosts you can edit"
 msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
@@ -12617,6 +12743,9 @@ msgid "This is especially useful if you have multiple"
 msgstr "C'est particulièrement utile si vous avez plusieurs"
 
 msgid "This is not a valid server name. Use lowercase letters, digits and hyphens, with a dot between the parts. Each part has up to 63 characters."
+msgstr ""
+
+msgid "This is not the file you previewed. Preview it again."
 msgstr ""
 
 msgid "This is not the master for this group"
@@ -12738,6 +12867,9 @@ msgstr "Ce nœud est introuvable."
 msgid "This node does not appear to be online"
 msgstr "Ce nœud ne semble pas être en ligne."
 
+msgid "This object is in the file twice."
+msgstr ""
+
 msgid "This page allows you to upload a CSV file into fog."
 msgstr "Cette page permet d'importer un fichier CSV dans FOG."
 
@@ -12754,6 +12886,10 @@ msgid "This page does not check an IPv6 relay scope. It lists IPv4 relay scopes 
 msgstr ""
 
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
+msgstr ""
+
+#, php-format
+msgid "This profile has a version that this server does not read. It reads version %d."
 msgstr ""
 
 #, fuzzy
@@ -12943,6 +13079,9 @@ msgstr "Pour commencer, veuillez sélectionner un élément dans le menu."
 
 msgid "To have your own CA issue FOG's web certificates, import the CA and its key by re-running the installer. That replaces the CA that signs the web server certificate and the storage node certificates -- and only that. The root fog-client pins is left alone, so no client re-enrolls."
 msgstr "Pour que votre propre autorité de certification (CA) émette les certificats web de FOG, importez-la ainsi que sa clé en réexécutant le programme d'installation. Cela remplace uniquement l'autorité de certification qui signe le certificat du serveur web et les certificats du nœud de stockage. Les broches du client FOG racine restent inchangées, évitant ainsi toute réinscription du client."
+
+msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
 
 msgid "Toggle Dropdown"
 msgstr "Basculer le menu déroulant"
@@ -13951,8 +14090,20 @@ msgstr "Vous n'avez pas l'autorisation de modifier un groupe existant."
 msgid "You do not have permission to export the database."
 msgstr "Vous n'êtes pas autorisé à exporter la base de données."
 
+#, fuzzy
+msgid "You do not have permission to export the network profile."
+msgstr "Vous n'êtes pas autorisé à exporter la base de données."
+
 msgid "You do not have permission to impersonate users."
 msgstr "Vous n'êtes pas autorisé à usurper l'identité d'autres utilisateurs."
+
+#, fuzzy
+msgid "You do not have permission to import a network profile."
+msgstr "Vous n'êtes pas autorisé à modifier les fichiers de démarrage."
+
+#, fuzzy
+msgid "You do not have permission to import this section."
+msgstr "Vous n'êtes pas autorisé à effectuer cette action."
 
 msgid "You do not have permission to issue API tokens."
 msgstr "Vous n'êtes pas autorisé à émettre des jetons API."
