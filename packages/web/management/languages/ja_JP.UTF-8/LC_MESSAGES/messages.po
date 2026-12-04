@@ -2474,8 +2474,21 @@ msgstr "ユーザーを選択してください"
 msgid "Choose the networks from the list."
 msgstr "このノードはこのグループのマスターではありません"
 
+#, fuzzy
+msgid "Choose the target disk at the client"
+msgstr "このノードはこのグループのマスターではありません"
+
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "日付と時刻の表示に使用するタイムゾーンを選択してください。変更されるのは自分の画面上の表示だけで、保存されるデータや他のユーザーの表示には影響しません。"
+
+msgid "Choosing the target disk at the client does not support a multiple-disk image"
+msgstr ""
+
+msgid "Choosing the target disk at the client needs an instant task"
+msgstr ""
+
+msgid "Choosing the target disk at the client works only for a single-host unicast Deploy"
+msgstr ""
 
 #, fuzzy
 msgid "Cisco IOS, on the interface of the client network:"
