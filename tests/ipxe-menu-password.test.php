@@ -416,12 +416,15 @@ foreach ($it as $file) {
     }
 }
 sort($sources);
-$t->check('the hash column is named only by the store, the schema step and '
-    . 'the manifest',
+$t->check('the hash column is named only by the store, the schema step, the '
+    . 'manifest and the Recently Deleted snapshot',
     [
         'commons/schema-expected.php',
         'commons/schema.php',
         'src/Items/PxeMenuPassword.php',
+        // Copies the hash into the snapshot of a deleted item and writes it
+        // back on restore (#2445). Never returned to a caller or a page.
+        'src/Items/RecycleBin.php',
     ] === $sources);
 $route = (string)file_get_contents($root . '/packages/web/src/Router/Route.php');
 $t->check('PxeMenuPassword is not a REST class',

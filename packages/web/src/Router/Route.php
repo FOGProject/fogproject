@@ -38,6 +38,7 @@ use FOG\Items\MACAddress;
 use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\Plugin;
+use FOG\Items\RecycleBin;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Items\Snapin;
@@ -11500,6 +11501,9 @@ class Route extends FOGBase
         $operator = 'AND',
         $orderby = 'name'
     ) {
+        // The Recently Deleted copies this call made, so a failure below can
+        // take them out again: the items are still there.
+        $binned = [];
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -11531,6 +11535,11 @@ class Route extends FOGBase
                 if ('pxemenuoptions' === $classname) {
                     // A submenu's items would fall to the top menu (#2254).
                     PXEMenuOptions::assertNoItemsLeftBehind((array)$itemIDs);
+                    // Recently Deleted (#2445): copy each item BEFORE its
+                    // rows go. Only here, at the outermost call: a menu entry
+                    // removed by the cascade of a registration profile
+                    // (depth > 0) is made again by the profile.
+                    $binned = RecycleBin::captureMenus((array)$itemIDs);
                 }
             }
             self::$_deleteDepth++;
@@ -11580,11 +11589,15 @@ class Route extends FOGBase
             );
             // After the delete: _deleteRows() throws when the DELETE fails,
             // so an audit row is written only for a change that landed.
+            // $binned is empty below depth 0, so a cascade writes none.
+            RecycleBin::recordDeleted($binned);
             if (null !== $debugKeys) {
                 DebugSshKeys::recordChange($debugKeys, '', 'settings.delete');
             }
             return $deleted;
         } catch (\Exception $e) {
+            // The delete did not finish, so the copies are not "deleted".
+            RecycleBin::discard($binned);
             self::_sendCaught($e);
         } finally {
             // max() because the guard above can throw before the increment.

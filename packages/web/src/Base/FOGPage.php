@@ -1402,6 +1402,9 @@ abstract class FOGPage extends FOGBase
                     // different menu that somebody later revives.
                     'apitokens' => _('API Tokens'),
                     'bootpins' => _('Boot PINs'),
+                    // Deleted iPXE menu items, which can be restored (#2445).
+                    // In SubMenuData::subMenu() too, for the reason above.
+                    'recentlydeleted' => _('Recently Deleted'),
                     'settings' => _('FOG Settings'),
                     'config' => _('Configuration Save')
                 ];

@@ -197,6 +197,14 @@ $storageRequired = [
     // one INSERT ... ON DUPLICATE KEY UPDATE that always names the step and
     // the hash. A row without either is meaningless, so both stay bare.
     'schemasteps' => ['ssstep' => true, 'sshash' => true],
+    // Another raw-SQL store, not a model: RecycleBin::_captureOne() writes it
+    // with one INSERT that always names the type, the name, the snapshot and
+    // the time (#2445). A row without the snapshot could not be restored, so
+    // these stay bare on purpose.
+    'deletedobjects' => [
+        'dotype' => true, 'doname' => true, 'dosnapshot' => true,
+        'dodeletedat' => true
+    ],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [

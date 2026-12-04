@@ -155,6 +155,12 @@ FogTestHarness::fakeDb();
 $t = new FogChecks();
 
 if (false === pxeCgiBinary()) {
+    // run-all.sh prints "ok" for any exit 0, so a skip in CI would read as a
+    // pass. CI must have php-cgi; only a local box without it may skip.
+    if (false !== getenv('GITHUB_ACTIONS')) {
+        fwrite(STDERR, "FAIL: no php-cgi binary in CI; pxemenuPost() cannot be driven\n");
+        exit(1);
+    }
     echo "SKIP: no php-cgi binary; pxemenuPost() cannot be driven\n";
     exit(0);
 }

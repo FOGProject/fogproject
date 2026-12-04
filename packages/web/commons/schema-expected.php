@@ -306,6 +306,18 @@ return [
                 'bpSecret' => 'text DEFAULT NULL',
             ],
         ],
+        'deletedObjects' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `deletedObjects` ( `doID` int(10) unsigned NOT NULL AUTO_INCREMENT, `doType` varchar(40) NOT NULL, `doObjectID` int(10) unsigned NOT NULL, `doName` varchar(255) NOT NULL, `doSnapshot` mediumtext NOT NULL, `doDeletedBy` int(11) DEFAULT NULL, `doDeletedAt` datetime NOT NULL, PRIMARY KEY (`doID`), KEY `doTypeDeletedAt` (`doType`,`doDeletedAt`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'doID' => 'int(10) unsigned NOT NULL',
+                'doType' => 'varchar(40) NOT NULL',
+                'doObjectID' => 'int(10) unsigned NOT NULL',
+                'doName' => 'varchar(255) NOT NULL',
+                'doSnapshot' => 'mediumtext NOT NULL',
+                'doDeletedBy' => 'int(11) DEFAULT NULL',
+                'doDeletedAt' => 'datetime NOT NULL',
+            ],
+        ],
         'directoryPlacementIntent' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `directoryPlacementIntent` ( `dpiGUID` binary(16) NOT NULL, `dpiSID` varbinary(184) NOT NULL, `dpiHostID` int(11) NOT NULL, `dpiGeneration` bigint(20) unsigned NOT NULL, `dpiStatus` varchar(20) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, `dpiPayload` mediumtext NOT NULL, `dpiHash` char(64) CHARACTER SET utf8mb3 COLLATE utf8mb3_bin NOT NULL, `dpiResult` varchar(512) DEFAULT NULL, `dpiUpdated` datetime(6) NOT NULL, PRIMARY KEY (`dpiGUID`), UNIQUE KEY `uq_directoryPlacementIntent_sid` (`dpiSID`), KEY `idx_directoryPlacementIntent_host_status` (`dpiHostID`,`dpiStatus`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

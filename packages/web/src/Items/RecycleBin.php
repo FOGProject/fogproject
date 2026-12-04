@@ -1,0 +1,676 @@
+<?php
+/**
+ * Recently Deleted: a snapshot of a deleted iPXE menu item.
+ *
+ * PHP version 7.4+
+ *
+ * @category RecycleBin
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Items;
+
+use FOG\Audit\Audit;
+use FOG\Auth\Identity;
+use FOG\Base\FOGBase;
+
+/**
+ * The Recently Deleted bin (#2445), for iPXE menu items.
+ *
+ * A delete path calls captureMenus() BEFORE the rows go. It copies the
+ * pxeMenu row, its network scopes and its password hash into one
+ * deletedObjects row, as JSON. restore() writes them back with the original
+ * id. purge() removes one snapshot for good, and the retention registry
+ * (Retention::coreRegistry(), FOG_RECYCLEBIN_RETENTION_DAYS) removes old
+ * ones. Nothing else reads the table: the boot menu and every list read
+ * pxeMenu, so a deleted item is gone for them as before.
+ *
+ * Raw SQL, like PxeMenuPassword, because deletedObjects is not a REST class
+ * (it is not in Route::$validClasses): a generic CRUD route would hand out
+ * the password hash inside a snapshot. The hash is never returned by
+ * listMenus(), never rendered and never sent to the browser. The list says
+ * only whether a password and networks were set.
+ *
+ * Not captured: an entry that a registration profile owns (the profile
+ * makes it again), the rollback of a failed clone, and a schema step.
+ *
+ * @category RecycleBin
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class RecycleBin extends FOGBase
+{
+    /**
+     * The deletedObjects.doType of an iPXE menu item. It is the Route class
+     * name, so another kind of object can use the same table later.
+     *
+     * @var string
+     */
+    const TYPE_MENU = 'pxemenuoptions';
+    /**
+     * The MySQL error for a table that does not exist.
+     *
+     * @var int
+     */
+    const TABLE_MISSING = 1146;
+    /**
+     * Copies menu items into the bin. Call it BEFORE the rows are deleted.
+     *
+     * An id with no row is skipped. When a read or the write fails, the
+     * copies made so far are removed and an exception is thrown, so the
+     * caller must not delete: an item with no copy would be lost, and an
+     * item with a password and no hash copy would come back unprotected.
+     *
+     * @param int[] $menuIDs The pxeMenu.pxeID values about to be deleted.
+     *
+     * @throws \Exception When a copy could not be made.
+     *
+     * @return int[] The deletedObjects ids written, for discard().
+     */
+    public static function captureMenus(array $menuIDs)
+    {
+        $ids = [];
+        foreach ($menuIDs as $id) {
+            if ((int)$id > 0) {
+                $ids[(int)$id] = (int)$id;
+            }
+        }
+        $written = [];
+        try {
+            foreach ($ids as $id) {
+                $doID = self::_captureOne($id);
+                if ($doID > 0) {
+                    $written[] = $doID;
+                }
+            }
+        } catch (\Exception $e) {
+            self::discard($written);
+            throw $e;
+        }
+        return $written;
+    }
+    /**
+     * Copies one menu item into the bin.
+     *
+     * @param int $id The pxeMenu.pxeID.
+     *
+     * @throws \Exception When a read or the write failed.
+     *
+     * @return int The deletedObjects id, 0 when the item does not exist.
+     */
+    private static function _captureOne($id)
+    {
+        $fail = _('Unable to keep a copy in Recently Deleted, so nothing was deleted.');
+        $rows = self::_rows(
+            'SELECT * FROM `pxeMenu` WHERE `pxeID` = :id',
+            [':id' => $id]
+        );
+        if (null === $rows) {
+            throw new \Exception($fail);
+        }
+        if (!isset($rows[0]) || !is_array($rows[0])) {
+            return 0;
+        }
+        $row = $rows[0];
+        // A missing table reads as no scopes and no password: there are none.
+        $scopeRows = self::_rows(
+            'SELECT `pmsScopeID` FROM `pxeMenuScopes`'
+            . ' WHERE `pmsMenuID` = :id ORDER BY `pmsScopeID`',
+            [':id' => $id],
+            true
+        );
+        $passRows = self::_rows(
+            'SELECT `pmpHash`,`pmpSetBy`,`pmpSetAt` FROM `pxeMenuPasswords`'
+            . ' WHERE `pmpMenuID` = :id',
+            [':id' => $id],
+            true
+        );
+        if (null === $scopeRows || null === $passRows) {
+            throw new \Exception($fail);
+        }
+        $scopes = [];
+        foreach ($scopeRows as $scope) {
+            $scopes[] = (int)$scope['pmsScopeID'];
+        }
+        $password = null;
+        if (isset($passRows[0]) && is_array($passRows[0])) {
+            $password = [
+                'hash' => (string)$passRows[0]['pmpHash'],
+                'setBy' => null === $passRows[0]['pmpSetBy']
+                    ? null
+                    : (int)$passRows[0]['pmpSetBy'],
+                'setAt' => null === $passRows[0]['pmpSetAt']
+                    ? null
+                    : (string)$passRows[0]['pmpSetAt']
+            ];
+        }
+        $json = json_encode(
+            ['row' => $row, 'scopes' => $scopes, 'password' => $password]
+        );
+        if (!is_string($json)) {
+            throw new \Exception($fail);
+        }
+        $result = self::$DB->query(
+            'INSERT INTO `deletedObjects`'
+            . ' (`doType`,`doObjectID`,`doName`,`doSnapshot`,'
+            . '`doDeletedBy`,`doDeletedAt`)'
+            . ' VALUES (:type, :oid, :name, :snap, :by, :at)',
+            [],
+            [
+                ':type' => self::TYPE_MENU,
+                ':oid' => $id,
+                ':name' => (string)($row['pxeName'] ?? ''),
+                ':snap' => $json,
+                ':by' => self::_actorID(),
+                // The storage zone, as every stored time is written, so the
+                // retention sweep compares like with like.
+                ':at' => self::storageNow()
+            ]
+        );
+        if (false !== $result->error) {
+            throw new \Exception($fail);
+        }
+        return (int)self::$DB->insertId();
+    }
+    /**
+     * Writes the audit row for each item that was moved to the bin.
+     *
+     * Call it only AFTER the delete succeeded. captureMenus() runs before
+     * the delete, so an audit row written there would claim a deletion that
+     * a failed delete never made.
+     *
+     * @param int[] $doIDs The deletedObjects ids captureMenus() returned.
+     *
+     * @return void
+     */
+    public static function recordDeleted(array $doIDs)
+    {
+        foreach ($doIDs as $doID) {
+            $rows = self::_rows(
+                'SELECT `doObjectID`,`doName` FROM `deletedObjects`'
+                . ' WHERE `doID` = :id AND `doType` = :type',
+                [':id' => (int)$doID, ':type' => self::TYPE_MENU]
+            );
+            if (!is_array($rows) || !isset($rows[0])) {
+                continue;
+            }
+            PxeMenuPassword::audit(
+                Audit::IPXEMENU_DELETED,
+                (int)$rows[0]['doObjectID'],
+                'moved to Recently Deleted',
+                [
+                    'permission' => 'ipxe.delete',
+                    // The item is gone, so audit() cannot read its name.
+                    'subjectLabel' => (string)$rows[0]['doName']
+                ]
+            );
+        }
+    }
+    /**
+     * Orders a batch for restore(): a snapshot whose parent menu is also in
+     * the batch comes after that parent, so one batch can bring back a
+     * submenu with its children whatever order they were posted in. Ties
+     * keep the deletedObjects id ascending.
+     *
+     * @param int[] $doIDs The deletedObjects ids to restore.
+     *
+     * @return int[] The same ids, parents first.
+     */
+    public static function restoreOrder(array $doIDs)
+    {
+        $pending = [];
+        foreach ($doIDs as $doID) {
+            $pending[(int)$doID] = (int)$doID;
+        }
+        ksort($pending);
+        $oid = [];
+        $parent = [];
+        foreach ($pending as $doID) {
+            $rows = self::_rows(
+                'SELECT `doObjectID`,`doSnapshot` FROM `deletedObjects`'
+                . ' WHERE `doID` = :id AND `doType` = :type',
+                [':id' => $doID, ':type' => self::TYPE_MENU]
+            );
+            if (!is_array($rows) || !isset($rows[0])) {
+                continue;
+            }
+            $snap = json_decode((string)$rows[0]['doSnapshot'], true);
+            $oid[$doID] = (int)$rows[0]['doObjectID'];
+            $parent[$doID] = is_array($snap) && isset($snap['row']['pxeParentID'])
+                ? (int)$snap['row']['pxeParentID']
+                : 0;
+        }
+        $ordered = [];
+        while (count($pending) > 0) {
+            $before = count($pending);
+            $waiting = [];
+            foreach ($pending as $doID) {
+                $waiting[$oid[$doID] ?? 0] = true;
+            }
+            foreach ($pending as $doID) {
+                $p = $parent[$doID] ?? 0;
+                // Wait while the parent is still pending (not itself).
+                if ($p > 0 && $p !== ($oid[$doID] ?? 0) && isset($waiting[$p])) {
+                    continue;
+                }
+                $ordered[] = $doID;
+                unset($pending[$doID]);
+            }
+            // A loop of parents cannot be ordered: take the rest as they are.
+            if (count($pending) === $before) {
+                foreach ($pending as $doID) {
+                    $ordered[] = $doID;
+                }
+                break;
+            }
+        }
+        return $ordered;
+    }
+    /**
+     * Puts one deleted menu item back, with its original id.
+     *
+     * Nothing is written when a check refuses. The checks: no other item has
+     * the name, no other row has the id, the parent menu still exists, and
+     * every network the item was limited to still exists. Restoring with
+     * fewer networks would show the item on more networks than before.
+     *
+     * @param int $doID The deletedObjects.doID.
+     *
+     * @return array ok (bool), message (string) and id (int, the restored
+     *               pxeMenu.pxeID, 0 when nothing was restored).
+     */
+    public static function restore($doID)
+    {
+        $doID = (int)$doID;
+        $refuse = function ($message) {
+            return ['ok' => false, 'message' => $message, 'id' => 0];
+        };
+        $dbFault = _('The database refused a read. Nothing was restored.');
+        $rows = self::_rows(
+            'SELECT `doObjectID`,`doName`,`doSnapshot` FROM `deletedObjects`'
+            . ' WHERE `doID` = :id AND `doType` = :type',
+            [':id' => $doID, ':type' => self::TYPE_MENU]
+        );
+        if (null === $rows) {
+            return $refuse($dbFault);
+        }
+        if (!isset($rows[0])) {
+            return $refuse(_('That item is not in Recently Deleted.'));
+        }
+        $name = (string)$rows[0]['doName'];
+        $snap = json_decode((string)$rows[0]['doSnapshot'], true);
+        $row = is_array($snap) && isset($snap['row']) && is_array($snap['row'])
+            ? $snap['row']
+            : [];
+        if (!isset($row['pxeID'], $row['pxeName'])) {
+            return $refuse(
+                sprintf(_('The saved copy of %s cannot be read.'), $name)
+            );
+        }
+        $menuID = (int)$row['pxeID'];
+        $scopes = [];
+        foreach ((array)($snap['scopes'] ?? []) as $scope) {
+            $scopes[] = (int)$scope;
+        }
+        $password = isset($snap['password']) && is_array($snap['password'])
+            ? $snap['password']
+            : null;
+
+        $clash = self::_rows(
+            'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeName` = :name LIMIT 1',
+            [':name' => (string)$row['pxeName']]
+        );
+        if (null === $clash) {
+            return $refuse($dbFault);
+        }
+        if (isset($clash[0])) {
+            return $refuse(
+                sprintf(
+                    _('Not restored: item %1$d already has the name %2$s.'),
+                    (int)$clash[0]['pxeID'],
+                    $name
+                )
+            );
+        }
+        $taken = self::_rows(
+            'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeID` = :id',
+            [':id' => $menuID]
+        );
+        if (null === $taken) {
+            return $refuse($dbFault);
+        }
+        if (isset($taken[0])) {
+            return $refuse(
+                sprintf(
+                    _('Not restored: another item now has the id %1$d (%2$s).'),
+                    $menuID,
+                    $name
+                )
+            );
+        }
+        if (null !== ($row['pxeParentID'] ?? null)) {
+            $parent = self::_rows(
+                'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeID` = :id',
+                [':id' => (int)$row['pxeParentID']]
+            );
+            if (null === $parent) {
+                return $refuse($dbFault);
+            }
+            if (!isset($parent[0])) {
+                $parentName = self::_snapshotName((int)$row['pxeParentID']);
+                return $refuse(
+                    sprintf(
+                        _('Not restored: restore its parent menu %1$s first (%2$s).'),
+                        '' !== $parentName
+                            ? $parentName
+                            : '#' . (int)$row['pxeParentID'],
+                        $name
+                    )
+                );
+            }
+        }
+        if (count($scopes) > 0) {
+            $marks = [];
+            $bind = [];
+            foreach ($scopes as $n => $scope) {
+                $marks[] = ':s' . $n;
+                $bind[':s' . $n] = $scope;
+            }
+            $have = self::_rows(
+                'SELECT `nsID` FROM `networkScopes` WHERE `nsID` IN ('
+                . implode(',', $marks) . ')',
+                $bind
+            );
+            if (null === $have) {
+                return $refuse($dbFault);
+            }
+            $present = [];
+            foreach ($have as $found) {
+                $present[(int)$found['nsID']] = true;
+            }
+            $gone = [];
+            foreach ($scopes as $scope) {
+                if (!isset($present[$scope])) {
+                    $gone[] = $scope;
+                }
+            }
+            if (count($gone) > 0) {
+                return $refuse(
+                    sprintf(
+                        _('Not restored: network(s) %1$s no longer exist (%2$s).'),
+                        implode(', ', $gone),
+                        $name
+                    )
+                );
+            }
+        }
+        $note = '';
+        if (1 === (int)($row['pxeDefault'] ?? 0)) {
+            $default = self::_rows(
+                'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeDefault` = 1 LIMIT 1'
+            );
+            if (null === $default) {
+                return $refuse($dbFault);
+            }
+            if (isset($default[0])) {
+                $row['pxeDefault'] = 0;
+                $note = ' ' . _(
+                    'It is not the default item, because another item is now the default.'
+                );
+            }
+        }
+        $setBy = null;
+        if (null !== $password && null !== ($password['setBy'] ?? null)) {
+            $user = self::_rows(
+                'SELECT `uId` FROM `users` WHERE `uId` = :id',
+                [':id' => (int)$password['setBy']]
+            );
+            if (null === $user) {
+                return $refuse($dbFault);
+            }
+            $setBy = isset($user[0]) ? (int)$password['setBy'] : null;
+        }
+
+        $cols = [];
+        $marks = [];
+        $bind = [];
+        $n = 0;
+        foreach ($row as $col => $value) {
+            // A column name comes from a stored snapshot, so it is checked
+            // before it reaches the statement.
+            if (!is_string($col) || 1 !== preg_match('/^[A-Za-z][A-Za-z0-9_]*$/', $col)) {
+                return $refuse(
+                    sprintf(_('The saved copy of %s cannot be read.'), $name)
+                );
+            }
+            $cols[] = '`' . $col . '`';
+            $marks[] = ':c' . $n;
+            $bind[':c' . $n] = $value;
+            $n++;
+        }
+        try {
+            self::$DB->transaction(
+                function () use (
+                    $cols,
+                    $marks,
+                    $bind,
+                    $menuID,
+                    $scopes,
+                    $password,
+                    $setBy,
+                    $doID
+                ) {
+                    self::$DB->query(
+                        'INSERT INTO `pxeMenu` (' . implode(',', $cols) . ')'
+                        . ' VALUES (' . implode(',', $marks) . ')',
+                        [],
+                        $bind
+                    );
+                    foreach ($scopes as $scope) {
+                        self::$DB->query(
+                            'INSERT INTO `pxeMenuScopes`'
+                            . ' (`pmsMenuID`,`pmsScopeID`)'
+                            . ' VALUES (:menu, :scope)',
+                            [],
+                            [':menu' => $menuID, ':scope' => $scope]
+                        );
+                    }
+                    if (null !== $password) {
+                        self::$DB->query(
+                            'INSERT INTO `pxeMenuPasswords`'
+                            . ' (`pmpMenuID`,`pmpHash`,`pmpSetBy`,`pmpSetAt`)'
+                            . ' VALUES (:menu, :hash, :by, :at)',
+                            [],
+                            [
+                                ':menu' => $menuID,
+                                ':hash' => (string)$password['hash'],
+                                ':by' => $setBy,
+                                ':at' => $password['setAt'] ?? null
+                            ]
+                        );
+                    }
+                    self::$DB->query(
+                        'DELETE FROM `deletedObjects` WHERE `doID` = :id',
+                        [],
+                        [':id' => $doID]
+                    );
+                }
+            );
+        } catch (\Throwable $e) {
+            return $refuse(
+                sprintf(
+                    _('Not restored: the database refused the write (%s).'),
+                    $name
+                )
+            );
+        }
+        PxeMenuPassword::audit(
+            Audit::IPXEMENU_RESTORED,
+            $menuID,
+            'restored from Recently Deleted',
+            ['permission' => 'ipxe.create']
+        );
+        return [
+            'ok' => true,
+            'message' => sprintf(_('Restored %s.'), $name) . $note,
+            'id' => $menuID
+        ];
+    }
+    /**
+     * Removes one snapshot for good.
+     *
+     * @param int $doID The deletedObjects.doID.
+     *
+     * @return bool False when the snapshot is not there or the delete failed.
+     */
+    public static function purge($doID)
+    {
+        $doID = (int)$doID;
+        $rows = self::_rows(
+            'SELECT `doObjectID`,`doName` FROM `deletedObjects`'
+            . ' WHERE `doID` = :id AND `doType` = :type',
+            [':id' => $doID, ':type' => self::TYPE_MENU]
+        );
+        if (!is_array($rows) || !isset($rows[0])) {
+            return false;
+        }
+        $result = self::$DB->query(
+            'DELETE FROM `deletedObjects` WHERE `doID` = :id',
+            [],
+            [':id' => $doID]
+        );
+        if (false !== $result->error) {
+            return false;
+        }
+        PxeMenuPassword::audit(
+            Audit::IPXEMENU_PURGED,
+            (int)$rows[0]['doObjectID'],
+            'removed from Recently Deleted for good',
+            [
+                'permission' => 'ipxe.delete',
+                // The item is gone, so audit() cannot read its name.
+                'subjectLabel' => (string)$rows[0]['doName']
+            ]
+        );
+        return true;
+    }
+    /**
+     * Removes snapshots without an audit row. A delete that failed after
+     * captureMenus() calls this, because the item is still there.
+     *
+     * @param int[] $doIDs The deletedObjects ids captureMenus() returned.
+     *
+     * @return void
+     */
+    public static function discard(array $doIDs)
+    {
+        foreach ($doIDs as $doID) {
+            self::$DB->query(
+                'DELETE FROM `deletedObjects` WHERE `doID` = :id',
+                [],
+                [':id' => (int)$doID]
+            );
+        }
+    }
+    /**
+     * The menu items in the bin, newest first.
+     *
+     * Never the snapshot and never the hash: whether a password and networks
+     * were set, and nothing more.
+     *
+     * @return array id, name, objectID, deletedBy (a user name, '' when the
+     *               user is gone), deletedAt (the storage zone), hasPassword
+     *               and hasNetworks.
+     */
+    public static function listMenus()
+    {
+        $rows = self::_rows(
+            'SELECT d.`doID`,d.`doName`,d.`doObjectID`,d.`doDeletedAt`,'
+            . 'd.`doSnapshot`,u.`uName`'
+            . ' FROM `deletedObjects` d'
+            . ' LEFT JOIN `users` u ON u.`uId` = d.`doDeletedBy`'
+            . ' WHERE d.`doType` = :type'
+            . ' ORDER BY d.`doDeletedAt` DESC, d.`doID` DESC',
+            [':type' => self::TYPE_MENU]
+        );
+        $list = [];
+        foreach ((array)$rows as $row) {
+            $snap = json_decode((string)$row['doSnapshot'], true);
+            $list[] = [
+                'id' => (int)$row['doID'],
+                'name' => (string)$row['doName'],
+                'objectID' => (int)$row['doObjectID'],
+                'deletedBy' => (string)($row['uName'] ?? ''),
+                'deletedAt' => (string)$row['doDeletedAt'],
+                'hasPassword' => is_array($snap)
+                    && !empty($snap['password']),
+                'hasNetworks' => is_array($snap)
+                    && !empty($snap['scopes'])
+            ];
+        }
+        return $list;
+    }
+    /**
+     * The name of a deleted menu item, by its original id, for a message
+     * about its child.
+     *
+     * @param int $menuID The original pxeMenu.pxeID.
+     *
+     * @return string The name, '' when the bin has no copy.
+     */
+    private static function _snapshotName($menuID)
+    {
+        $rows = self::_rows(
+            'SELECT `doName` FROM `deletedObjects`'
+            . ' WHERE `doObjectID` = :id AND `doType` = :type'
+            . ' ORDER BY `doID` DESC LIMIT 1',
+            [':id' => (int)$menuID, ':type' => self::TYPE_MENU]
+        );
+        return isset($rows[0]['doName']) ? (string)$rows[0]['doName'] : '';
+    }
+    /**
+     * The user who is deleting. Under impersonation, the real administrator,
+     * as the audit row names.
+     *
+     * @return int|null The users.uId, null when nobody is signed in.
+     */
+    private static function _actorID()
+    {
+        $id = Identity::isImpersonating()
+            ? Identity::realUserID()
+            : (
+                self::$FOGUser instanceof User && self::$FOGUser->isValid()
+                    ? (int)self::$FOGUser->get('id')
+                    : 0
+            );
+        return $id > 0 ? $id : null;
+    }
+    /**
+     * Runs one read and returns its rows.
+     *
+     * @param string $sql           The statement.
+     * @param array  $bind          The bound values.
+     * @param bool   $emptyIfMissing Read a missing table as no rows.
+     *
+     * @return array|null The rows, null when the read failed.
+     */
+    private static function _rows($sql, array $bind = [], $emptyIfMissing = false)
+    {
+        $result = self::$DB->query($sql, [], $bind);
+        if (false !== $result->error) {
+            return $emptyIfMissing && self::TABLE_MISSING === (int)$result->errorCode
+                ? []
+                : null;
+        }
+        $result = $result->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+        if (false !== $result->error) {
+            return null;
+        }
+        return (array)$result->get();
+    }
+}

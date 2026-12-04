@@ -93,9 +93,9 @@ if (!class_exists(\FOG\Audit\Retention::class, true)) {
 
 $core = Retention::coreRegistry();
 check(
-    'coreRegistry() lists the seven tables ADR 0021, 0022, 0023, design '
-    . '0008, #2322 and #2354 name',
-    count($core) === 7,
+    'coreRegistry() lists the eight tables ADR 0021, 0022, 0023, design '
+    . '0008, #2322, #2354 and #2445 name',
+    count($core) === 8,
     $failures,
     $checks
 );

@@ -15,15 +15,17 @@ windowskey 2, ldap 6, oidc 8, capone 2, subnetgroup 1 -- are declared in
 core's map and applied by a step in each plugin's own `schema()` in
 `FOGProject/fog-plugins`.
 
-**158 of the map's 182 relationships are declared.** The other 24 are not
+**158 of the map's 184 relationships are declared.** The other 26 are not
 pending work: they carry action `none`, which the map's docblock defines as a
-decision rather than an omission. Seventeen are audit rows, which MUST NOT
-constrain the thing they record (ADR 0021, `schema.php` step 341); seven are
+decision rather than an omission. Eighteen are audit rows, which MUST NOT
+constrain the thing they record (ADR 0021, `schema.php` step 341); eight are
 polymorphic columns whose target table is chosen by a sibling column, where
 no constraint is expressible at all. Nothing in the map is waiting on a
 future step. (There were seven polymorphic rows until GH-328 removed the
 ClamAV scan and with it `virus.vHostMAC -> hostMAC.hmMAC`; `bootPins.bpTargetID`
-made it seven again.)
+made it seven again, and `deletedObjects.doObjectID`, the Recently Deleted
+archive of #2445, makes it eight. The same archive's `doDeletedBy` is the
+eighteenth audit row.)
 
 `capone` and `subnetgroup` were added later than the other five, and only
 because they were looked for: the classification gate reads

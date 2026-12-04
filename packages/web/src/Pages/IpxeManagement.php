@@ -19,6 +19,7 @@ use FOG\Base\FOGPage;
 use FOG\Boot\IpxeScriptCheck;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\PxeMenuPassword;
+use FOG\Items\RecycleBin;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Net\NetworkScopes;
@@ -1172,8 +1173,68 @@ class IpxeManagement extends FOGPage
                     )
                 );
             }
+            // A submenu that still has items is not copied. parent::delete()
+            // then refuses it in destroy(), with its own answer and the
+            // IPXE_DELETE_FAIL event other listeners rely on.
+            try {
+                PXEMenuOptions::assertNoItemsLeftBehind(
+                    [(int)$this->obj->get('id')]
+                );
+            } catch (\InvalidArgumentException $e) {
+                parent::delete();
+                return;
+            }
+            // Recently Deleted (#2445): keep a copy BEFORE the row goes.
+            // Only after the sign-in and CSRF checks, which parent::delete()
+            // repeats: a refused request must leave no copy behind.
+            self::checkAuthAndCSRF();
+            $binned = [];
+            try {
+                $binned = RecycleBin::captureMenus(
+                    [(int)$this->obj->get('id')]
+                );
+            } catch (\Exception $e) {
+                header('Content-type: application/json');
+                self::jsonSend(
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                    json_encode(
+                        [
+                            'error' => $e->getMessage(),
+                            'title' => _('Delete Fail')
+                        ]
+                    )
+                );
+            }
+            self::_bindRecycleBinHooks($binned);
         }
         parent::delete();
+    }
+    /**
+     * Ties the Recently Deleted copies to the outcome of the delete.
+     *
+     * parent::delete() answers and exits, so its two hooks are the only way
+     * to see the outcome. A failed delete leaves the item in place, so its
+     * copy goes. A delete that worked writes the audit row. A static closure
+     * has no owner to be inactive.
+     *
+     * @param int[] $doIDs The deletedObjects ids captureMenus() returned.
+     *
+     * @return void
+     */
+    private static function _bindRecycleBinHooks(array $doIDs)
+    {
+        self::$HookManager->register(
+            'IPXE_DELETE_FAIL',
+            static function () use ($doIDs) {
+                RecycleBin::discard($doIDs);
+            }
+        );
+        self::$HookManager->register(
+            'IPXE_DELETE_SUCCESS',
+            static function () use ($doIDs) {
+                RecycleBin::recordDeleted($doIDs);
+            }
+        );
     }
     /**
      * Deletes the selected menu entries, unless a registration profile owns
