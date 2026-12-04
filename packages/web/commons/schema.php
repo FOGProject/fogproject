@@ -14610,3 +14610,36 @@ $this->schema[] = [
     . "it until someone deletes it permanently. (Default 30)',"
     . "'30','Logging Settings')",
 ];
+// 521
+$this->schema[] = [
+    // Imaging speed history (#2391). One row per host per successful deploy,
+    // written by TaskQueue::checkout(), so a host that is slow every time can
+    // be told apart from one slow run. The newest 20 rows of a host are kept.
+    //
+    // hirRateBytes is the rate in bytes per minute: tasks.taskBPM, converted
+    // with Task::rateBytes(). hirLinkMbps is the link speed in Mb/s that FOS
+    // reported, and NULL when FOS did not send it (an older FOS).
+    //
+    // hirHostID is a real foreign key to hosts, ON DELETE CASCADE, declared in
+    // commons/schema-constraints.php (group 15): the history means nothing
+    // without its host. hirTaskID and hirMulticastSessionID are history
+    // references that must survive the deletion of the task or the session,
+    // so they have no foreign key. The key is explicit so the foreign key
+    // does not add an index the manifest does not list.
+    "CREATE TABLE IF NOT EXISTS `hostImagingRates` ( "
+    . "`hirID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`hirHostID` int(11) NOT NULL, "
+    . "`hirTaskID` int(11) DEFAULT NULL, "
+    . "`hirTaskTypeID` int(11) NOT NULL DEFAULT 0, "
+    . "`hirMulticastSessionID` int(11) DEFAULT NULL, "
+    . "`hirRateBytes` bigint(20) unsigned NOT NULL DEFAULT 0, "
+    . "`hirLinkMbps` int(10) unsigned DEFAULT NULL, "
+    . "`hirRecordedAt` datetime NOT NULL, "
+    . "PRIMARY KEY (`hirID`), "
+    . "KEY `hirHostRecorded` (`hirHostID`,`hirRecordedAt`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The link speed FOS reports on the task, in Mb/s (status field 8,
+    // service/progress.php). NULL means FOS did not report one.
+    "ALTER TABLE `tasks` "
+    . "ADD COLUMN `taskLinkMbps` int(10) unsigned DEFAULT NULL",
+];

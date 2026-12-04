@@ -81,7 +81,8 @@
         {data: 'state'},
         {data: 'percent'},
         {data: 'bpm'},
-        {data: 'dataCopied'}
+        {data: 'dataCopied'},
+        {data: 'previousBpm'}
       ],
       columnDefs: [
         {
@@ -137,6 +138,22 @@
               '';
           },
           targets: 4
+        },
+        {
+          render: function(data, type, row) {
+            // Sort on bytes, as the Speed column does. Empty with no
+            // earlier run (#2391).
+            if (type !== 'display') {
+              return row.previousBpmBytes || 0;
+            }
+            if (!data) {
+              return '';
+            }
+            return $.escapeHtml(
+              fmt(row.previousMulticast ? 'perMinMulticast' : 'perMin', [data])
+            );
+          },
+          targets: 5
         }
       ]
     });

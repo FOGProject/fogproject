@@ -32,12 +32,14 @@ use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\HostAutoLogout;
 use FOG\Items\HostDiskHealth;
+use FOG\Items\HostImagingRate;
 use FOG\Items\HostPerfTest;
 use FOG\Items\MACAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
 use FOG\Items\Software;
+use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\ArchitectureManager;
 use FOG\Managers\HostAutoLogoutManager;
@@ -6266,6 +6268,32 @@ class HostManagement extends FOGPage
                 'hostLastDeploy'
             )
         ];
+        // The rate of the last deploy (#2391). A host with no history shows
+        // no line.
+        $lastRate = HostImagingRate::latest((int)$this->obj->get('id'));
+        if (null !== $lastRate) {
+            // A multicast rate is the slowest client's, so the line says so.
+            // One whole phrase for each case, never joined from pieces.
+            if ($lastRate['multicast']) {
+                $format = null === $lastRate['link']
+                    ? _('%1$s/min (multicast: shared by every host in the session), link speed unknown, %3$s')
+                    : _('%1$s/min (multicast: shared by every host in the session), link %2$d Mb/s, %3$s');
+            } else {
+                $format = null === $lastRate['link']
+                    ? _('%1$s/min, link speed unknown, %3$s')
+                    : _('%1$s/min, link %2$d Mb/s, %3$s');
+            }
+            $this->notes[_('Last imaging rate')] = sprintf(
+                $format,
+                Task::formatRate($lastRate['rate']),
+                (int)$lastRate['link'],
+                // The viewer's zone, as Last Deployed shows it. A row is
+                // new, so it never predates the UTC boundary and needs none
+                // of dateOrNever()'s marker.
+                self::toDisplayStored($lastRate['recordedAt'])
+                    ->format('Y-m-d H:i')
+            );
+        }
         // Info-card notes that mirror a General-tab control, so the card
         // tracks the form instead of going stale until the next page
         // load. Keys must match $notes exactly; notes left out here (the

@@ -16,6 +16,7 @@ namespace FOG\TaskHandling;
 use FOG\Agent\DirectoryJoin;
 use FOG\Audit\Audit;
 use FOG\Boot\UbootTftpSync;
+use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
@@ -984,6 +985,15 @@ class TaskQueue extends TaskingElement
                     );
                 }
             }
+            // The imaging speed history (#2391). A deploy with a host and a
+            // rate that has a unit writes one row. It runs once, after the
+            // commit, so a FOS retry cannot write a second row.
+            $this->_afterCommit(
+                _('Task completed; the imaging rate was not recorded'),
+                function () {
+                    HostImagingRate::record($this->Task);
+                }
+            );
             // A listener of this event is about a host; a hostless task has
             // none to hand it.
             if (self::$Host->isValid()) {

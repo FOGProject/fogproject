@@ -142,6 +142,22 @@ msgstr "%2$s 上の %1$s: %3$s"
 msgid "%1$s via %2$s"
 msgstr "%2$s 上の %1$s"
 
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link %2$d Mb/s, %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link speed unknown, %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s/min, link %2$d Mb/s, %3$s"
+msgstr "%2$s 上の %1$s: %3$s"
+
+#, php-format
+msgid "%1$s/min, link speed unknown, %3$s"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
@@ -453,6 +469,10 @@ msgstr "%s を保持します。"
 
 #, php-format
 msgid "%s/min"
+msgstr ""
+
+#, php-format
+msgid "%s/min (multicast)"
 msgstr ""
 
 msgid "(all)"
@@ -4646,6 +4666,10 @@ msgstr "アップロードしたファイルの移動に失敗しました。"
 msgid "Failed to record task state changes"
 msgstr "タスク状態の変更を記録できませんでした"
 
+#, fuzzy
+msgid "Failed to record the imaging rate"
+msgstr "イメージログの更新に失敗しました"
+
 msgid "Failed to record why tasks were reaped"
 msgstr "タスクを回収した理由の記録に失敗しました"
 
@@ -6810,6 +6834,10 @@ msgid "Last flush"
 msgstr "最終フラッシュ日時"
 
 msgid "Last imaged"
+msgstr "最終イメージ処理日時"
+
+#, fuzzy
+msgid "Last imaging rate"
 msgstr "最終イメージ処理日時"
 
 msgid "Last operation result time (UTC)"
@@ -9530,6 +9558,10 @@ msgstr ""
 
 msgid "Previous problem"
 msgstr ""
+
+#, fuzzy
+msgid "Previous rate"
+msgstr "確認してください。"
 
 msgid "Primary"
 msgstr "プライマリ"
@@ -14678,6 +14710,14 @@ msgstr "既存のイメージを別の場所へ退避できません"
 msgid "Unable to open file for reading"
 msgstr "読み取り用にファイルを開けません"
 
+#, fuzzy
+msgid "Unable to prune the imaging rates"
+msgstr "既存のイメージを別の場所へ退避できません"
+
+#, fuzzy
+msgid "Unable to record the imaging rate"
+msgstr "ネストされたグループの階層数を設定できません。"
+
 msgid "Unable to remove protected items"
 msgstr "保護された項目を削除できません"
 
@@ -17503,9 +17543,6 @@ msgstr "{node}"
 
 #~ msgid "Failed to start tasking type"
 #~ msgstr "タスクタイプの開始に失敗しました"
-
-#~ msgid "Failed to update imaging log"
-#~ msgstr "イメージログの更新に失敗しました"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "イメージログの更新または作成に失敗しました"
