@@ -799,8 +799,8 @@ $delBody = $blockAfter($ipxeSrc, 'public function delete()');
 $delBody = substr($delBody, 0, (int)strpos($delBody, 'public function deletemulti'));
 // The guard's own checkAuthAndCSRF() call sits in the refusal catch, ahead
 // of the submenu guard. The one that protects the copy comes after it.
-$guardAt0 = strpos($delBody, 'PXEMenuOptions::assertNoItemsLeftBehind(');
-$authAt = strpos($delBody, 'self::checkAuthAndCSRF();', (int)$guardAt0);
+$guardAt = strpos($delBody, 'PXEMenuOptions::assertNoItemsLeftBehind(');
+$authAt = strpos($delBody, 'self::checkAuthAndCSRF();', (int)$guardAt);
 $capAt = strpos($delBody, 'RecycleBin::captureMenus(');
 // The last parent::delete() is the one that deletes; the guard's own
 // refusal branch hands off to an earlier one (checked below).
@@ -809,10 +809,9 @@ $refuseAt = strpos($delBody, 'self::_refuseManagedDelete(');
 $t->check(
     'IpxeManagement::delete(): refuse check, then auth, then the copy, then parent::delete()',
     false !== $refuseAt && false !== $authAt && false !== $capAt && false !== $parentAt
-        && false !== $guardAt0 && $guardAt0 < $authAt
+        && false !== $guardAt && $guardAt < $authAt
         && $refuseAt < $authAt && $authAt < $capAt && $capAt < $parentAt
 );
-$guardAt = $guardAt0;
 $bindAt = strpos($delBody, 'self::_bindRecycleBinHooks(');
 $t->check(
     'IpxeManagement::delete(): the submenu guard comes before the copy, and the hooks are bound after it and before parent::delete()',
