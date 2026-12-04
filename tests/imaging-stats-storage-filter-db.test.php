@@ -14,7 +14,8 @@
  *   - A run whose ids are NULL (before step 516, task gone) is not counted by
  *     any group or node filter, and still is by no filter.
  *   - A run whose only rows are cancellations stays out, filter or not.
- *   - A filter holding both keys, no key or an unknown key is refused.
+ *   - A filter holding both keys, no key or an unknown key is refused, and
+ *     so is a null, zero, negative or non-numeric id.
  *   - The host scope still applies beside the storage filter.
  *
  * Usage:
