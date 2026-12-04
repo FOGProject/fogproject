@@ -66,6 +66,12 @@ class NetworkServices
         // Whether FOG issues the served leaf (#2313): the installer's copy of
         // _externallyManagedLeaf. Read only.
         'PKI_web_leaf_external' => 'yesno',
+        // The boot file names the installer resolved (#2267), as paths under
+        // the TFTP root. Read only: the PXE Health page stats them.
+        'NET_boot_bios' => 'bootpath',
+        'NET_boot_uefi32' => 'bootpath',
+        'NET_boot_uefi64' => 'bootpath',
+        'NET_boot_arm64' => 'bootpath',
         // The names the DNS Names page added. The one name key the DAEMON
         // writes, and the installer reads (loadNetworkSettings). Its own type:
         // the installer refuses the whole list on an uppercase or wildcard
@@ -162,6 +168,39 @@ class NetworkServices
             $out[$m[1]] = $m[2];
         }
         return $out;
+    }
+    /**
+     * The address to connect to for this server's own HTTPS certificate.
+     *
+     * nginx listens on the server address (listen ${NET_fog_server_ip}:443
+     * in the installer), so 127.0.0.1 is refused there. Apache listens on
+     * every address and answers on either. So the address in .fognetwork is
+     * used, and 127.0.0.1 only when there is none.
+     *
+     * @return string NET_fog_server_ip when it is a valid IPv4 address, else
+     *                127.0.0.1
+     */
+    public function servedAddress(): string
+    {
+        $ip = (string)($this->config()['NET_fog_server_ip'] ?? '');
+        return '' !== $ip && $this->_valid('ip4', $ip) ? $ip : '127.0.0.1';
+    }
+    /**
+     * Whether a name is a path under the TFTP root, as the type 'bootpath':
+     * 1 to 128 characters from [A-Za-z0-9._/-], no leading "/" and no ".."
+     * segment. The page checks it again before it reads a file by that name.
+     * _bootPathValid() in lib/common/functions.sh holds the same rule, and
+     * tests/fognetwork-keys-in-step.test.php runs both over one list.
+     *
+     * @param string $value the name
+     *
+     * @return bool
+     */
+    public static function bootPathValid(string $value): bool
+    {
+        return strlen($value) <= 128
+            && 1 === preg_match('/^[A-Za-z0-9._-][A-Za-z0-9._\/-]*$/D', $value)
+            && false === strpos('/' . $value . '/', '/../');
     }
     /**
      * Whether a value is legal for a type. The type names and the rules are
@@ -261,6 +300,8 @@ class NetworkServices
                         return $ip4($v) || $ip6($v);
                     }
                 );
+            case 'bootpath':
+                return self::bootPathValid($value);
             case 'yesno':
                 return 'yes' === $value || 'no' === $value;
             case 'engine':

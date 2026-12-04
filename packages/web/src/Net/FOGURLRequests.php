@@ -141,7 +141,8 @@ class FOGURLRequests extends FOGBase
     /**
      * Initializes our url requests object.
      *
-     * @param string $callback Optional callback
+     * @param callable|null $callback Optional callback, called with the
+     *                                output, the HTTP status and the request
      */
     public function __construct($callback = null)
     {

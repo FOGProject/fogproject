@@ -26,6 +26,10 @@ msgid " | Unable to find image path"
 msgstr ""
 
 #, php-format
+msgid "\"%1$s\" exists (%2$s bytes)."
+msgstr ""
+
+#, php-format
 msgid "%1$d host already had a task and was left out: %2$s."
 msgid_plural "%1$d hosts already had a task and were left out: %2$s."
 msgstr[0] ""
@@ -504,6 +508,9 @@ msgstr ""
 msgid "31 to 90 days"
 msgstr ""
 
+msgid "32-bit UEFI boot file"
+msgstr ""
+
 msgid "5 Minutes"
 msgstr ""
 
@@ -514,6 +521,9 @@ msgid "6 Months"
 msgstr ""
 
 msgid "60 Days"
+msgstr ""
+
+msgid "64-bit UEFI boot file"
 msgstr ""
 
 msgid "90 Days"
@@ -973,6 +983,9 @@ msgid "API?"
 msgstr ""
 
 msgid "ARM 64 Bit"
+msgstr ""
+
+msgid "ARM64 UEFI boot file"
 msgstr ""
 
 msgid "Abort snapin sequence on failure"
@@ -1782,6 +1795,9 @@ msgstr ""
 msgid "BIOS Version"
 msgstr ""
 
+msgid "BIOS boot file"
+msgstr ""
+
 msgid "Backend"
 msgstr ""
 
@@ -2268,6 +2284,9 @@ msgstr ""
 msgid "Chassis Version"
 msgstr ""
 
+msgid "Check"
+msgstr ""
+
 #, php-format
 msgid "Check %s over before installing it."
 msgstr ""
@@ -2279,6 +2298,9 @@ msgid "Check before you apply:"
 msgstr ""
 
 msgid "Check the capture folder is owned by and writable to the storage node user"
+msgstr ""
+
+msgid "Check the iPXE menu"
 msgstr ""
 
 msgid "Check the live agent identity"
@@ -3133,6 +3155,9 @@ msgid "Default expiry is: %d minute"
 msgid_plural "Default expiry is: %d minutes"
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "Default iPXE script"
+msgstr ""
 
 msgid "Default init, ARM64"
 msgstr ""
@@ -4058,6 +4083,9 @@ msgstr ""
 msgid "FOG does not record the size of a snapin on each node."
 msgstr ""
 
+msgid "FOG does not run DHCP here. Set DHCP option 67 on your DHCP server to the boot file names below."
+msgstr ""
+
 msgid "FOG does not serve DHCP here. The DHCP server of each routed network needs these options."
 msgstr ""
 
@@ -4134,7 +4162,25 @@ msgstr ""
 msgid "FOS Release"
 msgstr ""
 
+msgid "FOS init (32-bit)"
+msgstr ""
+
+msgid "FOS init (ARM)"
+msgstr ""
+
+msgid "FOS init (x86_64)"
+msgstr ""
+
 msgid "FOS init image releases available to download"
+msgstr ""
+
+msgid "FOS kernel (32-bit)"
+msgstr ""
+
+msgid "FOS kernel (ARM)"
+msgstr ""
+
+msgid "FOS kernel (x86_64)"
 msgstr ""
 
 msgid "FOS kernel releases available to download"
@@ -4156,6 +4202,9 @@ msgid "FTP Port"
 msgstr ""
 
 msgid "FTP login rejected by"
+msgstr ""
+
+msgid "Fail"
 msgstr ""
 
 msgid "Failed"
@@ -4795,10 +4844,19 @@ msgstr ""
 msgid "HTTP"
 msgstr ""
 
+msgid "HTTP service (TCP 80)"
+msgstr ""
+
 msgid "HTTPS"
 msgstr ""
 
+msgid "HTTPS certificate"
+msgstr ""
+
 msgid "HTTPS netboot is one decision, not three."
+msgstr ""
+
+msgid "HTTPS service (TCP 443)"
 msgstr ""
 
 msgid "Half"
@@ -7792,7 +7850,13 @@ msgstr ""
 msgid "Not checked"
 msgstr ""
 
+msgid "Not checked on this page."
+msgstr ""
+
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
+msgstr ""
+
+msgid "Not fetched. Select \"Check the iPXE menu\"."
 msgstr ""
 
 msgid "Not found"
@@ -7916,6 +7980,9 @@ msgid "Nothing came back from"
 msgstr ""
 
 msgid "Nothing is in that directory yet."
+msgstr ""
+
+msgid "Nothing is listening on the port."
 msgstr ""
 
 msgid "Nothing listens on UDP port 67, so the DHCP service is not running. Start the DHCP service on this server."
@@ -8263,6 +8330,9 @@ msgstr ""
 msgid "PLUGIN OPTIONS"
 msgstr ""
 
+msgid "PXE Health"
+msgstr ""
+
 msgid "PXE proxy (boot server)"
 msgstr ""
 
@@ -8317,10 +8387,17 @@ msgstr ""
 msgid "Partimage"
 msgstr ""
 
+msgid "Pass"
+msgstr ""
+
 msgid "Passed"
 msgstr ""
 
 msgid "Passed (hot)"
+msgstr ""
+
+#, php-format
+msgid "Passed: %1$d. Warnings: %2$d. Failed: %3$d."
 msgstr ""
 
 msgid "Passphrase, if the PKCS#12 file or the key has one"
@@ -9990,6 +10067,9 @@ msgstr ""
 msgid "Secure Boot kernel signing is not configured on this server"
 msgstr ""
 
+msgid "Secure Boot signatures"
+msgstr ""
+
 msgid "Secure Boot: signing FOS with your own key"
 msgstr ""
 
@@ -11182,6 +11262,12 @@ msgstr ""
 msgid "TFTP"
 msgstr ""
 
+msgid "TFTP root directory"
+msgstr ""
+
+msgid "TFTP service (UDP 69)"
+msgstr ""
+
 msgid "TTL"
 msgstr ""
 
@@ -11697,6 +11783,13 @@ msgstr ""
 msgid "The calling user's preferences."
 msgstr ""
 
+#, php-format
+msgid "The certificate expires in %d days."
+msgstr ""
+
+msgid "The certificate has expired."
+msgstr ""
+
 msgid "The certificate is installed and recorded, but the web server would not reload, so it is still serving the previous one. Reload it by hand, or re-run the installer."
 msgstr ""
 
@@ -11763,6 +11856,14 @@ msgstr ""
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr ""
 
+#, php-format
+msgid "The directory \"%s\" does not exist."
+msgstr ""
+
+#, php-format
+msgid "The directory \"%s\" exists and the web server can read it."
+msgstr ""
+
 msgid "The document \"JSON (All)\" writes on the Export page, with no search applied: the same columns, foreign keys by name, the associations column, and the same export hook. The body is the document itself, not the usual envelope. It never includes a password hash. Only the rows the caller's site scope allows, as the list. Up to 10,000 rows: \"truncated\" is true, and the X-FOG-Truncated header is 1, when more exist. POST it back to /import on this or another server."
 msgstr ""
 
@@ -11779,6 +11880,14 @@ msgid "The enrollment is no longer pending."
 msgstr ""
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
+msgstr ""
+
+#, php-format
+msgid "The file \"%s\" does not exist."
+msgstr ""
+
+#, php-format
+msgid "The file \"%s\" is empty."
 msgstr ""
 
 msgid "The file could not be deleted."
@@ -11962,6 +12071,9 @@ msgid "The imported root CA has been removed."
 msgstr ""
 
 msgid "The initrd list could not be loaded. Only the kernel will download."
+msgstr ""
+
+msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""
 
 msgid "The installers for the fog client"
@@ -12318,6 +12430,10 @@ msgstr ""
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr ""
 
+#, php-format
+msgid "The request failed: %s"
+msgstr ""
+
 msgid "The reservation was deleted."
 msgstr ""
 
@@ -12391,7 +12507,13 @@ msgstr ""
 msgid "The script directory does not exist and cannot be created."
 msgstr ""
 
+msgid "The script does not mention boot.php, so a client may not reach the menu."
+msgstr ""
+
 msgid "The script root or name is not valid."
+msgstr ""
+
+msgid "The script sends the client to boot.php."
 msgstr ""
 
 #, php-format
@@ -12420,7 +12542,13 @@ msgstr ""
 msgid "The service failed to apply this scope: %s"
 msgstr ""
 
+msgid "The service is listening."
+msgstr ""
+
 msgid "The session was canceled, has finished, or has started and takes no one else."
+msgstr ""
+
+msgid "The setting for this file is empty."
 msgstr ""
 
 msgid "The settings could not be encoded."
@@ -12591,6 +12719,20 @@ msgid "The web certificate chains to a public CA"
 msgstr ""
 
 msgid "The web certificate is managed outside FOG, so FOG does not issue it. Add the name to that certificate."
+msgstr ""
+
+msgid "The web host setting is empty, so no request was sent."
+msgstr ""
+
+msgid "The web host setting is not a host name or address with an optional port, so no request was sent."
+msgstr ""
+
+#, php-format
+msgid "The web server cannot read \"%s\". TFTP may still serve it, because the TFTP daemon runs as another user."
+msgstr ""
+
+#, php-format
+msgid "The web server cannot read the directory \"%s\"."
 msgstr ""
 
 msgid "The winget source has no version"
@@ -13006,6 +13148,12 @@ msgstr ""
 msgid "This page does not check an IPv6 relay scope. It lists IPv4 relay scopes only."
 msgstr ""
 
+msgid "This page does not verify signatures. That needs tools that run as root."
+msgstr ""
+
+msgid "This page is read-only. It checks this server only. A pass does not prove that a client boots: the client firmware, the client network and the Secure Boot trust are on the client."
+msgstr ""
+
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
 
@@ -13051,6 +13199,9 @@ msgid "This section allows you to update"
 msgstr ""
 
 msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
+msgstr ""
+
+msgid "This server could not read this information."
 msgstr ""
 
 msgid "This server has no hostname"
@@ -13953,6 +14104,9 @@ msgstr ""
 msgid "Warn"
 msgstr ""
 
+msgid "Warning"
+msgstr ""
+
 msgid "Warning Before Log Out"
 msgstr ""
 
@@ -14442,6 +14596,21 @@ msgstr ""
 msgid "boot the client computers"
 msgstr ""
 
+#, php-format
+msgid "boot.php answered with HTTP %d and an iPXE script."
+msgstr ""
+
+#, php-format
+msgid "boot.php answered with HTTP %d, but the body is not an iPXE script."
+msgstr ""
+
+#, php-format
+msgid "boot.php answered with HTTP %d."
+msgstr ""
+
+msgid "boot.php did not answer."
+msgstr ""
+
 msgid "but bind password is not set"
 msgstr ""
 
@@ -14706,6 +14875,9 @@ msgid "iPXE Menu Item Settings"
 msgstr ""
 
 msgid "iPXE New Menu Entry"
+msgstr ""
+
+msgid "iPXE boot menu"
 msgstr ""
 
 msgid "iPXE config successfully stored!"

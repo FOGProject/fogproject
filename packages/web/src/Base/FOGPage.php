@@ -1403,6 +1403,7 @@ abstract class FOGPage extends FOGBase
                     'netreservations' => _('Reservations'),
                     'netscopes' => _('DHCP Scopes'),
                     'netrelay' => _('Routing and Relay'),
+                    'netpxe' => _('PXE Health'),
                     'netvlans' => _('VLANs'),
                     'netdns' => _('DNS Names'),
                     'netsettings' => _('Settings'),

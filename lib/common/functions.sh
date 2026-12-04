@@ -9448,6 +9448,18 @@ _networkValueValid() {
         *) return 1 ;;
     esac
 }
+# Succeeds when $1 is a boot file name as the PXE Health page reads it from
+# .fognetwork (#2267): a TFTP-root-relative path of 1 to 128 characters from
+# [A-Za-z0-9._/-], with no leading "/" and no ".." segment. The page stats the
+# name under the TFTP root, so it must never name a path outside it.
+# NetworkServices::_valid() holds the same rule as the type 'bootpath', and
+# tests/fognetwork-keys-in-step.test.php runs both over one list of names.
+_bootPathValid() {
+    local n="$1"
+    [[ ${#n} -ge 1 && ${#n} -le 128 ]] || return 1
+    [[ $n =~ ^[A-Za-z0-9._-][A-Za-z0-9._/-]*$ ]] || return 1
+    [[ /$n/ != *"/../"* ]]
+}
 # Succeeds when FOG does not issue the served web leaf (#2313): it is managed
 # outside FOG (_externallyManagedLeaf), or it is a publicly trusted certificate
 # (PKI_web_cert_publicly_trusted=yes). Such a leaf cannot take a name from this
@@ -9522,6 +9534,9 @@ loadNetworkSettings() {
             # PKI_web_leaf_external is the same kind of copy: the installer's
             # answer to _externallyManagedLeaf, published for the DNS Names page.
             NET_hostname|PKI_san_dns_names|PKI_san_ip_addresses|PKI_web_leaf_external) continue ;;
+            # The resolved boot file names (#2267), published for the PXE Health
+            # page. writeUpdateFile recomputes them from BOOT_ on every run.
+            NET_boot_bios|NET_boot_uefi32|NET_boot_uefi64|NET_boot_arm64) continue ;;
             # The names the Network -> DNS Names page added (#2313). Unlike the
             # copies above, .fognetwork OWNS this key: FOGNetworkServices
             # writes it, and the installer reads it here so a later install or
@@ -10839,6 +10854,20 @@ writeUpdateFile() {
     # loader ignores this line. Same KEY='value' format as .fogsettings, but it
     # is parsed by loadNetworkSettings and never sourced.
     local netWritten=0 nkey
+    # The boot file names DHCP hands out (#2267), resolved here because only the
+    # installer can: they come from BOOT_ keys in .fogsettings, which the web
+    # must not read. Written even when DHCP is not FOG-managed, since an
+    # external DHCP server is told these names. A name that fails the path rule
+    # is written empty, and the PXE Health page then says to re-run the
+    # installer.
+    local NET_boot_bios NET_boot_uefi32 NET_boot_uefi64 NET_boot_arm64
+    NET_boot_bios=$(_biosBootFile)
+    NET_boot_uefi32=$(_uefiBootFile i386)
+    NET_boot_uefi64=$(_uefiBootFile x64)
+    NET_boot_arm64=$(_uefiBootFile arm64)
+    for nkey in NET_boot_bios NET_boot_uefi32 NET_boot_uefi64 NET_boot_arm64; do
+        _bootPathValid "${!nkey}" || printf -v "$nkey" '%s' ""
+    done
     {
         echo "## Written by the FOG installer."
         echo "## The DHCP, DNS and router advertisement settings."
@@ -10872,6 +10901,12 @@ writeUpdateFile() {
         # the DNS Names page added. loadNetworkSettings read it into this
         # variable before this write, so the rewrite keeps it.
         settingLine NET_extra_server_names
+        # The resolved boot file names, for the PXE Health page (#2267). A copy:
+        # derived above on every write, and the loader ignores the lines.
+        settingLine NET_boot_bios
+        settingLine NET_boot_uefi32
+        settingLine NET_boot_uefi64
+        settingLine NET_boot_arm64
         echo
         for nkey in $(_networkSettingKeys); do
             settingLine "$nkey"

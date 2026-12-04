@@ -207,6 +207,9 @@ class NetworkServiceRunner extends FOGService
         'PKI_web_leaf_external',
         // Kept by a Network Settings save, and changed by a names request.
         'NET_extra_server_names',
+        // The boot file names the installer resolved (#2267), for the PXE
+        // Health page. Kept so a Network Settings save does not drop them.
+        'NET_boot_bios', 'NET_boot_uefi32', 'NET_boot_uefi64', 'NET_boot_arm64',
     ];
     /**
      * The most output of the installer script that is kept, in bytes. The end
@@ -2239,12 +2242,15 @@ class NetworkServiceRunner extends FOGService
      * web server (tests/network-names-loop.test.php).
      *
      * @param string $hostname the server name, sent as SNI
+     * @param string $address  the address to connect to: nginx listens on
+     *                         the server address, not on 127.0.0.1
+     *                         (NetworkServices::servedAddress())
      *
      * @return array|null the PEM texts
      */
-    protected function servedChain(string $hostname): ?array
+    protected function servedChain(string $hostname, string $address): ?array
     {
-        return NetworkServices::servedCertificates($hostname);
+        return NetworkServices::servedCertificates($hostname, $address);
     }
     /**
      * Applies the oldest pending server name request, if there is one. See
@@ -2294,12 +2300,18 @@ class NetworkServiceRunner extends FOGService
                     $request,
                     [
                         'chain' => function () {
-                            $names = (new NetworkServices(
+                            // One NetworkServices gives the name and the
+                            // address; each call reads .fognetwork.
+                            $ns = new NetworkServices(
                                 '/sys/class/net',
                                 '/proc/net',
                                 self::fogDir() . '/.fognetwork'
-                            ))->serverNames();
-                            return $this->servedChain($names['hostname']);
+                            );
+                            $names = $ns->serverNames();
+                            return $this->servedChain(
+                                $names['hostname'],
+                                $ns->servedAddress()
+                            );
                         },
                     ],
                     $log

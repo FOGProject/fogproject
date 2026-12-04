@@ -59,7 +59,8 @@ final class NetworkOverview
      *                  createdAt and updatedAt; null when the user may not
      *                  see VLANs); vlansUnreadable (true when the VLAN rows
      *                  could not be read: the card says "Not available");
-     *                  names (int);
+     *                  names (int); pxe (PxeHealth::summary() of the local
+     *                  checks);
      *                  namesLatest and settingsLatest (the state of the newest
      *                  request, '' for none)
      *
@@ -76,6 +77,7 @@ final class NetworkOverview
             self::_reservations($in),
             self::_scopes($in),
             self::_relay($in),
+            self::_pxe($in),
         ];
         if (!empty($in['vlansUnreadable'])) {
             $cards[] = self::_card('netvlans', null, 'none', [], self::_ok());
@@ -335,6 +337,33 @@ final class NetworkOverview
             [],
             self::_ok()
         );
+    }
+    /**
+     * The PXE Health card. It has no count. It flags a failed check as danger
+     * and a warning as warn. Only the local checks reach it: the page does not
+     * fetch the iPXE menu for the Overview.
+     *
+     * @param array $in the input of cards()
+     *
+     * @return array the card
+     */
+    private static function _pxe(array $in): array
+    {
+        if (!isset($in['pxe'])) {
+            return self::_card('netpxe', null, 'none', [], self::_ok());
+        }
+        $sum = (array)$in['pxe'];
+        $pass = (int)($sum['pass'] ?? 0);
+        $warn = (int)($sum['warn'] ?? 0);
+        $fail = (int)($sum['fail'] ?? 0);
+        if ($fail > 0) {
+            $flag = self::_flag('danger', 'failed', $fail);
+        } elseif ($warn > 0) {
+            $flag = self::_flag('warn', 'warnings', $warn);
+        } else {
+            $flag = self::_ok();
+        }
+        return self::_card('netpxe', null, 'pxe', [$pass, $warn, $fail], $flag);
     }
     /**
      * The VLANs card: the newest row failed, else a row that waits for

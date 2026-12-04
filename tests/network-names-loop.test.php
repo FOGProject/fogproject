@@ -150,7 +150,7 @@ class NamesLoopProbe extends R
     {
         return [];
     }
-    protected function servedChain(string $hostname): ?array
+    protected function servedChain(string $hostname, string $address): ?array
     {
         return self::$chain;
     }
