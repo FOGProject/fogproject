@@ -224,6 +224,9 @@ return [
     // bpTargetID names a multicast session today and another table for
     // another scope (bpScope), so no single constraint is expressible.
     ['child' => 'bootPins', 'column' => 'bpTargetID', 'parent' => '(bpScope)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    // doObjectID is the id of the deleted object, and doType names its table
+    // (schema 520, #2445). The object is gone by design, so no constraint.
+    ['child' => 'deletedObjects', 'column' => 'doObjectID', 'parent' => '(doType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
 
     // ---- plugin tables (fog-plugins repo) -------------------------------
     //
@@ -496,4 +499,7 @@ return [
     // The script history (schema 504, #2322). It outlives the storage group
     // it was written in, as an audit row does, so it has no foreign key.
     ['child' => 'storageScriptRevisions', 'column' => 'ssrStorageGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'audit', 'action' => 'none'],
+    // Recently Deleted (schema 520, #2445). The snapshot outlives the user who
+    // deleted the item, so it has no foreign key.
+    ['child' => 'deletedObjects', 'column' => 'doDeletedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
 ];

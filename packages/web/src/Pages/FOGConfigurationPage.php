@@ -25,6 +25,7 @@ use FOG\Exception\UploadException;
 use FOG\Items\APIToken;
 use FOG\Items\BootPin;
 use FOG\Items\Image;
+use FOG\Items\RecycleBin;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Items\User;
@@ -4400,6 +4401,309 @@ class FOGConfigurationPage extends FOGPage
     public function netreservations()
     {
         self::redirect('?node=network&sub=netreservations');
+    }
+    /**
+     * The Recently Deleted list: iPXE menu items that were deleted and can
+     * be restored (#2445).
+     *
+     * Same shape as bootpins(): a registerTable() grid fed by ajax, with
+     * client-side paging, and a confirm modal of its own for the permanent
+     * delete. The sub is gated on ipxe.view by GLOBAL_SUB_OVERRIDES. A
+     * restore needs ipxe.create and a permanent delete needs ipxe.delete, and
+     * each Post method checks that again.
+     *
+     * @return void
+     */
+    public function recentlydeleted()
+    {
+        $this->title = _('Recently Deleted');
+
+        if (!Authorization::can('ipxe.view')) {
+            echo $this->_box(
+                _('Recently Deleted'),
+                '<p>' . _('You do not have permission to view deleted iPXE menu items.')
+                . '</p>',
+                ['color' => 'warning']
+            );
+            return;
+        }
+
+        $this->headerData = [
+            _('Name'),
+            _('Type'),
+            _('Original ID'),
+            _('Deleted by'),
+            _('Deleted at'),
+            _('Password'),
+            _('Networks')
+        ];
+        $this->attributes = [
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            []
+        ];
+
+        // Destructive left, commit right, the house rule for buttons.
+        $buttons = '';
+        if (Authorization::can('ipxe.delete')) {
+            $buttons .= self::makeButton(
+                'recentlyDeletedPurge',
+                _('Delete permanently'),
+                'btn btn-danger float-start'
+            );
+        }
+        if (Authorization::can('ipxe.create')) {
+            $buttons .= self::makeButton(
+                'recentlyDeletedRestore',
+                _('Restore selected'),
+                'btn btn-primary float-end'
+            );
+        }
+
+        $modals = '';
+        if (Authorization::can('ipxe.delete')) {
+            $modals .= self::makeModal(
+                'recentlyDeletedPurgeModal',
+                _('Confirm delete'),
+                '<p>' . _('The selected items are removed for good. This cannot be undone.')
+                . '</p>',
+                self::makeButton(
+                    'closeRecentlyDeletedPurgeModal',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'confirmRecentlyDeletedPurge',
+                    _('Delete {0} {node}'),
+                    'btn btn-outline-secondary float-end'
+                ),
+                '',
+                'danger'
+            );
+        }
+
+        echo $this->_box(
+            _('Recently Deleted'),
+            '<p>'
+            . _('Deleted iPXE menu items stay here for the number of days '
+                . 'in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). '
+                . 'Restoring an item does not restore files.')
+            . '</p>'
+            . $this->process(
+                12,
+                'dataTable',
+                $buttons,
+                'display table table-bordered table-striped'
+            ),
+            ['footer' => $modals]
+        );
+    }
+    /**
+     * Dispatch anchor for sub=recentlydeletedlist. See _postOnly().
+     *
+     * A read, so it answers a GET with the same rows.
+     *
+     * @return void
+     */
+    public function recentlydeletedlist()
+    {
+        $this->recentlydeletedlistPost();
+    }
+    /**
+     * Dispatch anchor for sub=recentlydeletedrestore. See _postOnly().
+     *
+     * @return void
+     */
+    public function recentlydeletedrestore()
+    {
+        header('Content-type: application/json');
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            [
+                'error' => _('This endpoint only accepts POST.'),
+                'title' => _('Restore Failed')
+            ]
+        );
+    }
+    /**
+     * Dispatch anchor for sub=recentlydeletedpurge. See _postOnly().
+     *
+     * @return void
+     */
+    public function recentlydeletedpurge()
+    {
+        header('Content-type: application/json');
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            [
+                'error' => _('This endpoint only accepts POST.'),
+                'title' => _('Delete Failed')
+            ]
+        );
+    }
+    /**
+     * The Recently Deleted grid's rows, as DataTables JSON.
+     *
+     * Never the snapshot: the password hash stays on the server. A row says
+     * only whether a password and networks were set.
+     *
+     * @return void
+     */
+    public function recentlydeletedlistPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+
+        if (!Authorization::can('ipxe.view')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to view deleted iPXE menu items.'),
+                    'title' => _('Recently Deleted Failed')
+                ]
+            );
+        }
+
+        $rows = [];
+        foreach (RecycleBin::listMenus() as $item) {
+            $rows[] = [
+                'id' => $item['id'],
+                // The grid escapes this text (fog.about.recentlydeleted.js):
+                // a menu item is named by whoever made it.
+                'name' => $item['name'],
+                'type' => _('iPXE menu item'),
+                'objectID' => $item['objectID'],
+                'deletedBy' => '' !== $item['deletedBy']
+                    ? $item['deletedBy']
+                    : _('Unknown'),
+                // Storage zone in the table; shown in the viewer's zone.
+                'deletedAt' => self::formatTime(
+                    $item['deletedAt'],
+                    'Y-m-d H:i:s'
+                ),
+                'password' => $item['hasPassword'] ? _('Yes') : _('No'),
+                'networks' => $item['hasNetworks'] ? _('Yes') : _('No')
+            ];
+        }
+
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'draw' => (int)filter_input(INPUT_POST, 'draw') ?: 0,
+                    'recordsTotal' => count($rows),
+                    'recordsFiltered' => count($rows),
+                    'data' => $rows
+                ]
+            )
+        );
+    }
+    /**
+     * Restores every selected item and says what happened to each.
+     *
+     * Shaped as remitems[] so the shared grid helpers can drive it. Each
+     * item answers on its own: a refusal for one does not stop the rest.
+     *
+     * @return void
+     */
+    public function recentlydeletedrestorePost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+
+        if (!Authorization::can('ipxe.create')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to restore iPXE menu items.'),
+                    'title' => _('Restore Failed')
+                ]
+            );
+        }
+
+        $messages = [];
+        $restored = 0;
+        // Parents first, so a submenu and its items restore in one batch.
+        foreach (RecycleBin::restoreOrder(self::_postedRemItems()) as $doID) {
+            $result = RecycleBin::restore($doID);
+            $messages[] = $result['message'];
+            if ($result['ok']) {
+                $restored++;
+            }
+        }
+        $text = implode("\n", $messages);
+        if (count($messages) < 1) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                [
+                    'error' => _('Select at least one item to restore.'),
+                    'title' => _('Restore Failed')
+                ]
+            );
+        }
+        if ($restored < 1) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                ['error' => $text, 'title' => _('Restore Failed')]
+            );
+        }
+        // Some refused: a warning, so the toast does not read as all done.
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            $restored < count($messages)
+                ? ['warning' => $text, 'title' => _('Restore Partly Done')]
+                : ['msg' => $text, 'title' => _('Restored')]
+        );
+    }
+    /**
+     * Removes every selected item from the bin for good.
+     *
+     * @return void
+     */
+    public function recentlydeletedpurgePost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+
+        if (!Authorization::can('ipxe.delete')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to delete iPXE menu items.'),
+                    'title' => _('Delete Failed')
+                ]
+            );
+        }
+
+        $purged = 0;
+        foreach (self::_postedRemItems() as $doID) {
+            if (RecycleBin::purge($doID)) {
+                $purged++;
+            }
+        }
+
+        // Nothing purged is not a success: the toast must not read as done.
+        if ($purged < 1) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                [
+                    'error' => _('Nothing was deleted. The items may already be gone.'),
+                    'title' => _('Delete Failed')
+                ]
+            );
+        }
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            [
+                'msg' => sprintf(_('%d item(s) deleted permanently.'), $purged),
+                'title' => _('Recently Deleted')
+            ]
+        );
     }
     /**
      * The Boot PINs list: every PIN requested for a multicast session or an

@@ -154,6 +154,14 @@ class Retention extends FOGBase
                 'date' => 'hdhDate',
                 'id' => 'hdhID',
             ],
+            // Recently Deleted (schema 520, #2445). A snapshot of a deleted
+            // iPXE menu item. The default window is 30 days, and 0 keeps a
+            // snapshot until someone deletes it permanently.
+            'deletedObjects' => [
+                'setting' => 'FOG_RECYCLEBIN_RETENTION_DAYS',
+                'date' => 'doDeletedAt',
+                'id' => 'doID',
+            ],
         ];
     }
     /**

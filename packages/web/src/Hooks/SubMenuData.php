@@ -103,6 +103,9 @@ class SubMenuData extends Hook
                     // credentials are found in one place.
                     'apitokens' => _('API Tokens'),
                     'bootpins' => _('Boot PINs'),
+                    // Deleted iPXE menu items, which can be restored (#2445).
+                    // In FOGPage too, which is the copy that runs.
+                    'recentlydeleted' => _('Recently Deleted'),
                     'settings' => _('FOG Settings'),
                     'config' => _('Configuration Save')
                 ];

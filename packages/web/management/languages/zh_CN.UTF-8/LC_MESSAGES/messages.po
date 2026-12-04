@@ -212,6 +212,10 @@ msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
 #, php-format
+msgid "%d item(s) deleted permanently."
+msgstr ""
+
+#, php-format
 msgid "%d menu items imported."
 msgstr ""
 
@@ -3801,6 +3805,10 @@ msgid "Delete Fail"
 msgstr "删除的文件数据"
 
 #, fuzzy
+msgid "Delete Failed"
+msgstr "删除的文件数据"
+
+#, fuzzy
 msgid "Delete MAC Fail"
 msgstr "删除的文件数据"
 
@@ -3837,6 +3845,10 @@ msgid "Delete associated hosts"
 msgstr "删除所选"
 
 #, fuzzy
+msgid "Delete permanently"
+msgstr "删除的文件数据"
+
+#, fuzzy
 msgid "Delete reservation"
 msgstr "主机注册"
 
@@ -3863,11 +3875,26 @@ msgstr "主机注册"
 msgid "Delete this version of %s from the history? This cannot be undone."
 msgstr "无法读取临时文件"
 
+#, fuzzy
+msgid "Delete {0} {node}"
+msgstr "删除所选"
+
 msgid "Deleted"
 msgstr "已删除"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
+msgstr ""
+
+#, fuzzy
+msgid "Deleted at"
+msgstr "已删除"
+
+#, fuzzy
+msgid "Deleted by"
+msgstr "已删除"
+
+msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
 
 msgid "Deletes the seat for the OS in the body, so that seat's agent stops authenticating at its next poll. The seat's open software rows are closed. The key's enrollment returns to pending with the reason seat-removed, and only an admin approves it again. The host's other seats are untouched. Audited as agent.seat.remove."
@@ -7277,6 +7304,9 @@ msgstr ""
 msgid "It can no longer be joined"
 msgstr ""
 
+msgid "It is not the default item, because another item is now the default."
+msgstr ""
+
 msgid "It is restricted to root, which protects it from a compromise of this web application but not from a compromise of the machine. Moving it to a vault is a separate step:"
 msgstr ""
 
@@ -9451,6 +9481,26 @@ msgstr "库存"
 msgid "Not reported yet: %s."
 msgstr "库存"
 
+#, php-format
+msgid "Not restored: another item now has the id %1$d (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: item %1$d already has the name %2$s."
+msgstr ""
+
+#, php-format
+msgid "Not restored: network(s) %1$s no longer exist (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: restore its parent menu %1$s first (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: the database refused the write (%s)."
+msgstr ""
+
 #, fuzzy
 msgid "Not run"
 msgstr "图标文件未找到"
@@ -9561,6 +9611,9 @@ msgstr "存储节点名称"
 #, fuzzy
 msgid "Nothing to save."
 msgstr "存储节点名称"
+
+msgid "Nothing was deleted. The items may already be gone."
+msgstr ""
 
 msgid "Nothing was requested. Fix the values marked below."
 msgstr ""
@@ -9885,6 +9938,9 @@ msgstr "组织单位"
 #, fuzzy
 msgid "Organizational unit (OU)"
 msgstr "组织单位"
+
+msgid "Original ID"
+msgstr ""
 
 msgid "Other"
 msgstr ""
@@ -10920,6 +10976,14 @@ msgid "Recent requests"
 msgstr "%s是必需的"
 
 #, fuzzy
+msgid "Recently Deleted"
+msgstr "删除所选"
+
+#, fuzzy
+msgid "Recently Deleted Failed"
+msgstr "删除的文件数据"
+
+#, fuzzy
 msgid "Record not found"
 msgstr "未发现记录，错误： %s"
 
@@ -11341,6 +11405,18 @@ msgid "Restarts the selected machines. As with Shut Down, the FOG client carries
 msgstr ""
 
 #, fuzzy
+msgid "Restore Failed"
+msgstr "摧毁失败： %s"
+
+#, fuzzy
+msgid "Restore Partly Done"
+msgstr "CPU版本"
+
+#, fuzzy
+msgid "Restore selected"
+msgstr "删除选定snapins"
+
+#, fuzzy
 msgid "Restore this version"
 msgstr "CPU版本"
 
@@ -11350,6 +11426,10 @@ msgstr ""
 
 msgid "Restored"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Restored %s."
+msgstr "注册主机"
 
 #, fuzzy
 msgid "Result"
@@ -12054,6 +12134,9 @@ msgstr "选择一个有效的图像"
 #, fuzzy
 msgid "Select an image to see its summary."
 msgstr "选择一个有效的图像"
+
+msgid "Select at least one item to restore."
+msgstr ""
 
 #, fuzzy
 msgid "Selectable on"
@@ -13809,6 +13892,10 @@ msgid "That is the signed chain staged by the installer; the default boot file i
 msgstr ""
 
 #, fuzzy
+msgid "That item is not in Recently Deleted."
+msgstr "图片未启用"
+
+#, fuzzy
 msgid "That multicast session can no longer be joined."
 msgstr "不复存在"
 
@@ -14142,6 +14229,10 @@ msgstr "任务类型无效"
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
+
+#, fuzzy
+msgid "The database refused a read. Nothing was restored."
+msgstr "无法读取临时文件"
 
 msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
 msgstr ""
@@ -14856,6 +14947,10 @@ msgstr ""
 msgid "The same search with q and limit sent as form fields instead of in the query string. Also reachable as /search."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The saved copy of %s cannot be read."
+msgstr "|文件或无法达成通道"
+
 #, fuzzy
 msgid "The saved filter."
 msgstr "打印机更新失败！"
@@ -14910,6 +15005,10 @@ msgstr "有此服务器上没有组。"
 
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
+
+#, fuzzy
+msgid "The selected items are removed for good. This cannot be undone."
+msgstr "无法读取临时文件"
 
 #, fuzzy
 msgid "The selected site no longer exists"
@@ -16015,6 +16114,9 @@ msgstr "未能摧毁存储节点"
 msgid "Unable to find the Deploy task type"
 msgstr "无法更新任务"
 
+msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
+msgstr ""
+
 #, fuzzy
 msgid "Unable to load this group."
 msgstr "无法打开文件进行读取"
@@ -17061,6 +17163,10 @@ msgid "You do not have permission to create groups."
 msgstr "没有连接到数据库"
 
 #, fuzzy
+msgid "You do not have permission to delete iPXE menu items."
+msgstr "没有连接到数据库"
+
+#, fuzzy
 msgid "You do not have permission to edit an existing group"
 msgstr "没有连接到数据库"
 
@@ -17106,6 +17212,10 @@ msgid "You do not have permission to request a PIN."
 msgstr "没有连接到数据库"
 
 #, fuzzy
+msgid "You do not have permission to restore iPXE menu items."
+msgstr "没有连接到数据库"
+
+#, fuzzy
 msgid "You do not have permission to reveal boot PINs."
 msgstr "没有连接到数据库"
 
@@ -17133,6 +17243,10 @@ msgstr "没有连接到数据库"
 
 #, fuzzy
 msgid "You do not have permission to view boot PINs."
+msgstr "没有连接到数据库"
+
+#, fuzzy
+msgid "You do not have permission to view deleted iPXE menu items."
 msgstr "没有连接到数据库"
 
 #, fuzzy
@@ -17639,6 +17753,10 @@ msgstr "iPXE新的菜单项"
 #, fuzzy
 msgid "iPXE config successfully stored!"
 msgstr "已成功更新"
+
+#, fuzzy
+msgid "iPXE menu item"
+msgstr "iPXE新的菜单项"
 
 msgid "iPXE validates TLS strictly, has no insecure mode, and will not chain a private CA it has never been given. So https netboot works only if the certificate is publicly trusted, or iPXE has been rebuilt with this server's CA embedded."
 msgstr ""

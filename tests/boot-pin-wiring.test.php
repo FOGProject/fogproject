@@ -437,9 +437,11 @@ $t->check(
     0 === preg_match('/\$_(POST|GET|REQUEST)\[\'remitems\'\]/', $confSrc)
 );
 $t->check(
-    'remitems is read with FILTER_REQUIRE_ARRAY, once, for all three handlers',
+    'remitems is read with FILTER_REQUIRE_ARRAY, once, for all five handlers',
     1 === substr_count($confSrc, "'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]")
-    && 3 === substr_count($confSrc, 'self::_postedRemItems()')
+    // Three API token and Boot PIN handlers, and the two Recently Deleted
+    // handlers (restore and delete permanently, #2445).
+    && 5 === substr_count($confSrc, 'self::_postedRemItems()')
 );
 
 // Revoking must not go through the capped list.

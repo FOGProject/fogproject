@@ -14579,3 +14579,34 @@ $this->schema[] = [
         return true;
     },
 ];
+// 520
+$this->schema[] = [
+    // Recently Deleted (#2445). A snapshot of a deleted iPXE menu item, so an
+    // administrator can restore it. doSnapshot holds the pxeMenu row, its
+    // network scopes and its password hash as JSON. doType names the kind of
+    // object, so another kind can use the same table later.
+    // It is an archive: it outlives the objects it describes, so it has no
+    // foreign key. doDeletedBy is a users.uId and is not constrained.
+    "CREATE TABLE IF NOT EXISTS `deletedObjects` ( "
+    . "`doID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`doType` varchar(40) NOT NULL, "
+    . "`doObjectID` int(10) unsigned NOT NULL, "
+    . "`doName` varchar(255) NOT NULL, "
+    . "`doSnapshot` mediumtext NOT NULL, "
+    . "`doDeletedBy` int(11) DEFAULT NULL, "
+    . "`doDeletedAt` datetime NOT NULL, "
+    . "PRIMARY KEY (`doID`), "
+    . "KEY `doTypeDeletedAt` (`doType`,`doDeletedAt`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The age window of the bin, through the retention registry
+    // (FOG\Audit\Retention::coreRegistry()). 30 days is the default, and 0
+    // keeps an item until someone deletes it permanently. INSERT IGNORE
+    // keeps an administrator's value if the step runs again.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_RECYCLEBIN_RETENTION_DAYS','How many days a deleted item "
+    . "stays in Recently Deleted before it is removed for good. 0 keeps "
+    . "it until someone deletes it permanently. (Default 30)',"
+    . "'30','Logging Settings')",
+];

@@ -205,6 +205,10 @@ msgstr "Liczba komputerów w tej grupie, które mają już zadanie: %d"
 msgid "%d hosts in this group are outside your sites and are not included."
 msgstr "%d komputerów w tej grupie znajduje się poza Twoimi lokalizacjami i nie zostało uwzględnionych."
 
+#, php-format
+msgid "%d item(s) deleted permanently."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%d menu items imported."
 msgstr "Nie przesłano żadnych pozycji menu."
@@ -3425,6 +3429,10 @@ msgstr "Usuń zaznaczone"
 msgid "Delete Fail"
 msgstr "Błąd usuwania"
 
+#, fuzzy
+msgid "Delete Failed"
+msgstr "Błąd usuwania"
+
 msgid "Delete MAC Fail"
 msgstr "Nie udało się usunąć adresu MAC"
 
@@ -3456,6 +3464,10 @@ msgid "Delete associated hosts"
 msgstr "Usuń powiązane komputery"
 
 #, fuzzy
+msgid "Delete permanently"
+msgstr "Błąd usuwania"
+
+#, fuzzy
 msgid "Delete reservation"
 msgstr "Wdróż po rejestracji"
 
@@ -3481,12 +3493,27 @@ msgstr "Wdróż po rejestracji"
 msgid "Delete this version of %s from the history? This cannot be undone."
 msgstr "Tej operacji nie można cofnąć."
 
+#, fuzzy
+msgid "Delete {0} {node}"
+msgstr "Usuń zaznaczone"
+
 msgid "Deleted"
 msgstr "Usunięto"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr "Usunięto %1$d sesji multicast bez grupy magazynu"
+
+#, fuzzy
+msgid "Deleted at"
+msgstr "Usunięto"
+
+#, fuzzy
+msgid "Deleted by"
+msgstr "Usunięto"
+
+msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
+msgstr ""
 
 msgid "Deletes the seat for the OS in the body, so that seat's agent stops authenticating at its next poll. The seat's open software rows are closed. The key's enrollment returns to pending with the reason seat-removed, and only an admin approves it again. The host's other seats are untouched. Audited as agent.seat.remove."
 msgstr "Usuwa instancję agenta dla systemu operacyjnego podanego w treści żądania, przez co agent przy następnym połączeniu przestaje się uwierzytelniać. Otwarte rekordy oprogramowania tej instancji zostają zamknięte. Rejestracja klucza wraca do stanu oczekiwania z powodem seat-removed i tylko administrator może ją ponownie zatwierdzić. Pozostałe instancje agentów tego komputera pozostają bez zmian. Rejestrowane w dzienniku audytu jako agent.seat.remove."
@@ -6481,6 +6508,9 @@ msgstr ""
 msgid "It can no longer be joined"
 msgstr "Nie można już dołączyć"
 
+msgid "It is not the default item, because another item is now the default."
+msgstr ""
+
 msgid "It is restricted to root, which protects it from a compromise of this web application but not from a compromise of the machine. Moving it to a vault is a separate step:"
 msgstr "Dostęp do pliku ma tylko root, co chroni przed przejęciem aplikacji WWW, ale nie przed przejęciem całej maszyny. Przeniesienie go do sejfu sekretów to oddzielny krok:"
 
@@ -8421,6 +8451,26 @@ msgstr "Jeszcze nie zgłoszono: %s."
 msgid "Not reported yet: %s."
 msgstr "Jeszcze nie zgłoszono: %s."
 
+#, php-format
+msgid "Not restored: another item now has the id %1$d (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: item %1$d already has the name %2$s."
+msgstr ""
+
+#, php-format
+msgid "Not restored: network(s) %1$s no longer exist (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: restore its parent menu %1$s first (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: the database refused the write (%s)."
+msgstr ""
+
 #, fuzzy
 msgid "Not run"
 msgstr "Nie znaleziono"
@@ -8525,6 +8575,9 @@ msgstr "Brak zadań do wykonania na węźle magazynu o nazwie"
 
 msgid "Nothing to save."
 msgstr "Nie ma zmian do zapisania."
+
+msgid "Nothing was deleted. The items may already be gone."
+msgstr ""
 
 msgid "Nothing was requested. Fix the values marked below."
 msgstr ""
@@ -8818,6 +8871,9 @@ msgstr "Jednostki organizacyjne"
 
 msgid "Organizational unit (OU)"
 msgstr "Jednostka organizacyjna (OU)"
+
+msgid "Original ID"
+msgstr ""
 
 msgid "Other"
 msgstr "Inne"
@@ -9725,6 +9781,14 @@ msgstr "to żądanie"
 msgid "Recent requests"
 msgstr "to żądanie"
 
+#, fuzzy
+msgid "Recently Deleted"
+msgstr "Usuń zaznaczone"
+
+#, fuzzy
+msgid "Recently Deleted Failed"
+msgstr "Błąd usuwania"
+
 msgid "Record not found"
 msgstr "Nie znaleziono rekordu"
 
@@ -10109,6 +10173,18 @@ msgid "Restarts the selected machines. As with Shut Down, the FOG client carries
 msgstr "Uruchamia ponownie wybrane komputery. Podobnie jak wyłączenie, klient FOG wykonuje to przy następnym zgłoszeniu."
 
 #, fuzzy
+msgid "Restore Failed"
+msgstr "Nie udało się zniszczyć"
+
+#, fuzzy
+msgid "Restore Partly Done"
+msgstr "Docelowa wersja agenta"
+
+#, fuzzy
+msgid "Restore selected"
+msgstr "Usuń wybrane"
+
+#, fuzzy
 msgid "Restore this version"
 msgstr "Docelowa wersja agenta"
 
@@ -10118,6 +10194,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Restored"
+msgstr "Uruchom ponownie"
+
+#, fuzzy, php-format
+msgid "Restored %s."
 msgstr "Uruchom ponownie"
 
 msgid "Result"
@@ -10758,6 +10838,9 @@ msgstr "Wybierz obraz do wdrożenia"
 #, fuzzy
 msgid "Select an image to see its summary."
 msgstr "Wybierz obraz do wdrożenia"
+
+msgid "Select at least one item to restore."
+msgstr ""
 
 msgid "Selectable on"
 msgstr "Możliwe do wybrania na"
@@ -12273,6 +12356,10 @@ msgstr "To zalecany stan. Przywróć ten klucz tylko do wystawienia nowego certy
 msgid "That is the signed chain staged by the installer; the default boot file is unsigned and a Secure Boot client will refuse it. This applies to HTTP netboot and to HTTPS netboot with a publicly-issued certificate -- see below for a private CA"
 msgstr "To podpisany łańcuch przygotowany przez instalator; domyślny plik rozruchowy nie jest podpisany i klient z Secure Boot go odrzuci. Dotyczy to zarówno netboot przez HTTP, jak i HTTPS z certyfikatem publicznym — dla prywatnego CA patrz poniżej."
 
+#, fuzzy
+msgid "That item is not in Recently Deleted."
+msgstr "Ten obraz nie jest włączony."
+
 msgid "That multicast session can no longer be joined."
 msgstr "Nie można już dołączyć do tej sesji multicast."
 
@@ -12591,6 +12678,10 @@ msgstr "Bieżący użytkownik jest nieprawidłowy."
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
+
+#, fuzzy
+msgid "The database refused a read. Nothing was restored."
+msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
 
 msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
 msgstr ""
@@ -13283,6 +13374,10 @@ msgstr "Te same zasady opisane słownie dla klienta odczytującego je podczas dz
 msgid "The same search with q and limit sent as form fields instead of in the query string. Also reachable as /search."
 msgstr "To samo wyszukiwanie z polami q i limit przesłanymi w formularzu zamiast w ciągu zapytania. Dostępne również jako /search."
 
+#, fuzzy, php-format
+msgid "The saved copy of %s cannot be read."
+msgstr "Plik lub ścieżka są niedostępne"
+
 msgid "The saved filter."
 msgstr "Zapisany filtr."
 
@@ -13337,6 +13432,10 @@ msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
 
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr "System operacyjny instancji agenta, np. windows lub linux. Puste dla instancji, w której nie zapisano systemu operacyjnego."
+
+#, fuzzy
+msgid "The selected items are removed for good. This cannot be undone."
+msgstr "Tej operacji nie można cofnąć."
 
 msgid "The selected site no longer exists"
 msgstr "Wybrana lokalizacja już nie istnieje"
@@ -14408,6 +14507,9 @@ msgstr "Nie można znaleźć głównego węzła magazynu"
 msgid "Unable to find the Deploy task type"
 msgstr "Nie można zaktualizować zadania"
 
+msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
+msgstr ""
+
 #, fuzzy
 msgid "Unable to load this group."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
@@ -15337,6 +15439,10 @@ msgstr "Nie masz uprawnienia do zmiany przydziałów lokalizacji."
 msgid "You do not have permission to create groups."
 msgstr "Nie masz uprawnienia do tworzenia grup."
 
+#, fuzzy
+msgid "You do not have permission to delete iPXE menu items."
+msgstr "Nie masz uprawnienia dostępu do tego elementu."
+
 msgid "You do not have permission to edit an existing group"
 msgstr "Nie masz uprawnienia do edycji istniejącej grupy"
 
@@ -15378,6 +15484,10 @@ msgid "You do not have permission to request a PIN."
 msgstr "Nie masz uprawnień do żądania kodu PIN."
 
 #, fuzzy
+msgid "You do not have permission to restore iPXE menu items."
+msgstr "Nie masz uprawnienia do unieważniania tokenów API."
+
+#, fuzzy
 msgid "You do not have permission to reveal boot PINs."
 msgstr "Nie masz uprawnień do unieważniania kodów PIN rozruchu."
 
@@ -15402,6 +15512,10 @@ msgstr "Nie masz uprawnień do wyświetlania kluczy Windows."
 
 msgid "You do not have permission to view boot PINs."
 msgstr "Nie masz uprawnień do wyświetlania kodów PIN rozruchu."
+
+#, fuzzy
+msgid "You do not have permission to view deleted iPXE menu items."
+msgstr "Nie masz uprawnienia do przeglądania tokenów API."
 
 msgid "You may not cancel tasks"
 msgstr "Nie masz uprawnień do anulowania zadań"
@@ -15852,6 +15966,10 @@ msgstr "Menu iPXE"
 
 msgid "iPXE config successfully stored!"
 msgstr "Zapisano konfigurację iPXE!"
+
+#, fuzzy
+msgid "iPXE menu item"
+msgstr "Menu iPXE"
 
 msgid "iPXE validates TLS strictly, has no insecure mode, and will not chain a private CA it has never been given. So https netboot works only if the certificate is publicly trusted, or iPXE has been rebuilt with this server's CA embedded."
 msgstr "iPXE ściśle weryfikuje TLS, nie ma trybu niezabezpieczonego i nie zaufa prywatnemu CA, którego mu nie dostarczono. Netboot przez HTTPS działa zatem tylko przy publicznie zaufanym certyfikacie albo po przebudowie iPXE z wbudowanym CA serwera."

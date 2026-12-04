@@ -1,0 +1,232 @@
+<?php
+/**
+ * The Recently Deleted page endpoints answer with the right HTTP status (#2445).
+ *
+ * FOGConfigurationPage::recentlydeletedpurgePost() and
+ * recentlydeletedrestorePost() decide the status the grid's toast reads: a
+ * request that did nothing must be a 400, not a 200 that reads as done.
+ * tests/recycle-bin.test.php drives RecycleBin; this drives the REAL page
+ * methods in a php-cgi child, because they read the POST body and end in
+ * exit. The child reports the HTTP status, the body and what is left in its
+ * fake bin and menu table; the parent owns the verdict.
+ *
+ * The request is a real POST with the session's CSRF token in the header, so
+ * checkAuthAndCSRF() runs its real path.
+ *
+ * DB-free: the harness fake database answers a small in-memory bin and menu.
+ * Skips when there is no php-cgi binary.
+ *
+ * Usage: php tests/recently-deleted-endpoints.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Items\User;
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+/**
+ * The bin the child starts with: doID => [pxeID, name].
+ *   1 "Fresh" restores. 2 "Taken" clashes with the live item 20.
+ *   3 "Other" restores.
+ */
+$binRows = [
+    1 => [31, 'Fresh'],
+    2 => [32, 'Taken'],
+    3 => [33, 'Other'],
+];
+
+foreach (array_slice(isset($argv) ? $argv : [], 1) as $arg) {
+    if ('--child' === $arg) {
+        $_GET['child'] = '1';
+    }
+}
+if (isset($_GET['child'])) {
+    FogTestHarness::boot('recently-deleted-endpoints-child');
+    $db = FogTestHarness::fakeDb();
+    $admin = (new User())->set('id', 1)->set('name', 'fog');
+    foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $admin);
+    }
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+    $_SESSION['_csrf_token'] = 'tok';
+
+    $bin = [];
+    foreach ($binRows as $doID => $r) {
+        $bin[$doID] = [
+            'doID' => $doID,
+            'doObjectID' => $r[0],
+            'doName' => $r[1],
+            'doSnapshot' => json_encode(
+                [
+                    'row' => [
+                        'pxeID' => (string)$r[0],
+                        'pxeName' => $r[1],
+                        'pxeParentID' => null,
+                        'pxeDefault' => '0'
+                    ],
+                    'scopes' => [],
+                    'password' => null
+                ]
+            )
+        ];
+    }
+    // The live menu: item 20 holds the name "Taken".
+    $menu = [20 => ['pxeID' => 20, 'pxeName' => 'Taken']];
+    $db->responder = function ($sql, $p) use (&$bin, &$menu, $db) {
+        $p = (array)$p;
+        $flat = preg_replace('/\s+/', ' ', trim($sql));
+        $db->error = false;
+        $db->errorCode = false;
+        if (0 === strpos($flat, 'SELECT `doObjectID`,`doName`,`doSnapshot` FROM')
+            || 0 === strpos($flat, 'SELECT `doObjectID`,`doSnapshot` FROM')
+            || 0 === strpos($flat, 'SELECT `doObjectID`,`doName` FROM')
+        ) {
+            $r = $bin[(int)$p[':id']] ?? null;
+            return null === $r ? [] : [$r];
+        }
+        if (0 === strpos($flat, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeName`')) {
+            foreach ($menu as $r) {
+                if ($r['pxeName'] === $p[':name']) {
+                    return [['pxeID' => $r['pxeID']]];
+                }
+            }
+            return [];
+        }
+        if (0 === strpos($flat, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeID` = :id')) {
+            return isset($menu[(int)$p[':id']])
+                ? [['pxeID' => (int)$p[':id']]]
+                : [];
+        }
+        if (0 === strpos($flat, 'INSERT INTO `pxeMenu` (')) {
+            preg_match('/^INSERT INTO `pxeMenu` \((.*?)\) VALUES/', $flat, $m);
+            $cols = array_map(function ($c) {
+                return trim($c, '`');
+            }, explode(',', $m[1]));
+            $row = [];
+            foreach ($cols as $n => $col) {
+                $row[$col] = $p[':c' . $n];
+            }
+            $menu[(int)$row['pxeID']] = $row;
+            return [];
+        }
+        if (0 === strpos($flat, 'DELETE FROM `deletedObjects`')) {
+            unset($bin[(int)$p[':id']]);
+            return [];
+        }
+        return null;
+    };
+    register_shutdown_function(function () use (&$bin, &$menu) {
+        // A leading newline: the handler's JSON body has none.
+        echo "\nRESULT code=" . http_response_code()
+            . ' bin=' . implode(',', array_keys($bin))
+            . ' menu=' . implode(',', array_keys($menu)) . "\n";
+    });
+    $page = (new \ReflectionClass(\FOG\Pages\FOGConfigurationPage::class))
+        ->newInstanceWithoutConstructor();
+    if ('purge' === ($_GET['do'] ?? '')) {
+        $page->recentlydeletedpurgePost();
+    }
+    $page->recentlydeletedrestorePost();
+    exit;
+}
+
+/**
+ * The php-cgi binary, or false when there is not one.
+ *
+ * @return string|false
+ */
+function rdCgiBinary()
+{
+    $found = trim((string)@shell_exec('command -v php-cgi 2>/dev/null'));
+    return ('' !== $found && is_executable($found)) ? $found : false;
+}
+
+/**
+ * Runs one endpoint in a child with a POST body.
+ *
+ * @param string $action purge or restore
+ * @param string $body   the form-encoded body
+ *
+ * @return string the child's whole output, or a failure note
+ */
+function rdChild($action, $body)
+{
+    $bin = rdCgiBinary();
+    $env = [
+        'REDIRECT_STATUS' => '200',
+        'SCRIPT_FILENAME' => __FILE__,
+        'REQUEST_METHOD' => 'POST',
+        'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+        'CONTENT_LENGTH' => (string)strlen($body),
+        'QUERY_STRING' => 'child=1&do=' . $action,
+        'HTTP_X_CSRF_TOKEN' => 'tok',
+        'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
+    ];
+    $pipes = [];
+    $proc = proc_open(
+        [$bin, '-q'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        $env
+    );
+    if (!is_resource($proc)) {
+        return 'SPAWN FAILED';
+    }
+    fwrite($pipes[0], $body);
+    fclose($pipes[0]);
+    $out = stream_get_contents($pipes[1]);
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($proc);
+    if (false === strpos($out, 'RESULT code=')) {
+        return 'NO MARKER: ' . trim(str_replace("\n", ' | ', $out . ' ' . $err));
+    }
+    return trim(str_replace("\n", ' | ', $out));
+}
+
+FogTestHarness::boot('recently-deleted-endpoints');
+FogTestHarness::fakeDb();
+$t = new FogChecks();
+
+if (false === rdCgiBinary()) {
+    // run-all.sh prints "ok" for any exit 0, so a skip in CI would read as a
+    // pass. CI must have php-cgi; only a local box without it may skip.
+    if (false !== getenv('GITHUB_ACTIONS')) {
+        fwrite(STDERR, "FAIL: no php-cgi binary in CI; the endpoints cannot be driven\n");
+        exit(1);
+    }
+    echo "SKIP: no php-cgi binary; the endpoints cannot be driven\n";
+    exit(0);
+}
+
+// Purge: an id that is not in the bin did nothing, so it is a 400.
+$out = rdChild('purge', 'remitems[]=99');
+$t->check("purge of an id not in the bin answers 400 (got: $out)", false !== strpos($out, 'RESULT code=400'));
+$t->check("purge of an id not in the bin says nothing was deleted (got: $out)", false !== strpos($out, 'Nothing was deleted'));
+$t->check("purge of an id not in the bin leaves the bin alone (got: $out)", false !== strpos($out, 'bin=1,2,3'));
+
+// Purge: a real snapshot is removed and the answer is a 200.
+$out = rdChild('purge', 'remitems[]=1');
+$t->check("purge of a real snapshot answers 200 (got: $out)", false !== strpos($out, 'RESULT code=200'));
+$t->check("purge of a real snapshot removes it (got: $out)", false !== strpos($out, 'bin=2,3 '));
+
+// Restore: every item refused (name clash) is a 400.
+$out = rdChild('restore', 'remitems[]=2');
+$t->check("restore where every item is refused answers 400 (got: $out)", false !== strpos($out, 'RESULT code=400'));
+$t->check("restore where every item is refused keeps the snapshot (got: $out)", false !== strpos($out, 'bin=1,2,3'));
+
+// Restore: one restored, one refused is a 200 with a warning.
+$out = rdChild('restore', 'remitems[]=1&remitems[]=2');
+$t->check("restore with one success and one refusal answers 200 (got: $out)", false !== strpos($out, 'RESULT code=200'));
+$t->check("restore with one success and one refusal carries a warning (got: $out)", false !== strpos($out, 'warning'));
+$t->check("restore with one success and one refusal brings the row back (got: $out)", false !== strpos($out, 'menu=20,31'));
+
+// Restore: all succeed is a 200 with no warning.
+$out = rdChild('restore', 'remitems[]=1&remitems[]=3');
+$t->check("restore where all succeed answers 200 (got: $out)", false !== strpos($out, 'RESULT code=200'));
+$t->check("restore where all succeed carries no warning (got: $out)", false === strpos($out, 'warning'));
+$t->check("restore where all succeed brings both rows back (got: $out)", false !== strpos($out, 'menu=20,31,33'));
+
+$t->finish();

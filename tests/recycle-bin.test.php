@@ -1,0 +1,912 @@
+<?php
+/**
+ * Recently Deleted for iPXE menu items (#2445, unit B).
+ *
+ * The REAL RecycleBin runs over the harness's fake database, which this
+ * test fills with an in-memory pxeMenu, pxeMenuScopes, pxeMenuPasswords and
+ * deletedObjects. What it pins:
+ *
+ *   A  captureMenus(): one row per item, with the pxeMenu row, the scopes and
+ *      the password hash as JSON; an unknown id is skipped; a failed read
+ *      throws and leaves no copy; it writes no audit row, because the delete
+ *      has not happened yet; recordDeleted() writes ipxemenu.deleted
+ *   B  listMenus(): newest first, and never the snapshot or the hash
+ *   C  restore(): the original id, scopes and password come back and the
+ *      copy goes; it refuses on a name clash, a taken id, a missing parent
+ *      and a missing network, and writes nothing then; the default rule;
+ *      a password set by a user who is gone; a failed write rolls back
+ *   D  purge() and discard()
+ *   E  the delete paths: Route::deletemass() copies at depth 0 and not at
+ *      depth > 0, and takes the copy out again when the delete fails;
+ *      IpxeManagement::delete() copies after its checks and discards on
+ *      IPXE_DELETE_FAIL
+ *   F  the registry, the setting and the permission map
+ *
+ * DB-free: the harness's fake connection answers the tables.
+ *
+ * Usage: php tests/recycle-bin.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('recycle-bin');
+$db = FogTestHarness::fakeDb();
+
+use FOG\Audit\Retention;
+use FOG\Auth\Authorization;
+use FOG\Items\RecycleBin;
+use FOG\Router\Route;
+
+$t = new FogChecks();
+$root = dirname(__DIR__);
+
+/**
+ * The fake tables, in memory.
+ */
+class BinWorld
+{
+    /** @var array pxeID => pxeMenu row */
+    public $menu = [];
+    /** @var array [menuID, scopeID] pairs */
+    public $limits = [];
+    /** @var array menuID => [pmpHash, pmpSetBy, pmpSetAt] */
+    public $passwords = [];
+    /** @var int[] the networkScopes ids that exist */
+    public $networks = [];
+    /** @var array uId => uName */
+    public $users = [];
+    /** @var array doID => deletedObjects row */
+    public $bin = [];
+    /** @var int the last doID */
+    public $lastDoID = 0;
+    /** @var array the bound values of each audit row */
+    public $audits = [];
+    /** @var array every statement, in order */
+    public $sql = [];
+    /** @var string|null a statement prefix the database refuses */
+    public $refuse = null;
+    /** @var int the MySQL error code of that refusal */
+    public $refuseCode = 1064;
+    /** @var array a saved copy of the tables, for ROLLBACK */
+    public $saved = null;
+    /** @var int[] the ids a Route delete matches */
+    public $matched = [];
+}
+$world = new BinWorld();
+
+$db->responder = function ($sql, $p) use ($world, $db) {
+    $p = (array)$p;
+    $flat = preg_replace('/\s+/', ' ', trim($sql));
+    $world->sql[] = $flat;
+    // PDODB clears the last error at each statement; the fake does not.
+    $db->error = false;
+    $db->errorCode = false;
+    if (null !== $world->refuse && 0 === strpos($flat, $world->refuse)) {
+        $db->error = 'simulated refusal';
+        $db->errorCode = $world->refuseCode;
+        return [];
+    }
+    if ('START TRANSACTION' === $flat) {
+        $world->saved = [
+            $world->menu, $world->limits, $world->passwords, $world->bin
+        ];
+        return [];
+    }
+    if ('ROLLBACK' === $flat && null !== $world->saved) {
+        list($world->menu, $world->limits, $world->passwords, $world->bin)
+            = $world->saved;
+        return [];
+    }
+    if (false !== strpos($flat, 'INSERT INTO `auditLog`')) {
+        $world->audits[] = $p;
+        return [];
+    }
+    if (0 === strpos($flat, 'SELECT * FROM `pxeMenu` WHERE `pxeID` = :id')) {
+        $r = $world->menu[(int)$p[':id']] ?? null;
+        return null === $r ? [] : [$r];
+    }
+    // PXEMenuOptions::load(), for the audit row's label.
+    if (false !== strpos($flat, 'SELECT `pxeMenu`.* FROM')) {
+        return $world->menu[(int)reset($p)] ?? [];
+    }
+    if (0 === strpos($flat, 'SELECT `pmsScopeID` FROM `pxeMenuScopes`')) {
+        $out = [];
+        foreach ($world->limits as $pair) {
+            if ($pair[0] === (int)$p[':id']) {
+                $out[] = ['pmsScopeID' => $pair[1]];
+            }
+        }
+        return $out;
+    }
+    if (0 === strpos($flat, 'SELECT `pmpHash`,`pmpSetBy`,`pmpSetAt` FROM')) {
+        $r = $world->passwords[(int)$p[':id']] ?? null;
+        return null === $r
+            ? []
+            : [['pmpHash' => $r[0], 'pmpSetBy' => $r[1], 'pmpSetAt' => $r[2]]];
+    }
+    if (0 === strpos($flat, 'INSERT INTO `deletedObjects`')) {
+        $world->lastDoID++;
+        $db->nextInsertId = $world->lastDoID;
+        $world->bin[$world->lastDoID] = [
+            'doID' => $world->lastDoID,
+            'doType' => $p[':type'],
+            'doObjectID' => $p[':oid'],
+            'doName' => $p[':name'],
+            'doSnapshot' => $p[':snap'],
+            'doDeletedBy' => $p[':by'],
+            'doDeletedAt' => $p[':at']
+        ];
+        return [];
+    }
+    if (0 === strpos($flat, 'SELECT `doObjectID`,`doName`,`doSnapshot` FROM')) {
+        $r = $world->bin[(int)$p[':id']] ?? null;
+        return null === $r ? [] : [$r];
+    }
+    if (0 === strpos($flat, 'SELECT `doObjectID`,`doName` FROM')) {
+        $r = $world->bin[(int)$p[':id']] ?? null;
+        return null === $r ? [] : [$r];
+    }
+    if (0 === strpos($flat, 'SELECT `doName` FROM `deletedObjects`')) {
+        foreach (array_reverse($world->bin, true) as $r) {
+            if ($r['doObjectID'] === (int)$p[':id']) {
+                return [['doName' => $r['doName']]];
+            }
+        }
+        return [];
+    }
+    if (0 === strpos($flat, 'SELECT d.`doID`')) {
+        $rows = array_values($world->bin);
+        usort($rows, function ($a, $b) {
+            return [$b['doDeletedAt'], $b['doID']]
+                <=> [$a['doDeletedAt'], $a['doID']];
+        });
+        $out = [];
+        foreach ($rows as $r) {
+            $r['uName'] = $world->users[(int)$r['doDeletedBy']] ?? null;
+            $out[] = $r;
+        }
+        return $out;
+    }
+    // PXEMenuOptions::_childIDs(), for assertNoItemsLeftBehind().
+    if (0 === strpos($flat, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID`')) {
+        $out = [];
+        foreach ($world->menu as $r) {
+            if (null !== $r['pxeParentID'] && (int)$r['pxeParentID'] === (int)$p[':id']) {
+                $out[] = ['pxeID' => $r['pxeID']];
+            }
+        }
+        return $out;
+    }
+    if (0 === strpos($flat, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeName`')) {
+        foreach ($world->menu as $r) {
+            if ($r['pxeName'] === $p[':name']) {
+                return [['pxeID' => $r['pxeID']]];
+            }
+        }
+        return [];
+    }
+    if (0 === strpos($flat, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeID` = :id')) {
+        return isset($world->menu[(int)$p[':id']])
+            ? [['pxeID' => (int)$p[':id']]]
+            : [];
+    }
+    if (0 === strpos($flat, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeDefault`')) {
+        foreach ($world->menu as $r) {
+            if (1 === (int)$r['pxeDefault']) {
+                return [['pxeID' => $r['pxeID']]];
+            }
+        }
+        return [];
+    }
+    if (0 === strpos($flat, 'SELECT `nsID` FROM `networkScopes`')) {
+        $out = [];
+        foreach ($p as $v) {
+            if (in_array((int)$v, $world->networks, true)) {
+                $out[] = ['nsID' => (int)$v];
+            }
+        }
+        return $out;
+    }
+    if (0 === strpos($flat, 'SELECT `uId` FROM `users`')) {
+        return isset($world->users[(int)$p[':id']])
+            ? [['uId' => (int)$p[':id']]]
+            : [];
+    }
+    if (0 === strpos($flat, 'INSERT INTO `pxeMenu` (')) {
+        preg_match('/^INSERT INTO `pxeMenu` \((.*?)\) VALUES/', $flat, $m);
+        $cols = array_map(function ($c) {
+            return trim($c, '`');
+        }, explode(',', $m[1]));
+        $row = [];
+        foreach ($cols as $n => $col) {
+            $row[$col] = $p[':c' . $n];
+        }
+        $world->menu[(int)$row['pxeID']] = $row;
+        return [];
+    }
+    if (0 === strpos($flat, 'INSERT INTO `pxeMenuScopes`')) {
+        $world->limits[] = [(int)$p[':menu'], (int)$p[':scope']];
+        return [];
+    }
+    if (0 === strpos($flat, 'INSERT INTO `pxeMenuPasswords`')) {
+        $world->passwords[(int)$p[':menu']] = [
+            $p[':hash'], $p[':by'], $p[':at']
+        ];
+        return [];
+    }
+    if (0 === strpos($flat, 'DELETE FROM `deletedObjects`')) {
+        unset($world->bin[(int)$p[':id']]);
+        return [];
+    }
+    return null;
+};
+
+/**
+ * A pxeMenu row.
+ *
+ * @param int    $id     the pxeID
+ * @param string $name   the pxeName
+ * @param array  $extra  columns that differ from the defaults
+ *
+ * @return array
+ */
+function binMenuRow($id, $name, array $extra = [])
+{
+    return $extra + [
+        'pxeID' => (string)$id, 'pxeName' => $name, 'pxeDesc' => 'd',
+        'pxeParams' => 'chain http://x', 'pxeRegOnly' => '0',
+        'pxeArgs' => null, 'pxeDefault' => '0', 'pxeHotKeyEnable' => '0',
+        'pxeKeySequence' => '', 'pxeOrder' => '3', 'pxeParentID' => null,
+        'pxeSubmenu' => '0'
+    ];
+}
+/**
+ * Puts the world back to its start: item 11 "Tools" with networks 1 and 2 and
+ * a password set by user 5, item 12 "Plain" with nothing, item 13 "Child"
+ * under 12.
+ *
+ * @return void
+ */
+function binReset()
+{
+    global $world, $db;
+    $world->menu = [
+        11 => binMenuRow(11, 'Tools'),
+        12 => binMenuRow(12, 'Plain', ['pxeSubmenu' => '1']),
+        13 => binMenuRow(13, 'Child', ['pxeParentID' => '12'])
+    ];
+    $world->limits = [[11, 1], [11, 2]];
+    $world->passwords = [11 => ['$2y$10$hashhashhash', 5, '2026-11-01 10:00:00']];
+    $world->networks = [1, 2, 3];
+    $world->users = [5 => 'ann'];
+    $world->bin = [];
+    $world->lastDoID = 0;
+    $world->audits = [];
+    $world->sql = [];
+    $world->refuse = null;
+    $world->refuseCode = 1064;
+    $world->saved = null;
+    $db->error = false;
+    $db->errorCode = false;
+    $db->fetchError = false;
+}
+/**
+ * The audit types written, in order.
+ *
+ * @return string[]
+ */
+function binAuditTypes()
+{
+    global $world;
+    $types = [];
+    foreach ($world->audits as $row) {
+        foreach ($row as $v) {
+            if (is_string($v) && 0 === strpos($v, 'ipxemenu.')) {
+                $types[] = $v;
+            }
+        }
+    }
+    return $types;
+}
+/**
+ * Sets one table of the world. A function, so a static analyzer does not
+ * narrow the property to the literal and then call every later read a
+ * constant.
+ *
+ * @param string $name  the property
+ * @param mixed  $value its new value
+ *
+ * @return void
+ */
+function binSet($name, $value)
+{
+    global $world;
+    $world->$name = $value;
+}
+/**
+ * Reads one table of the world, for the same reason as binSet().
+ *
+ * @param string $name the property
+ *
+ * @return mixed
+ */
+function binGet($name)
+{
+    global $world;
+    return $world->$name;
+}
+/**
+ * Removes one row of a table of the world.
+ *
+ * @param string $name the property
+ * @param int    $key  the row key
+ *
+ * @return void
+ */
+function binDrop($name, $key)
+{
+    global $world;
+    $rows = $world->$name;
+    unset($rows[$key]);
+    $world->$name = $rows;
+}
+/**
+ * Does any statement in the log start with this text?
+ *
+ * @param string $prefix the start of the statement
+ *
+ * @return bool
+ */
+function binRan($prefix)
+{
+    global $world;
+    foreach ($world->sql as $s) {
+        if (0 === strpos($s, $prefix)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ---- A: captureMenus() ----------------------------------------------------
+binReset();
+$ids = RecycleBin::captureMenus([11]);
+$t->check('capture: one copy, and it returns the bin id', [1] === $ids && 1 === count($world->bin));
+$row = $world->bin[1] ?? [];
+$snap = json_decode($row['doSnapshot'] ?? '', true);
+$t->check(
+    'capture: the type, the original id and the name are stored',
+    'pxemenuoptions' === ($row['doType'] ?? '') && 11 === ($row['doObjectID'] ?? 0)
+        && 'Tools' === ($row['doName'] ?? '')
+);
+$t->check(
+    'capture: the snapshot has the pxeMenu row by column name',
+    is_array($snap) && 'Tools' === ($snap['row']['pxeName'] ?? '')
+        && '11' === (string)($snap['row']['pxeID'] ?? '')
+        && 'chain http://x' === ($snap['row']['pxeParams'] ?? '')
+);
+$t->check('capture: the snapshot has the network ids', [1, 2] === ($snap['scopes'] ?? null));
+$t->check(
+    'capture: the snapshot has the password hash, who set it and when',
+    ['hash' => '$2y$10$hashhashhash', 'setBy' => 5, 'setAt' => '2026-11-01 10:00:00']
+        === ($snap['password'] ?? null)
+);
+$t->check('capture: nobody signed in stores no deleter', array_key_exists('doDeletedBy', $row) && null === $row['doDeletedBy']);
+$t->check(
+    'capture: the time is written in the storage zone',
+    1 === preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', (string)($row['doDeletedAt'] ?? ''))
+);
+$t->check('capture: writes no audit row, the delete has not happened yet', [] === binAuditTypes());
+RecycleBin::recordDeleted($ids);
+$t->check('recordDeleted: audits ipxemenu.deleted once', ['ipxemenu.deleted'] === binAuditTypes());
+$flatAudit = json_encode($world->audits);
+$t->check(
+    'recordDeleted: the audit row names the permission, the text and the item',
+    false !== strpos($flatAudit, 'ipxe.delete')
+        && false !== strpos($flatAudit, 'moved to Recently Deleted')
+        && false !== strpos($flatAudit, 'Tools')
+);
+$t->check('capture: the item itself is not deleted by the capture', isset($world->menu[11]));
+
+binReset();
+$ids = RecycleBin::captureMenus([12, 99, 12, 0, -3]);
+$t->check(
+    'capture: an unknown id, a repeat and a bad id make no copy',
+    [1] === $ids && 1 === count($world->bin) && 12 === $world->bin[1]['doObjectID']
+);
+$snap = json_decode($world->bin[1]['doSnapshot'], true);
+$t->check(
+    'capture: an item with no networks and no password has [] and null',
+    [] === $snap['scopes'] && null === $snap['password']
+);
+
+binReset();
+$world->refuse = 'SELECT `pmpHash`';
+$threw = false;
+try {
+    RecycleBin::captureMenus([12, 11]);
+} catch (\Exception $e) {
+    $threw = true;
+}
+$t->check('capture: a failed password read throws', $threw);
+$t->check('capture: and the copy of an earlier item is taken out again', [] === $world->bin);
+
+binReset();
+$world->refuse = 'INSERT INTO `deletedObjects`';
+$threw = false;
+try {
+    RecycleBin::captureMenus([11]);
+} catch (\Exception $e) {
+    $threw = true;
+}
+$t->check('capture: a failed write of the copy throws', $threw && [] === $world->bin);
+
+binReset();
+$world->refuse = 'SELECT `pmsScopeID`';
+$world->refuseCode = 1146;
+$threw = false;
+$ids = [];
+try {
+    $ids = RecycleBin::captureMenus([12]);
+} catch (\Exception $e) {
+    $threw = true;
+}
+$t->check(
+    'capture: a missing pxeMenuScopes table reads as no networks',
+    !$threw && [1] === $ids
+);
+
+// ---- B: listMenus() -------------------------------------------------------
+binReset();
+RecycleBin::captureMenus([11]);
+$world->bin[1]['doDeletedBy'] = 5;
+$world->bin[1]['doDeletedAt'] = '2026-12-01 09:00:00';
+RecycleBin::captureMenus([12]);
+$world->bin[2]['doDeletedAt'] = '2026-12-02 09:00:00';
+$list = RecycleBin::listMenus();
+$t->check('list: newest first', [2, 1] === array_column($list, 'id'));
+$t->check(
+    'list: the two booleans and the deleter',
+    false === $list[0]['hasPassword'] && false === $list[0]['hasNetworks']
+        && true === $list[1]['hasPassword'] && true === $list[1]['hasNetworks']
+        && 'ann' === $list[1]['deletedBy'] && '' === $list[0]['deletedBy']
+);
+$t->check(
+    'list: no snapshot and no hash anywhere in the answer',
+    false === strpos(json_encode($list), 'hashhash')
+        && !isset($list[0]['doSnapshot']) && !isset($list[0]['snapshot'])
+);
+
+// ---- C: restore() ---------------------------------------------------------
+binReset();
+RecycleBin::captureMenus([11]);
+binDrop('menu', 11);
+binSet('limits', []);
+binSet('passwords', []);
+binSet('audits', []);
+$r = RecycleBin::restore(1);
+$t->check('restore: ok, with the original id', true === $r['ok'] && 11 === $r['id']);
+$t->check(
+    'restore: the pxeMenu row is back with every column',
+    binMenuRow(11, 'Tools') === (binGet('menu')[11] ?? null)
+);
+$t->check('restore: the networks are back', [[11, 1], [11, 2]] === binGet('limits'));
+$t->check(
+    'restore: the password is back with the same hash and setter',
+    ['$2y$10$hashhashhash', 5, '2026-11-01 10:00:00'] === (binGet('passwords')[11] ?? null)
+);
+$t->check('restore: the copy is gone from the bin', [] === binGet('bin'));
+$t->check('restore: audits ipxemenu.restored', ['ipxemenu.restored'] === binAuditTypes());
+$t->check(
+    'restore: the audit row names ipxe.create',
+    false !== strpos(json_encode($world->audits), 'ipxe.create')
+);
+$t->check(
+    'restore: the write ran inside a transaction',
+    binRan('START TRANSACTION') && binRan('COMMIT') && !binRan('ROLLBACK')
+);
+
+// A refusal writes nothing: the menu, the bin and the log of writes stay.
+$refusal = function ($label, $setup, $needle) use ($world) {
+    global $t;
+    binReset();
+    RecycleBin::captureMenus([11]);
+    binDrop('menu', 11);
+    binSet('limits', []);
+    binSet('passwords', []);
+    $setup($world);
+    $tables = function () {
+        return [binGet('menu'), binGet('limits'), binGet('passwords'), binGet('bin')];
+    };
+    $before = $tables();
+    binSet('sql', []);
+    binSet('audits', []);
+    $r = RecycleBin::restore(1);
+    $t->check($label . ': refused', false === $r['ok'] && 0 === $r['id']);
+    $t->check($label . ': the message says why', false !== strpos($r['message'], $needle));
+    $t->check(
+        $label . ': nothing was written and nothing audited',
+        $before === $tables()
+            && !binRan('INSERT') && !binRan('DELETE') && [] === binAuditTypes()
+    );
+};
+$refusal('name clash', function ($w) {
+    $w->menu[40] = binMenuRow(40, 'Tools');
+}, 'item 40 already has the name Tools');
+$refusal('id taken', function ($w) {
+    $w->menu[11] = binMenuRow(11, 'Other');
+}, 'another item now has the id 11');
+$refusal('missing parent', function ($w) {
+    // Item 11 was under 12; 12 is gone, but the bin holds a copy of it.
+    $snap = json_decode($w->bin[1]['doSnapshot'], true);
+    $snap['row']['pxeParentID'] = '12';
+    $w->bin[1]['doSnapshot'] = json_encode($snap);
+    $w->bin[2] = ['doID' => 2, 'doType' => 'pxemenuoptions', 'doObjectID' => 12,
+        'doName' => 'Plain', 'doSnapshot' => '{}', 'doDeletedBy' => null,
+        'doDeletedAt' => '2026-12-01 00:00:00'];
+    unset($w->menu[12]);
+}, 'restore its parent menu Plain first');
+$refusal('missing network', function ($w) {
+    $w->networks = [1, 3];
+}, 'network(s) 2 no longer exist');
+
+// The default rule.
+binReset();
+$menus = binGet('menu');
+$menus[11]['pxeDefault'] = '1';
+binSet('menu', $menus);
+RecycleBin::captureMenus([11]);
+$menus = binGet('menu');
+unset($menus[11]);
+$menus[12]['pxeDefault'] = '1';
+binSet('menu', $menus);
+$r = RecycleBin::restore(1);
+$t->check(
+    'restore: another default exists, so it comes back as not default, and says so',
+    true === $r['ok'] && '0' === (string)binGet('menu')[11]['pxeDefault']
+        && false !== strpos($r['message'], 'not the default')
+);
+binReset();
+$menus = binGet('menu');
+$menus[11]['pxeDefault'] = '1';
+binSet('menu', $menus);
+RecycleBin::captureMenus([11]);
+binDrop('menu', 11);
+$r = RecycleBin::restore(1);
+$t->check(
+    'restore: no other default, so it keeps the default flag',
+    true === $r['ok'] && '1' === (string)binGet('menu')[11]['pxeDefault']
+        && false === strpos($r['message'], 'not the default')
+);
+
+// A password set by a user who is gone.
+binReset();
+RecycleBin::captureMenus([11]);
+binDrop('menu', 11);
+binDrop('users', 5);
+binSet('limits', []);
+binSet('passwords', []);
+$r = RecycleBin::restore(1);
+$t->check(
+    'restore: a password set by a user who is gone comes back with no setter',
+    true === $r['ok'] && '$2y$10$hashhashhash' === binGet('passwords')[11][0]
+        && null === binGet('passwords')[11][1]
+);
+
+// A submenu and its item restore in one batch, whatever order they are posted
+// in: restoreOrder() puts the parent first.
+binReset();
+RecycleBin::captureMenus([12, 13]);
+binDrop('menu', 12);
+binDrop('menu', 13);
+$t->check('restoreOrder: the parent comes before its child', [1, 2] === RecycleBin::restoreOrder([2, 1]));
+$t->check('restoreOrder: an unrelated pair keeps doID ascending', [1, 2] === RecycleBin::restoreOrder([1, 2]));
+$both = [];
+foreach (RecycleBin::restoreOrder([2, 1]) as $doID) {
+    $both[] = RecycleBin::restore($doID)['ok'];
+}
+$t->check(
+    'restore: parent and child in one call, child posted first, both come back',
+    [true, true] === $both && isset(binGet('menu')[12]) && isset(binGet('menu')[13])
+        && [] === binGet('bin')
+);
+// The page calls restoreOrder() before restore().
+$t->check(
+    'recentlydeletedrestorePost() restores in restoreOrder()',
+    false !== strpos(
+        (string)file_get_contents($root . '/packages/web/src/Pages/FOGConfigurationPage.php'),
+        'RecycleBin::restoreOrder(self::_postedRemItems())'
+    )
+);
+
+// A failed write rolls back and leaves the copy.
+binReset();
+RecycleBin::captureMenus([11]);
+binDrop('menu', 11);
+binSet('limits', []);
+binSet('passwords', []);
+binSet('refuse', 'INSERT INTO `pxeMenuPasswords`');
+binSet('audits', []);
+$r = RecycleBin::restore(1);
+$db->error = false;
+$t->check('restore: a refused write is reported', false === $r['ok']);
+$t->check(
+    'restore: it was rolled back, so no row and no scope, and the copy stays',
+    !isset(binGet('menu')[11]) && [] === binGet('limits') && isset(binGet('bin')[1])
+        && binRan('ROLLBACK')
+);
+$t->check('restore: a refused write is not audited', [] === binAuditTypes());
+$r = RecycleBin::restore(77);
+$t->check('restore: an id that is not in the bin is refused', false === $r['ok']);
+binSet('refuse', null);
+
+// A snapshot that is not readable.
+binReset();
+RecycleBin::captureMenus([11]);
+$copies = binGet('bin');
+$copies[1]['doSnapshot'] = 'not json';
+binSet('bin', $copies);
+$r = RecycleBin::restore(1);
+$t->check('restore: a snapshot that is not JSON is refused', false === $r['ok']);
+$snap = json_decode(json_encode(['row' => ['pxeID' => 11, 'pxeName' => 'Tools', 'x`; DROP' => 1], 'scopes' => [], 'password' => null]), true);
+$copies[1]['doSnapshot'] = json_encode($snap);
+binSet('bin', $copies);
+binDrop('menu', 11);
+binSet('sql', []);
+$r = RecycleBin::restore(1);
+$t->check(
+    'restore: a column name that is not an identifier is refused before any write',
+    false === $r['ok'] && !binRan('INSERT')
+);
+
+// ---- D: purge() and discard() ---------------------------------------------
+binReset();
+RecycleBin::captureMenus([11, 12]);
+binSet('audits', []);
+$t->check('purge: removes the copy', true === RecycleBin::purge(1) && !isset(binGet('bin')[1]) && isset(binGet('bin')[2]));
+$t->check('purge: audits ipxemenu.purged with ipxe.delete', ['ipxemenu.purged'] === binAuditTypes()
+    && false !== strpos(json_encode(binGet('audits')), 'ipxe.delete'));
+$t->check('purge: the item itself is not touched', isset(binGet('menu')[11]));
+binSet('audits', []);
+$t->check('purge: an id that is not there is false and not audited', false === RecycleBin::purge(1) && [] === binAuditTypes());
+RecycleBin::discard([2]);
+$t->check('discard: removes the copy with no audit row', [] === binGet('bin') && [] === binAuditTypes());
+
+// ---- E: the delete paths --------------------------------------------------
+$web = $root . '/packages/web';
+$routeSrc = (string)file_get_contents($web . '/src/Router/Route.php');
+$ipxeSrc = (string)file_get_contents($web . '/src/Pages/IpxeManagement.php');
+$blockAfter = function ($src, $needle) {
+    $at = strpos($src, $needle);
+    return false === $at ? '' : substr($src, $at, 6000);
+};
+
+// Route::deletemass(): the real method, over the fake database. The ids the
+// delete matches are the bound ones in the id lookup.
+$admin = (new \FOG\Items\User())->set('id', 1)->set('name', 'fog');
+foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+    FogTestHarness::setStatic($cls, 'FOGUser', $admin);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+$inner = $db->responder;
+$restDelete = function (array $ids, $failDelete = false) use ($world, $db, &$inner) {
+    binReset();
+    $world->matched = $ids;
+    $db->responder = function ($sql, $p) use ($world, $db, $inner, $failDelete) {
+        $flat = preg_replace('/\s+/', ' ', trim($sql));
+        if (0 === strpos($flat, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeID` IN (')) {
+            $world->sql[] = $flat;
+            $out = [];
+            foreach ($world->matched as $id) {
+                $out[] = ['pxeID' => $id];
+            }
+            return $out;
+        }
+        if (0 === stripos($flat, 'DELETE FROM `pxeMenu`')) {
+            $world->sql[] = $flat;
+            if ($failDelete) {
+                $db->error = 'simulated refusal';
+                return [];
+            }
+            foreach ($world->matched as $id) {
+                unset($world->menu[$id]);
+            }
+            return [];
+        }
+        return call_user_func($inner, $sql, $p);
+    };
+    try {
+        Route::asValue(
+            function () use ($ids) {
+                Route::deletemass('pxemenuoptions', ['id' => $ids]);
+            }
+        );
+    } catch (\Throwable $e) {
+        // A refused delete is the point of one case.
+    }
+    $db->responder = $inner;
+    $db->error = false;
+};
+$restDelete([11]);
+$t->check(
+    'deletemass: a REST delete of a menu item keeps a copy, and deletes it',
+    isset(binGet('bin')[1]) && 11 === binGet('bin')[1]['doObjectID'] && !isset(binGet('menu')[11])
+);
+$t->check('deletemass: the copy is audited as deleted', ['ipxemenu.deleted'] === binAuditTypes());
+$restDelete([11], true);
+$t->check(
+    'deletemass: a delete the database refuses takes the copy out again',
+    [] === binGet('bin') && isset(binGet('menu')[11])
+);
+$t->check('deletemass: a refused delete writes no ipxemenu.deleted audit', [] === binAuditTypes());
+$restDelete([12]);
+$t->check(
+    'deletemass: a submenu with items is refused, so no copy and no audit',
+    [] === binGet('bin') && isset(binGet('menu')[12]) && [] === binAuditTypes()
+);
+$restDelete([11, 13]);
+$t->check('deletemass: two items, two copies', 2 === count(binGet('bin')));
+$t->check(
+    'deletemass: a successful delete audits ipxemenu.deleted once per item',
+    ['ipxemenu.deleted', 'ipxemenu.deleted'] === binAuditTypes()
+);
+
+$massBody = $blockAfter($routeSrc, 'public static function deletemass(');
+$outerBlock = $blockAfter($massBody, 'if (self::$_deleteDepth < 1)');
+$captureAt = strpos($outerBlock, 'RecycleBin::captureMenus(');
+$guardAt = strpos($outerBlock, 'PXEMenuOptions::assertNoItemsLeftBehind');
+$depthAt = strpos($massBody, 'self::$_deleteDepth++');
+$t->check(
+    'deletemass: the copy is made at depth 0 only, after the guard and before the depth rises',
+    false !== $captureAt && false !== $guardAt && $guardAt < $captureAt
+        && $captureAt < strpos($outerBlock, "if ('pxemenuoptions'") + 600
+        && false !== $depthAt && strpos($massBody, 'RecycleBin::captureMenus(') < $depthAt
+        && 1 === substr_count($massBody, 'RecycleBin::captureMenus(')
+);
+
+// A cascade level (depth > 0) makes no copy: run deletemass() inside another
+// deletemass() call, as the regprofile cascade does.
+binReset();
+binSet('matched', [11]);
+$depth = new \ReflectionProperty(Route::class, '_deleteDepth');
+$depth->setAccessible(true);
+$depth->setValue(null, 1);
+$db->responder = function ($sql, $p) use ($inner) {
+    $flat = preg_replace('/\s+/', ' ', trim($sql));
+    if (0 === strpos($flat, 'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeID` IN (')) {
+        return [['pxeID' => 11]];
+    }
+    return call_user_func($inner, $sql, $p);
+};
+try {
+    Route::asValue(
+        function () {
+            Route::deletemass('pxemenuoptions', ['id' => [11]]);
+        }
+    );
+} catch (\Throwable $e) {
+    // The cascade level may refuse; only the copy matters here.
+}
+$depth->setValue(null, 0);
+$db->responder = $inner;
+$db->error = false;
+$t->check('deletemass: a cascade level (depth > 0) makes no copy', [] === binGet('bin'));
+
+// IpxeManagement::delete(): the copy is made after the sign-in and CSRF
+// checks and before parent::delete(), and a failed delete discards it.
+$delBody = $blockAfter($ipxeSrc, 'public function delete()');
+$delBody = substr($delBody, 0, (int)strpos($delBody, 'public function deletemulti'));
+// The guard's own checkAuthAndCSRF() call sits in the refusal catch, ahead
+// of the submenu guard. The one that protects the copy comes after it.
+$guardAt = strpos($delBody, 'PXEMenuOptions::assertNoItemsLeftBehind(');
+$authAt = strpos($delBody, 'self::checkAuthAndCSRF();', (int)$guardAt);
+$capAt = strpos($delBody, 'RecycleBin::captureMenus(');
+// The last parent::delete() is the one that deletes; the guard's own
+// refusal branch hands off to an earlier one (checked below).
+$parentAt = strrpos($delBody, 'parent::delete();');
+$refuseAt = strpos($delBody, 'self::_refuseManagedDelete(');
+$t->check(
+    'IpxeManagement::delete(): refuse check, then auth, then the copy, then parent::delete()',
+    false !== $refuseAt && false !== $authAt && false !== $capAt && false !== $parentAt
+        && false !== $guardAt && $guardAt < $authAt
+        && $refuseAt < $authAt && $authAt < $capAt && $capAt < $parentAt
+);
+$bindAt = strpos($delBody, 'self::_bindRecycleBinHooks(');
+$t->check(
+    'IpxeManagement::delete(): the submenu guard comes before the copy, and the hooks are bound after it and before parent::delete()',
+    false !== $guardAt && false !== $bindAt && $guardAt < $capAt
+        && $capAt < $bindAt && $bindAt < $parentAt
+);
+// A submenu that still has items copies nothing and is answered by
+// parent::delete() itself, so IPXE_DELETE_FAIL still fires for other
+// listeners: the guard's catch calls parent::delete() and returns, before
+// the copy.
+$guardCatch = substr($delBody, (int)$guardAt, (int)$capAt - (int)$guardAt);
+$t->check(
+    'IpxeManagement::delete(): a submenu with items goes to parent::delete() uncopied, so IPXE_DELETE_FAIL still fires',
+    false !== strpos($guardCatch, 'parent::delete();')
+        && false !== strpos($guardCatch, 'return;')
+);
+// The real hooks: bind them with _bindRecycleBinHooks() and fire the real
+// events through the harness HookManager, as FOGPage::delete() does.
+$bindHooks = function ($doIDs) {
+    $hooks = new \FOG\Base\HookManager();
+    FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
+    $bind = new \ReflectionMethod(\FOG\Pages\IpxeManagement::class, '_bindRecycleBinHooks');
+    $bind->setAccessible(true);
+    $bind->invoke(null, $doIDs);
+    return $hooks;
+};
+binReset();
+$hooks = $bindHooks(RecycleBin::captureMenus([11]));
+$hooks->processEvent('IPXE_DELETE_FAIL', []);
+$t->check('IPXE_DELETE_FAIL: firing it removes the copy', [] === binGet('bin'));
+$t->check('IPXE_DELETE_FAIL: and writes no ipxemenu.deleted audit', [] === binAuditTypes());
+binReset();
+$hooks = $bindHooks(RecycleBin::captureMenus([11]));
+$hooks->processEvent('IPXE_DELETE_SUCCESS', []);
+$t->check('IPXE_DELETE_SUCCESS: the copy stays', isset(binGet('bin')[1]));
+$t->check('IPXE_DELETE_SUCCESS: writes exactly one ipxemenu.deleted audit', ['ipxemenu.deleted'] === binAuditTypes());
+$page = new \ReflectionClass(\FOG\Pages\IpxeManagement::class);
+$t->check(
+    'IPXE_DELETE_FAIL is the event FOGPage::delete() fires for node ipxe',
+    'ipxe' === $page->getDefaultProperties()['node']
+        && false !== strpos(
+            (string)file_get_contents($web . '/src/Base/FOGPage.php'),
+            '$hook = "{$ucnode}_DELETE_FAIL";'
+        )
+);
+
+// ---- F: the registry, the setting and the permission map ------------------
+$core = Retention::coreRegistry();
+$t->check(
+    'retention: deletedObjects is registered with its setting and columns',
+    isset($core['deletedObjects'])
+        && 'FOG_RECYCLEBIN_RETENTION_DAYS' === $core['deletedObjects']['setting']
+        && 'doDeletedAt' === $core['deletedObjects']['date']
+        && 'doID' === $core['deletedObjects']['id']
+);
+$schemaSrc = (string)file_get_contents($web . '/commons/schema.php');
+$t->check(
+    'schema 520: creates deletedObjects and inserts the setting at 30 days',
+    false !== strpos($schemaSrc, "// 520\n\$this->schema[] = [")
+        && false !== strpos($schemaSrc, 'CREATE TABLE IF NOT EXISTS `deletedObjects`')
+        && false !== strpos($schemaSrc, "'FOG_RECYCLEBIN_RETENTION_DAYS'")
+        && false !== strpos($schemaSrc, "'30','Logging Settings')")
+);
+$t->check(
+    'the schema constant matches step 520',
+    false !== strpos((string)file_get_contents($web . '/src/Base/System.php'), "define('FOG_SCHEMA', 520);")
+);
+$map = (new \ReflectionClass(Authorization::class))->getConstants()['GLOBAL_SUB_OVERRIDES'];
+$t->check(
+    'permissions: view, restore and delete map onto the ipxe.* keys',
+    'ipxe.view' === ($map['recentlydeleted'] ?? '')
+        && 'ipxe.view' === ($map['recentlydeletedlist'] ?? '')
+        && 'ipxe.create' === ($map['recentlydeletedrestore'] ?? '')
+        && 'ipxe.delete' === ($map['recentlydeletedpurge'] ?? '')
+);
+$cfgSrc = (string)file_get_contents($web . '/src/Pages/FOGConfigurationPage.php');
+$methodBody = function ($name) use ($cfgSrc) {
+    $at = strpos($cfgSrc, 'public function ' . $name . '()');
+    return false === $at ? '' : substr($cfgSrc, $at, 2500);
+};
+$t->check(
+    'each Post method checks the permission itself',
+    false !== strpos($methodBody('recentlydeletedlistPost'), "Authorization::can('ipxe.view')")
+        && false !== strpos($methodBody('recentlydeletedrestorePost'), "Authorization::can('ipxe.create')")
+        && false !== strpos($methodBody('recentlydeletedpurgePost'), "Authorization::can('ipxe.delete')")
+);
+$t->check(
+    'the menu label is in both sub menu lists',
+    false !== strpos((string)file_get_contents($web . '/src/Base/FOGPage.php'), "'recentlydeleted' => _('Recently Deleted')")
+        && false !== strpos((string)file_get_contents($web . '/src/Hooks/SubMenuData.php'), "'recentlydeleted' => _('Recently Deleted')")
+);
+$t->check(
+    'the buttons follow the house rule: delete left in danger, restore right in primary',
+    false !== strpos($methodBody('recentlydeleted'), "'btn btn-danger float-start'")
+        && false !== strpos($methodBody('recentlydeleted'), "'btn btn-primary float-end'")
+);
+
+$t->finish();

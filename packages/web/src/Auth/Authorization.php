@@ -391,7 +391,15 @@ class Authorization extends FOGBase
         'bootpinrevoke' => 'task.task',
         // Reveal PIN: its own permission, not task.task. The row's site
         // scope is checked in the handler (BootPinManager::canSee()).
-        'bootpinreveal' => 'bootpin.reveal'
+        'bootpinreveal' => 'bootpin.reveal',
+        // Recently Deleted (#2445) lives under FOG Configuration for where
+        // an administrator looks, not for who may see it: it holds deleted
+        // iPXE menu items, so it follows the ipxe.* permissions. Restore
+        // creates an item, so it needs ipxe.create. No new permission key.
+        'recentlydeleted' => 'ipxe.view',
+        'recentlydeletedlist' => 'ipxe.view',
+        'recentlydeletedrestore' => 'ipxe.create',
+        'recentlydeletedpurge' => 'ipxe.delete'
     ];
     /**
      * API route name => permission action, for the class-parameterized

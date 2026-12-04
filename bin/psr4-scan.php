@@ -274,6 +274,10 @@ const TABLE = [
     // row of its own. Items, not Boot: it is the iPXE menu item's password
     // record, and the boot menu and the item page both read it.
     'PxeMenuPassword' => 'Items',
+    // Extends FOGBase directly, like PxeMenuPassword: a static store over
+    // deletedObjects with no ORM row of its own. Items: it keeps and restores
+    // copies of deleted items, and the item page and the Route delete use it.
+    'RecycleBin' => 'Items',
     // Agent, not Boot: fog-agent is the management client, not the netboot
     // path. Both extend FOGBase directly -- Enrollment is the policy for who
     // gets a client certificate, Principal is the pure verifier that turns a

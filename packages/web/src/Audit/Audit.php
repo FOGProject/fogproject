@@ -127,6 +127,11 @@ class Audit extends FOGBase
     // An administrator changed the networks a menu item is limited to
     // (#2313). Recorded as the item and the scope ids it now names.
     const IPXEMENU_NETWORKS_SET = 'ipxemenu.networks.set';
+    // Recently Deleted (#2445). A deleted menu item moved to the bin, an
+    // administrator restored it, or removed it from the bin for good.
+    const IPXEMENU_DELETED = 'ipxemenu.deleted';
+    const IPXEMENU_RESTORED = 'ipxemenu.restored';
+    const IPXEMENU_PURGED = 'ipxemenu.purged';
     /*
      * VLAN interfaces (#2313). An administrator asks for a change (requested);
      * the daemon, which applies it as root, records that the administrator

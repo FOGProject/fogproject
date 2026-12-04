@@ -210,6 +210,10 @@ msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
 #, php-format
+msgid "%d item(s) deleted permanently."
+msgstr ""
+
+#, php-format
 msgid "%d menu items imported."
 msgstr ""
 
@@ -3816,6 +3820,10 @@ msgid "Delete Fail"
 msgstr "Eliminar los datos del archivo"
 
 #, fuzzy
+msgid "Delete Failed"
+msgstr "Eliminar los datos del archivo"
+
+#, fuzzy
 msgid "Delete MAC Fail"
 msgstr "Eliminar los datos del archivo"
 
@@ -3852,6 +3860,10 @@ msgid "Delete associated hosts"
 msgstr "Eliminar seleccionado"
 
 #, fuzzy
+msgid "Delete permanently"
+msgstr "Eliminar los datos del archivo"
+
+#, fuzzy
 msgid "Delete reservation"
 msgstr "Lista de host"
 
@@ -3879,11 +3891,26 @@ msgid "Delete this version of %s from the history? This cannot be undone."
 msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
+msgid "Delete {0} {node}"
+msgstr "Eliminar seleccionado"
+
+#, fuzzy
 msgid "Deleted"
 msgstr "Borrar"
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
+msgstr ""
+
+#, fuzzy
+msgid "Deleted at"
+msgstr "Borrar"
+
+#, fuzzy
+msgid "Deleted by"
+msgstr "Borrar"
+
+msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
 
 msgid "Deletes the seat for the OS in the body, so that seat's agent stops authenticating at its next poll. The seat's open software rows are closed. The key's enrollment returns to pending with the reason seat-removed, and only an admin approves it again. The host's other seats are untouched. Audited as agent.seat.remove."
@@ -7329,6 +7356,9 @@ msgstr ""
 msgid "It can no longer be joined"
 msgstr ""
 
+msgid "It is not the default item, because another item is now the default."
+msgstr ""
+
 msgid "It is restricted to root, which protects it from a compromise of this web application but not from a compromise of the machine. Moving it to a vault is a separate step:"
 msgstr ""
 
@@ -9527,6 +9557,26 @@ msgstr "ID de inventario"
 msgid "Not reported yet: %s."
 msgstr "ID de inventario"
 
+#, php-format
+msgid "Not restored: another item now has the id %1$d (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: item %1$d already has the name %2$s."
+msgstr ""
+
+#, php-format
+msgid "Not restored: network(s) %1$s no longer exist (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: restore its parent menu %1$s first (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: the database refused the write (%s)."
+msgstr ""
+
 #, fuzzy
 msgid "Not run"
 msgstr "Icono de archivo no encontrado"
@@ -9635,6 +9685,9 @@ msgstr "nodo de almacenamiento"
 #, fuzzy
 msgid "Nothing to save."
 msgstr "nodo de almacenamiento"
+
+msgid "Nothing was deleted. The items may already be gone."
+msgstr ""
 
 msgid "Nothing was requested. Fix the values marked below."
 msgstr ""
@@ -9957,6 +10010,9 @@ msgstr "Unidad organizacional"
 #, fuzzy
 msgid "Organizational unit (OU)"
 msgstr "Unidad organizacional"
+
+msgid "Original ID"
+msgstr ""
 
 msgid "Other"
 msgstr ""
@@ -11003,6 +11059,14 @@ msgid "Recent requests"
 msgstr "%s se requiere"
 
 #, fuzzy
+msgid "Recently Deleted"
+msgstr "Eliminar seleccionado"
+
+#, fuzzy
+msgid "Recently Deleted Failed"
+msgstr "Eliminar los datos del archivo"
+
+#, fuzzy
 msgid "Record not found"
 msgstr "Registro no encontrado, error: %s"
 
@@ -11426,6 +11490,18 @@ msgid "Restarts the selected machines. As with Shut Down, the FOG client carries
 msgstr ""
 
 #, fuzzy
+msgid "Restore Failed"
+msgstr "Destruir fallado: %s"
+
+#, fuzzy
+msgid "Restore Partly Done"
+msgstr "Versión de la CPU"
+
+#, fuzzy
+msgid "Restore selected"
+msgstr "Remoto"
+
+#, fuzzy
 msgid "Restore this version"
 msgstr "Versión de la CPU"
 
@@ -11435,6 +11511,10 @@ msgstr ""
 
 msgid "Restored"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Restored %s."
+msgstr "Registrado"
 
 #, fuzzy
 msgid "Result"
@@ -12139,6 +12219,9 @@ msgstr "Seleccionar una imagen válida"
 #, fuzzy
 msgid "Select an image to see its summary."
 msgstr "Seleccionar una imagen válida"
+
+msgid "Select at least one item to restore."
+msgstr ""
 
 #, fuzzy
 msgid "Selectable on"
@@ -13911,6 +13994,10 @@ msgid "That is the signed chain staged by the installer; the default boot file i
 msgstr ""
 
 #, fuzzy
+msgid "That item is not in Recently Deleted."
+msgstr "La imagen no está habilitada"
+
+#, fuzzy
 msgid "That multicast session can no longer be joined."
 msgstr "Impresora ya existe"
 
@@ -14243,6 +14330,10 @@ msgstr "tipo de tarea no es válida"
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
+
+#, fuzzy
+msgid "The database refused a read. Nothing was restored."
+msgstr "No se pudo leer el archivo temporal"
 
 msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
 msgstr ""
@@ -14958,6 +15049,10 @@ msgstr ""
 msgid "The same search with q and limit sent as form fields instead of in the query string. Also reachable as /search."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The saved copy of %s cannot be read."
+msgstr "está protegido, no se permite la eliminación"
+
 #, fuzzy
 msgid "The saved filter."
 msgstr "actualización de la impresora ha fallado!"
@@ -15012,6 +15107,10 @@ msgstr "No hay grupos en este servidor."
 
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
+
+#, fuzzy
+msgid "The selected items are removed for good. This cannot be undone."
+msgstr "No se pudo leer el archivo temporal"
 
 msgid "The selected site no longer exists"
 msgstr ""
@@ -16111,6 +16210,9 @@ msgstr "No se ha podido destruir nodo de almacenamiento"
 msgid "Unable to find the Deploy task type"
 msgstr "No se pudo crear la tarea"
 
+msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
+msgstr ""
+
 #, fuzzy
 msgid "Unable to load this group."
 msgstr "No se puede abrir archivo para lectura"
@@ -17159,6 +17261,10 @@ msgid "You do not have permission to create groups."
 msgstr "Haga clic en el botón para exportar la base de datos."
 
 #, fuzzy
+msgid "You do not have permission to delete iPXE menu items."
+msgstr "Haga clic en el botón para exportar la base de datos."
+
+#, fuzzy
 msgid "You do not have permission to edit an existing group"
 msgstr "Haga clic en el botón para exportar la base de datos."
 
@@ -17204,6 +17310,10 @@ msgid "You do not have permission to request a PIN."
 msgstr "Haga clic en el botón para exportar la base de datos."
 
 #, fuzzy
+msgid "You do not have permission to restore iPXE menu items."
+msgstr "Haga clic en el botón para exportar la base de datos."
+
+#, fuzzy
 msgid "You do not have permission to reveal boot PINs."
 msgstr "Haga clic en el botón para exportar la base de datos."
 
@@ -17231,6 +17341,10 @@ msgstr "Haga clic en el botón para exportar la base de datos."
 
 #, fuzzy
 msgid "You do not have permission to view boot PINs."
+msgstr "Haga clic en el botón para exportar la base de datos."
+
+#, fuzzy
+msgid "You do not have permission to view deleted iPXE menu items."
 msgstr "Haga clic en el botón para exportar la base de datos."
 
 #, fuzzy
@@ -17737,6 +17851,10 @@ msgstr "Menú iPXE"
 #, fuzzy
 msgid "iPXE config successfully stored!"
 msgstr "se ha actualizado correctamente"
+
+#, fuzzy
+msgid "iPXE menu item"
+msgstr "Menú iPXE"
 
 msgid "iPXE validates TLS strictly, has no insecure mode, and will not chain a private CA it has never been given. So https netboot works only if the certificate is publicly trusted, or iPXE has been rebuilt with this server's CA embedded."
 msgstr ""
