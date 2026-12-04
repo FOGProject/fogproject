@@ -671,15 +671,30 @@ $t->check(
     . ' (got: ' . implode(',', $found['EVENT'] ?? []) . ')',
     in_array('HOST_IMAGE_FAIL', $found['EVENT'] ?? [], true)
 );
+// Two rows: the Failed state row, then the report. Both carry Failed: the
+// host's Task History shows each row's state and not its text, so a report
+// row that read In-Progress showed a failed task as still running.
 $logRows = childRows($found, 'taskLog');
+$stateRow = $logRows[0] ?? [];
+$reportRow = $logRows[1] ?? [];
 $t->check(
-    'taskerror writes a log row with the report text',
-    1 === count($logRows)
-    && 'could not mount the image' === ($logRows[0]['logText'] ?? null)
+    'taskerror writes a Failed state row before the report row (got: '
+    . json_encode(array_map(function ($r) {
+        return [$r['logType'] ?? null, $r['taskStateID'] ?? null];
+    }, $logRows)) . ')',
+    2 === count($logRows)
+    && 'state' === ($stateRow['logType'] ?? null)
+    && TaskState::getFailedState() === (int)($stateRow['taskStateID'] ?? -1)
+);
+$t->check(
+    'taskerror writes a log row with the report text, in the Failed state',
+    'error' === ($reportRow['logType'] ?? null)
+    && 'could not mount the image' === ($reportRow['logText'] ?? null)
+    && TaskState::getFailedState() === (int)($reportRow['taskStateID'] ?? -1)
 );
 $t->check(
     'the taskerror log row carries the MAC',
-    1 === count($logRows) && MAC === ($logRows[0]['logMAC'] ?? null)
+    MAC === ($reportRow['logMAC'] ?? null)
 );
 $t->check(
     "taskerror still answers '##'",

@@ -168,6 +168,19 @@ class TaskError extends FOGBase
             // "<MAC> (unregistered)" for a hostless task, the host name
             // otherwise.
             $label = BootToken::label($Task, self::$Host);
+            // The task is finished, whatever kind it was. A Memtest or an
+            // inventory task the host died on is just as over as a deploy;
+            // only the NOTIFICATION below is imaging-specific, so the state
+            // is written before that gate rather than behind it. A warning
+            // means FOS carried on, so it leaves the state alone.
+            //
+            // Written BEFORE the report row, so that row carries the Failed
+            // state. The host's Task History shows each row's state and not
+            // its text, so a report row written first read In-Progress for a
+            // task the same report had just failed.
+            if (TaskLog::TYPE_ERROR === $type) {
+                self::_markFailed($Task);
+            }
             // Recorded for EVERY task type, imaging or not. A wipe that dies
             // on a bad disk is exactly as worth having in the task's log as a
             // deploy that dies on a bad image, and this is the half of the
@@ -204,11 +217,6 @@ class TaskError extends FOGBase
                 'subjectLabel' => $label,
                 'renderable' => 1
             ]);
-            // The task is finished, whatever kind it was. A Memtest or an
-            // inventory task the host died on is just as over as a deploy;
-            // only the NOTIFICATION below is imaging-specific, so the state
-            // is written before that gate rather than behind it.
-            self::_markFailed($Task);
             // A failed member that keeps its session association counts as
             // "not arrived", so the session would hold its start until
             // --max-wait for a host that will never connect (#2354).
@@ -329,7 +337,14 @@ class TaskError extends FOGBase
         if (!(new TaskState($failed))->isValid()) {
             return;
         }
-        $Task->set('stateID', $failed)->save();
+        // The state row, as Task::cancel() and the reaper in TaskManager
+        // write one. Without it the last state row of a task FOS failed
+        // was In-Progress, and the host's Task History showed it running.
+        // Recorded only if the save happened, so the log cannot claim a
+        // transition the database never took.
+        if ($Task->set('stateID', $failed)->save()) {
+            TaskLog::recordState($Task);
+        }
         UbootTftpSync::remove($Task->getHost());
     }
     private static function _logRow($Task, $type, $text)
