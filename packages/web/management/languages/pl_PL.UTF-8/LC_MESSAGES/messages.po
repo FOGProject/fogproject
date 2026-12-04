@@ -2470,8 +2470,21 @@ msgstr "Wybierz użytkownika"
 msgid "Choose the networks from the list."
 msgstr "To nie jest węzeł główny tej grupy"
 
+#, fuzzy
+msgid "Choose the target disk at the client"
+msgstr "To nie jest węzeł główny tej grupy"
+
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "Wybierz strefę czasową, w której chcesz wyświetlać daty i godziny. Zmiana dotyczy wyłącznie Twojego widoku — nie zmienia zapisanych danych ani ustawień innych użytkowników."
+
+msgid "Choosing the target disk at the client does not support a multiple-disk image"
+msgstr ""
+
+msgid "Choosing the target disk at the client needs an instant task"
+msgstr ""
+
+msgid "Choosing the target disk at the client works only for a single-host unicast Deploy"
+msgstr ""
 
 #, fuzzy
 msgid "Cisco IOS, on the interface of the client network:"

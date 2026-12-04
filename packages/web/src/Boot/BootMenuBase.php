@@ -59,6 +59,7 @@ abstract class BootMenuBase extends FOGBase
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
+        'diskselect',
     ];
     /**
      * The kernel string
@@ -737,6 +738,12 @@ abstract class BootMenuBase extends FOGBase
             [
                 'value' => 'bitlockerbypass=1',
                 'active' => $Task->get('bypassbitlocker') > 0
+            ],
+            // #2419: FOS shows a target-disk menu on a Deploy that sets this.
+            [
+                'value' => 'diskselect=1',
+                'active' => $TaskType->isDeploy()
+                    && $Task->get('diskselect') > 0,
             ],
             // ADR 0023 (fos): FOS reads service/hostinfo.php for the
             // task settings only when it sees this argument. The hostless

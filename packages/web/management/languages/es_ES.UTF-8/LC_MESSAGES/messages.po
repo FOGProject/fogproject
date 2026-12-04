@@ -2749,7 +2749,20 @@ msgstr "General"
 msgid "Choose the networks from the list."
 msgstr "No hay grupos en este servidor."
 
+#, fuzzy
+msgid "Choose the target disk at the client"
+msgstr "No hay grupos en este servidor."
+
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
+msgstr ""
+
+msgid "Choosing the target disk at the client does not support a multiple-disk image"
+msgstr ""
+
+msgid "Choosing the target disk at the client needs an instant task"
+msgstr ""
+
+msgid "Choosing the target disk at the client works only for a single-host unicast Deploy"
 msgstr ""
 
 #, fuzzy
