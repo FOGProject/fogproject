@@ -3991,6 +3991,10 @@ msgstr "Snapin Return Detail"
 msgid "Details"
 msgstr "Snapin Return Detail"
 
+#, fuzzy
+msgid "Device"
+msgstr "Service"
+
 msgid "Device URI"
 msgstr ""
 
@@ -5359,6 +5363,9 @@ msgstr "No snapins associated"
 msgid "Finished"
 msgstr "Task Started"
 
+msgid "Firmware"
+msgstr ""
+
 msgid "First Check In"
 msgstr ""
 
@@ -5546,6 +5553,9 @@ msgstr "Group Product Key"
 #, fuzzy, php-format
 msgid "GPU-%d Vendor"
 msgstr "BIOS Vendor"
+
+msgid "GUIDs"
+msgstr ""
 
 msgid "General"
 msgstr "General"
@@ -6029,6 +6039,10 @@ msgstr "Host EFI Exit Type"
 #, fuzzy
 msgid "Host Enforce Hostname Changes"
 msgstr "Hostname Changer"
+
+#, fuzzy
+msgid "Host Firmware"
+msgstr "Host Image"
 
 #, fuzzy
 msgid "Host Group Associations"
@@ -7657,6 +7671,10 @@ msgstr "Host Created"
 msgid "Last ring"
 msgstr "Images"
 
+#, fuzzy
+msgid "Last seen"
+msgstr "Host Created"
+
 msgid "Latest (upgrade at each check)"
 msgstr ""
 
@@ -8941,6 +8959,9 @@ msgstr ""
 #, fuzzy
 msgid "No finished tasks yet."
 msgstr "No fields passed"
+
+msgid "No firmware inventory yet. Run the Firmware Inventory task. It needs FOS from Latest."
+msgstr ""
 
 #, fuzzy
 msgid "No free name was found for the copy."
@@ -16483,6 +16504,10 @@ msgstr ""
 msgid "Up, port closed"
 msgstr ""
 
+#, fuzzy
+msgid "Updatable"
+msgstr "Update"
+
 msgid "Update"
 msgstr "Update"
 
@@ -16856,6 +16881,10 @@ msgstr "Value"
 
 msgid "Variable contains"
 msgstr ""
+
+#, fuzzy
+msgid "Vendor"
+msgstr "BIOS Vendor"
 
 #, fuzzy
 msgid "Verification requested."

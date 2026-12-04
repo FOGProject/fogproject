@@ -538,6 +538,21 @@ return [
                 'hdhSelfTest' => 'varchar(16) NOT NULL DEFAULT \'\'',
             ],
         ],
+        'hostFirmware' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hostFirmware` ( `hfID` int(11) NOT NULL AUTO_INCREMENT, `hfHostID` int(11) NOT NULL, `hfDeviceID` varchar(64) NOT NULL, `hfName` varchar(255) NOT NULL DEFAULT \'\', `hfVendor` varchar(255) NOT NULL DEFAULT \'\', `hfVersion` varchar(128) NOT NULL DEFAULT \'\', `hfPlugin` varchar(64) NOT NULL DEFAULT \'\', `hfGuids` text DEFAULT NULL, `hfUpdatable` tinyint(1) NOT NULL DEFAULT 0, `hfDate` datetime DEFAULT NULL, PRIMARY KEY (`hfID`), KEY `hfHostID` (`hfHostID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hfID' => 'int(11) NOT NULL',
+                'hfHostID' => 'int(11) NOT NULL',
+                'hfDeviceID' => 'varchar(64) NOT NULL',
+                'hfName' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hfVendor' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hfVersion' => 'varchar(128) NOT NULL DEFAULT \'\'',
+                'hfPlugin' => 'varchar(64) NOT NULL DEFAULT \'\'',
+                'hfGuids' => 'text DEFAULT NULL',
+                'hfUpdatable' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'hfDate' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'hostFactState' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `hostFactState` ( `hfsID` int(11) NOT NULL AUTO_INCREMENT, `hfsHostID` int(11) NOT NULL, `hfsKind` varchar(32) NOT NULL, `hfsHash` varchar(64) NOT NULL DEFAULT \'\', `hfsUpdated` datetime DEFAULT NULL, PRIMARY KEY (`hfsID`), UNIQUE KEY `hfsHostKind` (`hfsHostID`,`hfsKind`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

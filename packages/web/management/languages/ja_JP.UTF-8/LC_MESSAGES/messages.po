@@ -3611,6 +3611,10 @@ msgstr "詳細"
 msgid "Details"
 msgstr "詳細"
 
+#, fuzzy
+msgid "Device"
+msgstr "サービス"
+
 msgid "Device URI"
 msgstr "デバイス URI"
 
@@ -4848,6 +4852,10 @@ msgstr "関連付けられたスナップインを検索しています"
 msgid "Finished"
 msgstr "終了"
 
+#, fuzzy
+msgid "Firmware"
+msgstr "ハードディスクファームウェア"
+
 msgid "First Check In"
 msgstr "初回チェックイン"
 
@@ -5021,6 +5029,9 @@ msgstr "GPU-%d の製品"
 #, php-format
 msgid "GPU-%d Vendor"
 msgstr "GPU-%d のベンダー"
+
+msgid "GUIDs"
+msgstr ""
 
 msgid "General"
 msgstr "全般"
@@ -5437,6 +5448,10 @@ msgstr "ホスト EFI 終了方法"
 
 msgid "Host Enforce Hostname Changes"
 msgstr "ホスト名の変更を強制"
+
+#, fuzzy
+msgid "Host Firmware"
+msgstr "ハードディスクファームウェア"
 
 msgid "Host Group Associations"
 msgstr "ホストとグループの関連付け"
@@ -6850,6 +6865,10 @@ msgstr "最終イベント"
 msgid "Last ring"
 msgstr "前回の更新リング"
 
+#, fuzzy
+msgid "Last seen"
+msgstr "最終確認日時"
+
 msgid "Latest (upgrade at each check)"
 msgstr "最新版（チェックのたびにアップグレード）"
 
@@ -7996,6 +8015,9 @@ msgstr "「snapinfiles[]」マルチパートフィールドにファイルが�
 #, fuzzy
 msgid "No finished tasks yet."
 msgstr "フィールドが渡されていません"
+
+msgid "No firmware inventory yet. Run the Firmware Inventory task. It needs FOS from Latest."
+msgstr ""
 
 #, fuzzy
 msgid "No free name was found for the copy."
@@ -14955,6 +14977,10 @@ msgstr ""
 msgid "Up, port closed"
 msgstr "ホストは稼働中ですが、ポートは閉じています"
 
+#, fuzzy
+msgid "Updatable"
+msgstr "更新"
+
 msgid "Update"
 msgstr "更新"
 
@@ -15277,6 +15303,10 @@ msgstr "値"
 
 msgid "Variable contains"
 msgstr "変数に含まれる内容"
+
+#, fuzzy
+msgid "Vendor"
+msgstr "BIOS ベンダー"
 
 #, fuzzy
 msgid "Verification requested."
@@ -17713,9 +17743,6 @@ msgstr "{node}"
 
 #~ msgid "Groups are not allowed to schedule upload tasks"
 #~ msgstr "グループではアップロードタスクをスケジュールできません"
-
-#~ msgid "HD Firmware"
-#~ msgstr "ハードディスクファームウェア"
 
 #~ msgid "HD Model"
 #~ msgstr "ハードディスクモデル"

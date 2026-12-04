@@ -1,0 +1,243 @@
+<?php
+/**
+ * One firmware device reported for a host (#2457).
+ *
+ * PHP version 7.4+
+ *
+ * @category Firmware
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Items;
+
+use FOG\Base\FOGController;
+
+/**
+ * One firmware device reported for a host (#2457).
+ *
+ * The Firmware Inventory task makes FOS run `fwupdtool get-devices --json`
+ * and post the output. Each accepted report replaces the rows of the host,
+ * so the table holds the current snapshot and no history. The endpoint has
+ * no credential, so this class holds the rules that decide what it accepts.
+ * They are static and take plain values, so a test can drive the real code
+ * without a database.
+ *
+ * @category Firmware
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class HostFirmware extends FOGController
+{
+    /**
+     * The most devices one report stores.
+     */
+    const MAX_DEVICES = 256;
+    /**
+     * The most GUIDs stored for one device.
+     */
+    const MAX_GUIDS = 64;
+    /**
+     * The largest decoded report body accepted, in bytes.
+     */
+    const MAX_BODY = 1048576;
+    /**
+     * The longest posted `firmware` field accepted, before it is decoded.
+     * It is the base64 length of MAX_BODY: 4 * ceil(1048576 / 3). A longer
+     * field cannot decode to a body within MAX_BODY, so the service refuses
+     * it without decoding it. A constant expression cannot call ceil(), so
+     * the test pins the formula.
+     */
+    const MAX_RAW = 1398104;
+    /**
+     * The widest each text column is, in characters.
+     */
+    const MAX_NAME = 255;
+    const MAX_VENDOR = 255;
+    const MAX_VERSION = 128;
+    const MAX_PLUGIN = 64;
+    const MAX_GUID = 64;
+    /**
+     * The hostFirmware table.
+     *
+     * @var string
+     */
+    protected $databaseTable = 'hostFirmware';
+    /**
+     * The hostFirmware fields and common names.
+     *
+     * @var array
+     */
+    protected $databaseFields = [
+        'id' => 'hfID',
+        'hostID' => 'hfHostID',
+        'deviceID' => 'hfDeviceID',
+        'name' => 'hfName',
+        'vendor' => 'hfVendor',
+        'version' => 'hfVersion',
+        'plugin' => 'hfPlugin',
+        'guids' => 'hfGuids',
+        'updatable' => 'hfUpdatable',
+        'date' => 'hfDate'
+    ];
+    /**
+     * The required fields.
+     *
+     * @var array
+     */
+    protected $databaseFieldsRequired = [
+        'hostID',
+        'deviceID'
+    ];
+    /**
+     * Ends in "id" but is not one: hfDeviceID is the fwupd DeviceId, a
+     * 40 character hex string. Without this, save() would read the name as
+     * a foreign key and refuse the row, as it did for husUserSID.
+     *
+     * @var array
+     */
+    protected $databaseFieldsNotInt = [
+        'deviceID'
+    ];
+    /**
+     * Read the output of `fwupdtool get-devices --json`.
+     *
+     * Returns null when the text is not JSON or has no Devices list: the
+     * caller then changes nothing. Otherwise returns the rows to store,
+     * keyed by common name, which may be an empty list. A device with no
+     * name, or with a DeviceId that is not 40 hex characters, is skipped.
+     * Text is cleaned and cut to its column width. At most MAX_DEVICES
+     * rows are returned.
+     *
+     * @param string $json the fwupdtool output
+     *
+     * @return array|null
+     */
+    public static function parse(string $json): ?array
+    {
+        $data = json_decode($json, true);
+        if (!is_array($data)
+            || !isset($data['Devices'])
+            || !is_array($data['Devices'])
+        ) {
+            return null;
+        }
+        $rows = [];
+        foreach ($data['Devices'] as $device) {
+            if (count($rows) >= self::MAX_DEVICES) {
+                break;
+            }
+            if (!is_array($device)) {
+                continue;
+            }
+            $deviceID = $device['DeviceId'] ?? null;
+            if (!is_string($deviceID)
+                || !preg_match('/^[0-9a-fA-F]{40}$/D', $deviceID)
+            ) {
+                continue;
+            }
+            $name = HostDiskHealth::cleanText(
+                $device['Name'] ?? null,
+                self::MAX_NAME
+            );
+            if ('' === $name) {
+                continue;
+            }
+            $guids = [];
+            if (isset($device['Guid']) && is_array($device['Guid'])) {
+                foreach ($device['Guid'] as $guid) {
+                    $guid = HostDiskHealth::cleanText($guid, self::MAX_GUID);
+                    if ('' !== $guid) {
+                        $guids[] = $guid;
+                    }
+                    if (count($guids) >= self::MAX_GUIDS) {
+                        break;
+                    }
+                }
+            }
+            $flags = $device['Flags'] ?? [];
+            $rows[] = [
+                'deviceID' => strtolower($deviceID),
+                'name' => $name,
+                'vendor' => HostDiskHealth::cleanText(
+                    $device['Vendor'] ?? null,
+                    self::MAX_VENDOR
+                ),
+                'version' => HostDiskHealth::cleanText(
+                    $device['Version'] ?? null,
+                    self::MAX_VERSION
+                ),
+                'plugin' => HostDiskHealth::cleanText(
+                    $device['Plugin'] ?? null,
+                    self::MAX_PLUGIN
+                ),
+                'guids' => implode("\n", $guids),
+                'updatable' => is_array($flags)
+                    && in_array('updatable', $flags, true) ? 1 : 0
+            ];
+        }
+        return $rows;
+    }
+    /**
+     * Decide whether a report is accepted, and build the rows to store.
+     *
+     * The endpoint has no credential. The host must have a Firmware
+     * Inventory task that has checked in, which is the In-Progress state.
+     * The host id comes from what the server resolved for the posted MAC,
+     * never from a posted field. The caller does not tell the client why it
+     * was refused, and writes no log line for it. The reason is for a test
+     * and a debugger.
+     *
+     * @param object|null $Host the host found for the posted MAC
+     * @param string      $body the decoded report body
+     * @param array       $rows the rows to store, keyed by common name
+     *
+     * @return string the reason for a refusal, or '' when accepted
+     */
+    public static function refusal($Host, string $body, array &$rows = [])
+    {
+        $rows = [];
+        if (!$Host || !$Host->isValid()) {
+            return 'Unknown host';
+        }
+        $Task = $Host->get('task');
+        if (!$Task || !$Task->isValid()) {
+            return 'No active task for this host';
+        }
+        if (TaskType::FIRMWARE_INVENTORY != $Task->get('typeID')) {
+            return 'The task type does not report firmware';
+        }
+        if (TaskState::getProgressState() != $Task->get('stateID')) {
+            return 'The task has not checked in';
+        }
+        if (strlen($body) > self::MAX_BODY) {
+            return 'The report is too large';
+        }
+        $parsed = self::parse($body);
+        if (null === $parsed) {
+            return 'The report has no device list';
+        }
+        $hostID = (int)$Host->get('id');
+        foreach ($parsed as &$row) {
+            $row['hostID'] = $hostID;
+        }
+        unset($row);
+        $rows = $parsed;
+        return '';
+    }
+    /**
+     * Show a stored updatable flag as words.
+     *
+     * @param mixed $updatable the stored flag
+     *
+     * @return string
+     */
+    public static function updatableLabel($updatable)
+    {
+        return (int)$updatable ? _('Yes') : _('No');
+    }
+}

@@ -3991,6 +3991,10 @@ msgstr "Detalhe Snapin Retorno"
 msgid "Details"
 msgstr "Detalhe Snapin Retorno"
 
+#, fuzzy
+msgid "Device"
+msgstr "Serviço"
+
 msgid "Device URI"
 msgstr ""
 
@@ -5359,6 +5363,9 @@ msgstr "Não snapins associado"
 msgid "Finished"
 msgstr "tarefa iniciada"
 
+msgid "Firmware"
+msgstr ""
+
 msgid "First Check In"
 msgstr ""
 
@@ -5546,6 +5553,9 @@ msgstr "Grupo de Chave de Produto"
 #, fuzzy, php-format
 msgid "GPU-%d Vendor"
 msgstr "BIOS Vendor"
+
+msgid "GUIDs"
+msgstr ""
 
 msgid "General"
 msgstr "Geral"
@@ -6029,6 +6039,10 @@ msgstr "Hospedar EFI Tipo Exit"
 #, fuzzy
 msgid "Host Enforce Hostname Changes"
 msgstr "hostname Changer"
+
+#, fuzzy
+msgid "Host Firmware"
+msgstr "Image Host"
 
 #, fuzzy
 msgid "Host Group Associations"
@@ -7657,6 +7671,10 @@ msgstr "host criado"
 msgid "Last ring"
 msgstr "imagens"
 
+#, fuzzy
+msgid "Last seen"
+msgstr "host criado"
+
 msgid "Latest (upgrade at each check)"
 msgstr ""
 
@@ -8928,6 +8946,9 @@ msgstr ""
 #, fuzzy
 msgid "No finished tasks yet."
 msgstr "Nenhum campo passado"
+
+msgid "No firmware inventory yet. Run the Firmware Inventory task. It needs FOS from Latest."
+msgstr ""
 
 #, fuzzy
 msgid "No free name was found for the copy."
@@ -16472,6 +16493,10 @@ msgstr ""
 msgid "Up, port closed"
 msgstr ""
 
+#, fuzzy
+msgid "Updatable"
+msgstr "Atualizar"
+
 msgid "Update"
 msgstr "Atualizar"
 
@@ -16845,6 +16870,10 @@ msgstr "Valor"
 
 msgid "Variable contains"
 msgstr ""
+
+#, fuzzy
+msgid "Vendor"
+msgstr "BIOS Vendor"
 
 #, fuzzy
 msgid "Verification requested."

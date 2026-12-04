@@ -449,6 +449,8 @@ $expected = [
     // The imaging speed history (schema 521, #2391). A satellite of the host,
     // CASCADE. Its task, task type and session ids are audit and unconstrained.
     'hostImagingRates.hirHostID',
+    // The firmware inventory (schema 522, #2457). A satellite of the host, CASCADE.
+    'hostFirmware.hfHostID',
     'nodeAddresses.naStorageNodeID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its

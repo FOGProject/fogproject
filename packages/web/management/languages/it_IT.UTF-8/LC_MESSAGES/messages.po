@@ -3933,6 +3933,10 @@ msgstr "Dettagli della macchina"
 msgid "Details"
 msgstr "Dettagli della macchina"
 
+#, fuzzy
+msgid "Device"
+msgstr "Servizio"
+
 msgid "Device URI"
 msgstr ""
 
@@ -5285,6 +5289,9 @@ msgstr "Individuazione di eventuali snaps associati"
 msgid "Finished"
 msgstr "Attività iniziata"
 
+msgid "Firmware"
+msgstr ""
+
 msgid "First Check In"
 msgstr ""
 
@@ -5468,6 +5475,9 @@ msgstr "Product Key Group"
 #, fuzzy, php-format
 msgid "GPU-%d Vendor"
 msgstr "Venditore BIOS"
+
+msgid "GUIDs"
+msgstr ""
 
 msgid "General"
 msgstr "Generale"
@@ -5942,6 +5952,10 @@ msgstr "Host EFI Tipo Exit"
 #, fuzzy
 msgid "Host Enforce Hostname Changes"
 msgstr "Nome host Changer"
+
+#, fuzzy
+msgid "Host Firmware"
+msgstr "immagine host"
 
 #, fuzzy
 msgid "Host Group Associations"
@@ -7519,6 +7533,10 @@ msgstr "Ultima cattura"
 msgid "Last ring"
 msgstr "immagini"
 
+#, fuzzy
+msgid "Last seen"
+msgstr "Ultima cattura"
+
 msgid "Latest (upgrade at each check)"
 msgstr ""
 
@@ -8767,6 +8785,9 @@ msgstr ""
 #, fuzzy
 msgid "No finished tasks yet."
 msgstr "Nessun campo passato"
+
+msgid "No firmware inventory yet. Run the Firmware Inventory task. It needs FOS from Latest."
+msgstr ""
 
 #, fuzzy
 msgid "No free name was found for the copy."
@@ -16196,6 +16217,10 @@ msgstr ""
 msgid "Up, port closed"
 msgstr ""
 
+#, fuzzy
+msgid "Updatable"
+msgstr "Aggiornare"
+
 msgid "Update"
 msgstr "Aggiornare"
 
@@ -16558,6 +16583,10 @@ msgstr "Valore"
 
 msgid "Variable contains"
 msgstr "La variabile contiene"
+
+#, fuzzy
+msgid "Vendor"
+msgstr "Venditore BIOS"
 
 #, fuzzy
 msgid "Verification requested."

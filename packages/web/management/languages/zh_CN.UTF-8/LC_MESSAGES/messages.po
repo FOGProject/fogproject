@@ -3991,6 +3991,10 @@ msgstr "管理单元返回详细"
 msgid "Details"
 msgstr "管理单元返回详细"
 
+#, fuzzy
+msgid "Device"
+msgstr "服务"
+
 msgid "Device URI"
 msgstr ""
 
@@ -5359,6 +5363,9 @@ msgstr "没有snapins相关"
 msgid "Finished"
 msgstr "任务开始"
 
+msgid "Firmware"
+msgstr ""
+
 msgid "First Check In"
 msgstr ""
 
@@ -5546,6 +5553,9 @@ msgstr "集团产品密钥"
 #, fuzzy, php-format
 msgid "GPU-%d Vendor"
 msgstr "BIOS供应商"
+
+msgid "GUIDs"
+msgstr ""
 
 msgid "General"
 msgstr "一般"
@@ -6029,6 +6039,10 @@ msgstr "主持人EFI退出类型"
 #, fuzzy
 msgid "Host Enforce Hostname Changes"
 msgstr "换主机名"
+
+#, fuzzy
+msgid "Host Firmware"
+msgstr "主机图片"
 
 #, fuzzy
 msgid "Host Group Associations"
@@ -7657,6 +7671,10 @@ msgstr "主机创建"
 msgid "Last ring"
 msgstr "图片"
 
+#, fuzzy
+msgid "Last seen"
+msgstr "主机创建"
+
 msgid "Latest (upgrade at each check)"
 msgstr ""
 
@@ -8928,6 +8946,9 @@ msgstr ""
 #, fuzzy
 msgid "No finished tasks yet."
 msgstr "否字段通过"
+
+msgid "No firmware inventory yet. Run the Firmware Inventory task. It needs FOS from Latest."
+msgstr ""
 
 #, fuzzy
 msgid "No free name was found for the copy."
@@ -16472,6 +16493,10 @@ msgstr ""
 msgid "Up, port closed"
 msgstr ""
 
+#, fuzzy
+msgid "Updatable"
+msgstr "更新"
+
 msgid "Update"
 msgstr "更新"
 
@@ -16845,6 +16870,10 @@ msgstr "值"
 
 msgid "Variable contains"
 msgstr ""
+
+#, fuzzy
+msgid "Vendor"
+msgstr "BIOS供应商"
 
 #, fuzzy
 msgid "Verification requested."

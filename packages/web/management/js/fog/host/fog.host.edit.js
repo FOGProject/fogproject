@@ -1108,6 +1108,42 @@
         $('a[data-bs-toggle="tab"][href="#host-diskhealth"]').tab('show');
     }
 
+    // ---------------------------------------------------------------
+    // FIRMWARE TAB (read only)
+    //
+    // One row per firmware device from the last Firmware Inventory task
+    // (#2457). The server turns the updatable flag into words, so every
+    // column only escapes. The empty-state sentence is translated server
+    // side and handed over in a hidden element.
+    var hostFirmwareTable = $('#host-firmware-table').registerTable(null, {
+        columns: [
+            $.escapedColumn('name'),
+            $.escapedColumn('vendor'),
+            $.escapedColumn('version'),
+            $.escapedColumn('plugin'),
+            $.escapedColumn('updatable'),
+            $.escapedColumn('guids'),
+            $.escapedColumn('date')
+        ],
+        order: [
+            [0, 'asc']
+        ],
+        rowId: 'id',
+        processing: true,
+        serverSide: true,
+        select: false,
+        language: {
+            emptyTable: $('#host-firmware-empty').text()
+        },
+        ajax: {
+            url: '../management/index.php?node='
+                + Common.node
+                + '&sub=getFirmware&id='
+                + Common.id,
+            type: 'post'
+        }
+    });
+
     // FOG CLIENT AREA
     // ---------------------------------------------------------------
     // CLIENT SETTINGS TAB

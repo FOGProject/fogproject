@@ -14643,3 +14643,45 @@ $this->schema[] = [
     "ALTER TABLE `tasks` "
     . "ADD COLUMN `taskLinkMbps` int(10) unsigned DEFAULT NULL",
 ];
+
+// 522
+$this->schema[] = [
+    // Firmware inventory (#2457). The Firmware Inventory task makes FOS run
+    // fwupdtool and report one row per firmware device. The host page shows
+    // them on a Firmware tab.
+    //
+    // ttID 29 is the next free id (28 is Disk Diagnostics). Deleted ids are
+    // not reused. ttIsAdvanced '0': the task only reads the devices, so it
+    // sits in the Basic list. It needs no image, the same as Disk
+    // Diagnostics.
+    "INSERT IGNORE INTO `taskTypes` "
+    . "(`ttID`,`ttName`,`ttDescription`,`ttIcon`,`ttKernel`,"
+    . "`ttKernelArgs`,`ttType`,`ttIsAdvanced`,`ttIsAccess`) "
+    . "VALUES "
+    . "(29,'Firmware Inventory','Lists the firmware of the devices in the "
+    . "host with fwupd and reports it to FOG. Changes nothing on the "
+    . "host.','microchip','','mode=firmware','fog','0','both')",
+    // One row per firmware device per host. Only the current snapshot is
+    // kept: an accepted report deletes the host's rows and inserts the new
+    // ones in one transaction, so there is no history to retain.
+    //
+    // hfHostID is a satellite of the host: the rows go with the host
+    // (CASCADE in commons/schema-constraints.php, group 14, like
+    // hostDiskHealth). It is int(11) to match hosts.hostID, which a foreign
+    // key requires. hfDeviceID is the fwupd DeviceId. hfGuids holds the
+    // device GUIDs, one per line. hfDate is NULL until a report stamps it.
+    "CREATE TABLE IF NOT EXISTS `hostFirmware` ( "
+    . "`hfID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`hfHostID` int(11) NOT NULL, "
+    . "`hfDeviceID` varchar(64) NOT NULL, "
+    . "`hfName` varchar(255) NOT NULL DEFAULT '', "
+    . "`hfVendor` varchar(255) NOT NULL DEFAULT '', "
+    . "`hfVersion` varchar(128) NOT NULL DEFAULT '', "
+    . "`hfPlugin` varchar(64) NOT NULL DEFAULT '', "
+    . "`hfGuids` text DEFAULT NULL, "
+    . "`hfUpdatable` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`hfDate` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`hfID`), "
+    . "KEY `hfHostID` (`hfHostID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
