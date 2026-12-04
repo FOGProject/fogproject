@@ -205,6 +205,10 @@ $storageRequired = [
         'dotype' => true, 'doname' => true, 'dosnapshot' => true,
         'dodeletedat' => true
     ],
+    // Another raw-SQL store, not a model: HostImagingRate::record() writes it
+    // with one INSERT that always names the time (#2391), in the storage
+    // zone. A row without the time could not be ordered, so it stays bare.
+    'hostimagingrates' => ['hirrecordedat' => true],
 ];
 $intentTable = $manifest['tables']['directoryPlacementIntent'] ?? null;
 $intentExpectedColumns = [

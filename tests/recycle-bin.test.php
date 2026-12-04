@@ -876,8 +876,12 @@ $t->check(
         && false !== strpos($schemaSrc, "'30','Logging Settings')")
 );
 $t->check(
-    'the schema constant matches step 520',
-    false !== strpos((string)file_get_contents($web . '/src/Base/System.php'), "define('FOG_SCHEMA', 520);")
+    'the schema constant is at or past step 520',
+    1 === preg_match(
+        "/define\\('FOG_SCHEMA', (\\d+)\\);/",
+        (string)file_get_contents($web . '/src/Base/System.php'),
+        $schemaConst
+    ) && (int)$schemaConst[1] >= 520
 );
 $map = (new \ReflectionClass(Authorization::class))->getConstants()['GLOBAL_SUB_OVERRIDES'];
 $t->check(

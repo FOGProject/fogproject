@@ -502,4 +502,12 @@ return [
     // Recently Deleted (schema 520, #2445). The snapshot outlives the user who
     // deleted the item, so it has no foreign key.
     ['child' => 'deletedObjects', 'column' => 'doDeletedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'audit', 'action' => 'none'],
+    // Imaging speed history (schema 521, #2391). The host owns its rows, so
+    // they go with it. The task, its type and the session are history
+    // references: a rate outlives the task row and the session row it came
+    // from, so they have no foreign key.
+    ['child' => 'hostImagingRates', 'column' => 'hirHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    ['child' => 'hostImagingRates', 'column' => 'hirTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
+    ['child' => 'hostImagingRates', 'column' => 'hirTaskTypeID', 'parent' => 'taskTypes', 'pcolumn' => 'ttID', 'class' => 'audit', 'action' => 'none'],
+    ['child' => 'hostImagingRates', 'column' => 'hirMulticastSessionID', 'parent' => 'multicastSessions', 'pcolumn' => 'msID', 'class' => 'audit', 'action' => 'none'],
 ];

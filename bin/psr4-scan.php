@@ -278,6 +278,10 @@ const TABLE = [
     // deletedObjects with no ORM row of its own. Items: it keeps and restores
     // copies of deleted items, and the item page and the Route delete use it.
     'RecycleBin' => 'Items',
+    // Extends FOGBase directly, like RecycleBin: a static store over
+    // hostImagingRates with no ORM row of its own. Items: the checkout
+    // writes it, and the host page and the multicast session page read it.
+    'HostImagingRate' => 'Items',
     // Agent, not Boot: fog-agent is the management client, not the netboot
     // path. Both extend FOGBase directly -- Enrollment is the policy for who
     // gets a client certificate, Principal is the pure verifier that turns a

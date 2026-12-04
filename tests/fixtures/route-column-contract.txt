@@ -747,6 +747,7 @@ task	34	taskStateChangedTime	stateChangedTime	-	-
 task	35	taskMAC	mac	-	-
 task	36	taskTokenHash	tokenHash	-	-
 task	37	taskMulticastSessionID	multicastSessionID	-	-
+task	38	taskLinkMbps	linkMbps	-	-
 tasklog	0	id	id	-	-
 tasklog	1	id	DT_RowId	f	-
 tasklog	2	taskID	taskID	-	-

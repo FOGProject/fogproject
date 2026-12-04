@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Items\BootPin;
+use FOG\Items\HostImagingRate;
 use FOG\Items\MulticastSession;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
@@ -750,9 +751,10 @@ class TaskManagement extends FOGPage
             _('State'),
             _('Progress'),
             _('Speed'),
-            _('Data')
+            _('Data'),
+            _('Previous rate')
         ];
-        $this->attributes = [[], [], [], [], []];
+        $this->attributes = [[], [], [], [], [], []];
         echo '<div class="card">';
         echo '<div class="card-header"><h4 class="card-title">'
             . \Initiator::e(_('Hosts')) . '</h4></div>';
@@ -868,6 +870,8 @@ class TaskManagement extends FOGPage
             'no' => _('No'),
             'complete' => _('%1$d of %2$d complete'),
             'perMin' => _('%s/min'),
+            // The Previous rate of a multicast deploy (#2391).
+            'perMinMulticast' => _('%s/min (multicast)'),
             'dataOf' => _('%1$s of %2$s'),
             'confirm' => _(
                 'Cancel this multicast session? Every host in it is canceled.'
@@ -2597,6 +2601,13 @@ class TaskManagement extends FOGPage
             $image = reset($images);
             $imageName = (string)($image->name ?? '');
         }
+        // The rate each host had before its task in this session, in one
+        // query for all the hosts (#2391).
+        $hostByTask = [];
+        foreach ($tasks as $task) {
+            $hostByTask[(int)$task->id] = (int)$task->hostID;
+        }
+        $previousRates = HostImagingRate::previousRates($hostByTask);
         $clients = [];
         $taskStateIDs = [];
         $progressRows = [];
@@ -2624,7 +2635,18 @@ class TaskManagement extends FOGPage
                 // than "1.50 GB", which the bare numbers would invert.
                 'bpmBytes' => Task::rateBytes((string)$task->bpm) ?? 0.0,
                 'dataCopied' => (string)$task->dataCopied,
-                'dataTotal' => (string)$task->dataTotal
+                'dataTotal' => (string)$task->dataTotal,
+                // The host's rate before this task (#2391). Empty with no
+                // earlier run. The bytes sort the column.
+                'previousBpm' => isset($previousRates[(int)$task->id])
+                    ? Task::formatRate($previousRates[(int)$task->id]['rate'])
+                    : '',
+                'previousBpmBytes' => $previousRates[(int)$task->id]['rate']
+                    ?? 0.0,
+                // A multicast rate is the session's, not the host's own.
+                'previousMulticast' => !empty(
+                    $previousRates[(int)$task->id]['multicast']
+                )
             ];
         }
         usort(

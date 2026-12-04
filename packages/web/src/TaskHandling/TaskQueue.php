@@ -16,6 +16,7 @@ namespace FOG\TaskHandling;
 use FOG\Agent\DirectoryJoin;
 use FOG\Audit\Audit;
 use FOG\Boot\UbootTftpSync;
+use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
@@ -894,6 +895,23 @@ class TaskQueue extends TaskingElement
             }
             if (!$this->Task->save()) {
                 throw new \Exception(_('Failed to update Task'));
+            }
+            // The imaging speed history (#2391). It runs after the save, so a
+            // failed save that FOS retries cannot write a second row. A deploy
+            // with a host and a rate that has a unit writes one row. A failure
+            // here must never fail the checkout, so it is logged and the
+            // checkout goes on.
+            try {
+                HostImagingRate::record($this->Task);
+            } catch (\Throwable $e) {
+                self::logFault(
+                    sprintf(
+                        '%s: %s: %s',
+                        _('Failed to record the imaging rate'),
+                        _('Error'),
+                        $e->getMessage()
+                    )
+                );
             }
             // A listener of this event is about a host; a hostless task has
             // none to hand it.

@@ -194,6 +194,14 @@ $check(
     )
 );
 
+// The link speed is copied into the imaging history at checkout (#2391), so
+// a REST caller must not be able to choose it.
+$check(
+    'task.linkMbps is not server-owned, so REST can write the speed the '
+    . 'imaging history copies',
+    in_array('linkMbps', $task, true)
+);
+
 // A hostless task is found by its boot token hash and belongs to its MAC
 // (forum 18086). Only BootToken::issue() may set either: a REST create that
 // could write tokenHash would mint a task FOS then trusts.
