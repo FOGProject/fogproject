@@ -242,11 +242,13 @@ $t->check(
 // subclass captures the body and ends the call with an exception.
 $page = new class extends StorageNodeManagement {
     public static $body = '';
+    public static $code = 0;
     public function __construct()
     {
     }
     protected static function jsonSend($code, $body)
     {
+        self::$code = $code;
         self::$body = $body;
         throw new \RuntimeException('sent');
     }
@@ -260,6 +262,10 @@ $page->useObj(
         public function get($key)
         {
             return ['id' => 12, 'name' => 'n1', 'maxClients' => 8][$key] ?? '';
+        }
+        public function isValid()
+        {
+            return true;
         }
         public function getUsedSlotCount()
         {
@@ -299,6 +305,44 @@ foreach ($db->sql as $i => $sql) {
 $t->check(
     'getOverview binds the id of its own node on the runs statement',
     [12] === $nodeBinds
+);
+
+// A request with no id builds an invalid object: getOverview() answers 404
+// and runs no query, so the storage filter never sees id 0.
+$page->useObj(
+    new class {
+        public function isValid()
+        {
+            return false;
+        }
+        public function get($key)
+        {
+            return 0;
+        }
+        // A real StorageNode has these, so without the guard the call
+        // reaches the storage filter and its id-0 refusal, as in production.
+        public function getUsedSlotCount()
+        {
+            return 0;
+        }
+        public function getQueuedSlotCount()
+        {
+            return 0;
+        }
+    }
+);
+$db->reset();
+$page::$code = 0;
+try {
+    $page->getOverview();
+} catch (\RuntimeException $e) {
+    if ('sent' !== $e->getMessage()) {
+        throw $e;
+    }
+}
+$t->check(
+    'getOverview() with no valid object answers 404 and runs no query',
+    404 === (int)$page::$code && [] === $db->sql
 );
 
 // 4. Permission: storagenode.view on all four subs, as List All Storage Nodes.
