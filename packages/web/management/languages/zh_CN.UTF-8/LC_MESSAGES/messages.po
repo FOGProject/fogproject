@@ -50,6 +50,10 @@ msgid " | Unable to find image path"
 msgstr "未能摧毁存储节点"
 
 #, php-format
+msgid "\"%1$s\" exists (%2$s bytes)."
+msgstr ""
+
+#, php-format
 msgid "%1$d host already had a task and was left out: %2$s."
 msgid_plural "%1$d hosts already had a task and were left out: %2$s."
 msgstr[0] ""
@@ -532,6 +536,9 @@ msgstr "30分钟"
 msgid "31 to 90 days"
 msgstr ""
 
+msgid "32-bit UEFI boot file"
+msgstr ""
+
 #, fuzzy
 msgid "5 Minutes"
 msgstr "2分钟"
@@ -544,6 +551,9 @@ msgid "6 Months"
 msgstr "每月一次"
 
 msgid "60 Days"
+msgstr ""
+
+msgid "64-bit UEFI boot file"
 msgstr ""
 
 msgid "90 Days"
@@ -1069,6 +1079,9 @@ msgid "API?"
 msgstr ""
 
 msgid "ARM 64 Bit"
+msgstr ""
+
+msgid "ARM64 UEFI boot file"
 msgstr ""
 
 msgid "Abort snapin sequence on failure"
@@ -2014,6 +2027,10 @@ msgstr "BIOS供应商"
 msgid "BIOS Version"
 msgstr "BIOS版本"
 
+#, fuzzy
+msgid "BIOS boot file"
+msgstr "启动选项："
+
 msgid "Backend"
 msgstr ""
 
@@ -2587,6 +2604,9 @@ msgstr "序列号"
 msgid "Chassis Version"
 msgstr "机箱版本"
 
+msgid "Check"
+msgstr ""
+
 #, php-format
 msgid "Check %s over before installing it."
 msgstr ""
@@ -2598,6 +2618,9 @@ msgid "Check before you apply:"
 msgstr ""
 
 msgid "Check the capture folder is owned by and writable to the storage node user"
+msgstr ""
+
+msgid "Check the iPXE menu"
 msgstr ""
 
 msgid "Check the live agent identity"
@@ -3582,6 +3605,10 @@ msgid "Default expiry is: %d minute"
 msgid_plural "Default expiry is: %d minutes"
 msgstr[0] ""
 msgstr[1] ""
+
+#, fuzzy
+msgid "Default iPXE script"
+msgstr "默认宽度"
 
 #, fuzzy
 msgid "Default init, ARM64"
@@ -4655,6 +4682,9 @@ msgstr "有此服务器上没有组。"
 msgid "FOG does not record the size of a snapin on each node."
 msgstr ""
 
+msgid "FOG does not run DHCP here. Set DHCP option 67 on your DHCP server to the boot file names below."
+msgstr ""
+
 msgid "FOG does not serve DHCP here. The DHCP server of each routed network needs these options."
 msgstr ""
 
@@ -4735,8 +4765,31 @@ msgstr "核心"
 msgid "FOS Release"
 msgstr ""
 
+msgid "FOS init (32-bit)"
+msgstr ""
+
+#, fuzzy
+msgid "FOS init (ARM)"
+msgstr "主机列表"
+
+#, fuzzy
+msgid "FOS init (x86_64)"
+msgstr "默认宽度"
+
 msgid "FOS init image releases available to download"
 msgstr ""
+
+#, fuzzy
+msgid "FOS kernel (32-bit)"
+msgstr "核心"
+
+#, fuzzy
+msgid "FOS kernel (ARM)"
+msgstr "核心"
+
+#, fuzzy
+msgid "FOS kernel (x86_64)"
+msgstr "核心"
 
 msgid "FOS kernel releases available to download"
 msgstr ""
@@ -4760,6 +4813,10 @@ msgstr "FTP路径"
 
 msgid "FTP login rejected by"
 msgstr ""
+
+#, fuzzy
+msgid "Fail"
+msgstr "失败"
 
 msgid "Failed"
 msgstr "失败"
@@ -5511,10 +5568,20 @@ msgstr "错误代码"
 msgid "HTTP"
 msgstr ""
 
+msgid "HTTP service (TCP 80)"
+msgstr ""
+
 msgid "HTTPS"
 msgstr ""
 
+#, fuzzy
+msgid "HTTPS certificate"
+msgstr "新建%s"
+
 msgid "HTTPS netboot is one decision, not three."
+msgstr ""
+
+msgid "HTTPS service (TCP 443)"
 msgstr ""
 
 msgid "Half"
@@ -8479,6 +8546,9 @@ msgstr ""
 msgid "No agent has reported a version yet."
 msgstr "没有与此主机关联snapins"
 
+msgid "No answer."
+msgstr ""
+
 #, fuzzy
 msgid "No archive was uploaded."
 msgstr "没有文件被上传"
@@ -9037,7 +9107,14 @@ msgstr ""
 msgid "Not checked"
 msgstr "库存"
 
+#, fuzzy
+msgid "Not checked on this page."
+msgstr "图片没有节点发现"
+
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
+msgstr ""
+
+msgid "Not fetched. Select \"Check the iPXE menu\"."
 msgstr ""
 
 #, fuzzy
@@ -9175,6 +9252,10 @@ msgstr "存储节点名称"
 
 msgid "Nothing is in that directory yet."
 msgstr ""
+
+#, fuzzy
+msgid "Nothing is listening on the port."
+msgstr "有此服务器上没有snapins。"
 
 msgid "Nothing listens on UDP port 67, so the DHCP service is not running. Start the DHCP service on this server."
 msgstr ""
@@ -9562,6 +9643,9 @@ msgstr ""
 msgid "PLUGIN OPTIONS"
 msgstr ""
 
+msgid "PXE Health"
+msgstr ""
+
 msgid "PXE proxy (boot server)"
 msgstr ""
 
@@ -9626,10 +9710,18 @@ msgid "Partimage"
 msgstr "Partimage"
 
 #, fuzzy
+msgid "Pass"
+msgstr "密码"
+
+#, fuzzy
 msgid "Passed"
 msgstr "密码"
 
 msgid "Passed (hot)"
+msgstr ""
+
+#, php-format
+msgid "Passed: %1$d. Warnings: %2$d. Failed: %3$d."
 msgstr ""
 
 msgid "Passphrase, if the PKCS#12 file or the key has one"
@@ -11572,6 +11664,10 @@ msgid "Secure Boot kernel signing is not configured on this server"
 msgstr "有此服务器上没有图像。"
 
 #, fuzzy
+msgid "Secure Boot signatures"
+msgstr "有此服务器上没有图像。"
+
+#, fuzzy
 msgid "Secure Boot: signing FOS with your own key"
 msgstr "有此服务器上没有图像。"
 
@@ -13000,6 +13096,13 @@ msgstr "TCP / IP端口打印机"
 msgid "TFTP"
 msgstr ""
 
+#, fuzzy
+msgid "TFTP root directory"
+msgstr "目录"
+
+msgid "TFTP service (UDP 69)"
+msgstr ""
+
 msgid "TTL"
 msgstr ""
 
@@ -13599,6 +13702,14 @@ msgstr "有此服务器上没有snapins。"
 msgid "The calling user's preferences."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The certificate expires in %d days."
+msgstr "没有文件被上传"
+
+#, fuzzy
+msgid "The certificate has expired."
+msgstr "没有文件被上传"
+
 msgid "The certificate is installed and recorded, but the web server would not reload, so it is still serving the previous one. Reload it by hand, or re-run the installer."
 msgstr ""
 
@@ -13670,6 +13781,14 @@ msgstr ""
 msgid "The desired state: revision, capabilities, and one block per capability listed. Absent when the agent is current."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The directory \"%s\" does not exist."
+msgstr "方法不存在"
+
+#, fuzzy, php-format
+msgid "The directory \"%s\" exists and the web server can read it."
+msgstr "图像被保护，不能被删除"
+
 msgid "The document \"JSON (All)\" writes on the Export page, with no search applied: the same columns, foreign keys by name, the associations column, and the same export hook. The body is the document itself, not the usual envelope. It never includes a password hash. Only the rows the caller's site scope allows, as the list. Up to 10,000 rows: \"truncated\" is true, and the X-FOG-Truncated header is 1, when more exist. POST it back to /import on this or another server."
 msgstr ""
 
@@ -13690,6 +13809,14 @@ msgstr "不复存在"
 
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The file \"%s\" does not exist."
+msgstr "方法不存在"
+
+#, fuzzy, php-format
+msgid "The file \"%s\" is empty."
+msgstr "任务类型无效"
 
 #, fuzzy
 msgid "The file could not be deleted."
@@ -13887,6 +14014,9 @@ msgid "The imported root CA has been removed."
 msgstr ""
 
 msgid "The initrd list could not be loaded. Only the kernel will download."
+msgstr ""
+
+msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""
 
 #, fuzzy
@@ -14268,6 +14398,10 @@ msgstr ""
 msgid "The request declares directory-join-target-v1 inconsistently with the stored request for this key, or its identity no longer resolves to one host. The request is not changed; the agent enrolls again with a new key."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The request failed: %s"
+msgstr "图片更新"
+
 #, fuzzy
 msgid "The reservation was deleted."
 msgstr "没有文件被上传"
@@ -14352,9 +14486,15 @@ msgstr "有此服务器上没有snapins。"
 msgid "The script directory does not exist and cannot be created."
 msgstr "图像被保护，不能被删除"
 
+msgid "The script does not mention boot.php, so a client may not reach the menu."
+msgstr ""
+
 #, fuzzy
 msgid "The script root or name is not valid."
 msgstr "任务类型无效"
+
+msgid "The script sends the client to boot.php."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The script store is not available: %s"
@@ -14383,8 +14523,16 @@ msgstr ""
 msgid "The service failed to apply this scope: %s"
 msgstr ""
 
+#, fuzzy
+msgid "The service is listening."
+msgstr "打印机更新失败！"
+
 msgid "The session was canceled, has finished, or has started and takes no one else."
 msgstr ""
+
+#, fuzzy
+msgid "The setting for this file is empty."
+msgstr "任务类型无效"
 
 #, fuzzy
 msgid "The settings could not be encoded."
@@ -14566,6 +14714,21 @@ msgstr ""
 
 msgid "The web certificate is managed outside FOG, so FOG does not issue it. Add the name to that certificate."
 msgstr ""
+
+#, fuzzy
+msgid "The web host setting is empty."
+msgstr "任务类型无效"
+
+msgid "The web host setting is not a host name or address with an optional port, so no request was sent."
+msgstr ""
+
+#, php-format
+msgid "The web server cannot read \"%s\". TFTP may still serve it, because the TFTP daemon runs as another user."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The web server cannot read the directory \"%s\"."
+msgstr "无法创建管理单元工作"
 
 msgid "The winget source has no version"
 msgstr ""
@@ -15016,6 +15179,12 @@ msgstr ""
 msgid "This page does not check an IPv6 relay scope. It lists IPv4 relay scopes only."
 msgstr ""
 
+msgid "This page does not verify signatures. That needs tools that run as root."
+msgstr ""
+
+msgid "This page is read-only. It checks this server only. A pass does not prove that a client boots: the client firmware, the client network and the Secure Boot trust are on the client."
+msgstr ""
+
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
 
@@ -15064,6 +15233,10 @@ msgstr ""
 
 msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
 msgstr ""
+
+#, fuzzy
+msgid "This server could not read this information."
+msgstr "|这不是主节点"
 
 #, fuzzy
 msgid "This server has no hostname"
@@ -16108,6 +16281,9 @@ msgstr ""
 msgid "Warn"
 msgstr ""
 
+msgid "Warning"
+msgstr ""
+
 msgid "Warning Before Log Out"
 msgstr ""
 
@@ -16651,6 +16827,18 @@ msgstr ""
 msgid "boot the client computers"
 msgstr ""
 
+#, php-format
+msgid "boot.php answered with HTTP %d and an iPXE script."
+msgstr ""
+
+#, php-format
+msgid "boot.php answered with HTTP %d, but the body is not an iPXE script."
+msgstr ""
+
+#, php-format
+msgid "boot.php answered with HTTP %d."
+msgstr ""
+
 msgid "but bind password is not set"
 msgstr ""
 
@@ -16959,6 +17147,10 @@ msgid "iPXE Menu Item Settings"
 msgstr "设置"
 
 msgid "iPXE New Menu Entry"
+msgstr "iPXE新的菜单项"
+
+#, fuzzy
+msgid "iPXE boot menu"
 msgstr "iPXE新的菜单项"
 
 #, fuzzy
@@ -17953,9 +18145,6 @@ msgstr ""
 #~ msgid "Default Refresh Rate"
 #~ msgstr "默认刷新频率"
 
-#~ msgid "Default Width"
-#~ msgstr "默认宽度"
-
 #, fuzzy
 #~ msgid "Delete All"
 #~ msgstr "删除的文件数据"
@@ -18867,10 +19056,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "completed imaging"
 #~ msgstr "完成"
-
-#, fuzzy
-#~ msgid "directory"
-#~ msgstr "目录"
 
 #, fuzzy
 #~ msgid "disabled (all)"
