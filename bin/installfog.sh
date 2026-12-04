@@ -226,6 +226,14 @@ usage() {
     echo -e "\t\t\t\t\tand a SLAAC address. Not with"
     echo -e "\t\t\t\t\t--dhcp6-stateless. Kept across upgrades"
     echo -e "\t      --no-dhcp6-slaac\t\tTurn the SLAAC address off again"
+    echo -e "\t      --dhcp6-boot-only\t\tWith --dhcp6-range and --dhcp-engine"
+    echo -e "\t\t\t\t\tdnsmasq or kea: the DHCPv6 pool serves"
+    echo -e "\t\t\t\t\tnetwork boot clients only (iPXE and UEFI"
+    echo -e "\t\t\t\t\tPXE). Other clients use SLAAC. With"
+    echo -e "\t\t\t\t\tdnsmasq and --dhcp6-ra it needs"
+    echo -e "\t\t\t\t\t--dhcp6-slaac. Not with --dhcp6-stateless."
+    echo -e "\t\t\t\t\tKept across upgrades"
+    echo -e "\t      --no-dhcp6-boot-only\tServe all clients from the pool again"
     echo -e "\t      --reissue-web-ca\t\tRe-issue the FOG Web CA so it covers this"
     echo -e "\t\t\t\t\tserver's addresses, IPv4 and IPv6. Needed"
     echo -e "\t\t\t\t\twhen --server-ip moves the server to an"
@@ -361,7 +369,7 @@ usage() {
 sextraServerNames=()
 
 shortopts="h?odEUHSCKYyXTFf:c:W:D:B:s:e:N:l"
-longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
+longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,dhcp6-boot-only,no-dhcp6-boot-only,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
 
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && { usage; exit 3; }
@@ -842,6 +850,15 @@ while :; do
             ;;
         --no-dhcp6-slaac)
             sDHCP6_slaac="no"
+            shift
+            ;;
+        --dhcp6-boot-only)
+            # Checked after .fogsettings is read, as for --dhcp6-slaac.
+            sDHCP6_boot_only="yes"
+            shift
+            ;;
+        --no-dhcp6-boot-only)
+            sDHCP6_boot_only="no"
             shift
             ;;
         --dhcp6-ra)
@@ -1358,6 +1375,34 @@ if [[ -n ${DHCP6_slaac} ]]; then
     elif [[ -n $slaacnote ]]; then
         echo " * Note: ${slaacnote}; clearing the saved --dhcp6-slaac setting."
         DHCP6_slaac=""
+    fi
+fi
+# --dhcp6-boot-only limits the primary DHCPv6 pool to network boot clients. The
+# rule follows --dhcp6-slaac: a flag given now that cannot work is a usage error,
+# and a saved setting that no longer can work is dropped with a note. It runs
+# after the slaac check, which may have cleared a saved slaac. With dnsmasq's own
+# router advertisement it needs slaac, or the advertisement has M and no A flag
+# and the clients that get no address have no SLAAC address either.
+[[ ${sDHCP6_boot_only} == yes ]] && DHCP6_boot_only=yes
+[[ ${sDHCP6_boot_only} == no ]] && DHCP6_boot_only=""
+if [[ -n ${DHCP6_boot_only} ]]; then
+    bootnote=""
+    if [[ ${DHCP_engine,,} != dnsmasq && ${DHCP_engine,,} != kea ]]; then
+        bootnote="--dhcp6-boot-only requires --dhcp-engine dnsmasq or kea"
+    elif [[ -n ${DHCP6_stateless} ]]; then
+        bootnote="--dhcp6-boot-only cannot be used with --dhcp6-stateless (stateless has no pool); it needs a stateful --dhcp6-range"
+    elif [[ -z ${DHCP6_range_start} ]]; then
+        bootnote="--dhcp6-boot-only requires --dhcp6-range"
+    elif [[ ${DHCP_engine,,} == dnsmasq && -n ${DHCP6_ra} && -z ${DHCP6_slaac} ]]; then
+        bootnote="--dhcp6-boot-only with --dhcp6-ra requires --dhcp6-slaac (clients outside the pool need the A flag to get a SLAAC address)"
+    fi
+    if [[ -n $bootnote && -n ${sDHCP6_boot_only} ]]; then
+        echo "$bootnote"
+        usage
+        exit 3
+    elif [[ -n $bootnote ]]; then
+        echo " * Note: ${bootnote}; clearing the saved --dhcp6-boot-only setting."
+        DHCP6_boot_only=""
     fi
 fi
 [[ -n ${sPKI_client_cert_dir} ]] && PKI_client_cert_dir=${sPKI_client_cert_dir}

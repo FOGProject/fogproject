@@ -5924,6 +5924,15 @@ class NetworkManagement extends FOGPage
                 return _('SLAAC needs router advertisements to be on.');
             case 'slaac_and_stateless':
                 return _('SLAAC cannot be used with stateless DHCPv6.');
+            case 'boot_only_needs_pool':
+                return _('DHCPv6 addresses for network boot clients only '
+                    . 'need an IPv6 range.');
+            case 'boot_only_and_stateless':
+                return _('DHCPv6 addresses for network boot clients only '
+                    . 'cannot be used with stateless DHCPv6.');
+            case 'boot_only_needs_slaac':
+                return _('DHCPv6 addresses for network boot clients only '
+                    . 'need SLAAC when router advertisements are on.');
         }
         return _('This value is not valid.');
     }
@@ -5953,6 +5962,8 @@ class NetworkManagement extends FOGPage
                 return _('Domain search list for DHCP clients (separated by commas, up to 6)');
             case 'DHCP6_slaac':
                 return _('SLAAC (the A flag in router advertisements)');
+            case 'DHCP6_boot_only':
+                return _('DHCPv6 addresses for network boot clients only');
             case 'DHCP6_range_start':
                 return _('DHCPv6 range start (IPv6)');
             case 'DHCP6_range_end':
@@ -6021,6 +6032,13 @@ class NetworkManagement extends FOGPage
             . ('' !== $error
                 ? '<div class="invalid-feedback d-block">'
                     . \Initiator::e($error) . '</div>'
+                : '')
+            . ('DHCP6_boot_only' === $key
+                ? '<div class="form-text">' . \Initiator::e(_('Only iPXE and '
+                    . 'UEFI PXE clients get a DHCPv6 address. Other clients '
+                    . 'use SLAAC, so the router must send both the M and A '
+                    . 'flags. FOS needs an init from 2026-11-30 or later to '
+                    . 'fall back to SLAAC.')) . '</div>'
                 : '')
             . '</div></div>';
     }

@@ -1418,6 +1418,172 @@ DHCP_dns_server_ip=192.168.56.2
 unset -f ip pgrep ss
 DHCP_engine=dnsmasq
 
+echo "== --dhcp6-boot-only: the primary DHCPv6 pool serves network boot clients (#2267) =="
+parsed=$(getopt -o "" -l "$longopts" -n test -- --dhcp6-boot-only --no-dhcp6-boot-only 2>&1)
+is "$parsed" " --dhcp6-boot-only --no-dhcp6-boot-only --" "getopt accepts both options"
+for opt in dhcp6-boot-only no-dhcp6-boot-only; do
+    has "$usagetext" -- "--${opt}" "--${opt} is in the help text"
+done
+persist=$(sed -n '/^_networkSettingKeys() {/,/^}/p' "$FUNCS")
+has "$persist" "DHCP6_boot_only" "DHCP6_boot_only is persisted across upgrades"
+is "$(_networkSettingType DHCP6_boot_only)" "yesno" "DHCP6_boot_only is a yes/no key"
+# applyb <engine> <flag boot> <saved boot> <saved stateless> <saved ra> <saved slaac> <saved range>
+# -> "boot=... slaac=...", or the error. The flag is the value the option sets: yes or no.
+applyb() {
+    ( DHCP_engine="$1"; sDHCP_engine=""; sDHCP_proxy=""; DHCP_proxy=""; sDHCP_dnsmasq_dns=""; DHCP_dnsmasq_dns=""
+      sDHCP6_slaac=""; sDHCP6_stateless=""; sDHCP6_ra=""; sDHCP6_range_start=""
+      sDHCP6_boot_only="$2"; DHCP6_boot_only="${3:-}"; DHCP6_stateless="${4:-}"; DHCP6_ra="${5:-}"
+      DHCP6_slaac="${6:-}"; DHCP6_range_start="${7:-}"
+      DHCP6_range_end=""; [[ -n $DHCP6_range_start ]] && DHCP6_range_end=end
+      eval "$block"
+      echo "boot=${DHCP6_boot_only} slaac=${DHCP6_slaac}" ) 2>&1
+}
+is "$(applyb dnsmasq yes "" "" prefix yes fd00::100)" "boot=yes slaac=yes" "--dhcp6-boot-only with a pool, RA and slaac is accepted"
+is "$(applyb dnsmasq yes "" "" "" "" fd00::100)" "boot=yes slaac=" "dnsmasq with RA off: slaac is not needed"
+is "$(applyb kea yes "" "" "" "" fd00::100)" "boot=yes slaac=" "kea without slaac is accepted"
+has "$(applyb isc yes "" "" "" "" fd00::100)" "--dhcp6-boot-only requires --dhcp-engine dnsmasq or kea" "--dhcp6-boot-only with isc is a usage error"
+has "$(applyb dnsmasq yes "" yes "" "" "")" "--dhcp6-boot-only cannot be used with --dhcp6-stateless" "--dhcp6-boot-only with stateless is a usage error"
+has "$(applyb dnsmasq yes "" "" "" "" "")" "--dhcp6-boot-only requires --dhcp6-range" "--dhcp6-boot-only without a pool is a usage error"
+has "$(applyb dnsmasq yes "" "" prefix "" fd00::100)" "--dhcp6-boot-only with --dhcp6-ra requires --dhcp6-slaac" "--dhcp6-boot-only with dnsmasq RA and no slaac is a usage error"
+rc=$( ( DHCP_engine=dnsmasq; sDHCP_engine=""; sDHCP_proxy=""; DHCP_proxy=""; sDHCP_dnsmasq_dns=""; DHCP_dnsmasq_dns=""
+        sDHCP6_slaac=""; sDHCP6_stateless=""; sDHCP6_ra=""; sDHCP6_range_start=""; sDHCP6_boot_only=yes
+        DHCP6_boot_only=""; DHCP6_stateless=""; DHCP6_ra=""; DHCP6_slaac=""; DHCP6_range_start=""; DHCP6_range_end=""
+        eval "$block" >/dev/null 2>&1 ) >/dev/null 2>&1; echo $? )
+is "$rc" "3" "a flag that cannot work exits 3"
+has "$(applyb kea "" yes "" "" "" "")" "clearing the saved --dhcp6-boot-only setting" "a saved value with no pool is dropped with a note"
+is "$(applyb kea "" yes "" "" "" "" | tail -n 1)" "boot= slaac=" "...and is cleared"
+has "$(applyb dnsmasq "" yes "" prefix "" fd00::100)" "clearing the saved --dhcp6-boot-only setting" "a saved value that lost its slaac is dropped with a note"
+is "$(applyb dnsmasq "" yes "" "" "" fd00::100)" "boot=yes slaac=" "a saved value that still works is kept"
+is "$(applyb dnsmasq no yes "" prefix yes fd00::100)" "boot= slaac=yes" "--no-dhcp6-boot-only turns it off"
+
+# The generated dnsmasq config. Two stub interfaces: the FOG one with a static address.
+ss() { return 0; }
+ip() {
+    [[ "$*" == *route* ]] && return 0
+    printf '%s\n' '2: eth0    inet 192.168.56.1/24 brd 192.168.56.255 scope global eth0\       valid_lft forever preferred_lft forever' \
+        '2: eth0    inet6 fd00:f06:0:1::1/64 scope global \       valid_lft forever preferred_lft forever'
+}
+pgrep() { return 1; }
+eval "$(declare -f real_configureDnsmasqDHCP | sed '1s/^real_//')"
+DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""; DHCP_dnsmasq_dns=""; DHCP_dnsmasq_domain=""
+DHCP_lease_time=""; DHCP_ntp_servers=""; DHCP_domain_search=""
+DHCP_range_start=192.168.56.101; DHCP_range_end=192.168.56.200; DHCP_router=192.168.56.254; DHCP_dns_server_ip=192.168.56.2
+network=192.168.56.0
+DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"; DHCP6_dns=""; DHCP6_stateless=""; DHCP6_ra=prefix; DHCP6_slaac=yes
+FOG_SCOPES6=()
+DHCP6_boot_only=""
+configureDnsmasqDHCP >/dev/null
+boff=$(cfg)
+DHCP6_boot_only=yes
+configureDnsmasqDHCP >/dev/null
+bon=$(cfg)
+has "$bon" $'\ndhcp-userclass=set:fog6-boot,iPXE\ndhcp-match=set:fog6-boot,option6:61,00:07\ndhcp-match=set:fog6-boot,option6:61,00:09\ndhcp-match=set:fog6-boot,option6:61,00:0b\n' "boot-only: the user class and the three option 61 matches set one tag"
+has "$bon" $'\ndhcp-range=tag:fog6-boot,fd00:f06:0:1::100,fd00:f06:0:1::1ff,slaac,64,6h\n' "boot-only: the primary range names the one tag, and keeps slaac"
+is "$(grep -c '^dhcp-range=.*tag:.*tag:' <<<"$bon")" "0" "boot-only: no range names two tags (that would be an AND)"
+is "$(grep -c '^dhcp-range=tag:fog6-boot' <<<"$bon")" "1" "boot-only: exactly one range is limited to the boot tag"
+dnstest "the boot-only pool"
+DHCP6_boot_only=""
+configureDnsmasqDHCP >/dev/null
+is "$(cfg)" "$boff" "boot-only off, set empty: the same config again"
+hasnt "$boff" "fog6-boot" "boot-only off: the config says nothing about the boot tag"
+is "$(sed -e '/^# DHCPv6 addresses for network boot clients only/d' -e '/^dhcp-userclass=set:fog6-boot,/d' -e '/^dhcp-match=set:fog6-boot,/d' -e 's/^dhcp-range=tag:fog6-boot,/dhcp-range=/' <<<"$bon")" "$boff" "boot-only: those five lines and the tag are the only difference from off"
+# Without slaac, and with a scope: the primary range keeps its own tag and the scope range stays untagged.
+DHCP6_ra=""; DHCP6_slaac=""; DHCP6_boot_only=yes
+eval "real_$(declare -f _scopeIfaceHasAddr6)"
+_scopeIfaceHasAddr6() { return 0; }
+FOG_SCOPES6=("7 2001:db8:50:: 64 2001:db8:50::100 2001:db8:50::200 - - eth0.50")
+configureDnsmasqDHCP >/dev/null
+bsc=$(cfg)
+has "$bsc" $'\ndhcp-range=tag:fog6-boot,set:fog-primary6,fd00:f06:0:1::100,fd00:f06:0:1::1ff,64,6h\n' "boot-only with a scope: the primary range has the boot tag, then its own set"
+has "$bsc" $'\ndhcp-range=set:fog-scope6-7,2001:db8:50::100,2001:db8:50::200,64,6h\n' "boot-only with a scope: the scope range stays untagged, so it serves all clients"
+dnstest "the boot-only pool with a scope"
+# A DHCPv6 reservation must match the boot range, or a no-class client never gets its address.
+FOG_RES6=("00:03:00:01:52:54:00:d6:00:09 fd00:f06:0:1::150 resv1")
+FOG_RES4=("aa:bb:cc:dd:ee:ff 192.168.56.50 v4host")
+configureDnsmasqDHCP >/dev/null
+bres=$(cfg)
+has "$bres" $'\ndhcp-host=id:00:03:00:01:52:54:00:d6:00:09,set:fog6-boot,[fd00:f06:0:1::150],resv1\n' "boot-only: a DHCPv6 reservation sets the boot tag"
+DHCP6_boot_only=""
+configureDnsmasqDHCP >/dev/null
+hasnt "$(cfg)" "dhcp-host=id:00:03:00:01:52:54:00:d6:00:09,set:" "boot-only off: the DHCPv6 reservation line carries no tag"
+has "$(cfg)" $'\ndhcp-host=id:00:03:00:01:52:54:00:d6:00:09,[fd00:f06:0:1::150],resv1\n' "boot-only off: the DHCPv6 reservation line is as before"
+has "$bres" $'\ndhcp-host=aa:bb:cc:dd:ee:ff,192.168.56.50,v4host\n' "boot-only: a DHCPv4 reservation line never gets the boot tag"
+FOG_RES6=(); FOG_RES4=(); FOG_SCOPES6=(); DHCP6_boot_only=""
+eval "$(declare -f real__scopeIfaceHasAddr6 | sed '1s/^real_//')"
+unset -f real__scopeIfaceHasAddr6
+# Arch 9 joins the x64 class for the boot URL, as in IPv4.
+configureDnsmasqDHCP >/dev/null
+has "$(cfg)" $'\ndhcp-match=set:fog6-x64,option6:61,00:07\ndhcp-match=set:fog6-x64,option6:61,00:09\ndhcp-match=set:fog6-arm64,option6:61,00:0b\n' "arch 9 (EFI x86-64) sets the same dnsmasq IPv6 x64 tag as arch 7"
+dnstest "the arch 9 match"
+
+# The Kea DHCPv6 config.
+NET_interface=eth0
+DHCP6_ra=""; DHCP6_slaac=""
+kea6out() { _writeKea6Config "$WORK/k6-boot.conf" "fd00:f06:0:1::1"; cat "$WORK/k6-boot.conf"; echo x; }
+kjson() {   # kjson <file> <python expression over d, the Dhcp6 object>
+    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))["Dhcp6"]; print(eval(sys.argv[2]))' "$1" "$2"
+}
+DHCP6_boot_only=""
+kboff=$(kea6out)
+DHCP6_boot_only=yes
+kea-dhcp6() { echo "3.0.3"; }
+is "$(_keaPoolClassFragment)" ', "client-classes": [ "fog6-boot" ]' "Kea 3.0.3: the pool names a list of classes"
+kbon3=$(kea6out)
+cp "$WORK/k6-boot.conf" "$WORK/k6-boot3.conf"
+kea-dhcp6() { echo "2.6.3"; }
+is "$(_keaPoolClassFragment)" ', "client-class": "fog6-boot"' "Kea 2.6.3: the pool names one class"
+kbon2=$(kea6out)
+cp "$WORK/k6-boot.conf" "$WORK/k6-boot2.conf"
+kea-dhcp6() { echo "2.7.9"; }
+is "$(_keaPoolClassFragment)" ', "client-class": "fog6-boot"' "Kea 2.7: the old pool key"
+unset -f kea-dhcp6
+is "$(_keaPoolClassFragment)" ', "client-classes": [ "fog6-boot" ]' "no kea-dhcp6: the new pool key"
+has "$kbon3" $'"pools": [ { "pool": "fd00:f06:0:1::100-fd00:f06:0:1::1ff", "client-classes": [ "fog6-boot" ] } ]' "Kea 3: the primary pool is limited by client-classes"
+has "$kbon2" $'"pools": [ { "pool": "fd00:f06:0:1::100-fd00:f06:0:1::1ff", "client-class": "fog6-boot" } ]' "Kea 2: the primary pool is limited by client-class"
+has "$kbon3" "option[61].hex == 0x0007 or option[61].hex == 0x0009 or option[61].hex == 0x000b" "Kea: the boot class tests arch 7, 9 and 11"
+if command -v python3 >/dev/null 2>&1; then
+    for v in 3 2; do
+        python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$WORK/k6-boot$v.conf" 2>/dev/null && ok "Kea $v: the boot-only config is valid JSON" || bad "Kea $v: the boot-only config is not valid JSON"
+    done
+    is "$(kjson "$WORK/k6-boot3.conf" '[c["name"] for c in d["client-classes"]]')" "['fog6-boot', 'ipxe', 'efi-x64', 'efi-arm64']" "Kea: the boot class is first"
+    is "$(kjson "$WORK/k6-boot3.conf" 'sorted(set(d["client-classes"][0]) - {"name","test"})')" "[]" "Kea: the boot class has no flag key (no only-if-required, no only-in-additional-list)"
+    is "$(kjson "$WORK/k6-boot3.conf" '"member(" in d["client-classes"][0]["test"]')" "False" "Kea: the boot class test has no member()"
+fi
+hasnt "$kboff" "fog6-boot" "Kea off: the config says nothing about the boot class"
+is "$(python3 -I -c 'import sys,re; s=sys.stdin.read(); s=re.sub(r"\n            \{\n                \"name\": \"fog6-boot\".*?\n            \},", "", s, flags=re.S); s=s.replace(", \"client-classes\": [ \"fog6-boot\" ]", ""); sys.stdout.write(s)' <<<"$kbon3")" "$kboff" "Kea: the class and the pool key are the only difference from off"
+# With a direct scope, configureDHCP6 flags the other global classes additional, so
+# fog6-boot must stay flag-free: Kea picks the pool before it evaluates an additional class.
+eval "real_$(declare -f _scopeIfaceHasAddr6)"; eval "real_$(declare -f _scopeServerIp6)"; eval "real_$(declare -f _bootServerIp6)"
+_scopeIfaceHasAddr6() { return 0; }
+_scopeServerIp6() { echo "2001:db8:50::1"; }
+_bootServerIp6() { echo "fd00:f06:0:1::1"; }
+DHCP_engine=kea; DHCP6_boot_only=yes
+DHCP6_range_start="fd00:f06:0:1::100"; DHCP6_range_end="fd00:f06:0:1::1ff"
+FOG_SCOPES6=("7 2001:db8:50:: 64 2001:db8:50::100 2001:db8:50::200 - - eth0.50")
+timestamp=T7; kea6config="$WORK/k6dir/kea6-scope-boot.conf"
+configureDHCP6 >/dev/null 2>&1
+has "$(cat "$kea6config" 2>/dev/null)" '"only-in-additional-list": true' "Kea boot-only with a direct scope: the other global classes are additional"
+if command -v python3 >/dev/null 2>&1; then
+    is "$(kjson "$kea6config" '[c["name"] for c in d["client-classes"]][0]')" "fog6-boot" "Kea boot-only with a direct scope: the boot class is first"
+    is "$(kjson "$kea6config" 'sorted(set(d["client-classes"][0]) - {"name","test"})')" "[]" "Kea boot-only with a direct scope: the boot class has no flag key"
+    is "$(kjson "$kea6config" '"member(" in d["client-classes"][0]["test"]')" "False" "Kea boot-only with a direct scope: the boot class test has no member()"
+fi
+FOG_SCOPES6=(); FOG_SCOPES6_USE=(); DHCP6_boot_only=""; DHCP_engine=dnsmasq
+DHCP6_range_start=""; DHCP6_range_end=""
+eval "$(declare -f real__scopeIfaceHasAddr6 | sed '1s/^real_//')"; eval "$(declare -f real__scopeServerIp6 | sed '1s/^real_//')"; eval "$(declare -f real__bootServerIp6 | sed '1s/^real_//')"
+unset -f real__scopeIfaceHasAddr6 real__scopeServerIp6 real__bootServerIp6
+# Arch 9 in the firmware class, global and per scope.
+has "$kboff" "not member('ipxe') and (option[61].hex == 0x0007 or option[61].hex == 0x0009)" "Kea: the global efi-x64 class matches option 61 = 9 as well as 7"
+FOG_SCOPES6_USE=("8 2001:db8:20:: 64 2001:db8:20::100 2001:db8:20::200 - - eth0.20")
+eval "real_$(declare -f _keaScope6Addr)"
+_keaScope6Addr() { echo "2001:db8:20::1"; }
+has "$(_keaScopeClasses6 only-in-additional-list)" "not member('fog-scope6-8-ipxe') and (option[61].hex == 0x0007 or option[61].hex == 0x0009)" "Kea: the per-scope x64 class matches option 61 = 9 as well as 7"
+FOG_SCOPES6=(); FOG_SCOPES6_USE=(); DHCP6_boot_only=""
+eval "$(declare -f real__keaScope6Addr | sed '1s/^real_//')"
+unset -f real__keaScope6Addr ip pgrep ss
+eval "$(declare -f real_configureKeaDHCP | sed '1s/^real_//')"
+DHCP6_range_start=""; DHCP6_range_end=""
+
 echo "== the interactive engine question =="
 prompt=$(sed -n '/# Which DHCP server, unless --dhcp-engine/,/^        if \[\[ \${DHCP_enabled} == yes && \${DHCP_proxy} != yes \]\]; then/p' "$REPO/lib/common/input.sh" | sed '$d')
 [[ -n $prompt ]] || bad "could not extract the engine question from input.sh"

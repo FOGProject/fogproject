@@ -60,6 +60,7 @@ $config = [
     'DHCP6_stateless' => '',
     'DHCP6_ra' => '',
     'DHCP6_slaac' => '',
+    'DHCP6_boot_only' => '',
     'DHCP_dnsmasq_dns' => '',
     'DHCP_dnsmasq_domain' => '',
     // What the installer keeps in the same files. None may reach a profile.
@@ -299,6 +300,24 @@ $missing = $doc['settings'];
 unset($missing['DHCP_router']);
 $item = $only($preview(['settings' => $missing]), 'settings')[0];
 $t->check('C a setting missing from the file is Refused, never cleared', 'refused' === $item['status'] && ['DHCP_router:missing'] === $codes($item));
+// A profile exported before DHCP6_boot_only existed still imports: the absent key takes the server's value.
+$old = $doc['settings'];
+unset($old['DHCP6_boot_only']);
+$item = $only($preview(['settings' => $old]), 'settings')[0];
+$t->check('C a settings object without DHCP6_boot_only (an older export) is Same, not Refused', 'same' === $item['status'] && [] === $item['errors']);
+$old['DHCP_lease_time'] = '7200';
+$item = $only($preview(['settings' => $old]), 'settings')[0];
+$t->check(
+    'C an older export with a changed value is Change, and the absent key keeps the server value',
+    'change' === $item['status'] && '' === $item['op']['values']['DHCP6_boot_only'] && '7200' === $item['op']['values']['DHCP_lease_time']
+);
+// A server with the setting on and no pool (a stranded value): the absent key takes "yes", so the
+// validator's own rule answers. Had it taken "" the import would be Same, and the setting silently cleared.
+$item = $only($preview(['settings' => $old], ['config' => ['DHCP6_boot_only' => 'yes'] + $config]), 'settings')[0];
+$t->check(
+    'C an older export takes the server value of yes for the absent key (the validator then judges it)',
+    'refused' === $item['status'] && ['DHCP6_boot_only:boot_only_needs_pool'] === $codes($item)
+);
 $item = $only($preview(['settings' => $changed], ['disabled' => ['settings' => 'Not the master node.'] + $state['disabled']]), 'settings')[0];
 $t->check('C the settings of a server that cannot save are Refused with the page\'s reason', 'refused' === $item['status'] && 'disabled' === $item['errors'][0]['code'] && 'Not the master node.' === $item['errors'][0]['text']);
 $item = $only($preview(['settings' => $changed], [], ['settings' => false] + $all), 'settings')[0];

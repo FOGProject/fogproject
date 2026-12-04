@@ -9528,6 +9528,7 @@ _normalizeBooleanSettings() {
 # the local domain it answers for (--dnsmasq-domain).
 # DHCP6_stateless is "yes" or empty (--dhcp6-stateless). DHCP6_ra is "prefix",
 # "router" or empty (--dhcp6-ra). DHCP6_slaac is "yes" or empty (--dhcp6-slaac).
+# DHCP6_boot_only is "yes" or empty (--dhcp6-boot-only).
 # DHCP_dns_server_ip is a list of up to four addresses, or the placeholder.
 # DHCP_lease_time (seconds), DHCP_ntp_servers and DHCP_domain_search are
 # optional. Empty keeps the engine's own default and adds no option line.
@@ -9535,14 +9536,14 @@ _networkSettingKeys() {
     echo DHCP_enabled DHCP_engine DHCP_service_name DHCP_router DHCP_dns_server_ip \
          DHCP_range_start DHCP_range_end DHCP6_range_start DHCP6_range_end DHCP6_dns \
          DHCP_proxy DHCP_dnsmasq_dns DHCP_dnsmasq_domain \
-         DHCP6_stateless DHCP6_ra DHCP6_slaac \
+         DHCP6_stateless DHCP6_ra DHCP6_slaac DHCP6_boot_only \
          DHCP_lease_time DHCP_ntp_servers DHCP_domain_search
 }
 # The value type of one .fognetwork key. Fails for any other name, which makes it
 # the allow-list loadNetworkSettings checks a key against.
 _networkSettingType() {
     case "$1" in
-        DHCP_enabled|DHCP_proxy|DHCP_dnsmasq_dns|DHCP6_stateless|DHCP6_slaac) echo yesno ;;
+        DHCP_enabled|DHCP_proxy|DHCP_dnsmasq_dns|DHCP6_stateless|DHCP6_slaac|DHCP6_boot_only) echo yesno ;;
         DHCP_engine)                          echo engine ;;
         DHCP_service_name)                    echo service ;;
         DHCP_router)                          echo ip4note ;;
@@ -10533,6 +10534,19 @@ _keaAddlKeys() {
         echo "evaluate-additional-classes only-in-additional-list"
     fi
 }
+# Prints the pool fragment that limits a pool to the fog6-boot class
+# (--dhcp6-boot-only). Kea 2.x reads "client-class", one name. Kea 3.0 is the
+# first stable release with "client-classes", a list, as in _keaAddlKeys. A
+# missing kea-dhcp6 gets the new key.
+_keaPoolClassFragment() {
+    local v
+    v=$(kea-dhcp6 -V 2>/dev/null | head -n 1)
+    if [[ $v =~ ^([0-9]+)\. ]] && (( BASH_REMATCH[1] < 3 )); then
+        echo ', "client-class": "fog6-boot"'
+    else
+        echo ', "client-classes": [ "fog6-boot" ]'
+    fi
+}
 # The Kea client classes of each DIRECT scope in FOG_SCOPES6_USE (#2313), each with
 # the ",\n" that joins it to the class before. The global classes name the primary
 # address of this server, which a client on the link of a direct scope cannot
@@ -10547,7 +10561,7 @@ _keaScopeClasses6() {
         addr=$(_keaScope6Addr "$row")
         [[ -n $addr ]] || continue
         printf ',\n            {\n                "name": "fog-scope6-%s-ipxe",\n                "test": "substring(option[15].hex,2,4) == '"'iPXE'"'",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/default.ipxe" }\n                ]\n            }' "$id" "$flag" "$addr"
-        printf ',\n            {\n                "name": "fog-scope6-%s-efi-x64",\n                "test": "not member('"'fog-scope6-%s-ipxe'"') and option[61].hex == 0x0007",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/%s" }\n                ]\n            }' "$id" "$id" "$flag" "$addr" "$(_uefiBootFile x64)"
+        printf ',\n            {\n                "name": "fog-scope6-%s-efi-x64",\n                "test": "not member('"'fog-scope6-%s-ipxe'"') and (option[61].hex == 0x0007 or option[61].hex == 0x0009)",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/%s" }\n                ]\n            }' "$id" "$id" "$flag" "$addr" "$(_uefiBootFile x64)"
         printf ',\n            {\n                "name": "fog-scope6-%s-efi-arm64",\n                "test": "not member('"'fog-scope6-%s-ipxe'"') and option[61].hex == 0x000b",\n                "%s": true,\n                "option-data": [\n                    { "name": "bootfile-url", "data": "tftp://[%s]/%s" }\n                ]\n            }' "$id" "$id" "$flag" "$addr" "$(_uefiBootFile arm64)"
     done
     return 0
@@ -21503,18 +21517,31 @@ configureDnsmasqDHCP() {
                     echo "# This instance sends no router advertisement."
                     echo "# The network's router must send one with the managed (M) flag."
                 fi
+                # --dhcp6-boot-only: the primary range serves network boot clients
+                # only. Three lines that set one tag are an OR. A range with two
+                # tag: words is an AND, so the range names the one tag.
+                local b6tag=""
+                if [[ ${DHCP6_boot_only:-} == yes ]]; then
+                    b6tag="tag:fog6-boot,"
+                    echo "# DHCPv6 addresses for network boot clients only (DHCP6_boot_only)."
+                    echo "dhcp-userclass=set:fog6-boot,iPXE"
+                    echo "dhcp-match=set:fog6-boot,option6:61,00:07"
+                    echo "dhcp-match=set:fog6-boot,option6:61,00:09"
+                    echo "dhcp-match=set:fog6-boot,option6:61,00:0b"
+                fi
                 if [[ ${DHCP6_slaac} == yes ]]; then
                     echo "# slaac (--dhcp6-slaac): the router advertisement also carries the A flag."
                     echo "# Clients take a DHCPv6 address and a SLAAC address (M, O and A)."
-                    echo "dhcp-range=${p6tag:+set:fog-primary6,}${DHCP6_range_start},${DHCP6_range_end},slaac,64,${lease}"
+                    echo "dhcp-range=${b6tag}${p6tag:+set:fog-primary6,}${DHCP6_range_start},${DHCP6_range_end},slaac,64,${lease}"
                 else
-                    echo "dhcp-range=${p6tag:+set:fog-primary6,}${DHCP6_range_start},${DHCP6_range_end},64,${lease}"
+                    echo "dhcp-range=${b6tag}${p6tag:+set:fog-primary6,}${DHCP6_range_start},${DHCP6_range_end},64,${lease}"
                 fi
                 if [[ ${#FOG_RES6_USE[@]} -gt 0 ]]; then
                     echo "# DHCPv6 reservations, from the FOG web interface."
                     for row in "${FOG_RES6_USE[@]}"; do
                         read -r client raddr rhost <<< "$row"
-                        echo "dhcp-host=id:${client},[${raddr}]$([[ $rhost != - ]] && echo ",${rhost}")"
+                        # With --dhcp6-boot-only a reserved client matches the boot range too: a reservation is the operator's choice.
+                        echo "dhcp-host=id:${client}${b6tag:+,set:fog6-boot},[${raddr}]$([[ $rhost != - ]] && echo ",${rhost}")"
                     done
                 fi
                 # Each extra IPv6 scope has its own range and DNS list, tagged so
@@ -21562,6 +21589,8 @@ configureDnsmasqDHCP() {
             # The hex form compares the first two bytes. Kea compares the whole
             # option, so a multi-arch list differs: here its first arch wins.
             echo "dhcp-match=set:fog6-x64,option6:61,00:07"
+            # Arch 9 is also EFI x86-64, as IPv4 treats it.
+            echo "dhcp-match=set:fog6-x64,option6:61,00:09"
             echo "dhcp-match=set:fog6-arm64,option6:61,00:0b"
             echo "# iPXE sends user class iPXE and option 61 too."
             echo "# It gets the iPXE script, and the firmware lines exclude it."
@@ -22081,6 +22110,19 @@ _writeKea6Config() {
     local dns6=""
     [[ -n ${DHCP6_dns} ]] && dns6=",
                 \"option-data\": [ { \"name\": \"dns-servers\", \"data\": \"${DHCP6_dns//,/, }\" } ]"
+    # --dhcp6-boot-only: a class for network boot clients, first in the list,
+    # and the primary pool limited to it. The class is a normal one: no
+    # additional-list flag and no member(), because Kea picks the pool before it
+    # evaluates an additional class. Empty when off, so the config is the same.
+    local boot6class="" boot6pool=""
+    if [[ ${DHCP6_boot_only:-} == yes ]]; then
+        boot6pool=$(_keaPoolClassFragment)
+        boot6class="
+            {
+                \"name\": \"fog6-boot\",
+                \"test\": \"substring(option[15].hex,2,4) == 'iPXE' or option[61].hex == 0x0007 or option[61].hex == 0x0009 or option[61].hex == 0x000b\"
+            },"
+    fi
     cat > "$1" <<EOFKEA6
 {
     "Dhcp6": {
@@ -22093,7 +22135,7 @@ _writeKea6Config() {
         "preferred-lifetime": ${preflife},
         "valid-lifetime": ${validlife},
         "user-context": { "generated-by": "FOG" },
-        "client-classes": [
+        "client-classes": [${boot6class}
             {
                 "name": "ipxe",
                 "test": "substring(option[15].hex,2,4) == 'iPXE'",${addl6flag:-}
@@ -22103,7 +22145,7 @@ _writeKea6Config() {
             },
             {
                 "name": "efi-x64",
-                "test": "not member('ipxe') and option[61].hex == 0x0007",${addl6flag:-}
+                "test": "not member('ipxe') and (option[61].hex == 0x0007 or option[61].hex == 0x0009)",${addl6flag:-}
                 "option-data": [
                     { "name": "bootfile-url", "data": "tftp://[$2]/$(_uefiBootFile x64)" }
                 ]
@@ -22121,7 +22163,7 @@ _writeKea6Config() {
                 "id": 1,
                 "subnet": "$(_ipv6Prefix64 "$2")::/64",
                 "interface": "${NET_interface}",
-                "pools": [ { "pool": "${DHCP6_range_start}-${DHCP6_range_end}" } ]${addl6list:-}${dns6}${res6:-}
+                "pools": [ { "pool": "${DHCP6_range_start}-${DHCP6_range_end}"${boot6pool} } ]${addl6list:-}${dns6}${res6:-}
             }${scope6block:-}
         ]
     }

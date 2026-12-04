@@ -148,7 +148,7 @@ $config = [
     'DHCP_range_start' => '192.0.2.100', 'DHCP_range_end' => '192.0.2.200', 'DHCP_router' => '192.0.2.1',
     'DHCP_dns_server_ip' => '192.0.2.10', 'DHCP_lease_time' => '3600', 'DHCP_ntp_servers' => '',
     'DHCP_domain_search' => '', 'DHCP6_range_start' => '', 'DHCP6_range_end' => '', 'DHCP6_dns' => '',
-    'DHCP6_stateless' => '', 'DHCP6_ra' => '', 'DHCP6_slaac' => '', 'DHCP_dnsmasq_dns' => '',
+    'DHCP6_stateless' => '', 'DHCP6_ra' => '', 'DHCP6_slaac' => '', 'DHCP6_boot_only' => '', 'DHCP_dnsmasq_dns' => '',
     'DHCP_dnsmasq_domain' => '',
 ];
 $ifaces = [
