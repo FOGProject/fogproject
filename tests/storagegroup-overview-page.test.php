@@ -241,11 +241,13 @@ $t->check(
 // subclass captures the body and ends the call with an exception.
 $page = new class extends StorageGroupManagement {
     public static $body = '';
+    public static $code = 0;
     public function __construct()
     {
     }
     protected static function jsonSend($code, $body)
     {
+        self::$code = $code;
         self::$body = $body;
         throw new \RuntimeException('sent');
     }
@@ -259,6 +261,10 @@ $page->useObj(
         public function get($key)
         {
             return ['id' => 12, 'name' => 'Main'][$key] ?? '';
+        }
+        public function isValid()
+        {
+            return true;
         }
     }
 );
@@ -293,6 +299,34 @@ foreach ($db->sql as $i => $sql) {
 $t->check(
     'getOverview binds the id of its own group on the runs statement',
     [12] === $groupBinds
+);
+
+// A request with no id builds an invalid object: getOverview() answers 404
+// and runs no query, so the storage filter never sees id 0.
+$page->useObj(
+    new class {
+        public function isValid()
+        {
+            return false;
+        }
+        public function get($key)
+        {
+            return 0;
+        }
+    }
+);
+$db->reset();
+$page::$code = 0;
+try {
+    $page->getOverview();
+} catch (\RuntimeException $e) {
+    if ('sent' !== $e->getMessage()) {
+        throw $e;
+    }
+}
+$t->check(
+    'getOverview() with no valid object answers 404 and runs no query',
+    404 === (int)$page::$code && [] === $db->sql
 );
 
 // 5. Permission: storagegroup.view on all four subs, as List All Storage

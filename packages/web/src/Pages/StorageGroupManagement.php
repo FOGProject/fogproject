@@ -1377,8 +1377,8 @@ class StorageGroupManagement extends FOGPage
         // A request with no id gets no object-not-found redirect, and the
         // storage filter refuses id 0, so answer not found here.
         if (!$this->obj->isValid()) {
+            // jsonSend() exits.
             $this->jsonSend(HTTPResponseCodes::HTTP_NOT_FOUND, json_encode([]));
-            return;
         }
         $groupID = (int)$this->obj->get('id');
         $nodes = self::overviewGroupNodes($groupID);
