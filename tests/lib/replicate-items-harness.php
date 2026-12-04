@@ -15,6 +15,7 @@
  */
 
 require_once __DIR__ . '/fog-test-harness.php';
+require_once __DIR__ . '/file-hash-fakes.php';
 
 /**
  * Defines the FOGTest classes for a replicateItems() test.
@@ -91,8 +92,15 @@ final class ReplicateItemsHarness
         }
         $ftpBody = str_replace('FOGCore::', 'Svc::', $ftpBody);
 
+        // replicateItems() compares whole-file hashes through FileHashCache
+        // (#2429). The real class runs on an in-memory table, so a test
+        // seeds a row or lets the real hashing fill it.
+        FileHashFakes::install();
+        require_once $root . '/Service/FileHashCache.php';
+
         $code = "namespace FOGTest;\n"
             . "use FOG\\Items\\SyncPath;\n"
+            . "use FOG\\Service\\FileHashCache;\n"
             . "use FOG\\Util\\SyncPathRules;\n";
         // FOGTest\ftp_chdir() and ftp_pwd() call chdirStub() and pwdStub()
         // on the link, so the real realDir() runs on the stub.

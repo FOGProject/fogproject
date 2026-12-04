@@ -4973,6 +4973,7 @@ class FOGConfigurationPage extends FOGPage
             // as a checkbox here rather than a free-text box.
             'PINGHOSTUSEICMP' => true,
             'IMAGESIZEGLOBALENABLED' => true,
+            'IMAGEVERIFYGLOBALENABLED' => true,
             'SYNCREPLICATORGLOBALENABLED' => true,
             // The sync replicator's kind switches (schema 511, 512 and 515).
             'SYNCREPLICATORSYNCPATHSENABLED' => true,

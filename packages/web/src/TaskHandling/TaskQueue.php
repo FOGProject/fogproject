@@ -24,6 +24,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Router\Route;
 use FOG\Util\Mailer;
 
@@ -714,11 +715,35 @@ class TaskQueue extends TaskingElement
         if ($capturedArchID > 0) {
             $this->Image->set('archID', $capturedArchID);
         }
+        // #2429: a capture is a new generation of the image. The manifest and
+        // the verifications of the older generations describe files that are
+        // gone, so the manifests go. The verifications stay as they are: a
+        // verified or failed row of an older generation reads as Stale
+        // (ImageIntegrity::derive()), and the next FOGImageVerify pass
+        // replaces it. The image row is saved first: the generation is what
+        // ties a manifest to a capture.
+        $generation = (int)$this->Image->get('generation') + 1;
+        $this->Image->set('generation', $generation);
         $this->Image
             ->set(
                 'deployed',
                 self::niceDate()->format('Y-m-d H:i:s')
             )->save();
+        // Deliberately NOT fatal, for the reason of the previous copy above:
+        // the capture has landed. A failure here is marked PARTIAL.
+        try {
+            $imageID = (int)$this->Image->get('id');
+            (new ImageManifestFileManager())->purgeOlder($imageID, $generation);
+        } catch (\Throwable $e) {
+            Audit::markOutcome(
+                Audit::PARTIAL,
+                sprintf(
+                    '%s: %s',
+                    _('Image captured; the integrity records were not reset'),
+                    $e->getMessage()
+                )
+            );
+        }
     }
     /**
      * Handles task checkout

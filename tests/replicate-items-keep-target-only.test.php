@@ -48,7 +48,13 @@ $ftpBody = str_replace(
     FogTestHarness::liftMethod($ftp, 'listrecursive') . FogTestHarness::liftMethod($ftp, '_listFrom')
 );
 
+// replicateItems() compares whole-file hashes through FileHashCache (#2429).
+require_once __DIR__ . '/lib/file-hash-fakes.php';
+FileHashFakes::install();
+require_once $root . '/Service/FileHashCache.php';
+
 $harness = "namespace FOGTest;\n"
+    . "use FOG\\Service\\FileHashCache;\n"
     . "class Route {\n"
     . "    public static \$nodes = [];\n"
     . "    public static function getList(\$c, \$f) { return array_values(self::\$nodes); }\n"

@@ -34,6 +34,7 @@ use FOG\Managers\OSManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImageIntegrity;
 
 /**
  * Image management page
@@ -1107,6 +1108,16 @@ class ImageManagement extends FOGPage
             ]
         ];
 
+        // Integrity (#2429). Read-only for a viewer; the Verify Image button
+        // inside it is drawn only for a user who may edit the image.
+        $tabData[] = [
+            'name' => _('Integrity'),
+            'id' => 'image-integrity',
+            'generator' => function () {
+                $this->imageIntegrity();
+            }
+        ];
+
         // Boot PIN (#2213). A PIN deploys this image to any host that types
         // it at the iPXE menu, so the tab exists only for a user who may task.
         if (Authorization::can('task.task')) {
@@ -1354,6 +1365,195 @@ class ImageManagement extends FOGPage
                 [
                     'error' => $e->getMessage(),
                     'title' => _('Boot PIN Failed')
+                ]
+            );
+        }
+        $this->jsonSend($code, $msg);
+    }
+    /**
+     * The text the integrity table needs, translated here and not in JS.
+     *
+     * Shared by the Integrity tab and the Images Overview, which draw the
+     * same badge from the same derived state.
+     *
+     * @return array
+     */
+    private static function _integrityI18n()
+    {
+        $states = [];
+        foreach (array_keys(ImageIntegrity::STATES) as $state) {
+            $states[$state] = ImageIntegrity::label($state);
+        }
+        return [
+            'states' => $states,
+            'colors' => ImageIntegrity::STATES,
+            'none' => _('No storage node is assigned to this image.'),
+            'never' => _('Never'),
+            'seconds' => _('seconds'),
+            'noFailures' => _('None'),
+            'master' => _('Master node'),
+            'replica' => _('Replica node'),
+            'disabled' => _('Disabled'),
+            'primary' => _('Primary'),
+            'staleGeneration' => _('Checked at generation {checked}. The image is now at generation {current}.'),
+            // The script picks one by the count. ngettext() with 1 and with
+            // 2 gives the translator's singular and plural form.
+            'failureCountOne' => ngettext('{count} problem', '{count} problems', 1),
+            'failureCount' => ngettext('{count} problem', '{count} problems', 2),
+            'failureCapped' => _('Showing the first {shown} of {count}.'),
+            'problems' => [
+                'missing' => _('Missing'),
+                'size' => _('Size differs'),
+                'checksum' => _('Checksum differs'),
+                'extra' => _('Extra file')
+            ]
+        ];
+    }
+    /**
+     * Creates the image integrity tab: one row for each storage node, and the
+     * button that asks every node to verify the image again.
+     *
+     * The tab holds no form. fog.image.edit.js draws the rows from the
+     * data attribute and binds the click; the Content Security Policy refuses
+     * an inline handler. The service does the hashing, so the button only
+     * asks and the rows say Pending until the service next runs.
+     *
+     * @return void
+     */
+    public function imageIntegrity()
+    {
+        $rows = ImageIntegrity::rows((int)$this->obj->get('id'));
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">';
+        echo _('Image Integrity');
+        echo '</h4>';
+        echo '<br/>';
+        echo _('FOG records the checksum of every file of this image when the image is captured.');
+        echo ' ';
+        echo _('Each storage node compares the files it holds with that record.');
+        echo '</div>';
+        echo '<div class="card-body table-responsive">';
+        echo '<table id="image-integrity-table" '
+            . 'class="table table-sm table-striped mb-0" data-rows="'
+            . \Initiator::e((string)json_encode($rows))
+            . '" data-i18n="'
+            . \Initiator::e((string)json_encode(self::_integrityI18n()))
+            . '">';
+        echo '<thead><tr>';
+        foreach (
+            [
+                _('Storage Node'),
+                _('Storage Group'),
+                _('State'),
+                _('Generation'),
+                _('Last Attempt'),
+                _('Last Success'),
+                _('Duration'),
+                _('Problems')
+            ] as $heading
+        ) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '<p class="form-text mb-0">';
+        echo _('A node checks its images on a schedule. Verify Image asks every node to check this image again now.');
+        echo '</p>';
+        echo '</div>';
+        if (Authorization::can('image.edit')) {
+            echo '<div class="card-footer">';
+            echo self::makeButton(
+                'image-verify',
+                _('Verify Image'),
+                'btn btn-primary float-end',
+                'type="button"'
+            );
+            echo '</div>';
+        }
+        echo '</div>';
+    }
+    /**
+     * Dispatch anchor for sub=verifyimage. A GET never does the work.
+     *
+     * FOGPageManager::render() looks the BASE method up first, so a sub that
+     * exists only as verifyimagePost() would fall through to the node's
+     * default page and answer 200 (see requestpin()).
+     *
+     * @return void
+     */
+    public function verifyimage()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
+            json_encode(
+                [
+                    'error' => _('This endpoint only accepts POST.'),
+                    'title' => _('Verify Image Failed')
+                ]
+            )
+        );
+    }
+    /**
+     * The image id a Verify Image click posts.
+     *
+     * "imageid", not "id": the page constructor loads `id` as this page's
+     * own object, as requestpinPost() explains. A method of its own so a
+     * test can post an id without a web server.
+     *
+     * @return int
+     */
+    protected function _postedImageID()
+    {
+        return (int)filter_input(INPUT_POST, 'imageid', FILTER_VALIDATE_INT);
+    }
+    /**
+     * Asks every storage node of the image to verify it, and answers with
+     * the rows so the tab can redraw.
+     *
+     * The route-level permission is image.edit (Authorization::SUB_OVERRIDES).
+     *
+     * @return void
+     */
+    public function verifyimagePost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        try {
+            $id = $this->_postedImageID();
+            // An image this user cannot see (site scope) is not one they can
+            // ask for a verify, and the answer is the one for a missing
+            // image. objectInScope() is the predicate behind
+            // requireApiObjectScope(), which guards the REST route for the
+            // same request. The permission alone (image.edit) is not the
+            // scope.
+            if ($id < 1
+                || !Authorization::objectInScope('image', $id)
+                || !(new Image($id))->isValid()
+            ) {
+                throw new \Exception(
+                    _('No such image.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            ImageIntegrity::request($id);
+            $code = HTTPResponseCodes::HTTP_ACCEPTED;
+            $msg = json_encode(
+                [
+                    'msg' => _('Verification requested.'),
+                    'title' => _('Verify Image'),
+                    'rows' => ImageIntegrity::rows($id)
+                ]
+            );
+        } catch (\Exception $e) {
+            $code = (int)$e->getCode();
+            if ($code < 400 || $code > 599) {
+                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            }
+            $msg = json_encode(
+                [
+                    'error' => $e->getMessage(),
+                    'title' => _('Verify Image Failed')
                 ]
             );
         }
@@ -2612,7 +2812,8 @@ class ImageManagement extends FOGPage
                 _('Storage Node'),
                 _('Role'),
                 _('Status'),
-                _('Size')
+                _('Size'),
+                _('Integrity')
             ] as $heading
         ) {
             echo '<th>' . \Initiator::e($heading) . '</th>';
@@ -2622,6 +2823,20 @@ class ImageManagement extends FOGPage
             . _('FOG stores one size per image, measured on the master node. It does not record what each node holds.')
             . '</p>';
         echo '</div>';
+        // The same request as the Verify Image button of the Integrity tab:
+        // every node of the image checks it again. fog.image.overview.js
+        // binds the click; the Content Security Policy refuses an inline
+        // handler.
+        if (Authorization::can('image.edit')) {
+            echo '<div class="card-footer">';
+            echo self::makeButton(
+                'image-overview-verify',
+                _('Verify Image'),
+                'btn btn-primary float-end',
+                'type="button"'
+            );
+            echo '</div>';
+        }
         echo '</div>';
         echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
         echo '</div>';
@@ -2823,6 +3038,28 @@ class ImageManagement extends FOGPage
     {
         header('Content-type: application/json');
         $imageID = (int)$this->obj->get('id');
+        // The integrity badge of each node (#2429), from the same derived
+        // state as the Integrity tab. A node with no row is Not Verified.
+        $groups = self::overviewNodes($imageID);
+        $integrity = [];
+        foreach (ImageIntegrity::rows($imageID) as $row) {
+            $integrity[$row['nodeID']] = [
+                'state' => $row['state'],
+                'label' => $row['label'],
+                'color' => ImageIntegrity::STATES[$row['state']]
+            ];
+        }
+        foreach ($groups as &$group) {
+            foreach ($group['nodes'] as &$node) {
+                $node['integrity'] = $integrity[$node['id']] ?? [
+                    'state' => ImageIntegrity::NOT_VERIFIED,
+                    'label' => ImageIntegrity::label(ImageIntegrity::NOT_VERIFIED),
+                    'color' => ImageIntegrity::STATES[ImageIntegrity::NOT_VERIFIED]
+                ];
+                unset($node);
+            }
+            unset($group);
+        }
         // Only the hosts the user's sites reach: the host count and the runs.
         $activity = self::overviewActivity(
             (string)$this->obj->get('name'),
@@ -2842,7 +3079,7 @@ class ImageManagement extends FOGPage
                     'kinds' => $activity['kinds'],
                     'replicate' => (bool)$this->obj->get('toReplicate'),
                     'size' => self::formatByteSize($this->obj->get('srvsize')),
-                    'groups' => self::overviewNodes($imageID)
+                    'groups' => $groups
                 ]
             )
         );

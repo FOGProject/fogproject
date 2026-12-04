@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
+use FOG\Util\ImageIntegrity;
 
 /**
  * OpenAPI description of the FOG REST API, generated from FOG's own metadata.
@@ -1992,6 +1993,8 @@ class OpenAPI extends FOGBase
             'uploadsnapinfiles' => 'UploadSnapinFile',
             'multicastsessionpin' => 'IssuePin',
             'imagepin' => 'IssuePin',
+            'imageintegrity' => 'GetIntegrity',
+            'imageverify' => 'Verify',
             'bootpinrevoke' => 'Revoke'
         ];
         $key = strtolower((string)$routeName);
@@ -2039,6 +2042,8 @@ class OpenAPI extends FOGBase
             'uploadsnapinfiles' => 'Storagegroup',
             'multicastsessionpin' => 'Multicastsession',
             'imagepin' => 'Image',
+            'imageintegrity' => 'Image',
+            'imageverify' => 'Image',
             'bootpinrevoke' => 'Bootpin'
         ];
         $key = strtolower((string)$routeName);
@@ -2098,6 +2103,97 @@ class OpenAPI extends FOGBase
         ];
     }
 
+    /**
+     * The description of GET /image/{id}/integrity.
+     *
+     * @return string
+     */
+    private static function _integrityRowsText()
+    {
+        return _('The result of the FOGImageVerify service for each storage '
+            . 'node. `state` is derived: a verified or failed row whose '
+            . '`generation` differs from `imageGeneration` is stale, because '
+            . 'the image was captured again after that check. A node the '
+            . 'service has not seen has state notverified.');
+    }
+    /**
+     * The response of the two integrity routes: the rows.
+     *
+     * @param string $description What the response means.
+     *
+     * @return array
+     */
+    private static function _integrityRowsResponse($description)
+    {
+        return [
+            'description' => $description,
+            'content' => ['application/json' => ['schema' => [
+                'type' => 'object',
+                'properties' => [
+                    'rows' => [
+                        'type' => 'array',
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'nodeID' => ['type' => 'integer'],
+                                'node' => ['type' => 'string'],
+                                'groupID' => ['type' => 'integer'],
+                                'group' => ['type' => 'string'],
+                                'primary' => ['type' => 'boolean'],
+                                'master' => ['type' => 'boolean'],
+                                'enabled' => ['type' => 'boolean'],
+                                'state' => [
+                                    'type' => 'string',
+                                    'enum' => array_keys(ImageIntegrity::STATES)
+                                ],
+                                'label' => ['type' => 'string'],
+                                'requested' => ['type' => 'boolean'],
+                                'generation' => ['type' => 'integer'],
+                                'imageGeneration' => ['type' => 'integer'],
+                                'lastAttempt' => [
+                                    'type' => 'string',
+                                    'description' => _('Empty when never.')
+                                ],
+                                'lastSuccess' => [
+                                    'type' => 'string',
+                                    'description' => _('Empty when never.')
+                                ],
+                                'lastSuccessGeneration' => ['type' => 'integer'],
+                                'duration' => [
+                                    'type' => 'integer',
+                                    'description' => _('Seconds.')
+                                ],
+                                'failureCount' => ['type' => 'integer'],
+                                'failures' => [
+                                    'type' => 'array',
+                                    'description' => sprintf(
+                                        _('At most the first %d problems.'),
+                                        ImageIntegrity::MAX_FAILURES
+                                    ),
+                                    'items' => [
+                                        'type' => 'object',
+                                        'properties' => [
+                                            'path' => ['type' => 'string'],
+                                            'problem' => [
+                                                'type' => 'string',
+                                                'enum' => [
+                                                    'missing',
+                                                    'size',
+                                                    'checksum',
+                                                    'extra'
+                                                ]
+                                            ]
+                                        ]
+                                    ]
+                                ],
+                                'message' => ['type' => 'string']
+                            ]
+                        ]
+                    ]
+                ]
+            ]]]
+        ];
+    }
     /**
      * @return array
      */
@@ -3997,6 +4093,42 @@ class OpenAPI extends FOGBase
                     ),
                     [self::_idParameter()],
                     self::_pinRequestBody()
+                )
+            ],
+            '/image/{id}/integrity' => [
+                'get' => self::_op(
+                    '',
+                    'imageintegrity',
+                    _('Get the integrity result of an image'),
+                    self::_integrityRowsText(),
+                    [
+                        '200' => self::_integrityRowsResponse(
+                            _('One row for each storage node of each storage group of the image.')
+                        ),
+                        '404' => ['description' => _('No such image.')]
+                    ],
+                    [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/verify' => [
+                'post' => self::_op(
+                    '',
+                    'imageverify',
+                    _('Verify an image on every storage node'),
+                    _('Asks the FOGImageVerify service on every enabled '
+                        . 'storage node of every storage group of the image '
+                        . 'to hash the image again and compare it with the '
+                        . 'recorded checksums. The request sets each node to '
+                        . 'pending and returns at once. The service does the '
+                        . 'work on its next pass, so read '
+                        . '`GET /image/{id}/integrity` for the result.'),
+                    [
+                        '202' => self::_integrityRowsResponse(
+                            _('Requested. The rows show the nodes as pending.')
+                        ),
+                        '404' => ['description' => _('No such image.')]
+                    ],
+                    [self::_idParameter()]
                 )
             ],
             '/bootpin/{id}' => [

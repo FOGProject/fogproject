@@ -22,7 +22,7 @@
                 + (g.primary ? ' <span class="badge text-bg-secondary">'
                     + $.escapeHtml(i18n.primary || '') + '</span>' : '');
             if (!g.nodes.length) {
-                rows += '<tr><td>' + name + '</td><td colspan="4"></td></tr>';
+                rows += '<tr><td>' + name + '</td><td colspan="5"></td></tr>';
                 return;
             }
             $.each(g.nodes, function(j, n) {
@@ -31,11 +31,17 @@
                     + $.escapeHtml(n.master ? i18n.master : i18n.replica)
                     + '</td><td>'
                     + $.escapeHtml(n.enabled ? i18n.enabled : i18n.disabled)
-                    + '</td><td>' + $.escapeHtml(d.size) + '</td></tr>';
+                    + '</td><td>' + $.escapeHtml(d.size) + '</td><td>'
+                    // The state and its label come from PHP, derived the
+                    // same way as on the Integrity tab (#2429).
+                    + (n.integrity ? '<span class="badge text-bg-'
+                        + $.escapeHtml(n.integrity.color) + '">'
+                        + $.escapeHtml(n.integrity.label) + '</span>' : '')
+                    + '</td></tr>';
             });
         });
         if (rows === '') {
-            rows = '<tr><td colspan="5" class="text-muted">'
+            rows = '<tr><td colspan="6" class="text-muted">'
                 + $.escapeHtml(i18n.noNodes || '') + '</td></tr>';
         }
         $('#image-overview-nodes tbody').html(rows);
@@ -96,4 +102,29 @@
     });
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(loadImageOverview, PANE_POLL_MS);
+
+    // Verify Image asks every node to check the image again (#2429). The
+    // pane is replaced when another image is selected, so the click is
+    // delegated from the page root. The service answers on its own
+    // schedule: the redraw shows Pending.
+    $(ROOT).on('click', '#image-overview-verify', function(e) {
+        e.preventDefault();
+        var btn = $(this),
+            card = document.querySelector('#image-overview-card');
+        if (!card) {
+            return;
+        }
+        btn.prop('disabled', true);
+        // NOT "id", for the reason the boot PIN request gives in
+        // fog.image.edit.js.
+        $.apiCall(
+            'post',
+            '../management/index.php?node=image&sub=verifyimage',
+            {imageid: parseInt(card.getAttribute('data-image-id'), 10)},
+            function() {
+                btn.prop('disabled', false);
+                loadImageOverview();
+            }
+        );
+    });
 })(jQuery);

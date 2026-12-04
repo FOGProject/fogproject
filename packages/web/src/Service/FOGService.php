@@ -566,6 +566,9 @@ abstract class FOGService extends FOGBase
      * Kept while a transfer is live: waitUntilDue() reaps it through
      * doHousekeeping(), which can query. The idle wait otherwise reads
      * nothing from the database, and run() reconnects before the next pass.
+     * ImageVerify is the exception: its waitUntilDue() override looks for a
+     * verify request every minute, so it reconnects for that look
+     * (waitDbReady()) and calls this method again when the look is done.
      *
      * @return void
      */
@@ -1299,14 +1302,25 @@ abstract class FOGService extends FOGBase
             }
             $testavail = array_shift($testavail);
             $allsynced = true;
+            // True when a file is missing on the target or differs, so lftp
+            // must run. An unconfirmed file clears $allsynced but needs no
+            // transfer: its size matches and lftp would skip it.
+            $transfer = false;
+            // Files that matched in size and in the compared part only.
+            $unconfirmedCount = 0;
             foreach ($filescheck as $j => &$filename) {
                 $filesequal = false;
+                // True when the hashes agree but only a part of the file was
+                // compared. The file stays, and the log says so. Reset for
+                // every file, so a size mismatch never reads the last file's.
+                $unconfirmed = false;
                 $lindex = array_search($filename, $localfilescheck);
                 $rindex = array_search($filename, $remotefilescheck);
                 $localfilename = sprintf('%s/%s', $path, $filename);
                 $remotefilename = sprintf('%s/%s', $remItem, $filename);
                 if (!is_int($rindex)) {
                     $allsynced = false;
+                    $transfer = true;
                     self::outall(
                         '  # '
                         . $shownName
@@ -1347,6 +1361,8 @@ abstract class FOGService extends FOGBase
                         . $nodename
                     );
                     self::$FOGFTP->delete($remotefilename);
+                    // The cached hash described the file just deleted.
+                    FileHashCache::forget($StorageNode->id, $remotefilename);
                 }
                 $localsize = self::getFilesize($localfilename);
                 $remotesize = null;
@@ -1385,9 +1401,68 @@ abstract class FOGService extends FOGBase
                     $remotesize = self::$FOGFTP->size($remotefilename);
                 }
                 if ($localsize == $remotesize) {
-                    $localhash = self::getHash($localfilename);
+                    // #2429: compare the whole file, not only its first and
+                    // last 10 MiB. The master's own service-side cache gives
+                    // the full sha256 of the local file. The target's row is
+                    // FRESH when the size and the mtime it recorded are the
+                    // target file's now: the target node's FOGImageVerify
+                    // hashed that file, and the FTP mdtm is its mtime now.
+                    // A fresh row decides the compare. Without one, the
+                    // partial compare below is only a quick filter.
+                    // The target's row is looked up first, and the local file
+                    // is hashed in full only when the row can decide: a
+                    // snapin or a sync file has no row and never pays for a
+                    // whole-file hash. The key is normalized by lookup(), the
+                    // same way the node's own service keys the row.
+                    $localfull = null;
+                    $fresh = false;
+                    $remoterow = FileHashCache::lookup(
+                        $StorageNode->id,
+                        $remotefilename
+                    );
+                    if (null !== $remoterow
+                        && $remoterow['size'] == $remotesize
+                    ) {
+                        $mdtm = self::$FOGFTP->mdtm($remotefilename);
+                        if (is_int($mdtm)
+                            && $mdtm > 0
+                            && $remoterow['mtime'] == $mdtm
+                        ) {
+                            $realLocal = realpath($localfilename);
+                            if (false !== $realLocal) {
+                                // The master's row is keyed by the ftppath
+                                // text of the file, as its own ImageVerify
+                                // keys it, not by the real path: with a
+                                // symlinked ftppath the two differ and the
+                                // file would be hashed and stored twice.
+                                // Only an item folder has that text; a single
+                                // file keeps its real path.
+                                $localkey = null;
+                                if (!$isSyncItem && !$isSnapin && is_dir($myAdd)) {
+                                    $localkey = FileHashCache::normalizePath(
+                                        $myAdd . '/' . $filename
+                                    );
+                                }
+                                $localfull = FileHashCache::hashFor(
+                                    $myStorageNodeID,
+                                    $realLocal,
+                                    false,
+                                    $localkey
+                                );
+                            }
+                            $fresh = null !== $localfull;
+                        }
+                    }
+                    // The partial hash covers the whole file below 10 MiB.
+                    $partialIsFull = $localsize < 10485760;
                     $remotehash = null;
-                    if ($avail) {
+                    if ($fresh) {
+                        $localhash = $localfull['sha256'];
+                        $remotehash = $remoterow['sha256'];
+                    } else {
+                        $localhash = self::getHash($localfilename);
+                    }
+                    if (!$fresh && $avail) {
                         $rhash = self::$FOGURLRequests->process(
                             $hashurl,
                             'POST',
@@ -1416,15 +1491,26 @@ abstract class FOGService extends FOGBase
                         }
                     }
                     if (is_null($remotehash)) {
-                        if ($localsize < 10485760) {
+                        if ($partialIsFull) {
                             $remotehash = hash_file('sha256', $ftpstart.$remotefilename);
                         } else {
-                            $filesequal = true;
+                            // No hash came back for a file larger than the
+                            // partial compare covers. It used to count as
+                            // equal. Nothing was compared, so it is logged
+                            // as unconfirmed and left in place.
+                            $unconfirmed = true;
                         }
                     }
-                    if ($localhash == $remotehash) {
-                        $filesequal = true;
-                    } else {
+                    if ($localhash == $remotehash && !$unconfirmed) {
+                        // A whole-file hash decided it, or the partial hash
+                        // covers the whole file. Otherwise only a part of the
+                        // file matched.
+                        if ($fresh || $partialIsFull) {
+                            $filesequal = true;
+                        } else {
+                            $unconfirmed = true;
+                        }
+                    } elseif (!$unconfirmed) {
                         $errorMsg = '  # '
                             . $shownName
                             . ':'
@@ -1450,6 +1536,15 @@ abstract class FOGService extends FOGBase
                         . ' != '
                         . $remotesize;
                 }
+                if ($unconfirmed) {
+                    // Do not claim the file is equal, and do not copy it
+                    // again: the size matches and the compared part matches.
+                    // The item is not "All files synced" either (R8); one
+                    // summary line after the loop says how many.
+                    $allsynced = false;
+                    $unconfirmedCount++;
+                    continue;
+                }
                 if ($filesequal) {
                     self::outall(
                         ' | ' . $shownName . ': ' . _('No need to sync')
@@ -1460,17 +1555,41 @@ abstract class FOGService extends FOGBase
                 }
                 self::outall($errorMsg);
                 $allsynced = false;
+                $transfer = true;
                 self::outall(
                     ' | ' . _('Deleting remote file') . ': '
                     . $filename
                 );
                 self::$FOGFTP->delete($remotefilename);
+                // The recopy brings a new file. A row of the old one would
+                // keep describing it (a same size and mtime would pass the
+                // freshness test), so the next compare would use a stale
+                // hash and delete the new copy again.
+                FileHashCache::forget($StorageNode->id, $remotefilename);
                 unset($filename);
             }
-            if ($allsynced) {
+            if ($unconfirmedCount > 0) {
                 self::outall(
-                    ' * ' . _('All files synced for this item')
+                    ' | ' . $shownName . ': '
+                    . sprintf(
+                        ngettext(
+                            '%1$d file not yet confirmed by a full hash on %2$s',
+                            '%1$d files not yet confirmed by a full hash on %2$s',
+                            $unconfirmedCount
+                        ),
+                        $unconfirmedCount,
+                        $nodename
+                    )
                 );
+            }
+            if (!$transfer) {
+                // Nothing to copy. "All files synced" is true only when no
+                // file was left unconfirmed.
+                if ($allsynced) {
+                    self::outall(
+                        ' * ' . _('All files synced for this item')
+                    );
+                }
                 continue;
             }
             $logname = self::_transferLogName(

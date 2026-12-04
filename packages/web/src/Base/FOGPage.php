@@ -8020,6 +8020,18 @@ abstract class FOGPage extends FOGBase
             if (in_array($common, $secretColumns, true)) {
                 continue;
             }
+            // Maintained by the server and refused on import (Route::
+            // $serverOwnedFields), so the file does not carry it: an image's
+            // generation ties it to its manifest (#2429). Only the image,
+            // because the other server-owned fields already ship in their
+            // classes' export columns (a host's lastping, lastcheckin and
+            // sbstate among them), and leaving them out would change those
+            // exports.
+            if ('Image' === $this->childClass
+                && in_array($common, Route::serverOwnedFields('image'), true)
+            ) {
+                continue;
+            }
             $column = [
                 'db' => $real,
                 'dt' => $common

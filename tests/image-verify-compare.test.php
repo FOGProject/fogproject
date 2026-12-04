@@ -1,0 +1,346 @@
+<?php
+/**
+ * ImageVerify walks an image folder, hashes it and compares it with the
+ * manifest of the image's generation (#2429).
+ *
+ * Runs the REAL ImageVerify::walk(), compare() and verifyFolder() and the real
+ * FileHashCache, on real files. Only the two tables are stood in for: the hash
+ * cache by tests/lib/file-hash-fakes.php, the manifest by the class below. The
+ * SQL itself is run by tests/image-integrity-db.test.php.
+ *
+ *  - all good: verified; the master of the primary group records the manifest
+ *    first, on its first pass for a generation above 0;
+ *  - generation 0 (captured before this existed): no manifest until the
+ *    administrator asks, and then it is recorded;
+ *  - a node that is not the primary master never records a manifest;
+ *  - missing file, changed byte, changed size and an extra file are reported
+ *    by path with their problem;
+ *  - a symlink is not followed and not listed;
+ *  - an unreadable folder and a file still being written give "unavailable"
+ *    rather than a wrong verified or failed.
+ *
+ * Usage: php tests/image-verify-compare.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/file-hash-fakes.php';
+
+FileHashFakes::install();
+FogTestHarness::boot('image-verify-compare');
+
+use FOG\Service\ImageVerify;
+
+/**
+ * An in-memory ImageManifestFileManager.
+ */
+class FakeManifests
+{
+    /** @var array "imageID|generation" => relative path => [size, sha256] */
+    public $sets = [];
+    /** @var int How many times replace() ran. */
+    public $replaced = 0;
+
+    public function hasGeneration($imageID, $generation)
+    {
+        return isset($this->sets[$imageID . '|' . $generation]);
+    }
+
+    public function forGeneration($imageID, $generation)
+    {
+        return $this->sets[$imageID . '|' . $generation] ?? [];
+    }
+
+    public function replace($imageID, $generation, array $files)
+    {
+        $this->replaced++;
+        $this->sets[$imageID . '|' . $generation] = $files;
+    }
+}
+
+$work = sys_get_temp_dir() . '/fog-ivc-' . getmypid();
+$folder = $work . '/img1';
+mkdir($folder . '/sub', 0777, true);
+mkdir($work . '/elsewhere', 0777);
+register_shutdown_function(function () use ($work) {
+    $tree = new \RecursiveIteratorIterator(
+        new \RecursiveDirectoryIterator($work, \FilesystemIterator::SKIP_DOTS),
+        \RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($tree as $entry) {
+        ($entry->isDir() && !$entry->isLink())
+            ? @rmdir($entry->getPathname())
+            : @unlink($entry->getPathname());
+    }
+    @rmdir($work);
+});
+
+$old = time() - 7200;
+/**
+ * Writes a file with an old mtime.
+ *
+ * @param string $path    The file.
+ * @param string $content The bytes.
+ * @param int    $mtime   The mtime.
+ *
+ * @return void
+ */
+function put($path, $content, $mtime)
+{
+    file_put_contents($path, $content);
+    touch($path, $mtime);
+}
+
+put($folder . '/d1.img', str_repeat('A', 5000), $old);
+put($folder . '/d1.mbr', 'mbr', $old);
+put($folder . '/sub/d2.img', str_repeat('B', 3000), $old);
+put($work . '/elsewhere/secret', 'outside', $old);
+symlink($work . '/elsewhere/secret', $folder . '/link.img');
+symlink($work . '/elsewhere', $folder . '/linkdir');
+
+$t = new FogChecks();
+
+// ---------------------------------------------------------------------------
+// walk(): regular files only, relative paths, no symlink followed.
+// ---------------------------------------------------------------------------
+$walk = ImageVerify::walk($folder);
+$t->check(
+    'walk() lists the regular files by relative path and no symlink',
+    is_array($walk)
+        && ['d1.img', 'd1.mbr', 'sub/d2.img'] === array_keys($walk)
+);
+$t->check(
+    'walk() of a missing folder is null',
+    null === ImageVerify::walk($work . '/nope')
+);
+
+// ---------------------------------------------------------------------------
+// compare(): the four problems, by path and in path order.
+// ---------------------------------------------------------------------------
+$m = [
+    'a' => ['size' => 1, 'sha256' => 'x'],
+    'b' => ['size' => 2, 'sha256' => 'y'],
+    'c' => ['size' => 3, 'sha256' => 'z'],
+    'd' => ['size' => 4, 'sha256' => 'w'],
+];
+$a = [
+    'b' => ['size' => 2, 'sha256' => 'y'],
+    'c' => ['size' => 9, 'sha256' => 'z'],
+    'd' => ['size' => 4, 'sha256' => 'CHANGED'],
+    'e' => ['size' => 5, 'sha256' => 'v'],
+];
+$t->check(
+    'compare() reports missing, size, checksum and extra',
+    [
+        ['path' => 'a', 'problem' => 'missing'],
+        ['path' => 'c', 'problem' => 'size'],
+        ['path' => 'd', 'problem' => 'checksum'],
+        ['path' => 'e', 'problem' => 'extra'],
+    ] === ImageVerify::compare($m, $a)
+);
+$t->check('compare() of equal sets is empty', [] === ImageVerify::compare($m, $m));
+
+// ---------------------------------------------------------------------------
+// verifyFolder(): the primary master records the manifest, then compares.
+// ---------------------------------------------------------------------------
+$mf = new FakeManifests();
+$r = ImageVerify::verifyFolder(1, 10, 1, $folder, $work, false, true, $mf);
+$t->check(
+    'generation 1 on the primary master: the manifest is recorded and the image is verified',
+    'verified' === $r['state'] && [] === $r['failures']
+        && 1 === $mf->replaced
+        && ['d1.img', 'd1.mbr', 'sub/d2.img'] === array_keys($mf->sets['10|1'])
+        && hash('sha256', str_repeat('A', 5000)) === $mf->sets['10|1']['d1.img']['sha256']
+);
+$r = ImageVerify::verifyFolder(1, 10, 1, $folder, $work, false, true, $mf);
+$t->check(
+    'the next pass compares and does not record again',
+    'verified' === $r['state'] && 1 === $mf->replaced
+);
+
+// Another node of the same image, with its own copy of the files.
+$other = $work . '/img1-node2';
+mkdir($other . '/sub', 0777, true);
+put($other . '/d1.img', str_repeat('A', 5000), $old);
+put($other . '/d1.mbr', 'mbr', $old);
+put($other . '/sub/d2.img', str_repeat('B', 3000), $old);
+$r = ImageVerify::verifyFolder(2, 10, 1, $other, $work, false, false, $mf);
+$t->check(
+    'another node with the same files is verified against the manifest',
+    'verified' === $r['state'] && 1 === $mf->replaced
+);
+
+// A changed byte: size and mtime kept, so only a forced pass can see it.
+put($other . '/d1.img', str_repeat('A', 4999) . 'Z', $old);
+$r = ImageVerify::verifyFolder(2, 10, 1, $other, $work, false, false, $mf);
+$t->check(
+    'a byte changed with the same size and mtime is a cache hit, as designed',
+    'verified' === $r['state']
+);
+$r = ImageVerify::verifyFolder(2, 10, 1, $other, $work, true, false, $mf);
+$t->check(
+    'a requested (forced) verify reads the bytes again and reports the checksum',
+    'failed' === $r['state']
+        && [['path' => 'd1.img', 'problem' => 'checksum']] === $r['failures']
+);
+// The same change with a new mtime, as every real write has.
+put($other . '/d1.img', str_repeat('A', 4999) . 'Y', $old - 10);
+$r = ImageVerify::verifyFolder(2, 10, 1, $other, $work, false, false, $mf);
+$t->check(
+    'a changed byte with a new mtime is a checksum failure without force',
+    'failed' === $r['state']
+        && [['path' => 'd1.img', 'problem' => 'checksum']] === $r['failures']
+);
+
+// Missing, size and extra, together.
+unlink($other . '/d1.mbr');
+put($other . '/sub/d2.img', str_repeat('B', 3001), $old);
+put($other . '/extra.bin', 'x', $old);
+$r = ImageVerify::verifyFolder(2, 10, 1, $other, $work, false, false, $mf);
+$t->check(
+    'missing, size and extra files are all reported with their paths',
+    'failed' === $r['state']
+        && [
+            ['path' => 'd1.img', 'problem' => 'checksum'],
+            ['path' => 'd1.mbr', 'problem' => 'missing'],
+            ['path' => 'extra.bin', 'problem' => 'extra'],
+            ['path' => 'sub/d2.img', 'problem' => 'size'],
+        ] === $r['failures']
+);
+
+// ---------------------------------------------------------------------------
+// The manifest rules.
+// ---------------------------------------------------------------------------
+$mf = new FakeManifests();
+$r = ImageVerify::verifyFolder(1, 11, 0, $folder, $work, false, true, $mf);
+$t->check(
+    'generation 0 with no request: no manifest is recorded, "not verified"',
+    'notverified' === $r['state'] && 0 === $mf->replaced
+);
+$r = ImageVerify::verifyFolder(1, 11, 0, $folder, $work, true, true, $mf);
+$t->check(
+    'generation 0 on an administrator request: the baseline is recorded',
+    'verified' === $r['state'] && 1 === $mf->replaced
+);
+$mf = new FakeManifests();
+$r = ImageVerify::verifyFolder(2, 12, 3, $other, $work, false, false, $mf);
+$t->check(
+    'a node that is not the primary master records no manifest: "not verified"',
+    'notverified' === $r['state'] && 0 === $mf->replaced
+        && 'There is no manifest yet.' === $r['message']
+);
+$mf = new FakeManifests();
+$r = ImageVerify::verifyFolder(1, 13, 2, $folder, $work, false, true, $mf);
+$mf->sets['13|3'] = ['d1.img' => ['size' => 1, 'sha256' => 'x']];
+$t->check(
+    'a manifest of an older generation is not used for the current one',
+    'verified' === $r['state'] && isset($mf->sets['13|2'])
+        && !isset($mf->sets['13|1'])
+);
+
+// ---------------------------------------------------------------------------
+// No result is better than a wrong one.
+// ---------------------------------------------------------------------------
+$r = ImageVerify::verifyFolder(1, 14, 1, $work . '/nope', $work, false, true, new FakeManifests());
+$t->check(
+    'a folder that cannot be read is unavailable',
+    'unavailable' === $r['state']
+);
+put($folder . '/young.img', 'still being written', time());
+$mf = new FakeManifests();
+$r = ImageVerify::verifyFolder(1, 15, 1, $folder, $work, false, true, $mf);
+$t->check(
+    'a file younger than 60 seconds makes the pass unavailable, not failed, and records nothing',
+    'unavailable' === $r['state'] && 0 === $mf->replaced
+        && 1 === preg_match('/^1 file could not be hashed/', $r['message'])
+);
+unlink($folder . '/young.img');
+
+// The empty folder cannot start a manifest.
+$empty = $work . '/empty';
+mkdir($empty);
+$mf = new FakeManifests();
+$r = ImageVerify::verifyFolder(1, 16, 1, $empty, $work, false, true, $mf);
+$t->check(
+    'an empty folder does not record an empty manifest',
+    'notverified' === $r['state'] && 0 === $mf->replaced
+);
+
+// ---------------------------------------------------------------------------
+// R4: an image folder that is a symlink out of the storage path is not walked.
+// ---------------------------------------------------------------------------
+$storage = $work . '/storage';
+mkdir($storage . '/real/imgA', 0777, true);
+put($storage . '/real/imgA/d.img', str_repeat('C', 2000), $old);
+symlink($work . '/elsewhere', $storage . '/escape');
+symlink($storage . '/real/imgA', $storage . '/imgA');
+$mf = new FakeManifests();
+$r = ImageVerify::verifyFolder(1, 17, 1, $storage . '/escape', $storage, false, true, $mf);
+$t->check(
+    'a folder that resolves outside the storage path is unavailable and records nothing (R4)',
+    'unavailable' === $r['state'] && 0 === $mf->replaced
+        && 'The image folder resolves outside the storage path.' === $r['message']
+);
+$r = ImageVerify::verifyFolder(1, 17, 1, $storage . '/imgA', $storage, false, true, $mf);
+$t->check(
+    'a symlinked folder that stays inside the storage path is verified',
+    'verified' === $r['state'] && 1 === $mf->replaced
+);
+$r = ImageVerify::verifyFolder(1, 17, 1, $storage, $storage, false, true, new FakeManifests());
+$t->check(
+    'the storage path itself is not an image folder (R4)',
+    'unavailable' === $r['state']
+);
+
+// ---------------------------------------------------------------------------
+// R3: the row is keyed by the folder text the replicator builds, not by the
+// real path the file was read from.
+// ---------------------------------------------------------------------------
+$t->check(
+    'the row of a file is keyed by the folder text plus the file (R3)',
+    isset(FileHashFakes::$rows[FileHashFakes::key(1, $storage . '/imgA/d.img')])
+        && !isset(FileHashFakes::$rows[FileHashFakes::key(1, $storage . '/real/imgA/d.img')])
+);
+$t->check(
+    'imageFolder() builds the text the replicator builds, one slash form',
+    '/images/img1' === ImageVerify::imageFolder('/images/', 'img1')
+        && '/images/img1' === ImageVerify::imageFolder('images', '/img1/')
+        && '/images/a/b' === ImageVerify::imageFolder('/images//', 'a//b')
+);
+$t->check(
+    'imageFolder() refuses an empty path and a path with a ".." part',
+    null === ImageVerify::imageFolder('/images', '')
+        && null === ImageVerify::imageFolder('/images', '/')
+        && null === ImageVerify::imageFolder('/images', '../etc')
+        && null === ImageVerify::imageFolder('/images', 'a/../../b')
+        && '/images/a..b' === ImageVerify::imageFolder('/images', 'a..b')
+);
+
+// ---------------------------------------------------------------------------
+// R6: a recapture during the pass writes no manifest.
+// ---------------------------------------------------------------------------
+$mf = new FakeManifests();
+$r = ImageVerify::verifyFolder(1, 18, 4, $folder, $work, false, true, $mf, function () {
+    return false;
+});
+$t->check(
+    'the image changed generation during the pass: no manifest, superseded (R6)',
+    !empty($r['superseded']) && 0 === $mf->replaced
+);
+$r = ImageVerify::verifyFolder(1, 18, 4, $folder, $work, false, true, $mf, function () {
+    return true;
+});
+$t->check(
+    'the generation is unchanged: the manifest is recorded',
+    empty($r['superseded']) && 1 === $mf->replaced
+);
+
+$t->finish();

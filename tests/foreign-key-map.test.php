@@ -408,6 +408,12 @@ $expected = [
     // A local DNS record (schema 517, #2267). SET NULL: the row is the
     // record, and it stays when the account goes.
     'networkDnsRecords.ndrCreatedBy',
+    // Image integrity (schema 519, #2429). satellite, CASCADE: each row
+    // belongs to its image or node.
+    'fileHashes.fhNodeID',
+    'imageManifestFiles.imfImageID',
+    'imageVerifications.ivImageID',
+    'imageVerifications.ivNodeID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

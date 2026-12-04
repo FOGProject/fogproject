@@ -24,6 +24,10 @@ msgstr " * La file d'attente de suppression de fichiers est désactivée globale
 msgid " * Image size is globally disabled"
 msgstr " * Le calcul de la taille des images est désactivé globalement."
 
+#, fuzzy
+msgid " * Image verification is globally disabled"
+msgstr " * La réplication d'images est globalement désactivée."
+
 msgid " * Multicast service is globally disabled"
 msgstr " * Le service multicast est désactivé globalement."
 
@@ -40,6 +44,10 @@ msgstr " * La réplication des snapins est globalement désactivée."
 msgid " * Task Scheduler is globally disabled"
 msgstr " * Le planificateur de tâches est désactivé globalement."
 
+#, fuzzy
+msgid " | This is not a storage node"
+msgstr " | Ce n’est pas le nœud maître"
+
 msgid " | This is not the master node"
 msgstr " | Ce n’est pas le nœud maître"
 
@@ -49,6 +57,12 @@ msgstr " | Impossible de trouver le chemin d'accès à l'image"
 #, php-format
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
+
+#, php-format
+msgid "%1$d file not yet confirmed by a full hash on %2$s"
+msgid_plural "%1$d files not yet confirmed by a full hash on %2$s"
+msgstr[0] ""
+msgstr[1] ""
 
 #, php-format
 msgid "%1$d host already had a task and was left out: %2$s."
@@ -177,6 +191,12 @@ msgid "%d decided, %d not: %s"
 msgstr "%d décisions prises, %d non prises : %s"
 
 #, php-format
+msgid "%d file could not be hashed. It is unreadable or still being written."
+msgid_plural "%d files could not be hashed. They are unreadable or still being written."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d hôtes se voient attribuer une image qu'ils ne peuvent pas exécuter."
 
@@ -225,6 +245,12 @@ msgid "%d printer"
 msgid_plural "%d printers"
 msgstr[0] "%d imprimante"
 msgstr[1] "%d imprimantes"
+
+#, fuzzy, php-format
+msgid "%d problem found."
+msgid_plural "%d problems found."
+msgstr[0] "Aucun élément trouvé"
+msgstr[1] "Aucun élément trouvé"
 
 #, php-format
 msgid "%d selected host"
@@ -610,6 +636,9 @@ msgstr "Une diffusion porte déjà ce nom !"
 msgid "A built-in sync item cannot be deleted."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
+msgid "A capture is queued or running"
+msgstr ""
+
 msgid "A client ID is required"
 msgstr "Un identifiant client est requis."
 
@@ -764,6 +793,9 @@ msgid "A name that is not already a group is created when you add. Remove only w
 msgstr "Lors de l'ajout, un nom qui n'est pas encore associé à un groupe est créé. La suppression ne fonctionne que sur les groupes existants."
 
 msgid "A network profile is one JSON file. It holds the Network Settings, the DHCP scopes, the reservations, the VLANs and the menu limits of this server."
+msgstr ""
+
+msgid "A node checks its images on a schedule. Verify Image asks every node to check this image again now."
 msgstr ""
 
 msgid "A page of results."
@@ -1790,6 +1822,9 @@ msgstr "Architectures"
 msgid "Area"
 msgstr "Zone"
 
+msgid "Asks the FOGImageVerify service on every enabled storage node of every storage group of the image to hash the image again and compare it with the recorded checksums. The request sets each node to pending and returns at once. The service does the work on its next pass, so read `GET /image/{id}/integrity` for the result."
+msgstr ""
+
 msgid "Assigned"
 msgstr "Attribué"
 
@@ -1829,6 +1864,10 @@ msgstr "Associations"
 
 msgid "Assuming this is the intended host to resolve the MAC conflict"
 msgstr "Cet hôte est supposé être celui qui doit être conservé pour résoudre le conflit d’adresse MAC."
+
+#, php-format
+msgid "At most the first %d problems."
+msgstr ""
 
 msgid "At the menu, pick Deploy Image by PIN and type the PIN."
 msgstr ""
@@ -2442,6 +2481,9 @@ msgstr "Vérifiez cette valeur par rapport à celle affichée par l'outil d'insc
 msgid "Checked"
 msgstr "Vérifié"
 
+msgid "Checked at generation {checked}. The image is now at generation {current}."
+msgstr ""
+
 msgid "Checking for expired checked-in tasks..."
 msgstr "Vérification des tâches enregistrées expirées..."
 
@@ -2450,6 +2492,9 @@ msgstr "Recherche de tâches qui ne pourront jamais s'exécuter..."
 
 msgid "Checking if I am the group manager"
 msgstr "Vérification du rôle de gestionnaire du groupe"
+
+msgid "Checksum differs"
+msgstr ""
 
 msgid "Chocolatey (offline source)"
 msgstr "Chocolatey (source hors ligne)"
@@ -3825,6 +3870,10 @@ msgstr "Le corps de la requête doit être un objet JSON"
 msgid "Each selected agent is issued a certificate and collects it on its next check-in."
 msgstr "Chaque agent sélectionné reçoit un certificat qu'il récupère lors de son prochain enregistrement."
 
+#, fuzzy
+msgid "Each storage node compares the files it holds with that record."
+msgstr "Un nœud de stockage existe déjà sous ce nom !"
+
 msgid "Edit"
 msgstr "Modifier"
 
@@ -3867,6 +3916,9 @@ msgid "Empty filename in upload"
 msgstr "Nom de fichier manquant dans le téléversement"
 
 msgid "Empty shows the entry on every network."
+msgstr ""
+
+msgid "Empty when never."
 msgstr ""
 
 #, fuzzy
@@ -4230,6 +4282,10 @@ msgstr "Autorité de certification racine externe"
 msgid "Extra arguments"
 msgstr "Arguments supplémentaires"
 
+#, fuzzy
+msgid "Extra file"
+msgstr "Filtre d'état"
+
 msgid "FOG"
 msgstr "FOG"
 
@@ -4375,6 +4431,9 @@ msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
 msgstr ""
 
 msgid "FOG no longer serves this network after the next service pass."
+msgstr ""
+
+msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
 
 msgid "FOG refuses to deploy an image to a host that cannot run it."
@@ -4926,6 +4985,10 @@ msgstr "Généré à partir des métadonnées de routage et de modèle propres �
 msgid "Generating another request makes a new key and replaces this one. A certificate issued from this request would then be refused, so only do that if this request is not going to be signed."
 msgstr "Générer une nouvelle requête crée une nouvelle clé et remplace celle-ci. Un certificat émis à partir de cette requête serait alors refusé ; par conséquent, n’y recourez que si cette requête n’est pas destinée à être signée."
 
+#, fuzzy
+msgid "Generation"
+msgstr "Enregistrement de l'hôte"
+
 msgid "Generic LDAP"
 msgstr "LDAP générique"
 
@@ -4936,6 +4999,10 @@ msgstr "Récupérez un %s par identifiant"
 #, php-format
 msgid "Get or create %s by name"
 msgstr "Obtenir ou créer %s par nom"
+
+#, fuzzy
+msgid "Get the integrity result of an image"
+msgstr "Le nœud est le distributeur des images"
 
 msgid "Getting image size for"
 msgstr "Obtenir la taille de l'image pour"
@@ -5739,6 +5806,10 @@ msgstr "Image activée"
 msgid "Image Host Associations"
 msgstr "Associations d'hôtes d'images"
 
+#, fuzzy
+msgid "Image Integrity"
+msgstr "Gestion des images"
+
 msgid "Image Management"
 msgstr "Gestion des images"
 
@@ -5797,6 +5868,10 @@ msgstr "Mise à jour de l'image réussie"
 msgid "Image Used"
 msgstr "Image utilisée"
 
+#, fuzzy
+msgid "Image Verify"
+msgstr "Déployée par"
+
 msgid "Image Windows Key"
 msgstr "Clé Windows de l'image"
 
@@ -5817,6 +5892,9 @@ msgstr "Architecture d'image"
 
 msgid "Image captured; previous copy needs manual removal"
 msgstr "Image capturée ; la copie précédente doit être supprimée manuellement."
+
+msgid "Image captured; the integrity records were not reset"
+msgstr ""
 
 msgid "Image is invalid"
 msgstr "L'image est invalide."
@@ -6173,6 +6251,9 @@ msgstr "Logiciel installé"
 #, fuzzy
 msgid "Installed Versions"
 msgstr "Plugins installés"
+
+msgid "Integrity"
+msgstr ""
 
 msgid "Intel 32 Bit"
 msgstr "Intel 32 bits"
@@ -6630,6 +6711,10 @@ msgid "Last Agent Check-In"
 msgstr "Dernier contact de l'agent"
 
 #, fuzzy
+msgid "Last Attempt"
+msgstr "actif"
+
+#, fuzzy
 msgid "Last Capture"
 msgstr "Dernière capture"
 
@@ -6661,6 +6746,10 @@ msgstr "Dernier ping"
 
 msgid "Last Seen"
 msgstr "Dernière activité"
+
+#, fuzzy
+msgid "Last Success"
+msgstr "Modification groupée réussie"
 
 msgid "Last Successful Ping"
 msgstr "Dernier ping réussi"
@@ -7917,6 +8006,10 @@ msgstr "Correspondances regroupées."
 msgid "No image specified"
 msgstr "Aucune image spécifiée"
 
+#, fuzzy
+msgid "No images associated with this group"
+msgstr "Aucune image associée à ce groupe en tant que maître"
+
 msgid "No images associated with this group as master"
 msgstr "Aucune image associée à ce groupe en tant que maître"
 
@@ -8113,6 +8206,10 @@ msgid "No storage node can serve the file."
 msgstr "Aucun nœud de stockage ne peut servir le fichier."
 
 #, fuzzy
+msgid "No storage node is assigned to this image."
+msgstr "Aucun groupe de stockage n'est associé à cette image."
+
+#, fuzzy
 msgid "No storage node is in this storage group."
 msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
@@ -8276,6 +8373,10 @@ msgstr "Introuvable"
 
 msgid "Not Registered Hosts"
 msgstr "Hôtes non enregistrés"
+
+#, fuzzy
+msgid "Not Verified"
+msgstr "Vérifié"
 
 msgid "Not a WinGet MSZIP file"
 msgstr ""
@@ -8620,6 +8721,10 @@ msgstr "Une entrée par ligne au format `code=class`. Classes autorisées : `suc
 
 msgid "One preference."
 msgstr "Une préférence."
+
+#, fuzzy
+msgid "One row for each storage node of each storage group of the image."
+msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
 msgid "One saved filter."
 msgstr "Un filtre enregistré."
@@ -9438,6 +9543,10 @@ msgstr "Les clés privées sont lisibles par le serveur web."
 msgid "Problem"
 msgstr "Problème"
 
+#, fuzzy
+msgid "Problems"
+msgstr "Problème"
+
 msgid "Processors"
 msgstr "Processeurs"
 
@@ -9988,6 +10097,9 @@ msgstr ""
 
 #, php-format
 msgid "Requested. The FOGNetworkServices service applies it. Then you have %d seconds to click Confirm."
+msgstr ""
+
+msgid "Requested. The rows show the nodes as pending."
 msgstr ""
 
 msgid "Required column lookup failed"
@@ -10626,6 +10738,10 @@ msgstr "Secondes avant que le client n'abandonne. 0 correspond à l'absence de d
 msgid "Seconds left to confirm"
 msgstr ""
 
+#, fuzzy
+msgid "Seconds."
+msgstr "secondes"
+
 msgid "Sector Size"
 msgstr "Taille du secteur"
 
@@ -10998,6 +11114,9 @@ msgstr ""
 msgid "Showing the first %s of %s leases."
 msgstr ""
 
+msgid "Showing the first {shown} of {count}."
+msgstr ""
+
 msgid "Shut Down"
 msgstr "Éteindre"
 
@@ -11149,6 +11268,9 @@ msgstr "Sites accessibles via ce rôle"
 
 msgid "Size"
 msgstr "Taille"
+
+msgid "Size differs"
+msgstr ""
 
 msgid "Size on Server"
 msgstr "Taille sur le serveur"
@@ -11503,6 +11625,10 @@ msgid "Starting Image Replication"
 msgstr "Démarrage de la réplication d'image"
 
 msgid "Starting Image Size Service"
+msgstr "Démarrage du service de calcul de la taille des images"
+
+#, fuzzy
+msgid "Starting Image Verification Service"
 msgstr "Démarrage du service de calcul de la taille des images"
 
 msgid "Starting Snapin Hashing Service"
@@ -12746,9 +12872,23 @@ msgstr "Le fournisseur d'identité n'a envoyé aucun code"
 msgid "The image associated does not have a valid OS!"
 msgstr "L'image associée ne possède pas de système d'exploitation valide !"
 
+msgid "The image changed during the check, so no result is written"
+msgstr ""
+
 #, fuzzy
 msgid "The image does not exist."
 msgstr "Le fichier n'existe pas."
+
+#, fuzzy
+msgid "The image folder cannot be read on this node."
+msgstr "Le fichier est illisible."
+
+#, fuzzy
+msgid "The image folder holds no files."
+msgstr "Le fichier n'existe pas."
+
+msgid "The image folder resolves outside the storage path."
+msgstr ""
 
 #, fuzzy
 msgid "The image id as a string in a list, an empty string when the session has none. A single GET replaces it with the embedded image object; the id is then in imageID."
@@ -12772,6 +12912,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The image path %s has a control character."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
+
+#, fuzzy
+msgid "The image path is not valid."
+msgstr "L'image n'est pas activée."
 
 msgid "The image storage group assigned is not valid"
 msgstr "Le groupe de stockage attribué à l’image n’est pas valide."
@@ -13194,6 +13338,9 @@ msgstr "La préférence a été validée."
 msgid "The resource is not in a cancellable state."
 msgstr "La ressource n'est pas annulable."
 
+msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A node the service has not seen has state notverified."
+msgstr ""
+
 #, php-format
 msgid "The return route uses the interface %s, which is down. Bring the interface up."
 msgstr ""
@@ -13553,6 +13700,10 @@ msgstr "Il n'y a pas de filtre à enregistrer"
 
 #, fuzzy
 msgid "There is no history to delete."
+msgstr "Il n'y a pas de filtre à enregistrer"
+
+#, fuzzy
+msgid "There is no manifest yet."
 msgstr "Il n'y a pas de filtre à enregistrer"
 
 #, fuzzy
@@ -14277,6 +14428,10 @@ msgstr "Calcul de l'empreinte du snapin pour"
 msgid "Trying image size for"
 msgstr "Calcul de la taille de l'image pour"
 
+#, fuzzy
+msgid "Trying image verification for"
+msgstr "Calcul de la taille de l'image pour"
+
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr "Activez cette option pour un certificat Let's Encrypt ou un certificat acheté. Cela empêche FOG de réémettre le certificat principal, empêche le verrouillage de la clé privée par la racine (ce qui empêcherait le renouvellement de cette clé) et redirige le démarrage réseau vers HTTPS sans reconstruction iPXE, car iPXE en amont effectue déjà une vérification croisée des autorités de certification publiques."
 
@@ -14901,8 +15056,23 @@ msgstr "Valeur"
 msgid "Variable contains"
 msgstr "La variable contient"
 
+#, fuzzy
+msgid "Verification requested."
+msgstr "Certificat en cours d'utilisation"
+
 msgid "Verified"
 msgstr "Vérifié"
+
+#, fuzzy
+msgid "Verify Image"
+msgstr "Image de session"
+
+#, fuzzy
+msgid "Verify Image Failed"
+msgstr "Échec du déploiement d'images"
+
+msgid "Verify an image on every storage node"
+msgstr ""
 
 msgid "Version"
 msgstr "Version"
@@ -16450,11 +16620,14 @@ msgstr ""
 msgid "{action} (this host)"
 msgstr ""
 
+#, fuzzy
+msgid "{count} problem"
+msgid_plural "{count} problems"
+msgstr[0] "Problème"
+msgstr[1] "Problème"
+
 msgid "{node}"
 msgstr "{node}"
-
-#~ msgid " * Image replication is globally disabled"
-#~ msgstr " * La réplication d'images est globalement désactivée."
 
 #~ msgid " * Snapin replication is globally disabled"
 #~ msgstr " * La réplication des snapins est globalement désactivée."
@@ -17135,10 +17308,6 @@ msgstr "{node}"
 #~ msgid "LDAP User Filter"
 #~ msgstr "Serveur LDAP"
 
-#, fuzzy
-#~ msgid "Last Activity"
-#~ msgstr "actif"
-
 #~ msgid "Latest Alpha Version"
 #~ msgstr "Dernière version alpha"
 
@@ -17730,9 +17899,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "no database to"
 #~ msgstr "Aucune base de données de travailler hors"
-
-#~ msgid "node is the distributor of the images"
-#~ msgstr "Le nœud est le distributeur des images"
 
 #, fuzzy
 #~ msgid "not found on disk"

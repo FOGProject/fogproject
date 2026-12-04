@@ -4,6 +4,9 @@ msgstr ""
 msgid " * Image size is globally disabled"
 msgstr ""
 
+msgid " * Image verification is globally disabled"
+msgstr ""
+
 msgid " * Multicast service is globally disabled"
 msgstr ""
 
@@ -19,6 +22,9 @@ msgstr ""
 msgid " * Task Scheduler is globally disabled"
 msgstr ""
 
+msgid " | This is not a storage node"
+msgstr ""
+
 msgid " | This is not the master node"
 msgstr ""
 
@@ -28,6 +34,12 @@ msgstr ""
 #, php-format
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
+
+#, php-format
+msgid "%1$d file not yet confirmed by a full hash on %2$s"
+msgid_plural "%1$d files not yet confirmed by a full hash on %2$s"
+msgstr[0] ""
+msgstr[1] ""
 
 #, php-format
 msgid "%1$d host already had a task and was left out: %2$s."
@@ -156,6 +168,12 @@ msgid "%d decided, %d not: %s"
 msgstr ""
 
 #, php-format
+msgid "%d file could not be hashed. It is unreadable or still being written."
+msgid_plural "%d files could not be hashed. They are unreadable or still being written."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
 
@@ -202,6 +220,12 @@ msgstr[1] ""
 #, php-format
 msgid "%d printer"
 msgid_plural "%d printers"
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%d problem found."
+msgid_plural "%d problems found."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -588,6 +612,9 @@ msgstr ""
 msgid "A built-in sync item cannot be deleted."
 msgstr ""
 
+msgid "A capture is queued or running"
+msgstr ""
+
 msgid "A client ID is required"
 msgstr ""
 
@@ -736,6 +763,9 @@ msgid "A name that is not already a group is created when you add. Remove only w
 msgstr ""
 
 msgid "A network profile is one JSON file. It holds the Network Settings, the DHCP scopes, the reservations, the VLANs and the menu limits of this server."
+msgstr ""
+
+msgid "A node checks its images on a schedule. Verify Image asks every node to check this image again now."
 msgstr ""
 
 msgid "A page of results."
@@ -1731,6 +1761,9 @@ msgstr ""
 msgid "Area"
 msgstr ""
 
+msgid "Asks the FOGImageVerify service on every enabled storage node of every storage group of the image to hash the image again and compare it with the recorded checksums. The request sets each node to pending and returns at once. The service does the work on its next pass, so read `GET /image/{id}/integrity` for the result."
+msgstr ""
+
 msgid "Assigned"
 msgstr ""
 
@@ -1768,6 +1801,10 @@ msgid "Associations"
 msgstr ""
 
 msgid "Assuming this is the intended host to resolve the MAC conflict"
+msgstr ""
+
+#, php-format
+msgid "At most the first %d problems."
 msgstr ""
 
 msgid "At the menu, pick Deploy Image by PIN and type the PIN."
@@ -2359,6 +2396,9 @@ msgstr ""
 msgid "Checked"
 msgstr ""
 
+msgid "Checked at generation {checked}. The image is now at generation {current}."
+msgstr ""
+
 msgid "Checking for expired checked-in tasks..."
 msgstr ""
 
@@ -2366,6 +2406,9 @@ msgid "Checking for tasks that can never run..."
 msgstr ""
 
 msgid "Checking if I am the group manager"
+msgstr ""
+
+msgid "Checksum differs"
 msgstr ""
 
 msgid "Chocolatey (offline source)"
@@ -3687,6 +3730,9 @@ msgstr ""
 msgid "Each selected agent is issued a certificate and collects it on its next check-in."
 msgstr ""
 
+msgid "Each storage node compares the files it holds with that record."
+msgstr ""
+
 msgid "Edit"
 msgstr ""
 
@@ -3729,6 +3775,9 @@ msgid "Empty filename in upload"
 msgstr ""
 
 msgid "Empty shows the entry on every network."
+msgstr ""
+
+msgid "Empty when never."
 msgstr ""
 
 msgid "Enable"
@@ -4073,6 +4122,9 @@ msgstr ""
 msgid "Extra arguments"
 msgstr ""
 
+msgid "Extra file"
+msgstr ""
+
 msgid "FOG"
 msgstr ""
 
@@ -4213,6 +4265,9 @@ msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
 msgstr ""
 
 msgid "FOG no longer serves this network after the next service pass."
+msgstr ""
+
+msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
 
 msgid "FOG refuses to deploy an image to a host that cannot run it."
@@ -4747,6 +4802,9 @@ msgstr ""
 msgid "Generating another request makes a new key and replaces this one. A certificate issued from this request would then be refused, so only do that if this request is not going to be signed."
 msgstr ""
 
+msgid "Generation"
+msgstr ""
+
 msgid "Generic LDAP"
 msgstr ""
 
@@ -4756,6 +4814,9 @@ msgstr ""
 
 #, php-format
 msgid "Get or create %s by name"
+msgstr ""
+
+msgid "Get the integrity result of an image"
 msgstr ""
 
 msgid "Getting image size for"
@@ -5537,6 +5598,9 @@ msgstr ""
 msgid "Image Host Associations"
 msgstr ""
 
+msgid "Image Integrity"
+msgstr ""
+
 msgid "Image Management"
 msgstr ""
 
@@ -5595,6 +5659,9 @@ msgstr ""
 msgid "Image Used"
 msgstr ""
 
+msgid "Image Verify"
+msgstr ""
+
 msgid "Image Windows Key"
 msgstr ""
 
@@ -5614,6 +5681,9 @@ msgid "Image architecture"
 msgstr ""
 
 msgid "Image captured; previous copy needs manual removal"
+msgstr ""
+
+msgid "Image captured; the integrity records were not reset"
 msgstr ""
 
 msgid "Image is invalid"
@@ -5950,6 +6020,9 @@ msgid "Installed Software"
 msgstr ""
 
 msgid "Installed Versions"
+msgstr ""
+
+msgid "Integrity"
 msgstr ""
 
 msgid "Intel 32 Bit"
@@ -6406,6 +6479,9 @@ msgstr ""
 msgid "Last Agent Check-In"
 msgstr ""
 
+msgid "Last Attempt"
+msgstr ""
+
 msgid "Last Capture"
 msgstr ""
 
@@ -6434,6 +6510,9 @@ msgid "Last Run"
 msgstr ""
 
 msgid "Last Seen"
+msgstr ""
+
+msgid "Last Success"
 msgstr ""
 
 msgid "Last Successful Ping"
@@ -7638,6 +7717,9 @@ msgstr ""
 msgid "No image specified"
 msgstr ""
 
+msgid "No images associated with this group"
+msgstr ""
+
 msgid "No images associated with this group as master"
 msgstr ""
 
@@ -7815,6 +7897,9 @@ msgstr ""
 msgid "No storage node can serve the file."
 msgstr ""
 
+msgid "No storage node is assigned to this image."
+msgstr ""
+
 msgid "No storage node is in this storage group."
 msgstr ""
 
@@ -7966,6 +8051,9 @@ msgid "Not Found"
 msgstr ""
 
 msgid "Not Registered Hosts"
+msgstr ""
+
+msgid "Not Verified"
 msgstr ""
 
 msgid "Not a WinGet MSZIP file"
@@ -8294,6 +8382,9 @@ msgid "One per line, code=class. Classes: success, reboot (installed, reboot to 
 msgstr ""
 
 msgid "One preference."
+msgstr ""
+
+msgid "One row for each storage node of each storage group of the image."
 msgstr ""
 
 msgid "One saved filter."
@@ -9091,6 +9182,9 @@ msgstr ""
 msgid "Problem"
 msgstr ""
 
+msgid "Problems"
+msgstr ""
+
 msgid "Processors"
 msgstr ""
 
@@ -9606,6 +9700,9 @@ msgstr ""
 
 #, php-format
 msgid "Requested. The FOGNetworkServices service applies it. Then you have %d seconds to click Confirm."
+msgstr ""
+
+msgid "Requested. The rows show the nodes as pending."
 msgstr ""
 
 msgid "Required column lookup failed"
@@ -10207,6 +10304,9 @@ msgstr ""
 msgid "Seconds left to confirm"
 msgstr ""
 
+msgid "Seconds."
+msgstr ""
+
 msgid "Sector Size"
 msgstr ""
 
@@ -10563,6 +10663,9 @@ msgstr ""
 msgid "Showing the first %s of %s leases."
 msgstr ""
 
+msgid "Showing the first {shown} of {count}."
+msgstr ""
+
 msgid "Shut Down"
 msgstr ""
 
@@ -10708,6 +10811,9 @@ msgid "Sites This Role Grants"
 msgstr ""
 
 msgid "Size"
+msgstr ""
+
+msgid "Size differs"
 msgstr ""
 
 msgid "Size on Server"
@@ -11051,6 +11157,9 @@ msgid "Starting Image Replication"
 msgstr ""
 
 msgid "Starting Image Size Service"
+msgstr ""
+
+msgid "Starting Image Verification Service"
 msgstr ""
 
 msgid "Starting Snapin Hashing Service"
@@ -12231,7 +12340,19 @@ msgstr ""
 msgid "The image associated does not have a valid OS!"
 msgstr ""
 
+msgid "The image changed during the check, so no result is written"
+msgstr ""
+
 msgid "The image does not exist."
+msgstr ""
+
+msgid "The image folder cannot be read on this node."
+msgstr ""
+
+msgid "The image folder holds no files."
+msgstr ""
+
+msgid "The image folder resolves outside the storage path."
 msgstr ""
 
 msgid "The image id as a string in a list, an empty string when the session has none. A single GET replaces it with the embedded image object; the id is then in imageID."
@@ -12253,6 +12374,9 @@ msgstr ""
 
 #, php-format
 msgid "The image path %s has a control character."
+msgstr ""
+
+msgid "The image path is not valid."
 msgstr ""
 
 msgid "The image storage group assigned is not valid"
@@ -12655,6 +12779,9 @@ msgstr ""
 msgid "The resource is not in a cancellable state."
 msgstr ""
 
+msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A node the service has not seen has state notverified."
+msgstr ""
+
 #, php-format
 msgid "The return route uses the interface %s, which is down. Bring the interface up."
 msgstr ""
@@ -12994,6 +13121,9 @@ msgid "There is no filter to save"
 msgstr ""
 
 msgid "There is no history to delete."
+msgstr ""
+
+msgid "There is no manifest yet."
 msgstr ""
 
 msgid "There is no relay scope yet."
@@ -13671,6 +13801,9 @@ msgstr ""
 msgid "Trying image size for"
 msgstr ""
 
+msgid "Trying image verification for"
+msgstr ""
+
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr ""
 
@@ -14278,7 +14411,19 @@ msgstr ""
 msgid "Variable contains"
 msgstr ""
 
+msgid "Verification requested."
+msgstr ""
+
 msgid "Verified"
+msgstr ""
+
+msgid "Verify Image"
+msgstr ""
+
+msgid "Verify Image Failed"
+msgstr ""
+
+msgid "Verify an image on every storage node"
 msgstr ""
 
 msgid "Version"
@@ -15784,6 +15929,11 @@ msgstr ""
 
 msgid "{action} (this host)"
 msgstr ""
+
+msgid "{count} problem"
+msgid_plural "{count} problems"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "{node}"
 msgstr ""
