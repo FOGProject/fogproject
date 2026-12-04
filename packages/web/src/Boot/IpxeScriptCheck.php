@@ -105,13 +105,18 @@ class IpxeScriptCheck
      * A goto target with a ${...} in it is a runtime value and is not
      * checked. `choose` targets are not checked.
      *
+     * A chain, imgfetch, imgexec or kernel that loads FOG's own
+     * /service/ipxe/ over a fixed http:// URL is a warning (#2445): on an
+     * HTTPS boot it moves the whole menu to HTTP, and protected items are
+     * then refused. It is never an error, because a site may boot over HTTP.
+     *
      * @param string   $script      The item's params.
      * @param string[] $knownLabels Labels defined outside the script.
      *
      * @return array ['errors' => [], 'warnings' => []], each entry
      *               ['line' => int, 'message' => string]; a duplicate
      *               label error also has 'first', the line of the first
-     *               definition; a warning also has 'kind', 'goto' or 'label'.
+     *               definition; a warning also has 'kind', 'goto', 'label' or 'http'.
      */
     public static function check(string $script, array $knownLabels = []): array
     {
@@ -196,6 +201,58 @@ class IpxeScriptCheck
                         $number,
                         $target,
                         $target
+                    ),
+                ];
+            }
+        }
+        // Third pass: a command that returns to FOG over plain HTTP (#2445).
+        // FOG builds each menu with the scheme of the request, so on an
+        // HTTPS boot one http:// chain to FOG's own endpoint moves the menu
+        // to HTTP. Only a URL on /service/ipxe/ is FOG's own: an http://
+        // ISO or installer elsewhere is meant. A warning, never an error.
+        foreach ($lines as $index => $raw) {
+            $line = trim($raw);
+            if ($line === '' || $line[0] === '#' || $line[0] === ':') {
+                continue;
+            }
+            $tokens = preg_split('/\s+/', $line);
+            $count = count($tokens);
+            $found = false;
+            // A command starts the line or follows && or ||. Its operands
+            // run to the next && or ||. iPXE command names are lowercase.
+            for ($i = 0; $i < $count && !$found; $i++) {
+                if ($i > 0 && !in_array($tokens[$i - 1], ['&&', '||'], true)) {
+                    continue;
+                }
+                if (!in_array(
+                    $tokens[$i],
+                    ['chain', 'imgfetch', 'imgexec', 'kernel'],
+                    true
+                )) {
+                    continue;
+                }
+                for ($j = $i + 1; $j < $count; $j++) {
+                    if (in_array($tokens[$j], ['&&', '||'], true)) {
+                        break;
+                    }
+                    // The scheme is case-insensitive; a quote may wrap the URL.
+                    if (preg_match(
+                        '#^["\']?(?i:http)://\S*?/service/ipxe/#',
+                        $tokens[$j]
+                    )) {
+                        $found = true;
+                        break;
+                    }
+                }
+            }
+            if ($found) {
+                $number = $index + 1;
+                $warnings[] = [
+                    'line' => $number,
+                    'kind' => 'http',
+                    'message' => sprintf(
+                        _('Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Use ${boot-url}/service/ipxe/boot.php to keep the boot protocol.'),
+                        $number
                     ),
                 ];
             }
