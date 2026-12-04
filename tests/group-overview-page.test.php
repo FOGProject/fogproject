@@ -127,6 +127,84 @@ $t->check(
     false !== strpos($db->sql[0], '(`hosts`.`hostID` <> 9)')
 );
 
+// 1b. Deploy and Multi-Cast start from the Overview. Before the DB skip
+// below: these pins read source and need no database.
+//
+// The pane used to link to the edit page. It now renders the same
+// .fog-quicktask buttons as the info card, which carry data-open-form (pinned
+// for the rendered buttons in tests/info-card-quick-tasks.test.php), and
+// overview() prints the task modal once. These pins read source text: the
+// repo has no JS runner and the pane needs a loaded group.
+
+$groupSrc = (string)file_get_contents($root . '/src/Pages/GroupManagement.php');
+$method = function ($name) use ($groupSrc) {
+    return 1 === preg_match(
+        '#function ' . $name . '\(\)\s*\{(.*?)\n    \}\n#s',
+        $groupSrc,
+        $m
+    ) ? $m[1] : '';
+};
+$paneBody = $method('groupOverview');
+$overviewBody = $method('overview');
+$t->check(
+    'the pane renders Deploy and Multi-Cast through renderQuickTaskActions',
+    1 === preg_match(
+        '#renderQuickTaskActions\(\s*\'group\',\s*\$groupID,\s*\[[^\]]*'
+        . 'TaskType::DEPLOY,\s*TaskType::MULTICAST#',
+        $paneBody
+    )
+);
+$t->check(
+    'the pane no longer links Deploy or Multi-Cast to the edit page',
+    '' !== $paneBody
+    && false === strpos($paneBody, 'Deploy or Multi-Cast')
+    && false === strpos($paneBody, 'sub=edit')
+);
+$t->check(
+    'overview() prints the task modal once, outside the pane',
+    '' !== $overviewBody
+    && 1 === substr_count($overviewBody, '$this->_groupTaskModal()')
+    && false === strpos($paneBody, '_groupTaskModal')
+);
+$t->check(
+    'groupTasks() builds the modal from the same method',
+    1 === substr_count($method('groupTasks'), '$this->_groupTaskModal()')
+    && 1 === substr_count($groupSrc, "'task-modal',")
+);
+
+$overviewJs = (string)file_get_contents(
+    $root . '/management/js/fog/group/fog.group.overview.js'
+);
+$editJs = (string)file_get_contents(
+    $root . '/management/js/fog/group/fog.group.edit.js'
+);
+$commonJs = (string)file_get_contents(
+    $root . '/management/js/fog/fog.common.js'
+);
+$t->check(
+    'the Overview script binds [data-open-form] by delegation on its root',
+    1 === preg_match(
+        '#\$\(ROOT\)\.on\(\'click\', \'\#group-overview-card '
+        . '\.fog-quicktask\[data-open-form\]\', function\(e\) \{(.*?)\n    \}\);#s',
+        $overviewJs,
+        $bind
+    )
+    && false !== strpos($bind[1], '$.openGroupQuickTask(this)')
+    && 1 === preg_match(
+        '#\$\.openGroupQuickTask = function\(btn\) \{(.*?)\n\s*\};#s',
+        $commonJs,
+        $quick
+    )
+    && false !== strpos($quick[1], 'sub=deploy')
+);
+$t->check(
+    'the edit page script holds no copy of the loader',
+    false === strpos($editJs, 'openTaskForm')
+    && false === strpos($editJs, 'Pace.track')
+    && false === strpos($editJs, 'groupDeployForm')
+    && 1 === substr_count($commonJs, '$.openGroupTaskForm = function(')
+);
+
 $dsn = getenv('FOG_TEST_DSN');
 if (false === $dsn || '' === $dsn) {
     echo "SKIP  no FOG_TEST_DSN set; SQL semantics not executed\n";

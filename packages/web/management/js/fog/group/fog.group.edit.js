@@ -91,163 +91,13 @@
 
     // ---------------------------------------------------------------
     // TASKS TAB
-    var taskItem = $('.taskitem'),
-        taskModal = $('#task-modal');
-    // The one loader for the task form: the Tasks tab links and the info
-    // card's Deploy and Multi-Cast buttons both open it, so the image
-    // picker, schedule fields and conflict handling live in one place.
-    var openTaskForm = function(taskName, method) {
-        // Show Modal loading
-        $('.task-name').text('Loading...');
-        $('#task-form-holder').html("Loading, please wait...");
-        $('#task-modal .modal-dialog').setLoading(true);
-        taskModal.modal('show'); // NOTE: If you remove modal loading UI, you will need to put this after the HTML is added.
-        // END: Show modal loading
-
-        // Interrupt AJAX if modal closed
-        var req;
-        taskModal.on('hidden.bs.modal', function() {
-            if(req != null){
-                req.abort();
-            }
-        });
-        // END: Interrupt AJAX if modal closed
-
-        Pace.track(function() {
-            req = $.ajax({
-                type: 'get',
-                url: method,
-                dataType: 'json',
-                success: function(data, textStatus, jqXHR) {
-                    $('#task-form-holder').html($.parseHTML(data.msg));
-
-                    // Hide modal loading
-                    req = null;
-                    $('#task-modal .modal-dialog').setLoading(false);
-                    $('.task-name').text(taskName);
-                    // END: Hide modal loading
-
-                    var scheduleType = $('input[name="scheduleType"]'),
-                        groupDeployForm = '#group-deploy-form',
-                        minutes = $('#cronMin', $(groupDeployForm)),
-                        hours = $('#cronHour', $(groupDeployForm)),
-                        dom = $('#cronDom', $(groupDeployForm)),
-                        month = $('#cronMonth', $(groupDeployForm)),
-                        dow = $('#cronDow', $(groupDeployForm)),
-                        createTaskBtn = $('#tasking-send');
-                    Common.iCheck('#task-form-holder input');
-
-                    $('#checkdebug').on('change', function(e) {
-                        if (!this.checked) {
-                            return;
-                        }
-                        $('.hideFromDebug,.delayedinput,.croninput').addClass('d-none');
-                        $('.instant').prop('checked', true).trigger('change');
-                    }).on('change', function(e) {
-                        if (this.checked) {
-                            return;
-                        }
-                        $('.hideFromDebug').removeClass('d-none');
-                    });
-                    $('input[name="scheduleType"]').on('change', function(e) {
-                        switch (this.value) {
-                            case 'instant':
-                                $('.delayedinput,.croninput').addClass('d-none');
-                                break;
-                            case 'single':
-                                $('.delayedinput').removeClass('d-none');
-                                $('.croninput').addClass('d-none');
-                                $('#delayedinput').datetimepicker('show');
-                                break;
-                            case 'cron':
-                                $('.delayedinput').addClass('d-none');
-                                $('.croninput').removeClass('d-none');
-                                break;
-                        }
-                    });
-                    $('#tasking-send').on('click', function(e) {
-                        e.stopImmediatePropagation();
-                        // processForm hands the callback the jqXHR on a
-                        // failure. A 409 lists member hosts that already
-                        // hold a task (#2213): the task modal stays open
-                        // under the conflict modal, and a choice posts the
-                        // same form again with `conflicts` set.
-                        //
-                        // A second 409 asks whether a multicast deploy may
-                        // make one session for each storage group its hosts
-                        // are in (#2313). Each 409 asks one question and the
-                        // answer to the other stays in the form, so the
-                        // admin is never asked twice for the same post: a
-                        // conflict choice survives the split re-post, and a
-                        // split confirmation survives a conflict re-post.
-                        var answer = function(name, value) {
-                            var field = $('input[name="' + name + '"]', $(groupDeployForm));
-                            if (!field.length) {
-                                field = $('<input type="hidden" name="' + name + '"/>')
-                                    .appendTo($(groupDeployForm));
-                            }
-                            field.val(value);
-                        };
-                        // An answer covers one deploy only, so a retry after
-                        // a refusal or a stop asks again.
-                        var clearAnswers = function() {
-                            $(
-                                'input[name="conflicts"],input[name="splitByStorageGroup"]',
-                                $(groupDeployForm)
-                            ).remove();
-                        };
-                        var send = function() {
-                            $(groupDeployForm).processForm(function(err) {
-                                if (err) {
-                                    if ($.groupTaskConflicts(err, function(choice) {
-                                        answer('conflicts', choice);
-                                        send();
-                                    }, clearAnswers)) {
-                                        return;
-                                    }
-                                    if ($.groupTaskSplit(err, function() {
-                                        answer('splitByStorageGroup', '1');
-                                        send();
-                                    }, clearAnswers)) {
-                                        return;
-                                    }
-                                    clearAnswers();
-                                    return;
-                                }
-                                taskModal.modal('hide');
-                            });
-                        };
-                        send();
-                    });
-                    taskModal.on('hide.bs.modal', function(e) {
-                        $(groupDeployForm).remove();
-                        $('#task-form-holder').empty();
-                    });
-                    $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-                    $('.fogcron').cron({
-                        initial: '* * * * *',
-                        onChange: function() {
-                            vals = $(this).cron('value').split(' ');
-                            minutes.val(vals[0]);
-                            hours.val(vals[1]);
-                            dom.val(vals[2]);
-                            month.val(vals[3]);
-                            dow.val(vals[4]);
-                        }
-                    });
-                },
-                error: function(jqXHR, textStatus, errorThrown) {
-                    if(textStatus == 'abort') return; // Do not show error message on abort.
-                    req = null;
-                    // See $.taskFormFailed (forum 18314).
-                    $.taskFormFailed(jqXHR, taskName);
-                }
-            });
-        });
-    };
+    var taskItem = $('.taskitem');
+    // The loader for the task form is $.openGroupTaskForm() in fog.common.js:
+    // the Tasks tab links and the info card's Deploy and Multi-Cast buttons
+    // both open it, as do the Overview pane's buttons.
     taskItem.on('click', function(e) {
         e.preventDefault();
-        openTaskForm($(this).text(), $(this).attr('href'));
+        $.openGroupTaskForm($(this).text(), $(this).attr('href'));
     });
     // The info card's group Deploy and Multi-Cast carry data-open-form (see
     // FOGPageRender::renderQuickTaskActions) and are skipped by the one-click
@@ -257,12 +107,7 @@
         .off('click.fogOpenForm')
         .on('click.fogOpenForm', function(e) {
             e.preventDefault();
-            var btn = $(this);
-            openTaskForm(
-                btn.text().trim(),
-                '?node=group&sub=deploy&id=' + encodeURIComponent(btn.data('id'))
-                + '&type=' + encodeURIComponent(btn.data('type'))
-            );
+            $.openGroupQuickTask(this);
         });
 
     // ASSOCIATIONS

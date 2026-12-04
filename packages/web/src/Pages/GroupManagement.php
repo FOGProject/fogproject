@@ -1105,6 +1105,9 @@ class GroupManagement extends FOGPage
                 ]
             ]
         );
+        // Once, here, not in the pane: the pane is replaced on every group
+        // switch. The task form modal that Deploy and Multi-Cast open.
+        echo $this->_groupTaskModal();
     }
     /**
      * One group's summary, as an HTML fragment for the Overview page.
@@ -1341,20 +1344,21 @@ class GroupManagement extends FOGPage
         // The confirmation counts the hosts the task will reach, not every
         // member (#2384).
         if ($targetCount > 0) {
-            // Deploy and Multi-Cast open the task form that asks for the
-            // image (#2213), and that form lives on the group's own page.
-            // So this pane links there, to the info card that holds both.
-            if (Authorization::can('group.task')) {
-                $quick .= '<a class="btn btn-secondary me-2" '
-                    . 'href="?node=group&sub=edit&id=' . $groupID . '">'
-                    . '<i class="fas fa-download"></i> '
-                    . _('Deploy or Multi-Cast') . '</a>';
-            }
-            // Same confirmation as the info card's buttons.
+            // Deploy and Multi-Cast carry data-open-form: they open the task
+            // form that asks for the image (#2213), in the modal that
+            // overview() prints, through $.openGroupTaskForm(). Wake Up and
+            // Inventory confirm and post at once. One call, so the pane
+            // holds one confirmation modal. Same confirmation as the info
+            // card's buttons.
             $quick .= self::renderQuickTaskActions(
                 'group',
                 $groupID,
-                [TaskType::WAKE_UP, TaskType::INVENTORY],
+                [
+                    TaskType::DEPLOY,
+                    TaskType::MULTICAST,
+                    TaskType::WAKE_UP,
+                    TaskType::INVENTORY
+                ],
                 '',
                 $this->_quickTaskLive($targetCount)
             );
@@ -3108,6 +3112,37 @@ class GroupManagement extends FOGPage
         );
     }
     /**
+     * The "Create new tasking" modal, which $.openGroupTaskForm() fills.
+     *
+     * The group edit page and Groups -> Overview both print it, once each.
+     *
+     * @return string
+     */
+    private function _groupTaskModal()
+    {
+        $modalApprovalBtns = self::makeButton(
+            'tasking-send',
+            _('Create'),
+            'btn btn-outline-secondary float-end'
+        );
+        $modalApprovalBtns .= self::makeButton(
+            'tasking-close',
+            _('Cancel'),
+            'btn btn-outline-secondary float-start',
+            'data-bs-dismiss="modal"'
+        );
+        return self::makeModal(
+            'task-modal',
+            '<h4 class="card-title">'
+            . _('Create new tasking')
+            . '<span class="task-name"></span></h4>',
+            '<div id="task-form-holder"></div>',
+            $modalApprovalBtns,
+            '',
+            'success'
+        );
+    }
+    /**
      * The group tasks items.
      *
      * @return void
@@ -3175,27 +3210,7 @@ class GroupManagement extends FOGPage
         $advanced = self::stripedTable($data);
         unset($data);
         unset($items);
-        $modalApprovalBtns = self::makeButton(
-            'tasking-send',
-            _('Create'),
-            'btn btn-outline-secondary float-end'
-        );
-        $modalApprovalBtns .= self::makeButton(
-            'tasking-close',
-            _('Cancel'),
-            'btn btn-outline-secondary float-start',
-            'data-bs-dismiss="modal"'
-        );
-        $taskModal = self::makeModal(
-            'task-modal',
-            '<h4 class="card-title">'
-            . _('Create new tasking')
-            . '<span class="task-name"></span></h4>',
-            '<div id="task-form-holder"></div>',
-            $modalApprovalBtns,
-            '',
-            'success'
-        );
+        $taskModal = $this->_groupTaskModal();
 
         echo '<div class="card" id="host-tasks">';
         echo '<div class="card-body">';
