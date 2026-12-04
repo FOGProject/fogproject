@@ -7317,8 +7317,17 @@ function setupUniversalSearch() {
 }
 
 function setupPasswordReveal() {
-  $(':password')
-    .not('.fakes, [name="upass"]')
+  var $fields = $(':password').not('.fakes, [name="upass"]');
+  // The eye sits beside the field, and the click handler finds the field
+  // through .closest('.input-group'). A field rendered without that wrapper
+  // (the iPXE menu password, the PKI leaf passphrase, the host mass-edit
+  // password) put the eye on its own row above the field, and the click
+  // found nothing to reveal. Wrap such a field here, so every password
+  // field, core or plugin, gets the same working control.
+  $fields
+    .filter(function() { return !$(this).parent().hasClass('input-group'); })
+    .wrap('<div class="input-group"></div>');
+  $fields
     .before('<span class="input-group-text"><i class="far fa-eye-slash fogpasswordeye"></i></span>');
   // These are delegated on `document`, which survives AJAX page swaps, while
   // reinitialize() (and thus this function) runs again on every AJAX page
