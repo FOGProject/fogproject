@@ -693,8 +693,18 @@ msgstr ""
 msgid "A host already exists with this name!"
 msgstr "Un host già esiste con questo nome!"
 
+msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
+msgstr ""
+
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr ""
+
+msgid "A host needs an IPv4 address, an IPv6 address, or both."
+msgstr ""
+
+#, fuzzy
+msgid "A host record has this name already."
+msgstr "Un nome host con questo nome esiste già"
 
 msgid "A host with agents on more than one OS runs this snapin only on the OS chosen here. Any runs it on all of them."
 msgstr ""
@@ -809,6 +819,10 @@ msgstr "Esiste già un ruolo con questo nome!"
 #, fuzzy
 msgid "A provider already exists with this name!"
 msgstr "Nome stampante già esistente on questo nome!"
+
+#, fuzzy
+msgid "A record of this type has this name already."
+msgstr "Un nome host con questo nome esiste già"
 
 #, fuzzy
 msgid "A referenced id must be a whole number."
@@ -1207,6 +1221,10 @@ msgid "Add"
 msgstr "Aggiungere"
 
 #, fuzzy
+msgid "Add DNS record"
+msgstr "Consigliato"
+
+#, fuzzy
 msgid "Add Hello World failed!"
 msgstr "Aggiunta utente fallita!"
 
@@ -1388,6 +1406,10 @@ msgid "Address of FOG on the VLAN, with the prefix length"
 msgstr ""
 
 #, fuzzy
+msgid "Address or target"
+msgstr "Indirizzo IP"
+
+#, fuzzy
 msgid "Addresses"
 msgstr "Indirizzo IP"
 
@@ -1515,6 +1537,9 @@ msgstr "è stato cancellato"
 
 msgid "Ago must be boolean"
 msgstr "Fa deve essere boolean"
+
+msgid "Alias"
+msgstr ""
 
 msgid "Aliases"
 msgstr ""
@@ -1671,6 +1696,16 @@ msgid "An address is required"
 msgstr "%s è richiesto"
 
 msgid "An address of this interface is inside the DHCP range."
+msgstr ""
+
+msgid "An alias cannot point at itself."
+msgstr ""
+
+#, fuzzy
+msgid "An alias has this name already."
+msgstr "Un nome host con questo nome esiste già"
+
+msgid "An alias points at a host record of this page, or at the name of the FOG server."
 msgstr ""
 
 msgid "An enrollment token, if the installer was given one."
@@ -3437,8 +3472,24 @@ msgid "DNS Names"
 msgstr "Nome sito"
 
 #, fuzzy
+msgid "DNS Record"
+msgstr "Current Records"
+
+#, fuzzy
+msgid "DNS Records"
+msgstr "Current Records"
+
+#, fuzzy
 msgid "DNS names"
 msgstr "dominio Nome utente"
+
+#, fuzzy
+msgid "DNS record"
+msgstr "Consigliato"
+
+#, fuzzy
+msgid "DNS server address"
+msgstr "Indirizzo server LDAP"
 
 msgid "DNS servers (up to 4, separated by commas)"
 msgstr ""
@@ -3592,6 +3643,10 @@ msgstr "Ritardato"
 
 msgid "Delete"
 msgstr "cancellare"
+
+#, fuzzy
+msgid "Delete DNS record"
+msgstr "Cancella selezionato"
 
 #, fuzzy
 msgid "Delete Fail"
@@ -4581,6 +4636,15 @@ msgstr ""
 msgid "FOG DNS (dnsmasq)"
 msgstr ""
 
+msgid "FOG DNS answers these names for the clients of this network. FOGNetworkServices checks each one again, writes the DNS configuration, and shows the state here. Names that FOG does not know go to the DNS servers of the Network Settings."
+msgstr ""
+
+msgid "FOG DNS no longer answers for this record."
+msgstr ""
+
+msgid "FOG DNS runs on the dnsmasq engine only, and this server uses another DHCP engine."
+msgstr ""
+
 msgid "FOG Forums"
 msgstr "FOG Forum"
 
@@ -4600,6 +4664,10 @@ msgstr "Versione BIOS"
 
 msgid "FOG Version Information"
 msgstr "FOG Informazioni sulla versione"
+
+#, fuzzy
+msgid "FOG already answers for this name: it is the name of the FOG server."
+msgstr "Non ci sono snapins su questo server"
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
@@ -4624,6 +4692,9 @@ msgid "FOG does not serve DHCP here. The DHCP server of each routed network need
 msgstr ""
 
 msgid "FOG does not serve DHCP on this server, so it does not serve relay scopes. Use another DHCP server (see Another DHCP server) or turn on DHCP in the installer."
+msgstr ""
+
+msgid "FOG does not serve DNS on this server. Turn on \"FOG DNS (dnsmasq)\" in the Network Settings, and DNS records work."
 msgstr ""
 
 msgid "FOG has no network settings for this server. Re-run the installer."
@@ -5144,6 +5215,9 @@ msgstr ""
 msgid "Forums"
 msgstr "FOG Forum"
 
+msgid "Forwarder"
+msgstr ""
+
 msgid "Found"
 msgstr "Trovato"
 
@@ -5269,6 +5343,9 @@ msgstr "Ottenere la dimensione dell'immagine per"
 
 msgid "Getting snapin hash and size for"
 msgstr "Ottenere hash di snapin e dimensione per"
+
+msgid "Give an IPv4 address, an IPv6 address, or both."
+msgstr ""
 
 msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
@@ -5938,6 +6015,10 @@ msgstr ""
 msgid "Hosts:"
 msgstr "host"
 
+#, php-format
+msgid "Hosts: %1$d. Aliases: %2$d. Forwarders: %3$d."
+msgstr ""
+
 #, fuzzy
 msgid "Hot Key"
 msgstr "Host Product Key"
@@ -5995,6 +6076,10 @@ msgid "IPv4"
 msgstr ""
 
 #, fuzzy
+msgid "IPv4 address"
+msgstr "Indirizzo IP"
+
+#, fuzzy
 msgid "IPv4 addresses"
 msgstr "Indirizzo IP"
 
@@ -6014,6 +6099,10 @@ msgstr ""
 
 msgid "IPv6 Router Advertisement"
 msgstr ""
+
+#, fuzzy
+msgid "IPv6 address"
+msgstr "Indirizzo IP"
 
 #, fuzzy
 msgid "IPv6 addresses"
@@ -7620,6 +7709,9 @@ msgid "Lower layer down"
 msgstr ""
 
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
+msgstr ""
+
+msgid "Lowercase letters, digits and \"-\", joined by \".\"."
 msgstr ""
 
 msgid "Lowest first. When a host is in more than one group, this decides which group is applied first -- groups sharing a number fall back to name order. It only matters where two groups disagree, such as granting different default printers."
@@ -11723,6 +11815,9 @@ msgstr ""
 msgid "Set the relay (helper) address on each router interface that faces a client network to %s."
 msgstr ""
 
+msgid "Set the upstream DNS servers in the Network Settings."
+msgstr ""
+
 #, fuzzy
 msgid "Setting"
 msgstr "impostazioni"
@@ -13261,6 +13356,18 @@ msgstr ""
 msgid "The DNS Names list is not part of a profile. The VLANs are in the file only if you may manage VLANs."
 msgstr ""
 
+#, fuzzy
+msgid "The DNS record was deleted."
+msgstr "Nessun file è stato caricato"
+
+#, fuzzy
+msgid "The DNS record was disabled."
+msgstr "Il valore predefinito è disabilitato"
+
+#, fuzzy
+msgid "The DNS record was enabled."
+msgstr "Nessun file è stato caricato"
+
 msgid "The Enroll Secure Boot task type does all of this for you: schedule it against a host or a group from Task Scheduling and the client boots FOS, which stages the request itself -- or enrolls outright with nothing to confirm, if the machine is in Setup Mode. The Enroll Secure Boot Key menu item stays for answering a pending request by hand, or for enrolling from local media on a machine FOS cannot boot."
 msgstr ""
 
@@ -14392,6 +14499,9 @@ msgstr ""
 msgid "The syntax check did not finish."
 msgstr "Impossibile leggere il file temporaneo"
 
+msgid "The target must be a host record on this page, or the name of the FOG server. dnsmasq answers an alias only for a name it holds itself."
+msgstr ""
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
@@ -14551,6 +14661,10 @@ msgid "These plugins are still installed on disk, so forgetting them would achie
 msgstr ""
 
 #, fuzzy
+msgid "This DNS record does not exist."
+msgstr "Metodo non esiste"
+
+#, fuzzy
 msgid "This FOG server"
 msgstr "IP di questo server"
 
@@ -14618,6 +14732,9 @@ msgid "This document"
 msgstr ""
 
 msgid "This does not change what FOG issues, and it does not change what fog-client pins. Only a self-signed CA certificate is accepted: an intermediate in the same file is dropped rather than trusted, because anchoring an intermediate would trust it as a root."
+msgstr ""
+
+msgid "This domain is the local domain of FOG DNS, which FOG answers itself and never forwards."
 msgstr ""
 
 msgid "This endpoint accepts POST only."
@@ -14755,6 +14872,10 @@ msgstr ""
 
 msgid "This is a transport failure -- no credentials were sent -- so check sshd on the node."
 msgstr ""
+
+#, fuzzy
+msgid "This is an address of the FOG server. A forwarder on it would ask FOG again."
+msgstr "Non ci sono snapins su questo server"
 
 msgid "This is an address. The addresses come from the interfaces of this server, so FOG does not add one here."
 msgstr ""
@@ -16260,6 +16381,10 @@ msgstr ""
 
 msgid "You do not have permission to change API tokens."
 msgstr ""
+
+#, fuzzy
+msgid "You do not have permission to change DNS records."
+msgstr "Nessuna connessione al database"
 
 msgid "You do not have permission to change LDAP group associations."
 msgstr ""
