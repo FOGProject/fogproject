@@ -14,6 +14,7 @@
 namespace FOG\Service;
 
 use FOG\Audit\Audit;
+use FOG\Managers\NetworkDnsRecordManager;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Managers\NetworkNameRequestManager;
 use FOG\Managers\NetworkReservationManager;
@@ -21,6 +22,7 @@ use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\NetworkSettingsRequestManager;
 use FOG\Managers\NetworkVlanManager;
 use FOG\Net\LeaseParser;
+use FOG\Net\NetworkDnsRecords;
 use FOG\Net\NetworkNames;
 use FOG\Net\NetworkReservations;
 use FOG\Net\NetworkScopes;
@@ -62,6 +64,13 @@ use FOG\Net\NetworkVlans;
  * (reconcileScopes()). A scope row is checked against the rows accepted
  * before it in the same pass, so of two scopes that overlap the later one is
  * refused.
+ *
+ * DNS RECORDS (#2267). Each pass, after the reservations, the enabled rows of
+ * the DNS Records page are checked again and written to
+ * /opt/fog/.fogdnsrecords, which apply-network.sh and the installer read. Same
+ * guarded write, and the same rollback, as the reservations
+ * (reconcileDnsRecords()). The rows come host records first, so a cname is
+ * checked against the host rows accepted before it.
  *
  * VLANS (#2313). Each pass, after the scopes and the reservations, takes one
  * waiting row of the VLANs page (a pending add, or a confirmed row that a
@@ -239,6 +248,12 @@ class NetworkServiceRunner extends FOGService
      * @var string
      */
     const REFUSED_SCOPE = 'The scope was refused when it was checked again';
+    /**
+     * The same, for a DNS record (#2267).
+     *
+     * @var string
+     */
+    const REFUSED_DNS = 'The DNS record was refused when it was checked again';
     /**
      * Seconds past a VLAN row's deadline that the platform has to put the
      * interface back before the row is marked failed.
@@ -852,8 +867,8 @@ class NetworkServiceRunner extends FOGService
      * - the install directory, lib/ and everything under it, recursively
      *   (the script, functions.sh, every config.sh root sources)
      * - .fogsettings, which root sources, and .fognetwork and
-     *   .fogreservations, .fogscopes and .fogvlans, which it parses (those
-     *   three only when they exist)
+     *   .fogreservations, .fogscopes, .fogdnsrecords and .fogvlans, which it
+     *   parses (those four only when they exist)
      * - the directory of fog.conf, and fog.conf, which root sources
      * - every ancestor directory of the install directory and of the fog.conf
      *   directory, up to $trustStopAt ('/' in production)
@@ -894,6 +909,11 @@ class NetworkServiceRunner extends FOGService
             // the daemon on the first apply, so it is checked only when there.
             if (false !== @lstat($real . '/.fogscopes')) {
                 $paths[] = $real . '/.fogscopes';
+            }
+            // .fogdnsrecords is the same: read by the script as root, created
+            // by the daemon on the first apply (#2267).
+            if (false !== @lstat($real . '/.fogdnsrecords')) {
+                $paths[] = $real . '/.fogdnsrecords';
             }
             // .fogvlans is the same: parsed by apply-vlan.sh as root, created
             // by the daemon on the first VLAN change (#2313).
@@ -1550,6 +1570,41 @@ class NetworkServiceRunner extends FOGService
         );
     }
     /**
+     * Writes /opt/fog/.fogdnsrecords from the enabled DNS records, and runs
+     * the installer script when the text changed (#2267).
+     *
+     * The same shape as reconcileReservations(): each row is checked again by
+     * NetworkDnsRecords::validate() against the settings of now, and against
+     * the rows accepted before it in this pass. The caller passes host rows
+     * first (NetworkDnsRecordManager::enabled()), so a cname is checked
+     * against the host records that are in the file. A row that fails is marked
+     * failed and left out. Where FOG serves no DNS (DHCP not managed, another
+     * engine, or --dnsmasq-dns off) every enabled row is marked failed with
+     * the reason and nothing is written: the installer emits no record while
+     * it serves no DNS.
+     *
+     * @param array         $rows the enabled rows: id, type, name, value,
+     *                            value6, state, message
+     * @param callable|null $log  called with one line per step
+     *
+     * @return array id => ['state' => applied|failed|pending, 'message' =>
+     *               ...] for every row that is to be recorded
+     */
+    public static function reconcileDnsRecords(
+        array $rows,
+        ?callable $log = null
+    ): array {
+        return self::_reconcileFile(
+            $rows,
+            NetworkDnsRecords::class,
+            '.fogdnsrecords',
+            'DNS records',
+            self::REFUSED_DNS,
+            false,
+            $log
+        );
+    }
+    /**
      * The body of reconcileReservations() and reconcileScopes().
      *
      * The two differ only in the class that checks and renders the rows, the
@@ -1558,16 +1613,17 @@ class NetworkServiceRunner extends FOGService
      * the DHCP configuration; a reservation has no such use for it).
      *
      * @param array         $rows          the enabled rows
-     * @param string        $class         NetworkReservations or NetworkScopes
+     * @param string        $class         NetworkReservations, NetworkScopes or
+     *                                     NetworkDnsRecords
      * @param string        $fileName      the file's name in the FOG directory
-     * @param string        $noun          reservations or scopes
+     * @param string        $noun          reservations, scopes or DNS records
      * @param string        $refusedPrefix the start of a refused row's message
      * @param bool          $withId        whether a rendered row carries its id
      * @param callable|null $log           called with one line per step
      * @param array         $vlans         the VLAN rows (scopes only)
      * @param array         $scopes        the enabled scopes (reservations only)
      *
-     * @phpstan-param class-string<NetworkReservations>|class-string<NetworkScopes> $class
+     * @phpstan-param class-string<NetworkReservations>|class-string<NetworkScopes>|class-string<NetworkDnsRecords> $class
      *
      * @return array id => ['state' => applied|failed|pending, 'message' =>
      *               ...] for every row that is to be recorded
@@ -2383,6 +2439,24 @@ class NetworkServiceRunner extends FOGService
         );
     }
     /**
+     * Writes the DNS records file from the enabled rows, and records the
+     * state of each row. See reconcileDnsRecords().
+     *
+     * @return void
+     */
+    private function _reconcileDnsRecords()
+    {
+        $this->_reconcileTable(
+            'DNS records',
+            function () {
+                return new NetworkDnsRecordManager();
+            },
+            function ($rows, $log) {
+                return self::reconcileDnsRecords($rows, $log);
+            }
+        );
+    }
+    /**
      * Writes the scopes file from the enabled rows, and records the state of
      * each row. See reconcileScopes().
      *
@@ -2550,17 +2624,19 @@ class NetworkServiceRunner extends FOGService
         ];
     }
     /**
-     * The body of _reconcileReservations() and _reconcileScopes(): reads the
-     * enabled rows, reconciles the file, and records each row whose state or
-     * message changed.
+     * The body of _reconcileReservations(), _reconcileScopes() and
+     * _reconcileDnsRecords(): reads the enabled rows, reconciles the file, and
+     * records each row whose state or message changed.
      *
      * The manager is made inside the try, so a failure there is logged like
      * any other failure of the pass.
      *
-     * @param string   $noun        reservations or scopes
-     * @param callable $makeManager returns the NetworkReservationManager or
-     *                              the NetworkScopeManager
-     * @param callable $reconcile   reconcileReservations() or reconcileScopes()
+     * @param string   $noun        reservations, scopes or DNS records
+     * @param callable $makeManager returns the NetworkReservationManager, the
+     *                              NetworkScopeManager or the
+     *                              NetworkDnsRecordManager
+     * @param callable $reconcile   reconcileReservations(), reconcileScopes()
+     *                              or reconcileDnsRecords()
      *
      * @return void
      */
@@ -2672,6 +2748,9 @@ class NetworkServiceRunner extends FOGService
         // After the scopes, for the same reason: the reservations are
         // checked against the settings the pass applied.
         $this->_reconcileReservations();
+        // After the settings request: the records exist only while the saved
+        // settings say FOG serves DNS.
+        $this->_reconcileDnsRecords();
         // After the scopes: a VLAN row is checked against them. Before the
         // leases are read. While a change awaits its confirmation, the look
         // ran first instead (above), so a slow settings or scope change

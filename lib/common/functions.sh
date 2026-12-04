@@ -9626,6 +9626,188 @@ loadReservations() {
     done < "$file"
     return 0
 }
+# Read the local DNS records file ($1, default $fogprogramdir/.fogdnsrecords) as
+# DATA, the way loadReservations reads .fogreservations: never sourced, never
+# eval'd (#2267, DNS Records). FOGNetworkServices writes it. This is the last
+# gate before the values become lines of a root-run dnsmasq config, so each
+# field is checked here again, with the same rules as NetworkDnsRecords.php.
+# One line each, one space between fields:
+#   host <name> <ipv4 or -> <ipv6 or ->
+#   cname <alias> <target>
+#   forward <domain> <server ip>
+# A name is lowercase labels of letters, digits and "-" joined by ".", at most
+# 253 characters, and its last label is not all digits. No other character can
+# reach a line: no space, comma, slash, equals sign, quote or line break. A line
+# that breaks a rule is skipped with a warning that names the line number and
+# never the content. A line that repeats an earlier type and name is skipped, and
+# so is an alias that is also a host name. At most 4096 lines are read.
+# The result is FOG_DNS_HOST ("name ipv4 ipv6"), FOG_DNS_CNAME ("alias target")
+# and FOG_DNS_FWD ("domain ip"), one per element. A missing file, or a file with
+# no valid line, leaves all three empty.
+# What depends on this server (its own names and addresses, the local domain,
+# whether a cname target exists) is checked when the config is written, by
+# _filterDnsRecords.
+loadDnsRecords() {
+    local file="${1:-$fogprogramdir/.fogdnsrecords}" line n=0 count=0 i
+    local kind a b c ok
+    local reLine='^(host|cname|forward) ([^ ]+) ([^ ]+)( ([^ ]+))?$' reBlank='^[[:space:]]*$'
+    local reIp4='^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$' reIp6='^[0-9a-f:]+$'
+    local -A seen=() hostNames=()
+    local -a cnames=() cnameLines=()
+    FOG_DNS_HOST=()
+    FOG_DNS_CNAME=()
+    FOG_DNS_FWD=()
+    [[ -f $file && -r $file ]] || return 0
+    while IFS= read -r line || [[ -n $line ]]; do
+        n=$((n + 1))
+        [[ $line == '#'* || $line =~ $reBlank ]] && continue
+        count=$((count + 1))
+        if [[ $count -gt 4096 ]]; then
+            echo " * Warning: ${file} has more than 4096 DNS records; the rest are skipped."
+            break
+        fi
+        if [[ ! $line =~ $reLine ]]; then
+            echo " * Warning: ${file} line ${n} is not a valid DNS record; skipped."
+            continue
+        fi
+        kind="${BASH_REMATCH[1]}"
+        a="${BASH_REMATCH[2]}"
+        b="${BASH_REMATCH[3]}"
+        c="${BASH_REMATCH[5]}"
+        ok=0
+        case $kind in
+            host)
+                # Both addresses are fields: "-" is none, and one is needed.
+                if _dnsRecNameValid "$a" && [[ -n $c && ( $b != - || $c != - ) ]]; then
+                    [[ $b == - || ( $b =~ $reIp4 && $(validip "$b" 2>/dev/null) -eq 0 ) ]] \
+                        && [[ $c == - || ( $c =~ $reIp6 && $(validip6 "$c") -eq 0 ) ]] && ok=1
+                fi
+                ;;
+            cname)
+                [[ -z $c ]] && _dnsRecNameValid "$a" && _dnsRecNameValid "$b" && [[ $a != "$b" ]] && ok=1
+                ;;
+            forward)
+                if [[ -z $c ]] && _dnsRecNameValid "$a"; then
+                    [[ $b =~ $reIp4 && $(validip "$b" 2>/dev/null) -eq 0 ]] && ok=1
+                    [[ $b =~ $reIp6 && $(validip6 "$b") -eq 0 ]] && ok=1
+                fi
+                ;;
+        esac
+        if [[ $ok -ne 1 ]]; then
+            echo " * Warning: ${file} line ${n} is not a valid DNS record; skipped."
+            continue
+        fi
+        if [[ -n ${seen["${kind} ${a}"]:-} ]]; then
+            echo " * Warning: ${file} line ${n} repeats an earlier DNS record; skipped."
+            continue
+        fi
+        seen["${kind} ${a}"]=1
+        case $kind in
+            host)
+                hostNames["$a"]=1
+                FOG_DNS_HOST+=("${a} ${b} ${c}")
+                ;;
+            cname)
+                # An alias that is also a host name is known only after the
+                # whole file is read, since a host may come later.
+                cnames+=("${a} ${b}")
+                cnameLines+=("$n")
+                ;;
+            forward)
+                FOG_DNS_FWD+=("${a} ${b}")
+                ;;
+        esac
+    done < "$file"
+    for i in "${!cnames[@]}"; do
+        read -r a b <<< "${cnames[$i]}"
+        if [[ -n ${hostNames["$a"]:-} ]]; then
+            echo " * Warning: ${file} line ${cnameLines[$i]} is an alias of a host name; skipped."
+            continue
+        fi
+        FOG_DNS_CNAME+=("${a} ${b}")
+    done
+    return 0
+}
+# Succeeds when $1 is a DNS name for a dnsmasq record: lowercase labels of
+# letters, digits and "-" (a label starts and ends with a letter or a digit, and
+# has at most 63 characters), joined by ".", at most 253 characters in all, and
+# the last label is not all digits (so an address is never a name).
+_dnsRecNameValid() {
+    local name="$1"
+    local reName='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'
+    local reDigits='(^|\.)[0-9]+$'
+    [[ ${#name} -ge 1 && ${#name} -le 253 && $name =~ $reName && ! $name =~ $reDigits ]]
+}
+# Prints the names fog-dnsmasq holds for this server, one per line: the server
+# name, the same name under the local domain (a short name only), and the local
+# domain itself (unless a name above is it already). configureDnsmasqDHCP
+# writes them as one host-record, and _filterDnsRecords keeps records off them.
+# NetworkDnsRecords::ownNames() in PHP must give the same set.
+_dnsRecOwnNames() {
+    local n d="${DHCP_dnsmasq_domain}" full=""
+    n=$(_certLeafName)
+    echo "$n"
+    if [[ -n $d ]]; then
+        if [[ $n != *.* ]]; then
+            full="${n}.${d}"
+            echo "$full"
+        fi
+        [[ $d == "$n" || $d == "$full" ]] || echo "$d"
+    fi
+    return 0
+}
+# Picks the DNS records (loadDnsRecords) that configureDnsmasqDHCP writes, into
+# FOG_DNS_HOST_USE, FOG_DNS_CNAME_USE and FOG_DNS_FWD_USE (the same shapes). The
+# warnings print here, outside the redirect to the config file. A record is
+# skipped, with a warning, when:
+#   * a host or an alias has a name of this server, which dnsmasq holds already
+#   * a cname target is neither a host record in the file nor a name of this server
+#     (dnsmasq answers a cname only for a record it holds itself)
+#   * a forward domain is the local domain, or under it (that domain is local=)
+#   * a forward server is an address of this server (it would ask itself)
+# Call it only while _dnsmasqServesDns holds. $1 is the address set of this
+# server, as configureDnsmasqDHCP builds it for its own forwarders: a space, then
+# each address followed by a space.
+_filterDnsRecords() {
+    local own known=" " row a b c fc ownaddrs="$1" dom="${DHCP_dnsmasq_domain,,}"
+    FOG_DNS_HOST_USE=()
+    FOG_DNS_CNAME_USE=()
+    FOG_DNS_FWD_USE=()
+    own=" $(_dnsRecOwnNames | tr '\n' ' ')"
+    own="${own,,}"
+    for row in ${FOG_DNS_HOST[@]+"${FOG_DNS_HOST[@]}"}; do
+        read -r a b c <<< "$row"
+        if [[ $own == *" ${a} "* ]]; then
+            echo " * Warning: the DNS record for the host ${a} is skipped: that is a name of this server."
+            continue
+        fi
+        known="${known}${a} "
+        FOG_DNS_HOST_USE+=("$row")
+    done
+    for row in ${FOG_DNS_CNAME[@]+"${FOG_DNS_CNAME[@]}"}; do
+        read -r a b <<< "$row"
+        if [[ $own == *" ${a} "* ]]; then
+            echo " * Warning: the DNS record for the alias ${a} is skipped: that is a name of this server."
+        elif [[ $known != *" ${b} "* && $own != *" ${b} "* ]]; then
+            echo " * Warning: the DNS record for the alias ${a} is skipped: ${b} is not a host record here."
+        else
+            FOG_DNS_CNAME_USE+=("$row")
+        fi
+    done
+    for row in ${FOG_DNS_FWD[@]+"${FOG_DNS_FWD[@]}"}; do
+        read -r a b <<< "$row"
+        fc=$b
+        [[ $b == *:* ]] && fc=$(_ipv6Canonical "$b")
+        if [[ -n $dom && ( $a == "$dom" || $a == *".${dom}" ) ]]; then
+            echo " * Warning: the forwarder for ${a} is skipped: that is the local domain of FOG DNS."
+        elif [[ $ownaddrs == *" ${fc} "* ]]; then
+            echo " * Warning: the forwarder for ${a} is skipped: its server is an address of this server."
+        else
+            FOG_DNS_FWD_USE+=("$row")
+        fi
+    done
+    return 0
+}
 # $1 as a number, for an IPv4 address that already passed validip.
 _resIp4Int() {
     local a b c d
@@ -20691,7 +20873,9 @@ configureDnsmasqDHCP() {
             echo "   Stop it, bind it to other addresses, or run with --no-dnsmasq-dns."
             return 1
         fi
-        name=$(_certLeafName)
+        # The names of this server: it, it under the domain, and the domain.
+        # _dnsRecOwnNames is also what the local DNS records are kept off.
+        name=$(_dnsRecOwnNames | paste -sd, -)
         ip6dns=$(_bootServerIp6)
         # Forwarders: the client DNS servers, minus any address of this server.
         # A server= pointing at fog-dnsmasq itself would loop.
@@ -20702,6 +20886,14 @@ configureDnsmasqDHCP() {
             [[ $ownaddrs == *" ${fc} "* ]] || fwd="$fwd $f"
         done
     fi
+    # The local DNS records (#2267, DNS Records). Only while this dnsmasq serves
+    # DNS: with --dnsmasq-dns off they are not written, and the stored rows
+    # stay. The warnings print here, outside the redirect to the config file.
+    local drow dname dv4 dv6 dlist dtarget dserver
+    FOG_DNS_HOST_USE=()
+    FOG_DNS_CNAME_USE=()
+    FOG_DNS_FWD_USE=()
+    [[ $dns -eq 1 ]] && _filterDnsRecords "$ownaddrs"
     # The reservations (#2267). IPv4 ones need a pool, so proxy mode has none.
     # IPv6 ones need a stateful range. The warnings print here, outside the
     # redirect to the config file below.
@@ -20762,11 +20954,9 @@ configureDnsmasqDHCP() {
                 # forwards it.
                 echo "domain=${DHCP_dnsmasq_domain}"
                 echo "local=/${DHCP_dnsmasq_domain}/"
-                [[ $name != *.* ]] && name="${name},${name}.${DHCP_dnsmasq_domain}"
-                # local= makes the bare domain NXDOMAIN unless a record names it.
-                # host-record takes a list of names, so the bare domain joins this
-                # one. A leaf name that already is the domain is not repeated.
-                [[ ,${name}, == *",${DHCP_dnsmasq_domain},"* ]] || name="${name},${DHCP_dnsmasq_domain}"
+                # local= makes the bare domain NXDOMAIN unless a record names it,
+                # so the host-record below carries the bare domain too (it is in
+                # $name, from _dnsRecOwnNames).
             fi
             echo "host-record=${name},${ip}${ip6dns:+,${ip6dns}}"
             # Clients now ask this server. It forwards every other name to the
@@ -20777,6 +20967,23 @@ configureDnsmasqDHCP() {
                 echo "no-resolv"
                 for f in $fwd; do echo "server=${f}"; done
             fi
+            # The local DNS records, checked by loadDnsRecords and _filterDnsRecords.
+            # Every field is a name or an address: no space, comma, slash or equals sign.
+            for drow in ${FOG_DNS_HOST_USE[@]+"${FOG_DNS_HOST_USE[@]}"}; do
+                read -r dname dv4 dv6 <<< "$drow"
+                dlist=""
+                [[ $dv4 != - ]] && dlist="$dv4"
+                [[ $dv6 != - ]] && dlist="${dlist:+${dlist},}${dv6}"
+                echo "host-record=${dname},${dlist}"
+            done
+            for drow in ${FOG_DNS_CNAME_USE[@]+"${FOG_DNS_CNAME_USE[@]}"}; do
+                read -r dname dtarget <<< "$drow"
+                echo "cname=${dname},${dtarget}"
+            done
+            for drow in ${FOG_DNS_FWD_USE[@]+"${FOG_DNS_FWD_USE[@]}"}; do
+                read -r dname dserver <<< "$drow"
+                echo "server=/${dname}/${dserver}"
+            done
         else
             echo "# DNS is off: this dnsmasq serves DHCP only."
             echo "port=0"

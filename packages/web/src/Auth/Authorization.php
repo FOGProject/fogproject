@@ -316,6 +316,10 @@ class Authorization extends FOGBase
             // issues the web certificate again and rewrites the vhost, as
             // root, so the POST is not a setting: it takes network.dns.
             'netdns' => ['GET' => 'settings.view', 'POST' => 'network.dns'],
+            // Network -> DNS Records (#2267). The same power as DNS Names: a
+            // record is a line of the dnsmasq configuration that root writes,
+            // so the POST takes network.dns, and reading stays settings.view.
+            'netdnsrecords' => ['GET' => 'settings.view', 'POST' => 'network.dns'],
             /**
              * The Local files tab's actions. Viewing the tab is reading
              * server configuration and stays on settings.view through

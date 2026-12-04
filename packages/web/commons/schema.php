@@ -14386,3 +14386,47 @@ $this->schema[] = [
         return true;
     },
 ];
+// 517
+$this->schema[] = [
+    // Local DNS records (#2267, Network -> DNS Records): the names that FOG's
+    // own dnsmasq serves. A host record (a name with an IPv4 and/or an IPv6
+    // address), a cname (an alias for a name FOG serves), or a forward (a
+    // domain that goes to one DNS server). The page validates a row and
+    // stores it. FOGNetworkServices, the root daemon on the master node,
+    // validates it again and writes /opt/fog/.fogdnsrecords from the enabled
+    // rows, then runs the installer script, so the web user never writes a
+    // DNS file. Same shape as networkReservations (step 490).
+    //
+    // ndrType is host, cname or forward. ndrName is the host name, the alias
+    // or the domain (a DNS name is at most 253 characters). ndrValue is the
+    // IPv4 address of a host, the target of a cname, or the server of a
+    // forward; ndrValue6 is the IPv6 address of a host and is empty for the
+    // other types. A host needs at least one of the two, which the validator
+    // checks. One unique key, (ndrType, ndrName): a name is used once for its
+    // type, which makes it one server for each forwarded domain. The save is
+    // a plain INSERT and never ON DUPLICATE KEY UPDATE or REPLACE, so a
+    // duplicate is an error the page shows and cannot overwrite another row.
+    // ndrState is varchar(16), not an enum (an enum stores an index, and an
+    // ALTER can invert it): pending, applied or failed. ndrMessage is what the
+    // daemon says about a failure. ndrCreatedBy is the administrator
+    // (users.uId), NULL when that account is gone; its foreign key is
+    // declared in commons/schema-constraints.php (group 15) with SET NULL. The
+    // key on ndrCreatedBy is explicit, so the foreign key does not add an
+    // index the manifest does not list.
+    "CREATE TABLE IF NOT EXISTS `networkDnsRecords` ( "
+    . "`ndrID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`ndrType` varchar(8) NOT NULL, "
+    . "`ndrName` varchar(253) NOT NULL, "
+    . "`ndrValue` varchar(253) NOT NULL DEFAULT '', "
+    . "`ndrValue6` varchar(45) NOT NULL DEFAULT '', "
+    . "`ndrEnabled` tinyint(1) NOT NULL DEFAULT 1, "
+    . "`ndrState` varchar(16) NOT NULL DEFAULT 'pending', "
+    . "`ndrMessage` varchar(1024) NOT NULL DEFAULT '', "
+    . "`ndrCreatedBy` int(11) DEFAULT NULL, "
+    . "`ndrCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), "
+    . "`ndrUpdatedAt` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`ndrID`), "
+    . "UNIQUE KEY `ndrTypeName` (`ndrType`,`ndrName`), "
+    . "KEY `ndrCreatedBy` (`ndrCreatedBy`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];

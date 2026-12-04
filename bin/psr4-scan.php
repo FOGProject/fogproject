@@ -203,6 +203,10 @@ const TABLE = [
     // static, no parent, so no RULES ancestry rule can place it. Net, beside
     // NetworkSettings.
     'NetworkReservations' => 'Net',
+    // The validator and renderer for local DNS records (#2267 DNS Records):
+    // static, no parent, so no RULES ancestry rule can place it. Net, beside
+    // NetworkReservations.
+    'NetworkDnsRecords' => 'Net',
     // The validator and renderer for DHCP scopes (#2313): static, no parent,
     // so no RULES ancestry rule can place it. Net, beside NetworkReservations.
     'NetworkScopes' => 'Net',

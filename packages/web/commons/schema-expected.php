@@ -854,6 +854,22 @@ return [
                 'tID' => 'int(11) NOT NULL',
             ],
         ],
+        'networkDnsRecords' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `networkDnsRecords` ( `ndrID` int(10) unsigned NOT NULL AUTO_INCREMENT, `ndrType` varchar(8) NOT NULL, `ndrName` varchar(253) NOT NULL, `ndrValue` varchar(253) NOT NULL DEFAULT \'\', `ndrValue6` varchar(45) NOT NULL DEFAULT \'\', `ndrEnabled` tinyint(1) NOT NULL DEFAULT 1, `ndrState` varchar(16) NOT NULL DEFAULT \'pending\', `ndrMessage` varchar(1024) NOT NULL DEFAULT \'\', `ndrCreatedBy` int(11) DEFAULT NULL, `ndrCreatedAt` datetime NOT NULL DEFAULT current_timestamp(), `ndrUpdatedAt` datetime DEFAULT NULL, PRIMARY KEY (`ndrID`), UNIQUE KEY `ndrTypeName` (`ndrType`,`ndrName`), KEY `ndrCreatedBy` (`ndrCreatedBy`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ndrID' => 'int(10) unsigned NOT NULL',
+                'ndrType' => 'varchar(8) NOT NULL',
+                'ndrName' => 'varchar(253) NOT NULL',
+                'ndrValue' => 'varchar(253) NOT NULL DEFAULT \'\'',
+                'ndrValue6' => 'varchar(45) NOT NULL DEFAULT \'\'',
+                'ndrEnabled' => 'tinyint(1) NOT NULL DEFAULT 1',
+                'ndrState' => 'varchar(16) NOT NULL DEFAULT \'pending\'',
+                'ndrMessage' => 'varchar(1024) NOT NULL DEFAULT \'\'',
+                'ndrCreatedBy' => 'int(11) DEFAULT NULL',
+                'ndrCreatedAt' => 'datetime NOT NULL DEFAULT current_timestamp()',
+                'ndrUpdatedAt' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'networkLeases' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `networkLeases` ( `nlID` int(10) unsigned NOT NULL AUTO_INCREMENT, `nlServer` varchar(255) NOT NULL, `nlFamily` char(2) NOT NULL, `nlAddress` varchar(45) NOT NULL, `nlMAC` varchar(17) NOT NULL DEFAULT \'\', `nlDUID` varchar(255) NOT NULL DEFAULT \'\', `nlHostname` varchar(255) NOT NULL DEFAULT \'\', `nlExpires` datetime DEFAULT NULL, `nlEngine` varchar(16) NOT NULL, `nlSeen` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`nlID`), KEY `nlMAC` (`nlMAC`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

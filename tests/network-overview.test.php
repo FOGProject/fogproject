@@ -60,13 +60,13 @@ $all = ['vlans' => []];
 $t->check(
     'the cards follow the menu order',
     ['netservices', 'netleases', 'netreservations', 'netscopes', 'netrelay',
-        'netpxe', 'netvlans', 'netdns', 'netsettings', 'netprofiles']
+        'netpxe', 'netvlans', 'netdns', 'netdnsrecords', 'netsettings', 'netprofiles']
     === array_column(O::cards($all), 'sub')
 );
 $empty = O::cards([]);
 $t->check(
     'an empty input leaves the VLANs card out and flags nothing',
-    9 === count($empty) && !in_array('netvlans', array_column($empty, 'sub'), true)
+    10 === count($empty) && !in_array('netvlans', array_column($empty, 'sub'), true)
     && ['ok'] === array_values(array_unique(array_column($empty, 'level')))
     && null === $empty[0]['count'] && 'none' === $empty[0]['detail']['code']
 );
@@ -156,6 +156,38 @@ $t->check(
     'Scopes counts every scope; Routing and Relay counts the relay scopes and never flags',
     3 === $card($scopes, 'netscopes')['count'] && [2, 1] === $card($scopes, 'netscopes')['detail']['params']
     && 2 === $card($scopes, 'netrelay')['count'] && 'ok' === $level($scopes, 'netrelay')
+);
+
+// ---- DNS Records (#2267): the enabled records, by type ---------------------------------------
+$dr = function ($type, $state, $enabled = true) {
+    return ['type' => $type, 'state' => $state, 'enabled' => $enabled];
+};
+$t->check('DNS Records with no source says none', 'none' === $card([], 'netdnsrecords')['detail']['code'] && null === $card([], 'netdnsrecords')['count']);
+$t->check(
+    'DNS Records counts the enabled rows, and says how many are hosts, aliases and forwarders',
+    4 === $card(['dnsRecords' => [
+        $dr('host', 'applied'), $dr('host', 'applied'), $dr('cname', 'applied'), $dr('forward', 'applied'), $dr('host', 'applied', false),
+    ]], 'netdnsrecords')['count']
+    && [2, 1, 1] === $card(['dnsRecords' => [
+        $dr('host', 'applied'), $dr('host', 'applied'), $dr('cname', 'applied'), $dr('forward', 'applied'), $dr('host', 'applied', false),
+    ]], 'netdnsrecords')['detail']['params']
+    && 'dnsrecords' === $card(['dnsRecords' => []], 'netdnsrecords')['detail']['code']
+    && 0 === $card(['dnsRecords' => []], 'netdnsrecords')['count']
+);
+$t->check('DNS Records: applied rows do not flag', 'ok' === $level(['dnsRecords' => [$dr('host', 'applied')]], 'netdnsrecords'));
+$t->check(
+    'DNS Records: a pending row is info, with the count',
+    'info' === $level(['dnsRecords' => [$dr('host', 'applied'), $dr('cname', 'pending')]], 'netdnsrecords')
+    && ['code' => 'in_progress', 'count' => 1] === $reason(['dnsRecords' => [$dr('host', 'applied'), $dr('cname', 'pending')]], 'netdnsrecords')
+);
+$t->check(
+    'DNS Records: failed is danger and beats pending',
+    'danger' === $level(['dnsRecords' => [$dr('host', 'pending'), $dr('host', 'failed'), $dr('forward', 'failed')]], 'netdnsrecords')
+    && ['code' => 'failed', 'count' => 2] === $reason(['dnsRecords' => [$dr('host', 'pending'), $dr('host', 'failed'), $dr('forward', 'failed')]], 'netdnsrecords')
+);
+$t->check(
+    'DNS Records: a DISABLED row never flags, whatever its state (the daemon does not write it)',
+    'ok' === $level(['dnsRecords' => [$dr('host', 'failed', false), $dr('host', 'pending', false)]], 'netdnsrecords')
 );
 
 // ---- PXE Health: the local checks only ----------------------------------------------------------
@@ -326,7 +358,7 @@ $t->check(
 );
 $t->check(
     'the extraction found the codes (a broken regex would pass every check below)',
-    10 === count($subsEmitted) && count($detailsEmitted) >= 11 && count($reasonsEmitted) >= 5
+    11 === count($subsEmitted) && count($detailsEmitted) >= 12 && count($reasonsEmitted) >= 5
     && [] !== $caseOf('_overviewDetail') && [] !== $caseOf('_overviewReason')
 );
 // 'none' is the fallback of _overviewDetail(), and has no case on purpose.

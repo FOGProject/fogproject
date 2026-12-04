@@ -91,6 +91,9 @@ migrateDeprecatedKeys
 loadNetworkSettings "$fogprogramdir/.fognetwork"
 # The DHCP reservations, read as data too (#2267). The generators emit them.
 loadReservations "$fogprogramdir/.fogreservations"
+# The local DNS records, read as data too (#2267). configureDnsmasqDHCP writes
+# them while fog-dnsmasq serves DNS.
+loadDnsRecords "$fogprogramdir/.fogdnsrecords"
 # The DHCP scopes, read as data too (#2313). The generators emit them.
 loadScopes "$fogprogramdir/.fogscopes"
 linuxReleaseName_lower="${FOG_os_name,,}"

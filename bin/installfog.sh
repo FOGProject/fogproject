@@ -1112,6 +1112,8 @@ case $doupdate in
             loadNetworkSettings "$fogprogramdir/.fognetwork"
             # The DHCP reservations the generators emit (#2267). Data, never sourced.
             loadReservations "$fogprogramdir/.fogreservations"
+            # The local DNS records the dnsmasq generator emits (#2267). Data, never sourced.
+            loadDnsRecords "$fogprogramdir/.fogdnsrecords"
             # The DHCP scopes the generators emit (#2313). Data, never sourced.
             loadScopes "$fogprogramdir/.fogscopes"
             doOSSpecificIncludes
@@ -1133,6 +1135,7 @@ case $doupdate in
             # the end of the run would replace its values with defaults.
             loadNetworkSettings "$fogprogramdir/.fognetwork"
             loadReservations "$fogprogramdir/.fogreservations"
+            loadDnsRecords "$fogprogramdir/.fogdnsrecords"
             loadScopes "$fogprogramdir/.fogscopes"
         fi
         ;;

@@ -54,6 +54,28 @@ class NetworkAuditRows
         ];
     }
     /**
+     * A change to a local DNS record (network.dns, the permission of the
+     * DNS Records page).
+     *
+     * @param string $type    the event type, such as netdnsrecord.added
+     * @param int    $subject the row id
+     * @param string $text    the detail
+     *
+     * @return array
+     */
+    public static function dnsRecord($type, $subject, $text)
+    {
+        return [
+            'type' => $type,
+            'subjectType' => 'setting',
+            'subjectID' => $subject,
+            'subjectLabel' => 'dns record',
+            'permission' => 'network.dns',
+            'text' => substr($text, 0, Audit::MAX_DETAIL),
+            'renderable' => 1
+        ];
+    }
+    /**
      * A network settings request.
      *
      * @param int   $id     the request id
