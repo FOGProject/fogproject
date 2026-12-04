@@ -117,7 +117,13 @@ inject() {
     is "${!var}" "$before" "$label: $var kept its value"
     grep -q "Warning" "$OUT" && ok "$label: a warning was printed" || bad "$label: no warning was printed"
     if [[ -n $leak ]]; then
-        grep -qF -- "$leak" "$OUT" && bad "$label: the warning echoed the value" || ok "$label: the warning does not echo the value"
+        # The warning names the file, and mktemp's random $WORK can itself
+        # contain a short value such as 6h. Drop the path before the search,
+        # as literal text: a regex (sed) errors on a | or [ in TMPDIR, prints
+        # nothing, and every leak check would then pass.
+        local out
+        out=$(<"$OUT")
+        [[ ${out//"$WORK"/} == *"$leak"* ]] && bad "$label: the warning echoed the value" || ok "$label: the warning does not echo the value"
     fi
 }
 inject "command substitution in quotes" "DHCP_router='\$(touch $SENTINEL)'" DHCP_router 10.9.9.9 "touch"
