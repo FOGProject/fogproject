@@ -18,6 +18,7 @@ use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
+use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
 use FOG\Util\SyncPathRules;
 
@@ -1216,14 +1217,24 @@ abstract class FOGService extends FOGBase
             // dropped it on this line.
             $localfilescheck = [];
             $remotefilescheck = [];
+            // True when the item is one file (a snapin): its hash key has no
+            // file part below the item.
+            $singleFile = false;
             // A sync item is always a folder (rule D above), so it never
             // takes the single-file branch.
             // A snapin lists and sends the real path that rule D checked,
             // not the joined text.
             $srcAdd = $isSnapin ? $realAdd : $myAdd;
             if (!$isSyncItem && is_file($srcAdd)) {
+                $singleFile = true;
                 $remItem = dirname("{$removeDir}{$removeFile}");
-                $path = $remItem;
+                // $path is the MASTER's folder: it strips the local names
+                // and builds the local file name below. The target's folder
+                // is $remItem. They differ when the nodes' snapin paths do,
+                // and the old $path = $remItem then matched no local name
+                // and read the target's file as the local one, so the file
+                // was deleted and sent again on every pass.
+                $path = dirname($srcAdd);
                 $removeFile = basename($removeFile);
                 $opts = '-R -i';
                 $includeFile = basename($myFile);
@@ -1318,6 +1329,12 @@ abstract class FOGService extends FOGBase
                 $rindex = array_search($filename, $remotefilescheck);
                 $localfilename = sprintf('%s/%s', $path, $filename);
                 $remotefilename = sprintf('%s/%s', $remItem, $filename);
+                // The key of the target's hash row. FileHashCache owns the
+                // text, so the target's own ImageVerify stores the row under
+                // the same one.
+                $remoteKey = $singleFile
+                    ? FileHashCache::remoteKey($removeDir, $myFile)
+                    : FileHashCache::remoteKey($removeDir, $myFile, $filename);
                 if (!is_int($rindex)) {
                     $allsynced = false;
                     $transfer = true;
@@ -1362,7 +1379,8 @@ abstract class FOGService extends FOGBase
                     );
                     self::$FOGFTP->delete($remotefilename);
                     // The cached hash described the file just deleted.
-                    FileHashCache::forget($StorageNode->id, $remotefilename);
+                    FileHashCache::forget($StorageNode->id, $remoteKey);
+                    self::_markImageDue($objType, $Obj, $StorageNode->id);
                 }
                 $localsize = self::getFilesize($localfilename);
                 $remotesize = null;
@@ -1418,7 +1436,7 @@ abstract class FOGService extends FOGBase
                     $fresh = false;
                     $remoterow = FileHashCache::lookup(
                         $StorageNode->id,
-                        $remotefilename
+                        $remoteKey
                     );
                     if (null !== $remoterow
                         && $remoterow['size'] == $remotesize
@@ -1565,7 +1583,12 @@ abstract class FOGService extends FOGBase
                 // keep describing it (a same size and mtime would pass the
                 // freshness test), so the next compare would use a stale
                 // hash and delete the new copy again.
-                FileHashCache::forget($StorageNode->id, $remotefilename);
+                FileHashCache::forget($StorageNode->id, $remoteKey);
+                // An image on the target is due for a check now, not at the
+                // next full pass. A snapin or a sync file has no
+                // verification row: its row is only forgotten, and the next
+                // full pass hashes it again. That wait is accepted.
+                self::_markImageDue($objType, $Obj, $StorageNode->id);
                 unset($filename);
             }
             if ($unconfirmedCount > 0) {
@@ -1867,6 +1890,30 @@ abstract class FOGService extends FOGBase
             . ('Image' === $objType ? '' : '.' . strtolower($objType))
             . '.' . basename($name)
             . '.transfer.' . $nodename . '.log';
+    }
+    /**
+     * Marks an image due for a check on a target node after a file of it was
+     * deleted there (#2429).
+     *
+     * The node's ImageVerify serves the mark on its next 60 second look, so
+     * the recopied file is hashed and compared without waiting for the full
+     * pass. A snapin or a sync item has no verification row, so it is left.
+     *
+     * @param string $objType The short class name of the item.
+     * @param object $Obj     The item the replicator handles.
+     * @param int    $nodeID  The target storage node.
+     *
+     * @return void
+     */
+    protected static function _markImageDue($objType, $Obj, $nodeID)
+    {
+        if ('Image' !== $objType) {
+            return;
+        }
+        (new ImageVerificationManager())->markDue(
+            (int)$Obj->get('id'),
+            (int)$nodeID
+        );
     }
     /**
      * Quotes a value for lftp's own script parser.

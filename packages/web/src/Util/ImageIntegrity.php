@@ -84,6 +84,20 @@ class ImageIntegrity extends FOGBase
      */
     const STALE = 'stale';
     /**
+     * ivRequested: an administrator asked for a verify. Every file is hashed
+     * again, and the row shows Pending.
+     *
+     * @var int
+     */
+    const REQUESTED = 1;
+    /**
+     * ivRequested: the replicator recopied a file of the image on the node.
+     * The pass hashes only what changed, and the row keeps its state.
+     *
+     * @var int
+     */
+    const DUE = 2;
+    /**
      * Every state a row can show, with the Bootstrap color of its badge.
      *
      * @var array
@@ -217,7 +231,7 @@ class ImageIntegrity extends FOGBase
                 'enabled' => '1' === (string)$row['enabled'],
                 'state' => $state,
                 'label' => self::label($state),
-                'requested' => $hasRow && 1 === (int)$row['requested'],
+                'requested' => $hasRow && self::REQUESTED === (int)$row['requested'],
                 'generation' => $hasRow ? (int)$row['gen'] : 0,
                 'imageGeneration' => (int)$row['imggen'],
                 'lastAttempt' => $hasRow ? self::_time($row['attempt']) : '',
@@ -310,7 +324,8 @@ class ImageIntegrity extends FOGBase
             'INSERT INTO `imageVerifications` '
             . '(`ivImageID`, `ivNodeID`, `ivState`, `ivRequested`, '
             . '`ivRequestedAt`) '
-            . 'SELECT :image, `nfsGroupMembers`.`ngmID`, :pending, 1, NOW() '
+            . 'SELECT :image, `nfsGroupMembers`.`ngmID`, :pending, '
+            . self::REQUESTED . ', NOW() '
             . 'FROM `nfsGroupMembers` '
             . 'JOIN `imageGroupAssoc` ON `imageGroupAssoc`.`igaStorageGroupID` '
             . '= `nfsGroupMembers`.`ngmGroupID` '
@@ -322,7 +337,8 @@ class ImageIntegrity extends FOGBase
             // list under Pending. lastAttempt and duration stay: they are
             // facts about the last run, which Last Attempt still names.
             . 'ON DUPLICATE KEY UPDATE `ivState` = :pendingagain, '
-            . '`ivRequested` = 1, `ivRequestedAt` = NOW(), `ivMessage` = \'\', '
+            . '`ivRequested` = ' . self::REQUESTED
+            . ', `ivRequestedAt` = NOW(), `ivMessage` = \'\', '
             . '`ivFailures` = NULL',
             [],
             [

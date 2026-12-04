@@ -42,6 +42,7 @@
 use FOG\Managers\FileHashManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
+use FOG\Util\ImageIntegrity;
 
 $dsn = getenv('FOG_TEST_DSN');
 if (!$dsn) {
@@ -328,7 +329,7 @@ $iv->record(2, 5, ['state' => 'verified']);
 // ---------------------------------------------------------------------------
 // R6: a pass clears only the request it served.
 // ---------------------------------------------------------------------------
-$t->check('anyRequested() is false with no open request', !$iv->anyRequested());
+$t->check('anyRequested() is false with no open request', !$iv->anyRequested(3600));
 $pdo->exec(
     'UPDATE `imageVerifications` SET `ivRequested` = 1, `ivRequestedAt` = NOW() - INTERVAL 10 SECOND'
     . ' WHERE `ivImageID` = 1 AND `ivNodeID` = 5'
@@ -343,9 +344,9 @@ $pdo->exec(
 );
 $t->check(
     'anyRequested() sees an open request, and requestedImageIDs() lists them by node',
-    $iv->anyRequested()
-        && [1, 2] === $iv->requestedImageIDs(5)
-        && [1] === $iv->requestedImageIDs(6)
+    $iv->anyRequested(3600)
+        && [1, 2] === $iv->requestedImageIDs(5, 3600)
+        && [1] === $iv->requestedImageIDs(6, 3600)
 );
 $passStart = $iv->dbNow();
 $t->check('dbNow() is a datetime of the database clock', 1 === preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $passStart));
@@ -400,6 +401,87 @@ $t->check(
         && 'pending' === $rows['2|6']['ivState'] && 1 === (int)$rows['2|6']['ivRequested'] && 1 === (int)$rows['2|6']['stamped']
 );
 $pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\' WHERE `ivImageID` = 2');
+
+// ---------------------------------------------------------------------------
+// The due mark (#2429 gap B): the replicator recopied a file of the image on
+// a node. ImageIntegrity::DUE is "due", REQUESTED is an administrator's.
+// ---------------------------------------------------------------------------
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 0');
+$t->check('premise: no request is open before the due mark', !$iv->anyRequested(3600));
+$iv->markDue(2, 5);
+$row = $pdo->query('SELECT * FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 5')->fetch();
+$t->check(
+    'markDue() sets ivRequested to DUE and stamps it, and keeps the last state (not Pending)',
+    ImageIntegrity::DUE === (int)$row['ivRequested'] && null !== $row['ivRequestedAt']
+        && 'verified' === $row['ivState']
+        && \FOG\Util\ImageIntegrity::VERIFIED === \FOG\Util\ImageIntegrity::derive($row['ivState'], 0, 0)
+);
+$t->check(
+    'a due row is not an administrator request: isRequested() is false, a pass is not forced',
+    !$iv->isRequested(2, 5)
+);
+$t->check(
+    'a due row is work for the 60 second look: anyRequested() and requestedImageIDs() see it',
+    $iv->anyRequested(3600) && [2] === $iv->requestedImageIDs(5, 3600)
+);
+// A due flag that no full pass reached (a disabled image, one taken out of
+// the group) must not stay work: after one full pass interval it is inert.
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequestedAt` = NOW() - INTERVAL 2 HOUR WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$t->check(
+    'a due flag older than the full pass interval is no longer work for the look',
+    !$iv->anyRequested(3600) && [] === $iv->requestedImageIDs(5, 3600)
+);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = ' . ImageIntegrity::REQUESTED . ' WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$t->check(
+    'an administrator request of the same age is still work',
+    $iv->anyRequested(3600) && [2] === $iv->requestedImageIDs(5, 3600)
+);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = ' . ImageIntegrity::DUE . ', `ivRequestedAt` = NOW() WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 6');
+$iv->markDue(2, 6);
+$row = $pdo->query('SELECT * FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 6')->fetch();
+$t->check(
+    'markDue() creates the row a node lacks: due, stamped, state notverified',
+    ImageIntegrity::DUE === (int)$row['ivRequested'] && null !== $row['ivRequestedAt']
+        && 'notverified' === $row['ivState']
+);
+$iv->clearRequested(2, 5, '2999-01-01 00:00:00');
+$iv->clearRequested(2, 6, '2999-01-01 00:00:00');
+$t->check(
+    'the pass clears a due mark as it clears a request',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivRequested` >= ' . ImageIntegrity::REQUESTED)->fetchColumn()
+);
+// An administrator's request is never lowered to DUE, and the time is now: a
+// forced pass that began before the recopy cannot clear the mark.
+\FOG\Util\ImageIntegrity::request(2);
+$pdo->exec(
+    'UPDATE `imageVerifications` SET `ivRequestedAt` = NOW() - INTERVAL 30 SECOND WHERE `ivImageID` = 2 AND `ivNodeID` = 5'
+);
+$before = $pdo->query('SELECT * FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 5')->fetch();
+$earlyPass = (string)$pdo->query('SELECT NOW() - INTERVAL 10 SECOND')->fetchColumn();
+$iv->markDue(2, 5);
+$after = $pdo->query('SELECT * FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 5')->fetch();
+$t->check(
+    'markDue() on a forced request keeps ivRequested REQUESTED and its Pending state, and moves its time to now',
+    ImageIntegrity::REQUESTED === (int)$after['ivRequested']
+        && $after['ivRequestedAt'] > $before['ivRequestedAt']
+        && 'pending' === $after['ivState'] && $iv->isRequested(2, 5)
+);
+$iv->clearRequested(2, 5, $earlyPass);
+$t->check(
+    'a forced pass that began before the recopy cannot clear the mark',
+    ImageIntegrity::REQUESTED === $iv->requestedFlag(2, 5)
+);
+// A request over a due mark: REQUESTED wins, and the row shows Pending.
+$iv->clearRequested(2, 6, '2999-01-01 00:00:00');
+$iv->markDue(2, 6);
+\FOG\Util\ImageIntegrity::request(2);
+$row = $pdo->query('SELECT * FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 6')->fetch();
+$t->check(
+    'request() after a due mark makes it REQUESTED and Pending',
+    ImageIntegrity::REQUESTED === (int)$row['ivRequested'] && 'pending' === $row['ivState'] && $iv->isRequested(2, 6)
+);
+$pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\', `ivRequested` = 0 WHERE `ivImageID` = 2');
 
 // ---------------------------------------------------------------------------
 // The foreign keys cascade.

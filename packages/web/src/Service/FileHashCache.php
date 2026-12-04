@@ -79,6 +79,34 @@ class FileHashCache
         return '/' === $path ? $path : rtrim($path, '/');
     }
     /**
+     * The key text of one file of an item on a node (#2429).
+     *
+     * The ONE place that builds it. The replicator looks a target's row up
+     * by this text, and the node's own ImageVerify stores the row under the
+     * same text, so the two cannot drift apart.
+     *
+     *  - an image: $base is the node's ftppath text, $item the image path,
+     *    $rel the file below it;
+     *  - a sync item: $base is the real path of the node's ftppath (the FTP
+     *    server's own real path on the target, realpath() on the node), $item
+     *    the sync item path, $rel the file below it;
+     *  - a snapin: $base is the real path of the node's snapinpath, $item the
+     *    snapin file name, $rel empty.
+     *
+     * @param string $base The node's base path.
+     * @param string $item The item's path or file name below $base.
+     * @param string $rel  The file below the item, or '' for the item itself.
+     *
+     * @return string The path text, normalized.
+     */
+    public static function remoteKey($base, $item, $rel = '')
+    {
+        return self::normalizePath(
+            '/' . trim((string)$base, '/') . '/' . trim((string)$item, '/')
+            . ('' === (string)$rel ? '' : '/' . $rel)
+        );
+    }
+    /**
      * The stored hash of a file on a node, without touching the file.
      *
      * @param int    $nodeID The storage node (nfsGroupMembers.ngmID).
