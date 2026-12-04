@@ -62,10 +62,10 @@ $results[] = [
 ];
 $results[] = [
     (bool)preg_match(
-        '#function\s+index\(\.\.\.\$args\)\s*\{\s*self::redirect\(\'\?node=network&sub=netservices\'\);#',
+        '#function\s+index\(\.\.\.\$args\)\s*\{\s*self::redirect\(\'\?node=network&sub=netoverview\'\);#',
         $src
     ),
-    'and index() redirects to ?node=network&sub=netservices',
+    'and index() redirects to ?node=network&sub=netoverview',
 ];
 // The sub names are what Authorization resolves the permission from, so
 // they must not change in a move.

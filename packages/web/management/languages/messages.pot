@@ -2232,6 +2232,9 @@ msgstr ""
 msgid "Change settings on every host in this group in one step. This writes onto the hosts that are members now. A host added to the group later does not get these values."
 msgstr ""
 
+msgid "Change the network settings of this server."
+msgstr ""
+
 msgid "Change these with the installer."
 msgstr ""
 
@@ -3644,6 +3647,10 @@ msgstr ""
 msgid "Enabled by Default"
 msgstr ""
 
+#, php-format
+msgid "Enabled: %d."
+msgstr ""
+
 msgid "Encryption Data Reset"
 msgstr ""
 
@@ -3940,6 +3947,9 @@ msgid "Export WOL Broadcasts"
 msgstr ""
 
 msgid "Export Windows Keys"
+msgstr ""
+
+msgid "Export and import the network configuration."
 msgstr ""
 
 #, php-format
@@ -4269,6 +4279,10 @@ msgid "Failed to update/create task log"
 msgstr ""
 
 msgid "Failed to write file to disk"
+msgstr ""
+
+#, php-format
+msgid "Failed: %d"
 msgstr ""
 
 msgid "Failing"
@@ -5218,6 +5232,10 @@ msgstr ""
 msgid "IPv4 pool usage"
 msgstr ""
 
+#, php-format
+msgid "IPv4 pool: %1$d%% used (%2$s of %3$s addresses)."
+msgstr ""
+
 msgid "IPv6"
 msgstr ""
 
@@ -5656,6 +5674,10 @@ msgstr ""
 msgid "In progress"
 msgstr ""
 
+#, php-format
+msgid "In progress: %d"
+msgstr ""
+
 msgid "In use as"
 msgstr ""
 
@@ -5762,6 +5784,10 @@ msgid "Interface not ready, waiting for it to come up"
 msgstr ""
 
 msgid "Interface throughput"
+msgstr ""
+
+#, php-format
+msgid "Interfaces: %1$d. Services listening: %2$d."
 msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
@@ -6288,6 +6314,9 @@ msgid "Leases are read on the master node only, and this is not the master node"
 msgstr ""
 
 msgid "Leases read"
+msgstr ""
+
+msgid "Leases the server has read."
 msgstr ""
 
 msgid "Leave blank to keep the current password"
@@ -7093,6 +7122,9 @@ msgstr ""
 msgid "Names Added Here"
 msgstr ""
 
+msgid "Names for this server."
+msgstr ""
+
 msgid "Names the certificate must cover, one per line"
 msgstr ""
 
@@ -7148,6 +7180,9 @@ msgid "Network Interfaces"
 msgstr ""
 
 msgid "Network MB/s"
+msgstr ""
+
+msgid "Network Overview"
 msgstr ""
 
 msgid "Network Printer"
@@ -7725,6 +7760,9 @@ msgid "Not a recognizable SQL dump."
 msgstr ""
 
 msgid "Not allowed here"
+msgstr ""
+
+msgid "Not available"
 msgstr ""
 
 msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
@@ -9118,6 +9156,13 @@ msgid "Relay"
 msgstr ""
 
 msgid "Relay scopes"
+msgstr ""
+
+msgid "Relay scopes and the route to each relay."
+msgstr ""
+
+#, php-format
+msgid "Relay: %1$d. Direct: %2$d."
 msgstr ""
 
 #, php-format
@@ -11491,6 +11536,10 @@ msgstr ""
 msgid "The IPv4 address of this request is not known, so the removal is refused. Connect over IPv4 to remove a VLAN."
 msgstr ""
 
+#, php-format
+msgid "The IPv4 pool is %d%% full."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -13783,6 +13832,9 @@ msgstr ""
 msgid "VLAN ID (1 to 4094)"
 msgstr ""
 
+msgid "VLAN interfaces that FOG made."
+msgstr ""
+
 msgid "VLANs"
 msgstr ""
 
@@ -13832,6 +13884,10 @@ msgid "Waiting for approval. A FOG Client checked in for this host, but this ser
 msgstr ""
 
 msgid "Waiting for confirmation"
+msgstr ""
+
+#, php-format
+msgid "Waiting for confirmation: %d"
 msgstr ""
 
 msgid "Waiting for mysql to be available"

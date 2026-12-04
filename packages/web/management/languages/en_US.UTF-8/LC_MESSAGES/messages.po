@@ -2547,6 +2547,10 @@ msgid "Change settings on every host in this group in one step. This writes onto
 msgstr ""
 
 #, fuzzy
+msgid "Change the network settings of this server."
+msgstr "There are no locations on this server."
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "Private key not readable"
 
@@ -4180,6 +4184,10 @@ msgstr "Enabled"
 msgid "Enabled by Default"
 msgstr "Update Printer"
 
+#, fuzzy, php-format
+msgid "Enabled: %d."
+msgstr "Enabled"
+
 msgid "Encryption Data Reset"
 msgstr ""
 
@@ -4522,6 +4530,9 @@ msgstr "Export Hosts"
 #, fuzzy
 msgid "Export Windows Keys"
 msgstr "Windows 8"
+
+msgid "Export and import the network configuration."
+msgstr ""
 
 #, php-format
 msgid "Export every %s as a fog-export document"
@@ -4897,6 +4908,10 @@ msgstr "Failed to update/create task log"
 
 msgid "Failed to write file to disk"
 msgstr "Failed to write file to disk"
+
+#, fuzzy, php-format
+msgid "Failed: %d"
+msgstr "Failed"
 
 #, fuzzy
 msgid "Failing"
@@ -6016,6 +6031,10 @@ msgstr ""
 msgid "IPv4 pool usage"
 msgstr ""
 
+#, php-format
+msgid "IPv4 pool: %1$d%% used (%2$s of %3$s addresses)."
+msgstr ""
+
 msgid "IPv6"
 msgstr ""
 
@@ -6549,6 +6568,10 @@ msgstr "In "
 msgid "In progress"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "In progress: %d"
+msgstr "Errors"
+
 msgid "In use as"
 msgstr ""
 
@@ -6672,6 +6695,10 @@ msgstr ""
 #, fuzzy
 msgid "Interface throughput"
 msgstr "Interface"
+
+#, php-format
+msgid "Interfaces: %1$d. Services listening: %2$d."
+msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
 msgstr ""
@@ -7288,6 +7315,9 @@ msgid "Leases are read on the master node only, and this is not the master node"
 msgstr ""
 
 msgid "Leases read"
+msgstr ""
+
+msgid "Leases the server has read."
 msgstr ""
 
 msgid "Leave blank to keep the current password"
@@ -8233,6 +8263,10 @@ msgstr "You must enter a name"
 msgid "Names Added Here"
 msgstr "Image Name"
 
+#, fuzzy
+msgid "Names for this server."
+msgstr "There are no groups on this server."
+
 msgid "Names the certificate must cover, one per line"
 msgstr ""
 
@@ -8299,6 +8333,10 @@ msgstr "Network Printer"
 
 msgid "Network MB/s"
 msgstr ""
+
+#, fuzzy
+msgid "Network Overview"
+msgstr "Network Printer"
 
 msgid "Network Printer"
 msgstr "Network Printer"
@@ -8976,6 +9014,10 @@ msgstr ""
 
 msgid "Not allowed here"
 msgstr "Not allowed here"
+
+#, fuzzy
+msgid "Not available"
+msgstr "Not Available"
 
 msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
 msgstr ""
@@ -10585,6 +10627,13 @@ msgstr "Delayed"
 #, fuzzy
 msgid "Relay scopes"
 msgstr "Delete Selected"
+
+msgid "Relay scopes and the route to each relay."
+msgstr ""
+
+#, php-format
+msgid "Relay: %1$d. Direct: %2$d."
+msgstr ""
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -13388,6 +13437,10 @@ msgstr ""
 msgid "The IPv4 address of this request is not known, so the removal is refused. Connect over IPv4 to remove a VLAN."
 msgstr ""
 
+#, php-format
+msgid "The IPv4 pool is %d%% full."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -15927,6 +15980,10 @@ msgstr ""
 msgid "VLAN ID (1 to 4094)"
 msgstr ""
 
+#, fuzzy
+msgid "VLAN interfaces that FOG made."
+msgstr "Network Printer"
+
 msgid "VLANs"
 msgstr ""
 
@@ -15983,6 +16040,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Waiting for confirmation"
+msgstr "Network Information"
+
+#, fuzzy, php-format
+msgid "Waiting for confirmation: %d"
 msgstr "Network Information"
 
 msgid "Waiting for mysql to be available"
@@ -18354,9 +18415,6 @@ msgstr ""
 #~ msgid "Non-Administrator Group"
 #~ msgstr "Modify Group"
 
-#~ msgid "Not Available"
-#~ msgstr "Not Available"
-
 #, fuzzy
 #~ msgid "Not Installed"
 #~ msgstr "Installed Plugins"
@@ -18627,10 +18685,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "There are no "
 #~ msgstr "There are"
-
-#, fuzzy
-#~ msgid "There are no locations on this server"
-#~ msgstr "There are no locations on this server."
 
 #, fuzzy
 #~ msgid "There are no roles or user groups to map to yet."

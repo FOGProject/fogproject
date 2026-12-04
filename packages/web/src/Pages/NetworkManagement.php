@@ -27,6 +27,7 @@ use FOG\Managers\TaskManager;
 use FOG\Net\NetworkAuditRows;
 use FOG\Net\NetworkCounts;
 use FOG\Net\NetworkNames;
+use FOG\Net\NetworkOverview;
 use FOG\Net\NetworkProfileDbWriter;
 use FOG\Net\NetworkProfiles;
 use FOG\Net\NetworkReservations;
@@ -61,6 +62,8 @@ use FOG\Service\NetworkServiceRunner;
  * download netprofilesexport, are settings.view, and the import POST is
  * settings.edit. Inside the import, the VLAN section needs network.vlan and
  * the menu limits need ipxe.edit.
+ * netoverview (Overview, #2267) takes the default too: a GET is settings.view.
+ * It shows the VLANs card only to a holder of network.vlan.
  *
  * @category NetworkManagement
  * @package  FOGProject
@@ -93,7 +96,8 @@ class NetworkManagement extends FOGPage
         parent::__construct($this->name);
     }
     /**
-     * Redirects to the first Network page when entering the node.
+     * Redirects to the Overview, the first Network page, when entering the
+     * node.
      *
      * Variadic to match FOGPage::index(...$args).
      *
@@ -103,7 +107,227 @@ class NetworkManagement extends FOGPage
      */
     public function index(...$args)
     {
-        self::redirect('?node=network&sub=netservices');
+        self::redirect('?node=network&sub=netoverview');
+    }
+    /**
+     * The Network Overview page: one card for each Network page, with its key
+     * count and a flag when something needs attention. Read-only.
+     *
+     * No permission override: sub=netoverview resolves to network ->
+     * settings, and a GET to settings.view (Authorization::_subToAction()).
+     * The VLANs card shows only for network.vlan, as the VLANs page needs it.
+     * A source that cannot be read gives a card with no number and no flag,
+     * so one failure does not take the page down.
+     *
+     * @return void
+     */
+    public function netoverview()
+    {
+        $this->title = _('Network Overview');
+        $in = [];
+        $problem = ['code' => '', 'interface' => '', 'ip' => ''];
+        // Each source is read alone. A throw leaves its key out of $in.
+        try {
+            $ns = new NetworkServices();
+            $in['interfaces'] = count($ns->interfaces());
+            $services = $ns->services();
+            $in['listening'] = count(
+                array_filter(
+                    $services,
+                    function ($svc) {
+                        return true === $svc['listening'];
+                    }
+                )
+            );
+            $problem = $ns->dhcpInterfaceProblem();
+            $in['dhcpProblem'] = $problem['code'];
+        } catch (\Throwable $ex) {
+            // The Services card says "Not available".
+        }
+        // Its own block, so a services read failure does not blank the card.
+        try {
+            $names = (new NetworkServices())->serverNames();
+            if ($names['present']) {
+                $in['names'] = ('' === $names['hostname'] ? 0 : 1)
+                    + count($names['aliases']) + count($names['extra']);
+            }
+        } catch (\Throwable $ex) {
+            // The DNS Names card says "Not available".
+        }
+        try {
+            $leases = new NetworkLeaseManager();
+            $total = $leases->total();
+            $pool = NetworkServices::poolUsage(
+                // A separate instance on purpose: a throw in the first
+                // block must not take out the Leases card.
+                (new NetworkServices())->config(),
+                $leases->activeAddresses('v4')
+            );
+            // Set together, so a throw above leaves neither.
+            $in['leases'] = $total;
+            $in['pool'] = $pool;
+        } catch (\Throwable $ex) {
+            // The Leases card says "Not available".
+        }
+        try {
+            $in['reservations'] = (new NetworkReservationManager())->all();
+        } catch (\Throwable $ex) {
+            // The Reservations card says "Not available".
+        }
+        try {
+            $in['scopes'] = (new NetworkScopeManager())->listing();
+        } catch (\Throwable $ex) {
+            // The Scopes and Relay cards say "Not available".
+        }
+        $in['vlans'] = null;
+        if (Authorization::can('network.vlan')) {
+            try {
+                $in['vlans'] = (new NetworkVlanManager())->listing();
+            } catch (\Throwable $ex) {
+                // The card stays, and says "Not available".
+                $in['vlansUnreadable'] = true;
+            }
+        }
+        try {
+            $latest = (new NetworkNameRequestManager())->history(1);
+            $in['namesLatest'] = [] === $latest ? '' : $latest[0]['state'];
+        } catch (\Throwable $ex) {
+            // The names card shows no request state.
+        }
+        try {
+            $latest = (new NetworkSettingsRequestManager())->history(1);
+            $in['settingsLatest'] = [] === $latest ? '' : $latest[0]['state'];
+        } catch (\Throwable $ex) {
+            // The Settings card says "Not available".
+        }
+
+        $cards = '';
+        foreach (NetworkOverview::cards($in) as $card) {
+            $cards .= $this->_overviewCard($card, $problem);
+        }
+        echo '<div class="row g-3" id="networkOverview">' . $cards . '</div>';
+    }
+    /**
+     * The markup of one Overview card. The whole card is one link.
+     *
+     * @param array $card    one card of NetworkOverview::cards()
+     * @param array $problem NetworkServices::dhcpInterfaceProblem()
+     *
+     * @return string the markup, escaped
+     */
+    private function _overviewCard(array $card, array $problem)
+    {
+        $e = ['Initiator', 'e'];
+        $labels = [
+            'netservices' => [_('Services'), 'fa-network-wired'],
+            'netleases' => [_('DHCP Leases'), 'fa-list'],
+            'netreservations' => [_('Reservations'), 'fa-bookmark'],
+            'netscopes' => [_('DHCP Scopes'), 'fa-sitemap'],
+            'netrelay' => [_('Routing and Relay'), 'fa-route'],
+            'netvlans' => [_('VLANs'), 'fa-layer-group'],
+            'netdns' => [_('DNS Names'), 'fa-globe'],
+            'netsettings' => [_('Settings'), 'fa-gear'],
+            'netprofiles' => [_('Profiles'), 'fa-file-export'],
+        ];
+        $colors = [
+            'ok' => 'primary',
+            'info' => 'info',
+            'warn' => 'warning',
+            'danger' => 'danger',
+        ];
+        list($title, $icon) = $labels[$card['sub']];
+        $badge = '';
+        if ('ok' !== $card['level']) {
+            $badge = ' <span class="badge text-bg-' . $colors[$card['level']]
+                . '">' . $e($this->_overviewReason($card['reason'], $problem))
+                . '</span>';
+        }
+        $count = null === $card['count']
+            ? '&mdash;'
+            : $e(number_format($card['count']));
+        return '<div class="col-sm-6 col-lg-4">'
+            . '<a class="text-decoration-none" href="'
+            . $e('?node=network&sub=' . $card['sub']) . '">'
+            . '<div class="card card-outline card-' . $colors[$card['level']]
+            . ' h-100"><div class="card-body">'
+            // AdminLTE floats .card-title, so the count would sit against the
+            // title. A flex row puts the title left and the count right.
+            . '<div class="d-flex justify-content-between align-items-center mb-2">'
+            . '<h5 class="card-title mb-0"><i class="fas ' . $icon . '"></i> '
+            . $e($title) . '</h5>'
+            . '<span class="fs-3 fw-semibold">' . $count . '</span></div>'
+            . '<p class="mb-1 text-muted">'
+            . $e($this->_overviewDetail($card['detail'])) . '</p>'
+            . '<div>' . $badge . '</div>'
+            . '</div></div></a></div>';
+    }
+    /**
+     * The translated detail line of an Overview card.
+     *
+     * @param array $detail code and params, from NetworkOverview::cards()
+     *
+     * @return string the text
+     */
+    private function _overviewDetail(array $detail)
+    {
+        $p = $detail['params'];
+        switch ($detail['code']) {
+            case 'interfaces_listening':
+                return sprintf(
+                    _('Interfaces: %1$d. Services listening: %2$d.'),
+                    $p[0],
+                    $p[1]
+                );
+            case 'leases':
+                return _('Leases the server has read.');
+            case 'pool':
+                return sprintf(
+                    _('IPv4 pool: %1$d%% used (%2$s of %3$s addresses).'),
+                    $p[0],
+                    number_format($p[1]),
+                    number_format($p[2])
+                );
+            case 'enabled':
+                return sprintf(_('Enabled: %d.'), $p[0]);
+            case 'kinds':
+                return sprintf(_('Relay: %1$d. Direct: %2$d.'), $p[0], $p[1]);
+            case 'relay':
+                return _('Relay scopes and the route to each relay.');
+            case 'vlans':
+                return _('VLAN interfaces that FOG made.');
+            case 'names':
+                return _('Names for this server.');
+            case 'settings':
+                return _('Change the network settings of this server.');
+            case 'profiles':
+                return _('Export and import the network configuration.');
+        }
+        return _('Not available');
+    }
+    /**
+     * The translated attention text of an Overview card.
+     *
+     * @param array $reason code and count, from NetworkOverview::cards()
+     * @param array $problem NetworkServices::dhcpInterfaceProblem()
+     *
+     * @return string the text
+     */
+    private function _overviewReason(array $reason, array $problem)
+    {
+        $n = (int)$reason['count'];
+        switch ($reason['code']) {
+            case 'dhcp_interface':
+                return $this->_netInterfaceProblemText($problem);
+            case 'pool_full':
+                return sprintf(_('The IPv4 pool is %d%% full.'), $n);
+            case 'failed':
+                return sprintf(_('Failed: %d'), $n);
+            case 'in_progress':
+                return sprintf(_('In progress: %d'), $n);
+            case 'awaiting':
+                return sprintf(_('Waiting for confirmation: %d'), $n);
+        }
+        return '';
     }
     /**
      * The Network Services page: this server's interfaces, and the state of

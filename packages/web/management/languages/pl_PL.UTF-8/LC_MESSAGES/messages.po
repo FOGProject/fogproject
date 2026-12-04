@@ -2281,6 +2281,10 @@ msgid "Change settings on every host in this group in one step. This writes onto
 msgstr "Zmień ustawienia wszystkich komputerów obecnie należących do tej grupy w jednym kroku. Wartości zostaną zapisane bezpośrednio w tych komputerach. Komputery dodane później nie odziedziczą tych zmian."
 
 #, fuzzy
+msgid "Change the network settings of this server."
+msgstr "%s nie istnieje. Uruchom ponownie instalator FOG."
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "Filtry widoczne dla wywołującego."
 
@@ -3735,6 +3739,10 @@ msgstr "Włączone"
 msgid "Enabled by Default"
 msgstr "Domyślnie włączone"
 
+#, fuzzy, php-format
+msgid "Enabled: %d."
+msgstr "Włączone"
+
 msgid "Encryption Data Reset"
 msgstr "Zresetowano dane szyfrowania"
 
@@ -4048,6 +4056,9 @@ msgstr "Eksportuj rozgłoszenia Wake-on-LAN"
 
 msgid "Export Windows Keys"
 msgstr "Eksportuj klucze Windows"
+
+msgid "Export and import the network configuration."
+msgstr ""
 
 #, php-format
 msgid "Export every %s as a fog-export document"
@@ -4382,6 +4393,10 @@ msgstr "Nie udało się zaktualizować lub utworzyć dziennika zadań"
 
 msgid "Failed to write file to disk"
 msgstr "Nie udało się zapisać pliku na dysku"
+
+#, fuzzy, php-format
+msgid "Failed: %d"
+msgstr "Niepowodzenie"
 
 #, fuzzy
 msgid "Failing"
@@ -5350,6 +5365,10 @@ msgstr ""
 msgid "IPv4 pool usage"
 msgstr ""
 
+#, php-format
+msgid "IPv4 pool: %1$d%% used (%2$s of %3$s addresses)."
+msgstr ""
+
 msgid "IPv6"
 msgstr "IPv6"
 
@@ -5804,6 +5823,10 @@ msgstr "W FOG"
 msgid "In progress"
 msgstr "W toku"
 
+#, fuzzy, php-format
+msgid "In progress: %d"
+msgstr "W toku"
+
 msgid "In use as"
 msgstr "Używany jako"
 
@@ -5912,6 +5935,10 @@ msgstr "Interfejs nie jest gotowy; oczekiwanie na uruchomienie"
 
 msgid "Interface throughput"
 msgstr "Przepustowość interfejsu"
+
+#, php-format
+msgid "Interfaces: %1$d. Services listening: %2$d."
+msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
 msgstr "Certyfikaty pośrednie, jeśli są w osobnym pliku (PEM, opcjonalnie)"
@@ -6441,6 +6468,9 @@ msgid "Leases are read on the master node only, and this is not the master node"
 msgstr ""
 
 msgid "Leases read"
+msgstr ""
+
+msgid "Leases the server has read."
 msgstr ""
 
 msgid "Leave blank to keep the current password"
@@ -7260,6 +7290,10 @@ msgstr "Nazwa. Musi być unikatowa."
 msgid "Names Added Here"
 msgstr "Obrazy dodawane dziennie"
 
+#, fuzzy
+msgid "Names for this server."
+msgstr "Użyj domyślnego jądra"
+
 msgid "Names the certificate must cover, one per line"
 msgstr "Nazwy, które certyfikat ma obejmować, po jednej w każdym wierszu"
 
@@ -7319,6 +7353,10 @@ msgstr "Interfejs sieciowy"
 
 msgid "Network MB/s"
 msgstr "Sieć (MB/s)"
+
+#, fuzzy
+msgid "Network Overview"
+msgstr "Interfejs sieciowy"
 
 msgid "Network Printer"
 msgstr "Drukarka sieciowa"
@@ -7931,6 +7969,10 @@ msgstr "Nie rozpoznano poprawnego zrzutu SQL."
 
 msgid "Not allowed here"
 msgstr "Operacja niedozwolona w tym miejscu"
+
+#, fuzzy
+msgid "Not available"
+msgstr "Niedostępne"
 
 msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
 msgstr ""
@@ -9359,6 +9401,13 @@ msgstr "Opóźnione"
 #, fuzzy
 msgid "Relay scopes"
 msgstr "Usuń zaznaczone"
+
+msgid "Relay scopes and the route to each relay."
+msgstr ""
+
+#, php-format
+msgid "Relay: %1$d. Direct: %2$d."
+msgstr ""
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -11826,6 +11875,10 @@ msgstr "Token ID został wystawiony dla innej osoby"
 msgid "The IPv4 address of this request is not known, so the removal is refused. Connect over IPv4 to remove a VLAN."
 msgstr ""
 
+#, php-format
+msgid "The IPv4 pool is %d%% full."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -14217,6 +14270,10 @@ msgstr ""
 msgid "VLAN ID (1 to 4094)"
 msgstr ""
 
+#, fuzzy
+msgid "VLAN interfaces that FOG made."
+msgstr "Nazwa interfejsu sieciowego."
+
 msgid "VLANs"
 msgstr ""
 
@@ -14267,6 +14324,10 @@ msgstr "Oczekiwanie na zatwierdzenie. Klient FOG zgłosił się z tego komputera
 
 #, fuzzy
 msgid "Waiting for confirmation"
+msgstr "Informacje o sieci"
+
+#, fuzzy, php-format
+msgid "Waiting for confirmation: %d"
 msgstr "Informacje o sieci"
 
 msgid "Waiting for mysql to be available"
@@ -15959,9 +16020,6 @@ msgstr "{node}"
 
 #~ msgid "Node"
 #~ msgstr "Węzeł"
-
-#~ msgid "Not Available"
-#~ msgstr "Niedostępne"
 
 #~ msgid "O/S"
 #~ msgstr "System operacyjny"

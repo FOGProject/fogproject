@@ -111,6 +111,7 @@ class SubMenuData extends Hook
                 // 'network' case in FOGPage, which is the copy that runs.
             case 'network':
                 $arguments['menu'] = [
+                    'netoverview' => _('Overview'),
                     'netservices' => _('Services'),
                     'netleases' => _('DHCP Leases'),
                     'netreservations' => _('Reservations'),
