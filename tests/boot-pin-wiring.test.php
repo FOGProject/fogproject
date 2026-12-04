@@ -719,15 +719,16 @@ $t->check(
 
 // The host's own image is never changed by the task.
 $t->check(
-    'Host::createImagePackage() takes $taskImageID as the last parameter, after $imageID',
+    'Host::createImagePackage() takes $taskImageID after $imageID, and $diskSelect (#2419) last',
     1 === preg_match(
-        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0\s*\) \{/',
+        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false\s*\) \{/',
         $hostSrc
     )
 );
 $t->check(
     'a picked image applies to a unicast Deploy only',
-    false !== strpos($hostSrc, '$chosenImageID = ($TaskType->isDeploy && !$TaskType->isMulticast)')
+    false !== strpos($hostSrc, '$isUnicastDeploy = $TaskType->isDeploy && !$TaskType->isMulticast;')
+    && false !== strpos($hostSrc, '$chosenImageID = $isUnicastDeploy ? (int)$taskImageID : 0;')
 );
 $t->check(
     'the task checks run against the picked image',
@@ -793,12 +794,12 @@ foreach ($packageArgCounts as $file => $counts) {
     }
 }
 $t->check(
-    'and no other caller passes it: past 17 arguments only the Group page (a Group), the host list selection (a Group, #2313), the image PIN (18) and Retry incomplete hosts (18, #2259) go',
+    'and no other caller passes it: past 17 arguments only the Group page (a Group), the host list selection (a Group, #2313), the single-host Deploy form (19, #2419), the image PIN (18) and Retry incomplete hosts (18, #2259) go',
     count($packageArgCounts) >= 6
     && [18] === ($wide['IpxeBootMenu.php'] ?? [])
     && [18] === ($wide['MulticastSession.php'] ?? [])
     && 1 === count($wide['GroupManagement.php'] ?? [])
-    && 1 === count($wide['HostManagement.php'] ?? [])
+    && 2 === count($wide['HostManagement.php'] ?? [])
     && 4 === count($wide)
 );
 $t->check(

@@ -141,8 +141,8 @@ $t->check(
 // database object, so it is not run here; the column is checked in the
 // manifest.
 $schema = (string)file_get_contents(dirname(__DIR__) . '/packages/web/commons/schema.php');
-if (!preg_match('/\n\/\/ 518\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
-    fwrite(STDERR, "FAIL: step 518 not found in schema.php\n");
+if (!preg_match('/\n\/\/ 519\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)) {
+    fwrite(STDERR, "FAIL: step 519 not found in schema.php\n");
     exit(1);
 }
 $pdo->exec(

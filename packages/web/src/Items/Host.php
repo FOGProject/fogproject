@@ -1522,6 +1522,11 @@ class Host extends FOGController
      *                                $imageID to a host as well, and a host
      *                                has always ignored it. Ignored for
      *                                anything but a unicast Deploy.
+     * @param bool   $diskSelect      the task asks FOS to let the person at
+     *                                the client choose the target disk
+     *                                (#2419). Refused for anything but a
+     *                                unicast Deploy of an image that is not
+     *                                a multiple-disk (mpa) image.
      *
      * @return string
      */
@@ -1543,12 +1548,13 @@ class Host extends FOGController
         $cancelSnapins = false,
         $family = NodeAddress::FAMILY_AUTO,
         $imageID = 0,
-        $taskImageID = 0
+        $taskImageID = 0,
+        $diskSelect = false
     ) {
         // Only a unicast Deploy takes a picked image: a capture writes INTO
         // the host's image, and a multicast session carries its own.
-        $chosenImageID = ($TaskType->isDeploy && !$TaskType->isMulticast)
-            ? (int)$taskImageID : 0;
+        $isUnicastDeploy = $TaskType->isDeploy && !$TaskType->isMulticast;
+        $chosenImageID = $isUnicastDeploy ? (int)$taskImageID : 0;
         if (!$sessionjoin) {
             $taskName .= ' - '
                 . $this->get('name')
@@ -1569,6 +1575,24 @@ class Host extends FOGController
                 self::assertNoQueuedSnapinsForCapture(
                     [(int)$this->get('id')]
                 );
+            }
+            // #2419: choosing the target disk at the client is for a
+            // single-host unicast Deploy of a single-disk image. Refuse
+            // before anything is written.
+            if ($diskSelect) {
+                if (!$isUnicastDeploy) {
+                    throw new \Exception(
+                        _('Choosing the target disk at the client works only for a single-host unicast Deploy')
+                    );
+                }
+                $diskImage = $chosenImageID > 0
+                    ? new Image($chosenImageID)
+                    : $this->getImage();
+                if ($diskImage->getImageType()->get('type') === 'mpa') {
+                    throw new \Exception(
+                        _('Choosing the target disk at the client does not support a multiple-disk image')
+                    );
+                }
             }
             // A non-imaging active task (e.g. a queued snapin task) must not
             // block a new imaging task. Cancel it and reset $Task so the host
@@ -1895,6 +1919,8 @@ class Host extends FOGController
                     'imageID',
                     $chosenImageID > 0 ? $chosenImageID : $this->get('imageID')
                 );
+                // #2419: the boot line carries diskselect=1 for this task.
+                $Task->set('diskselect', $diskSelect ? 1 : 0);
                 if (!$Task->save()) {
                     $serverFault = true;
                     throw new \Exception(_('Failed to create task'));

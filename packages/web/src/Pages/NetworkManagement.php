@@ -1739,6 +1739,7 @@ class NetworkManagement extends FOGPage
     {
         $e = ['Initiator', 'e'];
         list($canEdit, $reason) = $this->_reservationsAccess();
+        $canGroup = $canEdit && Authorization::can('group.view');
         $families = ['v4' => _('IPv4'), 'v6' => _('IPv6')];
 
         $rows = '';
@@ -1821,31 +1822,111 @@ class NetworkManagement extends FOGPage
                 _('Add reservation'),
                 'btn btn-primary float-end',
                 'type="button"'
-            ) . '<div class="clearfix"></div>';
+            );
+            // Needs group.view as well: the preview reads a group's hosts.
+            // The card body is a block, so the float-end siblings land
+            // right to left in the order emitted: this one is left of Add.
+            if ($canGroup) {
+                $body .= self::makeButton(
+                    'reservationGroup',
+                    _('Reserve a group'),
+                    'btn btn-secondary float-end me-2',
+                    'type="button"'
+                );
+            }
+            $body .= '<div class="clearfix"></div>';
         }
 
-        $modals = $this->_reservationModals($canEdit);
+        $modals = $this->_reservationModals($canEdit, $canGroup);
         return $this->_reservationsWrap(
             $canEdit,
             $this->_box(
                 _('Reservations'),
                 $body,
-                ['footer' => $modals['form'] . $modals['delete']]
+                [
+                    'footer' => $modals['form'] . $modals['delete']
+                        . $modals['group']
+                ]
             )
         );
     }
     /**
-     * The two reservation modals: the add and edit form, and the delete
-     * confirmation. Both are empty strings when the user cannot edit.
+     * The three reservation modals: the add and edit form, the delete
+     * confirmation, and Reserve a group. The first two are empty strings when
+     * the user cannot edit; the group modal is empty unless $canGroup.
      *
-     * @param bool $canEdit whether the reservation buttons exist
+     * @param bool $canEdit  whether the reservation buttons exist
+     * @param bool $canGroup whether Reserve a group exists: settings.edit
+     *                       and group.view
      *
-     * @return array with the keys 'form' and 'delete', each markup
+     * @return array with the keys 'form', 'delete' and 'group', each markup
      */
-    private function _reservationModals($canEdit)
+    private function _reservationModals($canEdit, $canGroup = false)
     {
         $e = ['Initiator', 'e'];
-        $modals = ['form' => '', 'delete' => ''];
+        $modals = ['form' => '', 'delete' => '', 'group' => ''];
+        if ($canGroup) {
+            // The groups the user's Site scope reaches, read only here,
+            // after both permissions are known.
+            $options = '<option value="">' . $e(_('Choose a group')) . '</option>';
+            foreach (
+                (array)Route::getIds('group', [], ['id', 'name']) as $group
+            ) {
+                $options .= '<option value="' . (int)$group['id'] . '">'
+                    . $e($group['name']) . '</option>';
+            }
+            $modals['group'] = self::makeModal(
+                'reservationGroupModal',
+                _('Reserve a group'),
+                '<p>' . $e(
+                    _('Reserve the current lease address of every host in a '
+                        . 'group. A row that is already reserved or that '
+                        . 'cannot be reserved is not added.')
+                ) . '</p>'
+                . '<div class="mb-3"><label class="form-label"'
+                . ' for="reservation-group">' . $e(_('Group')) . '</label>'
+                . '<select class="form-select" id="reservation-group">'
+                . $options . '</select></div>'
+                . '<div class="table-responsive">'
+                . '<table class="table table-sm table-striped align-middle'
+                . ' d-none" id="reservationGroupTable"><thead><tr>'
+                . '<th>' . $e(_('FOG host')) . '</th>'
+                . '<th>' . $e(_('MAC or DUID')) . '</th>'
+                . '<th>' . $e(_('Lease address')) . '</th>'
+                . '<th>' . $e(_('Proposed address')) . '</th>'
+                . '<th>' . $e(_('Hostname')) . '</th>'
+                . '<th>' . $e(_('Result')) . '</th>'
+                . '<th>' . $e(_('Message')) . '</th>'
+                . '</tr></thead><tbody></tbody></table></div>'
+                . '<p class="d-none" id="reservationGroupEmpty">' . $e(
+                    _('This group has no hosts you can see.')
+                ) . '</p>',
+                self::makeButton(
+                    'reservationGroupCancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'type="button" data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'reservationGroupAdd',
+                    _('Reserve'),
+                    'btn btn-primary float-end',
+                    'type="button" disabled="disabled"'
+                ),
+                '',
+                'default'
+            );
+            // The labels of the verdicts, for fog.network.netreservations.js.
+            $modals['group'] .= '<div id="reservationGroupLabels" class="d-none"'
+                . ' data-add="' . $e(_('Will add')) . '"'
+                . ' data-reserved="' . $e(_('Already reserved')) . '"'
+                . ' data-conflict="' . $e(_('Conflict')) . '"'
+                . ' data-nolease="' . $e(_('No lease')) . '"'
+                . ' data-reserve="' . $e(_('Reserve')) . '"'
+                // One msgid for the button with a count; JS puts the number
+                // where %d is.
+                . ' data-reserve-n="' . $e(_('Reserve %d')) . '"></div>';
+        }
         if ($canEdit) {
             $field = function ($name, $control, $help = '') use ($e) {
                 return '<div class="mb-3"><label class="form-label" for="'
@@ -2026,6 +2107,18 @@ class NetworkManagement extends FOGPage
             );
         };
 
+        // Reserve a group (#2267 slice 4): the two actions that read groups.
+        if (in_array($action, ['grouppreview', 'groupadd'], true)) {
+            $this->_reservationGroup(
+                $action,
+                $ns,
+                $config,
+                $manager,
+                $userId,
+                $audit,
+                $title
+            );
+        }
         if (in_array($action, ['delete', 'toggle'], true)) {
             $row = $manager->find($id);
             if (null === $row) {
@@ -2169,6 +2262,323 @@ class NetworkManagement extends FOGPage
                 'title' => $title
             ]
         );
+    }
+    /**
+     * Reserve a group: the preview and the commit of netreservationsPost().
+     *
+     * The first thing it does is load the plan, and the loader checks both
+     * permissions before it reads anything. The preview writes nothing. The
+     * commit adds only the MACs the user saw as "will add". Ends the request.
+     *
+     * @param string                    $action  grouppreview or groupadd
+     * @param NetworkServices           $ns      the network services
+     * @param array                     $config  the installer's settings
+     * @param NetworkReservationManager $manager the reservation manager
+     * @param int                       $userId  the acting user
+     * @param callable                  $audit   writes one audit row
+     * @param string                    $title   the toast title
+     *
+     * @return void
+     */
+    private function _reservationGroup(
+        $action,
+        NetworkServices $ns,
+        array $config,
+        NetworkReservationManager $manager,
+        $userId,
+        callable $audit,
+        $title
+    ) {
+        $loaded = $this->_reservationGroupLoad($ns, $config, $manager, $title);
+        $plan = $loaded['plan'];
+
+        if ('grouppreview' === $action) {
+            $rows = [];
+            foreach ($plan as $row) {
+                $messages = [];
+                $detail = $row['detail'] + ['address' => $row['address']];
+                foreach ($row['errors'] as $field => $code) {
+                    $messages[] = $this->_netReservationError(
+                        $code,
+                        'address' === $field ? $detail : []
+                    );
+                }
+                $rows[] = [
+                    'host' => $row['hostName'],
+                    'mac' => $row['mac'],
+                    'lease' => $row['lease'],
+                    'address' => $row['address'],
+                    'hostname' => $row['hostname'],
+                    'verdict' => $row['verdict'],
+                    'message' => implode(' ', $messages)
+                ];
+            }
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                [
+                    'rows' => $rows,
+                    'title' => $title
+                ]
+            );
+        }
+
+        // The rows the user saw as "will add", and only those: MAC => the
+        // address the preview showed for it.
+        $posted = self::requestParam('picks', []);
+        $want = [];
+        foreach (is_array($posted) ? $posted : [] as $mac => $address) {
+            if (is_string($address)) {
+                $want[NetworkReservations::canonicalMac((string)$mac)
+                    ?? strtolower((string)$mac)] = strtolower($address);
+            }
+        }
+        list($added, $skipped) = $this->_reservationGroupCommit(
+            $plan,
+            $want,
+            $config,
+            $loaded['interfaces'],
+            $loaded['scopes'],
+            $manager,
+            $userId,
+            $audit
+        );
+        $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            [
+                'msg' => sprintf(
+                    _('Added %1$d, skipped %2$d. The FOGNetworkServices '
+                        . 'service applies them within %3$d seconds.'),
+                    $added,
+                    $skipped,
+                    $every > 0 ? $every : NetworkServiceRunner::$sleepdefault
+                ),
+                'added' => $added,
+                'skipped' => $skipped,
+                'title' => $title
+            ]
+        );
+    }
+    /**
+     * The plan of Reserve a group, for the preview and the commit.
+     *
+     * Both need settings.edit and group.view. The two checks come first, so
+     * no group, host, MAC or lease is read for a user who lacks one. The
+     * group is looked up through the user's Site scope, as the Groups list
+     * does, and so are its hosts. A pending MAC is not a host's MAC yet and
+     * is left out. The rows come from NetworkReservations::groupPlan().
+     *
+     * @param NetworkServices           $ns      the network services
+     * @param array                     $config  the installer's settings
+     * @param NetworkReservationManager $manager the reservation manager
+     * @param string                    $title   the toast title
+     *
+     * @return array plan (the groupPlan() rows), interfaces, scopes; a
+     *               refused or unknown request ends here
+     */
+    private function _reservationGroupLoad(
+        NetworkServices $ns,
+        array $config,
+        NetworkReservationManager $manager,
+        $title
+    ) {
+        if (!Authorization::can('settings.edit')
+            || !Authorization::can('group.view')
+        ) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You need permission to change reservations '
+                        . 'and to view groups.'),
+                    'title' => $title
+                ]
+            );
+        }
+        $raw = self::requestParam('group', '');
+        $groupID = is_string($raw) && ctype_digit($raw) ? (int)$raw : 0;
+        $found = $groupID > 0
+            ? (array)Route::getIds('group', ['id' => $groupID], ['id', 'name'])
+            : [];
+        if ([] === $found) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                [
+                    'error' => _('This group does not exist.'),
+                    'title' => $title
+                ]
+            );
+        }
+        // The members the user's sites reach, with every MAC of each.
+        $hostIDs = GroupManagement::overviewVisibleIds(
+            array_map(
+                'intval',
+                (array)Route::getIds(
+                    'groupassociation',
+                    ['groupID' => $groupID],
+                    'hostID'
+                )
+            ),
+            Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+        );
+        $hosts = [];
+        $macs = [];
+        if ([] !== $hostIDs) {
+            foreach (
+                Route::getIds(
+                    'host',
+                    ['id' => $hostIDs],
+                    ['id', 'name']
+                ) as $host
+            ) {
+                $hosts[(int)$host['id']] = [
+                    'id' => (int)$host['id'],
+                    'name' => (string)$host['name'],
+                    'macs' => []
+                ];
+            }
+            foreach (
+                Route::getIds(
+                    'macaddressassociation',
+                    ['hostID' => $hostIDs],
+                    ['hostID', 'mac', 'pending']
+                ) as $row
+            ) {
+                $id = (int)$row['hostID'];
+                // A pending MAC has not been approved as the host's.
+                if (!isset($hosts[$id]) || (int)$row['pending'] > 0) {
+                    continue;
+                }
+                $hosts[$id]['macs'][] = (string)$row['mac'];
+                // The lease lookup takes the same canonical text groupPlan()
+                // matches on; a text that is no MAC has no lease.
+                $key = NetworkReservations::canonicalMac((string)$row['mac']);
+                if (null !== $key) {
+                    $macs[] = $key;
+                }
+            }
+        }
+        $scopes = (new NetworkScopeManager())->enabled();
+        $interfaces = $ns->interfaces();
+        $plan = NetworkReservations::groupPlan(
+            array_values($hosts),
+            (new NetworkLeaseManager())->currentByMAC($macs),
+            $manager->all(),
+            $config,
+            $interfaces,
+            $scopes
+        );
+        return [
+            'plan' => $plan,
+            'interfaces' => $interfaces,
+            'scopes' => $scopes
+        ];
+    }
+    /**
+     * The commit of Reserve a group: adds the rows the user saw as "will add".
+     *
+     * Adds only: it never edits or replaces a reservation and never touches a
+     * lease. A row is written only when it is an "add" row of the plan, its
+     * MAC was posted, and validate() passes again against the rows as they
+     * are now, including the ones this commit has added. It stores the
+     * address the row proposes, and only when that is the address posted
+     * for it, the one the preview showed. Every posted MAC that is not added
+     * is counted as skipped: its row is no longer "add" or shows another
+     * address, validate() or the unique key now refuses it, or it is no row
+     * of the plan any more (the host left the group or the user's Site, or
+     * the MAC was removed or is pending). So the result adds up to what the
+     * user asked for. A forged MAC adds nothing; it only counts as skipped.
+     *
+     * @param array                     $plan       the groupPlan() rows
+     * @param array                     $want       MAC => the address the
+     *                                              preview showed
+     * @param array                     $config     the installer's settings
+     * @param array                     $interfaces NetworkServices::interfaces()
+     * @param array                     $scopes     the enabled DHCP scopes
+     * @param NetworkReservationManager $manager    the reservation manager
+     * @param int                       $userId     the acting user
+     * @param callable                  $audit      writes one audit row
+     *
+     * @return array [int $added, int $skipped]: skipped is every posted MAC
+     *               that was not added.
+     */
+    private function _reservationGroupCommit(
+        array $plan,
+        array $want,
+        array $config,
+        array $interfaces,
+        array $scopes,
+        NetworkReservationManager $manager,
+        $userId,
+        callable $audit
+    ) {
+        $added = 0;
+        $skipped = 0;
+        // The first "add" row of each MAC. A conflict row that shares the
+        // MAC must not stand in for the "add" row below it.
+        $addOf = [];
+        foreach ($plan as $row) {
+            if ('add' === $row['verdict'] && !isset($addOf[$row['mac']])) {
+                $addOf[$row['mac']] = $row;
+            }
+        }
+        $done = [];
+        foreach ($plan as $planRow) {
+            $mac = $planRow['mac'];
+            // A MAC that was not posted is not written. A posted MAC that is
+            // no row of the plan is counted after the loop.
+            if (!isset($want[$mac]) || isset($done[$mac])) {
+                continue;
+            }
+            $done[$mac] = true;
+            // Shown as "will add", but no longer one, or it would now store
+            // an address the user did not see: skipped, and counted.
+            $row = $addOf[$mac] ?? null;
+            if (null === $row
+                || strtolower((string)$row['address']) !== $want[$mac]
+            ) {
+                ++$skipped;
+                continue;
+            }
+            // Validated again, against the rows as they are now, including
+            // the ones this commit has already added.
+            $result = NetworkReservations::validate(
+                [
+                    'family' => 'v4',
+                    'client' => $row['mac'],
+                    'address' => $row['address'],
+                    'hostname' => $row['hostname']
+                ],
+                $config,
+                $manager->all(),
+                $interfaces,
+                $scopes
+            );
+            if ([] !== $result['errors']) {
+                ++$skipped;
+                continue;
+            }
+            $values = $result['values'];
+            try {
+                $id = $manager->add($values, $row['hostID'], $userId);
+            } catch (\Throwable $ex) {
+                // Two saves at once: the unique key refuses the second.
+                if ('' === NetworkReservationManager::duplicateField($ex)) {
+                    throw $ex;
+                }
+                ++$skipped;
+                continue;
+            }
+            $audit(
+                'netreservation.added',
+                $id,
+                $values['family'] . ' ' . $values['client'] . ' '
+                . $values['address']
+            );
+            ++$added;
+        }
+        // Posted, but no row of the plan any more: skipped too.
+        $skipped += count(array_diff_key($want, $done));
+        return [$added, $skipped];
     }
     /**
      * Why a DNS record cannot be saved on this server.

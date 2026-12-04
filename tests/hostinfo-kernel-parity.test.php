@@ -91,6 +91,10 @@ $scenarios = [
         ['isDebug' => 1, 'shutdown' => 1, 'bypassbitlocker' => 1]
     ),
     'winuser' => parityScenario(PARITY_WINPASS, [], ['passreset' => 'Administrator']),
+    // #2419: a Deploy task that chose its disk carries diskselect=1; a task
+    // that is not a deploy never does, whatever its row holds.
+    'disk-select' => parityScenario(PARITY_DEPLOY, [], ['diskselect' => 1]),
+    'disk-select-capture' => parityScenario(PARITY_CAPTURE, [], ['diskselect' => 1]),
     // array_unique drops the host's repeated chkdsk=1, so the kernel line
     // ends with chkdsk=0 and the reply must too.
     'chkdsk-precedence' => parityScenario(PARITY_DEPLOY, ['kernelArgs' => 'chkdsk=1'], [], [
@@ -215,6 +219,20 @@ $f = $results['debug-shutdown-bitlocker'][1];
 $t->check(
     'debug: isdebug, shutdown and bitlockerbypass are sent, and mode=debug is not',
     'yes' === ($f['isdebug'] ?? '') && '1' === ($f['shutdown'] ?? '') && '1' === ($f['bitlockerbypass'] ?? '') && !isset($f['mode'])
+);
+list($v, $f) = $results['disk-select'];
+$t->check(
+    'disk select: a Deploy task with diskselect set carries diskselect=1 in both outputs',
+    '1' === ($v['diskselect'] ?? '') && '1' === ($f['diskselect'] ?? '')
+);
+list($v, $f) = $results['disk-select-capture'];
+$t->check(
+    'disk select: a Capture task never carries diskselect',
+    !array_key_exists('diskselect', $v) && !array_key_exists('diskselect', $f)
+);
+$t->check(
+    'disk select: a Deploy task without it carries no diskselect',
+    !array_key_exists('diskselect', $results['deploy'][0]) && !array_key_exists('diskselect', $results['deploy'][1])
 );
 $f = $results['winuser'][1];
 $t->check('winuser is sent for task type 11', 'Administrator' === ($f['winuser'] ?? ''));

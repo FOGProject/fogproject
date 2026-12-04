@@ -1418,6 +1418,10 @@ msgid "Added %1$d host(s) to %2$d group(s)."
 msgstr ""
 
 #, php-format
+msgid "Added %1$d, skipped %2$d. The FOGNetworkServices service applies them within %3$d seconds."
+msgstr ""
+
+#, php-format
 msgid "Adding FOGPage: %s, Node: %s"
 msgstr "Hinzufügen von FOGPage: %s, Knoten: %s"
 
@@ -1664,6 +1668,10 @@ msgstr "Bereits erstellt"
 
 msgid "Already impersonating; end the current session first."
 msgstr ""
+
+#, fuzzy
+msgid "Already reserved"
+msgstr "Bereits erstellt"
 
 msgid "Also download the matching initrd from this release"
 msgstr ""
@@ -2698,6 +2706,10 @@ msgid "Chocolatey Package Source"
 msgstr ""
 
 #, fuzzy
+msgid "Choose a group"
+msgstr "bildet ab zu einer Speichergruppe"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "Schnittstelle"
 
@@ -2727,7 +2739,20 @@ msgstr "Schnittstelle"
 msgid "Choose the networks from the list."
 msgstr "Dies ist nicht die primäre Gruppe"
 
+#, fuzzy
+msgid "Choose the target disk at the client"
+msgstr "Dies ist nicht die primäre Gruppe"
+
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
+msgstr ""
+
+msgid "Choosing the target disk at the client does not support a multiple-disk image"
+msgstr ""
+
+msgid "Choosing the target disk at the client needs an instant task"
+msgstr ""
+
+msgid "Choosing the target disk at the client works only for a single-host unicast Deploy"
 msgstr ""
 
 #, fuzzy
@@ -2983,6 +3008,10 @@ msgstr "Bestätige Task"
 
 #, fuzzy
 msgid "Confirmed by"
+msgstr "Bestätige Task"
+
+#, fuzzy
+msgid "Conflict"
 msgstr "Bestätige Task"
 
 msgid "Converged"
@@ -7490,6 +7519,10 @@ msgstr ""
 msgid "Latest version"
 msgstr "Neueste Version"
 
+#, fuzzy
+msgid "Lease address"
+msgstr "IP-Adresse"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
@@ -8844,6 +8877,9 @@ msgstr "Keine Elemente gefunden"
 
 msgid "No key being requested"
 msgstr "Kein Schlüssel wurde angefordert"
+
+msgid "No lease"
+msgstr ""
 
 #, fuzzy
 msgid "No link established to the database"
@@ -10524,6 +10560,10 @@ msgstr ""
 msgid "Project"
 msgstr "Objekt"
 
+#, fuzzy
+msgid "Proposed address"
+msgstr "IP-Adresse"
+
 msgid "Protected"
 msgstr "Geschützt"
 
@@ -11133,6 +11173,17 @@ msgstr "Site Zugehörigkeit"
 #, fuzzy
 msgid "Reserve"
 msgstr "Service"
+
+#, fuzzy, php-format
+msgid "Reserve %d"
+msgstr "Service"
+
+#, fuzzy
+msgid "Reserve a group"
+msgstr "Gruppen"
+
+msgid "Reserve the current lease address of every host in a group. A row that is already reserved or that cannot be reserved is not added."
+msgstr ""
 
 msgid "Reset Encryption Data"
 msgstr ""
@@ -15127,6 +15178,10 @@ msgstr ""
 msgid "This file is not valid JSON."
 msgstr "Monats-Wert ist nicht gültig"
 
+#, fuzzy
+msgid "This group does not exist."
+msgstr "Diese Methode ist nicht vorhanden"
+
 msgid "This group has hosts outside your sites"
 msgstr ""
 
@@ -15141,6 +15196,10 @@ msgstr ""
 
 msgid "This group has no hosts you can edit"
 msgstr ""
+
+#, fuzzy
+msgid "This group has no hosts you can see."
+msgstr " | Dies ist nicht der Master-Knoten"
 
 msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
 msgstr ""
@@ -16642,6 +16701,9 @@ msgstr ""
 msgid "Width must be 650 pixels."
 msgstr "Breite muss 650 Pixel betragen"
 
+msgid "Will add"
+msgstr ""
+
 msgid "Will link on save"
 msgstr ""
 
@@ -16919,6 +16981,10 @@ msgstr ""
 #, fuzzy
 msgid "You must select an action to perform"
 msgstr "Sie müssen eine Aktion auswählen, die ausgeführt werden soll"
+
+#, fuzzy
+msgid "You need permission to change reservations and to view groups."
+msgstr "Keine Verbindung zur Datenbank"
 
 msgid "You own it, so you may rename, re-share or delete it."
 msgstr ""

@@ -342,6 +342,36 @@ $t->check(
     && !in_array('192.0.2.82', $mgr->activeAddresses('v4'), true)
 );
 
+// currentByMAC(): Reserve a group (#2267 slice 4). The leases that have not
+// expired, of the MACs asked for: NULL first, then the latest expiry; an
+// expired lease and a MAC not asked for are left out.
+$mgr->replaceAll(
+    'fog1',
+    [
+        $lease('192.0.2.90', '02:00:00:aa:cc:01', '', 1796000000),
+        $lease('192.0.2.91', '02:00:00:aa:cc:01', '', null),
+        $lease('192.0.2.92', '02:00:00:aa:cc:02', '', 1700000000),
+        $lease('192.0.2.93', '02:00:00:aa:cc:03', '', null),
+        $lease('2001:db8::90', '02:00:00:aa:cc:01', '', null, 'v6'),
+    ],
+    '2026-11-30 12:07:00'
+);
+$cur = $mgr->currentByMAC(['02:00:00:aa:cc:01', '02:00:00:aa:cc:02'], $mid);
+$v4 = array_values(array_filter($cur, function ($r) {
+    return 'v4' === $r['family'];
+}));
+$t->check(
+    'currentByMAC(): the NULL-expiry lease of a MAC comes before its dated one, an expired lease and an unasked MAC are out',
+    ['192.0.2.91', '192.0.2.90'] === array_column($v4, 'address')
+    && !in_array('192.0.2.92', array_column($cur, 'address'), true)
+    && !in_array('192.0.2.93', array_column($cur, 'address'), true)
+);
+$t->check(
+    'currentByMAC(): a v6 lease of the MAC is returned with its family, for the caller to skip',
+    in_array('v6', array_column($cur, 'family'), true)
+);
+$t->check('currentByMAC(): no MAC asks for no query and returns nothing', [] === $mgr->currentByMAC([]));
+
 // The cap: total() is the real count, listing() stops at MAX_LISTED, and what
 // is dropped is what expires first. NULL (never) comes first.
 $many = [];

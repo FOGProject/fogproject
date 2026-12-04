@@ -1305,6 +1305,10 @@ msgid "Added %1$d host(s) to %2$d group(s)."
 msgstr "Dodano %1$d komputerów do %2$d grup."
 
 #, php-format
+msgid "Added %1$d, skipped %2$d. The FOGNetworkServices service applies them within %3$d seconds."
+msgstr ""
+
+#, php-format
 msgid "Adding FOGPage: %s, Node: %s"
 msgstr "Dodawanie FOGPage: %s, węzeł: %s"
 
@@ -1514,6 +1518,10 @@ msgstr "Już utworzono"
 
 msgid "Already impersonating; end the current session first."
 msgstr "Trwa już podszywanie się pod innego użytkownika; najpierw zakończ bieżącą sesję."
+
+#, fuzzy
+msgid "Already reserved"
+msgstr "Już utworzono"
 
 msgid "Also download the matching initrd from this release"
 msgstr ""
@@ -2429,6 +2437,10 @@ msgid "Chocolatey Package Source"
 msgstr "Źródło pakietów Chocolatey"
 
 #, fuzzy
+msgid "Choose a group"
+msgstr "obrazy do grupy magazynu"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "Wybierz użytkownika"
 
@@ -2458,8 +2470,21 @@ msgstr "Wybierz użytkownika"
 msgid "Choose the networks from the list."
 msgstr "To nie jest węzeł główny tej grupy"
 
+#, fuzzy
+msgid "Choose the target disk at the client"
+msgstr "To nie jest węzeł główny tej grupy"
+
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "Wybierz strefę czasową, w której chcesz wyświetlać daty i godziny. Zmiana dotyczy wyłącznie Twojego widoku — nie zmienia zapisanych danych ani ustawień innych użytkowników."
+
+msgid "Choosing the target disk at the client does not support a multiple-disk image"
+msgstr ""
+
+msgid "Choosing the target disk at the client needs an instant task"
+msgstr ""
+
+msgid "Choosing the target disk at the client works only for a single-host unicast Deploy"
+msgstr ""
 
 #, fuzzy
 msgid "Cisco IOS, on the interface of the client network:"
@@ -2690,6 +2715,10 @@ msgstr "Potwierdź"
 
 #, fuzzy
 msgid "Confirmed by"
+msgstr "Potwierdź"
+
+#, fuzzy
+msgid "Conflict"
 msgstr "Potwierdź"
 
 msgid "Converged"
@@ -6640,6 +6669,10 @@ msgstr "Ostatnie sprawdzenie bezpiecznego kanału zwróciło False"
 msgid "Latest version"
 msgstr "Najnowsza wersja"
 
+#, fuzzy
+msgid "Lease address"
+msgstr "Nowy adres"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
@@ -7844,6 +7877,10 @@ msgstr "Nie znaleziono elementów"
 
 msgid "No key being requested"
 msgstr "Nie zażądano klucza"
+
+#, fuzzy
+msgid "No lease"
+msgstr "Wydanie FOS"
 
 msgid "No link established to the database"
 msgstr "Nie ustanowiono połączenia z bazą danych"
@@ -9345,6 +9382,10 @@ msgstr "Postęp"
 msgid "Project"
 msgstr "Projekt"
 
+#, fuzzy
+msgid "Proposed address"
+msgstr "Adres nadawcy"
+
 msgid "Protected"
 msgstr "Chronione"
 
@@ -9888,6 +9929,17 @@ msgstr "Powiązania użytkowników z rolami"
 #, fuzzy
 msgid "Reserve"
 msgstr "Usługa"
+
+#, fuzzy, php-format
+msgid "Reserve %d"
+msgstr "Usługa"
+
+#, fuzzy
+msgid "Reserve a group"
+msgstr "Grupa użytkowników"
+
+msgid "Reserve the current lease address of every host in a group. A row that is already reserved or that cannot be reserved is not added."
+msgstr ""
 
 msgid "Reset Encryption Data"
 msgstr "Zresetuj dane szyfrowania"
@@ -13523,6 +13575,10 @@ msgid "This file is not valid JSON."
 msgstr "Wartość miesiąca jest nieprawidłowa"
 
 #, fuzzy
+msgid "This group does not exist."
+msgstr "Obraz nie istnieje."
+
+#, fuzzy
 msgid "This group has hosts outside your sites"
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 
@@ -13536,6 +13592,10 @@ msgid "This group has hosts outside your sites. A scheduled task runs on every m
 msgstr ""
 
 msgid "This group has no hosts you can edit"
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy
+msgid "This group has no hosts you can see."
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
 
 msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
@@ -14918,6 +14978,9 @@ msgstr "Powód dostępu wywołującego, najpierw najbardziej szczegółowe upraw
 msgid "Width must be 650 pixels."
 msgstr "Szerokość musi wynosić 650 pikseli."
 
+msgid "Will add"
+msgstr ""
+
 msgid "Will link on save"
 msgstr "Zostanie powiązane przy zapisie"
 
@@ -15166,6 +15229,10 @@ msgstr "Aby korzystać z panelu FOG, włącz JavaScript."
 
 msgid "You must select an action to perform"
 msgstr "Musisz wybrać działanie do wykonania"
+
+#, fuzzy
+msgid "You need permission to change reservations and to view groups."
+msgstr "Nie masz uprawnienia do zmiany przydziałów lokalizacji."
 
 msgid "You own it, so you may rename, re-share or delete it."
 msgstr "Jesteś właścicielem, więc możesz zmienić nazwę, ponownie udostępnić lub usunąć filtr."

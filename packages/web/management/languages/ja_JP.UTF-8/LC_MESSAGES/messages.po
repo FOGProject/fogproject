@@ -1298,6 +1298,10 @@ msgid "Added %1$d host(s) to %2$d group(s)."
 msgstr "%1$d 台のホストを %2$d 件のグループに追加しました。"
 
 #, php-format
+msgid "Added %1$d, skipped %2$d. The FOGNetworkServices service applies them within %3$d seconds."
+msgstr ""
+
+#, php-format
 msgid "Adding FOGPage: %s, Node: %s"
 msgstr "FOGPage を追加中: %s、ノード: %s"
 
@@ -1514,6 +1518,10 @@ msgstr "既に作成されています"
 
 msgid "Already impersonating; end the current session first."
 msgstr "既に別のユーザーとして操作しています。先に現在のセッションを終了してください。"
+
+#, fuzzy
+msgid "Already reserved"
+msgstr "既に作成されています"
 
 msgid "Also download the matching initrd from this release"
 msgstr ""
@@ -2445,6 +2453,10 @@ msgid "Chocolatey Package Source"
 msgstr "Chocolatey パッケージソース"
 
 #, fuzzy
+msgid "Choose a group"
+msgstr "イメージをストレージグループへ"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "ユーザーを選択してください"
 
@@ -2474,8 +2486,21 @@ msgstr "ユーザーを選択してください"
 msgid "Choose the networks from the list."
 msgstr "このノードはこのグループのマスターではありません"
 
+#, fuzzy
+msgid "Choose the target disk at the client"
+msgstr "このノードはこのグループのマスターではありません"
+
 msgid "Choose the timezone dates and times are shown to you in. This changes only what you see; nothing about what is stored, and nothing for anyone else."
 msgstr "日付と時刻の表示に使用するタイムゾーンを選択してください。変更されるのは自分の画面上の表示だけで、保存されるデータや他のユーザーの表示には影響しません。"
+
+msgid "Choosing the target disk at the client does not support a multiple-disk image"
+msgstr ""
+
+msgid "Choosing the target disk at the client needs an instant task"
+msgstr ""
+
+msgid "Choosing the target disk at the client works only for a single-host unicast Deploy"
+msgstr ""
 
 #, fuzzy
 msgid "Cisco IOS, on the interface of the client network:"
@@ -2710,6 +2735,10 @@ msgstr "確認"
 
 #, fuzzy
 msgid "Confirmed by"
+msgstr "確認"
+
+#, fuzzy
+msgid "Conflict"
 msgstr "確認"
 
 msgid "Converged"
@@ -6680,6 +6709,10 @@ msgstr ""
 msgid "Latest version"
 msgstr "最新バージョン"
 
+#, fuzzy
+msgid "Lease address"
+msgstr "アドレス"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
@@ -7899,6 +7932,10 @@ msgstr "項目が見つかりません"
 
 msgid "No key being requested"
 msgstr "要求されたキーがありません"
+
+#, fuzzy
+msgid "No lease"
+msgstr "FOS リリース"
 
 msgid "No link established to the database"
 msgstr "データベースへのリンクが確立されていません"
@@ -9424,6 +9461,10 @@ msgstr "進行状況"
 msgid "Project"
 msgstr "プロジェクト"
 
+#, fuzzy
+msgid "Proposed address"
+msgstr "自宅住所"
+
 msgid "Protected"
 msgstr "保護済み"
 
@@ -9983,6 +10024,17 @@ msgstr "ロールとユーザーの関連付け"
 #, fuzzy
 msgid "Reserve"
 msgstr "サービス"
+
+#, fuzzy, php-format
+msgid "Reserve %d"
+msgstr "サービス"
+
+#, fuzzy
+msgid "Reserve a group"
+msgstr "ユーザーグループ"
+
+msgid "Reserve the current lease address of every host in a group. A row that is already reserved or that cannot be reserved is not added."
+msgstr ""
 
 msgid "Reset Encryption Data"
 msgstr "暗号化データをリセット"
@@ -13648,6 +13700,10 @@ msgid "This file is not valid JSON."
 msgstr "月の値が無効です"
 
 #, fuzzy
+msgid "This group does not exist."
+msgstr "ファイルが存在しません"
+
+#, fuzzy
 msgid "This group has hosts outside your sites"
 msgstr "このモジュールには設定可能な項目がありません。"
 
@@ -13662,6 +13718,10 @@ msgstr ""
 
 #, fuzzy
 msgid "This group has no hosts you can edit"
+msgstr "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy
+msgid "This group has no hosts you can see."
 msgstr "このモジュールには設定可能な項目がありません。"
 
 msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
@@ -15052,6 +15112,9 @@ msgstr "呼び出し元がこのフィルターを参照できる理由を、最
 msgid "Width must be 650 pixels."
 msgstr "幅は 650 ピクセルである必要があります。"
 
+msgid "Will add"
+msgstr ""
+
 msgid "Will link on save"
 msgstr ""
 
@@ -15310,6 +15373,10 @@ msgstr "FOG 管理画面を使用するには JavaScript を有効にしてく�
 
 msgid "You must select an action to perform"
 msgstr "実行する操作を選択してください"
+
+#, fuzzy
+msgid "You need permission to change reservations and to view groups."
+msgstr "サイトへのアクセス許可を変更する権限がありません。"
 
 msgid "You own it, so you may rename, re-share or delete it."
 msgstr "このフィルターは自分が所有しているため、名前の変更、共有先の変更、削除ができます。"
