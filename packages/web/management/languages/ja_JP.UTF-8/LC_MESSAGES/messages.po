@@ -1116,6 +1116,10 @@ msgstr "Active Directory ユーザー名"
 msgid "Active Multicast Tasks"
 msgstr "実行中のマルチキャストタスク"
 
+#, fuzzy
+msgid "Active Now"
+msgstr "有効"
+
 msgid "Active Snapin Tasks"
 msgstr "実行中のスナップインタスク"
 
@@ -3517,6 +3521,14 @@ msgid "Disk MB/s"
 msgstr ""
 
 #, fuzzy
+msgid "Disk Use"
+msgstr "ホスト一覧"
+
+#, fuzzy
+msgid "Disk and Version"
+msgstr "クライアントバージョン"
+
+#, fuzzy
 msgid "Disk health"
 msgstr "ホスト一覧"
 
@@ -5744,6 +5756,10 @@ msgstr "日別のイメージ追加数"
 msgid "Images are set up on each image's own page. The Storage Sync service copies them."
 msgstr ""
 
+#, fuzzy
+msgid "Images in the Storage Group"
+msgstr "イメージのストレージグループ"
+
 msgid "Images only"
 msgstr "イメージのみ"
 
@@ -7766,6 +7782,10 @@ msgid "No image"
 msgstr "イメージ"
 
 #, fuzzy
+msgid "No image is assigned to this storage group."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
+#, fuzzy
 msgid "No image matches."
 msgstr "グループ別の一致結果。"
 
@@ -7968,6 +7988,10 @@ msgstr "ファイルを配信できるストレージノードがありません
 #, fuzzy
 msgid "No storage node is in this storage group."
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
+#, fuzzy
+msgid "No storage node matches."
+msgstr "グループ別の一致結果。"
 
 #, fuzzy
 msgid "No storage node on this server has this name."
@@ -10176,6 +10200,9 @@ msgstr "イメージ別の実行回数"
 msgid "Runs from before FOG recorded the storage group are not counted."
 msgstr ""
 
+msgid "Runs from before FOG recorded the storage node are not counted."
+msgstr ""
+
 msgid "Runs per day"
 msgstr "日別の実行回数"
 
@@ -10457,6 +10484,10 @@ msgstr "ソフトウェア"
 msgid "Search storage groups"
 msgstr "ストレージグループ"
 
+#, fuzzy
+msgid "Search storage nodes"
+msgstr "ストレージノード"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "クライアントが処理を断念するまでの秒数です。0 の場合はタイムアウトしません。"
 
@@ -10531,6 +10562,10 @@ msgstr "有効なイメージを選択してください"
 
 #, fuzzy
 msgid "Select a storage group to see its summary."
+msgstr "有効なイメージを選択してください"
+
+#, fuzzy
+msgid "Select a storage node to see its summary."
 msgstr "有効なイメージを選択してください"
 
 msgid "Select a valid image"
@@ -10803,6 +10838,10 @@ msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d images."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
@@ -10812,6 +10851,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d storage groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage nodes. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -11548,6 +11591,10 @@ msgstr "ストレージノードを更新しました！"
 
 msgid "Storage Nodes"
 msgstr "ストレージノード"
+
+#, fuzzy
+msgid "Storage Nodes Overview"
+msgstr "グループの順序"
 
 msgid "Storage Report"
 msgstr "ストレージレポート"
@@ -14147,6 +14194,10 @@ msgstr "ネストされたグループの階層数を設定できません。"
 
 #, fuzzy
 msgid "Unable to load this storage group."
+msgstr "ネストされたグループの階層数を設定できません。"
+
+#, fuzzy
+msgid "Unable to load this storage node."
 msgstr "ネストされたグループの階層数を設定できません。"
 
 msgid "Unable to move the captured image into place"
