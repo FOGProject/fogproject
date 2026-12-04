@@ -1,0 +1,176 @@
+<?php
+/**
+ * The shared Overview shell: FOGPageRender::renderOverviewShell() and
+ * js/fog/fog.overview.js ($.fogOverview).
+ *
+ * Groups -> Overview and Images -> Overview used to carry a copy each of the
+ * list-left, pane-right shell and of the list and pane script. The rules
+ * pinned:
+ *
+ *   - The shell has every element id the script reads, built from the slug.
+ *   - The root div carries the node, list sub, JSON keys, selected id and
+ *     the i18n JSON as data-* attributes, each escaped. The i18n JSON has
+ *     noItems, more and loadFail.
+ *   - Apart from those attributes the markup is what the Images page emitted
+ *     before the move (no visible change).
+ *   - fog.overview.js is in the app script list after fog.common.js, and not
+ *     in the login list.
+ *   - Both pages call the shared script and build their shell with it.
+ *
+ * Usage: php tests/overview-shell.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Pages\ImageManagement;
+
+require __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('overview-shell');
+
+$t = new FogChecks();
+$web = dirname(__DIR__) . '/packages/web';
+
+$bad = '"<>&';
+$html = ImageManagement::renderOverviewShell(
+    [
+        'slug' => 'things',
+        'node' => 'thing',
+        'listSub' => 'getOverviewThings',
+        'itemsKey' => 'things',
+        'badgeKey' => 'widgets',
+        'selected' => 7,
+        'listTitle' => 'Things ' . $bad,
+        'searchLabel' => 'Search things',
+        'emptyText' => 'Select a thing.',
+        'i18n' => [
+            'noItems' => 'No thing matches.',
+            'more' => 'Showing the first %d things.',
+            'loadFail' => 'Unable to load this thing.'
+        ]
+    ]
+);
+
+// 1. Every id the script reads exists with the slug.
+foreach (['overview', 'overview-search', 'overview-list', 'overview-more',
+    'overview-pane', 'overview-empty'] as $part) {
+    $t->check(
+        "the shell has id things-$part",
+        1 === substr_count($html, ' id="things-' . $part . '"')
+    );
+}
+
+// 2. The data attributes, escaped.
+foreach ([
+    'data-node="thing"',
+    'data-list-sub="getOverviewThings"',
+    'data-items-key="things"',
+    'data-badge-key="widgets"',
+    'data-selected="7"'
+] as $attr) {
+    $t->check("the root carries $attr", false !== strpos($html, $attr));
+}
+$t->check(
+    'the list title is escaped',
+    false !== strpos($html, 'Things &quot;&lt;&gt;&amp;</h4>')
+        && false === strpos($html, $bad)
+);
+$odd = ImageManagement::renderOverviewShell(
+    [
+        'slug' => 'a' . $bad, 'node' => 'n' . $bad, 'listSub' => 's' . $bad,
+        'itemsKey' => 'i' . $bad, 'badgeKey' => 'b' . $bad, 'selected' => 0,
+        'listTitle' => '', 'searchLabel' => 'l' . $bad, 'emptyText' => 'e' . $bad,
+        'i18n' => ['noItems' => 'x' . $bad, 'more' => '', 'loadFail' => '']
+    ]
+);
+$t->check(
+    'slug, node, sub, keys, label and empty text are escaped',
+    false === strpos($odd, $bad)
+        && false !== strpos($odd, 'data-node="n&quot;&lt;&gt;&amp;"')
+        && false !== strpos($odd, 'data-list-sub="s&quot;&lt;&gt;&amp;"')
+        && false !== strpos($odd, 'data-items-key="i&quot;&lt;&gt;&amp;"')
+        && false !== strpos($odd, 'data-badge-key="b&quot;&lt;&gt;&amp;"')
+        && false !== strpos($odd, 'id="a&quot;&lt;&gt;&amp;-overview"')
+        && false !== strpos($odd, 'aria-label="l&quot;&lt;&gt;&amp;"')
+        && false !== strpos($odd, '>e&quot;&lt;&gt;&amp;</p>')
+);
+preg_match('/data-i18n="([^"]*)"/', $html, $m);
+$i18n = json_decode(html_entity_decode($m[1] ?? '', ENT_QUOTES), true);
+$t->check(
+    'the i18n JSON has noItems, more and loadFail',
+    is_array($i18n)
+        && 'No thing matches.' === ($i18n['noItems'] ?? null)
+        && 'Showing the first %d things.' === ($i18n['more'] ?? null)
+        && 'Unable to load this thing.' === ($i18n['loadFail'] ?? null)
+);
+
+// 3. No visible change: the Images markup before the move, plus the data-*.
+$img = ImageManagement::renderOverviewShell(
+    [
+        'slug' => 'images', 'node' => 'image',
+        'listSub' => 'getOverviewImages', 'itemsKey' => 'images',
+        'badgeKey' => 'hosts', 'selected' => 3, 'listTitle' => 'Images',
+        'searchLabel' => 'Search images',
+        'emptyText' => 'Select an image to see its summary.',
+        'i18n' => ['noItems' => 'N']
+    ]
+);
+$old = '<div id="images-overview" data-selected="3" data-i18n="'
+    . '{&quot;noItems&quot;:&quot;N&quot;}"><div class="row">'
+    . '<div class="col-lg-3"><div class="card card-primary card-outline">'
+    . '<div class="card-header"><h4 class="card-title">Images</h4></div>'
+    . '<div class="card-body p-2"><input type="search" '
+    . 'class="form-control form-control-sm mb-2" id="images-overview-search" '
+    . 'placeholder="Search images" aria-label="Search images">'
+    . '<div class="list-group list-group-flush" id="images-overview-list">'
+    . '</div><p class="small text-muted mb-0 mt-2" id="images-overview-more">'
+    . '</p></div></div></div><div class="col-lg-9" id="images-overview-pane">'
+    . '<p class="text-muted" id="images-overview-empty">'
+    . 'Select an image to see its summary.</p></div></div></div>';
+$t->check(
+    'the markup is the old Images markup apart from the root data-* attributes',
+    $old === preg_replace(
+        '/ data-(?:node|list-sub|items-key|badge-key)="[^"]*"/',
+        '',
+        $img
+    )
+);
+
+// 4. The script is in the app list after fog.common.js, not the login list.
+$app = FogTestHarness::getStatic('Page', 'commonJavascripts');
+$login = FogTestHarness::getStatic('Page', 'loginJavascripts');
+$common = array_search('js/fog/fog.common.js', $app, true);
+$ov = array_search('js/fog/fog.overview.js', $app, true);
+$t->check(
+    'fog.overview.js is in Page::$commonJavascripts after fog.common.js',
+    false !== $common && false !== $ov && $ov > $common
+);
+$t->check(
+    'fog.overview.js is not in $loginJavascripts',
+    !in_array('js/fog/fog.overview.js', $login, true)
+);
+$t->check(
+    'the script file exists and defines $.fogOverview',
+    1 === preg_match(
+        '/\$\.fogOverview = function\(opts\)/',
+        (string)file_get_contents($web . '/management/js/fog/fog.overview.js')
+    )
+);
+
+// 5. Both pages use it.
+foreach (['image' => 'ImageManagement', 'group' => 'GroupManagement'] as $node => $cls) {
+    $page = (string)file_get_contents($web . '/src/Pages/' . $cls . '.php');
+    $t->check(
+        "$cls::overview() builds its shell with renderOverviewShell",
+        false !== strpos($page, 'echo self::renderOverviewShell(')
+    );
+    $js = (string)file_get_contents(
+        $web . '/management/js/fog/' . $node . '/fog.' . $node . '.overview.js'
+    );
+    $t->check(
+        "fog.$node.overview.js calls \$.fogOverview and keeps no copy of the list",
+        false !== strpos($js, '$.fogOverview({')
+            && false === strpos($js, 'function renderList')
+    );
+}
+
+$t->finish();

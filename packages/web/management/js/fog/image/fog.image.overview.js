@@ -5,12 +5,12 @@
  * that image's summary (?node=image&sub=overviewPane&id=N) into the right
  * pane, and the pane fills itself from ?node=image&sub=getOverview&id=N.
  * The shape of fog.group.overview.js. All text comes from PHP (data-i18n),
- * so it is translated there.
+ * so it is translated there. The list and the pane load are shared
+ * (fog.overview.js); this file keeps the pane code and the poll.
  */
 (function($) {
     var ROOT = '#images-overview',
         PANE_POLL_MS = 10000,
-        SEARCH_DEBOUNCE_MS = 250,
         // The stacking order and colors of the chart: ImagingStats::KINDS.
         KIND_CLASS = {
             deploy: 'bg-primary',
@@ -19,109 +19,8 @@
             other: 'bg-secondary'
         };
 
-    var selectedId = parseInt($(ROOT).data('selected'), 10) || 0,
-        pageI18n = $(ROOT).data('i18n') || {},
-        searchTimer = null,
-        // A response for an image the user has since left is dropped.
-        paneSeq = 0;
-
-    // ---------------------------------------------------------------
-    // IMAGE LIST
-
-    function renderList(data) {
-        var list = $('#images-overview-list'),
-            images = (data && data.images) || [];
-        if (!images.length) {
-            list.html('<p class="text-muted small mb-0">'
-                + $.escapeHtml(pageI18n.noImages || '') + '</p>');
-        } else {
-            list.html($.map(images, function(img) {
-                var id = parseInt(img.id, 10);
-                return '<a href="?node=image&sub=overview&id=' + id + '" '
-                    + 'class="list-group-item list-group-item-action d-flex '
-                    + 'justify-content-between align-items-center'
-                    + (id === selectedId ? ' active' : '') + '" '
-                    + 'data-id="' + id + '">'
-                    + '<span class="text-truncate">' + $.escapeHtml(img.name) + '</span>'
-                    + '<span class="badge text-bg-secondary rounded-pill">'
-                    + (parseInt(img.hosts, 10) || 0) + '</span></a>';
-            }).join(''));
-        }
-        $('#images-overview-more').text(
-            data && data.more
-                ? String(pageI18n.more || '').replace('%d', images.length)
-                : ''
-        );
-    }
-
-    function loadList() {
-        $.ajax({
-            url: '../management/index.php?node=image&sub=getOverviewImages',
-            data: {search: $('#images-overview-search').val() || ''},
-            dataType: 'json',
-            success: renderList
-        });
-    }
-
-    $('#images-overview-search').on('input', function() {
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(loadList, SEARCH_DEBOUNCE_MS);
-    });
-
-    // A plain click selects in place. A modified click (new tab) follows the
-    // link, which opens the page with that image selected.
-    $('#images-overview-list').on('click', 'a[data-id]', function(e) {
-        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) {
-            return;
-        }
-        e.preventDefault();
-        selectImage(parseInt($(this).data('id'), 10));
-    });
-
-    function selectImage(id) {
-        if (!id) {
-            return;
-        }
-        selectedId = id;
-        $('#images-overview-list a[data-id]').each(function() {
-            $(this).toggleClass('active', parseInt($(this).data('id'), 10) === id);
-        });
-        // The URL names the image, so a reload or a shared link opens it.
-        if (window.history && window.history.replaceState) {
-            window.history.replaceState(
-                null,
-                '',
-                '?node=image&sub=overview&id=' + id
-            );
-        }
-        loadPane(id);
-    }
-
     // ---------------------------------------------------------------
     // SUMMARY PANE
-
-    function loadPane(id) {
-        var seq = ++paneSeq,
-            pane = $('#images-overview-pane');
-        $.ajax({
-            url: '../management/index.php?node=image&sub=overviewPane&id=' + id,
-            dataType: 'html',
-            success: function(html) {
-                if (seq !== paneSeq) {
-                    return;
-                }
-                pane.html(html);
-                loadImageOverview();
-            },
-            error: function() {
-                if (seq !== paneSeq) {
-                    return;
-                }
-                pane.html('<p class="text-danger">'
-                    + $.escapeHtml(pageI18n.loadFail || '') + '</p>');
-            }
-        });
-    }
 
     function overviewTile(id, text) {
         $('#' + id).text(text);
@@ -245,17 +144,21 @@
             dataType: 'json',
             success: function(d) {
                 // Dropped when the user has moved to another image.
-                if (id === selectedId) {
+                if (id === overview.selectedId()) {
                     renderImageOverview(d);
                 }
             }
         });
     }
 
-    loadList();
-    if (selectedId) {
-        loadPane(selectedId);
-    }
+    // The list, the search, the selection and the pane load are shared
+    // (fog.overview.js). This page fills the pane and polls it.
+    var overview = $.fogOverview({
+        root: ROOT,
+        onPane: function() {
+            loadImageOverview();
+        }
+    });
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(loadImageOverview, PANE_POLL_MS);
 })(jQuery);
