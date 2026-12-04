@@ -1715,6 +1715,11 @@ while [[ -z $blGo ]]; do
             # been copied or migrated yet. A PHP below the floor used to pass
             # the whole run and fail only on the first web request.
             checkPhpRequirements
+            # #2437: before configureUsers, the database upgrade and any file
+            # copy, so a missing iPXE build tool stops the run with nothing
+            # changed. Both the normal and the storage-node branch below run
+            # configureTFTPandPXE, so this one call covers both.
+            checkIpxeBuildTools
             echo
             echo " * Configuring services"
             echo
