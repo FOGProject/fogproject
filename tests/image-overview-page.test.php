@@ -342,6 +342,14 @@ $t->check(
         && false === strpos($js, 'setTimeout(loadImageOverview')
 );
 
+$t->check(
+    'the chart and the tiles are the shared ones, with no copy here',
+    false !== strpos($js, '$.fogOverview.renderStackedChart(')
+        && false !== strpos($js, '$.fogOverview.setTile(')
+        && false === strpos($js, 'function renderChart')
+        && false === strpos($js, 'function overviewTile')
+);
+
 // 7. Text and headers.
 $page = file_get_contents($root . '/src/Pages/ImageManagement.php');
 $t->check(

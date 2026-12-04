@@ -13,6 +13,8 @@
 
 namespace FOG\Pages;
 
+use FOG\Audit\SnapinStats;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
@@ -1926,5 +1928,458 @@ class SnapinManagement extends FOGPage
             . ob_get_clean(),
             count($filelist)
         ];
+    }
+
+    /**
+     * How many snapins the Overview's list shows for one search.
+     *
+     * @var int
+     */
+    const OVERVIEW_SNAPIN_ROWS = 200;
+
+    /**
+     * How many days the Overview's runs chart covers, today included.
+     *
+     * @var int
+     */
+    const OVERVIEW_CHART_DAYS = 30;
+
+    /**
+     * How many runs the Overview's recent runs card lists.
+     *
+     * @var int
+     */
+    const OVERVIEW_RECENT_RUNS = 10;
+
+    /**
+     * Snapins -> Overview: the snapins on the left, one snapin's summary on
+     * the right. The shape of Images -> Overview (#2399).
+     *
+     * The page needs snapin.view, as List All Snapins does:
+     * Authorization::_subToAction() maps a GET of 'overview',
+     * 'overviewPane' and every 'get*' sub to view. With ?id=N the page opens
+     * with snapin N selected. The host counts and runs are site-scoped.
+     *
+     * @return void
+     */
+    public function overview()
+    {
+        if (false === self::$showhtml) {
+            return;
+        }
+        $this->title = _('Snapins Overview');
+        $selected = isset($this->obj) && $this->obj->isValid()
+            ? (int)$this->obj->get('id')
+            : 0;
+        // The shell is shared with the other Overview pages; the selected
+        // snapin's summary is fetched from overviewPane().
+        echo self::renderOverviewShell(
+            [
+                'slug' => 'snapins',
+                'node' => 'snapin',
+                'listSub' => 'getOverviewSnapins',
+                'itemsKey' => 'snapins',
+                'badgeKey' => 'hosts',
+                'selected' => $selected,
+                'listTitle' => _('Snapins'),
+                'searchLabel' => _('Search snapins'),
+                'emptyText' => _('Select a snapin to see its summary.'),
+                'i18n' => [
+                    'noItems' => _('No snapin matches.'),
+                    'more' => _('Showing the first %d snapins. Search to narrow the list.'),
+                    'loadFail' => _('Unable to load this snapin.')
+                ]
+            ]
+        );
+    }
+
+    /**
+     * One snapin's summary, as an HTML fragment for the Overview page.
+     *
+     * The markup ships with empty placeholders. fog.snapin.overview.js fills
+     * it from getOverview() every 10 seconds.
+     *
+     * @return void
+     */
+    public function overviewPane()
+    {
+        if (!isset($this->obj) || !$this->obj->isValid()) {
+            return;
+        }
+        $snapinID = (int)$this->obj->get('id');
+        // Text for the script, so it is translated here and not in JS.
+        $i18n = [
+            'noGroups' => _('No storage group is assigned to this snapin.'),
+            'noActivity' => sprintf(
+                _('No snapin run in the last %d days.'),
+                self::OVERVIEW_CHART_DAYS
+            ),
+            'noRun' => _('None in the last year'),
+            'noRate' => _('No runs'),
+            'noRecent' => _('No run has completed on a host you can see.'),
+            'primary' => _('Primary'),
+            'success' => _('Success'),
+            'failed' => _('Failed')
+        ];
+        echo '<h3 class="h5 mb-3">';
+        echo '<a href="?node=snapin&sub=edit&id=' . $snapinID . '">'
+            . \Initiator::e((string)$this->obj->get('name')) . '</a>';
+        echo '</h3>';
+        echo '<div id="snapin-overview-card" data-snapin-id="' . $snapinID
+            . '" data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '">';
+        // 1. Stat tiles. Initial value is a dash; the script fills them in.
+        echo self::renderStatTiles(
+            [
+                [
+                    'id' => 'snapin-overview-tile-hosts',
+                    'value' => '—',
+                    'label' => _('Hosts Assigned')
+                ],
+                [
+                    'id' => 'snapin-overview-tile-last',
+                    'value' => '—',
+                    'label' => _('Last Run')
+                ],
+                [
+                    'id' => 'snapin-overview-tile-failure',
+                    'value' => '—',
+                    'label' => sprintf(
+                        _('Failure Rate, Last %d Days'),
+                        self::OVERVIEW_CHART_DAYS
+                    )
+                ]
+            ],
+            4
+        );
+        // 2. Runs over time, one bar per day stacked by outcome.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">'
+            . sprintf(
+                _('Snapin Runs, Last %d Days'),
+                self::OVERVIEW_CHART_DAYS
+            )
+            . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<div id="snapin-overview-chart" class="d-flex align-items-end" '
+            . 'style="height:120px;"></div>';
+        echo '<p class="small mb-0 mt-2" id="snapin-overview-legend"></p>';
+        echo '</div>';
+        echo '</div>';
+        // 3. The storage groups that hold the snapin file.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Storage') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<table id="snapin-overview-groups" '
+            . 'class="table table-sm table-striped mb-0">';
+        echo '<thead><tr>';
+        foreach ([_('Storage Group'), _('Master Node')] as $heading) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '<p class="form-text mb-0">'
+            . _('FOG does not record the size of a snapin on each node.')
+            . '</p>';
+        echo '</div>';
+        echo '</div>';
+        // 4. The last completed runs.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Recent Runs') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<table id="snapin-overview-runs" '
+            . 'class="table table-sm table-striped mb-0">';
+        echo '<thead><tr>';
+        foreach (
+            [
+                _('Host'),
+                _('Completed'),
+                _('Return Code'),
+                _('Result')
+            ] as $heading
+        ) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '</div>';
+        echo '</div>';
+        echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
+        echo '</div>';
+    }
+
+    /**
+     * The snapin list for the Overview page, as JSON.
+     *
+     * @return void
+     */
+    public function getOverviewSnapins()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                self::overviewSnapins(
+                    trim((string)self::requestParam('search', '')),
+                    Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
+                    Authorization::scopedObjectWhere('snapin', '`snapins`.`sID`')
+                )
+            )
+        );
+    }
+
+    /**
+     * The snapins, filtered by name.
+     *
+     * One query: the host count is a correlated COUNT, not a Snapin object
+     * per row. It counts the snapinAssoc rows whose host exists, and only
+     * the hosts the user's sites reach.
+     *
+     * @param string      $search      Text the name must contain; '' for all.
+     * @param string|null $hostWhere   The host scope fragment, or null for
+     *                                 none.
+     * @param string|null $snapinWhere The snapin scope fragment, or null for
+     *                                 none. Core does not scope snapins; a
+     *                                 plugin may, as it does for the list.
+     *
+     * @return array ['snapins' => [id, name, hosts], 'more' => bool]
+     */
+    public static function overviewSnapins(
+        $search,
+        $hostWhere = null,
+        $snapinWhere = null
+    ) {
+        $sql = 'SELECT `snapins`.`sID` AS `id`, `snapins`.`sName` AS `name`, '
+            . '(SELECT COUNT(*) FROM `snapinAssoc` '
+            . 'JOIN `hosts` ON `hosts`.`hostID` = `snapinAssoc`.`saHostID` '
+            . 'WHERE `snapinAssoc`.`saSnapinID` = `snapins`.`sID`'
+            . (null === $hostWhere ? '' : ' AND (' . $hostWhere . ')')
+            . ') AS `hosts` '
+            . 'FROM `snapins` WHERE 1=1'
+            . (null === $snapinWhere ? '' : ' AND (' . $snapinWhere . ')');
+        $binds = [];
+        if ('' !== $search) {
+            // A literal match: % and _ in the search are not wildcards.
+            $sql .= " AND `snapins`.`sName` LIKE :search ESCAPE '!'";
+            $binds[':search'] = '%'
+                . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search)
+                . '%';
+        }
+        $sql .= ' ORDER BY `snapins`.`sName` ASC LIMIT '
+            . (self::OVERVIEW_SNAPIN_ROWS + 1);
+        $rows = self::$DB->query($sql, [], $binds)
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach (array_slice($rows, 0, self::OVERVIEW_SNAPIN_ROWS) as $row) {
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name'],
+                'hosts' => (int)$row['hosts']
+            ];
+        }
+        return [
+            'snapins' => $out,
+            'more' => count($rows) > self::OVERVIEW_SNAPIN_ROWS
+        ];
+    }
+
+    /**
+     * How many hosts have this snapin assigned (snapinAssoc).
+     *
+     * A row whose host was deleted does not count.
+     *
+     * @param int         $snapinID  The snapin.
+     * @param string|null $hostWhere The host scope fragment, or null for none.
+     *
+     * @return int
+     */
+    public static function overviewAssigned($snapinID, $hostWhere = null)
+    {
+        return (int)self::$DB->query(
+            'SELECT COUNT(*) AS `n` FROM `snapinAssoc` '
+            . 'JOIN `hosts` ON `hosts`.`hostID` = `snapinAssoc`.`saHostID` '
+            . 'WHERE `snapinAssoc`.`saSnapinID` = :snapin'
+            . (null === $hostWhere ? '' : ' AND (' . $hostWhere . ')'),
+            [],
+            [':snapin' => (int)$snapinID]
+        )->fetch()->get('n');
+    }
+
+    /**
+     * The snapin's storage groups and the enabled master node of each.
+     *
+     * Named columns only: `nfsGroupMembers` carries the node's credentials
+     * in the same row.
+     *
+     * @param int $snapinID The snapin.
+     *
+     * @return array List of [id, name, primary, master]. master is the name
+     *               of the group's enabled master node, '' when it has none.
+     */
+    public static function overviewGroups($snapinID)
+    {
+        $rows = self::$DB->query(
+            'SELECT `nfsGroups`.`ngID` AS `gid`, `nfsGroups`.`ngName` AS `gname`, '
+            . '`snapinGroupAssoc`.`sgaPrimary` AS `isprimary`, '
+            . '(SELECT `nfsGroupMembers`.`ngmMemberName` FROM `nfsGroupMembers` '
+            . 'WHERE `nfsGroupMembers`.`ngmGroupID` = `nfsGroups`.`ngID` '
+            . "AND `nfsGroupMembers`.`ngmIsMasterNode` = '1' "
+            . "AND `nfsGroupMembers`.`ngmIsEnabled` = '1' "
+            . 'ORDER BY `nfsGroupMembers`.`ngmID` ASC LIMIT 1) AS `master` '
+            . 'FROM `snapinGroupAssoc` '
+            . 'JOIN `nfsGroups` ON `nfsGroups`.`ngID` = '
+            . '`snapinGroupAssoc`.`sgaStorageGroupID` '
+            . 'WHERE `snapinGroupAssoc`.`sgaSnapinID` = :snapin '
+            . 'ORDER BY `snapinGroupAssoc`.`sgaPrimary` DESC, '
+            . '`nfsGroups`.`ngName` ASC',
+            [],
+            [':snapin' => (int)$snapinID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = is_array($rows) ? $rows : [];
+        $groups = [];
+        foreach ($rows as $row) {
+            $groups[] = [
+                'id' => (int)$row['gid'],
+                'name' => (string)$row['gname'],
+                'primary' => 1 === (int)$row['isprimary'],
+                'master' => (string)($row['master'] ?? '')
+            ];
+        }
+        return $groups;
+    }
+
+    /**
+     * One snapin's runs: the chart, the last run, the failure rate and the
+     * newest runs.
+     *
+     * Read off `snapinTasks` through SnapinStats, which owns the outcome
+     * rule: a return code of 0 is a success and anything else is a failure.
+     * The last run and the newest runs look back a year, the widest window
+     * SnapinStats reads.
+     *
+     * A scoped user sees only the runs of hosts their sites reach. A run
+     * whose job or host was deleted has no site, so it is hidden from them.
+     *
+     * @param int         $snapinID  The snapin.
+     * @param string|null $hostWhere Authorization::scopedObjectWhere('host',
+     *                               '`snapinJobs`.`sjHostID`'); null is none.
+     *
+     * @return array ['kinds' => [key, label, total, data], 'last' => string,
+     *               'failureRate' => float|null, 'runs' => [hostID, host,
+     *               completed, code, ok]]. data is [[date, count], ...].
+     */
+    public static function overviewActivity($snapinID, $hostWhere = null)
+    {
+        // The viewer's days, as DashboardPage::get30day() takes them.
+        $end = self::toDisplay('now')->setTime(23, 59, 59);
+        $start = self::toDisplay('now')
+            ->setTime(0, 0, 0)
+            ->modify('-' . (self::OVERVIEW_CHART_DAYS - 1) . ' days');
+        $yearStart = self::toDisplay('now')->setTime(0, 0, 0)->modify(
+            '-' . (SnapinStats::MAX_DAYS - 1) . ' days'
+        );
+        $labels = [
+            'success' => _('Success'),
+            'failed' => _('Failed')
+        ];
+        $kinds = [];
+        $totals = [];
+        foreach (
+            SnapinStats::runsPerDayOfSnapin(
+                $snapinID,
+                $start,
+                $end,
+                $hostWhere
+            ) as $kind => $series
+        ) {
+            $points = [];
+            $total = 0;
+            foreach ($series as $point) {
+                $points[] = [$point['date'], (int)$point['count']];
+                $total += (int)$point['count'];
+            }
+            $totals[$kind] = $total;
+            $kinds[] = [
+                'key' => $kind,
+                'label' => $labels[$kind] ?? $kind,
+                'total' => $total,
+                'data' => $points
+            ];
+        }
+        $runs = array_sum($totals);
+        $last = SnapinStats::lastRunOfSnapin(
+            $snapinID,
+            $yearStart,
+            $end,
+            $hostWhere
+        );
+        $recent = [];
+        foreach (
+            SnapinStats::recentRunsOfSnapin(
+                $snapinID,
+                $yearStart,
+                $end,
+                self::OVERVIEW_RECENT_RUNS,
+                $hostWhere
+            ) as $row
+        ) {
+            $recent[] = [
+                // NULL when the run's job is gone: no host, not host 0.
+                'hostID' => null === $row['hostID'] ? null : (int)$row['hostID'],
+                'host' => (string)$row['hostName'],
+                'completed' => self::formatTime($row['completed'], 'Y-m-d H:i'),
+                'code' => (int)$row['code'],
+                'ok' => 0 === (int)$row['code']
+            ];
+        }
+        return [
+            'kinds' => $kinds,
+            'last' => null === $last
+                ? ''
+                : self::formatTime($last, 'Y-m-d H:i'),
+            'failureRate' => $runs > 0
+                ? round(($totals['failed'] ?? 0) / $runs * 100, 1)
+                : null,
+            'runs' => $recent
+        ];
+    }
+
+    /**
+     * Sends the overview numbers as JSON.
+     *
+     * The get prefix maps to the view permission in Authorization.
+     *
+     * @return void
+     */
+    public function getOverview()
+    {
+        header('Content-type: application/json');
+        $snapinID = (int)$this->obj->get('id');
+        // Only the hosts the user's sites reach: the host count and the runs.
+        $activity = self::overviewActivity(
+            $snapinID,
+            Authorization::scopedObjectWhere('host', '`snapinJobs`.`sjHostID`')
+        );
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'hosts' => self::overviewAssigned(
+                        $snapinID,
+                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    ),
+                    'lastRun' => $activity['last'],
+                    'failureRate' => $activity['failureRate'],
+                    'kinds' => $activity['kinds'],
+                    'groups' => self::overviewGroups($snapinID),
+                    'runs' => $activity['runs']
+                ]
+            )
+        );
     }
 }

@@ -157,7 +157,13 @@ $t->check(
 );
 
 // 5. Both pages use it.
-foreach (['image' => 'ImageManagement', 'group' => 'GroupManagement'] as $node => $cls) {
+foreach (
+    [
+        'image' => 'ImageManagement',
+        'group' => 'GroupManagement',
+        'snapin' => 'SnapinManagement'
+    ] as $node => $cls
+) {
     $page = (string)file_get_contents($web . '/src/Pages/' . $cls . '.php');
     $t->check(
         "$cls::overview() builds its shell with renderOverviewShell",
@@ -170,6 +176,50 @@ foreach (['image' => 'ImageManagement', 'group' => 'GroupManagement'] as $node =
         "fog.$node.overview.js calls \$.fogOverview and keeps no copy of the list",
         false !== strpos($js, '$.fogOverview({')
             && false === strpos($js, 'function renderList')
+    );
+}
+
+// 6. The shared stacked chart and tile setter live in fog.overview.js, and
+// keep what the Images chart did: dispose before re-render, the escaped
+// tooltip lines joined by <br>, flex-fill bars, a legend of totals and the
+// noActivity text.
+$shared = (string)file_get_contents($web . '/management/js/fog/fog.overview.js');
+$t->check(
+    'fog.overview.js defines $.fogOverview.renderStackedChart and setTile',
+    false !== strpos($shared, '$.fogOverview.renderStackedChart = function(')
+        && false !== strpos($shared, '$.fogOverview.setTile = function(')
+);
+$t->check(
+    'the shared chart takes the chart, legend, kinds, class map and i18n',
+    1 === preg_match(
+        '/renderStackedChart = function\(\s*chartSel,\s*legendSel,\s*kinds,'
+        . '\s*kindClass,\s*i18n\s*\)/',
+        $shared
+    )
+);
+$t->check(
+    'the shared chart disposes its tooltips before it redraws',
+    1 === preg_match("/tooltip\('dispose'\);.*?chart\.html\(/s", $shared)
+);
+$t->check(
+    'the shared chart escapes each tooltip line and joins them with <br>',
+    false !== strpos($shared, "\$.escapeHtml(lines.join('<br>'))")
+        && false !== strpos($shared, "lines.push(\$.escapeHtml(p.label + ': ' + p.n))")
+);
+$t->check(
+    'the shared chart keeps flex-fill bars, the legend and noActivity',
+    false !== strpos($shared, 'justify-content-end flex-fill ')
+        && false !== strpos($shared, "\$(legendSel).html(legend.join(' &nbsp; '))")
+        && false !== strpos($shared, 'i18n.noActivity')
+);
+foreach (['image', 'snapin'] as $node) {
+    $js = (string)file_get_contents(
+        $web . '/management/js/fog/' . $node . '/fog.' . $node . '.overview.js'
+    );
+    $t->check(
+        "fog.$node.overview.js draws its chart with the shared function",
+        false !== strpos($js, '$.fogOverview.renderStackedChart(')
+            && false === strpos($js, 'function renderChart')
     );
 }
 
