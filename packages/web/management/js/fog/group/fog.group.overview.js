@@ -5,90 +5,13 @@
  * that group's summary (?node=group&sub=overviewPane&id=N) into the right
  * pane, and the pane fills itself from ?node=group&sub=getOverview&id=N.
  * The pane code moved here from fog.group.edit.js with the Overview tab.
- * All text comes from PHP (data-i18n), so it is translated there.
+ * All text comes from PHP (data-i18n), so it is translated there. The list
+ * and the pane load are shared (fog.overview.js); this file keeps the pane
+ * code and the poll.
  */
 (function($) {
     var ROOT = '#groups-overview',
-        PANE_POLL_MS = 10000,
-        SEARCH_DEBOUNCE_MS = 250;
-
-    var selectedId = parseInt($(ROOT).data('selected'), 10) || 0,
-        pageI18n = $(ROOT).data('i18n') || {},
-        searchTimer = null,
-        // A response for a group the user has since left is dropped.
-        paneSeq = 0;
-
-    // ---------------------------------------------------------------
-    // GROUP LIST
-
-    function renderList(data) {
-        var list = $('#groups-overview-list'),
-            groups = (data && data.groups) || [];
-        if (!groups.length) {
-            list.html('<p class="text-muted small mb-0">'
-                + $.escapeHtml(pageI18n.noGroups || '') + '</p>');
-        } else {
-            list.html($.map(groups, function(g) {
-                var id = parseInt(g.id, 10);
-                return '<a href="?node=group&sub=overview&id=' + id + '" '
-                    + 'class="list-group-item list-group-item-action d-flex '
-                    + 'justify-content-between align-items-center'
-                    + (id === selectedId ? ' active' : '') + '" '
-                    + 'data-id="' + id + '">'
-                    + '<span class="text-truncate">' + $.escapeHtml(g.name) + '</span>'
-                    + '<span class="badge text-bg-secondary rounded-pill">'
-                    + (parseInt(g.members, 10) || 0) + '</span></a>';
-            }).join(''));
-        }
-        $('#groups-overview-more').text(
-            data && data.more
-                ? String(pageI18n.more || '').replace('%d', groups.length)
-                : ''
-        );
-    }
-
-    function loadList() {
-        $.ajax({
-            url: '../management/index.php?node=group&sub=getOverviewGroups',
-            data: {search: $('#groups-overview-search').val() || ''},
-            dataType: 'json',
-            success: renderList
-        });
-    }
-
-    $('#groups-overview-search').on('input', function() {
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(loadList, SEARCH_DEBOUNCE_MS);
-    });
-
-    // A plain click selects in place. A modified click (new tab) follows the
-    // link, which opens the page with that group selected.
-    $('#groups-overview-list').on('click', 'a[data-id]', function(e) {
-        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) {
-            return;
-        }
-        e.preventDefault();
-        selectGroup(parseInt($(this).data('id'), 10));
-    });
-
-    function selectGroup(id) {
-        if (!id) {
-            return;
-        }
-        selectedId = id;
-        $('#groups-overview-list a[data-id]').each(function() {
-            $(this).toggleClass('active', parseInt($(this).data('id'), 10) === id);
-        });
-        // The URL names the group, so a reload or a shared link opens it.
-        if (window.history && window.history.replaceState) {
-            window.history.replaceState(
-                null,
-                '',
-                '?node=group&sub=overview&id=' + id
-            );
-        }
-        loadPane(id);
-    }
+        PANE_POLL_MS = 10000;
 
     // ---------------------------------------------------------------
     // SUMMARY PANE
@@ -103,31 +26,6 @@
             overviewTable.destroy();
             overviewTable = null;
         }
-    }
-
-    function loadPane(id) {
-        var seq = ++paneSeq,
-            pane = $('#groups-overview-pane');
-        $.ajax({
-            url: '../management/index.php?node=group&sub=overviewPane&id=' + id,
-            dataType: 'html',
-            success: function(html) {
-                if (seq !== paneSeq) {
-                    return;
-                }
-                dropPaneTable();
-                pane.html(html);
-                loadGroupOverview();
-            },
-            error: function() {
-                if (seq !== paneSeq) {
-                    return;
-                }
-                dropPaneTable();
-                pane.html('<p class="text-danger">'
-                    + $.escapeHtml(pageI18n.loadFail || '') + '</p>');
-            }
-        });
     }
 
     // The striped progress bar of the Active Tasks list, copied from
@@ -450,17 +348,22 @@
             dataType: 'json',
             success: function(d) {
                 // Dropped when the user has moved to another group.
-                if (id === selectedId) {
+                if (id === overview.selectedId()) {
                     renderGroupOverview(d);
                 }
             }
         });
     }
 
-    loadList();
-    if (selectedId) {
-        loadPane(selectedId);
-    }
+    // The list, the search, the selection and the pane load are shared
+    // (fog.overview.js). This page fills the pane and polls it.
+    var overview = $.fogOverview({
+        root: ROOT,
+        beforePane: dropPaneTable,
+        onPane: function() {
+            loadGroupOverview();
+        }
+    });
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(loadGroupOverview, PANE_POLL_MS);
 })(jQuery);

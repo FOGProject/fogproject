@@ -2419,6 +2419,69 @@ trait FOGPageRender
         return ob_get_clean();
     }
     /**
+     * The list-left, pane-right shell of an Overview page.
+     *
+     * Groups -> Overview and Images -> Overview used to carry a copy each.
+     * The shell holds the search box, the list, the "showing the first N"
+     * line and the empty pane. fog.overview.js ($.fogOverview) fills the list
+     * and the pane. It reads the node, the list sub, the JSON keys, the
+     * selected id and the text from the data-* attributes of the root div.
+     * The element ids are `<slug>-overview`, `-search`, `-list`, `-more`,
+     * `-pane` and `-empty`.
+     *
+     * @param array $o slug (id prefix, e.g. 'images'), node ('image'),
+     *                 listSub ('getOverviewImages'), itemsKey ('images'),
+     *                 badgeKey ('hosts'), selected (int, 0 for none),
+     *                 listTitle, searchLabel, emptyText (already
+     *                 translated), i18n (noItems, more, loadFail; already
+     *                 translated)
+     *
+     * @return string
+     */
+    public static function renderOverviewShell(array $o)
+    {
+        $slug = \Initiator::e((string)$o['slug']);
+        $searchLabel = \Initiator::e((string)$o['searchLabel']);
+        ob_start();
+        echo '<div id="' . $slug . '-overview"'
+            . ' data-node="' . \Initiator::e((string)$o['node']) . '"'
+            . ' data-list-sub="' . \Initiator::e((string)$o['listSub']) . '"'
+            . ' data-items-key="' . \Initiator::e((string)$o['itemsKey']) . '"'
+            . ' data-badge-key="' . \Initiator::e((string)$o['badgeKey']) . '"'
+            . ' data-selected="' . (int)$o['selected']
+            . '" data-i18n="'
+            . \Initiator::e((string)json_encode($o['i18n'])) . '">';
+        echo '<div class="row">';
+        // The list.
+        echo '<div class="col-lg-3">';
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">'
+            . \Initiator::e((string)$o['listTitle']) . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body p-2">';
+        echo '<input type="search" class="form-control form-control-sm mb-2" '
+            . 'id="' . $slug . '-overview-search" placeholder="'
+            . $searchLabel . '" aria-label="'
+            . $searchLabel . '">';
+        echo '<div class="list-group list-group-flush" id="'
+            . $slug . '-overview-list"></div>';
+        echo '<p class="small text-muted mb-0 mt-2" id="'
+            . $slug . '-overview-more"></p>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+        // The selected item's summary, fetched from the page's overviewPane().
+        echo '<div class="col-lg-9" id="' . $slug . '-overview-pane">';
+        echo '<p class="text-muted" id="' . $slug . '-overview-empty">'
+            . \Initiator::e((string)$o['emptyText']) . '</p>';
+        echo '</div>';
+        echo '</div>';
+        echo '</div>';
+
+        return ob_get_clean();
+    }
+    /**
      * One chart, with its data alongside it.
      *
      * THE SERIES IS EMBEDDED, NOT FETCHED. The dashboard's charts poll

@@ -1085,37 +1085,26 @@ class GroupManagement extends FOGPage
         $selected = isset($this->obj) && $this->obj->isValid()
             ? (int)$this->obj->get('id')
             : 0;
-        $i18n = [
-            'noGroups' => _('No group matches.'),
-            'more' => _('Showing the first %d groups. Search to narrow the list.'),
-            'loadFail' => _('Unable to load this group.')
-        ];
-        echo '<div id="groups-overview" data-selected="' . $selected
-            . '" data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '">';
-        echo '<div class="row">';
-        // The group list.
-        echo '<div class="col-lg-3">';
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">' . _('Groups') . '</h4>';
-        echo '</div>';
-        echo '<div class="card-body p-2">';
-        echo '<input type="search" class="form-control form-control-sm mb-2" '
-            . 'id="groups-overview-search" placeholder="'
-            . \Initiator::e(_('Search groups')) . '" aria-label="'
-            . \Initiator::e(_('Search groups')) . '">';
-        echo '<div class="list-group list-group-flush" id="groups-overview-list"></div>';
-        echo '<p class="small text-muted mb-0 mt-2" id="groups-overview-more"></p>';
-        echo '</div>';
-        echo '</div>';
-        echo '</div>';
-        // The selected group's summary, fetched from overviewPane().
-        echo '<div class="col-lg-9" id="groups-overview-pane">';
-        echo '<p class="text-muted" id="groups-overview-empty">'
-            . _('Select a group to see its summary.') . '</p>';
-        echo '</div>';
-        echo '</div>';
-        echo '</div>';
+        // The shell is shared with the other Overview pages; the selected
+        // group's summary is fetched from overviewPane().
+        echo self::renderOverviewShell(
+            [
+                'slug' => 'groups',
+                'node' => 'group',
+                'listSub' => 'getOverviewGroups',
+                'itemsKey' => 'groups',
+                'badgeKey' => 'members',
+                'selected' => $selected,
+                'listTitle' => _('Groups'),
+                'searchLabel' => _('Search groups'),
+                'emptyText' => _('Select a group to see its summary.'),
+                'i18n' => [
+                    'noItems' => _('No group matches.'),
+                    'more' => _('Showing the first %d groups. Search to narrow the list.'),
+                    'loadFail' => _('Unable to load this group.')
+                ]
+            ]
+        );
     }
     /**
      * One group's summary, as an HTML fragment for the Overview page.
