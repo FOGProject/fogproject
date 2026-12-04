@@ -135,6 +135,14 @@ const TABLE = [
     // Bases of their own derived buckets.
     'FOGClient' => 'Client',
     'FOGService' => 'Service',
+    // The sha256 cache of a node's own files (#2429). Static, no parent, so no
+    // RULES ancestry rule can place it. Service: the replicator and the image
+    // verification service are its callers.
+    'FileHashCache' => 'Service',
+    // The read and request side of image integrity (#2429). Static, and it
+    // extends FOGBase only for the database handle, so no RULES ancestry
+    // rule places it. Util: it holds no entity and no page.
+    'ImageIntegrity' => 'Util',
     // An entity in everything but its parent -- it has a table, an id and a
     // manager, it just does not extend FOGController.
     'MACAddress' => 'Items',

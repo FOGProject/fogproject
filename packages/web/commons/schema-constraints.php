@@ -443,6 +443,15 @@ return [
     // record, and it stays when the administrator who made it is deleted. The
     // table is new, so there is nothing to sweep.
     ['child' => 'networkDnsRecords', 'column' => 'ndrCreatedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // Image integrity (schema 519, #2429). `satellite` and CASCADE on all
+    // four: a hash row belongs to its node, and a manifest row or a
+    // verification belongs to its image (and the verification to its node).
+    // Each means nothing once the owner is gone. The tables are new, so there
+    // is nothing to sweep.
+    ['child' => 'fileHashes', 'column' => 'fhNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    ['child' => 'imageManifestFiles', 'column' => 'imfImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    ['child' => 'imageVerifications', 'column' => 'ivImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    ['child' => 'imageVerifications', 'column' => 'ivNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
     // The multicast session a task was created for (schema 491, #2259).
     // `work`, and SET NULL: a session row may be deleted, and the task history
     // must survive it. The backfill only writes ids of sessions that exist, so

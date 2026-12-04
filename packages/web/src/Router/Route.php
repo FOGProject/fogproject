@@ -32,6 +32,7 @@ use FOG\Items\BootPin;
 use FOG\Items\Group;
 use FOG\Items\History;
 use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
 use FOG\Items\NodeAddress;
@@ -57,6 +58,7 @@ use FOG\Managers\UserPrefManager;
 use FOG\Net\Ping;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
+use FOG\Util\ImageIntegrity;
 
 class Route extends FOGBase
 {
@@ -617,6 +619,13 @@ class Route extends FOGBase
      * @var array
      */
     public static $serverOwnedFields = [
+        // How many times the image was captured (#2429). Only TaskQueue::
+        // _moveUpload() raises it. A manifest and a verification are tied to
+        // it, so a caller choosing it, over the API or by CSV import, would
+        // mismatch the manifest.
+        'image' => [
+            'generation',
+        ],
         'task' => [
             'pct',
             'bpm',
@@ -1865,6 +1874,11 @@ class Route extends FOGBase
         self::_registerRoute($r, 'POST', '/multicastsession/[i:id]/pin', [__CLASS__, 'multicastSessionPin'], 'multicastsessionpin');
         self::_registerRoute($r, 'POST', '/image/[i:id]/pin', [__CLASS__, 'imagePin'], 'imagepin');
         self::_registerRoute($r, 'DELETE', '/bootpin/[i:id]', [__CLASS__, 'bootPinRevoke'], 'bootpinrevoke');
+        // Image integrity (#2429). The per-node results of the FOGImageVerify
+        // service, and the request that makes every node check the image
+        // again. Neither route writes a result: the service does.
+        self::_registerRoute($r, 'GET', '/image/[i:id]/integrity', [__CLASS__, 'imageIntegrity'], 'imageintegrity');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/verify', [__CLASS__, 'imageVerify'], 'imageverify');
         // Alias. swagger.json is the filename people and tooling reach
         // for first -- Swagger UI predates the OpenAPI rename and the
         // habit stuck. Same handler, same document, so neither name is
@@ -3860,6 +3874,51 @@ class Route extends FOGBase
                 'expires' => $issued['expires']
             ],
             HTTPResponseCodes::HTTP_CREATED
+        );
+    }
+    /**
+     * The integrity result of one image on each of its storage nodes.
+     *
+     * @param int $id the image
+     *
+     * @return void
+     */
+    public static function imageIntegrity($id)
+    {
+        Authorization::requireApiObjectScope('image', (int)$id);
+        if (!(new Image((int)$id))->isValid()) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(['error' => _('No such image.')])
+            );
+        }
+        self::printer(
+            ['rows' => ImageIntegrity::rows((int)$id)],
+            HTTPResponseCodes::HTTP_SUCCESS
+        );
+    }
+    /**
+     * Asks every enabled storage node of one image to verify it. The service
+     * does the work on its next pass, so the answer is 202 and the rows are
+     * Pending.
+     *
+     * @param int $id the image
+     *
+     * @return void
+     */
+    public static function imageVerify($id)
+    {
+        Authorization::requireApiObjectScope('image', (int)$id);
+        if (!(new Image((int)$id))->isValid()) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(['error' => _('No such image.')])
+            );
+        }
+        ImageIntegrity::request((int)$id);
+        self::printer(
+            ['rows' => ImageIntegrity::rows((int)$id)],
+            HTTPResponseCodes::HTTP_ACCEPTED
         );
     }
     /**

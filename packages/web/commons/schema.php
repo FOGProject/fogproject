@@ -14430,3 +14430,122 @@ $this->schema[] = [
     . "KEY `ndrCreatedBy` (`ndrCreatedBy`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 518
+$this->schema[] = [
+    // Image integrity verification (#2429) and an accurate replication
+    // compare. Three tables, one image column and four settings.
+    //
+    // images.imageGeneration counts the captures of an image. TaskQueue::
+    // _moveUpload() adds 1 when a capture lands. 0 means the image was
+    // captured before this step. A manifest and a verification are tied to a
+    // generation, so a recapture makes the older ones stale.
+    //
+    // fileHashes is the hash cache: one row per node and absolute real path.
+    // A row holds the size, the mtime and the ctime the file had when it was
+    // hashed, so FileHashCache::hashFor() reads the file again only when one
+    // of them changes. A ctime catches a file replaced with the same size and
+    // mtime, which the replicator's recopy does (it keeps the master's mtime
+    // on the target). Only the node's own service writes a row, and only
+    // there is the ctime readable.
+    // It is a cache of the node's own file, so an upsert on (fhNodeID,
+    // fhPathHash) is intended. fhPathHash is the sha256 of fhPath: a unique
+    // key cannot span a varchar(1024) of utf8mb3.
+    //
+    // imageManifestFiles is the authoritative list of one image generation:
+    // the files the primary group's master recorded after a capture, with the
+    // size and sha256 of each. imfPath is relative to the image folder.
+    //
+    // imageVerifications is one row per image and node. ivState is a varchar,
+    // not an enum (an enum stores an index, and an ALTER can invert it):
+    // notverified, pending, verified, failed or unavailable. "Stale" is not
+    // stored. It is derived for display: the state is verified or failed and
+    // ivGeneration differs from images.imageGeneration. ivFailures is a JSON
+    // list of {path, problem} with problem missing, size, checksum or extra.
+    //
+    // ivNodeID, fhNodeID match nfsGroupMembers.ngmID (int(11) signed) and
+    // ivImageID, imfImageID match images.imageID (int(11) signed), because a
+    // foreign key needs both sides to match. The four foreign keys are
+    // declared in commons/schema-constraints.php (group 15, satellite,
+    // CASCADE): a row means nothing once its image or node is gone. The
+    // tables are new, so there is nothing to sweep. The unique keys lead with
+    // the foreign key column, except ivNodeID, which has its own key, so a
+    // foreign key adds no index the manifest does not list.
+    "CREATE TABLE IF NOT EXISTS `fileHashes` ( "
+    . "`fhID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`fhNodeID` int(11) NOT NULL, "
+    . "`fhPath` varchar(1024) NOT NULL, "
+    . "`fhPathHash` char(64) NOT NULL, "
+    . "`fhSize` bigint(20) unsigned NOT NULL DEFAULT 0, "
+    . "`fhMtime` bigint(20) NOT NULL DEFAULT 0, "
+    . "`fhCtime` bigint(20) NOT NULL DEFAULT 0, "
+    . "`fhSha256` char(64) NOT NULL, "
+    . "`fhHashedAt` datetime NOT NULL, "
+    . "PRIMARY KEY (`fhID`), "
+    . "UNIQUE KEY `fhNodePath` (`fhNodeID`,`fhPathHash`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    "CREATE TABLE IF NOT EXISTS `imageManifestFiles` ( "
+    . "`imfID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`imfImageID` int(11) NOT NULL, "
+    . "`imfGeneration` int(10) unsigned NOT NULL DEFAULT 0, "
+    . "`imfPath` varchar(1024) NOT NULL, "
+    . "`imfSize` bigint(20) unsigned NOT NULL DEFAULT 0, "
+    . "`imfSha256` char(64) NOT NULL, "
+    . "`imfCreatedAt` datetime NOT NULL, "
+    . "PRIMARY KEY (`imfID`), "
+    . "KEY `imfImageGeneration` (`imfImageID`,`imfGeneration`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    "CREATE TABLE IF NOT EXISTS `imageVerifications` ( "
+    . "`ivID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`ivImageID` int(11) NOT NULL, "
+    . "`ivNodeID` int(11) NOT NULL, "
+    . "`ivGeneration` int(10) unsigned NOT NULL DEFAULT 0, "
+    . "`ivState` varchar(16) NOT NULL DEFAULT 'notverified', "
+    . "`ivRequested` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`ivRequestedAt` datetime DEFAULT NULL, "
+    . "`ivLastAttempt` datetime DEFAULT NULL, "
+    . "`ivLastSuccess` datetime DEFAULT NULL, "
+    . "`ivLastSuccessGeneration` int(10) unsigned NOT NULL DEFAULT 0, "
+    . "`ivDuration` int(10) unsigned NOT NULL DEFAULT 0, "
+    . "`ivFailures` mediumtext DEFAULT NULL, "
+    . "`ivMessage` varchar(1024) NOT NULL DEFAULT '', "
+    . "PRIMARY KEY (`ivID`), "
+    . "UNIQUE KEY `ivImageNode` (`ivImageID`,`ivNodeID`), "
+    . "KEY `ivNodeID` (`ivNodeID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The FOGImageVerify settings, in the categories of FOGImageSize's.
+    // INSERT IGNORE keeps an administrator's value if the step runs again.
+    // The tty is /dev/tty7: no other service uses it.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`,`settingDesc`,`settingValue`,`settingCategory`) "
+    . "VALUES "
+    . "('IMAGEVERIFYGLOBALENABLED','This setting defines if the image "
+    . "verification service should run (Default is enabled)','1',"
+    . "'FOG Linux Service Enabled'),"
+    . "('IMAGEVERIFYSLEEPTIME','The amount of time between image "
+    . "verification service runs. Value is in seconds. (Default 3600)',"
+    . "'3600','FOG Linux Service Sleep Times'),"
+    . "('IMAGEVERIFYLOGFILENAME','Filename to store the image "
+    . "verification log file to (Default fogimageverify.log)',"
+    . "'fogimageverify.log','FOG Linux Service Logs'),"
+    . "('IMAGEVERIFYDEVICEOUTPUT','The tty to output to for the image "
+    . "verification service. (Default /dev/tty7)','/dev/tty7',"
+    . "'FOG Linux Service TTY Output')",
+    // A closure for the reason of step 509: ADD COLUMN has no IF NOT EXISTS
+    // below MariaDB 10.0.2/MySQL 8.0.29. Every existing image starts at
+    // generation 0.
+    function () {
+        $have = self::$DB->query(
+            "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+            . "WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'images' "
+            . "AND `COLUMN_NAME` = 'imageGeneration'"
+        )->fetch()->get('n');
+        if ((int)$have < 1) {
+            self::$DB->query(
+                "ALTER TABLE `images` "
+                . "ADD `imageGeneration` INT(10) UNSIGNED NOT NULL DEFAULT 0"
+            );
+        }
+
+        return true;
+    },
+];

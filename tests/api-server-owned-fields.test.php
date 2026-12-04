@@ -263,7 +263,12 @@ $check(
 $check(
     'an unlisted class reports fields as server-owned; only the listed '
     . 'ones may be refused',
-    [] === Route::serverOwnedFields('image')
+    [] === Route::serverOwnedFields('snapin')
+);
+
+$check(
+    'image.generation is server-owned (#2429): only a capture raises it',
+    ['generation'] === Route::serverOwnedFields('image')
 );
 
 /*

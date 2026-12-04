@@ -287,7 +287,12 @@ class Authorization extends FOGBase
             // Request a boot PIN for one image (#2213). task.task on both
             // verbs, as the multicast session's: a PIN deploys the image to
             // any host that types it, so the gate is the permission to task.
-            'requestpin' => 'task.task'
+            'requestpin' => 'task.task',
+            // Verify Image on the Integrity tab (#2429). POST only, anchored
+            // on the base method like requestpin. image.edit on both verbs:
+            // it makes every storage node rehash the image's files, which is
+            // an action on the image and not a read.
+            'verifyimage' => 'image.edit'
         ],
         // The Bearer token card on the user's API tab. Gated on apitoken.*
         // rather than the user.edit that reaches the page, for the same
@@ -491,6 +496,10 @@ class Authorization extends FOGBase
         'multicastsessionpin' => 'task.task',
         'imagepin' => 'task.task',
         'bootpinrevoke' => 'task.task',
+        // Image integrity (#2429). Reading the per-node results is reading
+        // the image; asking the nodes to verify it is editing it.
+        'imageintegrity' => 'image.view',
+        'imageverify' => 'image.edit',
         'export' => 'system.export',
         'kernelUpdate' => 'settings.view',
         'initrdUpdate' => 'settings.view',

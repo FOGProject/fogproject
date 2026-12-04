@@ -1,0 +1,27 @@
+#!/usr/bin/php -q
+<?php
+/**
+ * FOGImageVerify service to verify the files of images in FOG
+ *
+ * PHP version 5
+ *
+ * @category FOGImageVerify
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+/**
+ * FOGImageVerify service to verify the files of images in FOG
+ *
+ * @category FOGImageVerify
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+require dirname(realpath(__FILE__)).'/../etc/config.php';
+require dirname(realpath(__FILE__)).'/../lib/service_lib.php';
+service_persist('FOGImageVerify');
+\FOG\Base\FOGCore::getClass('ImageVerify')->run();

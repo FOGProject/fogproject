@@ -327,6 +327,7 @@ fogproject/
 │   │   ├── FOGMulticastManager/
 │   │   ├── FOGPingHosts/
 │   │   ├── FOGImageSize/
+│   │   ├── FOGImageVerify/
 │   │   ├── FOGSnapinHash/
 │   │   ├── FOGFileDeleter/
 │   │   └── lib/service_lib.php

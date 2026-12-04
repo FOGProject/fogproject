@@ -148,6 +148,7 @@ class LogViewerManagement extends FOGPage
                     $agentreleasesynclogname,
                     $filedeletelogname,
                     $imagesizelogname,
+                    $imageverifylogname,
                     $multicastlogname,
                     $netserviceslogname,
                     $pinghostlogname,
@@ -161,6 +162,7 @@ class LogViewerManagement extends FOGPage
                     'AGENTRELEASESYNCLOGFILENAME',
                     'FILEDELETEQUEUELOGFILENAME',
                     'IMAGESIZELOGFILENAME',
+                    'IMAGEVERIFYLOGFILENAME',
                     'MULTICASTLOGFILENAME',
                     'FOGNETSERVICESLOGFILENAME',
                     'PINGHOSTLOGFILENAME',
@@ -186,6 +188,11 @@ class LogViewerManagement extends FOGPage
                     $fogfiles
                 );
                 $imagesizelog = array_shift($imagesizelog);
+                $imageverifylog = preg_grep(
+                    '#('.$imageverifylogname.'$)#i',
+                    $fogfiles
+                );
+                $imageverifylog = array_shift($imageverifylog);
                 $syncreplog = preg_grep(
                     '#('.$syncreplicatorlogname.'$)#i',
                     $fogfiles
@@ -276,6 +283,15 @@ class LogViewerManagement extends FOGPage
                     ) => (
                         $imagesizelog ?
                         $imagesizelog :
+                        null
+                    ),
+                    (
+                        $imageverifylog ?
+                        _('Image Verify') :
+                        null
+                    ) => (
+                        $imageverifylog ?
+                        $imageverifylog :
                         null
                     ),
                     (

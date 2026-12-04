@@ -185,6 +185,109 @@
         showPinRequestState();
     });
 
+    // ---------------------------------------------------------------
+    // INTEGRITY TAB (#2429). The rows and the text come from PHP in data
+    // attributes, so the first draw and the redraw after Verify Image share
+    // one renderer. There is no polling: the service answers on its own
+    // schedule, and a reload shows the result.
+    var integrityTable = $('#image-integrity-table'),
+        integrityI18n = integrityTable.data('i18n') || {},
+        integritySeq = 0;
+
+    function integrityBadge(state) {
+        var states = integrityI18n.states || {},
+            colors = integrityI18n.colors || {};
+        return '<span class="badge text-bg-' + $.escapeHtml(colors[state] || 'secondary')
+            + '">' + $.escapeHtml(states[state] || state) + '</span>';
+    }
+
+    function integrityFailures(r) {
+        var i18n = integrityI18n, problems = i18n.problems || {}, html = '';
+        if (!r.failureCount) {
+            return $.escapeHtml(i18n.noFailures || '');
+        }
+        $.each(r.failures || [], function(i, f) {
+            html += '<li><span class="text-muted">'
+                + $.escapeHtml(problems[f.problem] || f.problem)
+                + '</span> <code>' + $.escapeHtml(f.path) + '</code></li>';
+        });
+        if (r.failureCount > (r.failures || []).length) {
+            html += '<li class="text-muted">'
+                + $.escapeHtml(String(i18n.failureCapped || '')
+                    .replace('{shown}', r.failures.length)
+                    .replace('{count}', r.failureCount))
+                + '</li>';
+        }
+        return '<details><summary>'
+            + $.escapeHtml(String((r.failureCount === 1 ? i18n.failureCountOne : i18n.failureCount) || '').replace('{count}', r.failureCount))
+            + '</summary><ul class="mb-0">' + html + '</ul></details>';
+    }
+
+    function integrityGeneration(r) {
+        if (r.state === 'stale') {
+            return '<span title="' + $.escapeHtml(
+                String(integrityI18n.staleGeneration || '')
+                    .replace('{checked}', r.generation)
+                    .replace('{current}', r.imageGeneration)
+            ) + '">' + String(r.generation) + ' / ' + String(r.imageGeneration) + '</span>';
+        }
+        // A number, never user text; escapeHtml answers '' for 0.
+        return String(r.generation);
+    }
+
+    function renderIntegrity(rows) {
+        var html = '', i18n = integrityI18n;
+        $.each(rows || [], function(i, r) {
+            var node = $.escapeHtml(r.node)
+                + (r.master ? '' : ' <span class="text-muted small">('
+                    + $.escapeHtml(i18n.replica || '') + ')</span>')
+                + (r.enabled ? '' : ' <span class="badge text-bg-secondary">'
+                    + $.escapeHtml(i18n.disabled || '') + '</span>'),
+                group = $.escapeHtml(r.group)
+                    + (r.primary ? ' <span class="badge text-bg-secondary">'
+                        + $.escapeHtml(i18n.primary || '') + '</span>' : '');
+            html += '<tr><td>' + node + '</td><td>' + group + '</td><td>'
+                + integrityBadge(r.state)
+                + (r.message ? '<div class="small text-muted">'
+                    + $.escapeHtml(r.message) + '</div>' : '')
+                + '</td><td>' + integrityGeneration(r) + '</td><td>'
+                + $.escapeHtml(r.lastAttempt || i18n.never || '') + '</td><td>'
+                + $.escapeHtml(r.lastSuccess || i18n.never || '') + '</td><td>'
+                + (r.duration ? String(r.duration) + ' ' + $.escapeHtml(i18n.seconds || '') : '')
+                + '</td><td>' + integrityFailures(r) + '</td></tr>';
+        });
+        if (html === '') {
+            html = '<tr><td colspan="8" class="text-muted">'
+                + $.escapeHtml(i18n.none || '') + '</td></tr>';
+        }
+        integrityTable.find('tbody').html(html);
+    }
+
+    if (integrityTable.length) {
+        renderIntegrity(integrityTable.data('rows'));
+    }
+
+    // Verify Image asks the service; it hashes nothing here. The answer
+    // carries the rows, now Pending, and redraws the table.
+    $('#image-verify').on('click', function(e) {
+        e.preventDefault();
+        var btn = $(this), mySeq = ++integritySeq;
+        btn.prop('disabled', true);
+        // NOT "id", for the reason the boot PIN request gives above.
+        $.apiCall(
+            'post',
+            '../management/index.php?node=' + Common.node + '&sub=verifyimage',
+            {imageid: Common.id},
+            function(err, data) {
+                btn.prop('disabled', false);
+                if (mySeq !== integritySeq || err || !data || !data.rows) {
+                    return;
+                }
+                renderIntegrity(data.rows);
+            }
+        );
+    });
+
     if (Common.search && Common.search.length > 0) {
         imageStoragegroupsTable.search(Common.search).draw();
         imageHostsTable.search(Common.search).draw();

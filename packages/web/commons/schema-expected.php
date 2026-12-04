@@ -340,6 +340,20 @@ return [
                 'fdqPathType' => 'varchar(255) NOT NULL',
             ],
         ],
+        'fileHashes' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `fileHashes` ( `fhID` int(10) unsigned NOT NULL AUTO_INCREMENT, `fhNodeID` int(11) NOT NULL, `fhPath` varchar(1024) NOT NULL, `fhPathHash` char(64) NOT NULL, `fhSize` bigint(20) unsigned NOT NULL DEFAULT 0, `fhMtime` bigint(20) NOT NULL DEFAULT 0, `fhCtime` bigint(20) NOT NULL DEFAULT 0, `fhSha256` char(64) NOT NULL, `fhHashedAt` datetime NOT NULL, PRIMARY KEY (`fhID`), UNIQUE KEY `fhNodePath` (`fhNodeID`,`fhPathHash`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'fhID' => 'int(10) unsigned NOT NULL',
+                'fhNodeID' => 'int(11) NOT NULL',
+                'fhPath' => 'varchar(1024) NOT NULL',
+                'fhPathHash' => 'char(64) NOT NULL',
+                'fhSize' => 'bigint(20) unsigned NOT NULL DEFAULT 0',
+                'fhMtime' => 'bigint(20) NOT NULL DEFAULT 0',
+                'fhCtime' => 'bigint(20) NOT NULL DEFAULT 0',
+                'fhSha256' => 'char(64) NOT NULL',
+                'fhHashedAt' => 'datetime NOT NULL',
+            ],
+        ],
         'globalSettings' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `globalSettings` ( `settingID` int(11) NOT NULL AUTO_INCREMENT, `settingKey` varchar(255) NOT NULL, `settingDesc` longtext NOT NULL DEFAULT \'\', `settingValue` longtext NOT NULL DEFAULT \'\', `settingCategory` longtext NOT NULL DEFAULT \'\', PRIMARY KEY (`settingID`), UNIQUE KEY `settingKey` (`settingKey`), UNIQUE KEY `settingKey_2` (`settingKey`), UNIQUE KEY `settingKey_3` (`settingKey`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -696,6 +710,18 @@ return [
                 'igaPrimary' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
+        'imageManifestFiles' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageManifestFiles` ( `imfID` int(10) unsigned NOT NULL AUTO_INCREMENT, `imfImageID` int(11) NOT NULL, `imfGeneration` int(10) unsigned NOT NULL DEFAULT 0, `imfPath` varchar(1024) NOT NULL, `imfSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imfSha256` char(64) NOT NULL, `imfCreatedAt` datetime NOT NULL, PRIMARY KEY (`imfID`), KEY `imfImageGeneration` (`imfImageID`,`imfGeneration`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'imfID' => 'int(10) unsigned NOT NULL',
+                'imfImageID' => 'int(11) NOT NULL',
+                'imfGeneration' => 'int(10) unsigned NOT NULL DEFAULT 0',
+                'imfPath' => 'varchar(1024) NOT NULL',
+                'imfSize' => 'bigint(20) unsigned NOT NULL DEFAULT 0',
+                'imfSha256' => 'char(64) NOT NULL',
+                'imfCreatedAt' => 'datetime NOT NULL',
+            ],
+        ],
         'imagePartitionTypes' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `imagePartitionTypes` ( `imagePartitionTypeID` mediumint(9) NOT NULL AUTO_INCREMENT, `imagePartitionTypeName` varchar(100) NOT NULL, `imagePartitionTypeValue` varchar(10) NOT NULL, PRIMARY KEY (`imagePartitionTypeID`), UNIQUE KEY `imagePartitionTypeName` (`imagePartitionTypeName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -705,7 +731,7 @@ return [
             ],
         ],
         'images' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, `imageGeneration` int(10) unsigned NOT NULL DEFAULT 0, PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'imageID' => 'int(11) NOT NULL',
                 'imageName' => 'varchar(40) NOT NULL',
@@ -728,6 +754,7 @@ return [
                 'imageServerSize' => 'bigint(20) unsigned NOT NULL DEFAULT 0',
                 'imageSectorSize' => 'int(11) DEFAULT NULL',
                 'imageArchID' => 'mediumint(9) DEFAULT NULL',
+                'imageGeneration' => 'int(10) unsigned NOT NULL DEFAULT 0',
             ],
         ],
         'imageTypes' => [
@@ -736,6 +763,24 @@ return [
                 'imageTypeID' => 'mediumint(9) NOT NULL',
                 'imageTypeName' => 'varchar(100) NOT NULL',
                 'imageTypeValue' => 'varchar(10) NOT NULL',
+            ],
+        ],
+        'imageVerifications' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageVerifications` ( `ivID` int(10) unsigned NOT NULL AUTO_INCREMENT, `ivImageID` int(11) NOT NULL, `ivNodeID` int(11) NOT NULL, `ivGeneration` int(10) unsigned NOT NULL DEFAULT 0, `ivState` varchar(16) NOT NULL DEFAULT \'notverified\', `ivRequested` tinyint(1) NOT NULL DEFAULT 0, `ivRequestedAt` datetime DEFAULT NULL, `ivLastAttempt` datetime DEFAULT NULL, `ivLastSuccess` datetime DEFAULT NULL, `ivLastSuccessGeneration` int(10) unsigned NOT NULL DEFAULT 0, `ivDuration` int(10) unsigned NOT NULL DEFAULT 0, `ivFailures` mediumtext DEFAULT NULL, `ivMessage` varchar(1024) NOT NULL DEFAULT \'\', PRIMARY KEY (`ivID`), UNIQUE KEY `ivImageNode` (`ivImageID`,`ivNodeID`), KEY `ivNodeID` (`ivNodeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ivID' => 'int(10) unsigned NOT NULL',
+                'ivImageID' => 'int(11) NOT NULL',
+                'ivNodeID' => 'int(11) NOT NULL',
+                'ivGeneration' => 'int(10) unsigned NOT NULL DEFAULT 0',
+                'ivState' => 'varchar(16) NOT NULL DEFAULT \'notverified\'',
+                'ivRequested' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'ivRequestedAt' => 'datetime DEFAULT NULL',
+                'ivLastAttempt' => 'datetime DEFAULT NULL',
+                'ivLastSuccess' => 'datetime DEFAULT NULL',
+                'ivLastSuccessGeneration' => 'int(10) unsigned NOT NULL DEFAULT 0',
+                'ivDuration' => 'int(10) unsigned NOT NULL DEFAULT 0',
+                'ivFailures' => 'mediumtext DEFAULT NULL',
+                'ivMessage' => 'varchar(1024) NOT NULL DEFAULT \'\'',
             ],
         ],
         'inventory' => [

@@ -70,7 +70,12 @@ class Image extends FOGController
         // The LOGICAL sector size, in bytes, of the disk this image was
         // captured from -- 512 or 4096, NULL when unknown. Read out of the
         // image's own sfdisk dump; see parseSectorSize(). Schema step 371.
-        'sectorsize' => 'imageSectorSize'
+        'sectorsize' => 'imageSectorSize',
+        // How many times this image has been captured (schema step 519,
+        // #2429). TaskQueue::_moveUpload() adds 1 when a capture lands. 0
+        // means captured before this existed. A manifest and a verification
+        // are tied to a generation, so a recapture makes them stale.
+        'generation' => 'imageGeneration'
     ];
     /**
      * The required fields

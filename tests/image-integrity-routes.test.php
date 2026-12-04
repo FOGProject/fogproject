@@ -1,0 +1,385 @@
+<?php
+/**
+ * Image integrity (#2429): the routes, the permissions, and the derived state.
+ *
+ * The FOGImageVerify service writes `imageVerifications`. This is the read
+ * and request side: the Integrity tab, the Verify Image sub, the two REST
+ * routes and the Overview badge. The rules pinned:
+ *
+ *  1. GET /image/{id}/integrity needs image.view. POST /image/{id}/verify and
+ *     the Verify Image sub need image.edit, on GET and POST alike (the GET is
+ *     only a dispatch anchor). No new permission exists.
+ *  2. A row is Stale when it is verified or failed at a generation other than
+ *     the image's own. A node with no row, and an unknown state, are Not
+ *     Verified. Pending, unavailable and notverified are never stale.
+ *  3. rows() reads named columns only, never a node credential, and returns
+ *     a node with no row as Not Verified.
+ *  4. request() creates the row a node lacks and sets every enabled node to
+ *     pending with ivRequested = 1, in one statement.
+ *  5. Both routes are registered and described in the OpenAPI document, and
+ *     the tab's script has no setTimeout chain.
+ *
+ * Usage: php tests/image-integrity-routes.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+use FOG\Auth\Authorization;
+use FOG\Util\ImageIntegrity;
+
+require __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('image-integrity-routes');
+$db = FogTestHarness::fakeDb();
+$t = new FogChecks();
+$web = dirname(__DIR__) . '/packages/web';
+$src = function ($rel) use ($web) {
+    return (string)file_get_contents($web . '/' . $rel);
+};
+
+// 1. Permissions, through the real resolvers.
+$t->check(
+    'GET /image/{id}/integrity needs image.view',
+    'image.view' === Authorization::resolveApiPermission('imageintegrity')
+);
+$t->check(
+    'POST /image/{id}/verify needs image.edit',
+    'image.edit' === Authorization::resolveApiPermission('imageverify')
+);
+$t->check(
+    'the Verify Image sub needs image.edit on POST',
+    'image.edit' === Authorization::resolvePagePermission('image', 'verifyimage', true)
+);
+$t->check(
+    'and on GET, so a viewer reaches nothing',
+    'image.edit' === Authorization::resolvePagePermission('image', 'verifyimage', false)
+);
+
+// 2. The derived state.
+$cases = [
+    'a row with no state (no row) is not verified' => [null, 0, 3, 'notverified'],
+    'an unknown state is not verified' => ['bogus', 3, 3, 'notverified'],
+    'verified at the current generation' => ['verified', 3, 3, 'verified'],
+    'verified at an older generation is stale' => ['verified', 2, 3, 'stale'],
+    'failed at the current generation' => ['failed', 3, 3, 'failed'],
+    'failed at an older generation is stale' => ['failed', 1, 3, 'stale'],
+    'pending is never stale' => ['pending', 1, 3, 'pending'],
+    'unavailable is never stale' => ['unavailable', 1, 3, 'unavailable'],
+    'notverified is never stale' => ['notverified', 1, 3, 'notverified'],
+    'generation 0 on both sides is current' => ['verified', 0, 0, 'verified']
+];
+foreach ($cases as $name => $c) {
+    $t->check(
+        $name,
+        $c[3] === ImageIntegrity::derive($c[0], $c[1], $c[2])
+    );
+}
+$t->check(
+    'Stale and Not Verified have their own labels',
+    'Stale' === ImageIntegrity::label('stale')
+        && 'Not Verified' === ImageIntegrity::label('notverified')
+);
+
+// 3. rows(): named columns, a node with no row.
+$sql = [];
+$db->responder = function ($statement, $binds) use (&$sql) {
+    if (false === strpos($statement, 'imageVerifications')) {
+        return null;
+    }
+    $sql[] = $statement;
+    $base = [
+        'gid' => '1', 'gname' => 'A', 'isprimary' => '1', 'master' => '1',
+        'enabled' => '1', 'imggen' => '3'
+    ];
+    return [
+        $base + [
+            'nid' => '10', 'nname' => 'a1', 'ivid' => '7', 'state' => 'failed',
+            'gen' => '2', 'requested' => '0', 'attempt' => '0000-00-00 00:00:00',
+            'success' => null, 'successgen' => '0', 'duration' => '12',
+            'failures' => '[{"path":"a/b","problem":"checksum"}]',
+            'message' => ''
+        ],
+        $base + [
+            'nid' => '11', 'nname' => 'a2', 'ivid' => null, 'state' => null,
+            'gen' => null, 'requested' => null, 'attempt' => null,
+            'success' => null, 'successgen' => null, 'duration' => null,
+            'failures' => null, 'message' => null
+        ]
+    ];
+};
+$rows = ImageIntegrity::rows(5);
+$t->check('one statement reads the rows', 1 === count($sql));
+$t->check(
+    'it selects no node credential',
+    1 !== preg_match('/ngm(User|Pass|Key)/', $sql[0])
+);
+$t->check(
+    'a failed row from an older generation shows Stale',
+    'stale' === $rows[0]['state'] && 1 === $rows[0]['failureCount']
+        && 'checksum' === $rows[0]['failures'][0]['problem']
+);
+$t->check(
+    'a zero date is no date',
+    '' === $rows[0]['lastAttempt'] && '' === $rows[0]['lastSuccess']
+);
+$t->check(
+    'a node with no row is Not Verified',
+    'notverified' === $rows[1]['state'] && 'Not Verified' === $rows[1]['label']
+        && 0 === $rows[1]['generation'] && [] === $rows[1]['failures']
+);
+
+// 4. request(): one statement, every enabled node, ON DUPLICATE KEY.
+$sql = [];
+$bound = [];
+$db->responder = function ($statement, $binds) use (&$sql, &$bound) {
+    $sql[] = $statement;
+    $bound = $binds;
+    return null;
+};
+ImageIntegrity::request(5);
+$t->check('one statement for every node', 1 === count($sql));
+$t->check(
+    'it inserts the row a node lacks and updates one it has',
+    false !== strpos($sql[0], 'INSERT INTO `imageVerifications`')
+        && false !== strpos($sql[0], 'ON DUPLICATE KEY UPDATE')
+        && 'pending' === ($bound[':pending'] ?? null)
+        && 'pending' === ($bound[':pendingagain'] ?? null)
+        && false !== strpos($sql[0], '`ivRequested` = 1')
+);
+$t->check(
+    'it stamps the request time on the database clock, on insert and on update (R6)',
+    2 === substr_count($sql[0], 'NOW()')
+        && false !== strpos($sql[0], '`ivRequestedAt` = NOW()')
+);
+$t->check(
+    'it reaches the nodes of every group of the image, enabled ones only',
+    false !== strpos($sql[0], '`imageGroupAssoc`.`igaImageID` = :imagematch')
+        && false !== strpos($sql[0], '`ngmIsEnabled` = 1')
+);
+
+// 5. Wiring.
+// The route table, dispatched by the real FastRoute dispatcher (S2).
+$define = new \ReflectionMethod('FOG\Router\Route', 'defineRoutes');
+$define->setAccessible(true);
+$router = \FOG\Router\Route::newDispatcher(
+    function (\FastRoute\RouteCollector $r) use ($define) {
+        $define->invoke(null, $r);
+    }
+);
+$hit = $router->dispatch('GET', '/image/5/integrity');
+$t->check(
+    'GET /image/5/integrity resolves to imageIntegrity under the name the permission table knows',
+    \FastRoute\Dispatcher::FOUND === $hit[0]
+        && 'imageintegrity' === $hit[1]['name']
+        && [\FOG\Router\Route::class, 'imageIntegrity'] === $hit[1]['target']
+        && ['id' => '5'] === $hit[2]
+);
+$hit = $router->dispatch('POST', '/image/5/verify');
+$t->check(
+    'POST /image/5/verify resolves to imageVerify under the name the permission table knows',
+    \FastRoute\Dispatcher::FOUND === $hit[0]
+        && 'imageverify' === $hit[1]['name']
+        && [\FOG\Router\Route::class, 'imageVerify'] === $hit[1]['target']
+        && ['id' => '5'] === $hit[2]
+);
+$t->check(
+    'a GET of /image/5/verify and a POST of /image/5/integrity are refused',
+    \FastRoute\Dispatcher::METHOD_NOT_ALLOWED === $router->dispatch('GET', '/image/5/verify')[0]
+        && \FastRoute\Dispatcher::METHOD_NOT_ALLOWED === $router->dispatch('POST', '/image/5/integrity')[0]
+);
+
+// Doubles for the collaborators of the lifted methods below. They live in a
+// namespace of their own, so the lifted code resolves Authorization, Image,
+// BootPin and ImageIntegrity to them, and everything else to the real classes.
+eval(
+    'namespace FOG\IntegrityStub;'
+    . 'class Authorization {'
+    . '  public static $calls = []; public static $can = false;'
+    . '  public static function requireApiObjectScope($c, $id) { self::$calls[] = "scope:$c:$id"; }'
+    . '  public static function can($p) { return self::$can; }'
+    . '}'
+    . 'class Image {'
+    . '  public static $valid = true;'
+    . '  public function __construct($id) {}'
+    . '  public function isValid() { return self::$valid; }'
+    . '}'
+    . 'class BootPin {'
+    . '  public static $inScope = true;'
+    . '  public static function imageInScope($id) { return self::$inScope; }'
+    . '}'
+    . 'class ImageIntegrity {'
+    . '  public static $requested = [];'
+    . '  public static function request($id) { self::$requested[] = (int)$id; \FOG\IntegrityStub\Authorization::$calls[] = "request:$id"; }'
+    . '  public static function rows($id) { return [["nodeID" => 1]]; }'
+    . '}'
+);
+
+// The REST route, the real method: scope first, then the request, then 202.
+eval(
+    'namespace FOG\IntegrityStub;'
+    . 'use FOG\Router\HTTPResponseCodes;'
+    . 'class RouteStub {'
+    . '  public static $sent = [];'
+    . '  public static function sendResponse($code, $body) { self::$sent[] = [$code, $body]; throw new \RuntimeException("sent"); }'
+    . '  public static function printer($data, $code) { self::$sent[] = [$code, $data]; }'
+    . FogTestHarness::liftMethod($web . '/src/Router/Route.php', 'imageVerify')
+    . '}'
+);
+\FOG\IntegrityStub\RouteStub::imageVerify(5);
+$t->check(
+    'the verify route checks object scope, then asks, then answers 202',
+    ['scope:image:5', 'request:5'] === \FOG\IntegrityStub\Authorization::$calls
+        && [[202, ['rows' => [['nodeID' => 1]]]]] === \FOG\IntegrityStub\RouteStub::$sent
+);
+\FOG\IntegrityStub\Authorization::$calls = [];
+\FOG\IntegrityStub\Image::$valid = false;
+\FOG\IntegrityStub\RouteStub::$sent = [];
+try {
+    \FOG\IntegrityStub\RouteStub::imageVerify(6);
+} catch (\RuntimeException $e) {
+}
+$t->check(
+    'the verify route answers 404 for an image that does not exist and asks for nothing',
+    ['scope:image:6'] === \FOG\IntegrityStub\Authorization::$calls
+        && 404 === \FOG\IntegrityStub\RouteStub::$sent[0][0]
+);
+\FOG\IntegrityStub\Image::$valid = true;
+$openapi = $src('src/Router/OpenAPI.php');
+$t->check(
+    'the OpenAPI document describes both routes',
+    false !== strpos($openapi, "'/image/{id}/integrity' => [")
+        && false !== strpos($openapi, "'/image/{id}/verify' => [")
+        && false !== strpos($openapi, "'imageintegrity',")
+        && false !== strpos($openapi, "'imageverify',")
+);
+
+// The Integrity tab and the Images Overview pane, rendered by the real
+// methods of the real page class (no constructor: it needs a request). The
+// image is a stub with an id; Authorization is the real one, and a user
+// holds image.edit only when the test grants it.
+$pageClass = new \ReflectionClass('FOG\Pages\ImageManagement');
+$render = function ($method) use ($pageClass) {
+    $page = $pageClass->newInstanceWithoutConstructor();
+    $obj = new class {
+        public function get($k)
+        {
+            return 'id' === $k ? 5 : 'img5';
+        }
+        public function isValid()
+        {
+            return true;
+        }
+    };
+    $prop = new \ReflectionProperty('FOG\Base\FOGPage', 'obj');
+    $prop->setAccessible(true);
+    $prop->setValue($page, $obj);
+    ob_start();
+    $page->$method();
+    return (string)ob_get_clean();
+};
+$grant = function (array $perms) {
+    $user = new class extends \FOG\Items\User {
+        public function isValid()
+        {
+            return true;
+        }
+        public function get($k = '')
+        {
+            return 'id' === $k ? 7 : parent::get($k);
+        }
+    };
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
+    FogTestHarness::setStatic('Authorization', '_permCache', [7 => $perms]);
+};
+$button = '/<div class="card-footer"><button id="%s" class="btn btn-primary float-end" type="button">Verify Image<\/button><\/div>/';
+$grant(['image.view']);
+$tab = $render('imageIntegrity');
+$pane = $render('overviewPane');
+$t->check(
+    'a viewer sees the integrity table and no Verify Image button, on the tab or the Overview',
+    false !== strpos($tab, 'id="image-integrity-table"')
+        && false === strpos($tab, 'Verify Image</button>')
+        && false === strpos($pane, 'Verify Image</button>')
+);
+$grant(['image.edit']);
+$tab = $render('imageIntegrity');
+$pane = $render('overviewPane');
+$t->check(
+    'an editor sees Verify Image as a primary button on the right of the tab card footer',
+    1 === preg_match(sprintf($button, 'image-verify'), $tab)
+);
+$t->check(
+    'an editor sees Verify Image in the Storage card of the Overview pane (R11), after the node table',
+    1 === preg_match(sprintf($button, 'image-overview-verify'), $pane)
+        && strpos($pane, 'id="image-overview-nodes"') < strpos($pane, 'id="image-overview-verify"')
+);
+$t->check(
+    'neither render carries an inline event handler',
+    0 === preg_match('/\bon(click|change|submit|load)\s*=/i', $tab . $pane)
+);
+
+// The Verify Image POST: the real method, lifted into a stub whose own
+// checkAuthAndCSRF, jsonSend and posted id stand in for the web request.
+eval(
+    'namespace FOG\IntegrityStub;'
+    . 'use FOG\Router\HTTPResponseCodes;'
+    . 'class PageStub {'
+    . '  public static $order = []; public static $posted = 0; public $sent = [];'
+    . '  public static function checkAuthAndCSRF() { self::$order[] = "auth"; }'
+    . '  protected function _postedImageID() { return self::$posted; }'
+    . '  public function jsonSend($code, $body) { $this->sent[] = [$code, json_decode($body, true)]; }'
+    . FogTestHarness::liftMethod($web . '/src/Pages/ImageManagement.php', 'verifyimagePost')
+    . '}'
+);
+$post = function ($id) {
+    \FOG\IntegrityStub\PageStub::$order = [];
+    \FOG\IntegrityStub\PageStub::$posted = $id;
+    \FOG\IntegrityStub\ImageIntegrity::$requested = [];
+    $stub = new \FOG\IntegrityStub\PageStub();
+    $stub->verifyimagePost();
+    return $stub->sent[0];
+};
+list($code, $body) = $post(5);
+$t->check(
+    'the verify POST checks the session and CSRF first, then asks, and answers 202 with the rows',
+    ['auth'] === \FOG\IntegrityStub\PageStub::$order
+        && [5] === \FOG\IntegrityStub\ImageIntegrity::$requested
+        && 202 === $code && [['nodeID' => 1]] === $body['rows']
+);
+\FOG\IntegrityStub\BootPin::$inScope = false;
+list($code, $body) = $post(5);
+$t->check(
+    'an image out of the user\'s scope is refused as one that does not exist, and nothing is requested (R2)',
+    404 === $code && 'No such image.' === $body['error']
+        && [] === \FOG\IntegrityStub\ImageIntegrity::$requested
+);
+\FOG\IntegrityStub\BootPin::$inScope = true;
+\FOG\IntegrityStub\Image::$valid = false;
+list($code, $body) = $post(5);
+$t->check(
+    'an image that does not exist is refused the same way',
+    404 === $code && 'No such image.' === $body['error']
+        && [] === \FOG\IntegrityStub\ImageIntegrity::$requested
+);
+\FOG\IntegrityStub\Image::$valid = true;
+list($code, $body) = $post(0);
+$t->check(
+    'no posted id is refused and nothing is requested',
+    404 === $code && [] === \FOG\IntegrityStub\ImageIntegrity::$requested
+);
+$js = $src('management/js/fog/image/fog.image.edit.js');
+$t->check(
+    'the tab script posts imageid and starts no timer',
+    false !== strpos($js, "{imageid: Common.id}")
+        && false !== strpos($js, 'sub=verifyimage')
+        && 1 !== preg_match('/#image-verify.*setTimeout/s', $js)
+);
+
+$t->finish();
