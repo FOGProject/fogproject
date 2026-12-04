@@ -186,6 +186,10 @@ msgid "%d hosts in this group are outside your sites and are not included."
 msgstr ""
 
 #, php-format
+msgid "%d item(s) deleted permanently."
+msgstr ""
+
+#, php-format
 msgid "%d menu items imported."
 msgstr ""
 
@@ -3324,6 +3328,9 @@ msgstr ""
 msgid "Delete Fail"
 msgstr ""
 
+msgid "Delete Failed"
+msgstr ""
+
 msgid "Delete MAC Fail"
 msgstr ""
 
@@ -3353,6 +3360,9 @@ msgstr ""
 msgid "Delete associated hosts"
 msgstr ""
 
+msgid "Delete permanently"
+msgstr ""
+
 msgid "Delete reservation"
 msgstr ""
 
@@ -3376,11 +3386,23 @@ msgstr ""
 msgid "Delete this version of %s from the history? This cannot be undone."
 msgstr ""
 
+msgid "Delete {0} {node}"
+msgstr ""
+
 msgid "Deleted"
 msgstr ""
 
 #, php-format
 msgid "Deleted %1$d multicast session(s) with no storage group"
+msgstr ""
+
+msgid "Deleted at"
+msgstr ""
+
+msgid "Deleted by"
+msgstr ""
+
+msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
 
 msgid "Deletes the seat for the OS in the body, so that seat's agent stops authenticating at its next poll. The seat's open software rows are closed. The key's enrollment returns to pending with the reason seat-removed, and only an admin approves it again. The host's other seats are untouched. Audited as agent.seat.remove."
@@ -6286,6 +6308,9 @@ msgstr ""
 msgid "It can no longer be joined"
 msgstr ""
 
+msgid "It is not the default item, because another item is now the default."
+msgstr ""
+
 msgid "It is restricted to root, which protects it from a compromise of this web application but not from a compromise of the machine. Moving it to a vault is a separate step:"
 msgstr ""
 
@@ -8147,6 +8172,26 @@ msgstr ""
 msgid "Not reported yet: %s."
 msgstr ""
 
+#, php-format
+msgid "Not restored: another item now has the id %1$d (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: item %1$d already has the name %2$s."
+msgstr ""
+
+#, php-format
+msgid "Not restored: network(s) %1$s no longer exist (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: restore its parent menu %1$s first (%2$s)."
+msgstr ""
+
+#, php-format
+msgid "Not restored: the database refused the write (%s)."
+msgstr ""
+
 msgid "Not run"
 msgstr ""
 
@@ -8246,6 +8291,9 @@ msgid "Nothing to do on Storage Node Named"
 msgstr ""
 
 msgid "Nothing to save."
+msgstr ""
+
+msgid "Nothing was deleted. The items may already be gone."
 msgstr ""
 
 msgid "Nothing was requested. Fix the values marked below."
@@ -8534,6 +8582,9 @@ msgid "Organizational Units"
 msgstr ""
 
 msgid "Organizational unit (OU)"
+msgstr ""
+
+msgid "Original ID"
 msgstr ""
 
 msgid "Other"
@@ -9418,6 +9469,12 @@ msgstr ""
 msgid "Recent requests"
 msgstr ""
 
+msgid "Recently Deleted"
+msgstr ""
+
+msgid "Recently Deleted Failed"
+msgstr ""
+
 msgid "Record not found"
 msgstr ""
 
@@ -9786,6 +9843,15 @@ msgstr ""
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr ""
 
+msgid "Restore Failed"
+msgstr ""
+
+msgid "Restore Partly Done"
+msgstr ""
+
+msgid "Restore selected"
+msgstr ""
+
 msgid "Restore this version"
 msgstr ""
 
@@ -9794,6 +9860,10 @@ msgid "Restore this version of %s? The script on the storage node is replaced, a
 msgstr ""
 
 msgid "Restored"
+msgstr ""
+
+#, php-format
+msgid "Restored %s."
 msgstr ""
 
 msgid "Result"
@@ -10401,6 +10471,9 @@ msgid "Select an image to deploy"
 msgstr ""
 
 msgid "Select an image to see its summary."
+msgstr ""
+
+msgid "Select at least one item to restore."
 msgstr ""
 
 msgid "Selectable on"
@@ -11860,6 +11933,9 @@ msgstr ""
 msgid "That is the signed chain staged by the installer; the default boot file is unsigned and a Secure Boot client will refuse it. This applies to HTTP netboot and to HTTPS netboot with a publicly-issued certificate -- see below for a private CA"
 msgstr ""
 
+msgid "That item is not in Recently Deleted."
+msgstr ""
+
 msgid "That multicast session can no longer be joined."
 msgstr ""
 
@@ -12163,6 +12239,9 @@ msgid "The current user is invalid."
 msgstr ""
 
 msgid "The database did not store the change. The FOG fault log has the details."
+msgstr ""
+
+msgid "The database refused a read. Nothing was restored."
 msgstr ""
 
 msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
@@ -12828,6 +12907,10 @@ msgstr ""
 msgid "The same search with q and limit sent as form fields instead of in the query string. Also reachable as /search."
 msgstr ""
 
+#, php-format
+msgid "The saved copy of %s cannot be read."
+msgstr ""
+
 msgid "The saved filter."
 msgstr ""
 
@@ -12872,6 +12955,9 @@ msgid "The script store is not available: %s"
 msgstr ""
 
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
+msgstr ""
+
+msgid "The selected items are removed for good. This cannot be undone."
 msgstr ""
 
 msgid "The selected site no longer exists"
@@ -13880,6 +13966,9 @@ msgstr ""
 msgid "Unable to find the Deploy task type"
 msgstr ""
 
+msgid "Unable to keep a copy in Recently Deleted, so nothing was deleted."
+msgstr ""
+
 msgid "Unable to load this group."
 msgstr ""
 
@@ -14786,6 +14875,9 @@ msgstr ""
 msgid "You do not have permission to create groups."
 msgstr ""
 
+msgid "You do not have permission to delete iPXE menu items."
+msgstr ""
+
 msgid "You do not have permission to edit an existing group"
 msgstr ""
 
@@ -14822,6 +14914,9 @@ msgstr ""
 msgid "You do not have permission to request a PIN."
 msgstr ""
 
+msgid "You do not have permission to restore iPXE menu items."
+msgstr ""
+
 msgid "You do not have permission to reveal boot PINs."
 msgstr ""
 
@@ -14845,6 +14940,9 @@ msgid "You do not have permission to view Windows keys."
 msgstr ""
 
 msgid "You do not have permission to view boot PINs."
+msgstr ""
+
+msgid "You do not have permission to view deleted iPXE menu items."
 msgstr ""
 
 msgid "You may not cancel tasks"
@@ -15291,6 +15389,9 @@ msgid "iPXE boot menu"
 msgstr ""
 
 msgid "iPXE config successfully stored!"
+msgstr ""
+
+msgid "iPXE menu item"
 msgstr ""
 
 msgid "iPXE validates TLS strictly, has no insecure mode, and will not chain a private CA it has never been given. So https netboot works only if the certificate is publicly trusted, or iPXE has been rebuilt with this server's CA embedded."
