@@ -4048,6 +4048,9 @@ msgstr ""
 msgid "FOG does not manage DHCP on this server."
 msgstr ""
 
+msgid "FOG does not record the size of a snapin on each node."
+msgstr ""
+
 msgid "FOG does not serve DHCP here. The DHCP server of each routed network needs these options."
 msgstr ""
 
@@ -4272,6 +4275,10 @@ msgid "Failing"
 msgstr ""
 
 msgid "Failing since"
+msgstr ""
+
+#, php-format
+msgid "Failure Rate, Last %d Days"
 msgstr ""
 
 msgid "Failures"
@@ -6212,6 +6219,9 @@ msgstr ""
 msgid "Last Ping"
 msgstr ""
 
+msgid "Last Run"
+msgstr ""
+
 msgid "Last Seen"
 msgstr ""
 
@@ -7502,8 +7512,14 @@ msgstr ""
 msgid "No row in the JSON file is an object with fields."
 msgstr ""
 
+msgid "No run has completed on a host you can see."
+msgstr ""
+
 #, php-format
 msgid "No run time within five years for cron expression: \"%s\""
+msgstr ""
+
+msgid "No runs"
 msgstr ""
 
 msgid "No scope has this name."
@@ -7513,6 +7529,13 @@ msgid "No settings match your search."
 msgstr ""
 
 msgid "No sign-in was in progress; please start again"
+msgstr ""
+
+msgid "No snapin matches."
+msgstr ""
+
+#, php-format
+msgid "No snapin run in the last %d days."
 msgstr ""
 
 msgid "No snapins associated"
@@ -7531,6 +7554,9 @@ msgid "No storage group can be edited: every group receives this folder from Sto
 msgstr ""
 
 msgid "No storage group is assigned to this image."
+msgstr ""
+
+msgid "No storage group is assigned to this snapin."
 msgstr ""
 
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
@@ -8984,6 +9010,9 @@ msgstr ""
 msgid "Recent"
 msgstr ""
 
+msgid "Recent Runs"
+msgstr ""
+
 msgid "Recent Tasks"
 msgstr ""
 
@@ -9850,6 +9879,9 @@ msgstr ""
 msgid "Search settings"
 msgstr ""
 
+msgid "Search snapins"
+msgstr ""
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -9908,6 +9940,9 @@ msgid "Select a cron type"
 msgstr ""
 
 msgid "Select a group to see its summary."
+msgstr ""
+
+msgid "Select a snapin to see its summary."
 msgstr ""
 
 msgid "Select a valid image"
@@ -10164,6 +10199,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d images. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d snapins. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -10470,6 +10509,10 @@ msgstr ""
 msgid "Snapin Run With Argument"
 msgstr ""
 
+#, php-format
+msgid "Snapin Runs, Last %d Days"
+msgstr ""
+
 msgid "Snapin Storage Group Associations"
 msgstr ""
 
@@ -10516,6 +10559,9 @@ msgid "Snapin updated!"
 msgstr ""
 
 msgid "Snapins"
+msgstr ""
+
+msgid "Snapins Overview"
 msgstr ""
 
 msgid "Snapins are set up on each snapin's own page. The Storage Sync service copies them."
@@ -10978,6 +11024,9 @@ msgid "Subtree and Below"
 msgstr ""
 
 msgid "Succeeded"
+msgstr ""
+
+msgid "Success"
 msgstr ""
 
 msgid "Success."
@@ -13219,6 +13268,9 @@ msgid "Unable to load this group."
 msgstr ""
 
 msgid "Unable to load this image."
+msgstr ""
+
+msgid "Unable to load this snapin."
 msgstr ""
 
 msgid "Unable to move the captured image into place"

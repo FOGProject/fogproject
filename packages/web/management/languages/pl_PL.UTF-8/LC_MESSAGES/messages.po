@@ -4157,6 +4157,9 @@ msgstr ""
 msgid "FOG does not manage DHCP on this server."
 msgstr "attr nie jest zainstalowane na serwerze"
 
+msgid "FOG does not record the size of a snapin on each node."
+msgstr ""
+
 msgid "FOG does not serve DHCP here. The DHCP server of each routed network needs these options."
 msgstr ""
 
@@ -4386,6 +4389,10 @@ msgstr "Błędy występują od"
 
 msgid "Failing since"
 msgstr "Błędy występują od"
+
+#, php-format
+msgid "Failure Rate, Last %d Days"
+msgstr ""
 
 msgid "Failures"
 msgstr "Niepowodzenia"
@@ -6364,6 +6371,10 @@ msgstr "Ostatnio wdrożono"
 msgid "Last Ping"
 msgstr "Ostatni ping"
 
+#, fuzzy
+msgid "Last Run"
+msgstr "Ostatni ping"
+
 msgid "Last Seen"
 msgstr "Ostatnio widziany"
 
@@ -7695,9 +7706,17 @@ msgstr "Nie istnieje taka trasa API."
 msgid "No row in the JSON file is an object with fields."
 msgstr ""
 
+#, fuzzy
+msgid "No run has completed on a host you can see."
+msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
 #, php-format
 msgid "No run time within five years for cron expression: \"%s\""
 msgstr "Wyrażenie cron nie ma terminu wykonania w ciągu pięciu lat: „%s”"
+
+#, fuzzy
+msgid "No runs"
+msgstr "Nie znaleziono"
 
 #, fuzzy
 msgid "No scope has this name."
@@ -7708,6 +7727,14 @@ msgstr "Żadne ustawienie nie pasuje do wyszukiwania."
 
 msgid "No sign-in was in progress; please start again"
 msgstr "Nie trwało logowanie; rozpocznij je ponownie"
+
+#, fuzzy
+msgid "No snapin matches."
+msgstr "Wyniki pogrupowane."
+
+#, fuzzy, php-format
+msgid "No snapin run in the last %d days."
+msgstr "Obrazowanie w ciągu ostatnich"
 
 msgid "No snapins associated"
 msgstr "Brak powiązanych pakietów"
@@ -7727,6 +7754,10 @@ msgstr ""
 #, fuzzy
 msgid "No storage group is assigned to this image."
 msgstr "Do tego obrazu nie przypisano grup magazynów"
+
+#, fuzzy
+msgid "No storage group is assigned to this snapin."
+msgstr "Do tego pakietu nie przypisano grup magazynów"
 
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
@@ -9213,6 +9244,10 @@ msgid "Recent"
 msgstr "Ostatnie"
 
 #, fuzzy
+msgid "Recent Runs"
+msgstr "Ostatnie"
+
+#, fuzzy
 msgid "Recent Tasks"
 msgstr "Aktywne zadania"
 
@@ -10118,6 +10153,10 @@ msgstr "Wyszukiwanie zwróciło false"
 msgid "Search settings"
 msgstr "Szukaj ustawień"
 
+#, fuzzy
+msgid "Search snapins"
+msgstr "Szukaj ustawień"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "Liczba sekund oczekiwania klienta. 0 oznacza brak limitu czasu."
 
@@ -10177,6 +10216,10 @@ msgstr "Wybierz typ harmonogramu cron"
 
 msgid "Select a group to see its summary."
 msgstr ""
+
+#, fuzzy
+msgid "Select a snapin to see its summary."
+msgstr "Wybierz obraz do wdrożenia"
 
 msgid "Select a valid image"
 msgstr "Wybierz prawidłowy obraz"
@@ -10443,6 +10486,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d images. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d snapins. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -10756,6 +10803,10 @@ msgstr "Uruchom pakiet przez"
 msgid "Snapin Run With Argument"
 msgstr "Argument uruchomienia pakietu"
 
+#, fuzzy, php-format
+msgid "Snapin Runs, Last %d Days"
+msgstr "Uruchom pakiet przez"
+
 msgid "Snapin Storage Group Associations"
 msgstr "Powiązania pakietów z grupami magazynów"
 
@@ -10804,6 +10855,10 @@ msgstr "Zaktualizowano: pakiet!"
 
 msgid "Snapins"
 msgstr "Pakiety"
+
+#, fuzzy
+msgid "Snapins Overview"
+msgstr "Kolejność grup"
 
 msgid "Snapins are set up on each snapin's own page. The Storage Sync service copies them."
 msgstr ""
@@ -11286,6 +11341,10 @@ msgstr "Poddrzewo i niższe poziomy"
 
 msgid "Succeeded"
 msgstr "Powodzenie"
+
+#, fuzzy
+msgid "Success"
+msgstr "Operacja zakończona powodzeniem."
 
 msgid "Success."
 msgstr "Operacja zakończona powodzeniem."
@@ -13637,6 +13696,10 @@ msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 #, fuzzy
 msgid "Unable to load this image."
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
+#, fuzzy
+msgid "Unable to load this snapin."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 msgid "Unable to move the captured image into place"
