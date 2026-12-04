@@ -1393,6 +1393,7 @@ abstract class FOGPage extends FOGBase
                 // 'network' case in SubMenuData::subMenu().
             case 'network':
                 $menu = [
+                    'netoverview' => _('Overview'),
                     'netservices' => _('Services'),
                     'netleases' => _('DHCP Leases'),
                     'netreservations' => _('Reservations'),
