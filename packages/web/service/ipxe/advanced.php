@@ -13,6 +13,7 @@
 
 use FOG\Base\FOGCore;
 use FOG\Boot\IpxeBootMenu;
+use FOG\Boot\IpxeForm;
 
 /**
  * This presents the advanced menu
@@ -92,8 +93,9 @@ if (count($menuGate['refusal']) > 0) {
 }
 $menuPasses = $menuGate['carry'];
 $login = FOGCore::hasRequestParam('login');
-$user = trim((string)FOGCore::rawRequestParam('username', ''));
-$pass = trim((string)FOGCore::rawRequestParam('password', ''));
+// iPXE sends "+" unescaped and PHP would read it as a space (#2445).
+$user = trim((string)IpxeForm::param('username', ''));
+$pass = trim((string)IpxeForm::param('password', ''));
 if ($login) {
     $promptForLogin();
 }

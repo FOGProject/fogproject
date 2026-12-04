@@ -1232,7 +1232,7 @@ $t->check('advanced.php asks the gate before it reads a login or a setting, '
     . 'and prints its refusal',
     false !== $gateAt
     && $gateAt < (int)strpos($advSrc, "hasRequestParam('login')")
-    && $gateAt < (int)strpos($advSrc, "rawRequestParam('username'")
+    && $gateAt < (int)strpos($advSrc, "IpxeForm::param('username'")
     && $gateAt < (int)strpos($advSrc, 'authenticateOnly(')
     && 1 === preg_match(
         '/advancedPasswordGate\(\);\s+if \(count\(\$menuGate\[\'refusal\'\]\) > 0\) \{'
@@ -1255,8 +1255,9 @@ $mine .= substr($menuSrc, $from2, $to2 - $from2);
 $t->check('the menu password path calls no login function',
     strlen($mine) > 2000
     && !preg_match('/attemptLogin|validatePw|authenticateOnly|establishSession/', $mine));
-$t->check('the menu password path reads its passwords with rawRequestParam',
-    false !== strpos($mine, "rawRequestParam(\n                'menupass'")
+$t->check('the menu password path reads its passwords with IpxeForm::param '
+    . '(raw, and a "+" kept: #2445)',
+    false !== strpos($mine, "IpxeForm::param(\n                'menupass'")
     && false === strpos($mine, "requestParam('menupass"));
 
 $t->finish();

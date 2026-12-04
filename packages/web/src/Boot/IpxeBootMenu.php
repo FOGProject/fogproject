@@ -1559,12 +1559,13 @@ class IpxeBootMenu extends BootMenuBase
         // cancel() and complete() blank msName, so an empty name is not a
         // harmless miss -- it can match a real row, and it would create a
         // session nobody could ever name to join.
-        if ('' === trim(self::requestParam('sessname'))) {
+        $sessname = self::_sessName();
+        if ('' === $sessname) {
             $this->_sessRename();
             return;
         }
         $findWhere = [
-            'name' => trim(self::requestParam('sessname')),
+            'name' => $sessname,
             'stateID' => self::fastmerge(
                 self::getQueuedStates(),
                 (array)self::getProgressState()
@@ -1709,9 +1710,24 @@ class IpxeBootMenu extends BootMenuBase
             false
         );
     }
+    /**
+     * The multicast session name typed at the iPXE prompt.
+     *
+     * Read from the iPXE body, because iPXE sends "+" unescaped and PHP would
+     * read it as a space (#2445). Trimmed and NUL-stripped, as the
+     * boot-sanitized requestParam() read it before.
+     *
+     * @return string
+     */
+    private static function _sessName()
+    {
+        return trim(
+            str_replace("\0", '', (string)IpxeForm::param('sessname', ''))
+        );
+    }
     public function sesscreate()
     {
-        $sessname = trim(self::requestParam('sessname'));
+        $sessname = self::_sessName();
         $expected = (int)self::requestParam('sessclients');
         $minutes = self::hasRequestParam('sessminutes')
             ? (int)self::requestParam('sessminutes')
@@ -1743,7 +1759,7 @@ class IpxeBootMenu extends BootMenuBase
             $isdebug,
             -1,
             false,
-            (string)self::rawRequestParam('username', ''),
+            (string)IpxeForm::param('username', ''),
             '',
             true,
             true,
@@ -2475,7 +2491,7 @@ class IpxeBootMenu extends BootMenuBase
             $StorageNode,
             $mac,
             null === $username
-                ? (string)self::rawRequestParam('username', '')
+                ? (string)IpxeForm::param('username', '')
                 : (string)$username,
             $mc ?: null
         );
@@ -2707,7 +2723,7 @@ class IpxeBootMenu extends BootMenuBase
                 -1,
                 false,
                 null === $username
-                    ? (string)self::rawRequestParam('username', '')
+                    ? (string)IpxeForm::param('username', '')
                     : (string)$username,
                 '',
                 true,
@@ -2746,7 +2762,7 @@ class IpxeBootMenu extends BootMenuBase
         // gets a message.
         // Read raw: a key of " " must reach productKeyIsValid() as sent and be
         // refused, not trim to '' and clear the stored key.
-        $key = (string)self::rawRequestParam('key', '');
+        $key = (string)IpxeForm::param('key', '');
         if ($key !== '' && !self::productKeyIsValid($key)) {
             $this->_say('keychangefail', ['echo Failed to change key']);
             return;
@@ -2933,9 +2949,10 @@ class IpxeBootMenu extends BootMenuBase
         // here could never be presented back -- it would just be an
         // authenticated session nobody owns. The isValid() test below is
         // the whole point of the call.
+        // iPXE sends "+" unescaped and PHP would read it as a space (#2445).
         $tmpUser = self::authenticateOnly(
-            self::rawRequestParam('username', ''),
-            self::rawRequestParam('password', '')
+            IpxeForm::param('username', ''),
+            IpxeForm::param('password', '')
         );
         if ($tmpUser->isValid()) {
             self::$HookManager
@@ -3063,7 +3080,7 @@ class IpxeBootMenu extends BootMenuBase
                 $isdebug,
                 -1,
                 false,
-                (string)self::rawRequestParam('username', '')
+                (string)IpxeForm::param('username', '')
             );
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {
@@ -3944,7 +3961,7 @@ class IpxeBootMenu extends BootMenuBase
             $posted = true;
             foreach ($candidate['path'] as $itemID) {
                 $posted = $posted
-                    && '' !== (string)self::rawRequestParam(
+                    && '' !== (string)IpxeForm::param(
                         'menupass' . $itemID,
                         ''
                     );
@@ -4349,7 +4366,7 @@ class IpxeBootMenu extends BootMenuBase
         }
         $passwords = [];
         foreach ($path as $pathID) {
-            $passwords[$pathID] = (string)self::rawRequestParam(
+            $passwords[$pathID] = (string)IpxeForm::param(
                 'menupass' . $pathID,
                 ''
             );

@@ -267,6 +267,9 @@ const TABLE = [
     // No parent, so no RULES ancestry rule can place it. Boot: it checks the
     // iPXE script the boot menu builds, and names the menu's item labels.
     'IpxeScriptCheck' => 'Boot',
+    // No parent, so no RULES ancestry rule can place it. Boot: it reads the
+    // form body iPXE posts, and only the boot menu and advanced.php call it.
+    'IpxeForm' => 'Boot',
     // Extends FOGBase directly, like MACAddress: a static store with no ORM
     // row of its own. Items, not Boot: it is the iPXE menu item's password
     // record, and the boot menu and the item page both read it.
