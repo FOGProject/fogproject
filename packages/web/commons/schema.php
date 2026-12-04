@@ -14281,3 +14281,108 @@ $this->schema[] = [
         return true;
     },
 ];
+// 516
+$this->schema[] = [
+    // taskLog records the storage group and node of an imaging run. The
+    // Storage Group and Storage Node Overview pages chart a group's and a
+    // node's runs over 30 days. tasks.taskNFSGroupID and taskNFSMemberID
+    // hold both, but a task row is deleted with its host, so the log keeps
+    // its own copy, the way logImageID (step 514) keeps the image.
+    //
+    // NULL DEFAULT NULL: both keys end in "id", so FOGController::save()
+    // omits an unset one, and NULL means "no group or node known".
+    //
+    // The backfill takes the value from the task row, so it reaches only a
+    // run whose task still exists. There is no name-based pass: taskLog
+    // records no group or node name, so a run whose task is gone stays NULL.
+    // Each pass fills only rows that are still NULL, so a re-run is a no-op
+    // and an id a 1.6 writer set is never overwritten. Both passes touch
+    // only 'state' rows that carry an image name (an imaging run): the live
+    // writers record no group or node on an error row or a non-imaging row.
+    // A task gets its node at check-in, so a run's early rows can stay NULL
+    // for the node while a later row of the same run holds it.
+    //
+    // Both passes also require the task to be the run the row recorded: the
+    // same host (logHostID) and the same task type (logTaskTypeID). A task
+    // id can repeat: MySQL 5.7 InnoDB resets AUTO_INCREMENT to MAX+1 on a
+    // restart, so after the newest tasks are deleted a new task takes an old
+    // id. The identity test keeps a row a 1.6 writer recorded from taking
+    // that new task's group and node. A reuse by the same host and type
+    // still passes; that host most likely images from the same group, so the
+    // harm is small.
+    // No host is NULL or 0: recordState() saves 0 as NULL, recordStates()
+    // writes 0, and a hostless task holds NULL (step 473). Both sides go
+    // through COALESCE(…, 0), so a hostless run matches itself. A NULL type
+    // is not a mismatch: the name lookup of step 509 can leave it unset.
+    // Pre-1.6 history is not protected: steps 373 and 509 copied host and
+    // type from the task holding the id, by the same join. A reused row
+    // already names that task's host, so taking its group too keeps the row
+    // consistent and adds no new error.
+    // Not a time test: before #1491 a 1.6 beta wrote taskCreateTime in UTC
+    // and createTime in FOG_TZ_INFO, so "task created before its row" fails
+    // for every genuine run west of UTC. Step 514 has the same reuse
+    // exposure on logImageID; it has already run, so it is not changed here.
+    //
+    // No index, for the reason of step 514: the Overviews read taskLog by its
+    // createTime window (idx_taskLogCreateTime) and test the ids on those
+    // rows only.
+    //
+    // A closure for the same reason as step 509: ADD COLUMN has no
+    // IF NOT EXISTS below MariaDB 10.0.2/MySQL 8.0.29.
+    function () {
+        $have = self::$DB->query(
+            "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+            . "WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'taskLog' "
+            . "AND `COLUMN_NAME` = 'logStorageGroupID'"
+        )->fetch()->get('n');
+        if ((int)$have < 1) {
+            self::$DB->query(
+                "ALTER TABLE `taskLog` "
+                . "ADD `logStorageGroupID` INT(11) NULL DEFAULT NULL "
+                . "AFTER `logImageID`"
+            );
+        }
+        $have = self::$DB->query(
+            "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+            . "WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'taskLog' "
+            . "AND `COLUMN_NAME` = 'logStorageNodeID'"
+        )->fetch()->get('n');
+        if ((int)$have < 1) {
+            self::$DB->query(
+                "ALTER TABLE `taskLog` "
+                . "ADD `logStorageNodeID` INT(11) NULL DEFAULT NULL "
+                . "AFTER `logStorageGroupID`"
+            );
+        }
+        // 1. The group, from the task row that still exists.
+        self::$DB->query(
+            "UPDATE `taskLog` "
+            . "JOIN `tasks` ON `tasks`.`taskID` = `taskLog`.`taskID` "
+            . "SET `taskLog`.`logStorageGroupID` = `tasks`.`taskNFSGroupID` "
+            . "WHERE `taskLog`.`logStorageGroupID` IS NULL "
+            . "AND `taskLog`.`logType` = 'state' "
+            . "AND `taskLog`.`logImageName` <> '' "
+            . "AND COALESCE(`taskLog`.`logHostID`, 0) "
+            . "= COALESCE(`tasks`.`taskHostID`, 0) "
+            . "AND (`taskLog`.`logTaskTypeID` IS NULL "
+            . "OR `taskLog`.`logTaskTypeID` = `tasks`.`taskTypeID`) "
+            . "AND `tasks`.`taskNFSGroupID` > 0"
+        );
+        // 2. The node, the same way.
+        self::$DB->query(
+            "UPDATE `taskLog` "
+            . "JOIN `tasks` ON `tasks`.`taskID` = `taskLog`.`taskID` "
+            . "SET `taskLog`.`logStorageNodeID` = `tasks`.`taskNFSMemberID` "
+            . "WHERE `taskLog`.`logStorageNodeID` IS NULL "
+            . "AND `taskLog`.`logType` = 'state' "
+            . "AND `taskLog`.`logImageName` <> '' "
+            . "AND COALESCE(`taskLog`.`logHostID`, 0) "
+            . "= COALESCE(`tasks`.`taskHostID`, 0) "
+            . "AND (`taskLog`.`logTaskTypeID` IS NULL "
+            . "OR `taskLog`.`logTaskTypeID` = `tasks`.`taskTypeID`) "
+            . "AND `tasks`.`taskNFSMemberID` > 0"
+        );
+
+        return true;
+    },
+];

@@ -187,6 +187,8 @@ $db->responder = function ($sql, $params) use (
                 'taskTypeName' => 'Deploy',
                 'imageName' => 'win11-base',
                 'imageID' => 9,
+                'storagegroupID' => 31,
+                'storagenodeID' => 32,
                 // A hostless task: the MAC is the only identity it has.
                 'mac' => 'aa:bb:cc:dd:ee:ff'
             ],
@@ -203,6 +205,8 @@ $db->responder = function ($sql, $params) use (
                 'taskTypeName' => 'All Snapins',
                 'imageName' => 'should-not-be-recorded',
                 'imageID' => 77,
+                'storagegroupID' => 33,
+                'storagenodeID' => 34,
                 'mac' => ''
             ]
         ];
@@ -235,6 +239,8 @@ if ($t->check('recordStates() writes to taskLog', '' !== $bulkInsert)) {
             'logTaskTypeName',
             'logImageName',
             'logImageID',
+            'logStorageGroupID',
+            'logStorageNodeID',
             'logMAC'
         ] as $column
     ) {
@@ -281,6 +287,16 @@ if ($t->check('recordStates() writes to taskLog', '' !== $bulkInsert)) {
     $t->check(
         "a non-imaging task's stale image id is NOT recorded",
         !in_array(77, $bulkBound, true)
+    );
+    // The storage group and node (schema 516): recorded for the imaging
+    // task, never for the non-imaging one.
+    $t->check(
+        "an imaging task's storage group and node are recorded",
+        in_array(31, $bulkBound, true) && in_array(32, $bulkBound, true)
+    );
+    $t->check(
+        "a non-imaging task's storage group and node are NOT recorded",
+        !in_array(33, $bulkBound, true) && !in_array(34, $bulkBound, true)
     );
     // Two halves of the same property. The id has to be READ from the hosts
     // join -- `tasks`.`taskHostID` survives the host row it points at, so
