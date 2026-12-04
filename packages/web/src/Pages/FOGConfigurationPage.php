@@ -2499,21 +2499,88 @@ class FOGConfigurationPage extends FOGPage
             . 'the certificate comes from a private CA -- a publicly-issued one '
             . 'on an FQDN needs no rebuild and keeps the signed shim.'
         ) . '</p>';
-        $steps .= '<p>' . sprintf(
-            '%s <code>snponly.efi</code> %s.',
-            _(
-                'With HTTPS netboot and a private CA, do not use the '
-                . 'secureboot/ chain: upstream\'s signed iPXE cannot trust that '
-                . 'CA and stops at the boot menu with "Permission denied". Point '
-                . 'the boot filename at'
-            ),
-            _(
-                'in the TFTP root instead (arm64: arm64-efi/snponly.efi). The '
-                . 'rebuilt iPXE carries your CA and is signed with this '
-                . 'server\'s key, so a Secure Boot client needs this server\'s '
-                . 'MOK enrolled before it can netboot'
-            )
-        ) . '</p>';
+        // The installer stages secureboot-local/ (Microsoft's shim in front of
+        // this server's own signed loader) when the iPXE rebuild with the CA is
+        // on and the loader was signed (#2441). Its shim is the file this page
+        // keys on: the directory is made only after the loader is signed, and
+        // it is removed when the rebuild is turned off, so the file's presence
+        // says the chain is really there. Read from the TFTP root setting, as
+        // the PXE Health page does. With no such file the text below is the
+        // pre-#2441 guidance.
+        $tftproot = rtrim(trim((string)self::getSetting('FOG_TFTP_ROOT_DIR')), '/');
+        $localchain = '' !== $tftproot && is_file(
+            $tftproot . '/secureboot-local/snponly-shimx64.efi'
+        );
+        if ($localchain) {
+            // arm64 is staged only when the rebuild made its loader, so its
+            // own shim is checked; otherwise arm64 keeps the TFTP-root loader,
+            // as DHCP and PXE Health do.
+            $arm64local = is_file(
+                $tftproot . '/secureboot-local/arm64-efi/snponly-shimaa64.efi'
+            );
+            // One msgid, with the file names passed in as %s: the markup stays
+            // out of the translation and the sentence is translated whole.
+            $steps .= '<p>' . sprintf(
+                _(
+                    'With HTTPS netboot and a private CA, do not use the '
+                    . 'secureboot/ chain: upstream\'s signed iPXE cannot trust '
+                    . 'that CA and stops at the boot menu with "Permission '
+                    . 'denied". This server stages its own chain for that '
+                    . 'case. Point the boot filename at %1$s instead (arm64: '
+                    . '%2$s). Microsoft\'s signed shim loads the iPXE that '
+                    . 'carries your CA. A Secure Boot client needs this '
+                    . 'server\'s MOK enrolled, or this server\'s certificate in '
+                    . 'db when the machine is in Setup Mode.'
+                ),
+                '<code>secureboot-local/snponly-shimx64.efi</code>',
+                $arm64local
+                    ? '<code>secureboot-local/arm64-efi/snponly-shimaa64.efi</code>'
+                    : '<code>arm64-efi/snponly.efi</code>'
+            );
+            // No arm64 shim staged: arm64 gets FOG's loader with no shim in
+            // front of it, and firmware never reads MokList, so say so.
+            if (!$arm64local) {
+                $steps .= ' ' . _(
+                    'arm64 has no shim here, so a Secure Boot arm64 client '
+                    . 'needs this server\'s certificate in db; the MOK alone '
+                    . 'is not enough.'
+                );
+            }
+            // The ipxe-stem alternative is offered only when its shims are
+            // staged in the same shape as the snponly ones above: each shim
+            // is staged only beside its own loader, and a bare loader would
+            // contradict the shim sentence. The rebuild makes both stems, so
+            // this is the normal case.
+            $ipxelocal = is_file($tftproot . '/secureboot-local/ipxe-shimx64.efi');
+            $ipxearmlocal = is_file(
+                $tftproot . '/secureboot-local/arm64-efi/ipxe-shimaa64.efi'
+            );
+            if ($ipxelocal && $ipxearmlocal === $arm64local) {
+                $steps .= ' ' . sprintf(
+                    _('If the network never comes up, use %1$s instead (arm64: %2$s).'),
+                    '<code>secureboot-local/ipxe-shimx64.efi</code>',
+                    $arm64local
+                        ? '<code>secureboot-local/arm64-efi/ipxe-shimaa64.efi</code>'
+                        : '<code>arm64-efi/ipxe.efi</code>'
+                );
+            }
+            $steps .= '</p>';
+        } else {
+            $steps .= '<p>' . sprintf(
+                _(
+                    'With HTTPS netboot and a private CA, do not use the '
+                    . 'secureboot/ chain: upstream\'s signed iPXE cannot trust '
+                    . 'that CA and stops at the boot menu with "Permission '
+                    . 'denied". Point the boot filename at %1$s in the TFTP '
+                    . 'root instead (arm64: %2$s). The rebuilt iPXE carries '
+                    . 'your CA and is signed with this server\'s key, so a '
+                    . 'Secure Boot client needs this server\'s MOK enrolled '
+                    . 'before it can netboot.'
+                ),
+                '<code>snponly.efi</code>',
+                '<code>arm64-efi/snponly.efi</code>'
+            ) . '</p>';
+        }
         echo $this->_box(_('What to do next'), $steps);
     }
     /**

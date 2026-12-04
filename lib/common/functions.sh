@@ -3993,11 +3993,13 @@ _biosBootFile() {
 # client on the network -- so that default has to be conditional on the file
 # being there.
 #
-# Reads the STAGING tree, not $tftpdirdst: configureDHCP runs before
-# configureTFTPandPXE's copy loop, so the destination is still empty on a first
-# install (or still holds the previous install's files) at the point this is
-# asked. installfog.sh calls downloadipxesecureboot ahead of configureDHCP
-# precisely so this has an answer -- see the comment at that call site.
+# Reads the STAGING tree, not $tftpdirdst: on a storage node configureDHCP runs
+# before configureTFTPandPXE's copy loop, so the destination is still empty on a
+# first install (or still holds the previous install's files) at the point this
+# is asked. (On a server it runs after the copy loop since #2441; the staging
+# tree gives the same answer there.) installfog.sh calls downloadipxesecureboot
+# ahead of configureDHCP precisely so this has an answer -- see the comment at
+# that call site.
 #
 # readlink -f for the same reason downloadipxesecureboot does it: $tftpdirsrc is
 # the relative ../packages/tftp.
@@ -4018,6 +4020,46 @@ _sbChainStaged() {
 _sbChainReachesBoot() {
     [[ ${BOOT_url_proto} != https || ${PKI_web_cert_publicly_trusted} == yes ]]
 }
+# The conditions every secureboot-local/ question shares: the rebuild is on, this
+# is not a storage node (a node never signs or stages a loader, so it must not
+# predict or print the directory), and the signing tools are installed. Used by
+# _sbLocalChainExpected and _printExternalDhcpBootFiles so the two cannot drift.
+_sbLocalChainCommon() {
+    [[ ${BOOT_rebuild_ipxe_with_my_ca} == yes ]] || return 1
+    [[ ${FOG_install_type} != [Ss] ]] || return 1
+    command -v sbsign >/dev/null 2>&1 && command -v sbverify >/dev/null 2>&1
+}
+# May DHCP name secureboot-local/? Only when it is really staged (#2441): the
+# common conditions, upstream's shim staged (_sbChainStaged), and
+# ${tftpdirdst}/secureboot-local/snponly-shimx64.efi present. bin/installfog.sh
+# runs configureDHCP after _stageLocalSbChain, so the installer, Network
+# Settings (apply-network.sh) and every other caller answer from the same file,
+# and DHCP never names a file TFTP cannot serve.
+_sbLocalChainExpected() {
+    _sbLocalChainCommon || return 1
+    _sbChainStaged || return 1
+    [[ -f ${tftpdirdst%/}/secureboot-local/snponly-shimx64.efi ]]
+}
+# The option 067 rows the summary printed at the start of the run are a guess
+# about secureboot-local/ (#2441): they print before the signing keys exist on a
+# first install, and before sbsigntool is installed on a fresh box, so staging
+# can go either way, and arm64 is staged only when its loader was built.
+# _printExternalDhcpBootFiles records what it printed in sbLocalPrintedRows.
+# Called by installfog.sh after _stageLocalSbChain: if those rows differ from
+# what _uefiBootFile -- the function DHCP and NET_boot_* ask -- now answers,
+# print the right ones.
+_correctPrintedSbLocalRows() {
+    local printed="${sbLocalPrintedRows}" x64 arm64
+    sbLocalPrintedRows=""
+    [[ -n $printed ]] || return 0
+    x64=$(_uefiBootFile x64)
+    arm64=$(_uefiBootFile arm64)
+    [[ $printed == "${x64}|${arm64}" ]] && return 0
+    echo " * The option 067 rows above were printed before the Secure Boot chain"
+    echo "   was staged, and they no longer match it. Use these instead:"
+    echo " |   64-bit UEFI     ${x64}"
+    echo " |   ARM64 UEFI      ${arm64}"
+}
 # Which UEFI boot file DHCP should hand out, per architecture.
 #
 # The signed chain is the default for every x86-64 and arm64 UEFI client, not an
@@ -4033,9 +4075,21 @@ _sbChainReachesBoot() {
 # boots. So the signed chain is a SUPERSET -- it covers the machines that need it
 # and costs the others nothing -- and there is nothing to detect.
 #
-# Two exceptions name the TFTP-root loader instead: the chain is not staged
-# (_sbChainStaged), or netboot is HTTPS with a private CA, which upstream's
-# signed loader cannot trust (_sbChainReachesBoot, GH-2064).
+# Two exceptions leave secureboot/: the chain is not staged (_sbChainStaged), or
+# netboot is HTTPS with a private CA, which upstream's signed loader cannot
+# trust (_sbChainReachesBoot, GH-2064). They name one of two other things:
+#
+#   * secureboot-local/<stem>-shim[arch].efi when _sbLocalChainExpected: the
+#     rebuild embeds this server's CA, so the chain is the same Microsoft-signed
+#     shim in front of FOG's own signed loader (_stageLocalSbChain, #2441). The
+#     same superset argument applies, and a vendor-PK machine reaches the
+#     loader through MokList. One exception to the superset: firmware with
+#     Microsoft UEFI CA 2011 turned off (some "Secured-core" PCs) rejects the
+#     shim, so a PC that trusted only this server's certificate loses netboot;
+#     the fix is the firmware's third-party CA setting or a per-host 067.
+#     Named only when the directory is really staged: installfog.sh writes the
+#     DHCP config after _stageLocalSbChain.
+#   * the TFTP-root loader otherwise.
 #
 # Why the boot file names the shim and not the loader: ipxe/shim carries a
 # fork-only patch (automatic_next_path(), ipxe/shim 1b02ba2c) that strips a
@@ -4089,8 +4143,13 @@ _uefiBootFile() {
     local stem="$(_uefiBootStem)"
     # Both guards: the shim must be staged, and its loader must be able to
     # fetch boot.php over this install's netboot protocol (_sbChainReachesBoot).
+    # "local" is the third case: the same shim in secureboot-local/.
     local shim=no
-    _sbChainStaged && _sbChainReachesBoot && shim=yes
+    if _sbChainStaged && _sbChainReachesBoot; then
+        shim=yes
+    elif _sbLocalChainExpected; then
+        shim=local
+    fi
     case "$1" in
         i386)
             echo "i386-efi/${stem}.efi"
@@ -4098,6 +4157,11 @@ _uefiBootFile() {
         arm64)
             if [[ $shim == yes ]]; then
                 echo "secureboot/arm64-efi/${stem}-shimaa64.efi"
+            # In secureboot-local/ each shim is staged only beside its own
+            # loader (_stageLocalSbChain), so the file for this stem and arch
+            # is checked: the x86-64 snponly shim says nothing about it.
+            elif [[ $shim == local && -f ${tftpdirdst%/}/secureboot-local/arm64-efi/${stem}-shimaa64.efi ]]; then
+                echo "secureboot-local/arm64-efi/${stem}-shimaa64.efi"
             else
                 echo "arm64-efi/${stem}.efi"
             fi
@@ -4105,6 +4169,8 @@ _uefiBootFile() {
         *)
             if [[ $shim == yes ]]; then
                 echo "secureboot/${stem}-shimx64.efi"
+            elif [[ $shim == local && -f ${tftpdirdst%/}/secureboot-local/${stem}-shimx64.efi ]]; then
+                echo "secureboot-local/${stem}-shimx64.efi"
             else
                 echo "${stem}.efi"
             fi
@@ -4134,12 +4200,39 @@ _printExternalDhcpBootFiles() {
     # purpose, including its _sbChainReachesBoot guard: the signed
     # chain is left out when its loader cannot fetch boot.php over
     # this install's HTTPS netboot (GH-2064). Change both together.
+    #
+    # The third case, secureboot-local/ (#2441), is a best guess: with the
+    # rebuild on, not a storage node and the signing tools present
+    # (_sbLocalChainCommon), this run stages the directory after it signs the
+    # loader. It cannot be more than a guess: on a first install these rows
+    # print before the signing keys exist, and before installPackages installs
+    # sbsigntool. So the rows are recorded in sbLocalPrintedRows, and
+    # _correctPrintedSbLocalRows reprints them after staging if they differ
+    # from what DHCP would name.
+    local localchain=no x64row arm64row
+    if ! _sbChainReachesBoot && _sbLocalChainCommon; then
+        localchain=yes
+    fi
     if _sbChainReachesBoot; then
-        echo " |   64-bit UEFI     secureboot/${uefistem}-shimx64.efi"
-        echo " |   ARM64 UEFI      secureboot/arm64-efi/${uefistem}-shimaa64.efi"
+        x64row="secureboot/${uefistem}-shimx64.efi"
+        arm64row="secureboot/arm64-efi/${uefistem}-shimaa64.efi"
+    elif [[ $localchain == yes ]]; then
+        x64row="secureboot-local/${uefistem}-shimx64.efi"
+        arm64row="secureboot-local/arm64-efi/${uefistem}-shimaa64.efi"
     else
-        echo " |   64-bit UEFI     ${uefistem}.efi"
-        echo " |   ARM64 UEFI      arm64-efi/${uefistem}.efi"
+        x64row="${uefistem}.efi"
+        arm64row="arm64-efi/${uefistem}.efi"
+    fi
+    echo " |   64-bit UEFI     ${x64row}"
+    echo " |   ARM64 UEFI      ${arm64row}"
+    # Only the private-CA case is recorded: the secureboot/ rows are the
+    # existing contract, and downloadipxesecureboot reports its own failure.
+    # Cleared otherwise, because this runs twice in an install (the summary,
+    # then promptInstallMode) and only the last rows printed count.
+    if _sbChainReachesBoot; then
+        sbLocalPrintedRows=""
+    else
+        sbLocalPrintedRows="${x64row}|${arm64row}"
     fi
     echo
     if _sbChainReachesBoot; then
@@ -4148,6 +4241,11 @@ _printExternalDhcpBootFiles() {
         echo " | answer for every 64-bit UEFI client, not just the ones enforcing"
         echo " | it. There is no signed 32-bit chain -- those clients must have"
         echo " | Secure Boot disabled to netboot at all."
+    elif [[ $localchain == yes ]]; then
+        echo " * Netboot uses HTTPS with your own CA. secureboot-local/ holds"
+        echo " | Microsoft's signed shim in front of this server's own signed"
+        echo " | loader, which carries that CA. A Secure Boot client needs this"
+        echo " | server's MOK enrolled, or its certificate in db in setup mode."
     else
         echo " * Netboot uses HTTPS with a private CA. The signed secureboot/"
         echo " | chain cannot trust that CA, so it is left out here. With"
@@ -13259,11 +13357,21 @@ _reportNetbootProto() {
         # with FOG's own DHCP -- which prints no 067 rows -- still says so
         # (GH-2064). Without the rebuild, the WARNING above already covers it:
         # FOG's builds carry no CA either.
+        # This runs at the end of the install, after _stageLocalSbChain and
+        # configureDHCP, so _sbLocalChainExpected reads the real directory
+        # (#2441): name secureboot-local/ only when DHCP really hands it out.
         if ! _sbChainReachesBoot && [[ ${BOOT_rebuild_ipxe_with_my_ca} == yes ]]; then
-            echo " * UEFI clients get FOG's own iPXE builds, not the signed"
-            echo "   secureboot/ chain: upstream's signed iPXE cannot trust a"
-            echo "   private CA over HTTPS. A Secure Boot client needs this"
-            echo "   server's MOK enrolled before it can netboot."
+            if _sbLocalChainExpected; then
+                echo " * UEFI clients get secureboot-local/: Microsoft's signed shim in"
+                echo "   front of this server's own iPXE build, which carries your CA."
+                echo "   A Secure Boot client needs this server's MOK enrolled, or"
+                echo "   this server's certificate in db in Setup Mode."
+            else
+                echo " * UEFI clients get FOG's own iPXE builds, not the signed"
+                echo "   secureboot/ chain: upstream's signed iPXE cannot trust a"
+                echo "   private CA over HTTPS. A Secure Boot client needs this"
+                echo "   server's MOK enrolled before it can netboot."
+            fi
             echo
         fi
         return 0
@@ -19082,6 +19190,13 @@ _signLocalIpxe() {
     # already signed by Microsoft and by iPXE, they are the two stages the whole
     # chain hangs off, and adding a signature of ours to them buys nothing.
     #
+    # secureboot-local/ is pruned for the same reason (#2441). _stageLocalSbChain()
+    # rebuilds it AFTER this function, so on a later run the previous run's copy
+    # is still on disk here. Its shims carry only Microsoft's signature and do
+    # not verify against FOG's anchor, so without this prune the sweep would
+    # append FOG's signature to them. Its loaders are copies of root files this
+    # sweep has already signed, so they need nothing either.
+    #
     # *.efi only. The BIOS artifacts beside them -- .kpxe, .lkrn, .usb, .iso --
     # are not PE images and Secure Boot does not apply to them.
     #
@@ -19130,21 +19245,179 @@ _signLocalIpxe() {
             rm -f "${fpath}.signing" >>$error_log 2>&1
             failed=1
         fi
-    done < <(find "$tftproot" -path "${tftproot}/secureboot" -prune -o \
+    done < <(find "$tftproot" \( -path "${tftproot}/secureboot" -o -path "${tftproot}/secureboot-local" \) -prune -o \
                 -type f -name '*.efi' -print 2>>$error_log)
     [[ ${#restamp[@]} -gt 0 ]] && _restampIpxeManifest "$tftproot" "${restamp[@]}"
     [[ $signed -eq 0 ]] && return 0
     if [[ $failed -ne 0 ]]; then
         echo "Failed"
         echo " * At least one iPXE binary could not be signed. See $error_log."
-        echo "   Netboot is unaffected. A machine booting one of these from its"
-        echo "   own ESP with Secure Boot on will fail until this is fixed."
+        echo "   With Secure Boot off, netboot is unaffected. With it on, a client"
+        echo "   cannot load an unsigned binary: that covers a machine booting one"
+        echo "   from its own ESP, and UEFI netboot under --rebuild-ipxe-with-my-ca,"
+        echo "   which also loses secureboot-local/ until this is fixed."
         return 0
     fi
     # Counted so "everything is signed" is observable rather than assumed. A
     # run that signs nothing prints nothing at all (the early return above), so
     # a number here means work actually happened.
     echo "Done (${count})"
+}
+# Stage secureboot-local/: Microsoft's shim in front of THIS server's loader
+# (#2441).
+#
+# Why it exists. With --rebuild-ipxe-with-my-ca the loader that can trust this
+# server's Web CA is FOG's own build in the TFTP root, signed by
+# _signLocalIpxe() with this server's Secure Boot leaf. Handed out alone, the
+# firmware loads it only when that leaf is in db, which means setup-mode
+# enrollment. A machine with a vendor PK FOG cannot replace has no way there:
+# MOK enrollment does not help, because the firmware never reads MokList. Only
+# shim does, and no shim was in the path. upstream's secureboot/ has the shim
+# but its loader carries no TRUST=, so it cannot reach boot.php over HTTPS
+# (_sbChainReachesBoot, GH-2064).
+#
+# Why this chain works. ipxe/shim's automatic_next_path() loads <stem>.efi from
+# the directory the shim was itself fetched from (see _uefiBootFile). So an
+# unmodified Microsoft-signed shim in another directory loads that directory's
+# snponly.efi. shim verifies its next stage against its vendor cert, db and
+# MokList, and FOG's signed loader passes in each case:
+#   * MOK clients: MOK.der is in MokList.
+#   * setup-mode db clients: FOG's cert is in db, and db.auth also carries
+#     Microsoft's UEFI CA 2011, so the firmware loads the shim.
+#   * Secure Boot off: nothing is verified.
+# shim loads MokManager from its own directory, so mmx64.efi is copied here too.
+#
+# secureboot/ stays exactly upstream's and is never written. Everything here is
+# a byte copy, and the shims and MokManager are never re-signed (the prune in
+# _signLocalIpxe() keeps its sweep out of this directory).
+#
+# Runs AFTER _signLocalIpxe() in bin/installfog.sh, not inside
+# configureTFTPandPXE: the loaders copied here must be the signed ones, and the
+# signing happens after the copy loop. It rebuilds the directory on every run,
+# so an iPXE pin bump, a CA reissue or a re-sign refreshes it, and an install
+# that turns the rebuild off removes it.
+#
+# Built into a fresh secureboot-local.new and moved into place, so no file is
+# ever copied ONTO an existing name. cp -f onto a hard-linked file writes
+# through the link into every other name -- autoexec.ipxe is hard-linked across
+# the tree -- so the autoexec.ipxe here is a new link to the root copy, never a
+# copy onto one. The root copy already carries --boot-delay (_applyBootDelay),
+# and the link makes this directory follow it.
+#
+# Staged only when the rebuild is on, secureboot/snponly-shimx64.efi exists and
+# every FOG loader it would stage verifies against this server's anchor.
+# Anything else removes the directory and, if the rebuild is on, says which
+# condition failed. configureDHCP runs after this, so it names the directory
+# only if it is here.
+_stageLocalSbChain() {
+    [[ -n $tftpdirdst ]] || return 0
+    local root="${tftpdirdst%/}"
+    [[ -d $root ]] || return 0
+    local live="${root}/secureboot-local" new="${root}/secureboot-local.new"
+    rm -rf "$new" >>$error_log 2>&1
+    if [[ ${BOOT_rebuild_ipxe_with_my_ca} != yes ]]; then
+        rm -rf "$live" >>$error_log 2>&1
+        return 0
+    fi
+    local why="" anchorpem="" certpem="" loader loaders="" stem
+    # The FOG loaders this run would stage: x86-64 at the top, arm64 only when
+    # upstream's arm64 shim is there to load it AND the rebuild made the arm64
+    # snponly.efi it loads; otherwise arm64 is left out whole. Each shim below
+    # is copied only beside its own loader (<stem>-shim*.efi loads <stem>.efi),
+    # so no shim in this directory names a loader that is not here. Every
+    # loader must verify, or a shim would load an image it then refuses.
+    local arm64=no
+    for stem in snponly ipxe; do
+        [[ -f ${root}/${stem}.efi ]] && loaders="${loaders} ${stem}.efi"
+    done
+    [[ -f ${root}/secureboot/arm64-efi/snponly-shimaa64.efi && -f ${root}/arm64-efi/snponly.efi ]] && arm64=yes
+    if [[ $arm64 == yes ]]; then
+        for stem in snponly ipxe; do
+            [[ -f ${root}/arm64-efi/${stem}.efi ]] && loaders="${loaders} arm64-efi/${stem}.efi"
+        done
+    fi
+    if [[ ! -f ${root}/secureboot/snponly-shimx64.efi ]]; then
+        why="the signed Secure Boot set (secureboot/) is not staged"
+    elif [[ ! -f ${root}/snponly.efi ]]; then
+        why="the rebuilt snponly.efi is missing"
+    elif ! command -v sbverify >/dev/null 2>&1; then
+        why="sbverify is not installed"
+    elif [[ -z ${PKI_sb_codesign_cert} ]]; then
+        why="no Secure Boot signing certificate is configured"
+    elif ! certpem=$(_secureBootCertPem); then
+        why="the Secure Boot signing certificate ${PKI_sb_codesign_cert} could not be read"
+    else
+        # The anchor an image signed with the cert verifies against: the same
+        # file in flat PKI mode, a different one in split-PKI mode, as in
+        # _signLocalIpxe().
+        anchorpem=$(_secureBootAnchorPem) || anchorpem="$certpem"
+        for loader in $loaders; do
+            if ! sbverify --cert "$anchorpem" "${root}/${loader}" >/dev/null 2>&1; then
+                why="${loader} is not signed by this server's Secure Boot certificate"
+                break
+            fi
+        done
+    fi
+    if [[ -n $why ]]; then
+        rm -rf "$live" >>$error_log 2>&1
+        echo " * secureboot-local/ was not staged: ${why}."
+        echo "   DHCP and the 067 rows will not name secureboot-local/."
+        return 0
+    fi
+    dots "Staging the local Secure Boot chain"
+    local fail=0
+    # x86-64 sits at the top of secureboot-local/, arm64 in arm64-efi/ -- the
+    # same layout secureboot/ has. A file is copied only if it exists, so an
+    # upstream set without arm64 stages x86-64 alone. The FOG loaders are the
+    # ones verified above.
+    mkdir -p "$new" >>$error_log 2>&1 || fail=1
+    for stem in snponly ipxe; do
+        [[ -f ${root}/secureboot/${stem}-shimx64.efi && -f ${root}/${stem}.efi ]] \
+            && { cp "${root}/secureboot/${stem}-shimx64.efi" "${new}/" >>$error_log 2>&1 || fail=1; }
+    done
+    [[ -f ${root}/secureboot/mmx64.efi ]] \
+        && { cp "${root}/secureboot/mmx64.efi" "${new}/" >>$error_log 2>&1 || fail=1; }
+    if [[ $arm64 == yes ]]; then
+        mkdir -p "${new}/arm64-efi" >>$error_log 2>&1 || fail=1
+        for stem in snponly ipxe; do
+            [[ -f ${root}/secureboot/arm64-efi/${stem}-shimaa64.efi && -f ${root}/arm64-efi/${stem}.efi ]] \
+                && { cp "${root}/secureboot/arm64-efi/${stem}-shimaa64.efi" "${new}/arm64-efi/" >>$error_log 2>&1 || fail=1; }
+        done
+        [[ -f ${root}/secureboot/arm64-efi/mmaa64.efi ]] \
+            && { cp "${root}/secureboot/arm64-efi/mmaa64.efi" "${new}/arm64-efi/" >>$error_log 2>&1 || fail=1; }
+    fi
+    for loader in $loaders; do
+        cp "${root}/${loader}" "${new}/${loader}" >>$error_log 2>&1 || fail=1
+    done
+    # New hard links to the root script, the same mechanism configureTFTPandPXE
+    # uses for the other directories. The directory holds a bootable binary, so
+    # it needs the script beside it (iPXE reads autoexec.ipxe from the directory
+    # it was loaded from).
+    if [[ -f ${root}/autoexec.ipxe ]]; then
+        ln -f "${root}/autoexec.ipxe" "${new}/autoexec.ipxe" >>$error_log 2>&1 || fail=1
+        [[ -d ${new}/arm64-efi ]] \
+            && { ln -f "${root}/autoexec.ipxe" "${new}/arm64-efi/autoexec.ipxe" >>$error_log 2>&1 || fail=1; }
+    fi
+    # The previous run's directory goes first, and on any failure it stays gone.
+    # Keeping it would leave DHCP naming a chain from before this run (an old CA,
+    # an old pin); with it gone, configureDHCP (after this, in installfog.sh)
+    # names the TFTP-root loaders instead.
+    rm -rf "$live" >>$error_log 2>&1
+    [[ $fail -eq 0 ]] && { mv "$new" "$live" >>$error_log 2>&1 || fail=1; }
+    if [[ $fail -ne 0 ]]; then
+        rm -rf "$new" "$live" >>$error_log 2>&1
+        echo "Failed"
+        echo " * secureboot-local/ could not be staged. See $error_log."
+        echo "   DHCP and the 067 rows will not name secureboot-local/."
+        return 0
+    fi
+    # Same ownership, modes and label the copy loop's tail gives the rest of the
+    # TFTP tree (configureTFTPandPXE), because this directory is made after it.
+    chown -R ${SVC_user} "$live" >>$error_log 2>&1
+    find "$live" -type d -exec chmod 755 {} \; >>$error_log 2>&1
+    find "$live" ! -type d -exec chmod 655 {} \; >>$error_log 2>&1
+    echo "Done"
+    setSELinuxContext "$tftpdirdst" tftpdir_t tftpdir_rw_t var_t
 }
 # ===========================================================================
 # Local ESP boot: the published archives
@@ -20536,6 +20809,34 @@ _keaBootFileFallbackComment() {
     # (_sbChainReachesBoot, GH-2064). Offer only the driver fallback, from the
     # TFTP root.
     if ! _sbChainReachesBoot; then
+        # secureboot-local/ (#2441): the active boot file is Microsoft's shim in
+        # front of this server's own signed loader, so the driver fallback is
+        # the same chain's ipxe shim, in the same directory.
+        if _sbLocalChainExpected; then
+            cat <<'EOFSBC'
+#        An alternative to the boot file above, if you need it. Uncomment it,
+#        add a leading comma to the entry above, and narrow the test to the
+#        affected machines -- by subnet, MAC or a client class of your own.
+#
+#        This file is regenerated by every install and upgrade, so an edit here
+#        does not survive the next one. To change the boot file for every UEFI
+#        client, re-run the installer with --uefi-bootfile ipxe (or snponly).
+#
+#        The signed secureboot/ chain is not offered here: netboot is HTTPS
+#        with a private CA, and upstream's signed iPXE cannot trust that CA. The
+#        boot file above is secureboot-local/, this server's own chain.
+#
+#        The network never comes up, or the FOS kernel hangs at the handoff.
+#        That is the firmware's own UEFI SNP driver. Use iPXE's built-in NIC
+#        drivers instead (arm64: secureboot-local/arm64-efi/ipxe-shimaa64.efi):
+#        {
+#            "name": "FOG-UEFI-64-IpxeDrivers",
+#            "test": "not member('ipxe') and substring(option[60].hex,0,20) == 'PXEClient:Arch:00007'",
+#            "boot-file-name": "secureboot-local/ipxe-shimx64.efi"
+#        }
+EOFSBC
+            return 0
+        fi
         cat <<'EOFSBC'
 #        An alternative to the boot file above, if you need it. Uncomment it,
 #        add a leading comma to the entry above, and narrow the test to the
@@ -21586,7 +21887,29 @@ configureDHCP() {
             # HTTPS netboot with a private CA gets one alternative instead: the
             # active file is already FOG's own build, and every secureboot/
             # file fails at boot.php there (_sbChainReachesBoot, GH-2064).
-            if ! _sbChainReachesBoot; then
+            if ! _sbChainReachesBoot && _sbLocalChainExpected; then
+                # secureboot-local/ (#2441): the active file is this server's own
+                # shim chain, so the driver fallback is that chain's ipxe shim.
+                echo "# An alternative to the UEFI boot file above, if you need it." >> "$dhcptouse"
+                echo "# Uncomment it and narrow the match to the affected machines. It is a" >> "$dhcptouse"
+                echo "# DHCP-only change -- nothing is renamed on this server." >> "$dhcptouse"
+                echo "#" >> "$dhcptouse"
+                echo "# This file is regenerated by every install and upgrade, so an edit here" >> "$dhcptouse"
+                echo "# does not survive the next one. To change the boot file for every UEFI" >> "$dhcptouse"
+                echo "# client, re-run the installer with --uefi-bootfile ipxe (or snponly)." >> "$dhcptouse"
+                echo "#" >> "$dhcptouse"
+                echo "# The signed secureboot/ chain is not offered here: netboot is HTTPS" >> "$dhcptouse"
+                echo "# with a private CA, and upstream's signed iPXE cannot trust that CA." >> "$dhcptouse"
+                echo "# The boot file above is secureboot-local/, this server's own chain." >> "$dhcptouse"
+                echo "#" >> "$dhcptouse"
+                echo "# The network never comes up, or the FOS kernel hangs at the handoff:" >> "$dhcptouse"
+                echo "# that is the firmware's own UEFI SNP driver, so use iPXE's built-in" >> "$dhcptouse"
+                echo "# drivers instead. On arm64, secureboot-local/arm64-efi/ipxe-shimaa64.efi." >> "$dhcptouse"
+                echo "#class \"FOG-UEFI-64-IpxeDrivers\" {" >> "$dhcptouse"
+                echo "#    match if substring(option vendor-class-identifier, 0, 20) = \"PXEClient:Arch:00007\" and (not exists user-class or option user-class != \"iPXE\");" >> "$dhcptouse"
+                echo "#    filename \"secureboot-local/ipxe-shimx64.efi\";" >> "$dhcptouse"
+                echo "#}" >> "$dhcptouse"
+            elif ! _sbChainReachesBoot; then
                 echo "# An alternative to the UEFI boot file above, if you need it." >> "$dhcptouse"
                 echo "# Uncomment it and narrow the match to the affected machines. It is a" >> "$dhcptouse"
                 echo "# DHCP-only change -- nothing is renamed on this server." >> "$dhcptouse"
