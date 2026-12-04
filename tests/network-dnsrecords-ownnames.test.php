@@ -107,15 +107,19 @@ $t->check('the floor is fogserver', ['fogserver'] === $php('', '', []));
 // same name. Reading gethostname() alone misses `hostname -f`. Shims on PATH
 // make `hostname -f` differ from `hostname` whatever this machine is called;
 // both sides run the commands by name, so both see the shims.
+// Each shim also appends to a marker file, so a check can see whether any
+// command ran at all.
 $shim = sys_get_temp_dir() . '/fog-ownnames-' . getmypid();
 mkdir($shim);
-file_put_contents($shim . '/hostname', "#!/bin/sh\n[ \"\$1\" = -f ] && echo box.corp.example || echo box\n");
-file_put_contents($shim . '/hostnamectl', "#!/bin/sh\necho box\n");
+$marker = $shim . '/ran';
+file_put_contents($shim . '/hostname', "#!/bin/sh\necho hostname >> '$marker'\n[ \"\$1\" = -f ] && echo box.corp.example || echo box\n");
+file_put_contents($shim . '/hostnamectl', "#!/bin/sh\necho hostnamectl >> '$marker'\necho box\n");
 chmod($shim . '/hostname', 0755);
 chmod($shim . '/hostnamectl', 0755);
 $path = $shim . ':' . (string)getenv('PATH');
 putenv('PATH=' . $path);
-register_shutdown_function(function () use ($shim) {
+register_shutdown_function(function () use ($shim, $marker) {
+    @unlink($marker);
     @unlink($shim . '/hostname');
     @unlink($shim . '/hostnamectl');
     @rmdir($shim);
@@ -138,7 +142,26 @@ $real = function (string $domain) use ($funcs, $path): array {
     sort($names);
     return $names;
 };
+// The web server runs no command: from any interface but the command line,
+// detectedNames() gives gethostname() alone, and no shim is called. This runs
+// before any command-line call on purpose: if the web path ever ran the
+// commands again, names cached by an earlier command-line call would hide it.
+@unlink($marker);
+$web = N::detectedNames('fpm-fcgi');
+$t->check(
+    'the web server runs no command: no shim was called',
+    !file_exists($marker)
+);
+$t->check(
+    'the web server reads gethostname() only',
+    ['', (string)gethostname(), ''] === $web
+);
+@unlink($marker);
 $detectedPhp = N::ownNames(['NET_hostname' => '', 'DHCP_dnsmasq_domain' => 'lab.test']);
+// This is the first uncached call, so the command line runs the commands.
+// It also proves the marker sees a call, so the web check above means
+// something.
+$t->check('the command line runs the commands', file_exists($marker));
 $detectedPhp = array_values(array_unique(array_map('strtolower', $detectedPhp)));
 sort($detectedPhp);
 $detectedShell = $real('lab.test');
