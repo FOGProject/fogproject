@@ -46,11 +46,11 @@ OUT="$WORK/loader.out"
 
 KEYS="DHCP_enabled DHCP_engine DHCP_service_name DHCP_router DHCP_dns_server_ip
 DHCP_range_start DHCP_range_end DHCP6_range_start DHCP6_range_end DHCP6_dns
-DHCP_proxy DHCP_dnsmasq_dns DHCP_dnsmasq_domain DHCP6_stateless DHCP6_ra DHCP6_slaac
+DHCP_proxy DHCP_dnsmasq_dns DHCP_dnsmasq_domain DHCP6_stateless DHCP6_ra DHCP6_slaac DHCP6_boot_only
 DHCP_lease_time DHCP_ntp_servers DHCP_domain_search"
 
 echo "== the key list =="
-is "$(_networkSettingKeys | tr ' ' '\n' | grep -c .)" "19" "_networkSettingKeys names 19 keys"
+is "$(_networkSettingKeys | tr ' ' '\n' | grep -c .)" "20" "_networkSettingKeys names 20 keys"
 is "$(_networkSettingKeys | tr ' ' '\n' | sort | tr '\n' ' ')" \
    "$(echo $KEYS | tr ' ' '\n' | sort | tr '\n' ' ')" "and they are exactly the DHCP_/DHCP6_ keys of the old managed list"
 for k in $KEYS; do
@@ -67,7 +67,7 @@ GOOD_VALUES=(
     "DHCP6_range_start=fd00::100" "DHCP6_range_end=fd00::1ff"
     "DHCP6_dns=fd00::53,fd00::54" "DHCP_proxy=no" "DHCP_dnsmasq_dns=yes"
     "DHCP_dnsmasq_domain=fogmobile.test" "DHCP6_stateless=yes" "DHCP6_ra=prefix"
-    "DHCP6_slaac=yes"
+    "DHCP6_slaac=yes" "DHCP6_boot_only=yes"
     "DHCP_lease_time=3600" "DHCP_ntp_servers=10.0.0.3,10.0.0.4"
     "DHCP_domain_search=fogmobile.test,example.org"
 )
@@ -153,6 +153,7 @@ inject "a 65-character service name" "DHCP_service_name='$(printf 'a%.0s' {1..65
 inject "an unquoted line names the key" "DHCP_router=SECRETVALUE" DHCP_router 10.9.9.9 "SECRETVALUE"
 grep -q "DHCP_router" "$OUT" && ok "the format warning names the key" || bad "the format warning does not name the key"
 inject "a boolean that is neither yes nor no" "DHCP_enabled='maybe'" DHCP_enabled yes "maybe"
+inject "a boot-only flag that is neither yes nor no" "DHCP6_boot_only='maybe'" DHCP6_boot_only yes "maybe"
 inject "a placeholder with shell syntax" "DHCP_router='# \$(touch $SENTINEL)'" DHCP_router 10.9.9.9 "touch"
 # One bad line does not stop the good ones after it.
 printf '%s\n' "DHCP_router='\$(touch $SENTINEL)'" "DHCP_range_start='10.0.0.77'" > "$WORK/mixed.fognetwork"
@@ -241,7 +242,7 @@ writeUpdateFile >/dev/null 2>&1
 NETF="$fogprogramdir/.fognetwork"
 [[ -f $NETF ]] && ok "writeUpdateFile wrote .fognetwork" || bad "writeUpdateFile wrote no .fognetwork"
 is "$(stat -c %a "$NETF" 2>/dev/null)" "644" ".fognetwork is mode 0644"
-is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "31" ".fognetwork holds 19 settings and the twelve copies"
+is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "32" ".fognetwork holds 20 settings and the twelve copies"
 grep -q "^NET_hostname='fog.example.org'$" "$NETF" && ok "the NET_hostname copy is there" || bad "the NET_hostname copy is missing"
 grep -q "^PKI_san_dns_names='fog-alias.example.org docs.example.org'$" "$NETF" && ok "the PKI_san_dns_names copy is there" || bad "the PKI_san_dns_names copy is missing"
 grep -q "^PKI_san_ip_addresses='10.0.0.5 2001:db8::5'$" "$NETF" && ok "the PKI_san_ip_addresses copy is there, IPv6 included" || bad "the PKI_san_ip_addresses copy is missing"
@@ -334,6 +335,7 @@ DHCP_dnsmasq_domain=''
 DHCP6_stateless=''
 DHCP6_ra=''
 DHCP6_slaac=''
+DHCP6_boot_only=''
 DB_password='dbsecret'
 ## End of FOG Settings
 ## my own note, keep it

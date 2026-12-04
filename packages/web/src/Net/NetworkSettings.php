@@ -75,6 +75,7 @@ class NetworkSettings
         'DHCP6_stateless' => 'yesno',
         'DHCP6_ra' => 'ra',
         'DHCP6_slaac' => 'yesno',
+        'DHCP6_boot_only' => 'yesno',
         'DHCP_dnsmasq_dns' => 'yesno',
         'DHCP_dnsmasq_domain' => 'domain',
     ];
@@ -99,6 +100,7 @@ class NetworkSettings
             'DHCP6_stateless',
             'DHCP6_ra',
             'DHCP6_slaac',
+            'DHCP6_boot_only',
             'DHCP_dnsmasq_dns',
             'DHCP_dnsmasq_domain',
         ],
@@ -113,6 +115,7 @@ class NetworkSettings
             'DHCP6_range_start',
             'DHCP6_range_end',
             'DHCP6_dns',
+            'DHCP6_boot_only',
         ],
         'isc' => [
             'DHCP_range_start',
@@ -262,7 +265,8 @@ class NetworkSettings
      *               bad_chars, required, range_order, outside_subnet,
      *               subnet_unknown, v6_range_pair, stateless_and_range,
      *               ra_needs_pool, domain_needs_dns, slaac_needs_pool,
-     *               slaac_needs_ra, slaac_and_stateless.
+     *               slaac_needs_ra, slaac_and_stateless, boot_only_needs_pool,
+     *               boot_only_and_stateless, boot_only_needs_slaac.
      */
     public static function validate(
         array $input,
@@ -426,6 +430,31 @@ class NetworkSettings
                     $errors['DHCP6_slaac'] = 'slaac_needs_pool';
                 } elseif ('' === $get('DHCP6_ra') && !isset($errors['DHCP6_ra'])) {
                     $errors['DHCP6_slaac'] = 'slaac_needs_ra';
+                }
+            }
+        }
+        // Boot-only addresses (--dhcp6-boot-only) give the stateful pool to
+        // iPXE and UEFI PXE clients only, so it needs a pool and no stateless
+        // DHCPv6. Only dnsmasq and Kea have the key, so the engine is met. On
+        // dnsmasq with router advertisements on, the other clients need the A
+        // flag (SLAAC), or FOG's own RA (M without A) leaves them no address.
+        // On Kea, or with RA off, the router sends the flags and nothing here
+        // can check it. A rule runs only when the keys it reads passed their
+        // own check.
+        if ($ok('DHCP6_boot_only') && 'yes' === $get('DHCP6_boot_only')) {
+            $rangeBad = isset($errors['DHCP6_range_start'])
+                || isset($errors['DHCP6_range_end']);
+            if ($stateless && $ok('DHCP6_stateless')) {
+                $errors['DHCP6_boot_only'] = 'boot_only_and_stateless';
+            } elseif (!$rangeBad && !$stateless) {
+                // Stateless with a pool already has its own error above.
+                if (!$v6) {
+                    $errors['DHCP6_boot_only'] = 'boot_only_needs_pool';
+                } elseif ('dnsmasq' === strtolower((string)($config['DHCP_engine'] ?? ''))
+                    && $ok('DHCP6_ra') && '' !== $get('DHCP6_ra')
+                    && $ok('DHCP6_slaac') && 'yes' !== $get('DHCP6_slaac')
+                ) {
+                    $errors['DHCP6_boot_only'] = 'boot_only_needs_slaac';
                 }
             }
         }

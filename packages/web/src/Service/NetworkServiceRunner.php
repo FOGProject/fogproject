@@ -196,6 +196,7 @@ class NetworkServiceRunner extends FOGService
         'DHCP6_stateless',
         'DHCP6_ra',
         'DHCP6_slaac',
+        'DHCP6_boot_only',
         'DHCP_lease_time',
         'DHCP_ntp_servers',
         'DHCP_domain_search',
@@ -673,7 +674,7 @@ class NetworkServiceRunner extends FOGService
      * The settings .fognetwork holds after a request: the current file, with
      * the validated values on top.
      *
-     * Pure. Only the 19 DHCP_ and DHCP6_ keys are carried; the NET_ copies are
+     * Pure. Only the 20 DHCP_ and DHCP6_ keys are carried; the NET_ copies are
      * written from the current file separately. DHCP6_slaac is editable on
      * dnsmasq, and the validator refuses a slaac value that cannot work. A
      * change to another key can still strand a saved one. bin/installfog.sh
@@ -702,6 +703,16 @@ class NetworkServiceRunner extends FOGService
             || '' === $out['DHCP6_ra'])
         ) {
             $out['DHCP6_slaac'] = '';
+        }
+        // Boot-only addresses need dnsmasq or Kea, a stateful pool and no
+        // stateless DHCPv6. The router-advertisement rule is not repeated
+        // here: it is the validator's.
+        if ('' !== $out['DHCP6_boot_only']
+            && (!in_array(strtolower($out['DHCP_engine']), ['dnsmasq', 'kea'], true)
+            || '' !== $out['DHCP6_stateless']
+            || '' === $out['DHCP6_range_start'])
+        ) {
+            $out['DHCP6_boot_only'] = '';
         }
         return $out;
     }

@@ -80,6 +80,7 @@ $good = [
     'DHCP6_stateless' => '',
     'DHCP6_ra' => 'prefix',
     'DHCP6_slaac' => '',
+    'DHCP6_boot_only' => '',
     'DHCP_dnsmasq_dns' => 'yes',
     'DHCP_dnsmasq_domain' => 'fog.test',
 ];
@@ -99,8 +100,8 @@ $t->check('the baseline input is valid, on dnsmasq', [] === $base['errors'] && $
 // literal comparison of two constants is a constant for the analyzer.
 $consts = (new \ReflectionClass(NetworkSettings::class))->getConstants();
 $t->check(
-    'the table has the fifteen keys, each with a type, and dnsmasq edits all of them',
-    15 === count($consts['FIELDS'])
+    'the table has the sixteen keys, each with a type, and dnsmasq edits all of them',
+    16 === count($consts['FIELDS'])
     && array_keys($consts['FIELDS']) === $consts['ENGINES']['dnsmasq']
 );
 
@@ -420,6 +421,7 @@ $kea = [
     'DHCP_router' => '192.0.2.1', 'DHCP_dns_server_ip' => '192.0.2.2',
     'DHCP_lease_time' => '', 'DHCP_ntp_servers' => '', 'DHCP_domain_search' => '',
     'DHCP6_range_start' => 'fd00::100', 'DHCP6_range_end' => 'fd00::1ff', 'DHCP6_dns' => '',
+    'DHCP6_boot_only' => '',
 ];
 $keaSet = $config(['DHCP_engine' => 'kea', 'DHCP6_range_start' => 'fd00::100', 'DHCP6_range_end' => 'fd00::1ff']);
 $res = NetworkSettings::validate(['DHCP6_range_start' => '', 'DHCP6_range_end' => ''] + $kea, $keaSet, $ifaces);
@@ -484,6 +486,38 @@ foreach (['kea', 'isc'] as $engine) {
     $res = $run($in, $config(['DHCP_engine' => $engine]));
     $t->check("$engine: DHCP6_slaac is not editable", 'not_editable' === ($res['errors']['DHCP6_slaac'] ?? ''));
 }
+
+// DHCPv6 addresses for network boot clients only (#2267, bin/installfog.sh
+// --dhcp6-boot-only): a stateful pool, no stateless DHCPv6, and on dnsmasq
+// with router advertisements on, SLAAC too (FOG's RA would otherwise send M
+// without A and leave the other clients no address).
+$bootOnly = ['DHCP6_boot_only' => 'yes', 'DHCP6_slaac' => 'yes'];
+$res = $run($bootOnly + $good);
+$t->check('boot-only with a pool, RA and SLAAC is accepted and stored as yes', [] === $res['errors'] && 'yes' === $res['values']['DHCP6_boot_only']);
+$res = $run(['DHCP6_boot_only' => 'yes'] + $good);
+$t->check('boot-only on dnsmasq with RA on and no SLAAC is refused with boot_only_needs_slaac', 'boot_only_needs_slaac' === ($res['errors']['DHCP6_boot_only'] ?? '') && [] === $res['values']);
+$res = $run(['DHCP6_boot_only' => 'yes', 'DHCP6_ra' => ''] + $good);
+$t->check('boot-only on dnsmasq with RA off is accepted without SLAAC (the router sends the flags)', [] === $res['errors']);
+$res = $run($bootOnly + ['DHCP6_range_start' => '', 'DHCP6_range_end' => '', 'DHCP6_ra' => ''] + $good);
+$t->check('boot-only without a pool is refused with boot_only_needs_pool', 'boot_only_needs_pool' === ($res['errors']['DHCP6_boot_only'] ?? ''));
+$res = $run($bootOnly + ['DHCP6_range_start' => '', 'DHCP6_range_end' => '', 'DHCP6_stateless' => 'yes'] + $good);
+$t->check('boot-only with stateless is refused with boot_only_and_stateless', 'boot_only_and_stateless' === ($res['errors']['DHCP6_boot_only'] ?? ''));
+$res = $run(['DHCP6_boot_only' => 'yes', 'DHCP6_stateless' => 'yes'] + $good);
+$t->check('boot-only with stateless and a pool: the stateless/pool error shows, and boot-only adds no second one', 'stateless_and_range' === ($res['errors']['DHCP6_stateless'] ?? '') && !isset($res['errors']['DHCP6_boot_only']));
+$res = $run($bootOnly + ['DHCP6_range_end' => ''] + $good);
+$t->check('boot-only with half a pool shows only the pool error', 'v6_range_pair' === ($res['errors']['DHCP6_range_end'] ?? '') && !isset($res['errors']['DHCP6_boot_only']));
+$res = $run(['DHCP6_boot_only' => 'no'] + $good);
+$t->check('boot-only "no" is refused: it would read as on to the installer', 'invalid' === ($res['errors']['DHCP6_boot_only'] ?? ''));
+$res = $run(['DHCP6_boot_only' => ''] + $good);
+$t->check('boot-only off needs nothing', [] === $res['errors']);
+$keaIn = array_intersect_key($good, array_flip(NetworkSettings::ENGINES['kea']));
+$res = $run(['DHCP6_boot_only' => 'yes'] + $keaIn, $config(['DHCP_engine' => 'kea']));
+$t->check('kea: boot-only is accepted without SLAAC (the router sends the flags)', [] === $res['errors'] && 'yes' === $res['values']['DHCP6_boot_only']);
+$res = $run(['DHCP6_boot_only' => 'yes', 'DHCP6_range_start' => '', 'DHCP6_range_end' => ''] + $keaIn, $config(['DHCP_engine' => 'kea']));
+$t->check('kea: boot-only without a pool is refused with boot_only_needs_pool', 'boot_only_needs_pool' === ($res['errors']['DHCP6_boot_only'] ?? ''));
+$in = array_intersect_key($good, array_flip(NetworkSettings::ENGINES['isc'])) + ['DHCP6_boot_only' => ''];
+$res = $run($in, $config(['DHCP_engine' => 'isc']));
+$t->check('isc: DHCP6_boot_only is not editable', 'not_editable' === ($res['errors']['DHCP6_boot_only'] ?? ''));
 
 // The installer's "off" is "", not "no": it tests DHCP6_stateless with -n, and
 // the stateless/pool block of bin/installfog.sh drops a saved pool when the
@@ -580,7 +614,7 @@ $res = $run(['DHCP_range_start' => '', 'DHCP_range_end' => ''] + $good, $config(
 $t->check('a placeholder is for the router and DNS only: an empty pool is still required', 'required' === ($res['errors']['DHCP_range_start'] ?? ''));
 
 // ---- 4. The engine decides which keys exist -----------------------------
-$keaKeys = ['DHCP_range_start', 'DHCP_range_end', 'DHCP_router', 'DHCP_dns_server_ip', 'DHCP_lease_time', 'DHCP_ntp_servers', 'DHCP_domain_search', 'DHCP6_range_start', 'DHCP6_range_end', 'DHCP6_dns'];
+$keaKeys = ['DHCP_range_start', 'DHCP_range_end', 'DHCP_router', 'DHCP_dns_server_ip', 'DHCP_lease_time', 'DHCP_ntp_servers', 'DHCP_domain_search', 'DHCP6_range_start', 'DHCP6_range_end', 'DHCP6_dns', 'DHCP6_boot_only'];
 $iscKeys = ['DHCP_range_start', 'DHCP_range_end', 'DHCP_router', 'DHCP_dns_server_ip', 'DHCP_lease_time', 'DHCP_ntp_servers', 'DHCP_domain_search'];
 $t->check('kea edits the IPv4 pool, router, DNS, lease time, NTP, search list and the IPv6 pool and DNS', $keaKeys === NetworkSettings::editableKeys($config(['DHCP_engine' => 'kea'])));
 $t->check('isc edits the IPv4 pool, router, DNS, lease time, NTP and the search list', $iscKeys === NetworkSettings::editableKeys($config(['DHCP_engine' => 'isc'])));

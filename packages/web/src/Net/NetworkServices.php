@@ -94,6 +94,7 @@ class NetworkServices
         'DHCP6_stateless' => 'yesno',
         'DHCP6_ra' => 'ra',
         'DHCP6_slaac' => 'yesno',
+        'DHCP6_boot_only' => 'yesno',
         'DHCP_lease_time' => 'seconds',
         'DHCP_ntp_servers' => 'ip4list',
         'DHCP_domain_search' => 'domainlist',

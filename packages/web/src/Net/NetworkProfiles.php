@@ -625,6 +625,15 @@ class NetworkProfiles
             )];
         }
         $config = (array)($state['config'] ?? []);
+        // A profile exported before DHCP6_boot_only existed does not carry
+        // it. Absent means unchanged, so it takes the server's current value
+        // and the import is not refused as "missing". Every other absent key
+        // stays "missing".
+        if (!array_key_exists('DHCP6_boot_only', $settings)
+            && in_array('DHCP6_boot_only', NetworkSettings::editableKeys($config), true)
+        ) {
+            $settings['DHCP6_boot_only'] = NetworkSettings::currentValues($config)['DHCP6_boot_only'];
+        }
         $result = NetworkSettings::validate(
             $settings,
             $config,

@@ -298,6 +298,7 @@ $codes = [
     'dhcp_not_managed', 'engine_unknown', 'not_editable', 'unknown_key', 'missing', 'too_long', 'bad_chars',
     'required', 'range_order', 'outside_subnet', 'subnet_unknown', 'v6_range_pair', 'stateless_and_range',
     'ra_needs_pool', 'domain_needs_dns', 'slaac_needs_pool', 'slaac_needs_ra', 'slaac_and_stateless',
+    'boot_only_needs_pool', 'boot_only_and_stateless', 'boot_only_needs_slaac',
 ];
 $missing = [];
 foreach ($codes as $code) {
@@ -306,6 +307,17 @@ foreach ($codes as $code) {
     }
 }
 $t->check('every validator code has a message' . ($missing ? ' (missing: ' . implode(', ', $missing) . ')' : ''), [] === $missing);
+$t->check(
+    'the boot-only field has its label and a help line that names the M and A flags and the FOS init date',
+    false !== strpos($labels, "_('DHCPv6 addresses for network boot clients only')")
+    && false !== strpos(methodBody($pageSrc, '_netSettingsRow'), "'DHCP6_boot_only' === \$key")
+    && false !== strpos($pageSrc, 'Only iPXE and ')
+    && false !== strpos($pageSrc, 'flags. FOS needs an init from 2026-11-30 or later to ')
+);
+$t->check(
+    'the three boot-only codes each have their own message, not the generic one',
+    3 === preg_match_all("/case 'boot_only_(needs_pool|and_stateless|needs_slaac)':\s+return _\('DHCPv6 addresses for network boot clients only/", $messages)
+);
 $t->check(
     'the history is the last 20 requests',
     20 === (new \ReflectionClass(\FOG\Managers\NetworkSettingsRequestManager::class))->getConstant('HISTORY')
