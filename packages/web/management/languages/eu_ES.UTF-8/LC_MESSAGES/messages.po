@@ -2547,6 +2547,10 @@ msgid "Change settings on every host in this group in one step. This writes onto
 msgstr ""
 
 #, fuzzy
+msgid "Change the network settings of this server."
+msgstr "Es gibt keine Standorte auf diesem Server."
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "Private Schlüssel nicht lesbar"
 
@@ -4181,6 +4185,10 @@ msgstr "Aktiviert"
 msgid "Enabled by Default"
 msgstr "Standarddrucker aktualisieren"
 
+#, fuzzy, php-format
+msgid "Enabled: %d."
+msgstr "Aktiviert"
+
 msgid "Encryption Data Reset"
 msgstr ""
 
@@ -4523,6 +4531,9 @@ msgstr "Hosts exportieren"
 #, fuzzy
 msgid "Export Windows Keys"
 msgstr "Windows-Schlüssel exportieren"
+
+msgid "Export and import the network configuration."
+msgstr ""
 
 #, php-format
 msgid "Export every %s as a fog-export document"
@@ -4895,6 +4906,10 @@ msgstr "Aktualisieren/Erstellen des Task-Logs fehlgeschlagen"
 
 msgid "Failed to write file to disk"
 msgstr "Datei auf Festplatte speichern fehlgeschlagen"
+
+#, fuzzy, php-format
+msgid "Failed: %d"
+msgstr "fehlgeschlagen"
 
 #, fuzzy
 msgid "Failing"
@@ -6010,6 +6025,10 @@ msgstr ""
 msgid "IPv4 pool usage"
 msgstr ""
 
+#, php-format
+msgid "IPv4 pool: %1$d%% used (%2$s of %3$s addresses)."
+msgstr ""
+
 msgid "IPv6"
 msgstr ""
 
@@ -6543,6 +6562,10 @@ msgstr "zu booten."
 msgid "In progress"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "In progress: %d"
+msgstr "Fehler"
+
 msgid "In use as"
 msgstr ""
 
@@ -6667,6 +6690,10 @@ msgstr "Schnittstelle nicht bereit, warten."
 #, fuzzy
 msgid "Interface throughput"
 msgstr "Schnittstelle"
+
+#, php-format
+msgid "Interfaces: %1$d. Services listening: %2$d."
+msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
 msgstr ""
@@ -7281,6 +7308,9 @@ msgid "Leases are read on the master node only, and this is not the master node"
 msgstr ""
 
 msgid "Leases read"
+msgstr ""
+
+msgid "Leases the server has read."
 msgstr ""
 
 msgid "Leave blank to keep the current password"
@@ -8214,6 +8244,10 @@ msgstr "Diff Parameter muss numerisch sein"
 msgid "Names Added Here"
 msgstr "Image hinzugefügt"
 
+#, fuzzy
+msgid "Names for this server."
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
 msgid "Names the certificate must cover, one per line"
 msgstr ""
 
@@ -8280,6 +8314,10 @@ msgstr "Netzwerk-Installer"
 
 msgid "Network MB/s"
 msgstr ""
+
+#, fuzzy
+msgid "Network Overview"
+msgstr "Netzwerk-Installer"
 
 msgid "Network Printer"
 msgstr "Netzwerk-Drucker"
@@ -8938,6 +8976,10 @@ msgstr ""
 
 msgid "Not allowed here"
 msgstr "Hier nicht erlaubt"
+
+#, fuzzy
+msgid "Not available"
+msgstr "Nicht verfügbar"
 
 msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
 msgstr ""
@@ -10547,6 +10589,13 @@ msgstr "Verzögert"
 #, fuzzy
 msgid "Relay scopes"
 msgstr "Ausgewählte löschen"
+
+msgid "Relay scopes and the route to each relay."
+msgstr ""
+
+#, php-format
+msgid "Relay: %1$d. Direct: %2$d."
+msgstr ""
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -13328,6 +13377,10 @@ msgstr ""
 msgid "The IPv4 address of this request is not known, so the removal is refused. Connect over IPv4 to remove a VLAN."
 msgstr ""
 
+#, php-format
+msgid "The IPv4 pool is %d%% full."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -15867,6 +15920,10 @@ msgstr ""
 msgid "VLAN ID (1 to 4094)"
 msgstr ""
 
+#, fuzzy
+msgid "VLAN interfaces that FOG made."
+msgstr "Netzwerk-Installer"
+
 msgid "VLANs"
 msgstr ""
 
@@ -15923,6 +15980,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Waiting for confirmation"
+msgstr "Netzwerkinformationen"
+
+#, fuzzy, php-format
+msgid "Waiting for confirmation: %d"
 msgstr "Netzwerkinformationen"
 
 msgid "Waiting for mysql to be available"
@@ -18352,9 +18413,6 @@ msgstr ""
 #~ msgid "Non-Administrator Group"
 #~ msgstr "Admingruppe"
 
-#~ msgid "Not Available"
-#~ msgstr "Nicht verfügbar"
-
 #, fuzzy
 #~ msgid "Not Installed"
 #~ msgstr "Installierte Plugins"
@@ -18646,10 +18704,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "There are no "
 #~ msgstr "Es gibt"
-
-#, fuzzy
-#~ msgid "There are no locations on this server"
-#~ msgstr "Es gibt keine Standorte auf diesem Server."
 
 #, fuzzy
 #~ msgid "There are no roles or user groups to map to yet."

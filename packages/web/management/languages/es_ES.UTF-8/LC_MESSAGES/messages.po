@@ -2558,6 +2558,10 @@ msgid "Change settings on every host in this group in one step. This writes onto
 msgstr ""
 
 #, fuzzy
+msgid "Change the network settings of this server."
+msgstr "No hay grupos en este servidor."
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "clave privada no se puede leer"
 
@@ -4197,6 +4201,10 @@ msgstr "habilitado"
 msgid "Enabled by Default"
 msgstr "Actualizar impresora"
 
+#, fuzzy, php-format
+msgid "Enabled: %d."
+msgstr "habilitado"
+
 msgid "Encryption Data Reset"
 msgstr ""
 
@@ -4540,6 +4548,9 @@ msgstr "Editar anfitrión"
 #, fuzzy
 msgid "Export Windows Keys"
 msgstr "impresora iPrint"
+
+msgid "Export and import the network configuration."
+msgstr ""
 
 #, php-format
 msgid "Export every %s as a fog-export document"
@@ -4921,6 +4932,10 @@ msgstr "No se pudo crear la tarea"
 
 msgid "Failed to write file to disk"
 msgstr "No se ha podido escribir el archivo en el disco"
+
+#, fuzzy, php-format
+msgid "Failed: %d"
+msgstr "Ha fallado"
 
 #, fuzzy
 msgid "Failing"
@@ -6048,6 +6063,10 @@ msgstr ""
 msgid "IPv4 pool usage"
 msgstr ""
 
+#, php-format
+msgid "IPv4 pool: %1$d%% used (%2$s of %3$s addresses)."
+msgstr ""
+
 msgid "IPv6"
 msgstr ""
 
@@ -6587,6 +6606,10 @@ msgstr "En "
 msgid "In progress"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "In progress: %d"
+msgstr "errores"
+
 msgid "In use as"
 msgstr ""
 
@@ -6708,6 +6731,10 @@ msgid "Interface not ready, waiting for it to come up"
 msgstr ""
 
 msgid "Interface throughput"
+msgstr ""
+
+#, php-format
+msgid "Interfaces: %1$d. Services listening: %2$d."
 msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
@@ -7337,6 +7364,9 @@ msgid "Leases are read on the master node only, and this is not the master node"
 msgstr ""
 
 msgid "Leases read"
+msgstr ""
+
+msgid "Leases the server has read."
 msgstr ""
 
 msgid "Leave blank to keep the current password"
@@ -8281,6 +8311,10 @@ msgstr "Evento debe ser una cadena"
 msgid "Names Added Here"
 msgstr "Nombre de la imagen"
 
+#, fuzzy
+msgid "Names for this server."
+msgstr "No hay grupos en este servidor."
+
 msgid "Names the certificate must cover, one per line"
 msgstr ""
 
@@ -8347,6 +8381,10 @@ msgstr "impresora de red"
 
 msgid "Network MB/s"
 msgstr ""
+
+#, fuzzy
+msgid "Network Overview"
+msgstr "impresora de red"
 
 msgid "Network Printer"
 msgstr "impresora de red"
@@ -9009,6 +9047,10 @@ msgstr ""
 
 msgid "Not allowed here"
 msgstr ""
+
+#, fuzzy
+msgid "Not available"
+msgstr "No disponible"
 
 msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
 msgstr ""
@@ -10622,6 +10664,13 @@ msgstr "Retrasado"
 #, fuzzy
 msgid "Relay scopes"
 msgstr "Eliminar seleccionado"
+
+msgid "Relay scopes and the route to each relay."
+msgstr ""
+
+#, php-format
+msgid "Relay: %1$d. Direct: %2$d."
+msgstr ""
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -13419,6 +13468,10 @@ msgstr ""
 msgid "The IPv4 address of this request is not known, so the removal is refused. Connect over IPv4 to remove a VLAN."
 msgstr ""
 
+#, php-format
+msgid "The IPv4 pool is %d%% full."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -15954,6 +16007,10 @@ msgstr ""
 msgid "VLAN ID (1 to 4094)"
 msgstr ""
 
+#, fuzzy
+msgid "VLAN interfaces that FOG made."
+msgstr "impresora de red"
+
 msgid "VLANs"
 msgstr ""
 
@@ -16010,6 +16067,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Waiting for confirmation"
+msgstr "Información de la red"
+
+#, fuzzy, php-format
+msgid "Waiting for confirmation: %d"
 msgstr "Información de la red"
 
 msgid "Waiting for mysql to be available"
@@ -18388,10 +18449,6 @@ msgstr ""
 #~ msgstr "modificar Grupo"
 
 #, fuzzy
-#~ msgid "Not Available"
-#~ msgstr "No disponible"
-
-#, fuzzy
 #~ msgid "Not Installed"
 #~ msgstr "Instalador inteligente (recomendado)"
 
@@ -18658,10 +18715,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "There are no "
 #~ msgstr "Existen"
-
-#, fuzzy
-#~ msgid "There are no locations on this server"
-#~ msgstr "No hay grupos en este servidor."
 
 #, fuzzy
 #~ msgid "There are no roles or user groups to map to yet."

@@ -2547,6 +2547,10 @@ msgid "Change settings on every host in this group in one step. This writes onto
 msgstr ""
 
 #, fuzzy
+msgid "Change the network settings of this server."
+msgstr "有此服务器上没有的位置。"
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "私钥不可读"
 
@@ -4180,6 +4184,10 @@ msgstr "启用"
 msgid "Enabled by Default"
 msgstr "更新打印机"
 
+#, fuzzy, php-format
+msgid "Enabled: %d."
+msgstr "启用"
+
 msgid "Encryption Data Reset"
 msgstr ""
 
@@ -4522,6 +4530,9 @@ msgstr "主机出口"
 #, fuzzy
 msgid "Export Windows Keys"
 msgstr "Windows 8的"
+
+msgid "Export and import the network configuration."
+msgstr ""
 
 #, php-format
 msgid "Export every %s as a fog-export document"
@@ -4894,6 +4905,10 @@ msgstr "无法更新/创建任务日志"
 
 msgid "Failed to write file to disk"
 msgstr "无法写入文件到磁盘"
+
+#, fuzzy, php-format
+msgid "Failed: %d"
+msgstr "失败"
 
 #, fuzzy
 msgid "Failing"
@@ -6009,6 +6024,10 @@ msgstr ""
 msgid "IPv4 pool usage"
 msgstr ""
 
+#, php-format
+msgid "IPv4 pool: %1$d%% used (%2$s of %3$s addresses)."
+msgstr ""
+
 msgid "IPv6"
 msgstr ""
 
@@ -6542,6 +6561,10 @@ msgstr "在"
 msgid "In progress"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "In progress: %d"
+msgstr "错误"
+
 msgid "In use as"
 msgstr ""
 
@@ -6665,6 +6688,10 @@ msgstr ""
 #, fuzzy
 msgid "Interface throughput"
 msgstr "接口"
+
+#, php-format
+msgid "Interfaces: %1$d. Services listening: %2$d."
+msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
 msgstr ""
@@ -7277,6 +7304,9 @@ msgid "Leases are read on the master node only, and this is not the master node"
 msgstr ""
 
 msgid "Leases read"
+msgstr ""
+
+msgid "Leases the server has read."
 msgstr ""
 
 msgid "Leave blank to keep the current password"
@@ -8209,6 +8239,10 @@ msgstr "您必须输入一个名称"
 msgid "Names Added Here"
 msgstr "图片名称"
 
+#, fuzzy
+msgid "Names for this server."
+msgstr "有此服务器上没有组。"
+
 msgid "Names the certificate must cover, one per line"
 msgstr ""
 
@@ -8275,6 +8309,10 @@ msgstr "网络打印机"
 
 msgid "Network MB/s"
 msgstr ""
+
+#, fuzzy
+msgid "Network Overview"
+msgstr "网络打印机"
 
 msgid "Network Printer"
 msgstr "网络打印机"
@@ -8933,6 +8971,10 @@ msgstr ""
 
 msgid "Not allowed here"
 msgstr "这里不允许"
+
+#, fuzzy
+msgid "Not available"
+msgstr "不可用"
 
 msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
 msgstr ""
@@ -10538,6 +10580,13 @@ msgstr "延迟"
 #, fuzzy
 msgid "Relay scopes"
 msgstr "删除所选"
+
+msgid "Relay scopes and the route to each relay."
+msgstr ""
+
+#, php-format
+msgid "Relay: %1$d. Direct: %2$d."
+msgstr ""
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -13317,6 +13366,10 @@ msgstr ""
 msgid "The IPv4 address of this request is not known, so the removal is refused. Connect over IPv4 to remove a VLAN."
 msgstr ""
 
+#, php-format
+msgid "The IPv4 pool is %d%% full."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -15854,6 +15907,10 @@ msgstr ""
 msgid "VLAN ID (1 to 4094)"
 msgstr ""
 
+#, fuzzy
+msgid "VLAN interfaces that FOG made."
+msgstr "网络打印机"
+
 msgid "VLANs"
 msgstr ""
 
@@ -15910,6 +15967,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Waiting for confirmation"
+msgstr "网络信息"
+
+#, fuzzy, php-format
+msgid "Waiting for confirmation: %d"
 msgstr "网络信息"
 
 msgid "Waiting for mysql to be available"
@@ -18285,9 +18346,6 @@ msgstr ""
 #~ msgid "Non-Administrator Group"
 #~ msgstr "修改组"
 
-#~ msgid "Not Available"
-#~ msgstr "不可用"
-
 #, fuzzy
 #~ msgid "Not Installed"
 #~ msgstr "已安装的插件"
@@ -18558,10 +18616,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "There are no "
 #~ msgstr "有"
-
-#, fuzzy
-#~ msgid "There are no locations on this server"
-#~ msgstr "有此服务器上没有的位置。"
 
 #, fuzzy
 #~ msgid "There are no roles or user groups to map to yet."
