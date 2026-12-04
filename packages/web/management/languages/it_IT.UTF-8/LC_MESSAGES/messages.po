@@ -1396,6 +1396,10 @@ msgid "Added %1$d host(s) to %2$d group(s)."
 msgstr ""
 
 #, php-format
+msgid "Added %1$d, skipped %2$d. The FOGNetworkServices service applies them within %3$d seconds."
+msgstr ""
+
+#, php-format
 msgid "Adding FOGPage: %s, Node: %s"
 msgstr "FOGPage Aggiunta: %s , nodo: %s"
 
@@ -1641,6 +1645,10 @@ msgstr "Già creato"
 
 msgid "Already impersonating; end the current session first."
 msgstr ""
+
+#, fuzzy
+msgid "Already reserved"
+msgstr "Già creato"
 
 msgid "Also download the matching initrd from this release"
 msgstr ""
@@ -2661,6 +2669,10 @@ msgid "Chocolatey Package Source"
 msgstr ""
 
 #, fuzzy
+msgid "Choose a group"
+msgstr "Immagini in un gruppo di archiviazione"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "Interfaccia"
 
@@ -2937,6 +2949,10 @@ msgstr "Conferma il task"
 
 #, fuzzy
 msgid "Confirmed by"
+msgstr "Conferma il task"
+
+#, fuzzy
+msgid "Conflict"
 msgstr "Conferma il task"
 
 msgid "Converged"
@@ -7347,6 +7363,10 @@ msgstr ""
 msgid "Latest version"
 msgstr "Ultima versione"
 
+#, fuzzy
+msgid "Lease address"
+msgstr "Indirizzo IP"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
@@ -8673,6 +8693,9 @@ msgstr "Nessun elemento trovato"
 
 msgid "No key being requested"
 msgstr "Nessuna chiave chiede il"
+
+msgid "No lease"
+msgstr ""
 
 msgid "No link established to the database"
 msgstr "Nessun collegamento stabilito al database"
@@ -10322,6 +10345,10 @@ msgstr ""
 msgid "Project"
 msgstr "oggetto"
 
+#, fuzzy
+msgid "Proposed address"
+msgstr "Indirizzo IP"
+
 msgid "Protected"
 msgstr "Protetta"
 
@@ -10927,6 +10954,17 @@ msgstr "Associazione Sito"
 #, fuzzy
 msgid "Reserve"
 msgstr "Servizio"
+
+#, fuzzy, php-format
+msgid "Reserve %d"
+msgstr "Servizio"
+
+#, fuzzy
+msgid "Reserve a group"
+msgstr "gruppi"
+
+msgid "Reserve the current lease address of every host in a group. A row that is already reserved or that cannot be reserved is not added."
+msgstr ""
 
 msgid "Reset Encryption Data"
 msgstr ""
@@ -14848,6 +14886,10 @@ msgstr ""
 msgid "This file is not valid JSON."
 msgstr "valore del mese non è valido"
 
+#, fuzzy
+msgid "This group does not exist."
+msgstr "Metodo non esiste"
+
 msgid "This group has hosts outside your sites"
 msgstr ""
 
@@ -14862,6 +14904,10 @@ msgstr ""
 
 msgid "This group has no hosts you can edit"
 msgstr ""
+
+#, fuzzy
+msgid "This group has no hosts you can see."
+msgstr " | Questo non è il nodo master"
 
 msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
 msgstr ""
@@ -16335,6 +16381,9 @@ msgstr ""
 msgid "Width must be 650 pixels."
 msgstr "Larghezza deve essere di 650 pixel."
 
+msgid "Will add"
+msgstr ""
+
 msgid "Will link on save"
 msgstr ""
 
@@ -16608,6 +16657,10 @@ msgstr ""
 
 msgid "You must select an action to perform"
 msgstr "È necessario selezionare un'azione da eseguire"
+
+#, fuzzy
+msgid "You need permission to change reservations and to view groups."
+msgstr "Nessuna connessione al database"
 
 msgid "You own it, so you may rename, re-share or delete it."
 msgstr ""

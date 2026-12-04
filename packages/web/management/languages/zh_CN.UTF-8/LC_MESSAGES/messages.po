@@ -1421,6 +1421,10 @@ msgid "Added %1$d host(s) to %2$d group(s)."
 msgstr ""
 
 #, php-format
+msgid "Added %1$d, skipped %2$d. The FOGNetworkServices service applies them within %3$d seconds."
+msgstr ""
+
+#, php-format
 msgid "Adding FOGPage: %s, Node: %s"
 msgstr "添加FOGPage： %s ，节点： %s"
 
@@ -1666,6 +1670,10 @@ msgstr "已注册为"
 
 msgid "Already impersonating; end the current session first."
 msgstr ""
+
+#, fuzzy
+msgid "Already reserved"
+msgstr "已注册为"
 
 msgid "Also download the matching initrd from this release"
 msgstr ""
@@ -2698,6 +2706,10 @@ msgid "Chocolatey Package Source"
 msgstr ""
 
 #, fuzzy
+msgid "Choose a group"
+msgstr "主存储组"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "接口"
 
@@ -2983,6 +2995,10 @@ msgstr "任务无效"
 
 #, fuzzy
 msgid "Confirmed by"
+msgstr "任务无效"
+
+#, fuzzy
+msgid "Conflict"
 msgstr "任务无效"
 
 msgid "Converged"
@@ -7486,6 +7502,10 @@ msgstr ""
 msgid "Latest version"
 msgstr "最新版本"
 
+#, fuzzy
+msgid "Lease address"
+msgstr "IP地址"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
@@ -8839,6 +8859,9 @@ msgstr "发现没有图标"
 
 msgid "No key being requested"
 msgstr "没有要求的关键"
+
+msgid "No lease"
+msgstr ""
 
 #, fuzzy
 msgid "No link established to the database"
@@ -10515,6 +10538,10 @@ msgstr ""
 msgid "Project"
 msgstr "目的"
 
+#, fuzzy
+msgid "Proposed address"
+msgstr "IP地址"
+
 msgid "Protected"
 msgstr "受保护"
 
@@ -11124,6 +11151,17 @@ msgstr "图像协会"
 #, fuzzy
 msgid "Reserve"
 msgstr "服务"
+
+#, fuzzy, php-format
+msgid "Reserve %d"
+msgstr "服务"
+
+#, fuzzy
+msgid "Reserve a group"
+msgstr "组"
+
+msgid "Reserve the current lease address of every host in a group. A row that is already reserved or that cannot be reserved is not added."
+msgstr ""
 
 msgid "Reset Encryption Data"
 msgstr ""
@@ -15115,6 +15153,10 @@ msgstr ""
 msgid "This file is not valid JSON."
 msgstr "一个月值无效"
 
+#, fuzzy
+msgid "This group does not exist."
+msgstr "方法不存在"
+
 msgid "This group has hosts outside your sites"
 msgstr ""
 
@@ -15129,6 +15171,10 @@ msgstr ""
 
 msgid "This group has no hosts you can edit"
 msgstr ""
+
+#, fuzzy
+msgid "This group has no hosts you can see."
+msgstr "|这不是主节点"
 
 msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
 msgstr ""
@@ -16628,6 +16674,9 @@ msgstr ""
 msgid "Width must be 650 pixels."
 msgstr ""
 
+msgid "Will add"
+msgstr ""
+
 msgid "Will link on save"
 msgstr ""
 
@@ -16906,6 +16955,10 @@ msgstr ""
 #, fuzzy
 msgid "You must select an action to perform"
 msgstr "您必须指定别名和端口"
+
+#, fuzzy
+msgid "You need permission to change reservations and to view groups."
+msgstr "没有连接到数据库"
 
 msgid "You own it, so you may rename, re-share or delete it."
 msgstr ""
