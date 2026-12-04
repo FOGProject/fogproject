@@ -152,12 +152,13 @@ final class PxeHealth
      * The URL of this server's iPXE menu, built as IpxeBootMenu builds it:
      * the protocol, FOG_WEB_HOST and FOG_WEB_ROOT.
      *
-     * The host goes into the URL, so it is refused when it carries a
-     * character that can move the request to another host (@ / ? # \ or
-     * whitespace), and when the host and port of the finished URL are not
-     * the configured value. A port is allowed: IpxeBootMenu puts the same
-     * host:port into the URL that iPXE uses. The page then does not fetch.
-     * The caller handles an empty host first: it is a different answer.
+     * The host goes into the URL, so it must be a host name, an IPv4
+     * address or an IPv6 address (bare or in brackets), with an optional
+     * port: see _hostShapeOk(). A port is allowed: IpxeBootMenu puts the
+     * same host:port into the URL that iPXE uses. The host and port of the
+     * finished URL must then be the configured value. Anything else is
+     * refused, and the page does not fetch. The caller handles an empty
+     * host first: it is a different answer.
      *
      * @param string $proto the protocol of the request: http or https
      * @param string $host  FOG_WEB_HOST
@@ -168,7 +169,7 @@ final class PxeHealth
     public static function menuUrl(string $proto, string $host, string $root): ?string
     {
         $host = trim($host);
-        if ('' === $host || 1 === preg_match('/[@\/?#\\\\\s]/', $host)) {
+        if (!self::_hostShapeOk($host)) {
             return null;
         }
         $bootroot = trim($root, '/');
@@ -179,14 +180,7 @@ final class PxeHealth
             '' === $bootroot ? '' : $bootroot . '/'
         );
         $got = parse_url($url);
-        // A colon in the host is allowed only as a bracketed IPv6 address:
-        // parse_url reads "a:1:2" as host "a:1" and port 2, and "[::1]x" as
-        // host "[::1]x".
-        if (!is_array($got) || !isset($got['host'])
-            || (false !== strpos($got['host'], ':')
-            && (1 !== preg_match('/^\[([^\]]+)\]$/', $got['host'], $v6)
-            || false === filter_var($v6[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)))
-        ) {
+        if (!is_array($got) || !isset($got['host'])) {
             return null;
         }
         $port = isset($got['port']) ? ':' . $got['port'] : '';
@@ -199,6 +193,28 @@ final class PxeHealth
             return null;
         }
         return $url;
+    }
+    /**
+     * Whether the web host setting has a shape that iPXE can put in a URL:
+     * a host name or IPv4 address (letters, digits, ".", "-", "_"; IDN
+     * letters allowed), a bare IPv6 address, or a bracketed IPv6 address,
+     * each name or bracketed address with an optional port of 1 to 5
+     * digits. Everything else is refused, so a value that curl would reject
+     * gets a clear answer instead of "No answer".
+     *
+     * @param string $host the trimmed setting
+     *
+     * @return bool true when the shape is allowed
+     */
+    private static function _hostShapeOk(string $host): bool
+    {
+        if (false !== filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            return true;
+        }
+        if (1 === preg_match('/^\[([^\]]+)\](?::\d{1,5})?$/', $host, $m)) {
+            return false !== filter_var($m[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6);
+        }
+        return 1 === preg_match('/^[\p{L}\p{N}._-]+(?::\d{1,5})?$/u', $host);
     }
     /**
      * The curl options of the menu request. The request must look like an

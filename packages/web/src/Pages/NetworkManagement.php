@@ -713,13 +713,13 @@ class NetworkManagement extends FOGPage
             case 'menu_status':
                 return sprintf(_('boot.php answered with HTTP %d.'), $p[0]);
             case 'menu_no_host':
-                return _('The web host setting is empty.');
+                return _('The web host setting is empty, so no request was sent.');
             case 'menu_bad_host':
                 return _('The web host setting is not a host name or address with an optional port, so no request was sent.');
             case 'menu_error':
                 return sprintf(_('The request failed: %s'), $p[0]);
             case 'menu_no_answer':
-                return _('No answer.');
+                return _('boot.php did not answer.');
             case 'cert_days':
             case 'cert_expires_soon':
                 return sprintf(_('The certificate expires in %d days.'), $p[0]);

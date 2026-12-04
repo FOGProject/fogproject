@@ -364,9 +364,19 @@ $t->check(
     && 'http://10.0.0.5:8080/fog/service/ipxe/boot.php' === P::menuUrl('http', '10.0.0.5:8080', '/fog/')
     && 'http://[fd00::5]:8080/fog/service/ipxe/boot.php' === P::menuUrl('http', '[fd00::5]:8080', '/fog/')
 );
+$t->check(
+    'menuUrl accepts uppercase IPv6, a mapped IPv4 address, an underscore and an IDN name',
+    null !== P::menuUrl('http', '[FD00::ABCD]:8080', '')
+    && null !== P::menuUrl('http', '[::ffff:10.0.0.5]', '')
+    && null !== P::menuUrl('http', 'fog_server.lan', '')
+    && null !== P::menuUrl('http', 'fög.example', '')
+);
 $bad = [
     'fog@other.example', 'other.example/x', 'a?b', 'a#b', 'a\\b', 'a b', "a\tb", '',
     'user:pw@evil.example', 'evil.example:80@fog', '10.0.0.5:80x', '10.0.0.5:8080:9', '[::1]:80:90', '[::1]x:80',
+    // Brackets around something that is not IPv6, and characters curl
+    // rejects as a bad host name.
+    '[zz::1]:80', '[1.2.3.4]', '[fog]', '[a]b', 'a;b', 'a,b', 'a"b', 'a|b', 'a%2fb', 'a[b]',
 ];
 $t->check(
     'menuUrl refuses a host that could send the request elsewhere, and an empty one',
