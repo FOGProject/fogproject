@@ -13,6 +13,7 @@
 
 namespace FOG\Service;
 
+use FOG\Db\PDODB;
 use FOG\Items\MulticastSession;
 use FOG\Router\Route;
 
@@ -336,10 +337,6 @@ class MulticastManager extends FOGService
     {
         $KnownTasks = [];
         while (true) {
-            // Wait until db is ready.
-            // This is in the loop just in case the db goes down in between sessions.
-            $this->waitDbReady();
-
             // Ensure we have a fresh complete and cancel variable.
             $completeTasks = $cancelTasks = $awaitCheckout = [];
 
@@ -351,9 +348,20 @@ class MulticastManager extends FOGService
             }
             // Actually holds and loops until the proper sleep time is met.
             if ($date < $nextrun && $first === false) {
+                // No connection while idle with no session live (forum
+                // 18345): every FOG server runs this daemon, and each held
+                // a connection to the main database for its whole life.
+                // The tick reads nothing from the database.
+                if (!$KnownTasks) {
+                    PDODB::disconnect();
+                }
                 usleep(100000);
                 continue;
             }
+            // Wait until db is ready. Here, after the idle check, so that a
+            // released link is reopened once per pass and not every tick.
+            // This is in the loop just in case the db goes down in between sessions.
+            $this->waitDbReady();
             // Reset the next run time.
             $nextrun->modify('+'.self::$zzz.' seconds');
 
