@@ -334,6 +334,10 @@ msgstr "%s ne déclare pas les migrations schema(), donc sa réinstallation supp
 msgid "%s does not exist. Re-run the FOG installer."
 msgstr "%s n'existe pas. Veuillez relancer le programme d'installation de FOG."
 
+#, fuzzy, php-format
+msgid "%s free of %s"
+msgstr "%1$s sur %2$s"
+
 #, php-format
 msgid "%s images"
 msgstr "%s images"
@@ -1126,6 +1130,10 @@ msgstr "Nom d'utilisateur Active Directory"
 
 msgid "Active Multicast Tasks"
 msgstr "Tâches multicast actives"
+
+#, fuzzy
+msgid "Active Now"
+msgstr "Actif"
 
 msgid "Active Snapin Tasks"
 msgstr "Tâches de snapins actives"
@@ -3519,6 +3527,14 @@ msgid "Disk MB/s"
 msgstr "Disque Mo/s"
 
 #, fuzzy
+msgid "Disk Use"
+msgstr "Disque Mo/s"
+
+#, fuzzy
+msgid "Disk and Version"
+msgstr "Version client"
+
+#, fuzzy
 msgid "Disk health"
 msgstr "Liste des hôtes"
 
@@ -5740,6 +5756,10 @@ msgstr "Images créées par jour"
 msgid "Images are set up on each image's own page. The Storage Sync service copies them."
 msgstr ""
 
+#, fuzzy
+msgid "Images in the Storage Group"
+msgstr "Groupe de stockage de l'image"
+
 msgid "Images only"
 msgstr "Images uniquement"
 
@@ -6812,6 +6832,9 @@ msgstr "Liste les versions du projet FOS publiées sur GitHub (api.github.com), 
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr "Liste les versions du projet FOS publiées sur GitHub (api.github.com), et non les noyaux installés sur ce serveur. Le serveur doit pouvoir accéder à GitHub. Chaque entrée comporte les champs `id`, `date`, `version`, `type`, `arch`, `download` et `tag_name`."
 
+msgid "Load (Used + Queued / Max Clients)"
+msgstr ""
+
 msgid "Load Average"
 msgstr "Charge moyenne"
 
@@ -7755,6 +7778,10 @@ msgid "No image"
 msgstr "image"
 
 #, fuzzy
+msgid "No image is assigned to this storage group."
+msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
+
+#, fuzzy
 msgid "No image matches."
 msgstr "Correspondances regroupées."
 
@@ -7938,6 +7965,10 @@ msgstr "Aucun groupe de stockage n'est associé à cette image."
 msgid "No storage group is assigned to this snapin."
 msgstr "Aucun groupe de stockage n'est attribué à ce snapin."
 
+#, fuzzy
+msgid "No storage group matches."
+msgstr "Correspondances regroupées."
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -7947,6 +7978,14 @@ msgstr "Aucun groupe de stockage n'est attribué à ce snapin."
 
 msgid "No storage node can serve the file."
 msgstr "Aucun nœud de stockage ne peut servir le fichier."
+
+#, fuzzy
+msgid "No storage node is in this storage group."
+msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
+
+#, fuzzy
+msgid "No storage node matches."
+msgstr "Correspondances regroupées."
 
 #, fuzzy
 msgid "No storage node on this server has this name."
@@ -8075,6 +8114,10 @@ msgstr "Le nœud est indisponible."
 
 msgid "Nodes"
 msgstr "Nœuds"
+
+#, fuzzy
+msgid "Nodes (Enabled / Total)"
+msgstr "Activée"
 
 msgid "None"
 msgstr "Aucun"
@@ -10142,6 +10185,12 @@ msgstr "Nombre de tentatives et d'échecs par jour"
 msgid "Runs by image"
 msgstr "Exécutions par image"
 
+msgid "Runs from before FOG recorded the storage group are not counted."
+msgstr ""
+
+msgid "Runs from before FOG recorded the storage node are not counted."
+msgstr ""
+
 msgid "Runs per day"
 msgstr "Exécutions par jour"
 
@@ -10415,6 +10464,14 @@ msgstr "Paramètres de recherche"
 msgid "Search software"
 msgstr "Logiciel"
 
+#, fuzzy
+msgid "Search storage groups"
+msgstr "Groupe de stockage"
+
+#, fuzzy
+msgid "Search storage nodes"
+msgstr "nœuds de stockage"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "Secondes avant que le client n'abandonne. 0 correspond à l'absence de délai d'attente."
 
@@ -10485,6 +10542,14 @@ msgstr "Sélectionnez une image valide"
 
 #, fuzzy
 msgid "Select a software entry to see its summary."
+msgstr "Sélectionnez une image valide"
+
+#, fuzzy
+msgid "Select a storage group to see its summary."
+msgstr "Sélectionnez une image valide"
+
+#, fuzzy
+msgid "Select a storage node to see its summary."
 msgstr "Sélectionnez une image valide"
 
 msgid "Select a valid image"
@@ -10759,11 +10824,23 @@ msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d images."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
 #, php-format
 msgid "Showing the first %d snapins. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage nodes. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -11400,6 +11477,10 @@ msgid "Storage Groups"
 msgstr "Groupes de stockage"
 
 #, fuzzy
+msgid "Storage Groups Overview"
+msgstr "Ordre des groupes"
+
+#, fuzzy
 msgid "Storage Groups That Take Part"
 msgstr "Échec de la création du groupe de stockage"
 
@@ -11494,6 +11575,10 @@ msgstr "Nœud de stockage mis à jour !"
 
 msgid "Storage Nodes"
 msgstr "Nœuds de stockage"
+
+#, fuzzy
+msgid "Storage Nodes Overview"
+msgstr "Nom d'utilisateur du nœud de stockage"
 
 msgid "Storage Report"
 msgstr "Rapport de stockage"
@@ -14083,6 +14168,14 @@ msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 #, fuzzy
 msgid "Unable to load this software entry."
+msgstr "Impossible de définir la profondeur des groupes imbriqués."
+
+#, fuzzy
+msgid "Unable to load this storage group."
+msgstr "Impossible de définir la profondeur des groupes imbriqués."
+
+#, fuzzy
+msgid "Unable to load this storage node."
 msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 msgid "Unable to move the captured image into place"
@@ -17172,9 +17265,6 @@ msgstr "{node}"
 #~ msgid "Storage Node Updated"
 #~ msgstr "Nœud de stockage mis à jour"
 
-#~ msgid "Storage Node Username"
-#~ msgstr "Nom d'utilisateur du nœud de stockage"
-
 #~ msgid "Storage Node already exists"
 #~ msgstr "Le nœud de stockage existe déjà"
 
@@ -17393,10 +17483,6 @@ msgstr "{node}"
 
 #~ msgid "either because you have updated"
 #~ msgstr "soit parce que vous avez mis à jour"
-
-#, fuzzy
-#~ msgid "enabled (all)"
-#~ msgstr "Activée"
 
 #, fuzzy
 #~ msgid "has been successfully destroyed"

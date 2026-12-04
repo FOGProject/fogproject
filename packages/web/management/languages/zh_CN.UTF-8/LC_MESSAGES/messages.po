@@ -338,6 +338,10 @@ msgid "%s does not exist. Re-run the FOG installer."
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%s free of %s"
+msgstr "打印机已经存在"
+
+#, fuzzy, php-format
 msgid "%s images"
 msgstr "图片"
 
@@ -1198,6 +1202,10 @@ msgstr "活动目录"
 
 msgid "Active Multicast Tasks"
 msgstr "活动组播任务"
+
+#, fuzzy
+msgid "Active Now"
+msgstr "活性"
 
 msgid "Active Snapin Tasks"
 msgstr "主动管理单元任务"
@@ -3899,6 +3907,14 @@ msgid "Disk MB/s"
 msgstr ""
 
 #, fuzzy
+msgid "Disk Use"
+msgstr "主机列表"
+
+#, fuzzy
+msgid "Disk and Version"
+msgstr "CPU版本"
+
+#, fuzzy
 msgid "Disk health"
 msgstr "主机列表"
 
@@ -6412,6 +6428,10 @@ msgid "Images are set up on each image's own page. The Storage Sync service copi
 msgstr ""
 
 #, fuzzy
+msgid "Images in the Storage Group"
+msgstr "存储组"
+
+#, fuzzy
 msgid "Images only"
 msgstr "图片"
 
@@ -7635,6 +7655,9 @@ msgstr ""
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
+msgid "Load (Used + Queued / Max Clients)"
+msgstr ""
+
 msgid "Load Average"
 msgstr "平均负载"
 
@@ -8696,6 +8719,10 @@ msgid "No image"
 msgstr "图片"
 
 #, fuzzy
+msgid "No image is assigned to this storage group."
+msgstr "找不到存储节点是否有什么这个存储组中启用"
+
+#, fuzzy
 msgid "No image matches."
 msgstr "主机位置"
 
@@ -8896,6 +8923,10 @@ msgstr "图像已经存在具有此名称！"
 msgid "No storage group is assigned to this snapin."
 msgstr "分配图像存储组无效"
 
+#, fuzzy
+msgid "No storage group matches."
+msgstr "主机位置"
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -8906,6 +8937,14 @@ msgstr "分配图像存储组无效"
 #, fuzzy
 msgid "No storage node can serve the file."
 msgstr "添加管理单元失败！"
+
+#, fuzzy
+msgid "No storage node is in this storage group."
+msgstr "找不到存储节点是否有什么这个存储组中启用"
+
+#, fuzzy
+msgid "No storage node matches."
+msgstr "主机位置"
 
 #, fuzzy
 msgid "No storage node on this server has this name."
@@ -9047,6 +9086,10 @@ msgstr "没有可用的散列"
 #, fuzzy
 msgid "Nodes"
 msgstr "节点"
+
+#, fuzzy
+msgid "Nodes (Enabled / Total)"
+msgstr "启用"
 
 msgid "None"
 msgstr ""
@@ -11325,6 +11368,12 @@ msgstr ""
 msgid "Runs by image"
 msgstr "图片"
 
+msgid "Runs from before FOG recorded the storage group are not counted."
+msgstr ""
+
+msgid "Runs from before FOG recorded the storage node are not counted."
+msgstr ""
+
 msgid "Runs per day"
 msgstr ""
 
@@ -11621,6 +11670,14 @@ msgstr "服务状态"
 msgid "Search software"
 msgstr "去除"
 
+#, fuzzy
+msgid "Search storage groups"
+msgstr "存储组"
+
+#, fuzzy
+msgid "Search storage nodes"
+msgstr "存储节点"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -11697,6 +11754,14 @@ msgstr "选择一个有效的图像"
 
 #, fuzzy
 msgid "Select a software entry to see its summary."
+msgstr "选择一个有效的图像"
+
+#, fuzzy
+msgid "Select a storage group to see its summary."
+msgstr "选择一个有效的图像"
+
+#, fuzzy
+msgid "Select a storage node to see its summary."
 msgstr "选择一个有效的图像"
 
 msgid "Select a valid image"
@@ -12005,11 +12070,23 @@ msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d images."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
 #, php-format
 msgid "Showing the first %d snapins. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage nodes. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -12750,6 +12827,10 @@ msgid "Storage Groups"
 msgstr "存储组"
 
 #, fuzzy
+msgid "Storage Groups Overview"
+msgstr "组"
+
+#, fuzzy
 msgid "Storage Groups That Take Part"
 msgstr "存储组创建"
 
@@ -12866,6 +12947,10 @@ msgstr "存储节点更新"
 #, fuzzy
 msgid "Storage Nodes"
 msgstr "存储节点"
+
+#, fuzzy
+msgid "Storage Nodes Overview"
+msgstr "存储节点的用户名"
 
 #, fuzzy
 msgid "Storage Report"
@@ -15591,6 +15676,14 @@ msgstr "无法打开文件进行读取"
 
 #, fuzzy
 msgid "Unable to load this software entry."
+msgstr "无法打开文件进行读取"
+
+#, fuzzy
+msgid "Unable to load this storage group."
+msgstr "无法打开文件进行读取"
+
+#, fuzzy
+msgid "Unable to load this storage node."
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
@@ -18875,9 +18968,6 @@ msgstr ""
 #~ msgid "Storage Node Updated"
 #~ msgstr "存储节点更新"
 
-#~ msgid "Storage Node Username"
-#~ msgstr "存储节点的用户名"
-
 #~ msgid "Storage Node already exists"
 #~ msgstr "存储节点已经存在"
 
@@ -19062,10 +19152,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "disabled (all)"
-#~ msgstr "启用"
-
-#, fuzzy
-#~ msgid "enabled (all)"
 #~ msgstr "启用"
 
 #, fuzzy

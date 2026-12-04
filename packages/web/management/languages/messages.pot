@@ -314,6 +314,10 @@ msgid "%s does not exist. Re-run the FOG installer."
 msgstr ""
 
 #, php-format
+msgid "%s free of %s"
+msgstr ""
+
+#, php-format
 msgid "%s images"
 msgstr ""
 
@@ -1087,6 +1091,9 @@ msgid "Active Directory Username"
 msgstr ""
 
 msgid "Active Multicast Tasks"
+msgstr ""
+
+msgid "Active Now"
 msgstr ""
 
 msgid "Active Snapin Tasks"
@@ -3404,6 +3411,12 @@ msgstr ""
 msgid "Disk MB/s"
 msgstr ""
 
+msgid "Disk Use"
+msgstr ""
+
+msgid "Disk and Version"
+msgstr ""
+
 msgid "Disk health"
 msgstr ""
 
@@ -5555,6 +5568,9 @@ msgstr ""
 msgid "Images are set up on each image's own page. The Storage Sync service copies them."
 msgstr ""
 
+msgid "Images in the Storage Group"
+msgstr ""
+
 msgid "Images only"
 msgstr ""
 
@@ -6599,6 +6615,9 @@ msgstr ""
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
+msgid "Load (Used + Queued / Max Clients)"
+msgstr ""
+
 msgid "Load Average"
 msgstr ""
 
@@ -7499,6 +7518,9 @@ msgstr ""
 msgid "No image"
 msgstr ""
 
+msgid "No image is assigned to this storage group."
+msgstr ""
+
 msgid "No image matches."
 msgstr ""
 
@@ -7667,6 +7689,9 @@ msgstr ""
 msgid "No storage group is assigned to this snapin."
 msgstr ""
 
+msgid "No storage group matches."
+msgstr ""
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -7674,6 +7699,12 @@ msgid "No storage groups take part in this sync path"
 msgstr ""
 
 msgid "No storage node can serve the file."
+msgstr ""
+
+msgid "No storage node is in this storage group."
+msgstr ""
+
+msgid "No storage node matches."
 msgstr ""
 
 msgid "No storage node on this server has this name."
@@ -7794,6 +7825,9 @@ msgid "Node is unavailable"
 msgstr ""
 
 msgid "Nodes"
+msgstr ""
+
+msgid "Nodes (Enabled / Total)"
 msgstr ""
 
 msgid "None"
@@ -9775,6 +9809,12 @@ msgstr ""
 msgid "Runs by image"
 msgstr ""
 
+msgid "Runs from before FOG recorded the storage group are not counted."
+msgstr ""
+
+msgid "Runs from before FOG recorded the storage node are not counted."
+msgstr ""
+
 msgid "Runs per day"
 msgstr ""
 
@@ -10028,6 +10068,12 @@ msgstr ""
 msgid "Search software"
 msgstr ""
 
+msgid "Search storage groups"
+msgstr ""
+
+msgid "Search storage nodes"
+msgstr ""
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -10095,6 +10141,12 @@ msgid "Select a snapin to see its summary."
 msgstr ""
 
 msgid "Select a software entry to see its summary."
+msgstr ""
+
+msgid "Select a storage group to see its summary."
+msgstr ""
+
+msgid "Select a storage node to see its summary."
 msgstr ""
 
 msgid "Select a valid image"
@@ -10358,11 +10410,23 @@ msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d images."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
 #, php-format
 msgid "Showing the first %d snapins. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage nodes. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -10979,6 +11043,9 @@ msgstr ""
 msgid "Storage Groups"
 msgstr ""
 
+msgid "Storage Groups Overview"
+msgstr ""
+
 msgid "Storage Groups That Take Part"
 msgstr ""
 
@@ -11071,6 +11138,9 @@ msgid "Storage Node updated!"
 msgstr ""
 
 msgid "Storage Nodes"
+msgstr ""
+
+msgid "Storage Nodes Overview"
 msgstr ""
 
 msgid "Storage Report"
@@ -13515,6 +13585,12 @@ msgid "Unable to load this snapin."
 msgstr ""
 
 msgid "Unable to load this software entry."
+msgstr ""
+
+msgid "Unable to load this storage group."
+msgstr ""
+
+msgid "Unable to load this storage node."
 msgstr ""
 
 msgid "Unable to move the captured image into place"

@@ -336,6 +336,10 @@ msgid "%s does not exist. Re-run the FOG installer."
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%s free of %s"
+msgstr "Impresora ya existe"
+
+#, fuzzy, php-format
 msgid "%s images"
 msgstr "Imagen"
 
@@ -1202,6 +1206,10 @@ msgstr "Directorio Activo"
 #, fuzzy
 msgid "Active Multicast Tasks"
 msgstr "MulticastTask"
+
+#, fuzzy
+msgid "Active Now"
+msgstr "Activo"
 
 #, fuzzy
 msgid "Active Snapin Tasks"
@@ -3915,6 +3923,14 @@ msgid "Disk MB/s"
 msgstr ""
 
 #, fuzzy
+msgid "Disk Use"
+msgstr "Hospedadores"
+
+#, fuzzy
+msgid "Disk and Version"
+msgstr "Versión de la CPU"
+
+#, fuzzy
 msgid "Disk health"
 msgstr "Hospedadores"
 
@@ -6457,6 +6473,10 @@ msgid "Images are set up on each image's own page. The Storage Sync service copi
 msgstr ""
 
 #, fuzzy
+msgid "Images in the Storage Group"
+msgstr "Grupo de almacenamiento"
+
+#, fuzzy
 msgid "Images only"
 msgstr "Imagen"
 
@@ -7696,6 +7716,9 @@ msgstr ""
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
+msgid "Load (Used + Queued / Max Clients)"
+msgstr ""
+
 msgid "Load Average"
 msgstr "Promedio de carga"
 
@@ -8771,6 +8794,10 @@ msgid "No image"
 msgstr "Imagen"
 
 #, fuzzy
+msgid "No image is assigned to this storage group."
+msgstr "Grupo de almacenamiento primaria"
+
+#, fuzzy
 msgid "No image matches."
 msgstr "Lista de host"
 
@@ -8971,6 +8998,10 @@ msgstr "Una imagen ya existe con este nombre!"
 msgid "No storage group is assigned to this snapin."
 msgstr "Marque aquí para ver los grupos no asignado esta imagen"
 
+#, fuzzy
+msgid "No storage group matches."
+msgstr "Lista de host"
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -8981,6 +9012,14 @@ msgstr "Marque aquí para ver los grupos no asignado esta imagen"
 #, fuzzy
 msgid "No storage node can serve the file."
 msgstr "Añadir fallidos SNAPin!"
+
+#, fuzzy
+msgid "No storage node is in this storage group."
+msgstr "Grupo de almacenamiento primaria"
+
+#, fuzzy
+msgid "No storage node matches."
+msgstr "Lista de host"
 
 #, fuzzy
 msgid "No storage node on this server has this name."
@@ -9122,6 +9161,10 @@ msgstr "No se dispone de hash"
 #, fuzzy
 msgid "Nodes"
 msgstr "Modelo"
+
+#, fuzzy
+msgid "Nodes (Enabled / Total)"
+msgstr "habilitado"
 
 msgid "None"
 msgstr ""
@@ -11410,6 +11453,12 @@ msgstr ""
 msgid "Runs by image"
 msgstr "Imagen"
 
+msgid "Runs from before FOG recorded the storage group are not counted."
+msgstr ""
+
+msgid "Runs from before FOG recorded the storage node are not counted."
+msgstr ""
+
 msgid "Runs per day"
 msgstr ""
 
@@ -11707,6 +11756,14 @@ msgstr "Estado del servicio"
 msgid "Search software"
 msgstr "Listar todo el software"
 
+#, fuzzy
+msgid "Search storage groups"
+msgstr "Grupo de almacenamiento"
+
+#, fuzzy
+msgid "Search storage nodes"
+msgstr "nodo de almacenamiento"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -11783,6 +11840,14 @@ msgstr "Seleccionar una imagen válida"
 
 #, fuzzy
 msgid "Select a software entry to see its summary."
+msgstr "Seleccionar una imagen válida"
+
+#, fuzzy
+msgid "Select a storage group to see its summary."
+msgstr "Seleccionar una imagen válida"
+
+#, fuzzy
+msgid "Select a storage node to see its summary."
 msgstr "Seleccionar una imagen válida"
 
 msgid "Select a valid image"
@@ -12093,11 +12158,23 @@ msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d images."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
 #, php-format
 msgid "Showing the first %d snapins. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage nodes. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -12846,6 +12923,10 @@ msgid "Storage Groups"
 msgstr "Grupo de almacenamiento"
 
 #, fuzzy
+msgid "Storage Groups Overview"
+msgstr "Grupo"
+
+#, fuzzy
 msgid "Storage Groups That Take Part"
 msgstr "Nombre del grupo de almacenamiento"
 
@@ -12966,6 +13047,10 @@ msgstr "nodo de almacenamiento"
 #, fuzzy
 msgid "Storage Nodes"
 msgstr "nodo de almacenamiento"
+
+#, fuzzy
+msgid "Storage Nodes Overview"
+msgstr "Uso del disco nodo de almacenamiento"
 
 #, fuzzy
 msgid "Storage Report"
@@ -15688,6 +15773,14 @@ msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
 msgid "Unable to load this software entry."
+msgstr "No se puede abrir archivo para lectura"
+
+#, fuzzy
+msgid "Unable to load this storage group."
+msgstr "No se puede abrir archivo para lectura"
+
+#, fuzzy
+msgid "Unable to load this storage node."
 msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
@@ -18972,10 +19065,6 @@ msgstr ""
 #~ msgstr "nodo de almacenamiento"
 
 #, fuzzy
-#~ msgid "Storage Node Username"
-#~ msgstr "Uso del disco nodo de almacenamiento"
-
-#, fuzzy
 #~ msgid "Storage Node already exists"
 #~ msgstr "nombre de usuario ya existe"
 
@@ -19144,10 +19233,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "disabled (all)"
-#~ msgstr "habilitado"
-
-#, fuzzy
-#~ msgid "enabled (all)"
 #~ msgstr "habilitado"
 
 #, fuzzy
