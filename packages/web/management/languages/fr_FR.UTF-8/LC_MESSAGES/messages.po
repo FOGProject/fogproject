@@ -3622,6 +3622,10 @@ msgstr "Détail"
 msgid "Details"
 msgstr "Détails"
 
+#, fuzzy
+msgid "Device"
+msgstr "Service"
+
 msgid "Device URI"
 msgstr "URI de l'appareil"
 
@@ -4853,6 +4857,10 @@ msgstr "Recherche de tous les snapins associés"
 msgid "Finished"
 msgstr "Terminé"
 
+#, fuzzy
+msgid "Firmware"
+msgstr "micrologiciel du disque dur"
+
 msgid "First Check In"
 msgstr "Premier enregistrement"
 
@@ -5024,6 +5032,9 @@ msgstr "Produit GPU-%d"
 #, php-format
 msgid "GPU-%d Vendor"
 msgstr "Fabricant du GPU %d"
+
+msgid "GUIDs"
+msgstr ""
 
 msgid "General"
 msgstr "Général"
@@ -5440,6 +5451,10 @@ msgstr "Type de sortie EFI de l'hôte"
 
 msgid "Host Enforce Hostname Changes"
 msgstr "Appliquer les changements de nom d'hôte"
+
+#, fuzzy
+msgid "Host Firmware"
+msgstr "micrologiciel du disque dur"
 
 msgid "Host Group Associations"
 msgstr "Associations entre hôtes et groupes"
@@ -6852,6 +6867,10 @@ msgstr "hôte Créé"
 msgid "Last ring"
 msgstr "Dernier anneau de mise à jour"
 
+#, fuzzy
+msgid "Last seen"
+msgstr "Dernière activité"
+
 msgid "Latest (upgrade at each check)"
 msgstr "Dernière version (mise à jour à chaque vérification)"
 
@@ -7995,6 +8014,9 @@ msgstr "Aucun fichier n'a été fourni dans le champ multipart « snapinfiles[] 
 #, fuzzy
 msgid "No finished tasks yet."
 msgstr "Aucun champ transmis"
+
+msgid "No firmware inventory yet. Run the Firmware Inventory task. It needs FOS from Latest."
+msgstr ""
 
 #, fuzzy
 msgid "No free name was found for the copy."
@@ -14934,6 +14956,10 @@ msgstr ""
 msgid "Up, port closed"
 msgstr "En ligne, port fermé"
 
+#, fuzzy
+msgid "Updatable"
+msgstr "Mettre à jour"
+
 msgid "Update"
 msgstr "Mettre à jour"
 
@@ -15256,6 +15282,10 @@ msgstr "Valeur"
 
 msgid "Variable contains"
 msgstr "La variable contient"
+
+#, fuzzy
+msgid "Vendor"
+msgstr "Fabricant du BIOS"
 
 #, fuzzy
 msgid "Verification requested."

@@ -3598,6 +3598,10 @@ msgstr "Szczegóły"
 msgid "Details"
 msgstr "Szczegóły"
 
+#, fuzzy
+msgid "Device"
+msgstr "Usługa"
+
 msgid "Device URI"
 msgstr "URI urządzenia"
 
@@ -4824,6 +4828,10 @@ msgstr "Wyszukiwanie powiązanych pakietów"
 msgid "Finished"
 msgstr "Zakończono"
 
+#, fuzzy
+msgid "Firmware"
+msgstr "Oprogramowanie układowe dysku"
+
 msgid "First Check In"
 msgstr "Pierwsze zgłoszenie klienta"
 
@@ -4995,6 +5003,9 @@ msgstr "Model GPU-%d"
 #, php-format
 msgid "GPU-%d Vendor"
 msgstr "Producent GPU-%d"
+
+msgid "GUIDs"
+msgstr ""
 
 msgid "General"
 msgstr "Ogólne"
@@ -5411,6 +5422,10 @@ msgstr "Tryb wyjścia EFI komputera"
 
 msgid "Host Enforce Hostname Changes"
 msgstr "Wymuszaj zmiany nazwy komputera"
+
+#, fuzzy
+msgid "Host Firmware"
+msgstr "Oprogramowanie układowe dysku"
 
 msgid "Host Group Associations"
 msgstr "Powiązania komputera z grupami"
@@ -6815,6 +6830,10 @@ msgstr "Ostatni wynik"
 msgid "Last ring"
 msgstr "Ostatni pierścień aktualizacji"
 
+#, fuzzy
+msgid "Last seen"
+msgstr "Ostatnio widziany"
+
 msgid "Latest (upgrade at each check)"
 msgstr "Najnowsza (aktualizuj przy każdym sprawdzeniu)"
 
@@ -7947,6 +7966,9 @@ msgstr "Nie przekazano plików w polu formularza wieloczęściowego „snapinfil
 #, fuzzy
 msgid "No finished tasks yet."
 msgstr "Nie przekazano pól"
+
+msgid "No firmware inventory yet. Run the Firmware Inventory task. It needs FOS from Latest."
+msgstr ""
 
 #, fuzzy
 msgid "No free name was found for the copy."
@@ -14829,6 +14851,10 @@ msgstr ""
 msgid "Up, port closed"
 msgstr "Dostępny, port zamknięty"
 
+#, fuzzy
+msgid "Updatable"
+msgstr "Aktualizuj"
+
 msgid "Update"
 msgstr "Aktualizuj"
 
@@ -15151,6 +15177,10 @@ msgstr "Wartość"
 
 msgid "Variable contains"
 msgstr "Zmienna zawiera"
+
+#, fuzzy
+msgid "Vendor"
+msgstr "Producent BIOS-u"
 
 #, fuzzy
 msgid "Verification requested."

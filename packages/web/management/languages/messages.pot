@@ -3488,6 +3488,9 @@ msgstr ""
 msgid "Details"
 msgstr ""
 
+msgid "Device"
+msgstr ""
+
 msgid "Device URI"
 msgstr ""
 
@@ -4669,6 +4672,9 @@ msgstr ""
 msgid "Finished"
 msgstr ""
 
+msgid "Firmware"
+msgstr ""
+
 msgid "First Check In"
 msgstr ""
 
@@ -4835,6 +4841,9 @@ msgstr ""
 
 #, php-format
 msgid "GPU-%d Vendor"
+msgstr ""
+
+msgid "GUIDs"
 msgstr ""
 
 msgid "General"
@@ -5240,6 +5249,9 @@ msgid "Host EFI Exit Type"
 msgstr ""
 
 msgid "Host Enforce Hostname Changes"
+msgstr ""
+
+msgid "Host Firmware"
 msgstr ""
 
 msgid "Host Group Associations"
@@ -6609,6 +6621,9 @@ msgstr ""
 msgid "Last ring"
 msgstr ""
 
+msgid "Last seen"
+msgstr ""
+
 msgid "Latest (upgrade at each check)"
 msgstr ""
 
@@ -7709,6 +7724,9 @@ msgid "No files provided in the \"snapinfiles[]\" multipart field"
 msgstr ""
 
 msgid "No finished tasks yet."
+msgstr ""
+
+msgid "No firmware inventory yet. Run the Firmware Inventory task. It needs FOS from Latest."
 msgstr ""
 
 msgid "No free name was found for the copy."
@@ -14273,6 +14291,9 @@ msgstr ""
 msgid "Up, port closed"
 msgstr ""
 
+msgid "Updatable"
+msgstr ""
+
 msgid "Update"
 msgstr ""
 
@@ -14592,6 +14613,9 @@ msgid "Value"
 msgstr ""
 
 msgid "Variable contains"
+msgstr ""
+
+msgid "Vendor"
 msgstr ""
 
 msgid "Verification requested."
