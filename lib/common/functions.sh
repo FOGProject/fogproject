@@ -2957,6 +2957,8 @@ listPackages() {
     # it. Named "zip" identically on apt/dnf/pacman/apk, so it needs no
     # per-distro alternatives list.
     FOG_packages="${FOG_packages} jq unzip zip attr sudo ${WEB_server_engine}"
+    # The iPXE build tools, when the rebuild is on (#2437).
+    [[ $(_ipxeRebuildBeforeModeApplied) == yes ]] && FOG_packages="${FOG_packages} $(_ipxeBuildPackages)"
     case ${FOG_os_id} in
         1)
             FOG_packages="${FOG_packages} php-bcmath bc"
@@ -5188,6 +5190,98 @@ pkgFirstInstalled() {
 epelIsConfigured() {
     rpm -q --whatprovides epel-release
 }
+# Prints the packages that buildipxe.sh needs, for ${FOG_os_id}.
+# genfsimg wants isolinux.bin and one of genisoimage/mkisofs/xorrisofs. It runs
+# mtools only for an EFI image, which this build does not make. The arm64
+# stage wants the aarch64-linux-gnu cross gcc and binutils. util/zbin.c wants
+# the LZMA headers. Added by installPackages and listPackages when the iPXE
+# rebuild is on, and not only in
+# the distro lists in lib/*/config.sh: an upgrade reuses the FOG_packages its
+# .fogsettings recorded, so an older server never saw those lists (#2437).
+# Alpine packages no aarch64-linux-gnu cross toolchain, so
+# checkIpxeBuildTools reports it there.
+_ipxeBuildPackages() {
+    case ${FOG_os_id} in
+        1)
+            echo "make gcc binutils perl syslinux xorriso xz-devel gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu"
+            ;;
+        2)
+            echo "make gcc binutils perl isolinux syslinux-common xorriso liblzma-dev gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu"
+            ;;
+        3)
+            echo "make gcc binutils perl syslinux xorriso xz-dev"
+            ;;
+        4)
+            echo "make gcc binutils perl syslinux libisoburn xz aarch64-linux-gnu-gcc aarch64-linux-gnu-binutils"
+            ;;
+    esac
+}
+# Prints the final BOOT_rebuild_ipxe_with_my_ca (yes or no) for a caller that
+# runs before installfog.sh resolves it, such as listPackages. It follows the
+# installer's own order in installfog.sh: the recorded value with its "no"
+# default, then the _applyInstallMode call for --install-mode, then the
+# sBOOT_rebuild_ipxe_with_my_ca override from the discrete flag. The subshell keeps _applyInstallMode's other
+# assignments, such as WEB_url_proto, out of the caller.
+_ipxeRebuildBeforeModeApplied() {
+    (
+        [[ -z $sinstallMode ]] && sinstallMode="${FOG_install_mode}"
+        BOOT_rebuild_ipxe_with_my_ca="${BOOT_rebuild_ipxe_with_my_ca:-$rebuildIpxeWithMyCA}"
+        [[ -z ${BOOT_rebuild_ipxe_with_my_ca} ]] && BOOT_rebuild_ipxe_with_my_ca="no"
+        _applyInstallMode
+        [[ -n ${sBOOT_rebuild_ipxe_with_my_ca} ]] && BOOT_rebuild_ipxe_with_my_ca="${sBOOT_rebuild_ipxe_with_my_ca}"
+        echo "${BOOT_rebuild_ipxe_with_my_ca}"
+    )
+}
+# The directories util/genfsimg searches for isolinux.bin. Copied from iPXE
+# v2.0.0 src/util/genfsimg. A variable so the test can point it at a fixture.
+[[ -z $ipxe_syslinux_dirs ]] && ipxe_syslinux_dirs="/usr/lib/syslinux /usr/lib/syslinux/bios /usr/lib/syslinux/modules/bios /usr/share/syslinux /usr/share/syslinux/bios /usr/share/syslinux/modules/bios /usr/local/share/syslinux /usr/local/share/syslinux/bios /usr/local/share/syslinux/bios/core /usr/local/share/syslinux/bios/com32/elflink/ldlinux /usr/local/share/syslinux/modules/bios /usr/lib/ISOLINUX"
+# util/zbin.c includes <lzma.h> (-llzma). A variable so the test can use a fixture.
+[[ -z $ipxe_lzma_header ]] && ipxe_lzma_header="/usr/include/lzma.h"
+# Checks the iPXE build tools before anything is changed (#2437). The rebuild
+# runs in configureTFTPandPXE, after updateDB, so a missing tool used to fail
+# the install with the database already upgraded. Collects every missing item,
+# then stops. Does nothing unless the rebuild is on. With -X it reports and
+# returns 1 instead of exiting, as checkPhpRequirements does.
+checkIpxeBuildTools() {
+    [[ ${BOOT_rebuild_ipxe_with_my_ca} == yes ]] || return 0
+    local missing="" c d found
+    dots "Checking iPXE build tools"
+    for c in make gcc perl aarch64-linux-gnu-gcc aarch64-linux-gnu-ld aarch64-linux-gnu-objcopy; do
+        command -v "$c" >/dev/null 2>&1 || missing="${missing}   - the command ${c}"$'\n'
+    done
+    found=""
+    for c in genisoimage mkisofs xorrisofs; do
+        command -v "$c" >/dev/null 2>&1 && { found=1; break; }
+    done
+    [[ -z $found ]] && missing="${missing}   - one of the commands genisoimage, mkisofs or xorrisofs"$'\n'
+    found=""
+    for d in $ipxe_syslinux_dirs; do
+        [[ -f $d/isolinux.bin ]] && { found=1; break; }
+    done
+    [[ -z $found ]] && missing="${missing}   - the file isolinux.bin (searched: ${ipxe_syslinux_dirs})"$'\n'
+    [[ -f $ipxe_lzma_header ]] || missing="${missing}   - the header lzma.h (xz-devel / liblzma-dev)"$'\n'
+    if [[ -z $missing ]]; then
+        echo "OK"
+        return 0
+    fi
+    echo "Failed!"
+    echo
+    echo "   These iPXE build tools are missing:"
+    printf '%s' "$missing"
+    echo
+    echo "   They are needed because iPXE is rebuilt with your CA"
+    echo "   (--rebuild-ipxe-with-my-ca, or --install-mode embed-ca)."
+    echo "   No database or FOG file changes have been made yet."
+    echo "   Either install the missing packages and run the installer again."
+    echo "   On RHEL-family systems the arm64 cross compiler comes from EPEL."
+    echo "   On Oracle Linux the ol9_developer_EPEL repository also carries it."
+    echo "   Or run the installer with --no-rebuild-ipxe-with-my-ca,"
+    echo "   or with a different --install-mode."
+    echo
+    # -X (--exitFail) means "do not exit if an item fails", as in errorStat.
+    [[ -z $exitFail ]] && exit 1
+    return 1
+}
 # Prints the first setpriv that is not busybox's, and returns 0; else returns 1.
 # The replicators need util-linux's setpriv for --init-groups (#2366). On
 # Alpine /bin/setpriv is a link to busybox, which lacks it, so a bare
@@ -5241,6 +5335,10 @@ installPackages() {
     # the alternatives case below. Added here and not only in the distro
     # lists, for the reason sudo is: an upgrade reuses the recorded list.
     FOG_packages="${FOG_packages} setpriv"
+    # The iPXE build tools, when the rebuild is on (#2437). Added here for the
+    # reason sudo is: an upgrade reuses the recorded list. A name a distro
+    # lacks is skipped by the package loop ("Does not exist").
+    [[ ${BOOT_rebuild_ipxe_with_my_ca} == yes ]] && FOG_packages="${FOG_packages} $(_ipxeBuildPackages)"
     FOG_packages="${FOG_packages} ${WEB_server_engine}"
     # -E, not -P: busybox grep has no -P at all, so on Alpine this printed a
     # full usage screen to the console and the sftp adjustment never ran. \s
