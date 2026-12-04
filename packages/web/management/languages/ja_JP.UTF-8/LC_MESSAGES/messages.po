@@ -5279,6 +5279,10 @@ msgstr "割り当て済みホスト"
 msgid "Hosts Overview"
 msgstr "システム概要"
 
+#, fuzzy
+msgid "Hosts Targeted"
+msgstr "割り当て済みホスト"
+
 msgid "Hosts and images"
 msgstr "ホストとイメージ"
 
@@ -5932,6 +5936,10 @@ msgstr "インストール済みプラグイン"
 msgid "Installed Software"
 msgstr "インストール済みソフトウェア"
 
+#, fuzzy
+msgid "Installed Versions"
+msgstr "インストール済みプラグイン"
+
 msgid "Intel 32 Bit"
 msgstr "Intel 32 ビット"
 
@@ -6463,6 +6471,10 @@ msgstr ""
 
 msgid "Latest secure channel check returned False"
 msgstr ""
+
+#, fuzzy
+msgid "Latest version"
+msgstr "最新バージョン"
 
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
@@ -7603,6 +7615,10 @@ msgstr "このグループには Secure Boot 登録タスクを実行できる�
 msgid "No host is offline."
 msgstr "ソフトウェアの追加に失敗しました！"
 
+#, fuzzy
+msgid "No host is targeted by this entry."
+msgstr "このグループにはまだホストが関連付けられていません"
+
 msgid "No hosts are assigned an image"
 msgstr "イメージが割り当てられているホストがありません"
 
@@ -7799,6 +7815,10 @@ msgid "No snapins associated with this group as master"
 msgstr "このグループにマスターとして関連付けられたスナップインはありません"
 
 #, fuzzy
+msgid "No software entry matches."
+msgstr "グループ別の一致結果。"
+
+#, fuzzy
 msgid "No software is linked."
 msgstr "ソフトウェアの追加に失敗しました！"
 
@@ -7888,6 +7908,10 @@ msgstr "該当するトークンが存在しません。"
 
 msgid "No such user."
 msgstr "該当するユーザーが存在しません。"
+
+#, fuzzy
+msgid "No targeted host has reported an installed version."
+msgstr "このグループにはまだホストが関連付けられていません"
 
 msgid "No token passed to authenticate this host"
 msgstr "このホストを認証するためのトークンが渡されていません"
@@ -8044,6 +8068,10 @@ msgid "Not replicated: Replicate is off for this image."
 msgstr ""
 
 msgid "Not reported"
+msgstr "未報告"
+
+#, fuzzy
+msgid "Not reported yet"
 msgstr "未報告"
 
 #, fuzzy, php-format
@@ -10259,6 +10287,10 @@ msgstr "設定を検索"
 msgid "Search snapins"
 msgstr "設定を検索"
 
+#, fuzzy
+msgid "Search software"
+msgstr "ソフトウェア"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "クライアントが処理を断念するまでの秒数です。0 の場合はタイムアウトしません。"
 
@@ -10321,6 +10353,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select a snapin to see its summary."
+msgstr "有効なイメージを選択してください"
+
+#, fuzzy
+msgid "Select a software entry to see its summary."
 msgstr "有効なイメージを選択してください"
 
 msgid "Select a valid image"
@@ -10581,7 +10617,15 @@ msgid "Show with"
 msgstr "次を使用して表示"
 
 #, php-format
+msgid "Showing the first %d entries. Search to narrow the list."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
@@ -10989,6 +11033,10 @@ msgstr "ソフトウェア管理"
 
 msgid "Software Name"
 msgstr "ソフトウェア名"
+
+#, fuzzy
+msgid "Software Overview"
+msgstr "システム概要"
 
 msgid "Software Report"
 msgstr "ソフトウェアレポート"
@@ -13637,6 +13685,10 @@ msgid "Time since last imaged"
 msgstr "最後のイメージ処理からの経過時間"
 
 #, fuzzy
+msgid "Timed Out"
+msgstr "タイムアウト"
+
+#, fuzzy
 msgid "Timed out"
 msgstr "タイムアウト"
 
@@ -13824,6 +13876,10 @@ msgstr "ネストされたグループの階層数を設定できません。"
 
 #, fuzzy
 msgid "Unable to load this snapin."
+msgstr "ネストされたグループの階層数を設定できません。"
+
+#, fuzzy
+msgid "Unable to load this software entry."
 msgstr "ネストされたグループの階層数を設定できません。"
 
 msgid "Unable to move the captured image into place"
@@ -14366,6 +14422,10 @@ msgid "Verified"
 msgstr "更新日時"
 
 msgid "Version"
+msgstr "バージョン"
+
+#, fuzzy, php-format
+msgid "Version %s"
 msgstr "バージョン"
 
 msgid "Version information and paging bounds."
@@ -17108,9 +17168,6 @@ msgstr "{node}"
 
 #~ msgid "Latest Development Version"
 #~ msgstr "最新開発版"
-
-#~ msgid "Latest Version"
-#~ msgstr "最新バージョン"
 
 #~ msgid "Leave a field blank to keep each host's current value."
 #~ msgstr "各ホストの現在の値を維持する場合は、フィールドを空欄にしてください。"

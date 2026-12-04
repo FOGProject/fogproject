@@ -5245,6 +5245,10 @@ msgstr "Przypisane komputery"
 msgid "Hosts Overview"
 msgstr "Przegląd systemu"
 
+#, fuzzy
+msgid "Hosts Targeted"
+msgstr "Przypisane komputery"
+
 msgid "Hosts and images"
 msgstr "Komputery i obrazy"
 
@@ -5894,6 +5898,10 @@ msgstr "Zainstalowane wtyczki"
 msgid "Installed Software"
 msgstr "Zainstalowane oprogramowanie"
 
+#, fuzzy
+msgid "Installed Versions"
+msgstr "Zainstalowane wtyczki"
+
 msgid "Intel 32 Bit"
 msgstr "Intel 32-bitowy"
 
@@ -6423,6 +6431,10 @@ msgstr "Ostatnie sprawdzenie bezpiecznego kanału było pomyślne; operacje kata
 
 msgid "Latest secure channel check returned False"
 msgstr "Ostatnie sprawdzenie bezpiecznego kanału zwróciło False"
+
+#, fuzzy
+msgid "Latest version"
+msgstr "Najnowsza wersja"
 
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
@@ -7549,6 +7561,10 @@ msgstr "Żaden komputer tej grupy nie może wykonać rejestracji Secure Boot. Ws
 msgid "No host is offline."
 msgstr "Nie powiązano żadnego oprogramowania."
 
+#, fuzzy
+msgid "No host is targeted by this entry."
+msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
+
 msgid "No hosts are assigned an image"
 msgstr "Żaden komputer nie ma przypisanego obrazu"
 
@@ -7742,6 +7758,10 @@ msgstr "Brak powiązanych pakietów"
 msgid "No snapins associated with this group as master"
 msgstr "Brak pakietów przypisanych do tej grupy jako głównej"
 
+#, fuzzy
+msgid "No software entry matches."
+msgstr "Wyniki pogrupowane."
+
 msgid "No software is linked."
 msgstr "Nie powiązano żadnego oprogramowania."
 
@@ -7825,6 +7845,10 @@ msgstr "Nie istnieje taki token."
 
 msgid "No such user."
 msgstr "Nie istnieje taki użytkownik."
+
+#, fuzzy
+msgid "No targeted host has reported an installed version."
+msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
 msgid "No token passed to authenticate this host"
 msgstr "Nie przekazano tokenu do uwierzytelnienia tego komputera"
@@ -7980,6 +8004,10 @@ msgstr ""
 
 msgid "Not reported"
 msgstr "Nie zgłoszono"
+
+#, fuzzy
+msgid "Not reported yet"
+msgstr "Jeszcze nie zgłoszono: %s."
 
 #, php-format
 msgid "Not reported yet: %s."
@@ -10157,6 +10185,10 @@ msgstr "Szukaj ustawień"
 msgid "Search snapins"
 msgstr "Szukaj ustawień"
 
+#, fuzzy
+msgid "Search software"
+msgstr "Oprogramowanie"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "Liczba sekund oczekiwania klienta. 0 oznacza brak limitu czasu."
 
@@ -10219,6 +10251,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select a snapin to see its summary."
+msgstr "Wybierz obraz do wdrożenia"
+
+#, fuzzy
+msgid "Select a software entry to see its summary."
 msgstr "Wybierz obraz do wdrożenia"
 
 msgid "Select a valid image"
@@ -10481,7 +10517,15 @@ msgid "Show with"
 msgstr "Pokaż z"
 
 #, php-format
+msgid "Showing the first %d entries. Search to narrow the list."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
@@ -10889,6 +10933,10 @@ msgstr "Poziom zarządzania oprogramowaniem"
 
 msgid "Software Name"
 msgstr "Nazwa oprogramowania"
+
+#, fuzzy
+msgid "Software Overview"
+msgstr "Przegląd systemu"
 
 msgid "Software Report"
 msgstr "Raport oprogramowania"
@@ -13513,6 +13561,10 @@ msgid "Time since last imaged"
 msgstr "Czas od ostatniego obrazowania"
 
 #, fuzzy
+msgid "Timed Out"
+msgstr "Limit czasu"
+
+#, fuzzy
 msgid "Timed out"
 msgstr "Limit czasu"
 
@@ -13700,6 +13752,10 @@ msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 #, fuzzy
 msgid "Unable to load this snapin."
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
+#, fuzzy
+msgid "Unable to load this software entry."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 msgid "Unable to move the captured image into place"
@@ -14237,6 +14293,10 @@ msgstr "Zweryfikowano"
 
 msgid "Version"
 msgstr "Wersja"
+
+#, fuzzy, php-format
+msgid "Version %s"
+msgstr "Wersje"
 
 msgid "Version information and paging bounds."
 msgstr "Informacje o wersji i limity stronicowania."
@@ -15905,9 +15965,6 @@ msgstr "{node}"
 
 #~ msgid "Latest Development Version"
 #~ msgstr "Najnowsza wersja rozwojowa"
-
-#~ msgid "Latest Version"
-#~ msgstr "Najnowsza wersja"
 
 #~ msgid "Main Menu"
 #~ msgstr "Menu główne"

@@ -5116,6 +5116,9 @@ msgstr ""
 msgid "Hosts Overview"
 msgstr ""
 
+msgid "Hosts Targeted"
+msgstr ""
+
 msgid "Hosts and images"
 msgstr ""
 
@@ -5745,6 +5748,9 @@ msgstr ""
 msgid "Installed Software"
 msgstr ""
 
+msgid "Installed Versions"
+msgstr ""
+
 msgid "Intel 32 Bit"
 msgstr ""
 
@@ -6269,6 +6275,9 @@ msgid "Latest secure channel check passed; directory actions are on hold"
 msgstr ""
 
 msgid "Latest secure channel check returned False"
+msgstr ""
+
+msgid "Latest version"
 msgstr ""
 
 msgid "Lease time (seconds, 300 to 2592000)"
@@ -7364,6 +7373,9 @@ msgstr ""
 msgid "No host is offline."
 msgstr ""
 
+msgid "No host is targeted by this entry."
+msgstr ""
+
 msgid "No hosts are assigned an image"
 msgstr ""
 
@@ -7544,6 +7556,9 @@ msgstr ""
 msgid "No snapins associated with this group as master"
 msgstr ""
 
+msgid "No software entry matches."
+msgstr ""
+
 msgid "No software is linked."
 msgstr ""
 
@@ -7620,6 +7635,9 @@ msgid "No such token."
 msgstr ""
 
 msgid "No such user."
+msgstr ""
+
+msgid "No targeted host has reported an installed version."
 msgstr ""
 
 msgid "No token passed to authenticate this host"
@@ -7770,6 +7788,9 @@ msgid "Not replicated: Replicate is off for this image."
 msgstr ""
 
 msgid "Not reported"
+msgstr ""
+
+msgid "Not reported yet"
 msgstr ""
 
 #, php-format
@@ -9882,6 +9903,9 @@ msgstr ""
 msgid "Search snapins"
 msgstr ""
 
+msgid "Search software"
+msgstr ""
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -9943,6 +9967,9 @@ msgid "Select a group to see its summary."
 msgstr ""
 
 msgid "Select a snapin to see its summary."
+msgstr ""
+
+msgid "Select a software entry to see its summary."
 msgstr ""
 
 msgid "Select a valid image"
@@ -10194,7 +10221,15 @@ msgid "Show with"
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d entries. Search to narrow the list."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
@@ -10592,6 +10627,9 @@ msgid "Software Management Level"
 msgstr ""
 
 msgid "Software Name"
+msgstr ""
+
+msgid "Software Overview"
 msgstr ""
 
 msgid "Software Report"
@@ -13089,6 +13127,9 @@ msgstr ""
 msgid "Time since last imaged"
 msgstr ""
 
+msgid "Timed Out"
+msgstr ""
+
 msgid "Timed out"
 msgstr ""
 
@@ -13271,6 +13312,9 @@ msgid "Unable to load this image."
 msgstr ""
 
 msgid "Unable to load this snapin."
+msgstr ""
+
+msgid "Unable to load this software entry."
 msgstr ""
 
 msgid "Unable to move the captured image into place"
@@ -13802,6 +13846,10 @@ msgid "Verified"
 msgstr ""
 
 msgid "Version"
+msgstr ""
+
+#, php-format
+msgid "Version %s"
 msgstr ""
 
 msgid "Version information and paging bounds."

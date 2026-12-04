@@ -5806,6 +5806,10 @@ msgid "Hosts Overview"
 msgstr "panoramica del sistema"
 
 #, fuzzy
+msgid "Hosts Targeted"
+msgstr "Host associato"
+
+#, fuzzy
 msgid "Hosts and images"
 msgstr "immagine host"
 
@@ -6537,6 +6541,10 @@ msgstr "plugin installati"
 msgid "Installed Software"
 msgstr "plugin installati"
 
+#, fuzzy
+msgid "Installed Versions"
+msgstr "plugin installati"
+
 msgid "Intel 32 Bit"
 msgstr ""
 
@@ -7131,6 +7139,10 @@ msgstr ""
 
 msgid "Latest secure channel check returned False"
 msgstr ""
+
+#, fuzzy
+msgid "Latest version"
+msgstr "Ultima versione"
 
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
@@ -8374,6 +8386,10 @@ msgstr ""
 msgid "No host is offline."
 msgstr "Aggiunta host non riuscita!"
 
+#, fuzzy
+msgid "No host is targeted by this entry."
+msgstr "Nessun snapins associato a questo gruppo come master"
+
 msgid "No hosts are assigned an image"
 msgstr ""
 
@@ -8584,6 +8600,10 @@ msgid "No snapins associated with this group as master"
 msgstr "Nessun snapins associato a questo gruppo come master"
 
 #, fuzzy
+msgid "No software entry matches."
+msgstr "Host Luoghi"
+
+#, fuzzy
 msgid "No software is linked."
 msgstr "Aggiunta host non riuscita!"
 
@@ -8675,6 +8695,10 @@ msgstr ""
 
 msgid "No such user."
 msgstr ""
+
+#, fuzzy
+msgid "No targeted host has reported an installed version."
+msgstr "Nessun snapins associato a questo gruppo come master"
 
 #, fuzzy
 msgid "No token passed to authenticate this host"
@@ -8841,6 +8865,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Not reported"
+msgstr "Consigliato"
+
+#, fuzzy
+msgid "Not reported yet"
 msgstr "Consigliato"
 
 #, fuzzy, php-format
@@ -11242,6 +11270,10 @@ msgstr "Stato servizio"
 msgid "Search snapins"
 msgstr "Stato servizio"
 
+#, fuzzy
+msgid "Search software"
+msgstr "Rimozione fallita"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -11310,6 +11342,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select a snapin to see its summary."
+msgstr "Selezionare un'immagine valida"
+
+#, fuzzy
+msgid "Select a software entry to see its summary."
 msgstr "Selezionare un'immagine valida"
 
 msgid "Select a valid image"
@@ -11601,7 +11637,15 @@ msgid "Show with"
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d entries. Search to narrow the list."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
@@ -12061,6 +12105,10 @@ msgstr "Storage Management"
 #, fuzzy
 msgid "Software Name"
 msgstr "Nome sito"
+
+#, fuzzy
+msgid "Software Overview"
+msgstr "panoramica del sistema"
 
 #, fuzzy
 msgid "Software Report"
@@ -14833,6 +14881,10 @@ msgid "Time since last imaged"
 msgstr ""
 
 #, fuzzy
+msgid "Timed Out"
+msgstr "Tempo"
+
+#, fuzzy
 msgid "Timed out"
 msgstr "Tempo"
 
@@ -15038,6 +15090,10 @@ msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
 msgid "Unable to load this snapin."
+msgstr "Impossibile aprire il file per la lettura"
+
+#, fuzzy
+msgid "Unable to load this software entry."
 msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
@@ -15647,6 +15703,10 @@ msgid "Verified"
 msgstr ""
 
 msgid "Version"
+msgstr "Versione"
+
+#, fuzzy, php-format
+msgid "Version %s"
 msgstr "Versione"
 
 #, fuzzy
@@ -17942,9 +18002,6 @@ msgstr ""
 
 #~ msgid "Latest SVN Version"
 #~ msgstr "Ultima versione di SVN"
-
-#~ msgid "Latest Version"
-#~ msgstr "Ultima versione"
 
 #, fuzzy
 #~ msgid "List All Rules"
