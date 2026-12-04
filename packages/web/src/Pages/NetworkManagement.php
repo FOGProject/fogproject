@@ -35,6 +35,7 @@ use FOG\Net\NetworkScopes;
 use FOG\Net\NetworkServices;
 use FOG\Net\NetworkSettings;
 use FOG\Net\NetworkVlans;
+use FOG\Net\PxeHealth;
 use FOG\Net\RelayDiagnostics;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -64,6 +65,8 @@ use FOG\Service\NetworkServiceRunner;
  * the menu limits need ipxe.edit.
  * netoverview (Overview, #2267) takes the default too: a GET is settings.view.
  * It shows the VLANs card only to a holder of network.vlan.
+ * netpxe (PXE Health, #2267) takes the default as well: a GET is
+ * settings.view. It changes nothing.
  *
  * @category NetworkManagement
  * @package  FOGProject
@@ -179,6 +182,14 @@ class NetworkManagement extends FOGPage
         } catch (\Throwable $ex) {
             // The Scopes and Relay cards say "Not available".
         }
+        // The local PXE checks only: the Overview never fetches the menu.
+        try {
+            $pxe = $this->_pxeInputs(false);
+            $pxe['menu'] = PxeHealth::NOT_CHECKED;
+            $in['pxe'] = PxeHealth::summary(PxeHealth::checks($pxe));
+        } catch (\Throwable $ex) {
+            // The PXE Health card says "Not available".
+        }
         $in['vlans'] = null;
         if (Authorization::can('network.vlan')) {
             try {
@@ -224,6 +235,7 @@ class NetworkManagement extends FOGPage
             'netreservations' => [_('Reservations'), 'fa-bookmark'],
             'netscopes' => [_('DHCP Scopes'), 'fa-sitemap'],
             'netrelay' => [_('Routing and Relay'), 'fa-route'],
+            'netpxe' => [_('PXE Health'), 'fa-stethoscope'],
             'netvlans' => [_('VLANs'), 'fa-layer-group'],
             'netdns' => [_('DNS Names'), 'fa-globe'],
             'netsettings' => [_('Settings'), 'fa-gear'],
@@ -293,6 +305,13 @@ class NetworkManagement extends FOGPage
                 return sprintf(_('Relay: %1$d. Direct: %2$d.'), $p[0], $p[1]);
             case 'relay':
                 return _('Relay scopes and the route to each relay.');
+            case 'pxe':
+                return sprintf(
+                    _('Passed: %1$d. Warnings: %2$d. Failed: %3$d.'),
+                    $p[0],
+                    $p[1],
+                    $p[2]
+                );
             case 'vlans':
                 return _('VLAN interfaces that FOG made.');
             case 'names':
@@ -324,10 +343,394 @@ class NetworkManagement extends FOGPage
                 return sprintf(_('Failed: %d'), $n);
             case 'in_progress':
                 return sprintf(_('In progress: %d'), $n);
+            case 'warnings':
+                return sprintf(_('Warnings: %d'), $n);
             case 'awaiting':
                 return sprintf(_('Waiting for confirmation: %d'), $n);
         }
         return '';
+    }
+    /**
+     * The PXE Health page: whether this server is ready to network-boot
+     * clients. Read-only; it changes nothing.
+     *
+     * No permission override: sub=netpxe resolves to network -> settings, and
+     * a GET to settings.view (Authorization::_subToAction()). The iPXE menu is
+     * fetched only on a GET with menu=1, from the "Check the iPXE menu" link,
+     * and never on a plain page load.
+     *
+     * @return void
+     */
+    public function netpxe()
+    {
+        $this->title = _('PXE Health');
+        $in = $this->_pxeInputs();
+        $in['menu'] = PxeHealth::NOT_CHECKED;
+        // GET only: a POST of menu=1 does not start a request from this server.
+        if ('1' === (string)filter_input(INPUT_GET, 'menu')) {
+            $in['menu'] = $this->_pxeMenu();
+        }
+        $rows = PxeHealth::checks($in);
+        $e = ['Initiator', 'e'];
+        $colors = [
+            'pass' => 'success',
+            'warn' => 'warning',
+            'fail' => 'danger',
+            'unknown' => 'secondary',
+            'notchecked' => 'secondary',
+        ];
+        $labels = [
+            'pass' => _('Pass'),
+            'warn' => _('Warning'),
+            'fail' => _('Fail'),
+            'unknown' => _('Unknown'),
+            'notchecked' => _('Not checked'),
+        ];
+        $body = '';
+        foreach ($rows as $row) {
+            $body .= '<tr><td>' . $e($this->_pxeLabel($row['key'])) . '</td>'
+                . '<td><span class="badge text-bg-' . $colors[$row['status']]
+                . '">' . $e($labels[$row['status']]) . '</span></td>'
+                . '<td>' . $e($this->_pxeDetail($row)) . '</td></tr>';
+        }
+        $intro = '<p class="form-text">' . $e(
+            _(
+                'This page is read-only. It checks this server only. A pass '
+                . 'does not prove that a client boots: the client firmware, '
+                . 'the client network and the Secure Boot trust are on the '
+                . 'client.'
+            )
+        ) . '</p>';
+        // An external DHCP server is told the names the installer recorded.
+        // An unreadable .fognetwork (null) is not "DHCP is external".
+        if (false === ($in['dhcpManaged'] ?? null)) {
+            $intro .= '<div class="alert alert-info">' . $e(
+                _(
+                    'FOG does not run DHCP here. Set DHCP option 67 on your '
+                    . 'DHCP server to the boot file names below.'
+                )
+            ) . '</div>';
+        }
+        $button = '<p><a class="btn btn-primary" href="'
+            . $e('?node=network&sub=netpxe&menu=1') . '">'
+            . $e(_('Check the iPXE menu')) . '</a></p>';
+        echo $this->_box(
+            _('PXE Health'),
+            $intro . $button . '<div class="table-responsive">'
+            . '<table class="table table-sm table-striped align-middle">'
+            . '<thead><tr><th>' . $e(_('Check')) . '</th><th>' . $e(_('Status'))
+            . '</th><th>' . $e(_('Detail')) . '</th></tr></thead>'
+            . '<tbody>' . $body . '</tbody></table></div>'
+        );
+    }
+    /**
+     * The inputs of PxeHealth::checks() that this server reads locally: every
+     * one except the iPXE menu. Each source is read alone, so a throw leaves
+     * its key out and its check says "Unknown".
+     *
+     * The boot file names come from .fognetwork (NET_boot_*), which the
+     * installer writes: the web cannot read .fogsettings. A name that fails
+     * the bootpath rule is refused here again and is never read, and a file is
+     * read only when its real path is under the TFTP root.
+     *
+     * @param bool $withCert true to connect to port 443 and read the
+     *                       certificate; false (the Overview) leaves the
+     *                       certificate "not checked"
+     *
+     * @return array the input of PxeHealth::checks(), without menu
+     */
+    private function _pxeInputs(bool $withCert = true): array
+    {
+        $in = [];
+        $config = [];
+        $ns = null;
+        try {
+            $ns = new NetworkServices();
+            $config = $ns->config();
+            // null when .fognetwork is unreadable: not "DHCP is external".
+            $in['dhcpManaged'] = [] === $config
+                ? null
+                : 'yes' === (string)($config['DHCP_enabled'] ?? '');
+            $in['services'] = $ns->services();
+        } catch (\Throwable $ex) {
+            // The service checks say "Unknown".
+        }
+        try {
+            $root = rtrim(trim((string)self::getSetting('FOG_TFTP_ROOT_DIR')), '/');
+            $isDir = '' !== $root && is_dir($root);
+            $in['tftpRoot'] = [
+                'path' => $root,
+                'isDir' => $isDir,
+                'readable' => $isDir && is_readable($root),
+            ];
+            $in['bootFiles'] = [];
+            foreach (PxeHealth::ARCHS as $arch) {
+                $name = (string)($config['NET_boot_' . $arch] ?? '');
+                // '' is a name the installer has not recorded.
+                $in['bootFiles'][$arch] = '' === $name
+                    ? null
+                    : $this->_pxeStat($root, $name, true);
+            }
+            $ipxe = $this->_pxeStat($root, PxeHealth::DEFAULT_IPXE, true);
+            $ipxe['chainsBootPhp'] = false;
+            if ($ipxe['exists'] && $ipxe['readable']) {
+                // 64 KB at most: the file is a few lines.
+                $text = @file_get_contents(
+                    $root . '/' . PxeHealth::DEFAULT_IPXE,
+                    false,
+                    null,
+                    0,
+                    65536
+                );
+                $ipxe['chainsBootPhp'] = is_string($text)
+                    && false !== strpos($text, 'boot.php');
+            }
+            $in['defaultIpxe'] = $ipxe;
+        } catch (\Throwable $ex) {
+            // The file checks say "Unknown".
+        }
+        try {
+            $dir = rtrim(trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR')), '/');
+            $in['fos'] = [];
+            $files = [
+                ['x86_64_kernel', 'FOG_TFTP_PXE_KERNEL'],
+                ['x86_64_init', 'FOG_PXE_BOOT_IMAGE'],
+                ['32bit_kernel', 'FOG_TFTP_PXE_KERNEL_32'],
+                ['32bit_init', 'FOG_PXE_BOOT_IMAGE_32'],
+                ['arm_kernel', 'FOG_TFTP_PXE_KERNEL_ARM'],
+                ['arm_init', 'FOG_PXE_BOOT_IMAGE_ARM'],
+            ];
+            foreach ($files as $def) {
+                $name = trim((string)self::getSetting($def[1]));
+                // A name only: a value with a "/" never leaves the directory.
+                $in['fos'][] = ['label' => $def[0]] + (
+                    1 === preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]*$/D', $name)
+                    ? $this->_pxeStat($dir, $name, false)
+                    : ['name' => '', 'exists' => false, 'readable' => false, 'size' => 0]
+                );
+            }
+        } catch (\Throwable $ex) {
+            // The FOS checks are left out.
+        }
+        try {
+            if (!$withCert) {
+                $in['cert'] = PxeHealth::NOT_CHECKED;
+            } elseif (null !== $ns && is_array($in['services'] ?? null)) {
+                $listening = false;
+                foreach ($in['services'] as $svc) {
+                    if ('https' === $svc['key'] && true === $svc['listening']) {
+                        $listening = true;
+                    }
+                }
+                // The served leaf, as a client sees it. Asked only when
+                // something listens, so a closed port costs no wait.
+                if ($listening) {
+                    $names = $ns->serverNames();
+                    $pem = NetworkServices::servedCertificate(
+                        $names['hostname'],
+                        $ns->servedAddress()
+                    );
+                    $cert = null === $pem ? false : openssl_x509_parse($pem);
+                    if (is_array($cert) && isset($cert['validTo_time_t'])) {
+                        $in['cert'] = (int)ceil(
+                            ($cert['validTo_time_t'] - time()) / 86400
+                        );
+                    }
+                }
+            }
+        } catch (\Throwable $ex) {
+            // The certificate check says "Unknown".
+        }
+        return $in;
+    }
+    /**
+     * Whether a file exists under a directory, and how big it is.
+     *
+     * @param string $base    the directory
+     * @param string $name    the file, relative to it
+     * @param bool   $confine true to read the file only when its real path is
+     *                        under the directory (a name of the TFTP root: it
+     *                        must pass the bootpath rule too)
+     *
+     * @return array name, exists, readable, size
+     */
+    private function _pxeStat(string $base, string $name, bool $confine): array
+    {
+        $out = ['name' => $name, 'exists' => false, 'readable' => false, 'size' => 0];
+        if ('' === $base || '' === $name) {
+            return $out;
+        }
+        if ($confine) {
+            if (!NetworkServices::bootPathValid($name)) {
+                return $out;
+            }
+            $real = realpath($base);
+            $path = false === $real ? false : realpath($real . '/' . $name);
+            if (false === $path || 0 !== strpos($path, $real . '/')) {
+                return $out;
+            }
+        } else {
+            $path = $base . '/' . $name;
+        }
+        if (!is_file($path)) {
+            return $out;
+        }
+        $out['exists'] = true;
+        $out['readable'] = is_readable($path);
+        $size = @filesize($path);
+        $out['size'] = false === $size ? 0 : (int)$size;
+        return $out;
+    }
+    /**
+     * Fetches this server's iPXE menu once, as iPXE asks for it.
+     *
+     * The URL is built as IpxeBootMenu builds it: the protocol of this
+     * request, FOG_WEB_HOST and FOG_WEB_ROOT. It goes to this server only.
+     * The TLS rule for this server's own host is FOGURLRequests::isFogHost's,
+     * unchanged. The request itself is PxeHealth::fetchMenu().
+     *
+     * @return array status (0 when no answer), ipxe (true when the body starts
+     *               with #!ipxe), error (text, '' for none), bytes, noHost
+     *               (true when the web host setting is empty) and badHost
+     *               (true when it was refused); no request is sent for
+     *               either of the last two
+     */
+    private function _pxeMenu(): array
+    {
+        list($host, $root) = self::getSetting(['FOG_WEB_HOST', 'FOG_WEB_ROOT']);
+        if ('' === trim((string)$host)) {
+            return ['status' => 0, 'ipxe' => false, 'error' => '', 'noHost' => true];
+        }
+        // The URL as IpxeBootMenu builds it. A host that could send the
+        // request elsewhere is refused, and nothing is fetched.
+        $url = PxeHealth::menuUrl(
+            (string)self::$httpproto,
+            (string)$host,
+            (string)$root
+        );
+        if (null === $url) {
+            return ['status' => 0, 'ipxe' => false, 'error' => '', 'badHost' => true];
+        }
+        return PxeHealth::fetchMenu($url);
+    }
+    /**
+     * The translated name of a PXE Health check.
+     *
+     * @param string $key the key of a row of PxeHealth::checks()
+     *
+     * @return string the text
+     */
+    private function _pxeLabel(string $key): string
+    {
+        switch ($key) {
+            case 'tftp':
+                return _('TFTP service (UDP 69)');
+            case 'http':
+                return _('HTTP service (TCP 80)');
+            case 'https':
+                return _('HTTPS service (TCP 443)');
+            case 'tftp_root':
+                return _('TFTP root directory');
+            case 'boot_bios':
+                return _('BIOS boot file');
+            case 'boot_uefi32':
+                return _('32-bit UEFI boot file');
+            case 'boot_uefi64':
+                return _('64-bit UEFI boot file');
+            case 'boot_arm64':
+                return _('ARM64 UEFI boot file');
+            case 'default_ipxe':
+                return _('Default iPXE script');
+            case 'menu':
+                return _('iPXE boot menu');
+            case 'fos_x86_64_kernel':
+                return _('FOS kernel (x86_64)');
+            case 'fos_x86_64_init':
+                return _('FOS init (x86_64)');
+            case 'fos_32bit_kernel':
+                return _('FOS kernel (32-bit)');
+            case 'fos_32bit_init':
+                return _('FOS init (32-bit)');
+            case 'fos_arm_kernel':
+                return _('FOS kernel (ARM)');
+            case 'fos_arm_init':
+                return _('FOS init (ARM)');
+            case 'cert':
+                return _('HTTPS certificate');
+            case 'secureboot_signatures':
+                return _('Secure Boot signatures');
+        }
+        return $key;
+    }
+    /**
+     * The translated detail line of a PXE Health check.
+     *
+     * @param array $row a row of PxeHealth::checks()
+     *
+     * @return string the text
+     */
+    private function _pxeDetail(array $row): string
+    {
+        $p = $row['params'];
+        switch ($row['code']) {
+            case 'listening':
+                return _('The service is listening.');
+            case 'not_listening':
+                return _('Nothing is listening on the port.');
+            case 'no_data':
+                return _('This server could not read this information.');
+            case 'dir_ok':
+                return sprintf(_('The directory "%s" exists and the web server can read it.'), $p[0]);
+            case 'not_dir':
+                return sprintf(_('The directory "%s" does not exist.'), $p[0]);
+            case 'dir_not_readable':
+                return sprintf(_('The web server cannot read the directory "%s".'), $p[0]);
+            case 'rerun_installer':
+                return _('The installer has not recorded this name. Run the installer again.');
+            case 'not_set':
+                return _('The setting for this file is empty.');
+            case 'missing':
+                return sprintf(_('The file "%s" does not exist.'), $p[0]);
+            case 'empty':
+                return sprintf(_('The file "%s" is empty.'), $p[0]);
+            case 'not_readable':
+                return sprintf(
+                    _('The web server cannot read "%s". TFTP may still serve it, because the TFTP daemon runs as another user.'),
+                    $p[0]
+                );
+            case 'present':
+                return sprintf(_('"%1$s" exists (%2$s bytes).'), $p[0], number_format($p[1]));
+            case 'chains_boot_php':
+                return _('The script sends the client to boot.php.');
+            case 'no_boot_php':
+                return _('The script does not mention boot.php, so a client may not reach the menu.');
+            case 'menu_not_checked':
+                return _('Not fetched. Select "Check the iPXE menu".');
+            case 'menu_ok':
+                return sprintf(_('boot.php answered with HTTP %d and an iPXE script.'), $p[0]);
+            case 'menu_not_ipxe':
+                return sprintf(_('boot.php answered with HTTP %d, but the body is not an iPXE script.'), $p[0]);
+            case 'menu_status':
+                return sprintf(_('boot.php answered with HTTP %d.'), $p[0]);
+            case 'menu_no_host':
+                return _('The web host setting is empty.');
+            case 'menu_bad_host':
+                return _('The web host setting is not a host name or address with an optional port, so no request was sent.');
+            case 'menu_error':
+                return sprintf(_('The request failed: %s'), $p[0]);
+            case 'menu_no_answer':
+                return _('No answer.');
+            case 'cert_days':
+            case 'cert_expires_soon':
+                return sprintf(_('The certificate expires in %d days.'), $p[0]);
+            case 'cert_expired':
+                return _('The certificate has expired.');
+            case 'cert_not_checked':
+                return _('Not checked on this page.');
+            case 'signatures_not_checked':
+                return _('This page does not verify signatures. That needs tools that run as root.');
+        }
+        return _('Not available');
     }
     /**
      * The Network Services page: this server's interfaces, and the state of
@@ -652,7 +1055,10 @@ class NetworkManagement extends FOGPage
         // sends the leaf alone gives none, and apply-names.sh makes the check.
         $context = NetworkNames::context(
             $names,
-            NetworkServices::servedCertificates($names['hostname']),
+            NetworkServices::servedCertificates(
+                $names['hostname'],
+                (new NetworkServices())->servedAddress()
+            ),
             null !== $manager->active()
         );
         $errors = NetworkNames::validate($action, $name, $context);
@@ -783,7 +1189,10 @@ class NetworkManagement extends FOGPage
         $ns = new NetworkServices();
         $names = $ns->serverNames();
         // What a client is served, not a file: see servedCertificate().
-        $pem = NetworkServices::servedCertificate($names['hostname']);
+        $pem = NetworkServices::servedCertificate(
+            $names['hostname'],
+            $ns->servedAddress()
+        );
         $cert = null === $pem ? null : NetworkServices::certificateNames($pem);
         $canEdit = Authorization::can('network.dns');
         $manager = new NetworkNameRequestManager();

@@ -217,6 +217,9 @@ const TABLE = [
     // The cards of the Network Overview page (#2267): static, no parent, so
     // no RULES ancestry rule can place it. Net, beside NetworkCounts.
     'NetworkOverview' => 'Net',
+    // The PXE Health checks (#2267): pure and static, no parent, so no RULES
+    // ancestry rule can place it. Net, beside NetworkOverview.
+    'PxeHealth' => 'Net',
     // The network profile (#2313 phase 7): pure logic, its writer interface,
     // the writer for the database and the audit row builders. None has a
     // parent that a RULES ancestry rule could place. Net, beside

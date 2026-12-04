@@ -177,7 +177,14 @@ $t->check(
     1 === preg_match('/\n_networkSettingKeys\(\) \{\n    echo ([^}]+?)\n\}/', $funcs, $m)
     && preg_split('/[\s\\\\]+/', trim($m[1]), -1, PREG_SPLIT_NO_EMPTY) === R::SETTING_KEYS
 );
-$netCfg = ['NET_interface' => 'eth0', 'NET_fog_server_ip' => '192.0.2.10', 'NET_subnet_mask' => '255.255.255.0'];
+// The four NET_boot_ names are what the installer resolves with no BOOT_ key
+// set (_biosBootFile and _uefiBootFile). The daemon writer must carry them
+// through a save (#2267), so they sit in the config it is given.
+$netCfg = [
+    'NET_interface' => 'eth0', 'NET_fog_server_ip' => '192.0.2.10', 'NET_subnet_mask' => '255.255.255.0',
+    'NET_boot_bios' => 'undionly.kkpxe', 'NET_boot_uefi32' => 'i386-efi/snponly.efi',
+    'NET_boot_uefi64' => 'snponly.efi', 'NET_boot_arm64' => 'arm64-efi/snponly.efi',
+];
 $full = [
     'DHCP_enabled' => 'yes', 'DHCP_engine' => 'dnsmasq', 'DHCP_service_name' => 'fog-dnsmasq.service',
     'DHCP_router' => $ph, 'DHCP_dns_server_ip' => '192.0.2.2', 'DHCP_range_start' => '192.0.2.50',
@@ -201,8 +208,8 @@ $t->check(
     }) === $expect
 );
 $t->check(
-    'and every one of the 19 keys, and the eight NET_/PKI_ copies, is a line of the file',
-    19 + 8 === preg_match_all("/^[A-Za-z0-9_]+='[^']*'\$/m", $text)
+    'and every one of the 19 keys, and the twelve NET_/PKI_ copies, is a line of the file',
+    19 + 12 === preg_match_all("/^[A-Za-z0-9_]+='[^']*'\$/m", $text)
 );
 
 // The installer's writer, run for real in a bash subprocess against a
@@ -240,8 +247,8 @@ $settingLines = function ($text) {
 $theirs = (string)@file_get_contents($par . '/opt/fog/.fognetwork');
 $mine = $settingLines($text);
 $t->check(
-    'parity: the installer writer ran, and wrote the 8 copies and the 19 settings',
-    27 === count($settingLines($theirs))
+    'parity: the installer writer ran, and wrote the 12 copies and the 19 settings',
+    31 === count($settingLines($theirs))
 );
 $t->check(
     'parity: the daemon writer\'s setting lines are the installer writer\'s, in the same order and quoting',

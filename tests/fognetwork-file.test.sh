@@ -235,7 +235,7 @@ writeUpdateFile >/dev/null 2>&1
 NETF="$fogprogramdir/.fognetwork"
 [[ -f $NETF ]] && ok "writeUpdateFile wrote .fognetwork" || bad "writeUpdateFile wrote no .fognetwork"
 is "$(stat -c %a "$NETF" 2>/dev/null)" "644" ".fognetwork is mode 0644"
-is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "27" ".fognetwork holds 19 settings and the eight copies"
+is "$(grep -cE "^[A-Za-z0-9_]+='" "$NETF")" "31" ".fognetwork holds 19 settings and the twelve copies"
 grep -q "^NET_hostname='fog.example.org'$" "$NETF" && ok "the NET_hostname copy is there" || bad "the NET_hostname copy is missing"
 grep -q "^PKI_san_dns_names='fog-alias.example.org docs.example.org'$" "$NETF" && ok "the PKI_san_dns_names copy is there" || bad "the PKI_san_dns_names copy is missing"
 grep -q "^PKI_san_ip_addresses='10.0.0.5 2001:db8::5'$" "$NETF" && ok "the PKI_san_ip_addresses copy is there, IPv6 included" || bad "the PKI_san_ip_addresses copy is missing"
@@ -254,6 +254,49 @@ for kv in "${GOOD_VALUES[@]}"; do
 done
 is "$(cat "$OUT")" "" "the round trip printed no warning"
 is "$PKI_san_dns_names$PKI_san_ip_addresses$NET_hostname" "keptkeptkept" "the DNS names copies are ignored on read"
+
+echo "== the resolved boot file names (#2267) =="
+# The names the web cannot compute: the REAL _biosBootFile and _uefiBootFile
+# run inside the REAL writeUpdateFile. _sbChainStaged and _sbChainReachesBoot
+# are stubbed, as the other tests do, because they read the staging tree and
+# the HTTPS state.
+bootCase() {   # bootCase LABEL DELAY STEM STAGED(0|1) REACHES(0|1) BIOS UEFI32 UEFI64 ARM64
+    local label="$1"
+    BOOT_dhcp_delay_seconds="$2"; BOOT_uefi_bootfile="$3"
+    if [[ $4 -eq 1 ]]; then _sbChainStaged() { return 0; }; else _sbChainStaged() { return 1; }; fi
+    if [[ $5 -eq 1 ]]; then _sbChainReachesBoot() { return 0; }; else _sbChainReachesBoot() { return 1; }; fi
+    rm -f "$NETF"
+    writeUpdateFile >/dev/null 2>&1
+    is "$(grep -E "^NET_boot_(bios|uefi32|uefi64|arm64)=" "$NETF" | tr '\n' ' ')" \
+       "NET_boot_bios='$6' NET_boot_uefi32='$7' NET_boot_uefi64='$8' NET_boot_arm64='$9' " "$label"
+}
+bootCase "no delay, snponly, no shim" 0 snponly 0 1 \
+    "undionly.kkpxe" "i386-efi/snponly.efi" "snponly.efi" "arm64-efi/snponly.efi"
+bootCase "a delay moves only the BIOS name" 7 snponly 0 1 \
+    "10secdelay/undionly.kkpxe" "i386-efi/snponly.efi" "snponly.efi" "arm64-efi/snponly.efi"
+bootCase "stem ipxe, no shim" 0 ipxe 0 1 \
+    "undionly.kkpxe" "i386-efi/ipxe.efi" "ipxe.efi" "arm64-efi/ipxe.efi"
+bootCase "the shim is staged and reaches boot.php" 0 snponly 1 1 \
+    "undionly.kkpxe" "i386-efi/snponly.efi" "secureboot/snponly-shimx64.efi" "secureboot/arm64-efi/snponly-shimaa64.efi"
+bootCase "the shim is staged but cannot reach boot.php (private-CA HTTPS)" 0 ipxe 1 0 \
+    "undionly.kkpxe" "i386-efi/ipxe.efi" "ipxe.efi" "arm64-efi/ipxe.efi"
+# Written with DHCP off too: an external DHCP server is told these names.
+DHCP_enabled="no"
+bootCase "written when FOG does not manage DHCP" 0 snponly 0 1 \
+    "undionly.kkpxe" "i386-efi/snponly.efi" "snponly.efi" "arm64-efi/snponly.efi"
+DHCP_enabled="yes"
+# A name that fails the path rule is written empty, never as given.
+_biosBootFile() { echo "../../etc/passwd"; }
+rm -f "$NETF"; writeUpdateFile >/dev/null 2>&1
+grep -q "^NET_boot_bios=''$" "$NETF" && ok "a bad name is written empty" || bad "a bad name was written as given"
+unset -f _biosBootFile _sbChainStaged _sbChainReachesBoot
+. "$FUNCS" >/dev/null 2>&1
+BOOT_dhcp_delay_seconds=""; BOOT_uefi_bootfile=""
+# The loader ignores the copies: .fogsettings stays their only source.
+printf '%s\n' "NET_boot_bios='evil.kkpxe'" > "$WORK/bootcopy.fognetwork"
+NET_boot_bios="kept"
+loadNetworkSettings "$WORK/bootcopy.fognetwork" > "$OUT" 2>&1
+is "$NET_boot_bios|$(cat "$OUT")" "kept|" "the loader ignores the NET_boot_ copies, with no warning"
 
 echo "== the moved keys leave .fogsettings =="
 is "$(grep -cE '^DHCP6?_' "$fogprogramdir/.fogsettings")" "0" "no DHCP_ or DHCP6_ line in a freshly written .fogsettings"

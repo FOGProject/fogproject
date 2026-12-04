@@ -60,13 +60,13 @@ $all = ['vlans' => []];
 $t->check(
     'the cards follow the menu order',
     ['netservices', 'netleases', 'netreservations', 'netscopes', 'netrelay',
-        'netvlans', 'netdns', 'netsettings', 'netprofiles']
+        'netpxe', 'netvlans', 'netdns', 'netsettings', 'netprofiles']
     === array_column(O::cards($all), 'sub')
 );
 $empty = O::cards([]);
 $t->check(
     'an empty input leaves the VLANs card out and flags nothing',
-    8 === count($empty) && !in_array('netvlans', array_column($empty, 'sub'), true)
+    9 === count($empty) && !in_array('netvlans', array_column($empty, 'sub'), true)
     && ['ok'] === array_values(array_unique(array_column($empty, 'level')))
     && null === $empty[0]['count'] && 'none' === $empty[0]['detail']['code']
 );
@@ -156,6 +156,37 @@ $t->check(
     'Scopes counts every scope; Routing and Relay counts the relay scopes and never flags',
     3 === $card($scopes, 'netscopes')['count'] && [2, 1] === $card($scopes, 'netscopes')['detail']['params']
     && 2 === $card($scopes, 'netrelay')['count'] && 'ok' === $level($scopes, 'netrelay')
+);
+
+// ---- PXE Health: the local checks only ----------------------------------------------------------
+$pxe = function ($pass, $warn, $fail) {
+    return ['pxe' => ['pass' => $pass, 'warn' => $warn, 'fail' => $fail, 'unknown' => 3,
+        'notchecked' => 2, 'worst' => 'unknown']];
+};
+$t->check(
+    'PXE Health has no count, and says passed, warnings and failed',
+    null === $card($pxe(9, 1, 2), 'netpxe')['count']
+    && 'pxe' === $card($pxe(9, 1, 2), 'netpxe')['detail']['code']
+    && [9, 1, 2] === $card($pxe(9, 1, 2), 'netpxe')['detail']['params']
+);
+$t->check('PXE Health with all passed does not flag', 'ok' === $level($pxe(12, 0, 0), 'netpxe'));
+$t->check(
+    'PXE Health with a warning is warn, and the reason carries the count',
+    'warn' === $level($pxe(9, 2, 0), 'netpxe')
+    && ['code' => 'warnings', 'count' => 2] === $reason($pxe(9, 2, 0), 'netpxe')
+);
+$t->check(
+    'PXE Health with a failure is danger and beats a warning',
+    'danger' === $level($pxe(9, 2, 1), 'netpxe')
+    && ['code' => 'failed', 'count' => 1] === $reason($pxe(9, 2, 1), 'netpxe')
+);
+$t->check(
+    'PXE Health with unknown rows and no warning or failure does not flag',
+    'ok' === $level($pxe(5, 0, 0), 'netpxe')
+);
+$t->check(
+    'no PXE input gives a none card',
+    'none' === $card([], 'netpxe')['detail']['code'] && null === $card([], 'netpxe')['reason']
 );
 
 // ---- VLANs: failed, then awaiting, then in flight ---------------------------------------------
@@ -295,7 +326,7 @@ $t->check(
 );
 $t->check(
     'the extraction found the codes (a broken regex would pass every check below)',
-    9 === count($subsEmitted) && count($detailsEmitted) >= 11 && count($reasonsEmitted) >= 5
+    10 === count($subsEmitted) && count($detailsEmitted) >= 11 && count($reasonsEmitted) >= 5
     && [] !== $caseOf('_overviewDetail') && [] !== $caseOf('_overviewReason')
 );
 // 'none' is the fallback of _overviewDetail(), and has no case on purpose.

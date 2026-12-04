@@ -90,6 +90,13 @@ $netCopies = [
     'PKI_san_ip_addresses' => 'iplist',
     // The installer's answer to _externallyManagedLeaf (#2313), also a copy.
     'PKI_web_leaf_external' => 'yesno',
+    // The resolved boot file names (#2267), for the PXE Health page. Copies,
+    // typed only on the PHP side: the loader ignores them, so they are not in
+    // _networkSettingType. _bootPathValid is the shell rule, checked below.
+    'NET_boot_bios' => 'bootpath',
+    'NET_boot_uefi32' => 'bootpath',
+    'NET_boot_uefi64' => 'bootpath',
+    'NET_boot_arm64' => 'bootpath',
     // The one name key .fognetwork OWNS (#2313): FOGNetworkServices writes it
     // and the loader reads it. It is listed here because it is not one of the
     // DHCP keys. The loader check below pins that it is read, not ignored.
@@ -181,6 +188,55 @@ if (!preg_match('/settingLine NET_interface\n.*?_networkSettingKeys\)/s', $funcs
 // copied from the web, and the loader ignores them.
 if (!preg_match('/\n\s+NET_hostname\|PKI_san_dns_names\|PKI_san_ip_addresses\|PKI_web_leaf_external\) continue ;;/', $funcs)) {
     $fails[] = 'loadNetworkSettings no longer ignores the DNS Names copies';
+}
+// The boot file names (#2267): written for the web, ignored by the loader,
+// kept by the daemon's writer, and judged by one rule on both sides.
+if (!preg_match('/\n\s+NET_boot_bios\|NET_boot_uefi32\|NET_boot_uefi64\|NET_boot_arm64\) continue ;;/', $funcs)) {
+    $fails[] = 'loadNetworkSettings no longer ignores the NET_boot_ copies';
+}
+$runner = (string)file_get_contents($repo . '/packages/web/src/Service/NetworkServiceRunner.php');
+$settingsSrc = (string)file_get_contents($repo . '/packages/web/src/Net/NetworkSettings.php');
+foreach (['NET_boot_bios', 'NET_boot_uefi32', 'NET_boot_uefi64', 'NET_boot_arm64'] as $k) {
+    if (!preg_match('/settingLine ' . $k . '\n.*?_networkSettingKeys\)/s', $funcs)) {
+        $fails[] = "writeUpdateFile no longer writes the $k copy into .fognetwork";
+    }
+    if (!preg_match("/const NET_COPIES = \[.*?'$k'.*?\];/s", $runner)) {
+        $fails[] = "NetworkServiceRunner::NET_COPIES drops $k, so a Network Settings save would erase it";
+    }
+    if (false !== strpos($settingsSrc, "'$k'")) {
+        $fails[] = "'$k' is named in NetworkSettings, which is the web's write path";
+    }
+}
+// One list of names, judged by the shell rule and the PHP rule.
+require_once $classFile;
+$bootNames = [
+    'undionly.kkpxe' => true, '10secdelay/undionly.kkpxe' => true,
+    'i386-efi/snponly.efi' => true, 'secureboot/snponly-shimx64.efi' => true,
+    'secureboot/arm64-efi/ipxe-shimaa64.efi' => true, str_repeat('a', 128) => true,
+    str_repeat('a', 129) => false, '' => false, '/etc/passwd' => false,
+    '../x' => false, 'a/../x' => false, 'a/..' => false, '..' => false,
+    'a b' => false, 'a;b' => false, 'a$b' => false, "a\nb" => false,
+    'a/./b' => true, 'a..b' => true, '.hidden' => true,
+];
+$shellProbe = ['. ' . escapeshellarg($funcsFile) . ' >/dev/null 2>&1'];
+foreach (array_keys($bootNames) as $i => $n) {
+    $shellProbe[] = '_bootPathValid ' . escapeshellarg((string)$n) . ' && echo ' . $i . ':1 || echo ' . $i . ':0';
+}
+$shellOut = (string)shell_exec('bash -c ' . escapeshellarg(implode("\n", $shellProbe)) . ' 2>/dev/null');
+preg_match_all('/^(\d+):([01])$/m', $shellOut, $sm, PREG_SET_ORDER);
+$shellVerdict = [];
+foreach ($sm as $row) {
+    $shellVerdict[(int)$row[1]] = '1' === $row[2];
+}
+foreach (array_keys($bootNames) as $i => $n) {
+    $want = $bootNames[$n];
+    $php = \FOG\Net\NetworkServices::bootPathValid((string)$n);
+    $sh = $shellVerdict[$i] ?? null;
+    if ($php !== $want || $sh !== $want) {
+        $fails[] = 'the bootpath rule disagrees on ' . json_encode((string)$n)
+            . ': want ' . json_encode($want) . ', php ' . json_encode($php)
+            . ', shell ' . json_encode($sh);
+    }
 }
 // NET_extra_server_names is the exception: the loader READS it, behind the
 // name-list check, and the installer writes it back so a rewrite keeps it.
