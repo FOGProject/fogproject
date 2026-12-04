@@ -2297,6 +2297,10 @@ msgid "Change settings on every host in this group in one step. This writes onto
 msgstr ""
 
 #, fuzzy
+msgid "Change the network settings of this server."
+msgstr "このサーバーにはロケーションがありません"
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "呼び出し元から参照可能なフィルター。"
 
@@ -3755,6 +3759,10 @@ msgstr "有効"
 msgid "Enabled by Default"
 msgstr "既定で有効"
 
+#, fuzzy, php-format
+msgid "Enabled: %d."
+msgstr "有効"
+
 msgid "Encryption Data Reset"
 msgstr "暗号化データをリセットしました"
 
@@ -4069,6 +4077,9 @@ msgstr "WOL ブロードキャストをエクスポート"
 
 msgid "Export Windows Keys"
 msgstr "Windows キーをエクスポート"
+
+msgid "Export and import the network configuration."
+msgstr ""
 
 #, php-format
 msgid "Export every %s as a fog-export document"
@@ -4407,6 +4418,10 @@ msgstr "タスクログの更新または作成に失敗しました"
 
 msgid "Failed to write file to disk"
 msgstr "ディスクへのファイルの書き込みに失敗しました"
+
+#, fuzzy, php-format
+msgid "Failed: %d"
+msgstr "失敗しました"
 
 #, fuzzy
 msgid "Failing"
@@ -5377,6 +5392,10 @@ msgstr ""
 msgid "IPv4 pool usage"
 msgstr ""
 
+#, php-format
+msgid "IPv4 pool: %1$d%% used (%2$s of %3$s addresses)."
+msgstr ""
+
 msgid "IPv6"
 msgstr ""
 
@@ -5836,6 +5855,10 @@ msgstr "FOG 内"
 msgid "In progress"
 msgstr "進行状況"
 
+#, fuzzy, php-format
+msgid "In progress: %d"
+msgstr "進行状況"
+
 msgid "In use as"
 msgstr "使用用途"
 
@@ -5943,6 +5966,10 @@ msgstr "インターフェイスの準備ができていません。起動を待
 
 msgid "Interface throughput"
 msgstr "インターフェイスのスループット"
+
+#, php-format
+msgid "Interfaces: %1$d. Services listening: %2$d."
+msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
 msgstr "中間証明書（別ファイルの場合、PEM 形式、任意）"
@@ -6473,6 +6500,10 @@ msgstr ""
 #, fuzzy
 msgid "Leases read"
 msgstr "内容を確認しました"
+
+#, fuzzy
+msgid "Leases the server has read."
+msgstr "サービス起動時。"
 
 msgid "Leave blank to keep the current password"
 msgstr "現在のパスワードを維持する場合は空欄にしてください"
@@ -7297,6 +7328,10 @@ msgstr "名前。他と重複しない値を指定してください。"
 msgid "Names Added Here"
 msgstr "日別のイメージ追加数"
 
+#, fuzzy
+msgid "Names for this server."
+msgstr "また、サーバーへの負荷も大幅に軽減されます"
+
 msgid "Names the certificate must cover, one per line"
 msgstr "証明書に含める必要がある名前を 1 行に 1 つずつ入力"
 
@@ -7356,6 +7391,10 @@ msgstr "ネットワークインターフェイス"
 
 msgid "Network MB/s"
 msgstr ""
+
+#, fuzzy
+msgid "Network Overview"
+msgstr "ネットワークインターフェイス"
 
 msgid "Network Printer"
 msgstr "ネットワークプリンター"
@@ -7964,6 +8003,10 @@ msgstr "認識できる形式の SQL ダンプではありません。"
 
 msgid "Not allowed here"
 msgstr "ここでは許可されていません"
+
+#, fuzzy
+msgid "Not available"
+msgstr "利用不可"
 
 msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
 msgstr ""
@@ -9411,6 +9454,13 @@ msgstr "遅延"
 #, fuzzy
 msgid "Relay scopes"
 msgstr "選択項目を削除"
+
+msgid "Relay scopes and the route to each relay."
+msgstr ""
+
+#, php-format
+msgid "Relay: %1$d. Direct: %2$d."
+msgstr ""
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -11876,6 +11926,10 @@ msgstr "ID トークンが別の対象者に対して発行されています"
 msgid "The IPv4 address of this request is not known, so the removal is refused. Connect over IPv4 to remove a VLAN."
 msgstr ""
 
+#, php-format
+msgid "The IPv4 pool is %d%% full."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -14283,6 +14337,10 @@ msgstr ""
 msgid "VLAN ID (1 to 4094)"
 msgstr ""
 
+#, fuzzy
+msgid "VLAN interfaces that FOG made."
+msgstr "ネットワークインターフェイス名。"
+
 msgid "VLANs"
 msgstr ""
 
@@ -14334,6 +14392,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Waiting for confirmation"
+msgstr "プリンター設定を更新"
+
+#, fuzzy, php-format
+msgid "Waiting for confirmation: %d"
 msgstr "プリンター設定を更新"
 
 msgid "Waiting for mysql to be available"
@@ -17333,9 +17395,6 @@ msgstr "{node}"
 #~ msgid "Non-Administrator Group"
 #~ msgstr "非管理者グループ"
 
-#~ msgid "Not Available"
-#~ msgstr "利用不可"
-
 #~ msgid "Not Installed"
 #~ msgstr "未インストール"
 
@@ -17981,9 +18040,6 @@ msgstr "{node}"
 #~ msgid "There are no "
 #~ msgstr "次の対象は存在しません: "
 
-#~ msgid "There are no locations on this server"
-#~ msgstr "このサーバーにはロケーションがありません"
-
 #~ msgid "There are no roles or user groups to map to yet."
 #~ msgstr "マッピング先として使用できるロールまたはユーザーグループがまだありません。"
 
@@ -18575,9 +18631,6 @@ msgstr "{node}"
 
 #~ msgid "this will save the backup in your home"
 #~ msgstr "バックアップをホームディレクトリに保存します"
-
-#~ msgid "time the service is started."
-#~ msgstr "サービス起動時。"
 
 #~ msgid "to UAC introduced in Vista and up"
 #~ msgstr "Windows Vista 以降で導入された UAC により"

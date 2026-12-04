@@ -2305,6 +2305,10 @@ msgid "Change settings on every host in this group in one step. This writes onto
 msgstr "Modifiez les paramètres de tous les hôtes de ce groupe en une seule étape. Cette action s'applique aux hôtes actuellement membres. Un hôte ajouté ultérieurement au groupe ne bénéficiera pas de ces modifications."
 
 #, fuzzy
+msgid "Change the network settings of this server."
+msgstr "Il n'y a aucun emplacement sur ce serveur."
+
+#, fuzzy
 msgid "Change these with the installer."
 msgstr "Les filtres visibles pour l'appelant."
 
@@ -3762,6 +3766,10 @@ msgstr "Activé"
 msgid "Enabled by Default"
 msgstr "Activé par défaut"
 
+#, fuzzy, php-format
+msgid "Enabled: %d."
+msgstr "Activé"
+
 msgid "Encryption Data Reset"
 msgstr "Réinitialisation des données de chiffrement"
 
@@ -4076,6 +4084,9 @@ msgstr "Exporter les diffusions WOL"
 
 msgid "Export Windows Keys"
 msgstr "Exporter les clés Windows"
+
+msgid "Export and import the network configuration."
+msgstr ""
 
 #, php-format
 msgid "Export every %s as a fog-export document"
@@ -4411,6 +4422,10 @@ msgstr "Impossible de créer ou de mettre à jour le journal des tâches"
 
 msgid "Failed to write file to disk"
 msgstr "Impossible d'écrire le fichier sur le disque"
+
+#, fuzzy, php-format
+msgid "Failed: %d"
+msgstr "Échec"
 
 #, fuzzy
 msgid "Failing"
@@ -5377,6 +5392,10 @@ msgstr ""
 msgid "IPv4 pool usage"
 msgstr ""
 
+#, php-format
+msgid "IPv4 pool: %1$d%% used (%2$s of %3$s addresses)."
+msgstr ""
+
 msgid "IPv6"
 msgstr ""
 
@@ -5835,6 +5854,10 @@ msgstr "Dans FOG"
 msgid "In progress"
 msgstr "En cours"
 
+#, fuzzy, php-format
+msgid "In progress: %d"
+msgstr "En cours"
+
 msgid "In use as"
 msgstr "Utilisé comme"
 
@@ -5944,6 +5967,10 @@ msgstr "Interface non prête ; attente de son activation"
 
 msgid "Interface throughput"
 msgstr "Débit de l'interface"
+
+#, php-format
+msgid "Interfaces: %1$d. Services listening: %2$d."
+msgstr ""
 
 msgid "Intermediates, if they are in their own file (PEM, optional)"
 msgstr "Certificats intermédiaires dans un fichier distinct (PEM, facultatif)"
@@ -6470,6 +6497,9 @@ msgid "Leases are read on the master node only, and this is not the master node"
 msgstr ""
 
 msgid "Leases read"
+msgstr ""
+
+msgid "Leases the server has read."
 msgstr ""
 
 msgid "Leave blank to keep the current password"
@@ -7295,6 +7325,10 @@ msgstr "Nom. Doit être unique."
 msgid "Names Added Here"
 msgstr "Images créées par jour"
 
+#, fuzzy
+msgid "Names for this server."
+msgstr "Il n'y a pas de %s sur ce serveur"
+
 msgid "Names the certificate must cover, one per line"
 msgstr "Noms que le certificat doit mentionner, un par ligne"
 
@@ -7354,6 +7388,10 @@ msgstr "Interface réseau"
 
 msgid "Network MB/s"
 msgstr "Réseau (Mo/s)"
+
+#, fuzzy
+msgid "Network Overview"
+msgstr "Interface réseau"
 
 msgid "Network Printer"
 msgstr "Imprimante réseau"
@@ -7957,6 +7995,10 @@ msgstr "Il ne s'agit pas d'un dump SQL reconnaissable."
 
 msgid "Not allowed here"
 msgstr "Non autorisé ici"
+
+#, fuzzy
+msgid "Not available"
+msgstr "Indisponible"
 
 msgid "Not cached: the FOG Agent Release Sync service fills the cache, and it is turned off (AGENTRELEASESYNCGLOBALENABLED)."
 msgstr ""
@@ -9400,6 +9442,13 @@ msgstr "Différé"
 #, fuzzy
 msgid "Relay scopes"
 msgstr "Supprimer la sélection"
+
+msgid "Relay scopes and the route to each relay."
+msgstr ""
+
+#, php-format
+msgid "Relay: %1$d. Direct: %2$d."
+msgstr ""
 
 #, php-format
 msgid "Reloaded %d setting(s) into cache"
@@ -11859,6 +11908,10 @@ msgstr "Le jeton d'identification a été délivré à une autre personne."
 msgid "The IPv4 address of this request is not known, so the removal is refused. Connect over IPv4 to remove a VLAN."
 msgstr ""
 
+#, php-format
+msgid "The IPv4 pool is %d%% full."
+msgstr ""
+
 msgid "The JSON file has no rows to import."
 msgstr ""
 
@@ -14261,6 +14314,10 @@ msgstr ""
 msgid "VLAN ID (1 to 4094)"
 msgstr ""
 
+#, fuzzy
+msgid "VLAN interfaces that FOG made."
+msgstr "Nom de l'interface réseau."
+
 msgid "VLANs"
 msgstr ""
 
@@ -14311,6 +14368,10 @@ msgstr "En attente d'approbation. Un client FOG s'est authentifié pour cet hôt
 
 #, fuzzy
 msgid "Waiting for confirmation"
+msgstr "Informations réseau"
+
+#, fuzzy, php-format
+msgid "Waiting for confirmation: %d"
 msgstr "Informations réseau"
 
 msgid "Waiting for mysql to be available"
@@ -16576,9 +16637,6 @@ msgstr "{node}"
 #~ msgid "Non-Administrator Group"
 #~ msgstr "Modifier Groupe"
 
-#~ msgid "Not Available"
-#~ msgstr "Indisponible"
-
 #, fuzzy
 #~ msgid "Not Installed"
 #~ msgstr "Plugins installés"
@@ -16865,10 +16923,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "There are no "
 #~ msgstr "Il y a"
-
-#, fuzzy
-#~ msgid "There are no locations on this server"
-#~ msgstr "Il n'y a aucun emplacement sur ce serveur."
 
 #, fuzzy
 #~ msgid "There are no roles or user groups to map to yet."
