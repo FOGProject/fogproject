@@ -14,9 +14,12 @@
 namespace FOG\Pages;
 
 use FOG\Agent\SoftwareCache;
+use FOG\Assign\Resolver;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\Software;
 use FOG\Managers\SoftwareManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 
 /**
@@ -937,5 +940,556 @@ class SoftwareManagement extends FOGPage
         );
         echo Route::getData();
         exit;
+    }
+    /**
+     * How many software entries the Overview's list shows for one search.
+     *
+     * @var int
+     */
+    const OVERVIEW_SOFTWARE_ROWS = 200;
+    /**
+     * How many hosts the Overview's host card lists.
+     *
+     * @var int
+     */
+    const OVERVIEW_HOST_ROWS = 200;
+    /**
+     * How many installed versions the Overview's version card lists.
+     *
+     * @var int
+     */
+    const OVERVIEW_VERSION_ROWS = 10;
+    /**
+     * Software -> Overview: the entries on the left, one entry's summary on
+     * the right. The shape of Images -> Overview (#2399).
+     *
+     * The page needs software.view, as List All Software does:
+     * Authorization::_subToAction() maps a GET of 'overview',
+     * 'overviewPane' and every 'get*' sub to view. With ?id=N the page opens
+     * with entry N selected. Software entries are not site-scoped; the host
+     * counts and the host rows are.
+     *
+     * @return void
+     */
+    public function overview()
+    {
+        if (false === self::$showhtml) {
+            return;
+        }
+        $this->title = _('Software Overview');
+        $selected = isset($this->obj) && $this->obj->isValid()
+            ? (int)$this->obj->get('id')
+            : 0;
+        // The shell is shared with the other Overview pages; the selected
+        // entry's summary is fetched from overviewPane().
+        echo self::renderOverviewShell(
+            [
+                'slug' => 'software',
+                'node' => 'software',
+                'listSub' => 'getOverviewSoftware',
+                'itemsKey' => 'software',
+                'badgeKey' => 'hosts',
+                'selected' => $selected,
+                'listTitle' => _('Software'),
+                'searchLabel' => _('Search software'),
+                'emptyText' => _('Select a software entry to see its summary.'),
+                'i18n' => [
+                    'noItems' => _('No software entry matches.'),
+                    'more' => _('Showing the first %d entries. Search to narrow the list.'),
+                    'loadFail' => _('Unable to load this software entry.')
+                ]
+            ]
+        );
+    }
+    /**
+     * The status buckets of the Overview, in tile order.
+     *
+     * The keys are the values the agent report writes to
+     * softwareStatus.sstStatus (SoftwareSet::STATUSES, with a failed action
+     * stored as its outcome: failed, retry or reboot), the labels of the
+     * Software report, plus two buckets that are no stored value: a host
+     * with no status row ('not_reported') and a value this list does not
+     * know ('other'). `rank` orders the host card: problems first. 'other'
+     * is a row fallback only: the agent report refuses any status outside
+     * SoftwareSet::STATUSES, so the pane has no tile for it.
+     *
+     * @return array key => ['label', 'tone', 'rank']; tone is a Bootstrap
+     *               color
+     */
+    public static function overviewBuckets()
+    {
+        return [
+            'not_reported' => ['label' => _('Not reported yet'), 'tone' => 'secondary', 'rank' => 1],
+            'converged' => ['label' => _('Converged'), 'tone' => 'success', 'rank' => 2],
+            'installed' => ['label' => _('Installed'), 'tone' => 'success', 'rank' => 2],
+            'upgraded' => ['label' => _('Upgraded'), 'tone' => 'success', 'rank' => 2],
+            'removed' => ['label' => _('Removed'), 'tone' => 'success', 'rank' => 2],
+            'reboot' => ['label' => _('Reboot'), 'tone' => 'warning', 'rank' => 0],
+            'retry' => ['label' => _('Retry'), 'tone' => 'warning', 'rank' => 0],
+            'failed' => ['label' => _('Failed'), 'tone' => 'danger', 'rank' => 0],
+            'timeout' => ['label' => _('Timed Out'), 'tone' => 'danger', 'rank' => 0],
+            'cannot_run' => ['label' => _('Cannot Run'), 'tone' => 'danger', 'rank' => 0],
+            'other' => ['label' => _('Other'), 'tone' => 'secondary', 'rank' => 0]
+        ];
+    }
+    /**
+     * The bucket of one stored status.
+     *
+     * @param string|null $status The stored sstStatus; null for a host with
+     *                            no status row.
+     *
+     * @return string A key of overviewBuckets().
+     */
+    public static function overviewBucket($status)
+    {
+        $status = (string)$status;
+        if ('' === $status) {
+            return 'not_reported';
+        }
+        $buckets = self::overviewBuckets();
+        return 'not_reported' !== $status && isset($buckets[$status])
+            ? $status
+            : 'other';
+    }
+    /**
+     * One software entry's summary, as an HTML fragment for the Overview.
+     *
+     * The markup ships with empty placeholders. fog.software.overview.js
+     * fills it from getOverview() every 10 seconds.
+     *
+     * @return void
+     */
+    public function overviewPane()
+    {
+        if (!isset($this->obj) || !$this->obj->isValid()) {
+            return;
+        }
+        $softwareID = (int)$this->obj->get('id');
+        // Text for the script, so it is translated here and not in JS.
+        $i18n = [
+            'noHosts' => _('No host is targeted by this entry.'),
+            'noVersions' => _('No targeted host has reported an installed version.'),
+            'moreHosts' => _('Showing the first %d hosts. Problems come first.'),
+            'never' => _('Never')
+        ];
+        // The line under the title: backend, package, desired state, the
+        // pinned version and whether the agent is sent the entry.
+        $backend = strtolower(trim((string)$this->obj->get('backend')));
+        if ('' === $backend) {
+            $backend = Software::DEFAULT_BACKEND;
+        }
+        $line = [
+            Software::BACKENDS[$backend] ?? $backend,
+            (string)$this->obj->get('package'),
+            'absent' === (string)$this->obj->get('state')
+                ? _('Absent')
+                : _('Present')
+        ];
+        $version = trim((string)$this->obj->get('version'));
+        if ('latest' === $version) {
+            $line[] = _('Latest version');
+        } elseif ('' !== $version) {
+            $line[] = sprintf(_('Version %s'), $version);
+        }
+        $line[] = (int)$this->obj->get('isEnabled')
+            ? _('Enabled')
+            : _('Disabled');
+        echo '<h3 class="h5 mb-1">';
+        echo '<a href="?node=software&sub=edit&id=' . $softwareID . '">'
+            . \Initiator::e((string)$this->obj->get('name')) . '</a>';
+        echo '</h3>';
+        echo '<p class="text-muted mb-3">'
+            . \Initiator::e(implode(' · ', $line)) . '</p>';
+        echo '<div id="software-overview-card" data-software-id="' . $softwareID
+            . '" data-i18n="' . \Initiator::e((string)json_encode($i18n)) . '">';
+        // 1. Stat tiles. Initial value is a dash; the script fills them in.
+        $tiles = [
+            [
+                'id' => 'software-overview-tile-targeted',
+                'value' => '—',
+                'label' => _('Hosts Targeted')
+            ]
+        ];
+        foreach (self::overviewBuckets() as $key => $bucket) {
+            if ('other' === $key) {
+                continue;
+            }
+            $tiles[] = [
+                'id' => 'software-overview-tile-' . $key,
+                'value' => '—',
+                'label' => $bucket['label']
+            ];
+        }
+        echo self::renderStatTiles($tiles, 3);
+        // 2. The installed versions among the targeted hosts.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Installed Versions') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<table id="software-overview-versions" '
+            . 'class="table table-sm table-striped mb-0">';
+        echo '<thead><tr>';
+        foreach ([_('Version'), _('Hosts')] as $heading) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '</div>';
+        echo '</div>';
+        // 3. One row per targeted host, problems first.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Hosts') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<table id="software-overview-hosts" '
+            . 'class="table table-sm table-striped mb-0">';
+        echo '<thead><tr>';
+        foreach (
+            [
+                _('Host'),
+                _('Status'),
+                _('Installed'),
+                _('Exit code'),
+                _('Checked')
+            ] as $heading
+        ) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '<p class="small text-muted mb-0 mt-2" '
+            . 'id="software-overview-more"></p>';
+        echo '</div>';
+        echo '</div>';
+        echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
+        echo '</div>';
+    }
+    /**
+     * The software list for the Overview page, as JSON.
+     *
+     * @return void
+     */
+    public function getOverviewSoftware()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                self::overviewSoftware(
+                    trim((string)self::requestParam('search', '')),
+                    Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                )
+            )
+        );
+    }
+    /**
+     * The WHERE fragment for the hosts an entry targets, before the host
+     * scope: the host has a direct link (softwareAssoc), or is a member of a
+     * group that links the entry (groupSoftwareAssoc). It is the link step
+     * of Resolver::resolveSoftwareDetail(), as one statement.
+     *
+     * @param string $softwareExpr An int, or a quoted column holding the id.
+     *
+     * @return string
+     */
+    private static function _overviewTargetWhere($softwareExpr)
+    {
+        return '(`hosts`.`hostID` IN (SELECT `swaHostID` FROM `softwareAssoc` '
+            . 'WHERE `swaSoftwareID` = ' . $softwareExpr . ') '
+            . 'OR `hosts`.`hostID` IN (SELECT `gmHostID` FROM `groupMembers` '
+            // The join drops a row that points at a deleted group, as the
+            // Resolver does (it reads groups through `groups`).
+            . 'JOIN `groups` ON `groups`.`groupID` = `groupMembers`.`gmGroupID` '
+            . 'WHERE `gmGroupID` IN (SELECT `gswaGroupID` FROM '
+            . '`groupSoftwareAssoc` WHERE `gswaSoftwareID` = '
+            . $softwareExpr . ')))';
+    }
+    /**
+     * Whether another enabled entry has this entry's backend and package.
+     *
+     * Only such a sibling can make the Resolver drop this entry from a
+     * host's set. One query reads every enabled entry and this one, and
+     * Resolver::packageKey() decides. The match is not done in SQL: SQL
+     * TRIM strips spaces only, and the key trims every PHP whitespace
+     * character, so a SQL filter would miss a sibling the Resolver sees.
+     *
+     * @param int $softwareID The entry.
+     *
+     * @return bool False for a disabled or unknown entry: the Resolver keeps
+     *              a disabled entry in the set.
+     */
+    private static function _overviewHasSibling($softwareID)
+    {
+        $rows = self::$DB->query(
+            'SELECT `swID`, `swBackend`, `swPackage`, `swEnabled` FROM `software` '
+            . 'WHERE `swEnabled` = 1 OR `swID` = :software',
+            [],
+            [':software' => (int)$softwareID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = is_array($rows) ? $rows : [];
+        $key = null;
+        foreach ($rows as $row) {
+            if ((int)$row['swID'] === (int)$softwareID) {
+                $key = (int)$row['swEnabled']
+                    ? Resolver::packageKey($row['swBackend'], $row['swPackage'])
+                    : null;
+            }
+        }
+        if (null === $key) {
+            return false;
+        }
+        foreach ($rows as $row) {
+            if ((int)$row['swID'] !== (int)$softwareID
+                && (int)$row['swEnabled']
+                && $key === Resolver::packageKey($row['swBackend'], $row['swPackage'])
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * The software entries, filtered by name.
+     *
+     * Software entries are not site-scoped (as on List All Software), so the
+     * list has no entry scope. One query: the badge is a correlated COUNT of
+     * the hosts the entry targets, direct or through a group, and it counts
+     * only the hosts the user's sites reach. The badge can exceed the pane's
+     * Hosts Targeted only when another enabled entry has the same backend and
+     * package, which the pane resolves per host and the badge does not.
+     *
+     * @param string      $search    Text the name must contain; '' for all.
+     * @param string|null $hostWhere The host scope fragment, or null for none.
+     *
+     * @return array ['software' => [id, name, hosts], 'more' => bool]
+     */
+    public static function overviewSoftware($search, $hostWhere = null)
+    {
+        $sql = 'SELECT `software`.`swID` AS `id`, `software`.`swName` AS `name`, '
+            . '(SELECT COUNT(*) FROM `hosts` WHERE '
+            . self::_overviewTargetWhere('`software`.`swID`')
+            . (null === $hostWhere ? '' : ' AND (' . $hostWhere . ')')
+            . ') AS `hosts` '
+            . 'FROM `software` WHERE 1=1';
+        $binds = [];
+        if ('' !== $search) {
+            // A literal match: % and _ in the search are not wildcards.
+            $sql .= " AND `software`.`swName` LIKE :search ESCAPE '!'";
+            $binds[':search'] = '%'
+                . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search)
+                . '%';
+        }
+        $sql .= ' ORDER BY `software`.`swName` ASC LIMIT '
+            . (self::OVERVIEW_SOFTWARE_ROWS + 1);
+        $rows = self::$DB->query($sql, [], $binds)
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach (array_slice($rows, 0, self::OVERVIEW_SOFTWARE_ROWS) as $row) {
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name'],
+                'hosts' => (int)$row['hosts']
+            ];
+        }
+        return [
+            'software' => $out,
+            'more' => count($rows) > self::OVERVIEW_SOFTWARE_ROWS
+        ];
+    }
+    /**
+     * The hosts one entry targets, in the user's sites.
+     *
+     * The link step is one statement (_overviewTargetWhere()). It is exact
+     * unless another enabled entry has the same backend and package: only
+     * then can the Resolver drop this entry from a host's set. With such a
+     * sibling the hosts go through Resolver::resolveSoftwareDetail(), the
+     * call the agent's state fetch makes, and stay only if the entry is in
+     * their resolved set. Without one the Resolver is not called, so a poll
+     * costs no per-host work.
+     *
+     * @param int         $softwareID The entry.
+     * @param string|null $hostWhere  The host scope fragment, or null.
+     *
+     * @return array List of [id, name].
+     */
+    public static function overviewTargets($softwareID, $hostWhere = null)
+    {
+        $softwareID = (int)$softwareID;
+        $rows = self::$DB->query(
+            'SELECT `hosts`.`hostID` AS `id`, `hosts`.`hostName` AS `name` '
+            . 'FROM `hosts` WHERE '
+            . self::_overviewTargetWhere((string)$softwareID)
+            . (null === $hostWhere ? '' : ' AND (' . $hostWhere . ')')
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = is_array($rows) ? $rows : [];
+        $names = [];
+        foreach ($rows as $row) {
+            $names[(int)$row['id']] = (string)$row['name'];
+        }
+        if (!$names) {
+            return [];
+        }
+        $hosts = [];
+        if (!self::_overviewHasSibling($softwareID)) {
+            foreach ($names as $id => $name) {
+                $hosts[] = ['id' => $id, 'name' => $name];
+            }
+            return $hosts;
+        }
+        foreach (Resolver::resolveSoftwareDetail(array_keys($names)) as $hostID => $links) {
+            if (in_array($softwareID, array_column($links, 'id'), true)) {
+                $hosts[] = ['id' => (int)$hostID, 'name' => $names[(int)$hostID]];
+            }
+        }
+        return $hosts;
+    }
+    /**
+     * What the given hosts last reported for one entry.
+     *
+     * @param int   $softwareID The entry.
+     * @param array $hostIDs    The hosts.
+     *
+     * @return array hostID => [status, version, code, checked]
+     */
+    public static function overviewStatuses($softwareID, array $hostIDs)
+    {
+        $hostIDs = array_values(array_unique(array_filter(
+            array_map('intval', $hostIDs),
+            function ($id) {
+                return $id > 0;
+            }
+        )));
+        if (!$hostIDs) {
+            return [];
+        }
+        $rows = self::$DB->query(
+            'SELECT `sstHostID` AS `host`, `sstStatus` AS `status`, '
+            . '`sstInstalledVersion` AS `version`, `sstReturnCode` AS `code`, '
+            . '`sstChecked` AS `checked` FROM `softwareStatus` '
+            . 'WHERE `sstSoftwareID` = :software AND `sstHostID` IN ('
+            . implode(',', $hostIDs) . ')',
+            [],
+            [':software' => (int)$softwareID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach ($rows as $row) {
+            $out[(int)$row['host']] = [
+                'status' => (string)$row['status'],
+                'version' => (string)$row['version'],
+                'code' => (int)$row['code'],
+                'checked' => (string)($row['checked'] ?? '')
+            ];
+        }
+        return $out;
+    }
+    /**
+     * The numbers of the Overview, from the targeted hosts and their rows.
+     *
+     * Pure: no query. A targeted host with no status row, or an empty
+     * status, is 'not_reported'. The host rows are ordered problems first,
+     * then not reported, then the successes, each by host name.
+     *
+     * @param array $hosts    List of [id, name], the targeted hosts.
+     * @param array $statuses hostID => [status, version, code, checked].
+     *
+     * @return array ['targeted' => int, 'buckets' => key => int,
+     *               'versions' => [[version, count]], 'rows' => [...]]
+     */
+    public static function overviewSummary(array $hosts, array $statuses)
+    {
+        $buckets = self::overviewBuckets();
+        $counts = array_fill_keys(array_keys($buckets), 0);
+        $versions = [];
+        $rows = [];
+        foreach ($hosts as $host) {
+            $stat = $statuses[(int)$host['id']] ?? null;
+            $key = self::overviewBucket(null === $stat ? null : $stat['status']);
+            ++$counts[$key];
+            $version = null === $stat ? '' : (string)$stat['version'];
+            if ('' !== $version) {
+                $versions[$version] = ($versions[$version] ?? 0) + 1;
+            }
+            $rows[] = [
+                'id' => (int)$host['id'],
+                'name' => (string)$host['name'],
+                'bucket' => $key,
+                'label' => 'other' === $key && null !== $stat
+                    ? (string)$stat['status']
+                    : $buckets[$key]['label'],
+                'tone' => $buckets[$key]['tone'],
+                'version' => $version,
+                'code' => null === $stat ? null : (int)$stat['code'],
+                'checked' => null === $stat ? '' : (string)$stat['checked']
+            ];
+        }
+        usort(
+            $rows,
+            function ($a, $b) use ($buckets) {
+                return $buckets[$a['bucket']]['rank'] <=> $buckets[$b['bucket']]['rank']
+                    ?: strcasecmp($a['name'], $b['name'])
+                    ?: $a['id'] <=> $b['id'];
+            }
+        );
+        // The most common version first; a tie by version.
+        $list = [];
+        foreach ($versions as $version => $count) {
+            $list[] = ['version' => (string)$version, 'count' => $count];
+        }
+        usort(
+            $list,
+            function ($a, $b) {
+                return $b['count'] <=> $a['count']
+                    ?: strcmp($a['version'], $b['version']);
+            }
+        );
+        return [
+            'targeted' => count($hosts),
+            'buckets' => $counts,
+            'versions' => array_slice($list, 0, self::OVERVIEW_VERSION_ROWS),
+            'rows' => $rows
+        ];
+    }
+    /**
+     * Sends the overview numbers as JSON.
+     *
+     * The get prefix maps to the view permission in Authorization.
+     *
+     * @return void
+     */
+    public function getOverview()
+    {
+        header('Content-type: application/json');
+        $softwareID = (int)$this->obj->get('id');
+        // Only the hosts the user's sites reach.
+        $hosts = self::overviewTargets(
+            $softwareID,
+            Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+        );
+        $summary = self::overviewSummary(
+            $hosts,
+            self::overviewStatuses($softwareID, array_column($hosts, 'id'))
+        );
+        $rows = array_slice($summary['rows'], 0, self::OVERVIEW_HOST_ROWS);
+        foreach ($rows as &$row) {
+            $row['checked'] = '' === $row['checked']
+                ? ''
+                : self::formatTime($row['checked'], 'Y-m-d H:i');
+        }
+        unset($row);
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'targeted' => $summary['targeted'],
+                    'buckets' => $summary['buckets'],
+                    'versions' => $summary['versions'],
+                    'hosts' => $rows,
+                    'more' => count($summary['rows']) > self::OVERVIEW_HOST_ROWS
+                ]
+            )
+        );
     }
 }

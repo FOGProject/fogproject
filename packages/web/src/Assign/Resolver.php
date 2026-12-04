@@ -279,6 +279,33 @@ class Resolver extends FOGBase
     }
 
     /**
+     * The key two software entries share when the agent treats them as one
+     * package. _onePerPackage() keeps one enabled entry per key on a host.
+     * Public so the Software Overview counts the same way.
+     *
+     * An empty backend is the column default, Chocolatey
+     * (Software::DEFAULT_BACKEND). Chocolatey and WinGet package ids are
+     * case-insensitive; Flatpak and Snap ids are compared exactly.
+     *
+     * @param mixed $backend the stored swBackend
+     * @param mixed $package the stored swPackage
+     *
+     * @return string backend."\0".package
+     */
+    public static function packageKey($backend, $package)
+    {
+        $backend = strtolower(trim((string)$backend));
+        if ('' === $backend) {
+            $backend = Software::DEFAULT_BACKEND;
+        }
+        $package = trim((string)$package);
+        if ('choco' === $backend || 'winget' === $backend) {
+            $package = strtolower($package);
+        }
+        return $backend . "\0" . $package;
+    }
+
+    /**
      * Keeps one enabled entry per package in each host's resolved list.
      *
      * Two entries can name the same backend and package: only the entry
@@ -331,19 +358,10 @@ class Resolver extends FOGBase
             if (!(int)$row['swEnabled']) {
                 continue;
             }
-            // An empty backend is the column default, Chocolatey
-            // (Software::DEFAULT_BACKEND). Chocolatey and WinGet package
-            // ids are case-insensitive; Flatpak and Snap ids are compared
-            // exactly.
-            $backend = strtolower(trim((string)$row['swBackend']));
-            if ('' === $backend) {
-                $backend = Software::DEFAULT_BACKEND;
-            }
-            $package = trim((string)$row['swPackage']);
-            if ('choco' === $backend || 'winget' === $backend) {
-                $package = strtolower($package);
-            }
-            $enabledKey[(int)$row['swID']] = $backend . "\0" . $package;
+            $enabledKey[(int)$row['swID']] = self::packageKey(
+                $row['swBackend'],
+                $row['swPackage']
+            );
         }
         foreach ($resolved as $hostID => $list) {
             $claimed = [];
