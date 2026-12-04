@@ -79,7 +79,10 @@ class Task extends TaskType
         // cancel or complete: the assoc row is deleted then, and this is
         // what lets the session page list the host and retry it. NULL for a
         // task in no session.
-        'multicastSessionID' => 'taskMulticastSessionID'
+        'multicastSessionID' => 'taskMulticastSessionID',
+        // The link speed in Mb/s that FOS reported (#2391), the optional
+        // eighth field of service/progress.php. NULL when FOS sent none.
+        'linkMbps' => 'taskLinkMbps'
     ];
     /**
      * Bytes in one of each unit partclone writes after its rate (#2286).

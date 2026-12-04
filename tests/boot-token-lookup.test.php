@@ -132,6 +132,11 @@ if ('cli' !== PHP_SAPI) {
         // The real body of service/progress.php, from its require to its
         // closing exit. Cut by those anchors, so a change to the script is
         // what this runs.
+        // A link speed the task already holds (#2391), so a case can show
+        // that an invalid field 8 leaves it as it was.
+        if (isset($_POST['prior'])) {
+            $tasks[7]['taskLinkMbps'] = (int)$_POST['prior'];
+        }
         $src = file_get_contents(
             dirname(__DIR__) . '/packages/web/service/progress.php'
         );
@@ -361,6 +366,64 @@ $t->check(
 $t->check(
     'progress.php stores the rate with its unit (#2286)',
     is_array($row) && '13.11 GB' === $row['taskBPM']
+);
+
+// The link speed is the optional eighth field of the status line (#2391).
+// What the task saved as taskLinkMbps, for one posted status line.
+$linkSaved = function ($line, $prior = null) use ($post) {
+    $fields = [
+        'fogtoken' => RAW,
+        'mac' => MAC,
+        'status' => base64_encode($line)
+    ];
+    if (null !== $prior) {
+        $fields['prior'] = $prior;
+    }
+    $saved = null;
+    foreach (lookupChild('progress', $post($fields)) as $out) {
+        if (0 === strpos($out, 'UPDATE ')) {
+            $saved = json_decode(substr($out, strlen('UPDATE ')), true);
+        }
+    }
+    return $saved;
+};
+$base = ' 13.11GB@00:10@00:20@1G@2G@50@100M';
+$row = $linkSaved($base . '@1000');
+$t->check(
+    'progress.php stores a valid field 8 as taskLinkMbps',
+    is_array($row) && 1000 === (int)$row['taskLinkMbps']
+);
+$t->check(
+    'progress.php fields 1 to 7 behave as before with a field 8',
+    is_array($row) && '13.11 GB' === $row['taskBPM']
+    && 50 === (int)$row['taskPCT'] && '2G' === $row['taskDataTotal']
+);
+$t->check(
+    'progress.php stores the top of the range, 400000',
+    400000 === (int)($linkSaved($base . '@400000')['taskLinkMbps'] ?? 0)
+);
+$row = $linkSaved($base);
+$t->check(
+    'progress.php with no field 8 stores no link speed',
+    is_array($row) && empty($row['taskLinkMbps']) && 50 === (int)$row['taskPCT']
+);
+foreach (['abc', '0', '-1', '400001', '1234567', '10.5', '', '10 '] as $bad) {
+    $row = $linkSaved($base . '@' . $bad);
+    $t->check(
+        'progress.php ignores an invalid field 8 (' . var_export($bad, true) . ')',
+        is_array($row) && empty($row['taskLinkMbps'])
+        && 50 === (int)$row['taskPCT']
+    );
+}
+$row = $linkSaved($base . '@0', 940);
+$t->check(
+    'an invalid field 8 leaves the stored link speed as it was',
+    is_array($row) && 940 === (int)$row['taskLinkMbps']
+);
+$row = $linkSaved($base . '@2500', 940);
+$t->check(
+    'a valid field 8 replaces the stored link speed',
+    is_array($row) && 2500 === (int)$row['taskLinkMbps']
 );
 $lines = lookupChild(
     'progress',

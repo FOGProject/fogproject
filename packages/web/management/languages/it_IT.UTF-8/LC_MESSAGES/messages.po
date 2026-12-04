@@ -153,6 +153,22 @@ msgstr "Questo host esiste già"
 msgid "%1$s via %2$s"
 msgstr "Questo host esiste già"
 
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link %2$d Mb/s, %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link speed unknown, %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s/min, link %2$d Mb/s, %3$s"
+msgstr "Questo host esiste già"
+
+#, php-format
+msgid "%1$s/min, link speed unknown, %3$s"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
@@ -473,6 +489,10 @@ msgstr ""
 
 #, php-format
 msgid "%s/min"
+msgstr ""
+
+#, php-format
+msgid "%s/min (multicast)"
 msgstr ""
 
 msgid "(all)"
@@ -5060,6 +5080,10 @@ msgid "Failed to record task state changes"
 msgstr "Impossibile creare un'attività"
 
 #, fuzzy
+msgid "Failed to record the imaging rate"
+msgstr "Impossibile aggiornare il registro di imaging"
+
+#, fuzzy
 msgid "Failed to record why tasks were reaped"
 msgstr "Impossibile creare un'attività"
 
@@ -7478,6 +7502,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Last imaged"
+msgstr "immagini"
+
+#, fuzzy
+msgid "Last imaging rate"
 msgstr "immagini"
 
 msgid "Last operation result time (UTC)"
@@ -10419,6 +10447,10 @@ msgstr ""
 
 msgid "Previous problem"
 msgstr ""
+
+#, fuzzy
+msgid "Previous rate"
+msgstr "da revisionare"
 
 #, fuzzy
 msgid "Primary"
@@ -15894,6 +15926,14 @@ msgid "Unable to open file for reading"
 msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
+msgid "Unable to prune the imaging rates"
+msgstr "Impossibile eliminare i file di immagine"
+
+#, fuzzy
+msgid "Unable to record the imaging rate"
+msgstr "Impossibile aprire il file per la lettura"
+
+#, fuzzy
 msgid "Unable to remove protected items"
 msgstr "Impossibile aggiornare compito"
 
@@ -18544,9 +18584,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
 #~ msgstr "Impossibile creare Session"
-
-#~ msgid "Failed to update imaging log"
-#~ msgstr "Impossibile aggiornare il registro di imaging"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "Impossibile aggiornare / creare log immagine"

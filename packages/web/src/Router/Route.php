@@ -635,6 +635,9 @@ class Route extends FOGBase
             'dataCopied',
             'dataTotal',
             'percent',
+            // The link speed FOS reports (service/progress.php). Checkout
+            // copies it into the imaging history, so REST cannot set it.
+            'linkMbps',
             // Only BootToken::issue() sets these. A REST caller choosing
             // tokenHash could mint a hostless task that FOS then finds;
             // mac names the machine that task belongs to.

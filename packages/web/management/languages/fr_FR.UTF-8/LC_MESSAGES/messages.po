@@ -150,6 +150,22 @@ msgstr "%1$s sur %2$s : %3$s"
 msgid "%1$s via %2$s"
 msgstr "%1$s sur %2$s"
 
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link %2$d Mb/s, %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link speed unknown, %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s/min, link %2$d Mb/s, %3$s"
+msgstr "%1$s sur %2$s : %3$s"
+
+#, php-format
+msgid "%1$s/min, link speed unknown, %3$s"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
@@ -470,6 +486,10 @@ msgstr "%s sera conservé."
 
 #, php-format
 msgid "%s/min"
+msgstr ""
+
+#, php-format
+msgid "%s/min (multicast)"
 msgstr ""
 
 msgid "(all)"
@@ -4652,6 +4672,10 @@ msgstr "Impossible de déplacer le fichier téléversé."
 msgid "Failed to record task state changes"
 msgstr "Échec de l'enregistrement des changements d'état de la tâche"
 
+#, fuzzy
+msgid "Failed to record the imaging rate"
+msgstr "Impossible de mettre à jour / créer une image journal"
+
 msgid "Failed to record why tasks were reaped"
 msgstr "Impossible d’enregistrer la raison de l’expiration des tâches."
 
@@ -6812,6 +6836,10 @@ msgid "Last flush"
 msgstr "Dernier vidage du cache"
 
 msgid "Last imaged"
+msgstr "Dernier déploiement d'image"
+
+#, fuzzy
+msgid "Last imaging rate"
 msgstr "Dernier déploiement d'image"
 
 msgid "Last operation result time (UTC)"
@@ -9520,6 +9548,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Previous problem"
+msgstr "Problème"
+
+#, fuzzy
+msgid "Previous rate"
 msgstr "Problème"
 
 msgid "Primary"
@@ -14658,6 +14690,14 @@ msgstr "Impossible de déplacer l'image existante"
 msgid "Unable to open file for reading"
 msgstr "Impossible d'ouvrir le fichier pour la lecture"
 
+#, fuzzy
+msgid "Unable to prune the imaging rates"
+msgstr "Impossible de déplacer l'image existante"
+
+#, fuzzy
+msgid "Unable to record the imaging rate"
+msgstr "Impossible de définir la profondeur des groupes imbriqués."
+
 msgid "Unable to remove protected items"
 msgstr "Impossible de supprimer les éléments protégés"
 
@@ -17148,10 +17188,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
 #~ msgstr "Échec de la création Session"
-
-#, fuzzy
-#~ msgid "Failed to update imaging log"
-#~ msgstr "Impossible de mettre à jour / créer une image journal"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "Impossible de mettre à jour / créer une image journal"

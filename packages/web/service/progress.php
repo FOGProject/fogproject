@@ -82,6 +82,16 @@ try {
             && isset($str[5])
         );
         if ($strArrsSet) {
+            // The link speed in Mb/s is the optional eighth field (#2391).
+            // An older FOS does not send it. A value that is not 1 to 400000
+            // is ignored, and the stored value stays as it was.
+            if (isset($str[7])
+                && 1 === preg_match('/^\d{1,6}$/', $str[7])
+                && (int)$str[7] >= 1
+                && (int)$str[7] <= 400000
+            ) {
+                $Task->set('linkMbps', (int)$str[7]);
+            }
             // Keep the unit partclone sent (#2286). normalizeRate() keeps
             // only a number and a known unit, so the value is safe in HTML.
             $Task->set('bpm', Task::normalizeRate($str[0]))
