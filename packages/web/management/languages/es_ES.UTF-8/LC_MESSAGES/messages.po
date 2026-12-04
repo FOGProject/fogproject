@@ -7790,6 +7790,10 @@ msgid "Line"
 msgstr "Línea"
 
 #, php-format
+msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Use ${boot-url}/service/ipxe/boot.php to keep the boot protocol."
+msgstr ""
+
+#, php-format
 msgid "Line %d: goto %s has no matching label in this item. It works only if the boot menu defines %s."
 msgstr ""
 
