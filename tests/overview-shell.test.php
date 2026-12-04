@@ -161,7 +161,8 @@ foreach (
     [
         'image' => 'ImageManagement',
         'group' => 'GroupManagement',
-        'snapin' => 'SnapinManagement'
+        'snapin' => 'SnapinManagement',
+        'storagegroup' => 'StorageGroupManagement'
     ] as $node => $cls
 ) {
     $page = (string)file_get_contents($web . '/src/Pages/' . $cls . '.php');
@@ -212,7 +213,7 @@ $t->check(
         && false !== strpos($shared, "\$(legendSel).html(legend.join(' &nbsp; '))")
         && false !== strpos($shared, 'i18n.noActivity')
 );
-foreach (['image', 'snapin'] as $node) {
+foreach (['image', 'snapin', 'storagegroup'] as $node) {
     $js = (string)file_get_contents(
         $web . '/management/js/fog/' . $node . '/fog.' . $node . '.overview.js'
     );
@@ -220,6 +221,28 @@ foreach (['image', 'snapin'] as $node) {
         "fog.$node.overview.js draws its chart with the shared function",
         false !== strpos($js, '$.fogOverview.renderStackedChart(')
             && false === strpos($js, 'function renderChart')
+    );
+}
+
+// 7. The imaging runs chart's kind colors are one shared map. The Images and
+// Storage Group Overviews use it and keep no copy.
+$t->check(
+    'fog.overview.js defines $.fogOverview.IMAGING_KIND_CLASS for the four kinds',
+    1 === preg_match(
+        '/IMAGING_KIND_CLASS = \{\s*deploy: [^,]+,\s*capture: [^,]+,'
+        . '\s*multicast: [^,]+,\s*other: [^\n]+\s*\};/',
+        $shared
+    )
+);
+foreach (['image', 'storagegroup'] as $node) {
+    $js = (string)file_get_contents(
+        $web . '/management/js/fog/' . $node . '/fog.' . $node . '.overview.js'
+    );
+    $t->check(
+        "fog.$node.overview.js draws with the shared kind colors, not its own map",
+        false !== strpos($js, '$.fogOverview.IMAGING_KIND_CLASS')
+            && false === strpos($js, 'KIND_CLASS = {')
+            && false === strpos($js, "'bg-primary'")
     );
 }
 

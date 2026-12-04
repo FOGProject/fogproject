@@ -10,14 +10,7 @@
  */
 (function($) {
     var ROOT = '#images-overview',
-        PANE_POLL_MS = 10000,
-        // The stacking order and colors of the chart: ImagingStats::KINDS.
-        KIND_CLASS = {
-            deploy: 'bg-primary',
-            capture: 'bg-success',
-            multicast: 'bg-info',
-            other: 'bg-secondary'
-        };
+        PANE_POLL_MS = 10000;
 
     // ---------------------------------------------------------------
     // SUMMARY PANE
@@ -67,7 +60,7 @@
             '#image-overview-chart',
             '#image-overview-legend',
             d.kinds || [],
-            KIND_CLASS,
+            $.fogOverview.IMAGING_KIND_CLASS,
             i18n
         );
         renderNodes(d, i18n);

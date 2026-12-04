@@ -172,6 +172,29 @@
         $('#' + id).text(text);
     };
 
+    // The stacking order and colors of the imaging runs chart: the kind keys
+    // of ImagingStats::KINDS. The Images, Storage Group and Storage Node
+    // Overviews draw the same chart, so they share this map.
+    $.fogOverview.IMAGING_KIND_CLASS = {
+        deploy: 'bg-primary',
+        capture: 'bg-success',
+        multicast: 'bg-info',
+        other: 'bg-secondary'
+    };
+
+    // A byte count in binary units, for example "1.50 GiB". The storage
+    // Overview pages show a node's disk with it.
+    $.fogOverview.humanBytes = function(v) {
+        var units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'],
+            i = 0;
+        v = parseFloat(v) || 0;
+        while (v >= 1024 && i < units.length - 1) {
+            v /= 1024;
+            i++;
+        }
+        return v.toFixed(i ? 2 : 0) + ' ' + units[i];
+    };
+
     // One bar per day, stacked by kind, with a hover tooltip and a legend of
     // totals. Heights are a share of the busiest day. The kinds are the
     // server's: [{key, label, total, data: [[date, count], ...]}], each with

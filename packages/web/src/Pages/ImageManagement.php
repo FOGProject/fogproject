@@ -2483,12 +2483,6 @@ class ImageManagement extends FOGPage
      */
     const OVERVIEW_IMAGE_ROWS = 200;
     /**
-     * How many days the Overview's deploys chart covers, today included.
-     *
-     * @var int
-     */
-    const OVERVIEW_CHART_DAYS = 30;
-    /**
      * Images -> Overview (#2399): the images on the left, one image's
      * summary on the right. The shape of Groups -> Overview (#2379).
      *
@@ -2798,40 +2792,10 @@ class ImageManagement extends FOGPage
         $imageID,
         $hostWhere = null
     ) {
+        // The chart is the shared one; the last runs look back a year.
+        $kinds = self::overviewImagingKinds($hostWhere, $imageName, $imageID);
         // The viewer's days, as DashboardPage::get30day() takes them.
         $end = self::toDisplay('now')->setTime(23, 59, 59);
-        $start = self::toDisplay('now')
-            ->setTime(0, 0, 0)
-            ->modify('-' . (self::OVERVIEW_CHART_DAYS - 1) . ' days');
-        $labels = [
-            'deploy' => _('Deploy'),
-            'capture' => _('Capture'),
-            'multicast' => _('Multicast'),
-            'other' => _('Other')
-        ];
-        $kinds = [];
-        foreach (
-            ImagingStats::runsPerDayByKind(
-                $start,
-                $end,
-                $imageName,
-                $imageID,
-                $hostWhere
-            ) as $kind => $series
-        ) {
-            $points = [];
-            $total = 0;
-            foreach ($series as $point) {
-                $points[] = [$point['date'], (int)$point['count']];
-                $total += (int)$point['count'];
-            }
-            $kinds[] = [
-                'key' => $kind,
-                'label' => $labels[$kind] ?? $kind,
-                'total' => $total,
-                'data' => $points
-            ];
-        }
         $last = ImagingStats::lastRunsOfImage(
             $imageName,
             $imageID,

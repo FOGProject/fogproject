@@ -49,6 +49,13 @@ abstract class FOGPage extends FOGBase
     use FOGPageRender;
     use FOGPagePost;
     /**
+     * How many days an Overview page's imaging runs chart covers, today
+     * included. Shared by the Overview pages; overviewImagingKinds() reads it.
+     *
+     * @var int
+     */
+    const OVERVIEW_CHART_DAYS = 30;
+    /**
      * Name of the page
      *
      * @var string
@@ -1181,7 +1188,10 @@ abstract class FOGPage extends FOGBase
                         'list' => _('List All Software'),
                         'add' => _('Create New Software')];
             case 'storagegroup':
-                return ['list' => _('List All Storage Groups'),
+                // Overview first, as for hosts, groups, images and snapins.
+                // storagegroup.view.
+                return ['overview' => _('Overview'),
+                        'list' => _('List All Storage Groups'),
                         'add' => _('Create New Storage Group')];
             case 'storagenode':
                 return ['list' => _('List All Storage Nodes'),

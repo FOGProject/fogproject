@@ -145,12 +145,29 @@ class ImagingStats extends WindowedStats
      *                      on `taskLog`.`logHostID`. Null adds nothing. It is
      *                      SQL the scope code built, never user input.
      *
+     * @param array|null $storage Keep the runs of one storage group
+     *                      (['group' => id], the Storage Group Overview) or
+     *                      one storage node (['node' => id], the Storage Node
+     *                      Overview). A run is the group's or node's when ANY
+     *                      of its rows names it, and that is stated in the
+     *                      HAVING, over the whole run. A WHERE on the row would
+     *                      keep only the rows that name it, and a run would
+     *                      count on the day of its first row with a node
+     *                      instead of its start: the queued rows carry no
+     *                      node, which is set at check-in. A run from before
+     *                      schema 516 whose task was gone has NULL ids and
+     *                      matches nothing. Already checked by
+     *                      runsPerDayByKind().
+     *
      * @return string SQL taking :start, :end and :canceled (and :imageID and
-     *                :image when $byImage). Columns: taskID, started, ended,
-     *                lastID.
+     *                :image when $byImage, and :storageID when $storage).
+     *                Columns: taskID, started, ended, lastID.
      */
-    private static function _foldSql($byImage = false, $hostWhere = null)
-    {
+    private static function _foldSql(
+        $byImage = false,
+        $hostWhere = null,
+        $storage = null
+    ) {
         return "SELECT `taskID`,
                        MIN(`createTime`) AS `started`,
                        MAX(`createTime`) AS `ended`,
@@ -166,7 +183,11 @@ class ImagingStats extends WindowedStats
                 . (null !== $hostWhere ? "
                    AND (" . $hostWhere . ")" : "") . "
                  GROUP BY `taskID`
-                HAVING SUM(`taskStateID` <> :canceled) > 0";
+                HAVING SUM(`taskStateID` <> :canceled) > 0"
+                . (null !== $storage ? "
+                   AND SUM(`" . (array_key_exists('group', $storage)
+                        ? 'logStorageGroupID' : 'logStorageNodeID')
+                . "` = :storageID) > 0" : "");
     }
 
     /**
@@ -205,17 +226,20 @@ class ImagingStats extends WindowedStats
      *
      * @param bool        $byImage   Keep one image's runs; see _foldSql().
      * @param string|null $hostWhere The host scope; see _foldSql().
+     * @param array|null  $storage   One storage group's or node's runs; see
+     *                               _foldSql().
      *
      * @return string SQL taking :start, :end and :canceled (and :imageID and
-     *                :image when $byImage).
+     *                :image when $byImage, and :storageID when $storage).
      */
     private static function _runsPerDayByKindSql(
         $byImage = false,
-        $hostWhere = null
+        $hostWhere = null,
+        $storage = null
     ) {
         return "SELECT " . self::daySlot('`started`') . " AS `d`,
                        `kind` AS `k`, COUNT(*) AS `c`
-                  FROM (" . self::_kindedRunsSql($byImage, $hostWhere) . ") AS `kinds`
+                  FROM (" . self::_kindedRunsSql($byImage, $hostWhere, $storage) . ") AS `kinds`
                  GROUP BY " . self::daySlot('`started`') . ", `kind`";
     }
 
@@ -226,12 +250,18 @@ class ImagingStats extends WindowedStats
      *
      * @param bool        $byImage   Keep one image's runs; see _foldSql().
      * @param string|null $hostWhere The host scope; see _foldSql().
+     * @param array|null  $storage   One storage group's or node's runs; see
+     *                               _foldSql().
      *
      * @return string SQL taking :start, :end and :canceled (and :imageID and
-     *                :image when $byImage). Columns: started, kind.
+     *                :image when $byImage, and :storageID when $storage).
+     *                Columns: started, kind.
      */
-    private static function _kindedRunsSql($byImage = false, $hostWhere = null)
-    {
+    private static function _kindedRunsSql(
+        $byImage = false,
+        $hostWhere = null,
+        $storage = null
+    ) {
         // Integer constants, inlined rather than bound: they are the class'
         // own ids, and binding a list needs one placeholder per member.
         $capture = implode(',', array_map('intval', TaskType::CAPTURETASKS));
@@ -248,7 +278,7 @@ class ImagingStats extends WindowedStats
                              WHEN $typeID IN ($deploy) THEN 'deploy'
                              ELSE 'other'
                            END AS `kind`
-                      FROM (" . self::_foldSql($byImage, $hostWhere) . ") AS `runs`
+                      FROM (" . self::_foldSql($byImage, $hostWhere, $storage) . ") AS `runs`
                       JOIN `taskLog` AS `l` ON `l`.`id` = `runs`.`lastID`";
     }
 
@@ -373,18 +403,28 @@ class ImagingStats extends WindowedStats
      * @param string|null $hostWhere The host scope,
      *                               Authorization::scopedObjectWhere('host',
      *                               '`taskLog`.`logHostID`'). Null is no scope.
+     * @param array|null  $storage   Only one storage group's runs
+     *                               (['group' => id], the Storage Group
+     *                               Overview) or one storage node's
+     *                               (['node' => id], the Storage Node
+     *                               Overview). A run is theirs when any of its
+     *                               rows names it; see _foldSql(). Null is
+     *                               every run.
      *
      * @return array kind => ordered list of ['date' => 'Y-m-d',
      *               'count' => int], one entry per kind in KINDS order.
      *
-     * @throws \InvalidArgumentException when an image name has no image id
+     * @throws \InvalidArgumentException when an image name has no image id,
+     *                                   or $storage is not exactly one of the
+     *                                   keys 'group' and 'node'
      */
     public static function runsPerDayByKind(
         \DateTimeInterface $start,
         \DateTimeInterface $end,
         $imageName = null,
         $imageID = null,
-        $hostWhere = null
+        $hostWhere = null,
+        $storage = null
     ) {
         $byImage = null !== $imageName;
         // A default id of 0 would match no id-recorded run and return a
@@ -394,13 +434,37 @@ class ImagingStats extends WindowedStats
                 'runsPerDayByKind() takes an image id with an image name'
             );
         }
+        $binds = $byImage
+            ? [':imageID' => (int)$imageID, ':image' => (string)$imageName]
+            : [];
+        if (null !== $storage) {
+            // One of the two, never both: no page needs the AND, and the
+            // statement takes one id.
+            $keys = array_keys($storage);
+            if (1 !== count($keys)
+                || !in_array($keys[0], ['group', 'node'], true)
+            ) {
+                throw new \InvalidArgumentException(
+                    "runsPerDayByKind() takes a storage filter of exactly one "
+                    . "of 'group' and 'node'"
+                );
+            }
+            // A null, non-numeric or non-positive id would filter on nothing
+            // real, so it is refused like the other bad shapes.
+            $id = $storage[$keys[0]];
+            if (!is_numeric($id) || (int)$id < 1) {
+                throw new \InvalidArgumentException(
+                    "runsPerDayByKind() takes a positive id for the storage "
+                    . "filter '" . $keys[0] . "'"
+                );
+            }
+            $binds[':storageID'] = (int)$id;
+        }
         $rows = self::_read(
-            self::_runsPerDayByKindSql($byImage, $hostWhere),
+            self::_runsPerDayByKindSql($byImage, $hostWhere, $storage),
             $start,
             $end,
-            $byImage
-                ? [':imageID' => (int)$imageID, ':image' => (string)$imageName]
-                : []
+            $binds
         );
 
         $byKind = array_fill_keys(self::KINDS, []);
