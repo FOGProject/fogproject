@@ -431,6 +431,22 @@ class FogTestHarness
     private static $_tmp = '';
 
     /**
+     * Fail in CI when php-cgi is missing. run-all.sh reports any exit 0 as
+     * ok and hides the output, so a SKIP would pass unseen. CI has php-cgi.
+     *
+     * @param string $what what could not run
+     *
+     * @return void
+     */
+    public static function failIfCiLacksCgi(string $what): void
+    {
+        if (false !== getenv('GITHUB_ACTIONS')) {
+            fwrite(STDERR, "FAIL: no php-cgi binary in CI; $what\n");
+            exit(1);
+        }
+    }
+
+    /**
      * Copy one method's source out of a class file, by brace matching, so a
      * test can eval it into a stub class. A non-public method comes back public.
      *

@@ -323,6 +323,7 @@ function pdhReq($method, $sub, array $params, array $state, $csrf = true)
 }
 
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('the endpoint cases did not run');
     echo "SKIP: no php-cgi binary\n";
     exit(0);
 }

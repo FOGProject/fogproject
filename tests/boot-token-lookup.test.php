@@ -281,6 +281,7 @@ $t->check(
 // ---------------------------------------------------------------- part 2
 
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('the request-level cases did not run');
     echo "SKIP: no php-cgi binary, so the request-level cases were not run\n";
     $t->finish();
 }

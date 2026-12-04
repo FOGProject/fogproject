@@ -559,6 +559,7 @@ FogTestHarness::fakeDb();
 $t = new FogChecks();
 
 if (false === cgiBinary()) {
+    FogTestHarness::failIfCiLacksCgi('the request-body guards did not run');
     echo "SKIP: no php-cgi binary; the request-body guards cannot be driven\n";
     exit(0);
 }
