@@ -529,7 +529,8 @@ $t->check(
 );
 // These JS checks pin source text only: the repo has no JS runner, so the
 // handlers themselves are not executed here. Each pin is scoped to the body
-// of its own handler, so a later openTaskForm( elsewhere cannot satisfy it.
+// of its own handler, so a later $.openGroupTaskForm( elsewhere cannot
+// satisfy it.
 $cardBody = preg_match(
     '#\.on\(\'click\.fogOpenForm\', function\(e\) \{(.*?)\n        \}\);#s',
     $groupJs,
@@ -542,15 +543,22 @@ $itemBody = preg_match(
 ) ? $itemMatch[1] : '';
 $t->check(
     'the info card handler opens the shared loader with the group deploy URL',
-    1 === preg_match('#openTaskForm\(#', $cardBody)
-    && false !== strpos($cardBody, 'sub=deploy')
-    && 1 === preg_match('#&id=\'\s*\+\s*encodeURIComponent\(btn\.data\(\'id\'\)\)#', $cardBody)
-    && 1 === preg_match('#&type=\'\s*\+\s*encodeURIComponent\(btn\.data\(\'type\'\)\)#', $cardBody)
+    false !== strpos($cardBody, '$.openGroupQuickTask(this)')
+    && 1 === preg_match(
+        '#\$\.openGroupQuickTask = function\(btn\) \{(.*?)\n\s*\};#s',
+        $commonJs,
+        $quickMatch
+    )
+    && false !== strpos($quickMatch[1], '$.openGroupTaskForm(')
+    && false !== strpos($quickMatch[1], 'sub=deploy')
+    && 1 === preg_match('#&id=\'\s*\+\s*encodeURIComponent\(btn\.data\(\'id\'\)\)#', $quickMatch[1])
+    && 1 === preg_match('#&type=\'\s*\+\s*encodeURIComponent\(btn\.data\(\'type\'\)\)#', $quickMatch[1])
 );
 $t->check(
     'the Tasks tab handler uses the same shared loader, which is the only one',
-    1 === preg_match('#openTaskForm\(#', $itemBody)
-    && 1 === substr_count($groupJs, "url: method,")
+    1 === preg_match('#\$\.openGroupTaskForm\(#', $itemBody)
+    && 1 === substr_count($commonJs, "\$.openGroupTaskForm = function(")
+    && 1 === preg_match_all("#url: url,\s*dataType: 'json',#", $commonJs)
 );
 
 // The pages themselves have to ask for those pairs; the builder takes

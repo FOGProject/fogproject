@@ -67,7 +67,8 @@ function taskErrorHandler($src, $anchor)
 // the same $.ajax() block just before the error handler.
 $pages = [
     'host Tasks tab' => $js . '/host/fog.host.edit.js',
-    'group Tasks tab' => $js . '/group/fog.group.edit.js',
+    // The group loader is shared by the edit page and the Overview.
+    'group Tasks tab' => $js . '/fog.common.js',
     'task list re-deploy' => $js . '/task/fog.task.list.js',
 ];
 foreach ($pages as $what => $file) {

@@ -3737,9 +3737,6 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "Registro de acolhimento"
 
-msgid "Deploy or Multi-Cast"
-msgstr ""
-
 msgid "Depth"
 msgstr ""
 

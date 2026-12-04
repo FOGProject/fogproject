@@ -1483,6 +1483,177 @@ $.groupTaskSplit = function(jqXHR, resubmit, onDismiss) {
   modal.modal('show');
   return true;
 };
+/**
+ * Opens the group task form for a Deploy or Multi-Cast quick-task button
+ * (data-open-form). The edit page's info card and the Groups Overview pane
+ * both bind their buttons to this, so the URL is built in one place.
+ */
+$.openGroupQuickTask = function(btn) {
+    btn = $(btn);
+    $.openGroupTaskForm(
+        btn.text().trim(),
+        '?node=group&sub=deploy&id=' + encodeURIComponent(btn.data('id'))
+        + '&type=' + encodeURIComponent(btn.data('type'))
+    );
+};
+// The one loader for the group task form. The group edit page (the Tasks tab
+// links and the info card's Deploy and Multi-Cast buttons) and Groups ->
+// Overview (the pane's Deploy and Multi-Cast) both open it, so the image
+// picker, schedule fields and conflict handling live in one place. The page
+// prints #task-modal (GroupManagement::_groupTaskModal()).
+//
+// taskName  the title shown after "Create new tasking".
+// url       the ?node=group&sub=deploy&id=N&type=T form fetch.
+$.openGroupTaskForm = function(taskName, url) {
+  var taskModal = $('#task-modal');
+  // Show Modal loading
+  $('.task-name').text('Loading...');
+  $('#task-form-holder').html("Loading, please wait...");
+  $('#task-modal .modal-dialog').setLoading(true);
+  taskModal.modal('show'); // NOTE: If you remove modal loading UI, you will need to put this after the HTML is added.
+  // END: Show modal loading
+
+  // Interrupt AJAX if modal closed. Namespaced .off().on(): a repeat open
+  // must not stack handlers.
+  var req;
+  taskModal.off('hidden.bs.modal.fogGroupTaskForm').on('hidden.bs.modal.fogGroupTaskForm', function() {
+    if(req != null){
+      req.abort();
+    }
+  });
+  // END: Interrupt AJAX if modal closed
+
+  Pace.track(function() {
+    req = $.ajax({
+      type: 'get',
+      url: url,
+      dataType: 'json',
+      success: function(data, textStatus, jqXHR) {
+        $('#task-form-holder').html($.parseHTML(data.msg));
+
+        // Hide modal loading
+        req = null;
+        $('#task-modal .modal-dialog').setLoading(false);
+        $('.task-name').text(taskName);
+        // END: Hide modal loading
+
+        var groupDeployForm = '#group-deploy-form',
+          minutes = $('#cronMin', $(groupDeployForm)),
+          hours = $('#cronHour', $(groupDeployForm)),
+          dom = $('#cronDom', $(groupDeployForm)),
+          month = $('#cronMonth', $(groupDeployForm)),
+          dow = $('#cronDow', $(groupDeployForm));
+        Common.iCheck('#task-form-holder input');
+
+        $('#checkdebug').on('change', function(e) {
+          if (!this.checked) {
+            return;
+          }
+          $('.hideFromDebug,.delayedinput,.croninput').addClass('d-none');
+          $('.instant').prop('checked', true).trigger('change');
+        }).on('change', function(e) {
+          if (this.checked) {
+            return;
+          }
+          $('.hideFromDebug').removeClass('d-none');
+        });
+        $('input[name="scheduleType"]').on('change', function(e) {
+          switch (this.value) {
+            case 'instant':
+              $('.delayedinput,.croninput').addClass('d-none');
+              break;
+            case 'single':
+              $('.delayedinput').removeClass('d-none');
+              $('.croninput').addClass('d-none');
+              $('#delayedinput').datetimepicker('show');
+              break;
+            case 'cron':
+              $('.delayedinput').addClass('d-none');
+              $('.croninput').removeClass('d-none');
+              break;
+          }
+        });
+        $('#tasking-send').on('click', function(e) {
+          e.stopImmediatePropagation();
+          // processForm hands the callback the jqXHR on a
+          // failure. A 409 lists member hosts that already
+          // hold a task (#2213): the task modal stays open
+          // under the conflict modal, and a choice posts the
+          // same form again with `conflicts` set.
+          //
+          // A second 409 asks whether a multicast deploy may
+          // make one session for each storage group its hosts
+          // are in (#2313). Each 409 asks one question and the
+          // answer to the other stays in the form, so the
+          // admin is never asked twice for the same post: a
+          // conflict choice survives the split re-post, and a
+          // split confirmation survives a conflict re-post.
+          var answer = function(name, value) {
+            var field = $('input[name="' + name + '"]', $(groupDeployForm));
+            if (!field.length) {
+              field = $('<input type="hidden" name="' + name + '"/>')
+                .appendTo($(groupDeployForm));
+            }
+            field.val(value);
+          };
+          // An answer covers one deploy only, so a retry after
+          // a refusal or a stop asks again.
+          var clearAnswers = function() {
+            $(
+              'input[name="conflicts"],input[name="splitByStorageGroup"]',
+              $(groupDeployForm)
+            ).remove();
+          };
+          var send = function() {
+            $(groupDeployForm).processForm(function(err) {
+              if (err) {
+                if ($.groupTaskConflicts(err, function(choice) {
+                  answer('conflicts', choice);
+                  send();
+                }, clearAnswers)) {
+                  return;
+                }
+                if ($.groupTaskSplit(err, function() {
+                  answer('splitByStorageGroup', '1');
+                  send();
+                }, clearAnswers)) {
+                  return;
+                }
+                clearAnswers();
+                return;
+              }
+              taskModal.modal('hide');
+            });
+          };
+          send();
+        });
+        // Namespaced .off().on(): a repeat open must not stack handlers.
+        taskModal.off('hide.bs.modal.fogGroupTaskForm').on('hide.bs.modal.fogGroupTaskForm', function(e) {
+          $(groupDeployForm).remove();
+          $('#task-form-holder').empty();
+        });
+        $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
+        $('.fogcron').cron({
+          initial: '* * * * *',
+          onChange: function() {
+            var vals = $(this).cron('value').split(' ');
+            minutes.val(vals[0]);
+            hours.val(vals[1]);
+            dom.val(vals[2]);
+            month.val(vals[3]);
+            dow.val(vals[4]);
+          }
+        });
+      },
+      error: function(jqXHR, textStatus, errorThrown) {
+        if(textStatus == 'abort') return; // Do not show error message on abort.
+        req = null;
+        // See $.taskFormFailed (forum 18314).
+        $.taskFormFailed(jqXHR, taskName);
+      }
+    });
+  });
+};
 // A DataTables column definition for a field that is PLAIN TEXT.
 //
 // Route's list formatters return text, not markup, and DataTables writes cell
@@ -6823,7 +6994,8 @@ function setupInfoCard() {
  * unchanged is the click this exists to remove. A group's Deploy and
  * Multi-Cast are NOT skipped: the admin picks the image every member gets
  * (#2213), so those buttons carry data-open-form, this handler ignores
- * them, and fog.group.edit.js opens the task form instead. Everything that form's POST
+ * them, and fog.group.edit.js and fog.group.overview.js open the task form
+ * ($.openGroupTaskForm) instead. Everything that form's POST
  * is checked for -- a pending host, an assigned and enabled image, a
  * protected image on a capture, one image across a multicast -- is checked
  * in deployPost(), not in the form, so nothing is skipped but the rendering.

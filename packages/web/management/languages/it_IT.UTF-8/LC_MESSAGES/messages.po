@@ -3680,9 +3680,6 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "registrazione Host"
 
-msgid "Deploy or Multi-Cast"
-msgstr ""
-
 msgid "Depth"
 msgstr ""
 

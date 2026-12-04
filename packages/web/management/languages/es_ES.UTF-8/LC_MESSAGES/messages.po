@@ -3754,9 +3754,6 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "Lista de host"
 
-msgid "Deploy or Multi-Cast"
-msgstr ""
-
 msgid "Depth"
 msgstr ""
 

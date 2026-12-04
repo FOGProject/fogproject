@@ -293,6 +293,16 @@
         );
     }
 
+    // Deploy and Multi-Cast carry data-open-form (see
+    // FOGPageRender::renderQuickTaskActions), so the one-click handler in
+    // fog.common.js skips them and this opens the task form instead, in the
+    // modal overview() prints. The URL is the one the edit page builds.
+    // Delegated: the pane's buttons are replaced on every group change.
+    $(ROOT).on('click', '#group-overview-card .fog-quicktask[data-open-form]', function(e) {
+        e.preventDefault();
+        $.openGroupQuickTask(this);
+    });
+
     // Restart all and Shutdown all. They post to the Power Management tab's
     // own immediate action (pmaddod=1), after a confirmation with the count.
     // Delegated: the pane's buttons are replaced on every group change.

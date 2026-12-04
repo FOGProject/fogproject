@@ -129,7 +129,9 @@ $page = file_get_contents($root . '/src/Pages/GroupManagement.php');
 $route = file_get_contents($root . '/src/Router/Route.php');
 $openapi = file_get_contents($root . '/src/Router/OpenAPI.php');
 $common = file_get_contents($root . '/management/js/fog/fog.common.js');
-$edit = file_get_contents($root . '/management/js/fog/group/fog.group.edit.js');
+// The group task form loader is $.openGroupTaskForm() in fog.common.js,
+// shared by the edit and Overview pages.
+$edit = $common;
 
 // createImagePackage() and getTaskConflicts() share one filter.
 check('createImagePackage uses the shared active-task filter', 1 === preg_match('/function createImagePackage\(.*?activeTaskFilter\(\$hostids, \$TaskType->initIDs\)/s', $groupSrc), $fails, $checks);

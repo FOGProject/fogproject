@@ -3737,9 +3737,6 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "主机注册"
 
-msgid "Deploy or Multi-Cast"
-msgstr ""
-
 msgid "Depth"
 msgstr ""
 

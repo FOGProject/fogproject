@@ -42,7 +42,9 @@ $host = $read('src/Pages/HostManagement.php');
 $render = $read('src/Base/FOGPageRender.php');
 $route = $read('src/Router/Route.php');
 $common = $read('management/js/fog/fog.common.js');
-$edit = $read('management/js/fog/group/fog.group.edit.js');
+// The group task form loader moved from fog.group.edit.js to fog.common.js
+// ($.openGroupTaskForm), so the edit and Overview pages share it.
+$edit = $read('management/js/fog/fog.common.js');
 $list = $read('management/js/fog/host/fog.host.list.js');
 
 // ---- the 409 body ----------------------------------------------------------
