@@ -317,10 +317,13 @@ class ImageIntegrity extends FOGBase
             . 'WHERE `imageGroupAssoc`.`igaImageID` = :imagematch '
             . 'AND `nfsGroupMembers`.`ngmIsEnabled` = 1 '
             . 'GROUP BY `nfsGroupMembers`.`ngmID` '
-            // The message belongs to the last result. A Pending row that kept
-            // it showed an old "could not be hashed" note under Pending.
+            // The message and the failure list belong to the last result. A
+            // Pending row that kept them showed an old note or an old file
+            // list under Pending. lastAttempt and duration stay: they are
+            // facts about the last run, which Last Attempt still names.
             . 'ON DUPLICATE KEY UPDATE `ivState` = :pendingagain, '
-            . '`ivRequested` = 1, `ivRequestedAt` = NOW(), `ivMessage` = \'\'',
+            . '`ivRequested` = 1, `ivRequestedAt` = NOW(), `ivMessage` = \'\', '
+            . '`ivFailures` = NULL',
             [],
             [
                 ':image' => (int)$imageID,
