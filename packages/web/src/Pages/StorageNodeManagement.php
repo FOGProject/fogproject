@@ -2109,6 +2109,12 @@ class StorageNodeManagement extends FOGPage
     public function getOverview()
     {
         header('Content-type: application/json');
+        // A request with no id gets no object-not-found redirect, and the
+        // storage filter refuses id 0, so answer not found here.
+        if (!$this->obj->isValid()) {
+            $this->jsonSend(HTTPResponseCodes::HTTP_NOT_FOUND, json_encode([]));
+            return;
+        }
         $nodeID = (int)$this->obj->get('id');
         $this->jsonSend(
             HTTPResponseCodes::HTTP_SUCCESS,
