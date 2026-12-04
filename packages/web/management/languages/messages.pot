@@ -4492,9 +4492,6 @@ msgstr ""
 msgid "Failed to record task state changes"
 msgstr ""
 
-msgid "Failed to record the imaging rate"
-msgstr ""
-
 msgid "Failed to record why tasks were reaped"
 msgstr ""
 
@@ -11830,6 +11827,36 @@ msgstr ""
 msgid "Task can never run and was marked failed"
 msgstr ""
 
+msgid "Task completed; a HOST_TASKING_COMPLETE listener failed"
+msgstr ""
+
+msgid "Task completed; the U-Boot TFTP file was not removed"
+msgstr ""
+
+msgid "Task completed; the completion email was not sent"
+msgstr ""
+
+msgid "Task completed; the image deploy time was not updated"
+msgstr ""
+
+msgid "Task completed; the imaging notification was not sent"
+msgstr ""
+
+msgid "Task completed; the imaging rate was not recorded"
+msgstr ""
+
+msgid "Task completed; the join attempt was not cleared"
+msgstr ""
+
+msgid "Task completed; the multicast client count was not updated"
+msgstr ""
+
+msgid "Task completed; the software results were not cleared"
+msgstr ""
+
+msgid "Task completed; the task log row was not written"
+msgstr ""
+
 msgid "Task failed"
 msgstr ""
 
@@ -12229,6 +12256,10 @@ msgid "The cached manifest is missing on the FOG server"
 msgstr ""
 
 msgid "The calling user's preferences."
+msgstr ""
+
+#, php-format
+msgid "The captured image is still in the dev folder and the task could not be put back (move failed: %s; task save failed: %s)"
 msgstr ""
 
 #, php-format
