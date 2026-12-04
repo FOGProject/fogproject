@@ -266,13 +266,27 @@ class IpxeManagement extends FOGPage
             . 'this item opens. Leave it empty to keep the current one. '
             . 'A password protects only a boot over HTTPS.');
         if ($menuID > 0) {
-            $field .= '<p class="form-text" id="menu-password-status"'
+            // Remove password sits on the status line of the field it acts
+            // on, as a small outline button, away from the solid Delete in
+            // the footer (#2445). It is type="button": above the footer it
+            // would be the form's first submit button, so Enter in any field
+            // would press it. Hidden while the item has none; the page script
+            // shows it again after a password is set.
+            $field .= '<div class="d-flex align-items-center gap-2 mt-1">'
+                . '<span class="form-text mt-0" id="menu-password-status"'
                 . ' data-set="' . \Initiator::e(_('A password is set.')) . '"'
                 . ' data-none="' . \Initiator::e(_('No password is set.')) . '">'
                 . \Initiator::e(
                     $isSet ? _('A password is set.') : _('No password is set.')
                 )
-                . '</p>';
+                . '</span>'
+                . self::makeButton(
+                    'clear-menu-password',
+                    _('Remove password'),
+                    'btn btn-sm btn-outline-danger',
+                    'type="button"' . ($isSet ? '' : ' style="display:none"')
+                )
+                . '</div>';
         }
         return [
             self::makeLabel(
@@ -1428,17 +1442,6 @@ class IpxeManagement extends FOGPage
             _('Delete'),
             'btn btn-danger float-start'
         );
-        // Posts the form with clearpassword, which removes the password.
-        // Hidden while the item has none; the page script shows it again
-        // after a password is set.
-        if ($canPassword) {
-            $buttons .= self::makeButton(
-                'clear-menu-password',
-                _('Remove password'),
-                'btn btn-danger float-start',
-                $hasPassword ? '' : 'style="display:none"'
-            );
-        }
 
         self::$HookManager->processEvent(
             'IPXE_GENERAL_FIELDS',
