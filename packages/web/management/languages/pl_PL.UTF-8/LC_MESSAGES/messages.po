@@ -4740,6 +4740,9 @@ msgstr "Pobieranie skrótu i rozmiaru pakietu dla"
 msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
 
+msgid "Give msiexec the bare file name or the full path. A .\\ prefix, which PowerShell tab completion adds, makes msiexec exit 1619 with no message and install nothing."
+msgstr ""
+
 msgid "Give the token a name saying what it is for."
 msgstr "Nazwij token zgodnie z jego przeznaczeniem."
 

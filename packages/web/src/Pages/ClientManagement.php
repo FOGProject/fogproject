@@ -112,6 +112,16 @@ class ClientManagement extends FOGPage
             . ' CAFINGERPRINT=&lt;fingerprint&gt; TOKEN=&lt;token&gt;'
             . ' /l*v C:\fog-agent-install.log'
             . '</code></pre>';
+        // msiexec rejects a ".\" path prefix: it exits 1619 at once and,
+        // with /qn, shows nothing (forum 18346). PowerShell tab completion
+        // adds that prefix, so say so next to the command.
+        echo '<p class="form-text">';
+        echo _(
+            'Give msiexec the bare file name or the full path. A .\ prefix,'
+            . ' which PowerShell tab completion adds, makes msiexec exit 1619'
+            . ' with no message and install nothing.'
+        );
+        echo '</p>';
         echo '<h5 class="mt-4">';
         echo _('Enroll from the command line');
         echo '</h5>';
