@@ -766,38 +766,30 @@ class TaskQueue extends TaskingElement
                 'subjectLabel' => BootToken::label($this->Task, self::$Host),
                 'renderable' => 1
             ]);
-            if ($this->Task->isMulticast()) {
-                $MCTask = (new MulticastSessionAssociation())
-                    ->set(
-                        'taskID',
-                        $this->Task->get('id')
-                    )->load('taskID');
-                $MulticastSession = $MCTask->getMulticastSession();
-                // The manager closes a session as soon as udp-sender exits
-                // and leaves this task and its association row for us (see
-                // MulticastSession::complete()). The session no longer counts
-                // clients, so release the row instead. A missing session is
-                // left alone: save() on it would insert an empty row.
-                if ($MulticastSession->isValid()
-                    && $MulticastSession->get('stateID') == self::getCompleteState()
-                ) {
-                    $MCTask->destroy();
-                } elseif ($MulticastSession->isValid()) {
-                    if ($MulticastSession->get('clients') < 0) {
-                        $clients = 1;
-                    } else {
-                        $clients = $MulticastSession->get('clients') - 1;
-                    }
-                    $MulticastSession
-                        ->set('clients', $clients)
-                        ->save();
-                }
-            }
+            // FOS calls this in a loop until the answer is exactly '##'
+            // (fog.imgcomplete), so a throw anywhere below runs this method
+            // again. The order is what makes that safe (#2458): checks first,
+            // then the commit (the host update and the task save), then the
+            // one step a capture cannot repeat, then the steps that run once
+            // and whose failure only gets logged. Nothing that a retry would
+            // repeat runs before the commit.
+            //
             // A hostless task (an unregistered machine, found by its boot
             // token) has no host row. Every write to the host below is
             // skipped for it: there is nothing to reset, stamp or update,
             // and self::$Host is an empty Host.
             $hostless = $this->Task->isHostless();
+            if (!$hostless && !self::$Host->isValid()) {
+                // NOT '##'. That string is what FOS reads as success, and
+                // it was thrown here -- so the catch below echoed it
+                // verbatim and FOS moved on satisfied, while the task was
+                // never saved and the host was never updated. A
+                // completion that did not happen must not be reported as
+                // one.
+                throw new \Exception(
+                    _('Host is not valid; the task cannot be completed')
+                );
+            }
             $updateFields = [];
             if (!$hostless) {
                 self::$Host
@@ -825,64 +817,28 @@ class TaskQueue extends TaskingElement
                     'tokenlocktime' => self::$Host->get('tokenlocktime')
                 ];
             }
-            if ($this->Task->isDeploy()) {
+            $isDeploy = $this->Task->isDeploy();
+            $deployedAt = '';
+            if ($isDeploy) {
                 $deployedAt = self::niceDate()->format('Y-m-d H:i:s');
                 if (!$hostless) {
                     self::$Host->set('deployed', $deployedAt);
                     $updateFields['deployed'] = self::$Host->get('deployed');
                 }
-                // images.imageLastDeploy had a field mapping on the Image
-                // model and no writer anywhere -- measured at 3 of 29 images
-                // carrying a value on a live install. It matters more now
-                // that imagingLog is gone (ADR 0022 decision 3), because it
-                // is the column a reader reaches for to answer "when did
-                // this image last go out". Written beside the host's own
-                // last-deploy stamp, from the same moment.
-                if ($this->imagingTask
-                    && $this->Image
-                    && $this->Image->isValid()
-                ) {
-                    $this->Image
-                        ->set('deployed', $deployedAt)
-                        ->save();
-                }
-                // The join cooldown belongs to the machine that was just
-                // overwritten. Without this, a host renamed and then
-                // reimaged waits out the old attempt before it joins.
-                // The software results also belong to the machine that was
-                // just overwritten. The agent decides what to install from
-                // the package manager, not from these rows, so nothing
-                // reinstalls because of this. Until the agent's first report,
-                // the host's Software tab shows no last result and its
-                // Software Status tab is empty (forum 18340).
-                // Both are about a host, and _email() reads its inventory.
-                if (!$hostless) {
-                    DirectoryJoin::forgetAttempt(self::$Host);
-                    Route::deletemass(
-                        'softwarestatus',
-                        ['hostID' => self::$Host->get('id')]
-                    );
-                    $this->_email();
-                }
-            } elseif ($this->Task->isCapture()) {
-                $this->_moveUpload();
             }
+            // What the task was, so a capture whose upload cannot be moved
+            // can be put back below.
+            $previousState = $this->Task->get('stateID');
+            $previousPct = $this->Task->get('pct');
+            $previousPercent = $this->Task->get('percent');
             $this->Task
                 ->set('pct', 100)
                 ->set('percent', 100)
                 ->set('stateID', self::getCompleteState());
+            // The commit. Nothing that a retry would repeat has run, so a
+            // throw from here to the end of this block leaves FOS to try
+            // again from a clean start.
             if (!$hostless) {
-                if (!self::$Host->isValid()) {
-                    // NOT '##'. That string is what FOS reads as success, and
-                    // it was thrown here -- so the catch below echoed it
-                    // verbatim and FOS moved on satisfied, while the task was
-                    // never saved and the host was never updated. A
-                    // completion that did not happen must not be reported as
-                    // one.
-                    throw new \Exception(
-                        _('Host is not valid; the task cannot be completed')
-                    );
-                }
                 $updatedHost = (new HostManager())->update(
                     ['id' => self::$Host->get('id')],
                     '',
@@ -895,36 +851,217 @@ class TaskQueue extends TaskingElement
             if (!$this->Task->save()) {
                 throw new \Exception(_('Failed to update Task'));
             }
+            // A capture moves its upload only now: the move cannot be run
+            // twice (the retry would find dev/<mac> gone, push the image
+            // just captured aside and fail on every try). If it fails, the
+            // task goes back to what it was and FOS gets the error, so the
+            // retry finds an active task with nothing else done. A task left
+            // Complete with the image still in dev/ would lose the capture.
+            if (!$isDeploy && $this->Task->isCapture()) {
+                try {
+                    $this->_moveUpload();
+                } catch (\Throwable $e) {
+                    $this->Task
+                        ->set('pct', $previousPct)
+                        ->set('percent', $previousPercent)
+                        ->set('stateID', $previousState);
+                    $restoreError = '';
+                    try {
+                        if (!$this->Task->save()) {
+                            $restoreError = _('Failed to update Task');
+                        }
+                    } catch (\Throwable $saveError) {
+                        $restoreError = $saveError->getMessage();
+                    }
+                    if ('' !== $restoreError) {
+                        // The task stays Complete, so the next try of FOS
+                        // reaches ackIfAlreadyComplete() and is answered
+                        // '##' while the upload is still in dev/. That cannot
+                        // be prevented when the database refuses the write,
+                        // but it must not be silent: name both failures.
+                        $msg = sprintf(
+                            _('The captured image is still in the dev folder and the task could not be put back (move failed: %s; task save failed: %s)'),
+                            $e->getMessage(),
+                            $restoreError
+                        );
+                        // The outer catch marks the run FAILED with $msg.
+                        self::logFault($msg);
+                        throw new \Exception($msg, 0, $e);
+                    }
+                    throw $e;
+                }
+            }
+            // From here the task is Complete and FOS gets '##' whatever
+            // happens. Each step runs once. A failure is logged and marks the
+            // run PARTIAL (see _afterCommit()); throwing would make FOS
+            // retry a task that has no active state left.
+            // Add a step here the same way.
+            if ($this->Task->isMulticast()) {
+                $this->_afterCommit(
+                    _('Task completed; the multicast client count was not updated'),
+                    function () {
+                        $MCTask = (new MulticastSessionAssociation())
+                            ->set(
+                                'taskID',
+                                $this->Task->get('id')
+                            )->load('taskID');
+                        $MulticastSession = $MCTask->getMulticastSession();
+                        // The manager closes a session as soon as udp-sender
+                        // exits and leaves this task and its association row
+                        // for us (see MulticastSession::complete()). The
+                        // session no longer counts clients, so release the
+                        // row instead. A missing session is left alone:
+                        // save() on it would insert an empty row.
+                        if ($MulticastSession->isValid()
+                            && $MulticastSession->get('stateID') == self::getCompleteState()
+                        ) {
+                            $MCTask->destroy();
+                        } elseif ($MulticastSession->isValid()) {
+                            if ($MulticastSession->get('clients') < 0) {
+                                $clients = 1;
+                            } else {
+                                $clients = $MulticastSession->get('clients') - 1;
+                            }
+                            $MulticastSession
+                                ->set('clients', $clients)
+                                ->save();
+                        }
+                    }
+                );
+            }
+            if ($isDeploy) {
+                // images.imageLastDeploy had a field mapping on the Image
+                // model and no writer anywhere -- measured at 3 of 29 images
+                // carrying a value on a live install. It matters more now
+                // that imagingLog is gone (ADR 0022 decision 3), because it
+                // is the column a reader reaches for to answer "when did
+                // this image last go out". Written beside the host's own
+                // last-deploy stamp, from the same moment.
+                if ($this->imagingTask
+                    && $this->Image
+                    && $this->Image->isValid()
+                ) {
+                    $this->_afterCommit(
+                        _('Task completed; the image deploy time was not updated'),
+                        function () use ($deployedAt) {
+                            $this->Image
+                                ->set('deployed', $deployedAt)
+                                ->save();
+                        }
+                    );
+                }
+                // The join cooldown belongs to the machine that was just
+                // overwritten. Without this, a host renamed and then
+                // reimaged waits out the old attempt before it joins.
+                // The software results also belong to the machine that was
+                // just overwritten. The agent decides what to install from
+                // the package manager, not from these rows, so nothing
+                // reinstalls because of this. Until the agent's first report,
+                // the host's Software tab shows no last result and its
+                // Software Status tab is empty (forum 18340).
+                // Both are about a host, and _email() reads its inventory.
+                if (!$hostless) {
+                    $this->_afterCommit(
+                        _('Task completed; the join attempt was not cleared'),
+                        function () {
+                            DirectoryJoin::forgetAttempt(self::$Host);
+                        }
+                    );
+                    $this->_afterCommit(
+                        _('Task completed; the software results were not cleared'),
+                        function () {
+                            Route::deletemass(
+                                'softwarestatus',
+                                ['hostID' => self::$Host->get('id')]
+                            );
+                        }
+                    );
+                    $this->_afterCommit(
+                        _('Task completed; the completion email was not sent'),
+                        function () {
+                            $this->_email();
+                        }
+                    );
+                }
+            }
             // A listener of this event is about a host; a hostless task has
             // none to hand it.
             if (self::$Host->isValid()) {
-                self::$HookManager->processEvent(
-                    'HOST_TASKING_COMPLETE',
-                    [
-                        'Host' => &self::$Host,
-                        'Task' => &$this->Task
-                    ]
+                $this->_afterCommit(
+                    _('Task completed; a HOST_TASKING_COMPLETE listener failed'),
+                    function () {
+                        self::$HookManager->processEvent(
+                            'HOST_TASKING_COMPLETE',
+                            [
+                                'Host' => &self::$Host,
+                                'Task' => &$this->Task
+                            ]
+                        );
+                    }
                 );
             }
             // A wget-less U-Boot board's file has to go the moment the task
             // it describes is gone, not at the next reconcile cycle -- a
             // board that reboots itself right after finishing (shutdown=1)
             // must not re-fetch the same, now-finished task.
-            UbootTftpSync::remove(self::$Host);
-            if (!$this->taskLog()) {
-                throw new \Exception(_('Failed to update task log'));
-            }
-            $this->_notifyImagingOutcome();
+            $this->_afterCommit(
+                _('Task completed; the U-Boot TFTP file was not removed'),
+                function () {
+                    UbootTftpSync::remove(self::$Host);
+                }
+            );
+            // The task is already Complete, so a log row that did not write
+            // is a failure to log, not a failed task.
+            $this->_afterCommit(
+                _('Task completed; the task log row was not written'),
+                function () {
+                    if (!$this->taskLog()) {
+                        throw new \Exception(_('Failed to update task log'));
+                    }
+                }
+            );
+            $this->_afterCommit(
+                _('Task completed; the imaging notification was not sent'),
+                function () {
+                    $this->_notifyImagingOutcome();
+                }
+            );
             self::_sendShutdownHeader($this->Task);
             echo '##';
         } catch (\Exception $e) {
             // Imaging ran but FOG could not finish recording it -- the host
-            // update, the task save, the task log or the imaging log failed.
-            // The task is left short of Complete and FOS is told, but until
-            // now nobody watching notifications was. See #1202.
+            // is not valid, the host update or the task save failed, or a
+            // capture's upload could not be moved. The task is left short of
+            // Complete and FOS is told, but until now nobody watching
+            // notifications was. See #1202. A step after the commit never
+            // reaches this: see _afterCommit().
             Audit::markOutcome(Audit::FAILED, (string)$e->getMessage());
             $this->_notifyImagingOutcome($e->getMessage());
             echo $e->getMessage();
+        }
+    }
+    /**
+     * Runs one step of checkout() that comes after the commit.
+     *
+     * The task is Complete by then, so a throw would make FOS retry a task
+     * with no active state, and would repeat the steps that already ran
+     * (#2458). A failure goes to the audit row, marked PARTIAL, and to the
+     * fault log. Audit::markOutcome() keeps the text of the FIRST failure
+     * when several steps fail: later ones reach only the fault log.
+     *
+     * @param string   $what what did not finish, as a whole phrase
+     * @param callable $step the step
+     *
+     * @return void
+     */
+    private function _afterCommit(string $what, callable $step): void
+    {
+        try {
+            $step();
+        } catch (\Throwable $e) {
+            $msg = sprintf('%s: %s', $what, $e->getMessage());
+            Audit::markOutcome(Audit::PARTIAL, $msg);
+            self::logFault($msg);
         }
     }
     /**
