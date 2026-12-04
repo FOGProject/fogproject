@@ -3541,6 +3541,18 @@ msgstr ""
 msgid "DHCPv6 DNS servers (IPv6, separated by commas)"
 msgstr ""
 
+msgid "DHCPv6 addresses for network boot clients only"
+msgstr ""
+
+msgid "DHCPv6 addresses for network boot clients only cannot be used with stateless DHCPv6."
+msgstr ""
+
+msgid "DHCPv6 addresses for network boot clients only need SLAAC when router advertisements are on."
+msgstr ""
+
+msgid "DHCPv6 addresses for network boot clients only need an IPv6 range."
+msgstr ""
+
 msgid "DHCPv6 range end (IPv6)"
 msgstr ""
 
@@ -9659,6 +9671,9 @@ msgid "Only for a peer running its own FOG database. On that peer run bin/fog-no
 msgstr ""
 
 msgid "Only http and https URLs are downloaded"
+msgstr ""
+
+msgid "Only iPXE and UEFI PXE clients get a DHCPv6 address. Other clients use SLAAC, so the router must send both the M and A flags. FOS needs an init from 2026-11-30 or later to fall back to SLAAC."
 msgstr ""
 
 msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 minute build on every install. It also makes Secure Boot harder, not easier: a binary carrying a private CA is not upstream's signed one, so the chain has to hand off to a MOK-signed FOG build and the MOK must be enrolled first."
