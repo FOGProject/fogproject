@@ -18,6 +18,10 @@ msgstr " * ファイル削除キューは全体設定で無効になっていま
 msgid " * Image size is globally disabled"
 msgstr " * イメージサイズ機能は全体設定で無効になっています"
 
+#, fuzzy
+msgid " * Image verification is globally disabled"
+msgstr " * イメージレプリケーションは全体設定で無効になっています"
+
 msgid " * Multicast service is globally disabled"
 msgstr " * マルチキャストサービスは全体設定で無効になっています"
 
@@ -34,6 +38,10 @@ msgstr " * スナップインレプリケーションは全体設定で無効に
 msgid " * Task Scheduler is globally disabled"
 msgstr " * タスクスケジューラは全体設定で無効になっています"
 
+#, fuzzy
+msgid " | This is not a storage node"
+msgstr " | これはマスターノードではありません"
+
 msgid " | This is not the master node"
 msgstr " | これはマスターノードではありません"
 
@@ -43,6 +51,11 @@ msgstr " | イメージパスが見つかりません"
 #, php-format
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
+
+#, php-format
+msgid "%1$d file not yet confirmed by a full hash on %2$s"
+msgid_plural "%1$d files not yet confirmed by a full hash on %2$s"
+msgstr[0] ""
 
 #, php-format
 msgid "%1$d host already had a task and was left out: %2$s."
@@ -168,6 +181,11 @@ msgid "%d decided, %d not: %s"
 msgstr "判定済み %d 件、未判定 %d 件: %s"
 
 #, php-format
+msgid "%d file could not be hashed. It is unreadable or still being written."
+msgid_plural "%d files could not be hashed. They are unreadable or still being written."
+msgstr[0] ""
+
+#, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d 台のホストに、実行できないイメージが割り当てられています"
 
@@ -213,6 +231,11 @@ msgstr[0] "%d 件の電源管理スケジュール"
 msgid "%d printer"
 msgid_plural "%d printers"
 msgstr[0] "%d 台のプリンター"
+
+#, fuzzy, php-format
+msgid "%d problem found."
+msgid_plural "%d problems found."
+msgstr[0] "項目が見つかりません"
 
 #, php-format
 msgid "%d selected host"
@@ -595,6 +618,9 @@ msgstr "この名前のブロードキャストは既に存在します！"
 msgid "A built-in sync item cannot be deleted."
 msgstr "ファイルまたはパスにアクセスできません"
 
+msgid "A capture is queued or running"
+msgstr ""
+
 msgid "A client ID is required"
 msgstr "クライアント ID は必須です"
 
@@ -749,6 +775,9 @@ msgid "A name that is not already a group is created when you add. Remove only w
 msgstr "指定した名前のグループがまだ存在しない場合は、追加時に作成されます。削除できるのは既存のグループだけです。"
 
 msgid "A network profile is one JSON file. It holds the Network Settings, the DHCP scopes, the reservations, the VLANs and the menu limits of this server."
+msgstr ""
+
+msgid "A node checks its images on a schedule. Verify Image asks every node to check this image again now."
 msgstr ""
 
 msgid "A page of results."
@@ -1783,6 +1812,9 @@ msgstr "アーキテクチャ"
 msgid "Area"
 msgstr "領域"
 
+msgid "Asks the FOGImageVerify service on every enabled storage node of every storage group of the image to hash the image again and compare it with the recorded checksums. The request sets each node to pending and returns at once. The service does the work on its next pass, so read `GET /image/{id}/integrity` for the result."
+msgstr ""
+
 msgid "Assigned"
 msgstr "割り当て済み"
 
@@ -1822,6 +1854,10 @@ msgstr "関連付け"
 
 msgid "Assuming this is the intended host to resolve the MAC conflict"
 msgstr "MAC アドレスの競合を解決する対象として、このホストが意図されたものとみなします"
+
+#, fuzzy, php-format
+msgid "At most the first %d problems."
+msgstr "最初のデバイスから起動します"
 
 msgid "At the menu, pick Deploy Image by PIN and type the PIN."
 msgstr ""
@@ -2434,6 +2470,9 @@ msgstr "証明書を USB メモリでクライアントに渡した場合も、�
 msgid "Checked"
 msgstr "確認済み"
 
+msgid "Checked at generation {checked}. The image is now at generation {current}."
+msgstr ""
+
 msgid "Checking for expired checked-in tasks..."
 msgstr "チェックイン済みタスクの期限切れを確認しています..."
 
@@ -2442,6 +2481,10 @@ msgstr "実行できないタスクがないか確認しています..."
 
 msgid "Checking if I am the group manager"
 msgstr "自身がグループマネージャーかどうかを確認しています"
+
+#, fuzzy
+msgid "Checksum differs"
+msgstr "チェックサム"
 
 msgid "Chocolatey (offline source)"
 msgstr "Chocolatey（オフラインソース）"
@@ -3818,6 +3861,10 @@ msgstr ""
 msgid "Each selected agent is issued a certificate and collects it on its next check-in."
 msgstr "選択した各エージェントに証明書が発行され、次回のチェックイン時に取得されます。"
 
+#, fuzzy
+msgid "Each storage node compares the files it holds with that record."
+msgstr "この名前のストレージノードは既に存在します！"
+
 msgid "Edit"
 msgstr "編集"
 
@@ -3860,6 +3907,9 @@ msgid "Empty filename in upload"
 msgstr "アップロードファイルの名前が空です"
 
 msgid "Empty shows the entry on every network."
+msgstr ""
+
+msgid "Empty when never."
 msgstr ""
 
 #, fuzzy
@@ -4223,6 +4273,10 @@ msgstr "外部ルート CA"
 msgid "Extra arguments"
 msgstr "追加引数"
 
+#, fuzzy
+msgid "Extra file"
+msgstr "状態で絞り込み"
+
 msgid "FOG"
 msgstr "FOG"
 
@@ -4370,6 +4424,9 @@ msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
 msgstr ""
 
 msgid "FOG no longer serves this network after the next service pass."
+msgstr ""
+
+msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
 
 msgid "FOG refuses to deploy an image to a host that cannot run it."
@@ -4925,6 +4982,10 @@ msgstr "このサーバーのルーティング情報とモデルのメタデー
 msgid "Generating another request makes a new key and replaces this one. A certificate issued from this request would then be refused, so only do that if this request is not going to be signed."
 msgstr "別の署名要求を生成すると、新しい鍵が生成され、現在の鍵が置き換えられます。現在の署名要求から発行された証明書は使用できなくなるため、この要求に署名してもらう予定がない場合にのみ実行してください。"
 
+#, fuzzy
+msgid "Generation"
+msgstr "生成"
+
 msgid "Generic LDAP"
 msgstr "汎用 LDAP"
 
@@ -4935,6 +4996,10 @@ msgstr "ID を指定して %s を 1 件取得"
 #, php-format
 msgid "Get or create %s by name"
 msgstr "名前を指定して %s を取得または作成"
+
+#, fuzzy
+msgid "Get the integrity result of an image"
+msgstr "ノードがイメージの配布元になります"
 
 msgid "Getting image size for"
 msgstr "次のイメージのサイズを取得しています"
@@ -5735,6 +5800,10 @@ msgstr "イメージの有効化"
 msgid "Image Host Associations"
 msgstr "イメージとホストの関連付け"
 
+#, fuzzy
+msgid "Image Integrity"
+msgstr "イメージの保存形式"
+
 msgid "Image Management"
 msgstr "イメージ管理"
 
@@ -5793,6 +5862,10 @@ msgstr "イメージを更新しました"
 msgid "Image Used"
 msgstr "使用中のイメージ"
 
+#, fuzzy
+msgid "Image Verify"
+msgstr "イメージ処理実行者"
+
 msgid "Image Windows Key"
 msgstr "イメージ用 Windows キー"
 
@@ -5813,6 +5886,9 @@ msgstr "イメージのアーキテクチャ"
 
 msgid "Image captured; previous copy needs manual removal"
 msgstr "イメージのキャプチャが完了しました。以前のコピーは手動で削除する必要があります"
+
+msgid "Image captured; the integrity records were not reset"
+msgstr ""
 
 msgid "Image is invalid"
 msgstr "イメージが無効です"
@@ -6168,6 +6244,9 @@ msgstr "インストール済みソフトウェア"
 #, fuzzy
 msgid "Installed Versions"
 msgstr "インストール済みプラグイン"
+
+msgid "Integrity"
+msgstr ""
 
 msgid "Intel 32 Bit"
 msgstr "Intel 32 ビット"
@@ -6626,6 +6705,10 @@ msgid "Last Agent Check-In"
 msgstr "エージェントの最終チェックイン"
 
 #, fuzzy
+msgid "Last Attempt"
+msgstr "最終アクティビティ"
+
+#, fuzzy
 msgid "Last Capture"
 msgstr "最終キャプチャ"
 
@@ -6657,6 +6740,10 @@ msgstr "最終 Ping 実行日時"
 
 msgid "Last Seen"
 msgstr "最終確認日時"
+
+#, fuzzy
+msgid "Last Success"
+msgstr "一括編集しました"
 
 msgid "Last Successful Ping"
 msgstr "最終 Ping 成功日時"
@@ -7917,6 +8004,10 @@ msgstr "グループ別の一致結果。"
 msgid "No image specified"
 msgstr "イメージが指定されていません"
 
+#, fuzzy
+msgid "No images associated with this group"
+msgstr "このグループにマスターとして関連付けられたイメージはありません"
+
 msgid "No images associated with this group as master"
 msgstr "このグループにマスターとして関連付けられたイメージはありません"
 
@@ -8115,6 +8206,10 @@ msgid "No storage node can serve the file."
 msgstr "ファイルを配信できるストレージノードがありません。"
 
 #, fuzzy
+msgid "No storage node is assigned to this image."
+msgstr "このイメージに割り当てられたストレージグループがありません"
+
+#, fuzzy
 msgid "No storage node is in this storage group."
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
@@ -8280,6 +8375,10 @@ msgstr "見つかりません"
 
 msgid "Not Registered Hosts"
 msgstr "未登録ホスト"
+
+#, fuzzy
+msgid "Not Verified"
+msgstr "更新日時"
 
 msgid "Not a WinGet MSZIP file"
 msgstr ""
@@ -8625,6 +8724,10 @@ msgstr "1 行に 1 つ、code=class 形式で指定します。クラスは succ
 
 msgid "One preference."
 msgstr "個人設定 1 件。"
+
+#, fuzzy
+msgid "One row for each storage node of each storage group of the image."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
 msgid "One saved filter."
 msgstr "保存済みフィルター 1 件。"
@@ -9445,6 +9548,10 @@ msgstr "秘密鍵が Web サーバーから読み取り可能です"
 msgid "Problem"
 msgstr ""
 
+#, fuzzy
+msgid "Problems"
+msgstr "数値ではありません"
+
 msgid "Processors"
 msgstr "プロセッサー"
 
@@ -9996,6 +10103,9 @@ msgstr ""
 
 #, php-format
 msgid "Requested. The FOGNetworkServices service applies it. Then you have %d seconds to click Confirm."
+msgstr ""
+
+msgid "Requested. The rows show the nodes as pending."
 msgstr ""
 
 msgid "Required column lookup failed"
@@ -10638,6 +10748,10 @@ msgstr "クライアントが処理を断念するまでの秒数です。0 の�
 msgid "Seconds left to confirm"
 msgstr ""
 
+#, fuzzy
+msgid "Seconds."
+msgstr "秒"
+
 msgid "Sector Size"
 msgstr "セクターサイズ"
 
@@ -11008,6 +11122,9 @@ msgstr ""
 msgid "Showing the first %s of %s leases."
 msgstr ""
 
+msgid "Showing the first {shown} of {count}."
+msgstr ""
+
 msgid "Shut Down"
 msgstr "シャットダウン"
 
@@ -11157,6 +11274,9 @@ msgstr "このロールによってアクセスが許可されるサイト"
 
 msgid "Size"
 msgstr "サイズ"
+
+msgid "Size differs"
+msgstr ""
 
 msgid "Size on Server"
 msgstr "サーバー上のサイズ"
@@ -11514,6 +11634,10 @@ msgid "Starting Image Replication"
 msgstr "イメージレプリケーションを開始しています"
 
 msgid "Starting Image Size Service"
+msgstr "イメージサイズサービスを開始しています"
+
+#, fuzzy
+msgid "Starting Image Verification Service"
 msgstr "イメージサイズサービスを開始しています"
 
 msgid "Starting Snapin Hashing Service"
@@ -12761,9 +12885,23 @@ msgstr "ID プロバイダーから認可コードが返されませんでした
 msgid "The image associated does not have a valid OS!"
 msgstr "関連付けられたイメージに有効な OS が設定されていません！"
 
+msgid "The image changed during the check, so no result is written"
+msgstr ""
+
 #, fuzzy
 msgid "The image does not exist."
 msgstr "ファイルが存在しません"
+
+#, fuzzy
+msgid "The image folder cannot be read on this node."
+msgstr "ファイルを読み取れません"
+
+#, fuzzy
+msgid "The image folder holds no files."
+msgstr "ファイルが存在しません"
+
+msgid "The image folder resolves outside the storage path."
+msgstr ""
 
 msgid "The image id as a string in a list, an empty string when the session has none. A single GET replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
@@ -12786,6 +12924,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "The image path %s has a control character."
 msgstr "ファイルまたはパスにアクセスできません"
+
+#, fuzzy
+msgid "The image path is not valid."
+msgstr "イメージが有効ではありません"
 
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
@@ -13209,6 +13351,9 @@ msgstr "個人設定をクリアしました。"
 msgid "The resource is not in a cancellable state."
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
 
+msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A node the service has not seen has state notverified."
+msgstr ""
+
 #, php-format
 msgid "The return route uses the interface %s, which is down. Bring the interface up."
 msgstr ""
@@ -13566,6 +13711,10 @@ msgstr "保存するフィルターがありません"
 
 #, fuzzy
 msgid "There is no history to delete."
+msgstr "保存するフィルターがありません"
+
+#, fuzzy
+msgid "There is no manifest yet."
 msgstr "保存するフィルターがありません"
 
 #, fuzzy
@@ -14295,6 +14444,10 @@ msgstr "次のスナップインのハッシュ値を取得しています:"
 msgid "Trying image size for"
 msgstr "次のイメージのサイズを取得しています:"
 
+#, fuzzy
+msgid "Trying image verification for"
+msgstr "次のイメージのサイズを取得しています:"
+
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
 msgstr "Let's Encrypt または購入した証明書を使用する場合は、この設定を有効にしてください。FOG によるリーフ証明書の再発行を停止し、更新処理で秘密鍵を書き込めなくならないよう、秘密鍵を root 専用に制限する処理も停止します。また、公開 CA は upstream の iPXE で既にクロス認証されているため、iPXE を再ビルドせずにネットワークブートを HTTPS に切り替えます。"
 
@@ -14921,8 +15074,23 @@ msgid "Variable contains"
 msgstr "変数に含まれる内容"
 
 #, fuzzy
+msgid "Verification requested."
+msgstr "使用中の証明書"
+
+#, fuzzy
 msgid "Verified"
 msgstr "更新日時"
+
+#, fuzzy
+msgid "Verify Image"
+msgstr "セッションのイメージ"
+
+#, fuzzy
+msgid "Verify Image Failed"
+msgstr "イメージ処理に失敗しました"
+
+msgid "Verify an image on every storage node"
+msgstr ""
 
 msgid "Version"
 msgstr "バージョン"
@@ -16467,11 +16635,13 @@ msgstr ""
 msgid "{action} (this host)"
 msgstr ""
 
+#, fuzzy
+msgid "{count} problem"
+msgid_plural "{count} problems"
+msgstr[0] "数値ではありません"
+
 msgid "{node}"
 msgstr "{node}"
-
-#~ msgid " * Image replication is globally disabled"
-#~ msgstr " * イメージレプリケーションは全体設定で無効になっています"
 
 #~ msgid " * Snapin replication is globally disabled"
 #~ msgstr " * スナップインレプリケーションは全体設定で無効になっています"
@@ -16771,9 +16941,6 @@ msgstr "{node}"
 
 #~ msgid "Checkin Time"
 #~ msgstr "チェックイン時刻"
-
-#~ msgid "Checksums"
-#~ msgstr "チェックサム"
 
 #~ msgid "City/State/Zip"
 #~ msgstr "市区町村/都道府県/郵便番号"
@@ -17208,9 +17375,6 @@ msgstr "{node}"
 
 #~ msgid "Full Inventory Export"
 #~ msgstr "インベントリ全体をエクスポート"
-
-#~ msgid "Generate"
-#~ msgstr "生成"
 
 #~ msgid "Goto task list"
 #~ msgstr "タスク一覧へ移動"
@@ -17688,9 +17852,6 @@ msgstr "{node}"
 
 #~ msgid "LDAP User Filter"
 #~ msgstr "LDAP ユーザーフィルター"
-
-#~ msgid "Last Activity"
-#~ msgstr "最終アクティビティ"
 
 #~ msgid "Last Updated Time"
 #~ msgstr "最終更新時刻"
@@ -19089,9 +19250,6 @@ msgstr "{node}"
 #~ msgid "is valid"
 #~ msgstr "有効です"
 
-#~ msgid "it boots to the first device"
-#~ msgstr "最初のデバイスから起動します"
-
 #~ msgid "it performs that task"
 #~ msgstr "そのタスクを実行します"
 
@@ -19130,9 +19288,6 @@ msgstr "{node}"
 
 #~ msgid "no login will appear"
 #~ msgstr "ログイン画面は表示されません"
-
-#~ msgid "node is the distributor of the images"
-#~ msgstr "ノードがイメージの配布元になります"
 
 #~ msgid "not found on disk"
 #~ msgstr "ディスク上に見つかりません"
