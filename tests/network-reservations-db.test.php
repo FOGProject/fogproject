@@ -308,7 +308,9 @@ $gone = [$mgr->remove($id3), $mgr->remove($id3)];
 $t->check('remove(): the row is deleted, once', [true, false] === $gone && 2 === $count());
 
 // ---- no upsert, ever -----------------------------------------------------------------------------
-$src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkReservationManager.php');
+// The write SQL of setEnabled(), remove() and setStates() lives in the base.
+$src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkReservationManager.php')
+    . (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkRowManager.php');
 $code = preg_replace(['#/\*.*?\*/#s', '#//[^\n]*#'], '', $src);
 $t->check(
     'the manager has no ON DUPLICATE KEY, no REPLACE and no INSERT IGNORE in its code',

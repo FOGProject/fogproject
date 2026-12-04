@@ -13,8 +13,6 @@
 
 namespace FOG\Managers;
 
-use FOG\Base\FOGManagerController;
-
 /**
  * Network DNS record manager.
  *
@@ -34,7 +32,7 @@ use FOG\Base\FOGManagerController;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
-class NetworkDnsRecordManager extends FOGManagerController
+class NetworkDnsRecordManager extends NetworkRowManager
 {
     /**
      * The table name.
@@ -49,20 +47,11 @@ class NetworkDnsRecordManager extends FOGManagerController
      */
     const MAX_ROWS = 4096;
     /**
-     * The column ndrMessage is varchar(1024).
-     *
-     * @var int
-     */
-    const MAX_MESSAGE = 1024;
-    /**
-     * The new ndrUpdatedAt of an edit, with two placeholders, both the time of
-     * the edit. It is always later than the old value, even for a second edit
-     * in the same second, so setStates() can tell that the row changed since
-     * the daemon read it.
+     * The column prefix of the table.
      *
      * @var string
      */
-    const NEXT_UPDATE = 'IF(`ndrUpdatedAt` >= ?, `ndrUpdatedAt` + INTERVAL 1 SECOND, ?)';
+    const PREFIX = 'ndr';
     /**
      * The columns of a read.
      *
@@ -85,7 +74,7 @@ class NetworkDnsRecordManager extends FOGManagerController
      * @return array id, type, name, value, value6, enabled, state, message,
      *               updatedAt (null for none)
      */
-    private function _shape(array $r)
+    protected function _shape(array $r)
     {
         return [
             'id' => (int)$r['ndrID'],
@@ -152,7 +141,7 @@ class NetworkDnsRecordManager extends FOGManagerController
             'UPDATE `networkDnsRecords` SET `ndrType` = ?,`ndrName` = ?,'
             . '`ndrValue` = ?,`ndrValue6` = ?,'
             . '`ndrState` = ?,`ndrMessage` = ?,`ndrUpdatedAt` = '
-            . self::NEXT_UPDATE . ' WHERE `ndrID` = ?'
+            . self::_nextUpdate() . ' WHERE `ndrID` = ?'
         )->execute(
             [
                 (string)$values['type'],
@@ -166,57 +155,6 @@ class NetworkDnsRecordManager extends FOGManagerController
                 (int)$id,
             ]
         );
-    }
-    /**
-     * Turns a record on or off, and makes it pending again.
-     *
-     * @param int    $id      the row id
-     * @param bool   $enabled the new value
-     * @param string $now     the storage-zone datetime; only a test passes it
-     *
-     * @return void
-     */
-    public function setEnabled($id, $enabled, $now = null)
-    {
-        $now = null === $now ? self::storageNow() : (string)$now;
-        self::$DB->link()->prepare(
-            'UPDATE `networkDnsRecords` SET `ndrEnabled` = ?,`ndrState` = ?,'
-            . '`ndrMessage` = ?,`ndrUpdatedAt` = ' . self::NEXT_UPDATE
-            . ' WHERE `ndrID` = ?'
-        )->execute([$enabled ? 1 : 0, 'pending', '', $now, $now, (int)$id]);
-    }
-    /**
-     * Deletes a record. The daemon drops it from the file.
-     *
-     * @param int $id the row id
-     *
-     * @return bool true when a row was deleted
-     */
-    public function remove($id)
-    {
-        $st = self::$DB->link()->prepare(
-            'DELETE FROM `networkDnsRecords` WHERE `ndrID` = ?'
-        );
-        $st->execute([(int)$id]);
-        return 1 === $st->rowCount();
-    }
-    /**
-     * One record.
-     *
-     * @param int $id the row id
-     *
-     * @return array|null the _shape() of it, null when there is none
-     */
-    public function find($id)
-    {
-        $st = self::$DB->link()->prepare(
-            'SELECT ' . self::COLUMNS . ' FROM `networkDnsRecords`'
-            . ' WHERE `ndrID` = ?'
-        );
-        $st->execute([(int)$id]);
-        $r = $st->fetch(\PDO::FETCH_ASSOC);
-        $st->closeCursor();
-        return false === $r ? null : $this->_shape($r);
     }
     /**
      * Every record, for the checks of a new or changed one.
@@ -266,43 +204,6 @@ class NetworkDnsRecordManager extends FOGManagerController
         return $this->all((int)self::MAX_ROWS);
     }
     /**
-     * Records what the daemon did with each row.
-     *
-     * A row is written only if its ndrUpdatedAt is still the value the daemon
-     * read at the start of its pass (a NULL-safe compare). An edit or a toggle
-     * made since then sets ndrUpdatedAt, so the row keeps the pending state
-     * that edit gave it, and the next pass looks at it again.
-     *
-     * @param array $states id => ['state' => ..., 'message' => ...,
-     *                      'updatedAt' => the value read, null for none]; the
-     *                      state is applied, failed or pending
-     *
-     * @return int how many rows changed
-     */
-    public function setStates(array $states)
-    {
-        $st = self::$DB->link()->prepare(
-            'UPDATE `networkDnsRecords` SET `ndrState` = ?,`ndrMessage` = ?'
-            . ' WHERE `ndrID` = ? AND `ndrUpdatedAt` <=> ?'
-        );
-        $changed = 0;
-        foreach ($states as $id => $one) {
-            if (!in_array($one['state'], ['pending', 'applied', 'failed'], true)) {
-                throw new \InvalidArgumentException('state');
-            }
-            $st->execute(
-                [
-                    $one['state'],
-                    substr((string)$one['message'], 0, self::MAX_MESSAGE),
-                    (int)$id,
-                    $one['updatedAt'] ?? null,
-                ]
-            );
-            $changed += $st->rowCount();
-        }
-        return $changed;
-    }
-    /**
      * Which field a duplicate-key exception is about.
      *
      * @param \Throwable $e what add() or edit() threw
@@ -312,12 +213,7 @@ class NetworkDnsRecordManager extends FOGManagerController
      */
     public static function duplicateField(\Throwable $e)
     {
-        if (!$e instanceof \PDOException
-            || 1062 !== (int)($e->errorInfo[1] ?? 0)
-        ) {
-            return '';
-        }
-        $text = (string)($e->errorInfo[2] ?? '');
+        $text = self::_duplicateText($e);
         return false !== strpos($text, 'ndrTypeName') ? 'name' : '';
     }
 }

@@ -76,10 +76,12 @@ $t->check(
     'networkscope is not in Route::$validClasses',
     !in_array('networkscope', array_map('strtolower', Route::$validClasses), true)
 );
+// The write SQL of setEnabled(), remove() and setStates() lives in the base.
 $mgrCode = (string)preg_replace(
     ['#/\*.*?\*/#s', '#//[^\n]*#'],
     '',
     $src('src/Managers/NetworkScopeManager.php')
+    . $src('src/Managers/NetworkRowManager.php')
 );
 $t->check(
     'the manager has no upsert: no ON DUPLICATE KEY, REPLACE or INSERT IGNORE in its code',
