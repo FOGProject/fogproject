@@ -1,0 +1,467 @@
+<?php
+/**
+ * service/firmware.php replaces a host's firmware rows only for a host with
+ * a checked-in Firmware Inventory task, and always answers `##` (#2457).
+ *
+ * THE RISK. The endpoint has no credential: FOS cannot present one. What
+ * stops a stranger replacing a host's firmware is HostFirmware::refusal()
+ * and the size limits. FOS retries on any body but `##`, so every path
+ * answers the same bytes. tests/firmware-endpoint.test.php drives the static
+ * rules. This test runs the real service.
+ *
+ * WHAT THIS PINS, by running the real service/firmware.php in a php-cgi
+ * child with a real POST body, as tests/disk-health-endpoint.test.php does.
+ * The child boots the harness with a fake database that answers the host,
+ * MAC and task lookups the service really sends and records every write to
+ * hostFirmware:
+ *
+ *   - an accepted post (the base64 holds + and /, URL-encoded) deletes the
+ *     host's rows and inserts the new ones, with the host id the server
+ *     resolved. The same post with each + arriving as a space (an encoder
+ *     that did not escape it) is accepted too.
+ *   - an empty device list clears the rows.
+ *   - an unknown MAC, no task, a wrong task type, a task not in progress:
+ *     no write.
+ *   - a field over MAX_RAW is refused before it is decoded; a body of
+ *     MAX_BODY + 1 bytes is refused after it.
+ *   - invalid base64, invalid JSON, and JSON with no Devices: no write, so
+ *     the old rows stay.
+ *   - every path answers exactly `##`, status 200, with nothing in a log
+ *     except an exception.
+ *
+ * The cases SKIP without php-cgi.
+ *
+ * Usage: php tests/firmware-endpoint-cgi.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Items\HostFirmware;
+use FOG\Items\TaskState;
+use FOG\Items\TaskType;
+
+require __DIR__ . '/lib/fog-test-harness.php';
+require __DIR__ . '/lib/hostless-fixture.php';
+
+const FWE_MAC = 'aa:bb:cc:dd:ee:ff';
+const FWE_MARK = "\n@@FWE ";
+
+// ---------------------------------------------------------------- child mode
+
+if ('cli' !== PHP_SAPI) {
+    // The log directory is the test's own, defined before the harness boots
+    // so its constant wins. The harness removes its own temp directory in a
+    // shutdown function that runs before the probe below would read it.
+    $logRoot = sys_get_temp_dir() . '/fwe-log-' . getmypid();
+    @mkdir($logRoot, 0700, true);
+    define('FOG_LOG_DIR', $logRoot);
+    FogTestHarness::boot('firmware-endpoint');
+    error_reporting(E_ERROR | E_PARSE);
+    $db = FogTestHarness::fakeDb();
+    $case = json_decode((string)($_GET['case'] ?? '{}'), true);
+    $manifest = require dirname(__DIR__)
+        . '/packages/web/commons/schema-expected.php';
+    $hostRow = [];
+    foreach ($manifest['tables']['hosts']['columns'] as $column => $type) {
+        $hostRow[$column] = '';
+    }
+    $hostRow['hostID'] = 12;
+    $hostRow['hostName'] = 'lab-12';
+    $task = hostlessRow([
+        'taskID' => 7,
+        'taskHostID' => 12,
+        'taskStateID' => $case['state'],
+        'taskTypeID' => $case['type'],
+    ]);
+    // Every write to hostFirmware, in order: 'DELETE' or the inserted row.
+    $writes = [];
+    // FOGBase::logFault() writes when it exists, and PHP's own error log,
+    // which it falls back to. Both start empty.
+    $faultDir = rtrim(FOG_LOG_DIR, '/') . '/'
+        . (new \ReflectionClassConstant(
+            \FOG\Base\FOGBase::class,
+            'FAULT_LOG_SUBDIR'
+        ))->getValue();
+    @mkdir($faultDir, 0700, true);
+    $errorLog = rtrim(FOG_LOG_DIR, '/') . '/php-error.log';
+    ini_set('error_log', $errorLog);
+    $db->responder = function ($sql, $params) use (
+        $case,
+        $hostRow,
+        $task,
+        &$writes
+    ) {
+        $sql = preg_replace('/\s+/', ' ', $sql);
+        if (!empty($case['boom'])
+            && false !== strpos($sql, 'SELECT `hmHostID` FROM `hostMAC`')
+        ) {
+            throw new \RuntimeException('the database went away');
+        }
+        if (false !== strpos($sql, 'SELECT `hmHostID` FROM `hostMAC`')) {
+            return $case['known'] ? [['hmHostID' => 12]] : [];
+        }
+        if (0 === strpos($sql, 'SELECT `hosts`.*')) {
+            return $hostRow;
+        }
+        if (0 === strpos($sql, 'SELECT `taskID` FROM `tasks`')) {
+            return $case['hasTask'] ? [['taskID' => 7]] : [];
+        }
+        if (0 === strpos($sql, 'SELECT `tasks`.*')) {
+            return $task;
+        }
+        if (0 === strpos($sql, 'DELETE FROM `hostFirmware`')) {
+            if (!empty($case['boomDelete'])) {
+                throw new \RuntimeException('the delete failed');
+            }
+            $writes[] = ['DELETE', $params];
+        }
+        if (0 === strpos($sql, 'INSERT INTO `hostFirmware`')) {
+            $writes[] = ['INSERT', $params];
+        }
+        return null;
+    };
+    $db->nextInsertId = 1;
+    // Queued behind the service's own shutdown function, which sends the
+    // answer, so the marker follows the response and never joins it.
+    register_shutdown_function(function () use (&$writes, $faultDir, $errorLog) {
+        register_shutdown_function(function () use (&$writes, $faultDir, $errorLog) {
+            clearstatcache();
+            $logged = is_file($errorLog) ? (int)filesize($errorLog) : 0;
+            foreach ((array)glob($faultDir . '/*') as $file) {
+                $logged += (int)filesize($file);
+            }
+            echo FWE_MARK . json_encode($writes) . "\n";
+            echo "@@FWELOG " . $logged . "\n";
+            foreach ((array)glob($faultDir . '/*') as $file) {
+                @unlink($file);
+            }
+            @rmdir($faultDir);
+            @unlink($errorLog);
+            @rmdir(dirname($errorLog));
+        });
+    });
+    $src = (string)file_get_contents(
+        dirname(__DIR__) . '/packages/web/service/firmware.php'
+    );
+    $src = str_replace("require '../commons/base.inc.php';", '', $src);
+    eval('?>' . $src);
+    exit;
+}
+
+/**
+ * The fwupdtool output for the given device names.
+ *
+ * @param array $names the device names
+ *
+ * @return string
+ */
+function fweJson(array $names)
+{
+    $devices = [];
+    foreach ($names as $i => $name) {
+        $devices[] = [
+            'Name' => $name,
+            'DeviceId' => sprintf('%040x', $i + 1),
+            'Vendor' => 'ACME',
+            'Version' => '1.' . $i,
+            'Plugin' => 'uefi_capsule',
+            'Guid' => ['guid-' . $i],
+            'Flags' => ['updatable'],
+        ];
+    }
+    return json_encode(['Devices' => $devices]);
+}
+
+/**
+ * Runs one post in a php-cgi child.
+ *
+ * @param array  $case the fake database: known, hasTask, state, type
+ * @param string $body the raw POST body, already form encoded
+ *
+ * @return array raw (the response before the marker), writes, logged
+ */
+function fweRun(array $case, $body)
+{
+    $case = array_merge(
+        [
+            'known' => true,
+            'hasTask' => true,
+            'state' => TaskState::getProgressState(),
+            'type' => TaskType::FIRMWARE_INVENTORY,
+        ],
+        $case
+    );
+    $bin = trim((string)@shell_exec('command -v php-cgi 2>/dev/null'));
+    $env = [
+        'REDIRECT_STATUS' => '200',
+        'SCRIPT_FILENAME' => __FILE__,
+        'REQUEST_METHOD' => 'POST',
+        'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+        'CONTENT_LENGTH' => (string)strlen($body),
+        'QUERY_STRING' => 'case=' . rawurlencode(json_encode($case)),
+        'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
+    ];
+    $pipes = [];
+    $proc = proc_open(
+        [$bin, '-q'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+        null,
+        $env
+    );
+    if (!is_resource($proc)) {
+        return ['raw' => 'spawn failed', 'writes' => null];
+    }
+    fwrite($pipes[0], $body);
+    fclose($pipes[0]);
+    $out = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    proc_close($proc);
+    $at = strpos($out, FWE_MARK);
+    if (false === $at) {
+        return ['raw' => $out, 'writes' => null];
+    }
+    $tail = substr($out, $at + strlen(FWE_MARK));
+    $logAt = strpos($tail, "@@FWELOG ");
+    return [
+        'raw' => substr($out, 0, $at),
+        'writes' => json_decode(trim(substr($tail, 0, (int)$logAt)), true),
+        'logged' => false === $logAt ? null : (int)substr($tail, $logAt + 9),
+    ];
+}
+
+/**
+ * A POST body as FOS sends it: the base64 of the report, form encoded.
+ *
+ * @param string $report the fwupdtool output, or any text
+ * @param string $mac    the posted MAC
+ *
+ * @return string
+ */
+function fweBody($report, $mac = FWE_MAC)
+{
+    return http_build_query(['mac' => $mac, 'firmware' => base64_encode($report)]);
+}
+
+FogTestHarness::boot('firmware-endpoint-cgi-parent');
+FogTestHarness::fakeDb();
+$t = new FogChecks();
+
+if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('the endpoint cases did not run');
+    echo "SKIP: no php-cgi binary, so the endpoint cases were not run\n";
+    $t->finish();
+}
+
+$service = (string)file_get_contents(
+    dirname(__DIR__) . '/packages/web/service/firmware.php'
+);
+$t->check(
+    'the service is a machine request that boots through the web boot file',
+    false !== strpos($service, "define('FOG_MACHINE_REQUEST', true);")
+        && 1 === substr_count($service, "require '../commons/base.inc.php';")
+);
+$t->check(
+    'the service reads no credential, token or request superglobal',
+    1 !== preg_match('/fogtoken|BootToken|\$_REQUEST|\$_POST|\$_GET/', $service)
+);
+$t->check(
+    'MAX_RAW is the base64 length of MAX_BODY',
+    HostFirmware::MAX_RAW === 4 * (int)ceil(HostFirmware::MAX_BODY / 3)
+);
+$t->check(
+    'the raw length check comes before the decode in the service',
+    false !== strpos($service, 'HostFirmware::MAX_RAW')
+        && strpos($service, 'HostFirmware::MAX_RAW')
+            < strpos($service, 'base64_decode(')
+);
+
+$every = [];
+
+// A name whose base64 holds both + and /: '>' encodes to + and '?' to /.
+$tricky = null;
+foreach (['', 'a', 'ab'] as $pad) {
+    $candidate = fweJson([$pad . '>>>???>>>???']);
+    $enc = base64_encode($candidate);
+    if (false !== strpos($enc, '+') && false !== strpos($enc, '/')) {
+        $tricky = $candidate;
+        break;
+    }
+}
+$t->check('the test report encodes to base64 with + and /', null !== $tricky);
+
+// --- accepted ----------------------------------------------------------------
+$run = fweRun([], fweBody(fweJson(['Dock', 'BIOS'])));
+$every['accepted'] = $run['raw'];
+$w = $run['writes'];
+$t->check(
+    'an accepted post deletes the host rows, then inserts one row per device',
+    is_array($w) && 3 === count($w)
+        && 'DELETE' === $w[0][0] && 'INSERT' === $w[1][0] && 'INSERT' === $w[2][0]
+);
+$t->check(
+    'the delete and the rows carry the host the server resolved',
+    12 === ($w[0][1][':host'] ?? null)
+        && 12 === ($w[1][1][':hfHostID_insert'] ?? null)
+        && 'Dock' === ($w[1][1][':hfName_insert'] ?? null)
+        && 'BIOS' === ($w[2][1][':hfName_insert'] ?? null)
+        && 1 == ($w[1][1][':hfUpdatable_insert'] ?? null)
+        && 1 === preg_match(
+            '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/',
+            (string)($w[1][1][':hfDate_insert'] ?? '')
+        )
+);
+$post = fweBody((string)$tricky);
+$t->check(
+    'the encoded post holds %2B and %2F',
+    false !== strpos($post, '%2B') && false !== strpos($post, '%2F')
+);
+$run = fweRun([], $post);
+$every['accepted with + and /'] = $run['raw'];
+$t->check(
+    'a post whose base64 holds + and / stores the device',
+    is_array($run['writes']) && 2 === count($run['writes'])
+        && '>>>???>>>???' === substr(
+            (string)($run['writes'][1][1][':hfName_insert'] ?? ''),
+            -12
+        )
+);
+$spaced = str_replace('%2B', '+', $post);
+$run = fweRun([], $spaced);
+$every['accepted with + as space'] = $run['raw'];
+$t->check(
+    'a post where each + arrived as a space stores the same device',
+    is_array($run['writes']) && 2 === count($run['writes'])
+        && '>>>???>>>???' === substr(
+            (string)($run['writes'][1][1][':hfName_insert'] ?? ''),
+            -12
+        )
+);
+$run = fweRun([], fweBody('{"Devices":[]}'));
+$every['accepted empty list'] = $run['raw'];
+$t->check(
+    'an empty device list deletes the rows and inserts none',
+    is_array($run['writes']) && 1 === count($run['writes'])
+        && 'DELETE' === $run['writes'][0][0]
+);
+$run = fweRun([], http_build_query([
+    'mac' => FWE_MAC,
+    'firmware' => base64_encode(fweJson(['Dock'])),
+    'hostID' => '999',
+    'hfHostID' => '999',
+    'date' => '2000-01-01 00:00:00',
+]));
+$t->check(
+    'a posted host id and date are ignored',
+    is_array($run['writes']) && 2 === count($run['writes'])
+        && 12 === ($run['writes'][1][1][':hfHostID_insert'] ?? null)
+        && '2000-01-01 00:00:00' !== ($run['writes'][1][1][':hfDate_insert'] ?? null)
+);
+
+// --- refused: no write, same answer ---------------------------------------------
+$good = fweBody(fweJson(['Dock']));
+$maxBody = fweJson(['Dock']);
+$maxBody .= str_repeat(' ', HostFirmware::MAX_BODY + 1 - strlen($maxBody));
+$refused = [
+    'an unknown MAC' => [['known' => false], $good],
+    'a host with no active task' => [['hasTask' => false], $good],
+    'the Disk Diagnostics task' => [['type' => TaskType::DISK_DIAGNOSTICS], $good],
+    'a deploy task' => [['type' => TaskType::DEPLOY], $good],
+    'a queued task' => [['state' => TaskState::getQueuedState()], $good],
+    'a task checked in but not started' => [
+        ['state' => TaskState::getCheckedInState()],
+        $good,
+    ],
+    'a complete task' => [['state' => TaskState::getCompleteState()], $good],
+    'no MAC at all' => [[], fweBody(fweJson(['Dock']), '')],
+    'a field over MAX_RAW, refused before the decode' => [
+        [],
+        http_build_query([
+            'mac' => FWE_MAC,
+            // A small valid report padded with newlines past MAX_RAW. Strict
+            // base64_decode skips whitespace, so this decodes to a body far
+            // under MAX_BODY: only the length check before the decode
+            // refuses it. A field of plain 'A's would also fail the check
+            // after the decode, and so would pass with the first check gone.
+            'firmware' => base64_encode(fweJson(['Dock']))
+                . str_repeat("\n", HostFirmware::MAX_RAW),
+        ]),
+    ],
+    'a body of MAX_BODY + 1 bytes, refused after the decode' => [
+        [],
+        fweBody($maxBody),
+    ],
+    'invalid base64' => [
+        [],
+        http_build_query(['mac' => FWE_MAC, 'firmware' => '!!not base64!!']),
+    ],
+    'no firmware field' => [[], http_build_query(['mac' => FWE_MAC])],
+    'invalid JSON' => [[], fweBody('{nope')],
+    'JSON with no Devices' => [[], fweBody('{"Other":[]}')],
+    'JSON where Devices is not a list' => [[], fweBody('{"Devices":"x"}')],
+    'an exception while looking the host up' => [['boom' => true], $good],
+];
+foreach ($refused as $what => $spec) {
+    $run = fweRun($spec[0], $spec[1]);
+    $every["refused $what"] = $run['raw'];
+    $t->check(
+        "$what writes nothing, so the old rows stay",
+        is_array($run['writes']) && [] === $run['writes']
+    );
+    // An exception is logged; a plain refusal is not, or an unauthenticated
+    // caller could fill the log.
+    if (empty($spec[0]['boom'])) {
+        $t->check(
+            "$what writes nothing to the fault log or the error log",
+            0 === ($run['logged'] ?? -1)
+        );
+    }
+}
+// A body of exactly MAX_BODY bytes is accepted: the limit is inclusive.
+$exact = fweJson(['Dock']);
+$exact .= str_repeat(' ', HostFirmware::MAX_BODY - strlen($exact));
+$run = fweRun([], fweBody($exact));
+$every['accepted MAX_BODY bytes'] = $run['raw'];
+$t->check(
+    'a body of exactly MAX_BODY bytes is accepted',
+    is_array($run['writes']) && 2 === count($run['writes'])
+);
+// An exception inside the replace: the delete fails and the answer holds.
+$run = fweRun(['boomDelete' => true], $good);
+$every['exception in the service'] = $run['raw'];
+$t->check(
+    'a real exception is logged, so the log probe can see a write',
+    ($run['logged'] ?? 0) > 0
+);
+$t->check(
+    'and it writes nothing',
+    is_array($run['writes']) && [] === $run['writes']
+);
+$run = fweRun([], $good);
+$t->check(
+    'an accepted post writes nothing to the logs either',
+    0 === ($run['logged'] ?? -1)
+);
+
+// --- the answer is the same everywhere ------------------------------------------
+$first = reset($every);
+$same = true;
+$odd = '';
+foreach ($every as $what => $raw) {
+    if ($raw !== $first) {
+        $same = false;
+        $odd = $what . ' => ' . json_encode($raw);
+        break;
+    }
+}
+$t->check(
+    'the response is byte-equal on all ' . count($every)
+        . " paths (first odd: $odd)",
+    $same
+);
+$t->check(
+    'and it is HTTP 200 with the body exactly ##',
+    1 === preg_match('/\r?\n\r?\n##$/', (string)$first)
+        && false === stripos((string)$first, 'Status:')
+);
+
+$t->finish();

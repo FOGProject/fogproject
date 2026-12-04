@@ -32,6 +32,7 @@ use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\HostAutoLogout;
 use FOG\Items\HostDiskHealth;
+use FOG\Items\HostFirmware;
 use FOG\Items\HostImagingRate;
 use FOG\Items\HostPerfTest;
 use FOG\Items\MACAddress;
@@ -6205,6 +6206,45 @@ class HostManagement extends FOGPage
         );
     }
     /**
+     * Display the host's firmware inventory.
+     *
+     * Read only. Each row is one firmware device from the last Firmware
+     * Inventory task (#2457). The grid is filled by getFirmware().
+     *
+     * The empty-state text is translated here and handed to the grid
+     * through a hidden element, because the script cannot call _().
+     *
+     * @return void
+     */
+    public function hostFirmware()
+    {
+        printf(
+            '<span id="host-firmware-empty" class="d-none">%s</span>',
+            \Initiator::e(
+                _(
+                    'No firmware inventory yet. Run the Firmware Inventory '
+                    . 'task. It needs FOS from Latest.'
+                )
+            )
+        );
+        $this->renderHistoryTab(
+            [
+                _('Device'),
+                _('Vendor'),
+                _('Version'),
+                _('Plugin'),
+                _('Updatable'),
+                _('GUIDs'),
+                _('Last seen')
+            ],
+            [
+                [], [], [], [], [], [], []
+            ],
+            _('Host Firmware'),
+            'host-firmware-table'
+        );
+    }
+    /**
      * Edits an existing item.
      *
      * @return void
@@ -6500,6 +6540,15 @@ class HostManagement extends FOGPage
                         'id' => 'host-diskhealth',
                         'generator' => function () {
                             $this->hostDiskHealth();
+                        }
+                    ],
+                    [
+                        // The firmware devices the Firmware Inventory task
+                        // reported (#2457). Read only.
+                        'name' => _('Firmware'),
+                        'id' => 'host-firmware',
+                        'generator' => function () {
+                            $this->hostFirmware();
                         }
                     ],
                     [
@@ -10009,6 +10058,70 @@ class HostManagement extends FOGPage
             ] as $key) {
                 $row[$key] = HostDiskHealth::formatNumber($row[$key]);
             }
+        }
+        unset($row);
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode($data, JSON_UNESCAPED_UNICODE)
+        );
+    }
+    /**
+     * Serves the host's firmware grid.
+     *
+     * Only this host's rows: the host id comes from the loaded host, never
+     * from the request. The updatable flag is turned into words, and the
+     * GUIDs, stored one per line, are joined with a comma. The grid script
+     * escapes every column.
+     *
+     * @return void
+     */
+    public function getFirmware()
+    {
+        header('Content-type: application/json');
+        parse_str(
+            file_get_contents('php://input'),
+            $request
+        );
+        $hostID = (int)$this->obj->get('id');
+        $columns = [
+            ['db' => 'hfID', 'dt' => 'id'],
+            ['db' => 'hfName', 'dt' => 'name'],
+            ['db' => 'hfVendor', 'dt' => 'vendor'],
+            ['db' => 'hfVersion', 'dt' => 'version'],
+            ['db' => 'hfPlugin', 'dt' => 'plugin'],
+            ['db' => 'hfUpdatable', 'dt' => 'updatable'],
+            ['db' => 'hfGuids', 'dt' => 'guids'],
+            ['db' => 'hfDate', 'dt' => 'date']
+        ];
+        $sqlstr = "SELECT `%s`
+            FROM `%s`
+            %s
+            %s
+            %s";
+        $fltrstr = "SELECT COUNT(`%s`)
+            FROM `%s`
+            %s";
+        $ttlstr = "SELECT COUNT(`%s`)
+            FROM `%s`";
+        $data = FOGManagerController::complex(
+            $request,
+            'hostFirmware',
+            'hfID',
+            $columns,
+            $sqlstr,
+            $fltrstr,
+            $ttlstr,
+            null,
+            sprintf('`hostFirmware`.`hfHostID` = %d', $hostID),
+            'name'
+        );
+        foreach ($data['data'] as &$row) {
+            $row['updatable'] = HostFirmware::updatableLabel($row['updatable']);
+            $row['guids'] = str_replace(
+                "\n",
+                ', ',
+                (string)$row['guids']
+            );
         }
         unset($row);
         $this->jsonSend(
