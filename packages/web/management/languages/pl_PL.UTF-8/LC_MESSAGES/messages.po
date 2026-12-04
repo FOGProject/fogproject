@@ -144,6 +144,22 @@ msgstr "%1$s na %2$s: %3$s"
 msgid "%1$s via %2$s"
 msgstr "%1$s na %2$s"
 
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link %2$d Mb/s, %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link speed unknown, %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s/min, link %2$d Mb/s, %3$s"
+msgstr "%1$s na %2$s: %3$s"
+
+#, php-format
+msgid "%1$s/min, link speed unknown, %3$s"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
@@ -473,6 +489,10 @@ msgstr "Element %s zostanie zachowany."
 
 #, php-format
 msgid "%s/min"
+msgstr ""
+
+#, php-format
+msgid "%s/min (multicast)"
 msgstr ""
 
 msgid "(all)"
@@ -4624,6 +4644,10 @@ msgstr "Nie udało się przenieść przesłanego pliku."
 msgid "Failed to record task state changes"
 msgstr "Nie udało się zapisać zmian stanu zadania"
 
+#, fuzzy
+msgid "Failed to record the imaging rate"
+msgstr "Nie udało się zapisać zmian stanu zadania"
+
 msgid "Failed to record why tasks were reaped"
 msgstr "Nie udało się zapisać powodów usunięcia zadań z kolejki"
 
@@ -6776,6 +6800,10 @@ msgid "Last flush"
 msgstr "Ostatnie czyszczenie"
 
 msgid "Last imaged"
+msgstr "Ostatnie wdrożenie obrazu"
+
+#, fuzzy
+msgid "Last imaging rate"
 msgstr "Ostatnie wdrożenie obrazu"
 
 msgid "Last operation result time (UTC)"
@@ -9455,6 +9483,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Previous problem"
+msgstr "Problem"
+
+#, fuzzy
+msgid "Previous rate"
 msgstr "Problem"
 
 msgid "Primary"
@@ -14556,6 +14588,14 @@ msgstr "Nie można odsunąć na bok istniejącego obrazu"
 
 msgid "Unable to open file for reading"
 msgstr "Nie można otworzyć pliku do odczytu"
+
+#, fuzzy
+msgid "Unable to prune the imaging rates"
+msgstr "Nie można odsunąć na bok istniejącego obrazu"
+
+#, fuzzy
+msgid "Unable to record the imaging rate"
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 msgid "Unable to remove protected items"
 msgstr "Nie można usunąć chronionych elementów"

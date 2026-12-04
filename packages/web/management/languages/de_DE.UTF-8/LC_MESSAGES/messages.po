@@ -148,6 +148,22 @@ msgstr "Dieser Host ist bereits vorhanden."
 msgid "%1$s via %2$s"
 msgstr "Dieser Host ist bereits vorhanden."
 
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link %2$d Mb/s, %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link speed unknown, %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s/min, link %2$d Mb/s, %3$s"
+msgstr "Dieser Host ist bereits vorhanden."
+
+#, php-format
+msgid "%1$s/min, link speed unknown, %3$s"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
@@ -468,6 +484,10 @@ msgstr ""
 
 #, php-format
 msgid "%s/min"
+msgstr ""
+
+#, php-format
+msgid "%s/min (multicast)"
 msgstr ""
 
 msgid "(all)"
@@ -5128,6 +5148,10 @@ msgid "Failed to record task state changes"
 msgstr "Fehler beim Erstellen eines Tasks"
 
 #, fuzzy
+msgid "Failed to record the imaging rate"
+msgstr "Update des Image-Logs fehlgeschlagen"
+
+#, fuzzy
 msgid "Failed to record why tasks were reaped"
 msgstr "Fehler beim Erstellen eines Tasks"
 
@@ -7620,6 +7644,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Last imaged"
+msgstr "Images"
+
+#, fuzzy
+msgid "Last imaging rate"
 msgstr "Images"
 
 msgid "Last operation result time (UTC)"
@@ -10614,6 +10642,10 @@ msgstr ""
 
 msgid "Previous problem"
 msgstr ""
+
+#, fuzzy
+msgid "Previous rate"
+msgstr "um zu überprüfen."
 
 #, fuzzy
 msgid "Primary"
@@ -16180,6 +16212,14 @@ msgid "Unable to open file for reading"
 msgstr "Datei kann zum Lesen nicht geöffnet werden"
 
 #, fuzzy
+msgid "Unable to prune the imaging rates"
+msgstr "Löschen der Imagedateien fehlgeschlagen"
+
+#, fuzzy
+msgid "Unable to record the imaging rate"
+msgstr "Datei kann zum Lesen nicht geöffnet werden"
+
+#, fuzzy
 msgid "Unable to remove protected items"
 msgstr "Fehler beim Aktualisieren des Tasks"
 
@@ -18903,10 +18943,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
 #~ msgstr "Fehler beim Erstellen der Sitzung"
-
-#, fuzzy
-#~ msgid "Failed to update imaging log"
-#~ msgstr "Update des Image-Logs fehlgeschlagen"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "Aktualisieren/Erstellen des Image-Logs fehlgeschlagen"

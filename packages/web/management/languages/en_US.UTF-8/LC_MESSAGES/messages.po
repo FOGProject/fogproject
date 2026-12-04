@@ -153,6 +153,22 @@ msgstr "Printer already exists"
 msgid "%1$s via %2$s"
 msgstr "Printer already exists"
 
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link %2$d Mb/s, %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link speed unknown, %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s/min, link %2$d Mb/s, %3$s"
+msgstr "Printer already exists"
+
+#, php-format
+msgid "%1$s/min, link speed unknown, %3$s"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
@@ -473,6 +489,10 @@ msgstr ""
 
 #, php-format
 msgid "%s/min"
+msgstr ""
+
+#, php-format
+msgid "%s/min (multicast)"
 msgstr ""
 
 msgid "(all)"
@@ -5127,6 +5147,10 @@ msgid "Failed to record task state changes"
 msgstr "Failed to create task"
 
 #, fuzzy
+msgid "Failed to record the imaging rate"
+msgstr "Failed to update/create image log"
+
+#, fuzzy
 msgid "Failed to record why tasks were reaped"
 msgstr "Failed to create task"
 
@@ -7616,6 +7640,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Last imaged"
+msgstr "Images"
+
+#, fuzzy
+msgid "Last imaging rate"
 msgstr "Images"
 
 msgid "Last operation result time (UTC)"
@@ -10618,6 +10646,10 @@ msgstr ""
 
 msgid "Previous problem"
 msgstr ""
+
+#, fuzzy
+msgid "Previous rate"
+msgstr "to review."
 
 #, fuzzy
 msgid "Primary"
@@ -16180,6 +16212,14 @@ msgid "Unable to open file for reading"
 msgstr "Unable to open file for reading"
 
 #, fuzzy
+msgid "Unable to prune the imaging rates"
+msgstr "Failed to delete image files"
+
+#, fuzzy
+msgid "Unable to record the imaging rate"
+msgstr "Unable to open file for reading"
+
+#, fuzzy
 msgid "Unable to remove protected items"
 msgstr "Failed to update task"
 
@@ -18874,10 +18914,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
 #~ msgstr "Failed to create Session"
-
-#, fuzzy
-#~ msgid "Failed to update imaging log"
-#~ msgstr "Failed to update/create image log"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "Failed to update/create image log"

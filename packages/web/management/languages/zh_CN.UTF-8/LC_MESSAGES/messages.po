@@ -153,6 +153,22 @@ msgstr "打印机已经存在"
 msgid "%1$s via %2$s"
 msgstr "打印机已经存在"
 
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link %2$d Mb/s, %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s/min (multicast: shared by every host in the session), link speed unknown, %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s/min, link %2$d Mb/s, %3$s"
+msgstr "打印机已经存在"
+
+#, php-format
+msgid "%1$s/min, link speed unknown, %3$s"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s: %2$d host"
 msgid_plural "%1$s: %2$d hosts"
@@ -473,6 +489,10 @@ msgstr ""
 
 #, php-format
 msgid "%s/min"
+msgstr ""
+
+#, php-format
+msgid "%s/min (multicast)"
 msgstr ""
 
 msgid "(all)"
@@ -5127,6 +5147,10 @@ msgid "Failed to record task state changes"
 msgstr "无法创建任务"
 
 #, fuzzy
+msgid "Failed to record the imaging rate"
+msgstr "无法更新/创建图像日志"
+
+#, fuzzy
 msgid "Failed to record why tasks were reaped"
 msgstr "无法创建任务"
 
@@ -7616,6 +7640,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Last imaged"
+msgstr "图片"
+
+#, fuzzy
+msgid "Last imaging rate"
 msgstr "图片"
 
 msgid "Last operation result time (UTC)"
@@ -10605,6 +10633,10 @@ msgstr ""
 
 msgid "Previous problem"
 msgstr ""
+
+#, fuzzy
+msgid "Previous rate"
+msgstr "回顾。"
 
 #, fuzzy
 msgid "Primary"
@@ -16167,6 +16199,14 @@ msgid "Unable to open file for reading"
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
+msgid "Unable to prune the imaging rates"
+msgstr "无法删除图像文件"
+
+#, fuzzy
+msgid "Unable to record the imaging rate"
+msgstr "无法打开文件进行读取"
+
+#, fuzzy
 msgid "Unable to remove protected items"
 msgstr "无法更新任务"
 
@@ -18863,10 +18903,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
 #~ msgstr "无法创建会话"
-
-#, fuzzy
-#~ msgid "Failed to update imaging log"
-#~ msgstr "无法更新/创建图像日志"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "无法更新/创建图像日志"
