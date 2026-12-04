@@ -195,12 +195,20 @@ final class PxeHealth
         return $url;
     }
     /**
-     * Whether the web host setting has a shape that iPXE can put in a URL:
-     * a host name or IPv4 address (letters, digits, ".", "-", "_"; IDN
-     * letters allowed), a bare IPv6 address, or a bracketed IPv6 address,
-     * each name or bracketed address with an optional port of 1 to 5
-     * digits. Everything else is refused, so a value that curl would reject
-     * gets a clear answer instead of "No answer".
+     * Whether the web host setting has a shape that iPXE can use, read the
+     * same way by iPXE and by curl:
+     *
+     * - a dotted-quad IPv4 address, a bare IPv6 address or a bracketed
+     *   IPv6 address;
+     * - or an ASCII host name (letters, digits, ".", "-", "_"; punycode for
+     *   an IDN) whose last label has a letter. iPXE does no IDN conversion,
+     *   and a name of digits only ("127.1") is a short IPv4 form that curl
+     *   reads as an address and iPXE as a name;
+     * - each, except a bare IPv6 address, with an optional port 1 to 65535
+     *   (no leading zero; parse_url refuses one above 65535).
+     *
+     * Everything else is refused, so the row says why instead of the
+     * menu_no_answer row.
      *
      * @param string $host the trimmed setting
      *
@@ -211,10 +219,21 @@ final class PxeHealth
         if (false !== filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
             return true;
         }
-        if (1 === preg_match('/^\[([^\]]+)\](?::\d{1,5})?$/', $host, $m)) {
+        $port = '(?::[1-9]\d{0,4})?';
+        if (1 === preg_match('/^\[([^\]]+)\]' . $port . '$/', $host, $m)) {
             return false !== filter_var($m[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6);
         }
-        return 1 === preg_match('/^[\p{L}\p{N}._-]+(?::\d{1,5})?$/u', $host);
+        if (1 !== preg_match('/^([A-Za-z0-9._-]+?)' . $port . '$/', $host, $m)) {
+            return false;
+        }
+        // A fully qualified name may end in a dot.
+        $name = rtrim($m[1], '.');
+        if (false !== filter_var($name, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            return true;
+        }
+        $labels = explode('.', $name);
+        return !in_array('', $labels, true)
+            && 1 === preg_match('/[A-Za-z]/', (string)end($labels));
     }
     /**
      * The curl options of the menu request. The request must look like an
