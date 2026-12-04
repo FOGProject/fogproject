@@ -77,7 +77,11 @@ class TaskLog extends FOGController
         'taskTypeID' => 'logTaskTypeID',
         // The image by id (schema 514, #2402). imageName is the display
         // snapshot; the id is what finds a renamed image's runs.
-        'imageID' => 'logImageID'
+        'imageID' => 'logImageID',
+        // The storage group and node of an imaging run (schema 516). The
+        // task row is deleted with its host, so the log keeps its own copy.
+        'storagegroupID' => 'logStorageGroupID',
+        'storagenodeID' => 'logStorageNodeID'
     ];
     /**
      * The grid list query, with the host joined in.
@@ -213,7 +217,14 @@ class TaskLog extends FOGController
         // and the dashboard chart counts rows where it is not.
         $imageName = '';
         $imageID = 0;
+        // The storage group and node of an imaging run (schema 516). A task
+        // gets its node at check-in, so its early rows (queued) carry none;
+        // a reader takes the node from any row of the run.
+        $storageGroupID = 0;
+        $storageNodeID = 0;
         if ($Task->isImagingTask()) {
+            $storageGroupID = (int)$Task->get('storagegroupID');
+            $storageNodeID = (int)$Task->get('storagenodeID');
             $Image = $Task->getImage();
             // A multicast task made before the task carried its image has
             // taskImageID 0; its session knows the image (#2402). Such a run
@@ -256,6 +267,9 @@ class TaskLog extends FOGController
             ->set('imageName', $imageName)
             // save() writes a 0 as NULL here, so a row with no image has no id.
             ->set('imageID', $imageID)
+            // save() writes a 0 as NULL for these two as well.
+            ->set('storagegroupID', $storageGroupID)
+            ->set('storagenodeID', $storageNodeID)
             // The MAC of a hostless task; '' for a task with a host.
             ->set('mac', (string)$Task->get('mac'))
             ->save();
@@ -322,7 +336,9 @@ class TaskLog extends FOGController
             . "COALESCE(`images`.`imageName`, `sessImages`.`imageName`, '') "
             . "AS `imageName`, "
             . "COALESCE(`images`.`imageID`, `sessImages`.`imageID`) "
-            . "AS `imageID` "
+            . "AS `imageID`, "
+            . "`tasks`.`taskNFSGroupID` AS `storagegroupID`, "
+            . "`tasks`.`taskNFSMemberID` AS `storagenodeID` "
             . "FROM `tasks` "
             . "LEFT OUTER JOIN `hosts` "
             . "ON `hosts`.`hostID` = `tasks`.`taskHostID` "
@@ -375,11 +391,15 @@ class TaskLog extends FOGController
             'taskTypeID',
             'imageName',
             'imageID',
+            'storagegroupID',
+            'storagenodeID',
             'mac'
         ];
         $now = self::niceDate()->format('Y-m-d H:i:s');
         $values = [];
         foreach ((array)$rows as $row) {
+            // Once per row: the image and the storage ids all hang on it.
+            $isImaging = in_array((int)$row['typeID'], $imagingTypes);
             $values[] = [
                 (int)$row['taskID'],
                 (int)$row['stateID'],
@@ -399,17 +419,28 @@ class TaskLog extends FOGController
                 (string)$row['hostName'],
                 (string)$row['taskTypeName'],
                 (int)$row['typeID'],
-                (
-                    in_array((int)$row['typeID'], $imagingTypes)
-                    ? (string)$row['imageName']
-                    : ''
-                ),
+                ($isImaging ? (string)$row['imageName'] : ''),
                 // NULL, not 0: a batch write does not go through save()'s
                 // 0-to-NULL step.
                 (
-                    in_array((int)$row['typeID'], $imagingTypes)
+                    $isImaging
                     && (int)$row['imageID'] > 0
                     ? (int)$row['imageID']
+                    : null
+                ),
+                // The storage group and node (schema 516), NULL for the
+                // same reason. A task gets its node at check-in, so a
+                // queued task has none.
+                (
+                    $isImaging
+                    && (int)$row['storagegroupID'] > 0
+                    ? (int)$row['storagegroupID']
+                    : null
+                ),
+                (
+                    $isImaging
+                    && (int)$row['storagenodeID'] > 0
+                    ? (int)$row['storagenodeID']
                     : null
                 ),
                 (string)$row['mac']

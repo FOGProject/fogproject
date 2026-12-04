@@ -51,6 +51,7 @@ class TransitionTask extends \FOG\Items\Task
 {
     public $stubHost;
     public $stubImage;
+    public $stubImaging = true;
 
     public function getHost()
     {
@@ -69,7 +70,7 @@ class TransitionTask extends \FOG\Items\Task
 
     public function isImagingTask()
     {
-        return true;
+        return $this->stubImaging;
     }
 }
 
@@ -103,7 +104,11 @@ $task
     ->set('hostID', 42)
     ->set('stateID', 3)
     ->set('createdTime', $taskCreated)
-    ->set('createdBy', 'fog');
+    ->set('createdBy', 'fog')
+    // Distinct from every other id in the row, so a bound 31 or 32 can only
+    // be the storage group and node (schema 516).
+    ->set('storagegroupID', 31)
+    ->set('storagenodeID', 32);
 
 $insert = '';
 $bound = [];
@@ -159,6 +164,9 @@ if ($t->check('recordState() issues an INSERT against taskLog', '' !== $insert))
         'logImageName' => 'win11-base',
         // The image by id (#2402), so a renamed image keeps its runs.
         'logImageID' => 9,
+        // The storage group and node (schema 516), for the storage charts.
+        'logStorageGroupID' => 31,
+        'logStorageNodeID' => 32,
     ];
     foreach ($expected as $column => $value) {
         $t->check(
@@ -171,6 +179,38 @@ if ($t->check('recordState() issues an INSERT against taskLog', '' !== $insert))
         );
     }
 }
+
+/*
+ * A non-imaging task records no storage group or node (schema 516), even
+ * when the task row holds them.
+ */
+$plainTask = new TransitionTask();
+$plainTask->stubHost = $host;
+$plainTask->stubImage = $image;
+$plainTask->stubImaging = false;
+$plainTask
+    ->set('id', 9)
+    ->set('typeID', 12)
+    ->set('hostID', 42)
+    ->set('stateID', 3)
+    ->set('createdBy', 'fog')
+    ->set('storagegroupID', 31)
+    ->set('storagenodeID', 32);
+$plainBound = [];
+$db->responder = function ($sql, $params) use (&$plainBound) {
+    if (false !== stripos($sql, 'INSERT INTO `taskLog`')) {
+        $plainBound = (array)$params;
+    }
+    return null;
+};
+\FOG\Items\TaskLog::recordState($plainTask);
+$db->responder = null;
+$t->check(
+    "a non-imaging task's storage group and node are NOT recorded",
+    count($plainBound) > 0
+    && !in_array(31, $plainBound, true)
+    && !in_array(32, $plainBound, true)
+);
 
 /*
  * A multicast task made before tasks carried the image has no image of its
