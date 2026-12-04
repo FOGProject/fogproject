@@ -4665,6 +4665,9 @@ msgstr ""
 msgid "FOG does not manage DHCP on this server."
 msgstr "No hay grupos en este servidor."
 
+msgid "FOG does not record the size of a snapin on each node."
+msgstr ""
+
 msgid "FOG does not serve DHCP here. The DHCP server of each routed network needs these options."
 msgstr ""
 
@@ -4927,6 +4930,10 @@ msgid "Failing"
 msgstr "Ha fallado"
 
 msgid "Failing since"
+msgstr ""
+
+#, php-format
+msgid "Failure Rate, Last %d Days"
 msgstr ""
 
 #, fuzzy
@@ -7264,6 +7271,10 @@ msgid "Last Ping"
 msgstr ""
 
 #, fuzzy
+msgid "Last Run"
+msgstr "Creado"
+
+#, fuzzy
 msgid "Last Seen"
 msgstr "Creado"
 
@@ -8779,9 +8790,16 @@ msgstr ""
 msgid "No row in the JSON file is an object with fields."
 msgstr ""
 
+msgid "No run has completed on a host you can see."
+msgstr ""
+
 #, php-format
 msgid "No run time within five years for cron expression: \"%s\""
 msgstr ""
+
+#, fuzzy
+msgid "No runs"
+msgstr "Icono de archivo no encontrado"
 
 #, fuzzy
 msgid "No scope has this name."
@@ -8792,6 +8810,14 @@ msgstr ""
 
 msgid "No sign-in was in progress; please start again"
 msgstr ""
+
+#, fuzzy
+msgid "No snapin matches."
+msgstr "Lista de host"
+
+#, fuzzy, php-format
+msgid "No snapin run in the last %d days."
+msgstr "Imaging lo largo de los últimos 30 días"
 
 #, fuzzy
 msgid "No snapins associated"
@@ -8815,6 +8841,10 @@ msgstr ""
 #, fuzzy
 msgid "No storage group is assigned to this image."
 msgstr "Una imagen ya existe con este nombre!"
+
+#, fuzzy
+msgid "No storage group is assigned to this snapin."
+msgstr "Marque aquí para ver los grupos no asignado esta imagen"
 
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
@@ -10496,6 +10526,10 @@ msgid "Recent"
 msgstr "retirar"
 
 #, fuzzy
+msgid "Recent Runs"
+msgstr "retirar"
+
+#, fuzzy
 msgid "Recent Tasks"
 msgstr "Activo"
 
@@ -11499,6 +11533,10 @@ msgstr ""
 msgid "Search settings"
 msgstr "Estado del servicio"
 
+#, fuzzy
+msgid "Search snapins"
+msgstr "Estado del servicio"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -11564,6 +11602,10 @@ msgstr "Seleccione un tipo de cron"
 
 msgid "Select a group to see its summary."
 msgstr ""
+
+#, fuzzy
+msgid "Select a snapin to see its summary."
+msgstr "Seleccionar una imagen válida"
 
 msgid "Select a valid image"
 msgstr "Seleccionar una imagen válida"
@@ -11866,6 +11908,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d images. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d snapins. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -12237,6 +12283,10 @@ msgstr "snapin replicador"
 msgid "Snapin Run With Argument"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Snapin Runs, Last %d Days"
+msgstr "snapin replicador"
+
 #, fuzzy
 msgid "Snapin Storage Group Associations"
 msgstr "nodo de almacenamiento"
@@ -12298,6 +12348,10 @@ msgstr "Nombre snapin"
 
 msgid "Snapins"
 msgstr "snapins"
+
+#, fuzzy
+msgid "Snapins Overview"
+msgstr "Grupo"
 
 msgid "Snapins are set up on each snapin's own page. The Storage Sync service copies them."
 msgstr ""
@@ -12866,6 +12920,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Succeeded"
+msgstr "Exitoso"
+
+#, fuzzy
+msgid "Success"
 msgstr "Exitoso"
 
 #, fuzzy
@@ -15347,6 +15405,10 @@ msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
 msgid "Unable to load this image."
+msgstr "No se puede abrir archivo para lectura"
+
+#, fuzzy
+msgid "Unable to load this snapin."
 msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy

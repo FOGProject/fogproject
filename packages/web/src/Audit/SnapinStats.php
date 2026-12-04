@@ -107,6 +107,81 @@ class SnapinStats extends WindowedStats
     }
 
     /**
+     * One snapin's runs per day, for one outcome.
+     *
+     * Same outcome rule as the fleet statements above: a return code of 0
+     * is a success and anything else is a failure. The host is reached
+     * through the job, with a LEFT join so a run whose job is gone still
+     * counts for an unscoped viewer; a scoped viewer does not see it, as
+     * NULL is in no site.
+     *
+     * @param bool        $failed    true for the failures, false for the
+     *                               successes
+     * @param string|null $hostWhere Authorization::scopedObjectWhere('host',
+     *                               '`snapinJobs`.`sjHostID`'); null is none.
+     *
+     * @return string SQL taking :snapinID, :start and :end.
+     */
+    private static function _snapinRunsPerDaySql($failed, $hostWhere)
+    {
+        return "SELECT " . self::daySlot('`st`.`stCompleteDate`') . " AS `d`, COUNT(*) AS `c`
+                  FROM `snapinTasks` AS `st`
+                  LEFT OUTER JOIN `snapinJobs`
+                         ON `snapinJobs`.`sjID` = `st`.`stJobID`
+                 WHERE `st`.`stSnapinID` = :snapinID
+                   AND `st`.`stCompleteDate` BETWEEN :start AND :end
+                   AND `st`.`stReturnCode` " . ($failed ? '<>' : '=') . " 0"
+                . (null === $hostWhere ? '' : " AND (" . $hostWhere . ")") . "
+                 GROUP BY " . self::daySlot('`st`.`stCompleteDate`');
+    }
+
+    /**
+     * When one snapin last completed a run.
+     *
+     * @param string|null $hostWhere The host scope fragment on
+     *                               `snapinJobs`.`sjHostID`; null is none.
+     *
+     * @return string SQL taking :snapinID, :start and :end.
+     */
+    private static function _snapinLastRunSql($hostWhere)
+    {
+        return "SELECT MAX(`st`.`stCompleteDate`) AS `last`
+                  FROM `snapinTasks` AS `st`
+                  LEFT OUTER JOIN `snapinJobs`
+                         ON `snapinJobs`.`sjID` = `st`.`stJobID`
+                 WHERE `st`.`stSnapinID` = :snapinID
+                   AND `st`.`stCompleteDate` BETWEEN :start AND :end"
+                . (null === $hostWhere ? '' : " AND (" . $hostWhere . ")");
+    }
+
+    /**
+     * One snapin's newest runs.
+     *
+     * @param int         $limit     How many rows; bound in the query.
+     * @param string|null $hostWhere The host scope fragment on
+     *                               `snapinJobs`.`sjHostID`; null is none.
+     *
+     * @return string SQL taking :snapinID, :start and :end.
+     */
+    private static function _snapinRecentRunsSql($limit, $hostWhere)
+    {
+        return "SELECT `snapinJobs`.`sjHostID` AS `hostID`,
+                       COALESCE(`hosts`.`hostName`, '') AS `hostName`,
+                       `st`.`stCompleteDate` AS `completed`,
+                       `st`.`stReturnCode` AS `code`
+                  FROM `snapinTasks` AS `st`
+                  LEFT OUTER JOIN `snapinJobs`
+                         ON `snapinJobs`.`sjID` = `st`.`stJobID`
+                  LEFT OUTER JOIN `hosts`
+                         ON `hosts`.`hostID` = `snapinJobs`.`sjHostID`
+                 WHERE `st`.`stSnapinID` = :snapinID
+                   AND `st`.`stCompleteDate` BETWEEN :start AND :end"
+                . (null === $hostWhere ? '' : " AND (" . $hostWhere . ")") . "
+                 ORDER BY `st`.`stCompleteDate` DESC, `st`.`stID` DESC
+                 LIMIT " . max(1, (int)$limit);
+    }
+
+    /**
      * Failures grouped by snapin, biggest first.
      *
      * @return string SQL taking :start and :end.
@@ -237,6 +312,107 @@ class SnapinStats extends WindowedStats
             0,
             self::MAX_ROWS
         );
+    }
+
+    /**
+     * One snapin's runs per day, split by outcome, zero filled.
+     *
+     * The snapin's own series for Snapins -> Overview. A success is a return
+     * code of 0 and a failure is any other, as everywhere in this class.
+     *
+     * @param int                $snapinID  The snapin.
+     * @param \DateTimeInterface $start     Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end       Inclusive upper bound, FOG's clock.
+     * @param string|null        $hostWhere Authorization::scopedObjectWhere(
+     *                                      'host', '`snapinJobs`.`sjHostID`');
+     *                                      null is none.
+     *
+     * @return array ['success' => series, 'failed' => series], each an
+     *               ordered list of ['date' => 'Y-m-d', 'count' => int].
+     */
+    public static function runsPerDayOfSnapin(
+        $snapinID,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        $hostWhere = null
+    ) {
+        $out = [];
+        foreach (['success' => false, 'failed' => true] as $key => $failed) {
+            $out[$key] = self::dailySeries(
+                self::readWindow(
+                    self::_snapinRunsPerDaySql($failed, $hostWhere),
+                    $start,
+                    $end,
+                    [':snapinID' => (int)$snapinID]
+                ),
+                $start,
+                $end
+            );
+        }
+
+        return $out;
+    }
+
+    /**
+     * When one snapin last completed a run in the window.
+     *
+     * @param int                $snapinID  The snapin.
+     * @param \DateTimeInterface $start     Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end       Inclusive upper bound, FOG's clock.
+     * @param string|null        $hostWhere The host scope fragment on
+     *                                      `snapinJobs`.`sjHostID`; null is
+     *                                      none.
+     *
+     * @return string|null The stored completion date, or null for no run.
+     */
+    public static function lastRunOfSnapin(
+        $snapinID,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        $hostWhere = null
+    ) {
+        $rows = self::readWindow(
+            self::_snapinLastRunSql($hostWhere),
+            $start,
+            $end,
+            [':snapinID' => (int)$snapinID]
+        );
+        $row = $rows[0] ?? null;
+
+        return (is_array($row) && !empty($row['last']))
+            ? (string)$row['last']
+            : null;
+    }
+
+    /**
+     * One snapin's newest completed runs, with the host of each.
+     *
+     * @param int                $snapinID  The snapin.
+     * @param \DateTimeInterface $start     Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end       Inclusive upper bound, FOG's clock.
+     * @param int                $limit     How many runs.
+     * @param string|null        $hostWhere The host scope fragment on
+     *                                      `snapinJobs`.`sjHostID`; null is
+     *                                      none.
+     *
+     * @return array List of [hostID, hostName, completed, code].
+     */
+    public static function recentRunsOfSnapin(
+        $snapinID,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        $limit = 10,
+        $hostWhere = null
+    ) {
+        $rows = self::readWindow(
+            self::_snapinRecentRunsSql($limit, $hostWhere),
+            $start,
+            $end,
+            [':snapinID' => (int)$snapinID]
+        );
+
+        // PDODB answers no rows with false, and (array)false is [false].
+        return array_values(array_filter($rows, 'is_array'));
     }
 
     /**

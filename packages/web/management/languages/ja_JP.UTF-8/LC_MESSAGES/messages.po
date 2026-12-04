@@ -4180,6 +4180,9 @@ msgstr ""
 msgid "FOG does not manage DHCP on this server."
 msgstr "このサーバーには attr がインストールされていません"
 
+msgid "FOG does not record the size of a snapin on each node."
+msgstr ""
+
 msgid "FOG does not serve DHCP here. The DHCP server of each routed network needs these options."
 msgstr ""
 
@@ -4413,6 +4416,10 @@ msgid "Failing"
 msgstr "失敗しました"
 
 msgid "Failing since"
+msgstr ""
+
+#, php-format
+msgid "Failure Rate, Last %d Days"
 msgstr ""
 
 #, fuzzy
@@ -6403,6 +6410,10 @@ msgstr "最終展開"
 msgid "Last Ping"
 msgstr "最終 Ping 実行日時"
 
+#, fuzzy
+msgid "Last Run"
+msgstr "最終 Ping 実行日時"
+
 msgid "Last Seen"
 msgstr "最終確認日時"
 
@@ -7751,9 +7762,17 @@ msgstr "該当するユーザーが存在しません。"
 msgid "No row in the JSON file is an object with fields."
 msgstr ""
 
+#, fuzzy
+msgid "No run has completed on a host you can see."
+msgstr "このモジュールには設定可能な項目がありません。"
+
 #, php-format
 msgid "No run time within five years for cron expression: \"%s\""
 msgstr ""
+
+#, fuzzy
+msgid "No runs"
+msgstr "見つかりません"
 
 #, fuzzy
 msgid "No scope has this name."
@@ -7764,6 +7783,14 @@ msgstr "検索条件に一致する設定がありません。"
 
 msgid "No sign-in was in progress; please start again"
 msgstr "進行中のサインイン処理がありません。最初からやり直してください"
+
+#, fuzzy
+msgid "No snapin matches."
+msgstr "グループ別の一致結果。"
+
+#, fuzzy, php-format
+msgid "No snapin run in the last %d days."
+msgstr "イメージ処理の対象期間: 過去 "
 
 msgid "No snapins associated"
 msgstr "関連付けられたスナップインがありません"
@@ -7785,6 +7812,10 @@ msgstr ""
 #, fuzzy
 msgid "No storage group is assigned to this image."
 msgstr "このイメージに割り当てられたストレージグループがありません"
+
+#, fuzzy
+msgid "No storage group is assigned to this snapin."
+msgstr "このスナップインに割り当てられたストレージグループがありません"
 
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
@@ -9291,6 +9322,10 @@ msgid "Recent"
 msgstr "最近"
 
 #, fuzzy
+msgid "Recent Runs"
+msgstr "最近"
+
+#, fuzzy
 msgid "Recent Tasks"
 msgstr "実行中のタスク"
 
@@ -10220,6 +10255,10 @@ msgstr "検索結果が false を返しました"
 msgid "Search settings"
 msgstr "設定を検索"
 
+#, fuzzy
+msgid "Search snapins"
+msgstr "設定を検索"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "クライアントが処理を断念するまでの秒数です。0 の場合はタイムアウトしません。"
 
@@ -10279,6 +10318,10 @@ msgstr "cron の種類を選択してください"
 
 msgid "Select a group to see its summary."
 msgstr ""
+
+#, fuzzy
+msgid "Select a snapin to see its summary."
+msgstr "有効なイメージを選択してください"
 
 msgid "Select a valid image"
 msgstr "有効なイメージを選択してください"
@@ -10543,6 +10586,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d images. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d snapins. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -10855,6 +10902,10 @@ msgstr "スナップイン実行プログラム"
 msgid "Snapin Run With Argument"
 msgstr "スナップイン実行プログラムの引数"
 
+#, fuzzy, php-format
+msgid "Snapin Runs, Last %d Days"
+msgstr "スナップイン実行プログラム"
+
 msgid "Snapin Storage Group Associations"
 msgstr "スナップインとストレージグループの関連付け"
 
@@ -10903,6 +10954,10 @@ msgstr "スナップインを更新しました！"
 
 msgid "Snapins"
 msgstr "スナップイン"
+
+#, fuzzy
+msgid "Snapins Overview"
+msgstr "グループの順序"
 
 msgid "Snapins are set up on each snapin's own page. The Storage Sync service copies them."
 msgstr ""
@@ -11390,6 +11445,10 @@ msgstr "サブツリーとその下位階層"
 
 msgid "Succeeded"
 msgstr "成功しました"
+
+#, fuzzy
+msgid "Success"
+msgstr "成功しました。"
 
 msgid "Success."
 msgstr "成功しました。"
@@ -13761,6 +13820,10 @@ msgstr "ネストされたグループの階層数を設定できません。"
 
 #, fuzzy
 msgid "Unable to load this image."
+msgstr "ネストされたグループの階層数を設定できません。"
+
+#, fuzzy
+msgid "Unable to load this snapin."
 msgstr "ネストされたグループの階層数を設定できません。"
 
 msgid "Unable to move the captured image into place"

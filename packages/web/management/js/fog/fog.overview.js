@@ -166,4 +166,78 @@
             }
         };
     };
+
+    // Sets the text of a stat tile.
+    $.fogOverview.setTile = function(id, text) {
+        $('#' + id).text(text);
+    };
+
+    // One bar per day, stacked by kind, with a hover tooltip and a legend of
+    // totals. Heights are a share of the busiest day. The kinds are the
+    // server's: [{key, label, total, data: [[date, count], ...]}], each with
+    // the same days. kindClass maps a kind key to the bar's CSS class.
+    // i18n.noActivity is shown when no day has a run.
+    $.fogOverview.renderStackedChart = function(
+        chartSel,
+        legendSel,
+        kinds,
+        kindClass,
+        i18n
+    ) {
+        var days = [],
+            peak = 0,
+            legend = [];
+        $.each(kinds, function(i, k) {
+            $.each(k.data, function(j, point) {
+                days[j] = days[j] || {date: point[0], parts: [], sum: 0};
+                days[j].parts.push({key: k.key, label: k.label, n: point[1]});
+                days[j].sum += point[1];
+                peak = Math.max(peak, days[j].sum);
+            });
+            legend.push('<span class="badge ' + (kindClass[k.key] || 'bg-secondary')
+                + '">&nbsp;</span> ' + $.escapeHtml(k.label) + ' '
+                + (parseInt(k.total, 10) || 0));
+        });
+        var chart = $(chartSel);
+        // Pick another item while a tooltip is open, and the old bar goes.
+        // Dispose first, or its tooltip stays on the page.
+        if ($.fn.tooltip) {
+            chart.find('[data-bs-toggle="tooltip"]').tooltip('dispose');
+        }
+        if (!peak) {
+            chart.html('<span class="text-muted">'
+                + $.escapeHtml(i18n.noActivity || '') + '</span>');
+        } else {
+            chart.html($.map(days, function(day) {
+                // The hover shows the day, its total, then one line per
+                // kind. Each line is escaped here, so the tooltip's HTML
+                // carries only the <br> separators.
+                var lines = [$.escapeHtml(day.date + ': ' + day.sum)],
+                    bars = '';
+                $.each(day.parts, function(i, p) {
+                    if (!p.n) {
+                        return;
+                    }
+                    lines.push($.escapeHtml(p.label + ': ' + p.n));
+                    bars += '<div class="' + (kindClass[p.key] || 'bg-secondary')
+                        + '" style="height:' + Math.round((p.n / peak) * 100)
+                        + '%;"></div>';
+                });
+                // flex-fill: the 30 columns share the width.
+                return '<div class="d-flex flex-column justify-content-end flex-fill '
+                    + 'h-100" style="margin:0 1px;" data-bs-toggle="tooltip" '
+                    + 'data-bs-html="true" title="'
+                    + $.escapeHtml(lines.join('<br>')) + '">'
+                    + bars + '</div>';
+            }).join(''));
+            // A native title shows only after a delay. A Bootstrap tooltip
+            // shows at once, so the count is there as the mouse moves.
+            if ($.fn.tooltip) {
+                chart.find('[data-bs-toggle="tooltip"]').tooltip({
+                    container: 'body'
+                });
+            }
+        }
+        $(legendSel).html(legend.join(' &nbsp; '));
+    };
 })(jQuery);

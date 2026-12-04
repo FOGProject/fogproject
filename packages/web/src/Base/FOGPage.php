@@ -1171,7 +1171,9 @@ abstract class FOGPage extends FOGBase
                 return ['list' => _('List All Sites'),
                         'add' => _('Create New Site')];
             case 'snapin':
-                return ['list' => _('List All Snapins'),
+                // Overview first, as for hosts, groups and images. snapin.view.
+                return ['overview' => _('Overview'),
+                        'list' => _('List All Snapins'),
                         'add' => _('Create New Snapin')];
             case 'software':
                 return ['list' => _('List All Software'),
