@@ -328,6 +328,19 @@ $cases = [
         ['rec.img.000', 'rec.img.001', 'sys.img'],
         5,
     ],
+    // Raw (type 4): FOS asks for <img>* and names the stream <img>.
+    'raw, non-split: one <img>.000 file is named by its stem' => [
+        ['mc.raw.000'],
+        4,
+        0,
+        ['mc.raw'],
+    ],
+    'raw, split: .000 and .001 are one stream named by the stem' => [
+        ['mc.raw.000', 'mc.raw.001'],
+        4,
+        6,
+        ['mc.raw'],
+    ],
 ];
 
 foreach ($cases as $label => $case) {
