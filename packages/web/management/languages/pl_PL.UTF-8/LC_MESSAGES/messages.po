@@ -11468,6 +11468,10 @@ msgstr "Pakiet używany"
 msgid "Snapin added!"
 msgstr "Dodano: pakiet!"
 
+#, fuzzy
+msgid "Snapin files with a hash"
+msgstr "Plik pakietu (istnieje)"
+
 msgid "Snapin is protected and cannot be deleted"
 msgstr "Pakiet jest chroniony i nie można go usunąć"
 
@@ -12027,6 +12031,9 @@ msgstr "Usługa replikacji pakietów"
 #, fuzzy
 msgid "Sync Replicate"
 msgstr "Replikuj pakiet"
+
+msgid "Sync files with a hash"
+msgstr ""
 
 msgid "Sync finished - "
 msgstr "Synchronizacja zakończona — "
@@ -12666,6 +12673,9 @@ msgstr ""
 
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
 msgstr "Potwierdzony istniejący obiekt docelowy (Target) lub null przed zatwierdzeniem utworzenia."
+
+msgid "The copy is not confirmed yet, so no result is written; the next look tries again"
+msgstr ""
 
 msgid "The count."
 msgstr "Liczba."

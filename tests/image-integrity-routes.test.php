@@ -111,10 +111,30 @@ $db->responder = function ($statement, $binds) use (&$sql) {
             'gen' => null, 'requested' => null, 'attempt' => null,
             'success' => null, 'successgen' => null, 'duration' => null,
             'failures' => null, 'message' => null
+        ],
+        // The replicator marked this one due (ivRequested = 2, #2429): it
+        // keeps its last state and is not an administrator's request.
+        $base + [
+            'nid' => '12', 'nname' => 'a3', 'ivid' => '8', 'state' => 'verified',
+            'gen' => '3', 'requested' => '2', 'attempt' => '0000-00-00 00:00:00',
+            'success' => null, 'successgen' => '3', 'duration' => '1',
+            'failures' => null, 'message' => ''
+        ],
+        // An administrator's request: Pending, and requested.
+        $base + [
+            'nid' => '13', 'nname' => 'a4', 'ivid' => '9', 'state' => 'pending',
+            'gen' => '3', 'requested' => '1', 'attempt' => '0000-00-00 00:00:00',
+            'success' => null, 'successgen' => '3', 'duration' => '1',
+            'failures' => null, 'message' => ''
         ]
     ];
 };
 $rows = ImageIntegrity::rows(5);
+$t->check(
+    'a due row (ivRequested 2) keeps its state and is not shown as requested; only 1 is Pending',
+    'verified' === $rows[2]['state'] && false === $rows[2]['requested']
+        && 'pending' === $rows[3]['state'] && true === $rows[3]['requested']
+);
 $t->check('one statement reads the rows', 1 === count($sql));
 $t->check(
     'it selects no node credential',

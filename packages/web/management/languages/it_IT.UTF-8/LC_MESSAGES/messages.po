@@ -12626,6 +12626,10 @@ msgstr "Usato Snapin"
 msgid "Snapin added!"
 msgstr "Snapin aggiunto!"
 
+#, fuzzy
+msgid "Snapin files with a hash"
+msgstr "File snap-in (esiste)"
+
 msgid "Snapin is protected and cannot be deleted"
 msgstr "Snapin è protetto e non può essere cancellato"
 
@@ -13256,6 +13260,9 @@ msgstr "Snapin Replicator"
 #, fuzzy
 msgid "Sync Replicate"
 msgstr "Snapin Replicator"
+
+msgid "Sync files with a hash"
+msgstr ""
 
 msgid "Sync finished - "
 msgstr ""
@@ -13952,6 +13959,9 @@ msgid "The confirmation was sent. The server keeps the change."
 msgstr ""
 
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
+msgstr ""
+
+msgid "The copy is not confirmed yet, so no result is written; the next look tries again"
 msgstr ""
 
 #, fuzzy
