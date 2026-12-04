@@ -557,6 +557,7 @@ if (false === cgiBinary()) {
     // tool, and let everything else run (cf. secureboot-authvars.test.sh).
     // Stated loudly because these are the only two guards in the map that
     // this file then leaves unpinned.
+    FogTestHarness::failIfCiLacksCgi('the two request-body guards did not run');
     echo "SKIP: php-cgi not found; the two request-BODY guards "
         . "(JSON search body, DataTables column search) are not exercised.\n";
 } else {

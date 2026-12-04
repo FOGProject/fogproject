@@ -188,6 +188,7 @@ function reportChild($case, $type)
 $t = new FogChecks();
 
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('the taskerror cases did not run');
     echo "SKIP: no php-cgi binary, so the taskerror cases were not run\n";
     $t->finish();
 }

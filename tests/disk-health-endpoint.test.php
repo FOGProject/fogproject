@@ -244,6 +244,7 @@ FogTestHarness::fakeDb();
 $t = new FogChecks();
 
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('the endpoint cases did not run');
     echo "SKIP: no php-cgi binary, so the endpoint cases were not run\n";
     $t->finish();
 }

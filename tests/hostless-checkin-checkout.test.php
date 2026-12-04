@@ -647,6 +647,7 @@ $t->check(
 // ---------------------------------------------------------------- part 2
 
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('taskerror and blame did not run');
     echo "SKIP: no php-cgi binary, so taskerror and blame were not run\n";
     $t->finish();
 }

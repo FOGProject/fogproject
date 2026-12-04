@@ -490,6 +490,7 @@ $t->check(
 
 // --- The header, from the real retry ack in a php-cgi child ---------------
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('the header cases did not run');
     echo "SKIP: no php-cgi binary, so the header cases were not run\n";
 } else {
     // An empty flag (a task made before the update) sends no header, so
