@@ -1217,6 +1217,10 @@ msgstr "Active Directory"
 msgid "Active Multicast Tasks"
 msgstr "Tarefas Multicast ativos"
 
+#, fuzzy
+msgid "Active Now"
+msgstr "Ativo"
+
 msgid "Active Snapin Tasks"
 msgstr "Tarefas Snapin ativos"
 
@@ -3958,6 +3962,14 @@ msgid "Disk MB/s"
 msgstr ""
 
 #, fuzzy
+msgid "Disk Use"
+msgstr "Lista de Host"
+
+#, fuzzy
+msgid "Disk and Version"
+msgstr "Versão CPU"
+
+#, fuzzy
 msgid "Disk health"
 msgstr "Lista de Host"
 
@@ -6505,6 +6517,10 @@ msgid "Images are set up on each image's own page. The Storage Sync service copi
 msgstr ""
 
 #, fuzzy
+msgid "Images in the Storage Group"
+msgstr "Grupo de armazenamento"
+
+#, fuzzy
 msgid "Images only"
 msgstr "imagens"
 
@@ -8795,6 +8811,10 @@ msgid "No image"
 msgstr "Imagem"
 
 #, fuzzy
+msgid "No image is assigned to this storage group."
+msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado dentro deste grupo de armazenamento"
+
+#, fuzzy
 msgid "No image matches."
 msgstr "anfitrião Localização"
 
@@ -9013,6 +9033,10 @@ msgstr "Adicionar snap-in falhou!"
 #, fuzzy
 msgid "No storage node is in this storage group."
 msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado dentro deste grupo de armazenamento"
+
+#, fuzzy
+msgid "No storage node matches."
+msgstr "anfitrião Localização"
 
 #, fuzzy
 msgid "No storage node on this server has this name."
@@ -11439,6 +11463,9 @@ msgstr "imagens"
 msgid "Runs from before FOG recorded the storage group are not counted."
 msgstr ""
 
+msgid "Runs from before FOG recorded the storage node are not counted."
+msgstr ""
+
 msgid "Runs per day"
 msgstr ""
 
@@ -11739,6 +11766,10 @@ msgstr "Removido"
 msgid "Search storage groups"
 msgstr "Grupo de armazenamento"
 
+#, fuzzy
+msgid "Search storage nodes"
+msgstr "Nó de armazenamento"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -11819,6 +11850,10 @@ msgstr "Selecione uma imagem válida"
 
 #, fuzzy
 msgid "Select a storage group to see its summary."
+msgstr "Selecione uma imagem válida"
+
+#, fuzzy
+msgid "Select a storage node to see its summary."
 msgstr "Selecione uma imagem válida"
 
 msgid "Select a valid image"
@@ -12130,6 +12165,10 @@ msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d images."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
@@ -12139,6 +12178,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d storage groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage nodes. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -12999,6 +13042,10 @@ msgstr "Nó de Armazenamento Atualizado"
 #, fuzzy
 msgid "Storage Nodes"
 msgstr "Nó de armazenamento"
+
+#, fuzzy
+msgid "Storage Nodes Overview"
+msgstr "Grupo"
 
 #, fuzzy
 msgid "Storage Report"
@@ -15754,6 +15801,10 @@ msgstr "Não é possível abrir arquivo para leitura"
 
 #, fuzzy
 msgid "Unable to load this storage group."
+msgstr "Não é possível abrir arquivo para leitura"
+
+#, fuzzy
+msgid "Unable to load this storage node."
 msgstr "Não é possível abrir arquivo para leitura"
 
 #, fuzzy

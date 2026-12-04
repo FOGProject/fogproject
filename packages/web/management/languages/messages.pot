@@ -1105,6 +1105,9 @@ msgstr ""
 msgid "Active Multicast Tasks"
 msgstr ""
 
+msgid "Active Now"
+msgstr ""
+
 msgid "Active Snapin Tasks"
 msgstr ""
 
@@ -3453,6 +3456,12 @@ msgstr ""
 msgid "Disk MB/s"
 msgstr ""
 
+msgid "Disk Use"
+msgstr ""
+
+msgid "Disk and Version"
+msgstr ""
+
 msgid "Disk health"
 msgstr ""
 
@@ -5635,6 +5644,9 @@ msgstr ""
 msgid "Images are set up on each image's own page. The Storage Sync service copies them."
 msgstr ""
 
+msgid "Images in the Storage Group"
+msgstr ""
+
 msgid "Images only"
 msgstr ""
 
@@ -7585,6 +7597,9 @@ msgstr ""
 msgid "No image"
 msgstr ""
 
+msgid "No image is assigned to this storage group."
+msgstr ""
+
 msgid "No image matches."
 msgstr ""
 
@@ -7766,6 +7781,9 @@ msgid "No storage node can serve the file."
 msgstr ""
 
 msgid "No storage node is in this storage group."
+msgstr ""
+
+msgid "No storage node matches."
 msgstr ""
 
 msgid "No storage node on this server has this name."
@@ -9873,6 +9891,9 @@ msgstr ""
 msgid "Runs from before FOG recorded the storage group are not counted."
 msgstr ""
 
+msgid "Runs from before FOG recorded the storage node are not counted."
+msgstr ""
+
 msgid "Runs per day"
 msgstr ""
 
@@ -10129,6 +10150,9 @@ msgstr ""
 msgid "Search storage groups"
 msgstr ""
 
+msgid "Search storage nodes"
+msgstr ""
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -10199,6 +10223,9 @@ msgid "Select a software entry to see its summary."
 msgstr ""
 
 msgid "Select a storage group to see its summary."
+msgstr ""
+
+msgid "Select a storage node to see its summary."
 msgstr ""
 
 msgid "Select a valid image"
@@ -10465,6 +10492,10 @@ msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d images."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
@@ -10474,6 +10505,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d storage groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage nodes. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -11185,6 +11220,9 @@ msgid "Storage Node updated!"
 msgstr ""
 
 msgid "Storage Nodes"
+msgstr ""
+
+msgid "Storage Nodes Overview"
 msgstr ""
 
 msgid "Storage Report"
@@ -13653,6 +13691,9 @@ msgid "Unable to load this software entry."
 msgstr ""
 
 msgid "Unable to load this storage group."
+msgstr ""
+
+msgid "Unable to load this storage node."
 msgstr ""
 
 msgid "Unable to move the captured image into place"

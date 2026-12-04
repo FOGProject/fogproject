@@ -1140,6 +1140,10 @@ msgstr "Nazwa użytkownika Active Directory"
 msgid "Active Multicast Tasks"
 msgstr "Aktywne zadania multicast"
 
+#, fuzzy
+msgid "Active Now"
+msgstr "Aktywny"
+
 msgid "Active Snapin Tasks"
 msgstr "Aktywne zadania pakietów"
 
@@ -3551,6 +3555,14 @@ msgid "Disk MB/s"
 msgstr "Prędkość dysku (MB/s)"
 
 #, fuzzy
+msgid "Disk Use"
+msgstr "Prędkość dysku (MB/s)"
+
+#, fuzzy
+msgid "Disk and Version"
+msgstr "Wersja klienta"
+
+#, fuzzy
 msgid "Disk health"
 msgstr "Lista komputerów"
 
@@ -5795,6 +5807,10 @@ msgstr "Obrazy dodawane dziennie"
 msgid "Images are set up on each image's own page. The Storage Sync service copies them."
 msgstr ""
 
+#, fuzzy
+msgid "Images in the Storage Group"
+msgstr "Grupa magazynowania obrazu"
+
 msgid "Images only"
 msgstr "Tylko obrazy"
 
@@ -7803,6 +7819,10 @@ msgid "No image"
 msgstr "obraz"
 
 #, fuzzy
+msgid "No image is assigned to this storage group."
+msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
+#, fuzzy
 msgid "No image matches."
 msgstr "Wyniki pogrupowane."
 
@@ -8001,6 +8021,10 @@ msgstr "Żaden węzeł magazynu nie może udostępnić pliku."
 #, fuzzy
 msgid "No storage node is in this storage group."
 msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
+#, fuzzy
+msgid "No storage node matches."
+msgstr "Wyniki pogrupowane."
 
 #, fuzzy
 msgid "No storage node on this server has this name."
@@ -10171,6 +10195,9 @@ msgstr "Uruchomienia według obrazów"
 msgid "Runs from before FOG recorded the storage group are not counted."
 msgstr ""
 
+msgid "Runs from before FOG recorded the storage node are not counted."
+msgstr ""
+
 msgid "Runs per day"
 msgstr "Uruchomienia dziennie"
 
@@ -10445,6 +10472,10 @@ msgstr "Oprogramowanie"
 msgid "Search storage groups"
 msgstr "Grupa magazynowania"
 
+#, fuzzy
+msgid "Search storage nodes"
+msgstr "Węzły magazynu"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "Liczba sekund oczekiwania klienta. 0 oznacza brak limitu czasu."
 
@@ -10519,6 +10550,10 @@ msgstr "Wybierz obraz do wdrożenia"
 
 #, fuzzy
 msgid "Select a storage group to see its summary."
+msgstr "Wybierz obraz do wdrożenia"
+
+#, fuzzy
+msgid "Select a storage node to see its summary."
 msgstr "Wybierz obraz do wdrożenia"
 
 msgid "Select a valid image"
@@ -10796,6 +10831,10 @@ msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d images."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
@@ -10805,6 +10844,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d storage groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage nodes. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -11538,6 +11581,10 @@ msgstr "Zaktualizowano: węzeł magazynowania!"
 
 msgid "Storage Nodes"
 msgstr "Węzły magazynowania"
+
+#, fuzzy
+msgid "Storage Nodes Overview"
+msgstr "Kolejność grup"
 
 msgid "Storage Report"
 msgstr "Raport magazynu"
@@ -14142,6 +14189,10 @@ msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 #, fuzzy
 msgid "Unable to load this storage group."
+msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
+#, fuzzy
+msgid "Unable to load this storage node."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
 msgid "Unable to move the captured image into place"

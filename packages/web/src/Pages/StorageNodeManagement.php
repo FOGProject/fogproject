@@ -13,8 +13,10 @@
 
 namespace FOG\Pages;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\NodeAddress;
+use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
@@ -1782,6 +1784,357 @@ class StorageNodeManagement extends FOGPage
                 'serverFault' => &$serverFault
             ],
             $hook
+        );
+    }
+
+    /**
+     * How many storage nodes the Overview's list shows for one search, and
+     * how many images its table shows.
+     *
+     * @var int
+     */
+    const OVERVIEW_ROWS = 200;
+
+    /**
+     * Storage Nodes -> Overview: the nodes on the left, one node's summary on
+     * the right. The shape of Storage Groups -> Overview.
+     *
+     * The page needs storagenode.view, as List All Storage Nodes does:
+     * Authorization::_subToAction() maps a GET of 'overview',
+     * 'overviewPane' and every 'get*' sub to view. With ?id=N the page opens
+     * with node N selected.
+     *
+     * @return void
+     */
+    public function overview()
+    {
+        if (false === self::$showhtml) {
+            return;
+        }
+        $this->title = _('Storage Nodes Overview');
+        $selected = isset($this->obj) && $this->obj->isValid()
+            ? (int)$this->obj->get('id')
+            : 0;
+        echo self::renderOverviewShell(
+            [
+                'slug' => 'storagenodes',
+                'node' => 'storagenode',
+                'listSub' => 'getOverviewStoragenodes',
+                'itemsKey' => 'nodes',
+                'badgeKey' => 'active',
+                'selected' => $selected,
+                'listTitle' => _('Storage Nodes'),
+                'searchLabel' => _('Search storage nodes'),
+                'emptyText' => _('Select a storage node to see its summary.'),
+                'i18n' => [
+                    'noItems' => _('No storage node matches.'),
+                    'more' => _('Showing the first %d storage nodes. Search to narrow the list.'),
+                    'loadFail' => _('Unable to load this storage node.')
+                ]
+            ]
+        );
+    }
+
+    /**
+     * One storage node's summary, as an HTML fragment for the Overview page.
+     *
+     * The markup ships with empty placeholders. fog.storagenode.overview.js
+     * fills it from getOverview() every 10 seconds. The line under the title
+     * and the images table do not change in 10 seconds, so they are written
+     * here, escaped, and not polled.
+     *
+     * @return void
+     */
+    public function overviewPane()
+    {
+        if (!isset($this->obj) || !$this->obj->isValid()) {
+            return;
+        }
+        $nodeID = (int)$this->obj->get('id');
+        $groupID = (int)$this->obj->get('storagegroupID');
+        // Text for the script, so it is translated here and not in JS.
+        $i18n = [
+            'noActivity' => sprintf(
+                _('No imaging run in the last %d days.'),
+                self::OVERVIEW_CHART_DAYS
+            ),
+            'diskFree' => _('%s free of %s'),
+            'unavailable' => _('Unavailable'),
+            // The Dashboard's version route skips a node with its graph off.
+            'notReported' => _('Not reported')
+        ];
+        $group = (string)(new StorageGroup($groupID))->get('name');
+        echo '<h3 class="h5 mb-1">';
+        echo '<a href="?node=storagenode&sub=edit&id=' . $nodeID . '">'
+            . \Initiator::e((string)$this->obj->get('name')) . '</a>';
+        echo '</h3>';
+        echo '<p class="text-muted mb-3">'
+            . \Initiator::e(
+                implode(
+                    ' | ',
+                    [
+                        $group,
+                        '1' === (string)$this->obj->get('isMaster')
+                            ? _('Master') : _('Member'),
+                        '1' === (string)$this->obj->get('isEnabled')
+                            ? _('Enabled') : _('Disabled'),
+                        (string)$this->obj->get('ip')
+                    ]
+                )
+            )
+            . '</p>';
+        echo '<div id="storagenode-overview-card" data-storagenode-id="'
+            . $nodeID . '" data-i18n="'
+            . \Initiator::e((string)json_encode($i18n)) . '">';
+        // 1. Stat tiles. Initial value is a dash; the script fills them in.
+        echo self::renderStatTiles(
+            [
+                [
+                    'id' => 'storagenode-overview-tile-used',
+                    'value' => '—',
+                    'label' => _('Active Now')
+                ],
+                [
+                    'id' => 'storagenode-overview-tile-queued',
+                    'value' => '—',
+                    'label' => _('Queued')
+                ],
+                [
+                    'id' => 'storagenode-overview-tile-max',
+                    'value' => '—',
+                    'label' => _('Max Clients')
+                ]
+            ],
+            4
+        );
+        // 2. Imaging runs over time, one bar per day stacked by kind.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">'
+            . sprintf(
+                _('Imaging Runs, Last %d Days'),
+                self::OVERVIEW_CHART_DAYS
+            )
+            . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<div id="storagenode-overview-chart" '
+            . 'class="d-flex align-items-end" style="height:120px;"></div>';
+        echo '<p class="small mb-0 mt-2" id="storagenode-overview-legend">'
+            . '</p>';
+        echo '<p class="form-text mb-0">'
+            . _('Runs from before FOG recorded the storage node are not counted.')
+            . '</p>';
+        echo '</div>';
+        echo '</div>';
+        // 3. Disk use and version: asked of the node once, when the pane opens.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Disk and Version') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<dl class="row mb-0">';
+        echo '<dt class="col-sm-3">' . _('Disk Use') . '</dt>';
+        echo '<dd class="col-sm-9" id="storagenode-overview-disk">—</dd>';
+        echo '<dt class="col-sm-3">' . _('FOG Version') . '</dt>';
+        echo '<dd class="col-sm-9" id="storagenode-overview-version">—</dd>';
+        echo '</dl>';
+        echo '</div>';
+        echo '</div>';
+        // 4. The images on the node's storage group.
+        $images = self::overviewImages($groupID);
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Images in the Storage Group')
+            . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<table id="storagenode-overview-images" '
+            . 'class="table table-sm table-striped mb-0">';
+        echo '<thead><tr>';
+        foreach ([_('Image'), _('Size on Server')] as $heading) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody>';
+        foreach ($images['images'] as $image) {
+            echo '<tr><td><a href="?node=image&sub=edit&id=' . $image['id']
+                . '">' . \Initiator::e($image['name']) . '</a></td><td>'
+                . \Initiator::e($image['size']) . '</td></tr>';
+        }
+        if (!count($images['images'])) {
+            echo '<tr><td colspan="2" class="text-muted">'
+                . _('No image is assigned to this storage group.')
+                . '</td></tr>';
+        }
+        echo '</tbody></table>';
+        if ($images['more']) {
+            echo '<p class="form-text mb-0">'
+                . \Initiator::e(
+                    sprintf(
+                        _('Showing the first %d images.'),
+                        self::OVERVIEW_ROWS
+                    )
+                )
+                . '</p>';
+        }
+        echo '</div>';
+        echo '</div>';
+        echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
+        echo '</div>';
+    }
+
+    /**
+     * The storage node list for the Overview page, as JSON.
+     *
+     * @return void
+     */
+    public function getOverviewStoragenodes()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                self::overviewNodes(
+                    trim((string)self::requestParam('search', '')),
+                    Authorization::scopedObjectWhere(
+                        'storagenode',
+                        '`nfsGroupMembers`.`ngmID`'
+                    )
+                )
+            )
+        );
+    }
+
+    /**
+     * The storage nodes, filtered by name.
+     *
+     * One query. The name carries the group, "node (group)", because the
+     * shared list shows one name. The badge is the node's own used-slot
+     * count, the number the Active Now tile shows. That count is one node
+     * object per row, which the list can afford because it is not polled.
+     *
+     * @param string      $search    Text the node name must contain; '' for
+     *                               all.
+     * @param string|null $nodeWhere The storage node scope fragment, or null
+     *                               for none. Core does not scope storage
+     *                               nodes; a plugin may.
+     *
+     * @return array ['nodes' => [id, name, active], 'more' => bool]
+     */
+    public static function overviewNodes($search, $nodeWhere = null)
+    {
+        $sql = 'SELECT `nfsGroupMembers`.`ngmID` AS `id`, '
+            . '`nfsGroupMembers`.`ngmMemberName` AS `name`, '
+            . '`nfsGroups`.`ngName` AS `grp` '
+            . 'FROM `nfsGroupMembers` LEFT OUTER JOIN `nfsGroups` ON '
+            . '`nfsGroups`.`ngID` = `nfsGroupMembers`.`ngmGroupID` WHERE 1=1'
+            . (null === $nodeWhere ? '' : ' AND (' . $nodeWhere . ')');
+        $binds = [];
+        if ('' !== $search) {
+            // A literal match: % and _ in the search are not wildcards.
+            $sql .= " AND `nfsGroupMembers`.`ngmMemberName` LIKE :search "
+                . "ESCAPE '!'";
+            $binds[':search'] = '%'
+                . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search)
+                . '%';
+        }
+        $sql .= ' ORDER BY `nfsGroupMembers`.`ngmMemberName` ASC LIMIT '
+            . (self::OVERVIEW_ROWS + 1);
+        $rows = self::$DB->query($sql, [], $binds)
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach (array_slice($rows, 0, self::OVERVIEW_ROWS) as $row) {
+            $group = (string)($row['grp'] ?? '');
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name']
+                    . ('' === $group ? '' : ' (' . $group . ')'),
+                'active' => (int)(new StorageNode((int)$row['id']))
+                    ->getUsedSlotCount()
+            ];
+        }
+        return [
+            'nodes' => $out,
+            'more' => count($rows) > self::OVERVIEW_ROWS
+        ];
+    }
+
+    /**
+     * The images assigned to a storage group, with their size on the server.
+     *
+     * The group's, not the node's: FOG assigns an image to a group, and every
+     * node of a group holds its images.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return array ['images' => [id, name, size], 'more' => bool]
+     */
+    public static function overviewImages($groupID)
+    {
+        $rows = self::$DB->query(
+            'SELECT `images`.`imageID` AS `id`, `images`.`imageName` AS `name`, '
+            . '`images`.`imageServerSize` AS `size` FROM `imageGroupAssoc` '
+            . 'JOIN `images` ON `images`.`imageID` = '
+            . '`imageGroupAssoc`.`igaImageID` '
+            . 'WHERE `imageGroupAssoc`.`igaStorageGroupID` = :group '
+            . 'ORDER BY `images`.`imageName` ASC LIMIT '
+            . (self::OVERVIEW_ROWS + 1),
+            [],
+            [':group' => (int)$groupID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach (array_slice($rows, 0, self::OVERVIEW_ROWS) as $row) {
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name'],
+                'size' => self::formatByteSize($row['size'])
+            ];
+        }
+        return [
+            'images' => $out,
+            'more' => count($rows) > self::OVERVIEW_ROWS
+        ];
+    }
+
+    /**
+     * Sends the overview numbers as JSON.
+     *
+     * The get prefix maps to the view permission in Authorization.
+     *
+     * @return void
+     */
+    public function getOverview()
+    {
+        header('Content-type: application/json');
+        // A request with no id gets no object-not-found redirect, and the
+        // storage filter refuses id 0, so answer not found here.
+        if (!$this->obj->isValid()) {
+            // jsonSend() exits.
+            $this->jsonSend(HTTPResponseCodes::HTTP_NOT_FOUND, json_encode([]));
+        }
+        $nodeID = (int)$this->obj->get('id');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'used' => (int)$this->obj->getUsedSlotCount(),
+                    'queued' => (int)$this->obj->getQueuedSlotCount(),
+                    'max' => (int)$this->obj->get('maxClients'),
+                    // Only the hosts the user's sites reach: the runs.
+                    'kinds' => self::overviewImagingKinds(
+                        Authorization::scopedObjectWhere(
+                            'host',
+                            '`taskLog`.`logHostID`'
+                        ),
+                        null,
+                        null,
+                        ['node' => $nodeID]
+                    )
+                ]
+            )
         );
     }
 }
