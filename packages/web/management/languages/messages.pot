@@ -1266,6 +1266,10 @@ msgid "Added %1$d host(s) to %2$d group(s)."
 msgstr ""
 
 #, php-format
+msgid "Added %1$d, skipped %2$d. The FOGNetworkServices service applies them within %3$d seconds."
+msgstr ""
+
+#, php-format
 msgid "Adding FOGPage: %s, Node: %s"
 msgstr ""
 
@@ -1472,6 +1476,9 @@ msgid "Already created"
 msgstr ""
 
 msgid "Already impersonating; end the current session first."
+msgstr ""
+
+msgid "Already reserved"
 msgstr ""
 
 msgid "Also download the matching initrd from this release"
@@ -2370,6 +2377,9 @@ msgstr ""
 msgid "Chocolatey Package Source"
 msgstr ""
 
+msgid "Choose a group"
+msgstr ""
+
 msgid "Choose a profile file"
 msgstr ""
 
@@ -2616,6 +2626,9 @@ msgid "Confirmed"
 msgstr ""
 
 msgid "Confirmed by"
+msgstr ""
+
+msgid "Conflict"
 msgstr ""
 
 msgid "Converged"
@@ -6456,6 +6469,9 @@ msgstr ""
 msgid "Latest version"
 msgstr ""
 
+msgid "Lease address"
+msgstr ""
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
@@ -7620,6 +7636,9 @@ msgid "No items found"
 msgstr ""
 
 msgid "No key being requested"
+msgstr ""
+
+msgid "No lease"
 msgstr ""
 
 msgid "No link established to the database"
@@ -9071,6 +9090,9 @@ msgstr ""
 msgid "Project"
 msgstr ""
 
+msgid "Proposed address"
+msgstr ""
+
 msgid "Protected"
 msgstr ""
 
@@ -9592,6 +9614,16 @@ msgid "Reservations"
 msgstr ""
 
 msgid "Reserve"
+msgstr ""
+
+#, php-format
+msgid "Reserve %d"
+msgstr ""
+
+msgid "Reserve a group"
+msgstr ""
+
+msgid "Reserve the current lease address of every host in a group. A row that is already reserved or that cannot be reserved is not added."
 msgstr ""
 
 msgid "Reset Encryption Data"
@@ -13071,6 +13103,9 @@ msgstr ""
 msgid "This file is not valid JSON."
 msgstr ""
 
+msgid "This group does not exist."
+msgstr ""
+
 msgid "This group has hosts outside your sites"
 msgstr ""
 
@@ -13084,6 +13119,9 @@ msgid "This group has hosts outside your sites. A scheduled task runs on every m
 msgstr ""
 
 msgid "This group has no hosts you can edit"
+msgstr ""
+
+msgid "This group has no hosts you can see."
 msgstr ""
 
 msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
@@ -14410,6 +14448,9 @@ msgstr ""
 msgid "Width must be 650 pixels."
 msgstr ""
 
+msgid "Will add"
+msgstr ""
+
 msgid "Will link on save"
 msgstr ""
 
@@ -14647,6 +14688,9 @@ msgid "You must enable JavaScript to use FOG Management."
 msgstr ""
 
 msgid "You must select an action to perform"
+msgstr ""
+
+msgid "You need permission to change reservations and to view groups."
 msgstr ""
 
 msgid "You own it, so you may rename, re-share or delete it."

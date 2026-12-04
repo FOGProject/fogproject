@@ -1311,6 +1311,10 @@ msgid "Added %1$d host(s) to %2$d group(s)."
 msgstr "Ajout de %1$d hôte(s) à %2$d groupe(s)."
 
 #, php-format
+msgid "Added %1$d, skipped %2$d. The FOGNetworkServices service applies them within %3$d seconds."
+msgstr ""
+
+#, php-format
 msgid "Adding FOGPage: %s, Node: %s"
 msgstr "Ajout de FOGPage : %s ; nœud : %s"
 
@@ -1525,6 +1529,10 @@ msgstr "Déjà créé"
 
 msgid "Already impersonating; end the current session first."
 msgstr "Vous utilisez déjà le compte d'un autre utilisateur ; terminez d'abord cette session."
+
+#, fuzzy
+msgid "Already reserved"
+msgstr "Déjà créé"
 
 msgid "Also download the matching initrd from this release"
 msgstr ""
@@ -2453,6 +2461,10 @@ msgid "Chocolatey Package Source"
 msgstr "Source des paquets Chocolatey"
 
 #, fuzzy
+msgid "Choose a group"
+msgstr "images vers un groupe de stockage"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "Choisissez un utilisateur"
 
@@ -2716,6 +2728,10 @@ msgstr "Confirmer"
 
 #, fuzzy
 msgid "Confirmed by"
+msgstr "Confirmer"
+
+#, fuzzy
+msgid "Conflict"
 msgstr "Confirmer"
 
 msgid "Converged"
@@ -6680,6 +6696,10 @@ msgstr "Le dernier contrôle du canal sécurisé a renvoyé « Faux »."
 msgid "Latest version"
 msgstr "Dernière version"
 
+#, fuzzy
+msgid "Lease address"
+msgstr "Adresse"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
@@ -7895,6 +7915,10 @@ msgstr "Aucun élément trouvé"
 
 msgid "No key being requested"
 msgstr "Aucune clé demandée"
+
+#, fuzzy
+msgid "No lease"
+msgstr "Version FOS"
 
 msgid "No link established to the database"
 msgstr "Aucun lien établi avec la base de données"
@@ -9413,6 +9437,10 @@ msgstr "Avancement"
 msgid "Project"
 msgstr "Projet"
 
+#, fuzzy
+msgid "Proposed address"
+msgstr "Adresse de départ"
+
 msgid "Protected"
 msgstr "Protégé"
 
@@ -9971,6 +9999,17 @@ msgstr "Associations d'utilisateurs de rôles"
 #, fuzzy
 msgid "Reserve"
 msgstr "Service"
+
+#, fuzzy, php-format
+msgid "Reserve %d"
+msgstr "Service"
+
+#, fuzzy
+msgid "Reserve a group"
+msgstr "Groupe d'utilisateurs"
+
+msgid "Reserve the current lease address of every host in a group. A row that is already reserved or that cannot be reserved is not added."
+msgstr ""
 
 msgid "Reset Encryption Data"
 msgstr "Réinitialiser les données de chiffrement"
@@ -13631,6 +13670,10 @@ msgid "This file is not valid JSON."
 msgstr "La valeur du mois est invalide"
 
 #, fuzzy
+msgid "This group does not exist."
+msgstr "Le fichier n'existe pas."
+
+#, fuzzy
 msgid "This group has hosts outside your sites"
 msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
 
@@ -13644,6 +13687,10 @@ msgid "This group has hosts outside your sites. A scheduled task runs on every m
 msgstr ""
 
 msgid "This group has no hosts you can edit"
+msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
+#, fuzzy
+msgid "This group has no hosts you can see."
 msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
 
 msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
@@ -15027,6 +15074,9 @@ msgstr "Pourquoi l'appelant peut-il le voir ? L'autorisation la plus spécifiqu
 msgid "Width must be 650 pixels."
 msgstr "La largeur doit être de 650 pixels."
 
+msgid "Will add"
+msgstr ""
+
 msgid "Will link on save"
 msgstr ""
 
@@ -15284,6 +15334,10 @@ msgstr "Vous devez activer JavaScript pour utiliser FOG Management."
 
 msgid "You must select an action to perform"
 msgstr "Vous devez sélectionner une action à effectuer."
+
+#, fuzzy
+msgid "You need permission to change reservations and to view groups."
+msgstr "Vous n'êtes pas autorisé à modifier les droits d'accès au site."
 
 msgid "You own it, so you may rename, re-share or delete it."
 msgstr "Vous en êtes propriétaire, vous pouvez donc le renommer, le partager à nouveau ou le supprimer."

@@ -1421,6 +1421,10 @@ msgid "Added %1$d host(s) to %2$d group(s)."
 msgstr ""
 
 #, php-format
+msgid "Added %1$d, skipped %2$d. The FOGNetworkServices service applies them within %3$d seconds."
+msgstr ""
+
+#, php-format
 msgid "Adding FOGPage: %s, Node: %s"
 msgstr "Adding FOGPage: %s, Node: %s"
 
@@ -1666,6 +1670,10 @@ msgstr "Already registered as"
 
 msgid "Already impersonating; end the current session first."
 msgstr ""
+
+#, fuzzy
+msgid "Already reserved"
+msgstr "Already registered as"
 
 msgid "Also download the matching initrd from this release"
 msgstr ""
@@ -2698,6 +2706,10 @@ msgid "Chocolatey Package Source"
 msgstr ""
 
 #, fuzzy
+msgid "Choose a group"
+msgstr "Primary Storage Group"
+
+#, fuzzy
 msgid "Choose a profile file"
 msgstr "Interface"
 
@@ -2982,6 +2994,10 @@ msgstr "Invalid task"
 
 #, fuzzy
 msgid "Confirmed by"
+msgstr "Invalid task"
+
+#, fuzzy
+msgid "Conflict"
 msgstr "Invalid task"
 
 msgid "Converged"
@@ -7486,6 +7502,10 @@ msgstr ""
 msgid "Latest version"
 msgstr "Latest Version"
 
+#, fuzzy
+msgid "Lease address"
+msgstr "IP Address"
+
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
 
@@ -8852,6 +8872,9 @@ msgstr "No icons found"
 
 msgid "No key being requested"
 msgstr "No key being requested"
+
+msgid "No lease"
+msgstr ""
 
 #, fuzzy
 msgid "No link established to the database"
@@ -10528,6 +10551,10 @@ msgstr ""
 msgid "Project"
 msgstr "Object"
 
+#, fuzzy
+msgid "Proposed address"
+msgstr "IP Address"
+
 msgid "Protected"
 msgstr "Protected"
 
@@ -11137,6 +11164,17 @@ msgstr "Image Association"
 #, fuzzy
 msgid "Reserve"
 msgstr "Service"
+
+#, fuzzy, php-format
+msgid "Reserve %d"
+msgstr "Service"
+
+#, fuzzy
+msgid "Reserve a group"
+msgstr "Groups"
+
+msgid "Reserve the current lease address of every host in a group. A row that is already reserved or that cannot be reserved is not added."
+msgstr ""
 
 msgid "Reset Encryption Data"
 msgstr ""
@@ -15128,6 +15166,10 @@ msgstr ""
 msgid "This file is not valid JSON."
 msgstr "Month value is not valid"
 
+#, fuzzy
+msgid "This group does not exist."
+msgstr "Method does not exist"
+
 msgid "This group has hosts outside your sites"
 msgstr ""
 
@@ -15142,6 +15184,10 @@ msgstr ""
 
 msgid "This group has no hosts you can edit"
 msgstr ""
+
+#, fuzzy
+msgid "This group has no hosts you can see."
+msgstr " | This is not the master node"
 
 msgid "This group is not associated with any sync path. It copies its own files to its nodes only."
 msgstr ""
@@ -16639,6 +16685,9 @@ msgstr ""
 msgid "Width must be 650 pixels."
 msgstr ""
 
+msgid "Will add"
+msgstr ""
+
 msgid "Will link on save"
 msgstr ""
 
@@ -16917,6 +16966,10 @@ msgstr ""
 #, fuzzy
 msgid "You must select an action to perform"
 msgstr "You must specify the alias and port"
+
+#, fuzzy
+msgid "You need permission to change reservations and to view groups."
+msgstr "No connection to the database"
 
 msgid "You own it, so you may rename, re-share or delete it."
 msgstr ""
