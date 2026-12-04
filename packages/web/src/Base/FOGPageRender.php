@@ -25,6 +25,7 @@
 namespace FOG\Base;
 
 use FOG\Agent\SoftwareSet;
+use FOG\Audit\ImagingStats;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Exception\MulticastSplitRequired;
@@ -2417,6 +2418,68 @@ trait FOGPageRender
         echo '</div>';
 
         return ob_get_clean();
+    }
+    /**
+     * An Overview page's imaging runs per day and kind, for the stacked chart.
+     *
+     * The window is the viewer's last OVERVIEW_CHART_DAYS days, as
+     * DashboardPage::get30day() takes them. The runs come from ImagingStats,
+     * which owns the definition of a run. Used by the Images, Storage Group
+     * and Storage Node Overviews.
+     *
+     * @param string|null $hostWhere Authorization::scopedObjectWhere('host',
+     *                               '`taskLog`.`logHostID`'); null is none.
+     * @param string|null $imageName Only this image's runs, with $imageID.
+     * @param int|null    $imageID   The image's id; see
+     *                               ImagingStats::runsPerDayByKind().
+     * @param array|null  $storage   ['group' => id] or ['node' => id] for one
+     *                               storage group's or node's runs; see
+     *                               ImagingStats::runsPerDayByKind().
+     *
+     * @return array List of [key, label, total, data] where data is
+     *               [[date, count], ...].
+     */
+    public static function overviewImagingKinds(
+        $hostWhere = null,
+        $imageName = null,
+        $imageID = null,
+        $storage = null
+    ) {
+        $end = self::toDisplay('now')->setTime(23, 59, 59);
+        $start = self::toDisplay('now')
+            ->setTime(0, 0, 0)
+            ->modify('-' . (self::OVERVIEW_CHART_DAYS - 1) . ' days');
+        $labels = [
+            'deploy' => _('Deploy'),
+            'capture' => _('Capture'),
+            'multicast' => _('Multicast'),
+            'other' => _('Other')
+        ];
+        $kinds = [];
+        foreach (
+            ImagingStats::runsPerDayByKind(
+                $start,
+                $end,
+                $imageName,
+                $imageID,
+                $hostWhere,
+                $storage
+            ) as $kind => $series
+        ) {
+            $points = [];
+            $total = 0;
+            foreach ($series as $point) {
+                $points[] = [$point['date'], (int)$point['count']];
+                $total += (int)$point['count'];
+            }
+            $kinds[] = [
+                'key' => $kind,
+                'label' => $labels[$kind] ?? $kind,
+                'total' => $total,
+                'data' => $points
+            ];
+        }
+        return $kinds;
     }
     /**
      * The list-left, pane-right shell of an Overview page.

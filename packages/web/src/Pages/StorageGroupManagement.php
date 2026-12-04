@@ -13,6 +13,7 @@
 
 namespace FOG\Pages;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
@@ -1065,5 +1066,351 @@ class StorageGroupManagement extends FOGPage
                 'disablebtn' => false
             ]
         ));
+    }
+
+    /**
+     * How many storage groups the Overview's list shows for one search.
+     *
+     * @var int
+     */
+    const OVERVIEW_GROUP_ROWS = 200;
+
+    /**
+     * Storage Groups -> Overview: the groups on the left, one group's summary
+     * on the right. The shape of Snapins -> Overview.
+     *
+     * The page needs storagegroup.view, as List All Storage Groups does:
+     * Authorization::_subToAction() maps a GET of 'overview',
+     * 'overviewPane' and every 'get*' sub to view. With ?id=N the page opens
+     * with group N selected.
+     *
+     * @return void
+     */
+    public function overview()
+    {
+        if (false === self::$showhtml) {
+            return;
+        }
+        $this->title = _('Storage Groups Overview');
+        $selected = isset($this->obj) && $this->obj->isValid()
+            ? (int)$this->obj->get('id')
+            : 0;
+        // The shell is shared with the other Overview pages; the selected
+        // group's summary is fetched from overviewPane().
+        echo self::renderOverviewShell(
+            [
+                'slug' => 'storagegroups',
+                'node' => 'storagegroup',
+                'listSub' => 'getOverviewStoragegroups',
+                'itemsKey' => 'groups',
+                'badgeKey' => 'nodes',
+                'selected' => $selected,
+                'listTitle' => _('Storage Groups'),
+                'searchLabel' => _('Search storage groups'),
+                'emptyText' => _('Select a storage group to see its summary.'),
+                'i18n' => [
+                    'noItems' => _('No storage group matches.'),
+                    'more' => _('Showing the first %d storage groups. Search to narrow the list.'),
+                    'loadFail' => _('Unable to load this storage group.')
+                ]
+            ]
+        );
+    }
+
+    /**
+     * One storage group's summary, as an HTML fragment for the Overview page.
+     *
+     * The markup ships with empty placeholders. fog.storagegroup.overview.js
+     * fills it from getOverview() every 10 seconds.
+     *
+     * @return void
+     */
+    public function overviewPane()
+    {
+        if (!isset($this->obj) || !$this->obj->isValid()) {
+            return;
+        }
+        $groupID = (int)$this->obj->get('id');
+        // Text for the script, so it is translated here and not in JS.
+        $i18n = [
+            'noNodes' => _('No storage node is in this storage group.'),
+            'noActivity' => sprintf(
+                _('No imaging run in the last %d days.'),
+                self::OVERVIEW_CHART_DAYS
+            ),
+            'master' => _('Master'),
+            'member' => _('Member'),
+            'yes' => _('Yes'),
+            'no' => _('No'),
+            'diskFree' => _('%s free of %s'),
+            'diskUnavailable' => _('Unavailable')
+        ];
+        echo '<h3 class="h5 mb-3">';
+        echo '<a href="?node=storagegroup&sub=edit&id=' . $groupID . '">'
+            . \Initiator::e((string)$this->obj->get('name')) . '</a>';
+        echo '</h3>';
+        echo '<div id="storagegroup-overview-card" data-storagegroup-id="'
+            . $groupID . '" data-i18n="'
+            . \Initiator::e((string)json_encode($i18n)) . '">';
+        // 1. Stat tiles. Initial value is a dash; the script fills them in.
+        echo self::renderStatTiles(
+            [
+                [
+                    'id' => 'storagegroup-overview-tile-nodes',
+                    'value' => '—',
+                    'label' => _('Nodes (Enabled / Total)')
+                ],
+                [
+                    'id' => 'storagegroup-overview-tile-images',
+                    'value' => '—',
+                    'label' => _('Images')
+                ],
+                [
+                    'id' => 'storagegroup-overview-tile-snapins',
+                    'value' => '—',
+                    'label' => _('Snapins')
+                ]
+            ],
+            4
+        );
+        // 2. Imaging runs over time, one bar per day stacked by kind.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">'
+            . sprintf(
+                _('Imaging Runs, Last %d Days'),
+                self::OVERVIEW_CHART_DAYS
+            )
+            . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<div id="storagegroup-overview-chart" '
+            . 'class="d-flex align-items-end" style="height:120px;"></div>';
+        echo '<p class="small mb-0 mt-2" id="storagegroup-overview-legend">'
+            . '</p>';
+        echo '<p class="form-text mb-0">'
+            . _('Runs from before FOG recorded the storage group are not counted.')
+            . '</p>';
+        echo '</div>';
+        echo '</div>';
+        // 3. The group's nodes and their load.
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Nodes') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<table id="storagegroup-overview-nodes" '
+            . 'class="table table-sm table-striped mb-0">';
+        echo '<thead><tr>';
+        foreach (
+            [
+                _('Storage Node'),
+                _('Role'),
+                _('Enabled'),
+                _('Load (Used + Queued / Max Clients)'),
+                _('Disk')
+            ] as $heading
+        ) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '</div>';
+        echo '</div>';
+        echo '<p class="form-text">' . _('Refreshes every 10 seconds.') . '</p>';
+        echo '</div>';
+    }
+
+    /**
+     * The storage group list for the Overview page, as JSON.
+     *
+     * @return void
+     */
+    public function getOverviewStoragegroups()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                self::overviewGroups(
+                    trim((string)self::requestParam('search', '')),
+                    Authorization::scopedObjectWhere(
+                        'storagegroup',
+                        '`nfsGroups`.`ngID`'
+                    )
+                )
+            )
+        );
+    }
+
+    /**
+     * The storage groups, filtered by name.
+     *
+     * One query: the node count is a correlated COUNT, not a StorageNode
+     * object per row.
+     *
+     * @param string      $search     Text the name must contain; '' for all.
+     * @param string|null $groupWhere The storage group scope fragment, or null
+     *                                for none. Core does not scope storage
+     *                                groups; a plugin may.
+     *
+     * @return array ['groups' => [id, name, nodes], 'more' => bool]
+     */
+    public static function overviewGroups($search, $groupWhere = null)
+    {
+        $sql = 'SELECT `nfsGroups`.`ngID` AS `id`, `nfsGroups`.`ngName` AS `name`, '
+            . '(SELECT COUNT(*) FROM `nfsGroupMembers` '
+            . 'WHERE `nfsGroupMembers`.`ngmGroupID` = `nfsGroups`.`ngID`) '
+            . 'AS `nodes` '
+            . 'FROM `nfsGroups` WHERE 1=1'
+            . (null === $groupWhere ? '' : ' AND (' . $groupWhere . ')');
+        $binds = [];
+        if ('' !== $search) {
+            // A literal match: % and _ in the search are not wildcards.
+            $sql .= " AND `nfsGroups`.`ngName` LIKE :search ESCAPE '!'";
+            $binds[':search'] = '%'
+                . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search)
+                . '%';
+        }
+        $sql .= ' ORDER BY `nfsGroups`.`ngName` ASC LIMIT '
+            . (self::OVERVIEW_GROUP_ROWS + 1);
+        $rows = self::$DB->query($sql, [], $binds)
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach (array_slice($rows, 0, self::OVERVIEW_GROUP_ROWS) as $row) {
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name'],
+                'nodes' => (int)$row['nodes']
+            ];
+        }
+        return [
+            'groups' => $out,
+            'more' => count($rows) > self::OVERVIEW_GROUP_ROWS
+        ];
+    }
+
+    /**
+     * How many images and snapins are assigned to a storage group.
+     *
+     * An assignment row whose image or snapin was deleted does not count.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return array ['images' => int, 'snapins' => int]
+     */
+    public static function overviewAssigned($groupID)
+    {
+        $count = static function ($assoc, $join, $column) use ($groupID) {
+            return (int)self::$DB->query(
+                'SELECT COUNT(*) AS `n` FROM `' . $assoc . '` JOIN ' . $join
+                . ' WHERE `' . $assoc . '`.`' . $column . '` = :group',
+                [],
+                [':group' => (int)$groupID]
+            )->fetch()->get('n');
+        };
+        return [
+            'images' => $count(
+                'imageGroupAssoc',
+                '`images` ON `images`.`imageID` = `imageGroupAssoc`.`igaImageID`',
+                'igaStorageGroupID'
+            ),
+            'snapins' => $count(
+                'snapinGroupAssoc',
+                '`snapins` ON `snapins`.`sID` = `snapinGroupAssoc`.`sgaSnapinID`',
+                'sgaStorageGroupID'
+            )
+        ];
+    }
+
+    /**
+     * The group's nodes: name, role, enabled and the live load.
+     *
+     * Named columns only: `nfsGroupMembers` carries the node's credentials in
+     * the same row. The load is the node's own count of used and queued
+     * slots, which reads the database only; the node's disk needs a call to
+     * the node, so the script asks for it once, not here.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return array List of [id, name, master, enabled, used, queued, max].
+     */
+    public static function overviewGroupNodes($groupID)
+    {
+        $rows = self::$DB->query(
+            'SELECT `ngmID` AS `id`, `ngmMemberName` AS `name`, '
+            . '`ngmIsMasterNode` AS `master`, `ngmIsEnabled` AS `enabled`, '
+            . '`ngmMaxClients` AS `max` FROM `nfsGroupMembers` '
+            . 'WHERE `ngmGroupID` = :group '
+            . 'ORDER BY `ngmIsMasterNode` DESC, `ngmMemberName` ASC',
+            [],
+            [':group' => (int)$groupID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = is_array($rows) ? $rows : [];
+        $nodes = [];
+        foreach ($rows as $row) {
+            $node = new StorageNode((int)$row['id']);
+            $nodes[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name'],
+                'master' => '1' === (string)$row['master'],
+                'enabled' => '1' === (string)$row['enabled'],
+                'used' => (int)$node->getUsedSlotCount(),
+                'queued' => (int)$node->getQueuedSlotCount(),
+                'max' => (int)$row['max']
+            ];
+        }
+        return $nodes;
+    }
+
+    /**
+     * Sends the overview numbers as JSON.
+     *
+     * The get prefix maps to the view permission in Authorization.
+     *
+     * @return void
+     */
+    public function getOverview()
+    {
+        header('Content-type: application/json');
+        // A request with no id gets no object-not-found redirect, and the
+        // storage filter refuses id 0, so answer not found here.
+        if (!$this->obj->isValid()) {
+            // jsonSend() exits.
+            $this->jsonSend(HTTPResponseCodes::HTTP_NOT_FOUND, json_encode([]));
+        }
+        $groupID = (int)$this->obj->get('id');
+        $nodes = self::overviewGroupNodes($groupID);
+        $assigned = self::overviewAssigned($groupID);
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'nodesEnabled' => count(
+                        array_filter(
+                            $nodes,
+                            static function ($node) {
+                                return $node['enabled'];
+                            }
+                        )
+                    ),
+                    'nodesTotal' => count($nodes),
+                    'images' => $assigned['images'],
+                    'snapins' => $assigned['snapins'],
+                    // Only the hosts the user's sites reach: the runs.
+                    'kinds' => self::overviewImagingKinds(
+                        Authorization::scopedObjectWhere(
+                            'host',
+                            '`taskLog`.`logHostID`'
+                        ),
+                        null,
+                        null,
+                        ['group' => $groupID]
+                    ),
+                    'nodes' => $nodes
+                ]
+            )
+        );
     }
 }

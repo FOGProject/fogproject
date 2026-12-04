@@ -1938,13 +1938,6 @@ class SnapinManagement extends FOGPage
     const OVERVIEW_SNAPIN_ROWS = 200;
 
     /**
-     * How many days the Overview's runs chart covers, today included.
-     *
-     * @var int
-     */
-    const OVERVIEW_CHART_DAYS = 30;
-
-    /**
      * How many runs the Overview's recent runs card lists.
      *
      * @var int

@@ -320,6 +320,10 @@ msgstr "%s には schema() によるマイグレーション定義がないた�
 msgid "%s does not exist. Re-run the FOG installer."
 msgstr "%s が存在しません。FOG インストーラーを再実行してください。"
 
+#, fuzzy, php-format
+msgid "%s free of %s"
+msgstr "%2$s 上の %1$s"
+
 #, php-format
 msgid "%s images"
 msgstr "%s 件のイメージ"
@@ -6814,6 +6818,9 @@ msgstr ""
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
+msgid "Load (Used + Queued / Max Clients)"
+msgstr ""
+
 msgid "Load Average"
 msgstr "平均負荷"
 
@@ -7944,6 +7951,10 @@ msgstr "このイメージに割り当てられたストレージグループが
 msgid "No storage group is assigned to this snapin."
 msgstr "このスナップインに割り当てられたストレージグループがありません"
 
+#, fuzzy
+msgid "No storage group matches."
+msgstr "グループ別の一致結果。"
+
 msgid "No storage group takes part at first. In each group, the master node copies the folder to the other nodes. To copy the folder from one group to another, add the groups on the edit page that opens after you create the item."
 msgstr ""
 
@@ -7953,6 +7964,10 @@ msgstr "このスナップインに割り当てられたストレージグルー
 
 msgid "No storage node can serve the file."
 msgstr "ファイルを配信できるストレージノードがありません。"
+
+#, fuzzy
+msgid "No storage node is in this storage group."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
 #, fuzzy
 msgid "No storage node on this server has this name."
@@ -8083,6 +8098,10 @@ msgstr "ノードは利用できません"
 
 msgid "Nodes"
 msgstr "ノード"
+
+#, fuzzy
+msgid "Nodes (Enabled / Total)"
+msgstr "すべて有効"
 
 msgid "None"
 msgstr "なし"
@@ -10154,6 +10173,9 @@ msgstr "日別の実行回数と失敗件数"
 msgid "Runs by image"
 msgstr "イメージ別の実行回数"
 
+msgid "Runs from before FOG recorded the storage group are not counted."
+msgstr ""
+
 msgid "Runs per day"
 msgstr "日別の実行回数"
 
@@ -10431,6 +10453,10 @@ msgstr "設定を検索"
 msgid "Search software"
 msgstr "ソフトウェア"
 
+#, fuzzy
+msgid "Search storage groups"
+msgstr "ストレージグループ"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "クライアントが処理を断念するまでの秒数です。0 の場合はタイムアウトしません。"
 
@@ -10501,6 +10527,10 @@ msgstr "有効なイメージを選択してください"
 
 #, fuzzy
 msgid "Select a software entry to see its summary."
+msgstr "有効なイメージを選択してください"
+
+#, fuzzy
+msgid "Select a storage group to see its summary."
 msgstr "有効なイメージを選択してください"
 
 msgid "Select a valid image"
@@ -10778,6 +10808,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d snapins. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d storage groups. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -11414,6 +11448,10 @@ msgstr "ストレージグループを更新しました！"
 
 msgid "Storage Groups"
 msgstr "ストレージグループ"
+
+#, fuzzy
+msgid "Storage Groups Overview"
+msgstr "グループの順序"
 
 #, fuzzy
 msgid "Storage Groups That Take Part"
@@ -14105,6 +14143,10 @@ msgstr "ネストされたグループの階層数を設定できません。"
 
 #, fuzzy
 msgid "Unable to load this software entry."
+msgstr "ネストされたグループの階層数を設定できません。"
+
+#, fuzzy
+msgid "Unable to load this storage group."
 msgstr "ネストされたグループの階層数を設定できません。"
 
 msgid "Unable to move the captured image into place"
@@ -18743,9 +18785,6 @@ msgstr "{node}"
 
 #~ msgid "either because you have updated"
 #~ msgstr "更新したため、または"
-
-#~ msgid "enabled (all)"
-#~ msgstr "すべて有効"
 
 #~ msgid "for the advanced menu parameters"
 #~ msgstr "詳細メニューパラメーター用"
