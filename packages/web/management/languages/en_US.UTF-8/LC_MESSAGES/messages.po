@@ -3733,9 +3733,6 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "Host Registration"
 
-msgid "Deploy or Multi-Cast"
-msgstr ""
-
 msgid "Depth"
 msgstr ""
 

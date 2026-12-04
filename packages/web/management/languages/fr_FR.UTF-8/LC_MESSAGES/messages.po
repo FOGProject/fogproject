@@ -3367,9 +3367,6 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "Enregistrement de l'hôte"
 
-msgid "Deploy or Multi-Cast"
-msgstr ""
-
 msgid "Depth"
 msgstr "Profondeur"
 

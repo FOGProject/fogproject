@@ -3358,9 +3358,6 @@ msgstr ""
 msgid "Deploy after registration"
 msgstr "ホスト登録"
 
-msgid "Deploy or Multi-Cast"
-msgstr ""
-
 msgid "Depth"
 msgstr "階層の深さ"
 
