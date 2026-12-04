@@ -1410,28 +1410,14 @@ class MulticastTask extends FOGService
                 }
                 continue;
             }
-            if (4 == $this->getImageType()) {
-                /*
-                 * A raw image is one partition stored as <img>.000 (and
-                 * .001 ... when split). FOS restores it with the
-                 * <img>* glob and names the stream by the stem <img>, so
-                 * send every match as one stream under that stem, not
-                 * the bare file name.
-                 */
-                $stem = self::_streamStem($file);
-                $chunks = glob($imagedir . DS . $stem . '*');
-                if (empty($chunks)) {
-                    $chunks = [$imagedir . DS . $file];
-                }
-                $chunks = array_map('basename', $chunks);
-                foreach ($chunks as $chunk) {
-                    $claimed[$chunk] = true;
-                }
-                $streams[] = $chunks;
-                $streamIds[] = $stem;
-                continue;
-            }
-            if (!$split) {
+            /*
+             * A raw image (type 4) is one partition, stored as <img>.000
+             * in every format. FOS restores it with the <img>* glob.
+             * FOS names that stream by the stem <img>. So a raw image
+             * always takes the chunk path below, globbed from its stem.
+             */
+            $raw = 4 == $this->getImageType();
+            if (!$split && !$raw) {
                 $streams[] = [$file];
                 $streamIds[] = $file;
                 continue;
@@ -1444,7 +1430,9 @@ class MulticastTask extends FOGService
              * keeps a chunk that also reached the list on its own from
              * being sent a second time. Refs #898.
              */
-            $chunks = glob($imagedir . DS . $file . '*');
+            $chunks = glob(
+                $imagedir . DS . ($raw ? self::_streamStem($file) : $file) . '*'
+            );
             if (empty($chunks)) {
                 self::outall(
                     sprintf(
