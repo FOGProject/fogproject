@@ -8618,9 +8618,6 @@ msgstr ""
 msgid "No agent has reported a version yet."
 msgstr "No hay snapins asociados con este anfitrión"
 
-msgid "No answer."
-msgstr ""
-
 #, fuzzy
 msgid "No archive was uploaded."
 msgstr "Ningún archivo fue subido"
@@ -14818,7 +14815,7 @@ msgid "The web certificate is managed outside FOG, so FOG does not issue it. Add
 msgstr ""
 
 #, fuzzy
-msgid "The web host setting is empty."
+msgid "The web host setting is empty, so no request was sent."
 msgstr "tipo de tarea no es válida"
 
 msgid "The web host setting is not a host name or address with an optional port, so no request was sent."
@@ -16935,6 +16932,9 @@ msgstr ""
 
 #, php-format
 msgid "boot.php answered with HTTP %d."
+msgstr ""
+
+msgid "boot.php did not answer."
 msgstr ""
 
 msgid "but bind password is not set"

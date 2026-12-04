@@ -8546,9 +8546,6 @@ msgstr ""
 msgid "No agent has reported a version yet."
 msgstr "没有与此主机关联snapins"
 
-msgid "No answer."
-msgstr ""
-
 #, fuzzy
 msgid "No archive was uploaded."
 msgstr "没有文件被上传"
@@ -14716,7 +14713,7 @@ msgid "The web certificate is managed outside FOG, so FOG does not issue it. Add
 msgstr ""
 
 #, fuzzy
-msgid "The web host setting is empty."
+msgid "The web host setting is empty, so no request was sent."
 msgstr "任务类型无效"
 
 msgid "The web host setting is not a host name or address with an optional port, so no request was sent."
@@ -16837,6 +16834,9 @@ msgstr ""
 
 #, php-format
 msgid "boot.php answered with HTTP %d."
+msgstr ""
+
+msgid "boot.php did not answer."
 msgstr ""
 
 msgid "but bind password is not set"
