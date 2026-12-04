@@ -353,4 +353,55 @@ $t->check(
     )
 );
 
+// A chain back to FOG over plain HTTP (#2445). The reporter's exact line.
+$r = IpxeScriptCheck::check(
+    "echo back\nchain http://\${fog-ip}/\${fog-webroot}/service/ipxe/boot.php?mac=\${net0/mac} ||"
+);
+$t->check(
+    'the reporter\'s http chain is one http warning on its line',
+    count($r['errors']) === 0 && $lines($r['warnings']) === [2]
+    && ($r['warnings'][0]['kind'] ?? '') === 'http'
+    && strpos($r['warnings'][0]['message'], 'Line 2: This command returns to FOG over plain HTTP.') === 0
+);
+$none = ['errors' => [], 'warnings' => []];
+$t->check(
+    'chain -ar ${boot-url}/service/ipxe/boot.php gives nothing',
+    IpxeScriptCheck::check('chain -ar ${boot-url}/service/ipxe/boot.php') === $none
+);
+$t->check(
+    'an https chain to FOG gives nothing',
+    IpxeScriptCheck::check('chain https://${fog-ip}/fog/service/ipxe/boot.php') === $none
+);
+$t->check(
+    'an http chain outside /service/ipxe/ gives nothing',
+    IpxeScriptCheck::check('chain http://example.com/isos/ubuntu.iso') === $none
+);
+$r = IpxeScriptCheck::check('isset ${x} || chain http://10.0.0.1/fog/service/ipxe/boot.php');
+$t->check(
+    'an http chain after || warns',
+    $lines($r['warnings']) === [1] && $r['warnings'][0]['kind'] === 'http'
+);
+$r = IpxeScriptCheck::check('isset ${x} && imgexec -n a http://10.0.0.1/fog/service/ipxe/a.ipxe');
+$t->check('imgexec after && warns', $lines($r['warnings']) === [1]);
+$r = IpxeScriptCheck::check('imgfetch http://10.0.0.1/fog/service/ipxe/bg.png');
+$t->check('imgfetch warns', $lines($r['warnings']) === [1]);
+$r = IpxeScriptCheck::check('kernel http://10.0.0.1/fog/service/ipxe/bzImage');
+$t->check('kernel warns', $lines($r['warnings']) === [1]);
+$r = IpxeScriptCheck::check('chain "http://10.0.0.1/fog/service/ipxe/boot.php"');
+$t->check('a quoted url warns', $lines($r['warnings']) === [1]);
+$t->check(
+    'a commented http chain gives nothing',
+    IpxeScriptCheck::check('# chain http://10.0.0.1/fog/service/ipxe/boot.php') === $none
+);
+$r = IpxeScriptCheck::check('chain HTTP://10.0.0.1/fog/service/ipxe/boot.php');
+$t->check('the scheme is case-insensitive', $lines($r['warnings']) === [1]);
+$t->check(
+    'an uppercase command is not an iPXE command: nothing',
+    IpxeScriptCheck::check('CHAIN http://10.0.0.1/fog/service/ipxe/boot.php') === $none
+);
+$t->check(
+    'the url as an echo argument gives nothing',
+    IpxeScriptCheck::check('echo chain http://10.0.0.1/fog/service/ipxe/boot.php') === $none
+);
+
 $t->finish();
