@@ -1935,9 +1935,6 @@ while [[ -z $blGo ]]; do
                     # back to the unsigned names. Non-fatal on its own; the
                     # fallback is exactly what a failure here selects.
                     downloadipxesecureboot
-                    configureDHCP
-                    # Does nothing unless --dhcp6-range was given.
-                    configureDHCP6
                     configureTFTPandPXE
                     # After configureTFTPandPXE -> downloadfiles() has re-laid
                     # the default-named kernel/init set, so restoring here puts
@@ -1969,6 +1966,24 @@ while [[ -z $blGo ]]; do
                     # the same reason _resignRefind and _resignKernels are: a node
                     # does not hold the signing key.
                     _signLocalIpxe
+                    # Directly after the signing, because it copies the signed
+                    # TFTP-root loaders (#2441). It also runs after
+                    # configureTFTPandPXE's autoexec.ipxe linking, boot delay
+                    # and chown, and does those for its own directory.
+                    _stageLocalSbChain
+                    # #2441: the DHCP config is written after the TFTP tree is
+                    # complete, signed and staged, so the boot file it names is
+                    # one TFTP can serve: secureboot-local/ only if
+                    # _stageLocalSbChain made it. Nothing from configureTFTPandPXE
+                    # to here touches a DHCP service or file, and writeUpdateFile
+                    # (below) still records NET_boot_* after this point.
+                    configureDHCP
+                    # Does nothing unless --dhcp6-range was given.
+                    configureDHCP6
+                    # The option 067 rows printed at the start of the run (for
+                    # your own DHCP server) guessed what this run would stage;
+                    # if they differ from what was staged, print the right ones.
+                    _correctPrintedSbLocalRows
                     # Separate call, not folded into the one above, because the
                     # two do not share a trigger. Signing needs a Secure Boot
                     # key; publishing does not -- booting a machine from an iPXE
