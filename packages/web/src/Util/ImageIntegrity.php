@@ -317,8 +317,10 @@ class ImageIntegrity extends FOGBase
             . 'WHERE `imageGroupAssoc`.`igaImageID` = :imagematch '
             . 'AND `nfsGroupMembers`.`ngmIsEnabled` = 1 '
             . 'GROUP BY `nfsGroupMembers`.`ngmID` '
+            // The message belongs to the last result. A Pending row that kept
+            // it showed an old "could not be hashed" note under Pending.
             . 'ON DUPLICATE KEY UPDATE `ivState` = :pendingagain, '
-            . '`ivRequested` = 1, `ivRequestedAt` = NOW()',
+            . '`ivRequested` = 1, `ivRequestedAt` = NOW(), `ivMessage` = \'\'',
             [],
             [
                 ':image' => (int)$imageID,

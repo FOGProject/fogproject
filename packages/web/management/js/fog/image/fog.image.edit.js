@@ -253,7 +253,9 @@
                 + '</td><td>' + integrityGeneration(r) + '</td><td>'
                 + $.escapeHtml(r.lastAttempt || i18n.never || '') + '</td><td>'
                 + $.escapeHtml(r.lastSuccess || i18n.never || '') + '</td><td>'
-                + (r.duration ? String(r.duration) + ' ' + $.escapeHtml(i18n.seconds || '') : '')
+                // A pass under one second records 0. Show it; only a node
+                // never checked has no duration.
+                + (r.lastAttempt ? String(r.duration || 0) + ' ' + $.escapeHtml(i18n.seconds || '') : '')
                 + '</td><td>' + integrityFailures(r) + '</td></tr>';
         });
         if (html === '') {
