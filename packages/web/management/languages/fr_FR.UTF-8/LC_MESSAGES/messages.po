@@ -5294,6 +5294,10 @@ msgstr "Hôtes assignés"
 msgid "Hosts Overview"
 msgstr "Présentation du système"
 
+#, fuzzy
+msgid "Hosts Targeted"
+msgstr "Hôtes assignés"
+
 msgid "Hosts and images"
 msgstr "Hôtes et images"
 
@@ -5956,6 +5960,10 @@ msgstr "Plugins installés"
 msgid "Installed Software"
 msgstr "Logiciel installé"
 
+#, fuzzy
+msgid "Installed Versions"
+msgstr "Plugins installés"
+
 msgid "Intel 32 Bit"
 msgstr "Intel 32 bits"
 
@@ -6490,6 +6498,10 @@ msgstr "Dernière vérification du canal sécurisé réussie ; les actions sur 
 
 msgid "Latest secure channel check returned False"
 msgstr "Le dernier contrôle du canal sécurisé a renvoyé « Faux »."
+
+#, fuzzy
+msgid "Latest version"
+msgstr "Dernière version"
 
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
@@ -7638,6 +7650,10 @@ msgstr "Aucun hôte de ce groupe ne peut exécuter l'inscription au démarrage s
 msgid "No host is offline."
 msgstr "L'ajout du logiciel a échoué !"
 
+#, fuzzy
+msgid "No host is targeted by this entry."
+msgstr "Aucun hôte associé à ce groupe pour le moment"
+
 msgid "No hosts are assigned an image"
 msgstr "Aucun hôte ne se voit attribuer d'image"
 
@@ -7833,6 +7849,10 @@ msgid "No snapins associated with this group as master"
 msgstr "Aucun snapin n'est associé à ce groupe en tant que maître."
 
 #, fuzzy
+msgid "No software entry matches."
+msgstr "Correspondances regroupées."
+
+#, fuzzy
 msgid "No software is linked."
 msgstr "L'ajout du logiciel a échoué !"
 
@@ -7919,6 +7939,10 @@ msgstr "Jeton inexistant."
 
 msgid "No such user."
 msgstr "Utilisateur inexistant."
+
+#, fuzzy
+msgid "No targeted host has reported an installed version."
+msgstr "Aucun hôte associé à ce groupe pour le moment"
 
 msgid "No token passed to authenticate this host"
 msgstr "Aucun jeton n'a été transmis pour authentifier cet hôte."
@@ -8078,6 +8102,10 @@ msgid "Not replicated: Replicate is off for this image."
 msgstr ""
 
 msgid "Not reported"
+msgstr "Non signalé"
+
+#, fuzzy
+msgid "Not reported yet"
 msgstr "Non signalé"
 
 #, fuzzy, php-format
@@ -10293,6 +10321,10 @@ msgstr "Paramètres de recherche"
 msgid "Search snapins"
 msgstr "Paramètres de recherche"
 
+#, fuzzy
+msgid "Search software"
+msgstr "Logiciel"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "Secondes avant que le client n'abandonne. 0 correspond à l'absence de délai d'attente."
 
@@ -10355,6 +10387,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select a snapin to see its summary."
+msgstr "Sélectionnez une image valide"
+
+#, fuzzy
+msgid "Select a software entry to see its summary."
 msgstr "Sélectionnez une image valide"
 
 msgid "Select a valid image"
@@ -10617,7 +10653,15 @@ msgid "Show with"
 msgstr "Afficher avec"
 
 #, php-format
+msgid "Showing the first %d entries. Search to narrow the list."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
@@ -11024,6 +11068,10 @@ msgstr "Gestion des logiciels"
 
 msgid "Software Name"
 msgstr "Nom du logiciel"
+
+#, fuzzy
+msgid "Software Overview"
+msgstr "Ordre des logiciels"
 
 msgid "Software Report"
 msgstr "Rapport logiciel"
@@ -13669,6 +13717,10 @@ msgid "Time since last imaged"
 msgstr "Temps écoulé depuis le dernier déploiement d'image"
 
 #, fuzzy
+msgid "Timed Out"
+msgstr "Délai d'attente"
+
+#, fuzzy
 msgid "Timed out"
 msgstr "Délai d'attente"
 
@@ -13856,6 +13908,10 @@ msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 #, fuzzy
 msgid "Unable to load this snapin."
+msgstr "Impossible de définir la profondeur des groupes imbriqués."
+
+#, fuzzy
+msgid "Unable to load this software entry."
 msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 msgid "Unable to move the captured image into place"
@@ -14401,6 +14457,10 @@ msgstr "Vérifié"
 
 msgid "Version"
 msgstr "Version"
+
+#, fuzzy, php-format
+msgid "Version %s"
+msgstr "Versions"
 
 msgid "Version information and paging bounds."
 msgstr "Informations sur la version et limites de la pagination."
@@ -16604,9 +16664,6 @@ msgstr "{node}"
 #~ msgid "Latest SVN Version"
 #~ msgstr "Dernière version"
 
-#~ msgid "Latest Version"
-#~ msgstr "Dernière version"
-
 #, fuzzy
 #~ msgid "List All Rules"
 #~ msgstr "Lister tous les %s"
@@ -16887,9 +16944,6 @@ msgstr "{node}"
 
 #~ msgid "So if you are trying to transmit to remote node A"
 #~ msgstr "Donc, si vous essayez de transmettre vers le nœud distant A"
-
-#~ msgid "Software Order"
-#~ msgstr "Ordre des logiciels"
 
 #~ msgid "Software granted here applies to every host in this group, including hosts added later."
 #~ msgstr "Le logiciel attribué ici est géré sur tous les hôtes de ce groupe, y compris ceux ajoutés ultérieurement."

@@ -5916,6 +5916,10 @@ msgid "Hosts Overview"
 msgstr "系统总览"
 
 #, fuzzy
+msgid "Hosts Targeted"
+msgstr "无关联的节点"
+
+#, fuzzy
 msgid "Hosts and images"
 msgstr "主机图片"
 
@@ -6676,6 +6680,10 @@ msgstr "已安装的插件"
 msgid "Installed Software"
 msgstr "已安装的插件"
 
+#, fuzzy
+msgid "Installed Versions"
+msgstr "已安装的插件"
+
 msgid "Intel 32 Bit"
 msgstr ""
 
@@ -7297,6 +7305,10 @@ msgstr ""
 
 msgid "Latest secure channel check returned False"
 msgstr ""
+
+#, fuzzy
+msgid "Latest version"
+msgstr "最新版本"
 
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
@@ -8574,6 +8586,10 @@ msgstr ""
 msgid "No host is offline."
 msgstr "添加管理单元失败！"
 
+#, fuzzy
+msgid "No host is targeted by this entry."
+msgstr "没有与此主机关联snapins"
+
 msgid "No hosts are assigned an image"
 msgstr ""
 
@@ -8791,6 +8807,10 @@ msgid "No snapins associated with this group as master"
 msgstr "没有与此主机关联snapins"
 
 #, fuzzy
+msgid "No software entry matches."
+msgstr "主机位置"
+
+#, fuzzy
 msgid "No software is linked."
 msgstr "添加管理单元失败！"
 
@@ -8882,6 +8902,10 @@ msgstr ""
 
 msgid "No such user."
 msgstr ""
+
+#, fuzzy
+msgid "No targeted host has reported an installed version."
+msgstr "没有与此主机关联snapins"
 
 #, fuzzy
 msgid "No token passed to authenticate this host"
@@ -9056,6 +9080,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Not reported"
+msgstr "库存"
+
+#, fuzzy
+msgid "Not reported yet"
 msgstr "库存"
 
 #, fuzzy, php-format
@@ -11500,6 +11528,10 @@ msgstr "服务状态"
 msgid "Search snapins"
 msgstr "服务状态"
 
+#, fuzzy
+msgid "Search software"
+msgstr "去除"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -11568,6 +11600,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select a snapin to see its summary."
+msgstr "选择一个有效的图像"
+
+#, fuzzy
+msgid "Select a software entry to see its summary."
 msgstr "选择一个有效的图像"
 
 msgid "Select a valid image"
@@ -11864,7 +11900,15 @@ msgid "Show with"
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d entries. Search to narrow the list."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
@@ -12344,6 +12388,10 @@ msgstr "存储管理"
 #, fuzzy
 msgid "Software Name"
 msgstr "打印机名称"
+
+#, fuzzy
+msgid "Software Overview"
+msgstr "系统总览"
 
 #, fuzzy
 msgid "Software Report"
@@ -15156,6 +15204,10 @@ msgid "Time since last imaged"
 msgstr ""
 
 #, fuzzy
+msgid "Timed Out"
+msgstr "时间"
+
+#, fuzzy
 msgid "Timed out"
 msgstr "时间"
 
@@ -15365,6 +15417,10 @@ msgstr "无法打开文件进行读取"
 
 #, fuzzy
 msgid "Unable to load this snapin."
+msgstr "无法打开文件进行读取"
+
+#, fuzzy
+msgid "Unable to load this software entry."
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
@@ -15992,6 +16048,10 @@ msgid "Verified"
 msgstr ""
 
 msgid "Version"
+msgstr "版"
+
+#, fuzzy, php-format
+msgid "Version %s"
 msgstr "版"
 
 #, fuzzy
@@ -18312,9 +18372,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Latest SVN Version"
-#~ msgstr "最新版本"
-
-#~ msgid "Latest Version"
 #~ msgstr "最新版本"
 
 #, fuzzy

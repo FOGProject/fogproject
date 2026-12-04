@@ -5956,6 +5956,10 @@ msgid "Hosts Overview"
 msgstr "Resumen del sistema"
 
 #, fuzzy
+msgid "Hosts Targeted"
+msgstr "No nodo asociado"
+
+#, fuzzy
 msgid "Hosts and images"
 msgstr "nombre de host"
 
@@ -6721,6 +6725,10 @@ msgstr ""
 msgid "Installed Software"
 msgstr "Instalador inteligente (recomendado)"
 
+#, fuzzy
+msgid "Installed Versions"
+msgstr "Versión de la CPU"
+
 msgid "Intel 32 Bit"
 msgstr ""
 
@@ -7357,6 +7365,10 @@ msgstr ""
 
 msgid "Latest secure channel check returned False"
 msgstr ""
+
+#, fuzzy
+msgid "Latest version"
+msgstr "Versión del sistema"
 
 msgid "Lease time (seconds, 300 to 2592000)"
 msgstr ""
@@ -8649,6 +8661,10 @@ msgstr ""
 msgid "No host is offline."
 msgstr "Añadir fallidos SNAPin!"
 
+#, fuzzy
+msgid "No host is targeted by this entry."
+msgstr "No hay snapins asociados con este anfitrión"
+
 msgid "No hosts are assigned an image"
 msgstr ""
 
@@ -8866,6 +8882,10 @@ msgid "No snapins associated with this group as master"
 msgstr "No hay snapins asociados con este anfitrión"
 
 #, fuzzy
+msgid "No software entry matches."
+msgstr "Lista de host"
+
+#, fuzzy
 msgid "No software is linked."
 msgstr "Añadir fallidos SNAPin!"
 
@@ -8957,6 +8977,10 @@ msgstr ""
 
 msgid "No such user."
 msgstr ""
+
+#, fuzzy
+msgid "No targeted host has reported an installed version."
+msgstr "No hay snapins asociados con este anfitrión"
 
 #, fuzzy
 msgid "No token passed to authenticate this host"
@@ -9132,6 +9156,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Not reported"
+msgstr "ID de inventario"
+
+#, fuzzy
+msgid "Not reported yet"
 msgstr "ID de inventario"
 
 #, fuzzy, php-format
@@ -11586,6 +11614,10 @@ msgstr "Estado del servicio"
 msgid "Search snapins"
 msgstr "Estado del servicio"
 
+#, fuzzy
+msgid "Search software"
+msgstr "Listar todo el software"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -11654,6 +11686,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Select a snapin to see its summary."
+msgstr "Seleccionar una imagen válida"
+
+#, fuzzy
+msgid "Select a software entry to see its summary."
 msgstr "Seleccionar una imagen válida"
 
 msgid "Select a valid image"
@@ -11952,7 +11988,15 @@ msgid "Show with"
 msgstr ""
 
 #, php-format
+msgid "Showing the first %d entries. Search to narrow the list."
+msgstr ""
+
+#, php-format
 msgid "Showing the first %d groups. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
@@ -12439,6 +12483,10 @@ msgstr "Gestión de usuarios"
 #, fuzzy
 msgid "Software Name"
 msgstr "Nombre de la impresora"
+
+#, fuzzy
+msgid "Software Overview"
+msgstr "Resumen del sistema"
 
 #, fuzzy
 msgid "Software Report"
@@ -15255,6 +15303,10 @@ msgid "Time since last imaged"
 msgstr ""
 
 #, fuzzy
+msgid "Timed Out"
+msgstr "Hora"
+
+#, fuzzy
 msgid "Timed out"
 msgstr "Hora"
 
@@ -15462,6 +15514,10 @@ msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
 msgid "Unable to load this snapin."
+msgstr "No se puede abrir archivo para lectura"
+
+#, fuzzy
+msgid "Unable to load this software entry."
 msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
@@ -16092,6 +16148,10 @@ msgid "Verified"
 msgstr ""
 
 msgid "Version"
+msgstr "Versión"
+
+#, fuzzy, php-format
+msgid "Version %s"
 msgstr "Versión"
 
 #, fuzzy
@@ -18355,10 +18415,6 @@ msgstr ""
 #~ msgstr "No se encontró Clase FOGPage para este nodo"
 
 #, fuzzy
-#~ msgid "InitRD Versions"
-#~ msgstr "Versión de la CPU"
-
-#, fuzzy
 #~ msgid "Invalid Class"
 #~ msgstr "tarea no válido"
 
@@ -18418,10 +18474,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Latest SVN Version"
-#~ msgstr "Versión del sistema"
-
-#, fuzzy
-#~ msgid "Latest Version"
 #~ msgstr "Versión del sistema"
 
 #, fuzzy
