@@ -702,7 +702,9 @@ $t->check(
 );
 
 // ---- no upsert, ever -----------------------------------------------------------------------------
-$src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkScopeManager.php');
+// The write SQL of setEnabled(), remove() and setStates() lives in the base.
+$src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkScopeManager.php')
+    . (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Managers/NetworkRowManager.php');
 $code = preg_replace(['#/\*.*?\*/#s', '#//[^\n]*#'], '', $src);
 $t->check(
     'the manager has no ON DUPLICATE KEY, no REPLACE and no INSERT IGNORE in its code',

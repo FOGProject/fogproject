@@ -80,6 +80,7 @@ $mgrCode = (string)preg_replace(
     ['#/\*.*?\*/#s', '#//[^\n]*#'],
     '',
     $src('src/Managers/NetworkReservationManager.php')
+    . $src('src/Managers/NetworkRowManager.php')
 );
 $t->check(
     'the manager has no upsert: no ON DUPLICATE KEY, REPLACE or INSERT IGNORE in its code',

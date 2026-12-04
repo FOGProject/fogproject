@@ -14,7 +14,6 @@
 namespace FOG\Managers;
 
 use FOG\Auth\Authorization;
-use FOG\Base\FOGManagerController;
 use FOG\Router\Route;
 
 /**
@@ -36,7 +35,7 @@ use FOG\Router\Route;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
-class NetworkReservationManager extends FOGManagerController
+class NetworkReservationManager extends NetworkRowManager
 {
     /**
      * The table name.
@@ -51,20 +50,11 @@ class NetworkReservationManager extends FOGManagerController
      */
     const MAX_ROWS = 4096;
     /**
-     * The column nrMessage is varchar(1024).
-     *
-     * @var int
-     */
-    const MAX_MESSAGE = 1024;
-    /**
-     * The new nrUpdatedAt of an edit, with two placeholders, both the time of
-     * the edit. It is always later than the old value, even for a second edit
-     * in the same second, so setStates() can tell that the row changed since
-     * the daemon read it.
+     * The column prefix of the table.
      *
      * @var string
      */
-    const NEXT_UPDATE = 'IF(`nrUpdatedAt` >= ?, `nrUpdatedAt` + INTERVAL 1 SECOND, ?)';
+    const PREFIX = 'nr';
     /**
      * The columns of a read.
      *
@@ -80,7 +70,7 @@ class NetworkReservationManager extends FOGManagerController
      * @return array id, family, client, address, hostname, hostID (0 for
      *               none), enabled, state, message, updatedAt (null for none)
      */
-    private function _shape(array $r)
+    protected function _shape(array $r)
     {
         return [
             'id' => (int)$r['nrID'],
@@ -151,7 +141,7 @@ class NetworkReservationManager extends FOGManagerController
             'UPDATE `networkReservations` SET `nrFamily` = ?,`nrClient` = ?,'
             . '`nrAddress` = ?,`nrHostname` = ?,`nrHostID` = ?,'
             . '`nrState` = ?,`nrMessage` = ?,`nrUpdatedAt` = '
-            . self::NEXT_UPDATE . ' WHERE `nrID` = ?'
+            . self::_nextUpdate() . ' WHERE `nrID` = ?'
         )->execute(
             [
                 (string)$values['family'],
@@ -166,57 +156,6 @@ class NetworkReservationManager extends FOGManagerController
                 (int)$id,
             ]
         );
-    }
-    /**
-     * Turns a reservation on or off, and makes it pending again.
-     *
-     * @param int    $id      the row id
-     * @param bool   $enabled the new value
-     * @param string $now     the storage-zone datetime; only a test passes it
-     *
-     * @return void
-     */
-    public function setEnabled($id, $enabled, $now = null)
-    {
-        $now = null === $now ? self::storageNow() : (string)$now;
-        self::$DB->link()->prepare(
-            'UPDATE `networkReservations` SET `nrEnabled` = ?,`nrState` = ?,'
-            . '`nrMessage` = ?,`nrUpdatedAt` = ' . self::NEXT_UPDATE
-            . ' WHERE `nrID` = ?'
-        )->execute([$enabled ? 1 : 0, 'pending', '', $now, $now, (int)$id]);
-    }
-    /**
-     * Deletes a reservation. The daemon drops it from the file.
-     *
-     * @param int $id the row id
-     *
-     * @return bool true when a row was deleted
-     */
-    public function remove($id)
-    {
-        $st = self::$DB->link()->prepare(
-            'DELETE FROM `networkReservations` WHERE `nrID` = ?'
-        );
-        $st->execute([(int)$id]);
-        return 1 === $st->rowCount();
-    }
-    /**
-     * One reservation.
-     *
-     * @param int $id the row id
-     *
-     * @return array|null the _shape() of it, null when there is none
-     */
-    public function find($id)
-    {
-        $st = self::$DB->link()->prepare(
-            'SELECT ' . self::COLUMNS . ' FROM `networkReservations`'
-            . ' WHERE `nrID` = ?'
-        );
-        $st->execute([(int)$id]);
-        $r = $st->fetch(\PDO::FETCH_ASSOC);
-        $st->closeCursor();
-        return false === $r ? null : $this->_shape($r);
     }
     /**
      * Every reservation, for the checks of a new or changed one.
@@ -297,43 +236,6 @@ class NetworkReservationManager extends FOGManagerController
         return $out;
     }
     /**
-     * Records what the daemon did with each row.
-     *
-     * A row is written only if its nrUpdatedAt is still the value the daemon
-     * read at the start of its pass (a NULL-safe compare). An edit or a toggle
-     * made since then sets nrUpdatedAt, so the row keeps the pending state
-     * that edit gave it, and the next pass looks at it again.
-     *
-     * @param array $states id => ['state' => ..., 'message' => ...,
-     *                      'updatedAt' => the value read, null for none]; the
-     *                      state is applied, failed or pending
-     *
-     * @return int how many rows changed
-     */
-    public function setStates(array $states)
-    {
-        $st = self::$DB->link()->prepare(
-            'UPDATE `networkReservations` SET `nrState` = ?,`nrMessage` = ?'
-            . ' WHERE `nrID` = ? AND `nrUpdatedAt` <=> ?'
-        );
-        $changed = 0;
-        foreach ($states as $id => $one) {
-            if (!in_array($one['state'], ['pending', 'applied', 'failed'], true)) {
-                throw new \InvalidArgumentException('state');
-            }
-            $st->execute(
-                [
-                    $one['state'],
-                    substr((string)$one['message'], 0, self::MAX_MESSAGE),
-                    (int)$id,
-                    $one['updatedAt'] ?? null,
-                ]
-            );
-            $changed += $st->rowCount();
-        }
-        return $changed;
-    }
-    /**
      * Which field a duplicate-key exception is about.
      *
      * @param \Throwable $e what add() or edit() threw
@@ -343,12 +245,7 @@ class NetworkReservationManager extends FOGManagerController
      */
     public static function duplicateField(\Throwable $e)
     {
-        if (!$e instanceof \PDOException
-            || 1062 !== (int)($e->errorInfo[1] ?? 0)
-        ) {
-            return '';
-        }
-        $text = (string)($e->errorInfo[2] ?? '');
+        $text = self::_duplicateText($e);
         if (false !== strpos($text, 'nrClient')) {
             return 'client';
         }

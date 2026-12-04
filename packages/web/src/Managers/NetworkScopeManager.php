@@ -13,7 +13,6 @@
 
 namespace FOG\Managers;
 
-use FOG\Base\FOGManagerController;
 use FOG\Net\NetworkScopes;
 
 /**
@@ -35,7 +34,7 @@ use FOG\Net\NetworkScopes;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
-class NetworkScopeManager extends FOGManagerController
+class NetworkScopeManager extends NetworkRowManager
 {
     /**
      * The table name.
@@ -44,26 +43,17 @@ class NetworkScopeManager extends FOGManagerController
      */
     public $tablename = 'networkScopes';
     /**
-     * The column nsMessage is varchar(1024).
+     * The column prefix of the table.
      *
-     * @var int
+     * @var string
      */
-    const MAX_MESSAGE = 1024;
+    const PREFIX = 'ns';
     /**
      * The MySQL error for a table that does not exist (before step 498).
      *
      * @var int
      */
     const TABLE_MISSING = 1146;
-    /**
-     * The new nsUpdatedAt of an edit, with two placeholders, both the time of
-     * the edit. It is always later than the old value, even for a second edit
-     * in the same second, so setStates() can tell that the row changed since
-     * the daemon read it.
-     *
-     * @var string
-     */
-    const NEXT_UPDATE = 'IF(`nsUpdatedAt` >= ?, `nsUpdatedAt` + INTERVAL 1 SECOND, ?)';
     /**
      * The columns of a read.
      *
@@ -85,7 +75,7 @@ class NetworkScopeManager extends FOGManagerController
      *               family (v4 or v6), storageNodeIDs (the explicit site
      *               storage nodes, ascending; [] for none)
      */
-    private function _shape(array $r, array $nodeIDs = [])
+    protected function _shape(array $r, array $nodeIDs = [])
     {
         return [
             'id' => (int)$r['nsID'],
@@ -276,7 +266,7 @@ class NetworkScopeManager extends FOGManagerController
                     . '`nsRouter` = ?,`nsDNS` = ?,`nsLeaseTime` = ?,'
                     . '`nsRegProfileID` = ?,`nsFamily` = ?,'
                     . '`nsState` = ?,`nsMessage` = ?,`nsUpdatedAt` = '
-                    . self::NEXT_UPDATE . ' WHERE `nsID` = ?'
+                    . self::_nextUpdate() . ' WHERE `nsID` = ?'
                 )->execute(
                     array_merge(
                         $this->_bind($values),
@@ -291,40 +281,8 @@ class NetworkScopeManager extends FOGManagerController
         );
     }
     /**
-     * Turns a scope on or off, and makes it pending again.
-     *
-     * @param int    $id      the row id
-     * @param bool   $enabled the new value
-     * @param string $now     the storage-zone datetime; only a test passes it
-     *
-     * @return void
-     */
-    public function setEnabled($id, $enabled, $now = null)
-    {
-        $now = null === $now ? self::storageNow() : (string)$now;
-        self::$DB->link()->prepare(
-            'UPDATE `networkScopes` SET `nsEnabled` = ?,`nsState` = ?,'
-            . '`nsMessage` = ?,`nsUpdatedAt` = ' . self::NEXT_UPDATE
-            . ' WHERE `nsID` = ?'
-        )->execute([$enabled ? 1 : 0, 'pending', '', $now, $now, (int)$id]);
-    }
-    /**
-     * Deletes a scope. The daemon drops it from the file.
-     *
-     * @param int $id the row id
-     *
-     * @return bool true when a row was deleted
-     */
-    public function remove($id)
-    {
-        $st = self::$DB->link()->prepare(
-            'DELETE FROM `networkScopes` WHERE `nsID` = ?'
-        );
-        $st->execute([(int)$id]);
-        return 1 === $st->rowCount();
-    }
-    /**
-     * One scope.
+     * One scope, with its explicit site storage nodes. This replaces
+     * NetworkRowManager::find(), which cannot read them.
      *
      * @param int $id the row id
      *
@@ -652,43 +610,6 @@ class NetworkScopeManager extends FOGManagerController
         return $shaped;
     }
     /**
-     * Records what the daemon did with each row.
-     *
-     * A row is written only if its nsUpdatedAt is still the value the daemon
-     * read at the start of its pass (a NULL-safe compare). An edit or a toggle
-     * made since then sets nsUpdatedAt, so the row keeps the pending state
-     * that edit gave it, and the next pass looks at it again.
-     *
-     * @param array $states id => ['state' => ..., 'message' => ...,
-     *                      'updatedAt' => the value read, null for none]; the
-     *                      state is applied, failed or pending
-     *
-     * @return int how many rows changed
-     */
-    public function setStates(array $states)
-    {
-        $st = self::$DB->link()->prepare(
-            'UPDATE `networkScopes` SET `nsState` = ?,`nsMessage` = ?'
-            . ' WHERE `nsID` = ? AND `nsUpdatedAt` <=> ?'
-        );
-        $changed = 0;
-        foreach ($states as $id => $one) {
-            if (!in_array($one['state'], ['pending', 'applied', 'failed'], true)) {
-                throw new \InvalidArgumentException('state');
-            }
-            $st->execute(
-                [
-                    $one['state'],
-                    substr((string)$one['message'], 0, self::MAX_MESSAGE),
-                    (int)$id,
-                    $one['updatedAt'] ?? null,
-                ]
-            );
-            $changed += $st->rowCount();
-        }
-        return $changed;
-    }
-    /**
      * Which field a duplicate-key exception is about.
      *
      * @param \Throwable $e what add() or edit() threw
@@ -698,12 +619,7 @@ class NetworkScopeManager extends FOGManagerController
      */
     public static function duplicateField(\Throwable $e)
     {
-        if (!$e instanceof \PDOException
-            || 1062 !== (int)($e->errorInfo[1] ?? 0)
-        ) {
-            return '';
-        }
-        $text = (string)($e->errorInfo[2] ?? '');
+        $text = self::_duplicateText($e);
         if (false !== strpos($text, 'nsName')) {
             return 'name';
         }
