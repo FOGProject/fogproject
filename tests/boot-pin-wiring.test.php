@@ -263,7 +263,7 @@ $t->check(
 $t->check(
     'multijoin() takes the owner and falls back to the posted username',
     false !== strpos(methodBody($menuSrc, 'multijoin'), "null === \$username")
-    && false !== strpos(methodBody($menuSrc, 'multijoin'), "rawRequestParam('username', '')")
+    && false !== strpos(methodBody($menuSrc, 'multijoin'), "IpxeForm::param('username', '')")
 );
 $t->check('bootPin() audits BOOTPIN_USED', false !== strpos($boot, 'Audit::BOOTPIN_USED'));
 $t->check(
@@ -694,7 +694,7 @@ $t->check(
         $menuSrc
     )
     && false !== strpos(methodBody($menuSrc, 'falseTasking'), "null === \$username")
-    && false !== strpos(methodBody($menuSrc, 'falseTasking'), "rawRequestParam('username', '')")
+    && false !== strpos(methodBody($menuSrc, 'falseTasking'), "IpxeForm::param('username', '')")
 );
 $confirmImg = methodBody($menuSrc, '_pinImageConfirm');
 foreach ([

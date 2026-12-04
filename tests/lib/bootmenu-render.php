@@ -454,6 +454,13 @@ $auditFile = dirname($classFile, 2) . '/Audit/Audit.php';
 if (is_file($auditFile)) {
     require_once $auditFile;
 }
+/*
+ * The real form reader, not a mirror: a scenario's rawBody goes through it.
+ */
+$formFile = dirname($classFile) . '/IpxeForm.php';
+if (is_file($formFile)) {
+    require_once $formFile;
+}
 $haltFile = dirname($classFile) . '/UbootRenderHalted.php';
 if (is_file($haltFile)) {
     require_once $haltFile;
@@ -467,6 +474,23 @@ if (is_file($sbStateFile)) {
     require_once $sbStateFile;
 }
 require_once $classFile;
+
+/*
+ * 'rawBody' makes the request an iPXE form POST (#2445): the body goes to a
+ * temp file the real IpxeForm reads, and $_POST is what PHP would have decoded
+ * from it, where a raw "+" becomes a space. 'request' still fills $_GET.
+ */
+if (isset($scenario['rawBody']) && class_exists('FOG\Boot\IpxeForm')) {
+    $bodyFile = tempnam(sys_get_temp_dir(), 'ipxeform');
+    file_put_contents($bodyFile, (string)$scenario['rawBody']);
+    register_shutdown_function(function () use ($bodyFile) {
+        @unlink($bodyFile);
+    });
+    \FOG\Boot\IpxeForm::$source = $bodyFile;
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
+    parse_str((string)$scenario['rawBody'], $_POST);
+}
 
 /*
  * Print any host write after the script. Only the Secure Boot enrollment
