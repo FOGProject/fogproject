@@ -4644,10 +4644,6 @@ msgstr "Nie udało się przenieść przesłanego pliku."
 msgid "Failed to record task state changes"
 msgstr "Nie udało się zapisać zmian stanu zadania"
 
-#, fuzzy
-msgid "Failed to record the imaging rate"
-msgstr "Nie udało się zapisać zmian stanu zadania"
-
 msgid "Failed to record why tasks were reaped"
 msgstr "Nie udało się zapisać powodów usunięcia zadań z kolejki"
 
@@ -12249,6 +12245,36 @@ msgstr "Aktywność zadań"
 msgid "Task can never run and was marked failed"
 msgstr "Zadanie nie może zostać uruchomione i oznaczono je jako nieudane"
 
+msgid "Task completed; a HOST_TASKING_COMPLETE listener failed"
+msgstr ""
+
+msgid "Task completed; the U-Boot TFTP file was not removed"
+msgstr ""
+
+msgid "Task completed; the completion email was not sent"
+msgstr ""
+
+msgid "Task completed; the image deploy time was not updated"
+msgstr ""
+
+msgid "Task completed; the imaging notification was not sent"
+msgstr ""
+
+msgid "Task completed; the imaging rate was not recorded"
+msgstr ""
+
+msgid "Task completed; the join attempt was not cleared"
+msgstr ""
+
+msgid "Task completed; the multicast client count was not updated"
+msgstr ""
+
+msgid "Task completed; the software results were not cleared"
+msgstr ""
+
+msgid "Task completed; the task log row was not written"
+msgstr ""
+
 msgid "Task failed"
 msgstr "Zadanie nie powiodło się"
 
@@ -12670,6 +12696,10 @@ msgstr ""
 
 msgid "The calling user's preferences."
 msgstr "Preferencje wywołującego użytkownika."
+
+#, php-format
+msgid "The captured image is still in the dev folder and the task could not be put back (move failed: %s; task save failed: %s)"
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The certificate expires in %d days."
@@ -16814,6 +16844,10 @@ msgstr "{node}"
 
 #~ msgid "Failed to destroy Storage Node"
 #~ msgstr "Nie udało się usunąć węzła magazynu"
+
+#, fuzzy
+#~ msgid "Failed to record the imaging rate"
+#~ msgstr "Nie udało się zapisać zmian stanu zadania"
 
 #~ msgid "Graphical"
 #~ msgstr "Graficzny"

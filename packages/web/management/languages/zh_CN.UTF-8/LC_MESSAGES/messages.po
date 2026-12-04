@@ -5147,10 +5147,6 @@ msgid "Failed to record task state changes"
 msgstr "无法创建任务"
 
 #, fuzzy
-msgid "Failed to record the imaging rate"
-msgstr "无法更新/创建图像日志"
-
-#, fuzzy
 msgid "Failed to record why tasks were reaped"
 msgstr "无法创建任务"
 
@@ -13760,6 +13756,36 @@ msgstr "活性"
 msgid "Task can never run and was marked failed"
 msgstr ""
 
+msgid "Task completed; a HOST_TASKING_COMPLETE listener failed"
+msgstr ""
+
+msgid "Task completed; the U-Boot TFTP file was not removed"
+msgstr ""
+
+msgid "Task completed; the completion email was not sent"
+msgstr ""
+
+msgid "Task completed; the image deploy time was not updated"
+msgstr ""
+
+msgid "Task completed; the imaging notification was not sent"
+msgstr ""
+
+msgid "Task completed; the imaging rate was not recorded"
+msgstr ""
+
+msgid "Task completed; the join attempt was not cleared"
+msgstr ""
+
+msgid "Task completed; the multicast client count was not updated"
+msgstr ""
+
+msgid "Task completed; the software results were not cleared"
+msgstr ""
+
+msgid "Task completed; the task log row was not written"
+msgstr ""
+
 #, fuzzy
 msgid "Task failed"
 msgstr "加载失败： %s"
@@ -14217,6 +14243,10 @@ msgid "The cached manifest is missing on the FOG server"
 msgstr "有此服务器上没有snapins。"
 
 msgid "The calling user's preferences."
+msgstr ""
+
+#, php-format
+msgid "The captured image is still in the dev folder and the task could not be put back (move failed: %s; task save failed: %s)"
 msgstr ""
 
 #, fuzzy, php-format
@@ -18899,6 +18929,10 @@ msgstr ""
 
 #~ msgid "Failed to destroy Storage Node"
 #~ msgstr "未能摧毁存储节点"
+
+#, fuzzy
+#~ msgid "Failed to record the imaging rate"
+#~ msgstr "无法更新/创建图像日志"
 
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
