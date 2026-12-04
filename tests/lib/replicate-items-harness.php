@@ -71,6 +71,7 @@ final class ReplicateItemsHarness
                 "{\n        if (++self::\$syncCalls > 50) { throw new \\RuntimeException('runaway recursion'); }\n        \$dir =",
                 FogTestHarness::liftMethod($service, 'syncLocalFiles')
             )
+            . FogTestHarness::liftMethod($service, '_markImageDue')
             . FogTestHarness::liftMethod($service, '_lftpQuote')
             . FogTestHarness::liftMethod($service, '_transferLogName')
             . FogTestHarness::liftMethod($base, 'fastmerge')
@@ -110,6 +111,12 @@ final class ReplicateItemsHarness
             . "    public static \$nodes = [];\n"
             . "    public static function getList(\$c, \$f) { return array_values(self::\$nodes); }\n"
             . "    public static function getItem(\$c, \$id) { return self::\$nodes[\$id] ?? null; }\n"
+            . "}\n"
+            // The due mark of a recopied image (#2429): the SQL runs in
+            // tests/image-integrity-db.test.php.
+            . "class ImageVerificationManager {\n"
+            . "    public static \$due = [];\n"
+            . "    public function markDue(\$imageID, \$nodeID) { self::\$due[] = [\$imageID, \$nodeID]; }\n"
             . "}\n"
             . "class StorageNode {\n"
             . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"

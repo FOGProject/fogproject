@@ -6884,6 +6884,10 @@ msgid "Line"
 msgstr "Wiersz"
 
 #, php-format
+msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Use ${boot-url}/service/ipxe/boot.php to keep the boot protocol."
+msgstr ""
+
+#, php-format
 msgid "Line %d: goto %s has no matching label in this item. It works only if the boot menu defines %s."
 msgstr ""
 
@@ -11468,6 +11472,10 @@ msgstr "Pakiet używany"
 msgid "Snapin added!"
 msgstr "Dodano: pakiet!"
 
+#, fuzzy
+msgid "Snapin files with a hash"
+msgstr "Plik pakietu (istnieje)"
+
 msgid "Snapin is protected and cannot be deleted"
 msgstr "Pakiet jest chroniony i nie można go usunąć"
 
@@ -12027,6 +12035,9 @@ msgstr "Usługa replikacji pakietów"
 #, fuzzy
 msgid "Sync Replicate"
 msgstr "Replikuj pakiet"
+
+msgid "Sync files with a hash"
+msgstr ""
 
 msgid "Sync finished - "
 msgstr "Synchronizacja zakończona — "
@@ -12666,6 +12677,9 @@ msgstr ""
 
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
 msgstr "Potwierdzony istniejący obiekt docelowy (Target) lub null przed zatwierdzeniem utworzenia."
+
+msgid "The copy is not confirmed yet, so no result is written; the next look tries again"
+msgstr ""
 
 msgid "The count."
 msgstr "Liczba."

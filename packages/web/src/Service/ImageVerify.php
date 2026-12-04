@@ -19,6 +19,7 @@ use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\SyncPathRules;
 
 /**
  * Image verification service for images (#2429).
@@ -36,6 +37,15 @@ use FOG\Util\ImageIntegrity;
  * first manifest. Every other node, and a master with no manifest yet, only
  * compares or reports "no manifest yet".
  *
+ * The same pass also hashes the node's snapin files and Storage Sync files,
+ * so the replicator can compare them in full. Those get hash rows only.
+ *
+ * ivRequested is 1 for an administrator's request (every file is hashed
+ * again, the row shows Pending) and 2 for "due" (the replicator recopied a
+ * file there; only the files that changed are hashed, and the row keeps its
+ * state). The 60 second look serves a 1 always, and a 2 for one full pass
+ * interval after it was set; after that the full pass serves the image.
+ *
  * The result of one image on one node is one imageVerifications row. A row
  * that is verified or failed for an older generation than the image's is
  * "stale"; that is derived when the row is shown, and is not stored.
@@ -51,9 +61,9 @@ use FOG\Util\ImageIntegrity;
 class ImageVerify extends FOGService
 {
     /**
-     * Seconds between two looks for a verify request that an administrator
-     * made. The full pass runs on IMAGEVERIFYSLEEPTIME, an hour by default,
-     * and a request must not wait for it.
+     * Seconds between two looks for a verify request: an administrator's,
+     * or a due mark from the replicator. The full pass runs on
+     * IMAGEVERIFYSLEEPTIME, an hour by default, and neither must wait for it.
      *
      * @var int
      */
@@ -275,7 +285,7 @@ class ImageVerify extends FOGService
                 $nodeID,
                 $abs,
                 $force,
-                $folder . '/' . $rel
+                FileHashCache::remoteKey($folder, '', $rel)
             );
             if (null === $hash) {
                 $unhashed++;
@@ -423,9 +433,107 @@ class ImageVerify extends FOGService
         ) {
             return null;
         }
-        return FileHashCache::normalizePath(
-            '/' . trim((string)$ftppath, '/') . '/' . $imagePath
+        return FileHashCache::remoteKey($ftppath, $imagePath);
+    }
+    /**
+     * Hashes one snapin file of a node and stores its row (#2429).
+     *
+     * The replicator on the master looks the row up by the same key
+     * (FileHashCache::remoteKey()), so a snapin over 10 MiB is compared in
+     * full. No manifest and no verification row: the hash row is all.
+     *
+     * Same safety as the replicator's rules for a snapin: the snapin path and
+     * the file name pass SyncPathRules, the file is no symlink, and its real
+     * path is the snapin path's real path joined with the name. A file
+     * younger than FileHashCache::YOUNG_SECONDS is left for the next pass.
+     *
+     * @param int    $nodeID     The node's id.
+     * @param string $snapinpath The node's snapinpath.
+     * @param string $file       The snapin's file name.
+     *
+     * @return int 1 when a row is stored or current, else 0
+     */
+    public static function hashSnapin($nodeID, $snapinpath, $file)
+    {
+        $file = (string)$file;
+        $realBase = realpath((string)$snapinpath);
+        if (false === $realBase
+            || null !== SyncPathRules::snapinBaseRefusal($realBase)
+            || null !== SyncPathRules::snapinFileRefusal($file)
+        ) {
+            return 0;
+        }
+        $full = rtrim($realBase, '/') . '/' . $file;
+        if (is_link($full) || !is_file($full) || realpath($full) !== $full) {
+            return 0;
+        }
+        $hash = FileHashCache::hashFor(
+            $nodeID,
+            $full,
+            false,
+            FileHashCache::remoteKey($realBase, $file)
         );
+        return null === $hash ? 0 : 1;
+    }
+    /**
+     * Hashes every file of one Storage Sync item on a node and stores the
+     * rows (#2429).
+     *
+     * The listing is the replicator's own (FOGService::syncLocalFiles()), so
+     * the two agree on what a sync item holds: no symlink, and nothing the
+     * item excludes. The key of each row is built from the real path of the
+     * node's ftppath, which is the text the master gets from the target's FTP
+     * server (realDir()). That holds while the FTP server is not chrooted. A
+     * chrooted server shows the master another base, and the rows are not
+     * found: the compare stays "not yet confirmed", as it was.
+     *
+     * @param int    $nodeID  The node's id.
+     * @param string $ftppath The node's ftppath.
+     * @param string $path    The sync item's path, relative to the ftppath.
+     *
+     * @return int How many files have a row now
+     */
+    public static function hashSyncItem($nodeID, $ftppath, $path)
+    {
+        $realBase = realpath((string)$ftppath);
+        if (false === $realBase) {
+            return 0;
+        }
+        try {
+            $item = SyncPathRules::normalize((string)$path);
+        } catch (\InvalidArgumentException $e) {
+            return 0;
+        }
+        if ($item !== (string)$path
+            || null !== SyncPathRules::fullPathRefusal($realBase, $item)
+        ) {
+            return 0;
+        }
+        $root = rtrim($realBase, '/') . '/' . $item;
+        if (is_link($root) || !is_dir($root) || realpath($root) !== $root) {
+            return 0;
+        }
+        $count = 0;
+        foreach (self::syncLocalFiles($root) as $abs) {
+            $real = realpath($abs);
+            if (false === $real || 0 !== strpos($real, $root . '/')) {
+                continue;
+            }
+            $hash = FileHashCache::hashFor(
+                $nodeID,
+                $real,
+                false,
+                FileHashCache::remoteKey(
+                    $realBase,
+                    $item,
+                    substr($real, strlen($root) + 1)
+                )
+            );
+            if (null !== $hash) {
+                $count++;
+            }
+        }
+        return $count;
     }
     /**
      * The generation of an image now, read from the database.
@@ -441,7 +549,7 @@ class ImageVerify extends FOGService
     }
     /**
      * Looks, while the service waits for its next full pass, for a verify an
-     * administrator requested, and serves only those images.
+     * administrator requested or a due mark, and serves only those images.
      *
      * run() calls waitUntilDue() every few seconds between passes. The
      * full pass is IMAGEVERIFYSLEEPTIME apart, an hour by default, and a
@@ -480,13 +588,22 @@ class ImageVerify extends FOGService
             return;
         }
         $verifications = new ImageVerificationManager();
+        // A due flag is work for one full pass interval; after that the full
+        // pass serves the image, or nothing does and the flag is inert.
+        // run() falls back to $sleepdefault when the setting is 0 or unset;
+        // the window must use the same interval, or no due flag is work.
+        $dueSeconds = (int)self::getSetting(static::$sleeptime)
+            ?: static::$sleepdefault;
         // The usual look finds nothing, so it must not resolve every node's
         // address to learn that.
-        if (!$verifications->anyRequested()) {
+        if (!$verifications->anyRequested($dueSeconds)) {
             return;
         }
         foreach ($this->_myNodes() as $StorageNode) {
-            $ids = $verifications->requestedImageIDs((int)$StorageNode->id);
+            $ids = $verifications->requestedImageIDs(
+                (int)$StorageNode->id,
+                $dueSeconds
+            );
             if (count($ids) < 1) {
                 continue;
             }
@@ -496,7 +613,7 @@ class ImageVerify extends FOGService
                 ['id' => $ids, 'isEnabled' => 1]
             );
             foreach ($ids as $imageID) {
-                $this->_verifyImage($StorageNode, (int)$imageID);
+                $this->_verifyImage($StorageNode, (int)$imageID, true);
             }
         }
     }
@@ -577,21 +694,91 @@ class ImageVerify extends FOGService
                     _('No images associated with this group')
                 )
             );
-            return;
         }
         foreach ($imageIDs as $imageID) {
             $this->_verifyImage($StorageNode, (int)$imageID);
         }
+        $this->_hashItemFiles($StorageNode);
+    }
+    /**
+     * Hashes the snapin files and the Storage Sync files of one node (#2429).
+     *
+     * The replicator on the master compares a snapin or a sync file above
+     * 10 MiB in full only when this node has a fresh row for it. The rows
+     * are stored here and nothing else: no manifest and no verification row.
+     * A file that did not change since the last pass is not read again.
+     *
+     * The snapins are the enabled ones the node's group is associated with.
+     * The sync items are every enabled one that replicates: the replicator
+     * copies each of them to every node (nodesInEveryGroup), associated or
+     * not.
+     *
+     * @param object $StorageNode The node this machine is.
+     *
+     * @return void
+     */
+    private function _hashItemFiles($StorageNode)
+    {
+        $nodeID = (int)$StorageNode->id;
+        $snapinIDs = (array)Route::getIds(
+            'snapingroupassociation',
+            ['storagegroupID' => $StorageNode->storagegroupID],
+            'snapinID'
+        );
+        $snapinIDs = count($snapinIDs) < 1 ? [] : (array)Route::getIds(
+            'snapin',
+            ['id' => $snapinIDs, 'isEnabled' => [1], 'toReplicate' => [1]]
+        );
+        $snapins = 0;
+        foreach ($snapinIDs as $snapinID) {
+            $file = (array)Route::getIds(
+                'snapin',
+                ['id' => (int)$snapinID],
+                'file'
+            );
+            $snapins += self::hashSnapin(
+                $nodeID,
+                (string)$StorageNode->snapinpath,
+                (string)array_shift($file)
+            );
+        }
+        $syncFiles = 0;
+        $syncIDs = (array)Route::getIds(
+            'syncpath',
+            ['isEnabled' => [1], 'toReplicate' => [1]]
+        );
+        foreach ($syncIDs as $syncID) {
+            $path = (array)Route::getIds(
+                'syncpath',
+                ['id' => (int)$syncID],
+                'path'
+            );
+            $syncFiles += self::hashSyncItem(
+                $nodeID,
+                (string)$StorageNode->ftppath,
+                (string)array_shift($path)
+            );
+        }
+        self::outall(
+            sprintf(
+                ' * %s: %d, %s: %d',
+                _('Snapin files with a hash'),
+                $snapins,
+                _('Sync files with a hash'),
+                $syncFiles
+            )
+        );
     }
     /**
      * Verifies one image on one node and records the result.
      *
      * @param object $StorageNode The node this machine is.
      * @param int    $imageID     The image.
+     * @param bool   $tick        True from the 60 second look.
      *
      * @return void
      */
-    private function _verifyImage($StorageNode, $imageID)
+    private function _verifyImage($StorageNode, $imageID, $tick = false)
     {
         $Image = new Image($imageID);
         if (!$Image->isValid()) {
@@ -614,24 +801,12 @@ class ImageVerify extends FOGService
             );
             return;
         }
-        $verifications = new ImageVerificationManager();
-        $nodeID = (int)$StorageNode->id;
-        // The clock of the database, taken before the flag is read: a
-        // request that arrives later than this keeps its flag (R6).
-        $passStart = $verifications->dbNow();
-        $force = $verifications->isRequested($imageID, $nodeID);
-        $started = time();
         $folder = self::imageFolder(
             (string)$StorageNode->ftppath,
             (string)$Image->get('path')
         );
-        if (null === $folder) {
-            $result = [
-                'state' => ImageIntegrity::UNAVAILABLE,
-                'failures' => [],
-                'message' => _('The image path is not valid.')
-            ];
-        } else {
+        $canBuild = false;
+        if (null !== $folder) {
             $primaryGroups = array_map(
                 'intval',
                 (array)Route::getIds(
@@ -642,25 +817,96 @@ class ImageVerify extends FOGService
             );
             $canBuild = 1 === (int)$StorageNode->isMaster
                 && in_array((int)$StorageNode->storagegroupID, $primaryGroups, true);
+        }
+        self::serveImage(
+            new ImageVerificationManager(),
+            new ImageManifestFileManager(),
+            (int)$StorageNode->id,
+            $imageID,
+            $name,
+            $generation,
+            $folder,
+            (string)$StorageNode->ftppath,
+            $canBuild,
+            function () use ($imageID, $generation) {
+                return self::currentGeneration($imageID) === $generation;
+            },
+            $tick
+        );
+    }
+    /**
+     * Verifies one image folder on one node and records the result.
+     *
+     * The part of _verifyImage() that reads the flag, hashes, and writes the
+     * row. It takes its stores as arguments so a test drives the real code.
+     *
+     * A DUE pass (ImageIntegrity::DUE, served by the 60 second look: $tick)
+     * can run before the copy that marked it is complete: the replicator
+     * marks at delete time, and lftp copies after, and can stall on a retry.
+     * A due pass records only a Verified result. Any other result (a file
+     * missing, young, unreadable, or partial and failing on size or hash)
+     * writes no row and leaves the flag. The row keeps its last state and the
+     * next look retries. The full pass (not $tick) always records, so a copy that
+     * genuinely fails is shown after at most one full pass.
+     *
+     * @param object        $verifications The ImageVerificationManager.
+     * @param object        $manifests     The ImageManifestFileManager.
+     * @param int           $nodeID        The node.
+     * @param int           $imageID       The image.
+     * @param string        $name          The image name, for the log.
+     * @param int           $generation    The image's generation now.
+     * @param string|null   $folder        See verifyFolder(); null when the
+     *                                     image path is not valid.
+     * @param string        $root          The node's ftppath.
+     * @param bool          $canBuild      See verifyFolder().
+     * @param callable|null $isCurrent     See verifyFolder().
+     * @param bool          $tick          True from the 60 second look.
+     *
+     * @return bool True when a row was written
+     */
+    public static function serveImage(
+        $verifications,
+        $manifests,
+        $nodeID,
+        $imageID,
+        $name,
+        $generation,
+        $folder,
+        $root,
+        $canBuild,
+        $isCurrent,
+        $tick = false
+    ) {
+        // The clock of the database, taken before the flag is read: a
+        // request that arrives later than this keeps its flag (R6).
+        $passStart = $verifications->dbNow();
+        $flag = $verifications->requestedFlag($imageID, $nodeID);
+        $force = ImageIntegrity::REQUESTED === $flag;
+        $started = time();
+        if (null === $folder) {
+            $result = [
+                'state' => ImageIntegrity::UNAVAILABLE,
+                'failures' => [],
+                'message' => _('The image path is not valid.')
+            ];
+        } else {
             $result = self::verifyFolder(
                 $nodeID,
                 $imageID,
                 $generation,
                 $folder,
-                (string)$StorageNode->ftppath,
+                $root,
                 $force,
                 $canBuild,
-                new ImageManifestFileManager(),
-                function () use ($imageID, $generation) {
-                    return self::currentGeneration($imageID) === $generation;
-                }
+                $manifests,
+                $isCurrent
             );
         }
         // A recapture during the pass makes every hash above the old
         // generation's. Nothing is written for the image: the next pass
         // starts from the new generation (R6).
         if (!empty($result['superseded'])
-            || self::currentGeneration($imageID) !== $generation
+            || (null !== $isCurrent && !$isCurrent())
         ) {
             self::outall(
                 sprintf(
@@ -669,7 +915,26 @@ class ImageVerify extends FOGService
                     _('The image changed during the check, so no result is written')
                 )
             );
-            return;
+            return false;
+        }
+        // A due pass from the look: the copy may still be on its way. A
+        // missing file, a young file and a partial file that lftp left
+        // waiting on a retry all look like a failure here, so the look
+        // records only a Verified result. Anything else keeps the flag and
+        // the last state: the next look tries again, and the full pass, which
+        // always records, has the last word.
+        if ($tick
+            && ImageIntegrity::DUE === $flag
+            && ImageIntegrity::VERIFIED !== $result['state']
+        ) {
+            self::outall(
+                sprintf(
+                    ' | %s: %s',
+                    $name,
+                    _('The copy is not confirmed yet, so no result is written; the next look tries again')
+                )
+            );
+            return false;
         }
         $now = self::storageNow();
         $values = [
@@ -696,6 +961,7 @@ class ImageVerify extends FOGService
                 $result['message']
             )
         );
+        return true;
     }
     /**
      * Runs the service.

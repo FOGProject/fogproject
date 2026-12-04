@@ -83,6 +83,7 @@ file_put_contents("$dir/test", "payload\n");
 $harness = <<<'HARNESS'
 namespace FOGTest;
 
+use FOG\Service\FileHashCache;
 use FOG\Util\SyncPathRules;
 
 class Connected extends \Exception
@@ -269,6 +270,8 @@ $harness .= "\n" . $method . "\n}\n";
 
 // A snapin now runs the path rules, so load the real class they live in.
 require_once __DIR__ . '/../packages/web/src/Util/SyncPathRules.php';
+// Each file's hash key comes from FileHashCache::remoteKey() (#2429).
+require_once __DIR__ . '/../packages/web/src/Service/FileHashCache.php';
 eval($harness);
 
 /**
