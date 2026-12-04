@@ -1131,10 +1131,6 @@ msgstr "Nom d'utilisateur Active Directory"
 msgid "Active Multicast Tasks"
 msgstr "Tâches multicast actives"
 
-#, fuzzy
-msgid "Active Now"
-msgstr "Actif"
-
 msgid "Active Snapin Tasks"
 msgstr "Tâches de snapins actives"
 
@@ -3527,14 +3523,6 @@ msgid "Disk MB/s"
 msgstr "Disque Mo/s"
 
 #, fuzzy
-msgid "Disk Use"
-msgstr "Disque Mo/s"
-
-#, fuzzy
-msgid "Disk and Version"
-msgstr "Version client"
-
-#, fuzzy
 msgid "Disk health"
 msgstr "Liste des hôtes"
 
@@ -5756,10 +5744,6 @@ msgstr "Images créées par jour"
 msgid "Images are set up on each image's own page. The Storage Sync service copies them."
 msgstr ""
 
-#, fuzzy
-msgid "Images in the Storage Group"
-msgstr "Groupe de stockage de l'image"
-
 msgid "Images only"
 msgstr "Images uniquement"
 
@@ -7778,10 +7762,6 @@ msgid "No image"
 msgstr "image"
 
 #, fuzzy
-msgid "No image is assigned to this storage group."
-msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
-
-#, fuzzy
 msgid "No image matches."
 msgstr "Correspondances regroupées."
 
@@ -7982,10 +7962,6 @@ msgstr "Aucun nœud de stockage ne peut servir le fichier."
 #, fuzzy
 msgid "No storage node is in this storage group."
 msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
-
-#, fuzzy
-msgid "No storage node matches."
-msgstr "Correspondances regroupées."
 
 #, fuzzy
 msgid "No storage node on this server has this name."
@@ -10188,9 +10164,6 @@ msgstr "Exécutions par image"
 msgid "Runs from before FOG recorded the storage group are not counted."
 msgstr ""
 
-msgid "Runs from before FOG recorded the storage node are not counted."
-msgstr ""
-
 msgid "Runs per day"
 msgstr "Exécutions par jour"
 
@@ -10468,10 +10441,6 @@ msgstr "Logiciel"
 msgid "Search storage groups"
 msgstr "Groupe de stockage"
 
-#, fuzzy
-msgid "Search storage nodes"
-msgstr "nœuds de stockage"
-
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "Secondes avant que le client n'abandonne. 0 correspond à l'absence de délai d'attente."
 
@@ -10546,10 +10515,6 @@ msgstr "Sélectionnez une image valide"
 
 #, fuzzy
 msgid "Select a storage group to see its summary."
-msgstr "Sélectionnez une image valide"
-
-#, fuzzy
-msgid "Select a storage node to see its summary."
 msgstr "Sélectionnez une image valide"
 
 msgid "Select a valid image"
@@ -10824,10 +10789,6 @@ msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
-msgid "Showing the first %d images."
-msgstr ""
-
-#, php-format
 msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
@@ -10837,10 +10798,6 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d storage groups. Search to narrow the list."
-msgstr ""
-
-#, php-format
-msgid "Showing the first %d storage nodes. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -11575,10 +11532,6 @@ msgstr "Nœud de stockage mis à jour !"
 
 msgid "Storage Nodes"
 msgstr "Nœuds de stockage"
-
-#, fuzzy
-msgid "Storage Nodes Overview"
-msgstr "Nom d'utilisateur du nœud de stockage"
 
 msgid "Storage Report"
 msgstr "Rapport de stockage"
@@ -14172,10 +14125,6 @@ msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 #, fuzzy
 msgid "Unable to load this storage group."
-msgstr "Impossible de définir la profondeur des groupes imbriqués."
-
-#, fuzzy
-msgid "Unable to load this storage node."
 msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 msgid "Unable to move the captured image into place"
@@ -17264,6 +17213,9 @@ msgstr "{node}"
 
 #~ msgid "Storage Node Updated"
 #~ msgstr "Nœud de stockage mis à jour"
+
+#~ msgid "Storage Node Username"
+#~ msgstr "Nom d'utilisateur du nœud de stockage"
 
 #~ msgid "Storage Node already exists"
 #~ msgstr "Le nœud de stockage existe déjà"

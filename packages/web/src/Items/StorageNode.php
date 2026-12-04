@@ -529,38 +529,7 @@ class StorageNode extends FOGController
      */
     public function getUsedSlotCount()
     {
-        $countTasks = 0;
-        $usedtasks = $this->get('usedtasks');
-        $findTasks = [
-            'stateID' => self::getProgressState(),
-            'storagenodeID' => $this->get('id'),
-            'typeID' => $usedtasks,
-        ];
-        $countTasks = Route::getCount(
-            'task',
-            $findTasks
-        );
-        $index = array_search(8, $usedtasks);
-        if ($index === false) {
-            return $countTasks;
-        }
-        $find = [
-            'stateID' => self::getProgressState(),
-            'typeID' => TaskType::MULTICAST
-        ];
-        $taskids = Route::getIds(
-            'task',
-            $find
-        );
-        $find = ['taskID' => $taskids];
-        $msids = Route::getIds(
-            'multicastsessionassociation',
-            $find,
-            'msID'
-        );
-        $countTasks += count($msids);
-
-        return $countTasks;
+        return $this->_slotCount(self::getProgressState());
     }
     /**
      * Gets the queued hosts on this node.
@@ -569,37 +538,82 @@ class StorageNode extends FOGController
      */
     public function getQueuedSlotCount()
     {
-        $countTasks = 0;
+        return $this->_slotCount(self::getQueuedStates());
+    }
+    /**
+     * Counts this node's slots in the given task state(s).
+     *
+     * A task takes one slot on the node it records, except a multicast task.
+     * A multicast SESSION takes ONE slot, on the master node of the session's
+     * storage group, whatever number of hosts it serves:
+     *   - The per-task count leaves MULTICAST out of its type list. A
+     *     queued multicast task made for one host carries the group's optimal
+     *     node until check-in rewrites it to the master, and counting the
+     *     tasks would add one slot per host besides.
+     *   - The sessions are found from the multicast tasks of ALL nodes, then
+     *     counted once each (DISTINCT msID), when this node is the master of
+     *     the session's group. Only when Multicast is one of the used task
+     *     types (FOG_USED_TASKS); it is not by default.
+     *
+     * @param int|array $states The task state id(s).
+     *
+     * @return int
+     */
+    private function _slotCount($states)
+    {
         $usedtasks = $this->get('usedtasks');
-        $findTasks = [
-            'stateID' => self::getQueuedStates(),
-            'storagenodeID' => $this->get('id'),
-            'typeID' => $usedtasks
-        ];
-        $countTasks = Route::getCount(
-            'task',
-            $findTasks
+        $taskTypes = array_values(
+            array_filter(
+                $usedtasks,
+                static function ($typeID) {
+                    return (int)$typeID !== TaskType::MULTICAST;
+                }
+            )
         );
-        $index = array_search(8, $usedtasks);
-        if ($index === false) {
+        // With no type left, skip the count: an empty filter matches
+        // nothing, so the query would only cost a round trip.
+        $countTasks = 0;
+        if (count($taskTypes) > 0) {
+            $countTasks = Route::getCount(
+                'task',
+                [
+                    'stateID' => $states,
+                    'storagenodeID' => $this->get('id'),
+                    'typeID' => $taskTypes
+                ]
+            );
+        }
+        if (!in_array(TaskType::MULTICAST, array_map('intval', (array)$usedtasks), true)
+            || '1' !== (string)$this->get('isMaster')
+            || '1' !== (string)$this->get('isEnabled')
+        ) {
             return $countTasks;
         }
-        $find = [
-            'stateID' => self::getQueuedStates(),
-            'typeID' => TaskType::MULTICAST
-        ];
         $taskids = Route::getIds(
             'task',
-            $find
+            [
+                'stateID' => $states,
+                'typeID' => TaskType::MULTICAST
+            ]
         );
-        $find = ['taskID' => $taskids];
-        $msids = Route::getIds(
-            'multicastsessionassociation',
-            $find,
-            'msID'
+        $msids = array_unique(
+            (array)Route::getIds(
+                'multicastsessionassociation',
+                ['taskID' => $taskids],
+                'msID'
+            )
         );
-        $countTasks += count($msids);
-
-        return $countTasks;
+        if (count($msids) < 1) {
+            return $countTasks;
+        }
+        // The sessions this node's group serves.
+        $mine = Route::getIds(
+            'multicastsession',
+            [
+                'id' => array_values($msids),
+                'storagegroupID' => $this->get('storagegroupID')
+            ]
+        );
+        return $countTasks + count((array)$mine);
     }
 }

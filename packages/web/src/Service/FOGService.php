@@ -15,6 +15,7 @@ namespace FOG\Service;
 
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
 use FOG\Router\Route;
@@ -537,15 +538,43 @@ abstract class FOGService extends FOGBase
             if (null === $nextrun) {
                 $this->serviceRun();
                 $nextrun = $this->nextRunAfterPass($this->scheduleNextRun());
+                $this->releaseDbWhileIdle();
             }
             if (self::niceDate() < $nextrun) {
                 $this->waitUntilDue($nextrun);
                 continue;
             }
+            // Reconnect for the pass. Not every serviceRun() override calls
+            // the parent, which is where waitDbReady() otherwise runs.
+            $this->waitDbReady();
             $nextrun = $this->scheduleNextRun();
             $this->serviceRun();
             $nextrun = $this->nextRunAfterPass($nextrun);
+            $this->releaseDbWhileIdle();
         }
+    }
+    /**
+     * Close the database connection until the next pass (forum 18345).
+     *
+     * A daemon used to keep its connection for its whole life, asleep or
+     * not. Every FOG server runs eleven daemons, storage nodes included, and
+     * all of them connect to the main server's database. A main server with
+     * twenty storage nodes then held several hundred idle connections, past
+     * MariaDB's default max_connections of 151. Once full, the web UI and the
+     * agents could not connect at all.
+     *
+     * Kept while a transfer is live: waitUntilDue() reaps it through
+     * doHousekeeping(), which can query. The idle wait otherwise reads
+     * nothing from the database, and run() reconnects before the next pass.
+     *
+     * @return void
+     */
+    protected function releaseDbWhileIdle()
+    {
+        if (!empty($this->procRef)) {
+            return;
+        }
+        PDODB::disconnect();
     }
     /**
      * The next run, once the pass is over. The interval is taken from the
@@ -598,6 +627,9 @@ abstract class FOGService extends FOGBase
         if (!empty($this->procRef)) {
             usleep(100000);
             $this->doHousekeeping();
+            // The last transfer may just have been reaped: release now,
+            // not only at the end of the next pass.
+            $this->releaseDbWhileIdle();
             return;
         }
         $nap = self::idleNap($nextrun->getTimestamp() - time());

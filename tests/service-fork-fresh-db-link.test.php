@@ -15,6 +15,11 @@
  * classes that record who called them, and checks both halves for two
  * consecutive children. No root and no database.
  *
+ * It also checks that the supervisor does not keep a connection while it
+ * waits on a child. Its "forked child" log line reopens one (GH-1994); held
+ * for the child's whole life, that was one idle connection per daemon on
+ * every FOG server, storage nodes included (forum topic 18345).
+ *
  * Usage: php tests/service-fork-fresh-db-link.test.php [repo-root]
  * Exit status 0 = pass, 1 = fail.
  */
@@ -69,6 +74,17 @@ define("DS", "/");
 define("FOG_LOG_DIR", ' . var_export($tmp, true) . ');
 require ' . var_export($lib, true) . ';
 Service_persist("ForkTest");
+// Let the supervisor log the fork and settle into its wait: poll, for at
+// most 5 s, until its last database call is a disconnect. The unfixed
+// supervisor never gets there, so the bound is what turns that red.
+$sup = (string)posix_getppid();
+for ($i = 0; $i < 50; $i++) {
+    $calls = preg_grep("/^(connect|disconnect) $sup\$/", file(' . var_export($events, true) . ', FILE_IGNORE_NEW_LINES) ?: []);
+    if ("disconnect $sup" === end($calls)) {
+        break;
+    }
+    usleep(100000);
+}
 \FOG\Db\record("child");
 if (substr_count(file_get_contents(' . var_export($events, true) . '), "child") > 1) {
     posix_kill(posix_getppid(), SIGTERM);
@@ -108,6 +124,18 @@ foreach ($children as $n => $child) {
     if (count($parentClosed) < $n + 1) {
         $failures[] = 'child ' . ($n + 1) . " ($pid) was forked while the"
             . ' supervisor still held its database connection';
+    }
+    // While this child runs, the supervisor's last database call must be a
+    // disconnect: it waits for the child's whole life.
+    // The supervisor's calls: any pid that never recorded "child".
+    $supervisorCalls = array_values(array_filter($before, function ($e) use ($log) {
+        return in_array($e[0], ['connect', 'disconnect'], true)
+            && !in_array(['child', $e[1]], $log, true);
+    }));
+    $lastCall = end($supervisorCalls);
+    if (!$lastCall || 'disconnect' !== $lastCall[0]) {
+        $failures[] = 'the supervisor held a database connection while child '
+            . ($n + 1) . " ($pid) ran";
     }
     if (!in_array(['connect', $pid], $before, true)) {
         $failures[] = 'child ' . ($n + 1) . " ($pid) did not open its own"

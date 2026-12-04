@@ -266,6 +266,12 @@ function Service_persist($service_name)
                 $service_name,
                 "forked child process ($service_child_pid)."
             );
+            // That log line reopened the link (GH-1994). Close it again:
+            // the supervisor waits here for the child's whole life, and
+            // an idle connection per supervisor helped fill the main
+            // server's max_connections from every storage node (forum
+            // 18345). The next log line reopens it when it needs one.
+            PDODB::disconnect();
             while (true) {
                 $status = 0;
                 $reaped_pid = pcntl_waitpid(

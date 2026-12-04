@@ -1203,10 +1203,6 @@ msgstr "Active Directory"
 msgid "Active Multicast Tasks"
 msgstr "Active Multicast Tasks"
 
-#, fuzzy
-msgid "Active Now"
-msgstr "Active"
-
 msgid "Active Snapin Tasks"
 msgstr "Active Snapin Tasks"
 
@@ -3907,14 +3903,6 @@ msgid "Disk MB/s"
 msgstr ""
 
 #, fuzzy
-msgid "Disk Use"
-msgstr "Host List"
-
-#, fuzzy
-msgid "Disk and Version"
-msgstr "CPU Version"
-
-#, fuzzy
 msgid "Disk health"
 msgstr "Host List"
 
@@ -6428,10 +6416,6 @@ msgid "Images are set up on each image's own page. The Storage Sync service copi
 msgstr ""
 
 #, fuzzy
-msgid "Images in the Storage Group"
-msgstr "Storage Group"
-
-#, fuzzy
 msgid "Images only"
 msgstr "Images"
 
@@ -8732,10 +8716,6 @@ msgid "No image"
 msgstr "Image"
 
 #, fuzzy
-msgid "No image is assigned to this storage group."
-msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
-
-#, fuzzy
 msgid "No image matches."
 msgstr "Host Location"
 
@@ -8954,10 +8934,6 @@ msgstr "Add snapin failed!"
 #, fuzzy
 msgid "No storage node is in this storage group."
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
-
-#, fuzzy
-msgid "No storage node matches."
-msgstr "Host Location"
 
 #, fuzzy
 msgid "No storage node on this server has this name."
@@ -11384,9 +11360,6 @@ msgstr "Images"
 msgid "Runs from before FOG recorded the storage group are not counted."
 msgstr ""
 
-msgid "Runs from before FOG recorded the storage node are not counted."
-msgstr ""
-
 msgid "Runs per day"
 msgstr ""
 
@@ -11687,10 +11660,6 @@ msgstr "Removed"
 msgid "Search storage groups"
 msgstr "Storage Group"
 
-#, fuzzy
-msgid "Search storage nodes"
-msgstr "Storage Node"
-
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -11771,10 +11740,6 @@ msgstr "Select a valid image"
 
 #, fuzzy
 msgid "Select a storage group to see its summary."
-msgstr "Select a valid image"
-
-#, fuzzy
-msgid "Select a storage node to see its summary."
 msgstr "Select a valid image"
 
 msgid "Select a valid image"
@@ -12083,10 +12048,6 @@ msgid "Showing the first %d hosts. Problems come first."
 msgstr ""
 
 #, php-format
-msgid "Showing the first %d images."
-msgstr ""
-
-#, php-format
 msgid "Showing the first %d images. Search to narrow the list."
 msgstr ""
 
@@ -12096,10 +12057,6 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d storage groups. Search to narrow the list."
-msgstr ""
-
-#, php-format
-msgid "Showing the first %d storage nodes. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -12960,10 +12917,6 @@ msgstr "Storage Node Updated"
 #, fuzzy
 msgid "Storage Nodes"
 msgstr "Storage Node"
-
-#, fuzzy
-msgid "Storage Nodes Overview"
-msgstr "Storage Node Username"
 
 #, fuzzy
 msgid "Storage Report"
@@ -15693,10 +15646,6 @@ msgstr "Unable to open file for reading"
 
 #, fuzzy
 msgid "Unable to load this storage group."
-msgstr "Unable to open file for reading"
-
-#, fuzzy
-msgid "Unable to load this storage node."
 msgstr "Unable to open file for reading"
 
 #, fuzzy
@@ -18974,6 +18923,9 @@ msgstr ""
 
 #~ msgid "Storage Node Updated"
 #~ msgstr "Storage Node Updated"
+
+#~ msgid "Storage Node Username"
+#~ msgstr "Storage Node Username"
 
 #~ msgid "Storage Node already exists"
 #~ msgstr "Storage Node already exists"
