@@ -14430,3 +14430,29 @@ $this->schema[] = [
     . "KEY `ndrCreatedBy` (`ndrCreatedBy`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+// 518
+$this->schema[] = [
+    // #2419: the Deploy option "Choose the target disk at the client". A
+    // task with taskDiskSelect = 1 puts diskselect=1 on the boot line, and
+    // FOS then shows a disk menu before it deploys. Default 0 keeps every
+    // existing task and every new task on the old behavior.
+    //
+    // A closure for the same reason as step 509: ADD COLUMN has no
+    // IF NOT EXISTS below MariaDB 10.0.2/MySQL 8.0.29.
+    function () {
+        $have = self::$DB->query(
+            "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+            . "WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tasks' "
+            . "AND `COLUMN_NAME` = 'taskDiskSelect'"
+        )->fetch()->get('n');
+        if ((int)$have < 1) {
+            self::$DB->query(
+                "ALTER TABLE `tasks` "
+                . "ADD COLUMN `taskDiskSelect` tinyint(1) NOT NULL DEFAULT 0 "
+                . "AFTER `taskBypassBitlocker`"
+            );
+        }
+
+        return true;
+    },
+];

@@ -9305,6 +9305,33 @@ class HostManagement extends FOGPage
             // Shared with GroupManagement::deploy() and deployMulti(); the
             // three forms differ only in which hosts they apply to.
             $fields = $this->taskingOptionFields($type, $labelClass);
+            // #2419: a single-host unicast Deploy can let the person at the
+            // client choose the target disk. Not wrapped in hideFromDebug: a
+            // debug Deploy reads the disk through the same FOS path.
+            if ($TaskType->isDeploy && !$TaskType->isMulticast) {
+                $fields = self::fastmerge(
+                    $fields,
+                    [
+                        self::makeLabel(
+                            $labelClass,
+                            'diskselect',
+                            _('Choose the target disk at the client')
+                        ) => self::makeInput(
+                            '',
+                            'diskselect',
+                            '',
+                            'checkbox',
+                            'diskselect',
+                            '',
+                            false,
+                            false,
+                            -1,
+                            -1,
+                            ''
+                        )
+                    ]
+                );
+            }
             $fields = self::fastmerge(
                 $fields,
                 $this->scheduleTypeFields($labelClass, $isdebug, $type)
@@ -9446,6 +9473,9 @@ class HostManagement extends FOGPage
             // does the same when it runs.
             $cancelSnapins = isset($_POST['cancelSnapins']);
 
+            // Choose the target disk at the client (#2419).
+            $diskSelect = isset($_POST['diskselect']);
+
             // WOL setup
             $wol = false;
             $wolon = isset($_POST['wol']);
@@ -9463,6 +9493,11 @@ class HostManagement extends FOGPage
                 'month' => $month,
                 'dow' => $dow
             ] = $this->validateScheduleType();
+            if ($diskSelect && $scheduleType != 'instant') {
+                throw new \Exception(
+                    _('Choosing the target disk at the client needs an instant task')
+                );
+            }
 
             // The multicast IP family (#2152). A scheduled task cannot hold
             // one, so a non-Auto family is refused there.
@@ -9506,7 +9541,10 @@ class HostManagement extends FOGPage
                     0,
                     0,
                     $cancelSnapins,
-                    $family
+                    $family,
+                    0,
+                    0,
+                    $diskSelect
                 );
             } else {
                 $ScheduledTask = (new ScheduledTask())

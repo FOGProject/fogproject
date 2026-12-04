@@ -51,6 +51,7 @@ function hostlessRow(array $over = [])
             'taskImageID' => 5,
             'taskWOL' => 0,
             'taskBypassBitlocker' => 0,
+            'taskDiskSelect' => 0,
             'taskStateChangedTime' => null,
             'taskMAC' => 'aa:bb:cc:dd:ee:ff',
             'taskTokenHash' => str_repeat('0', 64),

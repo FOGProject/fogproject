@@ -250,7 +250,8 @@ class MenuPinDeployHost extends Host
         $cancelSnapins = false,
         $family = 0,
         $imageID = 0,
-        $taskImageID = 0
+        $taskImageID = 0,
+        $diskSelect = false
     ) {
         $this->calls[] = func_get_args();
         if ('' !== $this->throws) {

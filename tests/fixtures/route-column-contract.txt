@@ -741,10 +741,11 @@ task	29	taskImageID	imageID	-	-
 task	30	taskImageID	imageLink	f:classname	image
 task	31	taskWOL	wol	-	-
 task	32	taskBypassBitlocker	bypassbitlocker	-	-
-task	33	taskStateChangedTime	stateChangedTime	-	-
-task	34	taskMAC	mac	-	-
-task	35	taskTokenHash	tokenHash	-	-
-task	36	taskMulticastSessionID	multicastSessionID	-	-
+task	33	taskDiskSelect	diskselect	-	-
+task	34	taskStateChangedTime	stateChangedTime	-	-
+task	35	taskMAC	mac	-	-
+task	36	taskTokenHash	tokenHash	-	-
+task	37	taskMulticastSessionID	multicastSessionID	-	-
 tasklog	0	id	id	-	-
 tasklog	1	id	DT_RowId	f	-
 tasklog	2	taskID	taskID	-	-

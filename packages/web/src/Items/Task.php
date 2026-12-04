@@ -67,6 +67,7 @@ class Task extends TaskType
         'imageID' => 'taskImageID',
         'wol' => 'taskWOL',
         'bypassbitlocker' => 'taskBypassBitlocker',
+        'diskselect' => 'taskDiskSelect',
         'stateChangedTime' => 'taskStateChangedTime',
         // The MAC a hostless task was issued for (forum 18086).
         'mac' => 'taskMAC',
