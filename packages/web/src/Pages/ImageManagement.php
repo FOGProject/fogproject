@@ -1523,10 +1523,12 @@ class ImageManagement extends FOGPage
             $id = $this->_postedImageID();
             // An image this user cannot see (site scope) is not one they can
             // ask for a verify, and the answer is the one for a missing
-            // image, as BootPin::issueForImage() gives for a PIN. The
-            // permission alone (image.edit) is not the scope.
+            // image. objectInScope() is the predicate behind
+            // requireApiObjectScope(), which guards the REST route for the
+            // same request. The permission alone (image.edit) is not the
+            // scope.
             if ($id < 1
-                || !BootPin::imageInScope($id)
+                || !Authorization::objectInScope('image', $id)
                 || !(new Image($id))->isValid()
             ) {
                 throw new \Exception(

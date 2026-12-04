@@ -18,7 +18,10 @@ use FOG\Base\FOGController;
 /**
  * One cached file hash (schema step 519, #2429).
  *
- * A row is a cache of one file on one storage node, by absolute real path.
+ * A row is a cache of one file on one storage node, by path text: the
+ * node's ftppath joined with the item path and the file, as the replicator
+ * names it, normalized by FileHashCache::normalizePath(). It is not the real
+ * path.
  * FileHashCache reads and writes it. The size and the mtime say whether the
  * hash still describes the file (the ctime is the node's own; the replicator
  * compares only the size and the mtime). The cache is a copy of the node's own file,

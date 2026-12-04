@@ -25,8 +25,8 @@ use FOG\Util\ImageIntegrity;
  *
  * Every node this machine is runs a pass, master or not. For each enabled
  * image associated with the node's storage group, the pass hashes every file
- * in the image folder (FileHashCache reads a file again only when its size or
- * mtime changed) and compares the result with the manifest of the image's
+ * in the image folder (FileHashCache reads a file again only when its size,
+ * mtime or ctime changed) and compares the result with the manifest of the image's
  * current generation.
  *
  * The manifest is recorded by the master of the image's primary storage
@@ -445,8 +445,9 @@ class ImageVerify extends FOGService
      *
      * run() calls waitUntilDue() every few seconds between passes. The
      * full pass is IMAGEVERIFYSLEEPTIME apart, an hour by default, and a
-     * request would otherwise wait that long. A look is one query for each
-     * node. No new setting: REQUEST_TICK is fixed.
+     * request would otherwise wait that long. In the usual case a look is one
+     * anyRequested() query. Only an open request makes it read the nodes. No
+     * new setting: REQUEST_TICK is fixed.
      *
      * @param \DateTime $nextrun When the next full pass is due.
      *
@@ -676,15 +677,8 @@ class ImageVerify extends FOGService
             'state' => $result['state'],
             'lastAttempt' => $now,
             'duration' => max(0, time() - $started),
-            'failures' => count($result['failures']) < 1
-                ? null
-                : json_encode(
-                    array_slice(
-                        $result['failures'],
-                        0,
-                        ImageIntegrity::MAX_FAILURES
-                    )
-                ),
+            // The true count and a capped list (ImageIntegrity).
+            'failures' => ImageIntegrity::encodeFailures($result['failures']),
             'message' => mb_substr((string)$result['message'], 0, 1000)
         ];
         if (ImageIntegrity::VERIFIED === $result['state']) {

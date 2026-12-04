@@ -27,8 +27,9 @@ use FOG\Base\FOGController;
  * the row's generation differs from the image's. ImageIntegrity::derive()
  * decides it.
  *
- * The failures are a JSON list of {path, problem}, problem being missing,
- * size, checksum or extra.
+ * The failures are JSON {"count": N, "items": [{path, problem}, ...]}: the
+ * true count, and the first ImageIntegrity::MAX_FAILURES items, problem being
+ * missing, size, checksum or extra.
  *
  * @category ImageVerification
  * @package  FOGProject

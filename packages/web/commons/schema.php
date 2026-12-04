@@ -14466,7 +14466,10 @@ $this->schema[] = [
     // captured before this step. A manifest and a verification are tied to a
     // generation, so a recapture makes the older ones stale.
     //
-    // fileHashes is the hash cache: one row per node and absolute real path.
+    // fileHashes is the hash cache: one row per node and path text.
+    // The text is the node's ftppath joined with the item path and the file,
+    // as the replicator names the file (FileHashCache::normalizePath()). It
+    // is not the real path: a symlinked ftppath makes the two differ.
     // A row holds the size, the mtime and the ctime the file had when it was
     // hashed, so FileHashCache::hashFor() reads the file again only when one
     // of them changes. A ctime catches a file replaced with the same size and
@@ -14485,8 +14488,9 @@ $this->schema[] = [
     // not an enum (an enum stores an index, and an ALTER can invert it):
     // notverified, pending, verified, failed or unavailable. "Stale" is not
     // stored. It is derived for display: the state is verified or failed and
-    // ivGeneration differs from images.imageGeneration. ivFailures is a JSON
-    // list of {path, problem} with problem missing, size, checksum or extra.
+    // ivGeneration differs from images.imageGeneration. ivFailures is JSON
+    // {"count": N, "items": [{path, problem}, ...]}: the true count and the
+    // first 200 items, problem being missing, size, checksum or extra.
     //
     // ivNodeID, fhNodeID match nfsGroupMembers.ngmID (int(11) signed) and
     // ivImageID, imfImageID match images.imageID (int(11) signed), because a

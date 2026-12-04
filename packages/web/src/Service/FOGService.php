@@ -566,6 +566,9 @@ abstract class FOGService extends FOGBase
      * Kept while a transfer is live: waitUntilDue() reaps it through
      * doHousekeeping(), which can query. The idle wait otherwise reads
      * nothing from the database, and run() reconnects before the next pass.
+     * ImageVerify is the exception: its waitUntilDue() override looks for a
+     * verify request every minute, so it reconnects for that look
+     * (waitDbReady()) and calls this method again when the look is done.
      *
      * @return void
      */
@@ -1427,9 +1430,24 @@ abstract class FOGService extends FOGBase
                         ) {
                             $realLocal = realpath($localfilename);
                             if (false !== $realLocal) {
+                                // The master's row is keyed by the ftppath
+                                // text of the file, as its own ImageVerify
+                                // keys it, not by the real path: with a
+                                // symlinked ftppath the two differ and the
+                                // file would be hashed and stored twice.
+                                // Only an item folder has that text; a single
+                                // file keeps its real path.
+                                $localkey = null;
+                                if (!$isSyncItem && !$isSnapin && is_dir($myAdd)) {
+                                    $localkey = FileHashCache::normalizePath(
+                                        $myAdd . '/' . $filename
+                                    );
+                                }
                                 $localfull = FileHashCache::hashFor(
                                     $myStorageNodeID,
-                                    $realLocal
+                                    $realLocal,
+                                    false,
+                                    $localkey
                                 );
                             }
                             $fresh = null !== $localfull;

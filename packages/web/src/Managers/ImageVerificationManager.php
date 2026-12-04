@@ -144,7 +144,9 @@ class ImageVerificationManager extends FOGManagerController
      * Clears the request flag a pass has served.
      *
      * A request that came in after the pass began is not served by it, so
-     * its flag stays. A row with no request time (a flag set by hand) clears.
+     * its flag stays. NOW() has a one-second resolution, so a request in the
+     * same second as the pass start also stays: the next pass serves it. A
+     * row with no request time (a flag set by hand) clears.
      *
      * @param int    $imageID   The image.
      * @param int    $nodeID    The storage node.
@@ -157,7 +159,7 @@ class ImageVerificationManager extends FOGManagerController
         self::$DB->link()->prepare(
             'UPDATE `imageVerifications` SET `ivRequested` = 0'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
-            . ' AND (`ivRequestedAt` IS NULL OR `ivRequestedAt` <= ?)'
+            . ' AND (`ivRequestedAt` IS NULL OR `ivRequestedAt` < ?)'
         )->execute([(int)$imageID, (int)$nodeID, (string)$passStart]);
     }
 }

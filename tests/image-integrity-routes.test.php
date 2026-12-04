@@ -103,7 +103,7 @@ $db->responder = function ($statement, $binds) use (&$sql) {
             'nid' => '10', 'nname' => 'a1', 'ivid' => '7', 'state' => 'failed',
             'gen' => '2', 'requested' => '0', 'attempt' => '0000-00-00 00:00:00',
             'success' => null, 'successgen' => '0', 'duration' => '12',
-            'failures' => '[{"path":"a/b","problem":"checksum"}]',
+            'failures' => '{"count":250,"items":[{"path":"a/b","problem":"checksum"}]}',
             'message' => ''
         ],
         $base + [
@@ -122,8 +122,22 @@ $t->check(
 );
 $t->check(
     'a failed row from an older generation shows Stale',
-    'stale' === $rows[0]['state'] && 1 === $rows[0]['failureCount']
-        && 'checksum' === $rows[0]['failures'][0]['problem']
+    'stale' === $rows[0]['state'] && 'checksum' === $rows[0]['failures'][0]['problem']
+);
+$t->check(
+    'failureCount is the true total, not the length of the stored list (F3)',
+    250 === $rows[0]['failureCount'] && 1 === count($rows[0]['failures'])
+);
+$many = [];
+for ($i = 0; $i < 250; $i++) {
+    $many[] = ['path' => "f$i", 'problem' => 'missing'];
+}
+list($n, $items) = ImageIntegrity::decodeFailures((string)ImageIntegrity::encodeFailures($many));
+$t->check(
+    'encode then decode keeps the true count and caps the list once, at MAX_FAILURES (F3)',
+    250 === $n && ImageIntegrity::MAX_FAILURES === count($items)
+        && 'f0' === $items[0]['path'] && null === ImageIntegrity::encodeFailures([])
+        && [0, []] === ImageIntegrity::decodeFailures('')
 );
 $t->check(
     'a zero date is no date',
@@ -196,12 +210,13 @@ $t->check(
 );
 
 // Doubles for the collaborators of the lifted methods below. They live in a
-// namespace of their own, so the lifted code resolves Authorization, Image,
-// BootPin and ImageIntegrity to them, and everything else to the real classes.
+// namespace of their own, so the lifted code resolves Authorization, Image
+// and ImageIntegrity to them, and everything else to the real classes.
 eval(
     'namespace FOG\IntegrityStub;'
     . 'class Authorization {'
-    . '  public static $calls = []; public static $can = false;'
+    . '  public static $calls = []; public static $can = false; public static $inScope = true;'
+    . '  public static function objectInScope($c, $id) { return self::$inScope; }'
     . '  public static function requireApiObjectScope($c, $id) { self::$calls[] = "scope:$c:$id"; }'
     . '  public static function can($p) { return self::$can; }'
     . '}'
@@ -210,13 +225,9 @@ eval(
     . '  public function __construct($id) {}'
     . '  public function isValid() { return self::$valid; }'
     . '}'
-    . 'class BootPin {'
-    . '  public static $inScope = true;'
-    . '  public static function imageInScope($id) { return self::$inScope; }'
-    . '}'
     . 'class ImageIntegrity {'
     . '  public static $requested = [];'
-    . '  public static function request($id) { self::$requested[] = (int)$id; \FOG\IntegrityStub\Authorization::$calls[] = "request:$id"; }'
+    . '  public static function request($id) { self::$requested[] = (int)$id; \FOG\IntegrityStub\Authorization::$calls[] = "request:$id"; if (class_exists("FOG\\\\IntegrityStub\\\\PageStub", false)) { \FOG\IntegrityStub\PageStub::$order[] = "request"; } }'
     . '  public static function rows($id) { return [["nodeID" => 1]]; }'
     . '}'
 );
@@ -251,13 +262,14 @@ $t->check(
         && 404 === \FOG\IntegrityStub\RouteStub::$sent[0][0]
 );
 \FOG\IntegrityStub\Image::$valid = true;
-$openapi = $src('src/Router/OpenAPI.php');
+// The OpenAPI document, built for real (F6).
+$doc = \FOG\Router\OpenAPI::document();
 $t->check(
-    'the OpenAPI document describes both routes',
-    false !== strpos($openapi, "'/image/{id}/integrity' => [")
-        && false !== strpos($openapi, "'/image/{id}/verify' => [")
-        && false !== strpos($openapi, "'imageintegrity',")
-        && false !== strpos($openapi, "'imageverify',")
+    'the OpenAPI document describes GET /image/{id}/integrity and POST /image/{id}/verify, each with its one method',
+    ['get'] === array_keys($doc['paths']['/image/{id}/integrity'] ?? [])
+        && ['post'] === array_keys($doc['paths']['/image/{id}/verify'] ?? [])
+        && isset($doc['paths']['/image/{id}/integrity']['get']['responses']['200'])
+        && isset($doc['paths']['/image/{id}/verify']['post']['responses']['202'])
 );
 
 // The Integrity tab and the Images Overview pane, rendered by the real
@@ -348,19 +360,19 @@ $post = function ($id) {
 };
 list($code, $body) = $post(5);
 $t->check(
-    'the verify POST checks the session and CSRF first, then asks, and answers 202 with the rows',
-    ['auth'] === \FOG\IntegrityStub\PageStub::$order
+    'the verify POST checks the session and CSRF first, then asks (in that order), and answers 202 with the rows',
+    ['auth', 'request'] === \FOG\IntegrityStub\PageStub::$order
         && [5] === \FOG\IntegrityStub\ImageIntegrity::$requested
         && 202 === $code && [['nodeID' => 1]] === $body['rows']
 );
-\FOG\IntegrityStub\BootPin::$inScope = false;
+\FOG\IntegrityStub\Authorization::$inScope = false;
 list($code, $body) = $post(5);
 $t->check(
     'an image out of the user\'s scope is refused as one that does not exist, and nothing is requested (R2)',
     404 === $code && 'No such image.' === $body['error']
         && [] === \FOG\IntegrityStub\ImageIntegrity::$requested
 );
-\FOG\IntegrityStub\BootPin::$inScope = true;
+\FOG\IntegrityStub\Authorization::$inScope = true;
 \FOG\IntegrityStub\Image::$valid = false;
 list($code, $body) = $post(5);
 $t->check(

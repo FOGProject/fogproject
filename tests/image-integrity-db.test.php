@@ -357,6 +357,20 @@ $t->check(
     'clearRequested() clears an older request and one with no time, and keeps one made after the pass began',
     0 === (int)$flags['1|5'] && 1 === (int)$flags['1|6'] && 0 === (int)$flags['2|5']
 );
+// F1: NOW() has a one-second resolution, so a request made in the second the
+// pass began cannot be told from one made before it. It stays requested; the
+// next pass serves it. The cost is one extra pass, never a lost request.
+$pdo->exec(
+    'UPDATE `imageVerifications` SET `ivRequested` = 1, `ivRequestedAt` = ' . $pdo->quote($passStart)
+    . ' WHERE `ivImageID` = 1 AND `ivNodeID` = 5'
+);
+$iv->clearRequested(1, 5, $passStart);
+$t->check(
+    'a request stamped in the same second as the pass start keeps its flag (F1)',
+    $iv->isRequested(1, 5)
+);
+$iv->clearRequested(1, 5, date('Y-m-d H:i:s', strtotime($passStart) + 1));
+$t->check('and the next pass, one second later, clears it', !$iv->isRequested(1, 5));
 
 // ImageIntegrity::request(), its real statement: it creates the row a node
 // lacks, sets the others, and stamps the request time.

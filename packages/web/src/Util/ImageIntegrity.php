@@ -202,17 +202,10 @@ class ImageIntegrity extends FOGBase
             );
             $failures = [];
             $failureCount = 0;
-            if ($hasRow && '' !== (string)$row['failures']) {
-                $decoded = json_decode((string)$row['failures'], true);
-                if (is_array($decoded)) {
-                    $failureCount = count($decoded);
-                    foreach (array_slice($decoded, 0, self::MAX_FAILURES) as $f) {
-                        $failures[] = [
-                            'path' => (string)($f['path'] ?? ''),
-                            'problem' => (string)($f['problem'] ?? '')
-                        ];
-                    }
-                }
+            if ($hasRow) {
+                list($failureCount, $failures) = self::decodeFailures(
+                    (string)$row['failures']
+                );
             }
             $out[] = [
                 'nodeID' => (int)$row['nid'],
@@ -239,6 +232,50 @@ class ImageIntegrity extends FOGBase
             ];
         }
         return $out;
+    }
+    /**
+     * The text stored in ivFailures: the true count, and the first
+     * MAX_FAILURES problems. The one place the list is capped.
+     *
+     * @param array $failures Each ['path' => string, 'problem' => string].
+     *
+     * @return string|null JSON {"count": N, "items": [...]}; null for none
+     */
+    public static function encodeFailures(array $failures)
+    {
+        if (count($failures) < 1) {
+            return null;
+        }
+        return (string)json_encode(
+            [
+                'count' => count($failures),
+                'items' => array_slice(array_values($failures), 0, self::MAX_FAILURES)
+            ]
+        );
+    }
+    /**
+     * Reads what encodeFailures() stored.
+     *
+     * @param string $json The ivFailures column.
+     *
+     * @return array [the true count, the stored items]
+     */
+    public static function decodeFailures($json)
+    {
+        $decoded = '' === (string)$json ? null : json_decode((string)$json, true);
+        if (!is_array($decoded) || !isset($decoded['items'])
+            || !is_array($decoded['items'])
+        ) {
+            return [0, []];
+        }
+        $items = [];
+        foreach ($decoded['items'] as $f) {
+            $items[] = [
+                'path' => (string)($f['path'] ?? ''),
+                'problem' => (string)($f['problem'] ?? '')
+            ];
+        }
+        return [max((int)($decoded['count'] ?? 0), count($items)), $items];
     }
     /**
      * A stored time as the viewer reads it, or '' when there is none.

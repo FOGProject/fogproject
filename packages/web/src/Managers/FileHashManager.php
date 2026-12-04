@@ -83,7 +83,7 @@ class FileHashManager extends FOGManagerController
      * Stores the hash of one file, replacing the row of the same node and path.
      *
      * @param int    $nodeID   The storage node.
-     * @param string $path     The absolute real path.
+     * @param string $path     The normalized path text (not the real path).
      * @param string $pathHash The sha256 of $path.
      * @param int    $size     The size when hashed.
      * @param int    $mtime    The mtime when hashed.

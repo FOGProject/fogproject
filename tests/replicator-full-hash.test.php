@@ -127,9 +127,10 @@ function setTarget($content, $rowHash, $rowMtime)
  *
  * @return array [started lftp commands, log lines, the FTP stub]
  */
-function runImage()
+function runImage($masterRoot = null)
 {
     global $mdir, $tdir;
+    $masterRoot = null === $masterRoot ? $mdir : $masterRoot;
     $mk = function ($id, $master, $ftp) {
         return (object)[
             'id' => $id, 'name' => "node$id", 'ip' => "10.0.0.$id",
@@ -139,7 +140,7 @@ function runImage()
         ];
     };
     \FOGTest\Route::$nodes = [
-        1 => $mk(1, true, $mdir),
+        1 => $mk(1, true, $masterRoot),
         2 => $mk(2, false, $tdir)
     ];
     $ftp = new \FOGTest\Ftp();
@@ -275,5 +276,29 @@ $t->check(
         && 1 === FileHashFakes::$forgets
         && !isset(FileHashFakes::$rows[$rowKey])
 );
+
+// ---------------------------------------------------------------------------
+// F2: the master's ftppath is a symlink. Its own ImageVerify keys a file by the
+// ftppath text, so the replicator must too: one row for the file, one hash.
+// ---------------------------------------------------------------------------
+$link = $work . '/m-link';
+symlink($mdir, $link);
+setTarget($body, $sha, $old);
+FileHashFakes::resetCounters();
+list($started, $out, $ftp) = runImage($link);
+$masterRows = array_filter(
+    array_keys(FileHashFakes::$rows),
+    function ($k) {
+        return 0 === strpos($k, '1|');
+    }
+);
+$t->check(
+    'a symlinked ftppath: the master row is keyed by the ftppath text, and it is the only one (F2)',
+    [FileHashFakes::key(1, $link . '/img1/disk.img')] === array_values($masterRows)
+        && 1 === FileHashFakes::$stores
+        && 1 === count(preg_grep('/No need to sync disk\.img/', $out))
+);
+// Before the shutdown cleanup, which cannot remove a link to a folder.
+unlink($link);
 
 $t->finish();
