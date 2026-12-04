@@ -591,7 +591,10 @@ $callSites = [
     ],
     'packages/web/src/TaskHandling/TaskError.php' => [
         '_markFailed() removes the file once the task is marked failed' =>
-            '#\$Task->set\(.stateID., \$failed\)->save\(\);\s*'
+            // The save is the condition of the state-row write, and the
+            // removal follows that block unconditionally.
+            '#if \(\$Task->set\(.stateID., \$failed\)->save\(\)\) \{'
+            . '\s*TaskLog::recordState\(\$Task\);\s*\}\s*'
             . 'UbootTftpSync::remove\(\$Task->getHost\(\)\);#',
     ],
     'packages/web/src/Service/TaskScheduler.php' => [

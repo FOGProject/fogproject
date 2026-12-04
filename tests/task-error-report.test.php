@@ -400,7 +400,14 @@ if (false === $mark) {
     $fails[] = 'the endpoint no longer fails the task, so a host that died'
         . ' mid-image still shows as running and cannot be re-tasked';
 }
-if (false === $mark || false === $warnGuard || $mark < $warnGuard) {
+// The call sits ahead of the warning return (the report row after it has
+// to carry the Failed state), so it is held back by its own error guard: the
+// guard's block holds the call and nothing else.
+$guarded = preg_match(
+    '#if \(TaskLog::TYPE_ERROR === \$type\) \{\s*self::_markFailed\(\$Task\);\s*\}#',
+    $src
+);
+if (false === $mark || !$guarded) {
     $fails[] = 'a warning marks the task Failed, so a machine that carried on'
         . ' has its task killed under it';
 }
