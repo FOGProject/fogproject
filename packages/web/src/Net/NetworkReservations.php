@@ -237,6 +237,163 @@ class NetworkReservations
         ];
     }
     /**
+     * A MAC in the contract form: lowercase, colons.
+     *
+     * The one MAC normalizer the page reads, so a caller that needs the key
+     * groupPlan() uses (a lease lookup) gets the same text.
+     *
+     * @param string $text the MAC; upper or lower case, ":" or "-"
+     *
+     * @return string|null null when the text is not a MAC
+     */
+    public static function canonicalMac(string $text): ?string
+    {
+        return self::_mac($text);
+    }
+    /**
+     * The rows of "Reserve a group": one for each MAC of each host, with what
+     * would be reserved and why a row cannot be (#2267 slice 4).
+     *
+     * Pure: no database, no file, no clock. The page's preview and the commit
+     * both call it, so the preview cannot promise what the commit refuses.
+     * IPv4 only: a DHCPv6 lease has a DUID, not a MAC, so a v6 lease is never
+     * used. The rows are in a fixed order (host name, host id, MAC), and each
+     * row is validated against the stored rows and the rows marked "add"
+     * above it, so a MAC that two hosts share is added once.
+     *
+     * The address a row proposes is always its current lease address: the
+     * point is to pin each host where it is, so no host is moved. On ISC
+     * DHCP a lease address inside the pool is refused by validate()
+     * (in_pool_isc), so that row is a "conflict" with the reason, and the
+     * single Reserve button stays the way to choose another address. A
+     * client that has a stored IPv4 reservation, at any address, is
+     * "reserved" and shows the stored address and hostname.
+     *
+     * @param array $hosts      each: id, name, macs (a list of MAC texts)
+     * @param array $leases     each: family, mac, address. The first v4 lease
+     *                          of a MAC is its current one, so the caller
+     *                          lists the preferred lease first.
+     * @param array $stored     the stored reservations, each: family, client,
+     *                          address, hostname
+     * @param array $config     the installer's network settings
+     * @param array $interfaces NetworkServices::interfaces()
+     * @param array $scopes     the ENABLED DHCP scopes
+     *
+     * @return array each: hostID, hostName, mac, lease (the current lease
+     *               address, '' for none; shown only), address (the address
+     *               the row would reserve, '' for none), hostname (what the
+     *               row would reserve), verdict (add, reserved, conflict or
+     *               nolease), errors (field => code, the validate() errors,
+     *               for a conflict), detail (validate()'s detail, for a
+     *               conflict)
+     */
+    public static function groupPlan(
+        array $hosts,
+        array $leases,
+        array $stored,
+        array $config,
+        array $interfaces = [],
+        array $scopes = []
+    ): array {
+        // The first v4 lease of each MAC.
+        $leaseOf = [];
+        foreach ($leases as $lease) {
+            if ('v4' !== (string)($lease['family'] ?? '')) {
+                continue;
+            }
+            $mac = self::_mac((string)($lease['mac'] ?? ''));
+            if (null !== $mac && !isset($leaseOf[$mac])) {
+                $leaseOf[$mac] = (string)($lease['address'] ?? '');
+            }
+        }
+        usort(
+            $hosts,
+            function ($a, $b) {
+                return strcasecmp((string)$a['name'], (string)$b['name'])
+                    ?: ((int)$a['id'] <=> (int)$b['id']);
+            }
+        );
+        // The stored IPv4 reservation of each client.
+        $heldBy = [];
+        foreach ($stored as $r) {
+            if ('v4' === (string)($r['family'] ?? '')) {
+                $heldBy[strtolower((string)($r['client'] ?? ''))] = [
+                    'address' => (string)($r['address'] ?? ''),
+                    'hostname' => (string)($r['hostname'] ?? ''),
+                ];
+            }
+        }
+        $others = $stored;
+        $rows = [];
+        foreach ($hosts as $host) {
+            $macs = array_values(array_map('strval', (array)$host['macs']));
+            sort($macs, SORT_STRING);
+            foreach ($macs as $text) {
+                $client = self::_mac($text);
+                $row = [
+                    'hostID' => (int)$host['id'],
+                    'hostName' => (string)$host['name'],
+                    'mac' => null === $client ? strtolower($text) : $client,
+                    'lease' => '',
+                    'address' => '',
+                    'hostname' => '',
+                    'verdict' => 'nolease',
+                    'errors' => [],
+                    'detail' => [],
+                ];
+                if (null === $client) {
+                    $row['verdict'] = 'conflict';
+                    $row['errors'] = ['client' => 'invalid'];
+                    $rows[] = $row;
+                    continue;
+                }
+                $row['lease'] = $leaseOf[$client] ?? '';
+                if (isset($heldBy[$client])) {
+                    // Never edited here: the row shows what is stored.
+                    $row['verdict'] = 'reserved';
+                    $row['address'] = $heldBy[$client]['address'];
+                    $row['hostname'] = $heldBy[$client]['hostname'];
+                    $rows[] = $row;
+                    continue;
+                }
+                if (!isset($leaseOf[$client])) {
+                    $rows[] = $row;
+                    continue;
+                }
+                // The host stays where it is: the proposal is its lease.
+                $address = $leaseOf[$client];
+                $row['address'] = $address;
+                $row['hostname'] = (string)$host['name'];
+                $result = self::validate(
+                    [
+                        'family' => 'v4',
+                        'client' => $client,
+                        'address' => $address,
+                        'hostname' => (string)$host['name'],
+                    ],
+                    $config,
+                    $others,
+                    $interfaces,
+                    $scopes
+                );
+                if ([] !== $result['errors']) {
+                    $row['verdict'] = 'conflict';
+                    $row['errors'] = $result['errors'];
+                    $row['detail'] = $result['detail'] ?? [];
+                    $rows[] = $row;
+                    continue;
+                }
+                // The canonical values, so the commit stores what was shown.
+                $row['verdict'] = 'add';
+                $row['address'] = $result['values']['address'];
+                $row['hostname'] = $result['values']['hostname'];
+                $others[] = $result['values'];
+                $rows[] = $row;
+            }
+        }
+        return $rows;
+    }
+    /**
      * The IPv4 address the Reserve button on a lease prefills.
      *
      * The lease's own address, unless ISC DHCP refuses it for being inside

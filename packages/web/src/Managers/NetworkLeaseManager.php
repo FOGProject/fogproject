@@ -277,6 +277,47 @@ class NetworkLeaseManager extends FOGManagerController
         return $out;
     }
     /**
+     * The leases that have not expired, of the given MACs, in one query a
+     * chunk. The same MAC column listing() joins the hosts on, so a lease
+     * matches a host here as it does on the DHCP Leases page.
+     *
+     * A lease with no expiry (NULL) counts, and comes first, then the one
+     * that expires last: the first lease of a MAC is its current one. Not
+     * scoped, as hostsByMAC() is not: the caller gives the MACs of hosts it
+     * already scoped.
+     *
+     * @param array       $macs lower-case colon MACs
+     * @param string|null $now  storage-zone datetime; only a test passes it
+     *
+     * @return array each: family, mac, address
+     */
+    public function currentByMAC(array $macs, $now = null)
+    {
+        $macs = array_values(array_unique(array_filter($macs)));
+        $now = null === $now ? self::storageNow() : (string)$now;
+        $out = [];
+        foreach (array_chunk($macs, 500) as $chunk) {
+            $stmt = self::$DB->link()->prepare(
+                'SELECT `nlFamily`,`nlMAC`,`nlAddress` FROM `networkLeases`'
+                . ' WHERE `nlMAC` IN ('
+                . implode(',', array_fill(0, count($chunk), '?')) . ')'
+                . ' AND (`nlExpires` IS NULL OR `nlExpires` > ?)'
+                . ' ORDER BY (`nlExpires` IS NULL) DESC,`nlExpires` DESC,'
+                . '`nlID`'
+            );
+            $stmt->execute(array_merge($chunk, [$now]));
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                $out[] = [
+                    'family' => (string)$r['nlFamily'],
+                    'mac' => strtolower((string)$r['nlMAC']),
+                    'address' => (string)$r['nlAddress'],
+                ];
+            }
+            $stmt->closeCursor();
+        }
+        return $out;
+    }
+    /**
      * How many leases there are, whatever listing() caps.
      *
      * @return int

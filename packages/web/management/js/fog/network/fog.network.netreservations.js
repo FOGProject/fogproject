@@ -99,6 +99,103 @@
       hostname: row.hostID > 0 && row.hostName ? row.hostName : row.hostname
     });
   });
+  // Reserve a group (#2267 slice 4). The preview is a POST that writes
+  // nothing. Every cell is built with .text(): the host name, the MAC, the
+  // address, the hostname and the message come from the server and from the
+  // DHCP clients, and none of them is ever parsed as HTML. The commit sends
+  // only the group and the MACs the user saw as "will add", each with the
+  // address it showed; the server validates each of them again.
+  var groupModal = $('#reservationGroupModal'),
+    groupTable = $('#reservationGroupTable'),
+    groupAdd = $('#reservationGroupAdd'),
+    groupLabels = $('#reservationGroupLabels'),
+    // MAC => the address the preview showed. The commit skips a row whose
+    // address is no longer this one.
+    groupPicks = {};
+
+  function groupReset() {
+    groupPicks = {};
+    groupTable.addClass('d-none').find('tbody').empty();
+    $('#reservationGroupEmpty').addClass('d-none');
+    groupAdd.prop('disabled', true).text(groupLabels.data('reserve'));
+  }
+  function groupShow(data) {
+    var body = groupTable.find('tbody');
+    groupReset();
+    $.each(data.rows || [], function(i, row) {
+      var verdict = String(row.verdict),
+        tr = $('<tr/>');
+      tr.append($('<td/>').text(String(row.host)));
+      tr.append($('<td/>').append($('<code/>').text(String(row.mac))));
+      tr.append($('<td/>').text(String(row.lease)));
+      tr.append($('<td/>').text(String(row.address)));
+      tr.append($('<td/>').text(String(row.hostname)));
+      // The verdict and the server's message are separate cells: a label
+      // and a sentence are never joined here.
+      tr.append($('<td/>').text(String(groupLabels.data(verdict) || verdict)));
+      tr.append($('<td/>').text(String(row.message)));
+      body.append(tr);
+      if (verdict === 'add') {
+        groupPicks[String(row.mac)] = String(row.address);
+      }
+    });
+    if (!(data.rows || []).length) {
+      $('#reservationGroupEmpty').removeClass('d-none');
+      return;
+    }
+    groupTable.removeClass('d-none');
+    var count = Object.keys(groupPicks).length;
+    if (count) {
+      groupAdd.prop('disabled', false)
+        .text(String(groupLabels.data('reserveN')).replace('%d', count));
+    }
+  }
+  $('#reservationGroup').on('click', function(e) {
+    e.preventDefault();
+    $('#reservation-group').val('');
+    groupReset();
+    groupModal.modal('show');
+  });
+  $('#reservation-group').on('change', function() {
+    var group = $(this).val();
+    groupReset();
+    if (!group) {
+      return;
+    }
+    // $.ajax, not $.apiCall: a preview has no message to show as a toast.
+    $.ajax({
+      type: 'post',
+      url: url,
+      cache: false,
+      data: {action: 'grouppreview', group: group},
+      success: function(data) {
+        // A reply for a group the user has since left is dropped.
+        if ($('#reservation-group').val() === group) {
+          groupShow(data);
+        }
+      },
+      error: function(jqXHR) {
+        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+      }
+    });
+  });
+  groupAdd.on('click', function(e) {
+    e.preventDefault();
+    var btn = $(this);
+    btn.prop('disabled', true);
+    $.apiCall('post', url, {
+      action: 'groupadd',
+      group: $('#reservation-group').val(),
+      picks: groupPicks
+    }, function(err) {
+      if (!err) {
+        groupModal.modal('hide');
+        window.location.reload();
+        return;
+      }
+      btn.prop('disabled', false);
+    });
+  });
   $('#reservationSave').on('click', function(e) {
     e.preventDefault();
     var btn = $(this);
