@@ -665,8 +665,18 @@ msgstr "フックはイベントリスナーではありません"
 msgid "A host already exists with this name!"
 msgstr "この名前のホストは既に存在します！"
 
+msgid "A host gives a name an address. An alias gives a host another name. A forwarder sends one domain to one DNS server."
+msgstr ""
+
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr "指定期間内にイメージ処理されたホストは現在のものとして扱われます。それ以外は終了日を基準に遡って判定されます。"
+
+msgid "A host needs an IPv4 address, an IPv6 address, or both."
+msgstr ""
+
+#, fuzzy
+msgid "A host record has this name already."
+msgstr "この名前のロールは既に存在します！"
 
 msgid "A host with agents on more than one OS runs this snapin only on the OS chosen here. Any runs it on all of them."
 msgstr ""
@@ -775,6 +785,10 @@ msgstr "この名前のロールは既に存在します！"
 
 msgid "A provider already exists with this name!"
 msgstr "この名前のプロバイダーは既に存在します！"
+
+#, fuzzy
+msgid "A record of this type has this name already."
+msgstr "この名前のロールは既に存在します！"
 
 #, fuzzy
 msgid "A referenced id must be a whole number."
@@ -1134,6 +1148,10 @@ msgstr "アクティビティの記録"
 msgid "Add"
 msgstr "追加"
 
+#, fuzzy
+msgid "Add DNS record"
+msgstr "新しいプリンターを追加"
+
 msgid "Add Hello World failed!"
 msgstr "Hello World の追加に失敗しました！"
 
@@ -1292,6 +1310,10 @@ msgid "Address of FOG on the VLAN, with the prefix length"
 msgstr ""
 
 #, fuzzy
+msgid "Address or target"
+msgstr "アドレス"
+
+#, fuzzy
 msgid "Addresses"
 msgstr "アドレス"
 
@@ -1401,6 +1423,9 @@ msgstr "登録される内容"
 
 msgid "Ago must be boolean"
 msgstr "Ago はブール値である必要があります"
+
+msgid "Alias"
+msgstr ""
 
 msgid "Aliases"
 msgstr ""
@@ -1546,6 +1571,16 @@ msgid "An address is required"
 msgstr "MAC アドレスは必須です！"
 
 msgid "An address of this interface is inside the DHCP range."
+msgstr ""
+
+msgid "An alias cannot point at itself."
+msgstr ""
+
+#, fuzzy
+msgid "An alias has this name already."
+msgstr "この名前のイメージは既に存在します！"
+
+msgid "An alias points at a host record of this page, or at the name of the FOG server."
 msgstr ""
 
 msgid "An enrollment token, if the installer was given one."
@@ -3155,8 +3190,24 @@ msgid "DNS Names"
 msgstr "サイト名"
 
 #, fuzzy
+msgid "DNS Record"
+msgstr "レコード"
+
+#, fuzzy
+msgid "DNS Records"
+msgstr "レコード"
+
+#, fuzzy
 msgid "DNS names"
 msgstr "ドメイン名"
+
+#, fuzzy
+msgid "DNS record"
+msgstr "未記録"
+
+#, fuzzy
+msgid "DNS server address"
+msgstr "LDAP サーバーアドレス"
 
 msgid "DNS servers (up to 4, separated by commas)"
 msgstr ""
@@ -3290,6 +3341,10 @@ msgstr "遅延"
 
 msgid "Delete"
 msgstr "削除"
+
+#, fuzzy
+msgid "Delete DNS record"
+msgstr "選択項目を削除"
 
 msgid "Delete Fail"
 msgstr "削除に失敗しました"
@@ -4189,6 +4244,15 @@ msgstr ""
 msgid "FOG DNS (dnsmasq)"
 msgstr ""
 
+msgid "FOG DNS answers these names for the clients of this network. FOGNetworkServices checks each one again, writes the DNS configuration, and shows the state here. Names that FOG does not know go to the DNS servers of the Network Settings."
+msgstr ""
+
+msgid "FOG DNS no longer answers for this record."
+msgstr ""
+
+msgid "FOG DNS runs on the dnsmasq engine only, and this server uses another DHCP engine."
+msgstr ""
+
 msgid "FOG Forums"
 msgstr "FOG フォーラム"
 
@@ -4206,6 +4270,10 @@ msgstr "FOG バージョン"
 
 msgid "FOG Version Information"
 msgstr "FOG バージョン情報"
+
+#, fuzzy
+msgid "FOG already answers for this name: it is the name of the FOG server."
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
@@ -4230,6 +4298,9 @@ msgid "FOG does not serve DHCP here. The DHCP server of each routed network need
 msgstr ""
 
 msgid "FOG does not serve DHCP on this server, so it does not serve relay scopes. Use another DHCP server (see Another DHCP server) or turn on DHCP in the installer."
+msgstr ""
+
+msgid "FOG does not serve DNS on this server. Turn on \"FOG DNS (dnsmasq)\" in the Network Settings, and DNS records work."
 msgstr ""
 
 #, fuzzy
@@ -4707,6 +4778,9 @@ msgstr "フォーム"
 msgid "Forums"
 msgstr "フォーラム"
 
+msgid "Forwarder"
+msgstr ""
+
 msgid "Found"
 msgstr "見つかりました"
 
@@ -4826,6 +4900,9 @@ msgstr "次のイメージのサイズを取得しています"
 
 msgid "Getting snapin hash and size for"
 msgstr "次のスナップインのハッシュ値とサイズを取得しています"
+
+msgid "Give an IPv4 address, an IPv6 address, or both."
+msgstr ""
 
 msgid "Give both ends of the IPv6 range, or neither."
 msgstr ""
@@ -5411,6 +5488,10 @@ msgstr "プリンター管理が有効なホストと、各ホストが最後に
 msgid "Hosts:"
 msgstr "ホスト:"
 
+#, php-format
+msgid "Hosts: %1$d. Aliases: %2$d. Forwarders: %3$d."
+msgstr ""
+
 msgid "Hot Key"
 msgstr "ホットキー"
 
@@ -5465,6 +5546,10 @@ msgid "IPv4"
 msgstr ""
 
 #, fuzzy
+msgid "IPv4 address"
+msgstr "IP アドレス"
+
+#, fuzzy
 msgid "IPv4 addresses"
 msgstr "IP アドレス"
 
@@ -5484,6 +5569,10 @@ msgstr ""
 
 msgid "IPv6 Router Advertisement"
 msgstr ""
+
+#, fuzzy
+msgid "IPv6 address"
+msgstr "IP アドレス"
 
 #, fuzzy
 msgid "IPv6 addresses"
@@ -6940,6 +7029,9 @@ msgid "Lower layer down"
 msgstr ""
 
 msgid "Lower numbers show first. Items with the same number show in the order they were created. A blank number shows after every numbered item."
+msgstr ""
+
+msgid "Lowercase letters, digits and \"-\", joined by \".\"."
 msgstr ""
 
 msgid "Lowest first. When a host is in more than one group, this decides which group is applied first -- groups sharing a number fall back to name order. It only matters where two groups disagree, such as granting different default printers."
@@ -10741,6 +10833,9 @@ msgstr ""
 msgid "Set the relay (helper) address on each router interface that faces a client network to %s."
 msgstr ""
 
+msgid "Set the upstream DNS servers in the Network Settings."
+msgstr ""
+
 msgid "Setting"
 msgstr "設定項目"
 
@@ -12127,6 +12222,18 @@ msgstr ""
 msgid "The DNS Names list is not part of a profile. The VLANs are in the file only if you may manage VLANs."
 msgstr ""
 
+#, fuzzy
+msgid "The DNS record was deleted."
+msgstr "フィルターを削除しました。"
+
+#, fuzzy
+msgid "The DNS record was disabled."
+msgstr "個人設定を保存しました。"
+
+#, fuzzy
+msgid "The DNS record was enabled."
+msgstr "個人設定をクリアしました。"
+
 msgid "The Enroll Secure Boot task type does all of this for you: schedule it against a host or a group from Task Scheduling and the client boots FOS, which stages the request itself -- or enrolls outright with nothing to confirm, if the machine is in Setup Mode. The Enroll Secure Boot Key menu item stays for answering a pending request by hand, or for enrolling from local media on a machine FOS cannot boot."
 msgstr "「Enroll Secure Boot」タスクタイプを使用すると、これらの処理を自動で実行できます。「タスクスケジュール」でホストまたはグループにタスクを設定すると、クライアントが FOS を起動して登録要求を準備します。端末がセットアップモードの場合は確認操作なしでそのまま登録します。「Enroll Secure Boot Key」メニュー項目は、保留中の要求を手動で承認する場合や、FOS を起動できない端末でローカルメディアから登録する場合に使用できます。"
 
@@ -13236,6 +13343,9 @@ msgstr ""
 msgid "The syntax check did not finish."
 msgstr "アーカイブを読み取れませんでした。"
 
+msgid "The target must be a host record on this page, or the name of the FOG server. dnsmasq answers an alias only for a name it holds itself."
+msgstr ""
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "端末の前に操作する人がいなくても、タスクはクライアント側で完了します"
 
@@ -13388,6 +13498,10 @@ msgstr ""
 msgid "These plugins are still installed on disk, so forgetting them would achieve nothing: %s. Uninstall them instead."
 msgstr "次のプラグインはまだディスク上にインストールされているため、登録情報を削除しても意味がありません: %s。代わりにアンインストールしてください。"
 
+#, fuzzy
+msgid "This DNS record does not exist."
+msgstr "ファイルが存在しません"
+
 msgid "This FOG server"
 msgstr "この FOG サーバー"
 
@@ -13456,6 +13570,9 @@ msgstr "このドキュメント"
 
 msgid "This does not change what FOG issues, and it does not change what fog-client pins. Only a self-signed CA certificate is accepted: an intermediate in the same file is dropped rather than trusted, because anchoring an intermediate would trust it as a root."
 msgstr "この操作は FOG が発行する証明書や、fog-client がピン留めする証明書を変更しません。受け入れられるのは自己署名された CA 証明書のみです。同じファイルに中間証明書が含まれていても、信頼せずに除外します。中間証明書を信頼の起点にすると、ルート CA として信頼することになるためです。"
+
+msgid "This domain is the local domain of FOG DNS, which FOG answers itself and never forwards."
+msgstr ""
 
 msgid "This endpoint accepts POST only."
 msgstr "このエンドポイントは POST のみ受け付けます。"
@@ -13595,6 +13712,10 @@ msgstr ""
 
 msgid "This is a transport failure -- no credentials were sent -- so check sshd on the node."
 msgstr "これは通信経路上の接続失敗であり、認証情報は送信されていません。ノードの sshd を確認してください。"
+
+#, fuzzy
+msgid "This is an address of the FOG server. A forwarder on it would ask FOG again."
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
 msgid "This is an address. The addresses come from the interfaces of this server, so FOG does not add one here."
 msgstr ""
@@ -15010,6 +15131,10 @@ msgstr "このページにアクセスする権限がありません（%s が必
 msgid "You do not have permission to change API tokens."
 msgstr "API トークンを変更する権限がありません。"
 
+#, fuzzy
+msgid "You do not have permission to change DNS records."
+msgstr "API トークンを変更する権限がありません。"
+
 msgid "You do not have permission to change LDAP group associations."
 msgstr "LDAP グループの関連付けを変更する権限がありません。"
 
@@ -16346,9 +16471,6 @@ msgstr "{node}"
 
 #~ msgid "Add Hosts"
 #~ msgstr "ホストを追加"
-
-#~ msgid "Add New Printer"
-#~ msgstr "新しいプリンターを追加"
 
 #~ msgid "Add Rules"
 #~ msgstr "ルールを追加"

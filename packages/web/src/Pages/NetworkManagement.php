@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\CSRF;
 use FOG\Base\FOGPage;
+use FOG\Managers\NetworkDnsRecordManager;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Managers\NetworkNameRequestManager;
 use FOG\Managers\NetworkReservationManager;
@@ -26,6 +27,7 @@ use FOG\Managers\NetworkVlanManager;
 use FOG\Managers\TaskManager;
 use FOG\Net\NetworkAuditRows;
 use FOG\Net\NetworkCounts;
+use FOG\Net\NetworkDnsRecords;
 use FOG\Net\NetworkNames;
 use FOG\Net\NetworkOverview;
 use FOG\Net\NetworkProfileDbWriter;
@@ -59,6 +61,9 @@ use FOG\Service\NetworkServiceRunner;
  * network.vlan (Authorization::SUB_OVERRIDES).
  * netdns (DNS Names) keeps its GET on settings.view, and its POST, which adds
  * or removes a server name (#2313), takes network.dns.
+ * netdnsrecords (DNS Records, #2267) is the same: a GET is settings.view, and
+ * its POST, which stores a record that root writes into the dnsmasq
+ * configuration, takes network.dns.
  * netprofiles (Profiles, #2313) takes the default: a GET, and the export
  * download netprofilesexport, are settings.view, and the import POST is
  * settings.edit. Inside the import, the VLAN section needs network.vlan and
@@ -178,6 +183,11 @@ class NetworkManagement extends FOGPage
             // The Reservations card says "Not available".
         }
         try {
+            $in['dnsRecords'] = (new NetworkDnsRecordManager())->all();
+        } catch (\Throwable $ex) {
+            // The DNS Records card says "Not available".
+        }
+        try {
             $in['scopes'] = (new NetworkScopeManager())->listing();
         } catch (\Throwable $ex) {
             // The Scopes and Relay cards say "Not available".
@@ -238,6 +248,7 @@ class NetworkManagement extends FOGPage
             'netpxe' => [_('PXE Health'), 'fa-stethoscope'],
             'netvlans' => [_('VLANs'), 'fa-layer-group'],
             'netdns' => [_('DNS Names'), 'fa-globe'],
+            'netdnsrecords' => [_('DNS Records'), 'fa-address-book'],
             'netsettings' => [_('Settings'), 'fa-gear'],
             'netprofiles' => [_('Profiles'), 'fa-file-export'],
         ];
@@ -316,6 +327,13 @@ class NetworkManagement extends FOGPage
                 return _('VLAN interfaces that FOG made.');
             case 'names':
                 return _('Names for this server.');
+            case 'dnsrecords':
+                return sprintf(
+                    _('Hosts: %1$d. Aliases: %2$d. Forwarders: %3$d.'),
+                    $p[0],
+                    $p[1],
+                    $p[2]
+                );
             case 'settings':
                 return _('Change the network settings of this server.');
             case 'profiles':
@@ -2138,6 +2156,519 @@ class NetworkManagement extends FOGPage
             $id,
             $values['family'] . ' ' . $values['client'] . ' '
             . $values['address']
+        );
+        $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            [
+                'msg' => sprintf(
+                    _('Saved. The FOGNetworkServices service applies it within '
+                        . '%d seconds.'),
+                    $every > 0 ? $every : NetworkServiceRunner::$sleepdefault
+                ),
+                'title' => $title
+            ]
+        );
+    }
+    /**
+     * Why a DNS record cannot be saved on this server.
+     *
+     * @param array $config the installer's network settings
+     *
+     * @return string the translated reason, '' when it can be
+     */
+    private function _dnsRecordsDisabled(array $config)
+    {
+        $reason = $this->_netSettingsDisabled($config);
+        if ('' !== $reason) {
+            return $reason;
+        }
+        foreach (NetworkDnsRecords::unavailable($config) as $code) {
+            return $this->_netDnsRecordError($code);
+        }
+        return '';
+    }
+    /**
+     * The translated text of a NetworkDnsRecords error code.
+     *
+     * @param string $code the code
+     *
+     * @return string the text
+     */
+    private function _netDnsRecordError($code)
+    {
+        switch ($code) {
+            case 'dns_engine':
+                return _('FOG DNS runs on the dnsmasq engine only, and this '
+                    . 'server uses another DHCP engine.');
+            case 'dns_off':
+                return _('FOG does not serve DNS on this server. Turn on '
+                    . '"FOG DNS (dnsmasq)" in the Network Settings, and DNS '
+                    . 'records work.');
+            case 'address_needed':
+                return _('Give an IPv4 address, an IPv6 address, or both.');
+            case 'server_name':
+                return _('FOG already answers for this name: it is the name '
+                    . 'of the FOG server.');
+            case 'host_is_alias':
+                return _('An alias has this name already.');
+            case 'alias_is_host':
+                return _('A host record has this name already.');
+            case 'alias_is_target':
+                return _('An alias cannot point at itself.');
+            case 'target_unknown':
+                return _('The target must be a host record on this page, or '
+                    . 'the name of the FOG server. dnsmasq answers an alias '
+                    . 'only for a name it holds itself.');
+            case 'local_domain':
+                return _('This domain is the local domain of FOG DNS, which '
+                    . 'FOG answers itself and never forwards.');
+            case 'own_address':
+                return _('This is an address of the FOG server. A forwarder '
+                    . 'on it would ask FOG again.');
+            case 'dup_name':
+                return _('A record of this type has this name already.');
+            case 'invalid':
+                return _('This value is not valid.');
+        }
+        return $this->_netSettingsError($code);
+    }
+    /**
+     * The label of a DNS record field.
+     *
+     * @param string $key the field
+     *
+     * @return string the label
+     */
+    private function _netDnsRecordLabel($key)
+    {
+        switch ($key) {
+            case 'type':
+                return _('Type');
+            case 'name':
+                return _('Name');
+            case 'value':
+                return _('IPv4 address');
+            case 'value6':
+                return _('IPv6 address');
+        }
+        return (string)$key;
+    }
+    /**
+     * The name of a record type, for the table.
+     *
+     * @param string $type host, cname or forward
+     *
+     * @return string the translated name
+     */
+    private function _netDnsRecordType($type)
+    {
+        switch ($type) {
+            case 'host':
+                return _('Host');
+            case 'cname':
+                return _('Alias');
+            case 'forward':
+                return _('Forwarder');
+        }
+        return (string)$type;
+    }
+    /**
+     * Whether the record buttons exist, and why a record cannot be saved when
+     * they do not.
+     *
+     * @return array [bool $canEdit, string $reason]
+     */
+    private function _dnsRecordsAccess()
+    {
+        $reason = $this->_dnsRecordsDisabled((new NetworkServices())->config());
+        return [Authorization::can('network.dns') && '' === $reason, $reason];
+    }
+    /**
+     * The DNS Records card, with its form.
+     *
+     * The rows are printed here, escaped, and the buttons carry the row in
+     * data attributes for fog.network.netdnsrecords.js. Reading follows the
+     * page (settings.view). The buttons exist only for a user who holds
+     * network.dns on a server where FOG serves DNS, and netdnsrecordsPost()
+     * checks both again.
+     *
+     * @return string
+     */
+    private function _dnsRecordsView()
+    {
+        $e = ['Initiator', 'e'];
+        list($canEdit, $reason) = $this->_dnsRecordsAccess();
+
+        $rows = '';
+        foreach ((new NetworkDnsRecordManager())->listing() as $r) {
+            $actions = '';
+            if ($canEdit) {
+                $actions = '<button type="button" class="btn btn-danger '
+                    . 'btn-sm dnsrecord-delete">' . $e(_('Delete'))
+                    . '</button> '
+                    . '<button type="button" class="btn btn-secondary '
+                    . 'btn-sm dnsrecord-edit">' . $e(_('Edit'))
+                    . '</button> '
+                    . '<button type="button" class="btn btn-warning '
+                    . 'btn-sm dnsrecord-toggle">'
+                    . $e($r['enabled'] ? _('Disable') : _('Enable'))
+                    . '</button>';
+            }
+            $rows .= '<tr data-id="' . (int)$r['id'] . '"'
+                . ' data-type="' . $e($r['type']) . '"'
+                . ' data-name="' . $e($r['name']) . '"'
+                . ' data-value="' . $e($r['value']) . '"'
+                . ' data-value6="' . $e($r['value6']) . '"'
+                . ' data-enabled="' . ($r['enabled'] ? 1 : 0) . '">'
+                . '<td>' . $e($this->_netDnsRecordType($r['type'])) . '</td>'
+                . '<td><code>' . $e($r['name']) . '</code></td>'
+                . '<td>' . $e(
+                    '' === $r['value6']
+                        ? $r['value']
+                        : ('' === $r['value']
+                            ? $r['value6']
+                            : $r['value'] . ', ' . $r['value6'])
+                ) . '</td>'
+                . '<td>' . $e($r['enabled'] ? _('Yes') : _('No')) . '</td>'
+                // A disabled row is not written, so it has no state to show.
+                . '<td>' . ($r['enabled']
+                    ? $e($this->_netStateLabel($r['state']))
+                    : '&mdash;') . '</td>'
+                . '<td>' . $e($r['message']) . '</td>'
+                . '<td>' . $actions . '</td></tr>';
+        }
+        $body = '';
+        if ('' !== $reason) {
+            $body .= '<div class="alert alert-warning">' . $e($reason)
+                . '</div>';
+        }
+        $body .= '<p>' . $e(
+            _('FOG DNS answers these names for the clients of this network. '
+                . 'FOGNetworkServices checks each one again, writes the DNS '
+                . 'configuration, and shows the state here. Names that '
+                . 'FOG does not know go to the DNS servers of the Network '
+                . 'Settings.')
+        ) . ' <a href="' . $e('?node=network&sub=netsettings') . '">'
+            . $e(_('Set the upstream DNS servers in the Network Settings.'))
+            . '</a></p>'
+            . '<div class="table-responsive">'
+            . '<table class="table table-sm table-striped align-middle"'
+            . ' id="dnsRecordsTable"><thead><tr>'
+            . '<th>' . $e(_('Type')) . '</th>'
+            . '<th>' . $e(_('Name')) . '</th>'
+            . '<th>' . $e(_('Address or target')) . '</th>'
+            . '<th>' . $e(_('Enabled')) . '</th>'
+            . '<th>' . $e(_('State')) . '</th>'
+            . '<th>' . $e(_('Message')) . '</th>'
+            . '<th></th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
+        if ($canEdit) {
+            $body .= self::makeButton(
+                'dnsRecordAdd',
+                _('Add DNS record'),
+                'btn btn-primary float-end',
+                'type="button"'
+            ) . '<div class="clearfix"></div>';
+        }
+
+        $modals = $this->_dnsRecordModals($canEdit);
+        return '<div id="dnsrecords" data-can-edit="' . ($canEdit ? 1 : 0)
+            . '" data-label-name-host="' . $e(_('Name'))
+            . '" data-label-name-cname="' . $e(_('Alias'))
+            . '" data-label-name-forward="' . $e(_('Domain'))
+            . '" data-label-value-host="' . $e(_('IPv4 address'))
+            . '" data-label-value-cname="' . $e(_('Target'))
+            . '" data-label-value-forward="' . $e(_('DNS server address'))
+            . '">'
+            . $this->_box(
+                _('DNS Records'),
+                $body,
+                ['footer' => $modals['form'] . $modals['delete']]
+            )
+            . '</div>';
+    }
+    /**
+     * The two DNS record modals: the add and edit form, and the delete
+     * confirmation. Both are empty strings when the user cannot edit.
+     *
+     * @param bool $canEdit whether the record buttons exist
+     *
+     * @return array with the keys 'form' and 'delete', each markup
+     */
+    private function _dnsRecordModals($canEdit)
+    {
+        $e = ['Initiator', 'e'];
+        $modals = ['form' => '', 'delete' => ''];
+        if ($canEdit) {
+            $field = function ($name, $control, $help = '') use ($e) {
+                return '<div class="mb-3" id="' . $e('dnsrecord-group-' . $name)
+                    . '"><label class="form-label" id="'
+                    . $e('dnsrecord-label-' . $name) . '" for="'
+                    . $e('dnsrecord-' . $name) . '">'
+                    . $e($this->_netDnsRecordLabel($name)) . '</label>'
+                    . $control
+                    . '<div class="invalid-feedback" data-field="'
+                    . $e($name) . '"></div>'
+                    . ('' !== $help
+                        ? '<div class="form-text">' . $e($help) . '</div>'
+                        : '')
+                    . '</div>';
+            };
+            $form = '<form id="dnsrecord-form" autocomplete="off">'
+                . '<input type="hidden" name="action" id="dnsrecord-action"'
+                . ' value="add"/>'
+                . '<input type="hidden" name="id" id="dnsrecord-id"'
+                . ' value="0"/>'
+                . $field(
+                    'type',
+                    '<select class="form-select" name="type"'
+                    . ' id="dnsrecord-type">'
+                    . '<option value="host">'
+                    . $e($this->_netDnsRecordType('host')) . '</option>'
+                    . '<option value="cname">'
+                    . $e($this->_netDnsRecordType('cname')) . '</option>'
+                    . '<option value="forward">'
+                    . $e($this->_netDnsRecordType('forward')) . '</option>'
+                    . '</select>',
+                    _('A host gives a name an address. An alias gives a host '
+                        . 'another name. A forwarder sends one domain to one '
+                        . 'DNS server.')
+                )
+                . $field(
+                    'name',
+                    '<input type="text" class="form-control" name="name"'
+                    . ' id="dnsrecord-name" maxlength="253"'
+                    . ' spellcheck="false"/>',
+                    _('Lowercase letters, digits and "-", joined by ".".')
+                )
+                . $field(
+                    'value',
+                    '<input type="text" class="form-control" name="value"'
+                    . ' id="dnsrecord-value" maxlength="253"'
+                    . ' spellcheck="false"/>',
+                    _('An alias points at a host record of this page, or at '
+                        . 'the name of the FOG server.')
+                )
+                . $field(
+                    'value6',
+                    '<input type="text" class="form-control" name="value6"'
+                    . ' id="dnsrecord-value6" maxlength="45"'
+                    . ' spellcheck="false"/>',
+                    _('A host needs an IPv4 address, an IPv6 address, or both.')
+                )
+                . '</form>';
+            $modals['form'] = self::makeModal(
+                'dnsRecordModal',
+                _('DNS record'),
+                $form,
+                self::makeButton(
+                    'dnsRecordCancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'type="button" data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'dnsRecordSave',
+                    _('Save'),
+                    'btn btn-primary float-end',
+                    'type="button"'
+                ),
+                '',
+                'default'
+            );
+            $modals['delete'] = self::makeModal(
+                'dnsRecordDeleteModal',
+                _('Delete DNS record'),
+                '<p>' . $e(
+                    _('FOG DNS no longer answers for this record.')
+                ) . '</p>',
+                self::makeButton(
+                    'dnsRecordDeleteCancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'type="button" data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'dnsRecordDeleteConfirm',
+                    _('Delete'),
+                    'btn btn-danger float-end',
+                    'type="button"'
+                ),
+                '',
+                'danger'
+            );
+        }
+        return $modals;
+    }
+    /**
+     * The DNS Records page: the card with its table, the Add button and both
+     * modals. A POST goes to netdnsrecordsPost().
+     *
+     * @return void
+     */
+    public function netdnsrecords()
+    {
+        $this->title = _('DNS Records');
+        echo $this->_dnsRecordsView();
+    }
+    /**
+     * Adds, changes, enables, disables or deletes one DNS record.
+     *
+     * sub=netdnsrecords on a POST resolves to network.dns
+     * (Authorization::SUB_OVERRIDES), and the permission is checked again
+     * here. The form is read as it was sent: the validator refuses an edge
+     * space instead of repairing it. The row is validated against the settings
+     * of now and the other rows, and stored; FOGNetworkServices checks it
+     * again and writes the file.
+     *
+     * @return void
+     */
+    public function netdnsrecordsPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('DNS Record');
+
+        if (!Authorization::can('network.dns')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to change DNS '
+                        . 'records.'),
+                    'title' => $title
+                ]
+            );
+        }
+        $ns = new NetworkServices();
+        $config = $ns->config();
+        $reason = $this->_dnsRecordsDisabled($config);
+        if ('' !== $reason) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                ['error' => $reason, 'title' => $title]
+            );
+        }
+        $read = function ($name) {
+            $value = filter_input(INPUT_POST, $name, FILTER_UNSAFE_RAW);
+            return is_string($value) ? $value : '';
+        };
+        $action = $read('action');
+        $id = (int)$read('id');
+        $manager = new NetworkDnsRecordManager();
+        $userId = (int)self::$FOGUser->get('id');
+        $audit = function ($type, $subject, $text) {
+            Audit::record(NetworkAuditRows::dnsRecord($type, $subject, $text));
+        };
+
+        if (in_array($action, ['delete', 'toggle'], true)) {
+            $row = $manager->find($id);
+            if (null === $row) {
+                $this->_jsonExit(
+                    HTTPResponseCodes::HTTP_NOT_FOUND,
+                    [
+                        'error' => _('This DNS record does not exist.'),
+                        'title' => $title
+                    ]
+                );
+            }
+            $what = $row['type'] . ' ' . $row['name'];
+            if ('delete' === $action) {
+                $manager->remove($id);
+                $audit('netdnsrecord.deleted', $id, $what);
+                $this->_jsonExit(
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    ['msg' => _('The DNS record was deleted.'), 'title' => $title]
+                );
+            }
+            $enable = '1' === $read('enabled');
+            $manager->setEnabled($id, $enable);
+            $audit(
+                'netdnsrecord.toggled',
+                $id,
+                $what . ($enable ? ' enabled' : ' disabled')
+            );
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                [
+                    'msg' => $enable
+                        ? _('The DNS record was enabled.')
+                        : _('The DNS record was disabled.'),
+                    'title' => $title
+                ]
+            );
+        }
+        if (!in_array($action, ['add', 'edit'], true)) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                ['error' => _('This action is not known.'), 'title' => $title]
+            );
+        }
+        if ('edit' === $action && null === $manager->find($id)) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                [
+                    'error' => _('This DNS record does not exist.'),
+                    'title' => $title
+                ]
+            );
+        }
+
+        // The row being changed is not "another row" to itself.
+        $others = [];
+        foreach ($manager->all() as $other) {
+            if ('edit' !== $action || $other['id'] !== $id) {
+                $others[] = $other;
+            }
+        }
+        $result = NetworkDnsRecords::validate(
+            [
+                'type' => $read('type'),
+                'name' => $read('name'),
+                'value' => $read('value'),
+                'value6' => $read('value6')
+            ],
+            $config,
+            $others,
+            $ns->interfaces()
+        );
+        $errors = $result['errors'];
+        $values = $result['values'];
+        if ([] === $errors) {
+            try {
+                if ('add' === $action) {
+                    $id = $manager->add($values, $userId);
+                } else {
+                    $manager->edit($id, $values);
+                }
+            } catch (\Throwable $ex) {
+                // Two saves at once: the unique key refuses the second, and
+                // nothing is overwritten.
+                if ('' === NetworkDnsRecordManager::duplicateField($ex)) {
+                    throw $ex;
+                }
+                $errors['name'] = 'dup_name';
+            }
+        }
+        if ([] !== $errors) {
+            // One message for the toast, and one whole sentence for each
+            // field, which the form shows under the field.
+            $list = [];
+            foreach ($errors as $field => $code) {
+                $list[$field] = $this->_netDnsRecordError($code);
+            }
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                [
+                    'error' => _('Nothing was saved. Fix the values marked below.'),
+                    'errors' => $list,
+                    'title' => $title
+                ]
+            );
+        }
+        $audit(
+            'add' === $action ? 'netdnsrecord.added' : 'netdnsrecord.edited',
+            $id,
+            $values['type'] . ' ' . $values['name']
         );
         $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
         $this->_jsonExit(

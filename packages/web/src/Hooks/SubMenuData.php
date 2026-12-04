@@ -120,6 +120,7 @@ class SubMenuData extends Hook
                     'netpxe' => _('PXE Health'),
                     'netvlans' => _('VLANs'),
                     'netdns' => _('DNS Names'),
+                    'netdnsrecords' => _('DNS Records'),
                     'netsettings' => _('Settings'),
                     'netprofiles' => _('Profiles')
                 ];

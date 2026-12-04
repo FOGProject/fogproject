@@ -405,6 +405,9 @@ $expected = [
     // row is the reservation, and it stays when the host or the account goes.
     'networkReservations.nrHostID',
     'networkReservations.nrCreatedBy',
+    // A local DNS record (schema 517, #2267). SET NULL: the row is the
+    // record, and it stays when the account goes.
+    'networkDnsRecords.ndrCreatedBy',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

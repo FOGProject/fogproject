@@ -439,6 +439,10 @@ return [
     // is nothing to sweep.
     ['child' => 'networkReservations', 'column' => 'nrHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     ['child' => 'networkReservations', 'column' => 'nrCreatedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
+    // A local DNS record (schema 517, #2267). SET NULL: the row is the
+    // record, and it stays when the administrator who made it is deleted. The
+    // table is new, so there is nothing to sweep.
+    ['child' => 'networkDnsRecords', 'column' => 'ndrCreatedBy', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'SET NULL', 'enabled' => true, 'group' => 15],
     // The multicast session a task was created for (schema 491, #2259).
     // `work`, and SET NULL: a session row may be deleted, and the task history
     // must survive it. The backfill only writes ids of sessions that exist, so

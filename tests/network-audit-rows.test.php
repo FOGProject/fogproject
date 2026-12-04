@@ -45,6 +45,15 @@ $t->check(
         'text' => 'v4 aa:bb:cc:dd:ee:01 192.0.2.50', 'renderable' => 1,
     ] === R::setting('netreservation.changed', 9, 'dhcp reservation', 'v4 aa:bb:cc:dd:ee:01 192.0.2.50')
 );
+$t->check(
+    'a DNS record row is the row netdnsrecordsPost() wrote, and it carries network.dns, not settings.edit',
+    [
+        'type' => 'netdnsrecord.added', 'subjectType' => 'setting', 'subjectID' => 4,
+        'subjectLabel' => 'dns record', 'permission' => 'network.dns',
+        'text' => 'host pc1.lab.test', 'renderable' => 1,
+    ] === R::dnsRecord('netdnsrecord.added', 4, 'host pc1.lab.test')
+);
+$t->check('the DNS record detail is cut at Audit::MAX_DETAIL', Audit::MAX_DETAIL === strlen(R::dnsRecord('t', 1, str_repeat('x', Audit::MAX_DETAIL + 50))['text']));
 $long = str_repeat('x', Audit::MAX_DETAIL + 50);
 $t->check('the detail is cut at Audit::MAX_DETAIL', Audit::MAX_DETAIL === strlen(R::setting('t', 1, 'l', $long)['text']));
 $t->check(

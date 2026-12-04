@@ -997,6 +997,119 @@ DHCP6_range_start=""; DHCP6_range_end=""
 DHCP_dnsmasq_dns=""
 unset -f ss
 
+echo "== the local DNS records (#2267, DNS Records) =="
+# The records come from loadDnsRecords, which reads a file the daemon wrote. The
+# generator writes them only while fog-dnsmasq serves DNS, and checks again what
+# depends on this server: its own names, its own addresses, the local domain.
+eval "$(declare -f real_configureDnsmasqDHCP | sed '1s/^real_//')"
+DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""; DHCP6_range_start=""; DHCP6_range_end=""
+DHCP6_stateless=""; DHCP6_ra=""; DHCP_dnsmasq_dns=yes; DHCP_dns_server_ip=192.168.56.2
+NET_hostname=fogmobile; DHCP_dnsmasq_domain=lab.test
+ss() { return 0; }
+# The FOG interface's addresses, as `ip -o addr show dev eth0` prints them: the
+# main one and a secondary IPv4 address.
+ip() {
+    printf '%s\n' '2: eth0    inet 192.168.56.1/24 brd 192.168.56.255 scope global eth0\       valid_lft forever preferred_lft forever' \
+        '2: eth0    inet 192.168.56.5/24 scope global secondary eth0\       valid_lft forever preferred_lft forever'
+}
+drf="$WORK/dnsrecords.txt"
+printf '%s\n' "# FOG DNS records. Written by FOGNetworkServices. Do not edit." \
+    "host pc1.lab.test 192.168.56.50 fd00:f06:0:1::50" "host pc2.lab.test 192.168.56.51 -" \
+    "host v6only.lab.test - fd00:f06:0:1::52" \
+    "cname files.lab.test pc1.lab.test" "cname fog.lab.test fogmobile" \
+    "forward corp.example 198.51.100.53" "forward v6.example fd00::53" > "$drf"
+loadDnsRecords "$drf" >/dev/null
+configureDnsmasqDHCP >/dev/null
+is "$?" "0" "a config with records is written"
+out=$(cfg)
+has "$out" $'\nhost-record=pc1.lab.test,192.168.56.50,fd00:f06:0:1::50\n' "a host record with both addresses"
+has "$out" $'\nhost-record=pc2.lab.test,192.168.56.51\n' "a host record with an IPv4 address only"
+has "$out" $'\nhost-record=v6only.lab.test,fd00:f06:0:1::52\n' "a host record with an IPv6 address only"
+has "$out" $'\ncname=files.lab.test,pc1.lab.test\n' "a cname to a host record"
+has "$out" $'\ncname=fog.lab.test,fogmobile\n' "a cname to the name of this server"
+has "$out" $'\nserver=/corp.example/198.51.100.53\n' "a forwarder for a domain"
+has "$out" $'\nserver=/v6.example/fd00::53\n' "a forwarder to an IPv6 server"
+dnstest "the local DNS records"
+# The records are written only while this dnsmasq serves DNS.
+DHCP_dnsmasq_dns=""
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+hasnt "$out" "pc1.lab.test" "--dnsmasq-dns off: no host record"
+hasnt "$out" "cname=" "--dnsmasq-dns off: no cname"
+hasnt "$out" "corp.example" "--dnsmasq-dns off: no forwarder"
+has "$out" $'\nport=0\n' "--dnsmasq-dns off: DNS stays off"
+DHCP_dnsmasq_dns=yes; DHCP_engine=kea
+is "$(_dnsmasqServesDns && echo yes || echo no)" "no" "another engine does not serve DNS"
+DHCP_engine=dnsmasq
+DHCP_enabled=""
+is "$(_dnsmasqServesDns && echo yes || echo no)" "no" "DHCP off does not serve DNS"
+DHCP_enabled=yes
+# No file: nothing is written and nothing breaks.
+loadDnsRecords "$WORK/no-such-file" >/dev/null
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+hasnt "$out" "cname=" "no records file: no cname line"
+is "$(grep -c '^host-record=' "$dnsmasqconfig")" "1" "no records file: the server's own host-record only"
+hasnt "$out" "server=/" "no records file: no forwarder"
+# What depends on this server is checked when the config is written.
+printf '%s\n' "host fogmobile 192.168.56.77 -" "host fogmobile.lab.test 192.168.56.78 -" "host lab.test 192.168.56.79 -" \
+    "host ok.lab.test 192.168.56.80 -" \
+    "cname FOGMOBILE x" "cname fogmobile.lab.test ok.lab.test" "cname orphan.lab.test missing.lab.test" "cname good.lab.test ok.lab.test" \
+    "forward lab.test 198.51.100.53" "forward sub.lab.test 198.51.100.53" "forward fine.example 198.51.100.54" \
+    "forward self.example 192.168.56.1" "forward second.example 192.168.56.5" > "$drf"
+loadDnsRecords "$drf" >/dev/null
+msgs=$(configureDnsmasqDHCP)
+out=$(cfg)
+hasnt "$out" "192.168.56.77" "a host named like the server is not written"
+hasnt "$out" "192.168.56.78" "...nor the server name under the domain"
+hasnt "$out" "192.168.56.79" "...nor the local domain itself"
+has "$out" $'\nhost-record=ok.lab.test,192.168.56.80\n' "an ordinary host record is still written"
+hasnt "$out" "cname=fogmobile.lab.test" "an alias named like the server is not written"
+hasnt "$out" "orphan.lab.test" "an alias whose target is no host record here is not written"
+has "$out" $'\ncname=good.lab.test,ok.lab.test\n' "an alias of a host record is written"
+hasnt "$out" "server=/lab.test/" "a forwarder for the local domain is not written"
+hasnt "$out" "server=/sub.lab.test/" "...nor one under it"
+has "$out" $'\nserver=/fine.example/198.51.100.54\n' "an ordinary forwarder is written"
+hasnt "$out" "server=/self.example/" "a forwarder to the FOG address is not written (it would ask itself)"
+hasnt "$out" "server=/second.example/" "...nor one to another address of the FOG interface"
+has "$msgs" "the host fogmobile is skipped" "the skipped host is said, in the output and not in the config"
+hasnt "$out" "Warning" "the warnings are not written into the config file"
+dnstest "the filtered local DNS records"
+# Nothing the file holds can add a line to the config: a hostile file, through
+# the loader and the generator.
+printf '%s\n' "host evil.lab.test 192.168.56.90,10.9.9.9 -" "host a,b.lab.test 192.168.56.91 -" \
+    "host ok.lab.test 192.168.56.80 -" "cname alias.lab.test ok.lab.test,evil.lab.test" "cname x=y.lab.test ok.lab.test" \
+    "forward evil.example 198.51.100.53/evil/10.9.9.9" "forward bad/dom 198.51.100.53" "forward bad.dom 198.51.100.53,10.9.9.9" \
+    'host $(touch '"$WORK"'/pwned).lab.test 192.168.56.92 -' 'host `touch '"$WORK"'/pwned2`.lab.test 192.168.56.93 -' \
+    "host pc.lab.test 192.168.56.94 -"$'\n'"host-record=injected.lab.test,10.9.9.9" \
+    "cname c.lab.test ok.lab.test"$'\n'"server=/injected.example/10.9.9.9" \
+    "host   spaced.lab.test 192.168.56.95 -" "host tab.lab.test	192.168.56.96 -" > "$drf"
+loadDnsRecords "$drf" >/dev/null 2>&1
+configureDnsmasqDHCP >/dev/null
+out=$(cfg)
+hasnt "$out" "injected" "a line break in the file does not start a new directive"
+hasnt "$out" "10.9.9.9" "no address of a hostile line reaches the config"
+hasnt "$out" "evil" "no name of a hostile line reaches the config"
+hasnt "$out" "touch" "no command text reaches the config"
+[[ -e $WORK/pwned || -e $WORK/pwned2 ]] && bad "a command in the file ran" || ok "no command in the file ran"
+hasnt "$out" "x=y" "an equals sign in a name is refused"
+for refused in 91:"a comma in a name" 92:'a $() in a name' 93:"a backtick in a name" 95:"two spaces between fields" 96:"a tab between fields"; do
+    hasnt "$out" "192.168.56.${refused%%:*}" "refused whole: ${refused#*:}"
+done
+# A line break splits one hostile line into two. The first half of each is a good
+# record by itself and is written as that record; the second half is not one.
+has "$out" $'\nhost-record=pc.lab.test,192.168.56.94\n' "the first half of a split line is a good record"
+has "$out" $'\ncname=c.lab.test,ok.lab.test\n' "...and so is the first half of the split cname"
+has "$out" $'\nhost-record=ok.lab.test,192.168.56.80\n' "the good line of the hostile file is still written"
+is "$(grep -c '^host-record=' "$dnsmasqconfig")" "3" "...and the host records are those two and the server's own, nothing else"
+is "$(grep -c '^cname=' "$dnsmasqconfig")" "1" "...and the only cname is the good one"
+is "$(grep -c '^server=/' "$dnsmasqconfig")" "0" "...and no forwarder: both of those lines are refused"
+dnstest "the config built from a hostile records file"
+FOG_DNS_HOST=(); FOG_DNS_CNAME=(); FOG_DNS_FWD=()
+DHCP_dnsmasq_domain=""
+DHCP_dnsmasq_dns=""
+unset -f ss ip
+
 echo "== the administrator's include directory =="
 includedir="$WORK/fog/dnsmasq.d"
 rm -rf "$includedir"

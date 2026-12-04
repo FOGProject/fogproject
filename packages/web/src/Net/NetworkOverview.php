@@ -61,6 +61,7 @@ final class NetworkOverview
      *                  could not be read: the card says "Not available");
      *                  names (int); pxe (PxeHealth::summary() of the local
      *                  checks);
+     *                  dnsRecords (each type, state and enabled);
      *                  namesLatest and settingsLatest (the state of the newest
      *                  request, '' for none)
      *
@@ -85,6 +86,7 @@ final class NetworkOverview
             $cards[] = self::_vlans($in);
         }
         $cards[] = self::_names($in);
+        $cards[] = self::_dnsRecords($in);
         $cards[] = self::_settings($in);
         $cards[] = self::_profiles();
         return $cards;
@@ -442,6 +444,39 @@ final class NetworkOverview
             'names',
             [],
             self::_latestFlag((string)($in['namesLatest'] ?? ''))
+        );
+    }
+    /**
+     * The DNS Records card: the enabled records, by type. A disabled row is
+     * not written, so its state says nothing and does not flag.
+     *
+     * @param array $in the input of cards()
+     *
+     * @return array the card
+     */
+    private static function _dnsRecords(array $in): array
+    {
+        if (!isset($in['dnsRecords'])) {
+            return self::_card('netdnsrecords', null, 'none', [], self::_ok());
+        }
+        $on = [];
+        $by = ['host' => 0, 'cname' => 0, 'forward' => 0];
+        foreach ((array)$in['dnsRecords'] as $row) {
+            if (empty($row['enabled'])) {
+                continue;
+            }
+            $on[] = $row;
+            $type = (string)($row['type'] ?? '');
+            if (isset($by[$type])) {
+                $by[$type]++;
+            }
+        }
+        return self::_card(
+            'netdnsrecords',
+            count($on),
+            'dnsrecords',
+            array_values($by),
+            self::_rowsFlag($on)
         );
     }
     /**
