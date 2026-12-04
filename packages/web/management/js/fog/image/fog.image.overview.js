@@ -145,27 +145,44 @@
                 + (parseInt(k.total, 10) || 0));
         });
         var chart = $('#image-overview-chart');
+        // Pick another image while a tooltip is open, and the old bar goes.
+        // Dispose first, or its tooltip stays on the page.
+        if ($.fn.tooltip) {
+            chart.find('[data-bs-toggle="tooltip"]').tooltip('dispose');
+        }
         if (!peak) {
             chart.html('<span class="text-muted">'
                 + $.escapeHtml(i18n.noActivity || '') + '</span>');
         } else {
             chart.html($.map(days, function(day) {
-                var title = day.date, bars = '';
+                // The hover shows the day, its total, then one line per
+                // kind. Each line is escaped here, so the tooltip's HTML
+                // carries only the <br> separators.
+                var lines = [$.escapeHtml(day.date + ': ' + day.sum)],
+                    bars = '';
                 $.each(day.parts, function(i, p) {
                     if (!p.n) {
                         return;
                     }
-                    title += ' ' + p.label + ' ' + p.n;
+                    lines.push($.escapeHtml(p.label + ': ' + p.n));
                     bars += '<div class="' + (KIND_CLASS[p.key] || 'bg-secondary')
                         + '" style="height:' + Math.round((p.n / peak) * 100)
                         + '%;"></div>';
                 });
                 // flex-fill: the 30 columns share the width.
                 return '<div class="d-flex flex-column justify-content-end flex-fill '
-                    + 'h-100" style="margin:0 1px;" title="'
-                    + $.escapeHtml(title) + '">'
+                    + 'h-100" style="margin:0 1px;" data-bs-toggle="tooltip" '
+                    + 'data-bs-html="true" title="'
+                    + $.escapeHtml(lines.join('<br>')) + '">'
                     + bars + '</div>';
             }).join(''));
+            // A native title shows only after a delay. A Bootstrap tooltip
+            // shows at once, so the count is there as the mouse moves.
+            if ($.fn.tooltip) {
+                chart.find('[data-bs-toggle="tooltip"]').tooltip({
+                    container: 'body'
+                });
+            }
         }
         $('#image-overview-legend').html(legend.join(' &nbsp; '));
     }
