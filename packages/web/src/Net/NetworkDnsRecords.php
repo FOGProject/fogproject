@@ -35,8 +35,11 @@ namespace FOG\Net;
  * The records exist only while FOG serves DNS: DHCP on, the dnsmasq engine,
  * and --dnsmasq-dns (the rule of _dnsmasqServesDns() in functions.sh).
  *
- * validate() is pure: no database, no file, no clock. The caller passes the
- * other rows, so the duplicate rules need no query.
+ * validate() is pure except for the server's own names: no database, no file.
+ * From the command line, detectedNames() asks the machine for its names (and
+ * reads the clock for its cache); from the web server it reads gethostname()
+ * only. The caller passes the other rows, so the duplicate rules need no
+ * query.
  *
  * This class returns codes, never sentences. The page turns a code into a
  * translated string.
@@ -437,7 +440,7 @@ class NetworkDnsRecords
      * lib/common/functions.sh asks for them: `hostname -f`, `hostname`,
      * `hostnamectl --static`. gethostname() alone is only the second, so a
      * server whose fully qualified name differs would pick another own name
-     * than the shell does, and the page would show a record as applied that
+     * than the shell does, and the service would mark a record applied that
      * the shell skips. Each command runs from an argv array (no shell) and,
      * like the shell, with no timeout of its own: a cut-off `hostname -f`
      * would give the short name where the shell waits for the full one. The
@@ -445,10 +448,23 @@ class NetworkDnsRecords
      * are kept for 60 seconds, not for the life of the process: a rename is
      * seen on a later pass, and a slow resolver costs one wait a minute.
      *
+     * The commands run only from the command line: the FOG service, which
+     * runs as root and sets each row's applied or failed state, and the
+     * tests. The web server never runs them. A save from the page checks
+     * NET_hostname and gethostname() only; when the service then finds a
+     * clash with a name the page could not see, the row shows failed with
+     * the reason.
+     *
+     * @param string|null $sapi the PHP interface; null reads PHP_SAPI. Tests
+     *                          pass a web interface to prove no command runs.
+     *
      * @return array the names, in order; a command that fails gives ''
      */
-    public static function detectedNames(): array
+    public static function detectedNames(?string $sapi = null): array
     {
+        if ('cli' !== ($sapi ?? PHP_SAPI)) {
+            return ['', (string)gethostname(), ''];
+        }
         static $names = null;
         static $at = 0;
         $age = time() - $at;
