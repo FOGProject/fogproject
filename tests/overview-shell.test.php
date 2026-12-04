@@ -162,7 +162,8 @@ foreach (
         'image' => 'ImageManagement',
         'group' => 'GroupManagement',
         'snapin' => 'SnapinManagement',
-        'storagegroup' => 'StorageGroupManagement'
+        'storagegroup' => 'StorageGroupManagement',
+        'storagenode' => 'StorageNodeManagement'
     ] as $node => $cls
 ) {
     $page = (string)file_get_contents($web . '/src/Pages/' . $cls . '.php');
@@ -213,7 +214,7 @@ $t->check(
         && false !== strpos($shared, "\$(legendSel).html(legend.join(' &nbsp; '))")
         && false !== strpos($shared, 'i18n.noActivity')
 );
-foreach (['image', 'snapin', 'storagegroup'] as $node) {
+foreach (['image', 'snapin', 'storagegroup', 'storagenode'] as $node) {
     $js = (string)file_get_contents(
         $web . '/management/js/fog/' . $node . '/fog.' . $node . '.overview.js'
     );
@@ -234,7 +235,7 @@ $t->check(
         $shared
     )
 );
-foreach (['image', 'storagegroup'] as $node) {
+foreach (['image', 'storagegroup', 'storagenode'] as $node) {
     $js = (string)file_get_contents(
         $web . '/management/js/fog/' . $node . '/fog.' . $node . '.overview.js'
     );

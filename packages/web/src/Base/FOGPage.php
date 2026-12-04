@@ -1194,7 +1194,10 @@ abstract class FOGPage extends FOGBase
                         'list' => _('List All Storage Groups'),
                         'add' => _('Create New Storage Group')];
             case 'storagenode':
-                return ['list' => _('List All Storage Nodes'),
+                // Overview first, as for the other Overview pages.
+                // storagenode.view.
+                return ['overview' => _('Overview'),
+                        'list' => _('List All Storage Nodes'),
                         'add' => _('Create New Storage Node')];
             case 'syncpath':
                 return ['list' => _('List All Storage Sync Items'),
