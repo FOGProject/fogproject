@@ -373,8 +373,22 @@ $iv->clearRequested(1, 5, date('Y-m-d H:i:s', strtotime($passStart) + 1));
 $t->check('and the next pass, one second later, clears it', !$iv->isRequested(1, 5));
 
 // ImageIntegrity::request(), its real statement: it creates the row a node
-// lacks, sets the others, and stamps the request time.
+// lacks, sets the others, and stamps the request time. It also drops the
+// message and the failure list of the last result, so Pending shows neither.
+$pdo->exec(
+    'UPDATE `imageVerifications` SET `ivMessage` = \'1 problem found.\', '
+    . '`ivFailures` = \'{"count":1,"items":[{"path":"d1p1.img","problem":"checksum"}]}\' '
+    . 'WHERE `ivImageID` = 2 AND `ivNodeID` = 5'
+);
 \FOG\Util\ImageIntegrity::request(2);
+$cleared = $pdo->query(
+    'SELECT `ivMessage`, `ivFailures` IS NULL AS nofail FROM `imageVerifications` '
+    . 'WHERE `ivImageID` = 2 AND `ivNodeID` = 5'
+)->fetch(\PDO::FETCH_ASSOC);
+$t->check(
+    'request() clears the message and the failure list of the last result',
+    '' === $cleared['ivMessage'] && 1 === (int)$cleared['nofail']
+);
 $rows = $pdo->query(
     'SELECT CONCAT(`ivImageID`,"|",`ivNodeID`) AS k,`ivState`,`ivRequested`,`ivRequestedAt` IS NOT NULL AS stamped '
     . 'FROM `imageVerifications` WHERE `ivImageID` = 2'
