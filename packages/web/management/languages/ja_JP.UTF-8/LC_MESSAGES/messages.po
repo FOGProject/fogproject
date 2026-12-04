@@ -5628,6 +5628,10 @@ msgstr "無効にすると、すべてのユーザーがログオフするまで
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
 msgstr "そのブートチェーンを読み込めてもネットワークが接続されない場合は、ファームウェア内蔵の UEFI ネットワークスタックに問題があります。ブートファイル名を次の場所に設定してください"
 
+#, php-format
+msgid "If the network never comes up, use %1$s instead (arm64: %2$s)."
+msgstr ""
+
 msgid "If the new subnet contains the address you connect from, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
 msgstr ""
 
@@ -15125,7 +15129,12 @@ msgstr "Windows: MSI のサイレントインストール"
 msgid "Wipes"
 msgstr "消去回数"
 
-msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: upstream's signed iPXE cannot trust that CA and stops at the boot menu with \"Permission denied\". Point the boot filename at"
+#, php-format
+msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: upstream's signed iPXE cannot trust that CA and stops at the boot menu with \"Permission denied\". Point the boot filename at %1$s in the TFTP root instead (arm64: %2$s). The rebuilt iPXE carries your CA and is signed with this server's key, so a Secure Boot client needs this server's MOK enrolled before it can netboot."
+msgstr ""
+
+#, php-format
+msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: upstream's signed iPXE cannot trust that CA and stops at the boot menu with \"Permission denied\". This server stages its own chain for that case. Point the boot filename at %1$s instead (arm64: %2$s). Microsoft's signed shim loads the iPXE that carries your CA. A Secure Boot client needs this server's MOK enrolled, or this server's certificate in db when the machine is in Setup Mode."
 msgstr ""
 
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
@@ -15397,6 +15406,9 @@ msgstr "approve は CSR に署名し、証明書をホストに紐付けて保�
 
 msgid "architecture not recorded"
 msgstr "アーキテクチャが記録されていません"
+
+msgid "arm64 has no shim here, so a Secure Boot arm64 client needs this server's certificate in db; the MOK alone is not enough."
+msgstr ""
 
 msgid "as FOG will attempt to go out to the internet"
 msgstr "FOG がインターネットへの接続を試みるため"
@@ -15773,9 +15785,6 @@ msgstr "分単位"
 
 msgid "in seconds"
 msgstr "秒単位"
-
-msgid "in the TFTP root instead (arm64: arm64-efi/snponly.efi). The rebuilt iPXE carries your CA and is signed with this server's key, so a Secure Boot client needs this server's MOK enrolled before it can netboot"
-msgstr ""
 
 msgid "initrd (Initial Ramdisk) Update"
 msgstr "Initrd（初期 RAM ディスク）の更新"
