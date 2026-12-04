@@ -3544,8 +3544,9 @@ configureUDPCast() {
     fi
     errorStat $?
     dots "Configuring UDPCast"
-    # The release Makefile.in never defines exec_prefix, so make expands the
-    # default sbindir to /sbin. Pass a literal path so it installs to /usr/local/sbin.
+    # The release Makefile.in never defines exec_prefix, so make expands
+    # the default sbindir to /sbin. A literal path installs udp-sender
+    # where FOG runs it: /usr/local/sbin.
     ./configure --sbindir=/usr/local/sbin >>$error_log 2>&1
     errorStat $?
     dots "Building UDPCast"

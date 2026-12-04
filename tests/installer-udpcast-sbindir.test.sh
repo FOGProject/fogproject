@@ -4,10 +4,11 @@
 #
 #   tests/installer-udpcast-sbindir.test.sh
 #
-# The FOGProject/udpcast Makefile.in defines sbindir = @sbindir@ but never
-# defines exec_prefix, so make expands the default ${exec_prefix}/sbin to
-# /sbin. FOG runs /usr/local/sbin/udp-sender, so an upgraded server kept its
-# old IPv4 only binary. configureUDPCast() must pass a literal --sbindir.
+# The FOGProject/udpcast Makefile.in defines sbindir = @sbindir@.
+# It never defines exec_prefix, so ${exec_prefix}/sbin becomes /sbin.
+# FOG runs /usr/local/sbin/udp-sender.
+# So an upgraded server kept its old IPv4-only udp-sender.
+# configureUDPCast() must pass a literal --sbindir.
 # This is a source-shape pin on the ./configure line.
 #
 # Exit status 0 = pass, 1 = fail.
