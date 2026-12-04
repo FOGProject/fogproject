@@ -1410,7 +1410,14 @@ class MulticastTask extends FOGService
                 }
                 continue;
             }
-            if (!$split) {
+            /*
+             * A raw image (type 4) is one partition, stored as <img>.000
+             * in every format. FOS restores it with the <img>* glob.
+             * FOS names that stream by the stem <img>. So a raw image
+             * always takes the chunk path below, globbed from its stem.
+             */
+            $raw = 4 == $this->getImageType();
+            if (!$split && !$raw) {
                 $streams[] = [$file];
                 $streamIds[] = $file;
                 continue;
@@ -1423,7 +1430,9 @@ class MulticastTask extends FOGService
              * keeps a chunk that also reached the list on its own from
              * being sent a second time. Refs #898.
              */
-            $chunks = glob($imagedir . DS . $file . '*');
+            $chunks = glob(
+                $imagedir . DS . ($raw ? self::_streamStem($file) : $file) . '*'
+            );
             if (empty($chunks)) {
                 self::outall(
                     sprintf(
