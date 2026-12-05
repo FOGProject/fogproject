@@ -2506,8 +2506,36 @@ updateDB() {
     connect_as_fogstorage=$?
     if [[ $connect_as_fogstorage -eq 0 ]]; then
         mysql $sqloptionsuser --password="${DB_password}" --execute="DELETE FROM ${DB_name}.taskLog WHERE createdBy='fog-install-probe' AND ip='127.0.0.1';" >/dev/null 2>&1
-        echo "Skipped"
-        return
+        # The taskLog probe passes on a server granted before these three
+        # tables joined the grant list, so it alone would skip the grant
+        # below forever. Image Verify (imageVerifications, fileHashes) and
+        # Storage Sync (syncStates, schema 533) write them on a storage node.
+        # Read the grants themselves: their rows need real ids (foreign
+        # keys), so a throwaway INSERT cannot probe them.
+        local nodeTables="imageVerifications fileHashes syncStates"
+        local nodeGrants="" missingTables="" t=""
+        nodeGrants=$(mysql ${host} -s --user=fogstorage --password="${snmysqlstoragepass}" --execute="SHOW GRANTS FOR CURRENT_USER();" 2>>$error_log)
+        # -i: with lower_case_table_names=1 the server prints syncstates.
+        for t in $nodeTables; do
+            grep -qi "\.\`${t}\`" <<<"$nodeGrants" || missingTables="${missingTables} ${t}"
+        done
+        if [[ -z $missingTables ]]; then
+            echo "Skipped"
+            return
+        fi
+        # Only these grants are missing. Grant them if the root probe
+        # succeeds. Otherwise say so and go on: a missing grant must not
+        # turn an unattended update into a root password prompt.
+        if ! mysql $sqloptionsroot --password="${snmysqlrootpass}" --execute="SELECT 1" >>$error_log 2>&1; then
+            echo "Incomplete"
+            echo "fogstorage lacks INSERT,UPDATE on:${missingTables}; the database root probe failed (error above), so the grant was not run" >>$error_log
+            echo "   * Storage nodes cannot record Image Verify or Storage Sync"
+            echo "     results until the database root user runs:"
+            for t in $missingTables; do
+                echo "     GRANT INSERT,UPDATE ON ${DB_name}.${t} TO 'fogstorage'@'%';"
+            done
+            return
+        fi
     fi
 
     # we still need to grant access for the fogstorage DB user
@@ -2559,6 +2587,9 @@ GRANT INSERT,UPDATE ON ${DB_name}.taskStates TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.taskLog TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.snapinTasks TO 'fogstorage'@'%' ;
 GRANT INSERT,UPDATE ON ${DB_name}.snapinJobs TO 'fogstorage'@'%' ;
+GRANT INSERT,UPDATE ON ${DB_name}.imageVerifications TO 'fogstorage'@'%' ;
+GRANT INSERT,UPDATE ON ${DB_name}.fileHashes TO 'fogstorage'@'%' ;
+GRANT INSERT,UPDATE ON ${DB_name}.syncStates TO 'fogstorage'@'%' ;
 FLUSH PRIVILEGES ;
 SET SQL_MODE=@OLD_SQL_MODE ;
 EOF

@@ -18,6 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\StorageGroup;
 use FOG\Items\SyncPath;
+use FOG\Managers\SyncStateManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\SyncPathRules;
@@ -1021,5 +1022,755 @@ class SyncPathManagement extends FOGPage
                 }
             }
         );
+    }
+    /**
+     * How many items the Overview's list shows for one search.
+     *
+     * @var int
+     */
+    const OVERVIEW_ITEM_ROWS = 200;
+
+    /**
+     * Reads and checks the kind of the request.
+     *
+     * Sync item ids and snapin ids overlap, so a selected item always
+     * carries its kind. No kind means a sync item (the first of
+     * SyncStateManager::KINDS). Any other kind answers 404. A snapin needs
+     * snapin.view, the permission of the snapin list:
+     * requirePagePermission() refuses the way every page refuses.
+     *
+     * @return string The kind.
+     */
+    private function _overviewKind()
+    {
+        $kind = trim((string)self::requestParam('kind', ''));
+        if ('' === $kind) {
+            $kind = SyncStateManager::KINDS[0];
+        }
+        if (!in_array($kind, SyncStateManager::KINDS, true)) {
+            // jsonSend() exits.
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(['error' => _('Unknown kind of item.')])
+            );
+        }
+        if ('snapin' === $kind) {
+            Authorization::requirePagePermission('snapin', 'list');
+        }
+
+        return $kind;
+    }
+
+    /**
+     * Storage Sync -> Overview: the sync items and snapins on the left, one
+     * item's per-node state on the right.
+     *
+     * The page needs syncpath.view: Authorization::_subToAction() maps a GET
+     * of 'overview', 'overviewPane' and every 'get*' sub to view. The
+     * selected item travels as item= (and kind=), never id=: FOGPage loads a
+     * SyncPath from id and answers 404 when none has that id.
+     *
+     * @return void
+     */
+    public function overview()
+    {
+        if (false === self::$showhtml) {
+            return;
+        }
+        // A kind that is not known answers 404; a snapin needs snapin.view.
+        $this->_overviewKind();
+        $this->title = _('Storage Sync Overview');
+        $nodes = self::overviewNodes();
+        $nodeOptions = [];
+        foreach ($nodes as $n) {
+            $nodeOptions[] = [$n['id'], $n['name'], ['group' => $n['group']]];
+        }
+        $groupOptions = [];
+        $seen = [];
+        foreach ($nodes as $n) {
+            if (isset($seen[$n['group']])) {
+                continue;
+            }
+            $seen[$n['group']] = true;
+            $groupOptions[] = [$n['group'], $n['groupName']];
+        }
+        echo self::renderOverviewShell(
+            [
+                'slug' => 'syncpath',
+                'node' => 'syncpath',
+                'listSub' => 'getOverviewSyncItems',
+                'itemsKey' => 'items',
+                'badgeKey' => 'problems',
+                'idParam' => 'item',
+                // The same default _overviewKind() applies server side.
+                'defaultKind' => SyncStateManager::KINDS[0],
+                'selected' => (int)self::requestParam('item', 0),
+                'listTitle' => _('Sync Items and Snapins'),
+                'searchLabel' => _('Search sync items and snapins'),
+                'emptyText' => _('Select a sync item or snapin to see where it is copied.'),
+                'filters' => [
+                    [
+                        'name' => 'group',
+                        'label' => _('Storage Group'),
+                        'options' => $groupOptions
+                    ],
+                    [
+                        // Not `node`: that is the routing parameter.
+                        'name' => 'storagenode',
+                        'label' => _('Storage Node'),
+                        'options' => $nodeOptions
+                    ]
+                ],
+                'i18n' => [
+                    'noItems' => _('No sync item or snapin matches.'),
+                    'more' => _('Showing the first %d items. Search to narrow the list.'),
+                    'loadFail' => _('Unable to load this item.')
+                ]
+            ]
+        );
+    }
+
+    /**
+     * One item's per-node state, as an HTML fragment for the Overview page.
+     *
+     * The markup ships with empty placeholders. fog.syncpath.overview.js
+     * fills it from getOverview() every 10 minutes.
+     *
+     * @return void
+     */
+    public function overviewPane()
+    {
+        $kind = $this->_overviewKind();
+        $itemID = (int)self::requestParam('item', 0);
+        $item = self::_overviewItem($kind, $itemID);
+        if (null === $item) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(['error' => _('Unable to load this item.')])
+            );
+        }
+        $editNode = 'snapin' === $kind ? 'snapin' : 'syncpath';
+        echo '<h3 class="h5 mb-3">';
+        echo '<a href="?node=' . $editNode . '&sub=edit&id=' . $itemID . '">'
+            . \Initiator::e(self::_overviewLabel($kind, $item['name']))
+            . '</a>';
+        echo '</h3>';
+        if (!$item['copied']) {
+            echo '<p class="text-muted">'
+                . \Initiator::e(
+                    _('Storage Sync does not copy this item: it is disabled or not set to replicate.')
+                )
+                . '</p>';
+            return;
+        }
+        // Text for the script, so it is translated here and not in JS.
+        $i18n = [
+            'cycle' => _('Last service cycle: %s'),
+            'noCycle' => _('No cycle recorded'),
+            'master' => _('Master'),
+            'member' => _('Member'),
+            'notChecked' => _('Not checked yet'),
+            'copyStarted' => _('Copy started %s'),
+            'noRows' => _('No storage node is in scope.'),
+            'states' => [
+                'insync' => _('In sync'),
+                'copying' => _('Copying'),
+                'running' => _('Copy already running'),
+                'offline' => _('Offline'),
+                'failed' => _('Failed'),
+                'refused' => _('Refused'),
+                'pending' => _('Waiting for a hash check')
+            ]
+        ];
+        echo '<div id="syncpath-overview-card" data-item-id="' . $itemID
+            . '" data-kind="' . \Initiator::e($kind) . '" data-i18n="'
+            . \Initiator::e((string)json_encode($i18n)) . '">';
+        echo '<p class="small text-muted" id="syncpath-overview-cycle"></p>';
+        echo self::renderStatTiles(
+            [
+                [
+                    'id' => 'syncpath-overview-tile-insync',
+                    'value' => '—',
+                    'label' => _('Nodes in Sync')
+                ],
+                [
+                    'id' => 'syncpath-overview-tile-problems',
+                    'value' => '—',
+                    'label' => _('Problems')
+                ],
+                [
+                    'id' => 'syncpath-overview-tile-lastcopy',
+                    'value' => '—',
+                    'label' => _('Last Copy')
+                ]
+            ],
+            4
+        );
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Nodes') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body">';
+        echo '<table id="syncpath-overview-nodes" '
+            . 'class="table table-sm table-striped mb-0">';
+        echo '<thead><tr>';
+        foreach (
+            [
+                _('Storage Node'),
+                _('Storage Group'),
+                _('Role'),
+                _('State'),
+                _('Last Check'),
+                _('Message')
+            ] as $heading
+        ) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '</div>';
+        echo '</div>';
+        echo '<p class="form-text">' . _('Refreshes every 10 minutes.') . '</p>';
+        echo '</div>';
+    }
+
+    /**
+     * The sync items and snapins for the Overview list, as JSON.
+     *
+     * Snapins are listed only to a user who holds snapin.view, as the list
+     * page does. The group and node filters keep an item that has a target
+     * in scope.
+     *
+     * @return void
+     */
+    public function getOverviewSyncItems()
+    {
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                self::overviewItems(
+                    trim((string)self::requestParam('search', '')),
+                    Authorization::can('snapin.view'),
+                    (int)self::requestParam('group', 0),
+                    (int)self::requestParam('storagenode', 0)
+                )
+            )
+        );
+    }
+
+    /**
+     * Sends one item's per-node state as JSON, for the 10 minute poll.
+     *
+     * The get prefix maps to the view permission in Authorization.
+     *
+     * @return void
+     */
+    public function getOverview()
+    {
+        header('Content-type: application/json');
+        $kind = $this->_overviewKind();
+        $itemID = (int)self::requestParam('item', 0);
+        $item = self::_overviewItem($kind, $itemID);
+        if (null === $item) {
+            $this->jsonSend(HTTPResponseCodes::HTTP_NOT_FOUND, json_encode([]));
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                self::overviewPaneData(
+                    $kind,
+                    $itemID,
+                    $item,
+                    (int)self::requestParam('group', 0),
+                    (int)self::requestParam('storagenode', 0)
+                )
+            )
+        );
+    }
+
+    /**
+     * The list label of an item: its kind, then its name.
+     *
+     * @param string $kind The kind.
+     * @param string $name The item's name.
+     *
+     * @return string
+     */
+    private static function _overviewLabel($kind, $name)
+    {
+        return 'snapin' === $kind
+            ? sprintf(_('Snapin: %s'), $name)
+            : sprintf(_('Sync item: %s'), $name);
+    }
+
+    /**
+     * Runs a read and answers its rows. PDODB answers no rows with false.
+     *
+     * @param string $sql   The statement.
+     * @param array  $binds The binds.
+     *
+     * @return array
+     */
+    private static function _overviewQuery($sql, array $binds = [])
+    {
+        $rows = self::$DB->query($sql, [], $binds)
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+
+        return is_array($rows) ? $rows : [];
+    }
+
+    /**
+     * The sync items or snapins, by name.
+     *
+     * A snapin follows the site scope of the snapin list.
+     *
+     * @param string $kind   The kind.
+     * @param string $search Text the name must contain; '' for all.
+     * @param int    $itemID One item, or 0 for all.
+     *
+     * @return array List of [id, name, copied], where copied is true when
+     *               the item is enabled and set to replicate.
+     */
+    private static function _overviewItemRows($kind, $search, $itemID = 0)
+    {
+        if ('snapin' === $kind) {
+            $sql = 'SELECT `sID` AS `id`, `sName` AS `name`, '
+                . '`sEnabled` AS `en`, `sReplicate` AS `rep` '
+                . 'FROM `snapins` WHERE 1=1';
+            $idCol = '`sID`';
+            $nameCol = '`sName`';
+            $scope = Authorization::scopedObjectWhere('snapin', '`snapins`.`sID`');
+            if (null !== $scope) {
+                $sql .= ' AND (' . $scope . ')';
+            }
+        } else {
+            $sql = 'SELECT `spID` AS `id`, `spName` AS `name`, '
+                . '`spIsEnabled` AS `en`, `spToReplicate` AS `rep` '
+                . 'FROM `syncPaths` WHERE 1=1';
+            $idCol = '`spID`';
+            $nameCol = '`spName`';
+        }
+        $binds = [];
+        if ($itemID > 0) {
+            $sql .= ' AND ' . $idCol . ' = :item';
+            $binds[':item'] = $itemID;
+        }
+        if ('' !== $search) {
+            // A literal match: % and _ in the search are not wildcards.
+            $sql .= ' AND ' . $nameCol . " LIKE :search ESCAPE '!'";
+            $binds[':search'] = '%'
+                . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search)
+                . '%';
+        }
+        $sql .= ' ORDER BY ' . $nameCol . ' ASC';
+        $out = [];
+        foreach (self::_overviewQuery($sql, $binds) as $row) {
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name'],
+                'copied' => '1' === (string)$row['en']
+                    && '1' === (string)$row['rep']
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * One item, or null when there is none.
+     *
+     * @param string $kind   The kind.
+     * @param int    $itemID The id.
+     *
+     * @return array|null [id, name, copied]
+     */
+    private static function _overviewItem($kind, $itemID)
+    {
+        if ($itemID < 1) {
+            return null;
+        }
+        $rows = self::_overviewItemRows($kind, '', $itemID);
+
+        return $rows[0] ?? null;
+    }
+
+    /**
+     * The storage groups each item is associated with.
+     *
+     * @param string $kind The kind.
+     *
+     * @return array [itemID => [groupID => isPrimary]]
+     */
+    private static function _overviewAssoc($kind)
+    {
+        $sql = 'snapin' === $kind
+            ? 'SELECT `sgaSnapinID` AS `item`, `sgaStorageGroupID` AS `grp`, '
+                . '`sgaPrimary` AS `prim` FROM `snapinGroupAssoc`'
+            : 'SELECT `spgaSyncPathID` AS `item`, '
+                . '`spgaStorageGroupID` AS `grp`, `spgaPrimary` AS `prim` '
+                . 'FROM `syncPathGroupAssoc`';
+        $out = [];
+        foreach (self::_overviewQuery($sql) as $row) {
+            $out[(int)$row['item']][(int)$row['grp']]
+                = '1' === (string)$row['prim'];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The enabled storage nodes, with their group.
+     *
+     * Named columns only: nfsGroupMembers carries the node's credentials in
+     * the same row.
+     *
+     * @return array List of [id, name, group, groupName, master].
+     */
+    public static function overviewNodes()
+    {
+        $rows = self::_overviewQuery(
+            'SELECT `ngmID` AS `id`, `ngmMemberName` AS `name`, '
+            . '`ngmGroupID` AS `grp`, `nfsGroups`.`ngName` AS `gname`, '
+            . '`ngmIsMasterNode` AS `master` FROM `nfsGroupMembers` '
+            . 'JOIN `nfsGroups` ON `nfsGroups`.`ngID` = '
+            . '`nfsGroupMembers`.`ngmGroupID` '
+            . "WHERE `ngmIsEnabled` = '1' "
+            . 'ORDER BY `nfsGroups`.`ngName` ASC, '
+            . '`ngmIsMasterNode` DESC, `ngmMemberName` ASC'
+        );
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name'],
+                'group' => (int)$row['grp'],
+                'groupName' => (string)$row['gname'],
+                'master' => '1' === (string)$row['master']
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The nodes the Storage Sync service copies an item to.
+     *
+     * The same rule as FOGReplicator::_replicateGroup(), read from the
+     * database and never from a node. Only a group with an enabled master
+     * node runs a pass.
+     *
+     *   - Node pass: each such group copies to its enabled members (not its
+     *     master), from its own master. A replicator with nodesInEveryGroup
+     *     (the sync items) does this for every group, associated or not.
+     *     A snapin does it for the groups it is associated with.
+     *   - Group pass: the primary group's master copies to the master of
+     *     each other associated group. No primary group means no group
+     *     pass.
+     *
+     * @param array $nodes      overviewNodes().
+     * @param array $assoc      [groupID => isPrimary] of the item.
+     * @param bool  $everyGroup True for a sync item.
+     *
+     * @return array The nodes that are targets, in the order of $nodes.
+     */
+    public static function overviewTargets(array $nodes, array $assoc, $everyGroup)
+    {
+        $hasMaster = [];
+        foreach ($nodes as $n) {
+            if ($n['master']) {
+                $hasMaster[$n['group']] = true;
+            }
+        }
+        $primary = 0;
+        foreach ($assoc as $groupID => $isPrimary) {
+            if ($isPrimary) {
+                $primary = (int)$groupID;
+                break;
+            }
+        }
+        $groupPass = $primary > 0 && isset($hasMaster[$primary]);
+        $out = [];
+        foreach ($nodes as $n) {
+            $g = $n['group'];
+            if (!$n['master']) {
+                if (isset($hasMaster[$g]) && ($everyGroup || isset($assoc[$g]))) {
+                    $out[] = $n;
+                }
+                continue;
+            }
+            if ($groupPass && $g !== $primary && isset($assoc[$g])) {
+                $out[] = $n;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * What the service recorded for one kind.
+     *
+     * @param string $kind   The kind.
+     * @param int    $itemID One item, or 0 for all.
+     *
+     * @return array [itemID => [nodeID => row]]
+     */
+    public static function overviewStates($kind, $itemID = 0)
+    {
+        $sql = 'SELECT `ssItemID` AS `item`, `ssNodeID` AS `node`, '
+            . '`ssState` AS `state`, `ssLastCheck` AS `chk`, '
+            . '`ssLastChange` AS `chg`, `ssMessage` AS `msg` '
+            . 'FROM `syncStates` WHERE `ssKind` = :kind';
+        $binds = [':kind' => (string)$kind];
+        if ($itemID > 0) {
+            $sql .= ' AND `ssItemID` = :item';
+            $binds[':item'] = (int)$itemID;
+        }
+        $out = [];
+        foreach (self::_overviewQuery($sql, $binds) as $row) {
+            $out[(int)$row['item']][(int)$row['node']] = [
+                'state' => (string)$row['state'],
+                'lastCheck' => (string)$row['chk'],
+                'lastChange' => (string)$row['chg'],
+                'message' => (string)$row['msg']
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The target nodes in scope, each with its recorded state.
+     *
+     * @param array $targets overviewTargets().
+     * @param array $states  The item's [nodeID => row] from overviewStates().
+     * @param int   $group   Keep one storage group; 0 for all.
+     * @param int   $node    Keep one storage node; 0 for all.
+     *
+     * @return array List of the target with 'state' (empty when the service
+     *               has not checked the node), 'lastCheck', 'lastChange' and
+     *               'message'.
+     */
+    public static function overviewRows(array $targets, array $states, $group, $node)
+    {
+        $out = [];
+        foreach ($targets as $t) {
+            if ($group > 0 && $t['group'] !== (int)$group) {
+                continue;
+            }
+            if ($node > 0 && $t['id'] !== (int)$node) {
+                continue;
+            }
+            $s = $states[$t['id']] ?? [];
+            $out[] = $t + [
+                'state' => $s['state'] ?? '',
+                'lastCheck' => $s['lastCheck'] ?? '',
+                'lastChange' => $s['lastChange'] ?? '',
+                'message' => $s['message'] ?? ''
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The tile and badge numbers of the rows in scope.
+     *
+     * A problem is failed, offline or refused. A pending state (a hash not
+     * yet confirmed) is not one.
+     *
+     * @param array $rows overviewRows().
+     *
+     * @return array ['total', 'insync', 'problems', 'severe', 'lastCopy']
+     *               severe is true when any row is failed or offline.
+     */
+    public static function overviewSummary(array $rows)
+    {
+        $sum = [
+            'total' => count($rows),
+            'insync' => 0,
+            'problems' => 0,
+            'severe' => false,
+            'lastCopy' => ''
+        ];
+        foreach ($rows as $r) {
+            if ('insync' === $r['state']) {
+                $sum['insync']++;
+                if ($r['lastChange'] > $sum['lastCopy']) {
+                    $sum['lastCopy'] = $r['lastChange'];
+                }
+            } elseif (in_array($r['state'], ['failed', 'offline'], true)) {
+                $sum['problems']++;
+                $sum['severe'] = true;
+            } elseif ('refused' === $r['state']) {
+                $sum['problems']++;
+            }
+        }
+
+        return $sum;
+    }
+
+    /**
+     * The node rows of one item: its targets, joined to its states, and
+     * filtered by group and node. The list and the pane both use it.
+     *
+     * @param string $kind   The kind.
+     * @param array  $item   The item row; 'copied' says the service copies it.
+     * @param array  $nodes  overviewNodes().
+     * @param array  $assoc  The item's associated storage groups.
+     * @param array  $states The item's stored states, by node.
+     * @param int    $group  Keep one storage group; 0 for all.
+     * @param int    $node   Keep one storage node; 0 for all.
+     *
+     * @return array overviewRows() rows.
+     */
+    private static function _overviewItemTargetRows(
+        $kind,
+        array $item,
+        array $nodes,
+        array $assoc,
+        array $states,
+        $group,
+        $node
+    ) {
+        // An item the service does not copy has no target.
+        $targets = $item['copied']
+            ? self::overviewTargets($nodes, $assoc, 'syncpath' === $kind)
+            : [];
+
+        return self::overviewRows($targets, $states, $group, $node);
+    }
+
+    /**
+     * The Overview list.
+     *
+     * @param string $search       Text the name must contain; '' for all.
+     * @param bool   $withSnapins  True when the user holds snapin.view.
+     * @param int    $group        Keep items that target this group; 0 for all.
+     * @param int    $node         Keep items that target this node; 0 for all.
+     *
+     * @return array ['items' => [id, kind, name, problems, badgeClass],
+     *               'more' => bool]
+     */
+    public static function overviewItems($search, $withSnapins, $group, $node)
+    {
+        $nodes = self::overviewNodes();
+        $filtered = $group > 0 || $node > 0;
+        $out = [];
+        foreach (SyncStateManager::KINDS as $kind) {
+            if ('snapin' === $kind && !$withSnapins) {
+                continue;
+            }
+            $items = self::_overviewItemRows($kind, $search);
+            if (!$items) {
+                continue;
+            }
+            $assoc = self::_overviewAssoc($kind);
+            $states = self::overviewStates($kind);
+            foreach ($items as $item) {
+                $rows = self::_overviewItemTargetRows(
+                    $kind,
+                    $item,
+                    $nodes,
+                    $assoc[$item['id']] ?? [],
+                    $states[$item['id']] ?? [],
+                    $group,
+                    $node
+                );
+                if ($filtered && !$rows) {
+                    continue;
+                }
+                $sum = self::overviewSummary($rows);
+                $out[] = [
+                    'id' => $item['id'],
+                    'kind' => $kind,
+                    'name' => self::_overviewLabel($kind, $item['name']),
+                    'problems' => $sum['problems'],
+                    'badgeClass' => $sum['severe']
+                        ? 'text-bg-danger'
+                        : 'text-bg-warning'
+                ];
+            }
+        }
+
+        return [
+            'items' => array_slice($out, 0, self::OVERVIEW_ITEM_ROWS),
+            'more' => count($out) > self::OVERVIEW_ITEM_ROWS
+        ];
+    }
+
+    /**
+     * A stored date for display, or '' when there is none.
+     *
+     * @param string $date A database date.
+     *
+     * @return string
+     */
+    private static function _overviewTime($date)
+    {
+        if ('' === $date || 0 === strpos($date, '0000')) {
+            return '';
+        }
+
+        return (string)self::formatTime($date, 'Y-m-d H:i:s');
+    }
+
+    /**
+     * The numbers and the node table of one item's pane.
+     *
+     * @param string $kind   The kind.
+     * @param int    $itemID The item.
+     * @param array  $item   The item row.
+     * @param int    $group  Keep one storage group; 0 for all.
+     * @param int    $node   Keep one storage node; 0 for all.
+     *
+     * @return array
+     */
+    public static function overviewPaneData($kind, $itemID, array $item, $group, $node)
+    {
+        $assoc = self::_overviewAssoc($kind);
+        $rows = self::_overviewItemTargetRows(
+            $kind,
+            $item,
+            self::overviewNodes(),
+            $assoc[$itemID] ?? [],
+            self::overviewStates($kind, $itemID)[$itemID] ?? [],
+            $group,
+            $node
+        );
+        $sum = self::overviewSummary($rows);
+        // The newest cycle end among the masters of the groups in scope.
+        $groupIDs = array_values(array_unique(array_column($rows, 'group')));
+        $cycle = '';
+        if ($groupIDs) {
+            $found = self::_overviewQuery(
+                'SELECT MAX(`ngmSyncCycleEnd`) AS `cycle` '
+                . 'FROM `nfsGroupMembers` '
+                . "WHERE `ngmIsMasterNode` = '1' AND `ngmGroupID` IN ("
+                . implode(',', array_map('intval', $groupIDs)) . ')'
+            );
+            $cycle = (string)($found[0]['cycle'] ?? '');
+        }
+        $out = [];
+        foreach ($rows as $r) {
+            $out[] = [
+                'id' => $r['id'],
+                'name' => $r['name'],
+                'group' => $r['groupName'],
+                'master' => $r['master'],
+                'state' => $r['state'],
+                'lastCheck' => self::_overviewTime($r['lastCheck']),
+                'lastChange' => self::_overviewTime($r['lastChange']),
+                'message' => $r['message']
+            ];
+        }
+
+        return [
+            'cycle' => self::_overviewTime($cycle),
+            'total' => $sum['total'],
+            'insync' => $sum['insync'],
+            'problems' => $sum['problems'],
+            'lastCopy' => self::_overviewTime($sum['lastCopy']),
+            'rows' => $out
+        ];
     }
 }
