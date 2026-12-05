@@ -14843,6 +14843,58 @@ $this->schema[] = [
 
 // 529
 $this->schema[] = [
+    // Network Discovery (#2480, phase 1 of #2477). The task makes FOS listen
+    // for LLDP on each network adapter and report the switch and port it
+    // heard. FOS only listens: it sends nothing to the switch. The host page
+    // shows the last report on a Network Discovery tab.
+    //
+    // A copy of the ttID 29 row. ttIsAdvanced '0': the task only reads, so
+    // it sits in the Basic list. A role grants it as tasktype.31, from this
+    // row. No apostrophe in the text: schema-executes parses each data
+    // statement.
+    "INSERT IGNORE INTO `taskTypes` "
+    . "(`ttID`,`ttName`,`ttDescription`,`ttIcon`,`ttKernel`,"
+    . "`ttKernelArgs`,`ttType`,`ttIsAdvanced`,`ttIsAccess`) "
+    . "VALUES "
+    . "(31,'Network Discovery','Listens for LLDP from the switch and reports "
+    . "the switch and port each network adapter is connected to. Sends "
+    . "nothing to the switch and changes nothing on the host.',"
+    . "'network-wired','','mode=netdiscovery','fog','0','both')",
+    // One row per (interface, neighbor) per host. An interface with no
+    // neighbor gets one row with empty switch fields. Only the last report
+    // is kept: an accepted report deletes the host's rows and inserts the
+    // new ones in one transaction.
+    //
+    // hnnHostID is a satellite of the host: the rows go with the host
+    // (CASCADE in commons/schema-constraints.php, group 14, like
+    // hostFirmware). It is int(11) to match hosts.hostID, which a foreign
+    // key requires. hnnSpeed is in Mbps. hnnSpeed, hnnPVID and hnnAutoneg
+    // are NULL when FOS did not report them. hnnDate is NULL until a report
+    // stamps it.
+    "CREATE TABLE IF NOT EXISTS `hostNetworkNeighbor` ( "
+    . "`hnnID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`hnnHostID` int(11) NOT NULL, "
+    . "`hnnInterface` varchar(32) NOT NULL DEFAULT '', "
+    . "`hnnMAC` varchar(17) NOT NULL DEFAULT '', "
+    . "`hnnSpeed` int(11) DEFAULT NULL, "
+    . "`hnnDuplex` varchar(8) NOT NULL DEFAULT '', "
+    . "`hnnProtocol` varchar(16) NOT NULL DEFAULT '', "
+    . "`hnnChassisID` varchar(255) NOT NULL DEFAULT '', "
+    . "`hnnSysName` varchar(255) NOT NULL DEFAULT '', "
+    . "`hnnMgmtIP` varchar(64) NOT NULL DEFAULT '', "
+    . "`hnnPortID` varchar(255) NOT NULL DEFAULT '', "
+    . "`hnnPortDescr` varchar(255) NOT NULL DEFAULT '', "
+    . "`hnnPVID` int(11) DEFAULT NULL, "
+    . "`hnnVLANs` varchar(255) NOT NULL DEFAULT '', "
+    . "`hnnAutoneg` tinyint(1) DEFAULT NULL, "
+    . "`hnnDate` datetime DEFAULT NULL, "
+    . "PRIMARY KEY (`hnnID`), "
+    . "KEY `hnnHostID` (`hnnHostID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+];
+
+// 530
+$this->schema[] = [
     // The imaging bandwidth budget of a storage node, in Mbit/s
     // (FOGProject/fogproject#2471). 0, the default, uses the link speed the
     // node reports in status/bandwidth.php.

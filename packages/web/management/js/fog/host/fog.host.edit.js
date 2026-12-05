@@ -1144,6 +1144,47 @@
         }
     });
 
+    // ---------------------------------------------------------------
+    // NETWORK DISCOVERY TAB (read only)
+    //
+    // One row per network adapter and switch neighbor from the last
+    // Network Discovery task (#2480). The switch sent the text, so it is
+    // untrusted: every column only escapes. The server builds the speed,
+    // VLAN and "No LLDP heard" text. The empty-state sentence is
+    // translated server side and handed over in a hidden element.
+    var hostNetDiscoveryTable = $('#host-netdiscovery-table').registerTable(null, {
+        columns: [
+            $.escapedColumn('interface'),
+            $.escapedColumn('mac'),
+            $.escapedColumn('speed'),
+            $.escapedColumn('duplex'),
+            $.escapedColumn('sysName'),
+            $.escapedColumn('chassisID'),
+            $.escapedColumn('portID'),
+            $.escapedColumn('portDescr'),
+            $.escapedColumn('vlan'),
+            $.escapedColumn('mgmtIP'),
+            $.escapedColumn('date')
+        ],
+        order: [
+            [0, 'asc']
+        ],
+        rowId: 'id',
+        processing: true,
+        serverSide: true,
+        select: false,
+        language: {
+            emptyTable: $('#host-netdiscovery-empty').text()
+        },
+        ajax: {
+            url: '../management/index.php?node='
+                + Common.node
+                + '&sub=getNetworkDiscovery&id='
+                + Common.id,
+            type: 'post'
+        }
+    });
+
     // FOG CLIENT AREA
     // ---------------------------------------------------------------
     // CLIENT SETTINGS TAB

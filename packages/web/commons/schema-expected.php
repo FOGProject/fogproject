@@ -554,6 +554,27 @@ return [
                 'hfDate' => 'datetime DEFAULT NULL',
             ],
         ],
+        'hostNetworkNeighbor' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hostNetworkNeighbor` ( `hnnID` int(11) NOT NULL AUTO_INCREMENT, `hnnHostID` int(11) NOT NULL, `hnnInterface` varchar(32) NOT NULL DEFAULT \'\', `hnnMAC` varchar(17) NOT NULL DEFAULT \'\', `hnnSpeed` int(11) DEFAULT NULL, `hnnDuplex` varchar(8) NOT NULL DEFAULT \'\', `hnnProtocol` varchar(16) NOT NULL DEFAULT \'\', `hnnChassisID` varchar(255) NOT NULL DEFAULT \'\', `hnnSysName` varchar(255) NOT NULL DEFAULT \'\', `hnnMgmtIP` varchar(64) NOT NULL DEFAULT \'\', `hnnPortID` varchar(255) NOT NULL DEFAULT \'\', `hnnPortDescr` varchar(255) NOT NULL DEFAULT \'\', `hnnPVID` int(11) DEFAULT NULL, `hnnVLANs` varchar(255) NOT NULL DEFAULT \'\', `hnnAutoneg` tinyint(1) DEFAULT NULL, `hnnDate` datetime DEFAULT NULL, PRIMARY KEY (`hnnID`), KEY `hnnHostID` (`hnnHostID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hnnID' => 'int(11) NOT NULL',
+                'hnnHostID' => 'int(11) NOT NULL',
+                'hnnInterface' => 'varchar(32) NOT NULL DEFAULT \'\'',
+                'hnnMAC' => 'varchar(17) NOT NULL DEFAULT \'\'',
+                'hnnSpeed' => 'int(11) DEFAULT NULL',
+                'hnnDuplex' => 'varchar(8) NOT NULL DEFAULT \'\'',
+                'hnnProtocol' => 'varchar(16) NOT NULL DEFAULT \'\'',
+                'hnnChassisID' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hnnSysName' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hnnMgmtIP' => 'varchar(64) NOT NULL DEFAULT \'\'',
+                'hnnPortID' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hnnPortDescr' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hnnPVID' => 'int(11) DEFAULT NULL',
+                'hnnVLANs' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hnnAutoneg' => 'tinyint(1) DEFAULT NULL',
+                'hnnDate' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'hostFactState' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `hostFactState` ( `hfsID` int(11) NOT NULL AUTO_INCREMENT, `hfsHostID` int(11) NOT NULL, `hfsKind` varchar(32) NOT NULL, `hfsHash` varchar(64) NOT NULL DEFAULT \'\', `hfsUpdated` datetime DEFAULT NULL, PRIMARY KEY (`hfsID`), UNIQUE KEY `hfsHostKind` (`hfsHostID`,`hfsKind`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
