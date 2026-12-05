@@ -5838,6 +5838,26 @@ msgstr "Obraz"
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr "Brak lub niepoprawny obraz %s dla sesji %s; pomijanie"
 
+#, php-format
+msgid "Image %s has no verified copy on any node in storage group %s (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s has no verified copy on any storage node (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); deploying anyway (policy Warn)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)"
+msgstr ""
+
 msgid "Image Associated"
 msgstr "Obraz powiązany"
 
@@ -10178,6 +10198,10 @@ msgstr ""
 
 msgid "Requested. The rows show the nodes as pending."
 msgstr ""
+
+#, fuzzy
+msgid "Require Verified"
+msgstr "Zweryfikowano"
 
 msgid "Required column lookup failed"
 msgstr "Nie udało się odszukać wymaganej kolumny"
@@ -15968,6 +15992,10 @@ msgstr "dodatkowy"
 
 msgid "failed"
 msgstr "nie powiodło się"
+
+#, fuzzy, php-format
+msgid "failed to execute, %s"
+msgstr "nie udało się uruchomić — plik obrazu"
 
 msgid "failed to execute, image file"
 msgstr "nie udało się uruchomić — plik obrazu"
