@@ -8884,6 +8884,9 @@ msgstr "Sur le tableau de bord"
 msgid "On Server Size"
 msgstr "Taille sur le serveur"
 
+msgid "On a multicast deploy of this group, slow hosts get their own session without asking. See the multicast docs for what counts as slow."
+msgstr ""
+
 msgid "On reboot we will try to find a new node"
 msgstr "Au redémarrage, nous essaierons de trouver un nouveau nœud"
 
@@ -11576,6 +11579,14 @@ msgstr "Utilisateur Slack/Canal Slack"
 msgid "Slow"
 msgstr ""
 
+#, fuzzy
+msgid "Slow hosts split into their own session"
+msgstr "Aucun hôte associé à ce groupe pour le moment"
+
+#, php-format
+msgid "Slow hosts were split into their own session automatically: %1$d of %2$d hosts."
+msgstr ""
+
 msgid "Slug"
 msgstr ""
 
@@ -11823,6 +11834,10 @@ msgstr "Vitesse du processeur"
 
 msgid "Split"
 msgstr ""
+
+#, fuzzy
+msgid "Split slow hosts automatically"
+msgstr "automatiquement"
 
 msgid "Spooler"
 msgstr "Spouleur d'impression"
