@@ -15,9 +15,11 @@
  *     so nothing changes), an empty list (empty array, so the rows clear),
  *     a bad DeviceId or a missing Name skipped, the updatable flag, column
  *     truncation, control characters stripped, and the 256 row cap.
- *   - refusal(): an unknown host, no task, the wrong task type, a task that
- *     has not checked in, an oversize body, a body with no device list, and
- *     the accepted case with the host id the server resolved.
+ *   - refusal(): an unknown host, no task, the wrong task type (Disk
+ *     Diagnostics, deploy), a task that has not checked in, an oversize
+ *     body, a body with no device list, and the accepted case with the host
+ *     id the server resolved, for a Firmware Inventory and a Firmware Update
+ *     task (#2465).
  *   - the schema step seeds task type 29 (mode=firmware) and the table, the
  *     manifest agrees, and the service answers `##` from one shutdown
  *     function.
@@ -172,6 +174,25 @@ $t->check(
         && 1 === count($rows)
         && 12 === $rows[0]['hostID']
         && $id === $rows[0]['deviceID']
+);
+$t->check(
+    'refusal accepts a checked-in Firmware Update task, which posts after a flash (#2465)',
+    '' === HostFirmware::refusal(
+        $hostWith($taskOf(TaskType::FIRMWARE_UPDATE, $progress)),
+        $body,
+        $rows
+    )
+        && 1 === count($rows)
+        && 12 === $rows[0]['hostID']
+);
+$t->check(
+    'refusal refuses a Firmware Update task that has not checked in',
+    '' !== HostFirmware::refusal(
+        $hostWith($taskOf(TaskType::FIRMWARE_UPDATE, $queued)),
+        $body,
+        $rows
+    )
+        && [] === $rows
 );
 $t->check(
     'refusal accepts an empty device list, so the rows clear',

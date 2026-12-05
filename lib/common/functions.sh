@@ -3420,6 +3420,21 @@ installFOGServices() {
     # a session file on an enforcing host -- which does not degrade, it means
     # nobody can log in at all, with only an AVC denial to say so.
     setSELinuxContext "$fogprogramdir/sessions" httpd_sys_rw_content_t
+    # The LVFS firmware cache (#2465), FirmwareCache::storeDir() in PHP.
+    # service/firmware-cache.php fetches the fwupd metadata and the firmware
+    # CABs from cdn.fwupd.org into it, and sends them to FOS during a
+    # Firmware Update task. PHP is the only reader and writer, so 0750 and
+    # owned by the pool user, as sessions/ above. No vhost serves it: a CAB
+    # leaves only through the endpoint, which checks its SHA-256 first. The
+    # directory only, never -R, so a re-run keeps the cached files.
+    dots "Creating FOG firmware cache directory"
+    mkdir -p $fogprogramdir/firmware >>$error_log 2>&1
+    chown ${apacheuser}:${apacheuser} $fogprogramdir/firmware >>$error_log 2>&1
+    chmod 0750 $fogprogramdir/firmware >>$error_log 2>&1
+    errorStat $?
+    # Same GH-964 label as sessions/ above: unlabeled, PHP cannot write the
+    # cache on an enforcing host.
+    setSELinuxContext "$fogprogramdir/firmware" httpd_sys_rw_content_t
     # The external plugin root (ADR 0009). Created here so a fresh install has
     # somewhere to put a third-party plugin; without it an admin has to guess
     # the path and mkdir it as root first. Empty is the normal state and the

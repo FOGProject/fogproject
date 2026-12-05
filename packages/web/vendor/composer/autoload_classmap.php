@@ -279,6 +279,7 @@ return array(
     'FOG\\Net\\FOGRollingURL' => $baseDir . '/src/Net/FOGRollingURL.php',
     'FOG\\Net\\FOGSSH' => $baseDir . '/src/Net/FOGSSH.php',
     'FOG\\Net\\FOGURLRequests' => $baseDir . '/src/Net/FOGURLRequests.php',
+    'FOG\\Net\\FirmwareCache' => $baseDir . '/src/Net/FirmwareCache.php',
     'FOG\\Net\\Ping' => $baseDir . '/src/Net/Ping.php',
     'FOG\\Pages\\ActivityManagement' => $baseDir . '/src/Pages/ActivityManagement.php',
     'FOG\\Pages\\AgentActivityManagement' => $baseDir . '/src/Pages/AgentActivityManagement.php',

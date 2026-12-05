@@ -316,6 +316,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Net\\FOGRollingURL' => __DIR__ . '/../..' . '/src/Net/FOGRollingURL.php',
         'FOG\\Net\\FOGSSH' => __DIR__ . '/../..' . '/src/Net/FOGSSH.php',
         'FOG\\Net\\FOGURLRequests' => __DIR__ . '/../..' . '/src/Net/FOGURLRequests.php',
+        'FOG\\Net\\FirmwareCache' => __DIR__ . '/../..' . '/src/Net/FirmwareCache.php',
         'FOG\\Net\\Ping' => __DIR__ . '/../..' . '/src/Net/Ping.php',
         'FOG\\Pages\\ActivityManagement' => __DIR__ . '/../..' . '/src/Pages/ActivityManagement.php',
         'FOG\\Pages\\AgentActivityManagement' => __DIR__ . '/../..' . '/src/Pages/AgentActivityManagement.php',
