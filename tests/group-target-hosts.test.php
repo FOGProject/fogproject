@@ -108,6 +108,7 @@ $db->responder = function ($sql, $params) use (&$calls, &$world) {
                 'groupID' => 9, 'groupName' => 'lab', 'groupBuilding' => 0,
                 'groupCreateBy' => '', 'groupDateTime' => '',
                 'groupDesc' => '', 'groupExpectedHosts' => 0,
+                'groupAutoSpeedSplit' => 0,
                 'groupInit' => '', 'groupKernel' => '',
                 'groupKernelArgs' => '', 'groupOrder' => '',
                 'groupPrimaryDisk' => ''

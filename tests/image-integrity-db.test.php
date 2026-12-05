@@ -103,12 +103,62 @@ class RealLinkDb extends FogFakeDb
      */
     public function query($sql, $a = [], $params = [])
     {
+        $this->_rows = null;
         if (0 === strpos($sql, 'INSERT INTO `imageVerifications`')) {
             self::assertBindable($sql, $params);
             $this->real->prepare($sql)->execute($params);
             return $this;
         }
+        // ImageIntegrity::_select(), the rows of the tab and the report.
+        if (0 === strpos($sql, 'SELECT `nfsGroups`.`ngID` AS `gid`')) {
+            $st = $this->real->prepare($sql);
+            $st->execute($params);
+            $this->_rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+            return $this;
+        }
         return parent::query($sql, $a, $params);
+    }
+
+    /** @var array|null The rows of the last real SELECT, if it was one. */
+    private $_rows = null;
+
+    /**
+     * The chain's fetch(): the real rows pass through.
+     *
+     * @param mixed  $mode as the fake's
+     * @param string $type as the fake's
+     *
+     * @return $this|mixed
+     */
+    public function fetch($mode = null, $type = '')
+    {
+        if (null === $this->_rows) {
+            return parent::fetch($mode, $type);
+        }
+        // _select() asks PDODB for every row; any other shape would get a
+        // different answer from the real PDODB, so it must fail here too.
+        if (\PDO::FETCH_ASSOC !== $mode || 'fetch_all' !== $type) {
+            throw new \LogicException('the double serves only fetch(FETCH_ASSOC, fetch_all)');
+        }
+        return $this;
+    }
+
+    /**
+     * The chain's get(): the real rows, all of them.
+     *
+     * @param string $field as the fake's
+     *
+     * @return mixed
+     */
+    public function get($field = '')
+    {
+        if (null === $this->_rows) {
+            return parent::get($field);
+        }
+        if ('' !== $field) {
+            throw new \LogicException('the double serves only get() with no field');
+        }
+        return $this->_rows;
     }
 }
 
@@ -1082,5 +1132,107 @@ try {
 } catch (\PDOException $e) {
     $t->check('a verification for an image that does not exist is refused', true);
 }
+
+// ---------------------------------------------------------------------------
+// The Image Integrity report: ImageIntegrity::reportRows() over the real
+// query. The stand-in parents get the columns that query reads, and the
+// storage groups a table of their own.
+// ---------------------------------------------------------------------------
+// (imageGeneration was added for the repair section above.)
+$pdo->exec('ALTER TABLE `images` ADD COLUMN `imageName` varchar(40) NOT NULL DEFAULT \'\'');
+$pdo->exec('ALTER TABLE `nfsGroupMembers` ADD COLUMN `ngmMemberName` varchar(40) NOT NULL DEFAULT \'\', ADD COLUMN `ngmIsMasterNode` enum(\'0\',\'1\') NOT NULL DEFAULT \'0\'');
+$pdo->exec('ALTER TABLE `imageGroupAssoc` ADD COLUMN `igaPrimary` tinyint(1) NOT NULL DEFAULT 0');
+$pdo->exec('CREATE TABLE `nfsGroups` (`ngID` int(11) NOT NULL, `ngName` varchar(40) NOT NULL, PRIMARY KEY (`ngID`)) ENGINE=InnoDB');
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imageGeneration`) VALUES (51, 'zeta', 2), (52, 'alpha', 1)");
+$pdo->exec("INSERT INTO `nfsGroups` VALUES (60, 'grp')");
+$pdo->exec("INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmGroupID`, `ngmMemberName`, `ngmIsMasterNode`) VALUES (61, 60, 'master1', '1'), (62, 60, 'node2', '0')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (51, 60, 1), (52, 60, 1)');
+// zeta: Verified at 2 on the master, Failed at 2 on node2 after 2 attempts.
+$pdo->exec("INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivGeneration`, `ivRepairAttempts`) VALUES (51, 61, 'verified', 2, 0), (51, 62, 'failed', 2, 2)");
+// The site boundary, injected the way a plugin answers API_SCOPE_WHERE
+// (as disk-health-current.test.php does): the images of this section only,
+// so the rows of the sections above do not count. The second call below
+// narrows it to one image, to show an out-of-scope image is absent.
+$scopeHook = function ($fragment) {
+    foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', (new \FOG\Items\User())->set('id', 1)->set('name', 'scoped'));
+    }
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['image.view']]);
+    FogTestHarness::setStatic(
+        'FOGBase',
+        'HookManager',
+        new class ($fragment) extends \FOG\Base\HookManager {
+            private $_fragment;
+            public function __construct($fragment)
+            {
+                parent::__construct();
+                $this->_fragment = $fragment;
+            }
+            public function processEvent($event, $arguments = [])
+            {
+                if ('API_SCOPE_WHERE' === $event && 'image' === $arguments['classname']) {
+                    $arguments['where'] = $arguments['idExpr'] . ' ' . $this->_fragment;
+                    return;
+                }
+                parent::processEvent($event, $arguments);
+            }
+        }
+    );
+};
+$scopeHook('IN (51,52)');
+$report = ImageIntegrity::reportRows(100);
+$keys = array_map(
+    function ($r) {
+        return $r['image'] . '|' . $r['node'] . '|' . $r['state'] . '|'
+            . $r['repairAttempts'];
+    },
+    $report['rows']
+);
+$t->check(
+    'report: one row per image and node, by image name, with the derived state and the repair attempts',
+    [
+        'alpha|master1|notverified|0',
+        'alpha|node2|notverified|0',
+        'zeta|master1|verified|0',
+        'zeta|node2|failed|2',
+    ] === $keys
+        && false === $report['truncated']
+        && 51 === $report['rows'][2]['imageID']
+);
+$capped = ImageIntegrity::reportRows(3);
+$t->check(
+    'report: the cap cuts the list and says so',
+    3 === count($capped['rows']) && true === $capped['truncated']
+);
+$exact = ImageIntegrity::reportRows(4);
+$t->check(
+    'report: a list exactly at the cap is not marked cut',
+    4 === count($exact['rows']) && false === $exact['truncated']
+);
+// Through the report page's own reportRows(): an out-of-scope image is
+// absent, and the node notes are whole phrases.
+$scopeHook('IN (51)');
+$page = new \FOG\Reports\Image_Integrity();
+$ref = new \ReflectionMethod($page, 'reportRows');
+$ref->setAccessible(true);
+$payload = $ref->invoke($page);
+$names = array_map(
+    function ($r) {
+        return preg_replace('/ - \(\d+\)$/', '', trim(strip_tags($r['imageLink'])))
+            . '|' . $r['node'] . '|' . $r['problems'] . '|' . $r['repairAttempts'];
+    },
+    $payload['data']
+);
+$t->check(
+    'report page: the out-of-scope image (alpha) is absent; the master is named in one phrase',
+    ['zeta|master1 (master node)||0', 'zeta|node2||2'] === $names
+        && false === $payload['truncated']
+);
+$tab = ImageIntegrity::rows(51);
+$t->check(
+    'the Integrity tab rows keep their shape (no report keys) after the shared query',
+    2 === count($tab) && !isset($tab[0]['repairAttempts'])
+        && !isset($tab[0]['imageID']) && 'failed' === $tab[1]['state']
+);
 
 $t->finish();

@@ -280,6 +280,12 @@ msgstr[0] "Printer"
 msgstr[1] "Printer"
 
 #, fuzzy, php-format
+msgid "%d problem"
+msgid_plural "%d problems"
+msgstr[0] "No icons found"
+msgstr[1] "No icons found"
+
+#, fuzzy, php-format
 msgid "%d problem found."
 msgid_plural "%d problems found."
 msgstr[0] "No icons found"
@@ -328,6 +334,14 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s (disabled)"
 msgstr "Enabled"
+
+#, fuzzy, php-format
+msgid "%s (master node)"
+msgstr "Master Node"
+
+#, fuzzy, php-format
+msgid "%s (master node, disabled)"
+msgstr "No hash available"
 
 #, fuzzy, php-format
 msgid "%s (unregistered)"
@@ -3128,6 +3142,10 @@ msgstr ""
 msgid "Copy from existing"
 msgstr "Could not create printer"
 
+#, fuzzy
+msgid "Copy generation"
+msgstr "Host Registration"
+
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
@@ -5392,6 +5410,10 @@ msgid "Files only on a target node are removed"
 msgstr ""
 
 #, fuzzy
+msgid "Files read"
+msgstr "filesize"
+
+#, fuzzy
 msgid "Filesize"
 msgstr "filesize"
 
@@ -6695,6 +6717,10 @@ msgid "Image architecture"
 msgstr "Protected"
 
 #, fuzzy
+msgid "Image generation"
+msgstr "Image Description"
+
+#, fuzzy
 msgid "Image is invalid"
 msgstr "Image is not valid"
 
@@ -7752,6 +7778,10 @@ msgstr "Images"
 #, fuzzy
 msgid "Last seen"
 msgstr "Host Created"
+
+#, fuzzy
+msgid "Last verified"
+msgstr "Inventory"
 
 msgid "Latest (upgrade at each check)"
 msgstr ""
@@ -9892,6 +9922,9 @@ msgstr "On Dashboard"
 msgid "On Server Size"
 msgstr "Server Shell"
 
+msgid "On a multicast deploy of this group, slow hosts get their own session without asking. See the multicast docs for what counts as slow."
+msgstr ""
+
 msgid "On reboot we will try to find a new node"
 msgstr ""
 
@@ -11397,6 +11430,9 @@ msgstr "Failed to update task"
 msgid "Renamed %d duplicate role name(s) to restore the unique-name guarantee. No access was changed."
 msgstr ""
 
+msgid "Repair attempts"
+msgstr ""
+
 #, php-format
 msgid "Repaired %1$d orphaned work row(s) across %2$d column(s)"
 msgstr ""
@@ -12870,6 +12906,14 @@ msgstr "User/Channel Name"
 msgid "Slow"
 msgstr ""
 
+#, fuzzy
+msgid "Slow hosts split into their own session"
+msgstr "There are no snapins associated with this host"
+
+#, php-format
+msgid "Slow hosts were split into their own session automatically: %1$d of %2$d hosts."
+msgstr ""
+
 msgid "Slug"
 msgstr ""
 
@@ -13158,6 +13202,9 @@ msgid "Speed"
 msgstr "CPU Speed"
 
 msgid "Split"
+msgstr ""
+
+msgid "Split slow hosts automatically"
 msgstr ""
 
 msgid "Spooler"
@@ -15431,6 +15478,9 @@ msgstr "The uploaded file exceeds the upload_max_filesize directive in php.ini"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "The uploaded file was only partially uploaded"
+
+msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
+msgstr ""
 
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr ""

@@ -415,7 +415,7 @@ return [
             ],
         ],
         'groups' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `groups` ( `groupID` int(11) NOT NULL AUTO_INCREMENT, `groupName` varchar(50) NOT NULL, `groupDesc` longtext NOT NULL DEFAULT \'\', `groupDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `groupCreateBy` varchar(50) NOT NULL DEFAULT \'\', `groupBuilding` int(11) NOT NULL DEFAULT 0, `groupKernel` varchar(255) NOT NULL DEFAULT \'\', `groupKernelArgs` varchar(255) NOT NULL DEFAULT \'\', `groupPrimaryDisk` varchar(255) NOT NULL DEFAULT \'\', `groupInit` longtext NOT NULL DEFAULT \'\', `groupOrder` int(11) NOT NULL DEFAULT 0, `groupExpectedHosts` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`groupID`), UNIQUE KEY `groupName` (`groupName`), UNIQUE KEY `groupName_2` (`groupName`), KEY `new_index` (`groupName`), KEY `groupOrder` (`groupOrder`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `groups` ( `groupID` int(11) NOT NULL AUTO_INCREMENT, `groupName` varchar(50) NOT NULL, `groupDesc` longtext NOT NULL DEFAULT \'\', `groupDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `groupCreateBy` varchar(50) NOT NULL DEFAULT \'\', `groupBuilding` int(11) NOT NULL DEFAULT 0, `groupKernel` varchar(255) NOT NULL DEFAULT \'\', `groupKernelArgs` varchar(255) NOT NULL DEFAULT \'\', `groupPrimaryDisk` varchar(255) NOT NULL DEFAULT \'\', `groupInit` longtext NOT NULL DEFAULT \'\', `groupOrder` int(11) NOT NULL DEFAULT 0, `groupExpectedHosts` int(11) NOT NULL DEFAULT 0, `groupAutoSpeedSplit` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`groupID`), UNIQUE KEY `groupName` (`groupName`), UNIQUE KEY `groupName_2` (`groupName`), KEY `new_index` (`groupName`), KEY `groupOrder` (`groupOrder`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'groupID' => 'int(11) NOT NULL',
                 'groupName' => 'varchar(50) NOT NULL',
@@ -429,6 +429,7 @@ return [
                 'groupInit' => 'longtext NOT NULL DEFAULT \'\'',
                 'groupOrder' => 'int(11) NOT NULL DEFAULT 0',
                 'groupExpectedHosts' => 'int(11) NOT NULL DEFAULT 0',
+                'groupAutoSpeedSplit' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'groupSnapinAssoc' => [

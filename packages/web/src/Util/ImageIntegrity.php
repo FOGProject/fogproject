@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\Util;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
@@ -295,6 +296,84 @@ class ImageIntegrity extends FOGBase
      */
     public static function rows($imageID)
     {
+        $rows = self::_select(
+            '`imageGroupAssoc`.`igaImageID` = :image',
+            [':image' => (int)$imageID],
+            '`imageGroupAssoc`.`igaPrimary` DESC, '
+        );
+        $out = [];
+        // Once for the whole list: one setting read, one clock read.
+        $cutoff = self::validCutoff();
+        foreach ($rows as $row) {
+            $out[] = self::_shape($row, $cutoff);
+        }
+        return $out;
+    }
+    /**
+     * One row for each storage node of each image the user may see, for the
+     * Image Integrity report (#2429).
+     *
+     * The row shape of rows(), plus imageID, image (its name) and
+     * repairAttempts. Ordered by image name, then as rows() orders one
+     * image.
+     *
+     * Bounded as the image list is (Authorization::scopedObjectWhere(),
+     * which for images is a plugin's boundary only). The boundary is
+     * computed here, so no caller hands this method SQL.
+     *
+     * @param int $limit The most rows to return.
+     *
+     * @return array ['rows' => list, 'truncated' => bool]
+     */
+    public static function reportRows($limit)
+    {
+        // A fragment built on the server, or null when no site boundary
+        // applies. A deny-all is '1=0', never '' (SiteScope).
+        $scopeWhere = Authorization::scopedObjectWhere(
+            'image',
+            '`images`.`imageID`'
+        );
+        // One more than the cap is read, so a cut list says so.
+        $rows = self::_select(
+            null === $scopeWhere ? '1=1' : (string)$scopeWhere,
+            [],
+            '`images`.`imageName` ASC, `images`.`imageID` ASC, '
+            . '`imageGroupAssoc`.`igaPrimary` DESC, ',
+            (int)$limit + 1
+        );
+        $out = [];
+        $cutoff = self::validCutoff();
+        foreach (array_slice($rows, 0, (int)$limit) as $row) {
+            $out[] = self::_shape($row, $cutoff) + [
+                'imageID' => (int)$row['iid'],
+                'image' => (string)$row['iname'],
+                'repairAttempts' => null !== $row['ivid']
+                    ? (int)$row['attempts']
+                    : 0
+            ];
+        }
+        return [
+            'rows' => $out,
+            'truncated' => count($rows) > (int)$limit
+        ];
+    }
+    /**
+     * The verification of each storage node of each matching image.
+     *
+     * Named columns only: `nfsGroupMembers` carries the node's credentials
+     * in the same row.
+     *
+     * @param string   $where  The SQL condition. A caller's values go in
+     *                         $params, never into this text.
+     * @param array    $params The bound values of $where.
+     * @param string   $order  The leading ORDER BY terms, each followed by
+     *                         a comma.
+     * @param int|null $limit  The most rows; null for all.
+     *
+     * @return array The raw rows.
+     */
+    private static function _select($where, array $params, $order, $limit = null)
+    {
         $rows = self::$DB->query(
             'SELECT `nfsGroups`.`ngID` AS `gid`, `nfsGroups`.`ngName` AS `gname`, '
             . '`imageGroupAssoc`.`igaPrimary` AS `isprimary`, '
@@ -303,7 +382,10 @@ class ImageIntegrity extends FOGBase
             . '`nfsGroupMembers`.`ngmIsMasterNode` AS `master`, '
             . '`nfsGroupMembers`.`ngmIsEnabled` AS `enabled`, '
             . '`images`.`imageGeneration` AS `imggen`, '
+            . '`images`.`imageID` AS `iid`, '
+            . '`images`.`imageName` AS `iname`, '
             . '`imageVerifications`.`ivID` AS `ivid`, '
+            . '`imageVerifications`.`ivRepairAttempts` AS `attempts`, '
             . '`imageVerifications`.`ivState` AS `state`, '
             . '`imageVerifications`.`ivGeneration` AS `gen`, '
             . '`imageVerifications`.`ivRequested` AS `requested`, '
@@ -325,61 +407,67 @@ class ImageIntegrity extends FOGBase
             . '`imageVerifications`.`ivImageID` = `images`.`imageID` '
             . 'AND `imageVerifications`.`ivNodeID` = '
             . '`nfsGroupMembers`.`ngmID` '
-            . 'WHERE `imageGroupAssoc`.`igaImageID` = :image '
-            . 'ORDER BY `imageGroupAssoc`.`igaPrimary` DESC, '
+            . 'WHERE ' . $where . ' '
+            . 'ORDER BY ' . $order
             . '`nfsGroups`.`ngName` ASC, `nfsGroupMembers`.`ngmIsMasterNode` DESC, '
-            . '`nfsGroupMembers`.`ngmMemberName` ASC',
+            . '`nfsGroupMembers`.`ngmMemberName` ASC'
+            . (null === $limit ? '' : ' LIMIT ' . (int)$limit),
             [],
-            [':image' => (int)$imageID]
+            $params
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         // PDODB answers no rows with false.
-        $rows = is_array($rows) ? $rows : [];
-        $out = [];
-        // Once for the whole list: one setting read, one clock read.
-        $cutoff = self::validCutoff();
-        foreach ($rows as $row) {
-            $hasRow = null !== $row['ivid'];
-            $state = self::deriveRow(
-                $hasRow ? $row : null,
-                (int)$row['imggen'],
-                $cutoff
+        return is_array($rows) ? $rows : [];
+    }
+    /**
+     * One raw row of _select() in the row shape of rows().
+     *
+     * @param array       $row    A raw row.
+     * @param string|null $cutoff validCutoff(), read once for the list.
+     *
+     * @return array
+     */
+    private static function _shape(array $row, $cutoff)
+    {
+        $hasRow = null !== $row['ivid'];
+        $state = self::deriveRow(
+            $hasRow ? $row : null,
+            (int)$row['imggen'],
+            $cutoff
+        );
+        $failures = [];
+        $failureCount = 0;
+        if ($hasRow) {
+            list($failureCount, $failures) = self::decodeFailures(
+                (string)$row['failures']
             );
-            $failures = [];
-            $failureCount = 0;
-            if ($hasRow) {
-                list($failureCount, $failures) = self::decodeFailures(
-                    (string)$row['failures']
-                );
-            }
-            $out[] = [
-                'nodeID' => (int)$row['nid'],
-                'node' => (string)$row['nname'],
-                'groupID' => (int)$row['gid'],
-                'group' => (string)$row['gname'],
-                'primary' => 1 === (int)$row['isprimary'],
-                'master' => '1' === (string)$row['master'],
-                'enabled' => '1' === (string)$row['enabled'],
-                'state' => $state,
-                'label' => self::label($state),
-                'requested' => $hasRow && self::REQUESTED === (int)$row['requested'],
-                'generation' => $hasRow ? (int)$row['gen'] : 0,
-                'imageGeneration' => (int)$row['imggen'],
-                'lastAttempt' => $hasRow ? self::_time($row['attempt']) : '',
-                'lastSuccess' => $hasRow ? self::_time($row['success']) : '',
-                'lastSuccessGeneration' => $hasRow
-                    ? (int)$row['successgen']
-                    : 0,
-                // null, not '', when unknown: the OpenAPI type is nullable.
-                'readAt' => $hasRow && '' !== self::_time($row['readat'])
-                    ? self::_time($row['readat'])
-                    : null,
-                'duration' => $hasRow ? (int)$row['duration'] : 0,
-                'failureCount' => $failureCount,
-                'failures' => $failures,
-                'message' => $hasRow ? (string)$row['message'] : ''
-            ];
         }
-        return $out;
+        return [
+            'nodeID' => (int)$row['nid'],
+            'node' => (string)$row['nname'],
+            'groupID' => (int)$row['gid'],
+            'group' => (string)$row['gname'],
+            'primary' => 1 === (int)$row['isprimary'],
+            'master' => '1' === (string)$row['master'],
+            'enabled' => '1' === (string)$row['enabled'],
+            'state' => $state,
+            'label' => self::label($state),
+            'requested' => $hasRow && self::REQUESTED === (int)$row['requested'],
+            'generation' => $hasRow ? (int)$row['gen'] : 0,
+            'imageGeneration' => (int)$row['imggen'],
+            'lastAttempt' => $hasRow ? self::_time($row['attempt']) : '',
+            'lastSuccess' => $hasRow ? self::_time($row['success']) : '',
+            'lastSuccessGeneration' => $hasRow
+                ? (int)$row['successgen']
+                : 0,
+            // null, not '', when unknown: the OpenAPI type is nullable.
+            'readAt' => $hasRow && '' !== self::_time($row['readat'])
+                ? self::_time($row['readat'])
+                : null,
+            'duration' => $hasRow ? (int)$row['duration'] : 0,
+            'failureCount' => $failureCount,
+            'failures' => $failures,
+            'message' => $hasRow ? (string)$row['message'] : ''
+        ];
     }
     /**
      * The text stored in ivFailures: the true count, and the first

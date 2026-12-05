@@ -38,6 +38,11 @@ use FOG\Net\FirmwareCache;
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/firmware-task-fixture.php';
 
+// System's constructor defines this at boot; the harness does not boot it.
+if (!defined('FOG_VERSION')) {
+    define('FOG_VERSION', '0.0.0-test');
+}
+
 FogTestHarness::boot('firmware-cache');
 $db = FogTestHarness::fakeDb();
 $t = new FogChecks();
@@ -644,6 +649,9 @@ if ('/downloads/blob.cab' === $uri) {
 } elseif ('/sized' === $uri) {
     header('Content-Length: 4096');
     echo str_repeat('s', 4096);
+} elseif ('/ua.cab' === $uri) {
+    // The LVFS refuses an empty or a browser User-Agent; echo what came.
+    echo (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
 } elseif ('/stream' === $uri) {
     for ($i = 0; $i < 64; $i++) {
         echo str_repeat('c', 1024);
@@ -703,6 +711,11 @@ list($status, $printed, $got) = $fetchQuietly($base . '/redirect/blob.cab', 8 * 
 $t->check(
     'a 302 is followed, and the status is the final 200',
     200 === $status && '' === $printed && $blob === $got
+);
+list($status, $printed, $got) = $fetchQuietly($base . '/ua.cab', 1024);
+$t->check(
+    'the fetcher names itself FOG/<version>, which the LVFS answers (no name is 429)',
+    200 === $status && 'FOG/' . FOG_VERSION === $got
 );
 list($status) = $fetchQuietly($base . '/missing.cab', 1024);
 $t->check('a 404 is status 404', 404 === $status);

@@ -280,6 +280,12 @@ msgstr[0] "Impressora"
 msgstr[1] "Impressora"
 
 #, fuzzy, php-format
+msgid "%d problem"
+msgid_plural "%d problems"
+msgstr[0] "Nenhum ícone encontrado"
+msgstr[1] "Nenhum ícone encontrado"
+
+#, fuzzy, php-format
 msgid "%d problem found."
 msgid_plural "%d problems found."
 msgstr[0] "Nenhum ícone encontrado"
@@ -328,6 +334,14 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s (disabled)"
 msgstr "ativado"
+
+#, fuzzy, php-format
+msgid "%s (master node)"
+msgstr "Nó mestre"
+
+#, fuzzy, php-format
+msgid "%s (master node, disabled)"
+msgstr "Nenhum de hash disponíveis"
 
 #, fuzzy, php-format
 msgid "%s (unregistered)"
@@ -3129,6 +3143,10 @@ msgstr ""
 msgid "Copy from existing"
 msgstr "Não foi possível criar impressora"
 
+#, fuzzy
+msgid "Copy generation"
+msgstr "Registro de acolhimento"
+
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
@@ -5392,6 +5410,10 @@ msgid "Files only on a target node are removed"
 msgstr ""
 
 #, fuzzy
+msgid "Files read"
+msgstr "tamanho do arquivo"
+
+#, fuzzy
 msgid "Filesize"
 msgstr "tamanho do arquivo"
 
@@ -6695,6 +6717,10 @@ msgid "Image architecture"
 msgstr "Protegido"
 
 #, fuzzy
+msgid "Image generation"
+msgstr "Descrição da imagem"
+
+#, fuzzy
 msgid "Image is invalid"
 msgstr "A imagem não é válida"
 
@@ -7752,6 +7778,10 @@ msgstr "imagens"
 #, fuzzy
 msgid "Last seen"
 msgstr "host criado"
+
+#, fuzzy
+msgid "Last verified"
+msgstr "Inventário"
 
 msgid "Latest (upgrade at each check)"
 msgstr ""
@@ -9879,6 +9909,9 @@ msgstr "No Painel"
 msgid "On Server Size"
 msgstr "Shell servidor"
 
+msgid "On a multicast deploy of this group, slow hosts get their own session without asking. See the multicast docs for what counts as slow."
+msgstr ""
+
 msgid "On reboot we will try to find a new node"
 msgstr ""
 
@@ -11384,6 +11417,9 @@ msgstr "Falha ao atualizar tarefa"
 msgid "Renamed %d duplicate role name(s) to restore the unique-name guarantee. No access was changed."
 msgstr ""
 
+msgid "Repair attempts"
+msgstr ""
+
 #, php-format
 msgid "Repaired %1$d orphaned work row(s) across %2$d column(s)"
 msgstr ""
@@ -12857,6 +12893,14 @@ msgstr "Usuário Nome / Canal"
 msgid "Slow"
 msgstr ""
 
+#, fuzzy
+msgid "Slow hosts split into their own session"
+msgstr "Não há snapins associados a este alojamento"
+
+#, php-format
+msgid "Slow hosts were split into their own session automatically: %1$d of %2$d hosts."
+msgstr ""
+
 msgid "Slug"
 msgstr ""
 
@@ -13145,6 +13189,9 @@ msgid "Speed"
 msgstr "velocidade da CPU"
 
 msgid "Split"
+msgstr ""
+
+msgid "Split slow hosts automatically"
 msgstr ""
 
 msgid "Spooler"
@@ -15418,6 +15465,9 @@ msgstr "O arquivo enviado excede a directiva upload_max_filesize em php.ini"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "O arquivo enviado foi apenas parcialmente carregado"
+
+msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
+msgstr ""
 
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr ""

@@ -15,7 +15,8 @@
  *  - 'ask' and a suggestion in any storage group: nothing is written, and
  *    MulticastSpeedSplitSuggested lists the hosts.
  *  - 'keep', the default: one session per storage group, as before. The
- *    REST route and the scheduler pass nothing, so they never ask.
+ *    REST route passes nothing, so it never asks. (The scheduler's group
+ *    task passes 'auto': tests/multicast-auto-speed-split.test.php.)
  *  - 'apply': the hosts in $slowHostIDs get a second session, named
  *    "<name> - slow". An id outside the deploy refuses it. An id a later
  *    step drops is ignored.
@@ -334,7 +335,7 @@ $GLOBALS['hookMap'] = [];
 seedRates([1 => [[6.0]], 2 => [[5.5]], 3 => [[2.4]], 4 => [[5.0]]]);
 seedHealth([[4, 1, 'failing']]);
 list($made, $e) = speedDeploy([1, 2, 3, 4], null);
-check('no $speedSplit (Route.php, TaskScheduler.php): no throw (got: ' . ($e ? get_class($e) . ' ' . $e->getMessage() : '') . ')', null === $e, $fails, $checks);
+check('no $speedSplit (Route.php): no throw (got: ' . ($e ? get_class($e) . ' ' . $e->getMessage() : '') . ')', null === $e, $fails, $checks);
 check('no $speedSplit: one session', ['X' => [1, 2, 3, 4]] === speedSessionsMade($made), $fails, $checks);
 check('no $speedSplit: the rates are not read', 0 === $GLOBALS['rateReads'], $fails, $checks);
 
