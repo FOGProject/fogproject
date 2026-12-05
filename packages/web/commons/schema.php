@@ -14688,6 +14688,25 @@ $this->schema[] = [
 
 // 523
 $this->schema[] = [
+    // The image deploy policy (#2429, phase 2). off deploys as before. warn
+    // deploys anyway and logs a copy that is not verified. require refuses a
+    // deploy whose node has no verified copy of the image. off is the
+    // default, so an upgrade changes no behavior. INSERT IGNORE keeps an
+    // administrator's value if the step runs again.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('IMAGEVERIFYDEPLOYPOLICY','What a deploy does when the copy of the "
+    . "image on its storage node is not verified. off does not check. warn "
+    . "deploys anyway and logs the copy. require deploys only from a node "
+    . "with a verified copy and refuses the deploy when there is none. A "
+    . "copy is verified when the Verify Image check passed for the current "
+    . "capture of the image. An image that was never verified is refused under "
+    . "require. (Default off)','off','Image Verification')",
+];
+
+// 524
+$this->schema[] = [
     // Firmware Update (#2465). The task makes FOS install every update fwupd
     // offers for the devices of the host. FOS gets the metadata and the CABs
     // from service/firmware-cache.php, which fetches them from the LVFS, so
@@ -14696,11 +14715,12 @@ $this->schema[] = [
     //
     // A copy of the ttID 29 row. ttIsAdvanced '1': unlike the inventory, the
     // task changes the host. A role grants it as tasktype.30, from this row.
+    // No apostrophe in the text: schema-executes parses each data statement.
     "INSERT IGNORE INTO `taskTypes` "
     . "(`ttID`,`ttName`,`ttDescription`,`ttIcon`,`ttKernel`,"
     . "`ttKernelArgs`,`ttType`,`ttIsAdvanced`,`ttIsAccess`) "
     . "VALUES "
     . "(30,'Firmware Update','Install the firmware updates fwupd offers for "
-    . "this host''s devices. BIOS/UEFI capsule and Secure Boot dbx updates "
+    . "the devices of this host. BIOS/UEFI capsule and Secure Boot dbx updates "
     . "are not included.','microchip','','mode=fwupdate','fog','1','both')",
 ];

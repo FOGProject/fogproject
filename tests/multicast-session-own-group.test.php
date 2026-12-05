@@ -22,6 +22,7 @@ use FOG\Items\MulticastSession;
 use FOG\Service\MulticastTask;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require __DIR__ . '/lib/verify-rows.php';
 
 $GLOBALS['reported'] = false;
 register_shutdown_function(function () {
@@ -119,6 +120,65 @@ $inserts = [];
 (new PlannedSession(90))->retryHosts([1, 2], 'tester');
 $new = insertedRows('multicastSessions');
 check('a group 3 session retries in group 3', 3 === (int)($new[0]['msNFSGroupID'] ?? 0) && 'eth5' === ($new[0]['msInterface'] ?? ''), $fails, $checks);
+
+// ---- the deploy policy on a retry (#2429) ------------------------------------
+// A retry makes a new session, and its sender reads the image from the
+// session group's master. Under Require Verified that master needs a verified
+// copy, and a refusal comes before anything is canceled or written. Group 4's
+// master is node 6.
+$fixtureResponder = $db->responder;
+$GLOBALS['verifiedRows'] = [];
+$db->responder = function ($sql, $params) use ($fixtureResponder) {
+    if (false === strpos($sql, 'imageVerifications')) {
+        return $fixtureResponder($sql, $params);
+    }
+    return verifyRowsForBinds($params, verifiedCopies($GLOBALS['verifiedRows']));
+};
+$setPolicy = function ($mode) {
+    FogTestHarness::setStatic(
+        'FOGBase',
+        '_settingsCache',
+        [
+            'IMAGEVERIFYDEPLOYPOLICY' => ['value' => $mode, 'ts' => time()],
+            'FOG_MULTICAST_MAX_SESSIONS' => ['value' => '0', 'ts' => time()]
+        ]
+    );
+    FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+};
+$GLOBALS['mcSessions'] = sessionRows(4);
+$setPolicy('require');
+$inserts = [];
+$updates = [];
+$error = '';
+try {
+    (new PlannedSession(90))->retryHosts([1, 2], 'tester');
+} catch (\Exception $e) {
+    $error = $e->getMessage();
+}
+check('require: a retry whose session master has no verified copy is refused (got: ' . $error . ')', false !== strpos($error, 'on master node node6 is not verified (Not Verified)') && false !== strpos($error, 'multicast session'), $fails, $checks);
+check('require: the refused retry writes nothing and cancels nothing', [] === insertedRows('multicastSessions') && [] === $GLOBALS['updates'], $fails, $checks);
+// Node 6 verified for generation 3: the retry goes ahead.
+$GLOBALS['verifiedRows'] = [6 => 3];
+$GLOBALS['mcSessions'] = sessionRows(4);
+$inserts = [];
+$error = '';
+try {
+    (new PlannedSession(90))->retryHosts([1, 2], 'tester');
+} catch (\Exception $e) {
+    $error = $e->getMessage();
+}
+check('require: with a verified master the retry makes its session (got: ' . $error . ')', '' === $error && 1 === count(insertedRows('multicastSessions')), $fails, $checks);
+$setPolicy('off');
+$GLOBALS['verifiedRows'] = [];
+$GLOBALS['mcSessions'] = sessionRows(4);
+$inserts = [];
+$error = '';
+try {
+    (new PlannedSession(90))->retryHosts([1, 2], 'tester');
+} catch (\Exception $e) {
+    $error = $e->getMessage();
+}
+check('off: an unverified master retries as before (got: ' . $error . ')', '' === $error && 1 === count(insertedRows('multicastSessions')), $fails, $checks);
 
 // ---- source pins -----------------------------------------------------------
 $root = dirname(__DIR__) . '/packages/web/src';

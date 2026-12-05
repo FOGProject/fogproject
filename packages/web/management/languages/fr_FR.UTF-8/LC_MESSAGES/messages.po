@@ -4268,12 +4268,24 @@ msgid "Export Group"
 msgstr "Exporter les groupes de sous-réseaux"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "Exporter les groupes de sous-réseaux"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "Les hôtes à l'exportation"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "Exporter des images"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "hôte Lieu"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "hôte Lieu"
 
 msgid "Export LDAP Servers"
 msgstr "Exporter les serveurs LDAP"
@@ -4294,6 +4306,10 @@ msgstr "Exporter les OU"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "Imprimantes Export"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "Imprimantes Export"
 
 #, fuzzy
@@ -5871,6 +5887,26 @@ msgstr "Image"
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr "L'image %s pour la session %s est manquante ou invalide ; passage à l'étape suivante"
 
+#, php-format
+msgid "Image %s has no verified copy on any node in storage group %s (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s has no verified copy on any storage node (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); deploying anyway (policy Warn)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)"
+msgstr ""
+
 msgid "Image Associated"
 msgstr "Image associée"
 
@@ -6144,6 +6180,10 @@ msgstr "Hôtes d'importation"
 #, fuzzy
 msgid "Import Image"
 msgstr "Importer les images"
+
+#, fuzzy
+msgid "Import LDAP"
+msgstr "hôte Lieu"
 
 #, fuzzy
 msgid "Import Location"
@@ -6701,9 +6741,6 @@ msgstr "Clés mises en cache"
 
 msgid "Kind"
 msgstr ""
-
-msgid "LDAP"
-msgstr "LDAP"
 
 msgid "LDAP Connection  Name"
 msgstr "Nom de connexion LDAP"
@@ -9766,9 +9803,6 @@ msgstr "La mise à jour du fournisseur a échoué !"
 msgid "Provider updated!"
 msgstr "Fournisseur mis à jour !"
 
-msgid "Providers"
-msgstr "Fournisseurs"
-
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr "Public et en lecture seule. Via la connexion au serveur HTTPS existante, il annonce l'identité de l'annuaire Active Directory et les fonctionnalités de l'opération cible. Il n'émet aucun certificat et ne modifie pas les relations d'approbation."
 
@@ -10257,6 +10291,10 @@ msgstr ""
 
 msgid "Requested. The rows show the nodes as pending."
 msgstr ""
+
+#, fuzzy
+msgid "Require Verified"
+msgstr "Vérifié"
 
 msgid "Required column lookup failed"
 msgstr "La recherche de colonne requise a échoué"
@@ -16083,6 +16121,10 @@ msgstr "supplémentaire"
 msgid "failed"
 msgstr "échoué"
 
+#, fuzzy, php-format
+msgid "failed to execute, %s"
+msgstr "Échec de l'exécution du fichier image"
+
 msgid "failed to execute, image file"
 msgstr "Échec de l'exécution du fichier image"
 
@@ -17234,10 +17276,6 @@ msgstr "{node}"
 #~ msgstr "hôte Lieu"
 
 #, fuzzy
-#~ msgid "Export LDAPs"
-#~ msgstr "hôte Lieu"
-
-#, fuzzy
 #~ msgid "Export Rules"
 #~ msgstr "Réussi"
 
@@ -17598,6 +17636,9 @@ msgstr "{node}"
 #~ msgid "Kill"
 #~ msgstr "Terminer le processus"
 
+#~ msgid "LDAP"
+#~ msgstr "LDAP"
+
 #, fuzzy
 #~ msgid "LDAP User Filter"
 #~ msgstr "Serveur LDAP"
@@ -17761,6 +17802,9 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Product Keys"
 #~ msgstr "Hôte clé de produit"
+
+#~ msgid "Providers"
+#~ msgstr "Fournisseurs"
 
 #, fuzzy
 #~ msgid "Recorded."

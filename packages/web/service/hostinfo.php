@@ -17,6 +17,7 @@ use FOG\Boot\BootMenuBase;
 use FOG\Items\MulticastSession;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
+use FOG\Util\DeployPolicy;
 
 /**
  * Hostinfo returns the host information
@@ -192,18 +193,36 @@ try {
         if (!$StorageGroup || !$StorageGroup->isValid()) {
             $StorageGroup = $Image->getStorageGroup();
         }
+        // The image a deploy reads, for the deploy policy (#2429). Null for
+        // a capture and for a task that images nothing.
+        $deployImageID = DeployPolicy::deployImageID(
+            $TaskType->isImagingTask(),
+            $Task,
+            $TaskType,
+            $Image
+        );
         // The node the task was queued against, so FOS mounts the node the
         // boot menu counted this task on, not whichever one is optimal now.
         if (!$StorageNode || !$StorageNode->isValid()) {
             $StorageNode = (
                 $RecordedNode && $RecordedNode->isValid() ?
                 $RecordedNode :
-                $StorageGroup->getOptimalStorageNode()
+                $StorageGroup->getOptimalStorageNode($deployImageID)
             );
         }
         $osid = $Image->get('osID');
         $img = $Image
             ->get('path');
+        // The hand-off (#2429): FOS takes this node from the reply, and a
+        // value here overrides its kernel line. A refusal reaches FOS as the
+        // text this file's catch block prints, with exit status 1.
+        if (null !== $deployImageID) {
+            DeployPolicy::assertNodeVerified(
+                $Image,
+                $StorageNode,
+                $TaskType->isMulticast()
+            );
+        }
     }
     $sameBoot = true;
     foreach ([

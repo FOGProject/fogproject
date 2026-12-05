@@ -727,16 +727,16 @@ $t->check(
 // 7. The schema step and the task type.
 // ---------------------------------------------------------------------------
 $schema = (string)file_get_contents($web . '/commons/schema.php');
-$start = strpos($schema, "// 523\n");
+$start = strpos($schema, "// 524\n");
 $step = false === $start ? '' : substr($schema, $start);
-$t->check('schema.php carries a step 523', '' !== $step);
+$t->check('schema.php carries a step 524', '' !== $step);
 $joined = (string)preg_replace('/"\s*\.\s*"/', '', $step);
 $t->check(
     'the step seeds task type 30 as an Advanced Firmware Update task, mode=fwupdate',
     false !== strpos(
         $joined,
         "(30,'Firmware Update','Install the firmware updates fwupd offers for "
-        . "this host''s devices. BIOS/UEFI capsule and Secure Boot dbx updates "
+        . "the devices of this host. BIOS/UEFI capsule and Secure Boot dbx updates "
         . "are not included.','microchip','','mode=fwupdate','fog','1','both')"
     )
         && false !== strpos($joined, 'INSERT IGNORE INTO `taskTypes`')

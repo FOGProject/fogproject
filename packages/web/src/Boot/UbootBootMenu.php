@@ -370,6 +370,29 @@ class UbootBootMenu extends BootMenuBase
     }
 
     /**
+     * The image deploy policy refused this host's deploy (#2429).
+     *
+     * The board boots its local disk and the reason is the config's comment.
+     * It stops the render the way _printImageIgnored() does: extlinux is one
+     * document, so no `label fog` for the deploy may follow.
+     *
+     * @param string $reason why the policy refused, flattened to one line
+     *
+     * @return void
+     */
+    protected function _printDeployRefused($reason)
+    {
+        $this->_emit(
+            [
+                'menu label Boot from local disk',
+                'localboot 0',
+            ],
+            trim((string)preg_replace('/\s+/', ' ', (string)$reason))
+        );
+        throw new UbootRenderHalted();
+    }
+
+    /**
      * Emit the kernel chain for a task.
      *
      * @param array $kernelArgsArray the argument set getTasking() computed

@@ -26,6 +26,7 @@
 use FOG\Items\Host;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require __DIR__ . '/lib/verify-rows.php';
 
 // Host::createImagePackage() can end the process on a refusal. A run that
 // ends before its report is a failure, not an exit 0.
@@ -132,6 +133,107 @@ check('multicast with a hook group: no refusal (got: ' . $error . ')', '' === $e
 check('multicast: the session is stamped group 4', 1 === count(array_filter(insertedRows('multicastSessions'), function ($r) {
     return 4 === (int)($r['msNFSGroupID'] ?? 0);
 })), $fails, $checks);
+
+// A single-host multicast is a group multicast of one (#2429): its sender runs
+// on the group's master, so the task records the master, not the optimal node.
+// Group 4's master is made node 7 here; node 6 comes first in the group, so
+// the optimal pick (a load tie) is 6 and only the master rule gives 7.
+$fixture['nfsGroupMembers'][1] = nodeRow(6, 4, false);
+$fixture['nfsGroupMembers'][2] = nodeRow(7, 4, true);
+$GLOBALS['holds4'] = true;
+$GLOBALS['hookMap'] = [1 => ['group' => 4]];
+list($row, $error) = taskHost1($multicast);
+check('multicast, one host: no refusal (got: ' . $error . ')', '' === $error, $fails, $checks);
+check('multicast, one host: the task names the group\'s master node 7 (got ' . ($row['taskNFSMemberID'] ?? 'none') . ')', 7 === (int)($row['taskNFSMemberID'] ?? 0), $fails, $checks);
+list($row, $error) = taskHost1($deploy);
+check('unicast deploy to the same group still takes the optimal node 6 (got ' . ($row['taskNFSMemberID'] ?? 'none') . ')', 6 === (int)($row['taskNFSMemberID'] ?? 0), $fails, $checks);
+
+// A Location plugin names a node in another group (#2429): the multicast keeps
+// that node's group and takes THAT group's master, not the image's group's.
+// Node 6 is in group 4 and is not its master; the image's own group is 3,
+// whose master is node 5.
+$GLOBALS['hookMap'] = [1 => ['node' => 6]];
+list($row, $error) = taskHost1($multicast);
+check('multicast, plugin node in another group: no refusal (got: ' . $error . ')', '' === $error, $fails, $checks);
+check('multicast, plugin node in another group: the task takes that group\'s master 7, not the image group\'s master 5 (got ' . ($row['taskNFSMemberID'] ?? 'none') . ')', 7 === (int)($row['taskNFSMemberID'] ?? 0), $fails, $checks);
+check('multicast, plugin node in another group: the task is in the plugin\'s group 4 (got ' . ($row['taskNFSGroupID'] ?? 'none') . ')', 4 === (int)($row['taskNFSGroupID'] ?? 0), $fails, $checks);
+check('multicast, plugin node in another group: the session is stamped group 4', 1 === count(array_filter(insertedRows('multicastSessions'), function ($r) {
+    return 4 === (int)($r['msNFSGroupID'] ?? 0);
+})), $fails, $checks);
+$GLOBALS['hookMap'] = [1 => ['group' => 4]];
+
+// The deploy policy at task creation (#2429). The verification rows are
+// answered here: node id => [state, generation], the image at generation 3.
+$GLOBALS['verifiedRows'] = [];
+$GLOBALS['verifyQueries'] = 0;
+$fixtureResponder = $db->responder;
+$db->responder = function ($sql, $params) use ($fixtureResponder) {
+    if (false === strpos($sql, 'imageVerifications')) {
+        return $fixtureResponder($sql, $params);
+    }
+    $GLOBALS['verifyQueries']++;
+    return verifyRowsForBinds($params, $GLOBALS['verifiedRows']);
+};
+$setPolicy = function ($mode) {
+    FogTestHarness::setStatic(
+        'FOGBase',
+        '_settingsCache',
+        [
+            'IMAGEVERIFYDEPLOYPOLICY' => ['value' => $mode, 'ts' => time()],
+            'FOG_MULTICAST_MAX_SESSIONS' => ['value' => '0', 'ts' => time()]
+        ]
+    );
+    FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+};
+$setPolicy('require');
+$GLOBALS['hookMap'] = [];
+list($row, $error) = taskHost1($deploy);
+check('require: a deploy of an image with no verified copy in any group is refused (got: ' . $error . ')', 'Image win has no verified copy on any storage node (policy Require Verified)' === $error, $fails, $checks);
+check('require: the refused deploy writes no task row', [] === $row, $fails, $checks);
+// The image is in groups 3 and 4 here. The primary group 3 has no verified
+// copy, and group 4's node 7 has one: a plugin can route the client there at
+// boot, so the task is made, on the group's unfiltered optimal node 5.
+$GLOBALS['verifiedRows'] = [7 => ['verified', 3]];
+list($row, $error) = taskHost1($deploy);
+check('require: no verified copy in the chosen group, one in another group of the image: the task is made (got: ' . $error . ')', '' === $error && 5 === (int)($row['taskNFSMemberID'] ?? 0), $fails, $checks);
+// The same with the image in group 3 only: nothing to route to.
+$GLOBALS['holds4'] = false;
+list($row, $error) = taskHost1($deploy);
+check('require: a verified node in a group the image is not in does not help (got: ' . $error . ')', 'Image win has no verified copy on any storage node (policy Require Verified)' === $error && [] === $row, $fails, $checks);
+$GLOBALS['holds4'] = true;
+$GLOBALS['verifiedRows'] = [];
+$GLOBALS['verifiedRows'] = [5 => ['verified', 3]];
+$GLOBALS['verifyQueries'] = 0;
+list($row, $error) = taskHost1($deploy);
+check('require: a verified copy deploys (got: ' . $error . ')', '' === $error && 5 === (int)($row['taskNFSMemberID'] ?? 0), $fails, $checks);
+check('require: the decision is one verification query, the filtered pick (got ' . $GLOBALS['verifyQueries'] . ')', 1 === $GLOBALS['verifyQueries'], $fails, $checks);
+$GLOBALS['verifiedRows'] = [5 => ['verified', 2]];
+list($row, $error) = taskHost1($deploy);
+check('require: a copy verified for an older generation is refused', false !== strpos($error, 'has no verified copy'), $fails, $checks);
+$GLOBALS['verifiedRows'] = [7 => ['verified', 3]];
+$GLOBALS['hookMap'] = [1 => ['group' => 4]];
+list($row, $error) = taskHost1($deploy);
+check('require: the pick takes the verified node 7, not the first node 6 (got ' . ($row['taskNFSMemberID'] ?? 'none') . ': ' . $error . ')', 7 === (int)($row['taskNFSMemberID'] ?? 0), $fails, $checks);
+$GLOBALS['hookMap'] = [1 => ['node' => 6]];
+list($row, $error) = taskHost1($deploy);
+check('require: a node a listener chose, with no verified copy, is refused (got: ' . $error . ')', false !== strpos($error, 'Image win on node node6 is not verified (Not Verified)'), $fails, $checks);
+$GLOBALS['hookMap'] = [1 => ['group' => 4]];
+$GLOBALS['verifiedRows'] = [6 => ['verified', 3]];
+list($row, $error) = taskHost1($multicast);
+check('require: a multicast whose master (node 7) has no verified copy is refused (got: ' . $error . ')', false !== strpos($error, 'Image win on master node node7 is not verified') && false !== strpos($error, 'multicast session'), $fails, $checks);
+check('require: the refused multicast creates no session', [] === insertedRows('multicastSessions'), $fails, $checks);
+$GLOBALS['verifiedRows'] = [7 => ['verified', 3]];
+list($row, $error) = taskHost1($multicast);
+check('require: a multicast whose master is verified goes ahead (got: ' . $error . ')', '' === $error && 7 === (int)($row['taskNFSMemberID'] ?? 0), $fails, $checks);
+list($row, $error) = taskHost1($capture);
+check('require: a capture needs no verified copy (got: ' . $error . ')', '' === $error, $fails, $checks);
+foreach (['warn', 'off'] as $mode) {
+    $setPolicy($mode);
+    $GLOBALS['verifiedRows'] = [];
+    $GLOBALS['hookMap'] = [];
+    list($row, $error) = taskHost1($deploy);
+    check($mode . ': an unverified deploy goes ahead at creation (got: ' . $error . ')', '' === $error && 5 === (int)($row['taskNFSMemberID'] ?? 0), $fails, $checks);
+}
 
 $GLOBALS['reported'] = true;
 if (count($fails)) {

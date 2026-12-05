@@ -4112,10 +4112,19 @@ msgstr ""
 msgid "Export Group"
 msgstr ""
 
+msgid "Export Groups"
+msgstr ""
+
 msgid "Export Host"
 msgstr ""
 
 msgid "Export Image"
+msgstr ""
+
+msgid "Export LDAP"
+msgstr ""
+
+msgid "Export LDAP Groups"
 msgstr ""
 
 msgid "Export LDAP Servers"
@@ -4134,6 +4143,9 @@ msgid "Export OUs"
 msgstr ""
 
 msgid "Export Printer"
+msgstr ""
+
+msgid "Export Providers"
 msgstr ""
 
 msgid "Export Snapin"
@@ -5655,6 +5667,26 @@ msgstr ""
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr ""
 
+#, php-format
+msgid "Image %s has no verified copy on any node in storage group %s (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s has no verified copy on any storage node (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); deploying anyway (policy Warn)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)"
+msgstr ""
+
 msgid "Image Associated"
 msgstr ""
 
@@ -5917,6 +5949,9 @@ msgid "Import Host"
 msgstr ""
 
 msgid "Import Image"
+msgstr ""
+
+msgid "Import LDAP"
 msgstr ""
 
 msgid "Import Location"
@@ -6459,9 +6494,6 @@ msgid "Keys cached"
 msgstr ""
 
 msgid "Kind"
-msgstr ""
-
-msgid "LDAP"
 msgstr ""
 
 msgid "LDAP Connection  Name"
@@ -9389,9 +9421,6 @@ msgstr ""
 msgid "Provider updated!"
 msgstr ""
 
-msgid "Providers"
-msgstr ""
-
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr ""
 
@@ -9844,6 +9873,9 @@ msgid "Requested. The FOGNetworkServices service applies it. Then you have %d se
 msgstr ""
 
 msgid "Requested. The rows show the nodes as pending."
+msgstr ""
+
+msgid "Require Verified"
 msgstr ""
 
 msgid "Required column lookup failed"
@@ -15378,6 +15410,10 @@ msgid "extra"
 msgstr ""
 
 msgid "failed"
+msgstr ""
+
+#, php-format
+msgid "failed to execute, %s"
 msgstr ""
 
 msgid "failed to execute, image file"

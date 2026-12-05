@@ -4704,12 +4704,24 @@ msgid "Export Group"
 msgstr "出口组"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "出口组"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "主机出口"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "导出图像"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "主机位置"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "主机位置"
 
 #, fuzzy
 msgid "Export LDAP Servers"
@@ -4733,6 +4745,10 @@ msgstr "导出用户"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "出口打印机"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "出口打印机"
 
 #, fuzzy
@@ -6506,6 +6522,26 @@ msgstr "图片"
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr ""
 
+#, php-format
+msgid "Image %s has no verified copy on any node in storage group %s (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s has no verified copy on any storage node (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); deploying anyway (policy Warn)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)"
+msgstr ""
+
 #, fuzzy
 msgid "Image Associated"
 msgstr "图像协会"
@@ -6833,6 +6869,10 @@ msgstr "进口主机"
 #, fuzzy
 msgid "Import Image"
 msgstr "导入图像"
+
+#, fuzzy
+msgid "Import LDAP"
+msgstr "主机位置"
 
 #, fuzzy
 msgid "Import Location"
@@ -7468,9 +7508,6 @@ msgid "Keys cached"
 msgstr ""
 
 msgid "Kind"
-msgstr ""
-
-msgid "LDAP"
 msgstr ""
 
 #, fuzzy
@@ -10881,9 +10918,6 @@ msgstr "打印机更新失败！"
 msgid "Provider updated!"
 msgstr "打印机更新！"
 
-msgid "Providers"
-msgstr ""
-
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr ""
 
@@ -11406,6 +11440,10 @@ msgstr ""
 
 msgid "Requested. The rows show the nodes as pending."
 msgstr ""
+
+#, fuzzy
+msgid "Require Verified"
+msgstr "库存"
 
 #, fuzzy
 msgid "Required column lookup failed"
@@ -17724,6 +17762,10 @@ msgstr ""
 msgid "failed"
 msgstr "失败"
 
+#, fuzzy, php-format
+msgid "failed to execute, %s"
+msgstr "无法删除图像文件"
+
 #, fuzzy
 msgid "failed to execute, image file"
 msgstr "无法删除图像文件"
@@ -18954,10 +18996,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
-#~ msgstr "主机位置"
-
-#, fuzzy
-#~ msgid "Export LDAPs"
 #~ msgstr "主机位置"
 
 #, fuzzy
