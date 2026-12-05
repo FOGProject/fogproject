@@ -156,6 +156,29 @@ class Audit extends FOGBase
     const DNS_REFUSED = 'dns.refused';
     const DNS_APPLIED = 'dns.applied';
     const DNS_FAILED = 'dns.failed';
+    /*
+     * Image integrity and repair (#2429). An administrator asks for a verify
+     * (verify.requested: the web page and the API, a real user). The
+     * services record the rest as MACHINE_ACTOR: FOGImageVerify says a copy
+     * failed (verify.failed, on the change to Failed only), that it built
+     * the first manifest of a generation (baseline.created) and that a
+     * repaired copy verified (repair.succeeded). The replicator says it
+     * began to repair a target (repair.started), gave up on it at the
+     * attempt cap (repair.failed) and skipped an image because its own copy
+     * is not a trusted source (repair.nosource). The subject is the image.
+     * The text names a node and, for a failure, the first problem; it never
+     * lists the files.
+     */
+    const IMAGE_VERIFY_REQUESTED = 'image.verify.requested';
+    const IMAGE_VERIFY_FAILED = 'image.verify.failed';
+    const IMAGE_BASELINE_CREATED = 'image.baseline.created';
+    const IMAGE_REPAIR_STARTED = 'image.repair.started';
+    const IMAGE_REPAIR_SUCCEEDED = 'image.repair.succeeded';
+    const IMAGE_REPAIR_FAILED = 'image.repair.failed';
+    const IMAGE_REPAIR_NOSOURCE = 'image.repair.nosource';
+    // The authSource of those service rows: the daemon that wrote them.
+    const SOURCE_IMAGE_VERIFY = 'image-verify';
+    const SOURCE_REPLICATOR = 'replicator';
     /**
      * How much of a failure reason markOutcome() stores.
      */

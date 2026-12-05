@@ -14707,6 +14707,101 @@ $this->schema[] = [
 
 // 524
 $this->schema[] = [
+    // Image verification scheduling and limits (#2429, phase 3). Every
+    // default keeps today's behavior, so an upgrade changes nothing.
+    // INSERT IGNORE keeps an administrator's value if the step runs again.
+    // The descriptions hold no apostrophe: the SQL is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('IMAGEVERIFYSCHEDULE','A five field cron expression, for example "
+    . "0 2 * * 0, that sets when each storage node reads every file of every "
+    . "image copy again and checks it. The scheduled check forces a full "
+    . "re-read: it does not use the cached checksums. Empty turns the "
+    . "schedule off. (Default empty)','','Image Verification'),"
+    . "('IMAGEVERIFYVALIDDAYS','The number of days a verified copy stays "
+    . "verified. A copy whose files were last read more than this many days "
+    . "ago shows as Expired and counts as not verified for the deploy policy. "
+    . "Set it longer than the interval of the schedule. 0 turns the expiry "
+    . "off. (Default 0)','0','Image Verification'),"
+    . "('IMAGEVERIFYMAXJOBS','The most verifications that run at one time, "
+    . "counted across all storage nodes. 0 means no limit. "
+    . "(Default 0)','0','Image Verification'),"
+    . "('IMAGEVERIFYREADLIMIT','The most data a verification reads from the "
+    . "disk each second, in MB per second. 0 means no limit. "
+    . "(Default 0)','0','Image Verification')",
+    // A closure for the reason of step 509: ADD COLUMN has no IF NOT EXISTS
+    // below MariaDB 10.0.2/MySQL 8.0.29. ivReadAt is when the oldest file of
+    // the copy was read and hashed. The validity period counts from it. NULL
+    // until the next pass fills it from fileHashes.fhHashedAt.
+    function () {
+        $have = self::$DB->query(
+            "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+            . "WHERE `TABLE_SCHEMA` = DATABASE() "
+            . "AND `TABLE_NAME` = 'imageVerifications' "
+            . "AND `COLUMN_NAME` = 'ivReadAt'"
+        )->fetch()->get('n');
+        if ((int)$have < 1) {
+            self::$DB->query(
+                "ALTER TABLE `imageVerifications` "
+                . "ADD `ivReadAt` DATETIME DEFAULT NULL"
+            );
+        }
+
+        return true;
+    },
+];
+
+// 525
+$this->schema[] = [
+    // Image repair (#2429, phase 4). IMAGEVERIFYREPAIR is off by default, so
+    // an upgrade changes nothing. INSERT IGNORE keeps an administrator's
+    // value if the step runs again. The description holds no apostrophe: the
+    // SQL is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('IMAGEVERIFYREPAIR','When set to 1, a storage node replicates an "
+    . "image to other nodes only while its own copy is Verified. An image "
+    . "whose source copy is not Verified (never verified, Stale, Expired, "
+    . "Pending, Failed, Unavailable) does not replicate. That includes an "
+    . "old image of generation 0 until an administrator clicks Verify "
+    . "Image. A capture that is queued or running, and a deploy that is in "
+    . "progress on a target node, also hold the replication. A target copy "
+    . "that the replicator deleted a file from is Pending until it verifies, "
+    . "and is repaired at most three times for one capture of the image. "
+    . "(Default 0)','0','Image Verification')",
+    // A closure for the reason of step 509: ADD COLUMN has no IF NOT EXISTS
+    // below MariaDB 10.0.2/MySQL 8.0.29. ivRepairAt is when the replicator
+    // last deleted a file of the copy; the repair window counts from it. NULL
+    // when the copy was not repaired. ivRepairAttempts counts the repairs of
+    // the copy for one generation.
+    function () {
+        $columns = [
+            'ivRepairAt' => 'DATETIME DEFAULT NULL',
+            'ivRepairAttempts' => 'INT NOT NULL DEFAULT 0'
+        ];
+        foreach ($columns as $column => $definition) {
+            $have = self::$DB->query(
+                "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+                . "WHERE `TABLE_SCHEMA` = DATABASE() "
+                . "AND `TABLE_NAME` = 'imageVerifications' "
+                . "AND `COLUMN_NAME` = '" . $column . "'"
+            )->fetch()->get('n');
+            if ((int)$have < 1) {
+                self::$DB->query(
+                    "ALTER TABLE `imageVerifications` "
+                    . "ADD `" . $column . "` " . $definition
+                );
+            }
+        }
+
+        return true;
+    },
+];
+
+// 526
+$this->schema[] = [
     // Firmware Update (#2465). The task makes FOS install every update fwupd
     // offers for the devices of the host. FOS gets the metadata and the CABs
     // from service/firmware-cache.php, which fetches them from the LVFS, so

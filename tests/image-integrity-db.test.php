@@ -177,6 +177,130 @@ $t->check(
     )->fetchAll(\PDO::FETCH_KEY_PAIR)
 );
 
+// Step 524 (phase 3): the four settings, and the ivReadAt column. Its column
+// closure asks the application's database object for information_schema, so it
+// is bound to FOGBase and run with a small object over the real connection.
+if (!preg_match('/\n\/\/ 524\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m524)) {
+    fwrite(STDERR, "FAIL: step 524 not found in schema.php\n");
+    exit(1);
+}
+$step524 = eval('return ' . $m524[1] . ';');
+/**
+ * The PDODB chain query()->fetch()->get($key), over a real connection.
+ */
+class RealStepDb
+{
+    /** @var \PDO */
+    public $real;
+    /** @var \PDOStatement|false */
+    private $_st = false;
+
+    public function query($sql)
+    {
+        $this->_st = $this->real->query($sql);
+        return $this;
+    }
+
+    public function fetch()
+    {
+        return $this;
+    }
+
+    public function get($key)
+    {
+        $row = $this->_st ? $this->_st->fetch(\PDO::FETCH_ASSOC) : false;
+        return is_array($row) ? $row[$key] : null;
+    }
+}
+$stepDb = new RealStepDb();
+$stepDb->real = $pdo;
+FogTestHarness::setStatic('FOGBase', 'DB', $stepDb);
+$ran524 = true;
+try {
+    // Twice: the step is safe to run again.
+    for ($round = 0; $round < 2; $round++) {
+        foreach ($step524 as $item) {
+            if (is_string($item)) {
+                $pdo->exec($item);
+            } else {
+                \Closure::bind($item, null, \FOG\Base\FOGBase::class)();
+            }
+        }
+    }
+} catch (\Throwable $e) {
+    $ran524 = false;
+    fwrite(STDERR, 'step 524: ' . $e->getMessage() . "\n");
+}
+FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+$t->check('step 524 runs twice without error', $ran524);
+$t->check(
+    'step 524 adds ivReadAt as a nullable datetime, once, and the four settings once each with the plan\'s defaults',
+    1 === (int)$pdo->query(
+        "SELECT COUNT(*) FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = '$dbName' "
+        . "AND `TABLE_NAME` = 'imageVerifications' AND `COLUMN_NAME` = 'ivReadAt' "
+        . "AND `COLUMN_TYPE` = 'datetime' AND `IS_NULLABLE` = 'YES'"
+    )->fetchColumn()
+        && [
+            'IMAGEVERIFYMAXJOBS' => '0',
+            'IMAGEVERIFYREADLIMIT' => '0',
+            'IMAGEVERIFYSCHEDULE' => '',
+            'IMAGEVERIFYVALIDDAYS' => '0',
+        ] === $pdo->query(
+            "SELECT `settingKey`,`settingValue` FROM `globalSettings` WHERE `settingKey` IN "
+            . "('IMAGEVERIFYSCHEDULE','IMAGEVERIFYVALIDDAYS','IMAGEVERIFYMAXJOBS','IMAGEVERIFYREADLIMIT') "
+            . 'ORDER BY `settingKey`'
+        )->fetchAll(\PDO::FETCH_KEY_PAIR)
+);
+
+// Step 525 (phase 4): IMAGEVERIFYREPAIR, ivRepairAt and ivRepairAttempts. Run
+// the same way as step 524, twice, so a second run is shown to be safe.
+if (!preg_match('/\n\/\/ 525\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m525)) {
+    fwrite(STDERR, "FAIL: step 525 not found in schema.php\n");
+    exit(1);
+}
+$step525 = eval('return ' . $m525[1] . ';');
+FogTestHarness::setStatic('FOGBase', 'DB', $stepDb);
+$ran525 = true;
+try {
+    for ($round = 0; $round < 2; $round++) {
+        foreach ($step525 as $item) {
+            if (is_string($item)) {
+                $pdo->exec($item);
+            } else {
+                \Closure::bind($item, null, \FOG\Base\FOGBase::class)();
+            }
+        }
+    }
+} catch (\Throwable $e) {
+    $ran525 = false;
+    fwrite(STDERR, 'step 525: ' . $e->getMessage() . "\n");
+}
+FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+$t->check('step 525 runs twice without error', $ran525);
+$repairCols = $pdo->query(
+    "SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE`,`COLUMN_DEFAULT` FROM `information_schema`.`COLUMNS` "
+    . "WHERE `TABLE_SCHEMA` = '$dbName' AND `TABLE_NAME` = 'imageVerifications' "
+    . "AND `COLUMN_NAME` IN ('ivRepairAt','ivRepairAttempts') ORDER BY `COLUMN_NAME`"
+)->fetchAll();
+$t->check(
+    'step 525 adds ivRepairAt (nullable datetime) and ivRepairAttempts (int NOT NULL DEFAULT 0), once each',
+    2 === count($repairCols)
+        && 'datetime' === $repairCols[0]['COLUMN_TYPE'] && 'YES' === $repairCols[0]['IS_NULLABLE']
+        && 'int(11)' === $repairCols[1]['COLUMN_TYPE'] && 'NO' === $repairCols[1]['IS_NULLABLE']
+        && '0' === (string)$repairCols[1]['COLUMN_DEFAULT']
+);
+$repairSetting = $pdo->query(
+    "SELECT `settingValue`,`settingCategory`,`settingDesc` FROM `globalSettings` WHERE `settingKey` = 'IMAGEVERIFYREPAIR'"
+)->fetchAll();
+$t->check(
+    'step 525 makes the IMAGEVERIFYREPAIR setting once: 0, in Image Verification, with the generation 0 warning in its description',
+    1 === count($repairSetting)
+        && '0' === $repairSetting[0]['settingValue']
+        && 'Image Verification' === $repairSetting[0]['settingCategory']
+        && false !== strpos($repairSetting[0]['settingDesc'], 'generation 0')
+        && false !== strpos($repairSetting[0]['settingDesc'], 'Verify Image')
+);
+
 foreach (['fileHashes', 'imageManifestFiles', 'imageVerifications'] as $table) {
     $cols = $pdo->query(
         'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE`,`COLUMN_DEFAULT` FROM `information_schema`.`COLUMNS`'
@@ -236,7 +360,7 @@ $fh->store(5, $path, $ph, 200, 2000, 2100, str_repeat('b', 64), '2026-12-04 11:0
 $t->check(
     'store() twice on the same node and path leaves one row, the second, with its ctime',
     1 === (int)$pdo->query('SELECT COUNT(*) FROM `fileHashes`')->fetchColumn()
-        && ['size' => 200, 'mtime' => 2000, 'ctime' => 2100, 'sha256' => str_repeat('b', 64)] === $fh->forPath(5, $ph)
+        && ['size' => 200, 'mtime' => 2000, 'ctime' => 2100, 'sha256' => str_repeat('b', 64), 'hashedAt' => '2026-12-04 11:00:00'] === $fh->forPath(5, $ph)
 );
 $fh->store(6, $path, $ph, 300, 3000, 3100, str_repeat('c', 64), '2026-12-04 11:00:00');
 $t->check(
@@ -248,7 +372,7 @@ $t->check(
 $fh->store(5, $path, $ph, 5000000000, 4000000000, 4000000001, str_repeat('d', 64), '2026-12-04 11:00:00');
 $t->check(
     'a size above 4 GiB and an mtime and ctime above 2^31 are stored whole',
-    ['size' => 5000000000, 'mtime' => 4000000000, 'ctime' => 4000000001, 'sha256' => str_repeat('d', 64)] === $fh->forPath(5, $ph)
+    ['size' => 5000000000, 'mtime' => 4000000000, 'ctime' => 4000000001, 'sha256' => str_repeat('d', 64), 'hashedAt' => '2026-12-04 11:00:00'] === $fh->forPath(5, $ph)
 );
 $fh->forget(5, $ph);
 $t->check(
@@ -481,7 +605,38 @@ $t->check(
     'request() after a due mark makes it REQUESTED and Pending',
     ImageIntegrity::REQUESTED === (int)$row['ivRequested'] && 'pending' === $row['ivState'] && $iv->isRequested(2, 6)
 );
+// demoteScheduled() lowers only a SCHEDULED row: a REQUESTED that arrived
+// during the scheduled pass is never lowered (the guard is in the WHERE).
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = ' . ImageIntegrity::SCHEDULED . ' WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$iv->demoteScheduled(2, 5);
+$iv->demoteScheduled(2, 6);
+$t->check(
+    'demoteScheduled() lowers a SCHEDULED row to DUE and leaves a REQUESTED row alone',
+    ImageIntegrity::DUE === $iv->requestedFlag(2, 5)
+        && ImageIntegrity::REQUESTED === $iv->requestedFlag(2, 6)
+);
 $pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\', `ivRequested` = 0 WHERE `ivImageID` = 2');
+
+// sourceFailed(): the replicator's guard against a damaged master. True only
+// for this node's row at the current generation with the stored state failed.
+$pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'failed\', `ivGeneration` = 4 WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$t->check(
+    'sourceFailed() is true for a failed row at the current generation',
+    true === $iv->sourceFailed(2, 5, 4)
+);
+$t->check(
+    'sourceFailed() is false for a failed row at an older generation',
+    false === $iv->sourceFailed(2, 5, 5)
+);
+$t->check(
+    'sourceFailed() is false for another node and for a node with no row',
+    false === $iv->sourceFailed(2, 6, 4) && false === $iv->sourceFailed(2, 77, 4)
+);
+$pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\' WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$t->check(
+    'sourceFailed() is false for a verified row at the current generation',
+    false === $iv->sourceFailed(2, 5, 4)
+);
 
 // ---------------------------------------------------------------------------
 // The deploy policy (#2429): DeployPolicy::nodeStates() runs its one LEFT JOIN
@@ -514,6 +669,395 @@ $t->check(
     false === $states[5]['verified']
 );
 $fake->responder = null;
+
+// ---------------------------------------------------------------------------
+// Phase 4 (#2429): markRepairing(), the repair window, the attempt count.
+// Image 2 is at generation 3. Node 5 is Verified at 3; node 7 has no row.
+// ---------------------------------------------------------------------------
+$repairRow = function ($image, $node) use ($pdo) {
+    return $pdo->query(
+        'SELECT * FROM `imageVerifications` WHERE `ivImageID` = ' . (int)$image
+        . ' AND `ivNodeID` = ' . (int)$node
+    )->fetch();
+};
+$pdo->exec("INSERT IGNORE INTO `nfsGroupMembers` (`ngmID`) VALUES (7)");
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 0, `ivRepairAt` = NULL, `ivRepairAttempts` = 0 WHERE `ivImageID` = 2');
+// Node 5 verified at generation 3: a mark on it at 3 is a repair.
+$pdo->exec('UPDATE `imageVerifications` SET `ivLastSuccess` = NOW(), `ivLastSuccessGeneration` = 3 WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$fake->responder = function ($sql, $params) use ($pdo) {
+    if (0 !== strpos($sql, 'SELECT `images`.`imageGeneration`')) {
+        return null;
+    }
+    $st = $pdo->prepare($sql);
+    $st->execute($params);
+    return $st->fetchAll(\PDO::FETCH_ASSOC);
+};
+$t->check(
+    'premise: DeployPolicy::verifiedNodeIDs() lists node 5 before the repair',
+    [5] === \FOG\Util\DeployPolicy::verifiedNodeIDs(2, [5])
+);
+$kind = $iv->markRepairing(2, 5, 3);
+$row = $repairRow(2, 5);
+$t->check(
+    'markRepairing() on a row at the current generation is a REPAIR (true): Pending, DUE, stamps ivRepairAt, and counts one attempt',
+    true === $kind
+        && 'pending' === $row['ivState'] && ImageIntegrity::DUE === (int)$row['ivRequested']
+        && null !== $row['ivRepairAt'] && 1 === (int)$row['ivRepairAttempts']
+        && 3 === (int)$row['ivGeneration']
+);
+$t->check(
+    'DeployPolicy::verifiedNodeIDs() excludes a repairing (Pending) row: Require Verified refuses it',
+    [] === \FOG\Util\DeployPolicy::verifiedNodeIDs(2, [5])
+        && 'pending' === \FOG\Util\DeployPolicy::nodeStates(2, [5])[5]['state']
+);
+$t->check(
+    'copyIsVerified() is false for Pending, the rule Require Verified uses',
+    false === \FOG\Util\DeployPolicy::copyIsVerified('pending', 3, 3)
+);
+$iv->markRepairing(2, 5, 3);
+$t->check(
+    'a second markRepairing() at the same generation adds one more attempt',
+    2 === (int)$repairRow(2, 5)['ivRepairAttempts']
+        && 2 === $iv->repairAttempts(2, 5, 3)
+);
+$t->check(
+    'repairAttempts() is 0 at another generation and for a node with no row',
+    0 === $iv->repairAttempts(2, 5, 4) && 0 === $iv->repairAttempts(2, 99, 3)
+);
+// A REQUESTED (1) and a SCHEDULED (3) are never lowered to DUE.
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = ' . ImageIntegrity::REQUESTED . ' WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$iv->markRepairing(2, 5, 3);
+$kept1 = $iv->requestedFlag(2, 5);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = ' . ImageIntegrity::SCHEDULED . ' WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$iv->markRepairing(2, 5, 3);
+$kept3 = $iv->requestedFlag(2, 5);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 0 WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$iv->markRepairing(2, 5, 3);
+$t->check(
+    'markRepairing() keeps a REQUESTED (1) and a SCHEDULED (3) and raises a 0 to DUE (2)',
+    ImageIntegrity::REQUESTED === $kept1 && ImageIntegrity::SCHEDULED === $kept3
+        && ImageIntegrity::DUE === $iv->requestedFlag(2, 5)
+        && 5 === (int)$repairRow(2, 5)['ivRepairAttempts']
+);
+// A row of another generation starts its count over, and takes the generation.
+$kind = $iv->markRepairing(2, 5, 4);
+$row = $repairRow(2, 5);
+$t->check(
+    'markRepairing() on a row of an older generation is DISTRIBUTION (false): attempts 0, the new generation stored, Pending, DUE and the window still opened',
+    false === $kind
+        && 0 === (int)$row['ivRepairAttempts'] && 4 === (int)$row['ivGeneration']
+        && 'pending' === $row['ivState'] && ImageIntegrity::DUE === (int)$row['ivRequested']
+        && null !== $row['ivRepairAt'] && $iv->repairWindowOpen(2, 5, 3600)
+);
+// The copy never verified at 4 (a transfer that stopped part way): the next
+// mark at 4 is still distribution, not a repair, and uses no attempt. It
+// keeps the window it has, so a transfer that stops on every cycle cannot
+// hold the window open for good (the copy would never show Failed).
+$pdo->exec('UPDATE `imageVerifications` SET `ivRepairAt` = NOW() - INTERVAL 30 MINUTE WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$windowBefore = $repairRow(2, 5)['ivRepairAt'];
+$kind = $iv->markRepairing(2, 5, 4);
+$t->check(
+    'an interrupted distribution marked again at the same generation is still DISTRIBUTION (false): no attempt, and its window is not moved',
+    false === $kind && 0 === (int)$repairRow(2, 5)['ivRepairAttempts']
+        && $windowBefore === $repairRow(2, 5)['ivRepairAt']
+);
+// The window closed and a full pass recorded the copy Failed at 4 (it
+// cleared ivRepairAt). The next mark is a repair, or a transfer that always
+// stops part way would loop Pending, Failed, Pending and never reach the
+// cap.
+$pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'failed\', `ivRepairAt` = NULL WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$kind = $iv->markRepairing(2, 5, 4);
+$t->check(
+    'a mark on a copy recorded Failed at this generation is a REPAIR: attempt 1, a new window, Pending',
+    true === $kind && 1 === (int)$repairRow(2, 5)['ivRepairAttempts']
+        && null !== $repairRow(2, 5)['ivRepairAt']
+        && 'pending' === $repairRow(2, 5)['ivState']
+);
+// The next cycle finds the transfer stopped part way again and marks the
+// copy inside that window: the row is Pending, so it is not a repair, but
+// the count stays (a reset would hold it below the cap for good).
+$kind = $iv->markRepairing(2, 5, 4);
+$t->check(
+    'a second mark inside the repair window keeps the count: still attempt 1',
+    false === $kind && 1 === (int)$repairRow(2, 5)['ivRepairAttempts']
+);
+// Back to the interrupted distribution for the next case.
+$pdo->exec('UPDATE `imageVerifications` SET `ivRepairAttempts` = 0, `ivRepairAt` = NOW() - INTERVAL 30 MINUTE WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$windowBefore = $repairRow(2, 5)['ivRepairAt'];
+// Once the copy verified at 4, a mark at 4 is a repair: the first attempt.
+$pdo->exec('UPDATE `imageVerifications` SET `ivLastSuccess` = NOW(), `ivLastSuccessGeneration` = 4 WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$kind = $iv->markRepairing(2, 5, 4);
+$t->check(
+    'a mark on a copy that verified at this generation is a REPAIR: attempt 1, and a new window',
+    true === $kind && 1 === (int)$repairRow(2, 5)['ivRepairAttempts']
+        && $windowBefore !== $repairRow(2, 5)['ivRepairAt']
+        && $iv->repairWindowOpen(2, 5, 60)
+);
+// No generation given: always a repair, one more attempt, generation kept.
+$kind = $iv->markRepairing(2, 5);
+$row = $repairRow(2, 5);
+$t->check(
+    'markRepairing() with no generation is a repair that keeps the stored generation',
+    true === $kind && 2 === (int)$row['ivRepairAttempts'] && 4 === (int)$row['ivGeneration']
+);
+// Generation 0: ivLastSuccessGeneration defaults to 0, so a copy that never
+// verified must not read as "verified at 0".
+$pdo->exec("INSERT IGNORE INTO `nfsGroupMembers` (`ngmID`) VALUES (8)");
+$pdo->exec("INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivGeneration`, `ivState`) VALUES (2, 8, 0, 'notverified')");
+$kind = $iv->markRepairing(2, 8, 0);
+$t->check(
+    'a never-verified copy of a generation 0 image is DISTRIBUTION (false), not a repair: no attempt',
+    false === $kind && 0 === (int)$repairRow(2, 8)['ivRepairAttempts']
+);
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 8');
+// No row: the row is made, Pending, no attempt (distribution), with the generation.
+$kind = $iv->markRepairing(2, 7, 3);
+$row = $repairRow(2, 7);
+$t->check(
+    'markRepairing() makes the row a node lacks as DISTRIBUTION (false): Pending, DUE, no attempt, the generation, a window',
+    false === $kind
+        && 'pending' === $row['ivState'] && ImageIntegrity::DUE === (int)$row['ivRequested']
+        && 0 === (int)$row['ivRepairAttempts'] && 3 === (int)$row['ivGeneration']
+        && null !== $row['ivRepairAt']
+);
+// The repair window, on the database clock.
+$t->check('repairWindowOpen() is true just after markRepairing()', $iv->repairWindowOpen(2, 7, 3600));
+$pdo->exec('UPDATE `imageVerifications` SET `ivRepairAt` = NOW() - INTERVAL 2 HOUR WHERE `ivImageID` = 2 AND `ivNodeID` = 7');
+$t->check(
+    'repairWindowOpen() is false once the window has passed, and for a row never repaired',
+    !$iv->repairWindowOpen(2, 7, 3600) && !$iv->repairWindowOpen(2, 6, 3600)
+);
+// Verified clears the window and the count (the keys serveImage() sends).
+$iv->record(2, 7, ['state' => 'verified', 'generation' => 3, 'repairAt' => null, 'repairAttempts' => 0]);
+$row = $repairRow(2, 7);
+$t->check(
+    'a Verified record() with the repair keys clears ivRepairAt and the attempts',
+    'verified' === $row['ivState'] && null === $row['ivRepairAt'] && 0 === (int)$row['ivRepairAttempts']
+);
+// currentRow(): what the audit rows compare a result against (#2429).
+$cur = $iv->currentRow(2, 7);
+$t->check(
+    'currentRow() of a verified row: its state, its generation and no window',
+    ['state' => 'verified', 'generation' => 3, 'repairAt' => null, 'repairAttempts' => 0] === $cur
+);
+// Node 5 was marked for repair at generation 4 above.
+$cur = $iv->currentRow(2, 5);
+$t->check(
+    'currentRow() of a row marked for repair: Pending, and a window time',
+    'pending' === $cur['state'] && 4 === $cur['generation'] && null !== $cur['repairAt']
+);
+$t->check('currentRow() of a node with no row is null', null === $iv->currentRow(2, 99));
+// A record() that writes a new generation resets the count and the window; at
+// the same generation it keeps them (a Failed result after the window).
+// Node 7 verified at 3, so these marks are repairs that count attempts.
+$pdo->exec('UPDATE `imageVerifications` SET `ivLastSuccess` = NOW(), `ivLastSuccessGeneration` = 3 WHERE `ivImageID` = 2 AND `ivNodeID` = 7');
+$iv->markRepairing(2, 7, 3);
+$iv->markRepairing(2, 7, 3);
+$iv->record(2, 7, ['state' => 'failed', 'generation' => 3]);
+$row = $repairRow(2, 7);
+$t->check(
+    'a Failed record() at the same generation keeps the attempts and ivRepairAt',
+    'failed' === $row['ivState'] && 2 === (int)$row['ivRepairAttempts'] && null !== $row['ivRepairAt']
+);
+// A Failed result after the window clears the window and keeps the count
+// (the keys serveImage() sends); at a new generation the count restarts.
+$iv->record(2, 7, ['state' => 'failed', 'generation' => 3, 'repairAt' => null]);
+$row = $repairRow(2, 7);
+$t->check(
+    'a Failed record() with repairAt null clears ivRepairAt and keeps the attempts at the same generation',
+    'failed' === $row['ivState'] && null === $row['ivRepairAt'] && 2 === (int)$row['ivRepairAttempts']
+);
+$iv->markRepairing(2, 7, 3);
+$iv->record(2, 7, ['state' => 'failed', 'generation' => 4, 'repairAt' => null]);
+$row = $repairRow(2, 7);
+$t->check(
+    'a Failed record() with repairAt null at a new generation still restarts the attempts',
+    0 === (int)$row['ivRepairAttempts'] && null === $row['ivRepairAt'] && 4 === (int)$row['ivGeneration']
+);
+$iv->markRepairing(2, 7, 3);
+$iv->markRepairing(2, 7, 3);
+$iv->record(2, 7, ['state' => 'failed', 'generation' => 4]);
+$row = $repairRow(2, 7);
+$t->check(
+    'a record() that writes a new generation resets the attempts and ivRepairAt',
+    0 === (int)$row['ivRepairAttempts'] && null === $row['ivRepairAt']
+        && 4 === (int)$row['ivGeneration']
+);
+// The guarded record(): a pass that began at $passStart writes its Verified
+// result only if the copy was not marked as repairing at or after $passStart.
+$passStart = '2026-12-04 10:00:00';
+$verifiedValues = [
+    'state' => 'verified', 'generation' => 3, 'lastAttempt' => '2026-12-04 10:05:00',
+    'repairAt' => null, 'repairAttempts' => 0,
+];
+$pdo->exec(
+    "UPDATE `imageVerifications` SET `ivState` = 'pending', `ivRequested` = 2, `ivGeneration` = 3,"
+    . " `ivRepairAt` = '2026-12-04 10:03:00', `ivRepairAttempts` = 2 WHERE `ivImageID` = 2 AND `ivNodeID` = 7"
+);
+$iv->record(2, 7, $verifiedValues, $passStart);
+$row = $repairRow(2, 7);
+$t->check(
+    'record() with a guard: a copy marked after the pass began is not written (Pending, DUE, ivRepairAt and the attempts stay, lastAttempt untouched)',
+    'pending' === $row['ivState'] && 2 === (int)$row['ivRequested']
+        && '2026-12-04 10:03:00' === $row['ivRepairAt'] && 2 === (int)$row['ivRepairAttempts']
+        && null === $row['ivLastAttempt']
+        && true === $iv->repairedAfter(2, 7, $passStart)
+);
+$pdo->exec("UPDATE `imageVerifications` SET `ivRepairAt` = '2026-12-04 10:00:00' WHERE `ivImageID` = 2 AND `ivNodeID` = 7");
+$iv->record(2, 7, $verifiedValues, $passStart);
+$t->check(
+    'record() with a guard: a mark in the same second as the pass start is withheld too',
+    'pending' === $repairRow(2, 7)['ivState']
+);
+$pdo->exec("UPDATE `imageVerifications` SET `ivRepairAt` = '2026-12-04 09:00:00' WHERE `ivImageID` = 2 AND `ivNodeID` = 7");
+$iv->record(2, 7, $verifiedValues, $passStart);
+$row = $repairRow(2, 7);
+$t->check(
+    'record() with a guard: a mark before the pass began is written, and it clears ivRepairAt and the attempts',
+    'verified' === $row['ivState'] && null === $row['ivRepairAt'] && 0 === (int)$row['ivRepairAttempts']
+        && '2026-12-04 10:05:00' === $row['ivLastAttempt']
+        && false === $iv->repairedAfter(2, 7, $passStart)
+);
+$pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'pending', `ivRepairAt` = NULL WHERE `ivImageID` = 2 AND `ivNodeID` = 7");
+$iv->record(2, 7, $verifiedValues, $passStart);
+$t->check(
+    'record() with a guard: a row that was never marked is written',
+    'verified' === $repairRow(2, 7)['ivState']
+);
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 7');
+$iv->record(2, 7, $verifiedValues, $passStart);
+$t->check(
+    'record() with a guard: a row that does not exist is created',
+    'verified' === $repairRow(2, 7)['ivState']
+);
+$fake->responder = null;
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 7');
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 7');
+$pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\', `ivGeneration` = 3, `ivRequested` = 0, `ivRepairAt` = NULL, `ivRepairAttempts` = 0 WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+
+// ---------------------------------------------------------------------------
+// Phase 3 (#2429): readAt, the scheduled flag, the look's order, and the slots.
+// Its own rows: images 31-34 (34 is disabled), node 41 in group 9, node 42 in
+// group 8, and image 33 also in group 8. They are removed at the end of the
+// section.
+// ---------------------------------------------------------------------------
+$pdo->exec('ALTER TABLE `images` ADD COLUMN `imageEnabled` tinyint(1) NOT NULL DEFAULT 1');
+$pdo->exec('INSERT INTO `images` (`imageID`, `imageEnabled`) VALUES (31,1),(32,1),(33,1),(34,0)');
+$pdo->exec('INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmGroupID`) VALUES (41,9),(42,8)');
+$pdo->exec('INSERT INTO `imageGroupAssoc` VALUES (31,9),(32,9),(33,9),(34,9),(33,8)');
+$iv->record(31, 41, ['state' => 'verified', 'requested' => 1, 'readAt' => '2026-12-01 10:00:00']);
+$iv->record(32, 41, ['state' => 'failed', 'requested' => 0]);
+$readAt = $pdo->query('SELECT `ivReadAt` FROM `imageVerifications` WHERE `ivImageID` = 31 AND `ivNodeID` = 41')->fetchColumn();
+$t->check('record() writes readAt', '2026-12-01 10:00:00' === $readAt);
+$iv->record(31, 41, ['state' => 'verified']);
+$readAt = $pdo->query('SELECT `ivReadAt` FROM `imageVerifications` WHERE `ivImageID` = 31 AND `ivNodeID` = 41')->fetchColumn();
+$t->check('a record() with no readAt key keeps the readAt', '2026-12-01 10:00:00' === $readAt);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 1 WHERE `ivImageID` = 31 AND `ivNodeID` = 41');
+
+// markScheduled([41]), twice: 1 stays 1, 0 becomes 3, a missing row is made,
+// ivState never changes, a disabled image and another node get nothing.
+$iv->markScheduled([41]);
+$iv->markScheduled([41]);
+$sched = [];
+foreach ($pdo->query('SELECT `ivImageID`,`ivNodeID`,`ivRequested`,`ivState`,`ivRequestedAt` FROM `imageVerifications` WHERE `ivImageID` BETWEEN 31 AND 34 ORDER BY `ivImageID`,`ivNodeID`') as $r) {
+    $sched[$r['ivImageID'] . '/' . $r['ivNodeID']] = $r;
+}
+$t->check(
+    'markScheduled() twice: a 1 stays 1, a 0 becomes 3, and ivState is unchanged on both',
+    1 === (int)$sched['31/41']['ivRequested'] && 'verified' === $sched['31/41']['ivState']
+        && ImageIntegrity::SCHEDULED === (int)$sched['32/41']['ivRequested']
+        && 'failed' === $sched['32/41']['ivState']
+        && null !== $sched['32/41']['ivRequestedAt']
+);
+$t->check(
+    'markScheduled() creates the row an enabled image lacks (3, Not Verified, stamped)',
+    isset($sched['33/41'])
+        && ImageIntegrity::SCHEDULED === (int)$sched['33/41']['ivRequested']
+        && 'notverified' === $sched['33/41']['ivState']
+        && null !== $sched['33/41']['ivRequestedAt']
+);
+$t->check(
+    'markScheduled() makes no row for a disabled image, and none for another node',
+    !isset($sched['34/41']) && !isset($sched['33/42']) && 3 === count($sched)
+);
+$fresh = (int)$pdo->query('SELECT COUNT(*) FROM `imageVerifications` WHERE `ivImageID` BETWEEN 31 AND 33 AND `ivRequestedAt` IS NOT NULL')->fetchColumn();
+$t->check('every marked row has a request time (the seven day expiry needs it)', 3 === $fresh);
+
+// markDue() keeps a 1 and a 3, and sets a 2 on a 0.
+$iv->markDue(31, 41);
+$iv->markDue(32, 41);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 0 WHERE `ivImageID` = 33 AND `ivNodeID` = 41');
+$iv->markDue(33, 41);
+$t->check(
+    'markDue() keeps a 1 and a 3 and sets a 2 on a 0',
+    1 === $iv->requestedFlag(31, 41) && 3 === $iv->requestedFlag(32, 41)
+        && 2 === $iv->requestedFlag(33, 41)
+);
+
+// The look's order is 1, then 3, then 2, whatever the image ids are.
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 2, `ivRequestedAt` = NOW() WHERE `ivImageID` = 31 AND `ivNodeID` = 41');
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 3, `ivRequestedAt` = NOW() WHERE `ivImageID` = 32 AND `ivNodeID` = 41');
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 1, `ivRequestedAt` = NOW() WHERE `ivImageID` = 33 AND `ivNodeID` = 41');
+$t->check(
+    'requestedImageIDs() orders a 1, then a 3, then a 2',
+    [33, 32, 31] === $iv->requestedImageIDs(41, 3600)
+);
+// A 3 stays work for seven days. A 2 stays work for the full pass interval.
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequestedAt` = NOW() - INTERVAL 6 DAY WHERE `ivImageID` = 32 AND `ivNodeID` = 41');
+$six = $iv->requestedImageIDs(41, 3600);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequestedAt` = NOW() - INTERVAL 8 DAY WHERE `ivImageID` = 32 AND `ivNodeID` = 41');
+$eight = $iv->requestedImageIDs(41, 3600);
+$t->check(
+    'a 3 set six days ago is still work; one set eight days ago is not, and a 2 from now still is',
+    [33, 32, 31] === $six && [33, 31] === $eight
+);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 0 WHERE `ivImageID` BETWEEN 31 AND 33');
+$t->check('with nothing open, anyRequested() is false', !$iv->anyRequested(3600));
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 3, `ivRequestedAt` = NOW() WHERE `ivImageID` = 32 AND `ivNodeID` = 41');
+$t->check('a fresh 3 makes anyRequested() true', $iv->anyRequested(3600));
+
+// VerifySlots with the real default lock function, on two connections. A named
+// lock belongs to a connection, so the second one is a different service.
+$pdo2 = new \PDO(
+    $dsn . ';dbname=' . $dbName,
+    $user,
+    $pass,
+    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+);
+$fake2 = new RealLinkDb();
+$fake2->real = $pdo2;
+\FOG\Service\VerifySlots::$lockFn = null;
+FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+$slotA = \FOG\Service\VerifySlots::acquire(1);
+FogTestHarness::setStatic('FOGBase', 'DB', $fake2);
+$slotB = \FOG\Service\VerifySlots::acquire(1);
+$t->check(
+    'N=1: the first connection gets slot 1, the second connection gets null',
+    'fog_imageverify_slot_1' === $slotA && null === $slotB
+);
+$slotB2 = \FOG\Service\VerifySlots::acquire(2);
+$t->check(
+    'N=2: the second connection gets slot 2 while the first holds slot 1',
+    'fog_imageverify_slot_2' === $slotB2
+);
+\FOG\Service\VerifySlots::release($slotB2);
+FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+\FOG\Service\VerifySlots::release($slotA);
+FogTestHarness::setStatic('FOGBase', 'DB', $fake2);
+$slotB3 = \FOG\Service\VerifySlots::acquire(1);
+$t->check(
+    'after the first connection releases, the second connection gets slot 1',
+    'fog_imageverify_slot_1' === $slotB3
+);
+\FOG\Service\VerifySlots::release($slotB3);
+$free = $pdo->query("SELECT IS_FREE_LOCK('fog_imageverify_slot_1')")->fetchColumn();
+$t->check('release leaves no lock held', 1 === (int)$free);
+FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` BETWEEN 31 AND 34');
+$pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` BETWEEN 31 AND 34');
+$pdo->exec('DELETE FROM `images` WHERE `imageID` BETWEEN 31 AND 34');
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` IN (41,42)');
 
 // ---------------------------------------------------------------------------
 // The foreign keys cascade.

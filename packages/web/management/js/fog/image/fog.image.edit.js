@@ -194,6 +194,12 @@
         integrityI18n = integrityTable.data('i18n') || {},
         integritySeq = 0;
 
+    // The Storage Node Overview's Integrity badge links here with
+    // #image-integrity, so open this tab when the page loads with that hash.
+    if (window.location.hash === '#image-integrity') {
+        $('a[data-bs-toggle="tab"][href="#image-integrity"]').tab('show');
+    }
+
     function integrityBadge(state) {
         var states = integrityI18n.states || {},
             colors = integrityI18n.colors || {};
@@ -253,13 +259,15 @@
                 + '</td><td>' + integrityGeneration(r) + '</td><td>'
                 + $.escapeHtml(r.lastAttempt || i18n.never || '') + '</td><td>'
                 + $.escapeHtml(r.lastSuccess || i18n.never || '') + '</td><td>'
+                // When the oldest file of the copy was last read in full.
+                + $.escapeHtml(r.readAt || i18n.never || '') + '</td><td>'
                 // A pass under one second records 0. Show it; only a node
                 // never checked has no duration.
                 + (r.lastAttempt ? String(r.duration || 0) + ' ' + $.escapeHtml(i18n.seconds || '') : '')
                 + '</td><td>' + integrityFailures(r) + '</td></tr>';
         });
         if (html === '') {
-            html = '<tr><td colspan="8" class="text-muted">'
+            html = '<tr><td colspan="9" class="text-muted">'
                 + $.escapeHtml(i18n.none || '') + '</td></tr>';
         }
         integrityTable.find('tbody').html(html);

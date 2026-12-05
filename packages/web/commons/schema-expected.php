@@ -806,7 +806,7 @@ return [
             ],
         ],
         'imageVerifications' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `imageVerifications` ( `ivID` int(10) unsigned NOT NULL AUTO_INCREMENT, `ivImageID` int(11) NOT NULL, `ivNodeID` int(11) NOT NULL, `ivGeneration` int(10) unsigned NOT NULL DEFAULT 0, `ivState` varchar(16) NOT NULL DEFAULT \'notverified\', `ivRequested` tinyint(1) NOT NULL DEFAULT 0, `ivRequestedAt` datetime DEFAULT NULL, `ivLastAttempt` datetime DEFAULT NULL, `ivLastSuccess` datetime DEFAULT NULL, `ivLastSuccessGeneration` int(10) unsigned NOT NULL DEFAULT 0, `ivDuration` int(10) unsigned NOT NULL DEFAULT 0, `ivFailures` mediumtext DEFAULT NULL, `ivMessage` varchar(1024) NOT NULL DEFAULT \'\', PRIMARY KEY (`ivID`), UNIQUE KEY `ivImageNode` (`ivImageID`,`ivNodeID`), KEY `ivNodeID` (`ivNodeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageVerifications` ( `ivID` int(10) unsigned NOT NULL AUTO_INCREMENT, `ivImageID` int(11) NOT NULL, `ivNodeID` int(11) NOT NULL, `ivGeneration` int(10) unsigned NOT NULL DEFAULT 0, `ivState` varchar(16) NOT NULL DEFAULT \'notverified\', `ivRequested` tinyint(1) NOT NULL DEFAULT 0, `ivRequestedAt` datetime DEFAULT NULL, `ivLastAttempt` datetime DEFAULT NULL, `ivLastSuccess` datetime DEFAULT NULL, `ivLastSuccessGeneration` int(10) unsigned NOT NULL DEFAULT 0, `ivDuration` int(10) unsigned NOT NULL DEFAULT 0, `ivFailures` mediumtext DEFAULT NULL, `ivMessage` varchar(1024) NOT NULL DEFAULT \'\', `ivReadAt` datetime DEFAULT NULL, `ivRepairAt` datetime DEFAULT NULL, `ivRepairAttempts` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`ivID`), UNIQUE KEY `ivImageNode` (`ivImageID`,`ivNodeID`), KEY `ivNodeID` (`ivNodeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'ivID' => 'int(10) unsigned NOT NULL',
                 'ivImageID' => 'int(11) NOT NULL',
@@ -821,6 +821,9 @@ return [
                 'ivDuration' => 'int(10) unsigned NOT NULL DEFAULT 0',
                 'ivFailures' => 'mediumtext DEFAULT NULL',
                 'ivMessage' => 'varchar(1024) NOT NULL DEFAULT \'\'',
+                'ivReadAt' => 'datetime DEFAULT NULL',
+                'ivRepairAt' => 'datetime DEFAULT NULL',
+                'ivRepairAttempts' => 'int(11) NOT NULL DEFAULT 0',
             ],
         ],
         'inventory' => [

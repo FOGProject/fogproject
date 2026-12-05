@@ -139,6 +139,11 @@ const TABLE = [
     // RULES ancestry rule can place it. Service: the replicator and the image
     // verification service are its callers.
     'FileHashCache' => 'Service',
+    // The cluster-wide slots of image verification (#2429): named database
+    // locks, static, and it extends FOGBase only for the database handle, so
+    // no RULES ancestry rule places it. Service: the image verification
+    // service is its only caller.
+    'VerifySlots' => 'Service',
     // The read and request side of image integrity (#2429). Static, and it
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.

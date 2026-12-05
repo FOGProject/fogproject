@@ -13,6 +13,7 @@
 
 namespace FOG\Pages;
 
+use FOG\Audit\Audit;
 use FOG\Audit\ImagingStats;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
@@ -1449,6 +1450,7 @@ class ImageManagement extends FOGPage
                 _('Generation'),
                 _('Last Attempt'),
                 _('Last Success'),
+                _('Last Full Read'),
                 _('Duration'),
                 _('Problems')
             ] as $heading
@@ -1527,9 +1529,11 @@ class ImageManagement extends FOGPage
             // requireApiObjectScope(), which guards the REST route for the
             // same request. The permission alone (image.edit) is not the
             // scope.
+            // The image is loaded only after the scope check, as before.
+            $Image = null;
             if ($id < 1
                 || !Authorization::objectInScope('image', $id)
-                || !(new Image($id))->isValid()
+                || !($Image = new Image($id))->isValid()
             ) {
                 throw new \Exception(
                     _('No such image.'),
@@ -1537,6 +1541,13 @@ class ImageManagement extends FOGPage
                 );
             }
             ImageIntegrity::request($id);
+            // The request is the one thing an administrator does in the
+            // integrity feature, so it gets its own row (#2429, ADR 0021).
+            // The actor is the signed-in user, which record() fills in. The
+            // permission is the one the route required.
+            Audit::record(
+                ImageIntegrity::requestAuditRow($id, $Image->get('name'))
+            );
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $msg = json_encode(
                 [

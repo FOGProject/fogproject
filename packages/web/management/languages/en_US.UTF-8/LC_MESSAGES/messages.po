@@ -184,6 +184,10 @@ msgid "%1$s: %2$s on %3$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: repair stopped after %2$d attempts"
+msgstr ""
+
+#, php-format
 msgid "%d Mb/s"
 msgstr ""
 
@@ -499,6 +503,22 @@ msgstr ""
 
 #, php-format
 msgid "%s/min (multicast)"
+msgstr ""
+
+#, php-format
+msgid "%s: a capture is queued or running; it is not replicated until the capture ends"
+msgstr ""
+
+#, php-format
+msgid "%s: a deploy is running; replication waits"
+msgstr ""
+
+#, php-format
+msgid "%s: the copy on this node failed verification; it is not replicated until it verifies"
+msgstr ""
+
+#, php-format
+msgid "%s: the copy on this node is not verified; it is not replicated until it verifies"
 msgstr ""
 
 msgid "(all)"
@@ -1699,6 +1719,9 @@ msgid "All rights reserved."
 msgstr ""
 
 msgid "All task types, including types added later"
+msgstr ""
+
+msgid "All verification slots are in use, so this check waits for one"
 msgstr ""
 
 #, fuzzy
@@ -6671,12 +6694,6 @@ msgstr "Image Name"
 msgid "Image architecture"
 msgstr "Protected"
 
-msgid "Image captured; previous copy needs manual removal"
-msgstr ""
-
-msgid "Image captured; the integrity records were not reset"
-msgstr ""
-
 #, fuzzy
 msgid "Image is invalid"
 msgstr "Image is not valid"
@@ -7667,6 +7684,10 @@ msgstr "Last Deployed"
 
 msgid "Last Deployed"
 msgstr "Last Deployed"
+
+#, fuzzy
+msgid "Last Full Read"
+msgstr "List All %s"
 
 msgid "Last Ping"
 msgstr ""
@@ -14400,6 +14421,12 @@ msgstr ""
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
 msgstr ""
 
+msgid "The copy changed during the check; no result is written"
+msgstr ""
+
+msgid "The copy is being repaired; no result is written yet"
+msgstr ""
+
 msgid "The copy is not confirmed yet, so no result is written; the next look tries again"
 msgstr ""
 
@@ -14671,6 +14698,14 @@ msgstr "Image is not enabled"
 
 msgid "The image storage group assigned is not valid"
 msgstr "The image storage group assigned is not valid"
+
+#, fuzzy
+msgid "The image verification schedule is due"
+msgstr "Snapin Path"
+
+#, fuzzy
+msgid "The image verification schedule is not valid and is off"
+msgstr "Image is not enabled"
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
 msgstr ""
@@ -15100,7 +15135,7 @@ msgstr "No file was uploaded"
 msgid "The resource is not in a cancellable state."
 msgstr ""
 
-msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A node the service has not seen has state notverified."
+msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A verified row whose files were last read (`readAt`) before the validity period of IMAGEVERIFYVALIDDAYS days is expired. A node the service has not seen has state notverified."
 msgstr ""
 
 #, php-format
@@ -15141,6 +15176,9 @@ msgstr " | File or path cannot be reached"
 #, fuzzy
 msgid "The saved filter."
 msgstr "Printer update failed!"
+
+msgid "The schedule needs five fields: minute, hour, day of month, month and day of week"
+msgstr ""
 
 #, fuzzy
 msgid "The scope was deleted."
@@ -17140,6 +17178,9 @@ msgid "When FOG does not serve DHCP, the installer lists the option 67 file for 
 msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
+msgstr ""
+
+msgid "When the oldest file of the copy was last read in full. Null when unknown."
 msgstr ""
 
 msgid "When the plugin is removed, the assigned key will remain"

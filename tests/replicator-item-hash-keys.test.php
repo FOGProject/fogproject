@@ -34,6 +34,13 @@
 require_once __DIR__ . '/lib/replicate-items-harness.php';
 
 FogTestHarness::boot('replicator-item-hash-keys');
+// hashSnapin() and hashSyncItem() read the read limit; 0 is the plain read.
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_settingsCache',
+    ['IMAGEVERIFYREADLIMIT' => ['value' => '0', 'ts' => time()]]
+);
+FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
 
 use FOG\Service\FileHashCache;
 use FOG\Service\ImageVerify;

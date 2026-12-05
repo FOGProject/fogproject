@@ -15,7 +15,11 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Items\TaskState;
+use FOG\Items\TaskType;
+use FOG\Router\Route;
 
 /**
  * The read side and the request side of image integrity verification (#2429).
@@ -84,6 +88,14 @@ class ImageIntegrity extends FOGBase
      */
     const STALE = 'stale';
     /**
+     * The derived state of a copy that would be Verified, when the validity
+     * period is on and the files were last read before the cutoff, or the
+     * read time is unknown. Not stored, like Stale.
+     *
+     * @var string
+     */
+    const EXPIRED = 'expired';
+    /**
      * ivRequested: an administrator asked for a verify. Every file is hashed
      * again, and the row shows Pending.
      *
@@ -98,6 +110,16 @@ class ImageIntegrity extends FOGBase
      */
     const DUE = 2;
     /**
+     * ivRequested: the schedule (IMAGEVERIFYSCHEDULE) came due. Every file is
+     * hashed again, as for REQUESTED, but ivState is not touched: the row
+     * keeps its state, so Require Verified still allows a deploy during the
+     * check. An administrator's REQUESTED is served first and is never
+     * lowered to this.
+     *
+     * @var int
+     */
+    const SCHEDULED = 3;
+    /**
      * Every state a row can show, with the Bootstrap color of its badge.
      *
      * @var array
@@ -108,7 +130,8 @@ class ImageIntegrity extends FOGBase
         self::VERIFIED => 'success',
         self::FAILED => 'danger',
         self::UNAVAILABLE => 'warning',
-        self::STALE => 'warning'
+        self::STALE => 'warning',
+        self::EXPIRED => 'warning'
     ];
     /**
      * The name a state shows, translated.
@@ -130,8 +153,62 @@ class ImageIntegrity extends FOGBase
                 return _('Unavailable');
             case self::STALE:
                 return _('Stale');
+            case self::EXPIRED:
+                return _('Expired');
         }
         return _('Not Verified');
+    }
+    /**
+     * Checks the IMAGEVERIFYSCHEDULE value and returns it in one form.
+     *
+     * One check for the two readers: the settings page refuses a bad value on
+     * save, and the service refuses the same value before it marks a copy.
+     * An empty value is valid and means the schedule is off.
+     *
+     * @param string $value The cron text: five fields, or empty.
+     *
+     * @throws \Exception naming what is wrong
+     *
+     * @return string The value with single spaces between the fields; '' if off.
+     */
+    public static function normalizeSchedule($value)
+    {
+        $value = trim((string)preg_replace('/\s+/', ' ', trim((string)$value)));
+        if ('' === $value) {
+            return '';
+        }
+        $fields = explode(' ', $value);
+        if (count($fields) !== 5) {
+            throw new \Exception(
+                _('The schedule needs five fields: minute, hour, day of month, month and day of week')
+            );
+        }
+        // Only digits, *, /, - and commas. validate() checks the ranges.
+        foreach ($fields as $field) {
+            FOGCron::_sanitizeCronField($field);
+        }
+        FOGCron::validate(...$fields);
+        return $value;
+    }
+    /**
+     * The datetime before which a read is too old, from the validity period.
+     *
+     * Computed in PHP from the storage-zone clock, the one ivReadAt is
+     * written with. The database NOW() may be in another zone than the
+     * writer, so it is never used here.
+     *
+     * @return string|null Y-m-d H:i:s; null when IMAGEVERIFYVALIDDAYS is 0
+     *                     (the period is off).
+     */
+    public static function validCutoff()
+    {
+        $days = (int)self::getSetting('IMAGEVERIFYVALIDDAYS');
+        if ($days < 1) {
+            return null;
+        }
+        return self::niceDate('now')
+            ->modify('-' . $days . ' days')
+            ->format('Y-m-d H:i:s');
     }
     /**
      * The state to show for one node.
@@ -139,11 +216,21 @@ class ImageIntegrity extends FOGBase
      * @param string|null $state        ivState, null when the node has no row.
      * @param int         $generation   ivGeneration of the row.
      * @param int         $imageGeneration The image's current generation.
+     * @param string|null $readAt       ivReadAt, the storage-zone datetime the
+     *                                  oldest file was read; null if unknown.
+     * @param string|null $cutoff       The storage-zone datetime before which
+     *                                  a read is too old; null when the
+     *                                  validity period is off.
      *
      * @return string One of the keys of STATES.
      */
-    public static function derive($state, $generation, $imageGeneration)
-    {
+    public static function derive(
+        $state,
+        $generation,
+        $imageGeneration,
+        $readAt = null,
+        $cutoff = null
+    ) {
         if (null === $state || !isset(self::STATES[(string)$state])) {
             return self::NOT_VERIFIED;
         }
@@ -154,7 +241,47 @@ class ImageIntegrity extends FOGBase
         ) {
             return self::STALE;
         }
+        // The validity period. A Verified copy whose files were last read
+        // before the cutoff, or at a time nobody recorded, is Expired. The
+        // datetimes are Y-m-d H:i:s, so a string compare orders them. A
+        // Failed copy stays Failed.
+        if (self::VERIFIED === $state
+            && null !== $cutoff
+            && (null === $readAt || '' === (string)$readAt
+                || (string)$readAt < (string)$cutoff)
+        ) {
+            return self::EXPIRED;
+        }
         return $state;
+    }
+    /**
+     * The state to show for one verification row, or for none.
+     *
+     * The one place a row's columns meet derive(): the Integrity tab, the
+     * storage node image list and the storage group summary each read the
+     * same three aliases (`state`, `gen`, `readat`) and the image's current
+     * generation, so they cannot drift apart. Compute $cutoff once for the
+     * whole list (validCutoff()), not for each row.
+     *
+     * @param array|null  $row             ['state', 'gen', 'readat'], or null
+     *                                     when the node has no row.
+     * @param int         $imageGeneration The image's current generation.
+     * @param string|null $cutoff          validCutoff().
+     *
+     * @return string One of the keys of STATES.
+     */
+    public static function deriveRow($row, $imageGeneration, $cutoff)
+    {
+        if (!is_array($row)) {
+            return self::NOT_VERIFIED;
+        }
+        return self::derive(
+            $row['state'] ?? null,
+            (int)($row['gen'] ?? 0),
+            (int)$imageGeneration,
+            $row['readat'] ?? null,
+            $cutoff
+        );
     }
     /**
      * One row for each storage node of each storage group of the image.
@@ -183,6 +310,7 @@ class ImageIntegrity extends FOGBase
             . '`imageVerifications`.`ivLastAttempt` AS `attempt`, '
             . '`imageVerifications`.`ivLastSuccess` AS `success`, '
             . '`imageVerifications`.`ivLastSuccessGeneration` AS `successgen`, '
+            . '`imageVerifications`.`ivReadAt` AS `readat`, '
             . '`imageVerifications`.`ivDuration` AS `duration`, '
             . '`imageVerifications`.`ivFailures` AS `failures`, '
             . '`imageVerifications`.`ivMessage` AS `message` '
@@ -207,12 +335,14 @@ class ImageIntegrity extends FOGBase
         // PDODB answers no rows with false.
         $rows = is_array($rows) ? $rows : [];
         $out = [];
+        // Once for the whole list: one setting read, one clock read.
+        $cutoff = self::validCutoff();
         foreach ($rows as $row) {
             $hasRow = null !== $row['ivid'];
-            $state = self::derive(
-                $hasRow ? $row['state'] : null,
-                (int)$row['gen'],
-                (int)$row['imggen']
+            $state = self::deriveRow(
+                $hasRow ? $row : null,
+                (int)$row['imggen'],
+                $cutoff
             );
             $failures = [];
             $failureCount = 0;
@@ -239,6 +369,10 @@ class ImageIntegrity extends FOGBase
                 'lastSuccessGeneration' => $hasRow
                     ? (int)$row['successgen']
                     : 0,
+                // null, not '', when unknown: the OpenAPI type is nullable.
+                'readAt' => $hasRow && '' !== self::_time($row['readat'])
+                    ? self::_time($row['readat'])
+                    : null,
                 'duration' => $hasRow ? (int)$row['duration'] : 0,
                 'failureCount' => $failureCount,
                 'failures' => $failures,
@@ -305,6 +439,89 @@ class ImageIntegrity extends FOGBase
             return '';
         }
         return self::formatTime($value, 'Y-m-d H:i:s');
+    }
+    /**
+     * Does an image have a capture queued or running?
+     *
+     * The one answer for both FOGImageVerify (it does not hash a folder that
+     * a capture is writing) and the replicator under IMAGEVERIFYREPAIR (it
+     * does not copy a folder that a capture is writing), so the two cannot
+     * disagree (#2429).
+     *
+     * @param int $imageID The image.
+     *
+     * @return bool
+     */
+    public static function isBeingCaptured($imageID)
+    {
+        $states = self::fastmerge(
+            TaskState::getQueuedStates(),
+            [TaskState::getProgressState()]
+        );
+        return count(
+            (array)Route::getIds(
+                'task',
+                [
+                    'imageID' => $imageID,
+                    'typeID' => [TaskType::CAPTURE, TaskType::CAPTURE_DEBUG],
+                    'stateID' => $states
+                ]
+            )
+        ) > 0;
+    }
+    /**
+     * Is a deploy of an image in progress with one node as its storage node?
+     *
+     * The replicator under IMAGEVERIFYREPAIR does not delete or copy a file
+     * on a node a client is imaging from (#2429). A task that is checked in
+     * or in progress counts: a checked-in client reads the image within
+     * seconds. A queued task has not read a file yet, and a node that is not
+     * verified by then is refused by the deploy policy.
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The storage node a task names.
+     *
+     * @return bool
+     */
+    public static function isBeingDeployedTo($imageID, $nodeID)
+    {
+        return count(
+            (array)Route::getIds(
+                'task',
+                [
+                    'imageID' => $imageID,
+                    'storagenodeID' => $nodeID,
+                    'typeID' => TaskType::DEPLOYTASKS,
+                    'stateID' => [
+                        TaskState::getCheckedInState(),
+                        TaskState::getProgressState()
+                    ]
+                ]
+            )
+        ) > 0;
+    }
+    /**
+     * The audit row of a verify request (#2429, ADR 0021), for
+     * Audit::record(). The web page and the API route both write it, next to
+     * request(), so the two cannot differ. It has no createdBy: the actor is
+     * the signed-in user, which record() fills in.
+     *
+     * @param int    $imageID The image.
+     * @param string $name    The image's name, for the label.
+     *
+     * @return array
+     */
+    public static function requestAuditRow($imageID, $name)
+    {
+        return [
+            'type' => Audit::IMAGE_VERIFY_REQUESTED,
+            'subjectType' => 'image',
+            'subjectID' => (int)$imageID,
+            'subjectLabel' => (string)$name,
+            'permission' => 'image.edit',
+            'outcome' => Audit::ALLOWED,
+            'renderable' => 1
+        ];
     }
     /**
      * Ask the service to verify the image on every enabled node of every

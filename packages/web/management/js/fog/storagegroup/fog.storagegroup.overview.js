@@ -24,6 +24,19 @@
     // ---------------------------------------------------------------
     // SUMMARY PANE
 
+    // The derived-state counts of one node (#2429), for example
+    // "12 Verified · 1 Failed". The server sends only labels and counts, and
+    // omits a zero count. A node with none shows a dash.
+    function integritySummary(list) {
+        var parts = [];
+        $.each(list || [], function(i, s) {
+            parts.push(
+                (parseInt(s.count, 10) || 0) + ' ' + $.escapeHtml(s.label)
+            );
+        });
+        return parts.length ? parts.join(' &middot; ') : '—';
+    }
+
     function renderNodes(d, i18n) {
         var rows = '';
         $.each(d.nodes || [], function(i, n) {
@@ -35,10 +48,11 @@
                 + '</td><td>' + (parseInt(n.used, 10) || 0) + ' + '
                 + (parseInt(n.queued, 10) || 0) + ' / '
                 + (parseInt(n.max, 10) || 0) + '</td><td data-disk-id="' + id
-                + '">' + $.escapeHtml(disk[id] || '') + '</td></tr>';
+                + '">' + $.escapeHtml(disk[id] || '') + '</td><td>'
+                + integritySummary(n.integrity) + '</td></tr>';
         });
         if (rows === '') {
-            rows = '<tr><td colspan="5" class="text-muted">'
+            rows = '<tr><td colspan="6" class="text-muted">'
                 + $.escapeHtml(i18n.noNodes || '') + '</td></tr>';
         }
         $('#storagegroup-overview-nodes tbody').html(rows);

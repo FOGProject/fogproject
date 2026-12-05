@@ -96,7 +96,9 @@ $db->responder = function ($statement, $binds) use (&$sql) {
     $sql[] = $statement;
     $base = [
         'gid' => '1', 'gname' => 'A', 'isprimary' => '1', 'master' => '1',
-        'enabled' => '1', 'imggen' => '3'
+        'enabled' => '1', 'imggen' => '3',
+        // ivReadAt (schema 524): none of these rows has one.
+        'readat' => null
     ];
     return [
         $base + [
@@ -168,6 +170,42 @@ $t->check(
     'notverified' === $rows[1]['state'] && 'Not Verified' === $rows[1]['label']
         && 0 === $rows[1]['generation'] && [] === $rows[1]['failures']
 );
+
+// 3b. Expired (#2429, phase 3) on the Integrity tab: with the validity period
+// on, a Verified row read before the cutoff, or at an unknown time, is Expired.
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_settingsCache',
+    ['IMAGEVERIFYVALIDDAYS' => ['value' => '30', 'ts' => time()]]
+);
+FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+$verifiedRow = function ($nid, $readat) {
+    return [
+        'gid' => '1', 'gname' => 'A', 'isprimary' => '1', 'master' => '1',
+        'enabled' => '1', 'imggen' => '3', 'nid' => $nid, 'nname' => 'n' . $nid,
+        'ivid' => '5', 'state' => 'verified', 'gen' => '3', 'requested' => '0',
+        'attempt' => null, 'success' => null, 'successgen' => '3',
+        'duration' => '1', 'failures' => null, 'message' => '',
+        'readat' => $readat
+    ];
+};
+$db->responder = function ($statement, $binds) use ($verifiedRow) {
+    if (false === strpos($statement, 'imageVerifications')) {
+        return null;
+    }
+    return [
+        $verifiedRow('20', date('Y-m-d H:i:s')),
+        $verifiedRow('21', '2001-01-01 00:00:00'),
+        $verifiedRow('22', null)
+    ];
+};
+$exp = ImageIntegrity::rows(5);
+$t->check(
+    'with the validity period on, an old read and an unknown read are Expired, a fresh read Verified',
+    'verified' === $exp[0]['state'] && 'expired' === $exp[1]['state']
+        && 'expired' === $exp[2]['state'] && 'Expired' === $exp[1]['label']
+);
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
 
 // 4. request(): one statement, every enabled node, ON DUPLICATE KEY.
 $sql = [];
@@ -241,14 +279,23 @@ eval(
     . '  public static function can($p) { return self::$can; }'
     . '}'
     . 'class Image {'
-    . '  public static $valid = true;'
-    . '  public function __construct($id) {}'
+    . '  public static $valid = true; public static $loaded = 0;'
+    . '  public function __construct($id) { self::$loaded++; }'
     . '  public function isValid() { return self::$valid; }'
+    . '  public function get($k) { return "img-name"; }'
+    . '}'
+    // The audit writer: the real constants, and a record() that keeps the
+    // row (#2429, the image.verify.requested row).
+    . 'class Audit extends \FOG\Audit\Audit {'
+    . '  public static $rows = [];'
+    . '  public static function record(array $row) { self::$rows[] = $row; return true; }'
     . '}'
     . 'class ImageIntegrity {'
     . '  public static $requested = [];'
     . '  public static function request($id) { self::$requested[] = (int)$id; \FOG\IntegrityStub\Authorization::$calls[] = "request:$id"; if (class_exists("FOG\\\\IntegrityStub\\\\PageStub", false)) { \FOG\IntegrityStub\PageStub::$order[] = "request"; } }'
     . '  public static function rows($id) { return [["nodeID" => 1]]; }'
+    // The real audit row of a request, shared by the page and the route.
+    . FogTestHarness::liftMethod($web . '/src/Util/ImageIntegrity.php', 'requestAuditRow')
     . '}'
 );
 
@@ -269,6 +316,20 @@ $t->check(
     ['scope:image:5', 'request:5'] === \FOG\IntegrityStub\Authorization::$calls
         && [[202, ['rows' => [['nodeID' => 1]]]]] === \FOG\IntegrityStub\RouteStub::$sent
 );
+// The audit row of the request (#2429, ADR 0021): the image, the permission,
+// and no createdBy (the actor is the user, which record() fills in).
+$t->check(
+    'the verify route writes one image.verify.requested row for the image, with image.edit and an allowed outcome',
+    1 === count(\FOG\IntegrityStub\Audit::$rows)
+        && 'image.verify.requested' === \FOG\IntegrityStub\Audit::$rows[0]['type']
+        && 'image' === \FOG\IntegrityStub\Audit::$rows[0]['subjectType']
+        && 5 === \FOG\IntegrityStub\Audit::$rows[0]['subjectID']
+        && 'img-name' === \FOG\IntegrityStub\Audit::$rows[0]['subjectLabel']
+        && 'image.edit' === \FOG\IntegrityStub\Audit::$rows[0]['permission']
+        && 'allowed' === \FOG\IntegrityStub\Audit::$rows[0]['outcome']
+        && !isset(\FOG\IntegrityStub\Audit::$rows[0]['createdBy'])
+);
+\FOG\IntegrityStub\Audit::$rows = [];
 \FOG\IntegrityStub\Authorization::$calls = [];
 \FOG\IntegrityStub\Image::$valid = false;
 \FOG\IntegrityStub\RouteStub::$sent = [];
@@ -385,12 +446,28 @@ $t->check(
         && [5] === \FOG\IntegrityStub\ImageIntegrity::$requested
         && 202 === $code && [['nodeID' => 1]] === $body['rows']
 );
+$t->check(
+    'the verify POST writes one image.verify.requested row for the image, with image.edit and an allowed outcome',
+    1 === count(\FOG\IntegrityStub\Audit::$rows)
+        && 'image.verify.requested' === \FOG\IntegrityStub\Audit::$rows[0]['type']
+        && 5 === \FOG\IntegrityStub\Audit::$rows[0]['subjectID']
+        && 'img-name' === \FOG\IntegrityStub\Audit::$rows[0]['subjectLabel']
+        && 'image.edit' === \FOG\IntegrityStub\Audit::$rows[0]['permission']
+        && 'allowed' === \FOG\IntegrityStub\Audit::$rows[0]['outcome']
+        && !isset(\FOG\IntegrityStub\Audit::$rows[0]['createdBy'])
+);
+\FOG\IntegrityStub\Audit::$rows = [];
 \FOG\IntegrityStub\Authorization::$inScope = false;
+\FOG\IntegrityStub\Image::$loaded = 0;
 list($code, $body) = $post(5);
 $t->check(
     'an image out of the user\'s scope is refused as one that does not exist, and nothing is requested (R2)',
     404 === $code && 'No such image.' === $body['error']
         && [] === \FOG\IntegrityStub\ImageIntegrity::$requested
+);
+$t->check(
+    'the scope gate runs before the image is loaded (no Image is built for an image out of scope)',
+    0 === \FOG\IntegrityStub\Image::$loaded
 );
 \FOG\IntegrityStub\Authorization::$inScope = true;
 \FOG\IntegrityStub\Image::$valid = false;
@@ -405,6 +482,10 @@ list($code, $body) = $post(0);
 $t->check(
     'no posted id is refused and nothing is requested',
     404 === $code && [] === \FOG\IntegrityStub\ImageIntegrity::$requested
+);
+$t->check(
+    'a refused verify POST (scope, no image, no id) writes no audit row',
+    [] === \FOG\IntegrityStub\Audit::$rows
 );
 $js = $src('management/js/fog/image/fog.image.edit.js');
 $t->check(

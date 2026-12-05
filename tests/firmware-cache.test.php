@@ -727,9 +727,9 @@ $t->check(
 // 7. The schema step and the task type.
 // ---------------------------------------------------------------------------
 $schema = (string)file_get_contents($web . '/commons/schema.php');
-$start = strpos($schema, "// 524\n");
+$start = strpos($schema, "// 526\n");
 $step = false === $start ? '' : substr($schema, $start);
-$t->check('schema.php carries a step 524', '' !== $step);
+$t->check('schema.php carries a step 526', '' !== $step);
 $joined = (string)preg_replace('/"\s*\.\s*"/', '', $step);
 $t->check(
     'the step seeds task type 30 as an Advanced Firmware Update task, mode=fwupdate',

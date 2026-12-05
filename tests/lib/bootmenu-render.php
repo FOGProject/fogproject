@@ -102,6 +102,8 @@ FOGBase::$settings = array_merge(
         'IMAGEVERIFYDEPLOYPOLICY' => isset($scenario['verifiedNodes'])
             ? 'require'
             : 'off',
+        // The validity period (schema 524): off, as a fresh install has it.
+        'IMAGEVERIFYVALIDDAYS' => '0',
         'FOG_IPXE_BG_FILE' => 'bg.png',
         'FOG_IPXE_HOST_CPAIRS' => "cpair --foreground 1 1 ||\n"
             . "cpair --foreground 0 3 ||\ncpair --foreground 4 4 ||",

@@ -27,6 +27,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageManifestFileManager;
+use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\Mailer;
@@ -724,7 +725,9 @@ class TaskQueue extends TaskingElement
                 Audit::PARTIAL,
                 sprintf(
                     '%s: %s',
-                    _('Image captured; previous copy needs manual removal'),
+                    // Untranslated: the Audit Log shows this text as stored
+                    // (ADR 0021).
+                    'Image captured; previous copy needs manual removal',
                     $backup
                 )
             );
@@ -824,10 +827,36 @@ class TaskQueue extends TaskingElement
                 Audit::PARTIAL,
                 sprintf(
                     '%s: %s',
-                    _('Image captured; the integrity records were not reset'),
+                    // Untranslated, as above.
+                    'Image captured; the integrity records were not reset',
                     $e->getMessage()
                 )
             );
+        }
+        // IMAGEVERIFYREPAIR (#2429): the new master is the source of every
+        // replica, and with the setting on the replicator holds the image
+        // until the master verifies. Marking the node the capture wrote to
+        // as due makes its 60 second look build the manifest and verify the
+        // master within about a minute, not at the next full pass (up to an
+        // hour). Off: nothing here. Not fatal either: the capture has
+        // landed, and the full pass still verifies it.
+        if ((int)self::getSetting('IMAGEVERIFYREPAIR') > 0) {
+            try {
+                (new ImageVerificationManager())->markDue(
+                    (int)$this->Image->get('id'),
+                    (int)$this->StorageNode->get('id')
+                );
+            } catch (\Throwable $e) {
+                Audit::markOutcome(
+                    Audit::PARTIAL,
+                    sprintf(
+                        '%s: %s',
+                        // Untranslated, as above.
+                        'Image captured; the capture node was not marked for verification',
+                        $e->getMessage()
+                    )
+                );
+            }
         }
     }
     /**
