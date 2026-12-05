@@ -14700,7 +14700,7 @@ $this->schema[] = [
     . "image on its storage node is not verified. off does not check. warn "
     . "deploys anyway and logs the copy. require deploys only from a node "
     . "with a verified copy and refuses the deploy when there is none. A "
-    . "copy is verified when the Verify Image check passed for the image's "
-    . "current capture. An image that was never verified is refused under "
+    . "copy is verified when the Verify Image check passed for the current "
+    . "capture of the image. An image that was never verified is refused under "
     . "require. (Default off)','off','Image Verification')",
 ];

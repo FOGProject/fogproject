@@ -170,6 +170,11 @@ require __DIR__ . '/lib/fog-schema-collector.php';
 $steps = fogCollectSchemaSteps($schemaFile, $stepDb, PHP_INT_MAX);
 
 $stepDdl = [];
+// The INSERT, UPDATE and DELETE strings. They are not executed: what they do
+// depends on the rows a real server holds. They are PREPARED below, which
+// makes the server parse each one, so a statement that is not valid SQL
+// fails here instead of in the first upgrade that reaches it.
+$stepDml = [];
 $closures = 0;
 foreach ($steps as $updates) {
     foreach ((array)$updates as $update) {
@@ -186,6 +191,8 @@ foreach ($steps as $updates) {
             // this test was reporting, and none of them were the schema's.
             if (preg_match('/^\s*(CREATE|ALTER|DROP|RENAME)/i', $update)) {
                 $stepDdl[] = $update;
+            } else {
+                $stepDml[] = $update;
             }
             continue;
         }
@@ -458,6 +465,34 @@ foreach ([
             implode("\n      ", $parts)
         );
     }
+}
+
+// Every data statement must at least parse. A server-side prepare parses the
+// statement and runs nothing. Only a syntax error (1064) fails: a statement
+// may name a table or column a later step drops or renames, so a prepare
+// against the end state can fail for a reason that is no fault of the step.
+// #2429: an apostrophe in a setting's description ended the string literal,
+// and only the CI upgrade from stable saw it.
+$pdo->setAttribute(\PDO::ATTR_EMULATE_PREPARES, false);
+$pdo->exec(sprintf('USE `%s`', $stepDb));
+$unparsed = [];
+foreach ($stepDml as $sql) {
+    try {
+        $pdo->prepare($sql);
+    } catch (\PDOException $e) {
+        if (1064 === (int)($e->errorInfo[1] ?? 0)) {
+            $unparsed[] = '      ' . $e->getMessage() . "\n        " . substr($sql, 0, 200);
+        }
+    }
+}
+$report[] = sprintf('  %-38s %3d statements prepared', 'schema.php data statements', count($stepDml));
+if ($unparsed) {
+    $problems[] = sprintf(
+        "  %d data statement(s) in schema.php are not valid SQL on %s:\n%s\n",
+        count($unparsed),
+        $server,
+        implode("\n", $unparsed)
+    );
 }
 
 $pdo->exec(sprintf('DROP DATABASE IF EXISTS `%s`', $stepDb));
