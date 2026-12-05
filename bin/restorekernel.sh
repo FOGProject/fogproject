@@ -227,7 +227,9 @@ fi
 # still report which release they came from and a later --list stays honest.
 dots "Restoring gen-${generation}"
 st=0
-cp -a "${gendir}/." "${ipxedir}/" >>$error_log 2>&1 || st=1
+# As the storage account, which owns $ipxedir: cp writes through a link at its
+# destination, and that account can plant one there (see _asSvc).
+_asSvc cp -a "${gendir}/." "${ipxedir}/" >>$error_log 2>&1 || st=1
 if [[ $st -ne 0 ]]; then
     echo "Failed"
     echo " * Could not copy the generation into place. See $error_log."

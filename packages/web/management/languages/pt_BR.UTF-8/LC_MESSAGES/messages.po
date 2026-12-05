@@ -10711,6 +10711,14 @@ msgstr ""
 msgid "Pre-filled with what FOG would ask for. Prefix an address with IP: if it is not obvious. Removing this server's own name is allowed and warned about: netboot and FOG's own calls to itself address it by a name the certificate carries."
 msgstr ""
 
+#, fuzzy
+msgid "Predicted"
+msgstr "Protegido"
+
+#, php-format
+msgid "Predicted: hosts finish on average in %1$s instead of %2$s; the last host in %3$s."
+msgstr ""
+
 msgid "Preference key or value is not storable"
 msgstr ""
 

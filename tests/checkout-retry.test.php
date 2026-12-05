@@ -530,6 +530,7 @@ function resetWorld($typeID, $hostId = true)
             'msNFSGroupID' => 2, 'msShutdown' => 0, 'msMaxwait' => 0,
             'msSenderPID' => 0, 'msSenderNode' => 0, 'msSenderStart' => null,
             'msAnon5' => '', 'msFamily' => 4, 'msTransferStart' => null,
+            'msPredictedSecs' => null,
         ]],
     ];
 }

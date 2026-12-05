@@ -14832,6 +14832,17 @@ $this->schema[] = [
 
 // 528
 $this->schema[] = [
+    // The predicted time of a multicast session in seconds, which a group
+    // deploy stores from HostImagingRate::predictSeconds()
+    // (FOGProject/fogproject#2469). NULL when no host had history, and for
+    // a session made any other way. Field data checks the model with it.
+    "ALTER TABLE `multicastSessions` "
+    . "ADD COLUMN `msPredictedSecs` int(11) DEFAULT NULL "
+    . "AFTER `msFamily`",
+];
+
+// 529
+$this->schema[] = [
     // Network Discovery (#2480, phase 1 of #2477). The task makes FOS listen
     // for LLDP on each network adapter and report the switch and port it
     // heard. FOS only listens: it sends nothing to the switch. The host page

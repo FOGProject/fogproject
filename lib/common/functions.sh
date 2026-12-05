@@ -545,13 +545,16 @@ backupPreservedCustomizations() {
     # reaches a cp destination, and "../../something" would write outside the
     # backup directory entirely.
     [[ -n $bgfile ]] && bgfile=$(basename "$bgfile")
+    # _svcCopyOut, not cp: the storage account owns $ipxedir, and a root cp
+    # would follow a planted bg.png -> /etc/shadow and copy the target into
+    # this backup, which the restore later puts back in the tree.
     if [[ -n $bgfile && -f "${ipxedir}/${bgfile}" ]]; then
-        cp -f "${ipxedir}/${bgfile}" "${customizationsDir}/ipxe-bg/${bgfile}" >>$error_log 2>&1 || st=1
+        _svcCopyOut "${ipxedir}/${bgfile}" "${customizationsDir}/ipxe-bg/${bgfile}" || st=1
     fi
 
     local warn=0
     for f in refind.conf refind.efi refind_x64.efi refind_ia32.efi refind_aa64.efi; do
-        [[ -f "${ipxedir}/${f}" ]] && { cp -f "${ipxedir}/${f}" "${customizationsDir}/ipxe-legacy/${f}" >>$error_log 2>&1 || warn=1; }
+        [[ -f "${ipxedir}/${f}" ]] && { _svcCopyOut "${ipxedir}/${f}" "${customizationsDir}/ipxe-legacy/${f}" || warn=1; }
     done
     if [[ $st -ne 0 ]]; then
         echo "Failed"
@@ -721,11 +724,15 @@ restorePreservedCustomizations() {
     local ipxedir="${webdirdest}service/ipxe"
     local f st=0
 
+    # Every copy into $ipxedir runs as the storage account, which owns it
+    # (configureTFTPandPXE). cp writes through a link at its destination, so a
+    # copy as root would let a planted bzImage -> /etc/shadow overwrite the
+    # target. See _asSvc.
     if [[ -n $bgfile && -f "${customizationsDir}/ipxe-bg/${bgfile}" ]]; then
-        cp -f "${customizationsDir}/ipxe-bg/${bgfile}" "${ipxedir}/${bgfile}" >>$error_log 2>&1 || st=1
+        _asSvc cp -f "${customizationsDir}/ipxe-bg/${bgfile}" "${ipxedir}/${bgfile}" >>$error_log 2>&1 || st=1
     fi
     for f in refind.conf refind.efi refind_x64.efi refind_ia32.efi refind_aa64.efi; do
-        [[ -f "${customizationsDir}/ipxe-legacy/${f}" ]] && { cp -f "${customizationsDir}/ipxe-legacy/${f}" "${ipxedir}/${f}" >>$error_log 2>&1 || st=1; }
+        [[ -f "${customizationsDir}/ipxe-legacy/${f}" ]] && { _asSvc cp -f "${customizationsDir}/ipxe-legacy/${f}" "${ipxedir}/${f}" >>$error_log 2>&1 || st=1; }
     done
 
     # The snapshot now holds only kernel/init material (see the backup side),
@@ -752,9 +759,9 @@ restorePreservedCustomizations() {
             [[ -f $f ]] || continue
             bn=$(basename "$f")
             if [[ ! -e "${ipxedir}/${bn}" ]]; then
-                cp -a "$f" "${ipxedir}/${bn}" >>$error_log 2>&1 || st=1
+                _asSvc cp -a "$f" "${ipxedir}/${bn}" >>$error_log 2>&1 || st=1
             elif [[ ${restoreKernelBackup:-0} -eq 1 && $defaultnames == *" $bn "* ]]; then
-                cp -a "$f" "${ipxedir}/${bn}" >>$error_log 2>&1 || st=1
+                _asSvc cp -a "$f" "${ipxedir}/${bn}" >>$error_log 2>&1 || st=1
             fi
         done
     fi
@@ -780,7 +787,7 @@ restorePreservedCustomizations() {
             # Same content under the same name means the update did not change
             # this kernel; a sibling would just be a duplicate.
             cmp -s "${kbdir}/gen-1/${bn}" "${ipxedir}/${bn}" && continue
-            [[ -e "${ipxedir}/${bn}.${tag}" ]] || cp -a "${kbdir}/gen-1/${bn}" "${ipxedir}/${bn}.${tag}" >>$error_log 2>&1
+            [[ -e "${ipxedir}/${bn}.${tag}" ]] || _asSvc cp -a "${kbdir}/gen-1/${bn}" "${ipxedir}/${bn}.${tag}" >>$error_log 2>&1
         done
     fi
     # Files the admin marked to be kept, put back if the fresh tree has none
@@ -809,7 +816,7 @@ restorePreservedCustomizations() {
             [[ -f $f ]] || continue
             bn=$(basename "$f")
             [[ $defaultnames == *" $bn "* ]] && continue
-            [[ -e "${ipxedir}/${bn}" ]] || cp -a "$f" "${ipxedir}/${bn}" >>$error_log 2>&1 || st=1
+            [[ -e "${ipxedir}/${bn}" ]] || _asSvc cp -a "$f" "${ipxedir}/${bn}" >>$error_log 2>&1 || st=1
         done
     fi
     [[ -d $ipxedir ]] && chown -R ${SVC_user}:${apacheuser} "$ipxedir" >>$error_log 2>&1
@@ -4874,7 +4881,10 @@ configureTFTPandPXE() {
     # silently do nothing and the setgid bit would be stripped anyway.
     find $webdirdest -type d -path "${webdirdest%/}/management/logs" -prune -o \
         -type d -exec chmod 755 {} \; >>$error_log 2>&1
-    find $tftpdirdst ! -type d -exec chmod 655 {} \; >>$error_log 2>&1
+    # ! -type l: the storage account owns this tree (chown above), and chmod
+    # follows a link to its target. A link planted here would hand root's
+    # chmod any file on the box.
+    find $tftpdirdst ! -type d ! -type l -exec chmod 655 {} \; >>$error_log 2>&1
     configureDefaultiPXEfile
     # GH-963: must come AFTER every file is in place, configureDefaultiPXEfile
     # included. restorecon only fixes what already exists, so anything written
@@ -7517,10 +7527,14 @@ configureSnapins() {
         # -path, not -name: ${PKI_client_cert_dir} is an absolute path, and prune has to
         # match the directory itself for its contents to be skipped.
         _resolveSslPath
+        # ! -type l: the storage account can write this directory, and chmod
+        # and chown follow a link to its target. Without it, a link planted
+        # here (x -> /etc/shadow) would get mode 775 and the storage owner
+        # from root on the next install.
         find "$snapindir" \( -path "${PKI_client_cert_dir}" -o -path "$(_snapinSslDir)" \) -prune \
-            -o -exec chmod 775 {} + >>$error_log 2>&1
+            -o ! -type l -exec chmod 775 {} + >>$error_log 2>&1
         find "$snapindir" \( -path "${PKI_client_cert_dir}" -o -path "$(_snapinSslDir)" \) -prune \
-            -o -exec chown ${SVC_user}:$apacheuser {} + >>$error_log 2>&1
+            -o ! -type l -exec chown ${SVC_user}:$apacheuser {} + >>$error_log 2>&1
     fi
     errorStat $?
     # GH-964: same usr_t problem as the cache directory, and here the write is
@@ -9416,31 +9430,56 @@ linkOptFogDir() {
 }
 configureStorage() {
     dots "Setting up storage"
-    [[ ! -d ${STORAGE_image_share_path} ]] && mkdir ${STORAGE_image_share_path} >>$error_log 2>&1
-    [[ ! -f ${STORAGE_image_share_path}/.mntcheck ]] && touch ${STORAGE_image_share_path}/.mntcheck >>$error_log 2>&1
-    [[ ! -d ${STORAGE_image_share_path}/postdownloadscripts ]] && mkdir ${STORAGE_image_share_path}/postdownloadscripts >>$error_log 2>&1
-    if [[ ! -f ${STORAGE_image_share_path}/postdownloadscripts/fog.postdownload ]]; then
-        echo "#!/bin/bash" >"${STORAGE_image_share_path}/postdownloadscripts/fog.postdownload"
-        echo "## This file serves as a starting point to call your custom postimaging scripts." >>"${STORAGE_image_share_path}/postdownloadscripts/fog.postdownload"
-        echo "## <SCRIPTNAME> should be changed to the script you're planning to use." >>"${STORAGE_image_share_path}/postdownloadscripts/fog.postdownload"
-        echo "## Syntax of post download scripts are" >>"${STORAGE_image_share_path}/postdownloadscripts/fog.postdownload"
-        echo "#. \${postdownpath}<SCRIPTNAME>" >> "${STORAGE_image_share_path}/postdownloadscripts/fog.postdownload"
-    fi
-    [[ ! -d $storageLocationCapture ]] && mkdir $storageLocationCapture >>$error_log 2>&1
-    [[ ! -f $storageLocationCapture/.mntcheck ]] && touch $storageLocationCapture/.mntcheck >>$error_log 2>&1
-    [[ ! -d $storageLocationCapture/postinitscripts ]] && mkdir $storageLocationCapture/postinitscripts >>$error_log 2>&1
-    if [[ ! -f $storageLocationCapture/postinitscripts/fog.postinit ]]; then
-        echo "#!/bin/bash" >"$storageLocationCapture/postinitscripts/fog.postinit"
-        echo "## This file serves as a starting point to call your custom pre-imaging/post init loading scripts." >>"$storageLocationCapture/postinitscripts/fog.postinit"
-        echo "## <SCRIPTNAME> should be changed to the script you're planning to use." >>"$storageLocationCapture/postinitscripts/fog.postinit"
-        echo "## Syntax of post init scripts are" >>"$storageLocationCapture/postinitscripts/fog.postinit"
-        echo "#. \${postinitpath}<SCRIPTNAME>" >>"$storageLocationCapture/postinitscripts/fog.postinit"
-    else
-        (head -1 "$storageLocationCapture/postinitscripts/fog.postinit" | grep -q '^#!/bin/bash') || sed -i '1i#!/bin/bash' "$storageLocationCapture/postinitscripts/fog.postinit" >/dev/null 2>&1
-    fi
-    chmod -R 775 ${STORAGE_image_share_path} $storageLocationCapture >>$error_log 2>&1
-    chown -R $(id -u ${SVC_user}):$(id -g ${SVC_user}) ${STORAGE_image_share_path} $storageLocationCapture >>$error_log 2>&1
-    errorStat $?
+    local share="${STORAGE_image_share_path%/}" capture="${storageLocationCapture%/}" dir st=0
+    # The storage account owns these trees, so root writes nothing inside them
+    # (see _asSvc). Root touches only a top directory whose parent it alone
+    # controls -- /images in /, say -- where no other account can plant a
+    # link. There it creates the directory if missing and sets its owner and
+    # mode, so a fresh mount at /images is usable. Anything else, /images/dev
+    # included, the storage account creates itself.
+    #
+    # Nothing is reset recursively any more: an existing file keeps its owner
+    # and mode, and only what this run creates gets 775.
+    for dir in "$share" "$capture"; do
+        if _rootControlledDir "$(dirname "$dir")"; then
+            [[ -d $dir ]] || mkdir "$dir" >>$error_log 2>&1 || st=1
+            chown "$(id -u ${SVC_user}):$(id -g ${SVC_user})" "$dir/." >>$error_log 2>&1 || st=1
+            chmod 775 "$dir/." >>$error_log 2>&1 || st=1
+        elif [[ ! -d $dir ]]; then
+            _asSvc mkdir -m 775 "$dir" >>$error_log 2>&1 || st=1
+        fi
+    done
+    # The starter files, written as the storage account. $1 is the share,
+    # $2 the capture directory. Each step runs only when its target is absent,
+    # and each runs on its own. A failure is logged and is not fatal, as it
+    # was before: only the share and capture directories decide the status.
+    _asSvc /bin/sh -s -- "$share" "$capture" >>$error_log 2>&1 <<'EOF'
+[ -e "$1/.mntcheck" ] || { touch "$1/.mntcheck"; chmod 775 "$1/.mntcheck"; }
+[ -d "$1/postdownloadscripts" ] || mkdir -m 775 "$1/postdownloadscripts"
+f="$1/postdownloadscripts/fog.postdownload"
+if [ ! -e "$f" ]; then
+    printf '%s\n' '#!/bin/bash' \
+        '## This file serves as a starting point to call your custom postimaging scripts.' \
+        "## <SCRIPTNAME> should be changed to the script you're planning to use." \
+        '## Syntax of post download scripts are' \
+        '#. ${postdownpath}<SCRIPTNAME>' >"$f"
+    chmod 775 "$f"
+fi
+[ -e "$2/.mntcheck" ] || { touch "$2/.mntcheck"; chmod 775 "$2/.mntcheck"; }
+[ -d "$2/postinitscripts" ] || mkdir -m 775 "$2/postinitscripts"
+f="$2/postinitscripts/fog.postinit"
+if [ ! -e "$f" ]; then
+    printf '%s\n' '#!/bin/bash' \
+        '## This file serves as a starting point to call your custom pre-imaging/post init loading scripts.' \
+        "## <SCRIPTNAME> should be changed to the script you're planning to use." \
+        '## Syntax of post init scripts are' \
+        '#. ${postinitpath}<SCRIPTNAME>' >"$f"
+    chmod 775 "$f"
+elif ! head -1 "$f" | grep -q '^#!/bin/bash'; then
+    sed -i '1i#!/bin/bash' "$f"
+fi
+EOF
+    errorStat $st
     # GH-964: on the lab this directory was unlabeled_t, which is worse than
     # merely wrong -- httpd_t gets getattr/open/search on it and nothing else,
     # so the web UI could not list an image directory, and unlabeled_t masks
@@ -17632,10 +17671,77 @@ _rootSafePath() {
         [[ -L $cur ]] || continue
         # "$parent/." is the directory itself when $parent is a link this
         # loop already trusted, as /bin is for /bin/sh.
-        [[ $(stat -c %u "$parent/." 2>/dev/null) == 0 ]] || return 1
-        [[ -z $(find "$parent/." -maxdepth 0 -perm /022 2>/dev/null) ]] || return 1
+        _rootOnlyDir "$parent" || return 1
     done
     return 0
+}
+# Whether only root can change directory $1: root owns it, and no group or
+# other may write it. "$1/." is the directory itself even when $1 is a link.
+_rootOnlyDir() {
+    [[ $(stat -c %u "$1/." 2>/dev/null) == 0 ]] || return 1
+    [[ -z $(find "$1/." -maxdepth 0 -perm /022 2>/dev/null) ]]
+}
+# Run "$@" as the storage account (${SVC_user}), through util-linux setpriv.
+#
+# The installer runs as root, and a write by root through a symlink lands on
+# the link's target. The storage account owns /images, its capture directory
+# and service/ipxe, and its FTP credential is on every FOS client, so it can
+# plant a link there (fog.postinit -> /etc/shadow). A check before root's write
+# cannot hold: the account can plant the link again after the check. Writing
+# as the account itself can: the kernel then checks the account's own rights,
+# so a link it planted reaches nothing it could not already write.
+# installPackages refuses to continue without a working setpriv.
+_asSvc() {
+    local sp uid gid
+    sp=$(findSetpriv) || return 1
+    uid=$(id -u "${SVC_user}" 2>/dev/null) || return 1
+    gid=$(id -g "${SVC_user}" 2>/dev/null) || return 1
+    # Never "drop" to root: that would undo the point of the helper.
+    [[ $uid -ne 0 && $gid -ne 0 ]] || return 1
+    "$sp" --reuid="$uid" --regid="$gid" --init-groups -- "$@"
+}
+# Copy file $1, in a tree the storage account owns, to $2, in a directory only
+# root controls. The storage account reads $1 (see _asSvc), so a link it
+# planted reaches nothing it could not already read; root writes $2.
+#
+# The copy goes to a temp file and is renamed into place only when the read
+# succeeds, so a failed read leaves no empty $2 for a later step to use.
+#
+# When the storage account cannot reach $1's directory -- an install laid
+# down under umask 027 has a 0750 web tree until configureHttpd re-lays it --
+# root reads it instead, but with O_NOFOLLOW (dd iflag=nofollow), so a link at
+# $1 is refused. The account owns these directories and can make one
+# unreachable to itself on purpose (chmod 000) to force this branch, so the
+# branch must not trust what it finds. Every $1 here is a fixed name.
+#
+# O_NOFOLLOW stops a symlink, not a hard link. The kernel's
+# fs.protected_hardlinks=1 stops the account from hard-linking a file it does
+# not own; systemd sets it, but a host without systemd may not. So the root
+# branch runs only when it is 1. Otherwise, and where dd has no nofollow
+# (BusyBox), the copy fails and writes nothing.
+_svcCopyOut() {
+    local src="$1" dst="$2" tmp
+    tmp="${dst}.tmp.$$"
+    if _asSvc test -x "$(dirname "$src")" 2>/dev/null; then
+        _asSvc cat -- "$src" 2>>$error_log >"$tmp"
+    elif [[ $(cat /proc/sys/fs/protected_hardlinks 2>/dev/null) == 1 ]]; then
+        dd if="$src" iflag=nofollow status=none 2>>$error_log >"$tmp"
+    else
+        echo "Refusing to read $src as root: fs.protected_hardlinks is not 1" >>$error_log
+        false
+    fi
+    if [[ $? -eq 0 ]]; then
+        mv -f -- "$tmp" "$dst" >>$error_log 2>&1 && return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
+}
+# Whether root may create or chmod an entry directly inside directory $1:
+# only root can change $1, and no component of its path is a link in a
+# directory a non-root account can change. Then no other account can put a
+# link in it, so root's write lands where it says.
+_rootControlledDir() {
+    [[ -d $1 ]] && _rootSafePath "$1" && _rootOnlyDir "$1"
 }
 # Forum 18335/18336: repair a server installed before installfog.sh set its own
 # umask. A umask applies only when a path is created, and mkdir -p and `>` keep
@@ -19444,7 +19550,9 @@ _stageLocalSbChain() {
     # TFTP tree (configureTFTPandPXE), because this directory is made after it.
     chown -R ${SVC_user} "$live" >>$error_log 2>&1
     find "$live" -type d -exec chmod 755 {} \; >>$error_log 2>&1
-    find "$live" ! -type d -exec chmod 655 {} \; >>$error_log 2>&1
+    # ! -type l: as in configureTFTPandPXE, chmod would follow a link the
+    # storage account planted here to its target.
+    find "$live" ! -type d ! -type l -exec chmod 655 {} \; >>$error_log 2>&1
     echo "Done"
     setSELinuxContext "$tftpdirdst" tftpdir_t tftpdir_rw_t var_t
 }
@@ -20450,7 +20558,9 @@ _publishLocalBootFiles() {
             # lazily means a set that staged nothing leaves no empty directory
             # behind in the archive.
             mkdir -p "$(dirname "${staged}/${dst}")" >>$error_log 2>&1
-            if cp -f "${tftproot}/${src}" "${staged}/${dst}" >>$error_log 2>&1; then
+            # _svcCopyOut: the storage account owns the TFTP tree, and a root
+            # cp would follow a planted link and publish its target in the kit.
+            if _svcCopyOut "${tftproot}/${src}" "${staged}/${dst}"; then
                 copied=$((copied + 1))
                 case $dst in
                     secureboot-upstream/snponly.efi|secureboot-upstream/ipxe.efi)
@@ -20470,7 +20580,8 @@ _publishLocalBootFiles() {
             dst="${pair#*|}"
             [[ -f ${ipxedir}/${src} ]] || continue
             mkdir -p "$(dirname "${staged}/${dst}")" >>$error_log 2>&1
-            if cp -f "${ipxedir}/${src}" "${staged}/${dst}" >>$error_log 2>&1; then
+            # As above: the storage account owns $ipxedir.
+            if _svcCopyOut "${ipxedir}/${src}" "${staged}/${dst}"; then
                 copied=$((copied + 1))
                 case $dst in
                     refind/*.efi) haverefind=1 ;;

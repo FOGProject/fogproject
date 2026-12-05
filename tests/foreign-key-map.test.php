@@ -73,7 +73,7 @@ $notAReference = [
     // administrator types, not a row id (schema 501, #2313).
     'networkVlans.nvVID',
     // The port VLAN id a switch reported over LLDP. Untrusted display data,
-    // not a row id (schema 528, #2480).
+    // not a row id (schema 529, #2480).
     'hostNetworkNeighbor.hnnPVID',
 ];
 
@@ -454,7 +454,7 @@ $expected = [
     'hostImagingRates.hirHostID',
     // The firmware inventory (schema 522, #2457). A satellite of the host, CASCADE.
     'hostFirmware.hfHostID',
-    // The network discovery rows (schema 528, #2480). A satellite of the host, CASCADE.
+    // The network discovery rows (schema 529, #2480). A satellite of the host, CASCADE.
     'hostNetworkNeighbor.hnnHostID',
     'nodeAddresses.naStorageNodeID',
     // Plugin groups, named for the plugin rather than numbered. Each

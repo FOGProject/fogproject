@@ -687,9 +687,9 @@ $t->check(
 // 4. The schema step, the manifest and the service.
 // ---------------------------------------------------------------------------
 $schema = (string)file_get_contents($web . '/commons/schema.php');
-$start = strpos($schema, "// 528\n");
+$start = strpos($schema, "// 529\n");
 $step = false === $start ? '' : substr($schema, $start);
-$t->check('schema.php carries a step 528', '' !== $step);
+$t->check('schema.php carries a step 529', '' !== $step);
 $t->check(
     'the step seeds task type 31 as a Basic Network Discovery task, mode=netdiscovery',
     false !== strpos(

@@ -1,6 +1,7 @@
 <?php
 /**
- * Auto-merge is armed at OPEN, and only where it is safe to arm it.
+ * Auto-merge is armed at OPEN (or, for a pull request that opened
+ * conflicted, at the push that resolves it), and only where it is safe.
  *
  * The `working-1.6 pull request gate` ruleset sets the merge method to the
  * merge queue, which makes merging two steps: green checks are only the
@@ -28,7 +29,13 @@
  *   - a widened base: stable must not start merging itself as a side
  *     effect of this file;
  *   - a missing gate check: on a base with no required checks, auto-merge
- *     merges the moment a pull request opens.
+ *     merges the moment a pull request opens;
+ *   - a missing synchronize trigger: a pull request that opened conflicted
+ *     gets no `opened` run, so nothing ever arms it (#2470);
+ *   - a push that re-arms: without the timeline check, a push overrules a
+ *     person who turned auto-merge off;
+ *   - a timeline read without pipefail: a failed read counts 0 events and
+ *     arms a pull request it knows nothing about.
  *
  * Static: this reads the workflow, so it needs no runner and no network.
  *
@@ -105,6 +112,71 @@ $results[] = [
     (bool)preg_match('#types:\s*\[[^\]]*ready_for_review#', $code),
     'and ready_for_review is a trigger, so lifting the draft arms it '
         . 'instead of being a one-way door',
+];
+
+// A pull request that opened conflicted gets no `opened` run, so the push
+// that resolves the conflict is the first event that can arm it (#2470).
+// That push must arm only a pull request auto-merge never touched: a re-arm
+// would overrule a person who turned it off.
+$results[] = [
+    (bool)preg_match('#types:\s*\[[^\]]*synchronize#', $code),
+    'synchronize is a trigger, so a pull request that opened conflicted is '
+        . 'armed once the conflict is resolved',
+];
+// Every check on the timeline read is made inside that one step's text, from
+// its `- name:` line to the next one. A file-wide search passed with
+// `shell: bash` moved to another step, and with the skip line deleted.
+$touched = preg_match('#\n(\s*)- name:[^\n]*\n\1  id:\s*touched\s*\n.*?(?=\n\1- name:)#s', $code, $m)
+    ? $m[0] : '';
+$results[] = [
+    '' !== $touched
+        && (bool)preg_match("#if:\s*github\.event\.action\s*==\s*'synchronize'#", $touched),
+    'a timeline step (id: touched) runs on a push',
+];
+foreach (['auto_merge_enabled', 'auto_merge_disabled', 'added_to_merge_queue',
+          'removed_from_merge_queue'] as $event) {
+    $results[] = [
+        false !== strpos($touched, '"' . $event . '"'),
+        'on a push it counts ' . $event . ', so a push never overrules that '
+            . 'earlier decision',
+    ];
+}
+$results[] = [
+    (bool)preg_match('#\n\s*shell:\s*bash\s*\n#', $touched),
+    'the timeline read runs under shell: bash, so a failed read fails the '
+        . 'step instead of summing to 0 and arming',
+];
+$results[] = [
+    false !== strpos($touched, '--paginate')
+        && false !== strpos($touched, 's += $1')
+        && (bool)preg_match('#\[\s*"\$n"\s*-gt\s*0\s*\]#', $touched)
+        && false !== strpos($touched, 'echo "skip=true" >> "$GITHUB_OUTPUT"')
+        && false === strpos($touched, '||')
+        && false === strpos($touched, 'set +')
+        && false === strpos($touched, 'continue-on-error'),
+    'it reads every page, sums the pages, skips on any event at all, and '
+        . 'has no ||, set + or continue-on-error that could turn a failed '
+        . 'read into an arm',
+];
+$results[] = [
+    (bool)preg_match(
+        "#- name: Enable auto-merge[ \t]*\n[ \t]*if:[ \t]*steps\.touched\.outputs\.skip[ \t]*!=[ \t]*'true'[ \t]*\n#",
+        $code
+    ),
+    'and the arm step is skipped when auto-merge was ever set, with nothing '
+        . 'else on that if: line',
+];
+// Pushes share one group per pull request; opened and ready_for_review get
+// a group of their own, so a push can never cancel the run that arms on
+// marking a pull request ready.
+$results[] = [
+    (bool)preg_match(
+        "#\nconcurrency:[ \t]*\n[ \t]*group:[ \t]*automerge-\\$\{\{[ \t]*github\.event\.pull_request\.number[ \t]*\}\}-\\$\{\{[ \t]*github\.event\.action[ \t]*==[ \t]*'synchronize'[ \t]*&&[ \t]*'push'[ \t]*\|\|[ \t]*github\.event\.action[ \t]*\}\}[ \t]*\n[ \t]*cancel-in-progress:[ \t]*false[ \t]*\n#",
+        $code
+    ),
+    'two close pushes run one at a time, so the second reads the first '
+        . 'one\'s arm; and only pushes share the group, so a push cannot '
+        . 'cancel a waiting ready_for_review run',
 ];
 
 // Scope. Same-repo, dev-branch only (it took working-1.6's ruleset at the

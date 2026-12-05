@@ -253,6 +253,10 @@ final class FirmwareCache
                     // Under 1 byte a second for STALL_SECONDS is a stall.
                     CURLOPT_LOW_SPEED_LIMIT => 1,
                     CURLOPT_LOW_SPEED_TIME => self::STALL_SECONDS,
+                    // The LVFS answers by client name: no User-Agent is 429
+                    // and a browser one is 403 (checked 2026-12-05). Name
+                    // the client plainly, as fwupd does with its own.
+                    CURLOPT_USERAGENT => 'FOG/' . FOG_VERSION,
                 ]
             )->execute();
         } finally {

@@ -9634,6 +9634,14 @@ msgstr "PowerShell x64 スクリプト"
 msgid "Pre-filled with what FOG would ask for. Prefix an address with IP: if it is not obvious. Removing this server's own name is allowed and warned about: netboot and FOG's own calls to itself address it by a name the certificate carries."
 msgstr "FOG が通常要求する値をあらかじめ入力しています。アドレスが IP アドレスだと分かりにくい場合は、先頭に IP: を付けてください。このサーバー自身の名前を削除することもできますが、警告が表示されます。ネットワークブートや FOG 自身からの接続では、証明書に含まれる名前でこのサーバーにアクセスする必要があるためです。"
 
+#, fuzzy
+msgid "Predicted"
+msgstr "保護済み"
+
+#, php-format
+msgid "Predicted: hosts finish on average in %1$s instead of %2$s; the last host in %3$s."
+msgstr ""
+
 msgid "Preference key or value is not storable"
 msgstr "個人設定のキーまたは値を保存できません"
 
