@@ -1,6 +1,7 @@
 <?php
 /**
- * Auto-merge is armed at OPEN, and only where it is safe to arm it.
+ * Auto-merge is armed at OPEN (or, for a pull request that opened
+ * conflicted, at the push that resolves it), and only where it is safe.
  *
  * The `working-1.6 pull request gate` ruleset sets the merge method to the
  * merge queue, which makes merging two steps: green checks are only the
@@ -28,7 +29,13 @@
  *   - a widened base: stable must not start merging itself as a side
  *     effect of this file;
  *   - a missing gate check: on a base with no required checks, auto-merge
- *     merges the moment a pull request opens.
+ *     merges the moment a pull request opens;
+ *   - a missing synchronize trigger: a pull request that opened conflicted
+ *     gets no `opened` run, so nothing ever arms it (#2470);
+ *   - a push that re-arms: without the timeline check, a push overrules a
+ *     person who turned auto-merge off;
+ *   - a timeline read without pipefail: a failed read counts 0 events and
+ *     arms a pull request it knows nothing about.
  *
  * Static: this reads the workflow, so it needs no runner and no network.
  *

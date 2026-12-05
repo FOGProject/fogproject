@@ -2,7 +2,9 @@ name: Auto-merge
 
 # Arms GitHub's auto-merge on a pull request as soon as it is opened, so that
 # nobody has to come back and press a button when the checks eventually go
-# green.
+# green. A pull request that opened conflicted gets no `opened` run, so it is
+# armed by the push that resolves the conflict instead, provided auto-merge
+# was never set on it.
 #
 # WHY THIS EXISTS
 #
@@ -53,7 +55,8 @@ on:
     # had deliberately turned auto-merge off. So on `synchronize` the job
     # arms only a pull request whose timeline has no auto_merge_enabled or
     # auto_merge_disabled event at all -- one that was never armed, and
-    # never disarmed. See the "Arm only a never-armed pull request" step.
+    # never disarmed. See the "Skip a pull request auto-merge already
+    # touched" step.
     types: [opened, ready_for_review, synchronize]
 
 # Least privilege, stated rather than inherited -- the same reasoning the
@@ -172,7 +175,7 @@ jobs:
       # the decision was made, and a push must not overrule it. A failed
       # read fails the step: skipping silently would hide the very gap this
       # trigger exists to close.
-      - name: Arm only a never-armed pull request
+      - name: Skip a pull request auto-merge already touched
         id: touched
         if: github.event.action == 'synchronize'
         # Explicit bash is `bash -eo pipefail`; the default shell has no
