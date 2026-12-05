@@ -81,6 +81,14 @@ permissions:
   contents: write
   pull-requests: write
 
+# One run per pull request at a time, queued rather than cancelled. Two
+# pushes close together would otherwise both read a quiet timeline and both
+# arm, and a disarm that lands between one run's read and its arm would be
+# overruled. Queued, the second run reads the first one's arm and skips.
+concurrency:
+  group: automerge-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 jobs:
   arm:
     name: arm auto-merge
@@ -171,9 +179,12 @@ jobs:
       # A push arms only a pull request that auto-merge has never touched.
       # Any auto_merge_enabled event means it was armed once (it may since
       # have merged out of the queue or been disarmed), and any
-      # auto_merge_disabled event means a person turned it off. Either way
-      # the decision was made, and a push must not overrule it. A failed
-      # read fails the step: skipping silently would hide the very gap this
+      # auto_merge_disabled event means a person turned it off. The two
+      # merge-queue events count too: a person can enqueue and dequeue a
+      # pull request by hand with no auto_merge event at all (#1522 shows a
+      # dequeue by hand with no auto_merge_disabled). Either way the
+      # decision was made, and a push must not overrule it. A failed read
+      # fails the step: skipping silently would hide the very gap this
       # trigger exists to close.
       - name: Skip a pull request auto-merge already touched
         id: touched
@@ -186,7 +197,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           n=$(gh api "repos/${{ github.repository }}/issues/$PR/timeline" --paginate \
-            --jq '[.[] | select(.event == "auto_merge_enabled" or .event == "auto_merge_disabled")] | length' \
+            --jq '[.[] | select(.event == "auto_merge_enabled" or .event == "auto_merge_disabled" or .event == "added_to_merge_queue" or .event == "removed_from_merge_queue")] | length' \
             | awk '{ s += $1 } END { print s + 0 }')
           if [ "$n" -gt 0 ]; then
             echo "Auto-merge was set on #$PR before ($n event(s)); a push does not change it."

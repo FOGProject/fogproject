@@ -123,11 +123,37 @@ $results[] = [
     'synchronize is a trigger, so a pull request that opened conflicted is '
         . 'armed once the conflict is resolved',
 ];
+// Every check on the timeline read is made inside that one step's text, from
+// its `- name:` line to the next one. A file-wide search passed with
+// `shell: bash` moved to another step, and with the skip line deleted.
+$touched = preg_match('#\n(\s*)- name:[^\n]*\n\1  id:\s*touched\s*\n.*?(?=\n\1- name:)#s', $code, $m)
+    ? $m[0] : '';
 $results[] = [
-    (bool)preg_match('#auto_merge_enabled#', $code)
-        && (bool)preg_match('#auto_merge_disabled#', $code)
-        && (bool)preg_match("#github\.event\.action\s*==\s*'synchronize'#", $code),
-    'on a push it reads the timeline for any earlier arm or disarm',
+    '' !== $touched
+        && (bool)preg_match("#if:\s*github\.event\.action\s*==\s*'synchronize'#", $touched),
+    'a timeline step (id: touched) runs on a push',
+];
+foreach (['auto_merge_enabled', 'auto_merge_disabled', 'added_to_merge_queue',
+          'removed_from_merge_queue'] as $event) {
+    $results[] = [
+        false !== strpos($touched, '"' . $event . '"'),
+        'on a push it counts ' . $event . ', so a push never overrules that '
+            . 'earlier decision',
+    ];
+}
+$results[] = [
+    (bool)preg_match('#\n\s*shell:\s*bash\s*\n#', $touched),
+    'the timeline read runs under shell: bash, so a failed read fails the '
+        . 'step instead of summing to 0 and arming',
+];
+$results[] = [
+    false !== strpos($touched, '--paginate')
+        && false !== strpos($touched, 's += $1')
+        && (bool)preg_match('#\[\s*"\$n"\s*-gt\s*0\s*\]#', $touched)
+        && false !== strpos($touched, 'echo "skip=true" >> "$GITHUB_OUTPUT"')
+        && false === strpos($touched, '||'),
+    'it reads every page, sums the pages, skips on any event at all, and '
+        . 'has no || fallback that could turn a failed read into an arm',
 ];
 $results[] = [
     (bool)preg_match(
@@ -137,9 +163,12 @@ $results[] = [
     'and the arm step is skipped when auto-merge was ever set',
 ];
 $results[] = [
-    (bool)preg_match('#id:\s*touched\s*\n(?:\s*\S.*\n)*?\s*shell:\s*bash\s*\n#', $code),
-    'the timeline read runs under shell: bash, so a failed read fails the '
-        . 'step instead of summing to 0 and arming',
+    (bool)preg_match(
+        '#\nconcurrency:\s*\n\s*group:\s*automerge-\$\{\{\s*github\.event\.pull_request\.number\s*\}\}\s*\n\s*cancel-in-progress:\s*false#',
+        $code
+    ),
+    'runs queue one per pull request, so a disarm between a read and an arm '
+        . 'is read by the next run instead of overruled',
 ];
 
 // Scope. Same-repo, dev-branch only (it took working-1.6's ruleset at the
