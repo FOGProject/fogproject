@@ -22,6 +22,8 @@ final class FileHashFakes
 {
     /** @var array "nodeID|sha256(path)" => [size, mtime, ctime, sha256] */
     public static $rows = [];
+    /** @var string The storage-zone datetime store() writes and returns. */
+    public static $now = '2026-01-01 00:00:00';
     /** @var int How many times store() ran. */
     public static $stores = 0;
     /** @var int How many times forget() ran. */
@@ -63,8 +65,10 @@ final class FileHashFakes
             . '    \\FileHashFakes::$stores++;'
             . '    \\FileHashFakes::$rows[(int)$nodeID . "|" . $pathHash] = ['
             . '      "size" => (int)$size, "mtime" => (int)$mtime, "ctime" => (int)$ctime,'
-            . '      "sha256" => (string)$sha256'
+            . '      "sha256" => (string)$sha256,'
+            . '      "hashedAt" => \\FileHashFakes::$now'
             . '    ];'
+            . '    return \\FileHashFakes::$now;'
             . '  }'
             . '}'
         );

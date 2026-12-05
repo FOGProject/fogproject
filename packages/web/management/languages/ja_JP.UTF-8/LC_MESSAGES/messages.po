@@ -172,6 +172,10 @@ msgid "%1$s: %2$s on %3$s"
 msgstr "%1$s: %2$s（%3$s 上）"
 
 #, php-format
+msgid "%1$s: repair stopped after %2$d attempts"
+msgstr ""
+
+#, php-format
 msgid "%d Mb/s"
 msgstr ""
 
@@ -478,6 +482,22 @@ msgstr ""
 
 #, php-format
 msgid "%s/min (multicast)"
+msgstr ""
+
+#, php-format
+msgid "%s: a capture is queued or running; it is not replicated until the capture ends"
+msgstr ""
+
+#, php-format
+msgid "%s: a deploy is running; replication waits"
+msgstr ""
+
+#, php-format
+msgid "%s: the copy on this node failed verification; it is not replicated until it verifies"
+msgstr ""
+
+#, php-format
+msgid "%s: the copy on this node is not verified; it is not replicated until it verifies"
 msgstr ""
 
 msgid "(all)"
@@ -1547,6 +1567,9 @@ msgstr "すべての権利を留保します。"
 
 msgid "All task types, including types added later"
 msgstr "後から追加されるタイプも含む、すべてのタスクタイプ"
+
+msgid "All verification slots are in use, so this check waits for one"
+msgstr ""
 
 msgid "Allocated"
 msgstr "割り当て済み"
@@ -6009,12 +6032,6 @@ msgstr "イメージを追加しました！"
 msgid "Image architecture"
 msgstr "イメージのアーキテクチャ"
 
-msgid "Image captured; previous copy needs manual removal"
-msgstr "イメージのキャプチャが完了しました。以前のコピーは手動で削除する必要があります"
-
-msgid "Image captured; the integrity records were not reset"
-msgstr ""
-
 msgid "Image is invalid"
 msgstr "イメージが無効です"
 
@@ -6867,6 +6884,10 @@ msgstr "最終展開"
 
 msgid "Last Deployed"
 msgstr "最終展開"
+
+#, fuzzy
+msgid "Last Full Read"
+msgstr "すべてのロールを一覧表示"
 
 msgid "Last Ping"
 msgstr "最終 Ping 実行日時"
@@ -12949,6 +12970,12 @@ msgstr ""
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
 msgstr ""
 
+msgid "The copy changed during the check; no result is written"
+msgstr ""
+
+msgid "The copy is being repaired; no result is written yet"
+msgstr ""
+
 msgid "The copy is not confirmed yet, so no result is written; the next look tries again"
 msgstr ""
 
@@ -13215,6 +13242,14 @@ msgstr "イメージが有効ではありません"
 
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
+
+#, fuzzy
+msgid "The image verification schedule is due"
+msgstr "次のイメージのサイズを取得しています:"
+
+#, fuzzy
+msgid "The image verification schedule is not valid and is off"
+msgstr "イメージが有効ではありません"
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
 msgstr ""
@@ -13635,7 +13670,7 @@ msgstr "個人設定をクリアしました。"
 msgid "The resource is not in a cancellable state."
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
 
-msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A node the service has not seen has state notverified."
+msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A verified row whose files were last read (`readAt`) before the validity period of IMAGEVERIFYVALIDDAYS days is expired. A node the service has not seen has state notverified."
 msgstr ""
 
 #, php-format
@@ -13675,6 +13710,9 @@ msgstr "ファイルまたはパスにアクセスできません"
 
 msgid "The saved filter."
 msgstr "保存済みフィルター。"
+
+msgid "The schedule needs five fields: minute, hour, day of month, month and day of week"
+msgstr ""
 
 #, fuzzy
 msgid "The scope was deleted."
@@ -15552,6 +15590,9 @@ msgid "When FOG does not serve DHCP, the installer lists the option 67 file for 
 msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
+msgstr ""
+
+msgid "When the oldest file of the copy was last read in full. Null when unknown."
 msgstr ""
 
 msgid "When the plugin is removed, the assigned key will remain"
@@ -18026,6 +18067,9 @@ msgstr "{node}"
 
 #~ msgid "Image Size: ON SERVER"
 #~ msgstr "イメージサイズ: サーバー上"
+
+#~ msgid "Image captured; previous copy needs manual removal"
+#~ msgstr "イメージのキャプチャが完了しました。以前のコピーは手動で削除する必要があります"
 
 #~ msgid "Image to DMI Mappings"
 #~ msgstr "イメージと DMI のマッピング"

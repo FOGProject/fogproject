@@ -61,6 +61,9 @@ class ImageVerification extends FOGController
         'lastAttempt' => 'ivLastAttempt',
         'lastSuccess' => 'ivLastSuccess',
         'lastSuccessGeneration' => 'ivLastSuccessGeneration',
+        'readAt' => 'ivReadAt',
+        'repairAt' => 'ivRepairAt',
+        'repairAttempts' => 'ivRepairAttempts',
         'duration' => 'ivDuration',
         'failures' => 'ivFailures',
         'message' => 'ivMessage'

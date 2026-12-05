@@ -45,12 +45,14 @@ class FileHashManager extends FOGManagerController
      * @param int    $nodeID   The storage node (nfsGroupMembers.ngmID).
      * @param string $pathHash The sha256 of the absolute path.
      *
-     * @return array|null size, mtime, ctime, sha256; null when there is no row
+     * @return array|null size, mtime, ctime, sha256, hashedAt (the storage-zone
+     *                    datetime the file was read); null when there is no row
      */
     public function forPath($nodeID, $pathHash)
     {
         $st = self::$DB->link()->prepare(
-            'SELECT `fhSize`,`fhMtime`,`fhCtime`,`fhSha256` FROM `fileHashes`'
+            'SELECT `fhSize`,`fhMtime`,`fhCtime`,`fhSha256`,`fhHashedAt`'
+            . ' FROM `fileHashes`'
             . ' WHERE `fhNodeID` = ? AND `fhPathHash` = ?'
         );
         $st->execute([(int)$nodeID, (string)$pathHash]);
@@ -63,6 +65,7 @@ class FileHashManager extends FOGManagerController
             'mtime' => (int)$row['fhMtime'],
             'ctime' => (int)$row['fhCtime'],
             'sha256' => (string)$row['fhSha256'],
+            'hashedAt' => (string)$row['fhHashedAt'],
         ];
     }
     /**
@@ -91,7 +94,8 @@ class FileHashManager extends FOGManagerController
      * @param string $sha256   The hash of the content.
      * @param string $now      The storage-zone datetime; only a test passes it
      *
-     * @return void
+     * @return string The storage-zone datetime written to fhHashedAt, so the
+     *                caller reports the same clock the row holds.
      */
     public function store(
         $nodeID,
@@ -125,5 +129,6 @@ class FileHashManager extends FOGManagerController
                 $now,
             ]
         );
+        return $now;
     }
 }

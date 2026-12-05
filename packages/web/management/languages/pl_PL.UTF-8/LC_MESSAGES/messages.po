@@ -176,6 +176,10 @@ msgid "%1$s: %2$s on %3$s"
 msgstr "%1$s: %2$s na %3$s"
 
 #, php-format
+msgid "%1$s: repair stopped after %2$d attempts"
+msgstr ""
+
+#, php-format
 msgid "%d Mb/s"
 msgstr ""
 
@@ -500,6 +504,22 @@ msgstr ""
 
 #, php-format
 msgid "%s/min (multicast)"
+msgstr ""
+
+#, php-format
+msgid "%s: a capture is queued or running; it is not replicated until the capture ends"
+msgstr ""
+
+#, php-format
+msgid "%s: a deploy is running; replication waits"
+msgstr ""
+
+#, php-format
+msgid "%s: the copy on this node failed verification; it is not replicated until it verifies"
+msgstr ""
+
+#, php-format
+msgid "%s: the copy on this node is not verified; it is not replicated until it verifies"
 msgstr ""
 
 msgid "(all)"
@@ -1557,6 +1577,9 @@ msgstr "Wszelkie prawa zastrzeżone."
 
 msgid "All task types, including types added later"
 msgstr "Wszystkie typy zadań, w tym dodane później"
+
+msgid "All verification slots are in use, so this check waits for one"
+msgstr ""
 
 msgid "Allocated"
 msgstr "Przydzielono"
@@ -5979,12 +6002,6 @@ msgstr "Dodano obraz!"
 msgid "Image architecture"
 msgstr "Architektura obrazu"
 
-msgid "Image captured; previous copy needs manual removal"
-msgstr "Obraz przechwycono; poprzednią kopię należy usunąć ręcznie"
-
-msgid "Image captured; the integrity records were not reset"
-msgstr ""
-
 msgid "Image is invalid"
 msgstr "Obraz jest nieprawidłowy"
 
@@ -6835,6 +6852,10 @@ msgstr "Ostatnio wdrożono"
 
 msgid "Last Deployed"
 msgstr "Ostatnio wdrożono"
+
+#, fuzzy
+msgid "Last Full Read"
+msgstr "Lista wszystkich: role"
 
 msgid "Last Ping"
 msgstr "Ostatni ping"
@@ -12840,6 +12861,12 @@ msgstr ""
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
 msgstr "Potwierdzony istniejący obiekt docelowy (Target) lub null przed zatwierdzeniem utworzenia."
 
+msgid "The copy changed during the check; no result is written"
+msgstr ""
+
+msgid "The copy is being repaired; no result is written yet"
+msgstr ""
+
 msgid "The copy is not confirmed yet, so no result is written; the next look tries again"
 msgstr ""
 
@@ -13102,6 +13129,14 @@ msgstr "Obraz nie jest włączony."
 
 msgid "The image storage group assigned is not valid"
 msgstr "Przypisana grupa magazynowania obrazu jest nieprawidłowa"
+
+#, fuzzy
+msgid "The image verification schedule is due"
+msgstr "Sprawdzanie rozmiaru obrazu dla"
+
+#, fuzzy
+msgid "The image verification schedule is not valid and is off"
+msgstr "Obraz nie jest włączony."
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
 msgstr ""
@@ -13516,7 +13551,7 @@ msgstr "Wyczyszczono preferencję."
 msgid "The resource is not in a cancellable state."
 msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
 
-msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A node the service has not seen has state notverified."
+msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A verified row whose files were last read (`readAt`) before the validity period of IMAGEVERIFYVALIDDAYS days is expired. A node the service has not seen has state notverified."
 msgstr ""
 
 #, php-format
@@ -13556,6 +13591,9 @@ msgstr "Plik lub ścieżka są niedostępne"
 
 msgid "The saved filter."
 msgstr "Zapisany filtr."
+
+msgid "The schedule needs five fields: minute, hour, day of month, month and day of week"
+msgstr ""
 
 #, fuzzy
 msgid "The scope was deleted."
@@ -15428,6 +15466,9 @@ msgstr ""
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
 msgstr "Jeśli do komputera przypisano oprogramowanie, ten pakiet zostanie uruchomiony przed nim, a nie po nim. Użyj tej opcji dla pakietu, którego działanie zostałoby zablokowane przez zainstalowane oprogramowanie, np. skryptu PowerShell blokowanego po instalacji oprogramowania zabezpieczającego. Wymaga FOG Agent w wersji 0.1.27 lub nowszej."
 
+msgid "When the oldest file of the copy was last read in full. Null when unknown."
+msgstr ""
+
 msgid "When the plugin is removed, the assigned key will remain"
 msgstr "Po usunięciu wtyczki przypisany klucz pozostanie"
 
@@ -17001,6 +17042,9 @@ msgstr "{node}"
 
 #~ msgid "Image Replicator"
 #~ msgstr "Replikacja obrazów"
+
+#~ msgid "Image captured; previous copy needs manual removal"
+#~ msgstr "Obraz przechwycono; poprzednią kopię należy usunąć ręcznie"
 
 #~ msgid "Imaging Log"
 #~ msgstr "Dziennik obrazowania"

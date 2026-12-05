@@ -37,6 +37,19 @@ class ImageVerificationManager extends FOGManagerController
      */
     public $tablename = 'imageVerifications';
     /**
+     * Days a SCHEDULED flag stays work (see _openFlagSql()).
+     *
+     * @var int
+     */
+    const SCHEDULED_DAYS = 7;
+    /**
+     * The repairs of one copy at one generation before the replicator stops
+     * deleting and recopying it (IMAGEVERIFYREPAIR, #2429).
+     *
+     * @var int
+     */
+    const REPAIR_MAX_ATTEMPTS = 3;
+    /**
      * The friendly names record() accepts, and their columns.
      *
      * @var array
@@ -48,6 +61,11 @@ class ImageVerificationManager extends FOGManagerController
         'lastAttempt' => 'ivLastAttempt',
         'lastSuccess' => 'ivLastSuccess',
         'lastSuccessGeneration' => 'ivLastSuccessGeneration',
+        // When the bytes were last read: the validity period (#2429).
+        'readAt' => 'ivReadAt',
+        // The repair window and the attempt count (IMAGEVERIFYREPAIR, #2429).
+        'repairAt' => 'ivRepairAt',
+        'repairAttempts' => 'ivRepairAttempts',
         'duration' => 'ivDuration',
         'failures' => 'ivFailures',
         'message' => 'ivMessage',
@@ -82,36 +100,179 @@ class ImageVerificationManager extends FOGManagerController
         return (int)$st->fetchColumn();
     }
     /**
+     * Is the stored state of this image on this node Failed at this generation?
+     *
+     * Only the stored state 'failed' at the image's current generation counts.
+     * Stale, Expired, Not Verified, Unavailable and no row all answer false,
+     * so nothing changes where FOGImageVerify has not recorded Failed. The
+     * replicator asks this of its own (source) node before it copies anything.
+     *
+     * @param int $imageID    The image.
+     * @param int $nodeID     The storage node.
+     * @param int $generation The image's generation now.
+     *
+     * @return bool
+     */
+    public function sourceFailed($imageID, $nodeID, $generation)
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT 1 FROM `imageVerifications`'
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+            . ' AND `ivState` = ? AND `ivGeneration` = ?'
+        );
+        $st->execute([
+            (int)$imageID,
+            (int)$nodeID,
+            ImageIntegrity::FAILED,
+            (int)$generation
+        ]);
+        return false !== $st->fetchColumn();
+    }
+    /**
+     * What the row of one image on one node says now, before a result is
+     * written over it (the audit rows of #2429 compare against it).
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The storage node.
+     *
+     * @return array|null state, generation, repairAt (null when no repair
+     *                    window was opened) and repairAttempts; null when
+     *                    there is no row
+     */
+    public function currentRow($imageID, $nodeID)
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT `ivState`, `ivGeneration`, `ivRepairAt`,'
+            . ' `ivRepairAttempts`'
+            . ' FROM `imageVerifications`'
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+        );
+        $st->execute([(int)$imageID, (int)$nodeID]);
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return null;
+        }
+        return [
+            'state' => (string)$row['ivState'],
+            'generation' => (int)$row['ivGeneration'],
+            'repairAt' => $row['ivRepairAt'],
+            'repairAttempts' => (int)$row['ivRepairAttempts']
+        ];
+    }
+    /**
      * Writes the result for one image on one node, creating the row if needed.
      *
      * Only the keys in $values are written. A null value writes SQL NULL
      * (ivLastAttempt, ivLastSuccess and ivFailures take it).
      *
-     * @param int   $imageID The image.
-     * @param int   $nodeID  The storage node.
-     * @param array $values  friendly name (see COLUMNS) => value
+     * With $unlessRepairedAfter, an existing row is changed only if its
+     * ivRepairAt is NULL or before that time (IMAGEVERIFYREPAIR, #2429). A
+     * pass that began reading at that time has read a file the replicator has
+     * since deleted, so its Verified result must not overwrite the Pending
+     * state markRepairing() set. The test is part of the one upsert, so a
+     * mark that lands between the read of the row and the write cannot be
+     * missed. A row that does not exist is created. The repair columns are
+     * written last, so every other column is tested against the old
+     * ivRepairAt.
+     *
+     * @param int         $imageID            The image.
+     * @param int         $nodeID             The storage node.
+     * @param array       $values             friendly name (see COLUMNS) => value
+     * @param string|null $unlessRepairedAfter Y-m-d H:i:s on the database clock
+     *                                         (dbNow() from before the read);
+     *                                         null writes always.
      *
      * @return void
      */
-    public function record($imageID, $nodeID, array $values)
-    {
+    public function record(
+        $imageID,
+        $nodeID,
+        array $values,
+        $unlessRepairedAfter = null
+    ) {
         $cols = ['`ivImageID`', '`ivNodeID`'];
         $args = [(int)$imageID, (int)$nodeID];
         $upd = [];
+        $updLast = [];
+        $updArgs = [];
+        // Strict <: a mark in the same second as the pass start cannot be
+        // told from one made before the read, so the result is withheld and
+        // the next look reads again (as clearRequested() does).
+        $guard = '(`ivRepairAt` IS NULL OR `ivRepairAt` < ?)';
+        // A new generation starts the repair count and the repair window over
+        // (IMAGEVERIFYREPAIR, #2429): they describe the old capture. This
+        // must come before the ivGeneration assignment below. MySQL and
+        // MariaDB evaluate the assignments left to right, so ivGeneration
+        // still holds the old value here. A caller that sets the repair
+        // columns itself is left alone, for each column: a Verified result
+        // clears both, and a Failed result after the window clears the
+        // window and keeps the count (the cap holds).
+        if (array_key_exists('generation', $values)
+            && !array_key_exists('repairAttempts', $values)
+        ) {
+            $upd[] = '`ivRepairAttempts` = IF(`ivGeneration` <> VALUES(`ivGeneration`), 0, `ivRepairAttempts`)';
+        }
+        if (array_key_exists('generation', $values)
+            && !array_key_exists('repairAt', $values)
+        ) {
+            $upd[] = '`ivRepairAt` = IF(`ivGeneration` <> VALUES(`ivGeneration`), NULL, `ivRepairAt`)';
+        }
         foreach (self::COLUMNS as $name => $column) {
             if (!array_key_exists($name, $values)) {
                 continue;
             }
             $cols[] = '`' . $column . '`';
             $args[] = $values[$name];
-            $upd[] = '`' . $column . '` = VALUES(`' . $column . '`)';
+            if (null === $unlessRepairedAfter) {
+                $upd[] = '`' . $column . '` = VALUES(`' . $column . '`)';
+                continue;
+            }
+            $set = '`' . $column . '` = IF(' . $guard . ', VALUES(`'
+                . $column . '`), `' . $column . '`)';
+            if (in_array($column, ['ivRepairAt', 'ivRepairAttempts'], true)) {
+                $updLast[] = $set;
+            } else {
+                $upd[] = $set;
+                $updArgs[] = (string)$unlessRepairedAfter;
+            }
+        }
+        // The repair columns last, each with its own copy of the time.
+        foreach ($updLast as $set) {
+            $upd[] = $set;
+            $updArgs[] = (string)$unlessRepairedAfter;
         }
         $sql = 'INSERT INTO `imageVerifications` (' . implode(',', $cols) . ')'
             . ' VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')';
         if ($upd) {
             $sql .= ' ON DUPLICATE KEY UPDATE ' . implode(',', $upd);
         }
-        self::$DB->link()->prepare($sql)->execute($args);
+        self::$DB->link()->prepare($sql)->execute(
+            array_merge($args, $updArgs)
+        );
+    }
+    /**
+     * Was the copy marked as repairing at or after a time?
+     *
+     * Read after a guarded record(), to tell the pass whether its result was
+     * written. Not atomic with that write: a mark that lands in between gives
+     * a true answer for a write that did happen, which only makes the pass
+     * skip its flag clear (the mark set DUE, so the next look runs anyway).
+     *
+     * @param int    $imageID The image.
+     * @param int    $nodeID  The storage node.
+     * @param string $time    dbNow() from before the pass read the files.
+     *
+     * @return bool
+     */
+    public function repairedAfter($imageID, $nodeID, $time)
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT 1 FROM `imageVerifications`'
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+            . ' AND `ivRepairAt` IS NOT NULL AND `ivRepairAt` >= ?'
+        );
+        $st->execute([(int)$imageID, (int)$nodeID, (string)$time]);
+        return false !== $st->fetchColumn();
     }
     /**
      * The time on the database server.
@@ -141,10 +302,15 @@ class ImageVerificationManager extends FOGManagerController
      */
     private static function _openFlagSql($dueSeconds)
     {
+        // A SCHEDULED is work for SCHEDULED_DAYS after the schedule set it,
+        // so a flag on an image no pass reaches cannot keep the look busy.
         return '(`ivRequested` = ' . ImageIntegrity::REQUESTED
             . ' OR (`ivRequested` = ' . ImageIntegrity::DUE
             . ' AND `ivRequestedAt` > NOW() - INTERVAL '
-            . max(0, (int)$dueSeconds) . ' SECOND))';
+            . max(0, (int)$dueSeconds) . ' SECOND)'
+            . ' OR (`ivRequested` = ' . ImageIntegrity::SCHEDULED
+            . ' AND `ivRequestedAt` > NOW() - INTERVAL '
+            . self::SCHEDULED_DAYS . ' DAY))';
     }
     /**
      * Is any verify request open, on any node?
@@ -166,13 +332,17 @@ class ImageVerificationManager extends FOGManagerController
      * @param int $nodeID     The storage node.
      * @param int $dueSeconds How long a DUE stays work (_openFlagSql()).
      *
-     * @return array The image ids.
+     * @return array The image ids, an administrator's request first, then the
+     *               scheduled ones, then the due ones.
      */
     public function requestedImageIDs($nodeID, $dueSeconds)
     {
         $st = self::$DB->link()->prepare(
             'SELECT `ivImageID` FROM `imageVerifications`'
             . ' WHERE `ivNodeID` = ? AND ' . self::_openFlagSql($dueSeconds)
+            . ' ORDER BY FIELD(`ivRequested`, ' . ImageIntegrity::REQUESTED
+            . ', ' . ImageIntegrity::SCHEDULED . ', ' . ImageIntegrity::DUE
+            . '), `ivImageID`'
         );
         $st->execute([(int)$nodeID]);
         return array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
@@ -185,7 +355,9 @@ class ImageVerificationManager extends FOGManagerController
      * administrator's request (a pass hashes every file again, and the row
      * shows Pending) and ImageIntegrity::DUE: the pass hashes only the files
      * that changed. The row is created when the node has none. One
-     * statement, so it never lowers a REQUESTED to a DUE. The time is always
+     * statement, so it never lowers a REQUESTED or a SCHEDULED to a DUE: a
+     * recopy during a scheduled check must keep the forced re-read, or the
+     * readAt stays old and the copy goes Expired. The time is always
      * now, even for a REQUESTED: a forced pass that began before the recopy
      * then cannot clear the mark (clearRequested()). ivState is not touched,
      * so a due row keeps its last state.
@@ -198,6 +370,7 @@ class ImageVerificationManager extends FOGManagerController
     public function markDue($imageID, $nodeID)
     {
         $req = ImageIntegrity::REQUESTED;
+        $sched = ImageIntegrity::SCHEDULED;
         $due = ImageIntegrity::DUE;
         self::$DB->link()->prepare(
             'INSERT INTO `imageVerifications`'
@@ -205,9 +378,254 @@ class ImageVerificationManager extends FOGManagerController
             . ' VALUES (?, ?, ' . $due . ', NOW())'
             . ' ON DUPLICATE KEY UPDATE'
             . ' `ivRequestedAt` = NOW(),'
-            . ' `ivRequested` = IF(`ivRequested` = ' . $req . ', ' . $req
-            . ', ' . $due . ')'
+            . ' `ivRequested` = IF(`ivRequested` IN (' . $req . ', ' . $sched
+            . '), `ivRequested`, ' . $due . ')'
         )->execute([(int)$imageID, (int)$nodeID]);
+    }
+    /**
+     * Marks a target copy as being repaired, after the replicator deleted or
+     * recopied a file of it there (IMAGEVERIFYREPAIR, #2429).
+     *
+     * markDue() keeps the row's state, so a Verified copy stayed eligible
+     * under Require Verified while a file of it was gone. With repair on the
+     * file really is gone, so the state is Pending, which Require Verified
+     * refuses. One statement:
+     *  - ivState is Pending;
+     *  - ivRequested rises to DUE, and never lowers a REQUESTED or a
+     *    SCHEDULED (the same IF as markDue());
+     *  - ivRepairAt is now: the repair window opens (ImageVerify::serveImage()
+     *    records only a Verified result in it);
+     *  - ivRepairAttempts: a mark on a copy that had VERIFIED at the image's
+     *    current generation (ivLastSuccessGeneration), or that a full pass
+     *    has recorded FAILED at it, is a REPAIR and counts one more attempt.
+     *    Any other mark is the DISTRIBUTION of a capture: no row, a row of
+     *    an older generation, or a copy that was marked at this generation
+     *    but has no result at it yet (a transfer that stopped part way and
+     *    is copied again). The count is 0 and the row takes the image's
+     *    generation. The window still opens for a distribution, so a pass
+     *    that reads a half-copied file records no false Failed. A
+     *    distribution that already has a window at this generation keeps
+     *    it, so the window closes and a Failed result can be recorded;
+     *    after that the next mark is a repair, and the cap bounds them.
+     *
+     * The count is decided inside the one upsert, so it is atomic. The kind
+     * of mark that is returned comes from a read just before it. A race
+     * between the two can only change which audit row the caller writes,
+     * never the count. (A user variable set inside the statement would make
+     * the read atomic too, but MySQL 8.0 deprecates that.)
+     *
+     * @param int      $imageID    The image.
+     * @param int      $nodeID     The storage node.
+     * @param int|null $generation The image's generation now; null leaves the
+     *                             row's generation as it is and counts an
+     *                             attempt on an existing row (a new row
+     *                             starts at 0).
+     *
+     * @return bool True for a repair (an attempt was counted), false for the
+     *              distribution of a new capture
+     */
+    public function markRepairing($imageID, $nodeID, $generation = null)
+    {
+        $link = self::$DB->link();
+        $req = ImageIntegrity::REQUESTED;
+        $sched = ImageIntegrity::SCHEDULED;
+        $due = ImageIntegrity::DUE;
+        $args = [(int)$imageID, (int)$nodeID];
+        $genCol = '';
+        $genVal = '';
+        // ivLastSuccessGeneration is NOT NULL DEFAULT 0, so a copy that never
+        // verified also reads 0. "Verified at this generation" therefore
+        // needs a recorded success (ivLastSuccess) as well, or every mark on
+        // a generation 0 image would count as a repair.
+        $st = $link->prepare(
+            'SELECT `ivLastSuccessGeneration`, `ivLastSuccess`, `ivState`,'
+            . ' `ivGeneration`'
+            . ' FROM `imageVerifications`'
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+        );
+        $st->execute([(int)$imageID, (int)$nodeID]);
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        // Without a generation every mark on an existing row is a repair;
+        // the insert path makes a row with no attempt.
+        $repair = false !== $row;
+        $attempts = ' `ivRepairAttempts` = `ivRepairAttempts` + 1,';
+        // Every mark opens the window (the clock of serveImage()'s rule)...
+        $window = ' `ivRepairAt` = NOW(),';
+        if (null !== $generation) {
+            // A REPAIR: the copy verified at this generation, or a full pass
+            // recorded it Failed at this generation (a distribution whose
+            // window closed on a bad copy: the next mark is an attempt, or
+            // a transfer that always stops part way would loop Pending,
+            // Failed, Pending and never reach the cap). The window and the
+            // count are assigned before ivState and ivGeneration in the
+            // UPDATE, so this reads the row's own values.
+            $isRepair = '((`ivLastSuccess` IS NOT NULL'
+                . ' AND `ivLastSuccessGeneration` = ?)'
+                . ' OR (`ivState` = \'' . ImageIntegrity::FAILED . '\''
+                . ' AND `ivGeneration` = ?))';
+            // ...except a distribution that already has a window at this
+            // generation keeps it. A transfer that stops part way on every
+            // cycle would otherwise move the window every 10 minutes, and it
+            // would never close: the copy would stay Pending for good and
+            // never show Failed. A repair attempt opens a new window; the
+            // cap bounds those.
+            $window = ' `ivRepairAt` = IF(' . $isRepair . ', NOW(),'
+                . ' IF(`ivRepairAt` IS NOT NULL AND `ivGeneration` = ?,'
+                . ' `ivRepairAt`, NOW())),';
+            // A repair counts one more attempt; a distribution starts at 0
+            // and stores this generation.
+            $repair = false !== $row && (
+                (null !== $row['ivLastSuccess']
+                    && (int)$row['ivLastSuccessGeneration'] === (int)$generation)
+                || (ImageIntegrity::FAILED === $row['ivState']
+                    && (int)$row['ivGeneration'] === (int)$generation)
+            );
+            $genCol = ' `ivGeneration`,';
+            $genVal = ' ?,';
+            // A mark that is not a repair keeps the count at the same
+            // generation: the second mark inside a repair's window finds the
+            // row Pending, and a reset there would hold the count at 0 or 1
+            // for good. A new generation starts at 0.
+            $attempts = ' `ivRepairAttempts` = IF(' . $isRepair
+                . ', `ivRepairAttempts` + 1,'
+                . ' IF(`ivGeneration` = ?, `ivRepairAttempts`, 0)),'
+                . ' `ivGeneration` = ?,';
+            // Every placeholder after id and node is the generation: one in
+            // VALUES, then each one in the UPDATE. Counted from the SQL, so
+            // an edit to a fragment cannot leave the list out of step.
+            $args = array_merge(
+                $args,
+                array_fill(
+                    0,
+                    1 + substr_count($window . $attempts, '?'),
+                    (int)$generation
+                )
+            );
+        }
+        $link->prepare(
+            'INSERT INTO `imageVerifications`'
+            . ' (`ivImageID`, `ivNodeID`,' . $genCol . ' `ivState`,'
+            . ' `ivRequested`, `ivRequestedAt`, `ivRepairAt`,'
+            . ' `ivRepairAttempts`)'
+            . ' VALUES (?, ?,' . $genVal . ' \'' . ImageIntegrity::PENDING
+            . '\', ' . $due . ', NOW(), NOW(), 0)'
+            . ' ON DUPLICATE KEY UPDATE'
+            . $window
+            . $attempts
+            . ' `ivState` = \'' . ImageIntegrity::PENDING . '\','
+            . ' `ivRequestedAt` = NOW(),'
+            . ' `ivRequested` = IF(`ivRequested` IN (' . $req . ', ' . $sched
+            . '), `ivRequested`, ' . $due . ')'
+        )->execute($args);
+        return $repair;
+    }
+    /**
+     * The repair attempts of one copy at one generation.
+     *
+     * @param int $imageID    The image.
+     * @param int $nodeID     The storage node.
+     * @param int $generation The image's generation now.
+     *
+     * @return int 0 for no row, and for a row of another generation
+     */
+    public function repairAttempts($imageID, $nodeID, $generation)
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT `ivRepairAttempts` FROM `imageVerifications`'
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+            . ' AND `ivGeneration` = ?'
+        );
+        $st->execute([(int)$imageID, (int)$nodeID, (int)$generation]);
+        return (int)$st->fetchColumn();
+    }
+    /**
+     * Is the repair window of one copy open?
+     *
+     * Open while ivRepairAt is younger than $seconds, on the database clock.
+     * A copy that was not recopied has no ivRepairAt: closed.
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The storage node.
+     * @param int $seconds The window: the full pass interval.
+     *
+     * @return bool
+     */
+    public function repairWindowOpen($imageID, $nodeID, $seconds)
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT 1 FROM `imageVerifications`'
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+            . ' AND `ivRepairAt` IS NOT NULL'
+            . ' AND `ivRepairAt` > NOW() - INTERVAL '
+            . max(0, (int)$seconds) . ' SECOND'
+        );
+        $st->execute([(int)$imageID, (int)$nodeID]);
+        return false !== $st->fetchColumn();
+    }
+    /**
+     * Lowers a SCHEDULED flag to DUE, after a scheduled pass read every file
+     * but a young one (#2429).
+     *
+     * The WHERE keeps it to a SCHEDULED row, so an administrator's request
+     * that arrived meanwhile (REQUESTED) is never lowered. The time is now,
+     * so the DUE stays work for a full pass interval (_openFlagSql()).
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The storage node.
+     *
+     * @return void
+     */
+    public function demoteScheduled($imageID, $nodeID)
+    {
+        self::$DB->link()->prepare(
+            'UPDATE `imageVerifications`'
+            . ' SET `ivRequested` = ' . ImageIntegrity::DUE
+            . ', `ivRequestedAt` = NOW()'
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+            . ' AND `ivRequested` = ' . ImageIntegrity::SCHEDULED
+        )->execute([(int)$imageID, (int)$nodeID]);
+    }
+    /**
+     * Marks every enabled image of each node's storage group as scheduled for
+     * a full re-read (IMAGEVERIFYSCHEDULE, #2429).
+     *
+     * One statement: it creates the row a copy does not have yet, and for a
+     * row that exists it sets ivRequested to SCHEDULED, but keeps a
+     * REQUESTED, which a pass serves first and which shows Pending. It does
+     * not write ivState. request() sets Pending, and Require Verified refuses
+     * a Pending copy, so a scheduled check must not go through it: deploys
+     * keep working while the files are read again.
+     *
+     * @param int[] $nodeIDs The storage nodes this service is.
+     *
+     * @return void
+     */
+    public function markScheduled(array $nodeIDs)
+    {
+        $nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
+        if (!$nodeIDs) {
+            return;
+        }
+        $req = ImageIntegrity::REQUESTED;
+        $sched = ImageIntegrity::SCHEDULED;
+        // The ids are cast to int above, so they are safe to write inline.
+        self::$DB->link()->exec(
+            'INSERT INTO `imageVerifications`'
+            . ' (`ivImageID`, `ivNodeID`, `ivRequested`, `ivRequestedAt`)'
+            . ' SELECT `images`.`imageID`, `nfsGroupMembers`.`ngmID`, '
+            . $sched . ', NOW()'
+            . ' FROM `nfsGroupMembers`'
+            . ' JOIN `imageGroupAssoc` ON `imageGroupAssoc`.`igaStorageGroupID`'
+            . ' = `nfsGroupMembers`.`ngmGroupID`'
+            . ' JOIN `images` ON `images`.`imageID` = `imageGroupAssoc`.`igaImageID`'
+            . ' WHERE `nfsGroupMembers`.`ngmID` IN (' . implode(',', $nodeIDs) . ')'
+            . " AND `images`.`imageEnabled` = '1'"
+            . ' GROUP BY `images`.`imageID`, `nfsGroupMembers`.`ngmID`'
+            . ' ON DUPLICATE KEY UPDATE'
+            . ' `ivRequestedAt` = NOW(),'
+            . ' `ivRequested` = IF(`ivRequested` = ' . $req . ', ' . $req
+            . ', ' . $sched . ')'
+        );
     }
     /**
      * Clears the request flag a pass has served.
@@ -230,5 +648,71 @@ class ImageVerificationManager extends FOGManagerController
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
             . ' AND (`ivRequestedAt` IS NULL OR `ivRequestedAt` < ?)'
         )->execute([(int)$imageID, (int)$nodeID, (string)$passStart]);
+    }
+    /**
+     * The count of each derived state for each of several nodes.
+     *
+     * One grouped read of the rows, then the counting happens here through
+     * ImageIntegrity::derive(), so a derived state (Stale) is right and a
+     * SQL GROUP BY on ivState cannot miscount it. A copy with no row counts as
+     * Not Verified. Only state counts leave: no message, no file path.
+     *
+     * @param int[] $nodeIDs  The storage nodes.
+     * @param int[] $imageIDs The images each node is expected to hold.
+     *
+     * @return array nodeID => [state => count], zero counts omitted. Every
+     *               node asked for is a key, with [] when there is no image.
+     */
+    public function nodeSummaries(array $nodeIDs, array $imageIDs)
+    {
+        $nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
+        $imageIDs = array_values(array_unique(array_map('intval', $imageIDs)));
+        $out = [];
+        foreach ($nodeIDs as $nodeID) {
+            $out[$nodeID] = [];
+        }
+        if (!$nodeIDs || !$imageIDs) {
+            return $out;
+        }
+        // The ids are cast to int above, so they are safe to write inline.
+        $rows = self::$DB->query(
+            'SELECT `imageVerifications`.`ivNodeID` AS `node`, '
+            . '`imageVerifications`.`ivImageID` AS `image`, '
+            . '`imageVerifications`.`ivState` AS `state`, '
+            . '`imageVerifications`.`ivGeneration` AS `gen`, '
+            . '`imageVerifications`.`ivReadAt` AS `readat`, '
+            . '`images`.`imageGeneration` AS `imggen` '
+            . 'FROM `imageVerifications` JOIN `images` ON '
+            . '`images`.`imageID` = `imageVerifications`.`ivImageID` '
+            . 'WHERE `imageVerifications`.`ivNodeID` IN ('
+            . implode(',', $nodeIDs) . ') AND `imageVerifications`.`ivImageID` IN ('
+            . implode(',', $imageIDs) . ')'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false.
+        $rows = is_array($rows) ? $rows : [];
+        $seen = [];
+        // Once for all rows: the validity cutoff, so a Verified copy read too
+        // long ago counts as Expired, as on the Integrity tab.
+        $cutoff = ImageIntegrity::validCutoff();
+        foreach ($rows as $row) {
+            $nodeID = (int)$row['node'];
+            $state = ImageIntegrity::deriveRow(
+                $row,
+                (int)$row['imggen'],
+                $cutoff
+            );
+            $out[$nodeID][$state] = ($out[$nodeID][$state] ?? 0) + 1;
+            $seen[$nodeID] = ($seen[$nodeID] ?? 0) + 1;
+        }
+        // An image with no row on a node is Not Verified.
+        foreach ($nodeIDs as $nodeID) {
+            $missing = count($imageIDs) - ($seen[$nodeID] ?? 0);
+            if ($missing > 0) {
+                $out[$nodeID][ImageIntegrity::NOT_VERIFIED] = (
+                    $out[$nodeID][ImageIntegrity::NOT_VERIFIED] ?? 0
+                ) + $missing;
+            }
+        }
+        return $out;
     }
 }
