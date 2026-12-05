@@ -1548,6 +1548,9 @@ msgstr "すべての権利を留保します。"
 msgid "All task types, including types added later"
 msgstr "後から追加されるタイプも含む、すべてのタスクタイプ"
 
+msgid "All verification slots are in use, so this check waits for one"
+msgstr ""
+
 msgid "Allocated"
 msgstr "割り当て済み"
 
@@ -6867,6 +6870,10 @@ msgstr "最終展開"
 
 msgid "Last Deployed"
 msgstr "最終展開"
+
+#, fuzzy
+msgid "Last Full Read"
+msgstr "すべてのロールを一覧表示"
 
 msgid "Last Ping"
 msgstr "最終 Ping 実行日時"
@@ -13216,6 +13223,14 @@ msgstr "イメージが有効ではありません"
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
 
+#, fuzzy
+msgid "The image verification schedule is due"
+msgstr "次のイメージのサイズを取得しています:"
+
+#, fuzzy
+msgid "The image verification schedule is not valid and is off"
+msgstr "イメージが有効ではありません"
+
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
 msgstr ""
 
@@ -13635,7 +13650,7 @@ msgstr "個人設定をクリアしました。"
 msgid "The resource is not in a cancellable state."
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
 
-msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A node the service has not seen has state notverified."
+msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A verified row whose files were last read (`readAt`) before the validity period of IMAGEVERIFYVALIDDAYS days is expired. A node the service has not seen has state notverified."
 msgstr ""
 
 #, php-format
@@ -13675,6 +13690,9 @@ msgstr "ファイルまたはパスにアクセスできません"
 
 msgid "The saved filter."
 msgstr "保存済みフィルター。"
+
+msgid "The schedule needs five fields: minute, hour, day of month, month and day of week"
+msgstr ""
 
 #, fuzzy
 msgid "The scope was deleted."
@@ -15552,6 +15570,9 @@ msgid "When FOG does not serve DHCP, the installer lists the option 67 file for 
 msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
+msgstr ""
+
+msgid "When the oldest file of the copy was last read in full. Null when unknown."
 msgstr ""
 
 msgid "When the plugin is removed, the assigned key will remain"
