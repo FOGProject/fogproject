@@ -2637,6 +2637,72 @@ msgid "Choosing the target disk at the client works only for a single-host unica
 msgstr ""
 
 #, fuzzy
+msgid "Chunk index cannot create the folder"
+msgstr "Impossible de créer le fichier temporaire."
+
+#, fuzzy
+msgid "Chunk index cannot delete the file"
+msgstr "Impossible de créer le fichier temporaire."
+
+#, fuzzy
+msgid "Chunk index cannot read the file"
+msgstr "Impossible de lire le fichier tmp."
+
+#, fuzzy
+msgid "Chunk index cannot read the folder"
+msgstr "Impossible de lire le répertoire"
+
+#, fuzzy
+msgid "Chunk index cannot write the file"
+msgstr "Impossible de créer le fichier temporaire."
+
+#, php-format
+msgid "Chunk index done for image %1$s (ID %2$d) on node %3$s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index done for the sweep on node %s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index failed for image %1$s (ID %2$d) on node %3$s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index failed for the sweep on node %s"
+msgstr ""
+
+msgid "Chunk index found no file"
+msgstr ""
+
+#, fuzzy
+msgid "Chunk index line is not valid"
+msgstr "Valeur des minutes invalide"
+
+msgid "Chunk index needs 64-bit PHP"
+msgstr ""
+
+msgid "Chunk index path refused"
+msgstr ""
+
+msgid "Chunk index skipped a file that changed during the read; the next pass tries again"
+msgstr ""
+
+msgid "Chunk index skipped an image folder that resolves elsewhere"
+msgstr ""
+
+msgid "Chunk index skipped: no storage account"
+msgstr ""
+
+#, php-format
+msgid "Chunk index started for image %1$s (ID %2$d) on node %3$s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index started for the sweep on node %s"
+msgstr ""
+
+#, fuzzy
 msgid "Cisco IOS, on the interface of the client network:"
 msgstr "Ce n'est pas le maître de ce groupe"
 
@@ -13326,6 +13392,9 @@ msgstr ""
 msgid "The image path %s has a control character."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
+msgid "The image path .chunks is reserved for the chunk index"
+msgstr ""
+
 #, fuzzy
 msgid "The image path is not valid."
 msgstr "L'image n'est pas activée."
@@ -16446,6 +16515,10 @@ msgstr "Imprimante iPrint"
 msgid "image"
 msgstr "image"
 
+#, fuzzy, php-format
+msgid "image %1$s (ID %2$d) on node %3$s"
+msgstr "%1$s : %2$s sur %3$s"
+
 msgid "image file found, file"
 msgstr "fichier image trouvé, fichier"
 
@@ -16903,6 +16976,10 @@ msgstr "Réussi"
 #, php-format
 msgid "supports FOG up to %s; this server is %s"
 msgstr "Prend en charge FOG jusqu'à %s ; ce serveur est %s"
+
+#, php-format
+msgid "sweep on node %s"
+msgstr ""
 
 #, fuzzy
 msgid "sync path replication"
@@ -17832,9 +17909,6 @@ msgstr "{node}"
 
 #~ msgid "Membership"
 #~ msgstr "Appartenance"
-
-#~ msgid "Minute value is not valid"
-#~ msgstr "Valeur des minutes invalide"
 
 #~ msgid "Module"
 #~ msgstr "Module"

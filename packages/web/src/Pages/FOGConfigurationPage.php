@@ -5283,6 +5283,8 @@ class FOGConfigurationPage extends FOGPage
             'IMAGEVERIFYGLOBALENABLED' => true,
             // Image repair (schema 525): a 1/0 flag, so a checkbox.
             'IMAGEVERIFYREPAIR' => true,
+            // The chunk index (schema 532): a 1/0 flag, so a checkbox.
+            'IMAGECHUNKINDEX' => true,
             'SYNCREPLICATORGLOBALENABLED' => true,
             // The sync replicator's kind switches (schema 511, 512 and 515).
             'SYNCREPLICATORSYNCPATHSENABLED' => true,

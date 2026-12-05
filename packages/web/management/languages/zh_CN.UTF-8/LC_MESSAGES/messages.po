@@ -2882,6 +2882,72 @@ msgid "Choosing the target disk at the client works only for a single-host unica
 msgstr ""
 
 #, fuzzy
+msgid "Chunk index cannot create the folder"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
+msgid "Chunk index cannot delete the file"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
+msgid "Chunk index cannot read the file"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy
+msgid "Chunk index cannot read the folder"
+msgstr "无法创建管理单元工作"
+
+#, fuzzy
+msgid "Chunk index cannot write the file"
+msgstr "无法读取tmp文件。"
+
+#, php-format
+msgid "Chunk index done for image %1$s (ID %2$d) on node %3$s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index done for the sweep on node %s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index failed for image %1$s (ID %2$d) on node %3$s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index failed for the sweep on node %s"
+msgstr ""
+
+msgid "Chunk index found no file"
+msgstr ""
+
+#, fuzzy
+msgid "Chunk index line is not valid"
+msgstr "分钟值无效"
+
+msgid "Chunk index needs 64-bit PHP"
+msgstr ""
+
+msgid "Chunk index path refused"
+msgstr ""
+
+msgid "Chunk index skipped a file that changed during the read; the next pass tries again"
+msgstr ""
+
+msgid "Chunk index skipped an image folder that resolves elsewhere"
+msgstr ""
+
+msgid "Chunk index skipped: no storage account"
+msgstr ""
+
+#, php-format
+msgid "Chunk index started for image %1$s (ID %2$d) on node %3$s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index started for the sweep on node %s"
+msgstr ""
+
+#, fuzzy
 msgid "Cisco IOS, on the interface of the client network:"
 msgstr "|这不是主要组"
 
@@ -14783,6 +14849,9 @@ msgstr ""
 msgid "The image path %s has a control character."
 msgstr "|文件或无法达成通道"
 
+msgid "The image path .chunks is reserved for the chunk index"
+msgstr ""
+
 #, fuzzy
 msgid "The image path is not valid."
 msgstr "图片未启用"
@@ -18118,6 +18187,10 @@ msgstr "iPrint的打印机"
 msgid "image"
 msgstr "图片"
 
+#, fuzzy, php-format
+msgid "image %1$s (ID %2$d) on node %3$s"
+msgstr "打印机已经存在"
+
 msgid "image file found, file"
 msgstr ""
 
@@ -18612,6 +18685,10 @@ msgstr "成功"
 
 #, php-format
 msgid "supports FOG up to %s; this server is %s"
+msgstr ""
+
+#, php-format
+msgid "sweep on node %s"
 msgstr ""
 
 #, fuzzy
@@ -19529,9 +19606,6 @@ msgstr ""
 
 #~ msgid "Membership"
 #~ msgstr "籍"
-
-#~ msgid "Minute value is not valid"
-#~ msgstr "分钟值无效"
 
 #, fuzzy
 #~ msgid "Module"

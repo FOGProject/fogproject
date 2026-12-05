@@ -302,6 +302,7 @@ eval(
     . "    public static \$log = 'x.log';\n"
     . "    protected static function wlog(\$s, \$p) { file_put_contents(\$p, \$s, FILE_APPEND); }\n"
     . FogTestHarness::liftMethod($service, 'startTasking') . "\n"
+    . FogTestHarness::liftMethod($service, '_runAsEnv') . "\n"
     . FogTestHarness::liftMethod($service, '_writeAll') . "\n"
     . FogTestHarness::liftMethod($service, '_closePipes') . "\n"
     . FogTestHarness::liftMethod($service, '_setprivPath') . "\n"

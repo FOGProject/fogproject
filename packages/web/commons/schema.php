@@ -14953,3 +14953,21 @@ $this->schema[] = [
     . "the devices of this host. BIOS/UEFI capsule and Secure Boot dbx "
     . "updates are not included.'",
 ];
+
+// 532
+$this->schema[] = [
+    // The chunk index (#2487, phase A1 of #2331). Off by default, so an
+    // upgrade changes nothing. INSERT IGNORE keeps an administrator's value
+    // if the step runs again. The description holds no apostrophe: the SQL
+    // is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('IMAGECHUNKINDEX','Build the chunk index. When set to 1, each "
+    . "storage node records how every image file it holds, once Verified, "
+    . "cuts into content-defined chunks. The index is in .chunks/index below "
+    . "the storage path and takes about 1.4 MB for each GB of image. It holds "
+    . "offsets, lengths and checksums, not image data. It changes nothing "
+    . "about capture, deploy or replication yet: it is the index that chunk "
+    . "replication will use. (Default 0)','0','Image Verification')",
+];
