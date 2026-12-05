@@ -7,7 +7,9 @@
  *
  *   - Behavior: canTaskType() answers from the role's grants, accepts the
  *     'tasktype.*' wildcard and '*', and refuses an undeclared type even to
- *     '*'. Seeded through reflection, so no database.
+ *     '*'. Seeded through reflection, so no database. ttID 32, Secure Boot
+ *     dbx Update, has its own permission: tasktype.30 does not grant it
+ *     (#2489).
  *   - Coverage: every method that starts a task calls the check, and no
  *     file outside the known set calls createImagePackage(). A new entry
  *     point fails here until it checks the type or is added to the exempt
@@ -20,6 +22,7 @@
  */
 
 use FOG\Auth\Authorization;
+use FOG\Items\TaskType;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
@@ -39,13 +42,20 @@ $check = function ($ok, $what) use (&$fails) {
 $set = function ($prop, $value) {
     FogTestHarness::setStatic('Authorization', $prop, $value);
 };
-$set('_taskTypes', [1 => 'Deploy', 2 => 'Capture']);
+$set('_taskTypes', [
+    1 => 'Deploy',
+    2 => 'Capture',
+    TaskType::FIRMWARE_UPDATE => 'Firmware Update',
+    TaskType::DBX_UPDATE => 'Secure Boot dbx Update',
+]);
 $set('_registry', null);
 $set('_permCache', [
     5 => ['host.task', 'tasktype.1'],
     6 => ['host.task', 'tasktype.*'],
     7 => ['*'],
-    8 => ['host.task']
+    8 => ['host.task'],
+    9 => ['host.task', 'tasktype.30'],
+    10 => ['host.task', 'tasktype.32']
 ]);
 
 $check(Authorization::canTaskType(1, 5), 'a role granted tasktype.1 may deploy');
@@ -55,7 +65,15 @@ $check(Authorization::canTaskType(2, 7), "'*' grants every declared type");
 $check(!Authorization::canTaskType(99, 7), "'*' does not grant a type that is not on the server");
 $check(!Authorization::canTaskType(1, 8), 'host.task alone no longer starts a task');
 $check(
-    ['1', '2'] === Authorization::registry()['tasktype'],
+    !Authorization::canTaskType(TaskType::DBX_UPDATE, 9),
+    'a role with Firmware Update but without tasktype.32 cannot start a dbx update'
+);
+$check(
+    Authorization::canTaskType(TaskType::DBX_UPDATE, 10),
+    'a role granted tasktype.32 can'
+);
+$check(
+    ['1', '2', '30', '32'] === Authorization::registry()['tasktype'],
     'registry() declares one tasktype action per ttID'
 );
 $check(

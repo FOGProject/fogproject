@@ -18,12 +18,14 @@
  * a cached CAB and a fresh metadata pair. Nothing is fetched: every case
  * either fails the gate or finds its file cached.
  *   - no MAC, an unknown MAC, a host with no task, a Firmware Inventory task,
- *     a bad file name, and mac=0 with the real MAC in a POST body: status
- *     404, empty body.
+ *     a Disk Diagnostics task, a bad file name, and mac=0 with the real MAC
+ *     in a POST body: status 404, empty body.
  *   - the cached CAB and the cached metadata, for a host with a Firmware
  *     Update task in progress: status 200, application/octet-stream, the
  *     right Content-Length, and the body equal to the file byte for byte,
  *     with its `##` and its whitespace untouched.
+ *   - the cached CAB for a Secure Boot dbx Update task in progress (ttID 32):
+ *     status 200 and the same bytes (#2489).
  *
  * php-cgi is required. Without it this test FAILS rather than skips.
  *
@@ -206,6 +208,7 @@ $notFound = [
     'an unknown MAC' => [[], ['mac' => '52:54:00:99:99:99'] + $good],
     'a host with no task' => [['hasTask' => false], $good],
     'a Firmware Inventory task' => [['type' => TaskType::FIRMWARE_INVENTORY], $good],
+    'a Disk Diagnostics task' => [['type' => TaskType::DISK_DIAGNOSTICS], $good],
     'a queued Firmware Update task' => [['state' => TaskState::getQueuedState()], $good],
     'a bad file name' => [[], ['file' => '../firmware/' . $name] + $good],
 ];
@@ -234,6 +237,12 @@ $t->check(
 $t->check(
     'and the body is the file byte for byte: no ## added, no whitespace changed',
     $cab === $run['body']
+);
+// A Secure Boot dbx Update task in progress is served the same cached file (#2489).
+$run = fceRun($bin, ['base' => $base, 'type' => TaskType::DBX_UPDATE], $good);
+$t->check(
+    'a Secure Boot dbx Update task: status 200 and the body is the cached CAB byte for byte',
+    200 === $run['status'] && $cab === $run['body']
 );
 foreach (['firmware.xml.zst' => $xml, 'firmware.xml.zst.jcat' => $jcat] as $file => $bytes) {
     $run = fceRun($bin, ['base' => $base], ['mac' => FCE_MAC, 'file' => $file]);

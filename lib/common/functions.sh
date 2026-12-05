@@ -3430,10 +3430,11 @@ installFOGServices() {
     # The LVFS firmware cache (#2465), FirmwareCache::storeDir() in PHP.
     # service/firmware-cache.php fetches the fwupd metadata and the firmware
     # CABs from cdn.fwupd.org into it, and sends them to FOS during a
-    # Firmware Update task. PHP is the only reader and writer, so 0750 and
-    # owned by the pool user, as sessions/ above. No vhost serves it: a CAB
-    # leaves only through the endpoint, which checks its SHA-256 first. The
-    # directory only, never -R, so a re-run keeps the cached files.
+    # Firmware Update or a Secure Boot dbx Update task (#2489). PHP is the
+    # only reader and writer, so 0750 and owned by the pool user, as
+    # sessions/ above. No vhost serves it: a CAB leaves only through the
+    # endpoint, which checks its SHA-256 first. The directory only, never
+    # -R, so a re-run keeps the cached files.
     dots "Creating FOG firmware cache directory"
     mkdir -p $fogprogramdir/firmware >>$error_log 2>&1
     chown ${apacheuser}:${apacheuser} $fogprogramdir/firmware >>$error_log 2>&1
@@ -18756,24 +18757,34 @@ _publishSecureBootKit() {
 # PREVIOUS install's mmx64.efi; on a fresh install there was nothing to copy,
 # so the menu item failed with "Permission denied" (forum 18277).
 #
+# The same step also publishes the shims FOG serves for Secure Boot PXE boot
+# (ipxe-shim*.efi and snponly-shim*.efi, both architectures). The Secure Boot
+# dbx Update task fetches them from here, so FOS can refuse a dbx update that
+# would revoke them (#2489). They are public, Microsoft-signed binaries: the
+# same bytes the TFTP server already serves to anyone.
+#
 # Only into a kit that _publishSecureBootKit actually published: no MOK.der
 # means enrollment was declined and the kit directory was removed on purpose.
 # Copied rather than linked: the TFTP tree may be on a different filesystem,
-# and it is two small binaries.
+# and they are small binaries.
 _publishMokManager() {
     local kitdir="${webdirdest}/service/secureboot"
     local mmsrc="${tftpdirdst%/}/secureboot"
+    local file
     [[ -f ${kitdir}/MOK.der ]] || return 0
-    # Guarded: an install whose Secure Boot download failed stages none.
-    if [[ -f ${mmsrc}/mmx64.efi ]]; then
-        cp -f "${mmsrc}/mmx64.efi" "${kitdir}/" >>$error_log 2>&1
-        chmod 0644 "${kitdir}/mmx64.efi" >>$error_log 2>&1
-    fi
-    if [[ -f ${mmsrc}/arm64-efi/mmaa64.efi ]]; then
+    # Guarded per file: an install whose Secure Boot download failed stages
+    # none, and a file it did not stage is not copied.
+    for file in mmx64.efi ipxe-shimx64.efi snponly-shimx64.efi; do
+        [[ -f ${mmsrc}/${file} ]] || continue
+        cp -f "${mmsrc}/${file}" "${kitdir}/" >>$error_log 2>&1
+        chmod 0644 "${kitdir}/${file}" >>$error_log 2>&1
+    done
+    for file in mmaa64.efi ipxe-shimaa64.efi snponly-shimaa64.efi; do
+        [[ -f ${mmsrc}/arm64-efi/${file} ]] || continue
         mkdir -p "${kitdir}/arm64-efi" >>$error_log 2>&1
-        cp -f "${mmsrc}/arm64-efi/mmaa64.efi" "${kitdir}/arm64-efi/" >>$error_log 2>&1
-        chmod 0644 "${kitdir}/arm64-efi/mmaa64.efi" >>$error_log 2>&1
-    fi
+        cp -f "${mmsrc}/arm64-efi/${file}" "${kitdir}/arm64-efi/" >>$error_log 2>&1
+        chmod 0644 "${kitdir}/arm64-efi/${file}" >>$error_log 2>&1
+    done
     chown -R "${apacheuser}":"${apacheuser}" "$kitdir" >>$error_log 2>&1
 }
 # efitools has no package on RHEL/Rocky/Alma/CentOS Stream 9: confirmed

@@ -186,9 +186,10 @@ class HostFirmware extends FOGController
      * Decide whether a report is accepted, and build the rows to store.
      *
      * The endpoint has no credential. The host must have a Firmware
-     * Inventory or a Firmware Update task that has checked in, which is the
-     * In-Progress state. The Update task posts after it flashes, so the
-     * Firmware tab shows the new versions (#2465).
+     * Inventory, a Firmware Update or a Secure Boot dbx Update task that has
+     * checked in, which is the In-Progress state. The two update tasks post
+     * after they flash, so the Firmware tab shows the new versions (#2465,
+     * #2489).
      * The host id comes from what the server resolved for the posted MAC,
      * never from a posted field. The caller does not tell the client why it
      * was refused, and writes no log line for it. The reason is for a test
@@ -212,7 +213,11 @@ class HostFirmware extends FOGController
         }
         if (!in_array(
             (int)$Task->get('typeID'),
-            [TaskType::FIRMWARE_INVENTORY, TaskType::FIRMWARE_UPDATE],
+            [
+                TaskType::FIRMWARE_INVENTORY,
+                TaskType::FIRMWARE_UPDATE,
+                TaskType::DBX_UPDATE,
+            ],
             true
         )) {
             return 'The task type does not report firmware';

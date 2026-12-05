@@ -14,7 +14,9 @@
  * The fake database answers the host, MAC and task lookups the real code
  * sends:
  *   - the gate: no MAC, an unknown MAC, no task, another task type, a
- *     Firmware Update task that is not in progress: null, no fetch.
+ *     Firmware Update task that is not in progress: null, no fetch. A
+ *     Secure Boot dbx Update task (ttID 32) in progress passes the same
+ *     gate; a queued one does not (#2489).
  *   - a bad file name or a bad SHA-256: null, no fetch.
  *   - a CAB is kept only for status 200, a size up to the cap and a SHA-256
  *     match; a cached match is served with no fetch.
@@ -206,6 +208,10 @@ $refusedBy = [
         ['state' => TaskState::getCompleteState()],
         FWC_MAC,
     ],
+    'a queued Secure Boot dbx Update task' => [
+        ['type' => TaskType::DBX_UPDATE, 'state' => TaskState::getQueuedState()],
+        FWC_MAC,
+    ],
 ];
 foreach ($refusedBy as $what => list($over, $mac)) {
     $spy->state = $updating($over);
@@ -232,6 +238,22 @@ $t->check(
         && $body === file_get_contents($got)
 );
 $t->check('the download left no part file', [] === $parts($dir));
+// A Secure Boot dbx Update task passes the same gate (#2489). A new CAB name
+// and body, so the answer must come from a fetch and not from the cache.
+$dbxCab = '7a2d51-UEFI_DBX.cab';
+$dbxBody = str_repeat("DBX\x00##  \r\n\t", 40);
+$spy->answers[$cdn . $dbxCab] = [200, $dbxBody];
+$spy->state = $updating(['type' => TaskType::DBX_UPDATE]);
+$spy->calls = [];
+$got = $cache->resolve(FWC_MAC, $dbxCab, hash('sha256', $dbxBody));
+$t->check(
+    'a Secure Boot dbx Update task in progress: the CAB is fetched from the LVFS, stored and served',
+    $dir . '/' . $dbxCab === $got
+        && [$cdn . $dbxCab] === $calls()
+        && $dbxBody === file_get_contents((string)$got)
+);
+// Later sections expect the Firmware Update task.
+$spy->state = $updating();
 
 // ---------------------------------------------------------------------------
 // 2. Bad names and bad hashes never reach the database or the fetcher.

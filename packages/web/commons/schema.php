@@ -14916,3 +14916,40 @@ $this->schema[] = [
     . "reports when that field is 0. A running session is never capped. "
     . "(Default 0)','0','Multicast Settings')",
 ];
+
+// 531
+$this->schema[] = [
+    // Secure Boot dbx Update (#2489, phase 2b of #2457). The task makes FOS
+    // add the revocations Microsoft publishes to the Secure Boot dbx of the
+    // host. FOS refuses it on a host with BitLocker, and when the update
+    // would revoke the shim FOG serves for Secure Boot PXE boot. FOS gets the
+    // fwupd metadata and the dbx CAB from service/firmware-cache.php and the
+    // shims from service/secureboot/, and posts the inventory after the
+    // update (service/firmware.php accepts ttID 29, 30 and 32).
+    //
+    // A copy of the ttID 30 row. ttIsAdvanced '1': the task changes the
+    // host. Its own type, so its own permission: a role grants it as
+    // tasktype.32, from this row, apart from Firmware Update. No apostrophe
+    // in the text: schema-executes parses each data statement.
+    "INSERT IGNORE INTO `taskTypes` "
+    . "(`ttID`,`ttName`,`ttDescription`,`ttIcon`,`ttKernel`,"
+    . "`ttKernelArgs`,`ttType`,`ttIsAdvanced`,`ttIsAccess`) "
+    . "VALUES "
+    . "(32,'Secure Boot dbx Update','Adds the revocations Microsoft "
+    . "publishes to the Secure Boot dbx of this host, so revoked boot "
+    . "programs can no longer start. Refused on a host with BitLocker, and "
+    . "when the update would revoke the boot program FOG serves for Secure "
+    . "Boot.','shield-halved','','mode=fwdbx','fog','1','both')",
+    // The FOS half makes Firmware Update apply BIOS/UEFI capsules, so the
+    // step 526 text is wrong now. Only a row that still holds that exact
+    // text changes: an administrator's own edit in the Task Type page stays.
+    "UPDATE `taskTypes` "
+    . "SET `ttDescription` = 'Install the firmware updates fwupd offers for "
+    . "the devices of this host, including BIOS/UEFI capsule updates. "
+    . "Capsules are skipped on a host with BitLocker or no EFI system "
+    . "partition. Secure Boot dbx updates are a separate task.' "
+    . "WHERE `ttID` = 30 "
+    . "AND `ttDescription` = 'Install the firmware updates fwupd offers for "
+    . "the devices of this host. BIOS/UEFI capsule and Secure Boot dbx "
+    . "updates are not included.'",
+];
