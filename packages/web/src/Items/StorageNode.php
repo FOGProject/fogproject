@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Net\FOGURLRequests;
 use FOG\Router\Route;
 use FOG\Util\FOGLogPaths;
 
@@ -34,6 +35,48 @@ class StorageNode extends FOGController
      * @var string
      */
     public $location_url = '';
+    /**
+     * How long imagingBudgetMbps() keeps a link speed above 0, in seconds.
+     *
+     * @var int
+     */
+    const BUDGET_CACHE_SECONDS = 300;
+    /**
+     * How long imagingBudgetMbps() keeps a 0 (no answer), in seconds. Shorter,
+     * so a node that comes back is read again soon, and an old node is still
+     * not fetched on every pass.
+     *
+     * @var int
+     */
+    const BUDGET_MISS_CACHE_SECONDS = 60;
+    /**
+     * The timeout of the link speed fetch, in seconds.
+     *
+     * @var int
+     */
+    const BUDGET_FETCH_TIMEOUT = 5;
+    /**
+     * Builds the request object imagingBudgetMbps() fetches with. Null builds
+     * a new FOGURLRequests. A test sets a callable that returns a stub.
+     *
+     * @var callable|null
+     */
+    public static $urlRequestsFactory = null;
+    /**
+     * The clock of the budget cache. Null uses time(). A test sets a callable
+     * that returns a Unix time.
+     *
+     * @var callable|null
+     */
+    public static $now = null;
+    /**
+     * The link speeds imagingBudgetMbps() fetched: "<node id>|<dev>" =>
+     * speed (Mbit/s) and until (Unix time). Static, because the multicast
+     * manager builds a new StorageNode on each check.
+     *
+     * @var array
+     */
+    private static $_budgetCache = [];
     /**
      * The storage node table.
      *
@@ -69,7 +112,9 @@ class StorageNode extends FOGController
         'webroot' => 'ngmWebroot',
         'graphcolor' => 'ngmGraphColor',
         'sshport' => 'ngmSshPort',
-        'ftpport' => 'ngmFtpPort'
+        'ftpport' => 'ngmFtpPort',
+        // Mbit/s. 0 uses the link speed the node reports (#2471).
+        'imagingBudget' => 'ngmImagingBudget'
     ];
     /**
      * The required fields.
@@ -615,5 +660,102 @@ class StorageNode extends FOGController
             ]
         );
         return $countTasks + count((array)$mine);
+    }
+    /**
+     * The imaging bandwidth budget of this node, in Mbit/s (#2471).
+     *
+     * The admin's Imaging Bandwidth Budget when it is above 0. Else the link
+     * speed of $dev that the node reports in status/bandwidth.php, which a
+     * new FOGURLRequests fetches with a 5 second timeout: https first, then
+     * http, because under the CLI self::$httpproto is always http and the
+     * client follows no redirect. The fetch sends no credentials.
+     *
+     * The answer is cached per node and $dev: a speed above 0 for
+     * BUDGET_CACHE_SECONDS, a 0 for BUDGET_MISS_CACHE_SECONDS.
+     *
+     * @param string $dev The interface the sender uses
+     *                    (MulticastTask::getInterface()). An address, such as
+     *                    an IPv6 literal, is not an interface name.
+     *
+     * @return int 0 when the budget is unknown: an old node that reports no
+     *             speed, a failed fetch, a 401, bad JSON, or a $dev that is
+     *             not a plain interface name.
+     */
+    public function imagingBudgetMbps(string $dev): int
+    {
+        $budget = (int)$this->get('imagingBudget');
+        if ($budget > 0) {
+            return $budget;
+        }
+        // An IPv6 session's interface is the node's address. It names no
+        // sysfs entry, and it is not put in a URL.
+        if (!preg_match('/^[A-Za-z0-9._-]+$/', $dev)) {
+            return 0;
+        }
+        $now = null === self::$now
+            ? time()
+            : (int)call_user_func(self::$now);
+        $key = (int)$this->get('id') . '|' . $dev;
+        $cached = self::$_budgetCache[$key] ?? null;
+        if (null !== $cached && $now < $cached['until']) {
+            return $cached['speed'];
+        }
+        $speed = $this->_fetchLinkSpeed($dev);
+        self::$_budgetCache[$key] = [
+            'speed' => $speed,
+            'until' => $now + (
+                $speed > 0
+                ? self::BUDGET_CACHE_SECONDS
+                : self::BUDGET_MISS_CACHE_SECONDS
+            )
+        ];
+        return $speed;
+    }
+    /**
+     * Fetches the link speed of $dev from this node's status/bandwidth.php.
+     *
+     * A new request object, so the shared self::$FOGURLRequests keeps its
+     * own timeout.
+     *
+     * @param string $dev A plain interface name.
+     *
+     * @return int The speed in Mbit/s; 0 when no answer has one.
+     */
+    private function _fetchLinkSpeed(string $dev): int
+    {
+        /** @var FOGURLRequests $requests */
+        $requests = null === self::$urlRequestsFactory
+            ? new FOGURLRequests()
+            : call_user_func(self::$urlRequestsFactory);
+        foreach (['https', 'http'] as $proto) {
+            $url = sprintf(
+                '%s://%s/fog/status/bandwidth.php?dev=%s',
+                $proto,
+                // Bracket an IPv6 literal: URL host part.
+                self::urlHost($this->get('ip')),
+                rawurlencode($dev)
+            );
+            // No auth, no callback, no file: '' and false are "none".
+            $response = $requests->process(
+                $url,
+                'GET',
+                null,
+                false,
+                false,
+                '',
+                '',
+                self::BUDGET_FETCH_TIMEOUT
+            );
+            $answer = json_decode((string)($response[0] ?? ''), true);
+            // A failed fetch, a 401 page, bad JSON and an old node with no
+            // speed key all try the next protocol, then give 0.
+            if (is_array($answer)
+                && array_key_exists('speed', $answer)
+                && is_numeric($answer['speed'])
+            ) {
+                return max(0, (int)$answer['speed']);
+            }
+        }
+        return 0;
     }
 }

@@ -26,6 +26,8 @@ use FOG\Base\FOGCore;
  * @link     https://fogproject.org
  */
 header('Content-Type: application/json');
+// fog_link_speed_mbps(): the `speed` key of each answer (#2471).
+require_once __DIR__ . '/linkspeed.inc.php';
 function read_return_int($filename)
 {
     if (!file_exists($filename)) {
@@ -110,6 +112,8 @@ if (!$dev) {
         'dev' => 'Unknown',
         'rx' => 0,
         'tx' => 0,
+        // No device, so no link speed.
+        'speed' => 0,
     ];
     echo json_encode($ret);
     exit;
@@ -125,6 +129,9 @@ $ret = [
     'dev' => $dev,
     'rx' => (int)$rx,
     'tx' => (int)$tx,
+    // The link speed in Mbit/s, 0 when unknown. The multicast manager reads
+    // it as the node's bandwidth budget (#2471).
+    'speed' => fog_link_speed_mbps($dev),
 ];
 // Return
 echo json_encode($ret);

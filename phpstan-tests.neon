@@ -70,6 +70,8 @@ parameters:
     # main pass (phpstan.neon) analyses bin/, so the file is checked once.
     scanFiles:
         - bin/lib/openapi-conformance-lib.php
+        # fog_link_speed_mbps(), which a test requires by a built path.
+        - packages/web/status/linkspeed.inc.php
 
 includes:
     - phpstan-tests-baseline.neon
