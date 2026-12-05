@@ -20,6 +20,7 @@ use FOG\Db\PDODB;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
 use FOG\Managers\ImageVerificationManager;
+use FOG\Managers\SyncStateManager;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageIntegrity;
@@ -849,6 +850,48 @@ abstract class FOGService extends FOGBase
         // sync path and a snapin in turn (#2336), and the two can share a
         // name, so the kind is part of the key.
         $procKey = $objType . ':' . $name;
+        // The Storage Sync overview shows what this pass decided for each
+        // sync item and snapin on each target node (schema 533). An image
+        // keeps imageVerifications and writes no row here. A write that fails
+        // is logged and never ends the pass.
+        $stateKind = $isSyncItem ? 'syncpath' : ($isSnapin ? 'snapin' : null);
+        $stateItemID = (int)$Obj->get('id');
+        $recordState = function ($nodeID, $state, $message = '') use ($stateKind, $stateItemID) {
+            if (null === $stateKind) {
+                return;
+            }
+            try {
+                (new SyncStateManager())->record(
+                    $stateKind,
+                    $stateItemID,
+                    (int)$nodeID,
+                    $state,
+                    (string)$message
+                );
+            } catch (\Throwable $e) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('Could not record the sync state of node %1$d: %2$s'),
+                        (int)$nodeID,
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
+        };
+        // The same state for every target node of the item: the nodes of
+        // the pass but this one, and, for a group to group pass, but the
+        // nodes of this group.
+        $recordTargets = function ($state, $message) use ($recordState, $StorageNodes, $master, $myStorageNodeID, $myStorageGroupID) {
+            foreach ($StorageNodes as $target) {
+                if ($target->id == $myStorageNodeID) {
+                    continue;
+                }
+                if ($master && $target->storagegroupID == $myStorageGroupID) {
+                    continue;
+                }
+                $recordState($target->id, $state, $message);
+            }
+        };
         if ($groupOrNodeCount < $counttest) {
             self::outall(
                 ' * ' . _('Not syncing') . ' ' . $objType . ' '
@@ -878,6 +921,7 @@ abstract class FOGService extends FOGBase
         }
         if ('' !== $runAsFormat) {
             self::outall(' * ' . sprintf($runAsFormat, $objType, $shownName));
+            $recordTargets('refused', sprintf($runAsFormat, $objType, $shownName));
             return;
         }
         // The key of the once-only "no trusted source" row (#2429, ADR 0021):
@@ -1008,11 +1052,19 @@ abstract class FOGService extends FOGBase
         // database directly, so every pass checks it again. A log line, not
         // UI: the reason is a whole sentence that names the path, as data.
         // A snapin uses the same closure, with its own whole-sentence line.
-        $refuseSync = function ($reason, $node = null) use ($Obj, $shownName, $isSnapin) {
+        // $nodeID is the target the refusal is about. A refusal with no node
+        // and no $nodeID refuses the item for every target node; with a
+        // $nodeID it is recorded for that node only (the late symlink check).
+        $refuseSync = function ($reason, $node = null, $nodeID = null) use ($Obj, $shownName, $isSnapin, $recordState, $recordTargets) {
             // A reason can quote a path or a node field. Escape it too, so
             // no value can forge a log line. The escape skips `\`, so an
             // already escaped value stays as it is.
             $reason = addcslashes((string)$reason, "\0..\37\177");
+            if (null !== $nodeID) {
+                $recordState($nodeID, 'refused', $reason);
+            } else {
+                $recordTargets('refused', $reason);
+            }
             if (null === $node) {
                 $format = $isSnapin
                     ? _('Not syncing snapin %1$s (id %2$d): %3$s')
@@ -1150,6 +1202,11 @@ abstract class FOGService extends FOGBase
                     ' | ' . $StorageNode->name . ' '
                     . _('server does not appear to be online')
                 );
+                $recordState(
+                    $StorageNode->id,
+                    'offline',
+                    _('server does not appear to be online')
+                );
                 continue;
             }
             // Skip an item whose transfer is still going. Without this the
@@ -1161,6 +1218,7 @@ abstract class FOGService extends FOGBase
                     ' | ' . _('Replication already running with PID')
                     . ': ' . $this->getPID($running)
                 );
+                $recordState($StorageNode->id, 'running');
                 continue;
             }
             // #2429, IMAGEVERIFYREPAIR: a target that a client images from
@@ -1245,6 +1303,11 @@ abstract class FOGService extends FOGBase
                 self::outall(
                     ' | ' . _('File or path cannot be reached')
                 );
+                $recordState(
+                    $StorageNode->id,
+                    'failed',
+                    _('File or path cannot be reached')
+                );
                 continue;
             }
             // The file was a regular file for rule D. If it is not now, there
@@ -1255,7 +1318,8 @@ abstract class FOGService extends FOGBase
                         _('The snapin file %s is not a regular file.'),
                         $myFile
                     ),
-                    $StorageNode->name
+                    $StorageNode->name,
+                    $StorageNode->id
                 );
                 continue;
             }
@@ -1273,7 +1337,7 @@ abstract class FOGService extends FOGBase
                         (string)$myFile
                     );
                 if (null !== $reason) {
-                    $refuseSync($reason, $StorageNode->name);
+                    $refuseSync($reason, $StorageNode->name, $StorageNode->id);
                     continue;
                 }
             }
@@ -1305,15 +1369,30 @@ abstract class FOGService extends FOGBase
                 // say which of the two actually failed.
                 if (self::$FOGFTP->lastFailure() === 'login') {
                     self::outall(
-                        ' * ' . _('FTP login rejected by') . ' ' . $nodename
-                        . ' ' . _('for user') . ' ' . $username
+                        ' * ' . sprintf(
+                            _('FTP login rejected by %1$s for user %2$s'),
+                            $nodename,
+                            $username
+                        )
                     );
                     self::outall(
                         ' | ' . _('Check the password stored for this node')
                     );
+                    $recordState(
+                        $StorageNode->id,
+                        'failed',
+                        // The stored message omits the FTP user name: the
+                        // Overview shows it to anyone with syncpath.view.
+                        sprintf(_('FTP login rejected by %s'), $nodename)
+                    );
                 } else {
                     self::outall(
-                        ' * ' . _('Cannot connect to') . ' ' . $nodename
+                        ' * ' . sprintf(_('Cannot connect to %s'), $nodename)
+                    );
+                    $recordState(
+                        $StorageNode->id,
+                        'failed',
+                        sprintf(_('Cannot connect to %s'), $nodename)
                     );
                 }
                 continue;
@@ -1372,7 +1451,7 @@ abstract class FOGService extends FOGBase
                     }
                 }
                 if (null !== $reason) {
-                    $refuseSync($reason, $nodename);
+                    $refuseSync($reason, $nodename, $StorageNode->id);
                     continue;
                 }
                 $syncTargetDir = rtrim((string)$realBase, '/') . '/';
@@ -1830,18 +1909,19 @@ abstract class FOGService extends FOGBase
                 FileHashCache::forget($StorageNode->id, $remoteKey);
                 unset($filename);
             }
+            $unconfirmedText = '';
             if ($unconfirmedCount > 0) {
+                $unconfirmedText = sprintf(
+                    ngettext(
+                        '%1$d file not yet confirmed by a full hash on %2$s',
+                        '%1$d files not yet confirmed by a full hash on %2$s',
+                        $unconfirmedCount
+                    ),
+                    $unconfirmedCount,
+                    $nodename
+                );
                 self::outall(
-                    ' | ' . $shownName . ': '
-                    . sprintf(
-                        ngettext(
-                            '%1$d file not yet confirmed by a full hash on %2$s',
-                            '%1$d files not yet confirmed by a full hash on %2$s',
-                            $unconfirmedCount
-                        ),
-                        $unconfirmedCount,
-                        $nodename
-                    )
+                    ' | ' . $shownName . ': ' . $unconfirmedText
                 );
             }
             if (!$transfer) {
@@ -1850,6 +1930,15 @@ abstract class FOGService extends FOGBase
                 if ($allsynced) {
                     self::outall(
                         ' * ' . _('All files synced for this item')
+                    );
+                    $recordState($StorageNode->id, 'insync');
+                } else {
+                    // Only an unconfirmed file gets here with no transfer:
+                    // the sizes match and the full hash is not known yet.
+                    $recordState(
+                        $StorageNode->id,
+                        'pending',
+                        $unconfirmedText
                     );
                 }
                 continue;
@@ -1954,6 +2043,7 @@ abstract class FOGService extends FOGBase
                         $e->getMessage()
                     )
                 );
+                $recordState($StorageNode->id, 'refused', $e->getMessage());
                 continue;
             }
             // Rule D again, just before lftp starts. The compare loop above
@@ -1970,7 +2060,9 @@ abstract class FOGService extends FOGBase
                     ? (realpath($myAdd) !== $realAdd || !is_file($realAdd))
                     : realpath($myAddItem) !== $myAddItem
                 ) {
-                    $refuseSync($symlinkReason);
+                    // No node in the log line, as before; the state is for
+                    // this node only, because the loop goes on with the next.
+                    $refuseSync($symlinkReason, null, $StorageNode->id);
                     continue;
                 }
             }
@@ -2032,6 +2124,11 @@ abstract class FOGService extends FOGBase
                         $nodename
                     )
                 );
+                $recordState(
+                    $StorageNode->id,
+                    'failed',
+                    sprintf($why, $objType, $shownName, $nodename)
+                );
                 continue;
             }
             self::outall(
@@ -2044,6 +2141,11 @@ abstract class FOGService extends FOGBase
                 . ' - '
                 . print_r($this->procRef[$itemType][$procKey][$i], true)
             );
+            // lftp runs in the background and this pass does not wait for
+            // it: "copying" means the copy started, never that it finished.
+            // The next pass compares again and says insync, or starts the
+            // copy again.
+            $recordState($StorageNode->id, 'copying');
             unset($StorageNode);
         }
     }

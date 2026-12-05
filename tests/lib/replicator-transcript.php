@@ -193,10 +193,47 @@ class SyncPath extends Image
 }
 
 /**
+ * Stands in for the database the cycle times are written to (schema 533).
+ * It takes the UPDATE and says nothing, so the transcript is unchanged.
+ */
+class CycleTimeDb
+{
+    /**
+     * @return $this
+     */
+    public function link()
+    {
+        return $this;
+    }
+
+    /**
+     * @param string $sql The statement.
+     *
+     * @return $this
+     */
+    public function prepare($sql)
+    {
+        return $this;
+    }
+
+    /**
+     * @param array $ids The node ids.
+     *
+     * @return bool
+     */
+    public function execute($ids)
+    {
+        return true;
+    }
+}
+
+/**
  * Stands in for the real service base.
  */
 abstract class FOGService
 {
+    // The real FOGBase declares this; the cycle times are written through it.
+    public static $DB;
     public static $sleeptime = '';
     public static $logpath = '/var/log/fogcustom/';
     public static $log = '';
@@ -207,10 +244,14 @@ abstract class FOGService
     // The real FOGService declares this; FOGReplicator sets it per pass.
     protected $transferLogPath = '';
     /**
-     * Builds the stub.
+     * Builds the stub, with the database stand-in the cycle times are
+     * written to. Set here, not from outside the class: other test files
+     * declare their own FOG\FOGService stub without $DB, and phpstan
+     * resolves an outside reference against one of those.
      */
     public function __construct()
     {
+        self::$DB = new CycleTimeDb();
     }
     /**
      * Returns fixture settings.

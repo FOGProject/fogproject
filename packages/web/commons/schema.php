@@ -14971,3 +14971,61 @@ $this->schema[] = [
     . "about capture, deploy or replication yet: it is the index that chunk "
     . "replication will use. (Default 0)','0','Image Verification')",
 ];
+
+// 533
+$this->schema[] = [
+    // Storage Sync overview: what the replicator decided for each sync item
+    // and snapin on each target node. One row per kind, item and node.
+    // ssKind is syncpath or snapin. ssItemID is a syncPaths or snapins id,
+    // by ssKind, so it has no foreign key (class poly in
+    // commons/schema-constraints.php), and a deleted item leaves rows that
+    // the overview query does not join. ssState is a varchar, not an enum
+    // (an enum stores an index, and an ALTER can invert it): insync, copying,
+    // running, offline, failed, refused or pending. ssLastCheck moves at every
+    // decision. ssLastChange moves only when ssState changes.
+    //
+    // ssNodeID matches nfsGroupMembers.ngmID (int(11) signed), so the foreign
+    // key declared in commons/schema-constraints.php (group 15, satellite,
+    // CASCADE) is accepted. The table is new, so there is nothing to sweep.
+    // ssNodeID has its own key, so the foreign key adds no index the manifest
+    // does not list.
+    "CREATE TABLE IF NOT EXISTS `syncStates` ( "
+    . "`ssID` int(10) unsigned NOT NULL AUTO_INCREMENT, "
+    . "`ssKind` varchar(16) NOT NULL, "
+    . "`ssItemID` int(11) NOT NULL, "
+    . "`ssNodeID` int(11) NOT NULL, "
+    . "`ssState` varchar(16) NOT NULL, "
+    . "`ssLastCheck` datetime DEFAULT NULL, "
+    . "`ssLastChange` datetime DEFAULT NULL, "
+    . "`ssMessage` varchar(1024) NOT NULL DEFAULT '', "
+    . "PRIMARY KEY (`ssID`), "
+    . "UNIQUE KEY `ssKindItemNode` (`ssKind`,`ssItemID`,`ssNodeID`), "
+    . "KEY `ssNodeID` (`ssNodeID`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The start and the end of the last Storage Sync cycle of a master node.
+    // Each master runs its own cycle, so the time is per node. A closure for
+    // the reason of step 509: ADD COLUMN has no IF NOT EXISTS below MariaDB
+    // 10.0.2/MySQL 8.0.29. The columns are not in StorageNode::$databaseFields,
+    // so the storagenode REST body does not change.
+    function () {
+        $after = 'ngmImagingBudget';
+        foreach (['ngmSyncCycleStart', 'ngmSyncCycleEnd'] as $column) {
+            $have = self::$DB->query(
+                "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+                . "WHERE `TABLE_SCHEMA` = DATABASE() "
+                . "AND `TABLE_NAME` = 'nfsGroupMembers' "
+                . "AND `COLUMN_NAME` = '$column'"
+            )->fetch()->get('n');
+            if ((int)$have < 1) {
+                self::$DB->query(
+                    "ALTER TABLE `nfsGroupMembers` "
+                    . "ADD COLUMN `$column` datetime DEFAULT NULL "
+                    . "AFTER `$after`"
+                );
+            }
+            $after = $column;
+        }
+
+        return true;
+    },
+];

@@ -2327,7 +2327,8 @@ msgstr "Impossible de se connecter au serveur LDAP"
 msgid "Cannot change image when in tasking"
 msgstr "Impossible de changer l'image pendant l'exécution de la tâche"
 
-msgid "Cannot connect to"
+#, fuzzy, php-format
+msgid "Cannot connect to %s"
 msgstr "Impossible de se connecter à"
 
 msgid "Cannot connect to database"
@@ -2949,6 +2950,10 @@ msgstr "Conversion de %1$d références `0` en NULL sur %2$d colonnes"
 msgid "Copy"
 msgstr "Copier"
 
+#, fuzzy
+msgid "Copy already running"
+msgstr "est déjà en cours d'exécution avec le PID"
+
 msgid "Copy from existing"
 msgstr "Copier à partir d'un modèle existant"
 
@@ -2959,8 +2964,16 @@ msgstr "Enregistrement de l'hôte"
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr "Copiez-le maintenant. Il n'est pas enregistré et ne peut plus être affiché."
 
+#, fuzzy, php-format
+msgid "Copy started %s"
+msgstr "a commencé"
+
 msgid "Copy this token now"
 msgstr "Copiez ce jeton maintenant"
+
+#, fuzzy
+msgid "Copying"
+msgstr "Droits d'auteur"
 
 #, php-format
 msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
@@ -3062,7 +3075,15 @@ msgstr "Impossible de lire les autorisations enregistrées"
 msgid "Could not read tmp file."
 msgstr "Impossible de lire le fichier tmp."
 
+#, fuzzy, php-format
+msgid "Could not record the cycle time: %s"
+msgstr "Impossible d'enregistrer les cibles autorisées"
+
 msgid "Could not record the granted targets"
+msgstr "Impossible d'enregistrer les cibles autorisées"
+
+#, fuzzy, php-format
+msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "Impossible d'enregistrer les cibles autorisées"
 
 msgid "Could not register"
@@ -4732,7 +4753,12 @@ msgstr "Échec de la connexion FTP"
 msgid "FTP Port"
 msgstr "Port FTP"
 
-msgid "FTP login rejected by"
+#, fuzzy, php-format
+msgid "FTP login rejected by %1$s for user %2$s"
+msgstr "Connexion FTP refusée par"
+
+#, fuzzy, php-format
+msgid "FTP login rejected by %s"
 msgstr "Connexion FTP refusée par"
 
 #, fuzzy
@@ -6413,6 +6439,9 @@ msgstr "En cours"
 msgid "In progress: %d"
 msgstr "En cours"
 
+msgid "In sync"
+msgstr ""
+
 msgid "In use as"
 msgstr "Utilisé comme"
 
@@ -6985,6 +7014,10 @@ msgstr "Dernière capture"
 msgid "Last Captured"
 msgstr "Dernière capture"
 
+#, fuzzy
+msgid "Last Check"
+msgstr "Dernier contact"
+
 msgid "Last Check In"
 msgstr "Dernier contact"
 
@@ -6993,6 +7026,10 @@ msgstr "Dernier contact"
 
 msgid "Last Client Check-In"
 msgstr "Dernier contact du client"
+
+#, fuzzy
+msgid "Last Copy"
+msgstr "Dernier déploiement"
 
 #, fuzzy
 msgid "Last Deploy"
@@ -7061,6 +7098,10 @@ msgstr "Dernier anneau de mise à jour"
 #, fuzzy
 msgid "Last seen"
 msgstr "Dernière activité"
+
+#, fuzzy, php-format
+msgid "Last service cycle: %s"
+msgstr "hôte Créé"
 
 #, fuzzy
 msgid "Last verified"
@@ -8184,6 +8225,10 @@ msgstr ""
 msgid "No connection to the database"
 msgstr "Pas de connexion à la base de données"
 
+#, fuzzy
+msgid "No cycle recorded"
+msgstr "Non enregistré"
+
 msgid "No data found"
 msgstr "Aucune donnée trouvée"
 
@@ -8518,6 +8563,10 @@ msgid "No storage node is assigned to this image."
 msgstr "Aucun groupe de stockage n'est associé à cette image."
 
 #, fuzzy
+msgid "No storage node is in scope."
+msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
+
+#, fuzzy
 msgid "No storage node is in this storage group."
 msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
@@ -8584,6 +8633,10 @@ msgstr "Jeton inexistant."
 
 msgid "No such user."
 msgstr "Utilisateur inexistant."
+
+#, fuzzy
+msgid "No sync item or snapin matches."
+msgstr "Correspondances regroupées."
 
 #, fuzzy
 msgid "No targeted host has reported an installed version."
@@ -8657,6 +8710,9 @@ msgstr "Nœuds"
 msgid "Nodes (Enabled / Total)"
 msgstr "Activée"
 
+msgid "Nodes in Sync"
+msgstr ""
+
 msgid "None"
 msgstr "Aucun"
 
@@ -8721,6 +8777,10 @@ msgstr "Non enregistré"
 #, fuzzy
 msgid "Not checked on this page."
 msgstr "non enregistré dans ce fichier"
+
+#, fuzzy
+msgid "Not checked yet"
+msgstr "Non enregistré"
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr "Non confirmé. MokManager a été ouvert pour ce certificat, mais aucun résultat n'a été affiché. Exécutez la tâche « Enroll Secure Boot » pour le vérifier, ou définissez « Enrolled Via » sur « mok » après confirmation."
@@ -10172,6 +10232,9 @@ msgstr "Actualiser le cache des paramètres"
 msgid "Refresh the settings cache"
 msgstr "Actualiser le cache des paramètres"
 
+msgid "Refreshes every 10 minutes."
+msgstr ""
+
 msgid "Refreshes every 10 seconds."
 msgstr ""
 
@@ -11119,6 +11182,10 @@ msgstr "Groupe de stockage"
 msgid "Search storage nodes"
 msgstr "nœuds de stockage"
 
+#, fuzzy
+msgid "Search sync items and snapins"
+msgstr "Paramètres de recherche"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "Secondes avant que le client n'abandonne. 0 correspond à l'absence de délai d'attente."
 
@@ -11201,6 +11268,10 @@ msgstr "Sélectionnez une image valide"
 
 #, fuzzy
 msgid "Select a storage node to see its summary."
+msgstr "Sélectionnez une image valide"
+
+#, fuzzy
+msgid "Select a sync item or snapin to see where it is copied."
 msgstr "Sélectionnez une image valide"
 
 msgid "Select a valid image"
@@ -11490,6 +11561,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d images. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d items. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -11883,6 +11958,10 @@ msgstr "La mise à jour du snapin a échoué !"
 
 msgid "Snapin updated!"
 msgstr "Snapin mis à jour !"
+
+#, fuzzy, php-format
+msgid "Snapin: %s"
+msgstr "Snapins"
 
 msgid "Snapins"
 msgstr "Snapins"
@@ -12302,12 +12381,19 @@ msgid "Storage Sync Item Created"
 msgstr "Nœud de stockage créé"
 
 #, fuzzy
+msgid "Storage Sync Overview"
+msgstr "Ordre des groupes"
+
+#, fuzzy
 msgid "Storage Sync Update Fail"
 msgstr "Échec de la mise à jour du nœud de stockage"
 
 #, fuzzy
 msgid "Storage Sync Update Success"
 msgstr "Mise à jour du nœud de stockage réussie"
+
+msgid "Storage Sync does not copy this item: it is disabled or not set to replicate."
+msgstr ""
 
 #, fuzzy
 msgid "Storage Sync update failed!"
@@ -12433,6 +12519,9 @@ msgstr ""
 msgid "Sync Enabled"
 msgstr "Snapin activé"
 
+msgid "Sync Items and Snapins"
+msgstr ""
+
 #, fuzzy
 msgid "Sync Path Replicator"
 msgstr "Service de réplication des snapins"
@@ -12448,6 +12537,10 @@ msgid "Sync finished - "
 msgstr "Synchronisation terminée - "
 
 msgid "Sync item replication is turned off."
+msgstr ""
+
+#, php-format
+msgid "Sync item: %s"
 msgstr ""
 
 msgid "System"
@@ -15010,6 +15103,10 @@ msgid "Unable to load this image."
 msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
 #, fuzzy
+msgid "Unable to load this item."
+msgstr "Impossible de définir la profondeur des groupes imbriqués."
+
+#, fuzzy
 msgid "Unable to load this snapin."
 msgstr "Impossible de définir la profondeur des groupes imbriqués."
 
@@ -15166,6 +15263,10 @@ msgid "Unknown filter field(s) for %s: %s"
 msgstr "Champ(s) de filtre inconnu(s) pour %s : %s"
 
 msgid "Unknown identity provider"
+msgstr "Fournisseur d'identité inconnu"
+
+#, fuzzy
+msgid "Unknown kind of item."
 msgstr "Fournisseur d'identité inconnu"
 
 #, fuzzy
@@ -15626,6 +15727,9 @@ msgid "Wait time has changed to"
 msgstr "Le temps d'attente a changé pour"
 
 msgid "Waiting"
+msgstr ""
+
+msgid "Waiting for a hash check"
 msgstr ""
 
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
@@ -16383,9 +16487,6 @@ msgstr "fog-admins"
 
 msgid "for Microsoft Windows to images"
 msgstr "pour Microsoft Windows vers les images"
-
-msgid "for user"
-msgstr "pour l'utilisateur"
 
 msgid "forced"
 msgstr "forcé"
@@ -18421,6 +18522,9 @@ msgstr "{node}"
 
 #~ msgid "either because you have updated"
 #~ msgstr "soit parce que vous avez mis à jour"
+
+#~ msgid "for user"
+#~ msgstr "pour l'utilisateur"
 
 #, fuzzy
 #~ msgid "has been successfully destroyed"

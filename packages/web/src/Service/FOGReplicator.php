@@ -246,54 +246,102 @@ abstract class FOGReplicator extends FOGService
                 throw new \Exception($this->_d('msg', 'disabled'));
             }
             $StorageNodes = $this->checkIfNodeMaster();
-            // One pass per descriptor, in order. The finally resets the
-            // current descriptor so the next read is service-level again.
-            // The first pass's exception is logged here so it does not
-            // end the cycle for the pass after it.
-            foreach ($this->descriptors() as $desc) {
-                // A kind switch turns one pass off and leaves the item flags
-                // alone. A missing row (null) is on, so an install that has
-                // no row yet keeps copying. getSetting() re-reads on the
-                // daemon's settings TTL, like the service switch above.
-                if (!empty($desc['enabledSetting'])) {
-                    $kindOn = self::getSetting($desc['enabledSetting']);
-                    if (null !== $kindOn && (int) $kindOn < 1) {
+            // The Storage Sync overview shows when the last cycle of each
+            // master node started and ended (schema 533). The end is written
+            // in a finally, so a pass that throws still records it.
+            $this->_stampCycle($StorageNodes, 'ngmSyncCycleStart');
+            try {
+                // One pass per descriptor, in order. The finally resets the
+                // current descriptor so the next read is service-level again.
+                // The first pass's exception is logged here so it does not
+                // end the cycle for the pass after it.
+                foreach ($this->descriptors() as $desc) {
+                    // A kind switch turns one pass off and leaves the item
+                    // flags alone. A missing row (null) is on, so an install
+                    // that has no row yet keeps copying. getSetting()
+                    // re-reads on the daemon's settings TTL, like the service
+                    // switch above.
+                    if (!empty($desc['enabledSetting'])) {
+                        $kindOn = self::getSetting($desc['enabledSetting']);
+                        if (null !== $kindOn && (int) $kindOn < 1) {
+                            self::outall(
+                                sprintf(
+                                    ' * %s',
+                                    $desc['msg']['kindOff']
+                                )
+                            );
+                            continue;
+                        }
+                    }
+                    $this->_current = $desc;
+                    $this->transferLogPath = empty($desc['transferLog']) ?
+                        '' :
+                        dirname(static::$log) . DS . $desc['transferLog'];
+                    try {
+                        foreach ($StorageNodes as $StorageNode) {
+                            $this->_replicateGroup($StorageNode);
+                        }
+                    } catch (\Throwable $e) {
+                        // A failed pass must not starve the next one, and a
+                        // TypeError is an Error, not an Exception.
                         self::outall(
                             sprintf(
                                 ' * %s',
-                                $desc['msg']['kindOff']
+                                $e->getMessage()
                             )
                         );
-                        continue;
+                    } finally {
+                        $this->_current = null;
+                        $this->transferLogPath = '';
                     }
                 }
-                $this->_current = $desc;
-                $this->transferLogPath = empty($desc['transferLog']) ?
-                    '' :
-                    dirname(static::$log) . DS . $desc['transferLog'];
-                try {
-                    foreach ($StorageNodes as $StorageNode) {
-                        $this->_replicateGroup($StorageNode);
-                    }
-                } catch (\Throwable $e) {
-                    // A failed pass must not starve the next one, and a
-                    // TypeError is an Error, not an Exception.
-                    self::outall(
-                        sprintf(
-                            ' * %s',
-                            $e->getMessage()
-                        )
-                    );
-                } finally {
-                    $this->_current = null;
-                    $this->transferLogPath = '';
-                }
+            } finally {
+                $this->_stampCycle($StorageNodes, 'ngmSyncCycleEnd');
             }
         } catch (\Exception $e) {
             self::outall(
                 sprintf(
                     ' * %s',
                     $e->getMessage()
+                )
+            );
+        }
+    }
+    /**
+     * Writes the start or the end of a cycle on the nodes this daemon masters.
+     *
+     * One targeted UPDATE. The two columns are not in
+     * StorageNode::$databaseFields, so the storagenode REST body does not
+     * carry them. A write that fails is logged and never ends the cycle.
+     *
+     * @param array  $StorageNodes The master nodes of this server.
+     * @param string $column       ngmSyncCycleStart or ngmSyncCycleEnd.
+     *
+     * @return void
+     */
+    private function _stampCycle(array $StorageNodes, $column)
+    {
+        $ids = [];
+        foreach ($StorageNodes as $StorageNode) {
+            $ids[] = (int)$StorageNode->id;
+        }
+        if (!$ids) {
+            return;
+        }
+        try {
+            self::$DB->link()->prepare(
+                'UPDATE `nfsGroupMembers` SET `' . $column . '` = NOW()'
+                . ' WHERE `ngmID` IN ('
+                . implode(',', array_fill(0, count($ids), '?')) . ')'
+            )->execute($ids);
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s',
+                    sprintf(
+                        _('Could not record the cycle time: %s'),
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
                 )
             );
         }

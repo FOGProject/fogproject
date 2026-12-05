@@ -2538,8 +2538,8 @@ msgstr "无法连接到数据库"
 msgid "Cannot change image when in tasking"
 msgstr ""
 
-#, fuzzy
-msgid "Cannot connect to"
+#, fuzzy, php-format
+msgid "Cannot connect to %s"
 msgstr "无法连接到节点。"
 
 msgid "Cannot connect to database"
@@ -3217,6 +3217,10 @@ msgid "Copy"
 msgstr ""
 
 #, fuzzy
+msgid "Copy already running"
+msgstr "帐户已链接"
+
+#, fuzzy
 msgid "Copy from existing"
 msgstr "无法创建打印机"
 
@@ -3227,8 +3231,16 @@ msgstr "主机注册"
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Copy started %s"
+msgstr "任务开始"
+
 msgid "Copy this token now"
 msgstr ""
+
+#, fuzzy
+msgid "Copying"
+msgstr "操作"
 
 #, php-format
 msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
@@ -3348,8 +3360,16 @@ msgstr "无法读取tmp文件。"
 msgid "Could not read tmp file."
 msgstr "无法读取tmp文件。"
 
+#, fuzzy, php-format
+msgid "Could not record the cycle time: %s"
+msgstr "无法读取tmp文件。"
+
 #, fuzzy
 msgid "Could not record the granted targets"
+msgstr "无法读取tmp文件。"
+
+#, fuzzy, php-format
+msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "无法读取tmp文件。"
 
 #, fuzzy
@@ -5192,7 +5212,12 @@ msgstr "FTP连接失败"
 msgid "FTP Port"
 msgstr "FTP路径"
 
-msgid "FTP login rejected by"
+#, php-format
+msgid "FTP login rejected by %1$s for user %2$s"
+msgstr ""
+
+#, php-format
+msgid "FTP login rejected by %s"
 msgstr ""
 
 #, fuzzy
@@ -7117,6 +7142,9 @@ msgstr ""
 msgid "In progress: %d"
 msgstr "错误"
 
+msgid "In sync"
+msgstr ""
+
 msgid "In use as"
 msgstr ""
 
@@ -7782,6 +7810,10 @@ msgstr "主机创建"
 msgid "Last Captured"
 msgstr "主机创建"
 
+#, fuzzy
+msgid "Last Check"
+msgstr "主机创建"
+
 msgid "Last Check In"
 msgstr ""
 
@@ -7790,6 +7822,10 @@ msgstr ""
 
 msgid "Last Client Check-In"
 msgstr ""
+
+#, fuzzy
+msgid "Last Copy"
+msgstr "最后部署"
 
 #, fuzzy
 msgid "Last Deploy"
@@ -7864,6 +7900,10 @@ msgstr "图片"
 
 #, fuzzy
 msgid "Last seen"
+msgstr "主机创建"
+
+#, fuzzy, php-format
+msgid "Last service cycle: %s"
 msgstr "主机创建"
 
 #, fuzzy
@@ -9113,6 +9153,9 @@ msgstr ""
 msgid "No connection to the database"
 msgstr "没有连接到数据库"
 
+msgid "No cycle recorded"
+msgstr ""
+
 #, fuzzy
 msgid "No data found"
 msgstr "未找到"
@@ -9474,6 +9517,10 @@ msgid "No storage node is assigned to this image."
 msgstr "图像已经存在具有此名称！"
 
 #, fuzzy
+msgid "No storage node is in scope."
+msgstr "找不到存储节点是否有什么这个存储组中启用"
+
+#, fuzzy
 msgid "No storage node is in this storage group."
 msgstr "找不到存储节点是否有什么这个存储组中启用"
 
@@ -9543,6 +9590,10 @@ msgstr ""
 
 msgid "No such user."
 msgstr ""
+
+#, fuzzy
+msgid "No sync item or snapin matches."
+msgstr "主机位置"
 
 #, fuzzy
 msgid "No targeted host has reported an installed version."
@@ -9626,6 +9677,9 @@ msgstr "节点"
 msgid "Nodes (Enabled / Total)"
 msgstr "启用"
 
+msgid "Nodes in Sync"
+msgstr ""
+
 msgid "None"
 msgstr ""
 
@@ -9692,6 +9746,10 @@ msgstr "库存"
 #, fuzzy
 msgid "Not checked on this page."
 msgstr "图片没有节点发现"
+
+#, fuzzy
+msgid "Not checked yet"
+msgstr "库存"
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr ""
@@ -11305,6 +11363,9 @@ msgstr "服务状态"
 msgid "Refresh the settings cache"
 msgstr "服务状态"
 
+msgid "Refreshes every 10 minutes."
+msgstr ""
+
 msgid "Refreshes every 10 seconds."
 msgstr ""
 
@@ -12322,6 +12383,10 @@ msgstr "存储组"
 msgid "Search storage nodes"
 msgstr "存储节点"
 
+#, fuzzy
+msgid "Search sync items and snapins"
+msgstr "服务状态"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -12410,6 +12475,10 @@ msgstr "选择一个有效的图像"
 
 #, fuzzy
 msgid "Select a storage node to see its summary."
+msgstr "选择一个有效的图像"
+
+#, fuzzy
+msgid "Select a sync item or snapin to see where it is copied."
 msgstr "选择一个有效的图像"
 
 msgid "Select a valid image"
@@ -12733,6 +12802,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d images. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d items. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -13193,6 +13266,10 @@ msgstr "管理单元更新失败"
 #, fuzzy
 msgid "Snapin updated!"
 msgstr "更新管理单元"
+
+#, fuzzy, php-format
+msgid "Snapin: %s"
+msgstr "Snapins"
 
 msgid "Snapins"
 msgstr "Snapins"
@@ -13671,12 +13748,19 @@ msgid "Storage Sync Item Created"
 msgstr "存储节点创建"
 
 #, fuzzy
+msgid "Storage Sync Overview"
+msgstr "组"
+
+#, fuzzy
 msgid "Storage Sync Update Fail"
 msgstr "存储节点更新"
 
 #, fuzzy
 msgid "Storage Sync Update Success"
 msgstr "存储节点更新"
+
+msgid "Storage Sync does not copy this item: it is disabled or not set to replicate."
+msgstr ""
 
 #, fuzzy
 msgid "Storage Sync update failed!"
@@ -13822,6 +13906,9 @@ msgstr ""
 msgid "Sync Enabled"
 msgstr "启用管理单元"
 
+msgid "Sync Items and Snapins"
+msgstr ""
+
 #, fuzzy
 msgid "Sync Path Replicator"
 msgstr "管理单元复制"
@@ -13837,6 +13924,10 @@ msgid "Sync finished - "
 msgstr ""
 
 msgid "Sync item replication is turned off."
+msgstr ""
+
+#, php-format
+msgid "Sync item: %s"
 msgstr ""
 
 #, fuzzy
@@ -16514,6 +16605,10 @@ msgid "Unable to load this image."
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
+msgid "Unable to load this item."
+msgstr "无法打开文件进行读取"
+
+#, fuzzy
 msgid "Unable to load this snapin."
 msgstr "无法打开文件进行读取"
 
@@ -16692,6 +16787,9 @@ msgid "Unknown filter field(s) for %s: %s"
 msgstr ""
 
 msgid "Unknown identity provider"
+msgstr ""
+
+msgid "Unknown kind of item."
 msgstr ""
 
 #, fuzzy
@@ -17219,6 +17317,9 @@ msgid "Wait time has changed to"
 msgstr "打印机类型变更为"
 
 msgid "Waiting"
+msgstr ""
+
+msgid "Waiting for a hash check"
 msgstr ""
 
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
@@ -18027,9 +18128,6 @@ msgid "fog-admins"
 msgstr "域名"
 
 msgid "for Microsoft Windows to images"
-msgstr ""
-
-msgid "for user"
 msgstr ""
 
 #, fuzzy

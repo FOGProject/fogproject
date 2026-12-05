@@ -417,6 +417,9 @@ $expected = [
     'imageManifestFiles.imfImageID',
     'imageVerifications.ivImageID',
     'imageVerifications.ivNodeID',
+    // The Storage Sync state of an item on a node (schema 533). satellite,
+    // CASCADE: a row belongs to its node.
+    'syncStates.ssNodeID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it
     // stays when the account goes.
     'networkScopes.nsCreatedBy',

@@ -514,4 +514,12 @@ return [
     ['child' => 'hostImagingRates', 'column' => 'hirTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'hostImagingRates', 'column' => 'hirTaskTypeID', 'parent' => 'taskTypes', 'pcolumn' => 'ttID', 'class' => 'audit', 'action' => 'none'],
     ['child' => 'hostImagingRates', 'column' => 'hirMulticastSessionID', 'parent' => 'multicastSessions', 'pcolumn' => 'msID', 'class' => 'audit', 'action' => 'none'],
+    // The Storage Sync state of an item on a target node (schema 533). A row
+    // means nothing once its node is gone: `satellite` and CASCADE. The table
+    // is new, so there is nothing to sweep. ssItemID is a syncPaths id or a
+    // snapins id, by ssKind, so no constraint is expressible (`poly`); the
+    // overview query joins the item table, so a deleted item's rows stay
+    // invisible.
+    ['child' => 'syncStates', 'column' => 'ssNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 15],
+    ['child' => 'syncStates', 'column' => 'ssItemID', 'parent' => '(ssKind)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
 ];

@@ -2314,7 +2314,8 @@ msgstr "LDAP サーバーにバインドできません"
 msgid "Cannot change image when in tasking"
 msgstr "タスク実行中はイメージを変更できません"
 
-msgid "Cannot connect to"
+#, fuzzy, php-format
+msgid "Cannot connect to %s"
 msgstr "接続できません:"
 
 msgid "Cannot connect to database"
@@ -2939,6 +2940,10 @@ msgstr "%2$d 列に含まれる %1$d 件の参照値 `0` を NULL に変換し�
 msgid "Copy"
 msgstr "コピー"
 
+#, fuzzy
+msgid "Copy already running"
+msgstr "既に次の PID で実行中です"
+
 msgid "Copy from existing"
 msgstr "既存の項目からコピー"
 
@@ -2949,8 +2954,16 @@ msgstr "生成"
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr "今すぐコピーしてください。保存されないため、再表示できません。"
 
+#, fuzzy, php-format
+msgid "Copy started %s"
+msgstr "開始しました"
+
 msgid "Copy this token now"
 msgstr "このトークンを今すぐコピー"
+
+#, fuzzy
+msgid "Copying"
+msgstr "著作権"
 
 #, php-format
 msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
@@ -3052,7 +3065,15 @@ msgstr "記録済みの権限付与情報を読み取れませんでした"
 msgid "Could not read tmp file."
 msgstr "一時ファイルを読み取れませんでした。"
 
+#, fuzzy, php-format
+msgid "Could not record the cycle time: %s"
+msgstr "権限を付与した対象を記録できませんでした"
+
 msgid "Could not record the granted targets"
+msgstr "権限を付与した対象を記録できませんでした"
+
+#, fuzzy, php-format
+msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "権限を付与した対象を記録できませんでした"
 
 msgid "Could not register"
@@ -4724,7 +4745,12 @@ msgstr "FTP 接続に失敗しました"
 msgid "FTP Port"
 msgstr "FTP パス"
 
-msgid "FTP login rejected by"
+#, fuzzy, php-format
+msgid "FTP login rejected by %1$s for user %2$s"
+msgstr "次の接続先で FTP ログインが拒否されました:"
+
+#, fuzzy, php-format
+msgid "FTP login rejected by %s"
 msgstr "次の接続先で FTP ログインが拒否されました:"
 
 #, fuzzy
@@ -6410,6 +6436,9 @@ msgstr "進行状況"
 msgid "In progress: %d"
 msgstr "進行状況"
 
+msgid "In sync"
+msgstr ""
+
 msgid "In use as"
 msgstr "使用用途"
 
@@ -6981,6 +7010,10 @@ msgstr "最終キャプチャ"
 msgid "Last Captured"
 msgstr "最終キャプチャ"
 
+#, fuzzy
+msgid "Last Check"
+msgstr "最終チェックイン"
+
 msgid "Last Check In"
 msgstr "最終チェックイン"
 
@@ -6989,6 +7022,10 @@ msgstr "最終チェックイン"
 
 msgid "Last Client Check-In"
 msgstr "クライアントの最終チェックイン"
+
+#, fuzzy
+msgid "Last Copy"
+msgstr "最終展開"
 
 #, fuzzy
 msgid "Last Deploy"
@@ -7057,6 +7094,10 @@ msgstr "前回の更新リング"
 #, fuzzy
 msgid "Last seen"
 msgstr "最終確認日時"
+
+#, fuzzy, php-format
+msgid "Last service cycle: %s"
+msgstr "最終イベント"
 
 #, fuzzy
 msgid "Last verified"
@@ -8183,6 +8224,10 @@ msgstr ""
 msgid "No connection to the database"
 msgstr "データベースへの接続がありません"
 
+#, fuzzy
+msgid "No cycle recorded"
+msgstr "未記録"
+
 msgid "No data found"
 msgstr "データが見つかりません"
 
@@ -8520,6 +8565,10 @@ msgid "No storage node is assigned to this image."
 msgstr "このイメージに割り当てられたストレージグループがありません"
 
 #, fuzzy
+msgid "No storage node is in scope."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
+#, fuzzy
 msgid "No storage node is in this storage group."
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
@@ -8588,6 +8637,10 @@ msgstr "該当するトークンが存在しません。"
 
 msgid "No such user."
 msgstr "該当するユーザーが存在しません。"
+
+#, fuzzy
+msgid "No sync item or snapin matches."
+msgstr "グループ別の一致結果。"
 
 #, fuzzy
 msgid "No targeted host has reported an installed version."
@@ -8661,6 +8714,9 @@ msgstr "ノード"
 msgid "Nodes (Enabled / Total)"
 msgstr "すべて有効"
 
+msgid "Nodes in Sync"
+msgstr ""
+
 msgid "None"
 msgstr "なし"
 
@@ -8725,6 +8781,10 @@ msgstr "未記録"
 #, fuzzy
 msgid "Not checked on this page."
 msgstr "このファイルには記録されていません"
+
+#, fuzzy
+msgid "Not checked yet"
+msgstr "未記録"
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr "未確認です。この証明書の登録用に MokManager が開かれましたが、結果は報告されていません。Secure Boot 登録タスクを実行して確認するか、登録済みであることを確認してから「登録方法」を mok に設定してください。"
@@ -10180,6 +10240,9 @@ msgstr "設定キャッシュを更新"
 msgid "Refresh the settings cache"
 msgstr "設定キャッシュを更新"
 
+msgid "Refreshes every 10 minutes."
+msgstr ""
+
 msgid "Refreshes every 10 seconds."
 msgstr ""
 
@@ -11131,6 +11194,10 @@ msgstr "ストレージグループ"
 msgid "Search storage nodes"
 msgstr "ストレージノード"
 
+#, fuzzy
+msgid "Search sync items and snapins"
+msgstr "設定を検索"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr "クライアントが処理を断念するまでの秒数です。0 の場合はタイムアウトしません。"
 
@@ -11213,6 +11280,10 @@ msgstr "有効なイメージを選択してください"
 
 #, fuzzy
 msgid "Select a storage node to see its summary."
+msgstr "有効なイメージを選択してください"
+
+#, fuzzy
+msgid "Select a sync item or snapin to see where it is copied."
 msgstr "有効なイメージを選択してください"
 
 msgid "Select a valid image"
@@ -11500,6 +11571,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d images. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d items. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -11894,6 +11969,10 @@ msgstr "スナップインの更新に失敗しました！"
 
 msgid "Snapin updated!"
 msgstr "スナップインを更新しました！"
+
+#, fuzzy, php-format
+msgid "Snapin: %s"
+msgstr "スナップイン"
 
 msgid "Snapins"
 msgstr "スナップイン"
@@ -12314,12 +12393,19 @@ msgid "Storage Sync Item Created"
 msgstr "ストレージノードを作成しました"
 
 #, fuzzy
+msgid "Storage Sync Overview"
+msgstr "グループの順序"
+
+#, fuzzy
 msgid "Storage Sync Update Fail"
 msgstr "ストレージノードの更新に失敗しました"
 
 #, fuzzy
 msgid "Storage Sync Update Success"
 msgstr "ストレージノードを更新しました"
+
+msgid "Storage Sync does not copy this item: it is disabled or not set to replicate."
+msgstr ""
 
 #, fuzzy
 msgid "Storage Sync update failed!"
@@ -12446,6 +12532,9 @@ msgstr ""
 msgid "Sync Enabled"
 msgstr "スナップイン有効"
 
+msgid "Sync Items and Snapins"
+msgstr ""
+
 #, fuzzy
 msgid "Sync Path Replicator"
 msgstr "スナップインレプリケーター"
@@ -12461,6 +12550,10 @@ msgid "Sync finished - "
 msgstr "同期が完了しました - "
 
 msgid "Sync item replication is turned off."
+msgstr ""
+
+#, php-format
+msgid "Sync item: %s"
 msgstr ""
 
 msgid "System"
@@ -15028,6 +15121,10 @@ msgid "Unable to load this image."
 msgstr "ネストされたグループの階層数を設定できません。"
 
 #, fuzzy
+msgid "Unable to load this item."
+msgstr "ネストされたグループの階層数を設定できません。"
+
+#, fuzzy
 msgid "Unable to load this snapin."
 msgstr "ネストされたグループの階層数を設定できません。"
 
@@ -15185,6 +15282,10 @@ msgid "Unknown filter field(s) for %s: %s"
 msgstr "%s の不明なフィルターフィールド: %s"
 
 msgid "Unknown identity provider"
+msgstr "不明な ID プロバイダー"
+
+#, fuzzy
+msgid "Unknown kind of item."
 msgstr "不明な ID プロバイダー"
 
 #, fuzzy
@@ -15646,6 +15747,9 @@ msgid "Wait time has changed to"
 msgstr "待機時間を次の値に変更しました:"
 
 msgid "Waiting"
+msgstr ""
+
+msgid "Waiting for a hash check"
 msgstr ""
 
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
@@ -16405,9 +16509,6 @@ msgstr "fog-admins"
 
 msgid "for Microsoft Windows to images"
 msgstr "Microsoft Windows 用にイメージへ"
-
-msgid "for user"
-msgstr "ユーザーに対して"
 
 msgid "forced"
 msgstr "強制"
@@ -19754,6 +19855,9 @@ msgstr "{node}"
 
 #~ msgid "for the menu background"
 #~ msgstr "メニュー背景用"
+
+#~ msgid "for user"
+#~ msgstr "ユーザーに対して"
 
 #~ msgid "has been started on port"
 #~ msgstr "次のポートで開始されました"

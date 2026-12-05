@@ -251,4 +251,85 @@ foreach (['image', 'storagegroup', 'storagenode'] as $node) {
     );
 }
 
+// 8. Optional filters and idParam. A call with neither renders the markup
+// checked above ($img), so only the new options are pinned here.
+$args = [
+    'slug' => 'images', 'node' => 'image',
+    'listSub' => 'getOverviewImages', 'itemsKey' => 'images',
+    'badgeKey' => 'hosts', 'selected' => 3, 'listTitle' => 'Images',
+    'searchLabel' => 'Search images',
+    'emptyText' => 'Select an image to see its summary.',
+    'i18n' => ['noItems' => 'N']
+];
+$t->check(
+    'no filters and no idParam: no select and no data-id-param',
+    false === strpos($img, '<select') && false === strpos($img, 'data-id-param')
+);
+$t->check(
+    'empty filters render the same markup as none',
+    $img === ImageManagement::renderOverviewShell($args + ['filters' => []])
+);
+$f = ImageManagement::renderOverviewShell(
+    $args + [
+        'idParam' => 'item',
+        'filters' => [
+            [
+                'name' => 'group',
+                'label' => 'Group <script>"x"',
+                'options' => [[4, 'Main <script>alert("x")</script>']]
+            ],
+            [
+                'name' => 'node',
+                'label' => 'Node',
+                'options' => [
+                    [9, "O'Brien & Co", ['group' => '4"><b>']],
+                    [10, 'Plain']
+                ]
+            ]
+        ]
+    ]
+);
+$t->check('idParam emits data-id-param', false !== strpos($f, ' data-id-param="item"'));
+$t->check(
+    'no defaultKind: no data-default-kind, and the markup is unchanged',
+    false === strpos($img, 'data-default-kind') && false === strpos($f, 'data-default-kind')
+);
+$dk = ImageManagement::renderOverviewShell($args + ['defaultKind' => 'sync"path']);
+$t->check(
+    'defaultKind emits an escaped data-default-kind',
+    false !== strpos($dk, ' data-default-kind="sync&quot;path"')
+        && false === strpos($dk, 'sync"path')
+);
+$t->check(
+    'each filter renders a select above the search box with All first',
+    false !== strpos($f, 'id="images-overview-filter-group"')
+        && false !== strpos($f, 'data-filter-name="node"')
+        && strpos($f, 'id="images-overview-filter-node"') < strpos($f, 'type="search"')
+        && false !== strpos($f, '<option value="0">All</option><option value="4">')
+);
+$t->check(
+    'filter labels, option names and extra data-* values are escaped',
+    false === strpos($f, '<script>')
+        && false === strpos($f, '<b>')
+        && false !== strpos($f, 'Main &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;')
+        && false !== strpos($f, 'aria-label="Group &lt;script&gt;&quot;x&quot;"')
+        && false !== strpos($f, 'for="images-overview-filter-group">Group &lt;script&gt;&quot;x&quot;</label>')
+        && false !== strpos($f, 'O&#039;Brien &amp; Co')
+        && false !== strpos($f, 'data-group="4&quot;&gt;&lt;b&gt;"')
+);
+
+// 9. fog.overview.js: the optional kind, badgeClass allowlist, idParam,
+// filters and the extended return object.
+foreach ([
+    'data-id-param' => "root.attr('data-id-param') || 'id'",
+    'text-bg-danger' => "'text-bg-danger', 'text-bg-warning', 'text-bg-secondary'",
+    'badge hidden at 0 with a badgeClass' => '(hasClass && !value)',
+    'data-kind' => "' data-kind=\"'",
+    'filters() return' => 'filters: filterValues',
+    'selectedKind() return' => 'selectedKind: function()',
+    'kind in the pane request' => 'extraQuery(selectedKind)'
+] as $what => $needle) {
+    $t->check("fog.overview.js has $what", false !== strpos($shared, $needle));
+}
+
 $t->finish();
