@@ -19,6 +19,7 @@ use FOG\Assign\SoftwareGrid;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
+use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
 use FOG\Items\GroupPowerManagement;
@@ -3847,6 +3848,9 @@ class GroupManagement extends FOGPage
                         _('Invalid choice for hosts that already have a task')
                     );
                 }
+                // The answer to the speed split 409 below (#2391). None
+                // posted asks; keep or apply answers; anything else refuses.
+                [$speedSplit, $slowHostIDs] = self::speedSplitAnswer();
                 // Imaging types only: the others never skip a host, so there
                 // is nothing to choose.
                 // $imagingTasks comes from the TaskType object: $tasktype
@@ -3942,7 +3946,11 @@ class GroupManagement extends FOGPage
                     '1' === (string)filter_input(
                         INPUT_POST,
                         'splitByStorageGroup'
-                    )
+                    ),
+                    // Asks, then re-posted with the conflicts choice and the
+                    // storage group confirmation above.
+                    $speedSplit,
+                    $slowHostIDs
                 );
                 // Hosts whose task checked in before the cancel ran were
                 // left out too.
@@ -4028,6 +4036,13 @@ class GroupManagement extends FOGPage
             $code = HTTPResponseCodes::HTTP_CONFLICT;
             $hook = 'GROUP_DEPLOY_FAIL';
             $msg = self::multicastSplitBody($e);
+        } catch (MulticastSpeedSplitSuggested $e) {
+            // Some hosts are much slower and nothing was created. Answer 409
+            // with the hosts, so the browser asks, then posts again with
+            // speedSplit=keep or apply (#2391).
+            $code = HTTPResponseCodes::HTTP_CONFLICT;
+            $hook = 'GROUP_DEPLOY_FAIL';
+            $msg = self::multicastSpeedSplitBody($e);
         } catch (\Exception $e) {
             // 403 for a task type the role may not start.
             $code = (

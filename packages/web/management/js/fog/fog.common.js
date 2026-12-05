@@ -1483,6 +1483,145 @@ $.groupTaskSplit = function(jqXHR, resubmit, onDismiss) {
   modal.modal('show');
   return true;
 };
+// A multicast session moves at the speed of its slowest host. When some hosts
+// of a deploy are much slower than the rest, or have a failing disk, the
+// server answers 409 with `speedSplit` (one entry per host, its rate already
+// formatted as text) and creates nothing (#2391). This lists the hosts, each
+// with a Standard/Slow toggle preset from the server's suggestion.
+//
+// jqXHR     the error $.apiCall passed to its callback.
+// resubmit  called with ('keep', []) for "Keep one session", or with
+//           ('apply', ids) for "Split", where ids are the hosts left on
+//           Slow. The caller posts the same request again with `speedSplit`
+//           and one `slowHosts[]` per id.
+// onDismiss optional, called when the modal closes with no answer.
+//
+// Returns false when jqXHR is not that 409. The storage group 409 has
+// `splits` and this one has `speedSplit`, so one error handler can offer
+// both. Host and group names are admin data: they only go in with .text().
+$.groupTaskSpeedSplit = function(jqXHR, resubmit, onDismiss) {
+  if (!jqXHR || jqXHR.status !== 409 || !jqXHR.responseJSON
+    || !Array.isArray(jqXHR.responseJSON.speedSplit)) {
+    return false;
+  }
+  var res = jqXHR.responseJSON,
+    labels = res.labels || {},
+    modal = $('#task-speed-split-modal'),
+    answered = false;
+  if (!modal.length) {
+    modal = $(
+      '<div class="modal fade" id="task-speed-split-modal" tabindex="-1" '
+      + 'role="dialog" aria-hidden="true">'
+      + '<div class="modal-dialog modal-lg"><div class="modal-content">'
+      + '<div class="modal-header"><h4 class="modal-title"></h4></div>'
+      + '<div class="modal-body"><p class="task-speed-split-heading"></p>'
+      + '<p class="task-speed-split-detail text-muted"></p>'
+      + '<table class="table table-sm"><thead><tr><th></th>'
+      + '<th class="task-speed-split-group"></th><th></th><th></th>'
+      + '</tr></thead><tbody></tbody></table></div>'
+      + '<div class="modal-footer">'
+      + '<button type="button" id="task-speed-split-keep" '
+      + 'class="btn btn-outline-secondary float-start"></button>'
+      + '<button type="button" id="task-speed-split-apply" '
+      + 'class="btn btn-primary float-end"></button>'
+      + '</div></div></div></div>'
+    ).appendTo('body');
+  }
+  modal.find('.modal-title').text(res.title || '');
+  modal.find('.task-speed-split-heading').text(labels.heading || '');
+  modal.find('.task-speed-split-detail').text(labels.detail || '');
+  var head = modal.find('thead th');
+  head.eq(0).text(labels.host || '');
+  head.eq(1).text(labels.group || '');
+  head.eq(2).text(labels.rate || '');
+  head.eq(3).text(labels.session || '');
+  // The group column shows only when the deploy spans storage groups.
+  modal.find('.task-speed-split-group').toggle(!!res.showGroup);
+  var tbody = modal.find('tbody').empty();
+  res.speedSplit.forEach(function(h) {
+    var id = parseInt(h.id, 10),
+      std = 'task-speed-std-' + id,
+      slow = 'task-speed-slow-' + id,
+      rate = $('<td>').text(h.rate || '');
+    if (h.failing) {
+      rate.append(
+        ' ',
+        $('<span class="badge text-bg-danger">').text(labels.failing || '')
+      );
+    }
+    tbody.append(
+      $('<tr>').append(
+        $('<td>').text(h.name || ''),
+        $('<td class="task-speed-split-group">').text(h.group || '')
+          .toggle(!!res.showGroup),
+        rate,
+        $('<td>').append(
+          $('<div class="btn-group btn-group-sm" role="group">').append(
+            $('<input type="radio" class="btn-check">').attr({
+              name: 'task-speed-' + id, id: std
+            }).prop('checked', !h.slow),
+            $('<label class="btn btn-outline-secondary">').attr('for', std)
+              .text(labels.standard || ''),
+            $('<input type="radio" class="btn-check task-speed-slow">').attr({
+              name: 'task-speed-' + id, id: slow
+            }).data('id', id).prop('checked', !!h.slow),
+            $('<label class="btn btn-outline-warning">').attr('for', slow)
+              .text(labels.slow || '')
+          )
+        )
+      )
+    );
+  });
+  $('#task-speed-split-keep').text(labels.keep || '');
+  $('#task-speed-split-apply').text(labels.split || '');
+  // Namespaced .off().on(): a repeat open must not stack handlers.
+  modal
+    .off('.fogTaskSpeedSplit')
+    .on('show.bs.modal.fogTaskSpeedSplit', function() {
+      modal.css('z-index', 1065);
+    })
+    .on('shown.bs.modal.fogTaskSpeedSplit', function() {
+      $('.modal-backdrop').last().css('z-index', 1060);
+    })
+    .on('hidden.bs.modal.fogTaskSpeedSplit', function() {
+      $.restoreModalBelow(modal);
+      if (!answered && typeof onDismiss === 'function') {
+        onDismiss();
+      }
+    });
+  modal.find('.modal-footer').off('.fogTaskSpeedSplit')
+    .on('click.fogTaskSpeedSplit', '#task-speed-split-keep', function() {
+      answered = true;
+      resubmit('keep', []);
+      modal.modal('hide');
+    })
+    .on('click.fogTaskSpeedSplit', '#task-speed-split-apply', function() {
+      var ids = [];
+      modal.find('input.task-speed-slow:checked').each(function() {
+        ids.push($(this).data('id'));
+      });
+      answered = true;
+      resubmit('apply', ids);
+      modal.modal('hide');
+    });
+  modal.modal('show');
+  return true;
+};
+// Writes the answer to the speed split question into a form: one
+// `speedSplit` input and one `slowHosts[]` input per id. An earlier answer
+// is removed first, and every other field is left as it is, so a storage
+// group confirmation on the same form survives the re-post (#2391).
+$.setSpeedSplitAnswer = function(form, choice, ids) {
+  $.clearSpeedSplitAnswer(form);
+  $('<input type="hidden" name="speedSplit"/>').val(choice).appendTo(form);
+  (ids || []).forEach(function(id) {
+    $('<input type="hidden" name="slowHosts[]"/>').val(id).appendTo(form);
+  });
+};
+// Removes the speed split answer from a form.
+$.clearSpeedSplitAnswer = function(form) {
+  $('input[name="speedSplit"],input[name="slowHosts[]"]', form).remove();
+};
 /**
  * Opens the group task form for a Deploy or Multi-Cast quick-task button
  * (data-open-form). The edit page's info card and the Groups Overview pane
@@ -1603,6 +1742,7 @@ $.openGroupTaskForm = function(taskName, url) {
               'input[name="conflicts"],input[name="splitByStorageGroup"]',
               $(groupDeployForm)
             ).remove();
+            $.clearSpeedSplitAnswer($(groupDeployForm));
           };
           var send = function() {
             $(groupDeployForm).processForm(function(err) {
@@ -1615,6 +1755,15 @@ $.openGroupTaskForm = function(taskName, url) {
                 }
                 if ($.groupTaskSplit(err, function() {
                   answer('splitByStorageGroup', '1');
+                  send();
+                }, clearAnswers)) {
+                  return;
+                }
+                // A third 409 suggests a session of their own for
+                // the much slower hosts (#2391). It comes after the
+                // storage group confirmation, which stays in the form.
+                if ($.groupTaskSpeedSplit(err, function(choice, ids) {
+                  $.setSpeedSplitAnswer($(groupDeployForm), choice, ids);
                   send();
                 }, clearAnswers)) {
                   return;

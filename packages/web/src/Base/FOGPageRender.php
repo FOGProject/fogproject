@@ -28,9 +28,11 @@ use FOG\Agent\SoftwareSet;
 use FOG\Audit\ImagingStats;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
+use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\NodeAddress;
 use FOG\Items\Site;
+use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\SiteManager;
 use FOG\Managers\SnapinManager;
@@ -1871,6 +1873,108 @@ trait FOGPageRender
                     ),
                     'start' => _('Start the sessions'),
                     'stop' => _('Stop')
+                ]
+            ]
+        );
+    }
+
+    /**
+     * The admin's answer to the speed split question, from the post (#2391).
+     *
+     * No `speedSplit` asks: the deploy answers 409 when some hosts are much
+     * slower. `keep` and `apply` are the two answers, and anything else is
+     * refused. `slowHosts[]` is read with `apply` only.
+     *
+     * @throws \Exception When `speedSplit` is not empty, keep or apply.
+     *
+     * @return array [speedSplit ('ask', 'keep' or 'apply'), slow host ids].
+     */
+    protected static function speedSplitAnswer()
+    {
+        $speedSplit = (string)filter_input(INPUT_POST, 'speedSplit');
+        if ('' === $speedSplit) {
+            return ['ask', []];
+        }
+        if (!in_array($speedSplit, ['keep', 'apply'], true)) {
+            throw new \Exception(_('Invalid choice for the slow hosts'));
+        }
+        if ('keep' === $speedSplit) {
+            return ['keep', []];
+        }
+        return [
+            'apply',
+            // A nested array is not an id, so it is dropped, not cast to 1.
+            array_map(
+                'intval',
+                array_values(
+                    array_filter(
+                        (array)FOGBase::requestParam('slowHosts', []),
+                        'is_scalar'
+                    )
+                )
+            )
+        ];
+    }
+
+    /**
+     * The 409 body that asks whether to put the slow hosts of a multicast
+     * deploy in a session of their own (#2391 phase 2).
+     *
+     * The group deploy page and the host list multi-select deploy both answer
+     * MulticastSpeedSplitSuggested with it, so the browser reads one shape:
+     * `speedSplit`, one entry per host, and `labels`. The rate is text the
+     * server formats, the same way the host page's "Last imaging rate" does,
+     * so the browser formats nothing.
+     *
+     * @param MulticastSpeedSplitSuggested $e The refusal
+     *                                        Group::createImagePackage()
+     *                                        threw.
+     *
+     * @return string JSON.
+     */
+    protected static function multicastSpeedSplitBody(
+        MulticastSpeedSplitSuggested $e
+    ) {
+        $hosts = [];
+        foreach ($e->getBuckets() as $bucket) {
+            foreach ($bucket['hosts'] as $host) {
+                $hosts[] = [
+                    'id' => (int)$host['id'],
+                    'name' => (string)$host['name'],
+                    'group' => (string)$bucket['group'],
+                    'rate' => null === $host['median']
+                        ? _('no history')
+                        : sprintf(
+                            /* translators: %s is an imaging rate, such as
+                               "6.00 GB" */
+                            _('%s/min'),
+                            Task::formatRate((float)$host['median'])
+                        ),
+                    'failing' => (bool)$host['failing'],
+                    'slow' => (bool)$host['slow']
+                ];
+            }
+        }
+        return json_encode(
+            [
+                'error' => $e->getMessage(),
+                'title' => _('Some hosts would slow the multicast down'),
+                'speedSplit' => $hosts,
+                // Several storage groups make several sessions already, so
+                // the group column shows only then.
+                'showGroup' => count($e->getBuckets()) > 1,
+                'labels' => [
+                    'heading' => $e->getMessage(),
+                    'detail' => _('Hosts left on Slow get a session of their own, so they no longer hold up the rest. The rate is the median of each host\'s recent unicast deploys.'),
+                    'host' => _('Host'),
+                    'group' => _('Storage group'),
+                    'rate' => _('Rate'),
+                    'session' => _('Session'),
+                    'standard' => _('Standard'),
+                    'slow' => _('Slow'),
+                    'failing' => _('failing disk'),
+                    'keep' => _('Keep one session'),
+                    'split' => _('Split')
                 ]
             ]
         );

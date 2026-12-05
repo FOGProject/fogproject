@@ -398,6 +398,9 @@ const TABLE = [
     // The refusal of a group multicast deploy that spans storage groups
     // (#2313). No class it extends is placed by RULES.
     'MulticastSplitRequired' => 'Exception',
+    // The question a group multicast deploy asks when some hosts are much
+    // slower than the rest (#2391). The same home as its sibling above.
+    'MulticastSpeedSplitSuggested' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'UploadException' => 'Exception',
 ];

@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
+use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Managers\GroupModuleAssociationManager;
 use FOG\Managers\GroupPrinterAssociationManager;
@@ -1015,6 +1016,100 @@ class Group extends FOGController
         return $buckets;
     }
     /**
+     * Splits the hosts of one storage group into its standard and slow
+     * sessions (#2391).
+     *
+     * The slow hosts are the ones the admin left on Slow. A group with only
+     * one of the two kinds keeps one session: every host is standard then.
+     * Pure, so the plan before the cancel and the sessions after it use the
+     * same rule.
+     *
+     * @param array $hostIDs     The hosts of the group.
+     * @param array $slowHostIDs The hosts the admin left on Slow.
+     *
+     * @return array standard and slow, each a list of host ids.
+     */
+    private static function _speedParts(array $hostIDs, array $slowHostIDs)
+    {
+        $hostIDs = array_values($hostIDs);
+        $slow = array_values(array_intersect($hostIDs, $slowHostIDs));
+        $standard = array_values(array_diff($hostIDs, $slow));
+        if (!$slow || !$standard) {
+            return ['standard' => $hostIDs, 'slow' => []];
+        }
+        return ['standard' => $standard, 'slow' => $slow];
+    }
+    /**
+     * Refuses a multicast deploy whose storage group holds hosts much slower
+     * than the rest, until the admin answers (#2391 phase 2).
+     *
+     * Runs HostImagingRate::suggestSplit() on each bucket. When any bucket
+     * has a suggestion, it throws with the hosts of those buckets, by name.
+     * Reads only; writes nothing.
+     *
+     * @param array $buckets The result of _multicastBuckets().
+     *
+     * @throws MulticastSpeedSplitSuggested When a bucket has a suggestion.
+     *
+     * @return void
+     */
+    private function _assertNoSpeedSplit(array $buckets)
+    {
+        $found = [];
+        $ids = [];
+        foreach ($buckets as $groupID => $bucket) {
+            $suggestion = HostImagingRate::suggestSplit($bucket['hostIDs']);
+            if (!$suggestion['split']) {
+                continue;
+            }
+            $found[$groupID] = $suggestion['hosts'];
+            $ids = array_merge($ids, array_keys($suggestion['hosts']));
+        }
+        if (!$found) {
+            return;
+        }
+        $names = [];
+        foreach (Route::getIds('host', ['id' => $ids], ['id', 'name']) as $row) {
+            $names[(int)$row['id']] = (string)$row['name'];
+        }
+        $list = [];
+        $slow = 0;
+        foreach ($found as $groupID => $hosts) {
+            $entry = [
+                'groupID' => (int)$groupID,
+                'group' => (string)$buckets[$groupID]['group']->get('name'),
+                'hosts' => []
+            ];
+            foreach ($hosts as $hostID => $host) {
+                $entry['hosts'][] = [
+                    'id' => (int)$hostID,
+                    'name' => $names[$hostID] ?? (string)$hostID,
+                    'median' => $host['median'],
+                    'failing' => $host['failing'],
+                    'slow' => $host['slow']
+                ];
+                $slow += $host['slow'] ? 1 : 0;
+            }
+            $list[] = $entry;
+        }
+        throw new MulticastSpeedSplitSuggested(
+            sprintf(
+                /* translators: %d is a number of hosts */
+                ngettext(
+                    '%d host images much more slowly than the others, or has '
+                    . 'a failing disk. A multicast session moves at the speed '
+                    . 'of its slowest host.',
+                    '%d hosts image much more slowly than the others, or have '
+                    . 'a failing disk. A multicast session moves at the speed '
+                    . 'of its slowest host.',
+                    $slow
+                ),
+                $slow
+            ),
+            $list
+        );
+    }
+    /**
      * The groups and host counts of a set of buckets, as a list and as text.
      *
      * @param array $buckets The result of _multicastBuckets().
@@ -1268,15 +1363,32 @@ class Group extends FOGController
      *                                nothing and throws
      *                                MulticastSplitRequired. A deploy whose
      *                                hosts share one group ignores it.
+     * @param string $speedSplit      what a multicast deploy does about hosts
+     *                                much slower than the rest (#2391): 'ask'
+     *                                runs HostImagingRate::suggestSplit() on
+     *                                each storage group and, when one has a
+     *                                suggestion, creates nothing and throws
+     *                                MulticastSpeedSplitSuggested; 'keep'
+     *                                makes one session per group, as before;
+     *                                'apply' puts $slowHostIDs in a session
+     *                                of their own in each group. The default
+     *                                never asks, so the REST route and the
+     *                                scheduler are unchanged.
+     * @param array  $slowHostIDs     the hosts the admin left on Slow. Read
+     *                                with 'apply' only. Each must be a host
+     *                                of the deploy.
      *
      * @throws \FOG\Exception\MulticastSplitRequired When the hosts span
      *                                storage groups and the split is not
      *                                confirmed.
+     * @throws \FOG\Exception\MulticastSpeedSplitSuggested With 'ask', when
+     *                                a storage group holds slow and standard
+     *                                hosts.
      *
      * @return array For a multicast deploy, `sessions`: one entry for each
      *               session made, with sessionID, taskIDs, storageGroupID,
-     *               storageGroup (name) and hostIDs. For any other task the
-     *               batch insert's result.
+     *               storageGroup (name), hostIDs and slow. For any other
+     *               task the batch insert's result.
      */
     public function createImagePackage(
         $TaskType,
@@ -1298,8 +1410,16 @@ class Group extends FOGController
         $imageID = 0,
         array $replaceTaskIDs = [],
         &$leftOutHostIDs = null,
-        $splitByStorageGroup = false
+        $splitByStorageGroup = false,
+        $speedSplit = 'keep',
+        array $slowHostIDs = []
     ) {
+        if (!in_array($speedSplit, ['ask', 'keep', 'apply'], true)) {
+            throw new \Exception(_('Invalid choice for the slow hosts'));
+        }
+        $slowHostIDs = 'apply' === $speedSplit
+            ? array_values(array_unique(array_map('intval', $slowHostIDs)))
+            : [];
         $leftOutHostIDs = [];
         $dropped = [];
         // Replacing a task makes sense for an imaging type only: the other
@@ -1326,6 +1446,14 @@ class Group extends FOGController
         $hostCount = count($targets);
         if ($hostCount < 1) {
             throw new \Exception(_('No hosts to task'));
+        }
+        // The admin marks slow hosts from the hosts of this deploy only. An
+        // id outside it refuses the deploy before anything is written. A
+        // slow id that a later step drops is ignored, as its host is.
+        if (array_diff($slowHostIDs, array_map('intval', $targets))) {
+            throw new \Exception(
+                _('A host marked slow is not one of the hosts to task')
+            );
         }
         // A host is skipped when it holds an active task, unless every such
         // task is one to replace (canceled later, past the checks).
@@ -1418,6 +1546,22 @@ class Group extends FOGController
                         $summary['list']
                     );
                 }
+                // The speed check (#2391), within each storage group, so a
+                // session never mixes groups. Only 'ask' reads the rates, and
+                // it writes nothing before it throws.
+                if ('ask' === $speedSplit) {
+                    $this->_assertNoSpeedSplit($buckets);
+                }
+                // The sessions of each group. With 'apply', the group's slow
+                // hosts get a session of their own beside its standard hosts.
+                // A group with only one of the two kinds keeps one session.
+                $planned = [];
+                foreach ($buckets as $groupID => $bucket) {
+                    $planned[] = $groupID . ':standard';
+                    if (self::_speedParts($bucket['hostIDs'], $slowHostIDs)['slow']) {
+                        $planned[] = $groupID . ':slow';
+                    }
+                }
                 // Capacity and the ports come first, as they always did, so a
                 // full server or an exhausted port pool refuses before
                 // anything is canceled below. Every session's share is asked
@@ -1426,10 +1570,10 @@ class Group extends FOGController
                 // refused (#2313). The ports are picked together: the saved
                 // sessions are all activePorts() can see, so each pick has to
                 // be told the ones already taken (#2259).
-                MulticastSession::assertCapacity(count($buckets));
+                MulticastSession::assertCapacity(count($planned));
                 $ports = [];
-                foreach ($buckets as $groupID => $bucket) {
-                    $ports[$groupID] = MulticastSession::allocatePort(
+                foreach ($planned as $key) {
+                    $ports[$key] = MulticastSession::allocatePort(
                         array_values($ports)
                     );
                 }
@@ -1463,38 +1607,48 @@ class Group extends FOGController
                 // The session is saved after the cancels above instead of
                 // before them, so a refused cancel leaves no empty session.
                 foreach ($buckets as $groupID => $bucket) {
-                    $bucketHosts = array_values(
-                        array_intersect($bucket['hostIDs'], $remaining)
+                    // Split again over the hosts the cancel left. A dropped
+                    // host can leave one kind only: one session then, on the
+                    // group's standard port.
+                    $kinds = self::_speedParts(
+                        array_intersect($bucket['hostIDs'], $remaining),
+                        $slowHostIDs
                     );
-                    if (count($bucketHosts) < 1) {
-                        continue;
-                    }
                     // Two sessions of one deploy must differ by name.
-                    $sessionName = count($buckets) > 1
+                    $baseName = count($buckets) > 1
                         ? $taskName . ' - ' . $bucket['group']->get('name')
                         : $taskName;
-                    $made = MulticastSession::createForHosts(
-                        $bucketHosts,
-                        $TaskType,
-                        $Image,
-                        $bucket['group'],
-                        $bucket['node'],
-                        $sessionName,
-                        $username,
-                        $shutdown,
-                        $debug,
-                        $wol,
-                        $passreset,
-                        $family,
-                        $ports[$groupID]
-                    );
-                    $stat['sessions'][] = [
-                        'sessionID' => $made['sessionID'],
-                        'taskIDs' => $made['taskIDs'],
-                        'storageGroupID' => (int)$groupID,
-                        'storageGroup' => (string)$bucket['group']->get('name'),
-                        'hostIDs' => $bucketHosts
-                    ];
+                    foreach ($kinds as $kind => $bucketHosts) {
+                        if (count($bucketHosts) < 1) {
+                            continue;
+                        }
+                        $sessionName = 'slow' === $kind
+                            ? $baseName . ' - slow'
+                            : $baseName;
+                        $made = MulticastSession::createForHosts(
+                            $bucketHosts,
+                            $TaskType,
+                            $Image,
+                            $bucket['group'],
+                            $bucket['node'],
+                            $sessionName,
+                            $username,
+                            $shutdown,
+                            $debug,
+                            $wol,
+                            $passreset,
+                            $family,
+                            $ports[$groupID . ':' . $kind]
+                        );
+                        $stat['sessions'][] = [
+                            'sessionID' => $made['sessionID'],
+                            'taskIDs' => $made['taskIDs'],
+                            'storageGroupID' => (int)$groupID,
+                            'storageGroup' => (string)$bucket['group']->get('name'),
+                            'hostIDs' => $bucketHosts,
+                            'slow' => 'slow' === $kind
+                        ];
+                    }
                 }
                 $this->_createSnapinTasking(
                     $now,

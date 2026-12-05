@@ -23,6 +23,11 @@
  * multicastSessions is added to the active list, as the real table would
  * answer the next read.
  *
+ * hostImagingRates and hostDiskHealth (#2391) are answered from the rows a
+ * test puts in $GLOBALS['rates'] and $GLOBALS['diskHealth'], for the reads of
+ * HostImagingRate::suggestSplit() and HostDiskHealthManager::currentWorst().
+ * $GLOBALS['rateReads'] counts the rate reads.
+ *
  * Included, never run: run-all.sh globs tests/*.test.php at the top level
  * only, so a helper in tests/lib/ is invisible to it.
  *
@@ -137,6 +142,80 @@ $GLOBALS['mcSessions'] = [];
 $GLOBALS['mcMax'] = 0;
 // Active tasks, as rows.
 $GLOBALS['activeTasks'] = [];
+// hostImagingRates rows (#2391), and how many statements read the table.
+$GLOBALS['rates'] = [];
+$GLOBALS['rateReads'] = 0;
+// hostDiskHealth rows: hdhHostID, hdhTaskID, hdhResult, hdhDisk.
+$GLOBALS['diskHealth'] = [];
+
+/**
+ * The host ids of the first `IN (...)` list of literal integers in $sql.
+ *
+ * @param string $sql The statement.
+ *
+ * @return array<int>
+ */
+function inListIds($sql)
+{
+    if (!preg_match('/IN \(([\d,\s]+)\)/', $sql, $m)) {
+        return [];
+    }
+    return array_map('intval', explode(',', $m[1]));
+}
+
+/**
+ * Answers HostImagingRate::suggestSplit()'s read from $GLOBALS['rates']:
+ * the rows of the listed hosts, ordered by host, then newest first, as the
+ * statement's ORDER BY asks.
+ *
+ * @param string $sql The statement.
+ *
+ * @return array
+ */
+function imagingRateRows($sql)
+{
+    $GLOBALS['rateReads']++;
+    $ids = inListIds($sql);
+    $rows = array_values(array_filter($GLOBALS['rates'], function ($r) use ($ids) {
+        return in_array((int)$r['hirHostID'], $ids, true);
+    }));
+    usort($rows, function ($a, $b) {
+        return [(int)$a['hirHostID'], $b['hirRecordedAt'], (int)$b['hirID']]
+            <=> [(int)$b['hirHostID'], $a['hirRecordedAt'], (int)$a['hirID']];
+    });
+    return $rows;
+}
+
+/**
+ * Answers HostDiskHealthManager::currentWorst()'s read from
+ * $GLOBALS['diskHealth']: the rows of each listed host's highest task id,
+ * under the statement's column aliases.
+ *
+ * @param string $sql The statement.
+ *
+ * @return array
+ */
+function diskHealthRows($sql)
+{
+    $ids = inListIds($sql);
+    $latest = [];
+    foreach ($GLOBALS['diskHealth'] as $r) {
+        $h = (int)$r['hdhHostID'];
+        if (in_array($h, $ids, true)) {
+            $latest[$h] = max($latest[$h] ?? 0, (int)$r['hdhTaskID']);
+        }
+    }
+    $out = [];
+    foreach ($GLOBALS['diskHealth'] as $r) {
+        $h = (int)$r['hdhHostID'];
+        if (isset($latest[$h]) && $latest[$h] === (int)$r['hdhTaskID']) {
+            $out[] = ['hostID' => $h, 'result' => $r['hdhResult'],
+                'disk' => $r['hdhDisk'], 'model' => '', 'serial' => '',
+                'date' => '2026-12-01 00:00:00'];
+        }
+    }
+    return $out;
+}
 
 // The image query LEFT JOINs the type tables, so a real row carries their
 // columns too. They are merged outside row(), which accepts declared columns.
@@ -340,6 +419,12 @@ $db->responder = function ($sql, $params) use ($db, &$inserts, &$updates) {
         return null;
     }
     $table = $m[1];
+    if ('hostImagingRates' === $table) {
+        return imagingRateRows($sql);
+    }
+    if ('hostDiskHealth' === $table) {
+        return diskHealthRows($sql);
+    }
     if (preg_match('/SELECT\s+COUNT/i', $sql)) {
         $n = count(fixtureRows($table));
         return [['total' => $n, 'cnt' => $n, 0 => $n]];
