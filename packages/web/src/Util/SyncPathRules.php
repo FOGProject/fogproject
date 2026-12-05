@@ -117,6 +117,7 @@ final class SyncPathRules
         '/var/www',
         '/tftpboot',
         '/var/lib/tftpboot',
+        '/var/tftpboot',
         '/srv/tftp',
     ];
     /**

@@ -1027,7 +1027,10 @@ fogprogramdir="${fogprogramdir%/}"
 #
 # A trap rather than a call inside errorStat, because errorStat is not the only
 # way this script leaves -- and the offer is worth making however it failed.
-trap 'offerRevert $?' EXIT
+#
+# _reopenTftpGate first (see its header for why); $? is saved before it, so
+# offerRevert still sees the exit status.
+trap '_exitrc=$?; _reopenTftpGate; offerRevert $_exitrc' EXIT
 # Captured after config.sh so the /opt/fog default is included, and re-asserted
 # once .fogsettings has been sourced below. A stale fogprogramdir line in that
 # file must not silently relocate the install half-way through a run, after
