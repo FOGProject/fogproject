@@ -2882,6 +2882,72 @@ msgid "Choosing the target disk at the client works only for a single-host unica
 msgstr ""
 
 #, fuzzy
+msgid "Chunk index cannot create the folder"
+msgstr "Não foi possível ler o arquivo tmp."
+
+#, fuzzy
+msgid "Chunk index cannot delete the file"
+msgstr "Não foi possível ler o arquivo tmp."
+
+#, fuzzy
+msgid "Chunk index cannot read the file"
+msgstr "Não foi possível ler o arquivo tmp."
+
+#, fuzzy
+msgid "Chunk index cannot read the folder"
+msgstr "Falha ao criar Snapin Job"
+
+#, fuzzy
+msgid "Chunk index cannot write the file"
+msgstr "Não foi possível ler o arquivo tmp."
+
+#, php-format
+msgid "Chunk index done for image %1$s (ID %2$d) on node %3$s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index done for the sweep on node %s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index failed for image %1$s (ID %2$d) on node %3$s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index failed for the sweep on node %s"
+msgstr ""
+
+msgid "Chunk index found no file"
+msgstr ""
+
+#, fuzzy
+msgid "Chunk index line is not valid"
+msgstr "valor do minuto não é válido"
+
+msgid "Chunk index needs 64-bit PHP"
+msgstr ""
+
+msgid "Chunk index path refused"
+msgstr ""
+
+msgid "Chunk index skipped a file that changed during the read; the next pass tries again"
+msgstr ""
+
+msgid "Chunk index skipped an image folder that resolves elsewhere"
+msgstr ""
+
+msgid "Chunk index skipped: no storage account"
+msgstr ""
+
+#, php-format
+msgid "Chunk index started for image %1$s (ID %2$d) on node %3$s"
+msgstr ""
+
+#, php-format
+msgid "Chunk index started for the sweep on node %s"
+msgstr ""
+
+#, fuzzy
 msgid "Cisco IOS, on the interface of the client network:"
 msgstr " | Este não é o grupo primário"
 
@@ -14783,6 +14849,9 @@ msgstr ""
 msgid "The image path %s has a control character."
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
+msgid "The image path .chunks is reserved for the chunk index"
+msgstr ""
+
 #, fuzzy
 msgid "The image path is not valid."
 msgstr "A imagem não está habilitado"
@@ -18118,6 +18187,10 @@ msgstr "iPrint Printer"
 msgid "image"
 msgstr "Imagem"
 
+#, fuzzy, php-format
+msgid "image %1$s (ID %2$d) on node %3$s"
+msgstr "Impressora já existe"
+
 msgid "image file found, file"
 msgstr ""
 
@@ -18612,6 +18685,10 @@ msgstr "Bem sucedido"
 
 #, php-format
 msgid "supports FOG up to %s; this server is %s"
+msgstr ""
+
+#, php-format
+msgid "sweep on node %s"
 msgstr ""
 
 #, fuzzy
@@ -19529,9 +19606,6 @@ msgstr ""
 
 #~ msgid "Membership"
 #~ msgstr "Membership"
-
-#~ msgid "Minute value is not valid"
-#~ msgstr "valor do minuto não é válido"
 
 #, fuzzy
 #~ msgid "Module"
