@@ -8869,6 +8869,9 @@ msgstr "ダッシュボードに表示"
 msgid "On Server Size"
 msgstr "サーバー上のサイズ"
 
+msgid "On a multicast deploy of this group, slow hosts get their own session without asking. See the multicast docs for what counts as slow."
+msgstr ""
+
 msgid "On reboot we will try to find a new node"
 msgstr "再起動後、新しいノードの検出を試みます"
 
@@ -11567,6 +11570,14 @@ msgstr "Slack ユーザー/Slack チャンネル"
 msgid "Slow"
 msgstr ""
 
+#, fuzzy
+msgid "Slow hosts split into their own session"
+msgstr "このグループにはまだホストが関連付けられていません"
+
+#, php-format
+msgid "Slow hosts were split into their own session automatically: %1$d of %2$d hosts."
+msgstr ""
+
 msgid "Slug"
 msgstr ""
 
@@ -11815,6 +11826,10 @@ msgstr "CPU 速度"
 
 msgid "Split"
 msgstr ""
+
+#, fuzzy
+msgid "Split slow hosts automatically"
+msgstr "自動的に"
 
 msgid "Spooler"
 msgstr "スプーラー"

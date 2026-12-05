@@ -9930,6 +9930,9 @@ msgstr ""
 msgid "On Server Size"
 msgstr "servidor TFTP"
 
+msgid "On a multicast deploy of this group, slow hosts get their own session without asking. See the multicast docs for what counts as slow."
+msgstr ""
+
 msgid "On reboot we will try to find a new node"
 msgstr ""
 
@@ -12921,6 +12924,14 @@ msgstr "Nombre del núcleo"
 msgid "Slow"
 msgstr ""
 
+#, fuzzy
+msgid "Slow hosts split into their own session"
+msgstr "No hay snapins asociados con este anfitrión"
+
+#, php-format
+msgid "Slow hosts were split into their own session automatically: %1$d of %2$d hosts."
+msgstr ""
+
 msgid "Slug"
 msgstr ""
 
@@ -13217,6 +13228,9 @@ msgid "Speed"
 msgstr "Velocidad de la CPU"
 
 msgid "Split"
+msgstr ""
+
+msgid "Split slow hosts automatically"
 msgstr ""
 
 msgid "Spooler"

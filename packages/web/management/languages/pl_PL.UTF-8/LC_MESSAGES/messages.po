@@ -8807,6 +8807,9 @@ msgstr "Na panelu głównym"
 msgid "On Server Size"
 msgstr "Rozmiar na serwerze"
 
+msgid "On a multicast deploy of this group, slow hosts get their own session without asking. See the multicast docs for what counts as slow."
+msgstr ""
+
 msgid "On reboot we will try to find a new node"
 msgstr "Po restarcie spróbujemy znaleźć nowy węzeł"
 
@@ -11473,6 +11476,14 @@ msgstr "Użytkownik Slack / kanał Slack"
 msgid "Slow"
 msgstr ""
 
+#, fuzzy
+msgid "Slow hosts split into their own session"
+msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
+
+#, php-format
+msgid "Slow hosts were split into their own session automatically: %1$d of %2$d hosts."
+msgstr ""
+
 msgid "Slug"
 msgstr "Identyfikator (slug)"
 
@@ -11715,6 +11726,10 @@ msgstr "Częstotliwość CPU"
 
 msgid "Split"
 msgstr ""
+
+#, fuzzy
+msgid "Split slow hosts automatically"
+msgstr "automatycznie"
 
 msgid "Spooler"
 msgstr "Bufor wydruku"

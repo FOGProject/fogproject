@@ -9684,6 +9684,9 @@ msgstr "sul cruscotto"
 msgid "On Server Size"
 msgstr "Server Shell"
 
+msgid "On a multicast deploy of this group, slow hosts get their own session without asking. See the multicast docs for what counts as slow."
+msgstr ""
+
 msgid "On reboot we will try to find a new node"
 msgstr "Al riavvio cercheremo di trovare un nuovo nodo"
 
@@ -12618,6 +12621,14 @@ msgstr "Utente / Nome canale"
 msgid "Slow"
 msgstr ""
 
+#, fuzzy
+msgid "Slow hosts split into their own session"
+msgstr "Nessun snapins associato a questo gruppo come master"
+
+#, php-format
+msgid "Slow hosts were split into their own session automatically: %1$d of %2$d hosts."
+msgstr ""
+
 msgid "Slug"
 msgstr ""
 
@@ -12891,6 +12902,10 @@ msgstr "Velocità CPU"
 
 msgid "Split"
 msgstr ""
+
+#, fuzzy
+msgid "Split slow hosts automatically"
+msgstr "automaticamente"
 
 msgid "Spooler"
 msgstr ""
