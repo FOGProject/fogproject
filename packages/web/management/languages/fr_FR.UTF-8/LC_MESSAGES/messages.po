@@ -9626,6 +9626,14 @@ msgstr "Script PowerShell x64"
 msgid "Pre-filled with what FOG would ask for. Prefix an address with IP: if it is not obvious. Removing this server's own name is allowed and warned about: netboot and FOG's own calls to itself address it by a name the certificate carries."
 msgstr "Prérempli avec les informations demandées par FOG. Préfixez une adresse par IP: si cela n'est pas évident. La suppression du nom propre à ce serveur est autorisée, mais un avertissement s'applique : netboot et les appels de FOG à lui-même l'adressent par le nom figurant dans le certificat."
 
+#, fuzzy
+msgid "Predicted"
+msgstr "Protégé"
+
+#, php-format
+msgid "Predicted: hosts finish on average in %1$s instead of %2$s; the last host in %3$s."
+msgstr ""
+
 msgid "Preference key or value is not storable"
 msgstr "La clé ou la valeur de préférence n'est pas stockable."
 
