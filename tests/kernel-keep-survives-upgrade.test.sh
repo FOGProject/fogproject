@@ -68,6 +68,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 error_log="$work/error.log"
+# The block copies into $ipxedir as the storage account (_asSvc). Here the
+# test user plays that account, so the stub just runs the command.
+_asSvc() { "$@"; }
 
 eval "restoreKept() {
     local st=0
