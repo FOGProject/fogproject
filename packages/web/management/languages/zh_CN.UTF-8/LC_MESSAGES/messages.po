@@ -280,6 +280,12 @@ msgstr[0] "打印机"
 msgstr[1] "打印机"
 
 #, fuzzy, php-format
+msgid "%d problem"
+msgid_plural "%d problems"
+msgstr[0] "发现没有图标"
+msgstr[1] "发现没有图标"
+
+#, fuzzy, php-format
 msgid "%d problem found."
 msgid_plural "%d problems found."
 msgstr[0] "发现没有图标"
@@ -328,6 +334,14 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s (disabled)"
 msgstr "启用"
+
+#, fuzzy, php-format
+msgid "%s (master node)"
+msgstr "主节点"
+
+#, fuzzy, php-format
+msgid "%s (master node, disabled)"
+msgstr "没有可用的散列"
 
 #, fuzzy, php-format
 msgid "%s (unregistered)"
@@ -3129,6 +3143,10 @@ msgstr ""
 msgid "Copy from existing"
 msgstr "无法创建打印机"
 
+#, fuzzy
+msgid "Copy generation"
+msgstr "主机注册"
+
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
@@ -5392,6 +5410,10 @@ msgid "Files only on a target node are removed"
 msgstr ""
 
 #, fuzzy
+msgid "Files read"
+msgstr "文件大小"
+
+#, fuzzy
 msgid "Filesize"
 msgstr "文件大小"
 
@@ -6695,6 +6717,10 @@ msgid "Image architecture"
 msgstr "受保护"
 
 #, fuzzy
+msgid "Image generation"
+msgstr "图片说明"
+
+#, fuzzy
 msgid "Image is invalid"
 msgstr "图片无效"
 
@@ -7752,6 +7778,10 @@ msgstr "图片"
 #, fuzzy
 msgid "Last seen"
 msgstr "主机创建"
+
+#, fuzzy
+msgid "Last verified"
+msgstr "库存"
 
 msgid "Latest (upgrade at each check)"
 msgstr ""
@@ -11382,6 +11412,9 @@ msgstr "无法更新任务"
 
 #, php-format
 msgid "Renamed %d duplicate role name(s) to restore the unique-name guarantee. No access was changed."
+msgstr ""
+
+msgid "Repair attempts"
 msgstr ""
 
 #, php-format
@@ -15418,6 +15451,9 @@ msgstr "上传的文件超过php.ini中定义的upload_max_filesize指令"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "上传的文件只有部分被上传"
+
+msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
+msgstr ""
 
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr ""

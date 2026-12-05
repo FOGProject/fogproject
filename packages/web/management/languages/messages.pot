@@ -254,6 +254,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
+msgid "%d problem"
+msgid_plural "%d problems"
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d problem found."
 msgid_plural "%d problems found."
 msgstr[0] ""
@@ -301,6 +307,14 @@ msgstr ""
 
 #, php-format
 msgid "%s (disabled)"
+msgstr ""
+
+#, php-format
+msgid "%s (master node)"
+msgstr ""
+
+#, php-format
+msgid "%s (master node, disabled)"
 msgstr ""
 
 #, php-format
@@ -2755,6 +2769,9 @@ msgstr ""
 msgid "Copy from existing"
 msgstr ""
 
+msgid "Copy generation"
+msgstr ""
+
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
@@ -4701,6 +4718,9 @@ msgstr ""
 msgid "Files only on a target node are removed"
 msgstr ""
 
+msgid "Files read"
+msgstr ""
+
 msgid "Filesize"
 msgstr ""
 
@@ -5813,6 +5833,9 @@ msgstr ""
 msgid "Image architecture"
 msgstr ""
 
+msgid "Image generation"
+msgstr ""
+
 msgid "Image is invalid"
 msgstr ""
 
@@ -6692,6 +6715,9 @@ msgid "Last ring"
 msgstr ""
 
 msgid "Last seen"
+msgstr ""
+
+msgid "Last verified"
 msgstr ""
 
 msgid "Latest (upgrade at each check)"
@@ -9822,6 +9848,9 @@ msgstr ""
 
 #, php-format
 msgid "Renamed %d duplicate role name(s) to restore the unique-name guarantee. No access was changed."
+msgstr ""
+
+msgid "Repair attempts"
 msgstr ""
 
 #, php-format
@@ -13335,6 +13364,9 @@ msgid "The uploaded file exceeds the upload_max_filesize"
 msgstr ""
 
 msgid "The uploaded file was only partially uploaded"
+msgstr ""
+
+msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
