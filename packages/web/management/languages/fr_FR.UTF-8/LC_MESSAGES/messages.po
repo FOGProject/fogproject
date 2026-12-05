@@ -213,6 +213,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
+msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
+msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d hôtes se voient attribuer une image qu'ils ne peuvent pas exécuter."
 
@@ -738,6 +744,9 @@ msgstr ""
 
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr "Un hôte ayant reçu une image pendant cette période est considéré comme à jour. Pour les autres, le délai est calculé à partir de la date de fin."
+
+msgid "A host marked slow is not one of the hosts to task"
+msgstr ""
 
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
@@ -5634,6 +5643,9 @@ msgstr "Hôtes dans le groupe d'annuaire"
 msgid "Hosts in tasking"
 msgstr "Hôtes ayant des tâches en cours"
 
+msgid "Hosts left on Slow get a session of their own, so they no longer hold up the rest. The rate is the median of each host's recent unicast deploys."
+msgstr ""
+
 msgid "Hosts only"
 msgstr "Hôtes uniquement"
 
@@ -6410,6 +6422,10 @@ msgstr "Niveau de vérification du certificat invalide : %s"
 msgid "Invalid choice for hosts that already have a task"
 msgstr ""
 
+#, fuzzy
+msgid "Invalid choice for the slow hosts"
+msgstr "Jeton invalide transmis pour l'hôte"
+
 #, php-format
 msgid "Invalid cron %s field \"%s\": \"%s\""
 msgstr "Champ cron %s invalide \"%s\" : \"%s\""
@@ -6609,6 +6625,10 @@ msgstr "Kbps"
 
 msgid "Keep"
 msgstr "Garder"
+
+#, fuzzy
+msgid "Keep one session"
+msgstr "Créer une nouvelle tâche de session"
 
 msgid "Keep the script password check"
 msgstr ""
@@ -9789,6 +9809,9 @@ msgstr ""
 msgid "Range start"
 msgstr "Redémarrer"
 
+msgid "Rate"
+msgstr ""
+
 msgid "Ratio"
 msgstr "Rapport"
 
@@ -11069,6 +11092,10 @@ msgstr "Démarrage du service"
 msgid "Services"
 msgstr "Service"
 
+#, fuzzy
+msgid "Session"
+msgstr "ID de session"
+
 #, fuzzy, php-format
 msgid "Session %d"
 msgstr "ID de session"
@@ -11465,6 +11492,9 @@ msgstr "Jeton Slack"
 msgid "Slack User/Slack Channel"
 msgstr "Utilisateur Slack/Canal Slack"
 
+msgid "Slow"
+msgstr ""
+
 msgid "Slug"
 msgstr ""
 
@@ -11691,6 +11721,9 @@ msgstr "Logiciel mis à jour !"
 msgid "Some hosts already have a task"
 msgstr "Aucun hôte disponible pour la tâche"
 
+msgid "Some hosts would slow the multicast down"
+msgstr ""
+
 msgid "Some nice description, should be short."
 msgstr "Description courte de cet élément."
 
@@ -11707,11 +11740,17 @@ msgstr "L'URL de téléchargement spécifiée n'est pas autorisée !"
 msgid "Speed"
 msgstr "Vitesse du processeur"
 
+msgid "Split"
+msgstr ""
+
 msgid "Spooler"
 msgstr "Spouleur d'impression"
 
 msgid "Stale"
 msgstr "Périmé"
+
+msgid "Standard"
+msgstr ""
 
 #, fuzzy, php-format
 msgid "Start %d multicast session?"
@@ -16029,6 +16068,10 @@ msgstr "échec de connexion"
 msgid "failed to start"
 msgstr "échec du démarrage"
 
+#, fuzzy
+msgid "failing disk"
+msgstr "Échec depuis"
+
 msgid "file to"
 msgstr "fichier à"
 
@@ -16371,6 +16414,10 @@ msgstr "jamais signalé"
 
 msgid "no enabled master node answered the probe"
 msgstr "Aucun nœud maître activé n'a répondu à la sonde"
+
+#, fuzzy
+msgid "no history"
+msgstr "Historique des exécutions"
 
 msgid "no node in the group answered the probe"
 msgstr "Aucun nœud du groupe n'a répondu à la sonde"
