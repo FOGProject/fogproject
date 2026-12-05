@@ -106,6 +106,9 @@ $harness = "namespace FOGTest;\n"
     // The due mark of a recopied image (#2429) is tested in
     // tests/replicator-item-hash-keys.test.php.
     . "    protected static function _markImageDue(\$t, \$o, \$n) { }\n"
+    // The Failed-source guard (#2429) is tested in
+    // tests/replicator-failed-source.test.php.
+    . "    protected static function _sourceFailed(\$t, \$o, \$n) { return false; }\n"
     . "    public function _transferRunning(\$t, \$n, \$i) { return null; }\n"
     . "    public function getPID(\$p) { return 0; }\n"
     . "    public function killTasking(\$i, \$t, \$n) { }\n"

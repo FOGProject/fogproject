@@ -670,6 +670,24 @@ $t->check(
 );
 touch($folder . '/d1.img', $old);
 
+// A generation 0 image has no manifest. The schedule forces a read like an
+// administrator's request does, but it must not baseline: the copy may
+// already be corrupt. Only REQUESTED records the first manifest.
+$mf0 = new SchedFakeManifests();
+$iv0 = new SchedFakeVerifications();
+$iv0->row = ['state' => 'notverified', 'requested' => ImageIntegrity::SCHEDULED, 'readAt' => null];
+ImageVerify::serveImage($iv0, $mf0, 2, 20, 'img0', 0, $folder, $root, true, $current, false);
+$t->check(
+    'generation 0, scheduled pass: no manifest is recorded and the row stays Not Verified',
+    [] === $mf0->sets && 'notverified' === $iv0->get('state')
+);
+$iv0->row['requested'] = ImageIntegrity::REQUESTED;
+ImageVerify::serveImage($iv0, $mf0, 2, 20, 'img0', 0, $folder, $root, true, $current, false);
+$t->check(
+    'generation 0, requested pass: the manifest is recorded and the row is Verified',
+    isset($mf0->sets['20|0']) && 'verified' === $iv0->get('state')
+);
+
 // ---- 5. The setting: refused on save, logged once in the service -----------
 $bad = ['bad', '* * * *', '* * * * * *', '99 * * * *', '0 25 * * *',
     '0 2 * * x', '0 0 30 2 *', '*/0 * * * *', '0 2 * * 0; rm'];

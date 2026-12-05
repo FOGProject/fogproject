@@ -846,6 +846,21 @@ abstract class FOGService extends FOGBase
             self::outall(' * ' . sprintf($runAsFormat, $objType, $shownName));
             return;
         }
+        // #2429: a copy FOGImageVerify recorded as Failed is not the truth.
+        // Without this guard the cached hash of the corrupt master makes
+        // every good replica file a mismatch: it is deleted and the corrupt
+        // file is uploaded, and a file the master lacks is deleted on every
+        // replica. Skip the image for this cycle, before any delete or
+        // transfer. Only the stored Failed at the current generation blocks.
+        if (self::_sourceFailed($objType, $Obj, $myStorageNodeID)) {
+            self::outall(
+                ' * ' . sprintf(
+                    _('%s: the copy on this node failed verification; it is not replicated until it verifies'),
+                    $shownName
+                )
+            );
+            return;
+        }
         self::outall(
             ' * ' . _('Found') . ' ' . _($objType) . ' ' . _('to transfer to')
             . ' ' . $groupOrNodeCount . ' '
@@ -1913,6 +1928,32 @@ abstract class FOGService extends FOGBase
         (new ImageVerificationManager())->markDue(
             (int)$Obj->get('id'),
             (int)$nodeID
+        );
+    }
+    /**
+     * Is this machine's own copy of an image recorded as Failed (#2429)?
+     *
+     * The replicator treats its node as the source of truth. A copy that
+     * FOGImageVerify found corrupt must not be copied to the replicas, and a
+     * file it lacks must not be deleted from them. Only an Image has a row; a
+     * snapin or a sync item is never blocked. Only the stored state Failed at
+     * the image's current generation counts (ImageVerificationManager).
+     *
+     * @param string $objType The short class name of the item.
+     * @param object $Obj     The item the replicator handles.
+     * @param int    $nodeID  This machine's storage node.
+     *
+     * @return bool
+     */
+    protected static function _sourceFailed($objType, $Obj, $nodeID)
+    {
+        if ('Image' !== $objType) {
+            return false;
+        }
+        return (new ImageVerificationManager())->sourceFailed(
+            (int)$Obj->get('id'),
+            (int)$nodeID,
+            (int)$Obj->get('generation')
         );
     }
     /**

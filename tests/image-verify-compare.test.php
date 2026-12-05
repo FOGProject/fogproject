@@ -232,7 +232,14 @@ $t->check(
     'generation 0 with no request: no manifest is recorded, "not verified"',
     'notverified' === $r['state'] && 0 === $mf->replaced
 );
-$r = ImageVerify::verifyFolder(1, 11, 0, $folder, $work, true, true, $mf);
+// A scheduled pass forces a read ($force true) but is not an administrator's
+// request ($baseline false): it must not baseline a copy that may be corrupt.
+$r = ImageVerify::verifyFolder(1, 11, 0, $folder, $work, true, true, $mf, null, false);
+$t->check(
+    'generation 0 on a scheduled pass: no manifest is recorded, "not verified"',
+    'notverified' === $r['state'] && 0 === $mf->replaced
+);
+$r = ImageVerify::verifyFolder(1, 11, 0, $folder, $work, true, true, $mf, null, true);
 $t->check(
     'generation 0 on an administrator request: the baseline is recorded',
     'verified' === $r['state'] && 1 === $mf->replaced

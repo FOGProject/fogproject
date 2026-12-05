@@ -568,6 +568,27 @@ $t->check(
 );
 $pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\', `ivRequested` = 0 WHERE `ivImageID` = 2');
 
+// sourceFailed(): the replicator's guard against a damaged master. True only
+// for this node's row at the current generation with the stored state failed.
+$pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'failed\', `ivGeneration` = 4 WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$t->check(
+    'sourceFailed() is true for a failed row at the current generation',
+    true === $iv->sourceFailed(2, 5, 4)
+);
+$t->check(
+    'sourceFailed() is false for a failed row at an older generation',
+    false === $iv->sourceFailed(2, 5, 5)
+);
+$t->check(
+    'sourceFailed() is false for another node and for a node with no row',
+    false === $iv->sourceFailed(2, 6, 4) && false === $iv->sourceFailed(2, 77, 4)
+);
+$pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\' WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$t->check(
+    'sourceFailed() is false for a verified row at the current generation',
+    false === $iv->sourceFailed(2, 5, 4)
+);
+
 // ---------------------------------------------------------------------------
 // The deploy policy (#2429): DeployPolicy::nodeStates() runs its one LEFT JOIN
 // for real. The stand-in images table gets the column the step-519 closure

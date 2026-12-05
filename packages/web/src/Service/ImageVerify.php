@@ -270,6 +270,8 @@ class ImageVerify extends FOGService
      * @param string                   $root      The node's ftppath. The
      *                                            folder must resolve below it.
      * @param bool                     $force     True to hash every file again.
+     *                                            An administrator's request
+     *                                            and the schedule both do.
      * @param bool                     $canBuild  True on the master of the
      *                                            image's primary group.
      * @param object                   $manifests The manifest store: an
@@ -278,6 +280,13 @@ class ImageVerify extends FOGService
      *                                            still at $generation. The
      *                                            manifest is not written when
      *                                            it answers false.
+     * @param bool                     $baseline  True only for an
+     *                                            administrator's REQUESTED pass.
+     *                                            Only then is the first
+     *                                            manifest of a generation 0
+     *                                            image built. A scheduled pass
+     *                                            must not baseline a copy that
+     *                                            may already be corrupt.
      *
      * @return array state, failures (the compare() list), message; readAt
      *               (the oldest file read time, Verified only); and
@@ -292,7 +301,8 @@ class ImageVerify extends FOGService
         $force,
         $canBuild,
         $manifests,
-        $isCurrent = null
+        $isCurrent = null,
+        $baseline = false
     ) {
         $realRoot = realpath((string)$root);
         $realFolder = realpath((string)$folder);
@@ -376,9 +386,9 @@ class ImageVerify extends FOGService
         }
         $has = $manifests->hasGeneration($imageID, $generation);
         // Generation 0 was captured before this existed: the first manifest
-        // is recorded only on an administrator's request.
+        // is recorded only when $baseline allows it (see the docblock).
         if (!$has && $canBuild && count($actual) > 0
-            && ($generation > 0 || $force)
+            && ($generation > 0 || $baseline)
         ) {
             // The pass can be long. A recapture during it makes these hashes
             // the old generation's, so nothing is written for the image.
@@ -1212,7 +1222,8 @@ class ImageVerify extends FOGService
                 $force,
                 $canBuild,
                 $manifests,
-                $isCurrent
+                $isCurrent,
+                ImageIntegrity::REQUESTED === $flag
             );
         }
         // A recapture during the pass makes every hash above the old

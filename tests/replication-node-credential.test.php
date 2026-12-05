@@ -242,6 +242,9 @@ class Svc
         return ['uid' => 4242, 'gid' => 4343, 'name' => 'fakeacct', 'dir' => '/home/fakeacct'];
     }
     protected static function _setprivPath() { return '/usr/bin/setpriv'; }
+    // The Failed-source guard (#2429) is tested in
+    // tests/replicator-failed-source.test.php.
+    protected static function _sourceFailed($t, $o, $n) { return false; }
     public function startTasking($cmd, $logname, $randind, $itemType, $name, $runAs = null, $stdin = null)
     {
         self::$cmds[] = $cmd;

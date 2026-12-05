@@ -90,6 +90,35 @@ class ImageVerificationManager extends FOGManagerController
         return (int)$st->fetchColumn();
     }
     /**
+     * Is the stored state of this image on this node Failed at this generation?
+     *
+     * Only the stored state 'failed' at the image's current generation counts.
+     * Stale, Expired, Not Verified, Unavailable and no row all answer false,
+     * so nothing changes where FOGImageVerify has not recorded Failed. The
+     * replicator asks this of its own (source) node before it copies anything.
+     *
+     * @param int $imageID    The image.
+     * @param int $nodeID     The storage node.
+     * @param int $generation The image's generation now.
+     *
+     * @return bool
+     */
+    public function sourceFailed($imageID, $nodeID, $generation)
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT 1 FROM `imageVerifications`'
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+            . ' AND `ivState` = ? AND `ivGeneration` = ?'
+        );
+        $st->execute([
+            (int)$imageID,
+            (int)$nodeID,
+            ImageIntegrity::FAILED,
+            (int)$generation
+        ]);
+        return false !== $st->fetchColumn();
+    }
+    /**
      * Writes the result for one image on one node, creating the row if needed.
      *
      * Only the keys in $values are written. A null value writes SQL NULL
