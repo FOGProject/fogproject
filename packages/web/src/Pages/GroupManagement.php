@@ -284,6 +284,9 @@ class GroupManagement extends FOGPage
         if ($expected === null || $expected === false || $expected === '') {
             $expected = (int)$this->obj->get('expectedHosts');
         }
+        // The automatic slow host split (#2466). The form shows the saved
+        // value; groupGeneralPost() stores 0 or 1.
+        $autoSpeedSplit = $this->obj->get('autoSpeedSplit') ? 'checked' : '';
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -358,6 +361,29 @@ class GroupManagement extends FOGPage
                 'How many hosts this group should hold, such as the seats in '
                 . 'a classroom. Groups Overview compares the member count '
                 . 'against it. 0 means not set.'
+            )
+            . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'autoSpeedSplit',
+                _('Split slow hosts automatically')
+            ) => self::makeInput(
+                'groupautospeedsplit-input',
+                'autoSpeedSplit',
+                '',
+                'checkbox',
+                'autoSpeedSplit',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $autoSpeedSplit
+            ) . '<p class="form-text">'
+            . _(
+                'On a multicast deploy of this group, slow hosts get their '
+                . 'own session without asking. See the multicast docs for '
+                . 'what counts as slow.'
             )
             . '</p>',
         ];
@@ -446,6 +472,8 @@ class GroupManagement extends FOGPage
             0,
             (int)filter_input(INPUT_POST, 'expectedHosts')
         );
+        // A checkbox posts only when ticked, so presence is the value.
+        $autoSpeedSplit = filter_has_var(INPUT_POST, 'autoSpeedSplit') ? 1 : 0;
         if ($group != $this->obj->get('name')) {
             if ($this->obj->getManager()->exists($group)) {
                 throw new \Exception(_('Please use another group name'));
@@ -460,7 +488,8 @@ class GroupManagement extends FOGPage
             ->set('name', $group)
             ->set('description', $desc)
             ->set('order', $order)
-            ->set('expectedHosts', $expected);
+            ->set('expectedHosts', $expected)
+            ->set('autoSpeedSplit', $autoSpeedSplit);
     }
     /**
      * Group hosts display.
@@ -3825,6 +3854,9 @@ class GroupManagement extends FOGPage
                 }
             }
 
+            // A scheduled task splits at run time, not here (#2466).
+            $speedSplit = 'keep';
+            $speedCounts = ['slow' => 0, 'total' => 0];
             // Actually create tasking
             if ($scheduleType == 'instant') {
                 // getItem(), not indiv(): a deleted task type used to end the
@@ -3851,6 +3883,11 @@ class GroupManagement extends FOGPage
                 // The answer to the speed split 409 below (#2391). None
                 // posted asks; keep or apply answers; anything else refuses.
                 [$speedSplit, $slowHostIDs] = self::speedSplitAnswer();
+                // A group set to split slow hosts automatically (#2466) is
+                // not asked: 'auto' applies the rule. A posted answer wins.
+                if ('ask' === $speedSplit && $this->obj->get('autoSpeedSplit')) {
+                    $speedSplit = 'auto';
+                }
                 // Imaging types only: the others never skip a host, so there
                 // is nothing to choose.
                 // $imagingTasks comes from the TaskType object: $tasktype
@@ -3920,7 +3957,8 @@ class GroupManagement extends FOGPage
                 // cannot see the write without this.
                 /** @var array<int> $leftOutIDs */
                 $leftOutIDs = [];
-                $this->obj->createImagePackage(
+                // Kept for the automatic split's message below (#2466).
+                $made = $this->obj->createImagePackage(
                     $tasktype,
                     $taskName,
                     $enableShutdown,
@@ -3960,6 +3998,7 @@ class GroupManagement extends FOGPage
                     }
                 }
                 $leftOut = array_values(array_unique($leftOut));
+                $speedCounts = Group::speedSplitCounts($made);
             } else {
                 // The task runs later on every member, with no user, so a
                 // user whose sites do not hold every member cannot schedule
@@ -4021,6 +4060,16 @@ class GroupManagement extends FOGPage
                     _('Left out %d hosts that already have a task: %s'),
                     count($leftOut),
                     implode(', ', $leftOut)
+                );
+            }
+            // An automatic split is never silent (#2466). Only 'auto' can
+            // make a slow session without the admin's answer; after an
+            // answer the admin already knows.
+            if ('auto' === $speedSplit && $speedCounts['slow'] > 0) {
+                $okMsg .= ' ' . sprintf(
+                    _('Slow hosts were split into their own session automatically: %1$d of %2$d hosts.'),
+                    $speedCounts['slow'],
+                    $speedCounts['total']
                 );
             }
             $msg = json_encode(

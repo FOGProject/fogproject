@@ -11,6 +11,7 @@
         {data: 'kernelArgs'},
         {data: 'kernelDevice'},
         {data: 'init'},
+        {data: 'autoSpeedSplit', visible: false},
         {data: 'associations', visible: false}
     ]);
 })(jQuery);

@@ -14819,3 +14819,13 @@ $this->schema[] = [
     . "the devices of this host. BIOS/UEFI capsule and Secure Boot dbx updates "
     . "are not included.','microchip','','mode=fwupdate','fog','1','both')",
 ];
+
+// 527
+$this->schema[] = [
+    // 1: a multicast deploy of the group puts its slow hosts in their own
+    // session without asking, instant and scheduled alike
+    // (FOGProject/fogproject#2466). 0, the default, keeps the question.
+    "ALTER TABLE `groups` "
+    . "ADD COLUMN `groupAutoSpeedSplit` tinyint(1) NOT NULL DEFAULT 0 "
+    . "AFTER `groupExpectedHosts`",
+];

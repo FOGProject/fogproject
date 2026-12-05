@@ -41,9 +41,10 @@ group	10	groupKernel	kernel	-	-
 group	11	groupKernelArgs	kernelArgs	-	-
 group	12	groupPrimaryDisk	kernelDevice	-	-
 group	13	groupInit	init	-	-
-group	14	gmMembers	members	-	-
-group	15	-	grants	f	(none)
-group	16	-	grants_list	f	-
+group	14	groupAutoSpeedSplit	autoSpeedSplit	-	-
+group	15	gmMembers	members	-	-
+group	16	-	grants	f	(none)
+group	17	-	grants_list	f	-
 groupassociation	0	gmID	id	-	-
 groupassociation	1	gmID	DT_RowId	f	-
 groupassociation	2	gmHostID	hostID	-	-

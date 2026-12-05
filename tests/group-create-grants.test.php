@@ -61,6 +61,7 @@ if (isset($_GET['case'])) {
                 'groupName' => 'lab', 'groupBuilding' => 0,
                 'groupCreateBy' => '', 'groupDateTime' => '',
                 'groupDesc' => '', 'groupExpectedHosts' => 0,
+                'groupAutoSpeedSplit' => 0,
                 'groupInit' => '', 'groupKernel' => '',
                 'groupKernelArgs' => '', 'groupOrder' => '',
                 'groupPrimaryDisk' => ''

@@ -15,6 +15,7 @@ namespace FOG\Service;
 
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Items\Group;
 use FOG\Items\NodeAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
@@ -361,30 +362,66 @@ class TaskScheduler extends FOGService
                         );
                         continue;
                     }
-                    $Item->createImagePackage(
-                        $tasktype,
-                        $Task->get('name'),
-                        $Task->get('shutdown'),
-                        false,
-                        $Task->get('other2'),
-                        $gbased,
-                        $Task->get('other3'),
-                        false,
-                        false,
-                        (bool)$Task->get('other4'),
-                        (bool)$Task->get('other5'),
-                        (bool)$Task->get('other1'),
-                        0,
-                        0,
-                        // A scheduled Capture cancels the queued snapins when
-                        // its row says so, as the instant one does (forum 18325).
-                        (bool)$Task->get('cancelSnapins'),
-                        NodeAddress::FAMILY_AUTO,
-                        // The image a group task picked (#2213). A row from
-                        // before that holds 0 or NULL, which keeps the old
-                        // choice. A host ignores it.
-                        (int)$Task->get('imageID')
-                    );
+                    $made = [];
+                    if ($gbased) {
+                        // A group task passes every argument up to the slow
+                        // host choice (#2466): auto splits the slow hosts
+                        // off when the group's setting is on, and never asks,
+                        // as nobody is there to answer. The arguments before
+                        // imageID are the host call's below.
+                        /** @var array<int> $leftOutIDs */
+                        $leftOutIDs = [];
+                        $made = $Item->createImagePackage(
+                            $tasktype,
+                            $Task->get('name'),
+                            $Task->get('shutdown'),
+                            false,
+                            $Task->get('other2'),
+                            $gbased,
+                            $Task->get('other3'),
+                            false,
+                            false,
+                            (bool)$Task->get('other4'),
+                            (bool)$Task->get('other5'),
+                            (bool)$Task->get('other1'),
+                            0,
+                            0,
+                            (bool)$Task->get('cancelSnapins'),
+                            NodeAddress::FAMILY_AUTO,
+                            (int)$Task->get('imageID'),
+                            // No tasks to replace; no storage group split
+                            // confirmed (a schedule is refused one at save).
+                            [],
+                            $leftOutIDs,
+                            false,
+                            'auto'
+                        );
+                    } else {
+                        $Item->createImagePackage(
+                            $tasktype,
+                            $Task->get('name'),
+                            $Task->get('shutdown'),
+                            false,
+                            $Task->get('other2'),
+                            $gbased,
+                            $Task->get('other3'),
+                            false,
+                            false,
+                            (bool)$Task->get('other4'),
+                            (bool)$Task->get('other5'),
+                            (bool)$Task->get('other1'),
+                            0,
+                            0,
+                            // A scheduled Capture cancels the queued snapins when
+                            // its row says so, as the instant one does (forum 18325).
+                            (bool)$Task->get('cancelSnapins'),
+                            NodeAddress::FAMILY_AUTO,
+                            // The image a group task picked (#2213). A row from
+                            // before that holds 0 or NULL, which keeps the old
+                            // choice. A host ignores it.
+                            (int)$Task->get('imageID')
+                        );
+                    }
                     self::outall(
                         sprintf(
                             "\t\t - %s %s %s!",
@@ -393,6 +430,18 @@ class TaskScheduler extends FOGService
                             $Item->get('name')
                         )
                     );
+                    // An automatic split is never silent (#2466).
+                    $slowCount = Group::speedSplitCounts($made)['slow'];
+                    if ($slowCount > 0) {
+                        self::outall(
+                            sprintf(
+                                "\t\t - %s: %s (%d)",
+                                _('Slow hosts split into their own session'),
+                                $Item->get('name'),
+                                $slowCount
+                            )
+                        );
+                    }
                     if ($Timer->isSingleRun()) {
                         $Task->set('isActive', 0)->save();
                     }

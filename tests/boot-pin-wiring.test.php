@@ -796,13 +796,16 @@ foreach ($packageArgCounts as $file => $counts) {
     }
 }
 $t->check(
-    'and no other caller passes it: past 17 arguments only the Group page (a Group), the host list selection (a Group, #2313), the single-host Deploy form (19, #2419), the image PIN (18) and Retry incomplete hosts (18, #2259) go',
+    'and no other caller passes it: past 17 arguments only the Group page (a Group), the host list selection (a Group, #2313), the single-host Deploy form (19, #2419), the image PIN (18), Retry incomplete hosts (18, #2259) and the scheduler\'s group task (21, a Group, #2466) go',
     count($packageArgCounts) >= 6
     && [18] === ($wide['IpxeBootMenu.php'] ?? [])
     && [18] === ($wide['MulticastSession.php'] ?? [])
     && 1 === count($wide['GroupManagement.php'] ?? [])
     && 2 === count($wide['HostManagement.php'] ?? [])
-    && 4 === count($wide)
+    // The host task call in TaskScheduler stays at 17; only the $gbased
+    // branch is wide (tests/multicast-auto-speed-split.test.php pins it).
+    && [21] === ($wide['TaskScheduler.php'] ?? [])
+    && 5 === count($wide)
 );
 $t->check(
     'the REST route sends $replaceTaskIDs only on the Group branch, as a spread',
