@@ -108,6 +108,16 @@ clearstatcache();
  */
 function repairReset($on)
 {
+    global $auditRows;
+    // The audit rows the replicator writes (#2429, ADR 0021), kept by the
+    // sink the service reads. The once-only memo starts empty, as for a new
+    // daemon process.
+    $auditRows = [];
+    \FOGTest\Svc::$auditSink = function (array $row) {
+        global $auditRows;
+        $auditRows[] = $row;
+    };
+    \FOGTest\Svc::resetAuditMemo();
     \FOGTest\Svc::$settings = ['IMAGEVERIFYREPAIR' => $on ? '1' : '0'];
     \FOGTest\DeployPolicy::$verified = ['7|1' => true];
     \FOGTest\ImageIntegrity::$capturing = [];
@@ -115,7 +125,9 @@ function repairReset($on)
     \FOGTest\ImageVerificationManager::$failed = [];
     \FOGTest\ImageVerificationManager::$due = [];
     \FOGTest\ImageVerificationManager::$repairing = [];
+    \FOGTest\ImageVerificationManager::$distribute = [];
     \FOGTest\ImageVerificationManager::$attempts = [];
+    \FOGTest\ImageVerificationManager::$rows = [];
     \FOGTest\ImageVerificationManager::$events = [];
 }
 
@@ -182,6 +194,7 @@ function repairTargets(array $deleted)
 }
 
 $t = new FogChecks();
+$auditRows = [];
 $notVerifiedLine = '/img1: the copy on this node is not verified; it is not replicated until it verifies/';
 $captureLine = '/img1: a capture is queued or running; it is not replicated until the capture ends/';
 $deployLine = '/node2: a deploy is running; replication waits/';
@@ -330,6 +343,256 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
+// The audit rows (#2429, ADR 0021). The sink is the service's own injection
+// point; nothing here touches a database.
+// ---------------------------------------------------------------------------
+/**
+ * Every audit row kept so far (the sink of repairReset() fills it).
+ *
+ * @return array
+ */
+function auditAllRows()
+{
+    global $auditRows;
+    return $auditRows;
+}
+
+/**
+ * The audit rows of one type kept so far.
+ *
+ * @param string $type The row type.
+ *
+ * @return array The rows, in order.
+ */
+function auditOfType($type)
+{
+    return array_values(
+        array_filter(
+            auditAllRows(),
+            function ($r) use ($type) {
+                return $type === $r['type'];
+            }
+        )
+    );
+}
+
+repairReset(false);
+runRepairItem();
+$t->check(
+    'setting off, a recopy: no image.repair.started row (the setting off writes nothing new)',
+    [] === auditOfType('image.repair.started')
+);
+
+repairReset(true);
+runRepairItem();
+$started = auditOfType('image.repair.started');
+$t->check(
+    'setting on, a recopy: one image.repair.started row for each target (several files each), as the server, naming the target node',
+    2 === count($started)
+        && 7 === $started[0]['subjectID'] && 'image' === $started[0]['subjectType']
+        && 'img1' === $started[0]['subjectLabel']
+        && '(system)' === $started[0]['createdBy']
+        && 'replicator' === $started[0]['authSource']
+        && 'allowed' === $started[0]['outcome']
+        && !isset($started[0]['permission'])
+        && false !== strpos($started[0]['text'], 'node2')
+        && false !== strpos($started[1]['text'], 'node3')
+);
+$t->check(
+    'setting on, a recopy writes no row of the other image.repair types',
+    [] === auditOfType('image.repair.failed') && [] === auditOfType('image.repair.nosource')
+);
+$t->check(
+    'a deploy on target 2: only target 3 gets a started row',
+    (function () {
+        repairReset(true);
+        \FOGTest\ImageIntegrity::$deploying = ['7|2' => true];
+        runRepairItem();
+        $rows = auditOfType('image.repair.started');
+        return 1 === count($rows) && false !== strpos($rows[0]['text'], 'node3');
+    })()
+);
+
+// A recapture: the row of target 2 is at an older generation, so its mark is
+// the distribution of the new generation, not a repair (the manager answers
+// which; its SQL runs in tests/image-integrity-db.test.php).
+repairReset(true);
+\FOGTest\ImageVerificationManager::$distribute = ['7|2' => true];
+runRepairItem();
+$started = auditOfType('image.repair.started');
+$t->check(
+    'a recapture (target 2 row at an older generation): target 2 is still marked (Pending, before its deletes) but writes no repair.started row; target 3, a same-generation mismatch, writes one',
+    [[7, 2, 3], [7, 3, 3]] === \FOGTest\ImageVerificationManager::$repairing
+        && 1 === count($started) && false !== strpos($started[0]['text'], 'node3')
+);
+\FOGTest\ImageVerificationManager::$distribute = [];
+
+// A file missing on the target (not a differing one): the copy is incomplete
+// and the mark comes before the transfer.
+$aside = $t3dir . '-aside';
+mkdir($aside . '/img1', 0777, true);
+rename($t3dir . '/img1/disk.img', $aside . '/img1/disk.img');
+rename($t3dir . '/img1/gone.bin', $aside . '/img1/gone.bin');
+clearstatcache();
+repairReset(true);
+list($started, $out, $ftp) = runRepairItem();
+$t->check(
+    'setting on, target 3 lacks the file: target 3 is marked (once) before its transfer, nothing of it is deleted, and lftp starts for it',
+    in_array([7, 3, 3], \FOGTest\ImageVerificationManager::$repairing, true)
+        && 1 === count(array_filter(
+            \FOGTest\ImageVerificationManager::$repairing,
+            function ($m) {
+                return 3 === $m[1];
+            }
+        ))
+        && !in_array('t3', repairTargets($ftp->deleted), true)
+        && 2 === count($started)
+);
+$t->check(
+    'setting on, target 3 lacks the file: the mark is a repair mark (a started row for node3), and markDue() never',
+    1 === count(array_filter(
+        auditOfType('image.repair.started'),
+        function ($r) {
+            return false !== strpos($r['text'], 'node3');
+        }
+    ))
+        && [] === \FOGTest\ImageVerificationManager::$due
+);
+repairReset(false);
+runRepairItem();
+$t->check(
+    'setting off, target 3 lacks the file: nothing is marked there, as before',
+    [] === \FOGTest\ImageVerificationManager::$repairing
+        && [] === array_filter(
+            \FOGTest\ImageVerificationManager::$due,
+            function ($d) {
+                return 3 === $d[1];
+            }
+        )
+);
+rename($aside . '/img1/disk.img', $t3dir . '/img1/disk.img');
+rename($aside . '/img1/gone.bin', $t3dir . '/img1/gone.bin');
+rmdir($aside . '/img1');
+rmdir($aside);
+clearstatcache();
+
+// A sink that throws (a test's own) is not swallowed by the best-effort catch.
+repairReset(true);
+\FOGTest\Svc::$auditSink = function (array $row) {
+    throw new \RuntimeException('sink says no');
+};
+list($started, $out, $ftp) = runRepairItem();
+$t->check(
+    'an exception of the test sink reaches the caller (production stays best-effort)',
+    1 === count(preg_grep('/EXCEPTION: sink says no/', $out))
+);
+
+// image.repair.failed waits until the last attempt has a Failed result: it
+// may still verify (a slow transfer, a large image still hashing). The
+// target is skipped all the same.
+repairReset(true);
+\FOGTest\ImageVerificationManager::$attempts = ['7|2' => 3];
+\FOGTest\ImageVerificationManager::$rows = ['7|2' => 'pending'];
+list($pendStarted) = runRepairItem();
+$t->check(
+    'at the cap with the last attempt still Pending: no image.repair.failed row yet, and no transfer to target 2',
+    [] === auditOfType('image.repair.failed')
+        && [] === preg_grep('/10\.0\.0\.2/', array_map('json_encode', $pendStarted))
+);
+\FOGTest\ImageVerificationManager::$rows = [];
+
+// image.repair.failed: the first cycle that meets the cap, then silence.
+repairReset(true);
+\FOGTest\ImageVerificationManager::$attempts = ['7|2' => 3];
+runRepairItem();
+$failed = auditOfType('image.repair.failed');
+$t->check(
+    'attempts at the cap: one image.repair.failed row, naming the target node and the cap, as the server',
+    1 === count($failed)
+        && '(system)' === $failed[0]['createdBy'] && 'replicator' === $failed[0]['authSource']
+        && false !== strpos($failed[0]['text'], 'node2')
+        && false !== strpos($failed[0]['text'], '3 attempts')
+        && 'failed' === $failed[0]['outcome']
+);
+runRepairItem();
+runRepairItem();
+$t->check(
+    'the next cycles at the cap write no second image.repair.failed row',
+    1 === count(auditOfType('image.repair.failed'))
+);
+\FOGTest\ImageVerificationManager::$attempts = ['7|2' => 0];
+runRepairItem();
+\FOGTest\ImageVerificationManager::$attempts = ['7|2' => 3];
+runRepairItem();
+$t->check(
+    'a cycle below the cap (the count was cleared) ends the condition: reaching the cap again writes a new row',
+    2 === count(auditOfType('image.repair.failed'))
+);
+
+// image.repair.nosource: a source that is not Verified, once per condition,
+// and only after it has stayed unverified for one verify pass interval. A
+// new capture waits for its own verify, so the first sightings are only
+// the log line. That covers a new image (Not Verified) as well as a
+// recapture (Stale), and does not read the capture or deploy time.
+repairReset(true);
+\FOGTest\DeployPolicy::$verified = [];
+list($newStarted, $newOut) = runRepairItem();
+\FOGTest\Svc::ageAuditMemo(1800);
+runRepairItem();
+$t->check(
+    'a source unverified for less than one verify pass interval: skipped with the log line, and no nosource row',
+    [] === auditOfType('image.repair.nosource')
+        && [] === $newStarted
+        && false !== strpos(implode("\n", $newOut), 'is not verified')
+);
+\FOGTest\Svc::ageAuditMemo(1800);
+runRepairItem();
+$none = auditOfType('image.repair.nosource');
+$t->check(
+    'a source still not verified one full interval after it was first seen: one image.repair.nosource row, naming the source node, as the server',
+    1 === count($none)
+        && 7 === $none[0]['subjectID'] && '(system)' === $none[0]['createdBy']
+        && 'replicator' === $none[0]['authSource']
+        && false !== strpos($none[0]['text'], 'node1')
+        && false !== strpos($none[0]['text'], 'not verified')
+        && 'failed' === $none[0]['outcome']
+);
+runRepairItem();
+runRepairItem();
+$t->check(
+    'two more cycles with the source still not verified: still one nosource row (written once, not every cycle)',
+    1 === count(auditOfType('image.repair.nosource'))
+        && [] === auditOfType('image.repair.started')
+);
+\FOGTest\DeployPolicy::$verified = ['7|1' => true];
+runRepairItem();
+\FOGTest\DeployPolicy::$verified = [];
+runRepairItem();
+$t->check(
+    'the source verifies and later is not verified again: the clock starts over, no second row yet',
+    1 === count(auditOfType('image.repair.nosource'))
+);
+\FOGTest\Svc::ageAuditMemo(3600);
+runRepairItem();
+$t->check(
+    '...and one full interval later it is a new condition: a second row',
+    2 === count(auditOfType('image.repair.nosource'))
+);
+
+// A Failed source (#2474's guard) writes the row too, with either setting.
+foreach ([false, true] as $on) {
+    repairReset($on);
+    \FOGTest\ImageVerificationManager::$failed = ['7|1' => 3];
+    runRepairItem();
+    runRepairItem();
+    $none = auditOfType('image.repair.nosource');
+    $t->check(
+        'a Failed source, setting ' . ($on ? 'on' : 'off') . ': one nosource row over two cycles, saying it failed verification',
+        1 === count($none) && false !== strpos($none[0]['text'], 'failed verification')
+    );
+}
+
+// ---------------------------------------------------------------------------
 // A snapin is never guarded, with the setting on.
 // ---------------------------------------------------------------------------
 repairReset(false);
@@ -345,6 +608,10 @@ $t->check(
     $snapOut === $out && $snapStarted === $started && $snapFtp->deleted === $ftp->deleted
         && [] === preg_grep('/not verified|capture is queued|deploy of this image/', $out)
         && [] === \FOGTest\ImageVerificationManager::$repairing
+);
+$t->check(
+    'a snapin writes no audit row, whatever the answers',
+    [] === auditAllRows()
 );
 
 $t->finish();

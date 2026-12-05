@@ -682,6 +682,8 @@ $repairRow = function ($image, $node) use ($pdo) {
 };
 $pdo->exec("INSERT IGNORE INTO `nfsGroupMembers` (`ngmID`) VALUES (7)");
 $pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 0, `ivRepairAt` = NULL, `ivRepairAttempts` = 0 WHERE `ivImageID` = 2');
+// Node 5 verified at generation 3: a mark on it at 3 is a repair.
+$pdo->exec('UPDATE `imageVerifications` SET `ivLastSuccess` = NOW(), `ivLastSuccessGeneration` = 3 WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
 $fake->responder = function ($sql, $params) use ($pdo) {
     if (0 !== strpos($sql, 'SELECT `images`.`imageGeneration`')) {
         return null;
@@ -694,11 +696,12 @@ $t->check(
     'premise: DeployPolicy::verifiedNodeIDs() lists node 5 before the repair',
     [5] === \FOG\Util\DeployPolicy::verifiedNodeIDs(2, [5])
 );
-$iv->markRepairing(2, 5, 3);
+$kind = $iv->markRepairing(2, 5, 3);
 $row = $repairRow(2, 5);
 $t->check(
-    'markRepairing() sets Pending, DUE, stamps ivRepairAt, and counts one attempt',
-    'pending' === $row['ivState'] && ImageIntegrity::DUE === (int)$row['ivRequested']
+    'markRepairing() on a row at the current generation is a REPAIR (true): Pending, DUE, stamps ivRepairAt, and counts one attempt',
+    true === $kind
+        && 'pending' === $row['ivState'] && ImageIntegrity::DUE === (int)$row['ivRequested']
         && null !== $row['ivRepairAt'] && 1 === (int)$row['ivRepairAttempts']
         && 3 === (int)$row['ivGeneration']
 );
@@ -737,19 +740,84 @@ $t->check(
         && 5 === (int)$repairRow(2, 5)['ivRepairAttempts']
 );
 // A row of another generation starts its count over, and takes the generation.
-$iv->markRepairing(2, 5, 4);
+$kind = $iv->markRepairing(2, 5, 4);
 $row = $repairRow(2, 5);
 $t->check(
-    'markRepairing() at a new generation starts the count at 1 and stores the generation',
-    1 === (int)$row['ivRepairAttempts'] && 4 === (int)$row['ivGeneration']
+    'markRepairing() on a row of an older generation is DISTRIBUTION (false): attempts 0, the new generation stored, Pending, DUE and the window still opened',
+    false === $kind
+        && 0 === (int)$row['ivRepairAttempts'] && 4 === (int)$row['ivGeneration']
+        && 'pending' === $row['ivState'] && ImageIntegrity::DUE === (int)$row['ivRequested']
+        && null !== $row['ivRepairAt'] && $iv->repairWindowOpen(2, 5, 3600)
 );
-// No row: the row is made, Pending, one attempt, with the generation.
-$iv->markRepairing(2, 7, 3);
+// The copy never verified at 4 (a transfer that stopped part way): the next
+// mark at 4 is still distribution, not a repair, and uses no attempt. It
+// keeps the window it has, so a transfer that stops on every cycle cannot
+// hold the window open for good (the copy would never show Failed).
+$pdo->exec('UPDATE `imageVerifications` SET `ivRepairAt` = NOW() - INTERVAL 30 MINUTE WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$windowBefore = $repairRow(2, 5)['ivRepairAt'];
+$kind = $iv->markRepairing(2, 5, 4);
+$t->check(
+    'an interrupted distribution marked again at the same generation is still DISTRIBUTION (false): no attempt, and its window is not moved',
+    false === $kind && 0 === (int)$repairRow(2, 5)['ivRepairAttempts']
+        && $windowBefore === $repairRow(2, 5)['ivRepairAt']
+);
+// The window closed and a full pass recorded the copy Failed at 4 (it
+// cleared ivRepairAt). The next mark is a repair, or a transfer that always
+// stops part way would loop Pending, Failed, Pending and never reach the
+// cap.
+$pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'failed\', `ivRepairAt` = NULL WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$kind = $iv->markRepairing(2, 5, 4);
+$t->check(
+    'a mark on a copy recorded Failed at this generation is a REPAIR: attempt 1, a new window, Pending',
+    true === $kind && 1 === (int)$repairRow(2, 5)['ivRepairAttempts']
+        && null !== $repairRow(2, 5)['ivRepairAt']
+        && 'pending' === $repairRow(2, 5)['ivState']
+);
+// The next cycle finds the transfer stopped part way again and marks the
+// copy inside that window: the row is Pending, so it is not a repair, but
+// the count stays (a reset would hold it below the cap for good).
+$kind = $iv->markRepairing(2, 5, 4);
+$t->check(
+    'a second mark inside the repair window keeps the count: still attempt 1',
+    false === $kind && 1 === (int)$repairRow(2, 5)['ivRepairAttempts']
+);
+// Back to the interrupted distribution for the next case.
+$pdo->exec('UPDATE `imageVerifications` SET `ivRepairAttempts` = 0, `ivRepairAt` = NOW() - INTERVAL 30 MINUTE WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$windowBefore = $repairRow(2, 5)['ivRepairAt'];
+// Once the copy verified at 4, a mark at 4 is a repair: the first attempt.
+$pdo->exec('UPDATE `imageVerifications` SET `ivLastSuccess` = NOW(), `ivLastSuccessGeneration` = 4 WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$kind = $iv->markRepairing(2, 5, 4);
+$t->check(
+    'a mark on a copy that verified at this generation is a REPAIR: attempt 1, and a new window',
+    true === $kind && 1 === (int)$repairRow(2, 5)['ivRepairAttempts']
+        && $windowBefore !== $repairRow(2, 5)['ivRepairAt']
+        && $iv->repairWindowOpen(2, 5, 60)
+);
+// No generation given: always a repair, one more attempt, generation kept.
+$kind = $iv->markRepairing(2, 5);
+$row = $repairRow(2, 5);
+$t->check(
+    'markRepairing() with no generation is a repair that keeps the stored generation',
+    true === $kind && 2 === (int)$row['ivRepairAttempts'] && 4 === (int)$row['ivGeneration']
+);
+// Generation 0: ivLastSuccessGeneration defaults to 0, so a copy that never
+// verified must not read as "verified at 0".
+$pdo->exec("INSERT IGNORE INTO `nfsGroupMembers` (`ngmID`) VALUES (8)");
+$pdo->exec("INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivGeneration`, `ivState`) VALUES (2, 8, 0, 'notverified')");
+$kind = $iv->markRepairing(2, 8, 0);
+$t->check(
+    'a never-verified copy of a generation 0 image is DISTRIBUTION (false), not a repair: no attempt',
+    false === $kind && 0 === (int)$repairRow(2, 8)['ivRepairAttempts']
+);
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 8');
+// No row: the row is made, Pending, no attempt (distribution), with the generation.
+$kind = $iv->markRepairing(2, 7, 3);
 $row = $repairRow(2, 7);
 $t->check(
-    'markRepairing() makes the row a node lacks: Pending, DUE, one attempt, the generation, a window',
-    'pending' === $row['ivState'] && ImageIntegrity::DUE === (int)$row['ivRequested']
-        && 1 === (int)$row['ivRepairAttempts'] && 3 === (int)$row['ivGeneration']
+    'markRepairing() makes the row a node lacks as DISTRIBUTION (false): Pending, DUE, no attempt, the generation, a window',
+    false === $kind
+        && 'pending' === $row['ivState'] && ImageIntegrity::DUE === (int)$row['ivRequested']
+        && 0 === (int)$row['ivRepairAttempts'] && 3 === (int)$row['ivGeneration']
         && null !== $row['ivRepairAt']
 );
 // The repair window, on the database clock.
@@ -766,8 +834,23 @@ $t->check(
     'a Verified record() with the repair keys clears ivRepairAt and the attempts',
     'verified' === $row['ivState'] && null === $row['ivRepairAt'] && 0 === (int)$row['ivRepairAttempts']
 );
+// currentRow(): what the audit rows compare a result against (#2429).
+$cur = $iv->currentRow(2, 7);
+$t->check(
+    'currentRow() of a verified row: its state, its generation and no window',
+    ['state' => 'verified', 'generation' => 3, 'repairAt' => null, 'repairAttempts' => 0] === $cur
+);
+// Node 5 was marked for repair at generation 4 above.
+$cur = $iv->currentRow(2, 5);
+$t->check(
+    'currentRow() of a row marked for repair: Pending, and a window time',
+    'pending' === $cur['state'] && 4 === $cur['generation'] && null !== $cur['repairAt']
+);
+$t->check('currentRow() of a node with no row is null', null === $iv->currentRow(2, 99));
 // A record() that writes a new generation resets the count and the window; at
 // the same generation it keeps them (a Failed result after the window).
+// Node 7 verified at 3, so these marks are repairs that count attempts.
+$pdo->exec('UPDATE `imageVerifications` SET `ivLastSuccess` = NOW(), `ivLastSuccessGeneration` = 3 WHERE `ivImageID` = 2 AND `ivNodeID` = 7');
 $iv->markRepairing(2, 7, 3);
 $iv->markRepairing(2, 7, 3);
 $iv->record(2, 7, ['state' => 'failed', 'generation' => 3]);
@@ -776,6 +859,23 @@ $t->check(
     'a Failed record() at the same generation keeps the attempts and ivRepairAt',
     'failed' === $row['ivState'] && 2 === (int)$row['ivRepairAttempts'] && null !== $row['ivRepairAt']
 );
+// A Failed result after the window clears the window and keeps the count
+// (the keys serveImage() sends); at a new generation the count restarts.
+$iv->record(2, 7, ['state' => 'failed', 'generation' => 3, 'repairAt' => null]);
+$row = $repairRow(2, 7);
+$t->check(
+    'a Failed record() with repairAt null clears ivRepairAt and keeps the attempts at the same generation',
+    'failed' === $row['ivState'] && null === $row['ivRepairAt'] && 2 === (int)$row['ivRepairAttempts']
+);
+$iv->markRepairing(2, 7, 3);
+$iv->record(2, 7, ['state' => 'failed', 'generation' => 4, 'repairAt' => null]);
+$row = $repairRow(2, 7);
+$t->check(
+    'a Failed record() with repairAt null at a new generation still restarts the attempts',
+    0 === (int)$row['ivRepairAttempts'] && null === $row['ivRepairAt'] && 4 === (int)$row['ivGeneration']
+);
+$iv->markRepairing(2, 7, 3);
+$iv->markRepairing(2, 7, 3);
 $iv->record(2, 7, ['state' => 'failed', 'generation' => 4]);
 $row = $repairRow(2, 7);
 $t->check(

@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
@@ -498,6 +499,29 @@ class ImageIntegrity extends FOGBase
                 ]
             )
         ) > 0;
+    }
+    /**
+     * The audit row of a verify request (#2429, ADR 0021), for
+     * Audit::record(). The web page and the API route both write it, next to
+     * request(), so the two cannot differ. It has no createdBy: the actor is
+     * the signed-in user, which record() fills in.
+     *
+     * @param int    $imageID The image.
+     * @param string $name    The image's name, for the label.
+     *
+     * @return array
+     */
+    public static function requestAuditRow($imageID, $name)
+    {
+        return [
+            'type' => Audit::IMAGE_VERIFY_REQUESTED,
+            'subjectType' => 'image',
+            'subjectID' => (int)$imageID,
+            'subjectLabel' => (string)$name,
+            'permission' => 'image.edit',
+            'outcome' => Audit::ALLOWED,
+            'renderable' => 1
+        ];
     }
     /**
      * Ask the service to verify the image on every enabled node of every

@@ -6696,12 +6696,6 @@ msgstr "Image hinzugefügt"
 msgid "Image architecture"
 msgstr "Geschützt"
 
-msgid "Image captured; previous copy needs manual removal"
-msgstr ""
-
-msgid "Image captured; the integrity records were not reset"
-msgstr ""
-
 #, fuzzy
 msgid "Image is invalid"
 msgstr "Image ist nicht gültig"

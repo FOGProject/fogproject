@@ -5813,12 +5813,6 @@ msgstr ""
 msgid "Image architecture"
 msgstr ""
 
-msgid "Image captured; previous copy needs manual removal"
-msgstr ""
-
-msgid "Image captured; the integrity records were not reset"
-msgstr ""
-
 msgid "Image is invalid"
 msgstr ""
 

@@ -6735,12 +6735,6 @@ msgstr "Nombre de la imagen"
 msgid "Image architecture"
 msgstr "Protegido"
 
-msgid "Image captured; previous copy needs manual removal"
-msgstr ""
-
-msgid "Image captured; the integrity records were not reset"
-msgstr ""
-
 #, fuzzy
 msgid "Image is invalid"
 msgstr "La imagen no está habilitada"
