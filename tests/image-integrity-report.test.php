@@ -55,18 +55,18 @@ foreach (
     );
 }
 // A real request sends a bare sub (`getList`) with `f` in the query string.
-// That path also consults the override maps by the bare sub, which the
-// sidebar shape above never matches. So no override may claim these subs,
-// or the real gate would differ from the one run above.
-// Read at run time (reflection): the check guards a future edit to the maps.
-$auth = new \ReflectionClass('FOG\Auth\Authorization');
-$imageOverrides = array_keys((array)($auth->getConstant('SUB_OVERRIDES')['image'] ?? []));
-$globalOverrides = array_keys((array)$auth->getConstant('GLOBAL_SUB_OVERRIDES'));
-foreach (['file', 'getlist', 'exportall'] as $sub) {
+// _reportNode() maps it to `image`, then the global overrides, the image
+// overrides and _subToAction() all read that bare sub. The sidebar shape
+// above never matches them, so run the bare sub on `image` here: the CLI
+// cannot carry `f` in a query string, and this is the rest of that path.
+foreach (
+    [['file', false], ['getList', true], ['exportAll', true]] as [$sub, $isPost]
+) {
+    $got = \FOG\Auth\Authorization::resolvePagePermission('image', $sub, $isPost);
     $t->check(
-        "no override claims the bare sub $sub, for image or globally",
-        !in_array($sub, $imageOverrides, true)
-            && !in_array($sub, $globalOverrides, true)
+        "the bare sub $sub on image requires image.view (got "
+            . var_export($got, true) . ')',
+        'image.view' === $got
     );
 }
 
