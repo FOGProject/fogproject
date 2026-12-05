@@ -35,6 +35,7 @@ use FOG\Items\HostAutoLogout;
 use FOG\Items\HostDiskHealth;
 use FOG\Items\HostFirmware;
 use FOG\Items\HostImagingRate;
+use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\HostPerfTest;
 use FOG\Items\MACAddress;
 use FOG\Items\PowerManagement;
@@ -6246,6 +6247,47 @@ class HostManagement extends FOGPage
         );
     }
     /**
+     * Display the switch and port each network adapter of the host heard.
+     *
+     * Read only. Each row is one (interface, neighbor) pair from the last
+     * Network Discovery task (#2480). The grid is filled by
+     * getNetworkDiscovery().
+     *
+     * The empty-state text is translated here and handed to the grid
+     * through a hidden element, because the script cannot call _().
+     *
+     * @return void
+     */
+    public function hostNetworkDiscovery()
+    {
+        printf(
+            '<span id="host-netdiscovery-empty" class="d-none">%s</span>',
+            \Initiator::e(
+                _('No network discovery yet. Run the Network Discovery task.')
+            )
+        );
+        $this->renderHistoryTab(
+            [
+                _('Interface'),
+                _('MAC'),
+                _('Link speed'),
+                _('Duplex'),
+                _('Switch'),
+                _('Chassis ID'),
+                _('Port'),
+                _('Port description'),
+                _('VLAN'),
+                _('Management IP'),
+                _('Last seen')
+            ],
+            [
+                [], [], [], [], [], [], [], [], [], [], []
+            ],
+            _('Host Network Discovery'),
+            'host-netdiscovery-table'
+        );
+    }
+    /**
      * Edits an existing item.
      *
      * @return void
@@ -6550,6 +6592,15 @@ class HostManagement extends FOGPage
                         'id' => 'host-firmware',
                         'generator' => function () {
                             $this->hostFirmware();
+                        }
+                    ],
+                    [
+                        // The switch and port each network adapter heard,
+                        // from the Network Discovery task (#2480). Read only.
+                        'name' => _('Network Discovery'),
+                        'id' => 'host-netdiscovery',
+                        'generator' => function () {
+                            $this->hostNetworkDiscovery();
                         }
                     ],
                     [
@@ -10136,6 +10187,84 @@ class HostManagement extends FOGPage
                 "\n",
                 ', ',
                 (string)$row['guids']
+            );
+        }
+        unset($row);
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode($data, JSON_UNESCAPED_UNICODE)
+        );
+    }
+    /**
+     * Serves the host's network discovery grid.
+     *
+     * Only this host's rows: the host id comes from the loaded host, never
+     * from the request. The speed and the VLANs are turned into text here,
+     * and a row with no neighbor says so in the Switch column. The switch
+     * sent the text, so the grid script escapes every column.
+     *
+     * @return void
+     */
+    public function getNetworkDiscovery()
+    {
+        header('Content-type: application/json');
+        parse_str(
+            file_get_contents('php://input'),
+            $request
+        );
+        $hostID = (int)$this->obj->get('id');
+        // The dt names are the model's common names, so a row can go to
+        // HostNetworkNeighbor::hasNeighbor() as it is. vlan sorts by the
+        // PVID. protocol, pvid, vlans and autoneg are not grid columns:
+        // they decide the Switch and VLAN text.
+        $columns = [
+            ['db' => 'hnnID', 'dt' => 'id'],
+            ['db' => 'hnnInterface', 'dt' => 'interface'],
+            ['db' => 'hnnMAC', 'dt' => 'mac'],
+            ['db' => 'hnnSpeed', 'dt' => 'speed'],
+            ['db' => 'hnnDuplex', 'dt' => 'duplex'],
+            ['db' => 'hnnSysName', 'dt' => 'sysName'],
+            ['db' => 'hnnChassisID', 'dt' => 'chassisID'],
+            ['db' => 'hnnPortID', 'dt' => 'portID'],
+            ['db' => 'hnnPortDescr', 'dt' => 'portDescr'],
+            ['db' => 'hnnPVID', 'dt' => 'vlan'],
+            ['db' => 'hnnMgmtIP', 'dt' => 'mgmtIP'],
+            ['db' => 'hnnDate', 'dt' => 'date'],
+            ['db' => 'hnnProtocol', 'dt' => 'protocol'],
+            ['db' => 'hnnPVID', 'dt' => 'pvid'],
+            ['db' => 'hnnVLANs', 'dt' => 'vlans'],
+            ['db' => 'hnnAutoneg', 'dt' => 'autoneg']
+        ];
+        $sqlstr = "SELECT `%s`
+            FROM `%s`
+            %s
+            %s
+            %s";
+        $fltrstr = "SELECT COUNT(`%s`)
+            FROM `%s`
+            %s";
+        $ttlstr = "SELECT COUNT(`%s`)
+            FROM `%s`";
+        $data = FOGManagerController::complex(
+            $request,
+            'hostNetworkNeighbor',
+            'hnnID',
+            $columns,
+            $sqlstr,
+            $fltrstr,
+            $ttlstr,
+            null,
+            sprintf('`hostNetworkNeighbor`.`hnnHostID` = %d', $hostID),
+            'interface'
+        );
+        foreach ($data['data'] as &$row) {
+            if (!HostNetworkNeighbor::hasNeighbor($row)) {
+                $row['sysName'] = _('No LLDP heard');
+            }
+            $row['speed'] = HostNetworkNeighbor::speedLabel($row['speed']);
+            $row['vlan'] = HostNetworkNeighbor::vlanLabel(
+                $row['pvid'],
+                $row['vlans']
             );
         }
         unset($row);
