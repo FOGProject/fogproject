@@ -281,7 +281,9 @@ $sessionSrc = file_get_contents($root . '/src/Items/MulticastSession.php');
 $cip = (string)substr($groupSrc, (int)strpos($groupSrc, 'public function createImagePackage('));
 $cip = (string)substr($cip, 0, (int)strpos($cip, 'private function _cancelReplaced'));
 
-check('the single-host path calls the shared resolution', 1 === preg_match('/\$target = \$this->resolveStorageTarget\(\$Image, \$TaskType\);/', $hostSrc), $fails, $checks);
+// The third argument is the master rule: a single-host multicast is a group
+// multicast of one (#2429), pinned by tests/host-task-storage-resolution.test.php.
+check('the single-host path calls the shared resolution', 1 === preg_match('/\$target = \$this->resolveStorageTarget\(\s*\$Image,\s*\$TaskType,\s*\(bool\)\$TaskType->isMulticast\s*\);/', $hostSrc), $fails, $checks);
 check('the group path resolves through the same method', 1 === preg_match('/->resolveStorageTarget\(\$Image, \$type, true\)/', $groupSrc), $fails, $checks);
 // $planned holds one entry for each session: one per group, and a second
 // for a group whose slow hosts get their own (#2391).

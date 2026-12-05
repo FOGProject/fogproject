@@ -21,6 +21,7 @@ use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\DeployPolicy;
 
 /**
  * Handles the session in db.
@@ -1173,6 +1174,9 @@ class MulticastSession extends FOGController
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
+        // Under Require Verified the master needs a verified copy (#2429),
+        // refused before anything is canceled.
+        DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
         // Past every check: a Deploy starts clean, so cancel the snapins an
         // earlier task left queued, as a group deploy does (forum 18325).
         // Capacity first, so a full server cancels nothing.

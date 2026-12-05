@@ -5693,6 +5693,21 @@ class FOGConfigurationPage extends FOGPage
                     $vals
                 );
                 break;
+            case 'IMAGEVERIFYDEPLOYPOLICY':
+                // DeployPolicy::mode() reads any other saved value as off
+                // (#2429).
+                $vals = [
+                    _('Off') => 'off',
+                    _('Warn') => 'warn',
+                    _('Require Verified') => 'require'
+                ];
+                $input = self::_selectInput(
+                    $row['settingID'],
+                    $row['settingKey'],
+                    $row['settingValue'],
+                    $vals
+                );
+                break;
             case 'FOG_MULTICAST_DUPLEX':
                 $vals = [
                     'HALF_DUPLEX' => '--half-duplex',

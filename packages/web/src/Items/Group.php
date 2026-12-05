@@ -31,6 +31,7 @@ use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
+use FOG\Util\DeployPolicy;
 
 /**
  * Main class for group objects.
@@ -1767,6 +1768,14 @@ class Group extends FOGController
                             $TaskType->name
                         )
                     );
+                }
+                // Under Require Verified a deploy needs a verified copy in one
+                // of the image's groups (#2429), not only its primary one: a
+                // plugin routes each host to a group at PXE boot. Refused
+                // here, before the cancels below, so the refusal changes
+                // nothing. PXE boot picks the verified node.
+                if ($TaskType->isDeploy) {
+                    DeployPolicy::assertImageHasVerifiedCopy($Image);
                 }
                 // Past the one-host check: cancel the leftover snapins of the
                 // hosts being tasked, just before their task rows are written

@@ -425,6 +425,9 @@ function chosenNode($block, $node)
     $Task = new StubTask();
     $Task->node = $node;
     $StorageNode = null;
+    // The deploy policy's image id (#2429), which the block reads. Null is a
+    // task that images nothing.
+    $deployImageID = null;
     $StorageGroup = new StubGroup();
     // hostinfo.php reads the task's node before the block.
     $RecordedNode = $Task->getStorageNode();

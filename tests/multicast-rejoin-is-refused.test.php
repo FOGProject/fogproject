@@ -47,6 +47,8 @@
 
 namespace FOG;
 
+require_once __DIR__ . '/lib/verify-rows.php';
+
 use FOG\TaskHandling\TaskQueue;
 
 defined('DS') || define('DS', DIRECTORY_SEPARATOR);
@@ -121,6 +123,22 @@ abstract class RejoinBase
 {
     /** @var object|null The host being checked in. */
     public static $Host;
+    /** @var RejoinDb|null The database handle the REAL DeployPolicy queries. */
+    public static $DB;
+    /** @var array The settings the real DeployPolicy reads. */
+    public static $settings = ['IMAGEVERIFYDEPLOYPOLICY' => 'off'];
+
+    /**
+     * Reads a setting.
+     *
+     * @param string $key The setting.
+     *
+     * @return mixed
+     */
+    public static function getSetting($key)
+    {
+        return self::$settings[$key] ?? null;
+    }
 
     /**
      * The checked-in state id.
@@ -355,6 +373,17 @@ class MulticastSession
     }
 
     /**
+     * The session's image, which the deploy policy check reads (#2429).
+     *
+     * @return RejoinImage
+     */
+    public function getImage()
+    {
+        $GLOBALS['sessionImageLoads']++;
+        return new RejoinImage();
+    }
+
+    /**
      * Whether the session exists.
      *
      * @return bool
@@ -424,6 +453,67 @@ class RejoinTokenStub
         return '';
     }
 }
+/**
+ * The one data source of the REAL FOG\Util\DeployPolicy (#2429) that checkIn()
+ * runs on the session's master node: the verification query. A node in
+ * `$copies` has a row; any other has none. Each query's node ids are kept.
+ */
+class RejoinDb extends \VerifyRowsDb
+{
+    /** @var array nodeID => [ivState, ivGeneration] */
+    public static $copies = [];
+    /** @var array the node ids of each query */
+    public static $queries = [];
+
+    /**
+     * The copies set by the test.
+     *
+     * @return array
+     */
+    protected static function knownCopies()
+    {
+        return self::$copies;
+    }
+
+    /**
+     * Forgets the queries seen so far.
+     *
+     * @return void
+     */
+    public static function reset()
+    {
+        self::$queries = [];
+    }
+
+    /**
+     * The node ids of each query so far.
+     *
+     * @return array
+     */
+    public static function seen()
+    {
+        return self::$queries;
+    }
+}
+
+/**
+ * The session's image: id 7, named for the refusal message.
+ */
+class RejoinImage
+{
+    /**
+     * Reads a field.
+     *
+     * @param string $key The field.
+     *
+     * @return mixed
+     */
+    public function get($key = '')
+    {
+        $f = ['id' => 7, 'name' => 'win11'];
+        return $f[$key] ?? '';
+    }
+}
 // Aliased straight to the real name rather than declared as FOG\BootToken,
 // which tests/lib/bootmenu-harness.php already declares as a different stub.
 class_alias('FOG\\RejoinTokenStub', 'FOG\\TaskHandling\\BootToken');
@@ -433,9 +523,23 @@ class_alias('FOG\\RejoinTokenStub', 'FOG\\TaskHandling\\BootToken');
  */
 class RejoinNode
 {
+    /** @var int The node id. */
+    private $_id;
+
+    /**
+     * A node with an id and a name derived from it, 0 for none.
+     *
+     * @param int $id The node id.
+     */
+    public function __construct($id = 0)
+    {
+        $this->_id = $id;
+    }
+
     public function get($key)
     {
-        return '';
+        $f = ['id' => $this->_id, 'name' => 'Node' . $this->_id];
+        return $this->_id > 0 ? ($f[$key] ?? '') : '';
     }
 }
 
@@ -472,6 +576,12 @@ class Host
 }
 
 require_once __DIR__ . '/lib/stub-buckets.php';
+// The deploy policy is the real class (#2429), over the RejoinBase stub and
+// the RejoinDb handle. Loaded after stub-buckets.php, so its `use FOG\Base\FOGBase`
+// finds the alias.
+require_once dirname(__DIR__) . '/packages/web/src/Exception/DeployRefused.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/ImageIntegrity.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/DeployPolicy.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskingElement.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskQueue.php';
 
@@ -483,13 +593,15 @@ class CheckInProbe extends TaskQueue
     /**
      * Sets up just the state checkIn() reads.
      *
-     * @param object $Task The task.
+     * @param object $Task       The task.
+     * @param int    $masterNode The id of the session's master node, the
+     *                           node TaskingElement chose for a multicast.
      */
-    public function __construct($Task)
+    public function __construct($Task, $masterNode = 0)
     {
         $this->Task = $Task;
         $this->imagingTask = true;
-        $this->StorageNode = new RejoinNode();
+        $this->StorageNode = new RejoinNode($masterNode);
     }
 }
 
@@ -523,7 +635,7 @@ function check($label, $cond)
  *
  * @return array The echoed answer, and the session as checkIn() left it.
  */
-function checkInWith($priorState, $clients)
+function checkInWith($priorState, $clients, $masterNode = 0)
 {
     $GLOBALS['fogSessionRow'] = [
         'id' => 1,
@@ -534,7 +646,7 @@ function checkInWith($priorState, $clients)
     $Task = new Task();
     $Task->set('id', 41)->set('stateID', $priorState);
     RejoinBase::$Host = new Host();
-    $Probe = new CheckInProbe($Task);
+    $Probe = new CheckInProbe($Task, $masterNode);
     ob_start();
     $Probe->checkIn();
     $answer = (string)ob_get_clean();
@@ -623,6 +735,80 @@ check(
         $src
     )
 );
+
+// --- the deploy policy hand-off (#2429) ----------------------------------
+// The REAL DeployPolicy runs here; only its verification query is answered
+// (RejoinDb) and the mode is the setting. The session's master is node 5.
+// Verified copies: node 5 at the image's generation 3, node 6 stale (2).
+RejoinBase::$DB = new RejoinDb();
+RejoinDb::$copies = verifiedCopies([5 => 3, 6 => 2]);
+
+// Off builds no argument: the session's image is not even loaded, and no
+// verification query runs.
+$GLOBALS['sessionImageLoads'] = 0;
+RejoinDb::reset();
+list($answer) = checkInWith($QUEUED, 0, 6);
+check(
+    'off: the check-in loads no image and runs no verification query',
+    '##@GO' === $answer && 0 === $GLOBALS['sessionImageLoads'] && [] === RejoinDb::seen()
+);
+
+// Require loads the image and asks about the session's master: the node the
+// session's sender and image files come from.
+RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'require';
+RejoinDb::reset();
+list($answer) = checkInWith($QUEUED, 0, 5);
+check(
+    'require: a verified session master is let in',
+    '##@GO' === $answer && 1 === $GLOBALS['sessionImageLoads']
+);
+check(
+    'require: the master node (5) is the one the policy was asked about',
+    [[5]] === RejoinDb::seen()
+);
+RejoinDb::reset();
+list($answer, $session) = checkInWith($QUEUED, 2, 6);
+check(
+    'require: an unverified session master is refused with the real message naming the master',
+    'Image win11 on master node Node6 is not verified (Stale); the multicast session is refused (policy Require Verified)' === $answer
+);
+check(
+    'require: the refused host is not counted into the session',
+    2 === (int)$session['clients'] && [[6]] === RejoinDb::seen()
+);
+// A master with no row at all is refused too.
+list($answer) = checkInWith($QUEUED, 0, 8);
+check(
+    'require: a session master with no verification row is refused',
+    false !== strpos($answer, 'Image win11 on master node Node8 is not verified (Not Verified)')
+);
+// A refused host keeps its state, so the rejoin rule cannot lock it out:
+// host B is refused, the master is then verified, host A gets in first
+// (clients 1), and B's retry must be let in, not taken for a rejoin.
+$GLOBALS['fogSessionRow'] = ['id' => 1, 'clients' => 0, 'image' => 7, 'stateID' => 1];
+$TaskB = new Task();
+$TaskB->set('id', 41)->set('stateID', $QUEUED);
+RejoinBase::$Host = new Host();
+ob_start();
+(new CheckInProbe($TaskB, 6))->checkIn();
+$refusal = (string)ob_get_clean();
+check(
+    'require: a refused host is not checked in, and keeps its queued state',
+    false !== strpos($refusal, 'Node6 is not verified')
+        && false === $TaskB->checkedIn
+        && $QUEUED === (int)$TaskB->get('stateID')
+);
+RejoinDb::$copies = verifiedCopies([5 => 3, 6 => 3]);
+list($answer) = checkInWith((int)$TaskB->get('stateID'), 1, 6);
+check(
+    'require: once the master is verified, the refused host\'s retry is let in, not refused as a rejoin',
+    '##@GO' === $answer
+);
+RejoinDb::$copies = verifiedCopies([5 => 3, 6 => 2]);
+RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'warn';
+list($answer) = checkInWith($QUEUED, 0, 6);
+check('warn: an unverified master is let in', '##@GO' === $answer);
+RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'off';
 
 // --- report -------------------------------------------------------------
 

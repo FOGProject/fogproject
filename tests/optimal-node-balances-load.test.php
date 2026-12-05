@@ -18,6 +18,9 @@
 
 namespace FOG;
 
+// The one builder of the verification rows the real DeployPolicy reads (#2429).
+require_once __DIR__ . '/lib/verify-rows.php';
+
 if (!function_exists('FOG\_')) {
     /**
      * Stands in for ext-gettext when it is absent.
@@ -91,6 +94,8 @@ class LoadNodeManager
 class LoadRoute
 {
     private static $_data = '';
+    /** @var array the filter of the last listem() call */
+    public static $lastFind = [];
     /**
      * Lists the nodes asked for.
      *
@@ -101,6 +106,7 @@ class LoadRoute
      */
     public static function listem($class, $find = [])
     {
+        self::$lastFind = $find;
         $rows = [];
         foreach ((array)$find['id'] as $id) {
             $rows[] = ['id' => $id];
@@ -234,6 +240,57 @@ class LoadHookStub
     }
 }
 
+/**
+ * Stands in for the FOGBase the REAL FOG\Util\DeployPolicy (#2429) extends:
+ * the setting it reads and the database handle it queries. Nothing else of
+ * the policy is stubbed, so its rule and its messages are the real ones.
+ */
+class LoadBase
+{
+    /** @var LoadVerifyDb|null the database handle */
+    public static $DB;
+    /** @var array the settings */
+    public static $settings = ['IMAGEVERIFYDEPLOYPOLICY' => 'off'];
+    /**
+     * Reads a setting.
+     *
+     * @param string $key The setting.
+     *
+     * @return mixed
+     */
+    public static function getSetting($key)
+    {
+        return self::$settings[$key] ?? null;
+    }
+}
+
+/**
+ * The one data source of the real policy: the verification query. A node in
+ * `$verified` has a row verified at the image's generation (3); any other
+ * node has no row. Each query's node ids are kept.
+ */
+class LoadVerifyDb extends \VerifiedSetDb
+{
+}
+
+/**
+ * The image the refusal message names.
+ */
+class LoadImage
+{
+    /**
+     * Reads a field.
+     *
+     * @param string $key The field.
+     *
+     * @return string
+     */
+    public function get($key = '')
+    {
+        return 'name' === $key ? 'win' : '';
+    }
+}
+
 // Uniquely named stubs, aliased onto the names the real file imports.
 // Declaring `class Route` here would give PHPStan's tests pass a second
 // FOG\Route beside the other tests' stubs, and it would check their calls
@@ -242,9 +299,16 @@ class_alias(LoadController::class, 'FOG\\Base\\FOGController');
 class_alias(LoadNodeManager::class, 'FOG\\Managers\\StorageNodeManager');
 class_alias(LoadRoute::class, 'FOG\\Router\\Route');
 class_alias(LoadStorageNode::class, 'FOG\\Items\\StorageNode');
+class_alias(LoadBase::class, 'FOG\\Base\\FOGBase');
+class_alias(LoadImage::class, 'FOG\\Items\\Image');
+// The real policy and the real rule it reads, over the stubs above.
+require_once dirname(__DIR__) . '/packages/web/src/Exception/DeployRefused.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/ImageIntegrity.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/DeployPolicy.php';
 require_once dirname(__DIR__) . '/packages/web/src/Items/StorageGroup.php';
 
 LoadController::$HookManager = new LoadHookStub();
+LoadBase::$DB = new LoadVerifyDb();
 
 /**
  * Builds the real StorageGroup over the given nodes.
@@ -284,25 +348,32 @@ function group(array $nodes)
 /**
  * Runs getOptimalStorageNode() on a group of the given nodes.
  *
- * @param array $nodes id => [max, busy]
+ * @param array    $nodes   id => [max, busy]
+ * @param int|null $imageID the image, for the deploy policy; null for none
  *
- * @return int the chosen node id
+ * @return int|string the chosen node id, or "threw: <message>", so an
+ *                    unexpected throw fails a named check, not the whole run
  */
-function pick(array $nodes)
+function pick(array $nodes, $imageID = null)
 {
-    return group($nodes)->getOptimalStorageNode()->get('id');
+    try {
+        return group($nodes)->getOptimalStorageNode($imageID)->get('id');
+    } catch (\Throwable $e) {
+        return 'threw: ' . $e->getMessage();
+    }
 }
 
 /**
  * Runs getOverflowNode() for a host on node 1. `busy` is the active count.
  *
- * @param array $nodes id => [max, busy, enabled?, online?, failed?]
+ * @param array    $nodes   id => [max, busy, enabled?, online?, failed?]
+ * @param int|null $imageID the image, for the deploy policy; null for none
  *
  * @return int|null the node to move to, or null to stay
  */
-function overflow(array $nodes)
+function overflow(array $nodes, $imageID = null)
 {
-    $got = group($nodes)->getOverflowNode(new LoadStorageNode(1), 7);
+    $got = group($nodes)->getOverflowNode(new LoadStorageNode(1), 7, $imageID);
     return $got ? $got->get('id') : null;
 }
 
@@ -438,6 +509,166 @@ $got = pick([
 ]);
 $results[] = [1 === $got, 'a tie keeps the first node (got ' . $got . ')'];
 
+// The deploy policy (#2429). Node 2 is idle and has no verified copy; node 3
+// holds 4 tasks and has one.
+$lopsided = [
+    1 => ['max' => 10, 'busy' => 8],
+    2 => ['max' => 10, 'busy' => 0],
+    3 => ['max' => 10, 'busy' => 4],
+];
+LoadBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'require';
+LoadVerifyDb::$verified = [1, 3];
+$got = pick($lopsided, 9);
+$results[] = [
+    3 === $got,
+    'require: the least-loaded VERIFIED node wins, not the idle unverified one (got ' . var_export($got, true) . ')'
+];
+takeLog();
+LoadVerifyDb::$verified = [];
+$thrown = null;
+try {
+    // The real call, not pick(): this case needs the exception object.
+    group($lopsided)->getOptimalStorageNode(9);
+} catch (\Exception $e) {
+    $thrown = $e;
+}
+$results[] = [
+    $thrown instanceof \FOG\Exception\DeployRefused
+        && 'Image win has no verified copy on any node in storage group lab (policy Require Verified)' === $thrown->getMessage(),
+    'require: no verified node throws the real refusal naming the image and the group'
+];
+$results[] = [
+    '' === takeLog(),
+    'require: no verified node does not reach the fallback node'
+];
+// A verified node that does not answer the probe is still the only choice:
+// the fallback stays inside the verified ids.
+LoadVerifyDb::$verified = [3];
+$got = pick(
+    [
+        1 => ['max' => 10, 'busy' => 0],
+        2 => ['max' => 10, 'busy' => 0],
+        3 => ['max' => 10, 'busy' => 0, 'online' => false],
+    ],
+    9
+);
+$results[] = [
+    3 === $got,
+    'require: the fallback is a verified node (got ' . var_export($got, true) . ')'
+];
+takeLog();
+LoadBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'off';
+LoadVerifyDb::$verified = [];
+$queriesBefore = count(LoadVerifyDb::$queries);
+$got = pick($lopsided, 9);
+$results[] = [
+    2 === $got && $queriesBefore === count(LoadVerifyDb::$queries),
+    'off: the idle unverified node still wins, and no verification query runs (got ' . var_export($got, true) . ')'
+];
+LoadBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'warn';
+$got = pick($lopsided, 9);
+$results[] = [
+    2 === $got && $queriesBefore === count(LoadVerifyDb::$queries),
+    'warn: the idle unverified node still wins, and no verification query runs (got ' . var_export($got, true) . ')'
+];
+LoadBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'require';
+$got = pick($lopsided);
+$results[] = [
+    is_int($got) && $queriesBefore === count(LoadVerifyDb::$queries),
+    'no image id: the policy is not consulted, even under require'
+];
+// getOverflowNode(): node 1 holds 30 tasks, node 2 is idle and unverified,
+// node 3 is idle and verified.
+LoadVerifyDb::$verified = [1, 3];
+$wide = [
+    1 => ['max' => 10, 'busy' => 30],
+    2 => $idle,
+    3 => $idle,
+];
+$got = overflow($wide, 9);
+$results[] = [
+    3 === $got,
+    'require: overflow takes a verified node only (got ' . var_export($got, true) . ')'
+];
+takeLog();
+LoadVerifyDb::$verified = [1];
+$got = overflow($wide, 9);
+$results[] = [
+    null === $got,
+    'require: with no verified node to move to the host stays (got ' . var_export($got, true) . ')'
+];
+$text = takeLog();
+$results[] = [
+    false !== strpos($text, 'node id 2 has no verified copy of the image')
+        && false !== strpos($text, 'node id 3 has no verified copy of the image'),
+    'require: the overflow log names each node without a verified copy (got ' . trim($text) . ')'
+];
+LoadBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'off';
+$got = overflow($wide, 9);
+$results[] = [
+    2 === $got,
+    'off or warn: overflow takes the first node with room, verified or not (got ' . var_export($got, true) . ')'
+];
+takeLog();
+
+// deployNodeIDs(): the enabled nodes when any exist, else every node. The
+// master pick and the optimal pick both start from it, so each is driven and
+// the ids its node list was asked for are read back.
+$mixed = [
+    1 => ['max' => 10, 'busy' => 0],
+    2 => ['max' => 10, 'busy' => 0, 'enabled' => 0],
+    3 => ['max' => 10, 'busy' => 0],
+];
+$results[] = [
+    [1, 3] === array_values(group($mixed)->deployNodeIDs()),
+    'deployNodeIDs(): the enabled nodes when any exist'
+];
+$none = [
+    1 => ['max' => 10, 'busy' => 0, 'enabled' => 0],
+    2 => ['max' => 0, 'busy' => 0],
+];
+$results[] = [
+    [1, 2] === array_values(group($none)->deployNodeIDs()),
+    'deployNodeIDs(): every node when none is enabled'
+];
+/**
+ * The node ids a pick asked the router for, or the exception it threw. A
+ * throw is a failed named check, not a crash of the whole test.
+ *
+ * @param object $group  The group.
+ * @param string $method The pick: getOptimalStorageNode or getMasterStorageNode.
+ *
+ * @return array|string The ids, or 'threw: <message>'.
+ */
+function listedIDs($group, $method)
+{
+    try {
+        $group->$method();
+    } catch (\Throwable $e) {
+        return 'threw: ' . $e->getMessage();
+    }
+    return array_values((array)LoadRoute::$lastFind['id']);
+}
+$got = listedIDs(group($mixed), 'getOptimalStorageNode');
+$results[] = [
+    [1, 3] === $got,
+    'getOptimalStorageNode() lists the enabled nodes (got ' . json_encode($got) . ')'
+];
+$got = listedIDs(group($none), 'getOptimalStorageNode');
+$results[] = [
+    [1, 2] === $got,
+    'getOptimalStorageNode() lists every node when none is enabled (got ' . json_encode($got) . ')'
+];
+$got = listedIDs(group($mixed), 'getMasterStorageNode');
+$results[] = [
+    [1, 3] === $got,
+    'getMasterStorageNode() lists the enabled nodes (got ' . json_encode($got) . ')'
+];
+$got = listedIDs(group($none), 'getMasterStorageNode');
+$results[] = [
+    [1, 2] === $got,
+    'getMasterStorageNode() lists every node when none is enabled (got ' . json_encode($got) . ')'
+];
 unlink($log);
 
 $failed = 0;

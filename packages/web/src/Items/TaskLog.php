@@ -203,10 +203,12 @@ class TaskLog extends FOGController
      * schema 341 gave: tasks are deleted routinely and this row outlives them.
      *
      * @param object $Task the task whose state just changed.
+     * @param string $text a line for the row's text column, such as the
+     *                     deploy policy's warning (#2429). '' leaves it unset.
      *
      * @return bool|object false if there is no task to record.
      */
-    public static function recordState($Task)
+    public static function recordState($Task, $text = '')
     {
         if (!$Task instanceof Task || !$Task->isValid()) {
             return false;
@@ -253,7 +255,12 @@ class TaskLog extends FOGController
             }
         }
 
-        return (new TaskLog())
+        $Row = new TaskLog();
+        if ('' !== $text) {
+            $Row->set('text', $text);
+        }
+
+        return $Row
             ->set('taskID', $Task->get('id'))
             ->set('taskStateID', $Task->get('stateID'))
             ->set('createdTime', self::niceDate()->format('Y-m-d H:i:s'))

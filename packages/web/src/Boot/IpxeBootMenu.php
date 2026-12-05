@@ -18,6 +18,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
+use FOG\Exception\DeployRefused;
 use FOG\Items\Architecture;
 use FOG\Items\BootPin;
 use FOG\Items\Host;
@@ -30,6 +31,7 @@ use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\PxeMenuPassword;
+use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
 use FOG\Items\User;
@@ -38,6 +40,7 @@ use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 use FOG\TaskHandling\BootToken;
+use FOG\Util\DeployPolicy;
 use FOG\Util\PxeMenuOrder;
 
 /**
@@ -1489,6 +1492,27 @@ class IpxeBootMenu extends BootMenuBase
         $this->printDefault();
     }
     /**
+     * Prints the refusal of a deploy by the image deploy policy (#2429)
+     *
+     * Says why, for fifteen seconds, then shows the default menu. Unlike
+     * _printImageIgnored() it is followed by a return in getTasking(), so no
+     * kernel line goes out after it.
+     *
+     * @param string $reason why the policy refused
+     *
+     * @return void
+     */
+    protected function _printDeployRefused($reason)
+    {
+        $this->_say(
+            'deployrefused',
+            ['echo ' . self::_setSafe($reason)],
+            15,
+            false
+        );
+        $this->printDefault();
+    }
+    /**
      * Prints a memtest tasking for the host
      *
      * No '|| goto MENU' tail: a tasked boot has no menu to return to. On an
@@ -2407,11 +2431,22 @@ class IpxeBootMenu extends BootMenuBase
         );
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = null;
+        // A multicast join streams from the master of the session's own
+        // group, where its sender runs (#2429). FOS
+        // reads the image's partition files from `storage=`, and takes the
+        // rendezvous address from `storageip=` unless `mcastrdv=` is set
+        // (funcs.sh, writeImage()), while the sender runs on that master. A
+        // session saved with no valid group falls back to the image's.
+        if ($mc) {
+            $sessionGroup = new StorageGroup($mc->get('storagegroupID'));
+            if ($sessionGroup->isValid()) {
+                $StorageGroup = $sessionGroup;
+            }
+        }
         // A unicast deploy takes the least-loaded site node of its client's
         // network scope, as getTasking() does, and its group with it: the
-        // boot token below records the node's own group. A multicast join
-        // streams from the master. No overflow step here, as before. This
-        // path has no Task yet, so it cannot call
+        // boot token below records the node's own group. No overflow step
+        // here, as before. This path has no Task yet, so it cannot call
         // BootMenuBase::scopeNodeFor(); its `!$mc` gate is the same rule
         // for a boot that is always an imaging deploy.
         if (!$mc) {
@@ -2420,8 +2455,20 @@ class IpxeBootMenu extends BootMenuBase
                 list($StorageGroup, $StorageNode) = $scopeHit;
             }
         }
-        if (!$StorageNode) {
-            $StorageNode = $StorageGroup->getOptimalStorageNode();
+        try {
+            if (!$StorageNode) {
+                $StorageNode = $mc
+                    ? $StorageGroup->getMasterStorageNode()
+                    : $StorageGroup->getOptimalStorageNode(
+                        (int)$Image->get('id')
+                    );
+            }
+            // The hand-off (#2429): last, on the node the boot token and the
+            // kernel line below give to FOS. This path has no Task yet.
+            DeployPolicy::assertNodeVerified($Image, $StorageNode, (bool)$mc);
+        } catch (DeployRefused $e) {
+            $this->_printDeployRefused($e->getMessage());
+            return;
         }
         $osid = $Image->get('osID');
         $osfamily = $Image->getOSFamily();

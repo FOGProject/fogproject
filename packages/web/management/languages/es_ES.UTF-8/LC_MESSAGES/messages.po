@@ -4722,12 +4722,24 @@ msgid "Export Group"
 msgstr "Exportar"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "Exportar"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "Editar anfitrión"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "Editar imagen"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "snapins"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "snapins"
 
 #, fuzzy
 msgid "Export LDAP Servers"
@@ -4751,6 +4763,10 @@ msgstr "Exportar"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "impresora iPrint"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "impresora iPrint"
 
 #, fuzzy
@@ -6546,6 +6562,26 @@ msgstr "Imagen"
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr ""
 
+#, php-format
+msgid "Image %s has no verified copy on any node in storage group %s (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s has no verified copy on any storage node (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); deploying anyway (policy Warn)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)"
+msgstr ""
+
 #, fuzzy
 msgid "Image Associated"
 msgstr "Asociación para la imagen"
@@ -6878,6 +6914,10 @@ msgstr "Importar"
 #, fuzzy
 msgid "Import Image"
 msgstr "Actualizar Imágenes"
+
+#, fuzzy
+msgid "Import LDAP"
+msgstr "snapins"
 
 #, fuzzy
 msgid "Import Location"
@@ -7524,9 +7564,6 @@ msgid "Keys cached"
 msgstr ""
 
 msgid "Kind"
-msgstr ""
-
-msgid "LDAP"
 msgstr ""
 
 #, fuzzy
@@ -10962,9 +10999,6 @@ msgstr "actualización de la impresora ha fallado!"
 msgid "Provider updated!"
 msgstr "Impresora actualiza!"
 
-msgid "Providers"
-msgstr ""
-
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr ""
 
@@ -11492,6 +11526,10 @@ msgstr ""
 
 msgid "Requested. The rows show the nodes as pending."
 msgstr ""
+
+#, fuzzy
+msgid "Require Verified"
+msgstr "ID de inventario"
 
 #, fuzzy
 msgid "Required column lookup failed"
@@ -17820,6 +17858,10 @@ msgstr ""
 msgid "failed"
 msgstr "Ha fallado"
 
+#, fuzzy, php-format
+msgid "failed to execute, %s"
+msgstr "No se pudo crear la tarea"
+
 #, fuzzy
 msgid "failed to execute, image file"
 msgstr "No se pudo crear la tarea"
@@ -19054,10 +19096,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
-#~ msgstr "snapins"
-
-#, fuzzy
-#~ msgid "Export LDAPs"
 #~ msgstr "snapins"
 
 #, fuzzy

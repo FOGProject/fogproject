@@ -4244,12 +4244,24 @@ msgid "Export Group"
 msgstr "Eksportuj grupy podsieci"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "Eksportuj grupy podsieci"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "Eksportuj %s"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "Obraz komputera"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "Eksportuj serwery LDAP"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "Eksportuj grupy podsieci"
 
 msgid "Export LDAP Servers"
 msgstr "Eksportuj serwery LDAP"
@@ -4270,6 +4282,10 @@ msgstr "Eksportuj jednostki OU"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "Drukarka iPrint"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "Drukarka iPrint"
 
 #, fuzzy
@@ -5838,6 +5854,26 @@ msgstr "Obraz"
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr "Brak lub niepoprawny obraz %s dla sesji %s; pomijanie"
 
+#, php-format
+msgid "Image %s has no verified copy on any node in storage group %s (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s has no verified copy on any storage node (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); deploying anyway (policy Warn)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)"
+msgstr ""
+
 msgid "Image Associated"
 msgstr "Obraz powiązany"
 
@@ -6110,6 +6146,10 @@ msgstr "Importuj jednostki OU"
 #, fuzzy
 msgid "Import Image"
 msgstr "Obraz komputera"
+
+#, fuzzy
+msgid "Import LDAP"
+msgstr "Importuj"
 
 #, fuzzy
 msgid "Import Location"
@@ -6666,9 +6706,6 @@ msgstr "Klucze w pamięci podręcznej"
 
 msgid "Kind"
 msgstr ""
-
-msgid "LDAP"
-msgstr "LDAP"
 
 msgid "LDAP Connection  Name"
 msgstr "Nazwa połączenia LDAP"
@@ -9702,9 +9739,6 @@ msgstr "Aktualizacja dostawcy nie powiodła się!"
 msgid "Provider updated!"
 msgstr "Zaktualizowano: dostawca!"
 
-msgid "Providers"
-msgstr "Dostawcy"
-
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr "Publiczne i tylko do odczytu. W ramach istniejącego połączenia HTTPS serwera ogłasza możliwości tożsamości katalogowej AD i operacji docelowych. Nie wystawia certyfikatu i nie zmienia zaufania."
 
@@ -10178,6 +10212,10 @@ msgstr ""
 
 msgid "Requested. The rows show the nodes as pending."
 msgstr ""
+
+#, fuzzy
+msgid "Require Verified"
+msgstr "Zweryfikowano"
 
 msgid "Required column lookup failed"
 msgstr "Nie udało się odszukać wymaganej kolumny"
@@ -15969,6 +16007,10 @@ msgstr "dodatkowy"
 msgid "failed"
 msgstr "nie powiodło się"
 
+#, fuzzy, php-format
+msgid "failed to execute, %s"
+msgstr "nie udało się uruchomić — plik obrazu"
+
 msgid "failed to execute, image file"
 msgstr "nie udało się uruchomić — plik obrazu"
 
@@ -16984,6 +17026,9 @@ msgstr "{node}"
 #~ msgid "Kill"
 #~ msgstr "Przerwij"
 
+#~ msgid "LDAP"
+#~ msgstr "LDAP"
+
 #~ msgid "Latest Alpha Version"
 #~ msgstr "Najnowsza wersja alfa"
 
@@ -17062,6 +17107,9 @@ msgstr "{node}"
 
 #~ msgid "Printer"
 #~ msgstr "Drukarka"
+
+#~ msgid "Providers"
+#~ msgstr "Dostawcy"
 
 #~ msgid "Replicating"
 #~ msgstr "Replikowanie"

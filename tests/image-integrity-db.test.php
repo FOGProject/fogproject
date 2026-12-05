@@ -484,6 +484,38 @@ $t->check(
 $pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\', `ivRequested` = 0 WHERE `ivImageID` = 2');
 
 // ---------------------------------------------------------------------------
+// The deploy policy (#2429): DeployPolicy::nodeStates() runs its one LEFT JOIN
+// for real. The stand-in images table gets the column the step-519 closure
+// adds. Image 2 is at generation 3: node 5 is verified for 3, node 6 for 2
+// (stale), node 7 has no row.
+// ---------------------------------------------------------------------------
+$pdo->exec('ALTER TABLE `images` ADD COLUMN `imageGeneration` int(11) NOT NULL DEFAULT 0');
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 3 WHERE `imageID` = 2');
+$pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\', `ivGeneration` = 3 WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\', `ivGeneration` = 2 WHERE `ivImageID` = 2 AND `ivNodeID` = 6');
+$fake->responder = function ($sql, $params) use ($pdo) {
+    if (0 !== strpos($sql, 'SELECT `images`.`imageGeneration`')) {
+        return null;
+    }
+    $st = $pdo->prepare($sql);
+    $st->execute($params);
+    return $st->fetchAll(\PDO::FETCH_ASSOC);
+};
+$states = \FOG\Util\DeployPolicy::nodeStates(2, [5, 6, 7]);
+$t->check(
+    'nodeStates(): verified at the current generation, stale one generation back, no row',
+    true === $states[5]['verified'] && false === $states[6]['verified'] && false === $states[7]['verified']
+        && 'stale' === $states[6]['state']
+);
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 0 WHERE `imageID` = 1');
+$states = \FOG\Util\DeployPolicy::nodeStates(1, [5]);
+$t->check(
+    'nodeStates(): a legacy generation 0 image with no row is not verified (the named legacy branch)',
+    false === $states[5]['verified']
+);
+$fake->responder = null;
+
+// ---------------------------------------------------------------------------
 // The foreign keys cascade.
 // ---------------------------------------------------------------------------
 $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 6');

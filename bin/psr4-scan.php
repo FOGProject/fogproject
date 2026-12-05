@@ -143,6 +143,11 @@ const TABLE = [
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.
     'ImageIntegrity' => 'Util',
+    // The image deploy policy (#2429): off, warn or require verified. Static,
+    // and it extends FOGBase only for the database handle and the settings,
+    // so no RULES ancestry rule places it. Util for the same reason as
+    // ImageIntegrity, whose rows it reads.
+    'DeployPolicy' => 'Util',
     // An entity in everything but its parent -- it has a table, an id and a
     // manager, it just does not extend FOGController.
     'MACAddress' => 'Items',
@@ -401,6 +406,9 @@ const TABLE = [
     // The question a group multicast deploy asks when some hosts are much
     // slower than the rest (#2391). The same home as its sibling above.
     'MulticastSpeedSplitSuggested' => 'Exception',
+    // The refusal DeployPolicy throws (#2429). No class it extends is placed
+    // by RULES.
+    'DeployRefused' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'UploadException' => 'Exception',
 ];

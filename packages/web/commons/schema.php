@@ -14688,6 +14688,25 @@ $this->schema[] = [
 
 // 523
 $this->schema[] = [
+    // The image deploy policy (#2429, phase 2). off deploys as before. warn
+    // deploys anyway and logs a copy that is not verified. require refuses a
+    // deploy whose node has no verified copy of the image. off is the
+    // default, so an upgrade changes no behavior. INSERT IGNORE keeps an
+    // administrator's value if the step runs again.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('IMAGEVERIFYDEPLOYPOLICY','What a deploy does when the copy of the "
+    . "image on its storage node is not verified. off does not check. warn "
+    . "deploys anyway and logs the copy. require deploys only from a node "
+    . "with a verified copy and refuses the deploy when there is none. A "
+    . "copy is verified when the Verify Image check passed for the current "
+    . "capture of the image. An image that was never verified is refused under "
+    . "require. (Default off)','off','Image Verification')",
+];
+
+// 524
+$this->schema[] = [
     // 1: a multicast deploy of the group puts its slow hosts in their own
     // session without asking, instant and scheduled alike
     // (FOGProject/fogproject#2466). 0, the default, keeps the question.

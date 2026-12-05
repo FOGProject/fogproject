@@ -4643,12 +4643,24 @@ msgid "Export Group"
 msgstr "Gruppi Export"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "Gruppi Export"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "Host Export"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "esportare immagini"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "Esporta luoghi"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "Esporta luoghi"
 
 #, fuzzy
 msgid "Export LDAP Servers"
@@ -4671,6 +4683,10 @@ msgstr "Esporta utenti"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "Stampanti Export"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "Stampanti Export"
 
 #, fuzzy
@@ -6410,6 +6426,26 @@ msgstr "Immagine"
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr ""
 
+#, php-format
+msgid "Image %s has no verified copy on any node in storage group %s (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s has no verified copy on any storage node (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); deploying anyway (policy Warn)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)"
+msgstr ""
+
 #, fuzzy
 msgid "Image Associated"
 msgstr "Associazione immagine"
@@ -6725,6 +6761,10 @@ msgstr "Importa Host"
 #, fuzzy
 msgid "Import Image"
 msgstr "Importa immagini"
+
+#, fuzzy
+msgid "Import LDAP"
+msgstr "Esporta luoghi"
 
 #, fuzzy
 msgid "Import Location"
@@ -7338,10 +7378,6 @@ msgstr ""
 
 msgid "Kind"
 msgstr ""
-
-#, fuzzy
-msgid "LDAP"
-msgstr "OpenLDAP"
 
 msgid "LDAP Connection  Name"
 msgstr "Nome connessione LDAP"
@@ -10689,9 +10725,6 @@ msgstr "Aggiornamento della stampante non è riuscito!"
 msgid "Provider updated!"
 msgstr "aggiornato stampante!"
 
-msgid "Providers"
-msgstr ""
-
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr ""
 
@@ -11210,6 +11243,10 @@ msgstr ""
 
 msgid "Requested. The rows show the nodes as pending."
 msgstr ""
+
+#, fuzzy
+msgid "Require Verified"
+msgstr "Consigliato"
 
 #, fuzzy
 msgid "Required column lookup failed"
@@ -17423,6 +17460,10 @@ msgstr ""
 msgid "failed"
 msgstr "Fallito"
 
+#, fuzzy, php-format
+msgid "failed to execute, %s"
+msgstr "Impossibile eliminare i file di immagine"
+
 #, fuzzy
 msgid "failed to execute, image file"
 msgstr "Impossibile eliminare i file di immagine"
@@ -18629,10 +18670,6 @@ msgstr ""
 #~ msgstr "Esporta luoghi"
 
 #, fuzzy
-#~ msgid "Export LDAPs"
-#~ msgstr "Esporta luoghi"
-
-#, fuzzy
 #~ msgid "Export Rules"
 #~ msgstr "Importazione riuscita"
 
@@ -18994,6 +19031,10 @@ msgstr ""
 
 #~ msgid "Kill"
 #~ msgstr "Uccidere"
+
+#, fuzzy
+#~ msgid "LDAP"
+#~ msgstr "OpenLDAP"
 
 #, fuzzy
 #~ msgid "LDAP User Filter"
