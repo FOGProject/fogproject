@@ -19,7 +19,8 @@ use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 
 /**
- * The files of a Firmware Update task, fetched from the LVFS (#2465).
+ * The files of a Firmware Update or a Secure Boot dbx Update task, fetched
+ * from the LVFS (#2465, #2489).
  *
  * FOS downloads the fwupd metadata and the firmware CABs from
  * service/firmware-cache.php, so the client needs no internet access. The
@@ -27,8 +28,9 @@ use FOG\Items\TaskType;
  * drives the real code with a stub fetcher and a temp directory.
  *
  * WHO MAY ASK. The endpoint has no credential: FOS cannot present one.
- * resolve() answers only for a MAC whose host has a Firmware Update task in
- * progress. Any other caller gets null, and nothing is fetched.
+ * resolve() answers only for a MAC whose host has a Firmware Update task or
+ * a Secure Boot dbx Update task in progress (#2489). Any other caller gets
+ * null, and nothing is fetched.
  *
  * WHAT IS TRUSTED. FOS checks the LVFS PKCS#7 signature on the metadata,
  * then the SHA-256 of each CAB from that metadata. This server checks
@@ -266,7 +268,11 @@ final class FirmwareCache
     }
 
     /**
-     * Has the host of this MAC a Firmware Update task in progress?
+     * Has the host of this MAC a Firmware Update or a Secure Boot dbx Update
+     * task in progress?
+     *
+     * The dbx update is an fwupd update too, so FOS fetches its metadata and
+     * CAB here (#2489). Every other task type is refused.
      *
      * @param string $mac the MAC FOS sent
      *
@@ -289,7 +295,11 @@ final class FirmwareCache
         $Task = $Host->get('task');
         return $Task
             && $Task->isValid()
-            && TaskType::FIRMWARE_UPDATE == $Task->get('typeID')
+            && in_array(
+                (int)$Task->get('typeID'),
+                [TaskType::FIRMWARE_UPDATE, TaskType::DBX_UPDATE],
+                true
+            )
             && TaskState::getProgressState() == $Task->get('stateID');
     }
 

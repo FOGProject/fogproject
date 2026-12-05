@@ -21,6 +21,8 @@
  *     that did not escape it) is accepted too.
  *   - a post from a Firmware Update task in progress is accepted too: the
  *     task posts again after a flash (#2465).
+ *   - a post from a Secure Boot dbx Update task in progress is accepted too
+ *     (#2489), and one from a queued dbx task is refused.
  *   - an empty device list clears the rows.
  *   - an unknown MAC, no task, a wrong task type, a task not in progress:
  *     no write.
@@ -348,6 +350,16 @@ $t->check(
         && 12 === ($run['writes'][1][1][':hfHostID_insert'] ?? null)
         && 'Dock' === ($run['writes'][1][1][':hfName_insert'] ?? null)
 );
+// The Secure Boot dbx Update task posts the inventory after the update too (#2489).
+$run = fweRun(['type' => TaskType::DBX_UPDATE], fweBody(fweJson(['Dock'])));
+$every['accepted from a Secure Boot dbx Update task'] = $run['raw'];
+$t->check(
+    'a post from a Secure Boot dbx Update task in progress replaces the rows too',
+    is_array($run['writes']) && 2 === count($run['writes'])
+        && 'DELETE' === $run['writes'][0][0]
+        && 12 === ($run['writes'][1][1][':hfHostID_insert'] ?? null)
+        && 'Dock' === ($run['writes'][1][1][':hfName_insert'] ?? null)
+);
 $run = fweRun([], fweBody('{"Devices":[]}'));
 $every['accepted empty list'] = $run['raw'];
 $t->check(
@@ -382,6 +394,13 @@ $refused = [
     'a queued Firmware Update task' => [
         [
             'type' => TaskType::FIRMWARE_UPDATE,
+            'state' => TaskState::getQueuedState(),
+        ],
+        $good,
+    ],
+    'a queued Secure Boot dbx Update task' => [
+        [
+            'type' => TaskType::DBX_UPDATE,
             'state' => TaskState::getQueuedState(),
         ],
         $good,
