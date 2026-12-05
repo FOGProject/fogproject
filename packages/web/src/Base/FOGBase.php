@@ -1000,12 +1000,13 @@ abstract class FOGBase
     /**
      * Get's the relevant host item.
      *
-     * @param bool $service         Is this a service request
-     * @param bool $encoded         Is this data encoded
-     * @param bool $hostnotrequired Is the host return needed
-     * @param bool $returnmacs      Only return macs?
-     * @param bool $override        Perform an override of the items?
-     * @param bool $mac             Mac Override?
+     * @param bool        $service         Is this a service request
+     * @param bool        $encoded         Is this data encoded
+     * @param bool        $hostnotrequired Is the host return needed
+     * @param bool        $returnmacs      Only return macs?
+     * @param bool        $override        Perform an override of the items?
+     * @param bool|string $mac             The MAC list to look up; false
+     *                                     reads it from the request
      *
      * @throws Exception
      *

@@ -49,6 +49,7 @@ class TaskType extends FOGController
     const PERF_TEST = 27;
     const DISK_DIAGNOSTICS = 28;
     const FIRMWARE_INVENTORY = 29;
+    const FIRMWARE_UPDATE = 30;
     const DEBUGTASKS = [
         self::DEBUG,
         self::MULTICAST,

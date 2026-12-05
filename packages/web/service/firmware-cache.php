@@ -1,0 +1,78 @@
+<?php
+/**
+ * FOS downloads the files of a Firmware Update task.
+ *
+ * PHP version 7.4+
+ *
+ * @category Firmware_Cache
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+use FOG\Base\FOGBase;
+use FOG\Net\FirmwareCache;
+
+/**
+ * FOS downloads the files of a Firmware Update task (#2465).
+ *
+ * GET ?mac=<mac>&file=<name>&sha256=<hex>. The file is the fwupd metadata
+ * (firmware.xml.zst), its signature (firmware.xml.zst.jcat), or a firmware
+ * CAB with the SHA-256 the metadata gives for it. The server fetches the
+ * file from the LVFS when its cache does not hold it, so the client needs
+ * no internet access.
+ *
+ * Thin on purpose: FirmwareCache::resolve() decides everything, so a test
+ * drives the rules without a web server. The answer is the file, or a 404
+ * with an empty body. Unlike firmware.php, this never prints `##`: the
+ * body is the file and nothing else.
+ *
+ * @category Firmware_Cache
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+/*
+ * A machine entry point: the caller is FOS, which cannot present a
+ * credential. Declared per file -- see Authorization::_hasNoPrincipal().
+ */
+define('FOG_MACHINE_REQUEST', true);
+
+$path = null;
+try {
+    require '../commons/base.inc.php';
+    $path = (new FirmwareCache(FirmwareCache::storeDir()))->resolve(
+        (string)filter_input(INPUT_GET, 'mac'),
+        (string)filter_input(INPUT_GET, 'file'),
+        (string)filter_input(INPUT_GET, 'sha256')
+    );
+} catch (\Throwable $e) {
+    $line = 'FOG: firmware cache request failed: ' . $e->getMessage();
+    if (class_exists(FOGBase::class, false)) {
+        FOGBase::logFault($line);
+    } else {
+        error_log($line);
+    }
+}
+
+// base.inc.php buffers the output through Initiator::sanitizeOutput(),
+// which collapses whitespace. The file must reach FOS byte for byte, so
+// every buffer is closed before the answer.
+while (ob_get_level() > 0) {
+    ob_end_clean();
+}
+// One open file for the length and the body: a refresh that renames a new
+// file into place between a filesize() and a readfile() would send the old
+// length with the new bytes.
+$fh = null === $path ? false : @fopen($path, 'rb');
+if (false === $fh) {
+    http_response_code(404);
+    exit;
+}
+header('Content-Type: application/octet-stream');
+header('Content-Length: ' . fstat($fh)['size']);
+fpassthru($fh);
+fclose($fh);
+exit;

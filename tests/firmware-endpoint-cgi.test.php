@@ -19,6 +19,8 @@
  *     host's rows and inserts the new ones, with the host id the server
  *     resolved. The same post with each + arriving as a space (an encoder
  *     that did not escape it) is accepted too.
+ *   - a post from a Firmware Update task in progress is accepted too: the
+ *     task posts again after a flash (#2465).
  *   - an empty device list clears the rows.
  *   - an unknown MAC, no task, a wrong task type, a task not in progress:
  *     no write.
@@ -336,6 +338,16 @@ $t->check(
             -12
         )
 );
+// The Firmware Update task posts the inventory again after a flash (#2465).
+$run = fweRun(['type' => TaskType::FIRMWARE_UPDATE], fweBody(fweJson(['Dock'])));
+$every['accepted from a Firmware Update task'] = $run['raw'];
+$t->check(
+    'a post from a Firmware Update task in progress replaces the rows too',
+    is_array($run['writes']) && 2 === count($run['writes'])
+        && 'DELETE' === $run['writes'][0][0]
+        && 12 === ($run['writes'][1][1][':hfHostID_insert'] ?? null)
+        && 'Dock' === ($run['writes'][1][1][':hfName_insert'] ?? null)
+);
 $run = fweRun([], fweBody('{"Devices":[]}'));
 $every['accepted empty list'] = $run['raw'];
 $t->check(
@@ -367,6 +379,13 @@ $refused = [
     'the Disk Diagnostics task' => [['type' => TaskType::DISK_DIAGNOSTICS], $good],
     'a deploy task' => [['type' => TaskType::DEPLOY], $good],
     'a queued task' => [['state' => TaskState::getQueuedState()], $good],
+    'a queued Firmware Update task' => [
+        [
+            'type' => TaskType::FIRMWARE_UPDATE,
+            'state' => TaskState::getQueuedState(),
+        ],
+        $good,
+    ],
     'a task checked in but not started' => [
         ['state' => TaskState::getCheckedInState()],
         $good,

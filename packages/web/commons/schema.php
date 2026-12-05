@@ -14802,6 +14802,26 @@ $this->schema[] = [
 
 // 526
 $this->schema[] = [
+    // Firmware Update (#2465). The task makes FOS install every update fwupd
+    // offers for the devices of the host. FOS gets the metadata and the CABs
+    // from service/firmware-cache.php, which fetches them from the LVFS, so
+    // the client needs no internet access. After a flash FOS posts the
+    // inventory again (service/firmware.php accepts ttID 29 and 30).
+    //
+    // A copy of the ttID 29 row. ttIsAdvanced '1': unlike the inventory, the
+    // task changes the host. A role grants it as tasktype.30, from this row.
+    // No apostrophe in the text: schema-executes parses each data statement.
+    "INSERT IGNORE INTO `taskTypes` "
+    . "(`ttID`,`ttName`,`ttDescription`,`ttIcon`,`ttKernel`,"
+    . "`ttKernelArgs`,`ttType`,`ttIsAdvanced`,`ttIsAccess`) "
+    . "VALUES "
+    . "(30,'Firmware Update','Install the firmware updates fwupd offers for "
+    . "the devices of this host. BIOS/UEFI capsule and Secure Boot dbx updates "
+    . "are not included.','microchip','','mode=fwupdate','fog','1','both')",
+];
+
+// 527
+$this->schema[] = [
     // 1: a multicast deploy of the group puts its slow hosts in their own
     // session without asking, instant and scheduled alike
     // (FOGProject/fogproject#2466). 0, the default, keeps the question.
