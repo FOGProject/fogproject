@@ -1435,6 +1435,9 @@ msgstr "Adres"
 msgid "Address of FOG on the VLAN, with the prefix length"
 msgstr ""
 
+msgid "Address only, keeps this line's arguments and handlers:"
+msgstr ""
+
 #, fuzzy
 msgid "Address or target"
 msgstr "Adresy"
@@ -2926,12 +2929,18 @@ msgstr "Zsynchronizowano"
 msgid "Converted %1$d `0` reference(s) to NULL across %2$d column(s)"
 msgstr "Zamieniono %1$d odwołań `0` na NULL w %2$d kolumnach"
 
+msgid "Copied"
+msgstr ""
+
 msgid "Copy"
 msgstr "Kopiuj"
 
 #, fuzzy
 msgid "Copy already running"
 msgstr "już działa z PID"
+
+msgid "Copy failed: select the text and copy it"
+msgstr ""
 
 msgid "Copy from existing"
 msgstr "Skopiuj z istniejącego"
@@ -7165,7 +7174,19 @@ msgid "Line"
 msgstr "Wiersz"
 
 #, php-format
-msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Use ${boot-url}/service/ipxe/boot.php to keep the boot protocol."
+msgid "Line %d: This command loads from FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused."
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command loads from FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Change only the address to: %s"
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused."
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. To return to the FOG menu, replace the line with: %s. To keep this line's own arguments and handlers, change only the address to: %s"
 msgstr ""
 
 #, php-format
@@ -10135,6 +10156,10 @@ msgstr "Usuń zaznaczone"
 #, fuzzy
 msgid "Recently Deleted Failed"
 msgstr "Błąd usuwania"
+
+#, fuzzy
+msgid "Recommended line:"
+msgstr "zalecane"
 
 msgid "Record not found"
 msgstr "Nie znaleziono rekordu"

@@ -1418,6 +1418,9 @@ msgstr "アドレス"
 msgid "Address of FOG on the VLAN, with the prefix length"
 msgstr ""
 
+msgid "Address only, keeps this line's arguments and handlers:"
+msgstr ""
+
 #, fuzzy
 msgid "Address or target"
 msgstr "アドレス"
@@ -2937,12 +2940,18 @@ msgstr "収束済み"
 msgid "Converted %1$d `0` reference(s) to NULL across %2$d column(s)"
 msgstr "%2$d 列に含まれる %1$d 件の参照値 `0` を NULL に変換しました"
 
+msgid "Copied"
+msgstr ""
+
 msgid "Copy"
 msgstr "コピー"
 
 #, fuzzy
 msgid "Copy already running"
 msgstr "既に次の PID で実行中です"
+
+msgid "Copy failed: select the text and copy it"
+msgstr ""
 
 msgid "Copy from existing"
 msgstr "既存の項目からコピー"
@@ -7200,7 +7209,19 @@ msgid "Line"
 msgstr "行"
 
 #, php-format
-msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Use ${boot-url}/service/ipxe/boot.php to keep the boot protocol."
+msgid "Line %d: This command loads from FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused."
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command loads from FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Change only the address to: %s"
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused."
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. To return to the FOG menu, replace the line with: %s. To keep this line's own arguments and handlers, change only the address to: %s"
 msgstr ""
 
 #, php-format
@@ -10206,6 +10227,10 @@ msgstr "選択項目を削除"
 #, fuzzy
 msgid "Recently Deleted Failed"
 msgstr "削除に失敗しました"
+
+#, fuzzy
+msgid "Recommended line:"
+msgstr "推奨"
 
 msgid "Record not found"
 msgstr "レコードが見つかりません"

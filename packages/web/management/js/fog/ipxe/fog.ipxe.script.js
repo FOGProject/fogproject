@@ -126,6 +126,62 @@
                     select(index, line);
                 });
         }
+        // Copies text. navigator.clipboard needs a secure page, and a FOG
+        // server is often reached over plain HTTP, so execCommand backs it.
+        function copyText(text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                return navigator.clipboard.writeText(text);
+            }
+            var temp = $('<textarea class="visually-hidden" readonly></textarea>')
+                .val(text)
+                .appendTo(document.body);
+            temp[0].select();
+            var ok = false;
+            try {
+                ok = document.execCommand('copy');
+            } catch (e) {
+                ok = false;
+            }
+            temp.remove();
+            return ok ? $.Deferred().resolve().promise() : $.Deferred().reject().promise();
+        }
+        // The replacements a warning suggests (#2445), each with its label
+        // and a Copy button. Never applied to the script: the
+        // administrator pastes what fits.
+        function fixList(fixes) {
+            if (!fixes || !fixes.length) {
+                return $();
+            }
+            var box = $('<div class="ipxe-script-check-fixes ms-4 mt-1"></div>');
+            $.each(fixes, function(i, fix) {
+                var copyBtn = $('<button type="button" class="btn btn-sm btn-outline-secondary ms-2"></button>')
+                        .attr('title', i18n.copy)
+                        .attr('aria-label', i18n.copy)
+                        .append('<i class="fas fa-copy me-1"></i>', $('<span></span>').text(i18n.copy));
+                copyBtn.on('click', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    $.when(copyText(fix.text)).then(function() {
+                        copyBtn.find('span').text(i18n.copied);
+                    }, function() {
+                        copyBtn.find('span').text(i18n.copyFailed);
+                    }).always(function() {
+                        setTimeout(function() {
+                            copyBtn.find('span').text(i18n.copy);
+                        }, 2000);
+                    });
+                });
+                box.append(
+                    $('<div class="d-flex align-items-center flex-wrap mb-1"></div>').append(
+                        $('<span class="me-2 text-body-secondary"></span>')
+                            .text(fix.kind === 'line' ? i18n.fixLine : i18n.fixAddress),
+                        $('<code class="ipxe-script-check-fix"></code>').text(fix.text),
+                        copyBtn
+                    )
+                );
+            });
+            return box;
+        }
         function draw(result) {
             var errors = result.errors || [],
                 warnings = result.warnings || [];
@@ -180,9 +236,18 @@
                     $(isError
                         ? '<i class="fas fa-circle-xmark me-1"></i>'
                         : '<i class="fas fa-triangle-exclamation me-1"></i>'),
-                    $('<span></span>').text(p.message),
-                    links
+                    $('<span class="ipxe-script-check-message"></span>')
+                        .text(p.fixes && p.fixes.length && p.brief ? p.brief : p.message),
+                    links,
+                    fixList(p.fixes)
                 ).on('click', function() {
+                    // A drag that selects the text, to copy it, is not a
+                    // click on the problem: moving to the line would drop
+                    // the selection (#2445).
+                    var sel = window.getSelection ? window.getSelection() : null;
+                    if (sel && !sel.isCollapsed && this.contains(sel.anchorNode)) {
+                        return;
+                    }
                     select(index);
                 });
                 list.append(item);

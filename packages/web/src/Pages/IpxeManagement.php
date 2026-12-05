@@ -1847,6 +1847,12 @@ class IpxeManagement extends FOGPage
             'gotoLine' => _('Go to line %d'),
             'firstLine' => _('First definition, line %d'),
             'failed' => _('The script check could not run.'),
+            // The replacements a warning suggests, each with a Copy button.
+            'fixLine' => _('Recommended line:'),
+            'fixAddress' => _('Address only, keeps this line\'s arguments and handlers:'),
+            'copy' => _('Copy'),
+            'copied' => _('Copied'),
+            'copyFailed' => _('Copy failed: select the text and copy it'),
             // The box that confirms a password check kept in the script.
             'keepLegacy' => self::_keepLegacyLabel(),
         ];

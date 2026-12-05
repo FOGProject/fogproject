@@ -1389,6 +1389,9 @@ msgstr ""
 msgid "Address of FOG on the VLAN, with the prefix length"
 msgstr ""
 
+msgid "Address only, keeps this line's arguments and handlers:"
+msgstr ""
+
 msgid "Address or target"
 msgstr ""
 
@@ -2834,10 +2837,16 @@ msgstr ""
 msgid "Converted %1$d `0` reference(s) to NULL across %2$d column(s)"
 msgstr ""
 
+msgid "Copied"
+msgstr ""
+
 msgid "Copy"
 msgstr ""
 
 msgid "Copy already running"
+msgstr ""
+
+msgid "Copy failed: select the text and copy it"
 msgstr ""
 
 msgid "Copy from existing"
@@ -6927,7 +6936,19 @@ msgid "Line"
 msgstr ""
 
 #, php-format
-msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Use ${boot-url}/service/ipxe/boot.php to keep the boot protocol."
+msgid "Line %d: This command loads from FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused."
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command loads from FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Change only the address to: %s"
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused."
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. To return to the FOG menu, replace the line with: %s. To keep this line's own arguments and handlers, change only the address to: %s"
 msgstr ""
 
 #, php-format
@@ -9779,6 +9800,9 @@ msgid "Recently Deleted"
 msgstr ""
 
 msgid "Recently Deleted Failed"
+msgstr ""
+
+msgid "Recommended line:"
 msgstr ""
 
 msgid "Record not found"
