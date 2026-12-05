@@ -72,6 +72,10 @@
  *       server below MariaDB 11.4 this passes; on 11.4+ it is expected to fail
  *       until the collation decision in GH-1152 lands, which is why the 11.4
  *       leg of the CI matrix is continue-on-error rather than blocking.
+ *   (c) every data statement in schema.php (INSERT, UPDATE, DELETE) parses.
+ *       The server prepares each one and runs nothing, and only a syntax
+ *       error (1064) fails. A syntax error does not depend on sql_mode: it
+ *       is an outage, the upgrade stops at that step. #2429 shipped one.
  *
  * HOW commons/schema.php IS LOADED
  *
@@ -91,7 +95,8 @@
  *
  * The 8 closure steps are NOT executed. They are data migrations that need the
  * full application, and they emit no DDL. That is a real limit of this test,
- * stated rather than hidden: it covers the schema's structure, not its data.
+ * stated rather than hidden: it covers the schema's structure, and that its
+ * data statements parse, not what those statements do.
  *
  * SKIPPING
  *
@@ -480,7 +485,12 @@ foreach ($stepDml as $sql) {
     try {
         $pdo->prepare($sql);
     } catch (\PDOException $e) {
-        if (1064 === (int)($e->errorInfo[1] ?? 0)) {
+        // 1064 is the server's syntax error. No server code at all means PDO
+        // refused the text before the server saw it -- a stray quote can
+        // leave a `?` and a `:name` outside quotes (HY093) -- which is the
+        // same broken statement, caught one layer earlier.
+        $code = (int)($e->errorInfo[1] ?? 0);
+        if (1064 === $code || 0 === $code) {
             $unparsed[] = '      ' . $e->getMessage() . "\n        " . substr($sql, 0, 200);
         }
     }
@@ -488,10 +498,13 @@ foreach ($stepDml as $sql) {
 $report[] = sprintf('  %-38s %3d statements prepared', 'schema.php data statements', count($stepDml));
 if ($unparsed) {
     $problems[] = sprintf(
-        "  %d data statement(s) in schema.php are not valid SQL on %s:\n%s\n",
+        "  %d data statement(s) in schema.php are not valid SQL on %s.\n"
+        . "  A syntax error does not depend on sql_mode: the upgrade stops at\n"
+        . "  this step on every server.\n%s%s",
         count($unparsed),
         $server,
-        implode("\n", $unparsed)
+        implode("\n", array_slice($unparsed, 0, 5)),
+        count($unparsed) > 5 ? sprintf("\n      ... and %d more\n", count($unparsed) - 5) : "\n"
     );
 }
 
@@ -503,7 +516,7 @@ if ($problems) {
         STDERR,
         "FAIL: the schema did not execute cleanly on " . $server . "\n\n"
         . implode("\n", $problems) . "\n"
-        . "  This runs under the SERVER'S OWN sql_mode. PDODB::_connect()\n"
+        . "  The DDL passes run under the SERVER'S OWN sql_mode. PDODB::_connect()\n"
         . "  clears sql_mode on every FOG connection, so a failure here is a\n"
         . "  latent dependency on that clearing rather than a guaranteed\n"
         . "  outage -- check whether the statement also fails with\n"
