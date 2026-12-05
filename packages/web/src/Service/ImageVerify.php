@@ -17,6 +17,7 @@ use FOG\Items\Image;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
+use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\SyncPathRules;
 use FOG\Util\Timer;
@@ -120,6 +121,53 @@ class ImageVerify extends FOGService
      * @var string|null
      */
     private $_badScheduleLogged = null;
+    /**
+     * The chunk-index.php child (#2487), or null when there is none:
+     * ['proc' => the proc_open() handle, 'stderr' => its stderr pipe (not
+     * blocking), 'log' => its log lines (see _chunkIndexLog()), 'node' and
+     * 'image' => the ids (image 0 for a sweep), 'buffer' => the start of a
+     * stderr line not ended yet].
+     *
+     * One child per service, started and not waited for. Not in $procRef:
+     * releaseDbWhileIdle() keeps the database connection open while $procRef
+     * holds anything, and this child needs no database. Only
+     * reapChunkIndex() sets it back to null.
+     *
+     * @var array|null
+     */
+    protected $chunkIndexProc = null;
+    /**
+     * The images whose last chunk-index child failed: node id => image id
+     * => true. The choice skips them, so one image that always fails cannot
+     * keep the images after it from their index. A pass that finds nothing
+     * else to index on the node forgets them, so the next pass tries them
+     * again. In memory only: a restart tries them again too.
+     *
+     * @var array
+     */
+    protected $chunkIndexFailed = [];
+    /**
+     * The nodes of this pass with every index current, which are due a
+     * sweep: node id => ['ftppath' => string, 'label' => the node label,
+     * escaped]. The sweep starts at the end
+     * of the pass, so the sweep of one node never keeps the next node of the
+     * same machine from its index child.
+     *
+     * @var array
+     */
+    private $_chunkSweepDue = [];
+    /**
+     * The node id of the last sweep, so the nodes of one machine take turns.
+     *
+     * @var int
+     */
+    private $_chunkSweepLast = 0;
+    /**
+     * True once "needs 64-bit PHP" is logged.
+     *
+     * @var bool
+     */
+    private $_chunk32Logged = false;
     /**
      * Where to get the services sleeptime
      *
@@ -652,6 +700,9 @@ class ImageVerify extends FOGService
      */
     protected function waitUntilDue($nextrun)
     {
+        // The look only reaps the chunk-index child: it never starts one
+        // and never waits for one (#2487).
+        $this->reapChunkIndex();
         parent::waitUntilDue($nextrun);
         if (time() < $this->_nextRequestTick) {
             return;
@@ -893,9 +944,12 @@ class ImageVerify extends FOGService
             if (count($nodes) < 1) {
                 throw new \Exception(_(' | This is not a storage node'));
             }
+            $this->_chunkSweepDue = [];
             foreach ($nodes as $StorageNode) {
                 $this->_verifyNode($StorageNode);
             }
+            // After every node's index child had its chance (#2487).
+            $this->_chunkIndexSweep();
             self::outall(
                 sprintf(
                     ' * %s.',
@@ -955,7 +1009,431 @@ class ImageVerify extends FOGService
         foreach ($imageIDs as $imageID) {
             $this->_verifyImage($StorageNode, (int)$imageID);
         }
+        // After the loop, and only from the full pass: never from
+        // serveImage(), _verifyImage() or the 60 second look (#2487).
+        $this->_chunkIndexNode($StorageNode, $imageIDs);
         $this->_hashItemFiles($StorageNode);
+    }
+    /**
+     * Starts the next chunk-index child for one node, if one is due (#2487).
+     *
+     * Off unless IMAGECHUNKINDEX is 1. The child runs in the background, as
+     * the storage account, outside the IMAGEVERIFYMAXJOBS slots: a 27 GB
+     * image takes about 15 minutes, and the 60 second look must keep serving
+     * requests meanwhile. While a child runs, nothing starts. Otherwise the
+     * first qualifying image, by id, with a missing or stale index gets one
+     * child; when there is none, the node is due a sweep, which
+     * _chunkIndexSweep() starts at the end of the pass.
+     *
+     * @param object $StorageNode The node this machine is.
+     * @param array  $imageIDs    The enabled images of the node's group.
+     *
+     * @return void
+     */
+    private function _chunkIndexNode($StorageNode, array $imageIDs)
+    {
+        if ((int)self::getSetting('IMAGECHUNKINDEX') < 1) {
+            return;
+        }
+        if (!ImageChunker::isSupported()) {
+            if (!$this->_chunk32Logged) {
+                $this->_chunk32Logged = true;
+                self::outall(sprintf(' * %s', _('Chunk index needs 64-bit PHP')));
+            }
+            return;
+        }
+        // A child that ended during the pass frees its place first.
+        $this->reapChunkIndex();
+        if (null !== $this->chunkIndexProc) {
+            return;
+        }
+        $nodeID = (int)$StorageNode->id;
+        $ftppath = (string)$StorageNode->ftppath;
+        // A name can hold a control character, which would forge a log line.
+        $nodeLabel = addcslashes(
+            self::_nodeLabel((string)$StorageNode->name, $nodeID),
+            "\0..\37\177"
+        );
+        $target = self::chunkIndexTarget(
+            $ftppath,
+            $this->chunkIndexImages($nodeID, $imageIDs)
+        );
+        if (null === $target) {
+            // Nothing else to index: the failed images get another try on
+            // the next pass.
+            unset($this->chunkIndexFailed[$nodeID]);
+            $this->_chunkSweepDue[$nodeID] = [
+                'ftppath' => $ftppath,
+                'label' => $nodeLabel
+            ];
+            return;
+        }
+        $this->startChunkIndex(
+            $ftppath,
+            array_merge(['index', $target['path']], $target['files']),
+            self::_chunkIndexLog(
+                $nodeLabel,
+                addcslashes($target['path'], "\0..\37\177"),
+                $target['id']
+            ),
+            $nodeID,
+            $target['id']
+        );
+    }
+    /**
+     * Starts one sweep at the end of a full pass (#2487): for a node of this
+     * pass with every index current, and only when no child runs. The nodes
+     * of one machine take turns, by node id.
+     *
+     * @return void
+     */
+    private function _chunkIndexSweep()
+    {
+        $due = $this->_chunkSweepDue;
+        $this->_chunkSweepDue = [];
+        if (count($due) < 1
+            || (int)self::getSetting('IMAGECHUNKINDEX') < 1
+        ) {
+            return;
+        }
+        $this->reapChunkIndex();
+        if (null !== $this->chunkIndexProc) {
+            return;
+        }
+        ksort($due, SORT_NUMERIC);
+        $nodeID = (int)key($due);
+        foreach (array_keys($due) as $id) {
+            if ((int)$id > $this->_chunkSweepLast) {
+                $nodeID = (int)$id;
+                break;
+            }
+        }
+        $this->_chunkSweepLast = $nodeID;
+        $this->startChunkIndex(
+            $due[$nodeID]['ftppath'],
+            ['sweep'],
+            self::_chunkIndexLog($due[$nodeID]['label']),
+            $nodeID,
+            0
+        );
+    }
+    /**
+     * The log lines of one chunk-index child (#2487): each a whole message,
+     * never a message built from translated parts.
+     *
+     * @param string      $node  The node's label, escaped.
+     * @param string|null $path  The image path, escaped; null for a sweep.
+     * @param int         $id    The image id.
+     *
+     * @return array ['subject', 'started', 'done', 'failed']
+     */
+    private static function _chunkIndexLog($node, $path = null, $id = 0)
+    {
+        if (null === $path) {
+            return [
+                'subject' => sprintf(_('sweep on node %s'), $node),
+                'started' => sprintf(_('Chunk index started for the sweep on node %s'), $node),
+                'done' => sprintf(_('Chunk index done for the sweep on node %s'), $node),
+                'failed' => sprintf(_('Chunk index failed for the sweep on node %s'), $node)
+            ];
+        }
+        return [
+            'subject' => sprintf(
+                _('image %1$s (ID %2$d) on node %3$s'),
+                $path,
+                $id,
+                $node
+            ),
+            'started' => sprintf(
+                _('Chunk index started for image %1$s (ID %2$d) on node %3$s'),
+                $path,
+                $id,
+                $node
+            ),
+            'done' => sprintf(
+                _('Chunk index done for image %1$s (ID %2$d) on node %3$s'),
+                $path,
+                $id,
+                $node
+            ),
+            'failed' => sprintf(
+                _('Chunk index failed for image %1$s (ID %2$d) on node %3$s'),
+                $path,
+                $id,
+                $node
+            )
+        ];
+    }
+    /**
+     * The images of a node that qualify for a chunk index (#2487): Verified
+     * on this node at the image's current generation, no capture queued or
+     * running, and no failed child since the last pass with nothing else to
+     * index. Protected so a test can stand in for the database.
+     *
+     * @param int   $nodeID   The node.
+     * @param array $imageIDs The enabled images of the node's group.
+     *
+     * @return array image id => image path, by image id
+     */
+    protected function chunkIndexImages($nodeID, array $imageIDs)
+    {
+        $ids = array_map('intval', $imageIDs);
+        sort($ids, SORT_NUMERIC);
+        $verifications = new ImageVerificationManager();
+        $images = [];
+        foreach ($ids as $id) {
+            if (isset($this->chunkIndexFailed[(int)$nodeID][$id])) {
+                continue;
+            }
+            $row = $verifications->currentRow($id, $nodeID);
+            if (null === $row
+                || ImageIntegrity::VERIFIED !== $row['state']
+                || $row['generation'] !== self::currentGeneration($id)
+                || ImageIntegrity::isBeingCaptured($id)
+            ) {
+                continue;
+            }
+            $path = Route::getIds('image', ['id' => $id], 'path');
+            $images[$id] = (string)array_shift($path);
+        }
+        return $images;
+    }
+    /**
+     * The image the next chunk-index child indexes (#2487).
+     *
+     * The images go by id. For each, the files are listed with walk(), and
+     * only the header line of each index is read: no hash work. The first
+     * image with a file whose index is missing or stale (its file is
+     * missing, its format or params differ, its size or mtime differ from
+     * the file, or its sha256 is all zeros) is the one. An image whose
+     * folder does not resolve to exactly <ftppath>/<image path> (a link) is
+     * skipped, with a log line: chunk-index.php refuses it, so choosing it
+     * would block the rest. Writes nothing.
+     *
+     * @param string $ftppath The node's ftppath.
+     * @param array  $images  image id => image path: the qualifying images.
+     *
+     * @return array|null ['id' => int, 'path' => string, 'files' =>
+     *                    string[]], every file of the image; null when every
+     *                    index is current
+     */
+    public static function chunkIndexTarget($ftppath, array $images)
+    {
+        ksort($images, SORT_NUMERIC);
+        $realRoot = realpath((string)$ftppath);
+        if (false === $realRoot) {
+            return null;
+        }
+        $chunker = new ImageChunker(
+            (string)$ftppath,
+            function ($line) {
+                self::outall(sprintf(' | %s', $line));
+            }
+        );
+        foreach ($images as $id => $path) {
+            $path = trim((string)$path, '/');
+            $folder = self::imageFolder($ftppath, $path);
+            if (null === $folder) {
+                continue;
+            }
+            if (realpath($folder) !== $realRoot . '/' . $path) {
+                self::outall(
+                    sprintf(
+                        ' | %s: %s',
+                        _('Chunk index skipped an image folder that resolves elsewhere'),
+                        addcslashes($folder, "\0..\37\177")
+                    )
+                );
+                continue;
+            }
+            $files = array_map('strval', array_keys((array)self::walk($folder)));
+            foreach ($files as $file) {
+                if ($chunker->needsIndex($path, $file)) {
+                    return ['id' => (int)$id, 'path' => $path, 'files' => $files];
+                }
+            }
+        }
+        return null;
+    }
+    /**
+     * Starts chunk-index.php in the background, as the storage account
+     * (#2487). It is never waited for: reapChunkIndex() collects it.
+     *
+     * The launch copies every rule of the replication lftp (#2366): the
+     * account is STORAGE_FTP_USERNAME (_runAsAccount()), the command is
+     * setpriv with --init-groups (_setprivPath()), the argv is an array (no
+     * shell), and the environment is the clean one of _runAsEnv(). An
+     * account that does not resolve, a uid or gid of 0, or no setpriv
+     * refuses the start: there is no fallback to root (A19).
+     *
+     * @param string $ftppath The node's ftppath: the root of its index.
+     * @param array  $args    ['index', <image path>, <file>...] or ['sweep'].
+     * @param array  $log     The log lines, from _chunkIndexLog().
+     * @param int    $nodeID  The node id.
+     * @param int    $imageID The image id; 0 for a sweep.
+     *
+     * @return bool True when the child started
+     */
+    protected function startChunkIndex(
+        $ftppath,
+        array $args,
+        array $log,
+        $nodeID = 0,
+        $imageID = 0
+    ) {
+        // One child per service. A handle not reaped yet, running or ended,
+        // holds the place, so its stderr is always read before the next.
+        if (null !== $this->chunkIndexProc) {
+            return false;
+        }
+        $runAs = static::_runAsAccount();
+        $setpriv = static::_setprivPath();
+        if (!$runAs || 0 === $runAs['uid'] || 0 === $runAs['gid'] || !$setpriv) {
+            self::outall(sprintf(' * %s', _('Chunk index skipped: no storage account')));
+            return false;
+        }
+        $script = static::_chunkIndexScript();
+        $classFile = static::_chunkerClassFile();
+        if (null === $script || null === $classFile) {
+            self::outall(sprintf(' * %s', $log['failed']));
+            return false;
+        }
+        $cmd = array_merge(
+            [
+                $setpriv,
+                '--reuid=' . $runAs['uid'],
+                '--regid=' . $runAs['gid'],
+                '--init-groups',
+                '--',
+                PHP_BINARY,
+                $script,
+                $classFile,
+                (string)$ftppath
+            ],
+            array_map('strval', $args)
+        );
+        // Root's environment must not reach a process that runs as the
+        // account.
+        $proc = proc_open(
+            $cmd,
+            [
+                0 => ['file', '/dev/null', 'r'],
+                1 => ['file', '/dev/null', 'w'],
+                2 => ['pipe', 'w']
+            ],
+            $pipes,
+            null,
+            static::_runAsEnv($runAs)
+        );
+        if (!is_resource($proc)) {
+            self::outall(sprintf(' * %s', $log['failed']));
+            return false;
+        }
+        stream_set_blocking($pipes[2], false);
+        $this->chunkIndexProc = [
+            'proc' => $proc,
+            'stderr' => $pipes[2],
+            'log' => $log,
+            'node' => (int)$nodeID,
+            'image' => (int)$imageID,
+            'buffer' => ''
+        ];
+        self::outall(sprintf(' * %s', $log['started']));
+        return true;
+    }
+    /**
+     * Collects the chunk-index.php child when it has ended (#2487).
+     *
+     * The look calls this on every tick, and so does each full pass. It
+     * never waits. Each call reads what the child wrote to stderr, so a long
+     * child never blocks on a full pipe, and logs each whole line. When the
+     * child has ended, it logs the rest, closes the handle and clears it. A
+     * non-zero exit logs the "failed" line with the exit code, and the
+     * choice skips that image until the node has nothing else to index; it
+     * changes no verification result. A control character in a child line
+     * is escaped, so the child cannot forge a line of the root log.
+     *
+     * @return void
+     */
+    protected function reapChunkIndex()
+    {
+        if (null === $this->chunkIndexProc) {
+            return;
+        }
+        $child = $this->chunkIndexProc;
+        // The exit code is in the first status that shows the end only.
+        $status = proc_get_status($child['proc']);
+        $ended = !$status['running'];
+        $read = stream_get_contents($child['stderr']);
+        $buffer = $child['buffer'] . (false === $read ? '' : $read);
+        $lines = explode("\n", $buffer);
+        // The last part has no "\n" yet, unless the child has ended. A line
+        // that long is logged as it is.
+        $rest = (string)array_pop($lines);
+        if ($ended || strlen($rest) > 4096) {
+            $lines[] = $rest;
+            $rest = '';
+        }
+        foreach ($lines as $line) {
+            if ('' !== trim($line)) {
+                self::outall(
+                    sprintf(
+                        ' | %s: %s',
+                        $child['log']['subject'],
+                        addcslashes(rtrim($line), "\0..\37\177")
+                    )
+                );
+            }
+        }
+        if (!$ended) {
+            $this->chunkIndexProc['buffer'] = $rest;
+            return;
+        }
+        fclose($child['stderr']);
+        proc_close($child['proc']);
+        $this->chunkIndexProc = null;
+        if (0 !== (int)$status['exitcode']) {
+            if ($child['image'] > 0) {
+                $this->chunkIndexFailed[$child['node']][$child['image']] = true;
+            }
+            self::outall(
+                sprintf(
+                    ' * %s (%d)',
+                    $child['log']['failed'],
+                    (int)$status['exitcode']
+                )
+            );
+            return;
+        }
+        self::outall(sprintf(' * %s', $child['log']['done']));
+    }
+    /**
+     * The installed chunk-index.php: <service dir>/lib, beside service_lib.php.
+     * The daemon runs <service dir>/FOGImageVerify/FOGImageVerify, so the
+     * path comes from the daemon's own script, as the installer laid it out.
+     *
+     * @return string|null null when it is missing or a link
+     */
+    protected static function _chunkIndexScript()
+    {
+        $self = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
+        if (false === $self) {
+            return null;
+        }
+        $script = dirname($self, 2) . '/lib/chunk-index.php';
+        return !is_link($script) && is_file($script) ? $script : null;
+    }
+    /**
+     * The real path of ImageChunker.php, from this daemon's own autoloader.
+     * chunk-index.php requires it and nothing else.
+     *
+     * @return string|null
+     */
+    protected static function _chunkerClassFile()
+    {
+        $file = (new \ReflectionClass(ImageChunker::class))->getFileName();
+        $real = is_string($file) ? realpath($file) : false;
+        return false === $real ? null : $real;
     }
     /**
      * Hashes the snapin files and the Storage Sync files of one node (#2429).

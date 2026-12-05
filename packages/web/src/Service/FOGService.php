@@ -2108,6 +2108,27 @@ abstract class FOGService extends FOGBase
         return null;
     }
     /**
+     * The clean environment of a command that runs as the storage account
+     * (#2366). The daemon's own environment is root's and must not reach the
+     * command. This replaces setpriv --reset-env, which EL8's util-linux 2.32
+     * lacks. The lftp of startTasking() and chunk-index.php (#2487) both run
+     * with it, so the two cannot drift apart.
+     *
+     * @param array $runAs ['uid', 'gid', 'name', 'dir'], from _runAsAccount().
+     *
+     * @return array
+     */
+    protected static function _runAsEnv(array $runAs)
+    {
+        return [
+            'HOME' => (string)$runAs['dir'],
+            'USER' => (string)$runAs['name'],
+            'LOGNAME' => (string)$runAs['name'],
+            'PATH' => '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+            'LANG' => 'C'
+        ];
+    }
+    /**
      * Names one item's transfer log: <log>.<item>.transfer.<node>.log.
      *
      * FOGSyncReplicator runs sync paths, snapins and images in one process,
@@ -2519,19 +2540,12 @@ abstract class FOGService extends FOGBase
             0 => ['pipe', 'r'],
             2 => ['file', $log, 'a']
         ];
-        // A command that runs as the account gets a clean environment. The
-        // daemon's own environment is root's and must not reach lftp. This
-        // replaces setpriv --reset-env, which EL8's util-linux 2.32 lacks.
-        // null keeps the old behavior: the child inherits the daemon's.
+        // A command that runs as the account gets a clean environment
+        // (_runAsEnv()). null keeps the old behavior: the child inherits
+        // the daemon's.
         $env = null;
         if (is_array($runAs)) {
-            $env = [
-                'HOME' => (string)$runAs['dir'],
-                'USER' => (string)$runAs['name'],
-                'LOGNAME' => (string)$runAs['name'],
-                'PATH' => '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-                'LANG' => 'C'
-            ];
+            $env = self::_runAsEnv($runAs);
         }
         $proc = proc_open($cmd, $descriptor, $pipes, null, $env);
         if (null !== $stdin && !is_resource($proc)) {
