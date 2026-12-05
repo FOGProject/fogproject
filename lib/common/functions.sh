@@ -4874,7 +4874,10 @@ configureTFTPandPXE() {
     # silently do nothing and the setgid bit would be stripped anyway.
     find $webdirdest -type d -path "${webdirdest%/}/management/logs" -prune -o \
         -type d -exec chmod 755 {} \; >>$error_log 2>&1
-    find $tftpdirdst ! -type d -exec chmod 655 {} \; >>$error_log 2>&1
+    # ! -type l: the storage account owns this tree (chown above), and chmod
+    # follows a link to its target. A link planted here would hand root's
+    # chmod any file on the box.
+    find $tftpdirdst ! -type d ! -type l -exec chmod 655 {} \; >>$error_log 2>&1
     configureDefaultiPXEfile
     # GH-963: must come AFTER every file is in place, configureDefaultiPXEfile
     # included. restorecon only fixes what already exists, so anything written
@@ -7517,10 +7520,14 @@ configureSnapins() {
         # -path, not -name: ${PKI_client_cert_dir} is an absolute path, and prune has to
         # match the directory itself for its contents to be skipped.
         _resolveSslPath
+        # ! -type l: the storage account can write this directory, and chmod
+        # and chown follow a link to its target. Without it, a link planted
+        # here (x -> /etc/shadow) would get mode 775 and the storage owner
+        # from root on the next install.
         find "$snapindir" \( -path "${PKI_client_cert_dir}" -o -path "$(_snapinSslDir)" \) -prune \
-            -o -exec chmod 775 {} + >>$error_log 2>&1
+            -o ! -type l -exec chmod 775 {} + >>$error_log 2>&1
         find "$snapindir" \( -path "${PKI_client_cert_dir}" -o -path "$(_snapinSslDir)" \) -prune \
-            -o -exec chown ${SVC_user}:$apacheuser {} + >>$error_log 2>&1
+            -o ! -type l -exec chown ${SVC_user}:$apacheuser {} + >>$error_log 2>&1
     fi
     errorStat $?
     # GH-964: same usr_t problem as the cache directory, and here the write is
@@ -19444,7 +19451,9 @@ _stageLocalSbChain() {
     # TFTP tree (configureTFTPandPXE), because this directory is made after it.
     chown -R ${SVC_user} "$live" >>$error_log 2>&1
     find "$live" -type d -exec chmod 755 {} \; >>$error_log 2>&1
-    find "$live" ! -type d -exec chmod 655 {} \; >>$error_log 2>&1
+    # ! -type l: as in configureTFTPandPXE, chmod would follow a link the
+    # storage account planted here to its target.
+    find "$live" ! -type d ! -type l -exec chmod 655 {} \; >>$error_log 2>&1
     echo "Done"
     setSELinuxContext "$tftpdirdst" tftpdir_t tftpdir_rw_t var_t
 }
