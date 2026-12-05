@@ -179,6 +179,7 @@ class ReportManagement extends FOGPage
             'hardware report' => _('Hardware Report'),
             'history report' => _('Full History'),
             'hosts and users' => _('User Logins'),
+            'image integrity' => _('Image Integrity'),
             'imaging report' => _('Imaging Report'),
             'installed software' => _('Installed Software'),
             'directory membership' => _('Directory Membership'),
