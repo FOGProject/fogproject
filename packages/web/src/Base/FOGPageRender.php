@@ -2655,8 +2655,13 @@ trait FOGPageRender
             . 'id="' . $slug . '-overview-search" placeholder="'
             . $searchLabel . '" aria-label="'
             . $searchLabel . '">';
-        echo '<div class="list-group list-group-flush" id="'
-            . $slug . '-overview-list"></div>';
+        // The list scrolls inside the card. It can hold up to 200 items, and
+        // without a height cap the card ran far below the pane. The
+        // position-relative makes each item's offsetTop relative to the
+        // list, so fog.overview.js can scroll the selected item into view.
+        echo '<div class="list-group list-group-flush position-relative" id="'
+            . $slug . '-overview-list" style="max-height: 65vh; '
+            . 'overflow-y: auto;"></div>';
         echo '<p class="small text-muted mb-0 mt-2" id="'
             . $slug . '-overview-more"></p>';
         echo '</div>';

@@ -45,6 +45,8 @@
             selectedId = parseInt(root.data('selected'), 10) || 0,
             pageI18n = root.data('i18n') || {},
             searchTimer = null,
+            // Only the first list load scrolls to the selected item.
+            firstList = true,
             // A response for an item the user has since left is dropped.
             paneSeq = 0;
 
@@ -70,6 +72,15 @@
                         + (parseInt(item[badgeKey], 10) || 0) + '</span></a>';
                 }).join(''));
             }
+            // The list scrolls. A page opened with ?id=N can select an item
+            // far down it, so the first load brings that item to the middle
+            // of the list. A search result starts at the top, so its first
+            // matches are in view. Only the list scrolls, not the page.
+            var active = firstList && list.find('a.active')[0];
+            firstList = false;
+            list.scrollTop(active
+                ? active.offsetTop - (list.innerHeight() - active.offsetHeight) / 2
+                : 0);
             $('#' + prefix + '-more').text(
                 data && data.more
                     ? String(pageI18n.more || '').replace('%d', items.length)
