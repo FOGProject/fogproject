@@ -95,6 +95,13 @@ class ImageVerify extends FOGService
      */
     const SLOT_WAIT = 15;
     /**
+     * The most times one look serves an image: once, and once more for a
+     * REQUESTED flag that is still set (serveNodeRequests()).
+     *
+     * @var int
+     */
+    const MAX_SERVES_PER_LOOK = 2;
+    /**
      * Seconds to wait, as sleep() by default; a test replaces it.
      *
      * @var callable|null
@@ -796,7 +803,10 @@ class ImageVerify extends FOGService
      */
     protected function serveNodeRequests($verifications, $StorageNode, $dueSeconds)
     {
-        $skip = [];
+        /** @var array<int, int> $served image id => times this look served it */
+        $served = [];
+        /** @var array<int, bool> $disabled a disabled image: never served */
+        $disabled = [];
         for (;;) {
             // The manager's order is the order to serve: an administrator's
             // request, then the scheduled ones, then the due ones.
@@ -806,8 +816,11 @@ class ImageVerify extends FOGService
                         (int)$StorageNode->id,
                         $dueSeconds
                     ),
-                    function ($id) use ($skip, $verifications, $StorageNode) {
-                        if (!isset($skip[(int)$id])) {
+                    function ($id) use ($served, $disabled, $verifications, $StorageNode) {
+                        if (isset($disabled[(int)$id])) {
+                            return false;
+                        }
+                        if (!isset($served[(int)$id])) {
                             return true;
                         }
                         // An image served in this look comes back once, when
@@ -815,7 +828,7 @@ class ImageVerify extends FOGService
                         // pressed since, or a request the pass could not
                         // serve (a capture running). A second serve is the
                         // last; the rest waits for the next look, not a loop.
-                        return 1 === $skip[(int)$id]
+                        return $served[(int)$id] < self::MAX_SERVES_PER_LOOK
                             && ImageIntegrity::REQUESTED === (int)$verifications
                                 ->requestedFlag((int)$id, (int)$StorageNode->id);
                     }
@@ -834,14 +847,12 @@ class ImageVerify extends FOGService
                     $next = (int)$id;
                     break;
                 }
-                // Disabled: never served, so never back in this look.
-                $skip[(int)$id] = 2;
+                $disabled[(int)$id] = true;
             }
             if (null === $next) {
                 return;
             }
-            // How many times this look served it (see the filter above).
-            $skip[$next] = ($skip[$next] ?? 0) + 1;
+            $served[$next] = ($served[$next] ?? 0) + 1;
             $this->_verifyImage($StorageNode, $next, true);
         }
     }
