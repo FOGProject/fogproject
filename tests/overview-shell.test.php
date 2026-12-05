@@ -103,7 +103,9 @@ $t->check(
         && 'Unable to load this thing.' === ($i18n['loadFail'] ?? null)
 );
 
-// 3. No visible change: the Images markup before the move, plus the data-*.
+// 3. The Images markup before the move, plus the data-*. The one later
+//    change: the list scrolls inside the card (max-height, overflow-y), and
+//    is position-relative so the selected item can be scrolled into view.
 $img = ImageManagement::renderOverviewShell(
     [
         'slug' => 'images', 'node' => 'image',
@@ -121,13 +123,15 @@ $old = '<div id="images-overview" data-selected="3" data-i18n="'
     . '<div class="card-body p-2"><input type="search" '
     . 'class="form-control form-control-sm mb-2" id="images-overview-search" '
     . 'placeholder="Search images" aria-label="Search images">'
-    . '<div class="list-group list-group-flush" id="images-overview-list">'
+    . '<div class="list-group list-group-flush position-relative" '
+    . 'id="images-overview-list" style="max-height: 65vh; overflow-y: auto;">'
     . '</div><p class="small text-muted mb-0 mt-2" id="images-overview-more">'
     . '</p></div></div></div><div class="col-lg-9" id="images-overview-pane">'
     . '<p class="text-muted" id="images-overview-empty">'
     . 'Select an image to see its summary.</p></div></div></div>';
 $t->check(
-    'the markup is the old Images markup apart from the root data-* attributes',
+    'the markup is the old Images markup apart from the root data-* '
+    . 'attributes and the scrolling list',
     $old === preg_replace(
         '/ data-(?:node|list-sub|items-key|badge-key)="[^"]*"/',
         '',
