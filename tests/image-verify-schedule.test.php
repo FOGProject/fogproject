@@ -311,12 +311,23 @@ class SchedFakeVerifications
         return (int)$this->row['requested'];
     }
 
-    public function record($imageID, $nodeID, array $values)
+    public function record($imageID, $nodeID, array $values, $unlessRepairedAfter = null)
     {
+        // The guard of the real upsert (its SQL runs in the DB test): no
+        // write when the row was marked repairing at or after that time.
+        if (null !== $unlessRepairedAfter && $this->repairedAfter($imageID, $nodeID, $unlessRepairedAfter)) {
+            return;
+        }
         $this->records++;
         foreach ($values as $k => $v) {
             $this->row[$k] = $v;
         }
+    }
+
+    public function repairedAfter($imageID, $nodeID, $time)
+    {
+        $at = $this->row['repairAt'] ?? null;
+        return null !== $at && (string)$at >= (string)$time;
     }
 
     public function clearRequested($imageID, $nodeID, $passStart)
@@ -329,6 +340,38 @@ class SchedFakeVerifications
         if (ImageIntegrity::SCHEDULED === (int)$this->row['requested']) {
             $this->row['requested'] = ImageIntegrity::DUE;
         }
+    }
+
+    /** @var bool the answer of repairWindowOpen(); its SQL runs in the DB test */
+    public $window = false;
+    /** @var int[] the seconds repairWindowOpen() was asked for */
+    public $windowAsked = [];
+
+    public function repairWindowOpen($imageID, $nodeID, $seconds)
+    {
+        $this->windowAsked[] = $seconds;
+        return $this->window;
+    }
+
+    /**
+     * The windows repairWindowOpen() was asked for, read now (a method, so a
+     * check does not read a property the analyzer thinks it knows).
+     *
+     * @return int[]
+     */
+    public function askedWindows()
+    {
+        return $this->windowAsked;
+    }
+
+    /**
+     * Forgets the windows asked for.
+     *
+     * @return void
+     */
+    public function resetAsked()
+    {
+        $this->windowAsked = [];
     }
 }
 
@@ -687,6 +730,133 @@ $t->check(
     'generation 0, requested pass: the manifest is recorded and the row is Verified',
     isset($mf0->sets['20|0']) && 'verified' === $iv0->get('state')
 );
+
+// ---- 4b. The repair window (IMAGEVERIFYREPAIR, phase 4) --------------------
+// After the replicator recopied a file, any pass inside the window records
+// only a Verified result. The window is the full pass interval. A Verified
+// result clears ivRepairAt and the attempts.
+$settingsRestore = ['IMAGEVERIFYREADLIMIT' => ['value' => '0', 'ts' => time()]];
+$repairSettings = function ($on, $sleep = '3600') {
+    FogTestHarness::setStatic(
+        'FOGBase',
+        '_settingsCache',
+        [
+            'IMAGEVERIFYREADLIMIT' => ['value' => '0', 'ts' => time()],
+            'IMAGEVERIFYREPAIR' => ['value' => $on ? '1' : '0', 'ts' => time()],
+            'IMAGEVERIFYSLEEPTIME' => ['value' => $sleep, 'ts' => time()],
+        ]
+    );
+};
+$repairSettings(true);
+// The row is Verified with a recopy under way; the file is now wrong.
+file_put_contents($folder . '/d1.img', str_repeat('C', 4000));
+touch($folder . '/d1.img', $old);
+$iv->row['state'] = 'verified';
+$iv->row['requested'] = ImageIntegrity::SCHEDULED;
+$iv->row['repairAt'] = '2030-02-01 10:00:00';
+$iv->row['repairAttempts'] = 2;
+$iv->window = true;
+$iv->resetAsked();
+$iv->records = 0;
+FileHashFakes::$now = '2030-02-01 10:30:00';
+$ok = schedPass(false);
+$t->check(
+    'inside the repair window a scheduled pass withholds a Failed result: no row written, the state stays, and the flag drops to DUE (no full read on every look)',
+    !$ok && 0 === $iv->recordCount() && 'verified' === $iv->get('state')
+        && ImageIntegrity::DUE === $iv->get('requested')
+);
+$t->check(
+    'the window asked of the manager is the full pass interval, IMAGEVERIFYSLEEPTIME',
+    [3600] === $iv->askedWindows()
+);
+$iv->window = false;
+$iv->records = 0;
+$ok = schedPass(false);
+$t->check(
+    'outside the window the same Failed result is recorded, and the repair columns are not cleared by it',
+    $ok && 1 === $iv->recordCount() && 'failed' === $iv->get('state')
+        && '2030-02-01 10:00:00' === $iv->get('repairAt') && 2 === $iv->get('repairAttempts')
+);
+// The file is right again. Inside the window a Verified result is recorded,
+// and it clears the window and the attempts.
+file_put_contents($folder . '/d1.img', str_repeat('A', 4000));
+touch($folder . '/d1.img', $old);
+$iv->row['requested'] = ImageIntegrity::SCHEDULED;
+// The mark was before this pass began (the fake clock is the real one).
+$iv->row['repairAt'] = date('Y-m-d H:i:s', time() - 3600);
+$iv->window = true;
+$iv->records = 0;
+FileHashFakes::$now = '2030-02-01 11:00:00';
+$ok = schedPass(false);
+$t->check(
+    'inside the window a Verified result is recorded and clears ivRepairAt and the attempts',
+    $ok && 1 === $iv->recordCount() && 'verified' === $iv->get('state')
+        && null === $iv->get('repairAt') && 0 === $iv->get('repairAttempts')
+);
+// A pass that began before the replicator marked the copy as repairing: its
+// Verified result comes from a read of a file that may be deleted since. The
+// mark is later than the pass start, so nothing is written, the repair
+// fields stay, and the row stays Pending and DUE.
+file_put_contents($folder . '/d1.img', str_repeat('A', 4000));
+touch($folder . '/d1.img', $old);
+$iv->row['state'] = 'pending';
+$iv->row['requested'] = ImageIntegrity::DUE;
+$iv->row['repairAt'] = date('Y-m-d H:i:s', time() + 3600);
+$iv->row['repairAttempts'] = 1;
+$iv->window = true;
+$iv->records = 0;
+FileHashFakes::$now = '2030-02-01 11:15:00';
+$ok = schedPass(true);
+$t->check(
+    'a Verified result from a pass that began before the repair mark is withheld: no write, the repair fields stay, the row stays Pending and DUE',
+    !$ok && 0 === $iv->recordCount() && 'pending' === $iv->get('state')
+        && null !== $iv->get('repairAt') && 1 === $iv->get('repairAttempts')
+        && ImageIntegrity::DUE === $iv->get('requested')
+);
+$iv->row['repairAt'] = date('Y-m-d H:i:s', time() - 3600);
+$ok = schedPass(true);
+$t->check(
+    'the same Verified result with the repair mark before the pass began is written and clears the repair fields',
+    $ok && 'verified' === $iv->get('state') && null === $iv->get('repairAt')
+        && 0 === $iv->get('repairAttempts')
+);
+$iv->row['repairAt'] = null;
+// An administrator's request is exempt from the window: it records its real
+// result, from the look as well.
+file_put_contents($folder . '/d1.img', str_repeat('C', 4000));
+touch($folder . '/d1.img', $old);
+$iv->row['requested'] = ImageIntegrity::REQUESTED;
+$iv->records = 0;
+FileHashFakes::$now = '2030-02-01 11:30:00';
+$ok = schedPass(true);
+$t->check(
+    'inside the window a requested pass (administrator Verify) records its Failed result',
+    $ok && 1 === $iv->recordCount() && 'failed' === $iv->get('state')
+);
+// A DUE look stays withheld in the window (it is cheap: it uses the cache).
+$iv->row['state'] = 'verified';
+$iv->row['requested'] = ImageIntegrity::DUE;
+$iv->records = 0;
+$ok = schedPass(true);
+$t->check(
+    'inside the window a due look still withholds a Failed result and keeps its flag',
+    !$ok && 0 === $iv->recordCount() && ImageIntegrity::DUE === $iv->get('requested')
+);
+// The setting off: the window is not asked, and a Failed result records.
+$repairSettings(false);
+$iv->resetAsked();
+$iv->window = true;
+$iv->row['requested'] = ImageIntegrity::SCHEDULED;
+FileHashFakes::$now = '2030-02-01 12:00:00';
+$ok = schedPass(false);
+$t->check(
+    'with the setting off the window is not asked and a Failed result is recorded as before',
+    $ok && 'failed' === $iv->get('state') && [] === $iv->askedWindows()
+);
+// Restore the file and the settings for the sections below.
+file_put_contents($folder . '/d1.img', str_repeat('A', 4000));
+touch($folder . '/d1.img', $old);
+FogTestHarness::setStatic('FOGBase', '_settingsCache', $settingsRestore);
 
 // ---- 5. The setting: refused on save, logged once in the service -----------
 $bad = ['bad', '* * * *', '* * * * * *', '99 * * * *', '0 25 * * *',

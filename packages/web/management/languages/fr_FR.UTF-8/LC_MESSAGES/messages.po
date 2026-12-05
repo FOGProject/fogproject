@@ -181,6 +181,10 @@ msgid "%1$s: %2$s on %3$s"
 msgstr "%1$s : %2$s sur %3$s"
 
 #, php-format
+msgid "%1$s: repair stopped after %2$d attempts"
+msgstr ""
+
+#, php-format
 msgid "%d Mb/s"
 msgstr ""
 
@@ -499,7 +503,19 @@ msgid "%s/min (multicast)"
 msgstr ""
 
 #, php-format
+msgid "%s: a capture is queued or running; it is not replicated until the capture ends"
+msgstr ""
+
+#, php-format
+msgid "%s: a deploy is running; replication waits"
+msgstr ""
+
+#, php-format
 msgid "%s: the copy on this node failed verification; it is not replicated until it verifies"
+msgstr ""
+
+#, php-format
+msgid "%s: the copy on this node is not verified; it is not replicated until it verifies"
 msgstr ""
 
 msgid "(all)"
@@ -12942,6 +12958,12 @@ msgstr ""
 
 msgid "The confirmed existing Target pin, or null before creation is confirmed."
 msgstr "Le code PIN de la cible existante, une fois confirmé ; null tant que la création n’a pas été confirmée."
+
+msgid "The copy changed during the check; no result is written"
+msgstr ""
+
+msgid "The copy is being repaired; no result is written yet"
+msgstr ""
 
 msgid "The copy is not confirmed yet, so no result is written; the next look tries again"
 msgstr ""

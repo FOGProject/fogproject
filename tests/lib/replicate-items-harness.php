@@ -73,6 +73,11 @@ final class ReplicateItemsHarness
             )
             . FogTestHarness::liftMethod($service, '_markImageDue')
             . FogTestHarness::liftMethod($service, '_sourceFailed')
+            // The IMAGEVERIFYREPAIR guards (#2429, phase 4).
+            . FogTestHarness::liftMethod($service, '_markImageRepairing')
+            . FogTestHarness::liftMethod($service, '_repairEnabled')
+            . FogTestHarness::liftMethod($service, '_sourceVerified')
+            . FogTestHarness::liftMethod($service, '_repairCapReached')
             . FogTestHarness::liftMethod($service, '_lftpQuote')
             . FogTestHarness::liftMethod($service, '_transferLogName')
             . FogTestHarness::liftMethod($base, 'fastmerge')
@@ -122,7 +127,36 @@ final class ReplicateItemsHarness
             // tests/image-integrity-db.test.php.
             . "    public static \$failed = [];\n"
             . "    public function sourceFailed(\$i, \$n, \$g) { return (self::\$failed[\$i . '|' . \$n] ?? null) === \$g; }\n"
-            . "    public function markDue(\$imageID, \$nodeID) { self::\$due[] = [\$imageID, \$nodeID]; }\n"
+            // Mark and delete calls in the order they ran: a test's FTP stub
+            // pushes 'delete' here, markDue() and markRepairing() push 'mark'.
+            . "    public static \$events = [];\n"
+            . "    public function markDue(\$imageID, \$nodeID) { self::\$due[] = [\$imageID, \$nodeID]; self::\$events[] = 'mark'; }\n"
+            // IMAGEVERIFYREPAIR (#2429, phase 4): each markRepairing() call,
+            // and the attempts of a node: "imageID|nodeID" => count at the
+            // generation of the test. The SQL runs in
+            // tests/image-integrity-db.test.php.
+            . "    const REPAIR_MAX_ATTEMPTS = 3;\n"
+            . "    public static \$repairing = [];\n"
+            . "    public static \$attempts = [];\n"
+            . "    public function markRepairing(\$imageID, \$nodeID, \$generation = null) { self::\$repairing[] = [\$imageID, \$nodeID, \$generation]; self::\$events[] = 'mark'; }\n"
+            . "    public function repairAttempts(\$i, \$n, \$g) { return self::\$attempts[\$i . '|' . \$n] ?? 0; }\n"
+            . "}\n"
+            // The verified copy of the source and the capture and deploy
+            // queries (#2429, phase 4): what each one answers is set by the
+            // test. Their SQL and task queries run elsewhere.
+            . "class DeployPolicy {\n"
+            . "    public static \$verified = [];\n"
+            . "    public static function nodeStates(\$imageID, array \$ids) {\n"
+            . "        \$out = [];\n"
+            . "        foreach (\$ids as \$id) { \$out[\$id] = ['verified' => !empty(self::\$verified[\$imageID . '|' . \$id]), 'state' => 'x']; }\n"
+            . "        return \$out;\n"
+            . "    }\n"
+            . "}\n"
+            . "class ImageIntegrity {\n"
+            . "    public static \$capturing = [];\n"
+            . "    public static \$deploying = [];\n"
+            . "    public static function isBeingCaptured(\$imageID) { return !empty(self::\$capturing[\$imageID]); }\n"
+            . "    public static function isBeingDeployedTo(\$imageID, \$nodeID) { return !empty(self::\$deploying[\$imageID . '|' . \$nodeID]); }\n"
             . "}\n"
             . "class StorageNode {\n"
             . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"
@@ -155,6 +189,9 @@ final class ReplicateItemsHarness
             . "    public \$startedArgv = [];\n"
             . "    public \$startedStdin = [];\n"
             . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
+            // Settings the test sets (IMAGEVERIFYREPAIR, #2429, phase 4).
+            . "    public static \$settings = [];\n"
+            . "    public static function getSetting(\$k) { return self::\$settings[\$k] ?? ''; }\n"
             . "    public static function shortName(\$o) { return \$o->type; }\n"
             // The seam for the run-as account and setpriv (#2366). A test sets
             // $account to null, or $setpriv to null, to refuse the transfer.

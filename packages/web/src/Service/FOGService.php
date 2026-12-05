@@ -20,6 +20,8 @@ use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
+use FOG\Util\DeployPolicy;
+use FOG\Util\ImageIntegrity;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -861,6 +863,34 @@ abstract class FOGService extends FOGBase
             );
             return;
         }
+        // #2429, IMAGEVERIFYREPAIR: with the setting on, this node is a
+        // trusted source only while its own copy is Verified at the image's
+        // current generation. Expired, Pending, Stale, never verified and
+        // Unavailable all count as not verified, as in the deploy policy. A
+        // copy that was never checked must not overwrite a replica that
+        // may be the good one. A capture that is queued or running is writing
+        // the folder, so it defers too. Off (the default) reads nothing here.
+        $repairOn = self::_repairEnabled($objType);
+        if ($repairOn) {
+            if (!self::_sourceVerified($Obj, $myStorageNodeID)) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('%s: the copy on this node is not verified; it is not replicated until it verifies'),
+                        $shownName
+                    )
+                );
+                return;
+            }
+            if (ImageIntegrity::isBeingCaptured((int)$Obj->get('id'))) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('%s: a capture is queued or running; it is not replicated until the capture ends'),
+                        $shownName
+                    )
+                );
+                return;
+            }
+        }
         self::outall(
             ' * ' . _('Found') . ' ' . _($objType) . ' ' . _('to transfer to')
             . ' ' . $groupOrNodeCount . ' '
@@ -1043,6 +1073,36 @@ abstract class FOGService extends FOGBase
                     . ': ' . $this->getPID($running)
                 );
                 continue;
+            }
+            // #2429, IMAGEVERIFYREPAIR: a target that a client images from
+            // right now keeps its files, and only that target is skipped. A
+            // target that already failed its repair three times at this
+            // generation is left as it is: another delete and recopy would
+            // only repeat the failure. An administrator fixes the copy and
+            // clicks Verify Image, and a Verified result clears the count.
+            if ($repairOn) {
+                if (ImageIntegrity::isBeingDeployedTo(
+                    (int)$Obj->get('id'),
+                    (int)$StorageNode->id
+                )) {
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('%s: a deploy is running; replication waits'),
+                            $StorageNode->name
+                        )
+                    );
+                    continue;
+                }
+                if (self::_repairCapReached($Obj, $StorageNode->id)) {
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('%1$s: repair stopped after %2$d attempts'),
+                            $StorageNode->name,
+                            ImageVerificationManager::REPAIR_MAX_ATTEMPTS
+                        )
+                    );
+                    continue;
+                }
             }
             // A sync item or snapin that was not there for rule D is not
             // there now.
@@ -1328,6 +1388,10 @@ abstract class FOGService extends FOGBase
             }
             $testavail = array_shift($testavail);
             $allsynced = true;
+            // Set once the target is marked as repairing in this cycle
+            // (IMAGEVERIFYREPAIR), so a copy that deletes three files adds
+            // one attempt, not three.
+            $repairMarkedThisCycle = false;
             // True when a file is missing on the target or differs, so lftp
             // must run. An unconfirmed file clears $allsynced but needs no
             // transfer: its size matches and lftp would skip it.
@@ -1392,10 +1456,21 @@ abstract class FOGService extends FOGBase
                         . ' on '
                         . $nodename
                     );
+                    // Mark before the delete (IMAGEVERIFYREPAIR): between the
+                    // delete and a later mark the row would still say
+                    // Verified while the file is gone.
+                    if ($repairOn) {
+                        self::_markImageRepairing(
+                            $Obj,
+                            $StorageNode->id,
+                            $repairMarkedThisCycle
+                        );
+                    } else {
+                        self::_markImageDue($objType, $Obj, $StorageNode->id);
+                    }
                     self::$FOGFTP->delete($remotefilename);
                     // The cached hash described the file just deleted.
                     FileHashCache::forget($StorageNode->id, $remoteKey);
-                    self::_markImageDue($objType, $Obj, $StorageNode->id);
                 }
                 $localsize = self::getFilesize($localfilename);
                 $remotesize = null;
@@ -1593,17 +1668,27 @@ abstract class FOGService extends FOGBase
                     ' | ' . _('Deleting remote file') . ': '
                     . $filename
                 );
+                // An image on the target is due for a check now, not at the
+                // next full pass. A snapin or a sync file has no
+                // verification row: its row is only forgotten, and the next
+                // full pass hashes it again. That wait is accepted. The mark
+                // comes before the delete (IMAGEVERIFYREPAIR): the row must
+                // not say Verified while the file is gone.
+                if ($repairOn) {
+                    self::_markImageRepairing(
+                        $Obj,
+                        $StorageNode->id,
+                        $repairMarkedThisCycle
+                    );
+                } else {
+                    self::_markImageDue($objType, $Obj, $StorageNode->id);
+                }
                 self::$FOGFTP->delete($remotefilename);
                 // The recopy brings a new file. A row of the old one would
                 // keep describing it (a same size and mtime would pass the
                 // freshness test), so the next compare would use a stale
                 // hash and delete the new copy again.
                 FileHashCache::forget($StorageNode->id, $remoteKey);
-                // An image on the target is due for a check now, not at the
-                // next full pass. A snapin or a sync file has no
-                // verification row: its row is only forgotten, and the next
-                // full pass hashes it again. That wait is accepted.
-                self::_markImageDue($objType, $Obj, $StorageNode->id);
                 unset($filename);
             }
             if ($unconfirmedCount > 0) {
@@ -1929,6 +2014,85 @@ abstract class FOGService extends FOGBase
             (int)$Obj->get('id'),
             (int)$nodeID
         );
+    }
+    /**
+     * Marks a target copy as being repaired (IMAGEVERIFYREPAIR, #2429).
+     *
+     * The copy is Pending (so Require Verified refuses it while a file is
+     * gone), its repair window opens and one attempt is counted. The caller
+     * marks before it deletes a file, so the row never says Verified while a
+     * file is gone. The mark is once for the target in one cycle.
+     *
+     * @param object $Obj             The image the replicator handles.
+     * @param int    $nodeID          The target storage node.
+     * @param bool   $markedThisCycle Set true once the target is marked;
+     *                                a later call then does nothing.
+     *
+     * @return void
+     */
+    protected static function _markImageRepairing(
+        $Obj,
+        $nodeID,
+        &$markedThisCycle
+    ) {
+        if ($markedThisCycle) {
+            return;
+        }
+        $markedThisCycle = true;
+        (new ImageVerificationManager())->markRepairing(
+            (int)$Obj->get('id'),
+            (int)$nodeID,
+            (int)$Obj->get('generation')
+        );
+    }
+    /**
+     * Is IMAGEVERIFYREPAIR on, for this item (#2429)?
+     *
+     * Only an Image has a verification row. A snapin or a sync item is never
+     * affected, whatever the setting says.
+     *
+     * @param string $objType The short class name of the item.
+     *
+     * @return bool
+     */
+    protected static function _repairEnabled($objType)
+    {
+        return 'Image' === $objType
+            && (int)self::getSetting('IMAGEVERIFYREPAIR') > 0;
+    }
+    /**
+     * Is this machine's own copy of an image Verified now (#2429)?
+     *
+     * The rule is the deploy policy's (DeployPolicy::nodeStates()), so a copy
+     * that deploys under Require Verified is a copy that replicates. Expired,
+     * Pending, Stale, Failed, Unavailable, never verified and no row all
+     * answer false.
+     *
+     * @param object $Obj    The image.
+     * @param int    $nodeID This machine's storage node.
+     *
+     * @return bool
+     */
+    protected static function _sourceVerified($Obj, $nodeID)
+    {
+        $states = DeployPolicy::nodeStates((int)$Obj->get('id'), [(int)$nodeID]);
+        return !empty($states[(int)$nodeID]['verified']);
+    }
+    /**
+     * Has a target used up its repair attempts at the image's generation?
+     *
+     * @param object $Obj    The image.
+     * @param int    $nodeID The target storage node.
+     *
+     * @return bool
+     */
+    protected static function _repairCapReached($Obj, $nodeID)
+    {
+        return (new ImageVerificationManager())->repairAttempts(
+            (int)$Obj->get('id'),
+            (int)$nodeID,
+            (int)$Obj->get('generation')
+        ) >= ImageVerificationManager::REPAIR_MAX_ATTEMPTS;
     }
     /**
      * Is this machine's own copy of an image recorded as Failed (#2429)?

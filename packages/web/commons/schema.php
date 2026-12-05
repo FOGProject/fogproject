@@ -14751,3 +14751,51 @@ $this->schema[] = [
         return true;
     },
 ];
+
+// 525
+$this->schema[] = [
+    // Image repair (#2429, phase 4). IMAGEVERIFYREPAIR is off by default, so
+    // an upgrade changes nothing. INSERT IGNORE keeps an administrator's
+    // value if the step runs again. The description holds no apostrophe: the
+    // SQL is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('IMAGEVERIFYREPAIR','When set to 1, a storage node replicates an "
+    . "image to other nodes only while its own copy is Verified. An image "
+    . "whose source copy is not Verified (never verified, Stale, Expired, "
+    . "Pending, Failed, Unavailable) does not replicate. That includes an "
+    . "old image of generation 0 until an administrator clicks Verify "
+    . "Image. A capture that is queued or running, and a deploy that is in "
+    . "progress on a target node, also hold the replication. A target copy "
+    . "that the replicator deleted a file from is Pending until it verifies, "
+    . "and is repaired at most three times for one capture of the image. "
+    . "(Default 0)','0','Image Verification')",
+    // A closure for the reason of step 509: ADD COLUMN has no IF NOT EXISTS
+    // below MariaDB 10.0.2/MySQL 8.0.29. ivRepairAt is when the replicator
+    // last deleted a file of the copy; the repair window counts from it. NULL
+    // when the copy was not repaired. ivRepairAttempts counts the repairs of
+    // the copy for one generation.
+    function () {
+        $columns = [
+            'ivRepairAt' => 'DATETIME DEFAULT NULL',
+            'ivRepairAttempts' => 'INT NOT NULL DEFAULT 0'
+        ];
+        foreach ($columns as $column => $definition) {
+            $have = self::$DB->query(
+                "SELECT COUNT(*) AS `n` FROM `information_schema`.`COLUMNS` "
+                . "WHERE `TABLE_SCHEMA` = DATABASE() "
+                . "AND `TABLE_NAME` = 'imageVerifications' "
+                . "AND `COLUMN_NAME` = '" . $column . "'"
+            )->fetch()->get('n');
+            if ((int)$have < 1) {
+                self::$DB->query(
+                    "ALTER TABLE `imageVerifications` "
+                    . "ADD `" . $column . "` " . $definition
+                );
+            }
+        }
+
+        return true;
+    },
+];
