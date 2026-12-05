@@ -6694,12 +6694,6 @@ msgstr "图片名称"
 msgid "Image architecture"
 msgstr "受保护"
 
-msgid "Image captured; previous copy needs manual removal"
-msgstr ""
-
-msgid "Image captured; the integrity records were not reset"
-msgstr ""
-
 #, fuzzy
 msgid "Image is invalid"
 msgstr "图片无效"

@@ -6035,12 +6035,6 @@ msgstr "Image ajoutée !"
 msgid "Image architecture"
 msgstr "Architecture d'image"
 
-msgid "Image captured; previous copy needs manual removal"
-msgstr "Image capturée ; la copie précédente doit être supprimée manuellement."
-
-msgid "Image captured; the integrity records were not reset"
-msgstr ""
-
 msgid "Image is invalid"
 msgstr "L'image est invalide."
 
@@ -17608,6 +17602,9 @@ msgstr "{node}"
 
 #~ msgid "Image Replicator"
 #~ msgstr "Service de réplication des images"
+
+#~ msgid "Image captured; previous copy needs manual removal"
+#~ msgstr "Image capturée ; la copie précédente doit être supprimée manuellement."
 
 #, fuzzy
 #~ msgid "Imaging History"

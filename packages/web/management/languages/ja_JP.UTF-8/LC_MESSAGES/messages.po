@@ -6032,12 +6032,6 @@ msgstr "イメージを追加しました！"
 msgid "Image architecture"
 msgstr "イメージのアーキテクチャ"
 
-msgid "Image captured; previous copy needs manual removal"
-msgstr "イメージのキャプチャが完了しました。以前のコピーは手動で削除する必要があります"
-
-msgid "Image captured; the integrity records were not reset"
-msgstr ""
-
 msgid "Image is invalid"
 msgstr "イメージが無効です"
 
@@ -18073,6 +18067,9 @@ msgstr "{node}"
 
 #~ msgid "Image Size: ON SERVER"
 #~ msgstr "イメージサイズ: サーバー上"
+
+#~ msgid "Image captured; previous copy needs manual removal"
+#~ msgstr "イメージのキャプチャが完了しました。以前のコピーは手動で削除する必要があります"
 
 #~ msgid "Image to DMI Mappings"
 #~ msgstr "イメージと DMI のマッピング"

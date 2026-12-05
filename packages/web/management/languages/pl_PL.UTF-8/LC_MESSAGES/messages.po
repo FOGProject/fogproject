@@ -6002,12 +6002,6 @@ msgstr "Dodano obraz!"
 msgid "Image architecture"
 msgstr "Architektura obrazu"
 
-msgid "Image captured; previous copy needs manual removal"
-msgstr "Obraz przechwycono; poprzednią kopię należy usunąć ręcznie"
-
-msgid "Image captured; the integrity records were not reset"
-msgstr ""
-
 msgid "Image is invalid"
 msgstr "Obraz jest nieprawidłowy"
 
@@ -17048,6 +17042,9 @@ msgstr "{node}"
 
 #~ msgid "Image Replicator"
 #~ msgstr "Replikacja obrazów"
+
+#~ msgid "Image captured; previous copy needs manual removal"
+#~ msgstr "Obraz przechwycono; poprzednią kopię należy usunąć ręcznie"
 
 #~ msgid "Imaging Log"
 #~ msgstr "Dziennik obrazowania"
