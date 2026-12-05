@@ -35,8 +35,9 @@ use FOG\Items\TaskLog;
  *
  * "Verified" is the rule in copyIsVerified(), and nothing else decides it. A
  * copy is verified when the node's imageVerifications row is verified at the
- * image's current generation. Not Verified, Pending, Stale, Failed,
- * Unavailable and no row at all are not verified.
+ * image's current generation, and, when IMAGEVERIFYVALIDDAYS is above 0, its
+ * files were read within that many days. Not Verified, Pending, Stale,
+ * Expired, Failed, Unavailable and no row at all are not verified.
  *
  * The rule has two layers. Selection (filterCandidates()) steers a node pick
  * to a verified node, so a group with one good node still deploys. The
@@ -152,21 +153,32 @@ class DeployPolicy extends FOGBase
      * @param string|null $state           ivState; null when the node has no row
      * @param int         $generation      ivGeneration of the row
      * @param int         $imageGeneration The image's current generation
+     * @param string|null $readAt          ivReadAt of the row, null if unknown
+     * @param string|null $cutoff          Reads before this are too old; null
+     *                                     when IMAGEVERIFYVALIDDAYS is 0
      *
      * @return bool
      */
-    public static function copyIsVerified($state, $generation, $imageGeneration)
-    {
+    public static function copyIsVerified(
+        $state,
+        $generation,
+        $imageGeneration,
+        $readAt = null,
+        $cutoff = null
+    ) {
         // The legacy image branch. A generation 0 image with no row for the
         // node has never been checked. LEGACY_UNVERIFIED_IS_VERIFIED says
         // what that means; the answer is not derived from the state below.
         if (null === $state && 0 === (int)$imageGeneration) {
             return self::LEGACY_UNVERIFIED_IS_VERIFIED;
         }
+        // An Expired copy (read too long ago) is not Verified.
         return ImageIntegrity::VERIFIED === ImageIntegrity::derive(
             $state,
             $generation,
-            $imageGeneration
+            $imageGeneration,
+            $readAt,
+            $cutoff
         );
     }
     /**
@@ -195,7 +207,8 @@ class DeployPolicy extends FOGBase
             'SELECT `images`.`imageGeneration` AS `imggen`, '
             . '`imageVerifications`.`ivNodeID` AS `nid`, '
             . '`imageVerifications`.`ivState` AS `state`, '
-            . '`imageVerifications`.`ivGeneration` AS `gen` '
+            . '`imageVerifications`.`ivGeneration` AS `gen`, '
+            . '`imageVerifications`.`ivReadAt` AS `readat` '
             . 'FROM `images` '
             . 'LEFT OUTER JOIN `imageVerifications` ON '
             . '`imageVerifications`.`ivImageID` = `images`.`imageID` '
@@ -215,21 +228,30 @@ class DeployPolicy extends FOGBase
                 $have[(int)$row['nid']] = $row;
             }
         }
+        // The validity period: null when IMAGEVERIFYVALIDDAYS is 0, so the
+        // result is the one it was before the setting existed. A cached
+        // setting read, not a query.
+        $cutoff = ImageIntegrity::validCutoff();
         $out = [];
         foreach ($ids as $id) {
             $row = $have[$id] ?? null;
             $state = null === $row ? null : (string)$row['state'];
             $generation = null === $row ? 0 : (int)$row['gen'];
+            $readAt = null === $row ? null : $row['readat'];
             $out[$id] = [
                 'verified' => self::copyIsVerified(
                     $state,
                     $generation,
-                    $imageGeneration
+                    $imageGeneration,
+                    $readAt,
+                    $cutoff
                 ),
                 'state' => ImageIntegrity::derive(
                     $state,
                     $generation,
-                    $imageGeneration
+                    $imageGeneration,
+                    $readAt,
+                    $cutoff
                 )
             ];
         }

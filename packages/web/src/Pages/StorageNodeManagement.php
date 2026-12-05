@@ -23,6 +23,7 @@ use FOG\Managers\StorageNodeManager;
 use FOG\Net\FOGSSH;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImageIntegrity;
 
 /**
  * Displays the storage node information.
@@ -1942,7 +1943,7 @@ class StorageNodeManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         // 4. The images on the node's storage group.
-        $images = self::overviewImages($groupID);
+        $images = self::overviewImages($groupID, $nodeID);
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">' . _('Images in the Storage Group')
@@ -1952,17 +1953,30 @@ class StorageNodeManagement extends FOGPage
         echo '<table id="storagenode-overview-images" '
             . 'class="table table-sm table-striped mb-0">';
         echo '<thead><tr>';
-        foreach ([_('Image'), _('Size on Server')] as $heading) {
+        foreach ([_('Image'), _('Size on Server'), _('Integrity')] as $heading) {
             echo '<th>' . \Initiator::e($heading) . '</th>';
         }
         echo '</tr></thead><tbody>';
         foreach ($images['images'] as $image) {
+            // A disabled image has no integrity state: a dash, no badge.
+            $badge = '—';
+            if (null !== $image['integrity']) {
+                $badge = '<a href="?node=image&sub=edit&id=' . $image['id']
+                    . '#image-integrity"><span class="badge text-bg-'
+                    . \Initiator::e($image['integrity']['color']) . '">'
+                    . \Initiator::e($image['integrity']['label'])
+                    . '</span></a>';
+            }
             echo '<tr><td><a href="?node=image&sub=edit&id=' . $image['id']
                 . '">' . \Initiator::e($image['name']) . '</a></td><td>'
-                . \Initiator::e($image['size']) . '</td></tr>';
+                . \Initiator::e($image['size']) . '</td><td>'
+                // The badge links to the image's Integrity tab, which the
+                // image edit page guards with image.view. The color is one of
+                // the fixed ImageIntegrity::STATES values.
+                . $badge . '</td></tr>';
         }
         if (!count($images['images'])) {
-            echo '<tr><td colspan="2" class="text-muted">'
+            echo '<tr><td colspan="3" class="text-muted">'
                 . _('No image is assigned to this storage group.')
                 . '</td></tr>';
         }
@@ -2065,32 +2079,63 @@ class StorageNodeManagement extends FOGPage
      * The images assigned to a storage group, with their size on the server.
      *
      * The group's, not the node's: FOG assigns an image to a group, and every
-     * node of a group holds its images.
+     * node of a group holds its images. The integrity state is this node's
+     * own (#2429): the state label only, never a failure path or a message.
      *
      * @param int $groupID The storage group.
+     * @param int $nodeID  The node whose verification rows are read.
      *
-     * @return array ['images' => [id, name, size], 'more' => bool]
+     * @return array ['images' => [id, name, size, integrity], 'more' => bool];
+     *               integrity is null for a disabled image
      */
-    public static function overviewImages($groupID)
+    public static function overviewImages($groupID, $nodeID)
     {
         $rows = self::$DB->query(
             'SELECT `images`.`imageID` AS `id`, `images`.`imageName` AS `name`, '
-            . '`images`.`imageServerSize` AS `size` FROM `imageGroupAssoc` '
+            . '`images`.`imageServerSize` AS `size`, '
+            . '`images`.`imageGeneration` AS `imggen`, '
+            . '`images`.`imageEnabled` AS `enabled`, '
+            . '`imageVerifications`.`ivState` AS `state`, '
+            . '`imageVerifications`.`ivGeneration` AS `gen`, '
+            . '`imageVerifications`.`ivReadAt` AS `readat` '
+            . 'FROM `imageGroupAssoc` '
             . 'JOIN `images` ON `images`.`imageID` = '
             . '`imageGroupAssoc`.`igaImageID` '
+            . 'LEFT OUTER JOIN `imageVerifications` ON '
+            . '`imageVerifications`.`ivImageID` = `images`.`imageID` '
+            . 'AND `imageVerifications`.`ivNodeID` = :node '
             . 'WHERE `imageGroupAssoc`.`igaStorageGroupID` = :group '
             . 'ORDER BY `images`.`imageName` ASC LIMIT '
             . (self::OVERVIEW_ROWS + 1),
             [],
-            [':group' => (int)$groupID]
+            [':group' => (int)$groupID, ':node' => (int)$nodeID]
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $rows = is_array($rows) ? $rows : [];
         $out = [];
+        // Once for the whole list: the validity cutoff, so a Verified copy
+        // read too long ago shows Expired here as on the Integrity tab.
+        $cutoff = ImageIntegrity::validCutoff();
         foreach (array_slice($rows, 0, self::OVERVIEW_ROWS) as $row) {
+            // Same derived state as the image's Integrity tab. No row at all
+            // (a null state) is Not Verified.
+            $state = ImageIntegrity::deriveRow(
+                $row,
+                (int)($row['imggen'] ?? 0),
+                $cutoff
+            );
+            // A disabled image is listed for its name and size, but no
+            // service verifies it, so it has no state to show. The group
+            // summary leaves it out for the same reason.
+            $enabled = '1' === (string)($row['enabled'] ?? '1');
             $out[] = [
                 'id' => (int)$row['id'],
                 'name' => (string)$row['name'],
-                'size' => self::formatByteSize($row['size'])
+                'size' => self::formatByteSize($row['size']),
+                'integrity' => $enabled ? [
+                    'state' => $state,
+                    'label' => ImageIntegrity::label($state),
+                    'color' => ImageIntegrity::STATES[$state]
+                ] : null
             ];
         }
         return [

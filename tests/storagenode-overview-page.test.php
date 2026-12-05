@@ -161,29 +161,172 @@ $t->check(
     1 === preg_match('/LIMIT 201$/', $db->sql[0])
 );
 
-// 2. The images of the node's group.
+// 2. The images of the node's group. overviewImages() also reads the
+// validity setting (validCutoff()), which the fake database answers with no
+// row and so reads again each time; only the images statement is counted.
 $db->reset();
-$none = StorageNodeManagement::overviewImages(5);
+$none = StorageNodeManagement::overviewImages(5, 0);
+$imgIdx = array_keys(
+    array_filter(
+        $db->sql,
+        function ($sql) {
+            return false !== strpos($sql, '`imageGroupAssoc`');
+        }
+    )
+);
+$imgSql = $db->sql[$imgIdx[0] ?? 0] ?? '';
 $t->check(
     'the images query is bound on the group, joins images and is capped',
-    1 === count($db->sql) && [':group' => 5] === $db->binds[0]
-        && false !== strpos($db->sql[0], 'JOIN `images` ON `images`.`imageID` = '
+    1 === count($imgIdx)
+        && [':group' => 5, ':node' => 0] === $db->binds[$imgIdx[0]]
+        && false !== strpos($imgSql, 'JOIN `images` ON `images`.`imageID` = '
             . '`imageGroupAssoc`.`igaImageID`')
-        && false !== strpos($db->sql[0], '`igaStorageGroupID` = :group')
-        && 1 === preg_match('/LIMIT 201$/', $db->sql[0])
+        && false !== strpos($imgSql, '`igaStorageGroupID` = :group')
+        && 1 === preg_match('/LIMIT 201$/', $imgSql)
 );
 $t->check('no images is an empty list, not [false]', [] === $none['images']);
 $db->reset();
 $db->db->responder = function ($sql, $binds) {
     return [['id' => '9', 'name' => 'Lab', 'size' => '1073741824']];
 };
-$imgs = StorageNodeManagement::overviewImages(5);
+$imgs = StorageNodeManagement::overviewImages(5, 0);
 $t->check(
     'an image row becomes id, name and a readable size',
     1 === count($imgs['images']) && 9 === $imgs['images'][0]['id']
         && 'Lab' === $imgs['images'][0]['name']
         && '1.00 GiB' === $imgs['images'][0]['size']
         && false === $imgs['more']
+);
+
+// 2b. The Integrity column (#2429): this node's row, joined on the node id,
+// derived through ImageIntegrity::derive().
+$db->reset();
+StorageNodeManagement::overviewImages(5, 12);
+$t->check(
+    'the images query LEFT JOINs this node\'s verification row and reads the generation',
+    [':group' => 5, ':node' => 12] === $db->binds[0]
+        && false !== strpos($db->sql[0], 'LEFT OUTER JOIN `imageVerifications` ON '
+            . '`imageVerifications`.`ivImageID` = `images`.`imageID` '
+            . 'AND `imageVerifications`.`ivNodeID` = :node')
+        && false !== strpos($db->sql[0], '`images`.`imageGeneration` AS `imggen`')
+        && 1 !== preg_match('/ivMessage|ivFailures/', $db->sql[0])
+);
+$db->reset();
+$db->db->responder = function ($sql, $binds) {
+    return [
+        ['id' => '1', 'name' => 'Ok', 'size' => '0', 'imggen' => '3',
+            'state' => 'verified', 'gen' => '3'],
+        ['id' => '2', 'name' => 'Old', 'size' => '0', 'imggen' => '4',
+            'state' => 'verified', 'gen' => '3'],
+        ['id' => '3', 'name' => '<script>alert(1)</script>', 'size' => '0',
+            'imggen' => '1', 'state' => null, 'gen' => null]
+    ];
+};
+$integ = StorageNodeManagement::overviewImages(5, 12)['images'];
+$t->check(
+    'a Verified, a Stale and a no-row image get Verified, Stale and Not Verified',
+    'verified' === $integ[0]['integrity']['state']
+        && 'Verified' === $integ[0]['integrity']['label']
+        && 'success' === $integ[0]['integrity']['color']
+        && 'stale' === $integ[1]['integrity']['state']
+        && 'Stale' === $integ[1]['integrity']['label']
+        && 'notverified' === $integ[2]['integrity']['state']
+        && 'Not Verified' === $integ[2]['integrity']['label']
+);
+// 2c. Expired (#2429, phase 3): with the validity period on, a Verified copy
+// read before the cutoff, or at an unknown time, shows Expired. A copy read
+// inside the period stays Verified.
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_settingsCache',
+    ['IMAGEVERIFYVALIDDAYS' => ['value' => '30', 'ts' => time()]]
+);
+FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+$db->reset();
+$db->db->responder = function ($sql, $binds) use ($db) {
+    $db->sql[] = $sql;
+    $db->binds[] = $binds;
+    // Only the images statement gets rows; a settings read gets none.
+    if (false === strpos($sql, '`imageGroupAssoc`')) {
+        return null;
+    }
+    return [
+        ['id' => '1', 'name' => 'Fresh', 'size' => '0', 'imggen' => '3',
+            'state' => 'verified', 'gen' => '3',
+            'readat' => FOG\Base\FOGBase::niceDate('now')->format('Y-m-d H:i:s')],
+        ['id' => '2', 'name' => 'Old', 'size' => '0', 'imggen' => '3',
+            'state' => 'verified', 'gen' => '3',
+            'readat' => FOG\Base\FOGBase::niceDate('now')
+                ->modify('-90 days')->format('Y-m-d H:i:s')],
+        ['id' => '3', 'name' => 'Unknown', 'size' => '0', 'imggen' => '3',
+            'state' => 'verified', 'gen' => '3', 'readat' => null]
+    ];
+};
+$exp = StorageNodeManagement::overviewImages(5, 12);
+$t->check(
+    'the images query reads ivReadAt',
+    false !== strpos($db->sql[0], '`imageVerifications`.`ivReadAt` AS `readat`')
+);
+$t->check(
+    'with the validity period on, an old read and an unknown read show Expired, a fresh read Verified',
+    'verified' === $exp['images'][0]['integrity']['state']
+        && 'expired' === $exp['images'][1]['integrity']['state']
+        && 'Expired' === $exp['images'][1]['integrity']['label']
+        && 'warning' === $exp['images'][1]['integrity']['color']
+        && 'expired' === $exp['images'][2]['integrity']['state']
+);
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+// A disabled image is listed (name and size) but has no integrity state: the
+// group summary leaves it out, so this page shows a dash and no badge.
+$db->reset();
+$db->db->responder = function ($sql, $binds) use ($db) {
+    $db->sql[] = $sql;
+    $db->binds[] = $binds;
+    if (false === strpos($sql, '`imageGroupAssoc`')) {
+        return null;
+    }
+    return [
+        ['id' => '1', 'name' => 'On', 'size' => '0', 'imggen' => '3',
+            'enabled' => '1', 'state' => 'verified', 'gen' => '3'],
+        ['id' => '2', 'name' => 'Off', 'size' => '0', 'imggen' => '3',
+            'enabled' => '0', 'state' => null, 'gen' => null]
+    ];
+};
+$dis = StorageNodeManagement::overviewImages(5, 12);
+$t->check(
+    'the images query reads imageEnabled; a disabled image stays listed with no integrity (null), an enabled one keeps its state',
+    false !== strpos($db->sql[0], '`images`.`imageEnabled` AS `enabled`')
+        && 2 === count($dis['images'])
+        && null === $dis['images'][1]['integrity']
+        && 'verified' === $dis['images'][0]['integrity']['state']
+        && 'Off' === $dis['images'][1]['name']
+);
+$t->check(
+    'the table shows a dash, with no badge, for a null integrity',
+    1 === preg_match(
+        "/\\\$badge = '—';\s*if \(null !== \\\$image\['integrity'\]\) \{/",
+        $src
+    )
+);
+$t->check(
+    'the table has an Integrity column, the badge links to the Integrity tab and is escaped',
+    false !== strpos($src, "_('Integrity')")
+        && false !== strpos($src, "'#image-integrity\"><span class=\"badge text-bg-'")
+        && false !== strpos($src, "\\Initiator::e(\$image['integrity']['label'])")
+        && false !== strpos($src, "\\Initiator::e(\$image['integrity']['color'])")
+        && false !== strpos($src, '<td colspan="3" class="text-muted">')
+);
+$t->check(
+    'the image name is escaped, so a script tag in it renders as text',
+    // The same call Initiator::e() makes. The harness does not load
+    // init.php, so phpstan cannot see Initiator::e(); the source pin below
+    // holds that the page calls it.
+    '&lt;script&gt;' === substr(
+        htmlspecialchars((string)$integ[2]['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false),
+        0,
+        14
+    )
+        && false !== strpos($src, "\\Initiator::e(\$image['name'])")
 );
 
 // 3. The activity: the node id binds into the runs statement, the host scope

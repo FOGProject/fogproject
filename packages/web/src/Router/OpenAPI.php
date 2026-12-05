@@ -2113,7 +2113,9 @@ class OpenAPI extends FOGBase
         return _('The result of the FOGImageVerify service for each storage '
             . 'node. `state` is derived: a verified or failed row whose '
             . '`generation` differs from `imageGeneration` is stale, because '
-            . 'the image was captured again after that check. A node the '
+            . 'the image was captured again after that check. A verified row '
+            . 'whose files were last read (`readAt`) before the validity '
+            . 'period of IMAGEVERIFYVALIDDAYS days is expired. A node the '
             . 'service has not seen has state notverified.');
     }
     /**
@@ -2159,6 +2161,12 @@ class OpenAPI extends FOGBase
                                     'description' => _('Empty when never.')
                                 ],
                                 'lastSuccessGeneration' => ['type' => 'integer'],
+                                'readAt' => [
+                                    'type' => 'string',
+                                    'format' => 'date-time',
+                                    'nullable' => true,
+                                    'description' => _('When the oldest file of the copy was last read in full. Null when unknown.')
+                                ],
                                 'duration' => [
                                     'type' => 'integer',
                                     'description' => _('Seconds.')

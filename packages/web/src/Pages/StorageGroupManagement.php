@@ -18,11 +18,13 @@ use FOG\Base\FOGPage;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Managers\ImageAssociationManager;
+use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\SnapinGroupAssociationManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImageIntegrity;
 
 /**
  * Displays the storage group information.
@@ -1208,7 +1210,8 @@ class StorageGroupManagement extends FOGPage
                 _('Role'),
                 _('Enabled'),
                 _('Load (Used + Queued / Max Clients)'),
-                _('Disk')
+                _('Disk'),
+                _('Integrity')
             ] as $heading
         ) {
             echo '<th>' . \Initiator::e($heading) . '</th>';
@@ -1365,6 +1368,61 @@ class StorageGroupManagement extends FOGPage
     }
 
     /**
+     * Adds each node's integrity summary to the node list (#2429).
+     *
+     * The summary counts the derived state of the group's enabled images on
+     * the node. State labels and counts only: never a failure file path or a
+     * message. A node with no image gets an empty list, which the script shows
+     * as a dash.
+     *
+     * @param int   $groupID The storage group.
+     * @param array $nodes   The list overviewGroupNodes() returns.
+     *
+     * @return array The same list, each node with 'integrity' =>
+     *               [[state, label, color, count], ...] in STATES order.
+     */
+    public static function overviewNodeIntegrity($groupID, array $nodes)
+    {
+        $rows = self::$DB->query(
+            'SELECT `images`.`imageID` AS `id` FROM `imageGroupAssoc` '
+            . 'JOIN `images` ON `images`.`imageID` = '
+            . '`imageGroupAssoc`.`igaImageID` '
+            . 'WHERE `imageGroupAssoc`.`igaStorageGroupID` = :group '
+            . "AND `images`.`imageEnabled` = '1'",
+            [],
+            [':group' => (int)$groupID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $rows = is_array($rows) ? $rows : [];
+        $imageIDs = [];
+        foreach ($rows as $row) {
+            $imageIDs[] = (int)$row['id'];
+        }
+        $counts = (new ImageVerificationManager())->nodeSummaries(
+            array_column($nodes, 'id'),
+            $imageIDs
+        );
+        foreach ($nodes as &$node) {
+            $summary = [];
+            // STATES order keeps the summary the same on every redraw.
+            foreach (array_keys(ImageIntegrity::STATES) as $state) {
+                $n = (int)($counts[$node['id']][$state] ?? 0);
+                if ($n < 1) {
+                    continue;
+                }
+                $summary[] = [
+                    'state' => $state,
+                    'label' => ImageIntegrity::label($state),
+                    'color' => ImageIntegrity::STATES[$state],
+                    'count' => $n
+                ];
+            }
+            $node['integrity'] = $summary;
+        }
+        unset($node);
+        return $nodes;
+    }
+
+    /**
      * Sends the overview numbers as JSON.
      *
      * The get prefix maps to the view permission in Authorization.
@@ -1381,7 +1439,10 @@ class StorageGroupManagement extends FOGPage
             $this->jsonSend(HTTPResponseCodes::HTTP_NOT_FOUND, json_encode([]));
         }
         $groupID = (int)$this->obj->get('id');
-        $nodes = self::overviewGroupNodes($groupID);
+        $nodes = self::overviewNodeIntegrity(
+            $groupID,
+            self::overviewGroupNodes($groupID)
+        );
         $assigned = self::overviewAssigned($groupID);
         $this->jsonSend(
             HTTPResponseCodes::HTTP_SUCCESS,

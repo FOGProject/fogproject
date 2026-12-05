@@ -47,11 +47,19 @@ if (!function_exists('verifyRowsForBinds')) {
                 'imggen' => (string)$imageGen,
                 'nid' => (string)$id,
                 'state' => $copies[(int)$id][0],
-                'gen' => (string)$copies[(int)$id][1]
+                'gen' => (string)$copies[(int)$id][1],
+                // ivReadAt: an optional third element, null when not given.
+                'readat' => $copies[(int)$id][2] ?? null
             ];
         }
         return $out ?: [
-            ['imggen' => (string)$imageGen, 'nid' => null, 'state' => null, 'gen' => null]
+            [
+                'imggen' => (string)$imageGen,
+                'nid' => null,
+                'state' => null,
+                'gen' => null,
+                'readat' => null
+            ]
         ];
     }
 }

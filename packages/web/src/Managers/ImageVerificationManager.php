@@ -37,6 +37,12 @@ class ImageVerificationManager extends FOGManagerController
      */
     public $tablename = 'imageVerifications';
     /**
+     * Days a SCHEDULED flag stays work (see _openFlagSql()).
+     *
+     * @var int
+     */
+    const SCHEDULED_DAYS = 7;
+    /**
      * The friendly names record() accepts, and their columns.
      *
      * @var array
@@ -48,6 +54,8 @@ class ImageVerificationManager extends FOGManagerController
         'lastAttempt' => 'ivLastAttempt',
         'lastSuccess' => 'ivLastSuccess',
         'lastSuccessGeneration' => 'ivLastSuccessGeneration',
+        // When the bytes were last read: the validity period (#2429).
+        'readAt' => 'ivReadAt',
         'duration' => 'ivDuration',
         'failures' => 'ivFailures',
         'message' => 'ivMessage',
@@ -141,10 +149,15 @@ class ImageVerificationManager extends FOGManagerController
      */
     private static function _openFlagSql($dueSeconds)
     {
+        // A SCHEDULED is work for SCHEDULED_DAYS after the schedule set it,
+        // so a flag on an image no pass reaches cannot keep the look busy.
         return '(`ivRequested` = ' . ImageIntegrity::REQUESTED
             . ' OR (`ivRequested` = ' . ImageIntegrity::DUE
             . ' AND `ivRequestedAt` > NOW() - INTERVAL '
-            . max(0, (int)$dueSeconds) . ' SECOND))';
+            . max(0, (int)$dueSeconds) . ' SECOND)'
+            . ' OR (`ivRequested` = ' . ImageIntegrity::SCHEDULED
+            . ' AND `ivRequestedAt` > NOW() - INTERVAL '
+            . self::SCHEDULED_DAYS . ' DAY))';
     }
     /**
      * Is any verify request open, on any node?
@@ -166,13 +179,17 @@ class ImageVerificationManager extends FOGManagerController
      * @param int $nodeID     The storage node.
      * @param int $dueSeconds How long a DUE stays work (_openFlagSql()).
      *
-     * @return array The image ids.
+     * @return array The image ids, an administrator's request first, then the
+     *               scheduled ones, then the due ones.
      */
     public function requestedImageIDs($nodeID, $dueSeconds)
     {
         $st = self::$DB->link()->prepare(
             'SELECT `ivImageID` FROM `imageVerifications`'
             . ' WHERE `ivNodeID` = ? AND ' . self::_openFlagSql($dueSeconds)
+            . ' ORDER BY FIELD(`ivRequested`, ' . ImageIntegrity::REQUESTED
+            . ', ' . ImageIntegrity::SCHEDULED . ', ' . ImageIntegrity::DUE
+            . '), `ivImageID`'
         );
         $st->execute([(int)$nodeID]);
         return array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
@@ -185,7 +202,9 @@ class ImageVerificationManager extends FOGManagerController
      * administrator's request (a pass hashes every file again, and the row
      * shows Pending) and ImageIntegrity::DUE: the pass hashes only the files
      * that changed. The row is created when the node has none. One
-     * statement, so it never lowers a REQUESTED to a DUE. The time is always
+     * statement, so it never lowers a REQUESTED or a SCHEDULED to a DUE: a
+     * recopy during a scheduled check must keep the forced re-read, or the
+     * readAt stays old and the copy goes Expired. The time is always
      * now, even for a REQUESTED: a forced pass that began before the recopy
      * then cannot clear the mark (clearRequested()). ivState is not touched,
      * so a due row keeps its last state.
@@ -198,6 +217,7 @@ class ImageVerificationManager extends FOGManagerController
     public function markDue($imageID, $nodeID)
     {
         $req = ImageIntegrity::REQUESTED;
+        $sched = ImageIntegrity::SCHEDULED;
         $due = ImageIntegrity::DUE;
         self::$DB->link()->prepare(
             'INSERT INTO `imageVerifications`'
@@ -205,9 +225,74 @@ class ImageVerificationManager extends FOGManagerController
             . ' VALUES (?, ?, ' . $due . ', NOW())'
             . ' ON DUPLICATE KEY UPDATE'
             . ' `ivRequestedAt` = NOW(),'
-            . ' `ivRequested` = IF(`ivRequested` = ' . $req . ', ' . $req
-            . ', ' . $due . ')'
+            . ' `ivRequested` = IF(`ivRequested` IN (' . $req . ', ' . $sched
+            . '), `ivRequested`, ' . $due . ')'
         )->execute([(int)$imageID, (int)$nodeID]);
+    }
+    /**
+     * Lowers a SCHEDULED flag to DUE, after a scheduled pass read every file
+     * but a young one (#2429).
+     *
+     * The WHERE keeps it to a SCHEDULED row, so an administrator's request
+     * that arrived meanwhile (REQUESTED) is never lowered. The time is now,
+     * so the DUE stays work for a full pass interval (_openFlagSql()).
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The storage node.
+     *
+     * @return void
+     */
+    public function demoteScheduled($imageID, $nodeID)
+    {
+        self::$DB->link()->prepare(
+            'UPDATE `imageVerifications`'
+            . ' SET `ivRequested` = ' . ImageIntegrity::DUE
+            . ', `ivRequestedAt` = NOW()'
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+            . ' AND `ivRequested` = ' . ImageIntegrity::SCHEDULED
+        )->execute([(int)$imageID, (int)$nodeID]);
+    }
+    /**
+     * Marks every enabled image of each node's storage group as scheduled for
+     * a full re-read (IMAGEVERIFYSCHEDULE, #2429).
+     *
+     * One statement: it creates the row a copy does not have yet, and for a
+     * row that exists it sets ivRequested to SCHEDULED, but keeps a
+     * REQUESTED, which a pass serves first and which shows Pending. It does
+     * not write ivState. request() sets Pending, and Require Verified refuses
+     * a Pending copy, so a scheduled check must not go through it: deploys
+     * keep working while the files are read again.
+     *
+     * @param int[] $nodeIDs The storage nodes this service is.
+     *
+     * @return void
+     */
+    public function markScheduled(array $nodeIDs)
+    {
+        $nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
+        if (!$nodeIDs) {
+            return;
+        }
+        $req = ImageIntegrity::REQUESTED;
+        $sched = ImageIntegrity::SCHEDULED;
+        // The ids are cast to int above, so they are safe to write inline.
+        self::$DB->link()->exec(
+            'INSERT INTO `imageVerifications`'
+            . ' (`ivImageID`, `ivNodeID`, `ivRequested`, `ivRequestedAt`)'
+            . ' SELECT `images`.`imageID`, `nfsGroupMembers`.`ngmID`, '
+            . $sched . ', NOW()'
+            . ' FROM `nfsGroupMembers`'
+            . ' JOIN `imageGroupAssoc` ON `imageGroupAssoc`.`igaStorageGroupID`'
+            . ' = `nfsGroupMembers`.`ngmGroupID`'
+            . ' JOIN `images` ON `images`.`imageID` = `imageGroupAssoc`.`igaImageID`'
+            . ' WHERE `nfsGroupMembers`.`ngmID` IN (' . implode(',', $nodeIDs) . ')'
+            . " AND `images`.`imageEnabled` = '1'"
+            . ' GROUP BY `images`.`imageID`, `nfsGroupMembers`.`ngmID`'
+            . ' ON DUPLICATE KEY UPDATE'
+            . ' `ivRequestedAt` = NOW(),'
+            . ' `ivRequested` = IF(`ivRequested` = ' . $req . ', ' . $req
+            . ', ' . $sched . ')'
+        );
     }
     /**
      * Clears the request flag a pass has served.
@@ -230,5 +315,71 @@ class ImageVerificationManager extends FOGManagerController
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
             . ' AND (`ivRequestedAt` IS NULL OR `ivRequestedAt` < ?)'
         )->execute([(int)$imageID, (int)$nodeID, (string)$passStart]);
+    }
+    /**
+     * The count of each derived state for each of several nodes.
+     *
+     * One grouped read of the rows, then the counting happens here through
+     * ImageIntegrity::derive(), so a derived state (Stale) is right and a
+     * SQL GROUP BY on ivState cannot miscount it. A copy with no row counts as
+     * Not Verified. Only state counts leave: no message, no file path.
+     *
+     * @param int[] $nodeIDs  The storage nodes.
+     * @param int[] $imageIDs The images each node is expected to hold.
+     *
+     * @return array nodeID => [state => count], zero counts omitted. Every
+     *               node asked for is a key, with [] when there is no image.
+     */
+    public function nodeSummaries(array $nodeIDs, array $imageIDs)
+    {
+        $nodeIDs = array_values(array_unique(array_map('intval', $nodeIDs)));
+        $imageIDs = array_values(array_unique(array_map('intval', $imageIDs)));
+        $out = [];
+        foreach ($nodeIDs as $nodeID) {
+            $out[$nodeID] = [];
+        }
+        if (!$nodeIDs || !$imageIDs) {
+            return $out;
+        }
+        // The ids are cast to int above, so they are safe to write inline.
+        $rows = self::$DB->query(
+            'SELECT `imageVerifications`.`ivNodeID` AS `node`, '
+            . '`imageVerifications`.`ivImageID` AS `image`, '
+            . '`imageVerifications`.`ivState` AS `state`, '
+            . '`imageVerifications`.`ivGeneration` AS `gen`, '
+            . '`imageVerifications`.`ivReadAt` AS `readat`, '
+            . '`images`.`imageGeneration` AS `imggen` '
+            . 'FROM `imageVerifications` JOIN `images` ON '
+            . '`images`.`imageID` = `imageVerifications`.`ivImageID` '
+            . 'WHERE `imageVerifications`.`ivNodeID` IN ('
+            . implode(',', $nodeIDs) . ') AND `imageVerifications`.`ivImageID` IN ('
+            . implode(',', $imageIDs) . ')'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false.
+        $rows = is_array($rows) ? $rows : [];
+        $seen = [];
+        // Once for all rows: the validity cutoff, so a Verified copy read too
+        // long ago counts as Expired, as on the Integrity tab.
+        $cutoff = ImageIntegrity::validCutoff();
+        foreach ($rows as $row) {
+            $nodeID = (int)$row['node'];
+            $state = ImageIntegrity::deriveRow(
+                $row,
+                (int)$row['imggen'],
+                $cutoff
+            );
+            $out[$nodeID][$state] = ($out[$nodeID][$state] ?? 0) + 1;
+            $seen[$nodeID] = ($seen[$nodeID] ?? 0) + 1;
+        }
+        // An image with no row on a node is Not Verified.
+        foreach ($nodeIDs as $nodeID) {
+            $missing = count($imageIDs) - ($seen[$nodeID] ?? 0);
+            if ($missing > 0) {
+                $out[$nodeID][ImageIntegrity::NOT_VERIFIED] = (
+                    $out[$nodeID][ImageIntegrity::NOT_VERIFIED] ?? 0
+                ) + $missing;
+            }
+        }
+        return $out;
     }
 }

@@ -38,6 +38,7 @@ use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
+use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
 
 /**
@@ -5316,6 +5317,10 @@ class FOGConfigurationPage extends FOGPage
             'FOG_PXE_HIDDENMENU_TIMEOUT' => true,
             'FOG_KERNEL_LOGLEVEL' => ['min' => 0, 'max' => 7],
             'FOG_WIPE_TIMEOUT' => true,
+            // Image Verification (schema 524). 0 turns each one off.
+            'IMAGEVERIFYVALIDDAYS' => ['min' => 0, 'max' => 3650],
+            'IMAGEVERIFYMAXJOBS' => ['min' => 0, 'max' => 64],
+            'IMAGEVERIFYREADLIMIT' => ['min' => 0, 'max' => 100000],
             // FOG Linux Service Logs
             'SERVICE_LOG_SIZE' => true,
             // FOG Linux Service Sleep Times
@@ -6193,6 +6198,18 @@ class FOGConfigurationPage extends FOGPage
                             DebugSshKeys::normalizeStored($val),
                             $set,
                         ];
+                        break;
+                    case 'IMAGEVERIFYSCHEDULE':
+                        // A cron value, or empty for off. Refused rather than
+                        // stored: the service treats a bad value as off, so
+                        // a typo would silently turn the check off.
+                        try {
+                            $set = ImageIntegrity::normalizeSchedule($set ?? '');
+                        } catch (\Exception $e) {
+                            throw new \Exception(
+                                $name . ' ' . $e->getMessage()
+                            );
+                        }
                         break;
                     case 'FOG_MEMORY_LIMIT':
                         if ($set < 128) {

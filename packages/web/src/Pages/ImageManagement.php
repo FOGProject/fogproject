@@ -1449,6 +1449,7 @@ class ImageManagement extends FOGPage
                 _('Generation'),
                 _('Last Attempt'),
                 _('Last Success'),
+                _('Last Full Read'),
                 _('Duration'),
                 _('Problems')
             ] as $heading

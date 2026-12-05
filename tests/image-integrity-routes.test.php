@@ -96,7 +96,9 @@ $db->responder = function ($statement, $binds) use (&$sql) {
     $sql[] = $statement;
     $base = [
         'gid' => '1', 'gname' => 'A', 'isprimary' => '1', 'master' => '1',
-        'enabled' => '1', 'imggen' => '3'
+        'enabled' => '1', 'imggen' => '3',
+        // ivReadAt (schema 524): none of these rows has one.
+        'readat' => null
     ];
     return [
         $base + [
@@ -168,6 +170,42 @@ $t->check(
     'notverified' === $rows[1]['state'] && 'Not Verified' === $rows[1]['label']
         && 0 === $rows[1]['generation'] && [] === $rows[1]['failures']
 );
+
+// 3b. Expired (#2429, phase 3) on the Integrity tab: with the validity period
+// on, a Verified row read before the cutoff, or at an unknown time, is Expired.
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_settingsCache',
+    ['IMAGEVERIFYVALIDDAYS' => ['value' => '30', 'ts' => time()]]
+);
+FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+$verifiedRow = function ($nid, $readat) {
+    return [
+        'gid' => '1', 'gname' => 'A', 'isprimary' => '1', 'master' => '1',
+        'enabled' => '1', 'imggen' => '3', 'nid' => $nid, 'nname' => 'n' . $nid,
+        'ivid' => '5', 'state' => 'verified', 'gen' => '3', 'requested' => '0',
+        'attempt' => null, 'success' => null, 'successgen' => '3',
+        'duration' => '1', 'failures' => null, 'message' => '',
+        'readat' => $readat
+    ];
+};
+$db->responder = function ($statement, $binds) use ($verifiedRow) {
+    if (false === strpos($statement, 'imageVerifications')) {
+        return null;
+    }
+    return [
+        $verifiedRow('20', date('Y-m-d H:i:s')),
+        $verifiedRow('21', '2001-01-01 00:00:00'),
+        $verifiedRow('22', null)
+    ];
+};
+$exp = ImageIntegrity::rows(5);
+$t->check(
+    'with the validity period on, an old read and an unknown read are Expired, a fresh read Verified',
+    'verified' === $exp[0]['state'] && 'expired' === $exp[1]['state']
+        && 'expired' === $exp[2]['state'] && 'Expired' === $exp[1]['label']
+);
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
 
 // 4. request(): one statement, every enabled node, ON DUPLICATE KEY.
 $sql = [];

@@ -1565,6 +1565,9 @@ msgstr "Tous droits réservés."
 msgid "All task types, including types added later"
 msgstr "Tous les types de tâches, y compris les types ajoutés ultérieurement"
 
+msgid "All verification slots are in use, so this check waits for one"
+msgstr ""
+
 msgid "Allocated"
 msgstr "Alloué"
 
@@ -6870,6 +6873,10 @@ msgstr "Dernier déploiement"
 
 msgid "Last Deployed"
 msgstr "Dernier déploiement"
+
+#, fuzzy
+msgid "Last Full Read"
+msgstr "Lister tous les rôles"
 
 msgid "Last Ping"
 msgstr "Dernier ping"
@@ -13201,6 +13208,14 @@ msgstr "L'image n'est pas activée."
 msgid "The image storage group assigned is not valid"
 msgstr "Le groupe de stockage attribué à l’image n’est pas valide."
 
+#, fuzzy
+msgid "The image verification schedule is due"
+msgstr "Calcul de la taille de l'image pour"
+
+#, fuzzy
+msgid "The image verification schedule is not valid and is off"
+msgstr "L'image n'est pas activée."
+
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
 msgstr ""
 
@@ -13619,7 +13634,7 @@ msgstr "La préférence a été validée."
 msgid "The resource is not in a cancellable state."
 msgstr "La ressource n'est pas annulable."
 
-msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A node the service has not seen has state notverified."
+msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A verified row whose files were last read (`readAt`) before the validity period of IMAGEVERIFYVALIDDAYS days is expired. A node the service has not seen has state notverified."
 msgstr ""
 
 #, php-format
@@ -13660,6 +13675,9 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
 msgid "The saved filter."
 msgstr "Le filtre enregistré."
+
+msgid "The schedule needs five fields: minute, hour, day of month, month and day of week"
+msgstr ""
 
 #, fuzzy
 msgid "The scope was deleted."
@@ -15530,6 +15548,9 @@ msgid "When FOG does not serve DHCP, the installer lists the option 67 file for 
 msgstr ""
 
 msgid "When a host has software assigned, this snapin runs before the software instead of after. Use it for a snapin that a package would block, for example a PowerShell script that security software stops once installed. Needs FOG Agent v0.1.27 or later."
+msgstr ""
+
+msgid "When the oldest file of the copy was last read in full. Null when unknown."
 msgstr ""
 
 msgid "When the plugin is removed, the assigned key will remain"
