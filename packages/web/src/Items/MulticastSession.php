@@ -68,7 +68,11 @@ class MulticastSession extends FOGController
         'anon5' => 'msAnon5',
         'transferstart' => 'msTransferStart',
         // 0 Auto, 4 IPv4, 6 IPv6 (#2152).
-        'family' => 'msFamily'
+        'family' => 'msFamily',
+        // The predicted time of the session in seconds, from
+        // HostImagingRate::predictSeconds() when a group deploy created it
+        // (#2469). NULL otherwise.
+        'predictedSecs' => 'msPredictedSecs'
     ];
     /**
      * Additional Fields
@@ -333,6 +337,11 @@ class MulticastSession extends FOGController
      *                            caller allocates it, after assertCapacity()
      *                            and before it cancels anything, so a refusal
      *                            cancels nothing.
+     * @param int|null $predictedSecs The predicted time of the session, in
+     *                            seconds (#2469). Group deploys pass
+     *                            HostImagingRate::predictSeconds(); null,
+     *                            the default (Retry incomplete hosts),
+     *                            stores NULL.
      *
      * @throws \Exception When the session cannot be saved.
      *
@@ -351,7 +360,8 @@ class MulticastSession extends FOGController
         $wol,
         $passreset,
         $family,
-        $port
+        $port,
+        $predictedSecs = null
     ) {
         $hostIDs = array_values($hostIDs);
         $hostCount = count($hostIDs);
@@ -390,7 +400,11 @@ class MulticastSession extends FOGController
             // wrote it on the task rows only, so the session page showed
             // "No" and a retry lost the flag.
             ->set('shutdown', (int)(bool)$shutdown)
-            ->set('family', (int)$family);
+            ->set('family', (int)$family)
+            ->set(
+                'predictedSecs',
+                null === $predictedSecs ? null : (int)$predictedSecs
+            );
         // A deletemass() of multicastsessionassociation by 'hostID' used to
         // hang off this save(). That table has only ever had
         // msaID/msID/tID -- there is no hostID -- so _buildSql mapped the

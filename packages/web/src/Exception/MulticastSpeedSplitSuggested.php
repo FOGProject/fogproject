@@ -20,8 +20,9 @@ namespace FOG\Exception;
  * speed check and some hosts would hold the session back (#2391 phase 2).
  *
  * A multicast session moves at the speed of its slowest receiver.
- * HostImagingRate::suggestSplit() marks the hosts that are clearly slower
- * than the fastest one, or whose disk is failing. The deploy creates nothing
+ * HostImagingRate::suggestSplit() marks the hosts whose own session makes
+ * the average host finish at least 20% sooner, by its prediction (#2469),
+ * or whose disk is failing. The deploy creates nothing
  * and the page answers HTTP 409 with the hosts, so the admin can keep one
  * session or put the slow hosts in their own. Only an instant deploy from the
  * group page or the host list asks: the REST route and the scheduler never
@@ -38,7 +39,7 @@ class MulticastSpeedSplitSuggested extends \Exception
     /**
      * The storage group buckets that have a suggestion.
      *
-     * @var array<int, array{groupID: int, group: string, hosts: array<int, array{id: int, name: string, median: float|null, failing: bool, slow: bool}>}>
+     * @var array<int, array{groupID: int, group: string, hosts: array<int, array{id: int, name: string, median: float|null, failing: bool, slow: bool}>, predicted: array{one: int, average: int, last: int}|null}>
      */
     private $_buckets;
 
@@ -47,8 +48,10 @@ class MulticastSpeedSplitSuggested extends \Exception
      *
      * @param string $message The text for a caller with no list to show.
      * @param array  $buckets One entry per storage group with a suggestion:
-     *                        groupID, group (its name) and hosts, each with
-     *                        id, name, median, failing and slow.
+     *                        groupID, group (its name), hosts, each with
+     *                        id, name, median, failing and slow, and
+     *                        predicted (one, average and last in seconds,
+     *                        or null).
      * @param int    $code    The exception code.
      */
     public function __construct(
@@ -63,7 +66,7 @@ class MulticastSpeedSplitSuggested extends \Exception
     /**
      * The storage group buckets that have a suggestion.
      *
-     * @return array<int, array{groupID: int, group: string, hosts: array<int, array{id: int, name: string, median: float|null, failing: bool, slow: bool}>}>
+     * @return array<int, array{groupID: int, group: string, hosts: array<int, array{id: int, name: string, median: float|null, failing: bool, slow: bool}>, predicted: array{one: int, average: int, last: int}|null}>
      */
     public function getBuckets(): array
     {

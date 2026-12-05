@@ -1924,7 +1924,8 @@ trait FOGPageRender
      * MulticastSpeedSplitSuggested with it, so the browser reads one shape:
      * `speedSplit`, one entry per host, and `labels`. The rate is text the
      * server formats, the same way the host page's "Last imaging rate" does,
-     * so the browser formats nothing.
+     * so the browser formats nothing. `labels.predicted` is the list of
+     * predicted-time lines, one per storage group with a prediction (#2469).
      *
      * @param MulticastSpeedSplitSuggested $e The refusal
      *                                        Group::createImagePackage()
@@ -1936,7 +1937,28 @@ trait FOGPageRender
         MulticastSpeedSplitSuggested $e
     ) {
         $hosts = [];
+        // One predicted line per bucket with a prediction (#2469). With two
+        // or more buckets, each line starts with its storage group.
+        $predicted = [];
+        $many = count($e->getBuckets()) > 1;
+        $minutes = function ($seconds) {
+            return ceil($seconds / 60) . ' ' . _('min');
+        };
         foreach ($e->getBuckets() as $bucket) {
+            $times = $bucket['predicted'] ?? null;
+            if (null !== $times) {
+                $line = sprintf(
+                    /* translators: %1$s, %2$s and %3$s are times, such as
+                       "11 min" */
+                    _('Predicted: hosts finish on average in %1$s instead of %2$s; the last host in %3$s.'),
+                    $minutes($times['average']),
+                    $minutes($times['one']),
+                    $minutes($times['last'])
+                );
+                $predicted[] = $many
+                    ? (string)$bucket['group'] . ': ' . $line
+                    : $line;
+            }
             foreach ($bucket['hosts'] as $host) {
                 $hosts[] = [
                     'id' => (int)$host['id'],
@@ -1966,6 +1988,8 @@ trait FOGPageRender
                 'labels' => [
                     'heading' => $e->getMessage(),
                     'detail' => _('Hosts left on Slow get a session of their own, so they no longer hold up the rest. The rate is the median of each host\'s recent unicast deploys.'),
+                    // A list of lines, shown under the detail line.
+                    'predicted' => $predicted,
                     'host' => _('Host'),
                     'group' => _('Storage group'),
                     'rate' => _('Rate'),

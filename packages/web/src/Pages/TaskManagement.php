@@ -621,12 +621,24 @@ class TaskManagement extends FOGPage
                 _('Started'),
                 '<span id="multicast-session-start">'
                 . \Initiator::e($info['starttime']) . '</span>'
-            ],
-            [
-                _('Max wait'),
-                '<span id="multicast-session-maxwait">'
-                . \Initiator::e(self::_maxWaitText((int)$info['maxwait'])) . '</span>'
             ]
+        ];
+        // The time a group deploy predicted for the session (#2469). The
+        // value never changes, so the refresh JSON does not carry it. NULL
+        // (no prediction) shows no row.
+        $predictedSecs = $session->predictedSecs ?? null;
+        if (null !== $predictedSecs && '' !== $predictedSecs) {
+            $rows[] = [
+                _('Predicted'),
+                '<span id="multicast-session-predicted">'
+                . \Initiator::e(ceil((int)$predictedSecs / 60) . ' ' . _('min'))
+                . '</span>'
+            ];
+        }
+        $rows[] = [
+            _('Max wait'),
+            '<span id="multicast-session-maxwait">'
+            . \Initiator::e(self::_maxWaitText((int)$info['maxwait'])) . '</span>'
         ];
         foreach ($rows as $row) {
             echo '<dt class="col-sm-5">' . \Initiator::e($row[0]) . '</dt>'
