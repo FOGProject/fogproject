@@ -262,6 +262,11 @@ msgid_plural "%d printers"
 msgstr[0] "%d 台のプリンター"
 
 #, fuzzy, php-format
+msgid "%d problem"
+msgid_plural "%d problems"
+msgstr[0] "項目が見つかりません"
+
+#, fuzzy, php-format
 msgid "%d problem found."
 msgid_plural "%d problems found."
 msgstr[0] "項目が見つかりません"
@@ -307,6 +312,14 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s (disabled)"
 msgstr "無効"
+
+#, fuzzy, php-format
+msgid "%s (master node)"
+msgstr "マスターノード"
+
+#, fuzzy, php-format
+msgid "%s (master node, disabled)"
+msgstr "利用可能なマスターノードがありません"
 
 #, fuzzy, php-format
 msgid "%s (unregistered)"
@@ -2852,6 +2865,10 @@ msgstr "コピー"
 msgid "Copy from existing"
 msgstr "既存の項目からコピー"
 
+#, fuzzy
+msgid "Copy generation"
+msgstr "生成"
+
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr "今すぐコピーしてください。保存されないため、再表示できません。"
 
@@ -4884,6 +4901,10 @@ msgstr ""
 msgid "Files only on a target node are removed"
 msgstr ""
 
+#, fuzzy
+msgid "Files read"
+msgstr "内容を確認しました"
+
 msgid "Filesize"
 msgstr "ファイルサイズ"
 
@@ -6032,6 +6053,10 @@ msgstr "イメージを追加しました！"
 msgid "Image architecture"
 msgstr "イメージのアーキテクチャ"
 
+#, fuzzy
+msgid "Image generation"
+msgstr "イメージ全般"
+
 msgid "Image is invalid"
 msgstr "イメージが無効です"
 
@@ -6945,6 +6970,10 @@ msgstr "前回の更新リング"
 #, fuzzy
 msgid "Last seen"
 msgstr "最終確認日時"
+
+#, fuzzy
+msgid "Last verified"
+msgstr "更新日時"
 
 msgid "Latest (upgrade at each check)"
 msgstr "最新版（チェックのたびにアップグレード）"
@@ -10249,6 +10278,9 @@ msgstr "いずれかの名前を変更するか、削除してください。"
 #, php-format
 msgid "Renamed %d duplicate role name(s) to restore the unique-name guarantee. No access was changed."
 msgstr "ロール名の一意性を確保するため、重複するロール名 %d 件を変更しました。アクセス権は変更されていません。"
+
+msgid "Repair attempts"
+msgstr ""
 
 #, php-format
 msgid "Repaired %1$d orphaned work row(s) across %2$d column(s)"
@@ -13972,6 +14004,9 @@ msgstr "アップロードしたファイルが upload_max_filesize を超えて
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "アップロードしたファイルは一部しかアップロードされませんでした"
+
+msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
+msgstr ""
 
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr "ファイルにバージョンとリリースを記録できなかったため、「不明」と報告されます。PHP のエラーログを確認してください。"
@@ -18061,9 +18096,6 @@ msgstr "{node}"
 
 #~ msgid "Image Desc"
 #~ msgstr "イメージの説明"
-
-#~ msgid "Image General"
-#~ msgstr "イメージ全般"
 
 #~ msgid "Image History"
 #~ msgstr "イメージ履歴"

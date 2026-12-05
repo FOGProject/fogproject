@@ -277,6 +277,12 @@ msgstr[0] "%d imprimante"
 msgstr[1] "%d imprimantes"
 
 #, fuzzy, php-format
+msgid "%d problem"
+msgid_plural "%d problems"
+msgstr[0] "Aucun élément trouvé"
+msgstr[1] "Aucun élément trouvé"
+
+#, fuzzy, php-format
 msgid "%d problem found."
 msgid_plural "%d problems found."
 msgstr[0] "Aucun élément trouvé"
@@ -325,6 +331,14 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s (disabled)"
 msgstr "désactivé"
+
+#, fuzzy, php-format
+msgid "%s (master node)"
+msgstr "Nœud maître"
+
+#, fuzzy, php-format
+msgid "%s (master node, disabled)"
+msgstr "Aucun nœud maître disponible"
 
 #, fuzzy, php-format
 msgid "%s (unregistered)"
@@ -2861,6 +2875,10 @@ msgstr "Copier"
 msgid "Copy from existing"
 msgstr "Copier à partir d'un modèle existant"
 
+#, fuzzy
+msgid "Copy generation"
+msgstr "Enregistrement de l'hôte"
+
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr "Copiez-le maintenant. Il n'est pas enregistré et ne peut plus être affiché."
 
@@ -4890,6 +4908,10 @@ msgstr ""
 msgid "Files only on a target node are removed"
 msgstr ""
 
+#, fuzzy
+msgid "Files read"
+msgstr "Taille du fichier"
+
 msgid "Filesize"
 msgstr "Taille du fichier"
 
@@ -6035,6 +6057,10 @@ msgstr "Image ajoutée !"
 msgid "Image architecture"
 msgstr "Architecture d'image"
 
+#, fuzzy
+msgid "Image generation"
+msgstr "Description de l'image"
+
 msgid "Image is invalid"
 msgstr "L'image est invalide."
 
@@ -6948,6 +6974,10 @@ msgstr "Dernier anneau de mise à jour"
 #, fuzzy
 msgid "Last seen"
 msgstr "Dernière activité"
+
+#, fuzzy
+msgid "Last verified"
+msgstr "Vérifié"
 
 msgid "Latest (upgrade at each check)"
 msgstr "Dernière version (mise à jour à chaque vérification)"
@@ -10240,6 +10270,9 @@ msgstr "Renommez-en ou supprimez-en un."
 #, php-format
 msgid "Renamed %d duplicate role name(s) to restore the unique-name guarantee. No access was changed."
 msgstr "%d noms de rôles dupliqués ont été renommés afin de rétablir la garantie d'unicité. Aucun accès n'a été modifié."
+
+msgid "Repair attempts"
+msgstr ""
 
 #, php-format
 msgid "Repaired %1$d orphaned work row(s) across %2$d column(s)"
@@ -13958,6 +13991,9 @@ msgstr "Le fichier téléversé dépasse la taille maximale autorisée (upload_m
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "Le fichier n'a été téléversé que partiellement."
+
+msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
+msgstr ""
 
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr "La version et la publication n'ont pas pu être enregistrées dans le fichier ; elles seront donc signalées comme inconnues. Consultez le journal des erreurs PHP."

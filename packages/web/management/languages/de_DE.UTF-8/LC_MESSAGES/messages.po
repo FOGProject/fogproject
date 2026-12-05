@@ -275,6 +275,12 @@ msgstr[0] "Drucker"
 msgstr[1] "Drucker"
 
 #, fuzzy, php-format
+msgid "%d problem"
+msgid_plural "%d problems"
+msgstr[0] "Keine Elemente gefunden"
+msgstr[1] "Keine Elemente gefunden"
+
+#, fuzzy, php-format
 msgid "%d problem found."
 msgid_plural "%d problems found."
 msgstr[0] "Keine Elemente gefunden"
@@ -323,6 +329,14 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s (disabled)"
 msgstr "Deaktiviert"
+
+#, fuzzy, php-format
+msgid "%s (master node)"
+msgstr "Master-Knoten"
+
+#, fuzzy, php-format
+msgid "%s (master node, disabled)"
+msgstr "Pfad ist nicht verfügbar"
 
 #, fuzzy, php-format
 msgid "%s (unregistered)"
@@ -3129,6 +3143,10 @@ msgstr ""
 msgid "Copy from existing"
 msgstr "Kopie von bereits existierenden"
 
+#, fuzzy
+msgid "Copy generation"
+msgstr "Host-Registrierung"
+
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
@@ -5393,6 +5411,10 @@ msgid "Files only on a target node are removed"
 msgstr ""
 
 #, fuzzy
+msgid "Files read"
+msgstr "Dateigröße"
+
+#, fuzzy
 msgid "Filesize"
 msgstr "Dateigröße"
 
@@ -6697,6 +6719,10 @@ msgid "Image architecture"
 msgstr "Geschützt"
 
 #, fuzzy
+msgid "Image generation"
+msgstr "Imagebeschreibung"
+
+#, fuzzy
 msgid "Image is invalid"
 msgstr "Image ist nicht gültig"
 
@@ -7755,6 +7781,10 @@ msgstr "Images"
 #, fuzzy
 msgid "Last seen"
 msgstr "Zuletzt hochgeladen"
+
+#, fuzzy
+msgid "Last verified"
+msgstr "(empfohlen)"
 
 msgid "Latest (upgrade at each check)"
 msgstr ""
@@ -11393,6 +11423,9 @@ msgstr "Fehler beim Aktualisieren des Tasks"
 
 #, php-format
 msgid "Renamed %d duplicate role name(s) to restore the unique-name guarantee. No access was changed."
+msgstr ""
+
+msgid "Repair attempts"
 msgstr ""
 
 #, php-format
@@ -15443,6 +15476,9 @@ msgstr "Die hochgeladene Datei überschreitet die Upload_max_filesize"
 
 msgid "The uploaded file was only partially uploaded"
 msgstr "Die hochgeladene Datei wurde nur teilweise hochgeladen"
+
+msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
+msgstr ""
 
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr ""

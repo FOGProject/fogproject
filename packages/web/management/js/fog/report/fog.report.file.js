@@ -463,6 +463,38 @@
           }
         });
       break;
+      // Image Integrity
+      //
+      // One row per image and storage node, in the server's order (image
+      // name). imageLink is markup the server built through entityLink(),
+      // which escapes the name, so it is the one column not passed through
+      // render.text(). No window: the report shows the copies as they are.
+    case 'image integrity':
+      var imageIntegrityTable = $('#imageintegrityreport-table'),
+        table = imageIntegrityTable.registerTable(null, {
+          order: [],
+          buttons: reportFileButtons,
+          columns: [
+            {data: 'imageLink'},
+            {data: 'group', render: $.fn.dataTable.render.text()},
+            {data: 'node', render: $.fn.dataTable.render.text()},
+            {data: 'state', render: $.fn.dataTable.render.text()},
+            {data: 'generation', render: $.fn.dataTable.render.text()},
+            {data: 'imageGeneration', render: $.fn.dataTable.render.text()},
+            {data: 'lastSuccess', render: $.fn.dataTable.render.text()},
+            {data: 'readAt', render: $.fn.dataTable.render.text()},
+            {data: 'problems', render: $.fn.dataTable.render.text()},
+            {data: 'repairAttempts', render: $.fn.dataTable.render.text()}
+          ],
+          processing: true,
+          serverSide: false,
+          select: false,
+          ajax: {
+            url: windowedUrl(),
+            type: 'post'
+          }
+        });
+      break;
       // Installed Software
       //
       // Not serverSide, same reasoning as software report above: reportRows()
