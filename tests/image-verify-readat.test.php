@@ -32,6 +32,7 @@
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/file-hash-fakes.php';
+require_once __DIR__ . '/lib/current-row-fake.php';
 
 FileHashFakes::install();
 FogTestHarness::boot('image-verify-readat');
@@ -69,6 +70,8 @@ class ReadAtFakeManifests
  */
 class ReadAtFakeVerifications
 {
+    use CurrentRowFake;
+
     /** @var array The row. */
     public $row = ['state' => 'notverified', 'requested' => 0, 'readAt' => null];
 
@@ -152,7 +155,8 @@ function readAtPass()
         $root,
         true,
         $current,
-        false
+        false,
+        'node2'
     );
 }
 

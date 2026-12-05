@@ -13,6 +13,7 @@
 
 namespace FOG\Service;
 
+use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
@@ -99,6 +100,37 @@ abstract class FOGService extends FOGBase
      * @var int
      */
     public static $sleepdefault = 600;
+    /**
+     * Where the image integrity audit rows go (#2429, ADR 0021).
+     *
+     * Null writes through Audit::record(). A test sets a callable that takes
+     * the row array, so it captures the rows with no database. The daemons
+     * here have no injected $io like NetworkServiceRunner, so this static is
+     * the injection point, in the way ImageVerify::$slotSleeper is for the
+     * sleep.
+     *
+     * @var callable|null
+     */
+    public static $auditSink = null;
+    /**
+     * The once-only audit rows this process has written (_auditImageOnce()).
+     *
+     * Key => true for a row already written. A key ending in '|since' holds
+     * instead the time (an int from time()) the replicator first saw a
+     * source unverified: the nosource row waits one verify pass interval
+     * from it. It lives in the process: a restart of the daemon starts it
+     * empty, and then one more row is written for a condition that is still
+     * true. That is accepted. A table to remember it for ever would cost
+     * more than one repeated row.
+     *
+     * It grows by one entry for each image, node and reason in the life of
+     * the process. _auditForget() clears an entry when its condition ends.
+     * The growth is bounded by the images and nodes the site has, and it is
+     * negligible.
+     *
+     * @var array
+     */
+    protected static $auditOnce = [];
     /**
      * Process references
      *
@@ -848,6 +880,11 @@ abstract class FOGService extends FOGBase
             self::outall(' * ' . sprintf($runAsFormat, $objType, $shownName));
             return;
         }
+        // The key of the once-only "no trusted source" row (#2429, ADR 0021):
+        // an image on this node. Built for every item; only the Image
+        // guards below use it.
+        $noSourceKey = 'nosource|' . (int)$Obj->get('id') . '|'
+            . (int)$myStorageNodeID . '|';
         // #2429: a copy FOGImageVerify recorded as Failed is not the truth.
         // Without this guard the cached hash of the corrupt master makes
         // every good replica file a mismatch: it is deleted and the corrupt
@@ -860,6 +897,20 @@ abstract class FOGService extends FOGBase
                     _('%s: the copy on this node failed verification; it is not replicated until it verifies'),
                     $shownName
                 )
+            );
+            // Every cycle meets this until the copy verifies: one row for
+            // the source, the generation and the reason.
+            self::_auditImageOnce(
+                $noSourceKey . (int)$Obj->get('generation') . '|failed',
+                Audit::IMAGE_REPAIR_NOSOURCE,
+                Audit::SOURCE_REPLICATOR,
+                (int)$Obj->get('id'),
+                (string)$Obj->get('name'),
+                sprintf(
+                    'Replication skipped: the copy on node %s failed verification',
+                    self::_nodeLabel($myStorageNode->name, $myStorageNodeID)
+                ),
+                Audit::FAILED
             );
             return;
         }
@@ -879,8 +930,42 @@ abstract class FOGService extends FOGBase
                         $shownName
                     )
                 );
+                // As for a Failed source above: once, not every cycle. Not
+                // until the source has stayed unverified for one verify pass
+                // interval: a new capture waits for its own verify (the
+                // handoff marks it; a large image hashes for minutes), which
+                // is expected, so the log line above is enough. After that
+                // the source is truly stuck (FOGImageVerify off or stopped on
+                // this node, for example), and the row is written. The first
+                // sighting is kept in the memo under the same prefix, so it
+                // is forgotten when the source verifies. (Not the capture
+                // time: images.imageLastDeploy is written by every deploy.)
+                $unverifiedKey = $noSourceKey . (int)$Obj->get('generation')
+                    . '|unverified';
+                $sinceKey = $unverifiedKey . '|since';
+                if (!isset(self::$auditOnce[$sinceKey])) {
+                    self::$auditOnce[$sinceKey] = time();
+                }
+                if (time() - self::$auditOnce[$sinceKey]
+                    >= self::_verifyPassSeconds()
+                ) {
+                    self::_auditImageOnce(
+                        $unverifiedKey,
+                        Audit::IMAGE_REPAIR_NOSOURCE,
+                        Audit::SOURCE_REPLICATOR,
+                        (int)$Obj->get('id'),
+                        (string)$Obj->get('name'),
+                        sprintf(
+                            'Replication skipped: the copy on node %s is not verified',
+                            self::_nodeLabel($myStorageNode->name, $myStorageNodeID)
+                        ),
+                        Audit::FAILED
+                    );
+                }
                 return;
             }
+            // The source is trusted again: a later skip is a new event.
+            self::_auditForget($noSourceKey);
             if (ImageIntegrity::isBeingCaptured((int)$Obj->get('id'))) {
                 self::outall(
                     ' * ' . sprintf(
@@ -890,6 +975,10 @@ abstract class FOGService extends FOGBase
                 );
                 return;
             }
+        } elseif ('Image' === $objType) {
+            // Setting off: only the Failed guard above can skip an image,
+            // and it did not.
+            self::_auditForget($noSourceKey);
         }
         self::outall(
             ' * ' . _('Found') . ' ' . _($objType) . ' ' . _('to transfer to')
@@ -1093,6 +1182,8 @@ abstract class FOGService extends FOGBase
                     );
                     continue;
                 }
+                $capKey = 'repairfailed|' . (int)$Obj->get('id') . '|'
+                    . (int)$StorageNode->id . '|';
                 if (self::_repairCapReached($Obj, $StorageNode->id)) {
                     self::outall(
                         ' | ' . sprintf(
@@ -1101,8 +1192,42 @@ abstract class FOGService extends FOGBase
                             ImageVerificationManager::REPAIR_MAX_ATTEMPTS
                         )
                     );
+                    // The cap stays reached on every cycle after this one,
+                    // so the row is written once for the target at this
+                    // generation (the memo is the process's; a restart
+                    // writes one more, see $auditOnce). Only once the last
+                    // attempt has a Failed result at this generation: until
+                    // then it may still verify (a slow transfer, or a large
+                    // image still hashing), and "failed" then "succeeded"
+                    // would both be in the log. The memo is set only when
+                    // the row is written, so a later cycle writes it.
+                    $capRow = (new ImageVerificationManager())->currentRow(
+                        (int)$Obj->get('id'),
+                        (int)$StorageNode->id
+                    );
+                    if (null !== $capRow
+                        && ImageIntegrity::FAILED === $capRow['state']
+                        && (int)$Obj->get('generation') === $capRow['generation']
+                    ) {
+                        self::_auditImageOnce(
+                            $capKey . (int)$Obj->get('generation'),
+                            Audit::IMAGE_REPAIR_FAILED,
+                            Audit::SOURCE_REPLICATOR,
+                            (int)$Obj->get('id'),
+                            (string)$Obj->get('name'),
+                            sprintf(
+                                'Repair stopped on node %s after %d attempts',
+                                self::_nodeLabel($StorageNode->name, $StorageNode->id),
+                                ImageVerificationManager::REPAIR_MAX_ATTEMPTS
+                            ),
+                            Audit::FAILED
+                        );
+                    }
                     continue;
                 }
+                // Below the cap again (a Verified result cleared the count):
+                // a later failure at the cap is a new event.
+                self::_auditForget($capKey);
             }
             // A sync item or snapin that was not there for rule D is not
             // there now.
@@ -1426,6 +1551,18 @@ abstract class FOGService extends FOGBase
                         . $filename
                         . '(' . $nodename . ')'
                     );
+                    // The copy on the target is incomplete: Pending is the
+                    // true state until the transfer is verified, so it is
+                    // marked before the transfer starts (IMAGEVERIFYREPAIR,
+                    // #2429). Once for the target in a cycle. Off: as before.
+                    if ($repairOn) {
+                        self::_markImageRepairing(
+                            $Obj,
+                            $StorageNode->id,
+                            $repairMarkedThisCycle,
+                            $StorageNode->name
+                        );
+                    }
                     continue;
                 } elseif (!is_int($lindex)) {
                     if (!$deleteTargetOnlyFiles) {
@@ -1463,7 +1600,8 @@ abstract class FOGService extends FOGBase
                         self::_markImageRepairing(
                             $Obj,
                             $StorageNode->id,
-                            $repairMarkedThisCycle
+                            $repairMarkedThisCycle,
+                            $StorageNode->name
                         );
                     } else {
                         self::_markImageDue($objType, $Obj, $StorageNode->id);
@@ -1678,7 +1816,8 @@ abstract class FOGService extends FOGBase
                     self::_markImageRepairing(
                         $Obj,
                         $StorageNode->id,
-                        $repairMarkedThisCycle
+                        $repairMarkedThisCycle,
+                        $StorageNode->name
                     );
                 } else {
                     self::_markImageDue($objType, $Obj, $StorageNode->id);
@@ -2019,31 +2158,186 @@ abstract class FOGService extends FOGBase
      * Marks a target copy as being repaired (IMAGEVERIFYREPAIR, #2429).
      *
      * The copy is Pending (so Require Verified refuses it while a file is
-     * gone), its repair window opens and one attempt is counted. The caller
-     * marks before it deletes a file, so the row never says Verified while a
+     * gone) and its repair window opens. The caller marks before it deletes
+     * a file or starts a transfer, so the row never says Verified while a
      * file is gone. The mark is once for the target in one cycle.
+     *
+     * Only a mark on a row at the image's current generation is a repair: it
+     * counts an attempt and writes image.repair.started. A row at an older
+     * generation (or none) is the distribution of a new capture, which every
+     * replica goes through: no attempt, no row (markRepairing() says which).
      *
      * @param object $Obj             The image the replicator handles.
      * @param int    $nodeID          The target storage node.
      * @param bool   $markedThisCycle Set true once the target is marked;
      *                                a later call then does nothing.
+     * @param string $nodeName        The target's name, for the audit row.
      *
      * @return void
      */
     protected static function _markImageRepairing(
         $Obj,
         $nodeID,
-        &$markedThisCycle
+        &$markedThisCycle,
+        $nodeName
     ) {
         if ($markedThisCycle) {
             return;
         }
         $markedThisCycle = true;
-        (new ImageVerificationManager())->markRepairing(
+        $repair = (new ImageVerificationManager())->markRepairing(
             (int)$Obj->get('id'),
             (int)$nodeID,
             (int)$Obj->get('generation')
         );
+        if (!$repair) {
+            return;
+        }
+        // One row for each target and cycle: the guard above lets the first
+        // mark through only (#2429, ADR 0021).
+        self::_auditImage(
+            Audit::IMAGE_REPAIR_STARTED,
+            Audit::SOURCE_REPLICATOR,
+            (int)$Obj->get('id'),
+            (string)$Obj->get('name'),
+            sprintf(
+                'Repair started on node %s',
+                self::_nodeLabel($nodeName, $nodeID)
+            )
+        );
+    }
+    /**
+     * One full FOGImageVerify pass interval, in seconds (#2429).
+     *
+     * IMAGEVERIFYSLEEPTIME, an hour by default (ImageVerify::$sleepdefault).
+     * The replicator reads it by name: its own static::$sleeptime is the
+     * replicator's setting, not the verify service's.
+     *
+     * @return int
+     */
+    protected static function _verifyPassSeconds()
+    {
+        return (int)self::getSetting('IMAGEVERIFYSLEEPTIME') ?: 3600;
+    }
+    /**
+     * How a node reads in an audit row: its name, or #id when it has none.
+     *
+     * @param string $nodeName The node's name.
+     * @param int    $nodeID   The node.
+     *
+     * @return string
+     */
+    protected static function _nodeLabel($nodeName, $nodeID)
+    {
+        return '' !== (string)$nodeName ? (string)$nodeName : '#' . (int)$nodeID;
+    }
+    /**
+     * Writes one image integrity row as the server itself (#2429, ADR 0021).
+     *
+     * The actor is Audit::MACHINE_ACTOR and the authSource names the service,
+     * as the VLAN rows of NetworkServiceRunner do. The text is untranslated
+     * (ADR 0021 Decision 5) and is bounded. A write that fails is not the
+     * work's failure: the log says it and the daemon goes on. A sink is a
+     * test's, and it is called outside the try, so its exception is seen.
+     *
+     * @param string $type       An Audit::IMAGE_* constant.
+     * @param string $authSource Audit::SOURCE_IMAGE_VERIFY or
+     *                           Audit::SOURCE_REPLICATOR.
+     * @param int    $imageID    The image.
+     * @param string $imageName  The image's name, for the label.
+     * @param string $text       What happened, untranslated.
+     * @param string $outcome    Audit::ALLOWED, or Audit::FAILED for a row
+     *                           that says something went wrong.
+     *
+     * @return void
+     */
+    protected static function _auditImage(
+        $type,
+        $authSource,
+        $imageID,
+        $imageName,
+        $text,
+        $outcome = Audit::ALLOWED
+    ) {
+        $row = [
+            'type' => $type,
+            'subjectType' => 'image',
+            'subjectID' => (int)$imageID,
+            'subjectLabel' => (string)$imageName,
+            'outcome' => $outcome,
+            'affectedCount' => 1,
+            'renderable' => 1,
+            'text' => substr((string)$text, 0, Audit::MAX_DETAIL),
+            'createdBy' => Audit::MACHINE_ACTOR,
+            'authSource' => $authSource
+        ];
+        if (null !== self::$auditSink) {
+            (self::$auditSink)($row);
+            return;
+        }
+        try {
+            Audit::record($row);
+        } catch (\Throwable $e) {
+            self::outall(
+                ' * The image audit row was not stored: ' . $e->getMessage()
+            );
+        }
+    }
+    /**
+     * Writes an image integrity row once for a condition (#2429).
+     *
+     * A condition the replicator meets every cycle (a source that is not
+     * verified, a target at the attempt cap) must not write a row every
+     * cycle. The key names the condition. _auditForget() clears it when the
+     * condition ends, so the next time it starts it is written again.
+     *
+     * @param string $key        The condition.
+     * @param string $type       An Audit::IMAGE_* constant.
+     * @param string $authSource Audit::SOURCE_IMAGE_VERIFY or
+     *                           Audit::SOURCE_REPLICATOR.
+     * @param int    $imageID    The image.
+     * @param string $imageName  The image's name, for the label.
+     * @param string $text       What happened, untranslated.
+     * @param string $outcome    See _auditImage().
+     *
+     * @return void
+     */
+    protected static function _auditImageOnce(
+        $key,
+        $type,
+        $authSource,
+        $imageID,
+        $imageName,
+        $text,
+        $outcome = Audit::ALLOWED
+    ) {
+        if (isset(self::$auditOnce[$key])) {
+            return;
+        }
+        self::$auditOnce[$key] = true;
+        self::_auditImage(
+            $type,
+            $authSource,
+            $imageID,
+            $imageName,
+            $text,
+            $outcome
+        );
+    }
+    /**
+     * Ends the conditions whose key starts with a prefix (_auditImageOnce()).
+     *
+     * @param string $prefix The start of the keys.
+     *
+     * @return void
+     */
+    protected static function _auditForget($prefix)
+    {
+        foreach (array_keys(self::$auditOnce) as $key) {
+            if (0 === strpos($key, $prefix)) {
+                unset(self::$auditOnce[$key]);
+            }
+        }
     }
     /**
      * Is IMAGEVERIFYREPAIR on, for this item (#2429)?

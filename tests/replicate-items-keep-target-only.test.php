@@ -112,6 +112,8 @@ $harness = "namespace FOGTest;\n"
     // The IMAGEVERIFYREPAIR guards (#2429) are tested in
     // tests/replicator-repair.test.php.
     . "    protected static function _repairEnabled(\$t) { return false; }\n"
+    // The audit rows (#2429) are tested in tests/replicator-repair.test.php.
+    . "    protected static function _auditForget(\$p) { }\n"
     . "    public function _transferRunning(\$t, \$n, \$i) { return null; }\n"
     . "    public function getPID(\$p) { return 0; }\n"
     . "    public function killTasking(\$i, \$t, \$n) { }\n"

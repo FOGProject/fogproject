@@ -3913,13 +3913,19 @@ class Route extends FOGBase
     public static function imageVerify($id)
     {
         Authorization::requireApiObjectScope('image', (int)$id);
-        if (!(new Image((int)$id))->isValid()) {
+        $Image = new Image((int)$id);
+        if (!$Image->isValid()) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 json_encode(['error' => _('No such image.')])
             );
         }
         ImageIntegrity::request((int)$id);
+        // As the page does (ImageManagement::verifyimagePost()): the request
+        // gets its own row, with the API caller as the actor (#2429).
+        Audit::record(
+            ImageIntegrity::requestAuditRow((int)$id, $Image->get('name'))
+        );
         self::printer(
             ['rows' => ImageIntegrity::rows((int)$id)],
             HTTPResponseCodes::HTTP_ACCEPTED

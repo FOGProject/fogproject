@@ -45,6 +45,7 @@
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/file-hash-fakes.php';
+require_once __DIR__ . '/lib/current-row-fake.php';
 
 FileHashFakes::install();
 FogTestHarness::boot('image-verify-schedule');
@@ -273,6 +274,8 @@ class SchedFakeManifests
  */
 class SchedFakeVerifications
 {
+    use CurrentRowFake;
+
     /** @var array<string, mixed> The row. */
     public $row = ['state' => 'verified', 'requested' => 0, 'readAt' => null];
     /** @var int how many times record() ran */
@@ -606,7 +609,8 @@ function schedPass($tick)
         $root,
         true,
         $current,
-        $tick
+        $tick,
+        'node2'
     );
 }
 
@@ -719,13 +723,13 @@ touch($folder . '/d1.img', $old);
 $mf0 = new SchedFakeManifests();
 $iv0 = new SchedFakeVerifications();
 $iv0->row = ['state' => 'notverified', 'requested' => ImageIntegrity::SCHEDULED, 'readAt' => null];
-ImageVerify::serveImage($iv0, $mf0, 2, 20, 'img0', 0, $folder, $root, true, $current, false);
+ImageVerify::serveImage($iv0, $mf0, 2, 20, 'img0', 0, $folder, $root, true, $current, false, 'node2');
 $t->check(
     'generation 0, scheduled pass: no manifest is recorded and the row stays Not Verified',
     [] === $mf0->sets && 'notverified' === $iv0->get('state')
 );
 $iv0->row['requested'] = ImageIntegrity::REQUESTED;
-ImageVerify::serveImage($iv0, $mf0, 2, 20, 'img0', 0, $folder, $root, true, $current, false);
+ImageVerify::serveImage($iv0, $mf0, 2, 20, 'img0', 0, $folder, $root, true, $current, false, 'node2');
 $t->check(
     'generation 0, requested pass: the manifest is recorded and the row is Verified',
     isset($mf0->sets['20|0']) && 'verified' === $iv0->get('state')
@@ -773,9 +777,9 @@ $iv->window = false;
 $iv->records = 0;
 $ok = schedPass(false);
 $t->check(
-    'outside the window the same Failed result is recorded, and the repair columns are not cleared by it',
+    'outside the window the same Failed result is recorded; it clears the window (ivRepairAt) and keeps the attempts, so the cap holds',
     $ok && 1 === $iv->recordCount() && 'failed' === $iv->get('state')
-        && '2030-02-01 10:00:00' === $iv->get('repairAt') && 2 === $iv->get('repairAttempts')
+        && null === $iv->get('repairAt') && 2 === $iv->get('repairAttempts')
 );
 // The file is right again. Inside the window a Verified result is recorded,
 // and it clears the window and the attempts.

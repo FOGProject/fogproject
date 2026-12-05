@@ -12,6 +12,7 @@
  */
 namespace FOG\Service;
 
+use FOG\Audit\Audit;
 use FOG\Items\Image;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
@@ -294,8 +295,10 @@ class ImageVerify extends FOGService
      *                                            may already be corrupt.
      *
      * @return array state, failures (the compare() list), message; readAt
-     *               (the oldest file read time, Verified only); and
-     *               superseded => true when the image changed generation
+     *               (the oldest file read time, Verified only); built => true
+     *               when this pass wrote the manifest (Verified or Failed
+     *               only); and superseded => true when the image changed
+     *               generation
      */
     public static function verifyFolder(
         $nodeID,
@@ -390,6 +393,9 @@ class ImageVerify extends FOGService
             ];
         }
         $has = $manifests->hasGeneration($imageID, $generation);
+        // True when this pass wrote the manifest: serveImage() audits it
+        // (image.baseline.created, #2429).
+        $built = false;
         // Generation 0 was captured before this existed: the first manifest
         // is recorded only when $baseline allows it (see the docblock).
         if (!$has && $canBuild && count($actual) > 0
@@ -407,6 +413,7 @@ class ImageVerify extends FOGService
             }
             $manifests->replace($imageID, $generation, $actual);
             $has = true;
+            $built = true;
         }
         if (!$has) {
             return [
@@ -426,11 +433,13 @@ class ImageVerify extends FOGService
                 'state' => ImageIntegrity::VERIFIED,
                 'failures' => [],
                 'message' => '',
-                'readAt' => $readAt
+                'readAt' => $readAt,
+                'built' => $built
             ];
         }
         return [
             'state' => ImageIntegrity::FAILED,
+            'built' => $built,
             'failures' => $failures,
             'message' => sprintf(
                 ngettext(
@@ -604,6 +613,16 @@ class ImageVerify extends FOGService
     private static function _readLimit()
     {
         return max(0, (int)self::getSetting('IMAGEVERIFYREADLIMIT'));
+    }
+    /**
+     * The repair window (#2429): one full pass interval, in seconds.
+     *
+     * @return int
+     */
+    private static function _repairWindowSeconds()
+    {
+        return (int)self::getSetting(static::$sleeptime)
+            ?: static::$sleepdefault;
     }
     /**
      * The generation of an image now, read from the database.
@@ -1084,7 +1103,8 @@ class ImageVerify extends FOGService
                     function () use ($imageID, $generation) {
                         return self::currentGeneration($imageID) === $generation;
                     },
-                    $tick
+                    $tick,
+                    (string)$StorageNode->name
                 );
             },
             (int)self::getSetting('IMAGEVERIFYMAXJOBS'),
@@ -1167,6 +1187,7 @@ class ImageVerify extends FOGService
      * @param bool          $canBuild      See verifyFolder().
      * @param callable|null $isCurrent     See verifyFolder().
      * @param bool          $tick          True from the 60 second look.
+     * @param string        $nodeName      The node's name, for the audit rows.
      *
      * @return bool True when a row was written
      */
@@ -1181,8 +1202,11 @@ class ImageVerify extends FOGService
         $root,
         $canBuild,
         $isCurrent,
-        $tick = false
+        $tick,
+        $nodeName
     ) {
+        // How the node reads in an audit row.
+        $nodeLabel = self::_nodeLabel($nodeName, $nodeID);
         // The clock of the database, taken before the flag is read: a
         // request that arrives later than this keeps its flag (R6).
         $passStart = $verifications->dbNow();
@@ -1211,6 +1235,21 @@ class ImageVerify extends FOGService
                 $manifests,
                 $isCurrent,
                 ImageIntegrity::REQUESTED === $flag
+            );
+        }
+        // The manifest was written, whatever becomes of the result below, so
+        // the row is written here (#2429, ADR 0021).
+        if (!empty($result['built'])) {
+            self::_auditImage(
+                Audit::IMAGE_BASELINE_CREATED,
+                Audit::SOURCE_IMAGE_VERIFY,
+                $imageID,
+                $name,
+                sprintf(
+                    'Baseline built for generation %d on node %s',
+                    $generation,
+                    $nodeLabel
+                )
             );
         }
         // A recapture during the pass makes every hash above the old
@@ -1282,8 +1321,7 @@ class ImageVerify extends FOGService
             && $verifications->repairWindowOpen(
                 $imageID,
                 $nodeID,
-                (int)self::getSetting(static::$sleeptime)
-                    ?: static::$sleepdefault
+                self::_repairWindowSeconds()
             )
         ) {
             self::outall(
@@ -1322,6 +1360,23 @@ class ImageVerify extends FOGService
             $values['repairAt'] = null;
             $values['repairAttempts'] = 0;
         }
+        if (ImageIntegrity::FAILED === $result['state']
+            && (!static::_repairEnabled('Image')
+                || !$verifications->repairWindowOpen(
+                    $imageID,
+                    $nodeID,
+                    self::_repairWindowSeconds()
+                ))
+        ) {
+            // A Failed result after the window, or with the setting off (no
+            // window applies), ends the repair. Clear the window, or a later
+            // Verified result (an admin's fix by hand) would read as the end
+            // of a repair that is not running. The
+            // count stays, so the cap holds. An administrator's Failed
+            // INSIDE the window keeps it: lftp may still finish the recopy,
+            // and the Verified result after it ends that repair.
+            $values['repairAt'] = null;
+        }
         // A Verified result is written only if the replicator did not mark
         // the copy as repairing after this pass began reading (#2429). The
         // pass read a file that may be deleted since, so its Verified result
@@ -1330,6 +1385,21 @@ class ImageVerify extends FOGService
         // stays Pending and DUE, and the next look reads again.
         $guarded = ImageIntegrity::VERIFIED === $result['state']
             && static::_repairEnabled('Image');
+        // The row as it is before this result replaces it (#2429, ADR 0021):
+        // a Failed result is an event only when the copy was not already
+        // Failed at this generation, and a Verified result ends a repair
+        // only when a repair was running: the row has an attempt at this
+        // generation and a window time. A distribution has no attempt, and a
+        // repair that ended in Failed after its window has no window time.
+        $before = (ImageIntegrity::FAILED === $result['state']
+            || ImageIntegrity::VERIFIED === $result['state'])
+            ? $verifications->currentRow($imageID, $nodeID)
+            : null;
+        $repairEnded = ImageIntegrity::VERIFIED === $result['state']
+            && null !== $before
+            && $before['repairAttempts'] > 0
+            && (int)$generation === (int)$before['generation']
+            && null !== $before['repairAt'];
         $verifications->record(
             $imageID,
             $nodeID,
@@ -1347,6 +1417,40 @@ class ImageVerify extends FOGService
                 )
             );
             return false;
+        }
+        if (ImageIntegrity::FAILED === $result['state']
+            && !(null !== $before
+                && ImageIntegrity::FAILED === $before['state']
+                && (int)$generation === (int)$before['generation'])
+        ) {
+            // The change to Failed only: a repeated Failed at this
+            // generation writes nothing. The text names the node and the
+            // first problem, never the whole list.
+            $first = $result['failures'][0] ?? ['path' => '', 'problem' => ''];
+            self::_auditImage(
+                Audit::IMAGE_VERIFY_FAILED,
+                Audit::SOURCE_IMAGE_VERIFY,
+                $imageID,
+                $name,
+                sprintf(
+                    'Verification failed on node %s: %d problem(s), first: %s %s',
+                    $nodeLabel,
+                    count($result['failures']),
+                    $first['problem'],
+                    $first['path']
+                ),
+                Audit::FAILED
+            );
+        }
+        if ($repairEnded) {
+            // The copy the replicator repaired has verified.
+            self::_auditImage(
+                Audit::IMAGE_REPAIR_SUCCEEDED,
+                Audit::SOURCE_IMAGE_VERIFY,
+                $imageID,
+                $name,
+                sprintf('Repair verified on node %s', $nodeLabel)
+            );
         }
         // Only the request this pass served: a later one keeps its flag.
         $verifications->clearRequested($imageID, $nodeID, $passStart);

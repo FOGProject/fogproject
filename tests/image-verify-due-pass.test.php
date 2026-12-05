@@ -35,6 +35,7 @@
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/file-hash-fakes.php';
+require_once __DIR__ . '/lib/current-row-fake.php';
 
 FileHashFakes::install();
 FogTestHarness::boot('image-verify-due-pass');
@@ -71,6 +72,8 @@ class DueFakeManifests
  */
 class DueFakeVerifications
 {
+    use CurrentRowFake;
+
     /** @var array The row: state, requested, message, failures. */
     public $row = ['state' => 'notverified', 'requested' => 0, 'message' => '', 'failures' => null];
     /** @var int How many times record() ran. */
@@ -180,7 +183,8 @@ function pass($tick)
         $root,
         true,
         $current,
-        $tick
+        $tick,
+        'node2'
     );
 }
 

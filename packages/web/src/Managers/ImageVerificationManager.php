@@ -129,6 +129,37 @@ class ImageVerificationManager extends FOGManagerController
         return false !== $st->fetchColumn();
     }
     /**
+     * What the row of one image on one node says now, before a result is
+     * written over it (the audit rows of #2429 compare against it).
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The storage node.
+     *
+     * @return array|null state, generation, repairAt (null when no repair
+     *                    window was opened) and repairAttempts; null when
+     *                    there is no row
+     */
+    public function currentRow($imageID, $nodeID)
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT `ivState`, `ivGeneration`, `ivRepairAt`,'
+            . ' `ivRepairAttempts`'
+            . ' FROM `imageVerifications`'
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+        );
+        $st->execute([(int)$imageID, (int)$nodeID]);
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return null;
+        }
+        return [
+            'state' => (string)$row['ivState'],
+            'generation' => (int)$row['ivGeneration'],
+            'repairAt' => $row['ivRepairAt'],
+            'repairAttempts' => (int)$row['ivRepairAttempts']
+        ];
+    }
+    /**
      * Writes the result for one image on one node, creating the row if needed.
      *
      * Only the keys in $values are written. A null value writes SQL NULL
@@ -173,12 +204,17 @@ class ImageVerificationManager extends FOGManagerController
         // must come before the ivGeneration assignment below. MySQL and
         // MariaDB evaluate the assignments left to right, so ivGeneration
         // still holds the old value here. A caller that sets the repair
-        // columns itself (a Verified result clears them) is left alone.
+        // columns itself is left alone, for each column: a Verified result
+        // clears both, and a Failed result after the window clears the
+        // window and keeps the count (the cap holds).
         if (array_key_exists('generation', $values)
-            && !array_key_exists('repairAt', $values)
             && !array_key_exists('repairAttempts', $values)
         ) {
             $upd[] = '`ivRepairAttempts` = IF(`ivGeneration` <> VALUES(`ivGeneration`), 0, `ivRepairAttempts`)';
+        }
+        if (array_key_exists('generation', $values)
+            && !array_key_exists('repairAt', $values)
+        ) {
             $upd[] = '`ivRepairAt` = IF(`ivGeneration` <> VALUES(`ivGeneration`), NULL, `ivRepairAt`)';
         }
         foreach (self::COLUMNS as $name => $column) {
@@ -359,58 +395,129 @@ class ImageVerificationManager extends FOGManagerController
      *    SCHEDULED (the same IF as markDue());
      *  - ivRepairAt is now: the repair window opens (ImageVerify::serveImage()
      *    records only a Verified result in it);
-     *  - ivRepairAttempts is one more. Attempts count for one generation: a
-     *    row of another generation starts at 0 and takes the image's
-     *    generation, so the count is not wiped by the first result record()
-     *    writes for a row that had none.
+     *  - ivRepairAttempts: a mark on a copy that had VERIFIED at the image's
+     *    current generation (ivLastSuccessGeneration), or that a full pass
+     *    has recorded FAILED at it, is a REPAIR and counts one more attempt.
+     *    Any other mark is the DISTRIBUTION of a capture: no row, a row of
+     *    an older generation, or a copy that was marked at this generation
+     *    but has no result at it yet (a transfer that stopped part way and
+     *    is copied again). The count is 0 and the row takes the image's
+     *    generation. The window still opens for a distribution, so a pass
+     *    that reads a half-copied file records no false Failed. A
+     *    distribution that already has a window at this generation keeps
+     *    it, so the window closes and a Failed result can be recorded;
+     *    after that the next mark is a repair, and the cap bounds them.
      *
-     * The assignments run left to right, so ivGeneration is compared before
-     * it is set.
+     * The count is decided inside the one upsert, so it is atomic. The kind
+     * of mark that is returned comes from a read just before it. A race
+     * between the two can only change which audit row the caller writes,
+     * never the count. (A user variable set inside the statement would make
+     * the read atomic too, but MySQL 8.0 deprecates that.)
      *
      * @param int      $imageID    The image.
      * @param int      $nodeID     The storage node.
      * @param int|null $generation The image's generation now; null leaves the
-     *                             row's generation and its count as they are.
+     *                             row's generation as it is and counts an
+     *                             attempt on an existing row (a new row
+     *                             starts at 0).
      *
-     * @return void
+     * @return bool True for a repair (an attempt was counted), false for the
+     *              distribution of a new capture
      */
     public function markRepairing($imageID, $nodeID, $generation = null)
     {
+        $link = self::$DB->link();
         $req = ImageIntegrity::REQUESTED;
         $sched = ImageIntegrity::SCHEDULED;
         $due = ImageIntegrity::DUE;
         $args = [(int)$imageID, (int)$nodeID];
         $genCol = '';
         $genVal = '';
-        $reset = '';
+        // ivLastSuccessGeneration is NOT NULL DEFAULT 0, so a copy that never
+        // verified also reads 0. "Verified at this generation" therefore
+        // needs a recorded success (ivLastSuccess) as well, or every mark on
+        // a generation 0 image would count as a repair.
+        $st = $link->prepare(
+            'SELECT `ivLastSuccessGeneration`, `ivLastSuccess`, `ivState`,'
+            . ' `ivGeneration`'
+            . ' FROM `imageVerifications`'
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+        );
+        $st->execute([(int)$imageID, (int)$nodeID]);
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        // Without a generation every mark on an existing row is a repair;
+        // the insert path makes a row with no attempt.
+        $repair = false !== $row;
+        $attempts = ' `ivRepairAttempts` = `ivRepairAttempts` + 1,';
+        // Every mark opens the window (the clock of serveImage()'s rule)...
+        $window = ' `ivRepairAt` = NOW(),';
         if (null !== $generation) {
-            // A new row takes the generation. An old row restarts its count
-            // for a new generation, then stores it. Both come before the
-            // count is raised below.
+            // A REPAIR: the copy verified at this generation, or a full pass
+            // recorded it Failed at this generation (a distribution whose
+            // window closed on a bad copy: the next mark is an attempt, or
+            // a transfer that always stops part way would loop Pending,
+            // Failed, Pending and never reach the cap). The window and the
+            // count are assigned before ivState and ivGeneration in the
+            // UPDATE, so this reads the row's own values.
+            $isRepair = '((`ivLastSuccess` IS NOT NULL'
+                . ' AND `ivLastSuccessGeneration` = ?)'
+                . ' OR (`ivState` = \'' . ImageIntegrity::FAILED . '\''
+                . ' AND `ivGeneration` = ?))';
+            // ...except a distribution that already has a window at this
+            // generation keeps it. A transfer that stops part way on every
+            // cycle would otherwise move the window every 10 minutes, and it
+            // would never close: the copy would stay Pending for good and
+            // never show Failed. A repair attempt opens a new window; the
+            // cap bounds those.
+            $window = ' `ivRepairAt` = IF(' . $isRepair . ', NOW(),'
+                . ' IF(`ivRepairAt` IS NOT NULL AND `ivGeneration` = ?,'
+                . ' `ivRepairAt`, NOW())),';
+            // A repair counts one more attempt; a distribution starts at 0
+            // and stores this generation.
+            $repair = false !== $row && (
+                (null !== $row['ivLastSuccess']
+                    && (int)$row['ivLastSuccessGeneration'] === (int)$generation)
+                || (ImageIntegrity::FAILED === $row['ivState']
+                    && (int)$row['ivGeneration'] === (int)$generation)
+            );
             $genCol = ' `ivGeneration`,';
             $genVal = ' ?,';
-            $args[] = (int)$generation;
-            $reset = ' `ivRepairAttempts` = IF(`ivGeneration` <> ?, 0, '
-                . '`ivRepairAttempts`), `ivGeneration` = ?,';
-            $args[] = (int)$generation;
-            $args[] = (int)$generation;
+            // A mark that is not a repair keeps the count at the same
+            // generation: the second mark inside a repair's window finds the
+            // row Pending, and a reset there would hold the count at 0 or 1
+            // for good. A new generation starts at 0.
+            $attempts = ' `ivRepairAttempts` = IF(' . $isRepair
+                . ', `ivRepairAttempts` + 1,'
+                . ' IF(`ivGeneration` = ?, `ivRepairAttempts`, 0)),'
+                . ' `ivGeneration` = ?,';
+            // Every placeholder after id and node is the generation: one in
+            // VALUES, then each one in the UPDATE. Counted from the SQL, so
+            // an edit to a fragment cannot leave the list out of step.
+            $args = array_merge(
+                $args,
+                array_fill(
+                    0,
+                    1 + substr_count($window . $attempts, '?'),
+                    (int)$generation
+                )
+            );
         }
-        self::$DB->link()->prepare(
+        $link->prepare(
             'INSERT INTO `imageVerifications`'
             . ' (`ivImageID`, `ivNodeID`,' . $genCol . ' `ivState`,'
             . ' `ivRequested`, `ivRequestedAt`, `ivRepairAt`,'
             . ' `ivRepairAttempts`)'
             . ' VALUES (?, ?,' . $genVal . ' \'' . ImageIntegrity::PENDING
-            . '\', ' . $due . ', NOW(), NOW(), 1)'
+            . '\', ' . $due . ', NOW(), NOW(), 0)'
             . ' ON DUPLICATE KEY UPDATE'
-            . $reset
+            . $window
+            . $attempts
             . ' `ivState` = \'' . ImageIntegrity::PENDING . '\','
             . ' `ivRequestedAt` = NOW(),'
             . ' `ivRequested` = IF(`ivRequested` IN (' . $req . ', ' . $sched
-            . '), `ivRequested`, ' . $due . '),'
-            . ' `ivRepairAt` = NOW(),'
-            . ' `ivRepairAttempts` = `ivRepairAttempts` + 1'
+            . '), `ivRequested`, ' . $due . ')'
         )->execute($args);
+        return $repair;
     }
     /**
      * The repair attempts of one copy at one generation.

@@ -488,6 +488,96 @@ if ('' === $page) {
     }
 }
 
+/*
+ * 8. The image integrity events (#2429).
+ *
+ * A verify request is the one thing an administrator does in the feature,
+ * and it is written at the web page and at the API route, as the real user,
+ * with the permission the route required. The services write the rest as the
+ * server. Each of these is a call somebody can lose in a tidy-up without any
+ * other test noticing: the request itself still works.
+ */
+foreach ([
+    'packages/web/src/Pages/ImageManagement.php' => 'public function verifyimagePost(',
+    'packages/web/src/Router/Route.php' => 'public static function imageVerify(',
+] as $path => $sig) {
+    // methodBody() answers null for a method it cannot find: '' here.
+    $body = (string) methodBody(
+        (string) @file_get_contents($root . '/' . $path),
+        $sig
+    );
+    $checks++;
+    if ('' === $body) {
+        $failures[] = "could not locate $sig in $path; this test cannot "
+            . 'check what it cannot find';
+        continue;
+    }
+    // methodBody() stops at the next non-static method, and Route's are
+    // static: cut at the closing brace at class indent instead.
+    $end = strpos($body, "\n    }\n");
+    $body = false === $end ? $body : substr($body, 0, $end);
+    $checks++;
+    $requestAt = strpos($body, 'ImageIntegrity::request(');
+    // One helper builds the row, so the page and the route cannot differ.
+    $auditAt = strpos($body, 'Audit::record(');
+    $rowAt = strpos($body, 'ImageIntegrity::requestAuditRow(');
+    if (false === $requestAt || false === $auditAt || false === $rowAt
+        || $auditAt < $requestAt || $rowAt < $requestAt
+    ) {
+        $failures[] = "$path does not record image.verify.requested after "
+            . 'ImageIntegrity::request(), with ImageIntegrity::'
+            . 'requestAuditRow(). A verify an administrator asked '
+            . 'for would leave no row of who asked.';
+    }
+}
+$requestRow = (string) methodBody(
+    (string) @file_get_contents($root . '/packages/web/src/Util/ImageIntegrity.php'),
+    'public static function requestAuditRow('
+);
+$end = strpos($requestRow, "\n    }\n");
+$requestRow = false === $end ? $requestRow : substr($requestRow, 0, $end);
+$checks++;
+if (false === strpos($requestRow, 'Audit::IMAGE_VERIFY_REQUESTED')
+    || false === strpos($requestRow, "'permission' => 'image.edit'")
+    || false !== strpos($requestRow, "'createdBy'")
+) {
+    $failures[] = 'ImageIntegrity::requestAuditRow() does not build an '
+        . 'image.verify.requested row with the image.edit permission and no '
+        . 'createdBy. The actor is the real user, which Audit::record() '
+        . 'fills in.';
+}
+$checks++;
+if (false === strpos($audit, "const IMAGE_VERIFY_REQUESTED = 'image.verify.requested'")) {
+    $failures[] = 'Audit no longer defines IMAGE_VERIFY_REQUESTED as '
+        . "'image.verify.requested'.";
+}
+$verifySvc = (string) @file_get_contents(
+    $root . '/packages/web/src/Service/ImageVerify.php'
+);
+$replicator = (string) @file_get_contents(
+    $root . '/packages/web/src/Service/FOGService.php'
+);
+foreach ([
+    'IMAGE_VERIFY_FAILED' => [$verifySvc, 'ImageVerify.php'],
+    'IMAGE_BASELINE_CREATED' => [$verifySvc, 'ImageVerify.php'],
+    'IMAGE_REPAIR_SUCCEEDED' => [$verifySvc, 'ImageVerify.php'],
+    'IMAGE_REPAIR_STARTED' => [$replicator, 'FOGService.php'],
+    'IMAGE_REPAIR_FAILED' => [$replicator, 'FOGService.php'],
+    'IMAGE_REPAIR_NOSOURCE' => [$replicator, 'FOGService.php'],
+] as $const => $where) {
+    $checks++;
+    if (false === strpos($where[0], "Audit::$const")) {
+        $failures[] = "{$where[1]} no longer writes Audit::$const. The "
+            . 'service does the work with no gate and no user, so nothing '
+            . 'else records it.';
+    }
+}
+$checks++;
+if (false === strpos($replicator, "'createdBy' => Audit::MACHINE_ACTOR")) {
+    $failures[] = 'FOGService::_auditImage() no longer writes its rows as '
+        . 'Audit::MACHINE_ACTOR, so a service row reads as a user action.';
+}
+
 if (count($failures)) {
     fwrite(STDERR, 'FAIL (' . count($failures) . " of $checks):\n");
     foreach ($failures as $f) {

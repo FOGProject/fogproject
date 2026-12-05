@@ -78,6 +78,12 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_repairEnabled')
             . FogTestHarness::liftMethod($service, '_sourceVerified')
             . FogTestHarness::liftMethod($service, '_repairCapReached')
+            . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
+            // The audit rows of the replicator (#2429, ADR 0021).
+            . FogTestHarness::liftMethod($service, '_nodeLabel')
+            . FogTestHarness::liftMethod($service, '_auditImage')
+            . FogTestHarness::liftMethod($service, '_auditImageOnce')
+            . FogTestHarness::liftMethod($service, '_auditForget')
             . FogTestHarness::liftMethod($service, '_lftpQuote')
             . FogTestHarness::liftMethod($service, '_transferLogName')
             . FogTestHarness::liftMethod($base, 'fastmerge')
@@ -106,6 +112,7 @@ final class ReplicateItemsHarness
         require_once $root . '/Service/FileHashCache.php';
 
         $code = "namespace FOGTest;\n"
+            . "use FOG\\Audit\\Audit;\n"
             . "use FOG\\Items\\SyncPath;\n"
             . "use FOG\\Service\\FileHashCache;\n"
             . "use FOG\\Util\\SyncPathRules;\n";
@@ -138,8 +145,16 @@ final class ReplicateItemsHarness
             . "    const REPAIR_MAX_ATTEMPTS = 3;\n"
             . "    public static \$repairing = [];\n"
             . "    public static \$attempts = [];\n"
-            . "    public function markRepairing(\$imageID, \$nodeID, \$generation = null) { self::\$repairing[] = [\$imageID, \$nodeID, \$generation]; self::\$events[] = 'mark'; }\n"
+            // "imageID|nodeID" => true for a row of an older generation: the
+            // mark is the distribution of a capture, not a repair (the real
+            // answer comes from the SQL, tested in image-integrity-db).
+            . "    public static \$distribute = [];\n"
+            . "    public function markRepairing(\$imageID, \$nodeID, \$generation = null) { self::\$repairing[] = [\$imageID, \$nodeID, \$generation]; self::\$events[] = 'mark'; return empty(self::\$distribute[\$imageID . '|' . \$nodeID]); }\n"
             . "    public function repairAttempts(\$i, \$n, \$g) { return self::\$attempts[\$i . '|' . \$n] ?? 0; }\n"
+            // The recorded state of a copy, 'imageID|nodeID' => state. By
+            // default a copy is Failed at generation 3 (the test item's).
+            . "    public static \$rows = [];\n"
+            . "    public function currentRow(\$i, \$n) { return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => 3, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
             . "}\n"
             // The verified copy of the source and the capture and deploy
             // queries (#2429, phase 4): what each one answers is set by the
@@ -153,6 +168,7 @@ final class ReplicateItemsHarness
             . "    }\n"
             . "}\n"
             . "class ImageIntegrity {\n"
+            . "    const FAILED = '" . \FOG\Util\ImageIntegrity::FAILED . "';\n"
             . "    public static \$capturing = [];\n"
             . "    public static \$deploying = [];\n"
             . "    public static function isBeingCaptured(\$imageID) { return !empty(self::\$capturing[\$imageID]); }\n"
@@ -191,6 +207,13 @@ final class ReplicateItemsHarness
             . "    public static function outall(\$s) { self::\$out[] = \$s; }\n"
             // Settings the test sets (IMAGEVERIFYREPAIR, #2429, phase 4).
             . "    public static \$settings = [];\n"
+            // The audit sink and the once-only memo (FOGService, #2429): a
+            // test sets $auditSink to a callable that keeps the rows.
+            . "    public static \$auditSink = null;\n"
+            . "    protected static \$auditOnce = [];\n"
+            . "    public static function resetAuditMemo() { self::\$auditOnce = []; }\n"
+            // Move every first-sighting time in the memo back by $s seconds.
+            . "    public static function ageAuditMemo(\$s) { foreach (self::\$auditOnce as \$k => \$v) { if ('|since' === substr(\$k, -6)) { self::\$auditOnce[\$k] = \$v - \$s; } } }\n"
             . "    public static function getSetting(\$k) { return self::\$settings[\$k] ?? ''; }\n"
             . "    public static function shortName(\$o) { return \$o->type; }\n"
             // The seam for the run-as account and setpriv (#2366). A test sets
