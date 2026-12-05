@@ -117,7 +117,7 @@ class System
         // installer reads this to pick which release to download, so a given
         // FOG release ships a known set of plugins rather than whatever the
         // default branch held on the day someone installed.
-        define('FOG_PLUGINS_VERSION', 'v1.6.32');
+        define('FOG_PLUGINS_VERSION', 'v1.6.33');
         // The udpcast source lives in FOGProject/udpcast. The installer
         // builds udp-sender from this release (configureUDPCast).
         define('FOG_UDPCAST_VERSION', 'v20250223-fog.1');
