@@ -43,10 +43,18 @@ on:
     # without naming it here, taking a pull request out of draft would arm
     # nothing and the button would be back.
     #
-    # Deliberately NOT `synchronize`: re-arming on every push is pointless
-    # work, since auto-merge survives a push, and it would fight anyone who
-    # had deliberately turned it off.
-    types: [opened, ready_for_review]
+    # `synchronize` covers a pull request that OPENED CONFLICTED. GitHub runs
+    # no `pull_request` workflow while a pull request conflicts with its
+    # base, so `opened` never reached this file and nothing armed it. The
+    # push that resolves the conflict is the first event that can. #2470 sat
+    # unarmed that way until someone armed it by hand.
+    #
+    # A push must not re-arm anything, though: that would fight anyone who
+    # had deliberately turned auto-merge off. So on `synchronize` the job
+    # arms only a pull request whose timeline has no auto_merge_enabled or
+    # auto_merge_disabled event at all -- one that was never armed, and
+    # never disarmed. See the "Arm only a never-armed pull request" step.
+    types: [opened, ready_for_review, synchronize]
 
 # Least privilege, stated rather than inherited -- the same reasoning the
 # regen job gives in tests.yml.
@@ -157,10 +165,38 @@ jobs:
           fi
           echo "$BASE enforces $n required checks; arming."
 
+      # A push arms only a pull request that auto-merge has never touched.
+      # Any auto_merge_enabled event means it was armed once (it may since
+      # have merged out of the queue or been disarmed), and any
+      # auto_merge_disabled event means a person turned it off. Either way
+      # the decision was made, and a push must not overrule it. A failed
+      # read fails the step: skipping silently would hide the very gap this
+      # trigger exists to close.
+      - name: Arm only a never-armed pull request
+        id: touched
+        if: github.event.action == 'synchronize'
+        # Explicit bash is `bash -eo pipefail`; the default shell has no
+        # pipefail, so a failed gh read would sum to 0 and arm.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/issues/$PR/timeline" --paginate \
+            --jq '[.[] | select(.event == "auto_merge_enabled" or .event == "auto_merge_disabled")] | length' \
+            | awk '{ s += $1 } END { print s + 0 }')
+          if [ "$n" -gt 0 ]; then
+            echo "Auto-merge was set on #$PR before ($n event(s)); a push does not change it."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "#$PR was never armed; arming it now."
+          fi
+
       # --merge, not the default, and not squash or rebase. The ruleset allows
       # merge commits ONLY, and asking for a method it forbids fails rather
       # than falling back.
       - name: Enable auto-merge
+        if: steps.touched.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR: ${{ github.event.pull_request.number }}
