@@ -16,6 +16,7 @@ namespace FOG\TaskHandling;
 use FOG\Agent\DirectoryJoin;
 use FOG\Audit\Audit;
 use FOG\Boot\UbootTftpSync;
+use FOG\Exception\DeployRefused;
 use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
@@ -27,6 +28,7 @@ use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Router\Route;
+use FOG\Util\DeployPolicy;
 use FOG\Util\Mailer;
 
 /**
@@ -193,6 +195,28 @@ class TaskQueue extends TaskingElement
              * question being asked here.
              */
             $priorState = (int)$this->Task->get('stateID');
+            $MulticastSession = null;
+            if ($this->imagingTask && $this->Task->isMulticast()) {
+                $msID = self::minId(Route::getIds('multicastsessionassociation', ['taskID' => $this->Task->get('id')], 'msID'));
+                $MulticastSession = new MulticastSession($msID);
+                if (!$MulticastSession->isValid()) {
+                    throw new \Exception(_('Invalid Multicast Session'));
+                }
+                // The hand-off (#2429): the session's master is the node the
+                // stream and the image files come from. Checked before
+                // taskCheckIn(), so a refused host keeps its state: the
+                // rejoin rule below reads that state, and would otherwise
+                // lock the host out once the master is verified and another
+                // host gets in first.
+                // Off loads nothing: the image is read only when asked.
+                if (DeployPolicy::isRequired()) {
+                    DeployPolicy::assertNodeVerified(
+                        $MulticastSession->getImage(),
+                        $this->StorageNode,
+                        true
+                    );
+                }
+            }
             $this->Task->taskCheckIn();
             if ($this->imagingTask) {
                 if ($this->Task->isCapture()) {
@@ -201,12 +225,7 @@ class TaskQueue extends TaskingElement
                 $method = ($this->Task->isCapture() || $this->Task->isMulticast())
                     ? 'getMasterStorageNode'
                     : 'getOptimalStorageNode';
-                if ($this->Task->isMulticast()) {
-                    $msID = self::minId(Route::getIds('multicastsessionassociation', ['taskID' => $this->Task->get('id')], 'msID'));
-                    $MulticastSession = new MulticastSession($msID);
-                    if (!$MulticastSession->isValid()) {
-                        throw new \Exception(_('Invalid Multicast Session'));
-                    }
+                if ($MulticastSession) {
                     /*
                      * A host cannot rejoin a session that is already under
                      * way. udpcast binds a stream to a partition by nothing
@@ -274,15 +293,28 @@ class TaskQueue extends TaskingElement
                     // node the client does not use into the task (forums
                     // 18310). So keep the boot node while it is valid and
                     // enabled in the task's group, which must be one of the
-                    // image's groups. A plugin's TASK_NODE still wins.
+                    // image's groups. A plugin's TASK_NODE still wins. Under
+                    // Require Verified a boot node with no verified copy is
+                    // refused below, not replaced: a pick here would not
+                    // reach the client.
                     if (!$this->StorageNode || !$this->StorageNode->isValid()) {
                         $this->StorageNode = $this->_keptBootNode();
                     }
                     if (!$this->StorageNode || !$this->StorageNode->isValid()) {
+                        // The image id steers the pick to a verified node
+                        // under Require Verified (#2429); a capture takes
+                        // the master and has none to steer.
                         $this->StorageNode = $this->Image
                             ->getStorageGroup()
-                            ->{$method}();
+                            ->{$method}(
+                                $this->Task->isCapture()
+                                    ? null
+                                    : (int)$this->Image->get('id')
+                            );
                     }
+                    // The hand-off (#2429), for the boot node, a node a
+                    // plugin supplied and a node picked here alike.
+                    $this->_requireVerified();
                 } else {
                     $this->StorageNode = self::nodeFail(
                         new StorageNode($this->Task->get('storagenodeID')),
@@ -301,6 +333,12 @@ class TaskQueue extends TaskingElement
                         );
                         throw new \Exception($msg);
                     }
+                    // The hand-off (#2429). The node is the one PXE boot
+                    // recorded, and FOS mounted that node from `storage=`,
+                    // so a check-in pick would not reach the client. An
+                    // unverified node is refused here and the host retries;
+                    // before the slot count, so a full node does not hide it.
+                    $this->_requireVerified();
                     $totalSlots = $this->StorageNode->get('maxClients');
                     $usedSlots = $this->StorageNode->getUsedSlotCount();
                     $inFront = $this->Task->getInFrontOfHostCount();
@@ -344,6 +382,18 @@ class TaskQueue extends TaskingElement
                 }
                 $this->Task
                     ->set('storagenodeID', $this->StorageNode->get('id'));
+                // The Warn line (#2429). Here, where the task starts, so a
+                // host that waits in the queue does not write one on every
+                // poll. Every unicast deploy, a boot-token deploy included,
+                // starts through this method, and only Warn writes.
+                if (!$this->Task->isCapture() && !$this->Task->isMulticast()) {
+                    DeployPolicy::warnIfUnverified(
+                        $this->Image,
+                        $this->StorageNode,
+                        'task ' . (int)$this->Task->get('id'),
+                        $this->Task
+                    );
+                }
             }
             // Here rather than at the top of the method: a host waiting in
             // the queue calls checkIn() on every poll and throws above, so a
@@ -376,6 +426,22 @@ class TaskQueue extends TaskingElement
                 );
             }
             echo '##@GO';
+        } catch (DeployRefused $e) {
+            // A refused unicast deploy has not started, whatever state it
+            // came in with, and whichever check refused it: the hand-off or
+            // the forced branch's own pick. Put it back to queued. Left
+            // checked in, it would be counted in front of every later host
+            // on the node (Task::getInFrontOfHostCount()); left in progress,
+            // it would hold a slot (StorageNode::getUsedSlotCount()); and
+            // each retry would refresh it. A multicast refusal runs before
+            // taskCheckIn(), so its task was never moved.
+            if ($this->imagingTask
+                && !$this->Task->isMulticast()
+                && !$this->Task->isCapture()
+            ) {
+                $this->Task->set('stateID', self::getQueuedState())->save();
+            }
+            echo \Initiator::e($e->getMessage());
         } catch (\Exception $e) {
             echo \Initiator::e($e->getMessage());
         }
@@ -404,6 +470,24 @@ class TaskQueue extends TaskingElement
             return $BootNode;
         }
         return null;
+    }
+    /**
+     * Under Require Verified, refuses a node with no verified copy (#2429).
+     *
+     * FOS mounted the node from `storage=` at PXE boot, so a pick here
+     * would not reach it. Off runs no query. A capture has no copy to read.
+     * checkIn() puts a refused task back to queued.
+     *
+     * @throws DeployRefused When the copy on the task's node is not verified.
+     *
+     * @return void
+     */
+    private function _requireVerified(): void
+    {
+        if ($this->Task->isCapture() || !DeployPolicy::isRequired()) {
+            return;
+        }
+        DeployPolicy::assertNodeVerified($this->Image, $this->StorageNode);
     }
     /**
      * Handles the email sending.

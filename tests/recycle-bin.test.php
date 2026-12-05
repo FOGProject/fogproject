@@ -875,6 +875,7 @@ $t->check(
         && false !== strpos($schemaSrc, "'FOG_RECYCLEBIN_RETENTION_DAYS'")
         && false !== strpos($schemaSrc, "'30','Logging Settings')")
 );
+// At least 520, not exactly: a later step moves the constant on.
 $t->check(
     'the schema constant is at or past step 520',
     1 === preg_match(

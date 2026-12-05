@@ -18,6 +18,7 @@ use FOG\Assign\Resolver;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
+use FOG\Exception\DeployRefused;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\PrinterAssociationManager;
 use FOG\Managers\SnapinAssociationManager;
@@ -27,6 +28,7 @@ use FOG\Managers\SoftwareAssociationManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\DeployPolicy;
 
 /**
  * The host object (main item FOG deals with
@@ -1463,16 +1465,42 @@ class Host extends FOGController
             if (!$StorageNode->isValid()) {
                 throw new \Exception(_('Unable to find master Storage Node'));
             }
+            // Under Require Verified the session's master needs a verified
+            // copy (#2429); the sender reads the image from it.
+            if (!$isCapture) {
+                DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+            }
             return ['group' => $StorageGroup, 'node' => $StorageNode];
         }
-        $getNode = 'getOptimalStorageNode';
-        if ($isCapture) {
-            $getNode = 'getMasterStorageNode';
-        }
+        // The creation layer of the deploy policy (#2429): a clear reason when
+        // the task is made. One filtered pick does it for a node this method
+        // chooses: under Require Verified getOptimalStorageNode() takes a
+        // verified node, or throws when the group has none. A capture writes
+        // the image, so it has no copy to need. The hand-off checks still
+        // guard the node FOS is given.
         if (!($StorageNode instanceof StorageNode)
             || !$StorageNode->isValid()
         ) {
-            $StorageNode = $StorageGroup->{$getNode}();
+            if ($isCapture) {
+                $StorageNode = $StorageGroup->getMasterStorageNode();
+            } else {
+                try {
+                    $StorageNode = $StorageGroup->getOptimalStorageNode(
+                        (int)$Image->get('id')
+                    );
+                } catch (DeployRefused $e) {
+                    // No verified copy in this group. A verified copy in
+                    // another of the image's groups can still serve the
+                    // client at boot, through its network scope, so the task
+                    // is made, as a group deploy's is, and the boot check
+                    // decides. With no verified copy anywhere it is refused.
+                    DeployPolicy::assertImageHasVerifiedCopy($Image);
+                    $StorageNode = $StorageGroup->getOptimalStorageNode();
+                }
+            }
+        } elseif (!$isCapture) {
+            // A node a listener chose has not been through the pick above.
+            DeployPolicy::assertNodeVerified($Image, $StorageNode);
         }
         if (!$StorageNode->isValid()) {
             $msg = sprintf(
@@ -1761,7 +1789,14 @@ class Host extends FOGController
                 }
                 // Where the task goes is one rule, shared with the group
                 // multicast deploy (#2313): see resolveStorageTarget().
-                $target = $this->resolveStorageTarget($Image, $TaskType);
+                // A single-host multicast is a group multicast of one: its
+                // sender runs on the group's master, so the master is the
+                // node (the third argument), not the optimal node.
+                $target = $this->resolveStorageTarget(
+                    $Image,
+                    $TaskType,
+                    (bool)$TaskType->isMulticast
+                );
                 $StorageGroup = $target['group'];
                 $StorageNode = $target['node'];
                 // A picked image leaves the host alone: its assigned image

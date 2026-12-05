@@ -5868,6 +5868,26 @@ msgstr "イメージ"
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr "イメージ %s（セッション %s）が存在しないか無効なため、スキップします"
 
+#, php-format
+msgid "Image %s has no verified copy on any node in storage group %s (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s has no verified copy on any storage node (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); deploying anyway (policy Warn)"
+msgstr ""
+
+#, php-format
+msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)"
+msgstr ""
+
 msgid "Image Associated"
 msgstr "イメージ関連付け済み"
 
@@ -10266,6 +10286,10 @@ msgstr ""
 
 msgid "Requested. The rows show the nodes as pending."
 msgstr ""
+
+#, fuzzy
+msgid "Require Verified"
+msgstr "更新日時"
 
 msgid "Required column lookup failed"
 msgstr "必須列の参照に失敗しました"
@@ -16105,6 +16129,10 @@ msgstr "追加"
 
 msgid "failed"
 msgstr "失敗"
+
+#, fuzzy, php-format
+msgid "failed to execute, %s"
+msgstr "実行に失敗しました。イメージファイル"
 
 msgid "failed to execute, image file"
 msgstr "実行に失敗しました。イメージファイル"

@@ -72,6 +72,10 @@
  *       server below MariaDB 11.4 this passes; on 11.4+ it is expected to fail
  *       until the collation decision in GH-1152 lands, which is why the 11.4
  *       leg of the CI matrix is continue-on-error rather than blocking.
+ *   (c) every data statement in schema.php (INSERT, UPDATE, DELETE) parses.
+ *       The server prepares each one and runs nothing, and only a syntax
+ *       error (1064) fails. A syntax error does not depend on sql_mode: it
+ *       is an outage, the upgrade stops at that step. #2429 shipped one.
  *
  * HOW commons/schema.php IS LOADED
  *
@@ -91,7 +95,8 @@
  *
  * The 8 closure steps are NOT executed. They are data migrations that need the
  * full application, and they emit no DDL. That is a real limit of this test,
- * stated rather than hidden: it covers the schema's structure, not its data.
+ * stated rather than hidden: it covers the schema's structure, and that its
+ * data statements parse, not what those statements do.
  *
  * SKIPPING
  *
@@ -170,6 +175,11 @@ require __DIR__ . '/lib/fog-schema-collector.php';
 $steps = fogCollectSchemaSteps($schemaFile, $stepDb, PHP_INT_MAX);
 
 $stepDdl = [];
+// The INSERT, UPDATE and DELETE strings. They are not executed: what they do
+// depends on the rows a real server holds. They are PREPARED below, which
+// makes the server parse each one, so a statement that is not valid SQL
+// fails here instead of in the first upgrade that reaches it.
+$stepDml = [];
 $closures = 0;
 foreach ($steps as $updates) {
     foreach ((array)$updates as $update) {
@@ -186,6 +196,8 @@ foreach ($steps as $updates) {
             // this test was reporting, and none of them were the schema's.
             if (preg_match('/^\s*(CREATE|ALTER|DROP|RENAME)/i', $update)) {
                 $stepDdl[] = $update;
+            } else {
+                $stepDml[] = $update;
             }
             continue;
         }
@@ -460,6 +472,42 @@ foreach ([
     }
 }
 
+// Every data statement must at least parse. A server-side prepare parses the
+// statement and runs nothing. Only a syntax error (1064) fails: a statement
+// may name a table or column a later step drops or renames, so a prepare
+// against the end state can fail for a reason that is no fault of the step.
+// #2429: an apostrophe in a setting's description ended the string literal,
+// and only the CI upgrade from stable saw it.
+$pdo->setAttribute(\PDO::ATTR_EMULATE_PREPARES, false);
+$pdo->exec(sprintf('USE `%s`', $stepDb));
+$unparsed = [];
+foreach ($stepDml as $sql) {
+    try {
+        $pdo->prepare($sql);
+    } catch (\PDOException $e) {
+        // 1064 is the server's syntax error. No server code at all means PDO
+        // refused the text before the server saw it -- a stray quote can
+        // leave a `?` and a `:name` outside quotes (HY093) -- which is the
+        // same broken statement, caught one layer earlier.
+        $code = (int)($e->errorInfo[1] ?? 0);
+        if (1064 === $code || 0 === $code) {
+            $unparsed[] = '      ' . $e->getMessage() . "\n        " . substr($sql, 0, 200);
+        }
+    }
+}
+$report[] = sprintf('  %-38s %3d statements prepared', 'schema.php data statements', count($stepDml));
+if ($unparsed) {
+    $problems[] = sprintf(
+        "  %d data statement(s) in schema.php are not valid SQL on %s.\n"
+        . "  A syntax error does not depend on sql_mode: the upgrade stops at\n"
+        . "  this step on every server.\n%s%s",
+        count($unparsed),
+        $server,
+        implode("\n", array_slice($unparsed, 0, 5)),
+        count($unparsed) > 5 ? sprintf("\n      ... and %d more\n", count($unparsed) - 5) : "\n"
+    );
+}
+
 $pdo->exec(sprintf('DROP DATABASE IF EXISTS `%s`', $stepDb));
 $pdo->exec(sprintf('DROP DATABASE IF EXISTS `%s`', $manifestDb));
 
@@ -468,7 +516,7 @@ if ($problems) {
         STDERR,
         "FAIL: the schema did not execute cleanly on " . $server . "\n\n"
         . implode("\n", $problems) . "\n"
-        . "  This runs under the SERVER'S OWN sql_mode. PDODB::_connect()\n"
+        . "  The DDL passes run under the SERVER'S OWN sql_mode. PDODB::_connect()\n"
         . "  clears sql_mode on every FOG connection, so a failure here is a\n"
         . "  latent dependency on that clearing rather than a guaranteed\n"
         . "  outage -- check whether the statement also fails with\n"

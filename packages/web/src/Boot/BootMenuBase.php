@@ -14,6 +14,7 @@
 namespace FOG\Boot;
 
 use FOG\Base\FOGBase;
+use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
 use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
@@ -21,6 +22,7 @@ use FOG\Items\StorageNode;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
+use FOG\Util\DeployPolicy;
 
 /**
  * Transport-agnostic half of the FOG boot menu
@@ -87,6 +89,19 @@ abstract class BootMenuBase extends FOGBase
      * @return void
      */
     abstract protected function _printImageIgnored();
+
+    /**
+     * Render the refusal of a deploy by the image deploy policy (#2429).
+     *
+     * getTasking() returns right after it: a refused host is handed no
+     * kernel line, so FOS never mounts a node without a verified copy.
+     *
+     * @param string $reason why the policy refused, for the person at the
+     *                       machine
+     *
+     * @return void
+     */
+    abstract protected function _printDeployRefused($reason);
 
     /**
      * Render a kernel chain for a task.
@@ -166,6 +181,15 @@ abstract class BootMenuBase extends FOGBase
                 if ($TaskType->isMulticast()) {
                     $getter = 'getMasterStorageNode';
                 }
+                // The image a deploy reads, for the deploy policy (#2429).
+                // Null for a capture and for a task that images nothing: the
+                // policy is about the copy a deploy reads.
+                $deployImageID = DeployPolicy::deployImageID(
+                    $imagingTasks,
+                    $Task,
+                    $TaskType,
+                    $Image
+                );
                 // The least-loaded site node of the client's network scope,
                 // when the image can use one. A plugin's node from the first
                 // hook wins, so this runs only when that hook left none. FOS
@@ -190,7 +214,16 @@ abstract class BootMenuBase extends FOGBase
                     }
                 }
                 if (!$StorageNode || !$StorageNode->isValid()) {
-                    $StorageNode = $StorageGroup->{$getter}();
+                    try {
+                        // A null image id is the old, unfiltered pick.
+                        $StorageNode = 'getOptimalStorageNode' === $getter
+                            ? $StorageGroup->getOptimalStorageNode($deployImageID)
+                            : $StorageGroup->{$getter}();
+                    } catch (DeployRefused $e) {
+                        // Require Verified and no verified node in the group.
+                        $this->_printDeployRefused($e->getMessage());
+                        return;
+                    }
                 }
                 if ($Task->get('storagenodeID') != $StorageNode->get('id')) {
                     $Task->set('storagenodeID', $StorageNode->get('id'));
@@ -228,7 +261,8 @@ abstract class BootMenuBase extends FOGBase
                 ) {
                     $Overflow = $StorageGroup->getOverflowNode(
                         $StorageNode,
-                        self::$Host->get('id')
+                        self::$Host->get('id'),
+                        $deployImageID
                     );
                     if ($Overflow) {
                         $StorageNode = $Overflow;
@@ -238,6 +272,24 @@ abstract class BootMenuBase extends FOGBase
                 // so slot counts and the task list match the real load.
                 if ($Task->get('storagenodeID') != $StorageNode->get('id')) {
                     $Task->set('storagenodeID', $StorageNode->get('id'))->save();
+                }
+                // The hand-off (#2429): the node is final, and the kernel
+                // line below gives it to FOS. A plugin's node from either
+                // hook, a scope node and an overflow node all end up here, so
+                // this is the guarantee that FOS never mounts a node without
+                // a verified copy under Require Verified. Warn is not logged
+                // here: TaskQueue::checkIn writes the one line of a deploy.
+                if (null !== $deployImageID) {
+                    try {
+                        DeployPolicy::assertNodeVerified(
+                            $Image,
+                            $StorageNode,
+                            $TaskType->isMulticast()
+                        );
+                    } catch (DeployRefused $e) {
+                        $this->_printDeployRefused($e->getMessage());
+                        return;
+                    }
                 }
             }
             // Read-only: the node, group, hooks and task saves are above.
@@ -313,6 +365,13 @@ abstract class BootMenuBase extends FOGBase
             );
         }
         $siteNodeIDs = NetworkScopes::siteNodeIDs($scope, $addresses);
+        // Under Require Verified only a site node with a verified copy of the
+        // image counts (#2429). When none does, no scope hit: the caller
+        // takes the group pick, which applies the same rule.
+        $siteNodeIDs = DeployPolicy::filterCandidates(
+            (int)$Image->get('id'),
+            $siteNodeIDs
+        );
         if ([] === $siteNodeIDs) {
             return null;
         }

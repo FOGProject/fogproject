@@ -18,6 +18,12 @@ require_once __DIR__ . '/bootmenu-harness.php';
 // IpxeBootMenu's own imports expect since Move 2. Must run before the first
 // use of a bucketed name, not just before the class under test is required.
 require_once __DIR__ . '/stub-buckets.php';
+// The deploy policy runs for real (#2429), over the stub FOGBase and the
+// VerifyDb handle below. Loaded after stub-buckets.php, so its `use` lines
+// find FOG\Base\FOGBase and FOG\Items\Image.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Exception/DeployRefused.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImageIntegrity.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DeployPolicy.php';
 
 use FOG\Base\FOGBase;
 use FOG\Router\Route;
@@ -91,6 +97,11 @@ FOGBase::$settings = array_merge(
         'FOG_DISK_HEALTH_CHECK' => 'off',
         'FOG_EFI_BOOT_EXIT_TYPE' => 'refind_efi',
         'FOG_IMAGE_LIST_MENU' => '0',
+        // The deploy policy (#2429): a scenario that lists `verifiedNodes`
+        // is in Require Verified, any other is Off.
+        'IMAGEVERIFYDEPLOYPOLICY' => isset($scenario['verifiedNodes'])
+            ? 'require'
+            : 'off',
         'FOG_IPXE_BG_FILE' => 'bg.png',
         'FOG_IPXE_HOST_CPAIRS' => "cpair --foreground 1 1 ||\n"
             . "cpair --foreground 0 3 ||\ncpair --foreground 4 4 ||",
@@ -270,6 +281,13 @@ foreach ((array)($scenario['extraStorageNodes'] ?? []) as $node) {
     Route::$rows['storagenode'][] = (object)$node;
 }
 \FOG\StorageGroup::$overflowTo = $scenario['overflowTo'] ?? null;
+// The node ids with a verified copy: the one data source of the real deploy
+// policy (#2429). The mode is the IMAGEVERIFYDEPLOYPOLICY setting above.
+// Reflection: the real FOGBase::$DB is protected, which is all PHPStan knows.
+$verifyDbProp = new \ReflectionProperty(FOGBase::class, 'DB');
+$verifyDbProp->setAccessible(true);
+$verifyDbProp->setValue(null, new \FOG\VerifyDb());
+\FOG\VerifyDb::$verified = (array)($scenario['verifiedNodes'] ?? []);
 /*
  * The scopes with their explicit site nodes, the storage nodes with their
  * addresses, the load of each node, and the node ids each storage group
@@ -558,6 +576,7 @@ register_shutdown_function(
                 . "use FOG\\Items\\MulticastSession;\n"
                 . "use FOG\\Router\\Route;\n"
                 . "use FOG\\Util\\DebugSshKeys;\n"
+                . "use FOG\\Util\\DeployPolicy;\n"
                 . $initBlock
                 . substr($source, $from, $to - $from)
             );
@@ -594,6 +613,15 @@ register_shutdown_function(
                 json_encode(\FOG\StorageGroup::$overflowAsked), "\n";
             echo '#harness-node-reads ',
                 \FOG\NetworkScopeManager::$nodeReads, "\n";
+        }
+        // The deploy policy wiring (#2429): which getter ran for which
+        // image, the nodes handed to the hand-off check, and the image the
+        // overflow step was given.
+        if (!empty($scenario['printPolicy'])) {
+            echo '#harness-picked ', json_encode(\FOG\StorageGroup::$picked), "\n";
+            echo '#harness-checked ', json_encode(\FOG\VerifyDb::$queries), "\n";
+            echo '#harness-overflow-image ',
+                json_encode(\FOG\StorageGroup::$overflowImage), "\n";
         }
     }
 );
