@@ -14685,3 +14685,13 @@ $this->schema[] = [
     . "KEY `hfHostID` (`hfHostID`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+
+// 523
+$this->schema[] = [
+    // 1: a multicast deploy of the group puts its slow hosts in their own
+    // session without asking, instant and scheduled alike
+    // (FOGProject/fogproject#2466). 0, the default, keeps the question.
+    "ALTER TABLE `groups` "
+    . "ADD COLUMN `groupAutoSpeedSplit` tinyint(1) NOT NULL DEFAULT 0 "
+    . "AFTER `groupExpectedHosts`",
+];

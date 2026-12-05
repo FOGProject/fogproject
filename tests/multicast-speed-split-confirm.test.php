@@ -12,8 +12,10 @@
  *    FOGPageRender::multicastSpeedSplitBody(), and take `speedSplit=keep` or
  *    `speedSplit=apply` plus `slowHosts[]` on the re-post. Any other value is
  *    refused;
- *  - the REST route and the scheduler never pass $speedSplit, so the default
- *    'keep' never asks (tests/multicast-speed-split.test.php drives that);
+ *  - the REST route never passes $speedSplit, so the default 'keep' never
+ *    asks (tests/multicast-speed-split.test.php drives that). The scheduler
+ *    passes 'auto' for a group task, which never asks either
+ *    (tests/multicast-auto-speed-split.test.php, #2466);
  *  - the browser shows the hosts with a Standard/Slow toggle, and keeps the
  *    storage group confirmation on the re-post.
  *
@@ -103,7 +105,7 @@ $t->check('both pages use the one builder and the one reader', 1 === substr_coun
 
 // ---- the callers that never ask -----------------------------------------------
 $t->check('Route.php does not pass $speedSplit', false === stripos($route, 'speedSplit'));
-$t->check('TaskScheduler.php does not pass $speedSplit', false === stripos($sched, 'speedSplit'));
+$t->check('TaskScheduler.php never passes ask', false === strpos($sched, "'ask'"));
 
 // ---- the browser -----------------------------------------------------------
 $t->check('the helper keys on a 409 with a speedSplit list', 1 === preg_match('/\$\.groupTaskSpeedSplit = function\(jqXHR, resubmit, onDismiss\) \{\s+if \(!jqXHR \|\| jqXHR\.status !== 409 \|\| !jqXHR\.responseJSON\s+\|\| !Array\.isArray\(jqXHR\.responseJSON\.speedSplit\)\) \{\s+return false;/', $common));

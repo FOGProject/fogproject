@@ -73,7 +73,11 @@ class Group extends FOGController
         'kernel' => 'groupKernel',
         'kernelArgs' => 'groupKernelArgs',
         'kernelDevice' => 'groupPrimaryDisk',
-        'init' => 'groupInit'
+        'init' => 'groupInit',
+        // 1: a multicast deploy of the group puts its slow hosts in their own
+        // session without asking (#2466). Last, so the CSV import and export
+        // order and the column indexes of the fields above do not move.
+        'autoSpeedSplit' => 'groupAutoSpeedSplit'
     ];
     /**
      * Required fields.
@@ -1040,6 +1044,78 @@ class Group extends FOGController
         return ['standard' => $standard, 'slow' => $slow];
     }
     /**
+     * The storage groups of a multicast deploy that hold hosts much slower
+     * than the rest (#2391).
+     *
+     * Runs HostImagingRate::suggestSplit() on each bucket and keeps the
+     * buckets whose answer is `split`. Reads only; writes nothing.
+     *
+     * @param array $buckets The result of _multicastBuckets().
+     *
+     * @return array storage group id => the `hosts` of its suggestion.
+     */
+    private static function _speedSuggestions(array $buckets)
+    {
+        $found = [];
+        foreach ($buckets as $groupID => $bucket) {
+            $suggestion = HostImagingRate::suggestSplit($bucket['hostIDs']);
+            if ($suggestion['split']) {
+                $found[$groupID] = $suggestion['hosts'];
+            }
+        }
+        return $found;
+    }
+    /**
+     * The hosts the speed rule marks slow, for a deploy that applies the
+     * rule without asking (#2466).
+     *
+     * Only the storage groups with a suggestion count: a group whose hosts
+     * are all slow, or all standard, keeps one session, as 'ask' would.
+     *
+     * @param array $buckets The result of _multicastBuckets().
+     *
+     * @return array<int> The slow host ids.
+     */
+    private static function _suggestedSlowHosts(array $buckets)
+    {
+        $slow = [];
+        foreach (self::_speedSuggestions($buckets) as $hosts) {
+            foreach ($hosts as $hostID => $host) {
+                if ($host['slow']) {
+                    $slow[] = (int)$hostID;
+                }
+            }
+        }
+        return $slow;
+    }
+    /**
+     * How many hosts a multicast deploy tasked, and how many of them went to
+     * a slow session (#2466).
+     *
+     * The group deploy page and the scheduler report an automatic split
+     * with these counts.
+     *
+     * @param mixed $made The return value of createImagePackage(). Only a
+     *                    multicast deploy's has `sessions`; any other counts
+     *                    as no host.
+     *
+     * @return array slow and total, each a number of hosts.
+     */
+    public static function speedSplitCounts($made)
+    {
+        $slow = 0;
+        $total = 0;
+        $sessions = is_array($made) ? ($made['sessions'] ?? []) : [];
+        foreach ($sessions as $session) {
+            $count = count($session['hostIDs']);
+            $total += $count;
+            if (!empty($session['slow'])) {
+                $slow += $count;
+            }
+        }
+        return ['slow' => $slow, 'total' => $total];
+    }
+    /**
      * Refuses a multicast deploy whose storage group holds hosts much slower
      * than the rest, until the admin answers (#2391 phase 2).
      *
@@ -1055,18 +1131,13 @@ class Group extends FOGController
      */
     private function _assertNoSpeedSplit(array $buckets)
     {
-        $found = [];
-        $ids = [];
-        foreach ($buckets as $groupID => $bucket) {
-            $suggestion = HostImagingRate::suggestSplit($bucket['hostIDs']);
-            if (!$suggestion['split']) {
-                continue;
-            }
-            $found[$groupID] = $suggestion['hosts'];
-            $ids = array_merge($ids, array_keys($suggestion['hosts']));
-        }
+        $found = self::_speedSuggestions($buckets);
         if (!$found) {
             return;
+        }
+        $ids = [];
+        foreach ($found as $hosts) {
+            $ids = array_merge($ids, array_keys($hosts));
         }
         $names = [];
         foreach (Route::getIds('host', ['id' => $ids], ['id', 'name']) as $row) {
@@ -1371,12 +1442,19 @@ class Group extends FOGController
      *                                MulticastSpeedSplitSuggested; 'keep'
      *                                makes one session per group, as before;
      *                                'apply' puts $slowHostIDs in a session
-     *                                of their own in each group. The default
-     *                                never asks, so the REST route and the
-     *                                scheduler are unchanged.
+     *                                of their own in each group; 'auto'
+     *                                (#2466) applies the suggestion without
+     *                                asking when the group's autoSpeedSplit
+     *                                is on, and acts as 'keep' when it is
+     *                                off. It never throws
+     *                                MulticastSpeedSplitSuggested. The
+     *                                default never asks, so the REST route is
+     *                                unchanged. The scheduler passes 'auto'
+     *                                for a group task.
      * @param array  $slowHostIDs     the hosts the admin left on Slow. Read
      *                                with 'apply' only. Each must be a host
-     *                                of the deploy.
+     *                                of the deploy. 'auto' ignores it and
+     *                                uses the hosts the rule marks slow.
      *
      * @throws \FOG\Exception\MulticastSplitRequired When the hosts span
      *                                storage groups and the split is not
@@ -1414,7 +1492,7 @@ class Group extends FOGController
         $speedSplit = 'keep',
         array $slowHostIDs = []
     ) {
-        if (!in_array($speedSplit, ['ask', 'keep', 'apply'], true)) {
+        if (!in_array($speedSplit, ['ask', 'keep', 'apply', 'auto'], true)) {
             throw new \Exception(_('Invalid choice for the slow hosts'));
         }
         $slowHostIDs = 'apply' === $speedSplit
@@ -1547,13 +1625,21 @@ class Group extends FOGController
                     );
                 }
                 // The speed check (#2391), within each storage group, so a
-                // session never mixes groups. Only 'ask' reads the rates, and
-                // it writes nothing before it throws.
+                // session never mixes groups. Only 'ask' and 'auto' read the
+                // rates. 'ask' writes nothing before it throws.
                 if ('ask' === $speedSplit) {
                     $this->_assertNoSpeedSplit($buckets);
                 }
-                // The sessions of each group. With 'apply', the group's slow
-                // hosts get a session of their own beside its standard hosts.
+                // 'auto' (#2466): with the group's setting on, the hosts the
+                // rule marks slow are split off as 'apply' does with the
+                // admin's list. With it off, no rate is read: 'keep'. The
+                // list comes from the buckets, so every id is a deploy host.
+                if ('auto' === $speedSplit && $this->get('autoSpeedSplit')) {
+                    $slowHostIDs = self::_suggestedSlowHosts($buckets);
+                }
+                // The sessions of each group. With 'apply' (or 'auto' on),
+                // the group's slow hosts get a session of their own beside
+                // its standard hosts.
                 // A group with only one of the two kinds keeps one session.
                 $planned = [];
                 foreach ($buckets as $groupID => $bucket) {
