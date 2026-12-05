@@ -180,6 +180,10 @@ msgid "%d Mb/s"
 msgstr ""
 
 #, php-format
+msgid "%d Mbps"
+msgstr ""
+
+#, php-format
 msgid "%d architecture(s) updated."
 msgstr "%d 件のアーキテクチャを更新しました。"
 
@@ -555,6 +559,9 @@ msgstr "0 は通常のスナップイン、1 は実行前にクライアント�
 
 msgid "0 logs the user out with no warning"
 msgstr "0 を指定すると、警告なしでユーザーをログアウトさせます"
+
+msgid "0 uses the link speed the node reports. Set a lower value to leave room for other traffic."
+msgstr ""
 
 msgid "1 Hour"
 msgstr "1時間"
@@ -2496,6 +2503,10 @@ msgstr "チャンネルが見つかりません"
 
 msgid "Chassis Asset Tag"
 msgstr "シャーシ資産タグ"
+
+#, fuzzy
+msgid "Chassis ID"
+msgstr "シャーシバージョン"
 
 msgid "Chassis Manufacturer"
 msgstr "シャーシ製造元"
@@ -5569,6 +5580,10 @@ msgstr "ホストとモジュールの関連付け"
 msgid "Host Name"
 msgstr "ホスト名"
 
+#, fuzzy
+msgid "Host Network Discovery"
+msgstr "ホストのタスク履歴"
+
 msgid "Host OU"
 msgstr "ホスト OU"
 
@@ -6130,6 +6145,9 @@ msgstr "使用されたイメージ"
 msgid "Imaging"
 msgstr "イメージ処理"
 
+msgid "Imaging Bandwidth Budget (Mbit/s)"
+msgstr ""
+
 msgid "Imaging Completed"
 msgstr "イメージ処理が完了しました"
 
@@ -6151,6 +6169,9 @@ msgstr ""
 
 msgid "Imaging Started"
 msgstr "イメージ処理を開始しました"
+
+msgid "Imaging bandwidth budget must be 0 or more"
+msgstr ""
 
 msgid "Imaging runs"
 msgstr "イメージ処理の実行回数"
@@ -7132,6 +7153,10 @@ msgstr "ntfy トピックをリンクしました"
 msgid "Link software"
 msgstr "すべてのソフトウェアを一覧表示"
 
+#, fuzzy
+msgid "Link speed"
+msgstr "すべてのソフトウェアを一覧表示"
+
 msgid "Linux"
 msgstr "Linux"
 
@@ -7471,6 +7496,10 @@ msgstr "ストレージノードの追加に失敗しました！"
 #, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
+
+#, fuzzy
+msgid "Management IP"
+msgstr "管理"
 
 msgid "Management Login"
 msgstr "管理ログイン"
@@ -7904,6 +7933,10 @@ msgstr "ネットワークプリンター"
 msgid "Network  Settings"
 msgstr "ネットワークインターフェイス"
 
+#, fuzzy
+msgid "Network Discovery"
+msgstr "ネットワークプリンター"
+
 msgid "Network Information"
 msgstr "ネットワーク情報"
 
@@ -8020,6 +8053,9 @@ msgstr "%s に対応する FOG アカウントが存在しません"
 msgid "No Image specified"
 msgstr "イメージが指定されていません"
 
+msgid "No LLDP heard"
+msgstr ""
+
 msgid "No OU selected."
 msgstr "OU が選択されていません。"
 
@@ -8059,6 +8095,9 @@ msgstr "このグループにはまだホストが関連付けられていませ
 
 msgid "No archive was uploaded."
 msgstr "アーカイブがアップロードされていません。"
+
+msgid "No bandwidth budget for this node; starting the session"
+msgstr ""
 
 msgid "No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr "ブートファイルが見つかりません。FOG_TFTP_PXE_KERNEL_DIR を確認してください。"
@@ -8255,6 +8294,9 @@ msgstr "自宅住所"
 
 msgid "No need to sync"
 msgstr "同期は不要です"
+
+msgid "No network discovery yet. Run the Network Discovery task."
+msgstr ""
 
 msgid "No new tasks found"
 msgstr "新しいタスクは見つかりません"
@@ -9575,6 +9617,10 @@ msgstr ""
 
 msgid "Port"
 msgstr "ポート"
+
+#, fuzzy
+msgid "Port description"
+msgstr "ホストの説明"
 
 msgid "Port is not valid ldap/ldaps port"
 msgstr "LDAP/LDAPS ポートとして無効な値です"
@@ -12326,6 +12372,9 @@ msgstr "成功しました"
 #, php-format
 msgid "Supported here: %s."
 msgstr "ここでサポートされている項目: %s。"
+
+msgid "Switch"
+msgstr ""
 
 #, fuzzy
 msgid "Sync Enabled"
@@ -15533,6 +15582,10 @@ msgstr ""
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr ""
 
+#, php-format
+msgid "Waiting for bandwidth on this node: budget %1$d Mbit/s, demand %2$d Mbit/s, used %3$d Mbit/s"
+msgstr ""
+
 #, fuzzy
 msgid "Waiting for confirmation"
 msgstr "プリンター設定を更新"
@@ -18030,9 +18083,6 @@ msgstr "{node}"
 #~ msgid "Host approved"
 #~ msgstr "ホストを承認しました"
 
-#~ msgid "Host description"
-#~ msgstr "ホストの説明"
-
 #~ msgid "Host general"
 #~ msgstr "ホスト全般"
 
@@ -18367,9 +18417,6 @@ msgstr "{node}"
 #, php-format
 #~ msgid "Malformed upload for \"%s\""
 #~ msgstr "「%s」のアップロード形式が不正です"
-
-#~ msgid "Management"
-#~ msgstr "管理"
 
 #~ msgid "Management Password"
 #~ msgstr "管理パスワード"

@@ -554,6 +554,27 @@ return [
                 'hfDate' => 'datetime DEFAULT NULL',
             ],
         ],
+        'hostNetworkNeighbor' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hostNetworkNeighbor` ( `hnnID` int(11) NOT NULL AUTO_INCREMENT, `hnnHostID` int(11) NOT NULL, `hnnInterface` varchar(32) NOT NULL DEFAULT \'\', `hnnMAC` varchar(17) NOT NULL DEFAULT \'\', `hnnSpeed` int(11) DEFAULT NULL, `hnnDuplex` varchar(8) NOT NULL DEFAULT \'\', `hnnProtocol` varchar(16) NOT NULL DEFAULT \'\', `hnnChassisID` varchar(255) NOT NULL DEFAULT \'\', `hnnSysName` varchar(255) NOT NULL DEFAULT \'\', `hnnMgmtIP` varchar(64) NOT NULL DEFAULT \'\', `hnnPortID` varchar(255) NOT NULL DEFAULT \'\', `hnnPortDescr` varchar(255) NOT NULL DEFAULT \'\', `hnnPVID` int(11) DEFAULT NULL, `hnnVLANs` varchar(255) NOT NULL DEFAULT \'\', `hnnAutoneg` tinyint(1) DEFAULT NULL, `hnnDate` datetime DEFAULT NULL, PRIMARY KEY (`hnnID`), KEY `hnnHostID` (`hnnHostID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hnnID' => 'int(11) NOT NULL',
+                'hnnHostID' => 'int(11) NOT NULL',
+                'hnnInterface' => 'varchar(32) NOT NULL DEFAULT \'\'',
+                'hnnMAC' => 'varchar(17) NOT NULL DEFAULT \'\'',
+                'hnnSpeed' => 'int(11) DEFAULT NULL',
+                'hnnDuplex' => 'varchar(8) NOT NULL DEFAULT \'\'',
+                'hnnProtocol' => 'varchar(16) NOT NULL DEFAULT \'\'',
+                'hnnChassisID' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hnnSysName' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hnnMgmtIP' => 'varchar(64) NOT NULL DEFAULT \'\'',
+                'hnnPortID' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hnnPortDescr' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hnnPVID' => 'int(11) DEFAULT NULL',
+                'hnnVLANs' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hnnAutoneg' => 'tinyint(1) DEFAULT NULL',
+                'hnnDate' => 'datetime DEFAULT NULL',
+            ],
+        ],
         'hostFactState' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `hostFactState` ( `hfsID` int(11) NOT NULL AUTO_INCREMENT, `hfsHostID` int(11) NOT NULL, `hfsKind` varchar(32) NOT NULL, `hfsHash` varchar(64) NOT NULL DEFAULT \'\', `hfsUpdated` datetime DEFAULT NULL, PRIMARY KEY (`hfsID`), UNIQUE KEY `hfsHostKind` (`hfsHostID`,`hfsKind`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -1080,7 +1101,7 @@ return [
             ],
         ],
         'nfsGroupMembers' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `nfsGroupMembers` ( `ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL DEFAULT \'\', `ngmMemberDescription` longtext NOT NULL DEFAULT \'\', `ngmIsMasterNode` char(1) NOT NULL DEFAULT \'\', `ngmGroupID` int(11) NOT NULL, `ngmRootPath` longtext NOT NULL, `ngmSSLPath` longtext NOT NULL DEFAULT \'\', `ngmFTPPath` longtext NOT NULL, `ngmMaxBitrate` varchar(25) DEFAULT NULL, `ngmHelloInterval` varchar(8) DEFAULT NULL, `ngmGraphColor` varchar(6) DEFAULT NULL, `ngmSnapinPath` longtext NOT NULL DEFAULT \'\', `ngmIsEnabled` char(1) NOT NULL DEFAULT \'\', `ngmHostname` varchar(250) NOT NULL, `ngmMaxClients` int(11) NOT NULL DEFAULT 0, `ngmBandwidthLimit` int(20) NOT NULL DEFAULT 0, `ngmUser` varchar(250) NOT NULL, `ngmPass` varchar(250) NOT NULL, `ngmKey` varchar(250) NOT NULL DEFAULT \'\', `ngmInterface` varchar(25) NOT NULL DEFAULT \'\', `ngmGraphEnabled` tinyint(1) NOT NULL DEFAULT 1, `ngmWebroot` longtext NOT NULL DEFAULT \'\', `ngmSshPort` int(11) NOT NULL DEFAULT 0, `ngmFtpPort` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`ngmID`), UNIQUE KEY `ngmMemberName` (`ngmMemberName`), UNIQUE KEY `ngmMemberName_2` (`ngmMemberName`), KEY `new_index` (`ngmMemberName`), KEY `new_index2` (`ngmIsMasterNode`), KEY `new_index3` (`ngmGroupID`), KEY `new_index4` (`ngmIsEnabled`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `nfsGroupMembers` ( `ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL DEFAULT \'\', `ngmMemberDescription` longtext NOT NULL DEFAULT \'\', `ngmIsMasterNode` char(1) NOT NULL DEFAULT \'\', `ngmGroupID` int(11) NOT NULL, `ngmRootPath` longtext NOT NULL, `ngmSSLPath` longtext NOT NULL DEFAULT \'\', `ngmFTPPath` longtext NOT NULL, `ngmMaxBitrate` varchar(25) DEFAULT NULL, `ngmHelloInterval` varchar(8) DEFAULT NULL, `ngmGraphColor` varchar(6) DEFAULT NULL, `ngmSnapinPath` longtext NOT NULL DEFAULT \'\', `ngmIsEnabled` char(1) NOT NULL DEFAULT \'\', `ngmHostname` varchar(250) NOT NULL, `ngmMaxClients` int(11) NOT NULL DEFAULT 0, `ngmBandwidthLimit` int(20) NOT NULL DEFAULT 0, `ngmUser` varchar(250) NOT NULL, `ngmPass` varchar(250) NOT NULL, `ngmKey` varchar(250) NOT NULL DEFAULT \'\', `ngmInterface` varchar(25) NOT NULL DEFAULT \'\', `ngmGraphEnabled` tinyint(1) NOT NULL DEFAULT 1, `ngmWebroot` longtext NOT NULL DEFAULT \'\', `ngmSshPort` int(11) NOT NULL DEFAULT 0, `ngmFtpPort` int(11) NOT NULL DEFAULT 0, `ngmImagingBudget` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`ngmID`), UNIQUE KEY `ngmMemberName` (`ngmMemberName`), UNIQUE KEY `ngmMemberName_2` (`ngmMemberName`), KEY `new_index` (`ngmMemberName`), KEY `new_index2` (`ngmIsMasterNode`), KEY `new_index3` (`ngmGroupID`), KEY `new_index4` (`ngmIsEnabled`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'ngmID' => 'int(11) NOT NULL',
                 'ngmMemberName' => 'varchar(250) NOT NULL DEFAULT \'\'',
@@ -1106,6 +1127,7 @@ return [
                 'ngmWebroot' => 'longtext NOT NULL DEFAULT \'\'',
                 'ngmSshPort' => 'int(11) NOT NULL DEFAULT 0',
                 'ngmFtpPort' => 'int(11) NOT NULL DEFAULT 0',
+                'ngmImagingBudget' => 'int(11) NOT NULL DEFAULT 0',
             ],
         ],
         'nfsGroups' => [

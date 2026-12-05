@@ -191,6 +191,10 @@ msgstr ""
 msgid "%d Mb/s"
 msgstr ""
 
+#, php-format
+msgid "%d Mbps"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%d architecture(s) updated."
 msgstr "aggiornato stampante!"
@@ -576,6 +580,9 @@ msgid "0 is a normal snapin, 1 a snapin pack the client extracts before running.
 msgstr ""
 
 msgid "0 logs the user out with no warning"
+msgstr ""
+
+msgid "0 uses the link speed the node reports. Set a lower value to leave room for other traffic."
 msgstr ""
 
 msgid "1 Hour"
@@ -2716,6 +2723,10 @@ msgstr "Record non trovato"
 #, fuzzy
 msgid "Chassis Asset Tag"
 msgstr "Scheda madre Asset Tag"
+
+#, fuzzy
+msgid "Chassis ID"
+msgstr "Telaio Version"
 
 msgid "Chassis Manufacturer"
 msgstr "Telaio Produttore"
@@ -6084,6 +6095,10 @@ msgid "Host Name"
 msgstr "Nome Host"
 
 #, fuzzy
+msgid "Host Network Discovery"
+msgstr "Storia immagine"
+
+#, fuzzy
 msgid "Host OU"
 msgstr "Host AD OU"
 
@@ -6699,6 +6714,9 @@ msgstr "Immagine utilizzata"
 msgid "Imaging"
 msgstr "Imaging Log"
 
+msgid "Imaging Bandwidth Budget (Mbit/s)"
+msgstr ""
+
 #, fuzzy
 msgid "Imaging Completed"
 msgstr "Attività di immagine completata"
@@ -6726,6 +6744,9 @@ msgstr ""
 #, fuzzy
 msgid "Imaging Started"
 msgstr "Host Imaging Storia"
+
+msgid "Imaging bandwidth budget must be 0 or more"
+msgstr ""
 
 #, fuzzy
 msgid "Imaging runs"
@@ -7802,6 +7823,10 @@ msgstr "Connessione Account Slack completata"
 msgid "Link software"
 msgstr "Elencare tutti Sitis"
 
+#, fuzzy
+msgid "Link speed"
+msgstr "Elencare tutti Sitis"
+
 msgid "Linux"
 msgstr ""
 
@@ -8173,6 +8198,10 @@ msgstr "Aggiunta nodo di archiviazione fallita!"
 #, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
+
+#, fuzzy
+msgid "Management IP"
+msgstr "Gestione"
 
 msgid "Management Login"
 msgstr "Gestione Accesso"
@@ -8662,6 +8691,10 @@ msgstr "stampante di rete"
 msgid "Network  Settings"
 msgstr "Installazione via rete"
 
+#, fuzzy
+msgid "Network Discovery"
+msgstr "stampante di rete"
+
 msgid "Network Information"
 msgstr "Informationi di rete"
 
@@ -8785,6 +8818,9 @@ msgstr ""
 msgid "No Image specified"
 msgstr "Nessuna immagine specificata"
 
+msgid "No LLDP heard"
+msgstr ""
+
 #, fuzzy
 msgid "No OU selected."
 msgstr "Snapin Protetto"
@@ -8827,6 +8863,9 @@ msgstr "Nessun snapins associato a questo gruppo come master"
 #, fuzzy
 msgid "No archive was uploaded."
 msgstr "Nessun file è stato caricato"
+
+msgid "No bandwidth budget for this node; starting the session"
+msgstr ""
 
 msgid "No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr ""
@@ -9031,6 +9070,9 @@ msgstr "Indirizzo IP"
 
 msgid "No need to sync"
 msgstr "Non è necessario sincronizzare"
+
+msgid "No network discovery yet. Run the Network Discovery task."
+msgstr ""
 
 #, fuzzy
 msgid "No new tasks found"
@@ -10463,6 +10505,10 @@ msgstr ""
 
 msgid "Port"
 msgstr "Porta"
+
+#, fuzzy
+msgid "Port description"
+msgstr "Host Descrizione"
 
 msgid "Port is not valid ldap/ldaps port"
 msgstr "La porta non è la porta ldap / ldaps valida"
@@ -13453,6 +13499,9 @@ msgstr "Importazione riuscita"
 
 #, php-format
 msgid "Supported here: %s."
+msgstr ""
+
+msgid "Switch"
 msgstr ""
 
 #, fuzzy
@@ -16817,6 +16866,10 @@ msgstr ""
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr ""
 
+#, php-format
+msgid "Waiting for bandwidth on this node: budget %1$d Mbit/s, demand %2$d Mbit/s, used %3$d Mbit/s"
+msgstr ""
+
 #, fuzzy
 msgid "Waiting for confirmation"
 msgstr "Informationi di rete"
@@ -19160,9 +19213,6 @@ msgstr ""
 
 #~ msgid "Main Menu"
 #~ msgstr "Menu principale"
-
-#~ msgid "Management"
-#~ msgstr "Gestione"
 
 #~ msgid "Management Password"
 #~ msgstr "Gestione delle password"

@@ -191,6 +191,10 @@ msgstr ""
 msgid "%d Mb/s"
 msgstr ""
 
+#, php-format
+msgid "%d Mbps"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%d architecture(s) updated."
 msgstr "打印机更新！"
@@ -576,6 +580,9 @@ msgid "0 is a normal snapin, 1 a snapin pack the client extracts before running.
 msgstr ""
 
 msgid "0 logs the user out with no warning"
+msgstr ""
+
+msgid "0 uses the link speed the node reports. Set a lower value to leave room for other traffic."
 msgstr ""
 
 #, fuzzy
@@ -2753,6 +2760,10 @@ msgstr "未发现记录，错误： %s"
 #, fuzzy
 msgid "Chassis Asset Tag"
 msgstr "主板资产标签"
+
+#, fuzzy
+msgid "Chassis ID"
+msgstr "机箱版本"
 
 msgid "Chassis Manufacturer"
 msgstr "机箱制造商"
@@ -6172,6 +6183,10 @@ msgid "Host Name"
 msgstr "主机名"
 
 #, fuzzy
+msgid "Host Network Discovery"
+msgstr "历史形象"
+
+#, fuzzy
 msgid "Host OU"
 msgstr "主机ID"
 
@@ -6806,6 +6821,9 @@ msgstr "成像"
 msgid "Imaging"
 msgstr "成像测井"
 
+msgid "Imaging Bandwidth Budget (Mbit/s)"
+msgstr ""
+
 #, fuzzy
 msgid "Imaging Completed"
 msgstr "任务完成后，"
@@ -6833,6 +6851,9 @@ msgstr ""
 #, fuzzy
 msgid "Imaging Started"
 msgstr "主持人成像历史"
+
+msgid "Imaging bandwidth budget must be 0 or more"
+msgstr ""
 
 #, fuzzy
 msgid "Imaging runs"
@@ -7947,6 +7968,10 @@ msgstr "链接松弛账户"
 msgid "Link software"
 msgstr "列表中的所有分钟s"
 
+#, fuzzy
+msgid "Link speed"
+msgstr "列表中的所有分钟s"
+
 msgid "Linux"
 msgstr ""
 
@@ -8329,6 +8354,10 @@ msgstr "添加管理单元失败！"
 #, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
+
+#, fuzzy
+msgid "Management IP"
+msgstr "管理"
 
 msgid "Management Login"
 msgstr "管理登录"
@@ -8822,6 +8851,10 @@ msgstr "网络打印机"
 msgid "Network  Settings"
 msgstr "网络打印机"
 
+#, fuzzy
+msgid "Network Discovery"
+msgstr "网络打印机"
+
 msgid "Network Information"
 msgstr "网络信息"
 
@@ -8946,6 +8979,9 @@ msgstr ""
 msgid "No Image specified"
 msgstr "没有指定的Image"
 
+msgid "No LLDP heard"
+msgstr ""
+
 #, fuzzy
 msgid "No OU selected."
 msgstr "更新管理单元"
@@ -8988,6 +9024,9 @@ msgstr "没有与此主机关联snapins"
 #, fuzzy
 msgid "No archive was uploaded."
 msgstr "没有文件被上传"
+
+msgid "No bandwidth budget for this node; starting the session"
+msgstr ""
 
 msgid "No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr ""
@@ -9197,6 +9236,9 @@ msgid "No more addresses"
 msgstr "IP地址"
 
 msgid "No need to sync"
+msgstr ""
+
+msgid "No network discovery yet. Run the Network Discovery task."
 msgstr ""
 
 #, fuzzy
@@ -10648,6 +10690,10 @@ msgstr ""
 
 msgid "Port"
 msgstr "港口"
+
+#, fuzzy
+msgid "Port description"
+msgstr "主机描述"
 
 #, fuzzy
 msgid "Port is not valid ldap/ldaps port"
@@ -13701,6 +13747,9 @@ msgstr "成功"
 
 #, php-format
 msgid "Supported here: %s."
+msgstr ""
+
+msgid "Switch"
 msgstr ""
 
 #, fuzzy
@@ -17106,6 +17155,10 @@ msgstr ""
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr ""
 
+#, php-format
+msgid "Waiting for bandwidth on this node: budget %1$d Mbit/s, demand %2$d Mbit/s, used %3$d Mbit/s"
+msgstr ""
+
 #, fuzzy
 msgid "Waiting for confirmation"
 msgstr "网络信息"
@@ -19463,9 +19516,6 @@ msgstr ""
 
 #~ msgid "Main Menu"
 #~ msgstr "主菜单"
-
-#~ msgid "Management"
-#~ msgstr "管理"
 
 #~ msgid "Management Password"
 #~ msgstr "管理密码"

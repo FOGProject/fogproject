@@ -64,6 +64,15 @@ use FOG\Router\Route;
 class UbootBootMenu extends BootMenuBase
 {
     /**
+     * The directory, beside pxelinux.cfg/, that holds the kernel and init a
+     * TFTP-mode document names. The installer makes the TFTP root root-owned
+     * and gives the storage account only pxelinux.cfg/ and this directory,
+     * which is where UbootTftpSync can write over SFTP.
+     *
+     * @var string
+     */
+    const TFTP_FILE_DIR = 'fog-uboot';
+    /**
      * Absolute URL of the kernel to boot
      *
      * @var string
@@ -113,8 +122,9 @@ class UbootBootMenu extends BootMenuBase
      * Renders for one host and also names the files the document boots.
      *
      * @param Host $Host the host to render for
-     * @param bool $tftp render `kernel`/`initrd` as TFTP-relative basenames
-     *                   rather than HTTP URLs -- see the constructor
+     * @param bool $tftp render `kernel`/`initrd` as TFTP-relative paths
+     *                   (fog-uboot/<name>) rather than HTTP URLs -- see the
+     *                   constructor
      *
      * @return array{content: string, files: string[]}
      */
@@ -141,7 +151,7 @@ class UbootBootMenu extends BootMenuBase
      *                         way a live HTTP request needs -- false is
      *                         renderForHost()'s path, which wants the
      *                         string back with the process left running
-     * @param bool $tftp       name the kernel and init as bare filenames
+     * @param bool $tftp       name the kernel and init as fog-uboot/<name>
      *                         instead of HTTP URLs. A board without wget
      *                         fetches this document with `pxe get`, and
      *                         U-Boot's pxe code (boot/pxe_utils.c) fetches
@@ -149,10 +159,11 @@ class UbootBootMenu extends BootMenuBase
      *                         TFTP getter, prefixed with the DHCP bootfile's
      *                         directory -- it has no notion of a URL, so
      *                         `kernel http://...` becomes a TFTP request for
-     *                         a file of that name. The bare name resolves
-     *                         beside the pxelinux.cfg/ directory whatever
-     *                         that prefix is, which is where UbootTftpSync
-     *                         stages the files.
+     *                         a file of that name. The path resolves under
+     *                         that same directory, the one pxelinux.cfg/ is
+     *                         in, so fog-uboot/<name> is fetched from
+     *                         <bootdir>fog-uboot/<name>, which is where
+     *                         UbootTftpSync stages the files.
      *
      * @return void
      */
@@ -217,7 +228,10 @@ class UbootBootMenu extends BootMenuBase
 
         $this->_kernelFiles = [basename($bzImage), basename($imagefile)];
         if ($tftp) {
-            list($this->_kernelUrl, $this->_initrdUrl) = $this->_kernelFiles;
+            // _kernelFiles stays bare: UbootTftpSync stages by name. Only the
+            // rendered path carries the directory.
+            $this->_kernelUrl = self::TFTP_FILE_DIR . '/' . $this->_kernelFiles[0];
+            $this->_initrdUrl = self::TFTP_FILE_DIR . '/' . $this->_kernelFiles[1];
         } else {
             $this->_kernelUrl = $web . 'service/ipxe/' . basename($bzImage);
             $this->_initrdUrl = $web . 'service/ipxe/' . basename($imagefile);

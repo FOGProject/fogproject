@@ -125,7 +125,7 @@ $scenarios = [
     ],
     // The TFTP-sync rendering: a wget-less board fetches kernel and initrd
     // over TFTP relative to the DHCP bootfile's directory, so the lines
-    // carry bare filenames, never URLs (U-Boot boot/pxe_utils.c has no URL
+    // carry fog-uboot/<name>, never URLs (U-Boot boot/pxe_utils.c has no URL
     // handling at all). Everything else is identical to the HTTP document.
     'task-deploy-tftp' => [
         'tftp' => true,
@@ -135,7 +135,7 @@ $scenarios = [
             'task' => $deployTask,
         ],
     ],
-    // A host's own kernel/init override stays a bare filename too.
+    // A host's own kernel/init override gets the same fog-uboot/ path.
     'host-kernel-override-tftp' => [
         'tftp' => true,
         'host' => [
@@ -295,6 +295,16 @@ $expect = [
         'initrd http://10.0.0.1/fog/service/ipxe/arm_init.custom.cpio.gz',
     ],
     'host-kernel-args' => ['console=ttyAMA0,115200'],
+    // TFTP mode: the path carries fog-uboot/, the one directory beside
+    // pxelinux.cfg/ the storage account may write, and no URL.
+    'task-deploy-tftp' => [
+        "\n    kernel fog-uboot/arm_Image\n",
+        "\n    initrd fog-uboot/arm_init.cpio.gz\n",
+    ],
+    'host-kernel-override-tftp' => [
+        "\n    kernel fog-uboot/arm_Image.custom\n",
+        "\n    initrd fog-uboot/arm_init.custom.cpio.gz\n",
+    ],
 ];
 foreach ($expect as $name => $needles) {
     foreach ($needles as $needle) {

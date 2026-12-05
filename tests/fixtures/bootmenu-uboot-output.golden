@@ -78,8 +78,8 @@ timeout 1
 
 label fog
     menu label FOG Project tasking
-    kernel arm_Image
-    initrd arm_init.cpio.gz
+    kernel fog-uboot/arm_Image
+    initrd fog-uboot/arm_init.cpio.gz
     append loglevel=4 root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0 rootfstype=ext4 mac=00:11:22:33:44:55 ftp=10.0.0.1 storage=10.0.0.1:/images/ storageip=10.0.0.1 osid=50 osfamily=linux irqpoll hostname=pi4 chkdsk=0 img=testimage imgType=mps imgPartitionType=all imgid=1 imgFormat=5 PIGZ_COMP=-6 taskinfo=1 type=down
 
 ########## host-kernel-override-tftp ##########
@@ -89,8 +89,8 @@ timeout 1
 
 label fog
     menu label FOG Project tasking
-    kernel arm_Image.custom
-    initrd arm_init.custom.cpio.gz
+    kernel fog-uboot/arm_Image.custom
+    initrd fog-uboot/arm_init.custom.cpio.gz
     append loglevel=4 root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0 rootfstype=ext4 mac=00:11:22:33:44:55 ftp=10.0.0.1 storage=10.0.0.1:/images/ storageip=10.0.0.1 osid=50 osfamily=linux irqpoll hostname=pi4 chkdsk=0 img=testimage imgType=mps imgPartitionType=all imgid=1 imgFormat=5 PIGZ_COMP=-6 taskinfo=1 type=down
 
 ########## task-deploy-ipv6 ##########

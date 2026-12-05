@@ -186,6 +186,10 @@ msgstr ""
 msgid "%d Mb/s"
 msgstr ""
 
+#, php-format
+msgid "%d Mbps"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%d architecture(s) updated."
 msgstr "Drucker aktualisiert!"
@@ -571,6 +575,9 @@ msgid "0 is a normal snapin, 1 a snapin pack the client extracts before running.
 msgstr ""
 
 msgid "0 logs the user out with no warning"
+msgstr ""
+
+msgid "0 uses the link speed the node reports. Set a lower value to leave room for other traffic."
 msgstr ""
 
 #, fuzzy
@@ -2753,6 +2760,10 @@ msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
 #, fuzzy
 msgid "Chassis Asset Tag"
 msgstr "Mainboard Asset-Tag"
+
+#, fuzzy
+msgid "Chassis ID"
+msgstr "Gehäuse-Version"
 
 msgid "Chassis Manufacturer"
 msgstr "Gehäuse-Hersteller"
@@ -6174,6 +6185,10 @@ msgid "Host Name"
 msgstr "Host-Name"
 
 #, fuzzy
+msgid "Host Network Discovery"
+msgstr "Image-Verlauf"
+
+#, fuzzy
 msgid "Host OU"
 msgstr "Host AD OU"
 
@@ -6808,6 +6823,9 @@ msgstr "genutzte Images"
 msgid "Imaging"
 msgstr "Imaging Log"
 
+msgid "Imaging Bandwidth Budget (Mbit/s)"
+msgstr ""
+
 #, fuzzy
 msgid "Imaging Completed"
 msgstr "Image Task vollständig"
@@ -6835,6 +6853,9 @@ msgstr ""
 #, fuzzy
 msgid "Imaging Started"
 msgstr "Host Imagingverlauf"
+
+msgid "Imaging bandwidth budget must be 0 or more"
+msgstr ""
 
 #, fuzzy
 msgid "Imaging runs"
@@ -7951,6 +7972,10 @@ msgstr "Slack Account erfolgreich verknüpft"
 msgid "Link software"
 msgstr "Alle Sitess auflisten"
 
+#, fuzzy
+msgid "Link speed"
+msgstr "Alle Sitess auflisten"
+
 msgid "Linux"
 msgstr ""
 
@@ -8334,6 +8359,10 @@ msgstr "Hinzufügen eines Speicherknotens fehlgeschlagen!"
 #, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
+
+#, fuzzy
+msgid "Management IP"
+msgstr "Verwaltung"
 
 msgid "Management Login"
 msgstr "Management-Login"
@@ -8827,6 +8856,10 @@ msgstr "Netzwerk-Drucker"
 msgid "Network  Settings"
 msgstr "Netzwerk-Installer"
 
+#, fuzzy
+msgid "Network Discovery"
+msgstr "Netzwerk-Drucker"
+
 msgid "Network Information"
 msgstr "Netzwerkinformationen"
 
@@ -8951,6 +8984,9 @@ msgstr ""
 msgid "No Image specified"
 msgstr "Kein Image angegeben"
 
+msgid "No LLDP heard"
+msgstr ""
+
 #, fuzzy
 msgid "No OU selected."
 msgstr "Snapin geschützt"
@@ -8993,6 +9029,9 @@ msgstr "Keine Snapins mit dieser Gruppe als Master verbunden"
 #, fuzzy
 msgid "No archive was uploaded."
 msgstr "Keine Datei wurde hochgeladen"
+
+msgid "No bandwidth budget for this node; starting the session"
+msgstr ""
 
 msgid "No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr ""
@@ -9203,6 +9242,9 @@ msgstr "IP-Adresse"
 
 msgid "No need to sync"
 msgstr "Synchronisierung nicht erforderlich"
+
+msgid "No network discovery yet. Run the Network Discovery task."
+msgstr ""
 
 #, fuzzy
 msgid "No new tasks found"
@@ -10656,6 +10698,10 @@ msgstr ""
 
 msgid "Port"
 msgstr "Port"
+
+#, fuzzy
+msgid "Port description"
+msgstr "Host-Beschreibung"
 
 #, fuzzy
 msgid "Port is not valid ldap/ldaps port"
@@ -13713,6 +13759,9 @@ msgstr "Import erfolgreich"
 
 #, php-format
 msgid "Supported here: %s."
+msgstr ""
+
+msgid "Switch"
 msgstr ""
 
 #, fuzzy
@@ -17120,6 +17169,10 @@ msgstr ""
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr ""
 
+#, php-format
+msgid "Waiting for bandwidth on this node: budget %1$d Mbit/s, demand %2$d Mbit/s, used %3$d Mbit/s"
+msgstr ""
+
 #, fuzzy
 msgid "Waiting for confirmation"
 msgstr "Netzwerkinformationen"
@@ -19526,9 +19579,6 @@ msgstr ""
 
 #~ msgid "Main Menu"
 #~ msgstr "Hauptmenü"
-
-#~ msgid "Management"
-#~ msgstr "Verwaltung"
 
 #~ msgid "Management Password"
 #~ msgstr "Management-Passwort"

@@ -5271,6 +5271,8 @@ class FOGConfigurationPage extends FOGPage
             'FOG_ENFORCE_HOST_CHANGES' => true,
             'FOG_LOGIN_INFO_DISPLAY' => true,
             'MULTICASTGLOBALENABLED' => true,
+            // Bandwidth admission (schema 530): a 1/0 flag, so a checkbox.
+            'FOG_MULTICAST_BUDGET_ADMISSION' => true,
             'SCHEDULERGLOBALENABLED' => true,
             'FILEDELETEQUEUEGLOBALENABLED' => true,
             'PINGHOSTGLOBALENABLED' => true,
@@ -5281,7 +5283,7 @@ class FOGConfigurationPage extends FOGPage
             'IMAGEVERIFYGLOBALENABLED' => true,
             // Image repair (schema 525): a 1/0 flag, so a checkbox.
             'IMAGEVERIFYREPAIR' => true,
-            // The chunk index (schema 529): a 1/0 flag, so a checkbox.
+            // The chunk index (schema 532): a 1/0 flag, so a checkbox.
             'IMAGECHUNKINDEX' => true,
             'SYNCREPLICATORGLOBALENABLED' => true,
             // The sync replicator's kind switches (schema 511, 512 and 515).

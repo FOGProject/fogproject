@@ -184,6 +184,10 @@ msgid "%d Mb/s"
 msgstr ""
 
 #, php-format
+msgid "%d Mbps"
+msgstr ""
+
+#, php-format
 msgid "%d architecture(s) updated."
 msgstr "Zaktualizowano %d architektur."
 
@@ -579,6 +583,9 @@ msgstr "0 oznacza zwykły pakiet, 1 — paczkę pakietów, którą klient rozpak
 
 msgid "0 logs the user out with no warning"
 msgstr "Wartość 0 wylogowuje użytkownika bez ostrzeżenia"
+
+msgid "0 uses the link speed the node reports. Set a lower value to leave room for other traffic."
+msgstr ""
 
 msgid "1 Hour"
 msgstr "1 godzina"
@@ -2490,6 +2497,10 @@ msgstr "Nie znaleziono kanału"
 
 msgid "Chassis Asset Tag"
 msgstr "Identyfikator zasobu obudowy"
+
+#, fuzzy
+msgid "Chassis ID"
+msgstr "Wersja obudowy"
 
 msgid "Chassis Manufacturer"
 msgstr "Producent obudowy"
@@ -5547,6 +5558,10 @@ msgstr "Powiązania modułów komputera"
 msgid "Host Name"
 msgstr "Nazwa komputera"
 
+#, fuzzy
+msgid "Host Network Discovery"
+msgstr "Historia zadań komputera"
+
 msgid "Host OU"
 msgstr "Jednostka organizacyjna komputera"
 
@@ -6101,6 +6116,9 @@ msgstr "Używane obrazy"
 msgid "Imaging"
 msgstr "Obrazowanie"
 
+msgid "Imaging Bandwidth Budget (Mbit/s)"
+msgstr ""
+
 msgid "Imaging Completed"
 msgstr "Obrazowanie zakończone"
 
@@ -6122,6 +6140,9 @@ msgstr ""
 
 msgid "Imaging Started"
 msgstr "Rozpoczęto obrazowanie"
+
+msgid "Imaging bandwidth budget must be 0 or more"
+msgstr ""
 
 msgid "Imaging runs"
 msgstr "Operacje obrazowania"
@@ -7096,6 +7117,10 @@ msgstr "Połączono temat ntfy"
 msgid "Link software"
 msgstr "Powiąż oprogramowanie"
 
+#, fuzzy
+msgid "Link speed"
+msgstr "Powiąż oprogramowanie"
+
 msgid "Linux"
 msgstr "Linux"
 
@@ -7434,6 +7459,10 @@ msgstr "Zarządzane przez profil rejestracji %s"
 #, fuzzy, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr "Zamiast tego usuń profil lub odznacz w nim opcję „Zarządzaj pozycją menu iPXE”."
+
+#, fuzzy
+msgid "Management IP"
+msgstr "Zarządzanie"
 
 msgid "Management Login"
 msgstr "Logowanie administratora"
@@ -7864,6 +7893,10 @@ msgstr "Sieć (MB/s)"
 msgid "Network  Settings"
 msgstr "Interfejs sieciowy"
 
+#, fuzzy
+msgid "Network Discovery"
+msgstr "Drukarka sieciowa"
+
 msgid "Network Information"
 msgstr "Informacje o sieci"
 
@@ -7978,6 +8011,9 @@ msgstr "Nie istnieje konto FOG dla %s"
 msgid "No Image specified"
 msgstr "Nie wskazano obrazu"
 
+msgid "No LLDP heard"
+msgstr ""
+
 msgid "No OU selected."
 msgstr "Nie wybrano OU."
 
@@ -8014,6 +8050,9 @@ msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
 msgid "No archive was uploaded."
 msgstr "Nie przesłano archiwum."
+
+msgid "No bandwidth budget for this node; starting the session"
+msgstr ""
 
 msgid "No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr "Nie znaleziono plików rozruchowych. Sprawdź FOG_TFTP_PXE_KERNEL_DIR."
@@ -8208,6 +8247,9 @@ msgstr "Brak dodatkowych adresów"
 
 msgid "No need to sync"
 msgstr "Synchronizacja nie jest potrzebna"
+
+msgid "No network discovery yet. Run the Network Discovery task."
+msgstr ""
 
 msgid "No new tasks found"
 msgstr "Nie znaleziono nowych zadań"
@@ -9507,6 +9549,10 @@ msgstr ""
 
 msgid "Port"
 msgstr "Port"
+
+#, fuzzy
+msgid "Port description"
+msgstr "Opis komputera"
 
 msgid "Port is not valid ldap/ldaps port"
 msgstr "Port nie jest prawidłowym portem LDAP/LDAPS"
@@ -12229,6 +12275,9 @@ msgstr "zastąpiono"
 #, php-format
 msgid "Supported here: %s."
 msgstr "Obsługiwane tutaj: %s."
+
+msgid "Switch"
+msgstr ""
 
 #, fuzzy
 msgid "Sync Enabled"
@@ -15410,6 +15459,10 @@ msgstr ""
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr "Oczekiwanie na zatwierdzenie. Klient FOG zgłosił się z tego komputera, ale serwer nie wdrażał na niego obrazu niedawno, więc nie ma dowodu, że klucz należy do właściwej maszyny. Hasło dołączenia do domeny nie zostanie wysłane przed zatwierdzeniem. Zatwierdź tylko, jeśli masz pewność, że komputer właśnie się zgłosił."
 
+#, php-format
+msgid "Waiting for bandwidth on this node: budget %1$d Mbit/s, demand %2$d Mbit/s, used %3$d Mbit/s"
+msgstr ""
+
 #, fuzzy
 msgid "Waiting for confirmation"
 msgstr "Informacje o sieci"
@@ -17141,9 +17194,6 @@ msgstr "{node}"
 
 #~ msgid "Main Menu"
 #~ msgstr "Menu główne"
-
-#~ msgid "Management"
-#~ msgstr "Zarządzanie"
 
 #~ msgid "Management Password"
 #~ msgstr "Hasło konta zarządzającego"
