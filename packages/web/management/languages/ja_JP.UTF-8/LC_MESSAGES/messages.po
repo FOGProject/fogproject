@@ -4258,12 +4258,24 @@ msgid "Export Group"
 msgstr "グループをエクスポート"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "グループをエクスポート"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "%s をエクスポート"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "イメージをエクスポート"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "LDAP をエクスポート"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "LDAP をエクスポート"
 
 msgid "Export LDAP Servers"
 msgstr "LDAP サーバーをエクスポート"
@@ -4284,6 +4296,10 @@ msgstr "OU をエクスポート"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "プリンターをエクスポート"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "プリンターをエクスポート"
 
 #, fuzzy
@@ -6163,6 +6179,10 @@ msgid "Import Image"
 msgstr "イメージをインポート"
 
 #, fuzzy
+msgid "Import LDAP"
+msgstr "LDAP をインポート"
+
+#, fuzzy
 msgid "Import Location"
 msgstr "ロケーションをインポート"
 
@@ -6718,9 +6738,6 @@ msgstr "キャッシュ済みキー"
 
 msgid "Kind"
 msgstr ""
-
-msgid "LDAP"
-msgstr "LDAP"
 
 msgid "LDAP Connection  Name"
 msgstr "LDAP 接続名"
@@ -9793,9 +9810,6 @@ msgstr "プロバイダーの更新に失敗しました！"
 
 msgid "Provider updated!"
 msgstr "プロバイダーを更新しました！"
-
-msgid "Providers"
-msgstr "プロバイダー"
 
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr ""
@@ -17534,9 +17548,6 @@ msgstr "{node}"
 #~ msgid "Export Database?"
 #~ msgstr "データベースをエクスポートしますか？"
 
-#~ msgid "Export LDAPs"
-#~ msgstr "LDAP をエクスポート"
-
 #~ msgid "Export PDF"
 #~ msgstr "PDF をエクスポート"
 
@@ -18043,9 +18054,6 @@ msgstr "{node}"
 #~ msgid "Import FOG Reports"
 #~ msgstr "FOG レポートをインポート"
 
-#~ msgid "Import LDAPs"
-#~ msgstr "LDAP をインポート"
-
 #~ msgid "Import Report"
 #~ msgstr "レポートをインポート"
 
@@ -18174,6 +18182,9 @@ msgstr "{node}"
 
 #~ msgid "Kill"
 #~ msgstr "強制終了"
+
+#~ msgid "LDAP"
+#~ msgstr "LDAP"
 
 #~ msgid "LDAP General"
 #~ msgstr "LDAP 全般"
@@ -18696,6 +18707,9 @@ msgstr "{node}"
 
 #~ msgid "Product Keys"
 #~ msgstr "プロダクトキー"
+
+#~ msgid "Providers"
+#~ msgstr "プロバイダー"
 
 #~ msgid "Quarantine"
 #~ msgstr "隔離"

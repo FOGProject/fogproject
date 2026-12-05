@@ -4704,12 +4704,24 @@ msgid "Export Group"
 msgstr "Grupos de exportação"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "Grupos de exportação"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "Hosts de exportação"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "Exportar imagens"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "anfitrião Localização"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "anfitrião Localização"
 
 #, fuzzy
 msgid "Export LDAP Servers"
@@ -4733,6 +4745,10 @@ msgstr "Usuários de exportação"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "Impressoras de exportação"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "Impressoras de exportação"
 
 #, fuzzy
@@ -6855,6 +6871,10 @@ msgid "Import Image"
 msgstr "Import Images"
 
 #, fuzzy
+msgid "Import LDAP"
+msgstr "anfitrião Localização"
+
+#, fuzzy
 msgid "Import Location"
 msgstr "anfitrião Localização"
 
@@ -7488,9 +7508,6 @@ msgid "Keys cached"
 msgstr ""
 
 msgid "Kind"
-msgstr ""
-
-msgid "LDAP"
 msgstr ""
 
 #, fuzzy
@@ -10900,9 +10917,6 @@ msgstr "atualização da impressora falhou!"
 #, fuzzy
 msgid "Provider updated!"
 msgstr "Impressora atualizado!"
-
-msgid "Providers"
-msgstr ""
 
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr ""
@@ -18982,10 +18996,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
-#~ msgstr "anfitrião Localização"
-
-#, fuzzy
-#~ msgid "Export LDAPs"
 #~ msgstr "anfitrião Localização"
 
 #, fuzzy

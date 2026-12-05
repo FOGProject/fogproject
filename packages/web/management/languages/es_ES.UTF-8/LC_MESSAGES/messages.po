@@ -4722,12 +4722,24 @@ msgid "Export Group"
 msgstr "Exportar"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "Exportar"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "Editar anfitrión"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "Editar imagen"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "snapins"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "snapins"
 
 #, fuzzy
 msgid "Export LDAP Servers"
@@ -4751,6 +4763,10 @@ msgstr "Exportar"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "impresora iPrint"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "impresora iPrint"
 
 #, fuzzy
@@ -6900,6 +6916,10 @@ msgid "Import Image"
 msgstr "Actualizar Imágenes"
 
 #, fuzzy
+msgid "Import LDAP"
+msgstr "snapins"
+
+#, fuzzy
 msgid "Import Location"
 msgstr "Lista de host"
 
@@ -7544,9 +7564,6 @@ msgid "Keys cached"
 msgstr ""
 
 msgid "Kind"
-msgstr ""
-
-msgid "LDAP"
 msgstr ""
 
 #, fuzzy
@@ -10981,9 +10998,6 @@ msgstr "actualización de la impresora ha fallado!"
 #, fuzzy
 msgid "Provider updated!"
 msgstr "Impresora actualiza!"
-
-msgid "Providers"
-msgstr ""
 
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr ""
@@ -19082,10 +19096,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
-#~ msgstr "snapins"
-
-#, fuzzy
-#~ msgid "Export LDAPs"
 #~ msgstr "snapins"
 
 #, fuzzy

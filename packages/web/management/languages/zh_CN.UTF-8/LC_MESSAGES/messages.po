@@ -4704,12 +4704,24 @@ msgid "Export Group"
 msgstr "出口组"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "出口组"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "主机出口"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "导出图像"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "主机位置"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "主机位置"
 
 #, fuzzy
 msgid "Export LDAP Servers"
@@ -4733,6 +4745,10 @@ msgstr "导出用户"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "出口打印机"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "出口打印机"
 
 #, fuzzy
@@ -6855,6 +6871,10 @@ msgid "Import Image"
 msgstr "导入图像"
 
 #, fuzzy
+msgid "Import LDAP"
+msgstr "主机位置"
+
+#, fuzzy
 msgid "Import Location"
 msgstr "主机位置"
 
@@ -7488,9 +7508,6 @@ msgid "Keys cached"
 msgstr ""
 
 msgid "Kind"
-msgstr ""
-
-msgid "LDAP"
 msgstr ""
 
 #, fuzzy
@@ -10900,9 +10917,6 @@ msgstr "打印机更新失败！"
 #, fuzzy
 msgid "Provider updated!"
 msgstr "打印机更新！"
-
-msgid "Providers"
-msgstr ""
 
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr ""
@@ -18982,10 +18996,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
-#~ msgstr "主机位置"
-
-#, fuzzy
-#~ msgid "Export LDAPs"
 #~ msgstr "主机位置"
 
 #, fuzzy
