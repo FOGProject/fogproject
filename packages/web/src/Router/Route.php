@@ -51,11 +51,13 @@ use FOG\Items\User;
 use FOG\Items\UserTracking;
 use FOG\Managers\BootPinManager;
 use FOG\Managers\HostManager;
+use FOG\Managers\NetworkLeaseManager;
 use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Managers\SavedFilterManager;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\TaskManager;
 use FOG\Managers\UserPrefManager;
+use FOG\Net\LeaseImport;
 use FOG\Net\Ping;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
@@ -1883,6 +1885,11 @@ class Route extends FOGBase
         // again. Neither route writes a result: the service does.
         self::_registerRoute($r, 'GET', '/image/[i:id]/integrity', [__CLASS__, 'imageIntegrity'], 'imageintegrity');
         self::_registerRoute($r, 'POST', '/image/[i:id]/verify', [__CLASS__, 'imageVerify'], 'imageverify');
+        // Leases pushed by an external DHCP server (forum 18347). FOG never
+        // connects to that server; a script there sends its leases. Its own
+        // permission, network.leaseimport, so a script account needs nothing
+        // broader.
+        self::_registerRoute($r, 'POST', '/network/leases/import', [__CLASS__, 'networkLeaseImport'], 'networkleaseimport');
         // Alias. swagger.json is the filename people and tooling reach
         // for first -- Swagger UI predates the OpenAPI rename and the
         // habit stuck. Same handler, same document, so neither name is
@@ -3930,6 +3937,61 @@ class Route extends FOGBase
             ['rows' => ImageIntegrity::rows((int)$id)],
             HTTPResponseCodes::HTTP_ACCEPTED
         );
+    }
+    /**
+     * Replaces the leases of one external DHCP server.
+     *
+     * The body is JSON: source and a list of leases (see LeaseImport). It
+     * does not use _requestBody(), which has no size limit: the size is
+     * checked before json_decode() sees the body. A lease that fails its
+     * checks is skipped and counted. Only that source's rows are replaced.
+     *
+     * @return void
+     */
+    public static function networkLeaseImport()
+    {
+        $raw = LeaseImport::readBody();
+        if (null === $raw) {
+            self::setErrorMessage(
+                _('Request body is too large'),
+                HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE
+            );
+        }
+        $vars = json_decode((string)$raw, true);
+        if (!is_array($vars) || !isset($vars['leases'])
+            || !is_array($vars['leases'])
+        ) {
+            self::setErrorMessage(
+                _('Request body must be a JSON object with source and leases'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $manager = new NetworkLeaseManager();
+        // FOG's own rows carry gethostname() of the master, so that name is
+        // reserved even when FOG runs no DHCP server and has no rows.
+        $problem = LeaseImport::sourceProblem(
+            $vars['source'] ?? null,
+            array_merge([(string)gethostname()], $manager->ownServerNames())
+        );
+        if ('' !== $problem) {
+            self::setErrorMessage(
+                $problem,
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        if (count($vars['leases']) > LeaseImport::MAX_LEASES) {
+            self::setErrorMessage(
+                _('Too many leases in one request'),
+                HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE
+            );
+        }
+        list($rows, $skipped) = LeaseImport::rows($vars['leases']);
+        $stored = $manager->replaceImported((string)$vars['source'], $rows);
+        self::$data = [
+            'source' => (string)$vars['source'],
+            'stored' => $stored,
+            'skipped' => $skipped,
+        ];
     }
     /**
      * Revokes a boot PIN.
