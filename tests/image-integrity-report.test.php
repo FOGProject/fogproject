@@ -54,5 +54,20 @@ foreach (
         'image.view' === $got
     );
 }
+// A real request sends a bare sub (`getList`) with `f` in the query string.
+// That path also consults the override maps by the bare sub, which the
+// sidebar shape above never matches. So no override may claim these subs,
+// or the real gate would differ from the one run above.
+// Read at run time (reflection): the check guards a future edit to the maps.
+$auth = new \ReflectionClass('FOG\Auth\Authorization');
+$imageOverrides = array_keys((array)($auth->getConstant('SUB_OVERRIDES')['image'] ?? []));
+$globalOverrides = array_keys((array)$auth->getConstant('GLOBAL_SUB_OVERRIDES'));
+foreach (['file', 'getlist', 'exportall'] as $sub) {
+    $t->check(
+        "no override claims the bare sub $sub, for image or globally",
+        !in_array($sub, $imageOverrides, true)
+            && !in_array($sub, $globalOverrides, true)
+    );
+}
 
 $t->finish();
