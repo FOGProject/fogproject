@@ -54,5 +54,20 @@ foreach (
         'image.view' === $got
     );
 }
+// A real request sends a bare sub (`getList`) with `f` in the query string.
+// _reportNode() maps it to `image`, then the global overrides, the image
+// overrides and _subToAction() all read that bare sub. The sidebar shape
+// above never matches them, so run the bare sub on `image` here: the CLI
+// cannot carry `f` in a query string, and this is the rest of that path.
+foreach (
+    [['file', false], ['getList', true], ['exportAll', true]] as [$sub, $isPost]
+) {
+    $got = \FOG\Auth\Authorization::resolvePagePermission('image', $sub, $isPost);
+    $t->check(
+        "the bare sub $sub on image requires image.view (got "
+            . var_export($got, true) . ')',
+        'image.view' === $got
+    );
+}
 
 $t->finish();

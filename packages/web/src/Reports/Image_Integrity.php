@@ -112,8 +112,8 @@ class Image_Integrity extends ReportManagement
      */
     protected function reportRows()
     {
-        // Bounded inside reportRows() as the image list is (a plugin's
-        // boundary only; core sets none on images).
+        // Bounded inside ImageIntegrity::reportRows() as the image list is
+        // (a plugin's boundary only; core sets none on images).
         $result = ImageIntegrity::reportRows(self::MAX_ROWS);
 
         $data = [];
