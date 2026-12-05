@@ -2538,8 +2538,8 @@ msgstr "Não é possível conectar ao banco de dados"
 msgid "Cannot change image when in tasking"
 msgstr ""
 
-#, fuzzy
-msgid "Cannot connect to"
+#, fuzzy, php-format
+msgid "Cannot connect to %s"
 msgstr "Não é possível ligar para o nó."
 
 msgid "Cannot connect to database"
@@ -3217,6 +3217,10 @@ msgid "Copy"
 msgstr ""
 
 #, fuzzy
+msgid "Copy already running"
+msgstr "Conta já ligados"
+
+#, fuzzy
 msgid "Copy from existing"
 msgstr "Não foi possível criar impressora"
 
@@ -3227,8 +3231,16 @@ msgstr "Registro de acolhimento"
 msgid "Copy it now. It is not stored and cannot be shown again."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Copy started %s"
+msgstr "tarefa iniciada"
+
 msgid "Copy this token now"
 msgstr ""
+
+#, fuzzy
+msgid "Copying"
+msgstr "Ações"
 
 #, php-format
 msgid "Copying the networks failed, and removing the copy failed too. Limit %s to its networks now."
@@ -3348,8 +3360,16 @@ msgstr "Não foi possível ler o arquivo tmp."
 msgid "Could not read tmp file."
 msgstr "Não foi possível ler o arquivo tmp."
 
+#, fuzzy, php-format
+msgid "Could not record the cycle time: %s"
+msgstr "Não foi possível ler o arquivo tmp."
+
 #, fuzzy
 msgid "Could not record the granted targets"
+msgstr "Não foi possível ler o arquivo tmp."
+
+#, fuzzy, php-format
+msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "Não foi possível ler o arquivo tmp."
 
 #, fuzzy
@@ -5192,7 +5212,12 @@ msgstr "Conexão FTP falhou"
 msgid "FTP Port"
 msgstr "Caminho FTP"
 
-msgid "FTP login rejected by"
+#, php-format
+msgid "FTP login rejected by %1$s for user %2$s"
+msgstr ""
+
+#, php-format
+msgid "FTP login rejected by %s"
 msgstr ""
 
 #, fuzzy
@@ -7117,6 +7142,9 @@ msgstr ""
 msgid "In progress: %d"
 msgstr "erros"
 
+msgid "In sync"
+msgstr ""
+
 msgid "In use as"
 msgstr ""
 
@@ -7782,6 +7810,10 @@ msgstr "host criado"
 msgid "Last Captured"
 msgstr "host criado"
 
+#, fuzzy
+msgid "Last Check"
+msgstr "host criado"
+
 msgid "Last Check In"
 msgstr ""
 
@@ -7790,6 +7822,10 @@ msgstr ""
 
 msgid "Last Client Check-In"
 msgstr ""
+
+#, fuzzy
+msgid "Last Copy"
+msgstr "Última Implantado"
 
 #, fuzzy
 msgid "Last Deploy"
@@ -7864,6 +7900,10 @@ msgstr "imagens"
 
 #, fuzzy
 msgid "Last seen"
+msgstr "host criado"
+
+#, fuzzy, php-format
+msgid "Last service cycle: %s"
 msgstr "host criado"
 
 #, fuzzy
@@ -9113,6 +9153,9 @@ msgstr ""
 msgid "No connection to the database"
 msgstr "Sem conexão com o banco de dados"
 
+msgid "No cycle recorded"
+msgstr ""
+
 #, fuzzy
 msgid "No data found"
 msgstr "Não encontrado"
@@ -9474,6 +9517,10 @@ msgid "No storage node is assigned to this image."
 msgstr "Uma imagem já existe com este nome!"
 
 #, fuzzy
+msgid "No storage node is in scope."
+msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado dentro deste grupo de armazenamento"
+
+#, fuzzy
 msgid "No storage node is in this storage group."
 msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado dentro deste grupo de armazenamento"
 
@@ -9543,6 +9590,10 @@ msgstr ""
 
 msgid "No such user."
 msgstr ""
+
+#, fuzzy
+msgid "No sync item or snapin matches."
+msgstr "anfitrião Localização"
 
 #, fuzzy
 msgid "No targeted host has reported an installed version."
@@ -9626,6 +9677,9 @@ msgstr "Nó"
 msgid "Nodes (Enabled / Total)"
 msgstr "ativado"
 
+msgid "Nodes in Sync"
+msgstr ""
+
 msgid "None"
 msgstr ""
 
@@ -9692,6 +9746,10 @@ msgstr "Inventário"
 #, fuzzy
 msgid "Not checked on this page."
 msgstr "Imagem não encontrada no nó"
+
+#, fuzzy
+msgid "Not checked yet"
+msgstr "Inventário"
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr ""
@@ -11305,6 +11363,9 @@ msgstr "status do serviço"
 msgid "Refresh the settings cache"
 msgstr "status do serviço"
 
+msgid "Refreshes every 10 minutes."
+msgstr ""
+
 msgid "Refreshes every 10 seconds."
 msgstr ""
 
@@ -12322,6 +12383,10 @@ msgstr "Grupo de armazenamento"
 msgid "Search storage nodes"
 msgstr "Nó de armazenamento"
 
+#, fuzzy
+msgid "Search sync items and snapins"
+msgstr "status do serviço"
+
 msgid "Seconds before the client gives up. 0 is no timeout."
 msgstr ""
 
@@ -12410,6 +12475,10 @@ msgstr "Selecione uma imagem válida"
 
 #, fuzzy
 msgid "Select a storage node to see its summary."
+msgstr "Selecione uma imagem válida"
+
+#, fuzzy
+msgid "Select a sync item or snapin to see where it is copied."
 msgstr "Selecione uma imagem válida"
 
 msgid "Select a valid image"
@@ -12733,6 +12802,10 @@ msgstr ""
 
 #, php-format
 msgid "Showing the first %d images. Search to narrow the list."
+msgstr ""
+
+#, php-format
+msgid "Showing the first %d items. Search to narrow the list."
 msgstr ""
 
 #, php-format
@@ -13193,6 +13266,10 @@ msgstr "atualização Snapin falhou"
 #, fuzzy
 msgid "Snapin updated!"
 msgstr "Snapin atualizada"
+
+#, fuzzy, php-format
+msgid "Snapin: %s"
+msgstr "snapins"
 
 msgid "Snapins"
 msgstr "snapins"
@@ -13671,12 +13748,19 @@ msgid "Storage Sync Item Created"
 msgstr "Nó de Armazenamento Criado"
 
 #, fuzzy
+msgid "Storage Sync Overview"
+msgstr "Grupo"
+
+#, fuzzy
 msgid "Storage Sync Update Fail"
 msgstr "Nó de Armazenamento Atualizado"
 
 #, fuzzy
 msgid "Storage Sync Update Success"
 msgstr "Nó de Armazenamento Atualizado"
+
+msgid "Storage Sync does not copy this item: it is disabled or not set to replicate."
+msgstr ""
 
 #, fuzzy
 msgid "Storage Sync update failed!"
@@ -13822,6 +13906,9 @@ msgstr ""
 msgid "Sync Enabled"
 msgstr "Snapin Ativado"
 
+msgid "Sync Items and Snapins"
+msgstr ""
+
 #, fuzzy
 msgid "Sync Path Replicator"
 msgstr "Snapin Replicator"
@@ -13837,6 +13924,10 @@ msgid "Sync finished - "
 msgstr ""
 
 msgid "Sync item replication is turned off."
+msgstr ""
+
+#, php-format
+msgid "Sync item: %s"
 msgstr ""
 
 #, fuzzy
@@ -16514,6 +16605,10 @@ msgid "Unable to load this image."
 msgstr "Não é possível abrir arquivo para leitura"
 
 #, fuzzy
+msgid "Unable to load this item."
+msgstr "Não é possível abrir arquivo para leitura"
+
+#, fuzzy
 msgid "Unable to load this snapin."
 msgstr "Não é possível abrir arquivo para leitura"
 
@@ -16692,6 +16787,9 @@ msgid "Unknown filter field(s) for %s: %s"
 msgstr ""
 
 msgid "Unknown identity provider"
+msgstr ""
+
+msgid "Unknown kind of item."
 msgstr ""
 
 #, fuzzy
@@ -17219,6 +17317,9 @@ msgid "Wait time has changed to"
 msgstr "Tipo de impressora alterado para"
 
 msgid "Waiting"
+msgstr ""
+
+msgid "Waiting for a hash check"
 msgstr ""
 
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
@@ -18027,9 +18128,6 @@ msgid "fog-admins"
 msgstr "Nome do domínio"
 
 msgid "for Microsoft Windows to images"
-msgstr ""
-
-msgid "for user"
 msgstr ""
 
 #, fuzzy
