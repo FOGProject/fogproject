@@ -5271,6 +5271,8 @@ class FOGConfigurationPage extends FOGPage
             'FOG_ENFORCE_HOST_CHANGES' => true,
             'FOG_LOGIN_INFO_DISPLAY' => true,
             'MULTICASTGLOBALENABLED' => true,
+            // Bandwidth admission (schema 530): a 1/0 flag, so a checkbox.
+            'FOG_MULTICAST_BUDGET_ADMISSION' => true,
             'SCHEDULERGLOBALENABLED' => true,
             'FILEDELETEQUEUEGLOBALENABLED' => true,
             'PINGHOSTGLOBALENABLED' => true,

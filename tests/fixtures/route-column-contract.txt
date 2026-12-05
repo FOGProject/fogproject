@@ -691,10 +691,11 @@ storagenode	23	ngmWebroot	webroot	-	-
 storagenode	24	ngmGraphColor	graphcolor	-	-
 storagenode	25	ngmSshPort	sshport	-	-
 storagenode	26	ngmFtpPort	ftpport	-	-
-storagenode	27	ngID	storagegroupID	-	-
-storagenode	28	ngName	storagegroupName	-	-
-storagenode	29	ngmID	clientload	f	storagenode
-storagenode	30	ngmID	location_url	f	storagenode
+storagenode	27	ngmImagingBudget	imagingBudget	-	-
+storagenode	28	ngID	storagegroupID	-	-
+storagenode	29	ngName	storagegroupName	-	-
+storagenode	30	ngmID	clientload	f	storagenode
+storagenode	31	ngmID	location_url	f	storagenode
 syncpath	0	spID	id	-	-
 syncpath	1	spID	DT_RowId	f	-
 syncpath	2	spName	name	-	-

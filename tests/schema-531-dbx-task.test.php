@@ -1,6 +1,6 @@
 <?php
 /**
- * Schema step 530 seeds the Secure Boot dbx Update task type and corrects the
+ * Schema step 531 seeds the Secure Boot dbx Update task type and corrects the
  * Firmware Update description (#2489).
  *
  * THE RISK. Task type 32 exists only because this step inserts it, and the
@@ -19,13 +19,13 @@
  *     `WHERE ttID = 30` and the guard on the old text.
  *   - the guard text equals the ttDescription that step 526 seeds, read from
  *     step 526 and not only written here.
- *   - TaskType::DBX_UPDATE is 32 and FOG_SCHEMA is at least 530.
+ *   - TaskType::DBX_UPDATE is 32 and FOG_SCHEMA is at least 531.
  *
  * The texts hold no apostrophe: the exact-match checks above find the step
  * text only if it is the same, and tests/schema-executes.test.php refuses a
  * quote inside a data statement.
  *
- * Usage: php tests/schema-530-dbx-task.test.php
+ * Usage: php tests/schema-531-dbx-task.test.php
  * Exit status 0 = pass, 1 = fail.
  */
 
@@ -34,7 +34,7 @@ use FOG\Items\TaskType;
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/schema-step-text.php';
 
-FogTestHarness::boot('schema-530-dbx-task');
+FogTestHarness::boot('schema-531-dbx-task');
 $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
 
@@ -50,8 +50,8 @@ $oldText = 'Install the firmware updates fwupd offers for the devices of this '
     . 'host. BIOS/UEFI capsule and Secure Boot dbx updates are not included.';
 
 $schema = (string)file_get_contents($web . '/commons/schema.php');
-$step = fogSchemaStepText($schema, 530);
-$t->check('schema.php carries a step 530', '' !== $step);
+$step = fogSchemaStepText($schema, 531);
+$t->check('schema.php carries a step 531', '' !== $step);
 $t->check(
     'the step holds an INSERT IGNORE into taskTypes',
     false !== strpos($step, 'INSERT IGNORE INTO `taskTypes`')
@@ -90,9 +90,9 @@ $t->check(
 );
 $system = (string)file_get_contents($web . '/src/Base/System.php');
 $t->check(
-    'FOG_SCHEMA is at least 530',
+    'FOG_SCHEMA is at least 531',
     1 === preg_match("/define\('FOG_SCHEMA',\s*(\d+)\)/", $system, $m)
-        && (int)$m[1] >= 530
+        && (int)$m[1] >= 531
 );
 
 $t->finish();

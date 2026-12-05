@@ -582,6 +582,9 @@ msgstr ""
 msgid "0 logs the user out with no warning"
 msgstr ""
 
+msgid "0 uses the link speed the node reports. Set a lower value to leave room for other traffic."
+msgstr ""
+
 #, fuzzy
 msgid "1 Hour"
 msgstr "1 hora"
@@ -6818,6 +6821,9 @@ msgstr "fotografada"
 msgid "Imaging"
 msgstr "imagiologia Log"
 
+msgid "Imaging Bandwidth Budget (Mbit/s)"
+msgstr ""
+
 #, fuzzy
 msgid "Imaging Completed"
 msgstr "após a conclusão da tarefa"
@@ -6845,6 +6851,9 @@ msgstr ""
 #, fuzzy
 msgid "Imaging Started"
 msgstr "Hospedar História Imagiologia"
+
+msgid "Imaging bandwidth budget must be 0 or more"
+msgstr ""
 
 #, fuzzy
 msgid "Imaging runs"
@@ -9015,6 +9024,9 @@ msgstr "Não há snapins associados a este alojamento"
 #, fuzzy
 msgid "No archive was uploaded."
 msgstr "Nenhum arquivo foi transferido"
+
+msgid "No bandwidth budget for this node; starting the session"
+msgstr ""
 
 msgid "No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr ""
@@ -17141,6 +17153,10 @@ msgid "Waiting"
 msgstr ""
 
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
+msgstr ""
+
+#, php-format
+msgid "Waiting for bandwidth on this node: budget %1$d Mbit/s, demand %2$d Mbit/s, used %3$d Mbit/s"
 msgstr ""
 
 #, fuzzy

@@ -584,6 +584,9 @@ msgstr "0 oznacza zwykły pakiet, 1 — paczkę pakietów, którą klient rozpak
 msgid "0 logs the user out with no warning"
 msgstr "Wartość 0 wylogowuje użytkownika bez ostrzeżenia"
 
+msgid "0 uses the link speed the node reports. Set a lower value to leave room for other traffic."
+msgstr ""
+
 msgid "1 Hour"
 msgstr "1 godzina"
 
@@ -6113,6 +6116,9 @@ msgstr "Używane obrazy"
 msgid "Imaging"
 msgstr "Obrazowanie"
 
+msgid "Imaging Bandwidth Budget (Mbit/s)"
+msgstr ""
+
 msgid "Imaging Completed"
 msgstr "Obrazowanie zakończone"
 
@@ -6134,6 +6140,9 @@ msgstr ""
 
 msgid "Imaging Started"
 msgstr "Rozpoczęto obrazowanie"
+
+msgid "Imaging bandwidth budget must be 0 or more"
+msgstr ""
 
 msgid "Imaging runs"
 msgstr "Operacje obrazowania"
@@ -8041,6 +8050,9 @@ msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
 msgid "No archive was uploaded."
 msgstr "Nie przesłano archiwum."
+
+msgid "No bandwidth budget for this node; starting the session"
+msgstr ""
 
 msgid "No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR."
 msgstr "Nie znaleziono plików rozruchowych. Sprawdź FOG_TFTP_PXE_KERNEL_DIR."
@@ -15446,6 +15458,10 @@ msgstr ""
 
 msgid "Waiting for approval. A FOG Client checked in for this host, but this server did not deploy it recently, so nothing proves the key belongs to this machine. It is not sent the domain join password until you approve it. Approve only if you know this machine checked in just now."
 msgstr "Oczekiwanie na zatwierdzenie. Klient FOG zgłosił się z tego komputera, ale serwer nie wdrażał na niego obrazu niedawno, więc nie ma dowodu, że klucz należy do właściwej maszyny. Hasło dołączenia do domeny nie zostanie wysłane przed zatwierdzeniem. Zatwierdź tylko, jeśli masz pewność, że komputer właśnie się zgłosił."
+
+#, php-format
+msgid "Waiting for bandwidth on this node: budget %1$d Mbit/s, demand %2$d Mbit/s, used %3$d Mbit/s"
+msgstr ""
 
 #, fuzzy
 msgid "Waiting for confirmation"

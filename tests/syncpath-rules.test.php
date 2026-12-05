@@ -174,6 +174,9 @@ $cases = [
     ['/srv', 'tftp', $deny('/srv/tftp', '/srv/tftp')],
     ['/srv/tftp/', 'x', $deny('/srv/tftp/x', '/srv/tftp')],
     ['/tftpboot', 'x', $deny('/tftpboot/x', '/tftpboot')],
+    // Alpine's default TFTP root (lib/alpine/config.sh).
+    ['/var', 'tftpboot', $deny('/var/tftpboot', '/var/tftpboot')],
+    ['/var/tftpboot', 'x', $deny('/var/tftpboot/x', '/var/tftpboot')],
     ['/var/www/fog', 'service/ipxe', $deny('/var/www/fog/service/ipxe', '/var/www')],
     // A `..` in ftppath is refused, whatever it would resolve to.
     ['/images/../etc', 'x', $dotdot('/images/../etc')],

@@ -17,7 +17,7 @@
  *     menu), and the kernel line holds `mode=fwupdate`.
  *   - the same for type 32, with `mode=fwdbx`.
  *   - the kernel arguments come from the seeded rows: the INSERT tuple of
- *     ttID 30 in schema step 526 and of ttID 32 in step 530, field
+ *     ttID 30 in schema step 526 and of ttID 32 in step 531, field
  *     ttKernelArgs. The test reads them from packages/web/commons/schema.php.
  *   - the control: the same scenario with empty kernel arguments gives a
  *     kernel line with no `mode=`, so the assertion above reads the seed.
@@ -123,7 +123,7 @@ function fwKernelLine($out)
 
 $schema = (string)file_get_contents($web . '/commons/schema.php');
 $fwupdate = fwSeededArgs(fogSchemaStepText($schema, 526), 30);
-$fwdbx = fwSeededArgs(fogSchemaStepText($schema, 530), 32);
+$fwdbx = fwSeededArgs(fogSchemaStepText($schema, 531), 32);
 
 $results = [];
 $results[] = [
@@ -132,7 +132,7 @@ $results[] = [
 ];
 $results[] = [
     'mode=fwdbx' === $fwdbx,
-    'step 530 seeds ttID 32 with ttKernelArgs mode=fwdbx',
+    'step 531 seeds ttID 32 with ttKernelArgs mode=fwdbx',
 ];
 
 $renders = [];
