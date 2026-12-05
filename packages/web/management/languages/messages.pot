@@ -166,6 +166,10 @@ msgid "%d Mb/s"
 msgstr ""
 
 #, php-format
+msgid "%d Mbps"
+msgstr ""
+
+#, php-format
 msgid "%d architecture(s) updated."
 msgstr ""
 
@@ -2424,6 +2428,9 @@ msgid "Channel not found"
 msgstr ""
 
 msgid "Chassis Asset Tag"
+msgstr ""
+
+msgid "Chassis ID"
 msgstr ""
 
 msgid "Chassis Manufacturer"
@@ -5366,6 +5373,9 @@ msgstr ""
 msgid "Host Name"
 msgstr ""
 
+msgid "Host Network Discovery"
+msgstr ""
+
 msgid "Host OU"
 msgstr ""
 
@@ -6870,6 +6880,9 @@ msgstr ""
 msgid "Link software"
 msgstr ""
 
+msgid "Link speed"
+msgstr ""
+
 msgid "Linux"
 msgstr ""
 
@@ -7201,6 +7214,9 @@ msgstr ""
 
 #, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
+msgstr ""
+
+msgid "Management IP"
 msgstr ""
 
 msgid "Management Login"
@@ -7621,6 +7637,9 @@ msgstr ""
 msgid "Network  Settings"
 msgstr ""
 
+msgid "Network Discovery"
+msgstr ""
+
 msgid "Network Information"
 msgstr ""
 
@@ -7724,6 +7743,9 @@ msgid "No FOG account exists for %s"
 msgstr ""
 
 msgid "No Image specified"
+msgstr ""
+
+msgid "No LLDP heard"
 msgstr ""
 
 msgid "No OU selected."
@@ -7939,6 +7961,9 @@ msgid "No more addresses"
 msgstr ""
 
 msgid "No need to sync"
+msgstr ""
+
+msgid "No network discovery yet. Run the Network Discovery task."
 msgstr ""
 
 msgid "No new tasks found"
@@ -9190,6 +9215,9 @@ msgid "Pool"
 msgstr ""
 
 msgid "Port"
+msgstr ""
+
+msgid "Port description"
 msgstr ""
 
 msgid "Port is not valid ldap/ldaps port"
@@ -11791,6 +11819,9 @@ msgstr ""
 
 #, php-format
 msgid "Supported here: %s."
+msgstr ""
+
+msgid "Switch"
 msgstr ""
 
 msgid "Sync Enabled"

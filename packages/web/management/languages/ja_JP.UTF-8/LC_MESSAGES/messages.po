@@ -180,6 +180,10 @@ msgid "%d Mb/s"
 msgstr ""
 
 #, php-format
+msgid "%d Mbps"
+msgstr ""
+
+#, php-format
 msgid "%d architecture(s) updated."
 msgstr "%d 件のアーキテクチャを更新しました。"
 
@@ -2496,6 +2500,10 @@ msgstr "チャンネルが見つかりません"
 
 msgid "Chassis Asset Tag"
 msgstr "シャーシ資産タグ"
+
+#, fuzzy
+msgid "Chassis ID"
+msgstr "シャーシバージョン"
 
 msgid "Chassis Manufacturer"
 msgstr "シャーシ製造元"
@@ -5569,6 +5577,10 @@ msgstr "ホストとモジュールの関連付け"
 msgid "Host Name"
 msgstr "ホスト名"
 
+#, fuzzy
+msgid "Host Network Discovery"
+msgstr "ホストのタスク履歴"
+
 msgid "Host OU"
 msgstr "ホスト OU"
 
@@ -7132,6 +7144,10 @@ msgstr "ntfy トピックをリンクしました"
 msgid "Link software"
 msgstr "すべてのソフトウェアを一覧表示"
 
+#, fuzzy
+msgid "Link speed"
+msgstr "すべてのソフトウェアを一覧表示"
+
 msgid "Linux"
 msgstr "Linux"
 
@@ -7471,6 +7487,10 @@ msgstr "ストレージノードの追加に失敗しました！"
 #, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
+
+#, fuzzy
+msgid "Management IP"
+msgstr "管理"
 
 msgid "Management Login"
 msgstr "管理ログイン"
@@ -7904,6 +7924,10 @@ msgstr "ネットワークプリンター"
 msgid "Network  Settings"
 msgstr "ネットワークインターフェイス"
 
+#, fuzzy
+msgid "Network Discovery"
+msgstr "ネットワークプリンター"
+
 msgid "Network Information"
 msgstr "ネットワーク情報"
 
@@ -8019,6 +8043,9 @@ msgstr "%s に対応する FOG アカウントが存在しません"
 
 msgid "No Image specified"
 msgstr "イメージが指定されていません"
+
+msgid "No LLDP heard"
+msgstr ""
 
 msgid "No OU selected."
 msgstr "OU が選択されていません。"
@@ -8255,6 +8282,9 @@ msgstr "自宅住所"
 
 msgid "No need to sync"
 msgstr "同期は不要です"
+
+msgid "No network discovery yet. Run the Network Discovery task."
+msgstr ""
 
 msgid "No new tasks found"
 msgstr "新しいタスクは見つかりません"
@@ -9575,6 +9605,10 @@ msgstr ""
 
 msgid "Port"
 msgstr "ポート"
+
+#, fuzzy
+msgid "Port description"
+msgstr "ホストの説明"
 
 msgid "Port is not valid ldap/ldaps port"
 msgstr "LDAP/LDAPS ポートとして無効な値です"
@@ -12326,6 +12360,9 @@ msgstr "成功しました"
 #, php-format
 msgid "Supported here: %s."
 msgstr "ここでサポートされている項目: %s。"
+
+msgid "Switch"
+msgstr ""
 
 #, fuzzy
 msgid "Sync Enabled"
@@ -18030,9 +18067,6 @@ msgstr "{node}"
 #~ msgid "Host approved"
 #~ msgstr "ホストを承認しました"
 
-#~ msgid "Host description"
-#~ msgstr "ホストの説明"
-
 #~ msgid "Host general"
 #~ msgstr "ホスト全般"
 
@@ -18367,9 +18401,6 @@ msgstr "{node}"
 #, php-format
 #~ msgid "Malformed upload for \"%s\""
 #~ msgstr "「%s」のアップロード形式が不正です"
-
-#~ msgid "Management"
-#~ msgstr "管理"
 
 #~ msgid "Management Password"
 #~ msgstr "管理パスワード"
