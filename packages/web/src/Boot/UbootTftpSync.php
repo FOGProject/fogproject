@@ -42,11 +42,14 @@ use FOG\Router\Route;
  * The kernel and init the file names go there too. U-Boot's pxe code
  * fetches every `kernel`/`initrd` line through the same TFTP getter as the
  * config, relative to the DHCP bootfile's directory; it has no HTTP path
- * at all (boot/pxe_utils.c). So the document is rendered with bare
- * filenames, and the bytes those names resolve to are copied from
- * FOG_TFTP_PXE_KERNEL_DIR into the TFTP root beside pxelinux.cfg/ -- once,
- * and again only when the size no longer matches, so a kernel update from
- * the web UI reaches wget-less boards on the next task or reconcile.
+ * at all (boot/pxe_utils.c). So the document is rendered with
+ * fog-uboot/<name> paths, and the bytes those names resolve to are copied
+ * from FOG_TFTP_PXE_KERNEL_DIR into fog-uboot/ beside pxelinux.cfg/. The
+ * TFTP root itself is root-owned: the installer gives the storage account
+ * only these two directories, so nothing here writes at the root. A file
+ * is copied once, and again only when the size no longer matches, so a
+ * kernel update from the web UI reaches wget-less boards on the next task
+ * or reconcile.
  *
  * Two ways this gets called, both intentionally cheap for the common case
  * where nothing here is in use at all (no hosts with MACs, or a fleet with
@@ -99,9 +102,18 @@ class UbootTftpSync extends FOGBase
      */
     private static $_staged = [];
 
+    /**
+     * Whether the fog-uboot directory is confirmed present during this
+     * connection, so it is checked once, not once per file.
+     *
+     * @var bool
+     */
+    private static $_stageDirReady = false;
+
     private static function _connect()
     {
         self::$_staged = [];
+        self::$_stageDirReady = false;
         list($tftpHost, $tftpUser, $tftpPass, $tftpRoot) = self::getSetting(
             [
                 'FOG_TFTP_HOST',
@@ -184,8 +196,12 @@ class UbootTftpSync extends FOGBase
     }
 
     /**
-     * Copies the kernel and init a rendered document names into the TFTP
-     * root, when they are not already there at the same size.
+     * Copies the kernel and init a rendered document names into fog-uboot/
+     * under the TFTP root, when they are not already there at the same size.
+     *
+     * The files go to fog-uboot/ beside pxelinux.cfg/, not to the root,
+     * because the TFTP root itself is root-owned: the installer gives the
+     * storage account only those two directories.
      *
      * Reads the local copy from FOG_TFTP_PXE_KERNEL_DIR, which is where the
      * Kernel Update page and the installer put it. A setup whose kernel
@@ -211,6 +227,15 @@ class UbootTftpSync extends FOGBase
     private static function _stageBootFiles($root, array $files)
     {
         $kernelDir = rtrim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'), '/');
+        $remoteDir = $root . '/' . UbootBootMenu::TFTP_FILE_DIR;
+        // Made here, as _connect() does for pxelinux.cfg, in case the
+        // installer has not created it yet. Once per connection, not per file.
+        if (!self::$_stageDirReady) {
+            if (!self::$FOGSSH->exists($remoteDir)) {
+                self::$FOGSSH->sftp_mkdir($remoteDir);
+            }
+            self::$_stageDirReady = true;
+        }
         foreach ($files as $name) {
             if ('' === $name || isset(self::$_staged[$name])) {
                 continue;
@@ -225,7 +250,7 @@ class UbootTftpSync extends FOGBase
                     )
                 );
             }
-            $remote = $root . '/' . $name;
+            $remote = $remoteDir . '/' . $name;
             $stat = self::$FOGSSH->exists($remote) ?
                 self::$FOGSSH->sftp_stat($remote) :
                 false;

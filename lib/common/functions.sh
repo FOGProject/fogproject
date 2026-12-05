@@ -4705,6 +4705,111 @@ downloadipxesecureboot() {
     fi
     errorStat 0
 }
+# Makes root the owner of the whole TFTP tree, and removes any symlink root did
+# not make. The installer runs as root and writes, deletes and copies all over
+# $tftpdirdst, so anything else that can write there can aim a root write at
+# any file on the box: a planted symlink (default.ipxe -> /etc/shadow) is
+# followed. The storage account is that "anything else" -- its FTP credential
+# is on every FOS client.
+#
+# Order matters. The gate is closed FIRST: the top directory becomes root-owned
+# and mode 700. Its parent is root-controlled, so this cannot be raced, and from
+# then no NEW session of the storage account can traverse into the tree. Every
+# walk below, and every walk later in configureTFTPandPXE, is by path, and a
+# by-path walk can be raced (a directory swapped for a link between two steps)
+# by anyone who can still write in the tree. A session whose working directory
+# was already inside can. Then:
+#   * every directory below the top is made root-owned and not group/other
+#     writable, one at a time, top-down. That shuts out the session already
+#     inside before the sweeps, so it cannot plant a link after a sweep for
+#     the chown -R to make root's.
+#   * each symlink root did not make is removed. find -P (the default) does not
+#     follow a symlinked directory; such a link is removed too. FOG makes no
+#     symlinks in this tree (it uses hard links), and an admin's own link is
+#     root-owned, so it is kept.
+#   * each hard link to a file outside the tree is removed. A pre-planted hard
+#     link shares its inode with its target, so a root chown or an in-place
+#     write through it changes the target. FOG's own hard-link set
+#     (autoexec.ipxe and its copies) has every name inside the tree, so it is
+#     kept: a file is removed only when fewer of its names are inside the tree
+#     than its link count. An admin's outside link is kept too, where the
+#     kernel proves it was root's (see the keep rule below).
+#   * the whole tree is made root-owned and not group/other writable. chown -R
+#     and chmod -R do not follow symlinks.
+# The top directory is NOT reopened here. The caller does that, as its last
+# operation on the tree.
+#
+# Called in configureTFTPandPXE after the download and the optional iPXE build,
+# before its first write into $tftpdirdst. _stageLocalSbChain needs no call of
+# its own: bin/installfog.sh runs it only after configureTFTPandPXE in the same
+# install.
+_lockTftpTree() {
+    local dir="$1" link id nlinks uid mode path removed=0 protected=0
+    local -A inside=() links=() owner=() modes=() names=()
+    [[ -d $dir ]] || return 0
+    chown root:root "$dir/." >>$error_log 2>&1
+    chmod 700 "$dir/." >>$error_log 2>&1
+    # Close every directory too, before the sweeps. The top gate stops a new
+    # session, not one whose working directory is already inside the tree;
+    # while that session owns a directory, it can plant a link after a sweep,
+    # and the chown -R below would make the link root's. find visits a
+    # directory before reading its entries, and \; runs each exec before the
+    # next visit, so every directory find tests sits in a parent root already
+    # closed: nobody else can swap it for a link between the test and the exec.
+    find "$dir" -mindepth 1 -type d -exec chown -h root:root {} \; \
+        -exec chmod go-w {} \; >>$error_log 2>&1
+    while IFS= read -r -d '' link; do
+        echo "WARNING: removed the symlink ${link} from the TFTP tree; root did not create it." >>$error_log
+        removed=$((removed + 1))
+    done < <(find "$dir" -type l ! -uid 0 -print0 -delete 2>>$error_log)
+    # Where fs.protected_hardlinks is 1 (systemd sets it), an account can
+    # hard-link only a file it owns or can read and write. So a root-owned
+    # file with no group or other write bit, linked from outside, was linked
+    # by an admin, and it is kept. Without that setting (Alpine without
+    # systemd), any account can link any file, so every outside link goes.
+    [[ $(cat /proc/sys/fs/protected_hardlinks 2>/dev/null) == 1 ]] && protected=1
+    # One line per name: "<device:inode> <link count> <owner uid> <mode>
+    # <path>". FOG paths have no newline; a space in the path is kept, because
+    # read puts the rest of the line in $path.
+    while IFS=' ' read -r id nlinks uid mode path; do
+        inside[$id]=$(( ${inside[$id]:-0} + 1 ))
+        links[$id]=$nlinks
+        owner[$id]=$uid
+        modes[$id]=$mode
+        names[$id]+="${path}"$'\n'
+    done < <(find "$dir" -type f -links +1 -printf '%D:%i %n %U %m %p\n' 2>>$error_log)
+    for id in "${!links[@]}"; do
+        [[ ${inside[$id]} -lt ${links[$id]} ]] || continue
+        [[ $protected -eq 1 && ${owner[$id]} == 0 ]] \
+            && (( (8#${modes[$id]} & 8#022) == 0 )) && continue
+        while IFS= read -r path; do
+            [[ -n $path ]] || continue
+            echo "WARNING: removed ${path} from the TFTP tree; it is a hard link to a file outside the tree." >>$error_log
+            rm -f "$path" >>$error_log 2>&1
+            removed=$((removed + 1))
+        done <<<"${names[$id]}"
+    done
+    # On screen too: an admin's own link going missing should not be found
+    # only in the error log.
+    [[ $removed -gt 0 ]] && echo " * Removed $removed link(s) from $dir that could have been planted by another account; the paths are in $error_log"
+    chown -R root:root "$dir" >>$error_log 2>&1
+    chmod -R go-w "$dir" >>$error_log 2>&1
+    # Only now, with the tree clean and root's, may an early exit reopen it:
+    # bin/installfog.sh's EXIT trap calls _reopenTftpGate, which acts only
+    # when this is set.
+    _tftpGateClosed="$dir"
+}
+# Reopens the TFTP tree _lockTftpTree closed (mode 755 on the top directory),
+# so the TFTP daemon and the storage account can reach it again. A no-op
+# unless a lock has completed. Called at the end of configureTFTPandPXE, and
+# from installfog.sh's EXIT trap: a callee inside the gate can exit the
+# installer (_resolveNetbootHost, errorStat), and a tree left at 700 fails
+# every PXE client until the next install.
+_reopenTftpGate() {
+    [[ -n $_tftpGateClosed ]] || return 0
+    chmod 755 "${_tftpGateClosed%/}/." >>$error_log 2>&1
+    _tftpGateClosed=""
+}
 configureTFTPandPXE() {
     # Fills $tftpdirsrc, which is now a staging directory rather than tracked
     # build output, so this has to happen before anything reads from it.
@@ -4717,11 +4822,6 @@ configureTFTPandPXE() {
     # relative order does not matter and nothing reads the tree until the copy
     # loop below.
     downloadipxe || return 1
-    [[ -d ${tftpdirdst}.prev ]] && rm -rf ${tftpdirdst}.prev >>$error_log 2>&1
-    [[ ! -d ${tftpdirdst} ]] && mkdir -p $tftpdirdst >>$error_log 2>&1
-    [[ -e ${tftpdirdst}.fogbackup ]] && rm -rf ${tftpdirdst}.fogbackup >>$error_log 2>&1
-    [[ -d $tftpdirdst && ! -d ${tftpdirdst}.prev ]] && mkdir -p ${tftpdirdst}.prev >>$error_log 2>&1
-    [[ -d ${tftpdirdst}.prev ]] && cp -Rf $tftpdirdst/* ${tftpdirdst}.prev/ >>$error_log 2>&1
     PKI_client_cert_dir=${PKI_client_cert_dir//\/$}
     if _needsLocalIpxeBuild; then
         # The one case a release asset cannot serve: CERT=/TRUST= bake this
@@ -4787,6 +4887,17 @@ configureTFTPandPXE() {
         [[ $buildstat -eq 0 ]] && ipxeBuildStampPending="$(_ipxeBuildStampValue)"
         cd $workingdir
     fi
+    # The tree is locked here, after the download and the optional build, so a
+    # failure in either returns with the live tree untouched and still served.
+    # Nothing above writes into $tftpdirdst. From here to the reopen at the end
+    # of this function the storage account cannot reach the tree. See
+    # _lockTftpTree for why it must not own it.
+    [[ ! -d ${tftpdirdst} ]] && mkdir -p $tftpdirdst >>$error_log 2>&1
+    _lockTftpTree "$tftpdirdst"
+    [[ -d ${tftpdirdst}.prev ]] && rm -rf ${tftpdirdst}.prev >>$error_log 2>&1
+    [[ -e ${tftpdirdst}.fogbackup ]] && rm -rf ${tftpdirdst}.fogbackup >>$error_log 2>&1
+    [[ -d $tftpdirdst && ! -d ${tftpdirdst}.prev ]] && mkdir -p ${tftpdirdst}.prev >>$error_log 2>&1
+    [[ -d ${tftpdirdst}.prev ]] && cp -Rf $tftpdirdst/* ${tftpdirdst}.prev/ >>$error_log 2>&1
     _copyIpxeTree
     if [[ -n $ipxeBuildStampPending ]]; then
         printf '%s' "$ipxeBuildStampPending" > "${tftpdirdst%/}/.fog-ipxe-build" 2>>$error_log
@@ -4867,9 +4978,20 @@ configureTFTPandPXE() {
         secureboot/autoexec.ipxe \
         secureboot/arm64-efi/autoexec.ipxe
     _retireStaleEfiPaths
-    chown -R ${SVC_user} $tftpdirdst >>$error_log 2>&1
+    # Root owns the TFTP tree (see _lockTftpTree). The storage account owns only
+    # pxelinux.cfg/ and fog-uboot/, because UbootTftpSync writes them over SFTP
+    # as FOG_TFTP_FTP_USERNAME (= SVC_user). They sit in the root-owned TFTP
+    # root. The chown below makes the whole tree root's; the U-Boot step after
+    # the chmod walks hands those two back. Root writes nothing inside them
+    # anywhere in the installer (_signLocalIpxe prunes them). The chown -R
+    # there also hands back the files an earlier run left in them: a
+    # root-owned file would refuse the next SFTP overwrite.
+    chown -R root:root $tftpdirdst >>$error_log 2>&1
     chown -R ${SVC_user} $webdirdest/service/ipxe >>$error_log 2>&1
-    find $tftpdirdst -type d -exec chmod 755 {} \; >>$error_log 2>&1
+    # -mindepth 1: the top directory stays mode 700 until the reopen at the end
+    # of this function. Every walk below is by path and is safe only while the
+    # storage account cannot reach the tree.
+    find $tftpdirdst -mindepth 1 -type d -exec chmod 755 {} \; >>$error_log 2>&1
     # management/logs is pruned: this runs AFTER configureHttpd() on a full
     # install, and a flat 755 here would strip the setgid bit that makes a
     # root daemon's log file carry the web group. Losing it denies the web
@@ -4881,10 +5003,21 @@ configureTFTPandPXE() {
     # silently do nothing and the setgid bit would be stripped anyway.
     find $webdirdest -type d -path "${webdirdest%/}/management/logs" -prune -o \
         -type d -exec chmod 755 {} \; >>$error_log 2>&1
-    # ! -type l: the storage account owns this tree (chown above), and chmod
-    # follows a link to its target. A link planted here would hand root's
-    # chmod any file on the box.
+    # ! -type l: chmod follows a link to its target. The lock removed every
+    # link the storage account planted; this keeps a root-owned one out too.
     find $tftpdirdst ! -type d ! -type l -exec chmod 655 {} \; >>$error_log 2>&1
+    # The two U-Boot directories go to the storage account only AFTER the two
+    # by-path walks above. The gate stops a new SFTP or FTP session, but not
+    # one whose working directory was already inside the tree; once it owns a
+    # directory, such a session could swap a file for a link between find's
+    # test and chmod. chown -R and chmod on the directory entry are not by
+    # path inside it, so they are safe here.
+    local uboot_dir
+    for uboot_dir in pxelinux.cfg fog-uboot; do
+        mkdir -p "${tftpdirdst%/}/$uboot_dir" >>$error_log 2>&1
+        chown -R ${SVC_user}:${SVC_user} "${tftpdirdst%/}/$uboot_dir/." >>$error_log 2>&1
+        chmod 755 "${tftpdirdst%/}/$uboot_dir/." >>$error_log 2>&1
+    done
     configureDefaultiPXEfile
     # GH-963: must come AFTER every file is in place, configureDefaultiPXEfile
     # included. restorecon only fixes what already exists, so anything written
@@ -4894,6 +5027,10 @@ configureTFTPandPXE() {
     # two are what the distro packages use; var_t covers Arch's /srv/tftp and
     # Alpine's /var/tftpboot, which resolve there and work as-is.
     setSELinuxContext "$tftpdirdst" tftpdir_t tftpdir_rw_t var_t
+    # Reopen the gate _lockTftpTree closed: the LAST operation on the tree, so
+    # the TFTP daemon and the storage account (SFTP into pxelinux.cfg/ and
+    # fog-uboot/) can reach it again. See _reopenTftpGate for the exit path.
+    _reopenTftpGate
     dots 'Setting up and starting TFTP Server'
     case $systemctl in
         yes)
@@ -19332,6 +19469,11 @@ _signLocalIpxe() {
     # append FOG's signature to them. Its loaders are copies of root files this
     # sweep has already signed, so they need nothing either.
     #
+    # pxelinux.cfg/ and fog-uboot/ are pruned because the storage account owns
+    # them (UbootTftpSync writes them over SFTP). This runs after the gate on
+    # the TFTP root is reopened, so the account can reach them and could swap a
+    # file there for a link. Root must never sign, chown or chmod inside them.
+    #
     # *.efi only. The BIOS artifacts beside them -- .kpxe, .lkrn, .usb, .iso --
     # are not PE images and Secure Boot does not apply to them.
     #
@@ -19380,7 +19522,8 @@ _signLocalIpxe() {
             rm -f "${fpath}.signing" >>$error_log 2>&1
             failed=1
         fi
-    done < <(find "$tftproot" \( -path "${tftproot}/secureboot" -o -path "${tftproot}/secureboot-local" \) -prune -o \
+    done < <(find "$tftproot" \( -path "${tftproot}/secureboot" -o -path "${tftproot}/secureboot-local" \
+                -o -path "${tftproot}/pxelinux.cfg" -o -path "${tftproot}/fog-uboot" \) -prune -o \
                 -type f -name '*.efi' -print 2>>$error_log)
     [[ ${#restamp[@]} -gt 0 ]] && _restampIpxeManifest "$tftproot" "${restamp[@]}"
     [[ $signed -eq 0 ]] && return 0
@@ -19548,7 +19691,8 @@ _stageLocalSbChain() {
     fi
     # Same ownership, modes and label the copy loop's tail gives the rest of the
     # TFTP tree (configureTFTPandPXE), because this directory is made after it.
-    chown -R ${SVC_user} "$live" >>$error_log 2>&1
+    # Root owns it: the storage account owns only pxelinux.cfg/ and fog-uboot/.
+    chown -R root:root "$live" >>$error_log 2>&1
     find "$live" -type d -exec chmod 755 {} \; >>$error_log 2>&1
     # ! -type l: as in configureTFTPandPXE, chmod would follow a link the
     # storage account planted here to its target.
