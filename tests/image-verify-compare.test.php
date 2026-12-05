@@ -36,6 +36,13 @@ require_once __DIR__ . '/lib/file-hash-fakes.php';
 
 FileHashFakes::install();
 FogTestHarness::boot('image-verify-compare');
+// No settings table here: the read limit is 0, the plain hash_file() read.
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_settingsCache',
+    ['IMAGEVERIFYREADLIMIT' => ['value' => '0', 'ts' => time()]]
+);
+FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
 
 use FOG\Service\ImageVerify;
 

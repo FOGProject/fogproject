@@ -177,6 +177,81 @@ $t->check(
     )->fetchAll(\PDO::FETCH_KEY_PAIR)
 );
 
+// Step 524 (phase 3): the four settings, and the ivReadAt column. Its column
+// closure asks the application's database object for information_schema, so it
+// is bound to FOGBase and run with a small object over the real connection.
+if (!preg_match('/\n\/\/ 524\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m524)) {
+    fwrite(STDERR, "FAIL: step 524 not found in schema.php\n");
+    exit(1);
+}
+$step524 = eval('return ' . $m524[1] . ';');
+/**
+ * The PDODB chain query()->fetch()->get($key), over a real connection.
+ */
+class RealStepDb
+{
+    /** @var \PDO */
+    public $real;
+    /** @var \PDOStatement|false */
+    private $_st = false;
+
+    public function query($sql)
+    {
+        $this->_st = $this->real->query($sql);
+        return $this;
+    }
+
+    public function fetch()
+    {
+        return $this;
+    }
+
+    public function get($key)
+    {
+        $row = $this->_st ? $this->_st->fetch(\PDO::FETCH_ASSOC) : false;
+        return is_array($row) ? $row[$key] : null;
+    }
+}
+$stepDb = new RealStepDb();
+$stepDb->real = $pdo;
+FogTestHarness::setStatic('FOGBase', 'DB', $stepDb);
+$ran524 = true;
+try {
+    // Twice: the step is safe to run again.
+    for ($round = 0; $round < 2; $round++) {
+        foreach ($step524 as $item) {
+            if (is_string($item)) {
+                $pdo->exec($item);
+            } else {
+                \Closure::bind($item, null, \FOG\Base\FOGBase::class)();
+            }
+        }
+    }
+} catch (\Throwable $e) {
+    $ran524 = false;
+    fwrite(STDERR, 'step 524: ' . $e->getMessage() . "\n");
+}
+FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+$t->check('step 524 runs twice without error', $ran524);
+$t->check(
+    'step 524 adds ivReadAt as a nullable datetime, once, and the four settings once each with the plan\'s defaults',
+    1 === (int)$pdo->query(
+        "SELECT COUNT(*) FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = '$dbName' "
+        . "AND `TABLE_NAME` = 'imageVerifications' AND `COLUMN_NAME` = 'ivReadAt' "
+        . "AND `COLUMN_TYPE` = 'datetime' AND `IS_NULLABLE` = 'YES'"
+    )->fetchColumn()
+        && [
+            'IMAGEVERIFYMAXJOBS' => '0',
+            'IMAGEVERIFYREADLIMIT' => '0',
+            'IMAGEVERIFYSCHEDULE' => '',
+            'IMAGEVERIFYVALIDDAYS' => '0',
+        ] === $pdo->query(
+            "SELECT `settingKey`,`settingValue` FROM `globalSettings` WHERE `settingKey` IN "
+            . "('IMAGEVERIFYSCHEDULE','IMAGEVERIFYVALIDDAYS','IMAGEVERIFYMAXJOBS','IMAGEVERIFYREADLIMIT') "
+            . 'ORDER BY `settingKey`'
+        )->fetchAll(\PDO::FETCH_KEY_PAIR)
+);
+
 foreach (['fileHashes', 'imageManifestFiles', 'imageVerifications'] as $table) {
     $cols = $pdo->query(
         'SELECT `COLUMN_NAME`,`COLUMN_TYPE`,`IS_NULLABLE`,`COLUMN_DEFAULT` FROM `information_schema`.`COLUMNS`'
@@ -236,7 +311,7 @@ $fh->store(5, $path, $ph, 200, 2000, 2100, str_repeat('b', 64), '2026-12-04 11:0
 $t->check(
     'store() twice on the same node and path leaves one row, the second, with its ctime',
     1 === (int)$pdo->query('SELECT COUNT(*) FROM `fileHashes`')->fetchColumn()
-        && ['size' => 200, 'mtime' => 2000, 'ctime' => 2100, 'sha256' => str_repeat('b', 64)] === $fh->forPath(5, $ph)
+        && ['size' => 200, 'mtime' => 2000, 'ctime' => 2100, 'sha256' => str_repeat('b', 64), 'hashedAt' => '2026-12-04 11:00:00'] === $fh->forPath(5, $ph)
 );
 $fh->store(6, $path, $ph, 300, 3000, 3100, str_repeat('c', 64), '2026-12-04 11:00:00');
 $t->check(
@@ -248,7 +323,7 @@ $t->check(
 $fh->store(5, $path, $ph, 5000000000, 4000000000, 4000000001, str_repeat('d', 64), '2026-12-04 11:00:00');
 $t->check(
     'a size above 4 GiB and an mtime and ctime above 2^31 are stored whole',
-    ['size' => 5000000000, 'mtime' => 4000000000, 'ctime' => 4000000001, 'sha256' => str_repeat('d', 64)] === $fh->forPath(5, $ph)
+    ['size' => 5000000000, 'mtime' => 4000000000, 'ctime' => 4000000001, 'sha256' => str_repeat('d', 64), 'hashedAt' => '2026-12-04 11:00:00'] === $fh->forPath(5, $ph)
 );
 $fh->forget(5, $ph);
 $t->check(
@@ -481,6 +556,16 @@ $t->check(
     'request() after a due mark makes it REQUESTED and Pending',
     ImageIntegrity::REQUESTED === (int)$row['ivRequested'] && 'pending' === $row['ivState'] && $iv->isRequested(2, 6)
 );
+// demoteScheduled() lowers only a SCHEDULED row: a REQUESTED that arrived
+// during the scheduled pass is never lowered (the guard is in the WHERE).
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = ' . ImageIntegrity::SCHEDULED . ' WHERE `ivImageID` = 2 AND `ivNodeID` = 5');
+$iv->demoteScheduled(2, 5);
+$iv->demoteScheduled(2, 6);
+$t->check(
+    'demoteScheduled() lowers a SCHEDULED row to DUE and leaves a REQUESTED row alone',
+    ImageIntegrity::DUE === $iv->requestedFlag(2, 5)
+        && ImageIntegrity::REQUESTED === $iv->requestedFlag(2, 6)
+);
 $pdo->exec('UPDATE `imageVerifications` SET `ivState` = \'verified\', `ivRequested` = 0 WHERE `ivImageID` = 2');
 
 // ---------------------------------------------------------------------------
@@ -514,6 +599,130 @@ $t->check(
     false === $states[5]['verified']
 );
 $fake->responder = null;
+
+// ---------------------------------------------------------------------------
+// Phase 3 (#2429): readAt, the scheduled flag, the look's order, and the slots.
+// Its own rows: images 31-34 (34 is disabled), node 41 in group 9, node 42 in
+// group 8, and image 33 also in group 8. They are removed at the end of the
+// section.
+// ---------------------------------------------------------------------------
+$pdo->exec('ALTER TABLE `images` ADD COLUMN `imageEnabled` tinyint(1) NOT NULL DEFAULT 1');
+$pdo->exec('INSERT INTO `images` (`imageID`, `imageEnabled`) VALUES (31,1),(32,1),(33,1),(34,0)');
+$pdo->exec('INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmGroupID`) VALUES (41,9),(42,8)');
+$pdo->exec('INSERT INTO `imageGroupAssoc` VALUES (31,9),(32,9),(33,9),(34,9),(33,8)');
+$iv->record(31, 41, ['state' => 'verified', 'requested' => 1, 'readAt' => '2026-12-01 10:00:00']);
+$iv->record(32, 41, ['state' => 'failed', 'requested' => 0]);
+$readAt = $pdo->query('SELECT `ivReadAt` FROM `imageVerifications` WHERE `ivImageID` = 31 AND `ivNodeID` = 41')->fetchColumn();
+$t->check('record() writes readAt', '2026-12-01 10:00:00' === $readAt);
+$iv->record(31, 41, ['state' => 'verified']);
+$readAt = $pdo->query('SELECT `ivReadAt` FROM `imageVerifications` WHERE `ivImageID` = 31 AND `ivNodeID` = 41')->fetchColumn();
+$t->check('a record() with no readAt key keeps the readAt', '2026-12-01 10:00:00' === $readAt);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 1 WHERE `ivImageID` = 31 AND `ivNodeID` = 41');
+
+// markScheduled([41]), twice: 1 stays 1, 0 becomes 3, a missing row is made,
+// ivState never changes, a disabled image and another node get nothing.
+$iv->markScheduled([41]);
+$iv->markScheduled([41]);
+$sched = [];
+foreach ($pdo->query('SELECT `ivImageID`,`ivNodeID`,`ivRequested`,`ivState`,`ivRequestedAt` FROM `imageVerifications` WHERE `ivImageID` BETWEEN 31 AND 34 ORDER BY `ivImageID`,`ivNodeID`') as $r) {
+    $sched[$r['ivImageID'] . '/' . $r['ivNodeID']] = $r;
+}
+$t->check(
+    'markScheduled() twice: a 1 stays 1, a 0 becomes 3, and ivState is unchanged on both',
+    1 === (int)$sched['31/41']['ivRequested'] && 'verified' === $sched['31/41']['ivState']
+        && ImageIntegrity::SCHEDULED === (int)$sched['32/41']['ivRequested']
+        && 'failed' === $sched['32/41']['ivState']
+        && null !== $sched['32/41']['ivRequestedAt']
+);
+$t->check(
+    'markScheduled() creates the row an enabled image lacks (3, Not Verified, stamped)',
+    isset($sched['33/41'])
+        && ImageIntegrity::SCHEDULED === (int)$sched['33/41']['ivRequested']
+        && 'notverified' === $sched['33/41']['ivState']
+        && null !== $sched['33/41']['ivRequestedAt']
+);
+$t->check(
+    'markScheduled() makes no row for a disabled image, and none for another node',
+    !isset($sched['34/41']) && !isset($sched['33/42']) && 3 === count($sched)
+);
+$fresh = (int)$pdo->query('SELECT COUNT(*) FROM `imageVerifications` WHERE `ivImageID` BETWEEN 31 AND 33 AND `ivRequestedAt` IS NOT NULL')->fetchColumn();
+$t->check('every marked row has a request time (the seven day expiry needs it)', 3 === $fresh);
+
+// markDue() keeps a 1 and a 3, and sets a 2 on a 0.
+$iv->markDue(31, 41);
+$iv->markDue(32, 41);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 0 WHERE `ivImageID` = 33 AND `ivNodeID` = 41');
+$iv->markDue(33, 41);
+$t->check(
+    'markDue() keeps a 1 and a 3 and sets a 2 on a 0',
+    1 === $iv->requestedFlag(31, 41) && 3 === $iv->requestedFlag(32, 41)
+        && 2 === $iv->requestedFlag(33, 41)
+);
+
+// The look's order is 1, then 3, then 2, whatever the image ids are.
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 2, `ivRequestedAt` = NOW() WHERE `ivImageID` = 31 AND `ivNodeID` = 41');
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 3, `ivRequestedAt` = NOW() WHERE `ivImageID` = 32 AND `ivNodeID` = 41');
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 1, `ivRequestedAt` = NOW() WHERE `ivImageID` = 33 AND `ivNodeID` = 41');
+$t->check(
+    'requestedImageIDs() orders a 1, then a 3, then a 2',
+    [33, 32, 31] === $iv->requestedImageIDs(41, 3600)
+);
+// A 3 stays work for seven days. A 2 stays work for the full pass interval.
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequestedAt` = NOW() - INTERVAL 6 DAY WHERE `ivImageID` = 32 AND `ivNodeID` = 41');
+$six = $iv->requestedImageIDs(41, 3600);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequestedAt` = NOW() - INTERVAL 8 DAY WHERE `ivImageID` = 32 AND `ivNodeID` = 41');
+$eight = $iv->requestedImageIDs(41, 3600);
+$t->check(
+    'a 3 set six days ago is still work; one set eight days ago is not, and a 2 from now still is',
+    [33, 32, 31] === $six && [33, 31] === $eight
+);
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 0 WHERE `ivImageID` BETWEEN 31 AND 33');
+$t->check('with nothing open, anyRequested() is false', !$iv->anyRequested(3600));
+$pdo->exec('UPDATE `imageVerifications` SET `ivRequested` = 3, `ivRequestedAt` = NOW() WHERE `ivImageID` = 32 AND `ivNodeID` = 41');
+$t->check('a fresh 3 makes anyRequested() true', $iv->anyRequested(3600));
+
+// VerifySlots with the real default lock function, on two connections. A named
+// lock belongs to a connection, so the second one is a different service.
+$pdo2 = new \PDO(
+    $dsn . ';dbname=' . $dbName,
+    $user,
+    $pass,
+    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+);
+$fake2 = new RealLinkDb();
+$fake2->real = $pdo2;
+\FOG\Service\VerifySlots::$lockFn = null;
+FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+$slotA = \FOG\Service\VerifySlots::acquire(1);
+FogTestHarness::setStatic('FOGBase', 'DB', $fake2);
+$slotB = \FOG\Service\VerifySlots::acquire(1);
+$t->check(
+    'N=1: the first connection gets slot 1, the second connection gets null',
+    'fog_imageverify_slot_1' === $slotA && null === $slotB
+);
+$slotB2 = \FOG\Service\VerifySlots::acquire(2);
+$t->check(
+    'N=2: the second connection gets slot 2 while the first holds slot 1',
+    'fog_imageverify_slot_2' === $slotB2
+);
+\FOG\Service\VerifySlots::release($slotB2);
+FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+\FOG\Service\VerifySlots::release($slotA);
+FogTestHarness::setStatic('FOGBase', 'DB', $fake2);
+$slotB3 = \FOG\Service\VerifySlots::acquire(1);
+$t->check(
+    'after the first connection releases, the second connection gets slot 1',
+    'fog_imageverify_slot_1' === $slotB3
+);
+\FOG\Service\VerifySlots::release($slotB3);
+$free = $pdo->query("SELECT IS_FREE_LOCK('fog_imageverify_slot_1')")->fetchColumn();
+$t->check('release leaves no lock held', 1 === (int)$free);
+FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+
+$pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` BETWEEN 31 AND 34');
+$pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` BETWEEN 31 AND 34');
+$pdo->exec('DELETE FROM `images` WHERE `imageID` BETWEEN 31 AND 34');
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` IN (41,42)');
 
 // ---------------------------------------------------------------------------
 // The foreign keys cascade.

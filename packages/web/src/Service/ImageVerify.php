@@ -20,6 +20,7 @@ use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\SyncPathRules;
+use FOG\Util\Timer;
 
 /**
  * Image verification service for images (#2429).
@@ -45,6 +46,9 @@ use FOG\Util\SyncPathRules;
  * file there; only the files that changed are hashed, and the row keeps its
  * state). The 60 second look serves a 1 always, and a 2 for one full pass
  * interval after it was set; after that the full pass serves the image.
+ * A 3 is "scheduled": IMAGEVERIFYSCHEDULE came due, every file is hashed
+ * again as for a 1, and the row keeps its state (no Pending). The look serves
+ * a 1 before a 3, and a 3 for seven days after it was set.
  *
  * The result of one image on one node is one imageVerifications row. A row
  * that is verified or failed for an older generation than the image's is
@@ -75,6 +79,42 @@ class ImageVerify extends FOGService
      */
     private $_nextRequestTick = 0;
     /**
+     * Longest look-back for the schedule, in seconds: the 7 days a scheduled
+     * flag stays work (ImageVerificationManager::SCHEDULED_DAYS). A look that
+     * was blocked longer than the pass of one image (a long pass) must still
+     * mark the minute it missed, because markScheduled() is idempotent and a
+     * late mark is harmless. A minute older than the flag could live is not.
+     *
+     * @var int
+     */
+    const SCHEDULE_CATCH_UP = ImageVerificationManager::SCHEDULED_DAYS * 86400;
+    /**
+     * Seconds to wait for a free verification slot before trying again.
+     *
+     * @var int
+     */
+    const SLOT_WAIT = 15;
+    /**
+     * Seconds to wait, as sleep() by default; a test replaces it.
+     *
+     * @var callable|null
+     */
+    public static $slotSleeper = null;
+    /**
+     * When the schedule was last looked at (unix time); null before the first
+     * look. It is the start of the next window.
+     *
+     * @var int|null
+     */
+    private $_lastScheduleLook = null;
+    /**
+     * The schedule value that was last logged as invalid, so a bad value is
+     * logged once and not every minute.
+     *
+     * @var string|null
+     */
+    private $_badScheduleLogged = null;
+    /**
      * Where to get the services sleeptime
      *
      * @var string
@@ -94,6 +134,10 @@ class ImageVerify extends FOGService
     public function __construct()
     {
         parent::__construct();
+        // The schedule window starts at service start, not at the first
+        // look: the first full pass runs before it, and a schedule minute
+        // that falls inside that pass must still fire (#2429).
+        $this->_lastScheduleLook = time();
         list(
             $dev,
             $log,
@@ -235,7 +279,8 @@ class ImageVerify extends FOGService
      *                                            manifest is not written when
      *                                            it answers false.
      *
-     * @return array state, failures (the compare() list), message; and
+     * @return array state, failures (the compare() list), message; readAt
+     *               (the oldest file read time, Verified only); and
      *               superseded => true when the image changed generation
      */
     public static function verifyFolder(
@@ -278,6 +323,11 @@ class ImageVerify extends FOGService
         }
         $actual = [];
         $unhashed = 0;
+        // The datetime each file was last read. The oldest is when the copy
+        // was last read in full, which the validity period counts from.
+        $hashedAts = [];
+        // Read once for the folder: the rate of this verification.
+        $readLimit = self::_readLimit();
         foreach ($paths as $rel => $abs) {
             // The row is keyed by the text the replicator builds for the
             // same file, not by the real path (#2429 R3).
@@ -285,7 +335,8 @@ class ImageVerify extends FOGService
                 $nodeID,
                 $abs,
                 $force,
-                FileHashCache::remoteKey($folder, '', $rel)
+                FileHashCache::remoteKey($folder, '', $rel),
+                $readLimit
             );
             if (null === $hash) {
                 $unhashed++;
@@ -295,12 +346,23 @@ class ImageVerify extends FOGService
                 'size' => $hash['size'],
                 'sha256' => $hash['sha256']
             ];
+            if (!empty($hash['hashedAt'])) {
+                $hashedAts[] = (string)$hash['hashedAt'];
+            }
         }
+        // A file with no read time makes the whole copy's read time unknown.
+        // The datetimes are Y-m-d H:i:s, so min() orders them.
+        $readAt = count($hashedAts) > 0 && count($hashedAts) === count($actual)
+            ? min($hashedAts)
+            : null;
         // A file that could not be hashed is neither present nor missing, so
         // no result is better than a wrong one.
         if ($unhashed > 0) {
             return [
                 'state' => ImageIntegrity::UNAVAILABLE,
+                // How many files this pass did read: a scheduled pass that
+                // read some is done with them (serveImage() demotes it).
+                'read' => count($actual),
                 'failures' => [],
                 'message' => sprintf(
                     ngettext(
@@ -348,7 +410,8 @@ class ImageVerify extends FOGService
             return [
                 'state' => ImageIntegrity::VERIFIED,
                 'failures' => [],
-                'message' => ''
+                'message' => '',
+                'readAt' => $readAt
             ];
         }
         return [
@@ -365,11 +428,13 @@ class ImageVerify extends FOGService
         ];
     }
     /**
-     * The enabled storage nodes this machine is, masters or not.
+     * The enabled storage nodes this machine is, masters or not. Protected so
+     * a test of the look can stand in for the DNS and the node table, as it
+     * can for _verifyImage().
      *
      * @return array the node objects
      */
-    private function _myNodes()
+    protected function _myNodes()
     {
         self::getIPAddress();
         $nodes = [];
@@ -471,7 +536,8 @@ class ImageVerify extends FOGService
             $nodeID,
             $full,
             false,
-            FileHashCache::remoteKey($realBase, $file)
+            FileHashCache::remoteKey($realBase, $file),
+            self::_readLimit()
         );
         return null === $hash ? 0 : 1;
     }
@@ -527,13 +593,26 @@ class ImageVerify extends FOGService
                     $realBase,
                     $item,
                     substr($real, strlen($root) + 1)
-                )
+                ),
+                self::_readLimit()
             );
             if (null !== $hash) {
                 $count++;
             }
         }
         return $count;
+    }
+    /**
+     * The read rate of one verification, from IMAGEVERIFYREADLIMIT.
+     *
+     * Only this service's hashing is limited. The replicator's whole-file
+     * compare reads through FileHashCache::hashFor() with no limit.
+     *
+     * @return int MiB per second; 0 for no limit.
+     */
+    private static function _readLimit()
+    {
+        return max(0, (int)self::getSetting('IMAGEVERIFYREADLIMIT'));
     }
     /**
      * The generation of an image now, read from the database.
@@ -571,11 +650,107 @@ class ImageVerify extends FOGService
         // The wait released the database connection; the look needs it.
         $this->waitDbReady();
         try {
+            // First the schedule, so a minute that came due is served by this
+            // same look.
+            $this->_markSchedule();
             $this->_serveRequests();
         } catch (\Exception $e) {
             self::outall(sprintf(' * %s', $e->getMessage()));
         }
         $this->releaseDbWhileIdle();
+    }
+    /**
+     * The window of one schedule look: (since, until].
+     *
+     * The first look covers the last 60 seconds. After that the window starts
+     * where the last one ended, so every matching minute is seen exactly once.
+     * A window longer than SCHEDULE_CATCH_UP (7 days) is cut short. Within it
+     * the window is as long as the look was late, and the schedule fires at
+     * most once for the look, however many minutes it holds.
+     *
+     * @param int|null $last The end of the last window; null for the first.
+     * @param int      $now  The end of this window.
+     *
+     * @return int[] [since, until]
+     */
+    public static function scheduleWindow($last, $now)
+    {
+        if (null === $last) {
+            return [$now - self::REQUEST_TICK, $now];
+        }
+        return [max((int)$last, $now - self::SCHEDULE_CATCH_UP), $now];
+    }
+    /**
+     * Did a minute of the schedule fall in the window?
+     *
+     * @param string $cron  IMAGEVERIFYSCHEDULE, already through
+     *                      ImageIntegrity::normalizeSchedule(); not empty.
+     * @param int    $since The window start (exclusive).
+     * @param int    $until The window end (inclusive).
+     *
+     * @return bool
+     */
+    public static function scheduleFired($cron, $since, $until)
+    {
+        $f = explode(' ', trim((string)$cron));
+        return (new Timer($f[0], $f[1], $f[2], $f[3], $f[4]))
+            ->shouldRunNow($since, $until);
+    }
+    /**
+     * Marks this machine's nodes for a full re-read when the schedule is due.
+     *
+     * IMAGEVERIFYSCHEDULE is a cron value. Each node's own service looks in its
+     * 60 second tick, and sets the durable SCHEDULED flag on its own nodes'
+     * images (markScheduled()). The flag survives a restart and the next look
+     * serves it. An empty value is off. An invalid value is also off, and is
+     * logged once for each distinct value: the settings page refuses one, so
+     * it comes from the REST API or a hand edit.
+     *
+     * @return void
+     */
+    private function _markSchedule()
+    {
+        $now = time();
+        list($since, $until) = self::scheduleWindow(
+            $this->_lastScheduleLook,
+            $now
+        );
+        // Set before anything can return: a value turned on later must not
+        // fire for minutes that passed while it was off.
+        $this->_lastScheduleLook = $now;
+        if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') < 1) {
+            return;
+        }
+        $value = (string)self::getSetting('IMAGEVERIFYSCHEDULE');
+        try {
+            $cron = ImageIntegrity::normalizeSchedule($value);
+        } catch (\Exception $e) {
+            if ($this->_badScheduleLogged !== $value) {
+                $this->_badScheduleLogged = $value;
+                self::outall(
+                    sprintf(
+                        ' * %s: %s',
+                        _('The image verification schedule is not valid and is off'),
+                        $e->getMessage()
+                    )
+                );
+            }
+            return;
+        }
+        if ('' === $cron || !self::scheduleFired($cron, $since, $until)) {
+            return;
+        }
+        $ids = [];
+        foreach ($this->_myNodes() as $StorageNode) {
+            $ids[] = (int)$StorageNode->id;
+        }
+        if (count($ids) < 1) {
+            return;
+        }
+        (new ImageVerificationManager())->markScheduled($ids);
+        self::outall(
+            sprintf(' * %s', _('The image verification schedule is due'))
+        );
     }
     /**
      * Verifies the images that have a request on a node this machine is.
@@ -600,22 +775,90 @@ class ImageVerify extends FOGService
             return;
         }
         foreach ($this->_myNodes() as $StorageNode) {
-            $ids = $verifications->requestedImageIDs(
-                (int)$StorageNode->id,
-                $dueSeconds
+            $this->serveNodeRequests($verifications, $StorageNode, $dueSeconds);
+        }
+    }
+    /**
+     * Serves the open requests of one node, one image at a time.
+     *
+     * The list is read again after every image. A scheduled re-read of a
+     * hundred images takes hours, and an administrator's Verify (flag 1) that
+     * arrives meanwhile is first in the next read, so it waits for one image
+     * and not for the whole list. An image is served once for each look: a
+     * flag that stays (a young file kept for a retry) does not make the look
+     * loop on it. Protected so a test of the look can drive it.
+     *
+     * @param object $verifications The ImageVerificationManager.
+     * @param object $StorageNode   The node this machine is.
+     * @param int    $dueSeconds    See ImageVerificationManager::anyRequested().
+     *
+     * @return void
+     */
+    protected function serveNodeRequests($verifications, $StorageNode, $dueSeconds)
+    {
+        $skip = [];
+        for (;;) {
+            // The manager's order is the order to serve: an administrator's
+            // request, then the scheduled ones, then the due ones.
+            $ids = array_values(
+                array_filter(
+                    $verifications->requestedImageIDs(
+                        (int)$StorageNode->id,
+                        $dueSeconds
+                    ),
+                    function ($id) use ($skip, $verifications, $StorageNode) {
+                        if (!isset($skip[(int)$id])) {
+                            return true;
+                        }
+                        // An image served in this look comes back once, when
+                        // its flag is REQUESTED: an administrator's Verify
+                        // pressed since, or a request the pass could not
+                        // serve (a capture running). A second serve is the
+                        // last; the rest waits for the next look, not a loop.
+                        return 1 === $skip[(int)$id]
+                            && ImageIntegrity::REQUESTED === (int)$verifications
+                                ->requestedFlag((int)$id, (int)$StorageNode->id);
+                    }
+                )
             );
             if (count($ids) < 1) {
-                continue;
+                return;
             }
-            // A disabled image is not verified by the full pass either.
-            $ids = (array)Route::getIds(
-                'image',
-                ['id' => $ids, 'isEnabled' => 1]
-            );
-            foreach ($ids as $imageID) {
-                $this->_verifyImage($StorageNode, (int)$imageID, true);
+            // A disabled image is not verified by the full pass either. The
+            // enabled ids come back in id order, so the first of $ids that
+            // is enabled is the next to serve.
+            $enabled = $this->enabledImageIDs($ids);
+            $next = null;
+            foreach ($ids as $id) {
+                if (in_array((int)$id, $enabled, true)) {
+                    $next = (int)$id;
+                    break;
+                }
+                // Disabled: never served, so never back in this look.
+                $skip[(int)$id] = 2;
             }
+            if (null === $next) {
+                return;
+            }
+            // How many times this look served it (see the filter above).
+            $skip[$next] = ($skip[$next] ?? 0) + 1;
+            $this->_verifyImage($StorageNode, $next, true);
         }
+    }
+    /**
+     * Which of these images are enabled. Protected so a test of the look can
+     * stand in for the images table.
+     *
+     * @param int[] $ids The image ids.
+     *
+     * @return int[]
+     */
+    protected function enabledImageIDs(array $ids)
+    {
+        return array_map(
+            'intval',
+            (array)Route::getIds('image', ['id' => $ids, 'isEnabled' => 1])
+        );
     }
     /**
      * One pass over every node this machine is.
@@ -770,7 +1013,8 @@ class ImageVerify extends FOGService
         );
     }
     /**
-     * Verifies one image on one node and records the result.
+     * Verifies one image on one node and records the result. Protected so a
+     * test of the look can stand in for the image row and the node.
      *
      * @param object $StorageNode The node this machine is.
      * @param int    $imageID     The image.
@@ -778,7 +1022,7 @@ class ImageVerify extends FOGService
      *
      * @return void
      */
-    private function _verifyImage($StorageNode, $imageID, $tick = false)
+    protected function _verifyImage($StorageNode, $imageID, $tick = false)
     {
         $Image = new Image($imageID);
         if (!$Image->isValid()) {
@@ -818,21 +1062,79 @@ class ImageVerify extends FOGService
             $canBuild = 1 === (int)$StorageNode->isMaster
                 && in_array((int)$StorageNode->storagegroupID, $primaryGroups, true);
         }
-        self::serveImage(
-            new ImageVerificationManager(),
-            new ImageManifestFileManager(),
-            (int)$StorageNode->id,
-            $imageID,
-            $name,
-            $generation,
-            $folder,
-            (string)$StorageNode->ftppath,
-            $canBuild,
-            function () use ($imageID, $generation) {
-                return self::currentGeneration($imageID) === $generation;
+        // The request path and the full pass both come here, so both are held
+        // to IMAGEVERIFYMAXJOBS.
+        self::withSlot(
+            function () use (
+                $StorageNode,
+                $imageID,
+                $name,
+                $generation,
+                $folder,
+                $canBuild,
+                $tick
+            ) {
+                return self::serveImage(
+                    new ImageVerificationManager(),
+                    new ImageManifestFileManager(),
+                    (int)$StorageNode->id,
+                    $imageID,
+                    $name,
+                    $generation,
+                    $folder,
+                    (string)$StorageNode->ftppath,
+                    $canBuild,
+                    function () use ($imageID, $generation) {
+                        return self::currentGeneration($imageID) === $generation;
+                    },
+                    $tick
+                );
             },
-            $tick
+            (int)self::getSetting('IMAGEVERIFYMAXJOBS'),
+            $name
         );
+    }
+    /**
+     * Runs one verification inside a cluster-wide slot (IMAGEVERIFYMAXJOBS).
+     *
+     * With the cap on and every slot taken, it waits SLOT_WAIT seconds and
+     * tries again. The wait is logged once for each image, not each retry. The
+     * slot is released in `finally`, so a throw from the verification cannot
+     * keep it. The connection must stay open while the slot is held: a
+     * silent reconnect drops the lock, which makes the cap soft and never
+     * unsafe (see VerifySlots).
+     *
+     * @param callable $serve The verification: returns its own result.
+     * @param int      $max   IMAGEVERIFYMAXJOBS; 0 is no cap.
+     * @param string   $name  The image name, for the log.
+     *
+     * @return mixed What $serve returns
+     */
+    public static function withSlot(callable $serve, $max, $name)
+    {
+        $slot = VerifySlots::acquire($max);
+        if (null === $slot) {
+            self::outall(
+                sprintf(
+                    ' | %s: %s',
+                    $name,
+                    _('All verification slots are in use, so this check waits for one')
+                )
+            );
+        }
+        while (null === $slot) {
+            if (null !== self::$slotSleeper) {
+                (self::$slotSleeper)(self::SLOT_WAIT);
+            } else {
+                sleep(self::SLOT_WAIT);
+            }
+            $slot = VerifySlots::acquire($max);
+        }
+        try {
+            return $serve();
+        } finally {
+            VerifySlots::release($slot);
+        }
     }
     /**
      * Verifies one image folder on one node and records the result.
@@ -848,6 +1150,13 @@ class ImageVerify extends FOGService
      * writes no row and leaves the flag. The row keeps its last state and the
      * next look retries. The full pass (not $tick) always records, so a copy that
      * genuinely fails is shown after at most one full pass.
+     *
+     * A SCHEDULED pass (ImageIntegrity::SCHEDULED) hashes every file again,
+     * like a REQUESTED one, and records every result, from the look as well,
+     * except Unavailable: a young file (a file still written, or just
+     * recopied) gives that result, so the look keeps the flag and tries again.
+     * A real Failed result is recorded. The row keeps its state until then,
+     * so a deploy under Require Verified is not refused while the check runs.
      *
      * @param object        $verifications The ImageVerificationManager.
      * @param object        $manifests     The ImageManifestFileManager.
@@ -881,7 +1190,11 @@ class ImageVerify extends FOGService
         // request that arrives later than this keeps its flag (R6).
         $passStart = $verifications->dbNow();
         $flag = $verifications->requestedFlag($imageID, $nodeID);
-        $force = ImageIntegrity::REQUESTED === $flag;
+        // An administrator's request and the schedule both read every file
+        // again. Only the request shows Pending; a scheduled pass keeps the
+        // row's state until it has a result.
+        $force = ImageIntegrity::REQUESTED === $flag
+            || ImageIntegrity::SCHEDULED === $flag;
         $started = time();
         if (null === $folder) {
             $result = [
@@ -923,9 +1236,17 @@ class ImageVerify extends FOGService
         // records only a Verified result. Anything else keeps the flag and
         // the last state: the next look tries again, and the full pass, which
         // always records, has the last word.
+        // A scheduled pass is withheld for one result only: Unavailable,
+        // which is what a young file gives (a file still being written, or
+        // just recopied). A real Failed result from a scheduled pass is
+        // recorded. The flag stays, so the look retries the young file.
         if ($tick
-            && ImageIntegrity::DUE === $flag
-            && ImageIntegrity::VERIFIED !== $result['state']
+            && (
+                (ImageIntegrity::DUE === $flag
+                    && ImageIntegrity::VERIFIED !== $result['state'])
+                || (ImageIntegrity::SCHEDULED === $flag
+                    && ImageIntegrity::UNAVAILABLE === $result['state'])
+            )
         ) {
             self::outall(
                 sprintf(
@@ -934,6 +1255,18 @@ class ImageVerify extends FOGService
                     _('The copy is not confirmed yet, so no result is written; the next look tries again')
                 )
             );
+            // When the scheduled pass read files and only young ones are
+            // left, its forced read is done: those files now have a fresh
+            // hash. Keeping SCHEDULED would read the whole image again on
+            // every look while the young file settles, so it drops to DUE,
+            // which reads only what changed. A pass that read nothing (the
+            // folder cannot be read) keeps SCHEDULED, so the forced read
+            // still happens once the folder is back.
+            if (ImageIntegrity::SCHEDULED === $flag
+                && ($result['read'] ?? 0) > 0
+            ) {
+                $verifications->demoteScheduled($imageID, $nodeID);
+            }
             return false;
         }
         $now = self::storageNow();
@@ -949,6 +1282,9 @@ class ImageVerify extends FOGService
         if (ImageIntegrity::VERIFIED === $result['state']) {
             $values['lastSuccess'] = $now;
             $values['lastSuccessGeneration'] = $generation;
+            // When the oldest file of the copy was read. Only a Verified
+            // result moves it, so a Failed pass keeps the last good read.
+            $values['readAt'] = $result['readAt'] ?? null;
         }
         $verifications->record($imageID, $nodeID, $values);
         // Only the request this pass served: a later one keeps its flag.

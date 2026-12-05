@@ -185,6 +185,123 @@ $t->check(
         && false !== strpos($src, "'max' => (int)\$row['max']")
 );
 
+// 3b. The Integrity column (#2429): one grouped read, counted in PHP through
+// ImageIntegrity::derive().
+$mgr = new FOG\Managers\ImageVerificationManager();
+$db->reset();
+$empty = $mgr->nodeSummaries([5, 6], []);
+$t->check(
+    'no image means no query and an empty summary for each node',
+    [] === $db->sql && [5 => [], 6 => []] === $empty
+);
+$db->reset();
+$db->db->responder = function ($sql, $binds) use ($db) {
+    $db->sql[] = $sql;
+    $db->binds[] = $binds;
+    if (false === strpos($sql, '`imageVerifications`')) {
+        return null;
+    }
+    return [
+        ['node' => '5', 'image' => '1', 'state' => 'verified', 'gen' => '3', 'imggen' => '3'],
+        ['node' => '5', 'image' => '2', 'state' => 'verified', 'gen' => '3', 'imggen' => '3'],
+        ['node' => '5', 'image' => '3', 'state' => 'verified', 'gen' => '2', 'imggen' => '3'],
+        ['node' => '5', 'image' => '4', 'state' => 'failed', 'gen' => '3', 'imggen' => '3'],
+        ['node' => '6', 'image' => '1', 'state' => 'unavailable', 'gen' => '3', 'imggen' => '3']
+    ];
+};
+$sum = $mgr->nodeSummaries([5, 6], [1, 2, 3, 4, 5]);
+// nodeSummaries() also reads the validity setting (validCutoff()), which the
+// fake database answers with no row; only the verification statement counts.
+$sumSql = array_values(
+    array_filter(
+        $db->sql,
+        function ($sql) {
+            return false !== strpos($sql, '`imageVerifications`');
+        }
+    )
+);
+$t->check(
+    'the counts come from one grouped query over the node and image ids',
+    1 === count($sumSql)
+        && false !== strpos($sumSql[0], '`ivNodeID` IN (5,6)')
+        && false !== strpos($sumSql[0], '`ivImageID` IN (1,2,3,4,5)')
+        && false !== strpos($sumSql[0], '`images`.`imageGeneration` AS `imggen`')
+        && 1 !== preg_match('/ivMessage|ivFailures/', $sumSql[0])
+);
+$t->check(
+    'a Verified, a Stale and a Not Verified copy are counted by derived state',
+    2 === $sum[5]['verified'] && 1 === $sum[5]['stale']
+        && 1 === $sum[5]['failed'] && 1 === $sum[5]['notverified']
+        && 1 === $sum[6]['unavailable'] && 4 === $sum[6]['notverified']
+);
+$db->reset();
+$db->db->responder = function ($sql, $binds) use ($db) {
+    $db->sql[] = $sql;
+    $db->binds[] = $binds;
+    if (false !== strpos($sql, '`imageGroupAssoc`')) {
+        return [['id' => '1'], ['id' => '2'], ['id' => '3']];
+    }
+    if (false !== strpos($sql, '`imageVerifications`')) {
+        return [
+            ['node' => '5', 'image' => '1', 'state' => 'verified', 'gen' => '3', 'imggen' => '3'],
+            ['node' => '5', 'image' => '2', 'state' => 'verified', 'gen' => '2', 'imggen' => '3']
+        ];
+    }
+    return null;
+};
+$withInteg = StorageGroupManagement::overviewNodeIntegrity(
+    3,
+    [['id' => 5, 'name' => 'n1'], ['id' => 6, 'name' => 'n2']]
+);
+$labels = array_column($withInteg[0]['integrity'], 'count', 'label');
+$t->check(
+    'the node summary is Verified 1, Stale 1, Not Verified 1, with no zero count',
+    ['Verified' => 1, 'Not Verified' => 1, 'Stale' => 1] == $labels
+        && 3 === count($withInteg[0]['integrity'])
+        && ['Not Verified' => 3] === array_column($withInteg[1]['integrity'], 'count', 'label')
+        && false !== strpos($db->sql[0], "`images`.`imageEnabled` = '1'")
+        && [':group' => 3] === $db->binds[0]
+);
+// Expired (#2429, phase 3): with the validity period on, a Verified copy read
+// before the cutoff, or at an unknown time, counts as Expired.
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_settingsCache',
+    ['IMAGEVERIFYVALIDDAYS' => ['value' => '30', 'ts' => time()]]
+);
+FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+$now30 = FOG\Base\FOGBase::niceDate('now')->format('Y-m-d H:i:s');
+$old90 = FOG\Base\FOGBase::niceDate('now')->modify('-90 days')->format('Y-m-d H:i:s');
+$db->reset();
+$db->db->responder = function ($sql, $binds) use ($db, $now30, $old90) {
+    $db->sql[] = $sql;
+    $db->binds[] = $binds;
+    if (false === strpos($sql, '`imageVerifications`')) {
+        return null;
+    }
+    return [
+        ['node' => '5', 'image' => '1', 'state' => 'verified', 'gen' => '3', 'imggen' => '3', 'readat' => $now30],
+        ['node' => '5', 'image' => '2', 'state' => 'verified', 'gen' => '3', 'imggen' => '3', 'readat' => $old90],
+        ['node' => '5', 'image' => '3', 'state' => 'verified', 'gen' => '3', 'imggen' => '3', 'readat' => null]
+    ];
+};
+$exp = $mgr->nodeSummaries([5], [1, 2, 3]);
+$t->check(
+    'the summary reads ivReadAt and counts an old or unknown read as Expired',
+    false !== strpos($db->sql[0], '`imageVerifications`.`ivReadAt` AS `readat`')
+        && 1 === $exp[5]['verified'] && 2 === $exp[5]['expired']
+);
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+$db->reset();
+$db->record();
+$noImages = StorageGroupManagement::overviewNodeIntegrity(3, [['id' => 5]]);
+$t->check('a group with no enabled image gives an empty summary', [] === $noImages[0]['integrity']);
+$t->check(
+    'getOverview sends the summary and the page has an Integrity header',
+    false !== strpos($src, 'self::overviewNodeIntegrity(')
+        && false !== strpos($src, "_('Integrity')")
+);
+
 // 4. The activity: the group id binds into every runs statement, the host
 // scope rides beside it, and the four kinds come back.
 $hostFrag = '`taskLog`.`logHostID` IN (SELECT 7)';
@@ -421,6 +538,14 @@ $t->check(
     false !== strpos($js, '$.escapeHtml(n.name)')
         && false !== strpos($js, '$.escapeHtml(disk[id]')
         && false !== strpos($js, '$.escapeHtml(n.master ? i18n.master : i18n.member)')
+);
+
+$t->check(
+    'the script escapes each summary label and renders a dash for none',
+    false !== strpos($js, '$.escapeHtml(s.label)')
+        && false !== strpos($js, "parts.join(' &middot; ') : '—'")
+        && false !== strpos($js, 'integritySummary(n.integrity)')
+        && false !== strpos($js, '<td colspan="6" class="text-muted">')
 );
 
 // 8. Text and headers.
