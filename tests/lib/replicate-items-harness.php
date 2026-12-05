@@ -72,6 +72,7 @@ final class ReplicateItemsHarness
                 FogTestHarness::liftMethod($service, 'syncLocalFiles')
             )
             . FogTestHarness::liftMethod($service, '_markImageDue')
+            . FogTestHarness::liftMethod($service, '_sourceFailed')
             . FogTestHarness::liftMethod($service, '_lftpQuote')
             . FogTestHarness::liftMethod($service, '_transferLogName')
             . FogTestHarness::liftMethod($base, 'fastmerge')
@@ -116,6 +117,11 @@ final class ReplicateItemsHarness
             // tests/image-integrity-db.test.php.
             . "class ImageVerificationManager {\n"
             . "    public static \$due = [];\n"
+            // The Failed rows of the source (#2429): "imageID|nodeID" => the
+            // generation of a stored Failed. The SQL runs in
+            // tests/image-integrity-db.test.php.
+            . "    public static \$failed = [];\n"
+            . "    public function sourceFailed(\$i, \$n, \$g) { return (self::\$failed[\$i . '|' . \$n] ?? null) === \$g; }\n"
             . "    public function markDue(\$imageID, \$nodeID) { self::\$due[] = [\$imageID, \$nodeID]; }\n"
             . "}\n"
             . "class StorageNode {\n"

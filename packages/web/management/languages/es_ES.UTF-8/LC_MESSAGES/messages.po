@@ -499,6 +499,10 @@ msgstr ""
 msgid "%s/min (multicast)"
 msgstr ""
 
+#, php-format
+msgid "%s: the copy on this node failed verification; it is not replicated until it verifies"
+msgstr ""
+
 msgid "(all)"
 msgstr ""
 
