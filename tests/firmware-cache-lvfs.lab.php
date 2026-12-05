@@ -43,6 +43,11 @@ use FOG\Net\FirmwareCache;
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/firmware-task-fixture.php';
 
+// System's constructor defines this at boot; the harness does not boot it.
+if (!defined('FOG_VERSION')) {
+    define('FOG_VERSION', '0.0.0-lab');
+}
+
 const LAB_MAC = '52:54:00:24:57:01';
 const LAB_KEYS = '/etc/pki/fwupd-metadata';
 
