@@ -191,6 +191,10 @@ msgstr ""
 msgid "%d Mb/s"
 msgstr ""
 
+#, php-format
+msgid "%d Mbps"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%d architecture(s) updated."
 msgstr "打印机更新！"
@@ -2753,6 +2757,10 @@ msgstr "未发现记录，错误： %s"
 #, fuzzy
 msgid "Chassis Asset Tag"
 msgstr "主板资产标签"
+
+#, fuzzy
+msgid "Chassis ID"
+msgstr "机箱版本"
 
 msgid "Chassis Manufacturer"
 msgstr "机箱制造商"
@@ -6172,6 +6180,10 @@ msgid "Host Name"
 msgstr "主机名"
 
 #, fuzzy
+msgid "Host Network Discovery"
+msgstr "历史形象"
+
+#, fuzzy
 msgid "Host OU"
 msgstr "主机ID"
 
@@ -7947,6 +7959,10 @@ msgstr "链接松弛账户"
 msgid "Link software"
 msgstr "列表中的所有分钟s"
 
+#, fuzzy
+msgid "Link speed"
+msgstr "列表中的所有分钟s"
+
 msgid "Linux"
 msgstr ""
 
@@ -8329,6 +8345,10 @@ msgstr "添加管理单元失败！"
 #, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
+
+#, fuzzy
+msgid "Management IP"
+msgstr "管理"
 
 msgid "Management Login"
 msgstr "管理登录"
@@ -8822,6 +8842,10 @@ msgstr "网络打印机"
 msgid "Network  Settings"
 msgstr "网络打印机"
 
+#, fuzzy
+msgid "Network Discovery"
+msgstr "网络打印机"
+
 msgid "Network Information"
 msgstr "网络信息"
 
@@ -8945,6 +8969,9 @@ msgstr ""
 
 msgid "No Image specified"
 msgstr "没有指定的Image"
+
+msgid "No LLDP heard"
+msgstr ""
 
 #, fuzzy
 msgid "No OU selected."
@@ -9197,6 +9224,9 @@ msgid "No more addresses"
 msgstr "IP地址"
 
 msgid "No need to sync"
+msgstr ""
+
+msgid "No network discovery yet. Run the Network Discovery task."
 msgstr ""
 
 #, fuzzy
@@ -10648,6 +10678,10 @@ msgstr ""
 
 msgid "Port"
 msgstr "港口"
+
+#, fuzzy
+msgid "Port description"
+msgstr "主机描述"
 
 #, fuzzy
 msgid "Port is not valid ldap/ldaps port"
@@ -13701,6 +13735,9 @@ msgstr "成功"
 
 #, php-format
 msgid "Supported here: %s."
+msgstr ""
+
+msgid "Switch"
 msgstr ""
 
 #, fuzzy
@@ -19463,9 +19500,6 @@ msgstr ""
 
 #~ msgid "Main Menu"
 #~ msgstr "主菜单"
-
-#~ msgid "Management"
-#~ msgstr "管理"
 
 #~ msgid "Management Password"
 #~ msgstr "管理密码"

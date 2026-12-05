@@ -191,6 +191,10 @@ msgstr ""
 msgid "%d Mb/s"
 msgstr ""
 
+#, php-format
+msgid "%d Mbps"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%d architecture(s) updated."
 msgstr "aggiornato stampante!"
@@ -2716,6 +2720,10 @@ msgstr "Record non trovato"
 #, fuzzy
 msgid "Chassis Asset Tag"
 msgstr "Scheda madre Asset Tag"
+
+#, fuzzy
+msgid "Chassis ID"
+msgstr "Telaio Version"
 
 msgid "Chassis Manufacturer"
 msgstr "Telaio Produttore"
@@ -6084,6 +6092,10 @@ msgid "Host Name"
 msgstr "Nome Host"
 
 #, fuzzy
+msgid "Host Network Discovery"
+msgstr "Storia immagine"
+
+#, fuzzy
 msgid "Host OU"
 msgstr "Host AD OU"
 
@@ -7802,6 +7814,10 @@ msgstr "Connessione Account Slack completata"
 msgid "Link software"
 msgstr "Elencare tutti Sitis"
 
+#, fuzzy
+msgid "Link speed"
+msgstr "Elencare tutti Sitis"
+
 msgid "Linux"
 msgstr ""
 
@@ -8173,6 +8189,10 @@ msgstr "Aggiunta nodo di archiviazione fallita!"
 #, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
+
+#, fuzzy
+msgid "Management IP"
+msgstr "Gestione"
 
 msgid "Management Login"
 msgstr "Gestione Accesso"
@@ -8662,6 +8682,10 @@ msgstr "stampante di rete"
 msgid "Network  Settings"
 msgstr "Installazione via rete"
 
+#, fuzzy
+msgid "Network Discovery"
+msgstr "stampante di rete"
+
 msgid "Network Information"
 msgstr "Informationi di rete"
 
@@ -8784,6 +8808,9 @@ msgstr ""
 
 msgid "No Image specified"
 msgstr "Nessuna immagine specificata"
+
+msgid "No LLDP heard"
+msgstr ""
 
 #, fuzzy
 msgid "No OU selected."
@@ -9031,6 +9058,9 @@ msgstr "Indirizzo IP"
 
 msgid "No need to sync"
 msgstr "Non è necessario sincronizzare"
+
+msgid "No network discovery yet. Run the Network Discovery task."
+msgstr ""
 
 #, fuzzy
 msgid "No new tasks found"
@@ -10463,6 +10493,10 @@ msgstr ""
 
 msgid "Port"
 msgstr "Porta"
+
+#, fuzzy
+msgid "Port description"
+msgstr "Host Descrizione"
 
 msgid "Port is not valid ldap/ldaps port"
 msgstr "La porta non è la porta ldap / ldaps valida"
@@ -13453,6 +13487,9 @@ msgstr "Importazione riuscita"
 
 #, php-format
 msgid "Supported here: %s."
+msgstr ""
+
+msgid "Switch"
 msgstr ""
 
 #, fuzzy
@@ -19160,9 +19197,6 @@ msgstr ""
 
 #~ msgid "Main Menu"
 #~ msgstr "Menu principale"
-
-#~ msgid "Management"
-#~ msgstr "Gestione"
 
 #~ msgid "Management Password"
 #~ msgstr "Gestione delle password"

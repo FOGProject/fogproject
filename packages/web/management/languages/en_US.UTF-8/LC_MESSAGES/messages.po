@@ -191,6 +191,10 @@ msgstr ""
 msgid "%d Mb/s"
 msgstr ""
 
+#, php-format
+msgid "%d Mbps"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%d architecture(s) updated."
 msgstr "Printer updated!"
@@ -2753,6 +2757,10 @@ msgstr "Record not found, Error: %s"
 #, fuzzy
 msgid "Chassis Asset Tag"
 msgstr "Motherboard Asset Tag"
+
+#, fuzzy
+msgid "Chassis ID"
+msgstr "Chassis Version"
 
 msgid "Chassis Manufacturer"
 msgstr "Chassis Manufacturer"
@@ -6172,6 +6180,10 @@ msgid "Host Name"
 msgstr "Host Name"
 
 #, fuzzy
+msgid "Host Network Discovery"
+msgstr "Image History"
+
+#, fuzzy
 msgid "Host OU"
 msgstr "Host ID"
 
@@ -7947,6 +7959,10 @@ msgstr "Link Slack Account"
 msgid "Link software"
 msgstr "List All %s"
 
+#, fuzzy
+msgid "Link speed"
+msgstr "List All %s"
+
 msgid "Linux"
 msgstr ""
 
@@ -8342,6 +8358,10 @@ msgstr "Add snapin failed!"
 #, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
+
+#, fuzzy
+msgid "Management IP"
+msgstr "Management"
 
 msgid "Management Login"
 msgstr "Management Login"
@@ -8835,6 +8855,10 @@ msgstr "Network Printer"
 msgid "Network  Settings"
 msgstr "Network Printer"
 
+#, fuzzy
+msgid "Network Discovery"
+msgstr "Network Printer"
+
 msgid "Network Information"
 msgstr "Network Information"
 
@@ -8958,6 +8982,9 @@ msgstr ""
 
 msgid "No Image specified"
 msgstr "No Image specified"
+
+msgid "No LLDP heard"
+msgstr ""
 
 #, fuzzy
 msgid "No OU selected."
@@ -9210,6 +9237,9 @@ msgid "No more addresses"
 msgstr "IP Address"
 
 msgid "No need to sync"
+msgstr ""
+
+msgid "No network discovery yet. Run the Network Discovery task."
 msgstr ""
 
 #, fuzzy
@@ -10661,6 +10691,10 @@ msgstr ""
 
 msgid "Port"
 msgstr "Port"
+
+#, fuzzy
+msgid "Port description"
+msgstr "Host Description"
 
 #, fuzzy
 msgid "Port is not valid ldap/ldaps port"
@@ -13714,6 +13748,9 @@ msgstr "Successful"
 
 #, php-format
 msgid "Supported here: %s."
+msgstr ""
+
+msgid "Switch"
 msgstr ""
 
 #, fuzzy
@@ -19470,9 +19507,6 @@ msgstr ""
 
 #~ msgid "Main Menu"
 #~ msgstr "Main Menu"
-
-#~ msgid "Management"
-#~ msgstr "Management"
 
 #~ msgid "Management Password"
 #~ msgstr "Management Password"

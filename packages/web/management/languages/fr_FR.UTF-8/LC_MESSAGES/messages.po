@@ -189,6 +189,10 @@ msgid "%d Mb/s"
 msgstr ""
 
 #, php-format
+msgid "%d Mbps"
+msgstr ""
+
+#, php-format
 msgid "%d architecture(s) updated."
 msgstr "%d architecture(s) mise(s) à jour."
 
@@ -2509,6 +2513,10 @@ msgstr "Canal introuvable"
 
 msgid "Chassis Asset Tag"
 msgstr "Étiquette d'identification du châssis"
+
+#, fuzzy
+msgid "Chassis ID"
+msgstr "Version du châssis"
 
 msgid "Chassis Manufacturer"
 msgstr "Fabricant du châssis"
@@ -5574,6 +5582,10 @@ msgstr "Associations entre hôtes et modules"
 msgid "Host Name"
 msgstr "Nom d'hôte"
 
+#, fuzzy
+msgid "Host Network Discovery"
+msgstr "Historique des tâches de l'hôte"
+
 msgid "Host OU"
 msgstr "OU de l'hôte"
 
@@ -7132,6 +7144,10 @@ msgstr "Sujet ntfy lié avec succès"
 msgid "Link software"
 msgstr "Lister tous les logiciels"
 
+#, fuzzy
+msgid "Link speed"
+msgstr "Lister tous les logiciels"
+
 msgid "Linux"
 msgstr ""
 
@@ -7473,6 +7489,10 @@ msgstr "L'ajout du nœud de stockage a échoué !"
 #, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
+
+#, fuzzy
+msgid "Management IP"
+msgstr "Gestion"
 
 msgid "Management Login"
 msgstr "Connexion à l'interface de gestion"
@@ -7905,6 +7925,10 @@ msgstr "Réseau (Mo/s)"
 msgid "Network  Settings"
 msgstr "Interface réseau"
 
+#, fuzzy
+msgid "Network Discovery"
+msgstr "Imprimante réseau"
+
 msgid "Network Information"
 msgstr "Informations réseau"
 
@@ -8020,6 +8044,9 @@ msgstr "Aucun compte FOG n'existe pour %s"
 
 msgid "No Image specified"
 msgstr "Pas d'image spécifiée"
+
+msgid "No LLDP heard"
+msgstr ""
 
 msgid "No OU selected."
 msgstr "Aucune unité organisationnelle sélectionnée."
@@ -8255,6 +8282,9 @@ msgstr "Adresse de départ"
 
 msgid "No need to sync"
 msgstr "Pas besoin de synchroniser"
+
+msgid "No network discovery yet. Run the Network Discovery task."
+msgstr ""
 
 msgid "No new tasks found"
 msgstr "Aucune nouvelle tâche trouvée"
@@ -9568,6 +9598,10 @@ msgstr ""
 
 msgid "Port"
 msgstr "Port"
+
+#, fuzzy
+msgid "Port description"
+msgstr "Description de l'hôte"
 
 msgid "Port is not valid ldap/ldaps port"
 msgstr "Le port n'est pas un port LDAP/LDAPS valide"
@@ -12313,6 +12347,9 @@ msgstr "Réussi"
 #, php-format
 msgid "Supported here: %s."
 msgstr "Prise en charge ici : %s."
+
+msgid "Switch"
+msgstr ""
 
 #, fuzzy
 msgid "Sync Enabled"
@@ -17766,9 +17803,6 @@ msgstr "{node}"
 
 #~ msgid "Main Menu"
 #~ msgstr "Menu principal"
-
-#~ msgid "Management"
-#~ msgstr "Gestion"
 
 #~ msgid "Management Password"
 #~ msgstr "Mot de passe de l'interface de gestion"

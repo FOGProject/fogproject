@@ -189,6 +189,10 @@ msgstr ""
 msgid "%d Mb/s"
 msgstr ""
 
+#, php-format
+msgid "%d Mbps"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%d architecture(s) updated."
 msgstr "Impresora actualiza!"
@@ -2764,6 +2768,10 @@ msgstr "Registro no encontrado, error: %s"
 
 msgid "Chassis Asset Tag"
 msgstr ""
+
+#, fuzzy
+msgid "Chassis ID"
+msgstr "Versión chasis"
 
 msgid "Chassis Manufacturer"
 msgstr "chasis Fabricante"
@@ -6209,6 +6217,10 @@ msgid "Host Name"
 msgstr "Nombre de host"
 
 #, fuzzy
+msgid "Host Network Discovery"
+msgstr "replicador de imagen"
+
+#, fuzzy
 msgid "Host OU"
 msgstr "ID de host"
 
@@ -8010,6 +8022,10 @@ msgstr "actualización de servicio no pudo"
 msgid "Link software"
 msgstr "Listar todo el software"
 
+#, fuzzy
+msgid "Link speed"
+msgstr "Listar todo el software"
+
 msgid "Linux"
 msgstr ""
 
@@ -8396,6 +8412,10 @@ msgstr "Añadir fallidos SNAPin!"
 #, php-format
 msgid "Managed by registration profile %s. Delete the profile, or clear its \"Manage iPXE menu entry\" box, instead."
 msgstr ""
+
+#, fuzzy
+msgid "Management IP"
+msgstr "Gestión de usuarios"
 
 #, fuzzy
 msgid "Management Login"
@@ -8894,6 +8914,10 @@ msgstr "impresora de red"
 msgid "Network  Settings"
 msgstr "impresora de red"
 
+#, fuzzy
+msgid "Network Discovery"
+msgstr "impresora de red"
+
 msgid "Network Information"
 msgstr "Información de la red"
 
@@ -9017,6 +9041,9 @@ msgstr ""
 
 msgid "No Image specified"
 msgstr "Sin imagen especificada"
+
+msgid "No LLDP heard"
+msgstr ""
 
 #, fuzzy
 msgid "No OU selected."
@@ -9272,6 +9299,9 @@ msgid "No more addresses"
 msgstr "Dirección IP ha cambiado"
 
 msgid "No need to sync"
+msgstr ""
+
+msgid "No network discovery yet. Run the Network Discovery task."
 msgstr ""
 
 #, fuzzy
@@ -10727,6 +10757,10 @@ msgstr ""
 
 msgid "Port"
 msgstr "Puerto"
+
+#, fuzzy
+msgid "Port description"
+msgstr "Descripción del Grupo"
 
 #, fuzzy
 msgid "Port is not valid ldap/ldaps port"
@@ -13799,6 +13833,9 @@ msgstr "Exitoso"
 
 #, php-format
 msgid "Supported here: %s."
+msgstr ""
+
+msgid "Switch"
 msgstr ""
 
 #, fuzzy
@@ -19560,10 +19597,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Main Menu"
 #~ msgstr "Ocultar menú"
-
-#, fuzzy
-#~ msgid "Management"
-#~ msgstr "Gestión de usuarios"
 
 #, fuzzy
 #~ msgid "Management Password"
