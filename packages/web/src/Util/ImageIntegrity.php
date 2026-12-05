@@ -16,6 +16,9 @@ declare(strict_types=1);
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\Items\TaskState;
+use FOG\Items\TaskType;
+use FOG\Router\Route;
 
 /**
  * The read side and the request side of image integrity verification (#2429).
@@ -435,6 +438,66 @@ class ImageIntegrity extends FOGBase
             return '';
         }
         return self::formatTime($value, 'Y-m-d H:i:s');
+    }
+    /**
+     * Does an image have a capture queued or running?
+     *
+     * The one answer for both FOGImageVerify (it does not hash a folder that
+     * a capture is writing) and the replicator under IMAGEVERIFYREPAIR (it
+     * does not copy a folder that a capture is writing), so the two cannot
+     * disagree (#2429).
+     *
+     * @param int $imageID The image.
+     *
+     * @return bool
+     */
+    public static function isBeingCaptured($imageID)
+    {
+        $states = self::fastmerge(
+            TaskState::getQueuedStates(),
+            [TaskState::getProgressState()]
+        );
+        return count(
+            (array)Route::getIds(
+                'task',
+                [
+                    'imageID' => $imageID,
+                    'typeID' => [TaskType::CAPTURE, TaskType::CAPTURE_DEBUG],
+                    'stateID' => $states
+                ]
+            )
+        ) > 0;
+    }
+    /**
+     * Is a deploy of an image in progress with one node as its storage node?
+     *
+     * The replicator under IMAGEVERIFYREPAIR does not delete or copy a file
+     * on a node a client is imaging from (#2429). A task that is checked in
+     * or in progress counts: a checked-in client reads the image within
+     * seconds. A queued task has not read a file yet, and a node that is not
+     * verified by then is refused by the deploy policy.
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The storage node a task names.
+     *
+     * @return bool
+     */
+    public static function isBeingDeployedTo($imageID, $nodeID)
+    {
+        return count(
+            (array)Route::getIds(
+                'task',
+                [
+                    'imageID' => $imageID,
+                    'storagenodeID' => $nodeID,
+                    'typeID' => TaskType::DEPLOYTASKS,
+                    'stateID' => [
+                        TaskState::getCheckedInState(),
+                        TaskState::getProgressState()
+                    ]
+                ]
+            )
+        ) > 0;
     }
     /**
      * Ask the service to verify the image on every enabled node of every

@@ -245,6 +245,9 @@ class Svc
     // The Failed-source guard (#2429) is tested in
     // tests/replicator-failed-source.test.php.
     protected static function _sourceFailed($t, $o, $n) { return false; }
+    // The IMAGEVERIFYREPAIR guards (#2429) are tested in
+    // tests/replicator-repair.test.php.
+    protected static function _repairEnabled($t) { return false; }
     public function startTasking($cmd, $logname, $randind, $itemType, $name, $runAs = null, $stdin = null)
     {
         self::$cmds[] = $cmd;

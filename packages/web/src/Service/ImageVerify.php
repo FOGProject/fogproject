@@ -13,8 +13,6 @@
 namespace FOG\Service;
 
 use FOG\Items\Image;
-use FOG\Items\TaskState;
-use FOG\Items\TaskType;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
@@ -468,30 +466,6 @@ class ImageVerify extends FOGService
             $nodes[] = $StorageNode;
         }
         return $nodes;
-    }
-    /**
-     * Does an image have a capture queued or running?
-     *
-     * @param int $imageID The image.
-     *
-     * @return bool
-     */
-    private function _isBeingCaptured($imageID)
-    {
-        $states = self::fastmerge(
-            TaskState::getQueuedStates(),
-            [TaskState::getProgressState()]
-        );
-        return count(
-            (array)Route::getIds(
-                'task',
-                [
-                    'imageID' => $imageID,
-                    'typeID' => [TaskType::CAPTURE, TaskType::CAPTURE_DEBUG],
-                    'stateID' => $states
-                ]
-            )
-        ) > 0;
     }
     /**
      * The folder of an image on a node, as the replicator names it.
@@ -1060,7 +1034,9 @@ class ImageVerify extends FOGService
                 $imageID
             )
         );
-        if ($this->_isBeingCaptured($imageID)) {
+        // The shared answer: the replicator asks the same question
+        // (ImageIntegrity::isBeingCaptured()).
+        if (ImageIntegrity::isBeingCaptured($imageID)) {
             self::outall(
                 sprintf(' | %s: %s', $name, _('A capture is queued or running'))
             );
@@ -1291,6 +1267,40 @@ class ImageVerify extends FOGService
             }
             return false;
         }
+        // The repair window (IMAGEVERIFYREPAIR, #2429). After the replicator
+        // deleted and recopied a file here, the copy is on its way, and the
+        // pass can read it before lftp is done. For one full pass interval
+        // any pass, the full pass included, records only a Verified result.
+        // The row stays Pending. When the window has passed, a Failed result
+        // is recorded as usual. Off reads nothing here.
+        // An administrator's request (REQUESTED) is exempt: the administrator
+        // asked for the truth, and a withheld forced pass would read every
+        // file again on each 60 second look for the whole window.
+        if (ImageIntegrity::VERIFIED !== $result['state']
+            && ImageIntegrity::REQUESTED !== $flag
+            && static::_repairEnabled('Image')
+            && $verifications->repairWindowOpen(
+                $imageID,
+                $nodeID,
+                (int)self::getSetting(static::$sleeptime)
+                    ?: static::$sleepdefault
+            )
+        ) {
+            self::outall(
+                sprintf(
+                    ' | %s: %s',
+                    $name,
+                    _('The copy is being repaired; no result is written yet')
+                )
+            );
+            // A scheduled pass already read every file. Keeping SCHEDULED
+            // would force that full read on every look, so it drops to DUE,
+            // which reads only what changed (as for a young file above).
+            if (ImageIntegrity::SCHEDULED === $flag) {
+                $verifications->demoteScheduled($imageID, $nodeID);
+            }
+            return false;
+        }
         $now = self::storageNow();
         $values = [
             'generation' => $generation,
@@ -1307,8 +1317,37 @@ class ImageVerify extends FOGService
             // When the oldest file of the copy was read. Only a Verified
             // result moves it, so a Failed pass keeps the last good read.
             $values['readAt'] = $result['readAt'] ?? null;
+            // A Verified copy is repaired: the window closes and the count
+            // starts over (IMAGEVERIFYREPAIR, #2429).
+            $values['repairAt'] = null;
+            $values['repairAttempts'] = 0;
         }
-        $verifications->record($imageID, $nodeID, $values);
+        // A Verified result is written only if the replicator did not mark
+        // the copy as repairing after this pass began reading (#2429). The
+        // pass read a file that may be deleted since, so its Verified result
+        // would overwrite Pending, and the copy would show Verified with a
+        // file missing. The test is in the one upsert (record()). The row
+        // stays Pending and DUE, and the next look reads again.
+        $guarded = ImageIntegrity::VERIFIED === $result['state']
+            && static::_repairEnabled('Image');
+        $verifications->record(
+            $imageID,
+            $nodeID,
+            $values,
+            $guarded ? $passStart : null
+        );
+        if ($guarded
+            && $verifications->repairedAfter($imageID, $nodeID, $passStart)
+        ) {
+            self::outall(
+                sprintf(
+                    ' | %s: %s',
+                    $name,
+                    _('The copy changed during the check; no result is written')
+                )
+            );
+            return false;
+        }
         // Only the request this pass served: a later one keeps its flag.
         $verifications->clearRequested($imageID, $nodeID, $passStart);
         self::outall(
