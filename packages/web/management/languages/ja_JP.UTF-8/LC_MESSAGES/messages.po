@@ -202,6 +202,11 @@ msgid_plural "%d files could not be hashed. They are unreadable or still being w
 msgstr[0] ""
 
 #, php-format
+msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
+msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
+msgstr[0] ""
+
+#, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d 台のホストに、実行できないイメージが割り当てられています"
 
@@ -720,6 +725,9 @@ msgstr ""
 
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr "指定期間内にイメージ処理されたホストは現在のものとして扱われます。それ以外は終了日を基準に遡って判定されます。"
+
+msgid "A host marked slow is not one of the hosts to task"
+msgstr ""
 
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
@@ -5647,6 +5655,9 @@ msgstr "ディレクトリグループ内のホスト"
 msgid "Hosts in tasking"
 msgstr "タスク対象のホスト"
 
+msgid "Hosts left on Slow get a session of their own, so they no longer hold up the rest. The rate is the median of each host's recent unicast deploys."
+msgstr ""
+
 msgid "Hosts only"
 msgstr "ホストのみ"
 
@@ -6422,6 +6433,10 @@ msgstr "証明書の検証レベルが無効です: %s"
 msgid "Invalid choice for hosts that already have a task"
 msgstr ""
 
+#, fuzzy
+msgid "Invalid choice for the slow hosts"
+msgstr "ホストに無効なトークンが渡されました"
+
 #, fuzzy, php-format
 msgid "Invalid cron %s field \"%s\": \"%s\""
 msgstr "cron 式が無効です（必要なフィールド数: 5、実際: %d）: \"%s\""
@@ -6622,6 +6637,10 @@ msgstr "Kbps"
 
 msgid "Keep"
 msgstr "保持"
+
+#, fuzzy
+msgid "Keep one session"
+msgstr "新しいセッションタスクを作成"
 
 msgid "Keep the script password check"
 msgstr ""
@@ -9820,6 +9839,9 @@ msgstr ""
 msgid "Range start"
 msgstr "再起動"
 
+msgid "Rate"
+msgstr ""
+
 #, fuzzy
 msgid "Ratio"
 msgstr "所要時間"
@@ -11103,6 +11125,10 @@ msgstr "サービス開始"
 msgid "Services"
 msgstr "サービス"
 
+#, fuzzy
+msgid "Session"
+msgstr "セッション ID"
+
 #, fuzzy, php-format
 msgid "Session %d"
 msgstr "セッション ID"
@@ -11500,6 +11526,9 @@ msgstr "Slack トークン"
 msgid "Slack User/Slack Channel"
 msgstr "Slack ユーザー/Slack チャンネル"
 
+msgid "Slow"
+msgstr ""
+
 msgid "Slug"
 msgstr ""
 
@@ -11727,6 +11756,9 @@ msgstr "ソフトウェアを更新しました！"
 msgid "Some hosts already have a task"
 msgstr "タスクを実行できるホストがありません"
 
+msgid "Some hosts would slow the multicast down"
+msgstr ""
+
 msgid "Some nice description, should be short."
 msgstr "簡潔で分かりやすい説明を入力してください。"
 
@@ -11743,11 +11775,17 @@ msgstr "指定されたダウンロード URL は許可されていません！"
 msgid "Speed"
 msgstr "CPU 速度"
 
+msgid "Split"
+msgstr ""
+
 msgid "Spooler"
 msgstr "スプーラー"
 
 msgid "Stale"
 msgstr "期間内未展開"
+
+msgid "Standard"
+msgstr ""
 
 #, fuzzy, php-format
 msgid "Start %d multicast session?"
@@ -16083,6 +16121,10 @@ msgstr "ログインに失敗しました"
 msgid "failed to start"
 msgstr "開始に失敗しました"
 
+#, fuzzy
+msgid "failing disk"
+msgstr "失敗しました"
+
 msgid "file to"
 msgstr "ファイルを次の場所へ"
 
@@ -16424,6 +16466,10 @@ msgstr "報告履歴なし"
 
 msgid "no enabled master node answered the probe"
 msgstr "有効なマスターノードから確認要求への応答がありませんでした"
+
+#, fuzzy
+msgid "no history"
+msgstr "実行履歴"
 
 msgid "no node in the group answered the probe"
 msgstr "グループ内のどのノードからも確認要求への応答がありませんでした"

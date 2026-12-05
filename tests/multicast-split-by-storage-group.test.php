@@ -283,7 +283,9 @@ $cip = (string)substr($cip, 0, (int)strpos($cip, 'private function _cancelReplac
 
 check('the single-host path calls the shared resolution', 1 === preg_match('/\$target = \$this->resolveStorageTarget\(\$Image, \$TaskType\);/', $hostSrc), $fails, $checks);
 check('the group path resolves through the same method', 1 === preg_match('/->resolveStorageTarget\(\$Image, \$type, true\)/', $groupSrc), $fails, $checks);
-check('the split is refused before anything is allocated or canceled', (int)strpos($cip, 'throw new MulticastSplitRequired(') < (int)strpos($cip, 'MulticastSession::assertCapacity(count($buckets))') && (int)strpos($cip, 'MulticastSession::assertCapacity(count($buckets))') < (int)strpos($cip, '$this->_cancelReplaced('), $fails, $checks);
+// $planned holds one entry for each session: one per group, and a second
+// for a group whose slow hosts get their own (#2391).
+check('the split is refused before anything is allocated or canceled', (int)strpos($cip, 'throw new MulticastSplitRequired(') < (int)strpos($cip, 'MulticastSession::assertCapacity(count($planned))') && (int)strpos($cip, 'MulticastSession::assertCapacity(count($planned))') < (int)strpos($cip, '$this->_cancelReplaced('), $fails, $checks);
 check('every port is picked before the first session is saved', (int)strpos($cip, 'MulticastSession::allocatePort(') < (int)strpos($cip, 'MulticastSession::createForHosts('), $fails, $checks);
 check('each pick is told the ports already taken', 1 === preg_match('/MulticastSession::allocatePort\(\s+array_values\(\$ports\)\s+\)/', $cip), $fails, $checks);
 check('the capacity check asks for every session', 1 === preg_match('/function assertCapacity\(\$sessions = 1\)/', $sessionSrc) && 1 === preg_match('/activeCount\(\) \+ max\(1, \(int\)\$sessions\) > \$max/', $sessionSrc), $fails, $checks);

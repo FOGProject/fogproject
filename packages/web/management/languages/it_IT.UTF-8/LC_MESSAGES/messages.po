@@ -216,6 +216,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
+msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
+msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
 
@@ -754,6 +760,9 @@ msgid "A host gives a name an address. An alias gives a host another name. A for
 msgstr ""
 
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
+msgstr ""
+
+msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
@@ -6177,6 +6186,9 @@ msgstr "elenco"
 msgid "Hosts in tasking"
 msgstr "Host in attività"
 
+msgid "Hosts left on Slow get a session of their own, so they no longer hold up the rest. The rate is the median of each host's recent unicast deploys."
+msgstr ""
+
 #, fuzzy
 msgid "Hosts only"
 msgstr "Host Init"
@@ -7034,6 +7046,10 @@ msgstr "Selezionare un'immagine valida"
 msgid "Invalid choice for hosts that already have a task"
 msgstr ""
 
+#, fuzzy
+msgid "Invalid choice for the slow hosts"
+msgstr "Token non valido passato"
+
 #, php-format
 msgid "Invalid cron %s field \"%s\": \"%s\""
 msgstr ""
@@ -7256,6 +7272,10 @@ msgstr ""
 
 msgid "Keep"
 msgstr ""
+
+#, fuzzy
+msgid "Keep one session"
+msgstr "Crea nuovo snapin"
 
 msgid "Keep the script password check"
 msgstr ""
@@ -10742,6 +10762,9 @@ msgstr ""
 msgid "Range start"
 msgstr "è iniziato"
 
+msgid "Rate"
+msgstr ""
+
 #, fuzzy
 msgid "Ratio"
 msgstr "Durata"
@@ -12100,6 +12123,10 @@ msgstr "Servizio avviato"
 msgid "Services"
 msgstr "Servizio"
 
+#, fuzzy
+msgid "Session"
+msgstr "Nome sessione"
+
 #, fuzzy, php-format
 msgid "Session %d"
 msgstr "Nome sessione"
@@ -12551,6 +12578,9 @@ msgstr "Slack Accounts"
 msgid "Slack User/Slack Channel"
 msgstr "Utente / Nome canale"
 
+msgid "Slow"
+msgstr ""
+
 msgid "Slug"
 msgstr ""
 
@@ -12803,6 +12833,9 @@ msgstr "aggiornato stampante!"
 msgid "Some hosts already have a task"
 msgstr "Nessun host disponibile per task"
 
+msgid "Some hosts would slow the multicast down"
+msgstr ""
+
 msgid "Some nice description, should be short."
 msgstr ""
 
@@ -12819,10 +12852,16 @@ msgstr ""
 msgid "Speed"
 msgstr "Velocità CPU"
 
+msgid "Split"
+msgstr ""
+
 msgid "Spooler"
 msgstr ""
 
 msgid "Stale"
+msgstr ""
+
+msgid "Standard"
 msgstr ""
 
 #, fuzzy, php-format
@@ -17400,6 +17439,10 @@ msgstr "non è riuscito a effettuare il login"
 msgid "failed to start"
 msgstr "non è riuscito a iniziare"
 
+#, fuzzy
+msgid "failing disk"
+msgstr "Fallito"
+
 msgid "file to"
 msgstr "File con"
 
@@ -17775,6 +17818,10 @@ msgstr "Inventario"
 
 msgid "no enabled master node answered the probe"
 msgstr ""
+
+#, fuzzy
+msgid "no history"
+msgstr "Accesso Storia"
 
 msgid "no node in the group answered the probe"
 msgstr ""

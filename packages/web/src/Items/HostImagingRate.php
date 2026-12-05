@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGBase;
+use FOG\Managers\HostDiskHealthManager;
 
 /**
  * One row per host per successful deploy (#2391), in hostImagingRates.
@@ -231,6 +232,99 @@ class HostImagingRate extends FOGBase
             }
         }
         return $out;
+    }
+    /**
+     * Which hosts of one multicast session would hold the others back (#2391).
+     *
+     * A session moves at the speed of its slowest receiver. For each host it
+     * takes the median of the unicast rates in its newest KEEP rows: a
+     * multicast row is the session's speed, not the host's. A host is slow
+     * when its median is below half of the fastest host's median, or when
+     * its current disk report is failing. Every other host is standard, a
+     * host with no unicast history included. There is a suggestion only when
+     * both sets have a host.
+     *
+     * Reads hostImagingRates and hostDiskHealth, one query each. Writes
+     * nothing. A read that fails (a missing table included) counts as no
+     * history.
+     *
+     * @param array $hostIDs The hosts of one session.
+     *
+     * @return array hosts: host id => median (bytes per minute or null),
+     *               failing (bool), slow (bool); split (bool).
+     */
+    public static function suggestSplit(array $hostIDs): array
+    {
+        $ids = array_values(
+            array_unique(array_filter(array_map('intval', $hostIDs)))
+        );
+        if ([] === $ids) {
+            return ['hosts' => [], 'split' => false];
+        }
+        $rows = self::_rows(
+            'SELECT `hirHostID`,`hirRateBytes`,`hirTaskTypeID`,'
+            . '`hirMulticastSessionID`'
+            . ' FROM `hostImagingRates`'
+            . ' WHERE `hirHostID` IN (' . implode(',', $ids) . ')'
+            . ' ORDER BY `hirHostID`, `hirRecordedAt` DESC, `hirID` DESC'
+        );
+        // The rows come newest first per host. Keep the newest KEEP rows of
+        // each host, then drop the multicast ones.
+        $seen = [];
+        $rates = [];
+        foreach ((array)$rows as $row) {
+            $hostID = (int)$row['hirHostID'];
+            $seen[$hostID] = ($seen[$hostID] ?? 0) + 1;
+            if ($seen[$hostID] > self::KEEP || self::_isMulticast($row)) {
+                continue;
+            }
+            $rates[$hostID][] = (float)$row['hirRateBytes'];
+        }
+        $health = HostDiskHealthManager::currentWorst($ids);
+        $hosts = [];
+        $fastest = null;
+        foreach ($ids as $hostID) {
+            $median = isset($rates[$hostID])
+                ? self::_median($rates[$hostID])
+                : null;
+            if (null !== $median && (null === $fastest || $median > $fastest)) {
+                $fastest = $median;
+            }
+            $hosts[$hostID] = [
+                'median' => $median,
+                // Only a known failing result counts. passed, hot, unknown
+                // and no report never make a host slow.
+                'failing' => 'failing' === ($health[$hostID]['result'] ?? null),
+                'slow' => false
+            ];
+        }
+        $slow = 0;
+        foreach ($hosts as &$host) {
+            $host['slow'] = $host['failing']
+                || (null !== $host['median'] && $host['median'] < $fastest / 2);
+            $slow += $host['slow'] ? 1 : 0;
+        }
+        unset($host);
+        return [
+            'hosts' => $hosts,
+            'split' => $slow > 0 && $slow < count($hosts)
+        ];
+    }
+    /**
+     * The median of a list of numbers.
+     *
+     * @param array $values At least one number.
+     *
+     * @return float With an even count, the mean of the two middle values.
+     */
+    private static function _median(array $values)
+    {
+        sort($values);
+        $n = count($values);
+        $mid = intdiv($n, 2);
+        return $n % 2
+            ? (float)$values[$mid]
+            : ((float)$values[$mid - 1] + (float)$values[$mid]) / 2;
     }
     /**
      * Reads rows.

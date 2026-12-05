@@ -210,6 +210,13 @@ msgstr[1] ""
 msgstr[2] ""
 
 #, php-format
+msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
+msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr "%d komputerów ma przypisany obraz, którego nie może uruchomić"
 
@@ -741,6 +748,9 @@ msgstr ""
 
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
 msgstr "Komputer, na którym wykonano obrazowanie w tym przedziale, uznaje się za aktualny. Pozostałe są oceniane względem daty końcowej."
+
+msgid "A host marked slow is not one of the hosts to task"
+msgstr ""
 
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
 msgstr ""
@@ -5618,6 +5628,9 @@ msgstr "Komputery w grupie katalogowej"
 msgid "Hosts in tasking"
 msgstr "Komputery objęte zadaniami"
 
+msgid "Hosts left on Slow get a session of their own, so they no longer hold up the rest. The rate is the median of each host's recent unicast deploys."
+msgstr ""
+
 msgid "Hosts only"
 msgstr "Tylko komputery"
 
@@ -6389,6 +6402,10 @@ msgstr "Nieprawidłowy poziom weryfikacji certyfikatu: %s"
 msgid "Invalid choice for hosts that already have a task"
 msgstr "Nieprawidłowy wybór dla komputerów, które mają już zadanie"
 
+#, fuzzy
+msgid "Invalid choice for the slow hosts"
+msgstr "Nieprawidłowy wybór dla komputerów, które mają już zadanie"
+
 #, php-format
 msgid "Invalid cron %s field \"%s\": \"%s\""
 msgstr "Nieprawidłowe pole %s harmonogramu cron „%s”: „%s”"
@@ -6588,6 +6605,10 @@ msgstr "kb/s"
 
 msgid "Keep"
 msgstr "Zachowaj"
+
+#, fuzzy
+msgid "Keep one session"
+msgstr "Utwórz nowe zadanie sesji"
 
 msgid "Keep the script password check"
 msgstr ""
@@ -9746,6 +9767,9 @@ msgstr ""
 msgid "Range start"
 msgstr "Uruchom ponownie"
 
+msgid "Rate"
+msgstr ""
+
 msgid "Ratio"
 msgstr "Proporcja"
 
@@ -11006,6 +11030,10 @@ msgstr "Uruchomienie usługi"
 msgid "Services"
 msgstr "Usługa"
 
+#, fuzzy
+msgid "Session"
+msgstr "ID sesji"
+
 #, fuzzy, php-format
 msgid "Session %d"
 msgstr "ID sesji"
@@ -11404,6 +11432,9 @@ msgstr "Token Slack"
 msgid "Slack User/Slack Channel"
 msgstr "Użytkownik Slack / kanał Slack"
 
+msgid "Slow"
+msgstr ""
+
 msgid "Slug"
 msgstr "Identyfikator (slug)"
 
@@ -11625,6 +11656,9 @@ msgstr "Zaktualizowano: oprogramowanie!"
 msgid "Some hosts already have a task"
 msgstr "Niektóre komputery mają już zadanie"
 
+msgid "Some hosts would slow the multicast down"
+msgstr ""
+
 msgid "Some nice description, should be short."
 msgstr "Krótki, zrozumiały opis."
 
@@ -11641,11 +11675,17 @@ msgstr "Podany URL pobierania jest niedozwolony!"
 msgid "Speed"
 msgstr "Częstotliwość CPU"
 
+msgid "Split"
+msgstr ""
+
 msgid "Spooler"
 msgstr "Bufor wydruku"
 
 msgid "Stale"
 msgstr "Nieaktualny"
+
+msgid "Standard"
+msgstr ""
 
 #, fuzzy, php-format
 msgid "Start %d multicast session?"
@@ -15944,6 +15984,10 @@ msgstr "logowanie nie powiodło się"
 msgid "failed to start"
 msgstr "nie udało się uruchomić"
 
+#, fuzzy
+msgid "failing disk"
+msgstr "Błędy występują od"
+
 msgid "file to"
 msgstr "plik do"
 
@@ -16288,6 +16332,10 @@ msgstr "nigdy nie zgłoszono"
 
 msgid "no enabled master node answered the probe"
 msgstr "żaden włączony węzeł główny nie odpowiedział na test"
+
+#, fuzzy
+msgid "no history"
+msgstr "Historia uruchomień"
 
 msgid "no node in the group answered the probe"
 msgstr "żaden węzeł grupy nie odpowiedział na test"

@@ -26,6 +26,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
+use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Architecture;
 use FOG\Items\Group;
@@ -9217,6 +9218,9 @@ class HostManagement extends FOGPage
                     )
                 );
             }
+            // The answer to the speed split 409 below (#2391). None posted
+            // asks; keep or apply answers; anything else refuses.
+            [$speedSplit, $slowHostIDs] = self::speedSplitAnswer();
             // Filled by reference; this list has no use for it.
             /** @var array<int> $leftOutIDs */
             $leftOutIDs = [];
@@ -9248,7 +9252,11 @@ class HostManagement extends FOGPage
                 '1' === (string)filter_input(
                     INPUT_POST,
                     'splitByStorageGroup'
-                )
+                ),
+                // Asks, then re-posted with the storage group confirmation
+                // above.
+                $speedSplit,
+                $slowHostIDs
             );
 
             $code = HTTPResponseCodes::HTTP_CREATED;
@@ -9279,6 +9287,13 @@ class HostManagement extends FOGPage
             $code = HTTPResponseCodes::HTTP_CONFLICT;
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = self::multicastSplitBody($e);
+        } catch (MulticastSpeedSplitSuggested $e) {
+            // Some selected hosts are much slower and nothing was created.
+            // 409 with the hosts, so the browser asks and posts again with
+            // speedSplit=keep or apply (#2391).
+            $code = HTTPResponseCodes::HTTP_CONFLICT;
+            $hook = 'HOST_DEPLOY_FAIL';
+            $msg = self::multicastSpeedSplitBody($e);
         } catch (\Exception $e) {
             // 400, unlike deployPost(), except a task type the role may not
             // start, which is 403. Everything else this method can

@@ -190,6 +190,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
+msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
+msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
 
@@ -711,6 +717,9 @@ msgid "A host gives a name an address. An alias gives a host another name. A for
 msgstr ""
 
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
+msgstr ""
+
+msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
@@ -5441,6 +5450,9 @@ msgstr ""
 msgid "Hosts in tasking"
 msgstr ""
 
+msgid "Hosts left on Slow get a session of their own, so they no longer hold up the rest. The rate is the median of each host's recent unicast deploys."
+msgstr ""
+
 msgid "Hosts only"
 msgstr ""
 
@@ -6187,6 +6199,9 @@ msgstr ""
 msgid "Invalid choice for hosts that already have a task"
 msgstr ""
 
+msgid "Invalid choice for the slow hosts"
+msgstr ""
+
 #, php-format
 msgid "Invalid cron %s field \"%s\": \"%s\""
 msgstr ""
@@ -6384,6 +6399,9 @@ msgid "Kbps"
 msgstr ""
 
 msgid "Keep"
+msgstr ""
+
+msgid "Keep one session"
 msgstr ""
 
 msgid "Keep the script password check"
@@ -9435,6 +9453,9 @@ msgstr ""
 msgid "Range start"
 msgstr ""
 
+msgid "Rate"
+msgstr ""
+
 msgid "Ratio"
 msgstr ""
 
@@ -10627,6 +10648,9 @@ msgstr ""
 msgid "Services"
 msgstr ""
 
+msgid "Session"
+msgstr ""
+
 #, php-format
 msgid "Session %d"
 msgstr ""
@@ -11015,6 +11039,9 @@ msgstr ""
 msgid "Slack User/Slack Channel"
 msgstr ""
 
+msgid "Slow"
+msgstr ""
+
 msgid "Slug"
 msgstr ""
 
@@ -11232,6 +11259,9 @@ msgstr ""
 msgid "Some hosts already have a task"
 msgstr ""
 
+msgid "Some hosts would slow the multicast down"
+msgstr ""
+
 msgid "Some nice description, should be short."
 msgstr ""
 
@@ -11247,10 +11277,16 @@ msgstr ""
 msgid "Speed"
 msgstr ""
 
+msgid "Split"
+msgstr ""
+
 msgid "Spooler"
 msgstr ""
 
 msgid "Stale"
+msgstr ""
+
+msgid "Standard"
 msgstr ""
 
 #, php-format
@@ -15359,6 +15395,9 @@ msgstr ""
 msgid "failed to start"
 msgstr ""
 
+msgid "failing disk"
+msgstr ""
+
 msgid "file to"
 msgstr ""
 
@@ -15697,6 +15736,9 @@ msgid "never reported"
 msgstr ""
 
 msgid "no enabled master node answered the probe"
+msgstr ""
+
+msgid "no history"
 msgstr ""
 
 msgid "no node in the group answered the probe"

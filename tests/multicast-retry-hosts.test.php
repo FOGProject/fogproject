@@ -521,7 +521,8 @@ $t->check(
     $order(
         $groupBody,
         [
-            'MulticastSession::assertCapacity(count($buckets));',
+            // One entry per session, the slow ones included (#2391).
+            'MulticastSession::assertCapacity(count($planned));',
             'MulticastSession::allocatePort(',
             '$this->_cancelReplaced(',
             'MulticastSession::createForHosts('

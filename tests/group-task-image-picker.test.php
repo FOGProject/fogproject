@@ -36,10 +36,12 @@ $fails = [];
 
 // The trailing parameter, after $family, defaulting to "no pick".
 if (!preg_match(
-    // The replace parameters (#2213) may follow it.
+    // The replace parameters (#2213), the storage group split (#2313) and
+    // the speed split (#2391) may follow it.
     '#\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0\s*'
     . '(,\s*array \$replaceTaskIDs = \[\],\s*&\$leftOutHostIDs = null'
-    . '(,\s*\$splitByStorageGroup = false)?\s*)?\) \{#',
+    . '(,\s*\$splitByStorageGroup = false'
+    . '(,\s*\$speedSplit = \'keep\',\s*array \$slowHostIDs = \[\])?)?\s*)?\) \{#',
     $group
 )) {
     $fails[] = 'Group::createImagePackage() has no trailing $imageID = 0 '

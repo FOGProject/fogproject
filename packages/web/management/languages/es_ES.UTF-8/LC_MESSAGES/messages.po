@@ -214,6 +214,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
+msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
+msgid_plural "%d hosts image much more slowly than the others, or have a failing disk. A multicast session moves at the speed of its slowest host."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d host(s) are assigned an image they cannot run"
 msgstr ""
 
@@ -758,6 +764,9 @@ msgid "A host gives a name an address. An alias gives a host another name. A for
 msgstr ""
 
 msgid "A host imaged inside this range counts as current. Everything else is measured back from the end date."
+msgstr ""
+
+msgid "A host marked slow is not one of the hosts to task"
 msgstr ""
 
 msgid "A host needs an IPv4 address, an IPv6 address, or both."
@@ -6311,6 +6320,9 @@ msgstr "Directorio"
 msgid "Hosts in tasking"
 msgstr "Anfitriones en tareas"
 
+msgid "Hosts left on Slow get a session of their own, so they no longer hold up the rest. The rate is the median of each host's recent unicast deploys."
+msgstr ""
+
 #, fuzzy
 msgid "Hosts only"
 msgstr "ID de host"
@@ -7204,6 +7216,10 @@ msgstr "Seleccionar una imagen válida"
 msgid "Invalid choice for hosts that already have a task"
 msgstr ""
 
+#, fuzzy
+msgid "Invalid choice for the slow hosts"
+msgstr "unidad no válida pasó"
+
 #, php-format
 msgid "Invalid cron %s field \"%s\": \"%s\""
 msgstr ""
@@ -7437,6 +7453,10 @@ msgstr ""
 
 msgid "Keep"
 msgstr ""
+
+#, fuzzy
+msgid "Keep one session"
+msgstr "Crear nuevo grupo"
 
 msgid "Keep the script password check"
 msgstr ""
@@ -11016,6 +11036,9 @@ msgstr ""
 msgid "Range start"
 msgstr "se ha iniciado en el puerto"
 
+msgid "Rate"
+msgstr ""
+
 #, fuzzy
 msgid "Ratio"
 msgstr "Configuración"
@@ -12395,6 +12418,10 @@ msgstr "Estado del servicio"
 msgid "Services"
 msgstr "Maestro servicio"
 
+#, fuzzy
+msgid "Session"
+msgstr "Nombre de sesión"
+
 #, fuzzy, php-format
 msgid "Session %d"
 msgstr "Nombre de sesión"
@@ -12853,6 +12880,9 @@ msgstr ""
 msgid "Slack User/Slack Channel"
 msgstr "Nombre del núcleo"
 
+msgid "Slow"
+msgstr ""
+
 msgid "Slug"
 msgstr ""
 
@@ -13129,6 +13159,9 @@ msgstr "Impresora actualiza!"
 msgid "Some hosts already have a task"
 msgstr "Anfitriones en tareas"
 
+msgid "Some hosts would slow the multicast down"
+msgstr ""
+
 msgid "Some nice description, should be short."
 msgstr ""
 
@@ -13145,10 +13178,16 @@ msgstr ""
 msgid "Speed"
 msgstr "Velocidad de la CPU"
 
+msgid "Split"
+msgstr ""
+
 msgid "Spooler"
 msgstr ""
 
 msgid "Stale"
+msgstr ""
+
+msgid "Standard"
 msgstr ""
 
 #, fuzzy, php-format
@@ -17800,6 +17839,10 @@ msgid "failed to start"
 msgstr "No se ha podido destruir"
 
 #, fuzzy
+msgid "failing disk"
+msgstr "Ha fallado"
+
+#, fuzzy
 msgid "file to"
 msgstr "Archivo"
 
@@ -18189,6 +18232,10 @@ msgstr "ID de inventario"
 
 msgid "no enabled master node answered the probe"
 msgstr ""
+
+#, fuzzy
+msgid "no history"
+msgstr "replicador de imagen"
 
 msgid "no node in the group answered the probe"
 msgstr ""

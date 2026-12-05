@@ -896,8 +896,11 @@
                             // the same form is posted again with
                             // splitByStorageGroup set. A confirmation covers
                             // one deploy only.
+                            // The speed split answer (#2391) is cleared with
+                            // it, for the same reason.
                             var clearSplit = function() {
                                 $('input[name="splitByStorageGroup"]', form).remove();
+                                $.clearSpeedSplitAnswer(form);
                             };
                             var send = function() {
                                 // Read the selection again HERE. The grid is
@@ -922,6 +925,17 @@
                                                 type: 'hidden',
                                                 name: 'splitByStorageGroup'
                                             }).val('1').appendTo(form);
+                                            send();
+                                        }, clearSplit)) {
+                                            return;
+                                        }
+                                        // Much slower hosts get the offer
+                                        // of their own session (#2391). It
+                                        // comes after the storage group
+                                        // confirmation, which stays in the
+                                        // form for the re-post.
+                                        if ($.groupTaskSpeedSplit(err, function(choice, ids) {
+                                            $.setSpeedSplitAnswer(form, choice, ids);
                                             send();
                                         }, clearSplit)) {
                                             return;
