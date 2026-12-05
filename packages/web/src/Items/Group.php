@@ -1051,20 +1051,40 @@ class Group extends FOGController
      * Runs HostImagingRate::suggestSplit() on each bucket and keeps the
      * buckets whose answer is `split`. Reads only; writes nothing.
      *
-     * @param array $buckets The result of _multicastBuckets().
+     * @param array $buckets    The result of _multicastBuckets().
+     * @param int   $imageBytes The image size, from _imageBytes().
      *
-     * @return array storage group id => the `hosts` of its suggestion.
+     * @return array storage group id => its suggestion: hosts, split and
+     *               predicted.
      */
-    private static function _speedSuggestions(array $buckets)
+    private static function _speedSuggestions(array $buckets, int $imageBytes)
     {
         $found = [];
         foreach ($buckets as $groupID => $bucket) {
-            $suggestion = HostImagingRate::suggestSplit($bucket['hostIDs']);
+            $suggestion = HostImagingRate::suggestSplit(
+                $bucket['hostIDs'],
+                $imageBytes
+            );
             if ($suggestion['split']) {
-                $found[$groupID] = $suggestion['hosts'];
+                $found[$groupID] = $suggestion;
             }
         }
         return $found;
+    }
+    /**
+     * The size of an image, in bytes, as the image page sums it (#2469).
+     *
+     * The size column holds one size per partition, joined by colons.
+     *
+     * @param Image $Image The image.
+     *
+     * @return int 0 when the size is empty or unknown.
+     */
+    private static function _imageBytes(Image $Image)
+    {
+        return (int)array_sum(
+            array_map('intval', explode(':', (string)$Image->get('size')))
+        );
     }
     /**
      * The hosts the speed rule marks slow, for a deploy that applies the
@@ -1073,15 +1093,16 @@ class Group extends FOGController
      * Only the storage groups with a suggestion count: a group whose hosts
      * are all slow, or all standard, keeps one session, as 'ask' would.
      *
-     * @param array $buckets The result of _multicastBuckets().
+     * @param array $buckets    The result of _multicastBuckets().
+     * @param int   $imageBytes The image size, from _imageBytes().
      *
      * @return array<int> The slow host ids.
      */
-    private static function _suggestedSlowHosts(array $buckets)
+    private static function _suggestedSlowHosts(array $buckets, int $imageBytes)
     {
         $slow = [];
-        foreach (self::_speedSuggestions($buckets) as $hosts) {
-            foreach ($hosts as $hostID => $host) {
+        foreach (self::_speedSuggestions($buckets, $imageBytes) as $suggestion) {
+            foreach ($suggestion['hosts'] as $hostID => $host) {
                 if ($host['slow']) {
                     $slow[] = (int)$hostID;
                 }
@@ -1121,24 +1142,25 @@ class Group extends FOGController
      * than the rest, until the admin answers (#2391 phase 2).
      *
      * Runs HostImagingRate::suggestSplit() on each bucket. When any bucket
-     * has a suggestion, it throws with the hosts of those buckets, by name.
-     * Reads only; writes nothing.
+     * has a suggestion, it throws with the hosts of those buckets, by name,
+     * and each bucket's predicted times (#2469). Reads only; writes nothing.
      *
-     * @param array $buckets The result of _multicastBuckets().
+     * @param array $buckets    The result of _multicastBuckets().
+     * @param int   $imageBytes The image size, from _imageBytes().
      *
      * @throws MulticastSpeedSplitSuggested When a bucket has a suggestion.
      *
      * @return void
      */
-    private function _assertNoSpeedSplit(array $buckets)
+    private function _assertNoSpeedSplit(array $buckets, int $imageBytes)
     {
-        $found = self::_speedSuggestions($buckets);
+        $found = self::_speedSuggestions($buckets, $imageBytes);
         if (!$found) {
             return;
         }
         $ids = [];
-        foreach ($found as $hosts) {
-            $ids = array_merge($ids, array_keys($hosts));
+        foreach ($found as $suggestion) {
+            $ids = array_merge($ids, array_keys($suggestion['hosts']));
         }
         $names = [];
         foreach (Route::getIds('host', ['id' => $ids], ['id', 'name']) as $row) {
@@ -1146,13 +1168,15 @@ class Group extends FOGController
         }
         $list = [];
         $slow = 0;
-        foreach ($found as $groupID => $hosts) {
+        foreach ($found as $groupID => $suggestion) {
             $entry = [
                 'groupID' => (int)$groupID,
                 'group' => (string)$buckets[$groupID]['group']->get('name'),
-                'hosts' => []
+                'hosts' => [],
+                // one, average and last in seconds, or null (#2469).
+                'predicted' => $suggestion['predicted']
             ];
-            foreach ($hosts as $hostID => $host) {
+            foreach ($suggestion['hosts'] as $hostID => $host) {
                 $entry['hosts'][] = [
                     'id' => (int)$hostID,
                     'name' => $names[$hostID] ?? (string)$hostID,
@@ -1627,16 +1651,21 @@ class Group extends FOGController
                 }
                 // The speed check (#2391), within each storage group, so a
                 // session never mixes groups. Only 'ask' and 'auto' read the
-                // rates. 'ask' writes nothing before it throws.
+                // rates. 'ask' writes nothing before it throws. The rule and
+                // each session's prediction use the image's size (#2469).
+                $imageBytes = self::_imageBytes($Image);
                 if ('ask' === $speedSplit) {
-                    $this->_assertNoSpeedSplit($buckets);
+                    $this->_assertNoSpeedSplit($buckets, $imageBytes);
                 }
                 // 'auto' (#2466): with the group's setting on, the hosts the
                 // rule marks slow are split off as 'apply' does with the
                 // admin's list. With it off, no rate is read: 'keep'. The
                 // list comes from the buckets, so every id is a deploy host.
                 if ('auto' === $speedSplit && $this->get('autoSpeedSplit')) {
-                    $slowHostIDs = self::_suggestedSlowHosts($buckets);
+                    $slowHostIDs = self::_suggestedSlowHosts(
+                        $buckets,
+                        $imageBytes
+                    );
                 }
                 // The sessions of each group. With 'apply' (or 'auto' on),
                 // the group's slow hosts get a session of their own beside
@@ -1725,7 +1754,14 @@ class Group extends FOGController
                             $wol,
                             $passreset,
                             $family,
-                            $ports[$groupID . ':' . $kind]
+                            $ports[$groupID . ':' . $kind],
+                            // Every session stores its predicted time, split
+                            // or not, so field data can check the model
+                            // (#2469). NULL when no host has history.
+                            HostImagingRate::predictSeconds(
+                                $bucketHosts,
+                                $imageBytes
+                            )
                         );
                         $stat['sessions'][] = [
                             'sessionID' => $made['sessionID'],

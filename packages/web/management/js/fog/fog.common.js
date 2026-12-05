@@ -1516,6 +1516,7 @@ $.groupTaskSpeedSplit = function(jqXHR, resubmit, onDismiss) {
       + '<div class="modal-header"><h4 class="modal-title"></h4></div>'
       + '<div class="modal-body"><p class="task-speed-split-heading"></p>'
       + '<p class="task-speed-split-detail text-muted"></p>'
+      + '<div class="task-speed-split-predicted"></div>'
       + '<table class="table table-sm"><thead><tr><th></th>'
       + '<th class="task-speed-split-group"></th><th></th><th></th>'
       + '</tr></thead><tbody></tbody></table></div>'
@@ -1530,6 +1531,13 @@ $.groupTaskSpeedSplit = function(jqXHR, resubmit, onDismiss) {
   modal.find('.modal-title').text(res.title || '');
   modal.find('.task-speed-split-heading').text(labels.heading || '');
   modal.find('.task-speed-split-detail').text(labels.detail || '');
+  // The predicted times, one line per storage group with a split (#2469).
+  var predicted = modal.find('.task-speed-split-predicted').empty();
+  (Array.isArray(labels.predicted) ? labels.predicted : []).forEach(
+    function(line) {
+      predicted.append($('<p class="mb-1">').text(line));
+    }
+  );
   var head = modal.find('thead th');
   head.eq(0).text(labels.host || '');
   head.eq(1).text(labels.group || '');

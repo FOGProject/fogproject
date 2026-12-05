@@ -26,7 +26,12 @@
  * hostImagingRates and hostDiskHealth (#2391) are answered from the rows a
  * test puts in $GLOBALS['rates'] and $GLOBALS['diskHealth'], for the reads of
  * HostImagingRate::suggestSplit() and HostDiskHealthManager::currentWorst().
- * $GLOBALS['rateReads'] counts the rate reads.
+ * $GLOBALS['rateReads'] counts the rate reads. A rate row may carry
+ * hirLinkMbps; a row without it reads as an unknown link (#2469).
+ *
+ * The session insert records msPredictedSecs on the active session row, and
+ * insertedRows('multicastSessions') returns it as bound. setImageSize() sets
+ * image 7's size, which the predictions read (#2469).
  *
  * Included, never run: run-all.sh globs tests/*.test.php at the top level
  * only, so a helper in tests/lib/ is invisible to it.
@@ -395,16 +400,21 @@ $db->responder = function ($sql, $params) use ($db, &$inserts, &$updates) {
             // The next read of the active sessions sees this one, and the
             // next insert id is a new one, as on the real table.
             $port = 0;
+            $predicted = null;
             foreach ($params as $key => $val) {
                 if (preg_match('/^:?msBasePort_/', $key)) {
                     $port = (int)$val;
+                }
+                if (preg_match('/^:?msPredictedSecs_/', $key)) {
+                    $predicted = $val;
                 }
             }
             $db->nextInsertId = 100 + count($GLOBALS['mcSessions']);
             $GLOBALS['mcSessions'][] = row('MulticastSession', [
                 'msID' => $db->nextInsertId,
                 'msBasePort' => $port,
-                'msState' => 1
+                'msState' => 1,
+                'msPredictedSecs' => $predicted
             ]);
         }
         if ('tasks' === $m[1]) {
@@ -501,6 +511,18 @@ function setMaxSessions($max)
         ['FOG_MULTICAST_MAX_SESSIONS' => ['value' => (string)$max, 'ts' => time()]]
     );
     FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+}
+
+/**
+ * Sets image 7's size column: one size per partition, joined by colons.
+ *
+ * @param string $size The column value, such as "10737418240:10737418240".
+ *
+ * @return void
+ */
+function setImageSize($size)
+{
+    $GLOBALS['fixture']['images'][0]['imageSize'] = (string)$size;
 }
 
 /**

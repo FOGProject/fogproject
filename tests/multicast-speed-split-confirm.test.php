@@ -17,7 +17,9 @@
  *    passes 'auto' for a group task, which never asks either
  *    (tests/multicast-auto-speed-split.test.php, #2466);
  *  - the browser shows the hosts with a Standard/Slow toggle, and keeps the
- *    storage group confirmation on the re-post.
+ *    storage group confirmation on the re-post;
+ *  - the 409 body's labels.predicted holds one predicted-time line per
+ *    storage group with a prediction, and the modal shows them (#2469).
  *
  * The body builder is driven. The callers need a session and a browser, so
  * their source is pinned, as tests/multicast-split-confirm.test.php does.
@@ -76,6 +78,22 @@ $t->check('the body has the labels the modal reads', 11 === count(array_filter([
 })));
 $t->check('the buttons read "Keep one session" and "Split"', 'Keep one session' === ($body['labels']['keep'] ?? '') && 'Split' === ($body['labels']['split'] ?? ''));
 $t->check('the body has no `splits` or `conflicts` list, so no other modal takes it', !array_key_exists('splits', $body) && !array_key_exists('conflicts', $body));
+// The predicted lines (#2469): one per bucket with a prediction, minutes
+// rounded up, the storage group first when there are two or more buckets.
+$t->check('a bucket with no predicted gives no line', [] === ($body['labels']['predicted'] ?? null));
+$timed = array_merge($bucket, ['predicted' => ['one' => 1338, 'average' => 649, 'last' => 1338]]);
+$one = json_decode($m->invoke(null, new MulticastSpeedSplitSuggested('x', [$timed])), true);
+$t->check('one bucket: one predicted line, no group name', ['Predicted: hosts finish on average in 11 min instead of 23 min; the last host in 23 min.'] === ($one['labels']['predicted'] ?? null));
+$both = json_decode($m->invoke(null, new MulticastSpeedSplitSuggested('x', [
+    $timed,
+    array_merge($bucket, ['groupID' => 4, 'group' => 'Building 2', 'predicted' => ['one' => 120, 'average' => 61, 'last' => 120]]),
+    array_merge($bucket, ['groupID' => 5, 'group' => 'Building 3', 'predicted' => null]),
+])), true);
+$t->check('two or more buckets: a line per bucket with a prediction, each led by its group', [
+    'Building 1: Predicted: hosts finish on average in 11 min instead of 23 min; the last host in 23 min.',
+    'Building 2: Predicted: hosts finish on average in 2 min instead of 2 min; the last host in 2 min.',
+] === ($both['labels']['predicted'] ?? null));
+$t->check('the modal shows the predicted lines under the detail line, with .text()', (int)strpos($common, 'task-speed-split-detail text-muted') < (int)strpos($common, '<div class="task-speed-split-predicted"></div>') && 1 === preg_match('/labels\.predicted\) \? labels\.predicted : \[\]\)\.forEach\(\s+function\(line\) \{\s+predicted\.append\(\$\(\'<p class="mb-1">\'\)\.text\(line\)\);/', $common));
 $t->check('FOGPageRender imports Task for formatRate()', 1 === preg_match('/^use FOG\\\\Items\\\\Task;$/m', $render));
 
 // ---- reading the answer ------------------------------------------------------

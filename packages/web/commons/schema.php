@@ -14829,3 +14829,14 @@ $this->schema[] = [
     . "ADD COLUMN `groupAutoSpeedSplit` tinyint(1) NOT NULL DEFAULT 0 "
     . "AFTER `groupExpectedHosts`",
 ];
+
+// 528
+$this->schema[] = [
+    // The predicted time of a multicast session in seconds, which a group
+    // deploy stores from HostImagingRate::predictSeconds()
+    // (FOGProject/fogproject#2469). NULL when no host had history, and for
+    // a session made any other way. Field data checks the model with it.
+    "ALTER TABLE `multicastSessions` "
+    . "ADD COLUMN `msPredictedSecs` int(11) DEFAULT NULL "
+    . "AFTER `msFamily`",
+];

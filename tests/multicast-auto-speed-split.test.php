@@ -143,6 +143,10 @@ function autoSessionsMade($made)
 $GLOBALS['holds4'] = true;
 $GLOBALS['hookMap'] = [];
 $GLOBALS['diskHealth'] = [];
+// A 20 GiB image (#2469). The predicted-time rule weighs the 60 s session
+// start against the transfer, so on the 1 GiB default no split of these
+// rates saves 20%. At 20 GiB the issue's example still splits.
+setImageSize('21474836480');
 
 // ---- the issue's example: 6.0, 5.5 and 2.4 GB/min ---------------------------
 seedRates([1 => 6.0, 2 => 5.5, 3 => 2.4]);
@@ -158,7 +162,8 @@ $t->check('the counts: 1 slow of 3 hosts', ['slow' => 1, 'total' => 3] === Group
 list($made, $e) = autoDeploy([1, 2, 3], 'auto', 0);
 $t->check('auto off, a gap: no throw (got: ' . ($e ? get_class($e) . ' ' . $e->getMessage() : '') . ')', null === $e);
 $t->check('auto off, a gap: one session holding every host', ['Win11' => [1, 2, 3]] === autoSessionsMade($made));
-$t->check('auto off: the rates are not read', 0 === $GLOBALS['rateReads']);
+// The rule does not run. The one read is the session's prediction (#2469).
+$t->check('auto off: the rates are read only for the one session\'s prediction', 1 === $GLOBALS['rateReads']);
 $t->check('auto off: the counts have no slow host', ['slow' => 0, 'total' => 3] === Group::speedSplitCounts($made));
 
 // The saved value comes back from the database as a string.
