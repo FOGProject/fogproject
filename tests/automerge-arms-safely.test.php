@@ -107,6 +107,34 @@ $results[] = [
         . 'instead of being a one-way door',
 ];
 
+// A pull request that opened conflicted gets no `opened` run, so the push
+// that resolves the conflict is the first event that can arm it (#2470).
+// That push must arm only a pull request auto-merge never touched: a re-arm
+// would overrule a person who turned it off.
+$results[] = [
+    (bool)preg_match('#types:\s*\[[^\]]*synchronize#', $code),
+    'synchronize is a trigger, so a pull request that opened conflicted is '
+        . 'armed once the conflict is resolved',
+];
+$results[] = [
+    (bool)preg_match('#auto_merge_enabled#', $code)
+        && (bool)preg_match('#auto_merge_disabled#', $code)
+        && (bool)preg_match("#github\.event\.action\s*==\s*'synchronize'#", $code),
+    'on a push it reads the timeline for any earlier arm or disarm',
+];
+$results[] = [
+    (bool)preg_match(
+        "#- name: Enable auto-merge\s*\n\s*if:\s*steps\.touched\.outputs\.skip\s*!=\s*'true'#",
+        $code
+    ),
+    'and the arm step is skipped when auto-merge was ever set',
+];
+$results[] = [
+    (bool)preg_match('#id:\s*touched\s*\n(?:\s*\S.*\n)*?\s*shell:\s*bash\s*\n#', $code),
+    'the timeline read runs under shell: bash, so a failed read fails the '
+        . 'step instead of summing to 0 and arming',
+];
+
 // Scope. Same-repo, dev-branch only (it took working-1.6's ruleset at the
 // 1.6.0 release), long-lived heads excluded.
 $results[] = [
