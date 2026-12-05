@@ -22,15 +22,17 @@ use FOG\Managers\HostFirmwareManager;
  * The Firmware Inventory task makes FOS run `fwupdtool get-devices --json`
  * and post the output here, base64 encoded in the `firmware` field. An
  * accepted report replaces the firmware rows of the host. The host page
- * shows them.
+ * shows them. The Firmware Update task posts the same report after it
+ * flashes, so the page shows the new versions (#2465).
  *
  * ADVISORY, like every other machine entry point. Nothing reads a row as a
  * security control. It is still narrowed: the caller must name the MAC of a
- * registered host, that host must have a Firmware Inventory task that has
- * checked in, the body must fit HostFirmware::MAX_BODY, and it must hold a
- * device list. The rules are in HostFirmware::refusal(), so a test can
- * drive them without a database. The host id comes from the row the server
- * resolved for the MAC. A posted host id, token or date is never read.
+ * registered host, that host must have a Firmware Inventory or a Firmware
+ * Update task that has checked in, the body must fit HostFirmware::MAX_BODY,
+ * and it must hold a device list. The rules are in HostFirmware::refusal(),
+ * so a test can drive them without a database. The host id comes from the
+ * row the server resolved for the MAC. A posted host id, token or date is
+ * never read.
  *
  * The answer is exactly `##` with status 200 on every path: stored,
  * refused, an exception, an unknown MAC. A refusal is silent and writes no

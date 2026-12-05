@@ -1,0 +1,753 @@
+<?php
+/**
+ * The LVFS firmware cache: FirmwareCache::resolve(), its production fetcher,
+ * and the schema step that seeds the Firmware Update task (#2465).
+ *
+ * THE RISK. service/firmware-cache.php has no credential: FOS cannot present
+ * one. What stops a stranger making this server fetch from the LVFS is the
+ * task gate in resolve(). What stops a bad download reaching a later request
+ * is the SHA-256 and size check before a CAB is stored. What keeps the
+ * metadata and its signature in step is that the two refresh together.
+ *
+ * WHAT THIS PINS, by driving the real resolve() with a temp directory, a stub
+ * fetcher that counts calls, a stub free-space reader and a 1024 byte cap.
+ * The fake database answers the host, MAC and task lookups the real code
+ * sends:
+ *   - the gate: no MAC, an unknown MAC, no task, another task type, a
+ *     Firmware Update task that is not in progress: null, no fetch.
+ *   - a bad file name or a bad SHA-256: null, no fetch.
+ *   - a CAB is kept only for status 200, a size up to the cap and a SHA-256
+ *     match; a cached match is served with no fetch.
+ *   - below the disk floor, or with the free space unreadable, no fetch.
+ *   - the metadata pair: fetched together, again only after 24 hours, kept
+ *     old when either fetch fails, and not retried for 15 minutes.
+ *   - the production fetcher, through a real `php -S`: the whole body lands
+ *     in the file and none of it on standard output, a 302 is followed, a
+ *     404 is a 404, and a body over the cap is a transport error.
+ *   - the schema step seeds task type 30.
+ *
+ * Usage: php tests/firmware-cache.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Agent\SoftwareCache;
+use FOG\Items\TaskState;
+use FOG\Items\TaskType;
+use FOG\Net\FirmwareCache;
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/firmware-task-fixture.php';
+
+FogTestHarness::boot('firmware-cache');
+$db = FogTestHarness::fakeDb();
+$t = new FogChecks();
+$web = dirname(__DIR__) . '/packages/web';
+
+const FWC_MAC = '52:54:00:24:57:01';
+
+// What the stubs see and do, in one object the closures share:
+//   state       the task the database holds; each case sets the one it needs
+//   macLookups  how many times the host was looked up by MAC
+//   answers     URL => [status, body] for the fetcher; a null body writes
+//               nothing
+//   calls       the URLs the fetcher was called with, in order
+//   free        what the free-space reader returns
+$spy = new class {
+    /** @var array */
+    public $state = [];
+    /** @var int */
+    public $macLookups = 0;
+    /** @var array */
+    public $answers = [];
+    /** @var array */
+    public $calls = [];
+    /** @var int|float|false */
+    public $free = 0;
+};
+// The checks read the counters through these. PHPStan keeps the value it
+// last saw assigned to a property, and the stubs change it out of its sight.
+$calls = function () use ($spy) {
+    return $spy->calls;
+};
+$lookups = function () use ($spy) {
+    return $spy->macLookups;
+};
+$updating = function (array $over = []) {
+    return array_merge(
+        [
+            'hasTask' => true,
+            'type' => TaskType::FIRMWARE_UPDATE,
+            'state' => TaskState::getProgressState(),
+        ],
+        $over
+    );
+};
+
+// ---------------------------------------------------------------------------
+// The fake database: one host, 12, with the MAC above and one task.
+// ---------------------------------------------------------------------------
+$db->responder = firmwareTaskResponder(
+    FWC_MAC,
+    function () use ($spy) {
+        return $spy->state;
+    },
+    function () use ($spy) {
+        $spy->macLookups++;
+    }
+);
+
+// ---------------------------------------------------------------------------
+// The stubs: a fetcher that counts its calls, and a free-space reader.
+// ---------------------------------------------------------------------------
+$root = sys_get_temp_dir() . '/fwc-' . getmypid();
+register_shutdown_function(function () use ($root) {
+    foreach ((array)glob($root . '/*/{,.}*', GLOB_BRACE) as $f) {
+        if (is_file($f)) {
+            @unlink($f);
+        }
+    }
+    foreach ((array)glob($root . '/*/www/*') as $f) {
+        @unlink($f);
+    }
+    foreach ((array)glob($root . '/*', GLOB_ONLYDIR) as $d) {
+        @rmdir($d . '/www');
+        @rmdir($d);
+    }
+    @rmdir($root);
+});
+@mkdir($root, 0700, true);
+$n = 0;
+$freshDir = function () use ($root, &$n) {
+    $dir = $root . '/c' . (++$n);
+    mkdir($dir, 0700);
+    return $dir;
+};
+
+$fetch = function (string $url, string $dest) use ($spy) {
+    $spy->calls[] = $url;
+    list($status, $body) = $spy->answers[$url] ?? [404, null];
+    if (null !== $body) {
+        file_put_contents($dest, $body);
+    }
+    return $status;
+};
+$freeBytes = function (string $dir) use ($spy) {
+    return $spy->free;
+};
+$cacheFor = function (string $dir) use ($fetch, $freeBytes) {
+    return new FirmwareCache($dir, $fetch, $freeBytes, 1024);
+};
+$parts = function (string $dir) {
+    return array_values(array_filter(
+        (array)scandir($dir),
+        function ($f) {
+            return '.part' === substr((string)$f, -5);
+        }
+    ));
+};
+
+$spy->state = $updating();
+$spy->free = 10 * SoftwareCache::MIN_FREE_BYTES;
+
+// The fault log FOGBase::logFault() writes, under the harness's log
+// directory. The directory is the installer's in production, so it is made
+// here.
+$faultDir = rtrim(FOG_LOG_DIR, '/') . '/'
+    . (new \ReflectionClassConstant(\FOG\Base\FOGBase::class, 'FAULT_LOG_SUBDIR'))->getValue();
+@mkdir($faultDir, 0700, true);
+$faults = function () use ($faultDir) {
+    $text = '';
+    foreach ((array)glob($faultDir . '/*') as $file) {
+        $text .= (string)file_get_contents($file);
+    }
+    return $text;
+};
+$clearFaults = function () use ($faultDir) {
+    foreach ((array)glob($faultDir . '/*') as $file) {
+        @unlink($file);
+    }
+};
+
+$cdn = 'https://cdn.fwupd.org/downloads/';
+$cab = '3f1c9e-KIOXIA_AGGA4104.cab';
+$body = str_repeat("CAB\x00##  \r\n\t", 50);
+$sha = hash('sha256', $body);
+$xml = 'firmware.xml.zst';
+$jcat = 'firmware.xml.zst.jcat';
+
+// ---------------------------------------------------------------------------
+// 1. The task gate.
+// ---------------------------------------------------------------------------
+$dir = $freshDir();
+$cache = $cacheFor($dir);
+$spy->answers = [$cdn . $cab => [200, $body]];
+$refusedBy = [
+    'no MAC' => [[], ''],
+    'an unknown MAC' => [[], '52:54:00:99:99:99'],
+    'a host with no task' => [['hasTask' => false], FWC_MAC],
+    'a Firmware Inventory task in progress' => [
+        ['type' => TaskType::FIRMWARE_INVENTORY],
+        FWC_MAC,
+    ],
+    'a Disk Diagnostics task in progress' => [
+        ['type' => TaskType::DISK_DIAGNOSTICS],
+        FWC_MAC,
+    ],
+    'a queued Firmware Update task' => [
+        ['state' => TaskState::getQueuedState()],
+        FWC_MAC,
+    ],
+    'a complete Firmware Update task' => [
+        ['state' => TaskState::getCompleteState()],
+        FWC_MAC,
+    ],
+];
+foreach ($refusedBy as $what => list($over, $mac)) {
+    $spy->state = $updating($over);
+    $spy->calls = [];
+    $t->check(
+        "$what: a CAB gives null and no fetch",
+        null === $cache->resolve($mac, $cab, $sha) && [] === $calls()
+    );
+    $t->check(
+        "$what: the metadata gives null and no fetch",
+        null === $cache->resolve($mac, $xml, '') && [] === $calls()
+    );
+}
+$spy->state = $updating();
+$spy->macLookups = 0;
+$cache->resolve('  ', $cab, $sha);
+$t->check('a blank MAC costs no host lookup', 0 === $lookups());
+$spy->calls = [];
+$got = $cache->resolve(FWC_MAC, $cab, $sha);
+$t->check(
+    'a Firmware Update task in progress: the CAB is fetched from the LVFS, stored and served',
+    $dir . '/' . $cab === $got
+        && [$cdn . $cab] === $calls()
+        && $body === file_get_contents($got)
+);
+$t->check('the download left no part file', [] === $parts($dir));
+
+// ---------------------------------------------------------------------------
+// 2. Bad names and bad hashes never reach the database or the fetcher.
+// ---------------------------------------------------------------------------
+$badNames = [
+    '../x', 'a.cab?x', 'http://evil/x.cab', 'x.CAB.php', 'x.CAB', "x.cab\n",
+    '.x.cab', '-x.cab', 'x.cab/', '/etc/x.cab', 'a/../b.cab', 'x cab.cab',
+    'x.cab.lock', 'metadata.lock', '', '.cab', str_repeat('a', 202) . '.cab',
+];
+$badShas = [
+    '', strtoupper($sha), substr($sha, 1), $sha . '0', $sha . "\n",
+    str_repeat('g', 64), str_repeat('a', 63) . ' ',
+];
+$spy->macLookups = 0;
+$spy->calls = [];
+$allNull = true;
+foreach ($badNames as $name) {
+    $allNull = $allNull && null === $cache->resolve(FWC_MAC, $name, $sha);
+}
+$t->check('a bad file name gives null', $allNull);
+$allNull = true;
+foreach ($badShas as $bad) {
+    $allNull = $allNull && null === $cache->resolve(FWC_MAC, 'new.cab', $bad);
+}
+$t->check('a bad SHA-256 gives null', $allNull);
+$t->check(
+    'and neither looks the host up or calls the fetcher',
+    0 === $lookups() && [] === $calls()
+);
+$t->check(
+    'the longest name the pattern allows is accepted',
+    1 === preg_match(FirmwareCache::CAB_NAME, str_repeat('a', 201) . '.cab')
+        && 0 === preg_match(FirmwareCache::CAB_NAME, str_repeat('a', 202) . '.cab')
+);
+
+// ---------------------------------------------------------------------------
+// 3. A CAB is kept only when it is whole and matches.
+// ---------------------------------------------------------------------------
+$spy->calls = [];
+$t->check(
+    'a cached CAB that matches is served with no fetch',
+    $dir . '/' . $cab === $cache->resolve(FWC_MAC, $cab, $sha) && [] === $calls()
+);
+$refusedCab = [
+    'status 404' => [404, null],
+    'status 0, a transport error' => [0, 'partial'],
+    'status 302 with the right bytes' => [302, 'RIGHT'],
+    'status 500 with the right bytes' => [500, 'RIGHT'],
+    'status 200 with wrong bytes' => [200, 'wrong bytes'],
+    'status 200 with nothing written' => [200, null],
+];
+foreach ($refusedCab as $what => list($status, $bytes)) {
+    $name = 'r' . md5($what) . '.cab';
+    $right = null === $bytes ? 'never written' : 'RIGHT';
+    $spy->answers = [$cdn . $name => [$status, $bytes]];
+    $spy->calls = [];
+    $t->check(
+        "$what: null, the fetcher was called once, nothing is stored",
+        null === $cache->resolve(FWC_MAC, $name, hash('sha256', $right))
+            && [$cdn . $name] === $calls()
+            && !file_exists($dir . '/' . $name)
+            && [] === $parts($dir)
+    );
+}
+$exact = str_repeat('e', 1024);
+$over = str_repeat('o', 1025);
+$spy->answers = [
+    $cdn . 'exact.cab' => [200, $exact],
+    $cdn . 'over.cab' => [200, $over],
+];
+$t->check(
+    'a body of exactly the cap is stored',
+    $dir . '/exact.cab' === $cache->resolve(FWC_MAC, 'exact.cab', hash('sha256', $exact))
+);
+$t->check(
+    'a body one byte over the cap is not stored, though its SHA-256 matches',
+    null === $cache->resolve(FWC_MAC, 'over.cab', hash('sha256', $over))
+        && !file_exists($dir . '/over.cab')
+        && [] === $parts($dir)
+);
+// A request names another hash for a cached name: the download does not
+// match, so the good file stays.
+$spy->answers = [$cdn . $cab => [200, 'not the cab']];
+$spy->calls = [];
+$t->check(
+    'a request with another SHA-256 fetches again, and a mismatch keeps the cached file',
+    null === $cache->resolve(FWC_MAC, $cab, hash('sha256', 'something else'))
+        && [$cdn . $cab] === $calls()
+        && $body === file_get_contents($dir . '/' . $cab)
+);
+// A fetcher that throws leaves no part file behind.
+$boom = new FirmwareCache(
+    $dir,
+    function (string $url, string $dest) {
+        file_put_contents($dest, 'half');
+        throw new \RuntimeException('the network went away');
+    },
+    $freeBytes,
+    1024
+);
+$threw = false;
+try {
+    $boom->resolve(FWC_MAC, 'boom.cab', $sha);
+} catch (\RuntimeException $e) {
+    $threw = true;
+}
+$t->check(
+    'a fetcher that throws: the error reaches the caller, and no part file is left',
+    $threw && [] === $parts($dir) && !file_exists($dir . '/boom.cab')
+);
+
+// ---------------------------------------------------------------------------
+// 4. The disk floor.
+// ---------------------------------------------------------------------------
+$spy->answers = [$cdn . 'floor.cab' => [200, $exact]];
+foreach ([
+    'one byte under the floor' => SoftwareCache::MIN_FREE_BYTES - 1,
+    'no free space' => 0,
+    'free space that cannot be read' => false,
+] as $what => $value) {
+    $spy->free = $value;
+    $spy->calls = [];
+    $t->check(
+        "$what: a CAB is not fetched",
+        null === $cache->resolve(FWC_MAC, 'floor.cab', hash('sha256', $exact))
+            && [] === $calls()
+    );
+}
+$spy->free = SoftwareCache::MIN_FREE_BYTES;
+$spy->calls = [];
+$t->check(
+    'exactly the floor: the CAB is fetched',
+    null !== $cache->resolve(FWC_MAC, 'floor.cab', hash('sha256', $exact))
+        && 1 === count($calls())
+);
+$spy->free = SoftwareCache::MIN_FREE_BYTES - 1;
+$spy->calls = [];
+$t->check(
+    'below the floor, a cached CAB is still served',
+    $dir . '/' . $cab === $cache->resolve(FWC_MAC, $cab, $sha) && [] === $calls()
+);
+$spy->free = 10 * SoftwareCache::MIN_FREE_BYTES;
+
+// ---------------------------------------------------------------------------
+// 5. The metadata pair.
+// ---------------------------------------------------------------------------
+$dir = $freshDir();
+$cache = $cacheFor($dir);
+$pair = function ($x, $j) use ($cdn, $xml, $jcat) {
+    return [$cdn . $xml => [200, $x], $cdn . $jcat => [200, $j]];
+};
+$contents = function () use (&$dir, $xml, $jcat) {
+    return [
+        (string)@file_get_contents($dir . '/' . $xml),
+        (string)@file_get_contents($dir . '/' . $jcat),
+    ];
+};
+$age = function ($seconds) use (&$dir, $xml, $jcat) {
+    foreach ([$xml, $jcat] as $name) {
+        touch($dir . '/' . $name, time() - $seconds);
+    }
+    clearstatcache();
+};
+$spy->answers = $pair('XML-1', 'JCAT-1');
+$spy->calls = [];
+$got = $cache->resolve(FWC_MAC, $xml, '');
+$t->check(
+    'an empty cache: one request for the metadata fetches BOTH files',
+    $dir . '/' . $xml === $got
+        && [$cdn . $xml, $cdn . $jcat] === $calls()
+        && ['XML-1', 'JCAT-1'] === $contents()
+        && [] === $parts($dir)
+);
+$spy->calls = [];
+$t->check(
+    'the signature is then served from the cache, with no fetch',
+    $dir . '/' . $jcat === $cache->resolve(FWC_MAC, $jcat, '') && [] === $calls()
+);
+$t->check(
+    'a successful refresh leaves no attempt mark',
+    !file_exists($dir . '/metadata.attempt')
+);
+$age(86400 - 60);
+$spy->answers = $pair('XML-2', 'JCAT-2');
+$spy->calls = [];
+$t->check(
+    'a pair just under 24 hours old is served with no fetch',
+    $dir . '/' . $xml === $cache->resolve(FWC_MAC, $xml, '')
+        && [] === $calls()
+        && ['XML-1', 'JCAT-1'] === $contents()
+);
+$age(86400 + 1);
+$spy->calls = [];
+$t->check(
+    'a pair over 24 hours old: a request for the SIGNATURE refreshes both',
+    $dir . '/' . $jcat === $cache->resolve(FWC_MAC, $jcat, '')
+        && 2 === count($calls())
+        && ['XML-2', 'JCAT-2'] === $contents()
+);
+// One file missing: both refresh.
+unlink($dir . '/' . $jcat);
+$spy->answers = $pair('XML-3', 'JCAT-3');
+$spy->calls = [];
+$t->check(
+    'with one file missing, a request for the other refreshes both',
+    $dir . '/' . $xml === $cache->resolve(FWC_MAC, $xml, '')
+        && 2 === count($calls())
+        && ['XML-3', 'JCAT-3'] === $contents()
+);
+// A failed refresh: the signature fetch fails, the metadata fetch did not.
+$age(86400 + 1);
+$spy->answers = [$cdn . $xml => [200, 'XML-4'], $cdn . $jcat => [503, null]];
+$spy->calls = [];
+$got = $cache->resolve(FWC_MAC, $xml, '');
+$t->check(
+    'a refresh whose second fetch fails keeps the OLDER pair, both files',
+    $dir . '/' . $xml === $got
+        && ['XML-3', 'JCAT-3'] === $contents()
+        && [] === $parts($dir)
+);
+$t->check(
+    'and records the attempt in metadata.attempt',
+    is_file($dir . '/metadata.attempt')
+        && abs(time() - (int)file_get_contents($dir . '/metadata.attempt')) < 5
+);
+$spy->answers = $pair('XML-5', 'JCAT-5');
+$spy->calls = [];
+$t->check(
+    'the next request within 15 minutes does not fetch, and serves the older pair',
+    $dir . '/' . $jcat === $cache->resolve(FWC_MAC, $jcat, '')
+        && [] === $calls()
+        && ['XML-3', 'JCAT-3'] === $contents()
+);
+file_put_contents($dir . '/metadata.attempt', (string)(time() - 14 * 60));
+$spy->calls = [];
+$cache->resolve(FWC_MAC, $xml, '');
+$t->check('14 minutes after the failure: still no fetch', [] === $calls());
+file_put_contents($dir . '/metadata.attempt', (string)(time() - 16 * 60));
+$spy->calls = [];
+$t->check(
+    '16 minutes after the failure: the pair refreshes',
+    $dir . '/' . $xml === $cache->resolve(FWC_MAC, $xml, '')
+        && 2 === count($calls())
+        && ['XML-5', 'JCAT-5'] === $contents()
+        && !file_exists($dir . '/metadata.attempt')
+);
+// The first fetch fails: the second is not tried.
+$age(86400 + 1);
+$spy->answers = [$cdn . $xml => [0, null], $cdn . $jcat => [200, 'JCAT-6']];
+$spy->calls = [];
+$t->check(
+    'a refresh whose first fetch fails does not fetch the second, and keeps the older pair',
+    $dir . '/' . $xml === $cache->resolve(FWC_MAC, $xml, '')
+        && [$cdn . $xml] === $calls()
+        && ['XML-5', 'JCAT-5'] === $contents()
+);
+// No pair at all, and the fetch fails: nothing to serve.
+$dir = $freshDir();
+$cache = $cacheFor($dir);
+$spy->answers = [$cdn . $xml => [200, 'XML'], $cdn . $jcat => [404, null]];
+$spy->calls = [];
+$t->check(
+    'no pair and a failed refresh: null, and the half that came is not kept',
+    null === $cache->resolve(FWC_MAC, $xml, '')
+        && 2 === count($calls())
+        && !file_exists($dir . '/' . $xml)
+        && [] === $parts($dir)
+);
+$spy->calls = [];
+$t->check(
+    'and the signature, asked for next, is not fetched within 15 minutes either',
+    null === $cache->resolve(FWC_MAC, $jcat, '') && [] === $calls()
+);
+// An empty 200 is not a metadata file.
+$dir = $freshDir();
+$cache = $cacheFor($dir);
+$spy->answers = $pair('', 'JCAT');
+$t->check(
+    'an empty body with status 200 is not stored',
+    null === $cache->resolve(FWC_MAC, $xml, '') && !file_exists($dir . '/' . $xml)
+);
+// The disk floor holds for the metadata too, and the old pair is served.
+$dir = $freshDir();
+$cache = $cacheFor($dir);
+$spy->answers = $pair('XML-A', 'JCAT-A');
+$cache->resolve(FWC_MAC, $xml, '');
+$age(86400 + 1);
+$spy->free = false;
+$spy->answers = $pair('XML-B', 'JCAT-B');
+$spy->calls = [];
+$t->check(
+    'below the disk floor, a stale pair is not refreshed and is still served',
+    $dir . '/' . $xml === $cache->resolve(FWC_MAC, $xml, '')
+        && [] === $calls()
+        && ['XML-A', 'JCAT-A'] === $contents()
+);
+$spy->free = 10 * SoftwareCache::MIN_FREE_BYTES;
+
+// ---------------------------------------------------------------------------
+// 5b. A failure after the gate is in the fault log; a refusal is not.
+// ---------------------------------------------------------------------------
+$dir = $freshDir();
+$cache = $cacheFor($dir);
+$clearFaults();
+$spy->state = $updating();
+$spy->answers = [
+    $cdn . 'f404.cab' => [404, null],
+    $cdn . 'f0.cab' => [0, null],
+    $cdn . 'fsha.cab' => [200, 'wrong bytes'],
+    $cdn . 'fbig.cab' => [200, $over],
+];
+$cache->resolve(FWC_MAC, 'f404.cab', $sha);
+$cache->resolve(FWC_MAC, 'f0.cab', $sha);
+$cache->resolve(FWC_MAC, 'fsha.cab', $sha);
+$cache->resolve(FWC_MAC, 'fbig.cab', hash('sha256', $over));
+$log = $faults();
+$t->check(
+    'a failed CAB fetch logs its URL and the reason: an HTTP status',
+    false !== strpos($log, "FOG: firmware cache: {$cdn}f404.cab: HTTP 404; not stored")
+);
+$t->check(
+    'a transport error, a SHA-256 mismatch and a body over the cap each log a reason',
+    false !== strpos($log, "{$cdn}f0.cab: no HTTP answer")
+        && false !== strpos($log, "{$cdn}fsha.cab: the SHA-256 does not match; not stored")
+        && false !== strpos($log, "{$cdn}fbig.cab: 1025 bytes, outside 1 to 1024; not stored")
+);
+$clearFaults();
+$spy->free = SoftwareCache::MIN_FREE_BYTES - 1;
+$cache->resolve(FWC_MAC, 'floor2.cab', $sha);
+$spy->free = 10 * SoftwareCache::MIN_FREE_BYTES;
+$t->check(
+    'below the disk floor, the refusal to fetch is logged',
+    false !== strpos($faults(), "FOG: firmware cache: $dir is below the free space floor")
+);
+$clearFaults();
+$spy->answers = [$cdn . $cab => [200, $body]];
+$cache->resolve('52:54:00:99:99:99', $cab, $sha);
+$spy->state = $updating(['hasTask' => false]);
+$cache->resolve(FWC_MAC, $cab, $sha);
+$spy->state = $updating();
+$cache->resolve(FWC_MAC, '../x.cab', $sha);
+$cache->resolve(FWC_MAC, $cab, 'not-a-sha');
+$cache->resolve(FWC_MAC, $cab, $sha);
+$cache->resolve(FWC_MAC, $cab, $sha);
+$t->check(
+    'a gate refusal, a bad name, a bad SHA-256, a good fetch and a cache hit log nothing',
+    '' === $faults()
+);
+
+// ---------------------------------------------------------------------------
+// 5c. A part file a killed process left is removed by the next fetch of its
+// name, and only its name.
+// ---------------------------------------------------------------------------
+$dir = $freshDir();
+$cache = $cacheFor($dir);
+$hex = '0123456789abcdef';
+$stale = ".$cab.$hex.part";
+$keep = [
+    // A longer name that starts with the CAB's name.
+    ".$cab.x.cab.$hex.part",
+    // Another CAB, and the metadata.
+    ".other.cab.$hex.part",
+    ".$xml.$hex.part",
+    // Not the shape _partPath() writes.
+    ".$cab.0123.part",
+];
+foreach (array_merge([$stale], $keep) as $f) {
+    file_put_contents($dir . '/' . $f, 'left over');
+}
+$spy->answers = [$cdn . $cab => [200, $body]];
+$cache->resolve(FWC_MAC, $cab, $sha);
+clearstatcache();
+$t->check(
+    'a CAB fetch removes the part file a killed fetch of that CAB left',
+    !file_exists($dir . '/' . $stale)
+);
+$kept = true;
+foreach ($keep as $f) {
+    $kept = $kept && file_exists($dir . '/' . $f);
+}
+$t->check(
+    'and keeps the part files of every other name, and of any other shape',
+    $kept
+);
+foreach ([".$xml.$hex.part", ".$jcat.fedcba9876543210.part"] as $f) {
+    file_put_contents($dir . '/' . $f, 'left over');
+}
+$spy->answers = $pair('XML', 'JCAT');
+$cache->resolve(FWC_MAC, $xml, '');
+clearstatcache();
+$t->check(
+    'a metadata refresh removes the part files of both metadata files',
+    !file_exists("$dir/.$xml.$hex.part")
+        && !file_exists("$dir/.$jcat.fedcba9876543210.part")
+        && file_exists("$dir/.other.cab.$hex.part")
+);
+
+// ---------------------------------------------------------------------------
+// 6. The production fetcher, through a real web server.
+// ---------------------------------------------------------------------------
+$srv = $freshDir();
+mkdir($srv . '/www', 0700);
+$blob = random_bytes(3 * 1024 * 1024);
+file_put_contents($srv . '/www/blob.bin', $blob);
+file_put_contents($srv . '/www/router.php', <<<'PHP'
+<?php
+$uri = (string)parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+$blob = __DIR__ . '/blob.bin';
+if ('/downloads/blob.cab' === $uri) {
+    header('Content-Type: application/octet-stream');
+    header('Content-Length: ' . filesize($blob));
+    readfile($blob);
+} elseif ('/redirect/blob.cab' === $uri) {
+    header('Location: /downloads/blob.cab', true, 302);
+} elseif ('/sized' === $uri) {
+    header('Content-Length: 4096');
+    echo str_repeat('s', 4096);
+} elseif ('/stream' === $uri) {
+    for ($i = 0; $i < 64; $i++) {
+        echo str_repeat('c', 1024);
+        flush();
+    }
+} else {
+    http_response_code(404);
+    echo 'missing';
+}
+PHP
+);
+$sock = stream_socket_server('tcp://127.0.0.1:0');
+$port = (int)substr(strrchr((string)stream_socket_get_name($sock, false), ':'), 1);
+fclose($sock);
+$server = proc_open(
+    [PHP_BINARY, '-S', '127.0.0.1:' . $port, $srv . '/www/router.php'],
+    [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+    $pipes
+);
+register_shutdown_function(function () use ($server) {
+    if (is_resource($server)) {
+        proc_terminate($server);
+        proc_close($server);
+    }
+});
+$up = false;
+for ($i = 0; $i < 50 && !$up; $i++) {
+    $c = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.2);
+    if ($c) {
+        fclose($c);
+        $up = true;
+    } else {
+        usleep(100000);
+    }
+}
+$t->check('the test web server started', $up);
+$base = 'http://127.0.0.1:' . $port;
+$dest = $srv . '/dest.bin';
+$fetchQuietly = function ($url, $max) use ($dest) {
+    @unlink($dest);
+    ob_start();
+    $status = FirmwareCache::download($url, $dest, $max);
+    $printed = (string)ob_get_clean();
+    clearstatcache();
+    return [$status, $printed, is_file($dest) ? (string)file_get_contents($dest) : null];
+};
+list($status, $printed, $got) = $fetchQuietly($base . '/downloads/blob.cab', 8 * 1024 * 1024);
+$t->check(
+    'a 3 MiB download is 200 and lands in the file whole',
+    200 === $status && null !== $got && hash('sha256', $blob) === hash('sha256', $got)
+);
+$t->check(
+    'and none of it reaches standard output (RETURNTRANSFER comes before FILE)',
+    '' === $printed
+);
+list($status, $printed, $got) = $fetchQuietly($base . '/redirect/blob.cab', 8 * 1024 * 1024);
+$t->check(
+    'a 302 is followed, and the status is the final 200',
+    200 === $status && '' === $printed && $blob === $got
+);
+list($status) = $fetchQuietly($base . '/missing.cab', 1024);
+$t->check('a 404 is status 404', 404 === $status);
+list($status, $printed, $got) = $fetchQuietly($base . '/sized', 1024);
+$t->check(
+    'a Content-Length over the cap is a transport error, status 0',
+    0 === $status && '' === $printed && strlen((string)$got) <= 4096
+);
+list($status, $printed, $got) = $fetchQuietly($base . '/stream', 1024);
+$t->check(
+    'a body with no Content-Length that passes the cap is a transport error, status 0',
+    0 === $status && '' === $printed
+);
+list($status) = $fetchQuietly('http://127.0.0.1:1/x.cab', 1024);
+$t->check('no server is status 0', 0 === $status);
+$t->check(
+    'a file that cannot be written is status 0',
+    0 === FirmwareCache::download($base . '/downloads/blob.cab', $srv . '/no/such/dir/x', 1024)
+);
+
+// ---------------------------------------------------------------------------
+// 7. The schema step and the task type.
+// ---------------------------------------------------------------------------
+$schema = (string)file_get_contents($web . '/commons/schema.php');
+$start = strpos($schema, "// 523\n");
+$step = false === $start ? '' : substr($schema, $start);
+$t->check('schema.php carries a step 523', '' !== $step);
+$joined = (string)preg_replace('/"\s*\.\s*"/', '', $step);
+$t->check(
+    'the step seeds task type 30 as an Advanced Firmware Update task, mode=fwupdate',
+    false !== strpos(
+        $joined,
+        "(30,'Firmware Update','Install the firmware updates fwupd offers for "
+        . "this host''s devices. BIOS/UEFI capsule and Secure Boot dbx updates "
+        . "are not included.','microchip','','mode=fwupdate','fog','1','both')"
+    )
+        && false !== strpos($joined, 'INSERT IGNORE INTO `taskTypes`')
+);
+$t->check(
+    'TaskType::FIRMWARE_UPDATE is 30',
+    30 === (new \ReflectionClassConstant(TaskType::class, 'FIRMWARE_UPDATE'))->getValue()
+);
+$t->check(
+    'the cache directory is FOG_BASE_DIR/firmware',
+    FOG_BASE_DIR . DIRECTORY_SEPARATOR . 'firmware' === FirmwareCache::storeDir()
+);
+
+$t->finish();
