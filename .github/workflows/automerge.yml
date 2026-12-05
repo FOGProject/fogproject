@@ -2,7 +2,9 @@ name: Auto-merge
 
 # Arms GitHub's auto-merge on a pull request as soon as it is opened, so that
 # nobody has to come back and press a button when the checks eventually go
-# green.
+# green. A pull request that opened conflicted gets no `opened` run, so it is
+# armed by the push that resolves the conflict instead, provided auto-merge
+# was never set on it.
 #
 # WHY THIS EXISTS
 #
@@ -43,10 +45,19 @@ on:
     # without naming it here, taking a pull request out of draft would arm
     # nothing and the button would be back.
     #
-    # Deliberately NOT `synchronize`: re-arming on every push is pointless
-    # work, since auto-merge survives a push, and it would fight anyone who
-    # had deliberately turned it off.
-    types: [opened, ready_for_review]
+    # `synchronize` covers a pull request that OPENED CONFLICTED. GitHub runs
+    # no `pull_request` workflow while a pull request conflicts with its
+    # base, so `opened` never reached this file and nothing armed it. The
+    # push that resolves the conflict is the first event that can. #2470 sat
+    # unarmed that way until someone armed it by hand.
+    #
+    # A push must not re-arm anything, though: that would fight anyone who
+    # had deliberately turned auto-merge off. So on `synchronize` the job
+    # arms only a pull request whose timeline has no auto_merge_enabled or
+    # auto_merge_disabled event at all -- one that was never armed, and
+    # never disarmed. See the "Skip a pull request auto-merge already
+    # touched" step.
+    types: [opened, ready_for_review, synchronize]
 
 # Least privilege, stated rather than inherited -- the same reasoning the
 # regen job gives in tests.yml.
@@ -69,6 +80,19 @@ on:
 permissions:
   contents: write
   pull-requests: write
+
+# Pushes to one pull request run one at a time, queued rather than
+# cancelled, so the second of two close pushes reads the first one's arm
+# and skips instead of arming again. It does not close the sub-second window
+# inside a single run, between its read and its arm.
+#
+# Only pushes share the group. A group keeps one pending run, and a newer
+# run cancels the pending one: in a shared group a push could cancel a
+# waiting ready_for_review run, and marking the pull request ready would
+# then arm nothing.
+concurrency:
+  group: automerge-${{ github.event.pull_request.number }}-${{ github.event.action == 'synchronize' && 'push' || github.event.action }}
+  cancel-in-progress: false
 
 jobs:
   arm:
@@ -157,10 +181,41 @@ jobs:
           fi
           echo "$BASE enforces $n required checks; arming."
 
+      # A push arms only a pull request that auto-merge has never touched.
+      # Any auto_merge_enabled event means it was armed once (it may since
+      # have merged out of the queue or been disarmed), and any
+      # auto_merge_disabled event means a person turned it off. The two
+      # merge-queue events count too: a person can enqueue and dequeue a
+      # pull request by hand with no auto_merge event at all (#1522 shows a
+      # dequeue by hand with no auto_merge_disabled). Either way the
+      # decision was made, and a push must not overrule it. A failed read
+      # fails the step: skipping silently would hide the very gap this
+      # trigger exists to close.
+      - name: Skip a pull request auto-merge already touched
+        id: touched
+        if: github.event.action == 'synchronize'
+        # Explicit bash is `bash -eo pipefail`; the default shell has no
+        # pipefail, so a failed gh read would sum to 0 and arm.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/issues/$PR/timeline" --paginate \
+            --jq '[.[] | select(.event == "auto_merge_enabled" or .event == "auto_merge_disabled" or .event == "added_to_merge_queue" or .event == "removed_from_merge_queue")] | length' \
+            | awk '{ s += $1 } END { print s + 0 }')
+          if [ "$n" -gt 0 ]; then
+            echo "Auto-merge was set on #$PR before ($n event(s)); a push does not change it."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "#$PR was never armed; arming it now."
+          fi
+
       # --merge, not the default, and not squash or rebase. The ruleset allows
       # merge commits ONLY, and asking for a method it forbids fails rather
       # than falling back.
       - name: Enable auto-merge
+        if: steps.touched.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR: ${{ github.event.pull_request.number }}
