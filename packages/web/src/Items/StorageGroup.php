@@ -14,9 +14,11 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Exception\DeployRefused;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
+use FOG\Util\DeployPolicy;
 
 /**
  * Storage Group object
@@ -322,21 +324,32 @@ class StorageGroup extends FOGController
         return $chosen;
     }
     /**
+     * The node ids a deploy can choose from: the enabled nodes, or every
+     * node when none is enabled.
+     *
+     * The master pick, the optimal pick and the deploy policy (#2429) all
+     * start from this set, so they read it from one place.
+     *
+     * @return array
+     */
+    public function deployNodeIDs()
+    {
+        $enabled = (array)$this->get('enablednodes');
+        return count($enabled) > 0 ? $enabled : (array)$this->get('allnodes');
+    }
+    /**
      * Get's the groups master storage node
      *
      * @return object
      */
     public function getMasterStorageNode()
     {
-        $getter = 'enablednodes';
-        if (count($this->get('enablednodes')) < 1) {
-            $getter = 'allnodes';
-        }
+        $nodeIDs = $this->deployNodeIDs();
         $masternode = null;
         Route::listem(
             'storagenode',
             [
-                'id' => $this->get($getter),
+                'id' => $nodeIDs,
                 'isEnabled' => 1,
                 'isMaster' => 1
             ]
@@ -369,7 +382,7 @@ class StorageGroup extends FOGController
             // an arbitrary member keeps the degraded answer the same shape as
             // the healthy one.
             $masterId = $this->_fallbackNode(
-                count($masterIds) > 0 ? $masterIds : $this->get($getter),
+                count($masterIds) > 0 ? $masterIds : $nodeIDs,
                 count($masterIds) > 0
                     ? _('no enabled master node answered the probe')
                     : _('the group has no enabled master node')
@@ -392,19 +405,40 @@ class StorageGroup extends FOGController
     /**
      * Get's the optimal storage node
      *
+     * @param int|null $imageID The image a deploy will read from. Under the
+     *                          deploy policy Require Verified (#2429) only a
+     *                          node with a verified copy of it is a
+     *                          candidate. Null picks as before, for a caller
+     *                          that is not a deploy.
+     *
+     * @throws DeployRefused Under Require Verified, when no node of the group
+     *                       has a verified copy. There is no fallback node
+     *                       then: it would hand out an unverified one.
+     *
      * @return object
      */
-    public function getOptimalStorageNode()
+    public function getOptimalStorageNode($imageID = null)
     {
-        $getter = 'enablednodes';
-        if (count($this->get('enablednodes')) < 1) {
-            $getter = 'allnodes';
+        $candidates = $this->deployNodeIDs();
+        if (null !== $imageID) {
+            $candidates = DeployPolicy::filterCandidates(
+                (int)$imageID,
+                (array)$candidates
+            );
+            if (DeployPolicy::isRequired() && count($candidates) < 1) {
+                throw new DeployRefused(
+                    DeployPolicy::noVerifiedCopyMessage(
+                        (int)$imageID,
+                        (string)$this->get('name')
+                    )
+                );
+            }
         }
         $winner = null;
         $winnerLoad = null;
         Route::listem(
             'storagenode',
-            ['id' => $this->get($getter)]
+            ['id' => $candidates]
         );
         $StorageNodes = json_decode(
             Route::getData()
@@ -438,8 +472,10 @@ class StorageGroup extends FOGController
         unset($StorageNode);
         $winnerId = empty($winner) ? null : (int)$winner->id;
         if ($winnerId === null) {
+            // $candidates, not the group's list: under Require Verified the
+            // fallback must stay inside the verified nodes.
             $winnerId = $this->_fallbackNode(
-                $this->get($getter),
+                $candidates,
                 _('no node in the group answered the probe')
             );
         }
@@ -525,12 +561,17 @@ class StorageGroup extends FOGController
      * group from an unreachable node (forums 18310). It now writes one line
      * to the web server's error log, naming each node passed over and why.
      *
+     * Under the deploy policy Require Verified (#2429) a node without a
+     * verified copy of the image is not a candidate, so no verified node to
+     * move to means no overflow.
+     *
      * @param StorageNode $StorageNode the node the host would use
      * @param int         $hostID      the host asking
+     * @param int|null    $imageID     the image the host deploys, null for none
      *
      * @return StorageNode|null the node to use instead, or null to keep it
      */
-    public function getOverflowNode($StorageNode, $hostID)
+    public function getOverflowNode($StorageNode, $hostID, $imageID = null)
     {
         $states = array_merge(
             self::getQueuedStates(),
@@ -569,8 +610,20 @@ class StorageGroup extends FOGController
                 );
             }
         }
+        // A node with no verified copy never takes the host (#2429). Off and
+        // Warn leave the list as it is and run no query.
+        $verified = null === $imageID
+            ? $enabled
+            : DeployPolicy::filterCandidates((int)$imageID, $enabled);
         foreach ($enabled as $nodeID) {
             if ((int)$nodeID === $current) {
+                continue;
+            }
+            if (!in_array((int)$nodeID, array_map('intval', $verified), true)) {
+                $skipped[] = sprintf(
+                    'node id %d has no verified copy of the image',
+                    (int)$nodeID
+                );
                 continue;
             }
             $Node = new StorageNode($nodeID);

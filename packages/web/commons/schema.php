@@ -14685,3 +14685,22 @@ $this->schema[] = [
     . "KEY `hfHostID` (`hfHostID`) "
     . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
 ];
+
+// 523
+$this->schema[] = [
+    // The image deploy policy (#2429, phase 2). off deploys as before. warn
+    // deploys anyway and logs a copy that is not verified. require refuses a
+    // deploy whose node has no verified copy of the image. off is the
+    // default, so an upgrade changes no behavior. INSERT IGNORE keeps an
+    // administrator's value if the step runs again.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('IMAGEVERIFYDEPLOYPOLICY','What a deploy does when the copy of the "
+    . "image on its storage node is not verified. off does not check. warn "
+    . "deploys anyway and logs the copy. require deploys only from a node "
+    . "with a verified copy and refuses the deploy when there is none. A "
+    . "copy is verified when the Verify Image check passed for the image's "
+    . "current capture. An image that was never verified is refused under "
+    . "require. (Default off)','off','Image Verification')",
+];

@@ -344,6 +344,17 @@ function fixtureRows($table)
     if ('tasks' === $table) {
         return $GLOBALS['activeTasks'];
     }
+    if ('nfsGroupMembers' === $table) {
+        // A test sets $GLOBALS['disabledNodes'] to disable some nodes.
+        $rows = $fixture[$table];
+        foreach ($rows as &$node) {
+            if (in_array((int)$node['ngmID'], (array)($GLOBALS['disabledNodes'] ?? []), true)) {
+                $node['ngmIsEnabled'] = 0;
+            }
+        }
+        unset($node);
+        return $rows;
+    }
     return $fixture[$table] ?? [];
 }
 

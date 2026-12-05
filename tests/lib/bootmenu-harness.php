@@ -48,6 +48,9 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DebugSshKeys.php';
 // real rule here, not a copy of it.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/PxeMenuOrder.php';
 
+// The one builder of the verification rows the real DeployPolicy reads (#2429).
+require_once __DIR__ . '/verify-rows.php';
+
 if (!defined('DS')) {
     define('DS', DIRECTORY_SEPARATOR);
 }
@@ -541,8 +544,10 @@ class StorageGroup extends StubModel
      *
      * @return StorageNode
      */
-    public function getOptimalStorageNode()
+    public function getOptimalStorageNode($imageID = null)
     {
+        self::$picked[] = 'optimal:' . (null === $imageID ? 'none' : $imageID)
+            . '@group' . (int)$this->get('id');
         return new StorageNode(1);
     }
     /**
@@ -552,8 +557,16 @@ class StorageGroup extends StubModel
      */
     public function getMasterStorageNode()
     {
+        self::$picked[] = 'master@group' . (int)$this->get('id');
         return new StorageNode(1);
     }
+    /**
+     * Each pick, in order: 'optimal:<image id or none>@group<id>' or
+     * 'master@group<id>'. A scenario reads it to see which getter ran.
+     *
+     * @var array
+     */
+    public static $picked = [];
     /**
      * The node id getOverflowNode() answers with; null keeps the node.
      *
@@ -566,6 +579,12 @@ class StorageGroup extends StubModel
      * @var array
      */
     public static $overflowAsked = [];
+    /**
+     * The image id the last getOverflowNode() call was given (#2429).
+     *
+     * @var int|null
+     */
+    public static $overflowImage = null;
     /**
      * The node's literal per IP family (#2152), as a scenario sets it:
      * family => literal. A family with no entry has no address (''). Read
@@ -582,13 +601,27 @@ class StorageGroup extends StubModel
      *
      * @return StorageNode|null
      */
-    public function getOverflowNode($StorageNode, $hostID)
+    public function getOverflowNode($StorageNode, $hostID, $imageID = null)
     {
         self::$overflowAsked[] = $StorageNode->get('id');
+        self::$overflowImage = $imageID;
         return self::$overflowTo ? new StorageNode(self::$overflowTo) : null;
     }
 }
 
+/**
+ * The database handle the REAL FOG\Util\DeployPolicy reads (#2429).
+ *
+ * The harness runs the real policy: its mode comes from the stub
+ * FOGBase::getSetting(), and its one data source, the verification query of
+ * DeployPolicy::nodeStates(), is answered here. A node in `$verified` has a
+ * row verified at the image's current generation (3); any other node has no
+ * row. Each query's node ids are recorded, so a test sees which nodes the
+ * policy was asked about, and that Off asks about none.
+ */
+class VerifyDb extends \VerifiedSetDb
+{
+}
 /**
  * Multicast session stub.
  */
@@ -978,6 +1011,12 @@ class Route
  */
 class FOGBase
 {
+    /**
+     * The database handle, for the real DeployPolicy (#2429): a VerifyDb.
+     *
+     * @var VerifyDb|null
+     */
+    public static $DB;
     /**
      * The host being booted.
      *

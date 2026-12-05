@@ -14,8 +14,11 @@
 namespace FOG\Service;
 
 use FOG\Db\PDODB;
+use FOG\Exception\DeployRefused;
 use FOG\Items\MulticastSession;
+use FOG\Items\StorageNode;
 use FOG\Router\Route;
+use FOG\Util\DeployPolicy;
 
 /**
  * The multicast manager service
@@ -259,6 +262,82 @@ class MulticastManager extends FOGService
      */
     private $_claimNoted = [];
     /**
+     * Session IDs already reported as refused by the image deploy policy.
+     *
+     * @var array
+     */
+    private $_policyNoted = [];
+    /**
+     * Why the image deploy policy refuses to start a session's sender.
+     *
+     * The sender reads the image from this node, so this node's copy is the
+     * one that must be verified under Require Verified (#2429). Under Warn
+     * the session starts and its one line is written, once for the session.
+     * Off returns before the image or the node is loaded.
+     *
+     * @param MulticastTask $curTask     The task about to be started.
+     * @param object        $StorageNode This node's row from
+     *                                   checkIfNodeMaster().
+     *
+     * @return string|null The reason, null when the session may start.
+     */
+    private function _deployPolicyRefusal($curTask, $StorageNode)
+    {
+        if (DeployPolicy::isOff()) {
+            return null;
+        }
+        $Image = $curTask->getSess()->getImage();
+        $Node = new StorageNode((int)$StorageNode->id);
+        try {
+            DeployPolicy::assertNodeVerified($Image, $Node, true);
+        } catch (DeployRefused $e) {
+            return $e->getMessage();
+        }
+        $warning = DeployPolicy::warnIfUnverified(
+            $Image,
+            $Node,
+            'session ' . (int)$curTask->getID()
+        );
+        // A session has no task log, and the info log is off by default, so
+        // the daemon's own log is where an administrator sees the line.
+        if (null !== $warning) {
+            self::outall(' | ' . $warning);
+        }
+        return null;
+    }
+    /**
+     * Writes a line about a session once, until the session is forgotten.
+     *
+     * A session is re-checked on every pass, so an unconditional line would
+     * repeat every sleep interval for as long as the condition held.
+     *
+     * @param array  $noted The session ids already reported; updated.
+     * @param int    $id    The session id.
+     * @param string $line  The line to write.
+     *
+     * @return void
+     */
+    private static function _noteOnce(array &$noted, $id, $line)
+    {
+        if (in_array($id, $noted)) {
+            return;
+        }
+        $noted[] = $id;
+        self::outall($line);
+    }
+    /**
+     * Forgets a session, so a later return of its condition is reported.
+     *
+     * @param array $noted The session ids already reported; updated.
+     * @param int   $id    The session id.
+     *
+     * @return void
+     */
+    private static function _forgetNote(array &$noted, $id)
+    {
+        $noted = array_values(array_diff($noted, [$id]));
+    }
+    /**
      * Whether no other node already owns this session's sender.
      *
      * @param MulticastTask $curTask The task about to be started.
@@ -489,33 +568,55 @@ class MulticastManager extends FOGService
                                 // logging unconditionally would write a line
                                 // per foreign session every sleep interval
                                 // for as long as the other node held it.
-                                if (!in_array(
+                                self::_noteOnce(
+                                    $this->_claimNoted,
                                     $curTask->getID(),
-                                    $this->_claimNoted
-                                )) {
-                                    $this->_claimNoted[] = $curTask->getID();
-                                    self::outall(
-                                        sprintf(
-                                            $startStr,
-                                            $curTask->getID(),
-                                            $curTask->getName(),
-                                            _(
-                                                'is already being sent '
-                                                . 'by another node'
-                                            )
+                                    sprintf(
+                                        $startStr,
+                                        $curTask->getID(),
+                                        $curTask->getName(),
+                                        _(
+                                            'is already being sent '
+                                            . 'by another node'
                                         )
-                                    );
-                                }
+                                    )
+                                );
                                 continue;
                             }
                             // Free to take, so forget any earlier note and
                             // report again if it is lost to another node
                             // later.
-                            $this->_claimNoted = array_values(
-                                array_diff(
-                                    $this->_claimNoted,
-                                    [$curTask->getID()]
-                                )
+                            self::_forgetNote(
+                                $this->_claimNoted,
+                                $curTask->getID()
+                            );
+                            // The image deploy policy (#2429), before the
+                            // session is known so it is asked again on a
+                            // later tick: a Verify can clear it. Said once,
+                            // for the reason the claim note above gives.
+                            $refusal = $this->_deployPolicyRefusal(
+                                $curTask,
+                                $StorageNode
+                            );
+                            if (null !== $refusal) {
+                                self::_noteOnce(
+                                    $this->_policyNoted,
+                                    $curTask->getID(),
+                                    sprintf(
+                                        $startStr,
+                                        $curTask->getID(),
+                                        $curTask->getName(),
+                                        sprintf(
+                                            _('failed to execute, %s'),
+                                            $refusal
+                                        )
+                                    )
+                                );
+                                continue;
+                            }
+                            self::_forgetNote(
+                                $this->_policyNoted,
+                                $curTask->getID()
                             );
                             $KnownTasks[] = $curTask;
                             self::outall(
