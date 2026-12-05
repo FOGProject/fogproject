@@ -54,6 +54,17 @@
     padding: 0.125rem 0.25rem;
     border-radius: var(--bs-border-radius-sm);
 }
+/* The message and a suggested replacement can be selected and copied: a
+   click on the item still moves to its line (#2445). */
+.ipxe-script-check-message,
+.ipxe-script-check-fix {
+    user-select: text;
+}
+.ipxe-script-check-fix {
+    cursor: text;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
 .ipxe-script-check-item.active {
     background: var(--bs-secondary-bg);
 }

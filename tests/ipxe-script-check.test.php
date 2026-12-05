@@ -363,6 +363,40 @@ $t->check(
     && ($r['warnings'][0]['kind'] ?? '') === 'http'
     && strpos($r['warnings'][0]['message'], 'Line 2: This command returns to FOG over plain HTTP.') === 0
 );
+// Each fix is copyable in the editor (#2445, follow-up): the whole line FOG
+// writes, and an address that keeps the line's own query and handler.
+$t->check(
+    'the reporter\'s line suggests the full return command, then the address alone',
+    ($r['warnings'][0]['fixes'] ?? null) === [
+        ['kind' => 'line', 'text' => 'chain -ar ${boot-url}/service/ipxe/boot.php'],
+        ['kind' => 'address', 'text' => '${boot-url}/service/ipxe/boot.php?mac=${net0/mac}'],
+    ]
+    && strpos($r['warnings'][0]['message'], 'chain -ar ${boot-url}/service/ipxe/boot.php') !== false
+    && strpos($r['warnings'][0]['message'], '${boot-url}/service/ipxe/boot.php?mac=${net0/mac}') !== false
+    && $r['warnings'][0]['brief'] === 'Line 2: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused.'
+);
+$t->check(
+    'the suggested return command passes the check itself',
+    IpxeScriptCheck::check(IpxeScriptCheck::RETURN_COMMAND) === ['errors' => [], 'warnings' => []]
+);
+$r = IpxeScriptCheck::check('imgfetch http://10.0.0.1/fog/service/ipxe/bg.png');
+$t->check(
+    'a file that is not boot.php suggests only its address',
+    ($r['warnings'][0]['fixes'] ?? null) === [
+        ['kind' => 'address', 'text' => '${boot-url}/service/ipxe/bg.png'],
+    ]
+    && strpos($r['warnings'][0]['message'], 'chain -ar') === false
+);
+$r = IpxeScriptCheck::check('chain http://10.0.0.1/fog/service/ipxe/boot.phpx');
+$t->check(
+    'boot.phpx is not boot.php: no return command',
+    array_column($r['warnings'][0]['fixes'] ?? [], 'kind') === ['address']
+);
+$r = IpxeScriptCheck::check('chain "http://10.0.0.1/fog/service/ipxe/boot.php"');
+$t->check(
+    'a quoted url keeps its quotes in the address fix',
+    ($r['warnings'][0]['fixes'][1]['text'] ?? '') === '"${boot-url}/service/ipxe/boot.php"'
+);
 $none = ['errors' => [], 'warnings' => []];
 $t->check(
     'chain -ar ${boot-url}/service/ipxe/boot.php gives nothing',
