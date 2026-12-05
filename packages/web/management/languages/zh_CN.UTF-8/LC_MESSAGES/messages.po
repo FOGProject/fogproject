@@ -1548,6 +1548,9 @@ msgstr "IP地址"
 msgid "Address of FOG on the VLAN, with the prefix length"
 msgstr ""
 
+msgid "Address only, keeps this line's arguments and handlers:"
+msgstr ""
+
 #, fuzzy
 msgid "Address or target"
 msgstr "IP地址"
@@ -3213,12 +3216,18 @@ msgstr ""
 msgid "Converted %1$d `0` reference(s) to NULL across %2$d column(s)"
 msgstr ""
 
+msgid "Copied"
+msgstr ""
+
 msgid "Copy"
 msgstr ""
 
 #, fuzzy
 msgid "Copy already running"
 msgstr "帐户已链接"
+
+msgid "Copy failed: select the text and copy it"
+msgstr ""
 
 #, fuzzy
 msgid "Copy from existing"
@@ -8006,7 +8015,19 @@ msgid "Line"
 msgstr "线"
 
 #, php-format
-msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Use ${boot-url}/service/ipxe/boot.php to keep the boot protocol."
+msgid "Line %d: This command loads from FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused."
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command loads from FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. Change only the address to: %s"
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused."
+msgstr ""
+
+#, php-format
+msgid "Line %d: This command returns to FOG over plain HTTP. On an HTTPS boot it moves the menu to HTTP, and password-protected items are then refused. To return to the FOG menu, replace the line with: %s. To keep this line's own arguments and handlers, change only the address to: %s"
 msgstr ""
 
 #, php-format
@@ -11324,6 +11345,10 @@ msgstr "删除所选"
 #, fuzzy
 msgid "Recently Deleted Failed"
 msgstr "删除的文件数据"
+
+#, fuzzy
+msgid "Recommended line:"
+msgstr "未发现记录，错误： %s"
 
 #, fuzzy
 msgid "Record not found"
