@@ -151,24 +151,32 @@ $results[] = [
         && false !== strpos($touched, 's += $1')
         && (bool)preg_match('#\[\s*"\$n"\s*-gt\s*0\s*\]#', $touched)
         && false !== strpos($touched, 'echo "skip=true" >> "$GITHUB_OUTPUT"')
-        && false === strpos($touched, '||'),
+        && false === strpos($touched, '||')
+        && false === strpos($touched, 'set +')
+        && false === strpos($touched, 'continue-on-error'),
     'it reads every page, sums the pages, skips on any event at all, and '
-        . 'has no || fallback that could turn a failed read into an arm',
+        . 'has no ||, set + or continue-on-error that could turn a failed '
+        . 'read into an arm',
 ];
 $results[] = [
     (bool)preg_match(
-        "#- name: Enable auto-merge\s*\n\s*if:\s*steps\.touched\.outputs\.skip\s*!=\s*'true'#",
+        "#- name: Enable auto-merge[ \t]*\n[ \t]*if:[ \t]*steps\.touched\.outputs\.skip[ \t]*!=[ \t]*'true'[ \t]*\n#",
         $code
     ),
-    'and the arm step is skipped when auto-merge was ever set',
+    'and the arm step is skipped when auto-merge was ever set, with nothing '
+        . 'else on that if: line',
 ];
+// Pushes share one group per pull request; opened and ready_for_review get
+// a group of their own, so a push can never cancel the run that arms on
+// marking a pull request ready.
 $results[] = [
     (bool)preg_match(
-        '#\nconcurrency:\s*\n\s*group:\s*automerge-\$\{\{\s*github\.event\.pull_request\.number\s*\}\}\s*\n\s*cancel-in-progress:\s*false#',
+        "#\nconcurrency:[ \t]*\n[ \t]*group:[ \t]*automerge-\\$\{\{[ \t]*github\.event\.pull_request\.number[ \t]*\}\}-\\$\{\{[ \t]*github\.event\.action[ \t]*==[ \t]*'synchronize'[ \t]*&&[ \t]*'push'[ \t]*\|\|[ \t]*github\.event\.action[ \t]*\}\}[ \t]*\n[ \t]*cancel-in-progress:[ \t]*false[ \t]*\n#",
         $code
     ),
-    'runs queue one per pull request, so a disarm between a read and an arm '
-        . 'is read by the next run instead of overruled',
+    'two close pushes run one at a time, so the second reads the first '
+        . 'one\'s arm; and only pushes share the group, so a push cannot '
+        . 'cancel a waiting ready_for_review run',
 ];
 
 // Scope. Same-repo, dev-branch only (it took working-1.6's ruleset at the

@@ -81,12 +81,17 @@ permissions:
   contents: write
   pull-requests: write
 
-# One run per pull request at a time, queued rather than cancelled. Two
-# pushes close together would otherwise both read a quiet timeline and both
-# arm, and a disarm that lands between one run's read and its arm would be
-# overruled. Queued, the second run reads the first one's arm and skips.
+# Pushes to one pull request run one at a time, queued rather than
+# cancelled, so the second of two close pushes reads the first one's arm
+# and skips instead of arming again. It does not close the sub-second window
+# inside a single run, between its read and its arm.
+#
+# Only pushes share the group. A group keeps one pending run, and a newer
+# run cancels the pending one: in a shared group a push could cancel a
+# waiting ready_for_review run, and marking the pull request ready would
+# then arm nothing.
 concurrency:
-  group: automerge-${{ github.event.pull_request.number }}
+  group: automerge-${{ github.event.pull_request.number }}-${{ github.event.action == 'synchronize' && 'push' || github.event.action }}
   cancel-in-progress: false
 
 jobs:
