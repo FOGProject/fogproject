@@ -302,8 +302,38 @@ class HostImagingRate extends FOGBase
      */
     public static function predictSeconds(array $hostIDs, int $imageBytes): ?int
     {
-        $rates = array_column(self::_hostRates(self::_ids($hostIDs)), 'rate');
-        return [] === $rates ? null : self::_seconds(min($rates), $imageBytes);
+        // One rate model with predictedRateMbps(), so the two cannot drift.
+        $mbps = self::predictedRateMbps($hostIDs);
+        return $mbps > 0
+            ? self::_seconds($mbps * 1e6 / 8 * 60, $imageBytes)
+            : null;
+    }
+    /**
+     * The rate one multicast session of these hosts runs at, in Mbit/s
+     * (#2471).
+     *
+     * The rate predictSeconds() assumes: for each host with history, its
+     * median converted to Mbit/s, times MULTICAST_EFFICIENCY when the host
+     * is link-bound or DISK_BOUND_EFFICIENCY when it is disk-bound; then the
+     * lowest of those. A host with no history does not count. The multicast
+     * manager compares it with a node's bandwidth budget.
+     *
+     * Reads hostImagingRates in one query. Writes nothing. A read that fails
+     * (a missing table included) counts as no history.
+     *
+     * @param array $hostIDs The hosts of the session.
+     *
+     * @return float 0.0 when no host has history.
+     */
+    public static function predictedRateMbps(array $hostIDs): float
+    {
+        $rates = [];
+        foreach (self::_hostRates(self::_ids($hostIDs)) as $known) {
+            $rates[] = $known['median'] * 8 / 60 / 1e6 * ($known['diskBound']
+                ? self::DISK_BOUND_EFFICIENCY
+                : self::MULTICAST_EFFICIENCY);
+        }
+        return [] === $rates ? 0.0 : (float)min($rates);
     }
     /**
      * Which hosts of one multicast session to put in a session of their own

@@ -14840,3 +14840,27 @@ $this->schema[] = [
     . "ADD COLUMN `msPredictedSecs` int(11) DEFAULT NULL "
     . "AFTER `msFamily`",
 ];
+
+// 529
+$this->schema[] = [
+    // The imaging bandwidth budget of a storage node, in Mbit/s
+    // (FOGProject/fogproject#2471). 0, the default, uses the link speed the
+    // node reports in status/bandwidth.php.
+    "ALTER TABLE `nfsGroupMembers` "
+    . "ADD COLUMN `ngmImagingBudget` int(11) NOT NULL DEFAULT 0 "
+    . "AFTER `ngmFtpPort`",
+    // The multicast manager holds a new session until the node's budget has
+    // room. Off by default, so an upgrade changes nothing. INSERT IGNORE
+    // keeps an administrator's value if the step runs again. The
+    // description holds no apostrophe: the SQL is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_MULTICAST_BUDGET_ADMISSION','When set to 1, a new multicast "
+    . "session starts only when the sessions that run on its storage node "
+    . "leave room for it in the node bandwidth budget. Otherwise it waits, "
+    . "and the multicast manager starts it on a later pass. The budget is "
+    . "the Imaging Bandwidth Budget of the node, or the link speed the node "
+    . "reports when that field is 0. A running session is never capped. "
+    . "(Default 0)','0','Multicast Settings')",
+];
