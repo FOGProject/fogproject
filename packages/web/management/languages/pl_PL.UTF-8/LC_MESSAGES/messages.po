@@ -4244,12 +4244,24 @@ msgid "Export Group"
 msgstr "Eksportuj grupy podsieci"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "Eksportuj grupy podsieci"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "Eksportuj %s"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "Obraz komputera"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "Eksportuj serwery LDAP"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "Eksportuj grupy podsieci"
 
 msgid "Export LDAP Servers"
 msgstr "Eksportuj serwery LDAP"
@@ -4270,6 +4282,10 @@ msgstr "Eksportuj jednostki OU"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "Drukarka iPrint"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "Drukarka iPrint"
 
 #, fuzzy
@@ -6132,6 +6148,10 @@ msgid "Import Image"
 msgstr "Obraz komputera"
 
 #, fuzzy
+msgid "Import LDAP"
+msgstr "Importuj"
+
+#, fuzzy
 msgid "Import Location"
 msgstr "Importuj lokalizacje"
 
@@ -6686,9 +6706,6 @@ msgstr "Klucze w pamięci podręcznej"
 
 msgid "Kind"
 msgstr ""
-
-msgid "LDAP"
-msgstr "LDAP"
 
 msgid "LDAP Connection  Name"
 msgstr "Nazwa połączenia LDAP"
@@ -9721,9 +9738,6 @@ msgstr "Aktualizacja dostawcy nie powiodła się!"
 
 msgid "Provider updated!"
 msgstr "Zaktualizowano: dostawca!"
-
-msgid "Providers"
-msgstr "Dostawcy"
 
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr "Publiczne i tylko do odczytu. W ramach istniejącego połączenia HTTPS serwera ogłasza możliwości tożsamości katalogowej AD i operacji docelowych. Nie wystawia certyfikatu i nie zmienia zaufania."
@@ -17012,6 +17026,9 @@ msgstr "{node}"
 #~ msgid "Kill"
 #~ msgstr "Przerwij"
 
+#~ msgid "LDAP"
+#~ msgstr "LDAP"
+
 #~ msgid "Latest Alpha Version"
 #~ msgstr "Najnowsza wersja alfa"
 
@@ -17090,6 +17107,9 @@ msgstr "{node}"
 
 #~ msgid "Printer"
 #~ msgstr "Drukarka"
+
+#~ msgid "Providers"
+#~ msgstr "Dostawcy"
 
 #~ msgid "Replicating"
 #~ msgstr "Replikowanie"

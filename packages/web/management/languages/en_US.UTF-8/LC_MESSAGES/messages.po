@@ -4704,12 +4704,24 @@ msgid "Export Group"
 msgstr "Export Groups"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "Export Groups"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "Export Hosts"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "Export Images"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "Host Location"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "Host Location"
 
 #, fuzzy
 msgid "Export LDAP Servers"
@@ -4733,6 +4745,10 @@ msgstr "Export Users"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "Export Printers"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "Export Printers"
 
 #, fuzzy
@@ -6855,6 +6871,10 @@ msgid "Import Image"
 msgstr "Import Images"
 
 #, fuzzy
+msgid "Import LDAP"
+msgstr "Host Location"
+
+#, fuzzy
 msgid "Import Location"
 msgstr "Host Location"
 
@@ -7488,9 +7508,6 @@ msgid "Keys cached"
 msgstr ""
 
 msgid "Kind"
-msgstr ""
-
-msgid "LDAP"
 msgstr ""
 
 #, fuzzy
@@ -10913,9 +10930,6 @@ msgstr "Printer update failed!"
 #, fuzzy
 msgid "Provider updated!"
 msgstr "Printer updated!"
-
-msgid "Providers"
-msgstr ""
 
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr ""
@@ -18993,10 +19007,6 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Export LDAP Settings"
-#~ msgstr "Host Location"
-
-#, fuzzy
-#~ msgid "Export LDAPs"
 #~ msgstr "Host Location"
 
 #, fuzzy

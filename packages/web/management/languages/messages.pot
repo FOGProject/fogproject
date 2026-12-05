@@ -4112,10 +4112,19 @@ msgstr ""
 msgid "Export Group"
 msgstr ""
 
+msgid "Export Groups"
+msgstr ""
+
 msgid "Export Host"
 msgstr ""
 
 msgid "Export Image"
+msgstr ""
+
+msgid "Export LDAP"
+msgstr ""
+
+msgid "Export LDAP Groups"
 msgstr ""
 
 msgid "Export LDAP Servers"
@@ -4134,6 +4143,9 @@ msgid "Export OUs"
 msgstr ""
 
 msgid "Export Printer"
+msgstr ""
+
+msgid "Export Providers"
 msgstr ""
 
 msgid "Export Snapin"
@@ -5939,6 +5951,9 @@ msgstr ""
 msgid "Import Image"
 msgstr ""
 
+msgid "Import LDAP"
+msgstr ""
+
 msgid "Import Location"
 msgstr ""
 
@@ -6479,9 +6494,6 @@ msgid "Keys cached"
 msgstr ""
 
 msgid "Kind"
-msgstr ""
-
-msgid "LDAP"
 msgstr ""
 
 msgid "LDAP Connection  Name"
@@ -9407,9 +9419,6 @@ msgid "Provider update failed!"
 msgstr ""
 
 msgid "Provider updated!"
-msgstr ""
-
-msgid "Providers"
 msgstr ""
 
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."

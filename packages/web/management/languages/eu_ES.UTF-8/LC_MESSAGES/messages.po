@@ -4705,12 +4705,24 @@ msgid "Export Group"
 msgstr "Gruppen exportieren"
 
 #, fuzzy
+msgid "Export Groups"
+msgstr "Gruppen exportieren"
+
+#, fuzzy
 msgid "Export Host"
 msgstr "Hosts exportieren"
 
 #, fuzzy
 msgid "Export Image"
 msgstr "Images exportieren"
+
+#, fuzzy
+msgid "Export LDAP"
+msgstr "Standorte exportieren"
+
+#, fuzzy
+msgid "Export LDAP Groups"
+msgstr "Standorte exportieren"
 
 #, fuzzy
 msgid "Export LDAP Servers"
@@ -4734,6 +4746,10 @@ msgstr "Benutzer exportieren"
 
 #, fuzzy
 msgid "Export Printer"
+msgstr "Drucker exportieren"
+
+#, fuzzy
+msgid "Export Providers"
 msgstr "Drucker exportieren"
 
 #, fuzzy
@@ -6857,6 +6873,10 @@ msgid "Import Image"
 msgstr "Images importieren"
 
 #, fuzzy
+msgid "Import LDAP"
+msgstr "Standorte exportieren"
+
+#, fuzzy
 msgid "Import Location"
 msgstr "Standorte importieren"
 
@@ -7493,10 +7513,6 @@ msgstr ""
 
 msgid "Kind"
 msgstr ""
-
-#, fuzzy
-msgid "LDAP"
-msgstr "OpenLDAP"
 
 #, fuzzy
 msgid "LDAP Connection  Name"
@@ -10910,9 +10926,6 @@ msgstr "Drucker-Update fehlgeschlagen!"
 #, fuzzy
 msgid "Provider updated!"
 msgstr "Drucker aktualisiert!"
-
-msgid "Providers"
-msgstr ""
 
 msgid "Public and read-only. Over the existing HTTPS server connection, advertises the AD directory identity and target-operation features. This does not issue a certificate or change trust."
 msgstr ""
@@ -19017,10 +19030,6 @@ msgstr ""
 #~ msgstr "Standorte exportieren"
 
 #, fuzzy
-#~ msgid "Export LDAPs"
-#~ msgstr "Standorte exportieren"
-
-#, fuzzy
 #~ msgid "Export Rules"
 #~ msgstr "Import erfolgreich"
 
@@ -19386,6 +19395,10 @@ msgstr ""
 
 #~ msgid "Kill"
 #~ msgstr "sofort abbrechen"
+
+#, fuzzy
+#~ msgid "LDAP"
+#~ msgstr "OpenLDAP"
 
 #, fuzzy
 #~ msgid "LDAP User Filter"
