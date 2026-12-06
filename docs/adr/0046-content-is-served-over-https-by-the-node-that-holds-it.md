@@ -2,7 +2,7 @@
 
 ## Status
 
-proposed
+accepted, 2026-12-06
 
 ## Context
 
@@ -69,8 +69,15 @@ operations:
 
 **PHP decides, and the web server sends.** PHP checks the caller and the path,
 then hands the file to the web server. On nginx this is `X-Accel-Redirect` to
-an `internal` location. No image byte passes through PHP. The installer adds
-the location on every node. Apache is an open question below.
+an `internal` location. On Apache, the default web server on every supported
+distribution, this is `X-Sendfile` through `mod_xsendfile`. No image byte
+passes through PHP. The installer installs and configures the module, or adds
+the location, on every node. Fedora, EPEL, Debian and Ubuntu package the
+module, and the installer already sets up EPEL.
+
+PHP does not stream the file itself. A stream holds one php-fpm worker for the
+whole deploy. The installer sets `pm.max_children = 50`, and the web UI and the
+agents share those workers. A 40-client deploy would lock out the UI.
 
 **The manifest is the index, and every consumer checks it.** A consumer
 fetches the manifest first. It fetches only paths the manifest names. It
@@ -91,7 +98,8 @@ the cache paths all call it.
 
 **The trusted channel names the hash; the bytes can come from any node.** The
 server tells the consumer what to fetch over a channel the consumer already
-trusts: the kernel line for FOS, the desired state for the agent. That message
+trusts: the `service/hostinfo.php` reply for FOS (fos ADR-0023), the desired
+state for the agent. That message
 carries each file's hash, its URL on the chosen node, and, for private
 content, a credential. The consumer checks the hash, so the node does not need
 to be trusted for integrity. The WinGet cache already works this way.
@@ -110,7 +118,7 @@ what it needs.**
 
 | Caller | Credential | Reads |
 |---|---|---|
-| FOS, on a deploy | A per-task token. This extends ADR 0044's boot token from hostless tasks to every task that deploys an image. The server stores only its hash | The task's image, while the task is active |
+| FOS, on a deploy | A per-task token in the `hostinfo.php` reply, never on the kernel line. The server stores only its hash | The task's image, while the task is active |
 | The agent, for a snapin | A short-lived token the server puts in the desired state, next to the URL. The server stores only its hash | That one snapin file, for that host, until it expires |
 | A node, on replication | The node's existing proof of identity, as in `service/nodecert.php` | The images of the node's storage groups |
 | An independent FOG server | An API token (ADR 0027) with a new read permission for image transfer | The images that the token's grants name |
@@ -118,10 +126,28 @@ what it needs.**
 **The client checks the node's certificate with a pin.** `nodecert.php`
 already issues each node a web certificate from the server's CA. FOS pins the
 server's key with `fogpin=` (fos ADR-0020). That pin does not match a node. So
-the server sends a pin for the chosen node next to its address, on the kernel
-line. ADR-0020's reason applies: a pin comes from wherever the address comes
-from. The agent trusts only the main server's certificate today, so it gets
+the server sends a pin for the chosen node next to its address, in the
+`hostinfo.php` reply. ADR-0020's reason applies: a pin comes from wherever the
+address comes from. FOS fetches that reply over TLS pinned with `fogpin=`, so
+the node's pin is as trustworthy as the server. The agent trusts only the main server's certificate today, so it gets
 the node's pin the same way, in the desired state next to the URL.
+
+**FOS gets the token and the node pin from `hostinfo.php`, not the kernel
+line.** fos ADR-0023 moves task data off the kernel line. The kernel line keeps
+only what FOS needs before its first network call. The token, the node's URL
+and the node's pin are task data. They also stay off the PXE wire, because the
+reply needs the host key and travels over pinned TLS.
+
+- `hostinfo.php` sends these values even though the kernel line does not
+  carry them. This is a named exception to ADR-0023's rule that it sends a
+  task variable only when the kernel line carries it.
+- FOS's `writeHostInfoOverride()` accepts the new variable names, in the same
+  quoted form as every other value.
+- FOS masks the token wherever it prints its environment, as it masks
+  `fogtoken=`.
+- With no usable `hostinfo.php` reply, FOS uses the old transport. That covers
+  an old server, a refused host key, a USB boot, and a hostless task, which
+  has no `hostinfo.php` answer (ADR-0023).
 
 **Consumers move one at a time. The old transports stay until each move is
 proven.** A per-node setting picks the transport for that node's consumers.
@@ -134,7 +160,8 @@ The order:
    files in `/tmp` (a real tmpfs since fos ADR-0021). It then streams each
    partition file into the same pipeline as today, and hashes it while it
    streams. Node choice is unchanged: #2407, the Location plugin, and load
-   pick the node, and the server sends its URL in place of the NFS path.
+   pick the node, and the `hostinfo.php` reply names its URL, its pin and the
+   task's token. A hostless task keeps NFS.
 2. **Replication.** A node fetches its groups' manifests, then fetches the
    files that are missing or that differ, and removes the files that are not
    in the manifest. The master no longer needs node passwords for this.
@@ -170,20 +197,16 @@ reads the master's local disk. Each one needs its own design.
   deploy streams. A weak node with many clients may not. Measure this before
   the default changes. Integrity comes from the manifest, not from TLS, so a
   plain-HTTP setting per node stays possible.
-- A per-task token is on the kernel line. Anyone who can read the PXE traffic
-  can read it. The exposure is the same as ADR 0044's: one image, read-only,
-  while one task is active.
+- The per-task token never crosses the PXE wire. It reaches only a client
+  that holds the host key, over TLS pinned to the server. A token that leaks
+  anyway reads one image, read-only, while one task is active.
+- A hostless deploy cannot use the service in step 1. It keeps NFS.
 - An image with no manifest keeps the old transport until someone verifies
   it. This is deliberate. A transport that checks nothing on some images is
   harder to trust than one that refuses them.
 
 ## Open questions
 
-- **Apache.** nginx has `X-Accel-Redirect` built in. Apache needs
-  `mod_xsendfile`, and no FOG install configures it today. Its packaging on
-  each supported distribution needs checking. The fallback is PHP with every
-  output buffer closed and `fpassthru()`, with its CPU cost measured. Choose
-  before step 1.
 - **Resume during a deploy.** `Range` makes a resume possible. FOS writes
   through a pipe into partclone, so a resume in the middle of a partition
   needs its own design. Step 1 does not resume: a dropped stream fails the
