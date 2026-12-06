@@ -1,4 +1,4 @@
-# Image files are served over HTTPS by the node that holds them
+# Content is served over HTTPS by the node that holds it
 
 ## Status
 
