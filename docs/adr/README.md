@@ -63,3 +63,4 @@ Status is summarized here and stated in full in each file.
 | 0043 | [A class is named at the call site, not fetched by string](0043-a-class-is-named-at-the-call-site-not-fetched-by-string.md) | accepted |
 | 0044 | [A hostless task is authorized by a boot token](0044-a-hostless-task-is-authorized-by-a-boot-token.md) | accepted |
 | 0045 | [A refused statement is always logged, and throws only inside a transaction](0045-a-refused-statement-is-always-logged-and-throws-only-in-a-transaction.md) | accepted |
+| 0046 | [Image files are served over HTTPS by the node that holds them](0046-image-files-are-served-over-https-by-the-node-that-holds-them.md) | proposed |
