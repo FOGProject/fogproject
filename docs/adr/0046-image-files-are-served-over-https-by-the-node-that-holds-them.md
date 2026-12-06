@@ -13,7 +13,21 @@ FOG moves image files four ways today, and each way has its own transport.
 | FOS, on a deploy | An NFS mount of `storage=`, then `cat` of each file |
 | A storage node, on replication | FTP. The master logs in to the node with the node's storage account and pushes with `lftp` |
 | The agent, for a snapin | FTP from the web tier to the node, relayed through PHP |
+| The agent, for a cached WinGet installer (#2236) | Plain HTTP from the main server's `softwarecache/`, served by the web server |
+| FOS, for a cached firmware file (#2465) | The main server's firmware cache |
 | Another, independent FOG server | Nothing |
+
+Each path also picks its source its own way:
+
+| Path | Where the bytes come from |
+|---|---|
+| Deploy | A site node of the client's network scope (#2407), else the Location plugin's node, else the least-loaded node of the image's groups |
+| Agent snapin | The Location plugin's node (`SNAPIN_NODE`), else the master of the snapin's group. Network scopes are not consulted |
+| WinGet and firmware caches | Always the main server. Nodes do not hold them |
+
+So a remote site that deploys locally still fetches its snapins, installers
+and firmware across the WAN, unless the Location plugin happens to cover the
+snapin.
 
 These are the costs:
 
@@ -65,12 +79,39 @@ requires. An image with no manifest for its current generation is not served
 by this service. Its consumer falls back to its old transport. An admin's
 Verify records the manifest, and the image then becomes eligible.
 
+**One resolver picks the node for every consumer.** Its inputs are the
+host's location, the client's address, and the storage groups of the content.
+Its order is the deploy order above: a site node of the client's network
+scope, then the Location plugin, then load. A node is a candidate only when it
+holds a verified copy of that content. With no candidate, the answer is the
+master of the content's group, or the main server for a cache. Today this rule
+is `BootMenuBase::scopeNode()`, and it only takes an `Image`. It becomes one
+rule for any content that has storage groups, and the deploy, the snapin and
+the cache paths all call it.
+
+**The trusted channel names the hash; the bytes can come from any node.** The
+server tells the consumer what to fetch over a channel the consumer already
+trusts: the kernel line for FOS, the desired state for the agent. That message
+carries each file's hash, its URL on the chosen node, and, for private
+content, a credential. The consumer checks the hash, so the node does not need
+to be trusted for integrity. The WinGet cache already works this way.
+
+- **Public content** (WinGet installers, LVFS firmware, agent releases) can
+  be fetched without a credential.
+- **Private content** (images, snapins) needs a credential and TLS, because a
+  snapin can carry a password and an image can carry anything.
+
+**Caches are replicated to nodes like any other content.** The WinGet and
+firmware caches become Storage Sync items (#2336). The resolver picks a node
+for them only after that node's copy is verified.
+
 **Each kind of caller has its own credential, and each credential reads only
 what it needs.**
 
 | Caller | Credential | Reads |
 |---|---|---|
 | FOS, on a deploy | A per-task token. This extends ADR 0044's boot token from hostless tasks to every task that deploys an image. The server stores only its hash | The task's image, while the task is active |
+| The agent, for a snapin | A short-lived token the server puts in the desired state, next to the URL. The server stores only its hash | That one snapin file, for that host, until it expires |
 | A node, on replication | The node's existing proof of identity, as in `service/nodecert.php` | The images of the node's storage groups |
 | An independent FOG server | An API token (ADR 0027) with a new read permission for image transfer | The images that the token's grants name |
 
@@ -79,7 +120,8 @@ already issues each node a web certificate from the server's CA. FOS pins the
 server's key with `fogpin=` (fos ADR-0020). That pin does not match a node. So
 the server sends a pin for the chosen node next to its address, on the kernel
 line. ADR-0020's reason applies: a pin comes from wherever the address comes
-from.
+from. The agent trusts only the main server's certificate today, so it gets
+the node's pin the same way, in the desired state next to the URL.
 
 **Consumers move one at a time. The old transports stay until each move is
 proven.** A per-node setting picks the transport for that node's consumers.
@@ -99,15 +141,28 @@ The order:
 3. **A pull from an independent server (#2497).** This is replication pointed
    at a remote server, with an API token.
 4. **Chunks (#2331).** The same service, addressed by chunk hash.
+5. **The agent's snapins and caches.** The desired state names a node URL,
+   a pin, and a token where the content is private. The agent falls back to
+   the main server when the node does not answer, and checks the hash either
+   way. The WinGet and firmware caches move to nodes once Storage Sync carries
+   them. This changes the agent's wire protocol, so fog-agent's
+   `docs/design/protocol-v1.md` changes in the same pull request.
 
-**Out of scope:** capture and any other write, multicast, and the agent's
-snapin path. Capture still writes to `dev/` over NFS and moves the result with
-SFTP. Multicast still reads the master's local disk. Each one needs its own
-design.
+The resolver is not a step of its own. Step 1 generalizes it. Step 5 is the
+first non-image caller.
+
+**Out of scope:** capture and any other write, and multicast. Capture still
+writes to `dev/` over NFS and moves the result with SFTP. Multicast still
+reads the master's local disk. Each one needs its own design.
 
 ## Consequences
 
 - A deploy checks every byte against the manifest. NFS never did this.
+- A remote site gets its image, snapins, installers and firmware from the same
+  local node, by the same rule. A snapin no longer holds a PHP worker for the
+  length of its download.
+- Snapin and cache content takes up space on every node that serves it, and
+  replication carries it there.
 - After step 2, the master no longer needs to hold node FTP passwords for
   replication. Replication traffic is encrypted.
 - Both web server configurations change on every node, through the installer.
