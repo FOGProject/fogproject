@@ -25,6 +25,7 @@ use FOG\Items\Image;
 use FOG\Items\PxeMenuPassword;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
+use FOG\Items\StorageGroup;
 use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\FileDeleteQueueManager;
@@ -5621,6 +5622,47 @@ abstract class FOGPage extends FOGBase
         return $fh;
     }
     /**
+     * Gives an imported image or snapin with no storage group this server's
+     * default group, as its primary.
+     *
+     * A storage group belongs to one server, so a row from another server
+     * often names a group that does not exist here. The import then leaves
+     * the item with no association. Deploy still works, because
+     * getStorageGroup() falls back to the lowest group. Replication, the
+     * verification pass and the sync service read the association table,
+     * so they skip the item for good. The create page assigns the lowest
+     * group, and this does the same.
+     *
+     * @param object $Item the saved, imported item
+     *
+     * @return string the name of the group it was given, or '' when it
+     *                already had one, is another class, or there is no group
+     */
+    protected static function importDefaultStorageGroup($Item): string
+    {
+        if ($Item instanceof Image) {
+            $assoc = 'imageassociation';
+            $key = 'imageID';
+        } elseif ($Item instanceof Snapin) {
+            $assoc = 'snapingroupassociation';
+            $key = 'snapinID';
+        } else {
+            return '';
+        }
+        $id = $Item->get('id');
+        if (Route::getCount($assoc, [$key => $id]) > 0) {
+            return '';
+        }
+        $sgid = self::minId(Route::getIds('storagegroup', false) ?: []);
+        if ($sgid < 1) {
+            return '';
+        }
+        $Item->addGroup($sgid)->save();
+        $Item::setPrimaryGroup($sgid, $id);
+        $Item->load();
+        return (string)(new StorageGroup($sgid))->get('name');
+    }
+    /**
      * Imports a CSV or JSON text into this page's class.
      *
      * The one import both the Import page (importPost()) and the REST API
@@ -6007,27 +6049,12 @@ abstract class FOGPage extends FOGBase
                                 unset($assocWarning);
                             }
                         }
-                        // An imported image with no storage-group association
-                        // has no primary group. Manual creation always assigns
-                        // one (addGroup + setPrimaryGroup); the importer did not,
-                        // so guarantee it here by associating the lowest storage
-                        // group as primary. Without this the image cannot be
-                        // viewed afterward (getStorageGroup has no primary to
-                        // resolve).
-                        if ($Item instanceof Image
-                            && Route::getCount(
-                                'imageassociation',
-                                ['imageID' => $Item->get('id')]
-                            ) < 1
-                        ) {
-                            $sgid = self::minId(
-                                Route::getIds('storagegroup', false) ?: []
+                        $defaultGroup = self::importDefaultStorageGroup($Item);
+                        if ('' !== $defaultGroup) {
+                            $rowWarnings[] = sprintf(
+                                _('This row names no storage group that exists here; assigned %s'),
+                                $defaultGroup
                             );
-                            if ($sgid > 0) {
-                                $Item->addGroup($sgid)->save();
-                                Image::setPrimaryGroup($sgid, $Item->get('id'));
-                                $Item->load();
-                            }
                         }
                         // Surface this row's lenient warnings: foreign keys
                         // that did not resolve, and a user with no password.
