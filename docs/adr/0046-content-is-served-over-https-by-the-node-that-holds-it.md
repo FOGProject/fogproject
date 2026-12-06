@@ -71,9 +71,12 @@ operations:
 then hands the file to the web server. On nginx this is `X-Accel-Redirect` to
 an `internal` location. On Apache, the default web server on every supported
 distribution, this is `X-Sendfile` through `mod_xsendfile`. No image byte
-passes through PHP. The installer installs and configures the module, or adds
-the location, on every node. Fedora, EPEL, Debian and Ubuntu package the
-module, and the installer already sets up EPEL.
+passes through PHP. Both web servers are supported, and step 1 is tested on
+both. nginx needs no extra module: the installer adds the `internal` location
+to the server block it already writes, beside its `softwarecache/` location.
+On Apache, the installer installs and enables the module. Fedora, EPEL, Debian
+and Ubuntu package it, and the installer already sets up EPEL. PHP picks the
+header from the web server it runs under.
 
 PHP does not stream the file itself. A stream holds one php-fpm worker for the
 whole deploy. The installer sets `pm.max_children = 50`, and the web UI and the
