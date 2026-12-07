@@ -32,7 +32,8 @@ require __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('schema-508-hostip-db');
 FogTestHarness::fakeDb();
 
-$db = 'fog_schema508_test';
+// Per-run name (#2532).
+$db = 'fog_schema508_test_' . getmypid();
 $user = getenv('FOG_TEST_USER');
 $pass = getenv('FOG_TEST_PASS');
 $pdo = new \PDO(

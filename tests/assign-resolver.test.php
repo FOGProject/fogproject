@@ -85,7 +85,8 @@ $webroot = $root . '/packages/web';
 // A scratch database, never the one the DSN names. This one plants and drops
 // tables, so it must not be able to land in a real FOG database even if the
 // DSN points at one.
-$db = 'fog_assign_resolver_test';
+// Per-run name (#2532).
+$db = 'fog_assign_resolver_test_' . getmypid();
 
 $tmp = sys_get_temp_dir() . '/fog-assign-resolver-test-' . getmypid();
 @mkdir($tmp . '/cache', 0700, true);

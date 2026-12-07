@@ -3,7 +3,7 @@
  * Scratch-database bootstrap for the directory DB tests.
  *
  * Included by a test that has already checked FOG_TEST_DSN, never run on its
- * own. It creates the database fog_directory_test on the server FOG_TEST_DSN
+ * own. It creates the database fog_directory_test_<pid> on the server FOG_TEST_DSN
  * names, builds the tables the directory code reads (hosts, hostDirectory as
  * schema 446 had it plus the schema 447 ALTERs, directoryPlacementIntent from
  * schema 448, tasks, agentEnrollment) and
@@ -18,7 +18,7 @@
  *
  * Environment: FOG_TEST_DSN (mysql:host=...;port=...), FOG_TEST_USER (default
  * root) and FOG_TEST_PASS (default empty). The server needs CREATE on
- * fog_directory_test.
+ * fog_directory_test_<pid>.
  */
 
 require_once __DIR__ . '/directory-db-connect.php';
@@ -33,12 +33,34 @@ $admin = new \PDO(
     false === getenv('FOG_TEST_PASS') ? '' : getenv('FOG_TEST_PASS'),
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
-$admin->exec('CREATE DATABASE IF NOT EXISTS `fog_directory_test`');
+// A per-run name (#2532): two runs at once must not share one database.
+$database = directoryTestDatabase();
+$admin->exec('CREATE DATABASE IF NOT EXISTS `' . $database . '`');
 $admin = null;
+// Drop it when the creating process ends. A pcntl_fork child runs shutdown
+// functions too, so only the process that created it may drop it. It opens a
+// new connection: a forked child's exit() closes the one it shares with the
+// parent, so a connection kept from here would be gone.
+$directoryDbCreatorPid = getmypid();
+register_shutdown_function(static function () use ($database, $directoryDbCreatorPid) {
+    if (getmypid() !== $directoryDbCreatorPid) {
+        return;
+    }
+    try {
+        $drop = new \PDO(
+            preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')),
+            false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'),
+            false === getenv('FOG_TEST_PASS') ? '' : getenv('FOG_TEST_PASS'),
+            [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+        );
+        $drop->exec('DROP DATABASE IF EXISTS `' . $database . '`');
+    } catch (\Throwable $e) {
+        fwrite(STDERR, 'cannot drop ' . $database . ': ' . $e->getMessage() . "\n");
+    }
+});
 
 $pdo = directoryTestPdo();
 $fake->pdo = $pdo;
-$database = 'fog_directory_test';
 
 $manifest = require dirname(__DIR__, 2) . '/packages/web/commons/schema-expected.php';
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');

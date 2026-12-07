@@ -26,9 +26,10 @@
 # (measured locally: 374 s serial, 136 s four-way, the same pass/fail set).
 #
 # The tests that name FOG_TEST_DSN or REHEARSAL_CI_DB can touch a real
-# database, and parallel copies of them would share it: the rehearsal uses the
-# reh_ci database even with neither variable set. So those run one after
-# another in a single chain, alongside the pool, never two at once.
+# database server. Each names its database per run (#2532), but they still
+# share that one server, and a test that breaks the naming rule would collide.
+# So those run one after another in a single chain, alongside the pool, never
+# two at once.
 #
 # Results print as each test finishes, so their order varies from run to run.
 # The failure output and the totals come at the end, in file order.

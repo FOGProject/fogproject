@@ -51,7 +51,8 @@ $root = dirname(__DIR__);
 $webroot = $root . '/packages/web';
 
 // A scratch database, never the one the DSN names.
-$db = 'fog_shared_host_values_test';
+// Per-run name (#2532).
+$db = 'fog_shared_host_values_test_' . getmypid();
 
 $tmp = sys_get_temp_dir() . '/fog-shared-host-values-test-' . getmypid();
 @mkdir($tmp . '/cache', 0700, true);

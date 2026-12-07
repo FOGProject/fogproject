@@ -17,7 +17,7 @@
  *   - one agent.seat.remove audit row per removal.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
- * The database is always fog_seatremove_test.
+ * The database is fog_seatremove_test_<pid>.
  *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/agent-seat-remove-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -32,7 +32,8 @@ require __DIR__ . '/lib/directory-db-connect.php';
 FogTestHarness::boot('agent-seat-remove-db');
 $fake = FogTestHarness::fakeDb();
 
-$db = 'fog_seatremove_test';
+// Per-run name (#2532).
+$db = 'fog_seatremove_test_' . getmypid();
 $user = getenv('FOG_TEST_USER');
 $pass = getenv('FOG_TEST_PASS');
 $admin = new \PDO(
@@ -43,6 +44,10 @@ $admin = new \PDO(
 );
 $admin->exec("DROP DATABASE IF EXISTS `$db`");
 $admin->exec("CREATE DATABASE `$db`");
+// A per-run name leaves one database per run unless it is dropped (#2532).
+register_shutdown_function(static function () use ($admin, $db) {
+    $admin->exec("DROP DATABASE IF EXISTS `$db`");
+});
 $pdo = new \PDO(
     directoryTestDsn($db),
     false === $user ? 'root' : $user,

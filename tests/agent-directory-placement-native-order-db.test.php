@@ -22,6 +22,15 @@ $directoryDbName = 'agent-directory-placement-native-order-db';
 require __DIR__ . '/lib/directory-db.php';
 $pdo = $GLOBALS['pdo']; // left by directory-db.php
 directoryTestBindPdodb($pdo);
+// The tables Host reads. directory-db.php builds only its own; this test used
+// to pass on tables an earlier test left in the shared database, which a
+// per-run database no longer has (#2532). Each manifest CREATE is IF NOT
+// EXISTS, so the tables directory-db.php built stay.
+$pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+foreach ($GLOBALS['manifest']['tables'] as $spec) {
+    $pdo->exec($spec['create']);
+}
+$pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 require __DIR__ . '/lib/directory-intent-fixture.php';
 $t = new FogChecks();
 
