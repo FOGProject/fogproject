@@ -9714,6 +9714,9 @@ msgstr ""
 msgid "None of the selected hosts can be retried."
 msgstr "Hotéis em Task"
 
+msgid "None yet. The node gets one when it requests its web certificate."
+msgstr ""
+
 #, fuzzy
 msgid "Normal Snapin"
 msgstr "Snapin inválido"
@@ -12561,6 +12564,10 @@ msgid "Serial Number"
 msgstr "Número de série"
 
 #, fuzzy
+msgid "Serve images over HTTPS"
+msgstr "reinicialização"
+
+#, fuzzy
 msgid "Server"
 msgstr "Serviço"
 
@@ -14003,6 +14010,9 @@ msgid "TFTP root directory"
 msgstr "Diretório"
 
 msgid "TFTP service (UDP 69)"
+msgstr ""
+
+msgid "TLS Pin"
 msgstr ""
 
 msgid "TTL"

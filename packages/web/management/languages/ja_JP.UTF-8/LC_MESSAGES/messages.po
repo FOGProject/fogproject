@@ -8751,6 +8751,9 @@ msgstr ""
 msgid "None of the selected hosts can be retried."
 msgstr "追加するホストが選択されていません"
 
+msgid "None yet. The node gets one when it requests its web certificate."
+msgstr ""
+
 msgid "Normal Snapin"
 msgstr "通常のスナップイン"
 
@@ -11363,6 +11366,10 @@ msgid "Serial Number"
 msgstr "シリアル番号"
 
 #, fuzzy
+msgid "Serve images over HTTPS"
+msgstr "HTTPS 経由のネットワークブートを強制"
+
+#, fuzzy
 msgid "Server"
 msgstr "サービス"
 
@@ -12626,6 +12633,10 @@ msgstr "ディレクトリ"
 
 msgid "TFTP service (UDP 69)"
 msgstr ""
+
+#, fuzzy
+msgid "TLS Pin"
+msgstr "最終 Ping 実行日時"
 
 msgid "TTL"
 msgstr "TTL"

@@ -8694,6 +8694,9 @@ msgstr ""
 msgid "None of the selected hosts can be retried."
 msgstr ""
 
+msgid "None yet. The node gets one when it requests its web certificate."
+msgstr ""
+
 msgid "Normal Snapin"
 msgstr "Zwykły pakiet"
 
@@ -11268,6 +11271,10 @@ msgid "Serial Number"
 msgstr "Numer seryjny"
 
 #, fuzzy
+msgid "Serve images over HTTPS"
+msgstr "Wymuś rozruch sieciowy przez HTTPS"
+
+#, fuzzy
 msgid "Server"
 msgstr "Usługa"
 
@@ -12529,6 +12536,10 @@ msgstr "katalog"
 
 msgid "TFTP service (UDP 69)"
 msgstr ""
+
+#, fuzzy
+msgid "TLS Pin"
+msgstr "Ostatni ping"
 
 msgid "TTL"
 msgstr "TTL"
