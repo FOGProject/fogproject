@@ -196,10 +196,10 @@ $t->check(
         && false !== strpos($shared, '$.fogOverview.setTile = function(')
 );
 $t->check(
-    'the shared chart takes the chart, legend, kinds, class map and i18n',
+    'the shared chart takes the chart, legend, kinds, color map and i18n',
     1 === preg_match(
         '/renderStackedChart = function\(\s*chartSel,\s*legendSel,\s*kinds,'
-        . '\s*kindClass,\s*i18n\s*\)/',
+        . '\s*kindColor,\s*i18n\s*\)/',
         $shared
     )
 );
@@ -229,27 +229,55 @@ foreach (['image', 'snapin', 'storagegroup', 'storagenode'] as $node) {
     );
 }
 
-// 7. The imaging runs chart's kind colors are one shared map. The Images and
-// Storage Group Overviews use it and keep no copy.
+// 7. The imaging runs chart's kind colors are one shared map (#2503): the
+// Dashboard's hex values. The Dashboard and the Images, Storage Group and
+// Storage Node Overviews read it and keep no copy.
 $t->check(
-    'fog.overview.js defines $.fogOverview.IMAGING_KIND_CLASS for the four kinds',
+    'fog.overview.js defines $.fogOverview.IMAGING_KIND_COLORS with the Dashboard hex values',
     1 === preg_match(
-        '/IMAGING_KIND_CLASS = \{\s*deploy: [^,]+,\s*capture: [^,]+,'
-        . '\s*multicast: [^,]+,\s*other: [^\n]+\s*\};/',
+        "/\\\$\\.fogOverview\\.IMAGING_KIND_COLORS = \\{\\s*deploy: '#3c8dbc',"
+        . "\\s*capture: '#00a65a',\\s*multicast: '#f39c12',"
+        . "\\s*other: '#999999'\\s*\\};/",
         $shared
     )
+);
+$dash = (string)file_get_contents(
+    $web . '/management/js/fog/dashboard/fog.dashboard.js'
+);
+// Only the map is refused. Other Dashboard charts use #3c8dbc on their own.
+$t->check(
+    'fog.dashboard.js reads the shared kind colors and keeps no copy',
+    false !== strpos($dash, '$.fogOverview.IMAGING_KIND_COLORS')
+        && false === strpos($dash, 'KIND_COLORS = {')
+        && false === strpos($dash, "deploy: '#3c8dbc'")
 );
 foreach (['image', 'storagegroup', 'storagenode'] as $node) {
     $js = (string)file_get_contents(
         $web . '/management/js/fog/' . $node . '/fog.' . $node . '.overview.js'
     );
+    // A quoted hex color, so an issue number such as #2429 in a comment
+    // does not match.
     $t->check(
         "fog.$node.overview.js draws with the shared kind colors, not its own map",
-        false !== strpos($js, '$.fogOverview.IMAGING_KIND_CLASS')
-            && false === strpos($js, 'KIND_CLASS = {')
+        false !== strpos($js, '$.fogOverview.IMAGING_KIND_COLORS')
             && false === strpos($js, "'bg-primary'")
+            && 0 === preg_match("/'#[0-9a-fA-F]{6}'/", $js)
     );
 }
+// The chart paints with the colors inline, falls back to the secondary
+// color, and keeps exactly one date row after its div.
+$t->check(
+    'renderStackedChart paints inline colors and redraws one date row',
+    1 === preg_match(
+        '/renderStackedChart = function\(.*?\n    \};/s',
+        $shared,
+        $chartFn
+    )
+        && false !== strpos($chartFn[0], 'background-color')
+        && false !== strpos($chartFn[0], 'var(--bs-secondary)')
+        && false !== strpos($chartFn[0], ".fog-chart-dates').remove()")
+        && false !== strpos($chartFn[0], '$.fogOverview.dateRowHtml(')
+);
 
 // 8. Optional filters and idParam. A call with neither renders the markup
 // checked above ($img), so only the new options are pinned here.

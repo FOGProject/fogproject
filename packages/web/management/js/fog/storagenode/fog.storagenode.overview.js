@@ -78,7 +78,7 @@
             '#storagenode-overview-chart',
             '#storagenode-overview-legend',
             d.kinds || [],
-            $.fogOverview.IMAGING_KIND_CLASS,
+            $.fogOverview.IMAGING_KIND_COLORS,
             i18n
         );
         if (!nodeAsked) {

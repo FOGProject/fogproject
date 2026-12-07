@@ -28,7 +28,7 @@
  *    manifest lists them in that order;
  *  - ssNodeID is a declared CASCADE (group 15) and ssItemID is classified
  *    poly with no action;
- *  - FOG_SCHEMA is 533;
+ *  - FOG_SCHEMA is at least 533;
  *  - StorageNode does not carry the cycle columns.
  *
  * Usage: php tests/schema-533-sync-states.test.php
@@ -151,9 +151,9 @@ $t->check(
 // The version, and the REST body of a node.
 $system = (string)file_get_contents($web . '/src/Base/System.php');
 $t->check(
-    'FOG_SCHEMA is 533 or later',
+    'FOG_SCHEMA is at least 533',
     1 === preg_match("/define\('FOG_SCHEMA',\s*(\d+)\)/", $system, $m)
-        && 533 <= (int)$m[1]
+        && (int)$m[1] >= 533
 );
 $fields = (new \ReflectionClass(StorageNode::class))
     ->getProperty('databaseFields');

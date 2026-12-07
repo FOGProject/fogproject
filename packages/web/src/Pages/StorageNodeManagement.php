@@ -1077,6 +1077,30 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 $serveHttps
             ),
+            // Shown so an admin can see whether the node can be offered
+            // HTTPS at all. Disabled, so the browser never posts it: only
+            // service/nodecert.php writes the pin.
+            self::makeLabel(
+                $labelClass,
+                'tlsPin',
+                _('TLS Pin')
+            ) => self::makeInput(
+                'form-control font-monospace storagenodetlspin-input',
+                'tlsPin',
+                // makeInput() does not escape the placeholder, and a
+                // translation may hold a quote.
+                \Initiator::e(_('None yet. The node gets one when it requests its web certificate.')),
+                'text',
+                'tlsPin',
+                (string)$this->obj->get('tlsPin'),
+                false,
+                false,
+                -1,
+                -1,
+                '',
+                false,
+                true
+            ),
             self::makeLabel(
                 $labelClass,
                 'graphcolor',

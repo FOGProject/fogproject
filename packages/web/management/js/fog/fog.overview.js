@@ -311,12 +311,50 @@
 
     // The stacking order and colors of the imaging runs chart: the kind keys
     // of ImagingStats::KINDS. The Images, Storage Group and Storage Node
-    // Overviews draw the same chart, so they share this map.
-    $.fogOverview.IMAGING_KIND_CLASS = {
-        deploy: 'bg-primary',
-        capture: 'bg-success',
-        multicast: 'bg-info',
-        other: 'bg-secondary'
+    // Overviews and the Dashboard "Imaging Over the last" chart all read
+    // this one map, so the two charts cannot drift apart again (#2503).
+    // The hex values are the Dashboard's AdminLTE palette (#2371).
+    $.fogOverview.IMAGING_KIND_COLORS = {
+        deploy: '#3c8dbc',
+        capture: '#00a65a',
+        multicast: '#f39c12',
+        other: '#999999'
+    };
+
+    // The date row under a stacked chart: one cell per day, oldest first,
+    // with the bar columns' width and margin so each date sits under its
+    // bar. The newest day and every 5th day back from it get a short label
+    // ("Dec 7"); the rest stay empty so 30 labels do not overlap. dates are
+    // 'Y-m-d' strings. Returns '' for no days.
+    $.fogOverview.dateRowHtml = function(dates) {
+        if (!dates || !dates.length) {
+            return '';
+        }
+        var last = dates.length - 1;
+        return '<div class="d-flex fog-chart-dates">'
+            + $.map(dates, function(date, i) {
+                var label = '';
+                if ((last - i) % 5 === 0) {
+                    // A local date. new Date('Y-m-d') reads the string as
+                    // UTC, which shows the day before west of UTC.
+                    var p = String(date).split('-');
+                    label = '<span class="text-nowrap">' + $.escapeHtml(
+                        new Date(p[0], p[1] - 1, p[2]).toLocaleDateString(
+                            undefined,
+                            {month: 'short', day: 'numeric'}
+                        )
+                    ) + '</span>';
+                }
+                // The bar columns are flex-fill, but that class is
+                // "flex:1 1 auto!important": a cell with a label would
+                // start from its text width and shift off its bar. A zero
+                // basis keeps every cell the bar's width, and the centered
+                // label overflows both sides of its narrow cell evenly.
+                return '<div class="d-flex justify-content-center small '
+                    + 'text-muted" style="flex:1 1 0;min-width:0;margin:0 1px;">'
+                    + label + '</div>';
+            }).join('')
+            + '</div>';
     };
 
     // A byte count in binary units, for example "1.50 GiB". The storage
@@ -335,15 +373,22 @@
     // One bar per day, stacked by kind, with a hover tooltip and a legend of
     // totals. Heights are a share of the busiest day. The kinds are the
     // server's: [{key, label, total, data: [[date, count], ...]}], each with
-    // the same days. kindClass maps a kind key to the bar's CSS class.
-    // i18n.noActivity is shown when no day has a run.
+    // the same days. kindColor maps a kind key to a CSS color string for its
+    // bar segment and legend badge; a key with no entry uses
+    // var(--bs-secondary). i18n.noActivity is shown when no day has a run.
+    // A row of dates goes after the chart div, as a sibling: the chart div
+    // is a flex row, so a row inside it would be one more column.
     $.fogOverview.renderStackedChart = function(
         chartSel,
         legendSel,
         kinds,
-        kindClass,
+        kindColor,
         i18n
     ) {
+        function bg(key) {
+            return 'background-color:' + (kindColor[key] || 'var(--bs-secondary)')
+                + ';';
+        }
         var days = [],
             peak = 0,
             legend = [];
@@ -354,7 +399,7 @@
                 days[j].sum += point[1];
                 peak = Math.max(peak, days[j].sum);
             });
-            legend.push('<span class="badge ' + (kindClass[k.key] || 'bg-secondary')
+            legend.push('<span class="badge" style="' + bg(k.key)
                 + '">&nbsp;</span> ' + $.escapeHtml(k.label) + ' '
                 + (parseInt(k.total, 10) || 0));
         });
@@ -364,6 +409,9 @@
         if ($.fn.tooltip) {
             chart.find('[data-bs-toggle="tooltip"]').tooltip('dispose');
         }
+        // The snapin pane redraws every 10 seconds: drop the old date row
+        // first, so there is never more than one, and none with no activity.
+        chart.next('.fog-chart-dates').remove();
         if (!peak) {
             chart.html('<span class="text-muted">'
                 + $.escapeHtml(i18n.noActivity || '') + '</span>');
@@ -379,17 +427,21 @@
                         return;
                     }
                     lines.push($.escapeHtml(p.label + ': ' + p.n));
-                    bars += '<div class="' + (kindClass[p.key] || 'bg-secondary')
-                        + '" style="height:' + Math.round((p.n / peak) * 100)
-                        + '%;"></div>';
+                    bars += '<div style="' + bg(p.key) + 'height:'
+                        + Math.round((p.n / peak) * 100) + '%;"></div>';
                 });
-                // flex-fill: the 30 columns share the width.
+                // flex-fill: the 30 columns share the width. dateRowHtml()
+                // repeats the margin:0 1px, so change both or the dates
+                // drift off their bars.
                 return '<div class="d-flex flex-column justify-content-end flex-fill '
                     + 'h-100" style="margin:0 1px;" data-bs-toggle="tooltip" '
                     + 'data-bs-html="true" title="'
                     + $.escapeHtml(lines.join('<br>')) + '">'
                     + bars + '</div>';
             }).join(''));
+            chart.after($.fogOverview.dateRowHtml($.map(days, function(day) {
+                return day.date;
+            })));
             // A native title shows only after a delay. A Bootstrap tooltip
             // shows at once, so the count is there as the mouse moves.
             if ($.fn.tooltip) {
