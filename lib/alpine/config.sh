@@ -25,18 +25,64 @@
 # $php_apk is deliberately NOT one of writeUpdateFile's managed keys: being
 # recomputed on every run is what lets an existing install follow Alpine
 # forward instead of freezing on whatever was current the day it was set up.
+#
+# Two rules keep one run consistent with the next. The index is refreshed
+# before the probe: with no index, the first run found nothing and fell back to
+# php83, and a re-run (index now present) found php84, so the packages ended up
+# a mix of both and the fpm service name pointed at a version that was not
+# installed. And a php8x that is already installed wins over a newer one in the
+# index, so an update never switches versions half way.
+#
+# The saved package list (an upgrade reuses the FOG_packages its .fogsettings
+# recorded) wins over both probes: it names one php8x, and every later step
+# must agree with it.
+_apkversions="89 88 87 86 85 84 83 82 81 80"
 if [[ -z $php_apk ]]; then
-    for _apkphp in 89 88 87 86 85 84 83 82 81 80; do
-        if apk search -x "php${_apkphp}" 2>/dev/null | grep -q .; then
-            php_apk="$_apkphp"
-            break
-        fi
-    done
+    # Stdout is dropped; stderr is not, so a failed refresh is visible.
+    apk update >/dev/null || echo " * WARNING: apk update failed; the PHP version is chosen from a stale or missing package index." >&2
+    # The saved list names its version as a bare "php8x" entry. The extras
+    # added later (php8x-pecl-ssh2 and so on) are not matched on purpose.
+    if [[ -n ${FOG_packages} ]]; then
+        for _apkphp in $_apkversions; do
+            if [[ " ${FOG_packages} " == *" php${_apkphp} "* ]]; then
+                php_apk="$_apkphp"
+                break
+            fi
+        done
+    fi
+    # Among the installed versions the newest one that also has its fpm package
+    # wins, so a half-installed mix is repaired toward a complete set. With no
+    # fpm anywhere, the newest installed version wins.
+    _apkfirst=""
+    if [[ -z $php_apk ]]; then
+        for _apkphp in $_apkversions; do
+            if apk info -e "php${_apkphp}" >/dev/null 2>&1; then
+                [[ -z $_apkfirst ]] && _apkfirst="$_apkphp"
+                if apk info -e "php${_apkphp}-fpm" >/dev/null 2>&1; then
+                    php_apk="$_apkphp"
+                    break
+                fi
+            fi
+        done
+        [[ -z $php_apk ]] && php_apk="$_apkfirst"
+    fi
+    unset _apkfirst
+    if [[ -z $php_apk ]]; then
+        for _apkphp in $_apkversions; do
+            # `apk search -x` exits 0 with no match too, so test its output.
+            if apk search -x "php${_apkphp}" 2>/dev/null | grep -q .; then
+                php_apk="$_apkphp"
+                break
+            fi
+        done
+    fi
     unset _apkphp
-    # Nothing resolved -- most likely no package index yet. php83 is present on
-    # every currently supported Alpine, so it is the safest thing to guess.
+    # Nothing resolved -- the refresh failed (see the warning above) or the
+    # repositories carry no php8x. php83 is present on every currently
+    # supported Alpine, so it is the safest thing to guess.
     [[ -z $php_apk ]] && php_apk="83"
 fi
+unset _apkversions
 if [[ -z ${FOG_packages} ]]; then
     # "mariadb-server" rather than Alpine's own name for it, which is plain
     # "mariadb". installPackages() maps a handful of database package names
@@ -48,7 +94,10 @@ if [[ -z ${FOG_packages} ]]; then
     # install then ran all the way to "Setting up and starting MySQL" before
     # dying on an empty datadir. Naming the server slot instead routes it
     # through $sqlserverlist, which now ends in "mariadb". See #863.
-    FOG_packages="bash bc cdrkit curl gcc g++ git gzip lftp m4 make mariadb-server mariadb-client net-tools nfs-utils openrc openssh openssl perl perl-crypt-passwdmd5 shadow syslinux tar tftp-hpa vsftpd wget xmessage xz"
+    # coreutils: the installer and the uninstaller call `readlink -m`, which
+    # BusyBox does not have ("readlink: unrecognized option: m" at the CA
+    # step). GNU coreutils replaces the BusyBox applets.
+    FOG_packages="bash bc cdrkit coreutils curl gcc g++ git gzip lftp m4 make mariadb-server mariadb-client net-tools nfs-utils openrc openssh openssl perl perl-crypt-passwdmd5 shadow syslinux tar tftp-hpa vsftpd wget xmessage xz"
     # Only the extensions FOG actually uses. The old list also carried a pile
     # that either never applied here (odbc, pdo_odbc, pdo_pgsql, sqlite3,
     # pdo_dblib, apcu, soap, gmp, bz2) or cannot exist under PHP 8 at all:
@@ -66,9 +115,12 @@ if [[ -z ${FOG_packages} ]]; then
     # dies at boot with "Undefined constant FOG\FTP_BINARY" before anything is
     # rendered. It is compiled into the php package on Debian, RHEL and Arch,
     # which is why nothing else here names it; Alpine splits it out. See #863.
+    # tokenizer is split out the same way: Schema::sectionHashes() calls
+    # token_get_all(), and without the extension the schema deploy dies with
+    # "Call to undefined function FOG\Items\token_get_all()" (HTTP 500).
     for _apkmod in fpm session openssl mbstring ctype iconv curl gd gettext \
         bcmath sockets pcntl posix dom simplexml xmlreader ldap mysqli pdo \
-        pdo_mysql pdo_sqlite zip opcache phar fileinfo ftp; do
+        pdo_mysql pdo_sqlite zip opcache phar fileinfo ftp tokenizer; do
         FOG_packages="${FOG_packages} php${php_apk}-${_apkmod}"
     done
     unset _apkmod
