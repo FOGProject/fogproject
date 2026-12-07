@@ -3366,9 +3366,6 @@ msgstr "Entrée Cron"
 msgid "Cron Schedule"
 msgstr "Planification Cron"
 
-msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
-msgstr "Multiplateforme, plus sécurisé, plus rapide et bien moins gourmand en ressources serveur. Particulièrement utile si votre organisation possède de nombreux hôtes."
-
 msgid "Currency"
 msgstr "Devise"
 
@@ -4560,12 +4557,6 @@ msgstr "Fonctionnalités du protocole de l'agent FOG"
 
 msgid "FOG Client"
 msgstr "Client FOG"
-
-msgid "FOG Client Installers"
-msgstr "Programmes d'installation du client FOG"
-
-msgid "FOG Client Wiki"
-msgstr "Wiki du client FOG"
 
 msgid "FOG Client domain password"
 msgstr "Mot de passe d’adhésion au domaine du client FOG"
@@ -6524,6 +6515,17 @@ msgstr "Préférences d'installation"
 msgid "Install selected"
 msgstr "Installer la sélection"
 
+#, fuzzy
+msgid "Install the FOG Agent"
+msgstr "Téléchargez l'agent FOG"
+
+msgid "Install the FOG Agent above on new hosts. Use the legacy client only for hosts that still need it during a migration. New features are added to the agent only."
+msgstr ""
+
+#, fuzzy
+msgid "Install the legacy FOG Client"
+msgstr "et le client FOG."
+
 msgid "Install the signed certificate"
 msgstr "Installez le certificat signé"
 
@@ -7179,6 +7181,10 @@ msgstr ""
 
 msgid "Legacy BIOS (no Secure Boot)"
 msgstr "BIOS classique (sans Secure Boot)"
+
+#, fuzzy
+msgid "Legacy FOG Client Installers"
+msgstr "Programmes d'installation du client FOG"
 
 #, php-format
 msgid "Less than %s is free on the disk that holds %s, so caching stops here"
@@ -7985,7 +7991,8 @@ msgstr "N pour un serveur complet, S pour un nœud de stockage."
 msgid "NOTE"
 msgstr "REMARQUE"
 
-msgid "NOTE: Forums are the most command fastest method of getting help with any aspect of FOG."
+#, fuzzy
+msgid "NOTE: The forums are the fastest way to get help with any part of FOG."
 msgstr "REMARQUE : Les forums constituent la méthode la plus rapide et la plus efficace pour obtenir de l'aide concernant n'importe quel aspect de FOG."
 
 msgid "NTP servers for DHCP clients (IPv4, separated by commas, up to 4)"
@@ -13558,7 +13565,8 @@ msgstr ""
 msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""
 
-msgid "The installers for the fog client"
+#, fuzzy
+msgid "The installers for the legacy FOG Client"
 msgstr "Les installateurs pour le client FOG"
 
 msgid "The issuer URL is too long"
@@ -17572,6 +17580,9 @@ msgstr "{node}"
 #~ msgid "Create and associate"
 #~ msgstr "Aucun noeud associé"
 
+#~ msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
+#~ msgstr "Multiplateforme, plus sécurisé, plus rapide et bien moins gourmand en ressources serveur. Particulièrement utile si votre organisation possède de nombreux hôtes."
+
 #, fuzzy
 #~ msgid "Currently imported"
 #~ msgstr "Enregistrements courants"
@@ -17654,6 +17665,9 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "FOG Agent software result"
 #~ msgstr "Aucun fichier a été téléchargé"
+
+#~ msgid "FOG Client Wiki"
+#~ msgstr "Wiki du client FOG"
 
 #~ msgid "FOG General Help"
 #~ msgstr "Aide générale FOG"

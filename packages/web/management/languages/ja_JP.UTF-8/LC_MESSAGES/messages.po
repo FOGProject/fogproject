@@ -3354,9 +3354,6 @@ msgstr "Cron エントリ"
 msgid "Cron Schedule"
 msgstr "Cron スケジュール"
 
-msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
-msgstr "クロスプラットフォームに対応し、より安全かつ高速で、サーバーへの負荷も軽減されます。特に多数のホストを管理する組織で効果的です"
-
 msgid "Currency"
 msgstr "更新状況"
 
@@ -4550,12 +4547,6 @@ msgstr "FOG エージェントの登録"
 
 msgid "FOG Client"
 msgstr "FOG クライアント"
-
-msgid "FOG Client Installers"
-msgstr "FOG クライアントインストーラー"
-
-msgid "FOG Client Wiki"
-msgstr "FOG クライアント Wiki"
 
 #, fuzzy
 msgid "FOG Client domain password"
@@ -6519,6 +6510,17 @@ msgstr "インストール設定"
 msgid "Install selected"
 msgstr "選択した項目をインストール"
 
+#, fuzzy
+msgid "Install the FOG Agent"
+msgstr "FOG エージェントをダウンロード"
+
+msgid "Install the FOG Agent above on new hosts. Use the legacy client only for hosts that still need it during a migration. New features are added to the agent only."
+msgstr ""
+
+#, fuzzy
+msgid "Install the legacy FOG Client"
+msgstr "および従来版と新しい FOG クライアントの両方。"
+
 msgid "Install the signed certificate"
 msgstr "署名済み証明書をインストール"
 
@@ -7178,6 +7180,10 @@ msgstr ""
 
 msgid "Legacy BIOS (no Secure Boot)"
 msgstr "レガシー BIOS（Secure Boot なし）"
+
+#, fuzzy
+msgid "Legacy FOG Client Installers"
+msgstr "FOG クライアントインストーラー"
 
 #, php-format
 msgid "Less than %s is free on the disk that holds %s, so caching stops here"
@@ -7984,7 +7990,8 @@ msgstr "フルサーバーの場合は N、ストレージノードの場合は 
 msgid "NOTE"
 msgstr "注意"
 
-msgid "NOTE: Forums are the most command fastest method of getting help with any aspect of FOG."
+#, fuzzy
+msgid "NOTE: The forums are the fastest way to get help with any part of FOG."
 msgstr "注意: FOG に関するサポートを受けるには、フォーラムが最も一般的で迅速な方法です。"
 
 msgid "NTP servers for DHCP clients (IPv4, separated by commas, up to 4)"
@@ -13572,7 +13579,8 @@ msgstr ""
 msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""
 
-msgid "The installers for the fog client"
+#, fuzzy
+msgid "The installers for the legacy FOG Client"
 msgstr "FOG クライアント用インストーラー"
 
 msgid "The issuer URL is too long"
@@ -17697,6 +17705,9 @@ msgstr "{node}"
 #~ msgid "Create and associate"
 #~ msgstr "作成して関連付け"
 
+#~ msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
+#~ msgstr "クロスプラットフォームに対応し、より安全かつ高速で、サーバーへの負荷も軽減されます。特に多数のホストを管理する組織で効果的です"
+
 #~ msgid "Current Associations"
 #~ msgstr "現在の関連付け"
 
@@ -17934,6 +17945,9 @@ msgstr "{node}"
 
 #~ msgid "FOG Client Service Updater"
 #~ msgstr "FOG クライアントサービス更新プログラム"
+
+#~ msgid "FOG Client Wiki"
+#~ msgstr "FOG クライアント Wiki"
 
 #~ msgid "FOG Client on Github"
 #~ msgstr "GitHub 上の FOG クライアント"
@@ -19822,9 +19836,6 @@ msgstr "{node}"
 
 #~ msgid "and below"
 #~ msgstr "および下位階層"
-
-#~ msgid "and both the legacy and new FOG clients."
-#~ msgstr "および従来版と新しい FOG クライアントの両方。"
 
 #~ msgid "and if the Database service is running"
 #~ msgstr "また、データベースサービスが実行中かどうか"

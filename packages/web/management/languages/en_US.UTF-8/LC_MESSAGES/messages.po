@@ -3696,9 +3696,6 @@ msgstr ""
 msgid "Cron Schedule"
 msgstr "Cron Schedule"
 
-msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
-msgstr ""
-
 #, fuzzy
 msgid "Currency"
 msgstr "Current Records"
@@ -5012,13 +5009,6 @@ msgstr "has been successfully updated"
 
 #, fuzzy
 msgid "FOG Client"
-msgstr "FOG Client Wiki"
-
-#, fuzzy
-msgid "FOG Client Installers"
-msgstr "FOG Client Download"
-
-msgid "FOG Client Wiki"
 msgstr "FOG Client Wiki"
 
 #, fuzzy
@@ -7237,6 +7227,16 @@ msgid "Install selected"
 msgstr "Delete Selected"
 
 #, fuzzy
+msgid "Install the FOG Agent"
+msgstr "Download Failed"
+
+msgid "Install the FOG Agent above on new hosts. Use the legacy client only for hosts that still need it during a migration. New features are added to the agent only."
+msgstr ""
+
+msgid "Install the legacy FOG Client"
+msgstr ""
+
+#, fuzzy
 msgid "Install the signed certificate"
 msgstr "Could not read tmp file."
 
@@ -7982,6 +7982,10 @@ msgstr ""
 
 msgid "Legacy BIOS (no Secure Boot)"
 msgstr ""
+
+#, fuzzy
+msgid "Legacy FOG Client Installers"
+msgstr "FOG Client Download"
 
 #, php-format
 msgid "Less than %s is free on the disk that holds %s, so caching stops here"
@@ -8907,7 +8911,7 @@ msgstr "Invalid storage node"
 msgid "NOTE"
 msgstr "NOT"
 
-msgid "NOTE: Forums are the most command fastest method of getting help with any aspect of FOG."
+msgid "NOTE: The forums are the fastest way to get help with any part of FOG."
 msgstr ""
 
 msgid "NTP servers for DHCP clients (IPv4, separated by commas, up to 4)"
@@ -15027,7 +15031,7 @@ msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""
 
 #, fuzzy
-msgid "The installers for the fog client"
+msgid "The installers for the legacy FOG Client"
 msgstr "This setting defines the username used for the ssh client."
 
 msgid "The issuer URL is too long"
@@ -19384,6 +19388,9 @@ msgstr ""
 #, fuzzy
 #~ msgid "FOG Agent software result"
 #~ msgstr "No file was uploaded"
+
+#~ msgid "FOG Client Wiki"
+#~ msgstr "FOG Client Wiki"
 
 #~ msgid "FOG General Help"
 #~ msgstr "FOG General Help"

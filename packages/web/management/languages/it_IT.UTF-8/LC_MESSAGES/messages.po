@@ -3645,9 +3645,6 @@ msgstr ""
 msgid "Cron Schedule"
 msgstr "pianificazione cron"
 
-msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
-msgstr ""
-
 #, fuzzy
 msgid "Currency"
 msgstr "Current Records"
@@ -4948,13 +4945,6 @@ msgstr "è stato cancellato"
 
 #, fuzzy
 msgid "FOG Client"
-msgstr "FOG client Wiki"
-
-#, fuzzy
-msgid "FOG Client Installers"
-msgstr "FOG client Scarica"
-
-msgid "FOG Client Wiki"
 msgstr "FOG client Wiki"
 
 #, fuzzy
@@ -7123,6 +7113,17 @@ msgid "Install selected"
 msgstr "Cancella selezionato"
 
 #, fuzzy
+msgid "Install the FOG Agent"
+msgstr "Scaricamento fallito"
+
+msgid "Install the FOG Agent above on new hosts. Use the legacy client only for hosts that still need it during a migration. New features are added to the agent only."
+msgstr ""
+
+#, fuzzy
+msgid "Install the legacy FOG Client"
+msgstr "sul vecchio client"
+
+#, fuzzy
 msgid "Install the signed certificate"
 msgstr "Impossibile leggere il file tmp."
 
@@ -7844,6 +7845,10 @@ msgstr ""
 
 msgid "Legacy BIOS (no Secure Boot)"
 msgstr ""
+
+#, fuzzy
+msgid "Legacy FOG Client Installers"
+msgstr "FOG client Scarica"
 
 #, php-format
 msgid "Less than %s is free on the disk that holds %s, so caching stops here"
@@ -8735,7 +8740,7 @@ msgstr "tutti i nodi di archiviazione attivi"
 msgid "NOTE"
 msgstr "NOTE"
 
-msgid "NOTE: Forums are the most command fastest method of getting help with any aspect of FOG."
+msgid "NOTE: The forums are the fastest way to get help with any part of FOG."
 msgstr ""
 
 msgid "NTP servers for DHCP clients (IPv4, separated by commas, up to 4)"
@@ -14753,7 +14758,8 @@ msgstr ""
 msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""
 
-msgid "The installers for the fog client"
+#, fuzzy
+msgid "The installers for the legacy FOG Client"
 msgstr "Installatori per fog client"
 
 msgid "The issuer URL is too long"
@@ -19047,6 +19053,9 @@ msgstr ""
 #, fuzzy
 #~ msgid "FOG Agent software result"
 #~ msgstr "Nessun file è stato caricato"
+
+#~ msgid "FOG Client Wiki"
+#~ msgstr "FOG client Wiki"
 
 #~ msgid "FOG General Help"
 #~ msgstr "FOG Guida generale"
