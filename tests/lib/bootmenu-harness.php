@@ -44,6 +44,9 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Base/SmbiosIdentity.php';
 // normalize() are pure too; only recordChange() needs the runtime, and the
 // merge block never calls it.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DebugSshKeys.php';
+// service/hostinfo.php's merge block calls ContentToken::forTask() (ADR 0046).
+// A task here has no node with serveHttps set, so no query or write runs.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ContentToken.php';
 // The boot menu's display order (#2200). Pure, so IpxeBootMenu sorts with the
 // real rule here, not a copy of it.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/PxeMenuOrder.php';

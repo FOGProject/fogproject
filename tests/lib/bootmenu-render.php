@@ -576,6 +576,7 @@ register_shutdown_function(
                 . "use FOG\\Base\\FOGBase as FOGCore;\n"
                 . "use FOG\\Boot\\BootMenuBase;\n"
                 . "use FOG\\Items\\MulticastSession;\n"
+                . "use FOG\\Net\\ContentToken;\n"
                 . "use FOG\\Router\\Route;\n"
                 . "use FOG\\Util\\DebugSshKeys;\n"
                 . "use FOG\\Util\\DeployPolicy;\n"

@@ -117,6 +117,16 @@ $scenarios = [
     'hook-task-keys' => parityScenario(PARITY_DEPLOY, [], [], [
         'hookMutations' => ['HOST_INFO_EXPOSE' => ['repFields' => ['shutdown' => '0', 'chkdsk' => '9']]],
     ]),
+    // ADR 0046: fogcontenturl, fogcontentpin and fogcontenttoken reach FOS
+    // only in the reply, and only from ContentToken. A value for one in the
+    // task type's arguments, FOG_KERNEL_ARGS or the host's arguments is on
+    // neither the kernel line nor in the reply.
+    'content-args' => parityScenario(
+        ['kernelArgs' => 'type=down fogcontentpin=fromtype'] + PARITY_DEPLOY,
+        ['kernelArgs' => 'fogcontenturl=x keep=1 fogcontenttoken="a b"'],
+        [],
+        ['settings' => ['FOG_KERNEL_ARGS' => 'fogcontenttoken=y fogcontenturl=z quiet']]
+    ),
     // A PXE task boot: the boot menu's hook and overflow chose node 3 and
     // recorded it. The reply keeps it, though the hook picks node 2.
     'node-recorded' => parityScenario(PARITY_DEPLOY, [], [], $nodes + ['hostinfoTaskinfo' => true]),
@@ -265,6 +275,40 @@ $t->check(
     'node: a task that has not booted still takes the hook node 2',
     '10.0.0.3' === ($v['storageip'] ?? '') && '10.0.0.2' === ($f['storageip'] ?? '') && '10.0.0.2:/images/' === ($f['storage'] ?? '')
 );
+
+// The three content names are exempt from parity: the reply always sends
+// them, and the kernel line never does.
+list($v, $f) = $results['content-args'];
+list($contentKernel) = renderParity($scenarios['content-args']);
+$t->check(
+    'content: no content name is anywhere on the kernel line',
+    '' !== $contentKernel && false === stripos($contentKernel, 'fogcontent')
+);
+$t->check(
+    'content: the neighboring arguments stay on the kernel line',
+    false !== strpos($contentKernel, 'keep=1') && false !== strpos($contentKernel, 'quiet')
+);
+$t->check(
+    'content: the reply sends all three names, empty, whatever the arguments say',
+    '' === ($f['fogcontenturl'] ?? 'x')
+    && '' === ($f['fogcontentpin'] ?? 'x')
+    && '' === ($f['fogcontenttoken'] ?? 'x')
+);
+$t->check(
+    'content: a neighboring argument still reaches the reply',
+    '1' === ($f['keep'] ?? '')
+);
+foreach ($results as $name => $pair) {
+    if (!is_array($pair[1])) {
+        continue;
+    }
+    $t->check(
+        "$name: the reply always carries the three content names",
+        array_key_exists('fogcontenturl', $pair[1])
+        && array_key_exists('fogcontentpin', $pair[1])
+        && array_key_exists('fogcontenttoken', $pair[1])
+    );
+}
 
 /*
  * The render above starts from an empty field list: the script's own list

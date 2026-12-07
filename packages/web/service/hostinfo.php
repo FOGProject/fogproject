@@ -15,6 +15,7 @@ use FOG\Agent\DirectoryJoin;
 use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
 use FOG\Items\MulticastSession;
+use FOG\Net\ContentToken;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\DeployPolicy;
@@ -464,6 +465,19 @@ try {
         $TaskType,
         (string)FOGCore::getSetting(DebugSshKeys::SETTING)
     );
+    // The content URL, the node's TLS pin and the task's read token
+    // (ADR 0046, fos ADR-0023). Last, as debugsshkeys is, and always sent,
+    // empty unless every condition holds: no listener and no kernel argument
+    // decides them. The token goes only in this reply, never on the kernel
+    // line. Minting it saves the hash of the task.
+    foreach (ContentToken::forTask(
+        $Task,
+        $TaskType,
+        $Image,
+        $StorageNode ?? null
+    ) as $key => $val) {
+        $repFields[$key] = $val;
+    }
     foreach ((array)$repFields as $key => $val) {
         printf(
             "[[ -z $%s ]] && export %s=%s\n",

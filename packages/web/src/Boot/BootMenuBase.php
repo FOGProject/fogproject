@@ -816,6 +816,28 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * Remove the content variables from a kernel argument string.
+     *
+     * fogcontenturl, fogcontentpin and fogcontenttoken reach FOS only in the
+     * service/hostinfo.php reply (ADR 0046, fos ADR-0023). A value for one in
+     * FOG_KERNEL_ARGS, the host's kernel arguments or the task type's
+     * arguments is dropped, so the kernel line, which travels over the PXE
+     * wire, never carries them. A quoted value is dropped whole.
+     *
+     * @param mixed $args a kernel argument string
+     *
+     * @return string the string without those arguments
+     */
+    public static function stripContentArgs($args)
+    {
+        return (string)preg_replace(
+            '#(?<![^\s])fogcontent(?:url|pin|token)=(?:"[^"]*"|\'[^\']*\'|\S*)#i',
+            '',
+            (string)$args
+        );
+    }
+
+    /**
      * Flatten an argument set from taskKernelArgs() into one kernel command
      * line. Public because service/hostinfo.php flattens the same set, so its
      * reply follows the same de-duplication and debug rewrite.
@@ -856,7 +878,7 @@ abstract class BootMenuBase extends FOGBase
             $kernelArgs[] = preg_replace(
                 '#mode=debug|mode=onlydebug#i',
                 'isdebug=yes',
-                $arg
+                self::stripContentArgs($arg)
             );
         }
 
