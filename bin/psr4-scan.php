@@ -207,6 +207,10 @@ const TABLE = [
     'Ping' => 'Net',
     'FOGRollingURL' => 'Net',
     'NetworkServices' => 'Net',
+    // Hands an image file to the web server to send (#2504, ADR 0046):
+    // static, no parent, so no RULES ancestry rule can place it. Net: it
+    // speaks HTTP, beside FOGURLRequests.
+    'ContentSender' => 'Net',
     // The DNS Names validator and CA-constraint reader (#2313): static, no
     // parent, so no RULES ancestry rule can place it. Net, beside
     // NetworkServices, which reads its list rule.
