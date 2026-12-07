@@ -12,10 +12,11 @@
     var ROOT = '#snapins-overview',
         PANE_POLL_MS = 10000,
         // The stacking order and colors of the chart: the outcome keys of
-        // SnapinManagement::overviewActivity().
-        KIND_CLASS = {
-            success: 'bg-success',
-            failed: 'bg-danger'
+        // SnapinManagement::overviewActivity(). The theme's own colors, so
+        // the bars look as they did when the chart drew with bg-* classes.
+        KIND_COLORS = {
+            success: 'var(--bs-success)',
+            failed: 'var(--bs-danger)'
         };
 
     // ---------------------------------------------------------------
@@ -79,7 +80,7 @@
             '#snapin-overview-chart',
             '#snapin-overview-legend',
             d.kinds || [],
-            KIND_CLASS,
+            KIND_COLORS,
             i18n
         );
         renderGroups(d, i18n);

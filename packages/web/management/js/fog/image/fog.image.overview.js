@@ -66,7 +66,7 @@
             '#image-overview-chart',
             '#image-overview-legend',
             d.kinds || [],
-            $.fogOverview.IMAGING_KIND_CLASS,
+            $.fogOverview.IMAGING_KIND_COLORS,
             i18n
         );
         renderNodes(d, i18n);
