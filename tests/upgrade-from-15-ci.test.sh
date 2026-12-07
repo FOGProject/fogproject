@@ -46,7 +46,7 @@
 #   UP15_HOST   e.g. 127.0.0.1;port=3306   (required; else SKIP)
 #   UP15_USER   default root
 #   UP15_PASS   default empty
-#   UP15_DB     default up15_ci (dropped and recreated)
+#   UP15_DB     default up15_ci_<pid> (dropped and recreated, dropped on exit)
 #   FROM_REF    default origin/stable
 #
 # Exit status 0 = pass or skip, 1 = fail.
@@ -63,7 +63,9 @@ if [[ -z $HOST ]]; then
 fi
 DBUSER="${UP15_USER:-root}"
 DBPASS="${UP15_PASS:-}"
-DB="${UP15_DB:-up15_ci}"
+# A per-run default: two runs at once on one server must not share a database
+# (#2532). CI sets UP15_DB itself, so it keeps its own name.
+DB="${UP15_DB:-up15_ci_$$}"
 FROM_REF="${FROM_REF:-origin/stable}"
 
 # The database is dropped first, so it must never be a real install's.
@@ -80,6 +82,12 @@ WORK="$(mktemp -d)"
 cleanup() {
     # Files the container wrote belong to its www-data; they are a+rwX here.
     rm -rf "$WORK" 2>/dev/null || true
+    # A per-run name would otherwise leave two databases per run (#2532). sql
+    # does not exist if the test failed before it was defined.
+    if declare -F sql >/dev/null; then
+        sql "DROP DATABASE IF EXISTS \`$DB\`" >/dev/null 2>&1 || true
+        sql "DROP DATABASE IF EXISTS \`${DB}_fresh\`" >/dev/null 2>&1 || true
+    fi
 }
 trap cleanup EXIT
 

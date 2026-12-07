@@ -22,7 +22,8 @@ if (!getenv('FOG_TEST_DSN')) {
 require_once __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('pdodb-error-code-db');
 
-$database = 'fog_pdodb_errcode_test';
+// Per-run name (#2532).
+$database = 'fog_pdodb_errcode_test_' . getmypid();
 $user = getenv('FOG_TEST_USER');
 $pass = getenv('FOG_TEST_PASS');
 $dsn = rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';');
@@ -36,7 +37,7 @@ $admin->exec("DROP DATABASE IF EXISTS `$database`");
 $admin->exec("CREATE DATABASE `$database`");
 $admin = null;
 
-// Not tests/lib/directory-db-connect.php: its helpers pin fog_directory_test
+// Not tests/lib/directory-db-connect.php: its helpers use a per-run name
 // and do not turn emulated prepares off. The same attributes
 // PDODB::_connect() sets, because native prepares are the point.
 $pdo = new \PDO(

@@ -46,7 +46,7 @@
 #   REHEARSAL_CI_HOST   e.g. 127.0.0.1;port=3306   (required; else SKIP)
 #   REHEARSAL_CI_USER   default root
 #   REHEARSAL_CI_PASS   default empty
-#   REHEARSAL_CI_DB     default reh_ci
+#   REHEARSAL_CI_DB     default reh_ci_<pid>, dropped on exit (#2532)
 #
 # Exit status 0 = pass or skip, 1 = fail.
 
@@ -63,7 +63,9 @@ if [[ -z $HOST ]]; then
 fi
 USER_="${REHEARSAL_CI_USER:-root}"
 PASS="${REHEARSAL_CI_PASS:-}"
-DB="${REHEARSAL_CI_DB:-reh_ci}"
+# A per-run default: two runs at once on one server must not share a database
+# (#2532). CI sets REHEARSAL_CI_DB itself, so it keeps its own name.
+DB="${REHEARSAL_CI_DB:-reh_ci_$$}"
 
 # The live-database guard in upgrade-rehearsal.php refuses fog/fog-1.5/fog-1.6
 # outright, but this wrapper picks a default, so it must not be able to pick a
@@ -78,7 +80,14 @@ esac
 [[ -f $BASELINE ]] || { echo "upgrade rehearsal: FAIL -- no baseline at $BASELINE"; exit 1; }
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+# Drop the database too: a per-run name would otherwise leave one per run (#2532).
+drop_db() {
+    REH_HOST="$HOST" REH_USER="$USER_" REH_PASS="$PASS" REH_DB="$DB" php -r '
+        $pdo = new PDO("mysql:host=" . getenv("REH_HOST"), getenv("REH_USER"), getenv("REH_PASS"));
+        $pdo->exec("DROP DATABASE IF EXISTS `" . getenv("REH_DB") . "`");
+    ' >/dev/null 2>&1 || true
+}
+trap 'rm -rf "$WORK"; drop_db' EXIT
 
 # A COPY, never packages/web itself: makeconfig writes commons/config.class.php,
 # and that path is gitignored precisely because a real one holds passwords.

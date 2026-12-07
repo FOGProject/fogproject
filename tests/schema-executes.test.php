@@ -140,8 +140,9 @@ $pass = getenv('FOG_TEST_PASS');
 $user = ($user === false) ? 'root' : $user;
 $pass = ($pass === false) ? '' : $pass;
 
-$stepDb = 'fog_schema_steps_test';
-$manifestDb = 'fog_schema_manifest_test';
+// Per-run names (#2532).
+$stepDb = 'fog_schema_steps_test_' . getmypid();
+$manifestDb = 'fog_schema_manifest_test_' . getmypid();
 
 // Boots FOG's autoloader so SchemaReconciler::portableDdl() can be called. It
 // runs BEFORE the collector on purpose: the collector defines every constant

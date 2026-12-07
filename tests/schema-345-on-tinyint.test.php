@@ -34,7 +34,8 @@ $pass = getenv('FOG_TEST_PASS');
 $user = ($user === false) ? 'root' : $user;
 $pass = ($pass === false) ? '' : $pass;
 
-$db = 'fog_schema345_test';
+// Per-run name (#2532).
+$db = 'fog_schema345_test_' . getmypid();
 
 require __DIR__ . '/lib/fog-schema-collector.php';
 $steps = fogCollectSchemaSteps(

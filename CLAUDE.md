@@ -231,6 +231,7 @@ Every new or changed test follows these rules:
 | Makes its temporary files with `mktemp` or `tempnam()`. Never a fixed path such as `/tmp/out.txt`. | Two tests on one path overwrite each other. |
 | Binds port 0 if it starts a server. Never a fixed port. | Two servers on one port: the second fails. |
 | Names `FOG_TEST_DSN` or `REHEARSAL_CI_DB` in its source if it touches a database. | The runner finds database tests by that name and runs them one at a time, in one chain. A database test without the name runs beside the others and collides. |
+| Names a database it creates per run: `'fog_..._' . getmypid()`. A child process gets the parent's name through the environment, never from its own `getmypid()`. | Two runs at once on one MySQL server drop each other's database (#2532). |
 | Does not read stdin. | |
 | Does not capture stderr from a pipe that stops reading early (`grep -q`, `head -1`, an `awk` that calls `exit`). | GitHub runners ignore SIGPIPE, so the writer prints `write error: Broken pipe` into the captured text. Read to the end instead: `grep ... >/dev/null`, `awk 'NR == 1'`. |
 
