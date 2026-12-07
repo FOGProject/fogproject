@@ -533,7 +533,10 @@ class SchemaUpdaterPage extends FOGPage
                         . sprintf(
                             "%s: %s\n",
                             _('Database Error'),
-                            self::$DB->error
+                            // Written to the updater's error log in the web
+                            // tree; PDODB's debug tail would add the
+                            // statement's bound values to it.
+                            self::stripQueryDebug(self::$DB->error)
                         )
                         . ' '
                         . sprintf(
@@ -561,7 +564,8 @@ class SchemaUpdaterPage extends FOGPage
                             sprintf(
                                 "%s: %s\n",
                                 _('Database Error'),
-                                self::$DB->error
+                                // Same text, into a file in the web tree.
+                                self::stripQueryDebug(self::$DB->error)
                             ),
                             3,
                             BASEPATH . 'fog_schema_update_error.log'
