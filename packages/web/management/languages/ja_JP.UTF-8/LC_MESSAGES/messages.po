@@ -651,6 +651,9 @@ msgstr ""
 msgid "A FOG username and password."
 msgstr "FOG のユーザー名とパスワード。"
 
+msgid "A FOG_USER_VALIDPASSCHARS value that no password can match, or that does not compile, is refused."
+msgstr ""
+
 msgid "A LDAP setup already exists with this name!"
 msgstr "この名前の LDAP 設定は既に存在します！"
 
@@ -858,6 +861,9 @@ msgstr "結果の 1 ページ分。"
 #, fuzzy
 msgid "A password is set."
 msgstr "パスワードは必須です！"
+
+msgid "A password that is shorter than FOG_USER_MINPASSLENGTH, or that does not match FOG_USER_VALIDPASSCHARS, is refused."
+msgstr ""
 
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
@@ -4690,6 +4696,18 @@ msgstr "FOG は、Web サーバー、暗号化された FOG クライアント�
 
 msgid "FOG will refuse these deploy tasks. Assign an image built for the same architecture, or capture one."
 msgstr "FOG はこれらの展開タスクを拒否します。同じアーキテクチャ用に作成されたイメージを割り当てるか、新たにキャプチャしてください。"
+
+msgid "FOG_USER_VALIDPASSCHARS is not a valid regular expression."
+msgstr ""
+
+msgid "FOG_USER_VALIDPASSCHARS matches no password. It is a regular expression, not a list of allowed characters. The default (?=.*){4,} accepts any password."
+msgstr ""
+
+msgid "FOG_USER_VALIDPASSCHARS uses syntax that the browser cannot compile, such as a++ or (?>...)."
+msgstr ""
+
+msgid "FOG_USER_VALIDPASSCHARS uses syntax that the browser reads differently, such as \\A, \\z, \\p, [[:alpha:]] or (?i)."
+msgstr ""
 
 msgid "FOS Init"
 msgstr "FOS Init"
@@ -9433,6 +9451,14 @@ msgstr "PKCS#12 ファイルまたは秘密鍵にパスフレーズが設定さ�
 
 msgid "Password"
 msgstr "パスワード"
+
+#, fuzzy
+msgid "Password does not meet the requirements."
+msgstr "ユーザー名が要件を満たしていません"
+
+#, fuzzy, php-format
+msgid "Password must be at least %d characters."
+msgstr "3～50 文字で指定してください。"
 
 msgid "Password reset requires a user account"
 msgstr "パスワードをリセットするには対象のユーザーアカウントが必要です"
@@ -16761,9 +16787,6 @@ msgstr "既にアクティブではないため、送信側を停止します"
 msgid "is no longer running"
 msgstr "現在は実行されていません"
 
-msgid "is not a valid regular expression"
-msgstr ""
-
 msgid "is not a version in the release manifest"
 msgstr "リリースマニフェストに記載されているバージョンではありません"
 
@@ -16817,9 +16840,6 @@ msgid "logout"
 msgstr "ログアウト"
 
 msgid "macOS"
-msgstr ""
-
-msgid "matches no password. It is a regular expression, not a list of allowed characters. The default (?=.*){4,} accepts any password"
 msgstr ""
 
 msgid "min"
@@ -17323,9 +17343,6 @@ msgstr "ユーザーのログインに失敗しました"
 
 msgid "user successfully logged in"
 msgstr "ユーザーがログインしました"
-
-msgid "uses syntax that the browser reads differently, such as \\A, \\z, \\p, [[:alpha:]] or (?i)"
-msgstr ""
 
 msgid "value is not in the required range"
 msgstr "値が必要な範囲内にありません"
@@ -19760,9 +19777,6 @@ msgstr "{node}"
 
 #~ msgid "Username cannot contain contiguous special characters"
 #~ msgstr "ユーザー名に連続した特殊文字は使用できません"
-
-#~ msgid "Username does not meet requirements"
-#~ msgstr "ユーザー名が要件を満たしていません"
 
 #~ msgid "Valid Host Colors"
 #~ msgstr "有効なホストカラー"
