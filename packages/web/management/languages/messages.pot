@@ -15985,6 +15985,9 @@ msgstr ""
 msgid "is no longer running"
 msgstr ""
 
+msgid "is not a valid regular expression"
+msgstr ""
+
 msgid "is not a version in the release manifest"
 msgstr ""
 
@@ -16038,6 +16041,9 @@ msgid "logout"
 msgstr ""
 
 msgid "macOS"
+msgstr ""
+
+msgid "matches no password. It is a regular expression, not a list of allowed characters. The default (?=.*){4,} accepts any password"
 msgstr ""
 
 msgid "min"
@@ -16523,6 +16529,9 @@ msgid "user failed to login"
 msgstr ""
 
 msgid "user successfully logged in"
+msgstr ""
+
+msgid "uses syntax that the browser reads differently, such as \\A, \\z, \\p, [[:alpha:]] or (?i)"
 msgstr ""
 
 msgid "value is not in the required range"

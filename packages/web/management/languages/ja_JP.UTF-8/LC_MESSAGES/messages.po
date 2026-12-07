@@ -16761,6 +16761,9 @@ msgstr "既にアクティブではないため、送信側を停止します"
 msgid "is no longer running"
 msgstr "現在は実行されていません"
 
+msgid "is not a valid regular expression"
+msgstr ""
+
 msgid "is not a version in the release manifest"
 msgstr "リリースマニフェストに記載されているバージョンではありません"
 
@@ -16814,6 +16817,9 @@ msgid "logout"
 msgstr "ログアウト"
 
 msgid "macOS"
+msgstr ""
+
+msgid "matches no password. It is a regular expression, not a list of allowed characters. The default (?=.*){4,} accepts any password"
 msgstr ""
 
 msgid "min"
@@ -17317,6 +17323,9 @@ msgstr "ユーザーのログインに失敗しました"
 
 msgid "user successfully logged in"
 msgstr "ユーザーがログインしました"
+
+msgid "uses syntax that the browser reads differently, such as \\A, \\z, \\p, [[:alpha:]] or (?i)"
+msgstr ""
 
 msgid "value is not in the required range"
 msgstr "値が必要な範囲内にありません"

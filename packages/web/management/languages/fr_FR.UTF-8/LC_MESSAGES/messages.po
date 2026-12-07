@@ -16740,6 +16740,9 @@ msgstr "n'est plus actif, ce qui interrompt son envoi."
 msgid "is no longer running"
 msgstr "n'est plus en service"
 
+msgid "is not a valid regular expression"
+msgstr ""
+
 msgid "is not a version in the release manifest"
 msgstr "n'est pas une version dans le manifeste de publication"
 
@@ -16793,6 +16796,9 @@ msgid "logout"
 msgstr "déconnexion"
 
 msgid "macOS"
+msgstr ""
+
+msgid "matches no password. It is a regular expression, not a list of allowed characters. The default (?=.*){4,} accepts any password"
 msgstr ""
 
 msgid "min"
@@ -17295,6 +17301,9 @@ msgstr "l'utilisateur n'a pas réussi à se connecter"
 
 msgid "user successfully logged in"
 msgstr "l'utilisateur s'est connecté avec succès"
+
+msgid "uses syntax that the browser reads differently, such as \\A, \\z, \\p, [[:alpha:]] or (?i)"
+msgstr ""
 
 msgid "value is not in the required range"
 msgstr "La valeur ne se situe pas dans la plage requise"
