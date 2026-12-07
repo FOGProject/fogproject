@@ -17766,6 +17766,10 @@ class Config
         define('UDPSENDERPATH', '/usr/local/sbin/udp-sender');
         define('MULTICASTINTERFACE', '${NET_interface}');
         define('UDPSENDER_MAXWAIT', null);
+        // The services run replication and image verification as this
+        // account (#2366), so it is defined for every caller, not only
+        // the schema node (forum 18350).
+        define('STORAGE_FTP_USERNAME', \"${SVC_user}\");
     }
     /**
      * Initial values if fresh install are set here
@@ -17792,7 +17796,6 @@ class Config
         define('MEMTEST_KERNEL', 'mt86plus_x86_64');
         define('PXE_IMAGE', 'init.xz');
         define('STORAGE_HOST', \"${confighostip}\");
-        define('STORAGE_FTP_USERNAME', \"${SVC_user}\");
         define('STORAGE_FTP_PASSWORD', '${SVC_password}');
         define('STORAGE_DATADIR', '${STORAGE_image_share_path}/');
         define('STORAGE_DATADIR_CAPTURE', '${storageLocationCapture}');

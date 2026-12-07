@@ -93,8 +93,8 @@ foreach (array_slice($argv, 1) as $arg) {
 // runner, a new contributor -- had nothing to copy and the script died on
 // "cannot read the live config.class.php to build a lab one".
 //
-// The values below are the installer's own, from the heredoc at
-// lib/common/functions.sh:11083, with inert placeholders everywhere except the
+// The values below are the installer's own, from the class Config template
+// in lib/common/functions.sh, with inert placeholders everywhere except the
 // database. They are not decoration: schema steps interpolate STORAGE_HOST,
 // STORAGE_FTP_USERNAME, WEB_ROOT and TFTP_HOST directly into their SQL, so a
 // config missing them fails mid-replay with an undefined-constant error rather
@@ -184,6 +184,9 @@ if ($cmd === 'makeconfig') {
         . "        define('UDPSENDERPATH', '/usr/local/sbin/udp-sender');\n"
         . "        define('MULTICASTINTERFACE', 'lo');\n"
         . "        define('UDPSENDER_MAXWAIT', null);\n"
+        // Defined for every caller, as the installer's template does
+        // (forum 18350): the services run as this account (#2366).
+        . "        define('STORAGE_FTP_USERNAME', 'fogproject');\n"
         . "    }\n"
         . "    private static function _initSetting()\n"
         . "    {\n"
@@ -197,7 +200,6 @@ if ($cmd === 'makeconfig') {
         . "        define('MEMTEST_KERNEL', 'mt86plus_x86_64');\n"
         . "        define('PXE_IMAGE', 'init.xz');\n"
         . "        define('STORAGE_HOST', '127.0.0.1');\n"
-        . "        define('STORAGE_FTP_USERNAME', 'fogproject');\n"
         . $d('STORAGE_FTP_' . $pw, "'rehearsal'")
         . "        define('STORAGE_DATADIR', '/images/');\n"
         . "        define('STORAGE_DATADIR_CAPTURE', '/images/dev/');\n"
