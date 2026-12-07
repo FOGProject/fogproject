@@ -1130,6 +1130,10 @@ _reportNodePostFailure() {
         echo " * The reply was markup, not this server's answer, so something on"
         echo "   the network answered in its place. A filtering proxy in front of"
         echo "   ${NET_fog_server_ip} is the usual cause; exempt this server from it."
+    elif [[ -n $body ]]; then
+        # The endpoint's own reason line, for example "refused: no storage
+        # group exists to put this node in". First line only, length-capped.
+        echo " * The master said: ${body%%$'\n'*}" | cut -c1-200
     fi
     if [[ -n $recovery ]]; then
         echo " * ${recovery}"
@@ -1197,26 +1201,26 @@ registerStorageNode() {
         regbody=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "newNode" -d "name=$(echo -n $nodeRegName|base64)" -d "path=$(echo -n ${STORAGE_image_share_path}|base64)" -d "ftppath=$(echo -n ${STORAGE_image_share_path}|base64)" -d "snapinpath=$(echo -n $snapindir|base64)" -d "sslpath=$(echo -n ${PKI_client_cert_dir}|base64)" -d "ip=$(echo -n ${NET_fog_server_ip}|base64)" -d "maxClients=$(echo -n $maxClients|base64)" -d "user=$(echo -n ${SVC_user}|base64)" --data-urlencode "pass=$(echo -n ${SVC_password}|base64)" -d "interface=$(echo -n ${NET_interface}|base64)" -d "bandwidth=1" -d "webroot=$(echo -n ${WEB_root}|base64)" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
         regstatus=${regbody##*$'\n'}
         regbody=${regbody%$'\n'*}
-        case $regstatus in
-            2*)
-                if [[ $regbody == *'<'* ]]; then
-                    _reportNodePostFailure "$regstatus" "$regbody" \
-                        "this node did not register itself with the master and will not appear in Storage Management"
-                else
-                    echo "Done"
-                fi
-                ;;
-            *)
-                _reportNodePostFailure "$regstatus" "$regbody" \
-                    "this node did not register itself with the master and will not appear in Storage Management"
-                ;;
-        esac
+        # A failed registration sets _nodeRegisterFailed, so the credential
+        # update that follows skips itself: with no node record there is
+        # nothing to update, and its "Done" would be false.
+        # Success is a 2xx with no markup: a 2xx carrying '<' is something
+        # else answering in the endpoint's place.
+        if [[ $regstatus == 2* && $regbody != *'<'* ]]; then
+            echo "Done"
+        else
+            _reportNodePostFailure "$regstatus" "$regbody" \
+                "this node did not register itself with the master and will not appear in Storage Management"
+            _nodeRegisterFailed=1
+        fi
     else
         echo " * Node is registered"
     fi
 }
 updateStorageNodeCredentials() {
     [[ -z ${WEB_root} ]] && WEB_root="/fog/"   # see registerStorageNode, GH-529
+    # registerStorageNode already reported the failure; no record to update.
+    [[ ${_nodeRegisterFailed:-0} -eq 1 ]] && return 0
     dots "Ensuring node username and passwords match"
     # -k on purpose -- see registerStorageNode. This is called from the node
     # path before any anchor exists, and from the master path after one does;

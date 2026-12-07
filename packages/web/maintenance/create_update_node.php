@@ -47,6 +47,9 @@ if (!isset($_POST['fogverified'])) {
     exit;
 }
 
+// Initialized here: registerNewNode() takes an array, and a POST whose
+// fields are all null would otherwise leave it undefined.
+$stripped = [];
 foreach ((array)$_POST as $key => &$val) {
     if (!isset($val)) {
         continue;
@@ -169,7 +172,97 @@ function moveNodeAddress($oldip, $ip, $interface, $serverAddr)
         if ($interface !== '') {
             $node->set('interface', $interface);
         }
-        $node->save();
+        // GH-2523: a refused save used to answer 200 like a move that landed.
+        if (!$node->save()) {
+            return [500, "failed: the node record at $oldip was not saved"];
+        }
+    }
+    return [200, ''];
+}
+
+/**
+ * Registers a new storage node from the installer's newNode post.
+ *
+ * GH-2523. The node was saved with no storage group. ngmGroupID is NOT NULL
+ * with no default, so the ORM wrote 0, and schema step 388's foreign key
+ * refuses a group that does not exist. The save failed, nothing checked it,
+ * and the installer read the empty 200 as a registered node.
+ *
+ * The installer sends no group, so the node gets the lowest storage group id:
+ * the same fallback the Storage Management create and edit paths use when no
+ * group is posted (StorageNodeManagement). On a fresh install that is the
+ * 'default' group the schema seeds. An administrator moves it from there.
+ *
+ * An address already registered is not an error: the installer checks first,
+ * and a re-run has nothing to add.
+ *
+ * @param array $stripped The decoded POST fields.
+ *
+ * @return array{0: int, 1: string} HTTP status, and a plain-text reason
+ *                                  on a failure ('' on success).
+ */
+function registerNewNode(array $stripped)
+{
+    $ip = $stripped['ip'] ?? '';
+    if ((new StorageNodeManager())->exists($ip, '', 'ip')) {
+        return [200, ''];
+    }
+    $groupID = FOGCore::minId(Route::getIds('storagegroup', false));
+    if ($groupID < 1) {
+        return [409, 'refused: no storage group exists to put this node in'];
+    }
+    $saved = (new StorageNode())
+        ->set('name', nodeRegistrationName($stripped['name'] ?? '', $ip))
+        ->set('path', $stripped['path'] ?? '')
+        ->set('ftppath', $stripped['ftppath'] ?? '')
+        ->set('snapinpath', $stripped['snapinpath'] ?? '')
+        ->set('sslpath', $stripped['sslpath'] ?? '')
+        ->set('ip', $ip)
+        ->set('maxClients', $stripped['maxClients'] ?? 10)
+        ->set('user', $stripped['user'] ?? '')
+        ->set('pass', $stripped['pass'] ?? '')
+        ->set('interface', $stripped['interface'] ?? '')
+        ->set('bandwidth', $stripped['bandwidth'] ?? 1)
+        ->set('webroot', $stripped['webroot'] ?? '/')
+        ->set('storagegroupID', $groupID)
+        ->set('isEnabled', '1')
+        ->save();
+    if (!$saved) {
+        // No posted value in the reason: $ip is not validated here, and a
+        // '<' in the body reads to the installer as an interception.
+        return [500, 'failed: the master did not save the new node record'];
+    }
+    return [200, ''];
+}
+
+/**
+ * Writes the installer's storage credentials to every node at $ip.
+ *
+ * GH-2523: a refused save used to answer 200, so the installer reported
+ * credentials the master never stored.
+ *
+ * @param string $ip   The node's address.
+ * @param string $user The storage user.
+ * @param string $pass The storage password.
+ *
+ * @return array{0: int, 1: string} HTTP status, and a plain-text reason
+ *                                  on a failure ('' on success).
+ */
+function updateNodeCredentials($ip, $user, $pass)
+{
+    foreach (Route::getList('storagenode', ['ip' => $ip]) as $StorageNode) {
+        if ($StorageNode->user === trim($user)
+            && $StorageNode->pass === trim($pass)
+        ) {
+            continue;
+        }
+        $saved = (new StorageNode($StorageNode->id))
+            ->set('user', $user)
+            ->set('pass', $pass)
+            ->save();
+        if (!$saved) {
+            return [500, 'failed: the master did not save the node credentials'];
+        }
     }
     return [200, ''];
 }
@@ -177,64 +270,25 @@ function moveNodeAddress($oldip, $ip, $interface, $serverAddr)
 $ip = $stripped['ip'] ?? '';
 $user = $stripped['user'] ?? '';
 $pass = $stripped['pass'] ?? '';
+$result = null;
 if (isset($_POST['newNode'])) {
-    $name = nodeRegistrationName($stripped['name'] ?? '', $ip);
-    $path       = $stripped['path'] ?? '';
-    $ftppath    = $stripped['ftppath'] ?? '';
-    $sslpath    = $stripped['sslpath'] ?? '';
-    $snapinpath = $stripped['snapinpath'] ?? '';
-    $maxClients = $stripped['maxClients'] ?? 10;
-    $interface  = $stripped['interface'] ?? '';
-    $bandwidth  = $stripped['bandwidth'] ?? 1;
-    $webroot    = $stripped['webroot'] ?? '/';
-    $exists = (new StorageNodeManager())
-        ->exists($ip, '', 'ip');
-    if ($exists) {
-        return;
-    }
-    (new StorageNode())
-        ->set('name', $name)
-        ->set('path', $path)
-        ->set('ftppath', $ftppath)
-        ->set('snapinpath', $snapinpath)
-        ->set('sslpath', $sslpath)
-        ->set('ip', $ip)
-        ->set('maxClients', $maxClients)
-        ->set('user', $user)
-        ->set('pass', $pass)
-        ->set('interface', $interface)
-        ->set('bandwidth', $bandwidth)
-        ->set('webroot', $webroot)
-        ->set('isEnabled', '1')
-        ->save();
+    $result = registerNewNode($stripped);
 } elseif (isset($_POST['nodePass'])) {
     // $ip, $user, $pass are already base64_decoded via the $stripped loop above.
     // Do NOT call base64_decode() again here.
-    $StorageNodes = Route::getList(
-        'storagenode',
-        ['ip' => $ip]
-    );
-    foreach ($StorageNodes as &$StorageNode) {
-        if ($StorageNode->user === trim($user)
-            && $StorageNode->pass === trim($pass)
-        ) {
-            continue;
-        }
-        (new StorageNode($StorageNode->id))
-            ->set('user', $user)
-            ->set('pass', $pass)
-            ->save();
-        unset($StorageNode);
-    }
+    $result = updateNodeCredentials($ip, $user, $pass);
 } elseif (isset($_POST['nodeIp'])) {
-    // Silent on success, like the two branches above: the installer reads
-    // any '<' in the body as something else answering in this file's place.
-    [$status, $reason] = moveNodeAddress(
+    $result = moveNodeAddress(
         $stripped['oldip'] ?? '',
         $ip,
         $stripped['interface'] ?? '',
         (string)($_SERVER['SERVER_ADDR'] ?? '')
     );
+}
+if (null !== $result) {
+    // Silent on success: the installer reads any '<' in the body as
+    // something else answering in this file's place.
+    [$status, $reason] = $result;
     http_response_code($status);
     echo $reason;
 }

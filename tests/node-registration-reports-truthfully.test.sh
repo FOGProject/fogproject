@@ -123,6 +123,11 @@ class H(BaseHTTPRequestHandler):
                 return
             self.send_response(308); self.send_header('Location', '/management/index.php?node=schema')
             self.send_header('Content-Length', '0'); self.end_headers()
+        elif mode == 'refused':
+            # create_update_node.php's own refusal: a status plus a reason line.
+            b = b'refused: no storage group exists to put this node in'
+            self.send_response(409); self.send_header('Content-Length', str(len(b))); self.end_headers()
+            self.wfile.write(b)
         else:  # proxy block page: HTTP 200 carrying markup
             b = b'<!doctype html>\n<html><head><meta http-equiv="refresh" content="0;url=https://proxy.example/bp.html"/></head></html>'
             self.send_response(200); self.send_header('Content-Length', str(len(b))); self.end_headers()
@@ -217,6 +222,20 @@ if [[ $regline == *Done* && $regline != *Failed* ]]; then
     ok "registerStorageNode reports Done when the POST lands"
 else
     bad "registerStorageNode does not report success on a clean 200 -- got: $(printf '%s' "$out" | tr '\n' '|' | cut -c1-140)"
+fi
+
+# #2523: a refusal shows the master's reason line, and the credential step
+# that follows skips itself instead of printing a false "Done".
+out=$(run_mode refused 'registerStorageNode; updateStorageNodeCredentials')
+if [[ $out == *'The master said: refused: no storage group exists to put this node in'* ]]; then
+    ok "a refused registration shows the master's reason"
+else
+    bad "a refused registration hides the master's reason -- got: $(printf '%s' "$out" | tr '\n' '|' | cut -c1-200)"
+fi
+if [[ $out != *'Ensuring node username and passwords match'* ]]; then
+    ok "a failed registration skips the credential update"
+else
+    bad "the credential update ran after a failed registration -- got: $(printf '%s' "$out" | tr '\n' '|' | cut -c1-200)"
 fi
 
 echo
