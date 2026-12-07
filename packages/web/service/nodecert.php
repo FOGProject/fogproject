@@ -14,6 +14,7 @@
 use FOG\Base\FOGCore;
 use FOG\Boot\FosTlsPin;
 use FOG\Items\StorageNode;
+use FOG\Net\NodeCertIssuer;
 use FOG\Router\Route;
 
 /**
@@ -180,31 +181,52 @@ foreach ($names as $entry) {
         break;
     }
 }
+// The entry that came from reverse DNS, if one did. The signing helper can
+// refuse exactly this name (it is outside the Web CA), and then the Name below
+// is used instead.
+$ptrEntry = null;
 if (!$haveDns) {
     $ptr = gethostbyaddr($remoteIP);
     if ($ptr && $ptr !== $remoteIP && filter_var($ptr, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
-        $names[] = 'DNS:' . $ptr;
+        $ptrEntry = 'DNS:' . $ptr;
+        $names[] = $ptrEntry;
         $haveDns = true;
     }
 }
-if (!$haveDns) {
-    // Deliberately not folded into the block above: a second IP SAN from the
-    // recorded address would make a count()-based test read as "we have a
-    // name" when every entry is still an address.
-    $nodeName = trim((string) $node->get('name'));
+
+/**
+ * The node's Name as a DNS entry, or null when it is not usable as one.
+ *
+ * @param string $nodeName The node's trimmed Name.
+ *
+ * @return string|null 'DNS:<name>' or null.
+ */
+function nodecertNameEntry($nodeName)
+{
     // An IP literal is excluded explicitly, and is the case that matters: every
     // node registered by an installer older than the fix in
     // create_update_node.php is named after its own address. FILTER_VALIDATE_DOMAIN
     // accepts "10.0.0.5" as a hostname -- the labels are legal -- so without this
-    // test the request goes on to be signed with DNS:10.0.0.5 and then dies at
-    // fog-sign-node-cert's verify step with "a requested name is probably outside
-    // the CA's name constraints", which says nothing about what to do. Failing
-    // here instead gives the admin the one instruction that fixes it.
+    // test the Name would go on to fog-sign-node-cert as DNS:10.0.0.5, which the
+    // helper refuses before signing (exit 5) as outside the CA. This returns null
+    // instead, and the caller answers 409 with the one instruction that fixes it.
     if ($nodeName
         && !filter_var($nodeName, FILTER_VALIDATE_IP)
         && filter_var($nodeName, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
     ) {
-        $names[] = 'DNS:' . $nodeName;
+        return 'DNS:' . $nodeName;
+    }
+    return null;
+}
+
+$nodeName = trim((string) $node->get('name'));
+if (!$haveDns) {
+    // Deliberately not folded into the reverse DNS block above: a second IP SAN
+    // from the recorded address would make a count()-based test read as "we
+    // have a name" when every entry is still an address.
+    $nameEntry = nodecertNameEntry($nodeName);
+    if (null !== $nameEntry) {
+        $names[] = $nameEntry;
     } else {
         nodecertRespond(
             409,
@@ -226,38 +248,60 @@ if (!is_dir($staging) || !is_writable($staging)) {
     nodecertRespond(503, ['error' => 'node certificate issuance is not configured']);
 }
 
-// The id is the only caller-influenced value the helper sees, so it is
-// generated here rather than accepted, and in the exact shape the helper
-// validates.
-$reqid = bin2hex(openssl_random_pseudo_bytes(16));
-$csrfile = $staging . DS . $reqid . '.csr';
-$sanfile = $staging . DS . $reqid . '.san';
-$outfile = $staging . DS . $reqid . '.pem';
-$chainfile = $staging . DS . $reqid . '.chain';
+// One helper run for one name list. A function because a refused reverse DNS
+// name means a second run with the node's Name (NodeCertIssuer::issue).
+$signNames = function ($names) use ($staging, $csr, $type) {
+    // The id is the only caller-influenced value the helper sees, so it is
+    // generated here rather than accepted, and in the exact shape the helper
+    // validates.
+    $reqid = bin2hex(openssl_random_pseudo_bytes(16));
+    $csrfile = $staging . DS . $reqid . '.csr';
+    $sanfile = $staging . DS . $reqid . '.san';
+    $outfile = $staging . DS . $reqid . '.pem';
+    $chainfile = $staging . DS . $reqid . '.chain';
 
-file_put_contents($csrfile, $csr);
-file_put_contents($sanfile, implode("\n", $names) . "\n");
+    file_put_contents($csrfile, $csr);
+    file_put_contents($sanfile, implode("\n", $names) . "\n");
 
-// Both arguments are quoted even though both were generated here rather than
-// received: $type is one of two literals and $reqid is hex from
-// openssl_random_pseudo_bytes. Quoting them anyway costs nothing and means a
-// later change that lets either become caller-influenced does not silently
-// become a shell injection. The helper re-validates both regardless.
-$cmd = 'sudo -n '
-    . escapeshellarg(rtrim(FOG_BASE_DIR, DS) . '/bin/fog-sign-node-cert')
-    . ' ' . escapeshellarg($type)
-    . ' ' . escapeshellarg($reqid) . ' 2>&1';
-$output = shell_exec($cmd);
+    // Both arguments are quoted even though both were generated here rather
+    // than received: $type is one of two literals and $reqid is hex from
+    // openssl_random_pseudo_bytes. Quoting them anyway costs nothing and means
+    // a later change that lets either become caller-influenced does not
+    // silently become a shell injection. The helper re-validates both
+    // regardless.
+    $cmd = 'sudo -n '
+        . escapeshellarg(rtrim(FOG_BASE_DIR, DS) . '/bin/fog-sign-node-cert')
+        . ' ' . escapeshellarg($type)
+        . ' ' . escapeshellarg($reqid) . ' 2>&1';
+    $output = shell_exec($cmd);
 
-$leaf = file_exists($outfile) ? file_get_contents($outfile) : '';
-$chain = file_exists($chainfile) ? file_get_contents($chainfile) : '';
-foreach ([$csrfile, $sanfile, $outfile, $chainfile] as $tmp) {
-    if (file_exists($tmp)) {
-        unlink($tmp);
+    $leaf = file_exists($outfile) ? file_get_contents($outfile) : '';
+    $chain = file_exists($chainfile) ? file_get_contents($chainfile) : '';
+    foreach ([$csrfile, $sanfile, $outfile, $chainfile] as $tmp) {
+        if (file_exists($tmp)) {
+            unlink($tmp);
+        }
     }
-}
+    return ['leaf' => $leaf, 'chain' => $chain, 'output' => $output];
+};
 
-if (!$leaf || !$chain) {
+$issued = NodeCertIssuer::issue(
+    $signNames,
+    $names,
+    $ptrEntry,
+    function () use ($nodeName) {
+        return nodecertNameEntry($nodeName);
+    },
+    function ($line) {
+        error_log($line);
+    },
+    $remoteIP
+);
+if (409 === $issued['code']) {
+    nodecertRespond(409, ['error' => $issued['error']]);
+}
+$output = $issued['output'] ?? '';
+if (200 !== $issued['code']) {
     error_log(
         sprintf(
             'FOG nodecert: request from %s failed: %s',
@@ -267,6 +311,10 @@ if (!$leaf || !$chain) {
     );
     nodecertRespond(500, ['error' => trim((string) $output) ?: 'signing failed']);
 }
+$leaf = $issued['leaf'];
+$chain = $issued['chain'];
+// The names actually issued: the Name replaces a refused reverse DNS name.
+$names = $issued['names'];
 
 // Every issuance is recorded. A CA that signs without leaving a trail cannot
 // answer the one question that matters after an incident: what did it sign.

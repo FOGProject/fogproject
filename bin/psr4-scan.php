@@ -217,6 +217,9 @@ const TABLE = [
     // ancestry rule places. Net.
     'ContentToken' => 'Net',
     'ContentEndpoint' => 'Net',
+    // The retry decision of service/nodecert.php: static, no parent, so no RULES
+    // ancestry rule can place it. Net, beside the other service decisions.
+    'NodeCertIssuer' => 'Net',
     // The DNS Names validator and CA-constraint reader (#2313): static, no
     // parent, so no RULES ancestry rule can place it. Net, beside
     // NetworkServices, which reads its list rule.

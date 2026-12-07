@@ -97,7 +97,7 @@ run_helper() {
     # One entry per line, 'DNS:name' or 'IP:addr' -- the helper re-validates
     # each and refuses anything else, since a line with '[' or '=' would open a
     # new section in the extension file it builds.
-    printf 'DNS:node1.test.local\n' > "$STAGE/${reqid}.san"
+    printf '%s\n' "${SAN_CONTENT:-DNS:node1.test.local}" > "$STAGE/${reqid}.san"
     rm -f "$STAGE/${reqid}.pem" "$STAGE/${reqid}.chain"
     # Two rewrites, both so the real signing logic can run in a test:
     #   - CONF, because the helper deliberately takes no path from its caller;
@@ -303,6 +303,81 @@ HELPER_OUT="$("$WORK/helper.sh" web "$hreq" 2>&1)"
     && ok "H: a refused name entry is named by line number only" \
     || bad "H: the refusal printed the entry or no line number (output: ${HELPER_OUT})"
 rm -f "$STAGE/${hreq}.san"
+
+# --- I. a DNS name outside the CA is refused before signing ------------------
+# The web user cannot read the CA certificate, so service/nodecert.php cannot
+# check a name against its nameConstraints. The helper does, and says so with
+# exit 5 and two fixed lines, which is what lets the endpoint fall back to the
+# node's Name. Before this the signing succeeded and the post-sign verify then
+# failed with a message that named no name. The CA here permits DNS lab.test.
+# mkconstrained NAME EXTENSION-VALUE makes a CA whose nameConstraints is that
+# openssl config value, and points the helper's config at it.
+mkconstrained() {
+    local d="$WORK/$1"
+    mkdir -p "$d"
+    openssl req -x509 -new -nodes -newkey rsa:2048 -sha256 -days 5 \
+        -subj "/CN=$1 Root" -keyout "$d/root.key" -out "$d/root.pem" \
+        -addext "basicConstraints=critical,CA:TRUE" >/dev/null 2>&1
+    openssl req -new -nodes -newkey rsa:2048 -sha256 -subj "/CN=$1 Web CA" \
+        -keyout "$d/int.key" -out "$d/int.csr" >/dev/null 2>&1
+    printf '[v3_int]\nbasicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\nnameConstraints=critical,%s\n' "$2" > "$d/int.cnf"
+    openssl x509 -req -in "$d/int.csr" -CA "$d/root.pem" -CAkey "$d/root.key" \
+        -CAcreateserial -sha256 -days 5 -extensions v3_int -extfile "$d/int.cnf" \
+        -out "$d/int.pem" >/dev/null 2>&1
+    cat "$d/int.pem" "$d/root.pem" > "$d/chain.pem"
+    writeconf \
+        "PKI_WEB_CA_CERT=$d/int.pem" \
+        "PKI_WEB_CA_KEY=$d/int.key" \
+        "PKI_ROOT_CERT=$d/root.pem" \
+        "PKI_WEB_ANCHOR=$d/root.pem" \
+        "PKI_WEB_CHAIN=$d/chain.pem" \
+        "PKI_STAGING=$STAGE"
+}
+
+mkconstrained lab 'permitted;DNS:lab.test'
+
+SAN_CONTENT='DNS:host.containers.internal' run_helper web
+is "$HELPER_ST" "5" "I: a name outside the CA exits 5"
+is "$HELPER_OUT" "refused: the CA does not permit DNS name(s): host.containers.internal
+permitted: lab.test" "I: the refusal is exactly the two lines"
+[[ ! -e $LEAF && ! -e $CHAIN ]] && ok "I: nothing was written to staging" \
+    || bad "I: a certificate file was written for a refused name"
+
+SAN_CONTENT='DNS:node1.lab.test' run_helper web
+is "$HELPER_ST" "0" "I: a name under the base is issued (output: ${HELPER_OUT})"
+[[ -s $LEAF ]] && ok "I: and a leaf was written" || bad "I: no leaf for a permitted name"
+
+SAN_CONTENT='DNS:NODE1.Lab.Test' run_helper web
+is "$HELPER_ST" "0" "I: the match ignores case (output: ${HELPER_OUT})"
+
+SAN_CONTENT='DNS:lab.test' run_helper web
+is "$HELPER_ST" "0" "I: the base itself is permitted (output: ${HELPER_OUT})"
+
+SAN_CONTENT='DNS:evillab.test' run_helper web
+is "$HELPER_ST" "5" "I: a base does not permit a name that merely ends in it"
+
+SAN_CONTENT='DNS:node1.lab.test
+DNS:evillab.test
+DNS:other.example' run_helper web
+is "$HELPER_ST" "5" "I: one good name does not excuse the others"
+is "$HELPER_OUT" "refused: the CA does not permit DNS name(s): evillab.test other.example
+permitted: lab.test" "I: only the refused names are listed"
+
+# Two more base forms, which OpenSSL reads differently from a bare domain. A
+# leading dot (".lab.test") permits names beneath it and NOT "lab.test" itself;
+# an empty base permits every name.
+
+mkconstrained dotbase 'permitted;DNS:.lab.test'
+SAN_CONTENT='DNS:x.lab.test' run_helper web
+is "$HELPER_ST" "0" "I: a leading-dot base permits a name beneath it (output: ${HELPER_OUT})"
+SAN_CONTENT='DNS:lab.test' run_helper web
+is "$HELPER_ST" "5" "I: a leading-dot base does not permit the bare domain (output: ${HELPER_OUT})"
+
+# openssl's config syntax cannot spell an empty dNSName, so the extension is
+# given as DER: permitted subtrees "lab.test" and "".
+mkconstrained openbase 'DER:30:12:a0:10:30:0a:82:08:6c:61:62:2e:74:65:73:74:30:02:82:00'
+SAN_CONTENT='DNS:other.example' run_helper web
+is "$HELPER_ST" "0" "I: an empty base permits any name (output: ${HELPER_OUT})"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1
