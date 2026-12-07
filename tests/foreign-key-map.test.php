@@ -75,6 +75,9 @@ $notAReference = [
     // The port VLAN id a switch reported over LLDP. Untrusted display data,
     // not a row id (schema 529, #2480).
     'hostNetworkNeighbor.hnnPVID',
+    // The same port VLAN id, kept in the connection history. Untrusted
+    // display data, not a row id (schema 536, #2477).
+    'hostNetworkConnection.hncPVID',
 ];
 
 $validActions = ['CASCADE', 'RESTRICT', 'SET NULL', 'none'];
@@ -459,6 +462,9 @@ $expected = [
     'hostFirmware.hfHostID',
     // The network discovery rows (schema 529, #2480). A satellite of the host, CASCADE.
     'hostNetworkNeighbor.hnnHostID',
+    // The network discovery connection history (schema 536, #2477). A
+    // satellite of the host, CASCADE.
+    'hostNetworkConnection.hncHostID',
     'nodeAddresses.naStorageNodeID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its

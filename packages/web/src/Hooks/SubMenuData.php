@@ -119,6 +119,7 @@ class SubMenuData extends Hook
                     'netleases' => _('DHCP Leases'),
                     'netreservations' => _('Reservations'),
                     'netscopes' => _('DHCP Scopes'),
+                    'nettopology' => _('Network Topology'),
                     'netrelay' => _('Routing and Relay'),
                     'netpxe' => _('PXE Health'),
                     'netvlans' => _('VLANs'),

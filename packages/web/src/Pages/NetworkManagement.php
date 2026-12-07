@@ -16,7 +16,10 @@ namespace FOG\Pages;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\CSRF;
+use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
+use FOG\Items\HostNetworkNeighbor;
+use FOG\Managers\HostNetworkNeighborManager;
 use FOG\Managers\NetworkDnsRecordManager;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Managers\NetworkNameRequestManager;
@@ -72,6 +75,10 @@ use FOG\Service\NetworkServiceRunner;
  * It shows the VLANs card only to a holder of network.vlan.
  * netpxe (PXE Health, #2267) takes the default as well: a GET is
  * settings.view. It changes nothing.
+ * nettopology (Network Topology, #2477) takes the default: the page, its
+ * grid feed getnettopology and the download nettopologyexport are
+ * settings.view. Every row, count and filter option is also inside the
+ * host site boundary. It changes nothing.
  *
  * @category NetworkManagement
  * @package  FOGProject
@@ -93,6 +100,21 @@ class NetworkManagement extends FOGPage
      * @var array
      */
     const VLAN_ACTIONS = ['add', 'remove', 'confirm'];
+    /**
+     * The request fields of the Network Topology filters, and the filter
+     * key topology() takes for each.
+     *
+     * @var array
+     */
+    const TOPOLOGY_FILTERS = [
+        'topoSwitch' => 'switch',
+        'topoVlan' => 'vlan',
+        'topoSpeed' => 'speed',
+        'topoGroup' => 'group',
+        'topoScope' => 'scope',
+        'topoStale' => 'stale',
+        'topoChanged' => 'changed'
+    ];
     /**
      * Initializes the network page.
      *
@@ -5188,6 +5210,319 @@ class NetworkManagement extends FOGPage
                 ]
             )
         );
+    }
+    /**
+     * The Network Topology page (#2477): which switch and port each host
+     * is cabled to, with filters and an export.
+     *
+     * No permission override: sub=nettopology resolves to network ->
+     * settings, and a GET to settings.view (Authorization::_subToAction()).
+     * So do sub=getnettopology, by its 'get' prefix, and the GET download
+     * sub=nettopologyexport. Every row, count and filter option is inside
+     * the host site boundary (Authorization::scopedObjectWhere()).
+     * Read-only: it changes nothing.
+     *
+     * @return void
+     */
+    public function nettopology()
+    {
+        $this->title = _('Network Topology');
+        $e = ['Initiator', 'e'];
+        $options = HostNetworkNeighborManager::topologyOptions(
+            self::_topologyScope()
+        );
+        $select = function ($name, $label, array $items) use ($e) {
+            $html = '<div class="col-md-3 mb-2">'
+                . '<label class="form-label" for="' . $e($name) . '">'
+                . $e($label) . '</label>'
+                . '<select class="form-select topology-filter" id="'
+                . $e($name) . '" name="' . $e($name) . '">'
+                . '<option value="">' . $e(_('Any')) . '</option>';
+            foreach ($items as $item) {
+                $html .= '<option value="' . $e($item['value']) . '">'
+                    . $e($item['label']) . '</option>';
+            }
+            return $html . '</select></div>';
+        };
+        $days = function (array $list, $text) {
+            $out = [];
+            foreach ($list as $n) {
+                $out[] = ['value' => (string)$n, 'label' => sprintf($text, $n)];
+            }
+            return $out;
+        };
+        $filters = '<div class="row" id="topologyFilters">'
+            . $select('topoSwitch', _('Switch'), $options['switches'])
+            . $select('topoVlan', _('VLAN'), $options['vlans'])
+            . $select('topoSpeed', _('Link speed'), $options['speeds'])
+            . $select('topoGroup', _('Group'), $options['groups'])
+            . $select('topoScope', _('DHCP scope'), $options['scopes'])
+            . $select(
+                'topoStale',
+                _('Last seen'),
+                $days(
+                    HostNetworkNeighborManager::STALE_DAYS,
+                    _('Older than %d days')
+                )
+            )
+            . $select(
+                'topoChanged',
+                _('Changed'),
+                $days(
+                    HostNetworkNeighborManager::CHANGED_DAYS,
+                    _('Changed in the last %d days')
+                )
+            )
+            . '</div>';
+
+        $this->headerData = self::_topologyHeaders();
+        $this->attributes = array_fill(0, count($this->headerData), []);
+
+        echo $this->_box(_('Filters'), $filters);
+        echo $this->_box(
+            _('Network Topology'),
+            $this->process(
+                12,
+                'nettopology-table',
+                '',
+                'display table table-bordered table-striped'
+            )
+        );
+    }
+    /**
+     * The Network Topology grid's rows, as DataTables JSON.
+     *
+     * The sub name starts with "get", so Authorization::_subToAction() maps
+     * it to view, and to settings.view. The rows, both counts and every
+     * filter are inside the host site boundary.
+     *
+     * @return void
+     */
+    public function getnettopology()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+
+        $columns = (array)self::requestParam('columns', []);
+        $order = [];
+        foreach ((array)self::requestParam('order', []) as $pair) {
+            if (!is_array($pair)) {
+                continue;
+            }
+            $index = (int)($pair['column'] ?? -1);
+            $column = $columns[$index]['data'] ?? '';
+            // topology() keeps only the grid columns it knows.
+            $order[] = [
+                is_string($column) ? $column : '',
+                (string)($pair['dir'] ?? 'asc')
+            ];
+        }
+        $length = (int)self::requestParam('length', 10);
+        if ($length < 1 || $length > FOGManagerController::MAX_ROWS) {
+            $length = FOGManagerController::MAX_ROWS;
+        }
+        $result = HostNetworkNeighborManager::topology(
+            self::_topologyFilters($_POST),
+            self::_topologyScope(),
+            self::_topologySearch($_POST),
+            $order,
+            max(0, (int)self::requestParam('start', 0)),
+            $length
+        );
+        $rows = [];
+        foreach ($result['rows'] as $r) {
+            $rows[] = self::_topologyRow($r);
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'draw' => (int)self::requestParam('draw', 0),
+                    'recordsTotal' => $result['total'],
+                    'recordsFiltered' => $result['filtered'],
+                    'data' => $rows
+                ],
+                JSON_UNESCAPED_UNICODE
+            )
+        );
+    }
+    /**
+     * Sends every Network Topology row that matches the filters and the
+     * search as a CSV download.
+     *
+     * A GET: sub=nettopologyexport resolves to settings.view. The permission
+     * is checked again here, as netprofilesexport() does. The rows are
+     * inside the host site boundary and have no row cap. The switch sends
+     * the LLDP text, so every cell goes through FOGPage::csvFormulaSafe().
+     *
+     * @return void
+     */
+    public function nettopologyexport()
+    {
+        self::is_authorized();
+        if (!Authorization::can('settings.view')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to export the '
+                        . 'network topology.'),
+                    'title' => _('Network Topology')
+                ]
+            );
+        }
+        $result = HostNetworkNeighborManager::topology(
+            self::_topologyFilters($_GET),
+            self::_topologyScope(),
+            self::_topologySearch($_GET),
+            [],
+            0,
+            -1
+        );
+        $keys = [
+            'switch', 'port', 'hostName', 'interface', 'mac', 'portDescr',
+            'vlan', 'speed', 'duplex', 'date'
+        ];
+        // The output buffer collapses whitespace: drop it so the file is
+        // written as it is.
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: text/csv; charset=UTF-8');
+        header(
+            'Content-Disposition: attachment; filename="fog-network-topology-'
+            . gmdate('Ymd-His') . '.csv"'
+        );
+        header('Cache-Control: private');
+        $fh = fopen('php://output', 'w');
+        // UTF-8 BOM so spreadsheet apps read accented characters correctly,
+        // as the other CSV exports write.
+        fwrite($fh, "\xEF\xBB\xBF");
+        fputcsv($fh, array_map([self::class, 'csvFormulaSafe'], self::_topologyHeaders()));
+        foreach ($result['rows'] as $r) {
+            $row = self::_topologyRow($r);
+            $line = [];
+            foreach ($keys as $key) {
+                $line[] = self::csvFormulaSafe((string)($row[$key] ?? ''));
+            }
+            fputcsv($fh, $line);
+        }
+        fclose($fh);
+        exit;
+    }
+    /**
+     * The Network Topology column titles, in grid order. The export writes
+     * them as its header row.
+     *
+     * @return array
+     */
+    private static function _topologyHeaders()
+    {
+        return [
+            _('Switch'),
+            _('Port'),
+            _('Host'),
+            _('Interface'),
+            _('MAC'),
+            _('Port description'),
+            _('VLAN'),
+            _('Link speed'),
+            _('Duplex'),
+            _('Last seen')
+        ];
+    }
+    /**
+     * The host site boundary of the Network Topology rows.
+     *
+     * @return string|null null for no boundary, '1=0' for no rows
+     */
+    private static function _topologyScope()
+    {
+        return Authorization::scopedObjectWhere(
+            'host',
+            '`hostNetworkNeighbor`.`hnnHostID`'
+        );
+    }
+    /**
+     * The Network Topology filters from one request array, keyed as
+     * topology() takes them. Empty is any.
+     *
+     * The grid passes the boot-sanitized $_POST and the export link the
+     * boot-sanitized $_GET, never requestParam(): FOGPageManager replays
+     * the last POST into $_POST on the next GET (setRequest() and
+     * resetRequest()), and the grid's POST exits before that is cleared.
+     * Through requestParam(), which reads POST first, the export got the
+     * grid's first filters instead of the ones in its own link.
+     *
+     * @param array $input $_POST for the grid, $_GET for the export
+     *
+     * @return array
+     */
+    private static function _topologyFilters(array $input)
+    {
+        $filters = [];
+        foreach (self::TOPOLOGY_FILTERS as $field => $key) {
+            $value = $input[$field] ?? '';
+            $filters[$key] = is_string($value) ? $value : '';
+        }
+        return $filters;
+    }
+    /**
+     * The Network Topology search text. The grid posts DataTables'
+     * search[value]; the export link sends search as plain text.
+     *
+     * @param array $input $_POST for the grid, $_GET for the export
+     *
+     * @return string
+     */
+    private static function _topologySearch(array $input)
+    {
+        $search = $input['search'] ?? '';
+        if (is_array($search)) {
+            $search = $search['value'] ?? '';
+        }
+        return is_string($search) ? trim($search) : '';
+    }
+    /**
+     * One Network Topology row, as the grid and the export show it.
+     *
+     * Switch is HostNetworkNeighbor::switchLabel() of the row. The grid escapes
+     * every column; the Host link escapes the name and casts the id.
+     *
+     * @param array $r one row of HostNetworkNeighborManager::topology()
+     *
+     * @return array
+     */
+    private static function _topologyRow(array $r)
+    {
+        // Common names, so the row can go to hasNeighbor() as it is.
+        $neighbor = [
+            'protocol' => $r['hnnProtocol'] ?? null,
+            'chassisID' => $r['hnnChassisID'] ?? null,
+            'sysName' => $r['hnnSysName'] ?? null,
+            'mgmtIP' => $r['hnnMgmtIP'] ?? null,
+            'portID' => $r['hnnPortID'] ?? null,
+            'portDescr' => $r['hnnPortDescr'] ?? null,
+            'pvid' => $r['hnnPVID'] ?? null,
+            'vlans' => $r['hnnVLANs'] ?? null,
+            'autoneg' => $r['hnnAutoneg'] ?? null
+        ];
+        return [
+            'id' => (int)($r['hnnID'] ?? 0),
+            'switch' => HostNetworkNeighbor::switchLabel($neighbor),
+            'port' => (string)($r['hnnPortID'] ?? ''),
+            'hostID' => (int)($r['hnnHostID'] ?? 0),
+            'hostName' => (string)($r['hostName'] ?? ''),
+            'interface' => (string)($r['hnnInterface'] ?? ''),
+            'mac' => (string)($r['hnnMAC'] ?? ''),
+            'portDescr' => (string)($r['hnnPortDescr'] ?? ''),
+            'vlan' => HostNetworkNeighbor::vlanLabel(
+                $neighbor['pvid'],
+                $neighbor['vlans']
+            ),
+            'speed' => HostNetworkNeighbor::speedLabel($r['hnnSpeed'] ?? null),
+            'duplex' => (string)($r['hnnDuplex'] ?? ''),
+            'date' => (string)($r['hnnDate'] ?? '')
+        ];
     }
     /**
      * The Network Settings page: the typed DHCP, DNS and router advertisement

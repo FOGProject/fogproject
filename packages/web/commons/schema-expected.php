@@ -575,6 +575,25 @@ return [
                 'hnnDate' => 'datetime DEFAULT NULL',
             ],
         ],
+        'hostNetworkConnection' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hostNetworkConnection` ( `hncID` int(11) NOT NULL AUTO_INCREMENT, `hncHostID` int(11) NOT NULL, `hncInterface` varchar(32) NOT NULL DEFAULT \'\', `hncMAC` varchar(17) NOT NULL DEFAULT \'\', `hncHeard` tinyint(1) NOT NULL DEFAULT 0, `hncChassisID` varchar(255) NOT NULL DEFAULT \'\', `hncSysName` varchar(255) NOT NULL DEFAULT \'\', `hncPortID` varchar(255) NOT NULL DEFAULT \'\', `hncPortDescr` varchar(255) NOT NULL DEFAULT \'\', `hncPVID` int(11) DEFAULT NULL, `hncVLANs` varchar(255) NOT NULL DEFAULT \'\', `hncSpeed` int(11) DEFAULT NULL, `hncFirstSeen` datetime NOT NULL, `hncLastSeen` datetime NOT NULL, PRIMARY KEY (`hncID`), KEY `hncHostMAC` (`hncHostID`,`hncMAC`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hncID' => 'int(11) NOT NULL',
+                'hncHostID' => 'int(11) NOT NULL',
+                'hncInterface' => 'varchar(32) NOT NULL DEFAULT \'\'',
+                'hncMAC' => 'varchar(17) NOT NULL DEFAULT \'\'',
+                'hncHeard' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'hncChassisID' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hncSysName' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hncPortID' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hncPortDescr' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hncPVID' => 'int(11) DEFAULT NULL',
+                'hncVLANs' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'hncSpeed' => 'int(11) DEFAULT NULL',
+                'hncFirstSeen' => 'datetime NOT NULL',
+                'hncLastSeen' => 'datetime NOT NULL',
+            ],
+        ],
         'hostFactState' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `hostFactState` ( `hfsID` int(11) NOT NULL AUTO_INCREMENT, `hfsHostID` int(11) NOT NULL, `hfsKind` varchar(32) NOT NULL, `hfsHash` varchar(64) NOT NULL DEFAULT \'\', `hfsUpdated` datetime DEFAULT NULL, PRIMARY KEY (`hfsID`), UNIQUE KEY `hfsHostKind` (`hfsHostID`,`hfsKind`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

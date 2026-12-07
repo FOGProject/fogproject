@@ -15068,3 +15068,95 @@ $this->schema[] = [
     "ALTER TABLE `nfsGroupMembers` "
     . "ADD COLUMN `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 0",
 ];
+
+// 536
+$this->schema[] = [
+    // Network Discovery connection history (#2477 phase 2). hostNetworkNeighbor
+    // keeps only the last report of a host. This table keeps one row per
+    // continuous connection of a network adapter: the key is the lower-case
+    // MAC, the heard flag, the chassis ID and the port ID. A report with the
+    // same key moves hncLastSeen; a new key adds a row
+    // (HostNetworkNeighborManager::replaceForHost()). hncHeard is 1 when the
+    // row heard a neighbor (HostNetworkNeighbor::hasNeighbor()), so a sparse
+    // neighbor never shares a key with "No LLDP heard".
+    //
+    // hncHostID is a satellite of the host: the rows go with the host
+    // (CASCADE in commons/schema-constraints.php, group 14, like
+    // hostNetworkNeighbor). It is int(11) to match hosts.hostID.
+    "CREATE TABLE IF NOT EXISTS `hostNetworkConnection` ( "
+    . "`hncID` int(11) NOT NULL AUTO_INCREMENT, "
+    . "`hncHostID` int(11) NOT NULL, "
+    . "`hncInterface` varchar(32) NOT NULL DEFAULT '', "
+    . "`hncMAC` varchar(17) NOT NULL DEFAULT '', "
+    . "`hncHeard` tinyint(1) NOT NULL DEFAULT 0, "
+    . "`hncChassisID` varchar(255) NOT NULL DEFAULT '', "
+    . "`hncSysName` varchar(255) NOT NULL DEFAULT '', "
+    . "`hncPortID` varchar(255) NOT NULL DEFAULT '', "
+    . "`hncPortDescr` varchar(255) NOT NULL DEFAULT '', "
+    . "`hncPVID` int(11) DEFAULT NULL, "
+    . "`hncVLANs` varchar(255) NOT NULL DEFAULT '', "
+    . "`hncSpeed` int(11) DEFAULT NULL, "
+    . "`hncFirstSeen` datetime NOT NULL, "
+    . "`hncLastSeen` datetime NOT NULL, "
+    . "PRIMARY KEY (`hncID`), "
+    . "KEY `hncHostMAC` (`hncHostID`,`hncMAC`) "
+    . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
+    // The history ages out by the shared retention sweep
+    // (FOG\Audit\Retention::coreRegistry(), dated by hncLastSeen). 0 keeps
+    // every row, as every other registry entry does by default. INSERT
+    // IGNORE keeps an administrator's value if the step runs again. No
+    // apostrophe in the text: the SQL is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_NETDISCOVERY_HISTORY_RETENTION_DAYS','How many days of network "
+    . "discovery connection history to keep. Each row is one switch and port "
+    . "that one network adapter of a host was connected to. A row is aged "
+    . "by the last time it was seen. 0 keeps everything forever, which is "
+    . "the default. Shortening this window is recorded in the audit trail "
+    . "before it takes effect.','0','Logging Settings')",
+    // Backfill from the current reports, so a host discovered before this
+    // step does not show an empty history. One row per distinct (host,
+    // lower-case MAC, heard, chassis ID, port ID). The lowest hnnID of each
+    // key supplies the copied columns, so the statement is valid under
+    // ONLY_FULL_GROUP_BY. A row with no date is skipped.
+    //
+    // The heard rule in SQL: a row is NOT heard when each text column of
+    // HostNetworkNeighbor::NEIGHBOR_FIELDS is '' or NULL and each integer
+    // column IS NULL. An integer 0 is heard, as in hasNeighbor(). An integer
+    // column is never compared with '': in MySQL 0 = '' is true.
+    //
+    // Last in the step, so a rerun after a failure here does not copy the
+    // rows twice: the step only completes when this statement succeeds.
+    "INSERT INTO `hostNetworkConnection` "
+    . "(`hncHostID`,`hncInterface`,`hncMAC`,`hncHeard`,`hncChassisID`,"
+    . "`hncSysName`,`hncPortID`,`hncPortDescr`,`hncPVID`,`hncVLANs`,"
+    . "`hncSpeed`,`hncFirstSeen`,`hncLastSeen`) "
+    . "SELECT `n`.`hnnHostID`,`n`.`hnnInterface`,LOWER(`n`.`hnnMAC`),"
+    . "IF(COALESCE(`n`.`hnnProtocol`,'') = '' "
+    . "AND COALESCE(`n`.`hnnChassisID`,'') = '' "
+    . "AND COALESCE(`n`.`hnnSysName`,'') = '' "
+    . "AND COALESCE(`n`.`hnnMgmtIP`,'') = '' "
+    . "AND COALESCE(`n`.`hnnPortID`,'') = '' "
+    . "AND COALESCE(`n`.`hnnPortDescr`,'') = '' "
+    . "AND COALESCE(`n`.`hnnVLANs`,'') = '' "
+    . "AND `n`.`hnnPVID` IS NULL AND `n`.`hnnAutoneg` IS NULL,0,1),"
+    . "`n`.`hnnChassisID`,`n`.`hnnSysName`,`n`.`hnnPortID`,"
+    . "`n`.`hnnPortDescr`,`n`.`hnnPVID`,`n`.`hnnVLANs`,`n`.`hnnSpeed`,"
+    . "`n`.`hnnDate`,`n`.`hnnDate` "
+    . "FROM `hostNetworkNeighbor` `n` "
+    . "JOIN (SELECT MIN(`k`.`hnnID`) AS `firstID` "
+    . "FROM `hostNetworkNeighbor` `k` "
+    . "WHERE `k`.`hnnDate` IS NOT NULL "
+    . "GROUP BY `k`.`hnnHostID`,LOWER(`k`.`hnnMAC`),"
+    . "IF(COALESCE(`k`.`hnnProtocol`,'') = '' "
+    . "AND COALESCE(`k`.`hnnChassisID`,'') = '' "
+    . "AND COALESCE(`k`.`hnnSysName`,'') = '' "
+    . "AND COALESCE(`k`.`hnnMgmtIP`,'') = '' "
+    . "AND COALESCE(`k`.`hnnPortID`,'') = '' "
+    . "AND COALESCE(`k`.`hnnPortDescr`,'') = '' "
+    . "AND COALESCE(`k`.`hnnVLANs`,'') = '' "
+    . "AND `k`.`hnnPVID` IS NULL AND `k`.`hnnAutoneg` IS NULL,0,1),"
+    . "`k`.`hnnChassisID`,`k`.`hnnPortID`) `f` "
+    . "ON `f`.`firstID` = `n`.`hnnID`",
+];

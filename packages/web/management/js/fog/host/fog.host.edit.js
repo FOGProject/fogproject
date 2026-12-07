@@ -1185,6 +1185,38 @@
         }
     });
 
+    // Where each network adapter was connected before (#2477): one row per
+    // continuous connection, newest first. The switch sent the text, so
+    // every column only escapes. The server builds the Switch, speed and
+    // VLAN text.
+    var hostNetConnectionTable = $('#host-netconnection-table').registerTable(null, {
+        columns: [
+            $.escapedColumn('interface'),
+            $.escapedColumn('mac'),
+            $.escapedColumn('switch'),
+            $.escapedColumn('portID'),
+            $.escapedColumn('portDescr'),
+            $.escapedColumn('vlan'),
+            $.escapedColumn('speed'),
+            $.escapedColumn('firstSeen'),
+            $.escapedColumn('lastSeen')
+        ],
+        order: [
+            [8, 'desc']
+        ],
+        rowId: 'id',
+        processing: true,
+        serverSide: true,
+        select: false,
+        ajax: {
+            url: '../management/index.php?node='
+                + Common.node
+                + '&sub=getNetworkConnectionHistory&id='
+                + Common.id,
+            type: 'post'
+        }
+    });
+
     // FOG CLIENT AREA
     // ---------------------------------------------------------------
     // CLIENT SETTINGS TAB
