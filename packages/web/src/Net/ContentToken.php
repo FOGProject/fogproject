@@ -1,6 +1,6 @@
 <?php
 /**
- * The per-task read token, and the three variables that carry it to FOS.
+ * The per-task read token, and the four variables that carry it to FOS.
  *
  * PHP version 7.4+
  *
@@ -18,9 +18,9 @@ use FOG\Boot\FosTlsPin;
 /**
  * Mints the read token that service/content.php accepts (ADR 0046, step 1).
  *
- * service/hostinfo.php calls forTask() last, and sends the three variables it
- * returns: fogcontenturl, fogcontentpin and fogcontenttoken. They are empty
- * unless every condition holds:
+ * service/hostinfo.php calls forTask() last, and sends the four variables it
+ * returns: fogcontenturl, fogcontentpin, fogcontenttoken and
+ * fogcontentmanifest. They are empty unless every condition holds:
  *
  *  - the task is a deploy and not multicast;
  *  - the task's storage node is the node hostinfo.php chose, has serveHttps
@@ -90,7 +90,7 @@ class ContentToken extends FOGBase
     ): array {
         $io += self::defaultIo();
         $none = array_fill_keys(self::NAMES, '');
-        // Only a FOS that reads the three safely asks for them. An older FOS,
+        // Only a FOS that reads the four safely asks for them. An older FOS,
         // a USB boot or a registration exports every reply value to every
         // script, so it gets no token, and none is minted for it.
         $offer = $asked
@@ -205,6 +205,7 @@ class ContentToken extends FOGBase
         if ($imageID < 1) {
             return null;
         }
+        $generation = (int)$Image->get('generation');
         $verified = $io['rows'](
             'SELECT `ivID` FROM `imageVerifications` '
             . 'WHERE `ivImageID` = :image AND `ivNodeID` = :node '
@@ -212,7 +213,7 @@ class ContentToken extends FOGBase
             [
                 ':image' => $imageID,
                 ':node' => (int)$StorageNode->get('id'),
-                ':gen' => (int)$Image->get('generation'),
+                ':gen' => $generation,
             ]
         );
         if (count($verified) < 1) {
@@ -229,7 +230,7 @@ class ContentToken extends FOGBase
             'url' => $url,
             'pin' => $pin,
             'imageID' => $imageID,
-            'generation' => (int)$Image->get('generation'),
+            'generation' => $generation,
         ];
     }
     /**

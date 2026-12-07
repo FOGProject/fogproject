@@ -4,14 +4,13 @@
  * condition holds (ADR 0046).
  *
  * The four variables fogcontenturl, fogcontentpin, fogcontenttoken and
- * fogcontentmanifest carry
- * a bearer credential to FOS, so a token must exist only for a deploy task on
- * a node that serves HTTPS, has a pin, and holds a verified copy of the
- * image's current generation. This drives the real FOG\Net\ContentToken with
+ * fogcontentmanifest carry a bearer credential to FOS, so a token must exist
+ * only for a deploy task on a node that serves HTTPS, has a pin, and holds a
+ * verified copy of the image's current generation. This drives the real FOG\Net\ContentToken with
  * a fake database (an array of imageVerifications rows that the fake filters
  * by the bound values, and a log of the UPDATE statements). It checks that:
  *
- *  - every condition fails closed: the three values are empty, and the task
+ *  - every condition fails closed: the four values are empty, and the task
  *    stores no hash;
  *  - the stored value is the sha256 of the token, never the token;
  *  - a failure clears a hash that an earlier call stored, so a token from an
@@ -19,7 +18,7 @@
  *  - the pin of a node on this machine is read live, and the stored pin of
  *    any other node is the one sent;
  *  - an IPv6 node address is in brackets, as storageip is built;
- *  - hostinfo.php sends the three values last, after the hook and the kernel
+ *  - hostinfo.php sends the four values last, after the hook and the kernel
  *    line's variables, as debugsshkeys is sent.
  *
  * The kernel line and the stripping are in hostinfo-kernel-parity.test.php.
@@ -96,6 +95,12 @@ class ContentTokenFakeType
     }
 }
 
+// The manifest rows of image 3, generation 4, for the forTask fake and the
+// real handler.
+$manifestRows = [
+    ['imfPath' => 'd1p1.img', 'imfSize' => '10', 'imfSha256' => str_repeat('b', 64)],
+    ['imfPath' => 'sub/d1p2.img', 'imfSize' => '20', 'imfSha256' => str_repeat('c', 64)],
+];
 $pin = base64_encode(hash('sha256', 'node key', true));
 $livePin = base64_encode(hash('sha256', 'live key', true));
 
@@ -106,7 +111,7 @@ $livePin = base64_encode(hash('sha256', 'live key', true));
  *
  * @return array
  */
-$run = function (array $o = []) use ($pin, $livePin) {
+$run = function (array $o = []) use ($pin, $livePin, $manifestRows) {
     $node = new ContentTokenFakeModel(
         ($o['node'] ?? []) + [
             'id' => 7, 'ip' => '10.0.0.5', 'webroot' => 'fog',
@@ -123,10 +128,7 @@ $run = function (array $o = []) use ($pin, $livePin) {
     $rows = $o['rows'] ?? [
         ['ivID' => 1, 'ivImageID' => 3, 'ivNodeID' => 7, 'ivGeneration' => 4, 'ivState' => 'verified'],
     ];
-    $manifest = $o['manifest'] ?? [
-        ['imfPath' => 'd1p1.img', 'imfSize' => '10', 'imfSha256' => str_repeat('b', 64)],
-        ['imfPath' => 'sub/d1p2.img', 'imfSize' => '20', 'imfSha256' => str_repeat('c', 64)],
-    ];
+    $manifest = $o['manifest'] ?? $manifestRows;
     $writes = [];
     $binds = [];
     $io = [
@@ -169,7 +171,7 @@ $empty = ['fogcontenturl' => '', 'fogcontentpin' => '', 'fogcontenttoken' => '',
 // The good case.
 list($v, $w, $task, $binds) = $run();
 $t->check(
-    'a good deploy task gets the three values',
+    'a good deploy task gets the four values',
     array_keys($v) === ContentToken::NAMES
     && 'https://10.0.0.5/fog/service/content.php' === $v['fogcontenturl']
     && $pin === $v['fogcontentpin']
@@ -187,20 +189,57 @@ $t->check(
     'the verification is asked for this image, this node and the current generation',
     [':image' => 3, ':node' => 7, ':gen' => 4] === $binds
 );
+// fogcontentmanifest is the sha256 of the body that the real handler serves
+// for op=manifest to the task that holds the token: ContentEndpoint::handle()
+// is the path service/content.php runs.
+$_SERVER['FOG_SEND_HEADER'] = 'X-Accel-Redirect';
+$_SERVER['FOG_SEND_ROOT'] = '/images';
+$served = ContentEndpoint::handle(
+    $v['fogcontenttoken'],
+    ['op' => 'manifest', 'imageid' => '3'],
+    [
+        'rows' => function ($sql, $b) use ($v, $manifestRows) {
+            if (false !== strpos($sql, 'FROM `tasks`')) {
+                return hash('sha256', $v['fogcontenttoken']) === $b[':hash']
+                    ? [['taskID' => 99, 'taskImageID' => 3, 'taskNFSMemberID' => 7,
+                        'taskReadTokenHash' => $b[':hash']]]
+                    : [];
+            }
+            if (false !== strpos($sql, 'FROM `nfsGroupMembers`')) {
+                return [['ngmHostname' => '10.0.0.5', 'ngmRootPath' => '/images/']];
+            }
+            if (false !== strpos($sql, 'FROM `images`')) {
+                return [['imagePath' => 'imgA', 'imageGeneration' => 4]];
+            }
+            return $manifestRows;
+        },
+        'isLocal' => function ($host) {
+            return true;
+        },
+        'liveStates' => function () {
+            return [3];
+        },
+    ]
+);
+unset($_SERVER['FOG_SEND_HEADER'], $_SERVER['FOG_SEND_ROOT']);
+$t->check(
+    'the handler serves the manifest to the token that forTask minted',
+    200 === $served['status'] && 'application/json' === $served['type']
+);
 list($v2) = $run();
-// fogcontentmanifest is the sha256 of the body content.php serves.
-$served = ContentEndpoint::manifestBody(3, 4, [
-    'rows' => function ($sql, $b) {
-        return [
-            ['imfPath' => 'd1p1.img', 'imfSize' => '10', 'imfSha256' => str_repeat('b', 64)],
-            ['imfPath' => 'sub/d1p2.img', 'imfSize' => '20', 'imfSha256' => str_repeat('c', 64)],
-        ];
-    },
-]);
 $t->check(
     'fogcontentmanifest is the sha256 of the manifest body',
     1 === preg_match('/^[0-9a-f]{64}$/', $v['fogcontentmanifest'])
-    && hash('sha256', (string)$served) === $v['fogcontentmanifest']
+    && hash('sha256', $served['body']) === $v['fogcontentmanifest']
+);
+// The header content.php sends before it echoes the body: without it
+// Initiator::sanitizeOutput rewrites whitespace, and the hash no longer matches.
+$contentPhp = (string)file_get_contents(__DIR__ . '/../packages/web/service/content.php');
+$t->check(
+    'content.php sends Content-Type before it echoes the body',
+    false !== ($h = strpos($contentPhp, "header('Content-Type: ' . \$answer['type'])"))
+    && false !== ($e = strpos($contentPhp, "echo \$answer['body']"))
+    && $h < $e
 );
 $t->check('each call mints a new token', $v['fogcontenttoken'] !== $v2['fogcontenttoken']);
 
@@ -233,7 +272,7 @@ $closed = [
 ];
 foreach ($closed as $label => $o) {
     list($v, $w, $o_task) = $run($o);
-    $t->check("$label: the three values are empty", $empty === $v);
+    $t->check("$label: the four values are empty", $empty === $v);
     if (isset($o['exec'])) {
         // The fake refuses every write, so the row never held the hash and
         // the task object does not claim it.
@@ -254,7 +293,7 @@ foreach ($closed as $label => $o) {
 // No node at all.
 $io = ['rows' => function () { return []; }, 'exec' => function () { return true; }];
 $t->check(
-    'no storage node: the three values are empty',
+    'no storage node: the four values are empty',
     $empty === ContentToken::forTask(
         new ContentTokenFakeModel(['id' => 1, 'readTokenHash' => '']),
         new ContentTokenFakeType(),
@@ -279,7 +318,7 @@ $t->check('a failure with no stored hash writes nothing', [] === $w);
 // earlier boot's hash is cleared.
 list($v, $w, $task) = $run(['asked' => false, 'task' => ['readTokenHash' => str_repeat('a', 64)]]);
 $t->check(
-    'no content=1: the three are empty and the stored hash is cleared',
+    'no content=1: the four are empty and the stored hash is cleared',
     $empty === $v && [[':hash' => '', ':id' => 99]] === $w && '' === $task->get('readTokenHash')
 );
 
@@ -308,7 +347,7 @@ $t->check(
     'https://node1.lan/imaging/service/content.php' === $v['fogcontenturl']
 );
 
-// hostinfo.php: the three values are sent last.
+// hostinfo.php: the four values are sent last.
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/hostinfo.php');
 $ssh = strpos($src, 'DebugSshKeys::forTask(');
 $tok = strpos($src, 'ContentToken::forTask(');
@@ -323,7 +362,7 @@ $t->check(
     && 1 === preg_match('/ContentToken::forTask\(\s*\$Task,\s*\$TaskType,\s*\$Image,\s*\$StorageNode \?\? null,/', $src)
 );
 // The opt-in is read from the request: a FOS that does not send content=1
-// gets the three empty.
+// gets the four empty.
 $t->check(
     'hostinfo.php passes content=1 from the request as the ask',
     false !== strpos($src, "'1' === (string)FOGCore::requestParam('content', '')")

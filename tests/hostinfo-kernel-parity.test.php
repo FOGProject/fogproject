@@ -117,7 +117,8 @@ $scenarios = [
     'hook-task-keys' => parityScenario(PARITY_DEPLOY, [], [], [
         'hookMutations' => ['HOST_INFO_EXPOSE' => ['repFields' => ['shutdown' => '0', 'chkdsk' => '9']]],
     ]),
-    // ADR 0046: fogcontenturl, fogcontentpin and fogcontenttoken reach FOS
+    // ADR 0046: fogcontenturl, fogcontentpin, fogcontenttoken and
+    // fogcontentmanifest reach FOS
     // only in the reply, and only from ContentToken. A value for one in the
     // task type's arguments, FOG_KERNEL_ARGS or the host's arguments is on
     // neither the kernel line nor in the reply.
@@ -281,7 +282,7 @@ $t->check(
     '10.0.0.3' === ($v['storageip'] ?? '') && '10.0.0.2' === ($f['storageip'] ?? '') && '10.0.0.2:/images/' === ($f['storage'] ?? '')
 );
 
-// The three content names are exempt from parity: the reply always sends
+// The four content names are exempt from parity: the reply always sends
 // them, and the kernel line never does.
 list($v, $f) = $results['content-args'];
 list($contentKernel) = renderParity($scenarios['content-args']);

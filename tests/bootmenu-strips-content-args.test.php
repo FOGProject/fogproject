@@ -1,9 +1,9 @@
 <?php
 /**
- * Both boot menus keep fogcontenturl, fogcontentpin and fogcontenttoken off
- * the kernel line (ADR 0046).
+ * Both boot menus keep fogcontenturl, fogcontentpin, fogcontenttoken and
+ * fogcontentmanifest off the kernel line (ADR 0046).
  *
- * The three names reach FOS only in the service/hostinfo.php reply, because
+ * The four names reach FOS only in the service/hostinfo.php reply, because
  * the kernel line travels over the PXE wire. Each menu builds the line from
  * three sources that an administrator can type into: FOG_KERNEL_ARGS, the
  * host's kernel arguments, and the task type's arguments. IpxeBootMenu and

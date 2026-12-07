@@ -195,7 +195,6 @@ class ContentEndpoint extends FOGBase
             return self::_text(404, 'not found');
         }
         if (false === $json) {
-            error_log('FOG content: a manifest could not be encoded');
             return self::_text(500, 'server error');
         }
         return ['status' => 200, 'type' => 'application/json', 'body' => $json];
@@ -216,6 +215,9 @@ class ContentEndpoint extends FOGBase
     public static function manifestBody(int $imageID, int $generation, array $io): ?string
     {
         $json = self::_encodeManifest($imageID, $generation, $io);
+        if (false === $json) {
+            error_log('FOG content: a manifest could not be encoded');
+        }
         return is_string($json) ? $json : null;
     }
     /**
@@ -234,7 +236,7 @@ class ContentEndpoint extends FOGBase
             'SELECT `imfPath`, `imfSize`, `imfSha256` '
             . 'FROM `imageManifestFiles` '
             . 'WHERE `imfImageID` = :image AND `imfGeneration` = :gen '
-            . 'ORDER BY `imfPath`',
+            . 'ORDER BY `imfPath`, `imfID`',
             [':image' => $imageID, ':gen' => $generation]
         );
         if (count($rows) < 1) {
