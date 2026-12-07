@@ -12,6 +12,7 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Boot\FosTlsPin;
 use FOG\Items\StorageNode;
 use FOG\Router\Route;
 
@@ -277,6 +278,17 @@ error_log(
         implode(', ', $names)
     )
 );
+
+// ADR 0046: FOS pins this node's web certificate key, so the master records
+// the pin of the key it just certified. The CSR's key is the key the issued
+// certificate carries. A code-signing certificate is never served over TLS,
+// so only a web certificate sets it.
+if ('web' === $type) {
+    $pin = FosTlsPin::pinOfCsr($csr);
+    if ('' !== $pin) {
+        $node->set('tlsPin', $pin)->save();
+    }
+}
 
 $root = BASEPATH . 'management' . DS . 'other' . DS . 'ca.cert.pem';
 nodecertRespond(

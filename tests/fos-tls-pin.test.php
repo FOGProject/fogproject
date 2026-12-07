@@ -145,6 +145,13 @@ namespace {
         "got '$got', want ' fogpin=$pinA'"
     );
 
+    // 1b. localPin() is the same read without the kernel argument prefix.
+    $check(
+        '1b. localPin() returns the bare pin',
+        $pinA === \FOG\Boot\FosTlsPin::localPin("https://127.0.0.1:$p1/fog/"),
+        "got '" . \FOG\Boot\FosTlsPin::localPin("https://127.0.0.1:$p1/fog/") . "'"
+    );
+
     // 2. The consumer agrees: curl accepts the pin the way FOS passes it.
     exec(
         sprintf(
