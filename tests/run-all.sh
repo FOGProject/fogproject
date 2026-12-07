@@ -43,6 +43,16 @@
 # to the results directory and prints its one-line result.
 #
 # The test path comes LAST because xargs appends it.
+#
+# The item @db is the database chain: one worker that runs every test listed in
+# db.list, one after another, so no two of them ever overlap.
+if [ "$1" = '--one' ] && [ "$3" = '@db' ]; then
+    while IFS= read -r t; do
+        # </dev/null: a test that reads stdin must not eat the rest of the list.
+        sh "$0" --one "$2" "$t" </dev/null
+    done <"$2/db.list"
+    exit 0
+fi
 if [ "$1" = '--one' ]; then
     results=$2
     t=$3
@@ -85,25 +95,40 @@ results=$(mktemp -d) || exit 1
 trap 'rm -rf "$results"' EXIT
 trap 'exit 1' INT TERM
 
+# Paths split on newlines only, so a checkout under a directory with a space
+# in its name still works.
+IFS='
+'
+
 # Every test, in file order -- the PHP tests, then the shell tests, as the
 # serial runner always ran them -- split into the database chain and the pool.
+# With no database tests, `grep -vxF ""` matches only empty lines, so the pool
+# keeps every test.
 all=$(ls "$testdir"/*.test.php 2>/dev/null; ls "$testdir"/*.test.sh 2>/dev/null)
-db=$(grep -lE 'FOG_TEST_DSN|REHEARSAL_CI_DB' $all 2>/dev/null)
+# The paths are expanded unquoted from here on, so no glob may re-expand them:
+# a checkout under a directory named like x[ab] would match a sibling.
+set -f
+# </dev/null: with no tests at all, grep would otherwise read the terminal.
+db=$(grep -lE 'FOG_TEST_DSN|REHEARSAL_CI_DB' $all </dev/null 2>/dev/null)
 pool=$(printf '%s\n' "$all" | grep -vxF "$db")
 
+# Serial is the pool at one job, with no separate chain.
 if [ "$jobs" -le 1 ]; then
-    for t in $all; do
-        sh "$self" --one "$results" "$t"
-    done
-else
-    (
-        for t in $db; do
-            sh "$self" --one "$results" "$t"
-        done
-    ) &
-    chain=$!
-    printf '%s\n' "$pool" | xargs -n 1 -P "$jobs" sh "$self" --one "$results"
-    wait "$chain"
+    jobs=1
+    db=''
+    pool=$all
+fi
+
+# The chain is one item in the pool, first so it starts at once, and not a
+# background job: a non-interactive shell starts a background job with SIGINT
+# ignored, so Ctrl-C would leave it running against the shared database.
+# NUL-separated, because xargs otherwise splits on blanks and reads quotes.
+if [ -n "$db" ]; then
+    printf '%s\n' "$db" >"$results/db.list"
+    pool=$(printf '@db\n%s' "$pool")
+fi
+if [ -n "$pool" ]; then
+    printf '%s\n' "$pool" | tr '\n' '\000' | xargs -0 -n 1 -P "$jobs" sh "$self" --one "$results"
 fi
 
 # Tally in file order. A test with no recorded status never finished -- a

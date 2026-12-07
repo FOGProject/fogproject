@@ -79,7 +79,10 @@ body() {
 
 echo "1. the update source is https, and stays https"
 
-if joined "$UPD" | grep -qiE 'sourceforge|freeghost'; then
+# `grep ... >/dev/null`, not `grep -q`, wherever joined feeds it: -q exits at
+# the first match and closes the pipe on a writer that is still going (see
+# select_branch).
+if joined "$UPD" | grep -iE 'sourceforge|freeghost' >/dev/null; then
     bad "$UPD still names a SourceForge mirror -- no release has been published there since fog_1.4.4"
 else
     ok "no SourceForge mirror remains"
@@ -87,7 +90,7 @@ fi
 
 # Any http:// literal at all, not just in the mirror default. The four mirrors
 # were one string; the next one will not be.
-if joined "$UPD" | grep -qE 'http://'; then
+if joined "$UPD" | grep -E 'http://' >/dev/null; then
     bad "$UPD contains a cleartext http:// URL"
 else
     ok "no cleartext URL in the source"
@@ -116,7 +119,7 @@ else
     bad "$unpinned curl invocation(s) do not pin --proto/--proto-redir to https"
 fi
 
-if joined "$UPD" | grep -E '(^|[^-[:alnum:]_])curl[[:space:]]' | grep -q -- '--fail'; then
+if joined "$UPD" | grep -E '(^|[^-[:alnum:]_])curl[[:space:]]' | grep -- '--fail' >/dev/null; then
     ok "the download fails on an HTTP error instead of saving the error page"
 else
     bad "$UPD does not pass --fail -- a 404 body lands in the tarball and reads as a successful download"
@@ -213,10 +216,14 @@ select_branch() (
     }
     # newestBranch is the real one from functions.sh, not a copy.
     eval "$(body newestBranch "$FUNCS")"
+    # Reads to the end rather than exiting at the block's `fi`. An early exit
+    # closes the pipe while joined's grep may still be writing, and where
+    # SIGPIPE is ignored -- as on a GitHub runner -- grep then prints "write
+    # error: Broken pipe" to stderr, which check_exit captures and compares.
     block=$(joined "$UPD" | awk '
-        /^if \[\[ -n \$updatebranch \]\]; then/ { inside = 1 }
+        !done && /^if \[\[ -n \$updatebranch \]\]; then/ { inside = 1 }
         inside { print }
-        inside && /^fi$/ { exit }
+        inside && /^fi$/ { inside = 0; done = 1 }
     ')
     if [[ -n $STUB_NOGIT ]]; then
         unset -f git
@@ -330,8 +337,10 @@ echo "4. the payload is identified before it is executed"
 # anchored pattern makes any added condition a visible failure rather than a
 # line that still looks right.
 guard='^if ! verifyPayload "\$extractdir" "\$latest"; then$'
-verify_line=$(joined "$UPD" | grep -nE "$guard" | head -1 | cut -d: -f1)
-install_line=$(joined "$UPD" | grep -n '\./installfog\.sh' | head -1 | cut -d: -f1)
+# awk, not `head -1`: it reads to the end, so the pipe never closes under a
+# writer that is still going (see select_branch).
+verify_line=$(joined "$UPD" | grep -nE "$guard" | awk -F: 'NR == 1 { print $1 }')
+install_line=$(joined "$UPD" | grep -n '\./installfog\.sh' | awk -F: 'NR == 1 { print $1 }')
 if [[ -z $verify_line ]]; then
     bad "the verifyPayload guard is missing or has grown a condition -- it may no longer run"
 elif [[ -n $install_line && $verify_line -lt $install_line ]]; then
@@ -380,7 +389,7 @@ verify_case "$tmp/empty"    "1.6.0-beta.4108" 1 "refuses a tree with neither spe
 
 # The extraction directory is emptied first. Untarring over a previous run left
 # files that upstream had deleted in the tree that then got installed.
-if joined "$UPD" | grep -qE '^rm -rf "\$extractdir"'; then
+if joined "$UPD" | grep -E '^rm -rf "\$extractdir"' >/dev/null; then
     ok "the extraction directory is emptied before the tarball is unpacked"
 else
     bad "the tarball is unpacked over whatever a previous run left behind"
@@ -389,7 +398,7 @@ fi
 # errorStat reports through $error_log, which only bin/installfog.sh sets.
 # Reached from a utility its failure arm runs `tail -n 5` with no file
 # argument, so tail reads stdin and the update hangs instead of reporting.
-if joined "$UPD" | grep -qE '(^|[^[:alnum:]_])errorStat[[:space:]]'; then
+if joined "$UPD" | grep -E '(^|[^[:alnum:]_])errorStat[[:space:]]' >/dev/null; then
     bad "$UPD calls errorStat -- with \$error_log unset its failure arm hangs on tail reading stdin"
 else
     ok "failures are reported through handleError, not errorStat"
