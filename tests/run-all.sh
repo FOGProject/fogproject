@@ -17,50 +17,112 @@
 # A test may skip: exit 0 having printed a line containing "SKIP".
 # secureboot-authvars.test.sh does this when efitools is absent.
 #
+# PARALLEL, ONE CHAIN AT A TIME FOR THE DATABASE TESTS
+#
+# Each test is its own php or bash process, and most of a short test's time is
+# that process starting up. Run one at a time, 822 of them took 584 s on a
+# GitHub runner -- the whole critical path of a pull request, paid twice with
+# the merge queue. Run $(nproc) at a time they finish in about a third of that
+# (measured locally: 374 s serial, 136 s four-way, the same pass/fail set).
+#
+# The tests that name FOG_TEST_DSN or REHEARSAL_CI_DB can touch a real
+# database, and parallel copies of them would share it: the rehearsal uses the
+# reh_ci database even with neither variable set. So those run one after
+# another in a single chain, alongside the pool, never two at once.
+#
+# Results print as each test finishes, so their order varies from run to run.
+# The failure output and the totals come at the end, in file order.
+#
+# FOG_TEST_JOBS=1 runs everything serially, for when a failure looks like two
+# tests interfering with each other.
+#
 # Usage: sh tests/run-all.sh
 # Exit status 0 = every test passed or skipped, 1 = at least one failed.
 
-testdir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# Internal: one test, run by a worker. Writes the test's output and exit status
+# to the results directory and prints its one-line result.
+#
+# The test path comes LAST because xargs appends it.
+if [ "$1" = '--one' ]; then
+    results=$2
+    t=$3
+    name=$(basename "$t")
 
-pass=0
-fail=0
-failed=''
-
-run_one() {
-    name=$(basename "$1")
+    # bash, not sh, for *.test.sh. Every one of them carries a #!/bin/bash
+    # shebang and uses bash-only constructs -- [[ ]], arrays,
+    # ${BASH_SOURCE[0]} -- because the code they exercise
+    # (lib/common/functions.sh) is itself bash and cannot be sourced by
+    # anything else. Running them with `sh` works only where /bin/sh happens
+    # to BE bash; on Debian and Ubuntu it is dash, and there every one of them
+    # died on "Bad substitution" at the line that locates the repo, before
+    # running a single assertion.
+    case $t in
+        *.sh) interp=bash ;;
+        *) interp=php ;;
+    esac
 
     # Output is captured rather than streamed so a passing test contributes one
     # line instead of its own chatter; a failing one gets its output replayed in
-    # full below, which is when it is actually wanted.
-    out=$("$2" "$1" 2>&1)
+    # full at the end, which is when it is actually wanted.
+    "$interp" "$t" >"$results/$name.out" 2>&1
     status=$?
+    echo "$status" >"$results/$name.rc"
 
-    if [ $status -eq 0 ]; then
-        pass=$((pass + 1))
+    if [ "$status" -eq 0 ]; then
         printf 'ok    %s\n' "$name"
     else
-        fail=$((fail + 1))
-        failed="$failed $name"
         printf 'FAIL  %s (exit %d)\n' "$name" "$status"
-        printf '%s\n' "$out" | sed 's/^/      /'
     fi
-}
+    exit 0
+fi
 
-for t in "$testdir"/*.test.php; do
-    [ -f "$t" ] || continue
-    run_one "$t" php
-done
+testdir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+self="$testdir/run-all.sh"
 
-# bash, not sh. Every *.test.sh here carries a #!/bin/bash shebang and uses
-# bash-only constructs -- [[ ]], arrays, ${BASH_SOURCE[0]} -- because the code
-# they exercise (lib/common/functions.sh) is itself bash and cannot be sourced
-# by anything else. Running them with `sh` works only where /bin/sh happens to
-# BE bash; on Debian and Ubuntu it is dash, and there every one of them died on
-# "Bad substitution" at the line that locates the repo, before running a single
-# assertion. That reads as a failing test suite rather than a mis-invoked one.
-for t in "$testdir"/*.test.sh; do
-    [ -f "$t" ] || continue
-    run_one "$t" bash
+jobs=${FOG_TEST_JOBS:-$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)}
+
+results=$(mktemp -d) || exit 1
+trap 'rm -rf "$results"' EXIT
+trap 'exit 1' INT TERM
+
+# Every test, in file order -- the PHP tests, then the shell tests, as the
+# serial runner always ran them -- split into the database chain and the pool.
+all=$(ls "$testdir"/*.test.php 2>/dev/null; ls "$testdir"/*.test.sh 2>/dev/null)
+db=$(grep -lE 'FOG_TEST_DSN|REHEARSAL_CI_DB' $all 2>/dev/null)
+pool=$(printf '%s\n' "$all" | grep -vxF "$db")
+
+if [ "$jobs" -le 1 ]; then
+    for t in $all; do
+        sh "$self" --one "$results" "$t"
+    done
+else
+    (
+        for t in $db; do
+            sh "$self" --one "$results" "$t"
+        done
+    ) &
+    chain=$!
+    printf '%s\n' "$pool" | xargs -n 1 -P "$jobs" sh "$self" --one "$results"
+    wait "$chain"
+fi
+
+# Tally in file order. A test with no recorded status never finished -- a
+# worker that died, or a runner that was interrupted -- and counts as a failure
+# rather than vanishing from the totals.
+pass=0
+fail=0
+failed=''
+for t in $all; do
+    name=$(basename "$t")
+    status=$(cat "$results/$name.rc" 2>/dev/null)
+    if [ "$status" = 0 ]; then
+        pass=$((pass + 1))
+        continue
+    fi
+    fail=$((fail + 1))
+    failed="$failed $name"
+    printf '\nFAIL  %s (exit %s)\n' "$name" "${status:-none}"
+    sed 's/^/      /' "$results/$name.out" 2>/dev/null
 done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
