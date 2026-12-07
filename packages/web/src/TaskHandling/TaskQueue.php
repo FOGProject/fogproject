@@ -956,9 +956,15 @@ class TaskQueue extends TaskingElement
         // until the master verifies. Marking the node the capture wrote to
         // as due makes its 60 second look build the manifest and verify the
         // master within about a minute, not at the next full pass (up to an
-        // hour). Off: nothing here. Not fatal either: the capture has
-        // landed, and the full pass still verifies it.
-        if ((int)self::getSetting('IMAGEVERIFYREPAIR') > 0) {
+        // hour). Second reason: an HTTPS deploy needs a verified manifest of
+        // the image's current generation (ADR 0046), and a capture makes a
+        // new one. When the capture node serves HTTPS, mark it due too, so
+        // a deploy does not fall back to NFS with no integrity check until
+        // the full pass. Both off: nothing here. Not fatal either: the
+        // capture has landed, and the full pass still verifies it.
+        if ((int)self::getSetting('IMAGEVERIFYREPAIR') > 0
+            || 1 === (int)$this->StorageNode->get('serveHttps')
+        ) {
             try {
                 (new ImageVerificationManager())->markDue(
                     (int)$this->Image->get('id'),
