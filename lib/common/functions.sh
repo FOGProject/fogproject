@@ -2349,8 +2349,9 @@ updateDB() {
             _resolveSelfCacert
             # The schema page writes each failed step to this file and answers
             # only "Unable to update schema". Note its size first, so only the
-            # lines THIS run adds are copied into $error_log below.
-            local schemaErrLog="${webdirdest%/}/fog_schema_update_error.log"
+            # lines THIS run adds are copied into $error_log below. It is in
+            # the web log directory, not the web tree, which is served.
+            local schemaErrLog="${servicelogs%/}/web/fog_schema_update_error.log"
             local schemaErrSize
             schemaErrSize=$(stat -c %s "$schemaErrLog" 2>/dev/null || echo 0)
             # -sS and -w, not -fsL. -f discarded the server's error reply and
@@ -3394,6 +3395,24 @@ installFOGServices() {
     # Outside the dots/errorStat pair, like every other caller, and the _rw_
     # label is as load-bearing here as it is for fos above (GH-964).
     setSELinuxContext "$servicelogs/faults" httpd_sys_rw_content_t
+    # FOGBase::webLogDir(): the web tree's own logs -- the daily error, debug
+    # and info logs, the hook and event logs, and the schema updater's
+    # fog_schema_update_error.log. They were written inside the web tree,
+    # which the web server serves with no session, and they can carry bound
+    # values. Not in FOGLogPaths::FOG_SUBDIRS, so the Log Viewer never lists
+    # it.
+    #
+    # Both tiers write here, like faults/. 2750: setgid, so a file a root
+    # daemon creates first carries the web group, and the writers widen it
+    # to 0664; no access for other accounts.
+    dots "Creating FOG web log directory"
+    mkdir -p $servicelogs/web >>$error_log 2>&1
+    chown ${apacheuser}:${apacheuser} $servicelogs/web >>$error_log 2>&1
+    chmod 2750 $servicelogs/web >>$error_log 2>&1
+    errorStat $?
+    # Outside the dots/errorStat pair, like every other caller, and the _rw_
+    # label matters here as it does for faults/ above.
+    setSELinuxContext "$servicelogs/web" httpd_sys_rw_content_t
     # servicemaster.log is where service_lib.php writes every daemon's start,
     # stop and fatal lines, and where PHP's own error_log is pointed. The
     # runner has to be able to append to it or its supervisor lines silently
@@ -5068,17 +5087,7 @@ configureTFTPandPXE() {
     # of this function. Every walk below is by path and is safe only while the
     # storage account cannot reach the tree.
     find $tftpdirdst -mindepth 1 -type d -exec chmod 755 {} \; >>$error_log 2>&1
-    # management/logs is pruned: this runs AFTER configureHttpd() on a full
-    # install, and a flat 755 here would strip the setgid bit that makes a
-    # root daemon's log file carry the web group. Losing it denies the web
-    # user today's log for the life of the install.
-    #
-    # ${webdirdest%/} rather than $webdirdest: the variable always carries a
-    # trailing slash, find renders children under the start point verbatim,
-    # and "<dir>//management/logs" matches nothing -- so the prune would
-    # silently do nothing and the setgid bit would be stripped anyway.
-    find $webdirdest -type d -path "${webdirdest%/}/management/logs" -prune -o \
-        -type d -exec chmod 755 {} \; >>$error_log 2>&1
+    find $webdirdest -type d -exec chmod 755 {} \; >>$error_log 2>&1
     # ! -type l: chmod follows a link to its target. The lock removed every
     # link the storage account planted; this keeps a root-owned one out too.
     find $tftpdirdst ! -type d ! -type l -exec chmod 655 {} \; >>$error_log 2>&1
@@ -17968,21 +17977,17 @@ die();
     errorStat $?
     [[ -d /var/www/html/ && ! -e /var/www/html/fog/ ]] && ln -s "$webdirdest" /var/www/html/
     [[ -d /var/www/ && ! -e /var/www/fog ]] && ln -s "$webdirdest" /var/www/
-    # FOGBase::_writeLogLine()'s destination. Not shipped in the repo, and the
-    # rm -rf above takes it out on every install, so without this it is created
-    # by whichever FOG process logs first after a deploy -- and ten of the
-    # twelve daemons run as root while the web UI, FOGPluginRunner and
-    # FOGRetentionRunner do not. Root normally wins that race at boot, leaving
-    # a root-owned 0755 directory that denies every non-root writer for the
-    # life of the install.
-    #
-    # Created here so the answer is settled before anything races for it. 2775
-    # rather than 0755 because root daemons legitimately write here too, and
-    # setgid is what makes the files they create carry the web group instead of
-    # root's; _writeLogLine() widens the file mode to match. The chown below
-    # covers this directory, which is why it is created ahead of it.
-    mkdir -p "${webdirdest%/}/management/logs" >>$error_log 2>&1
-    chmod 2775 "${webdirdest%/}/management/logs" >>$error_log 2>&1
+    # FOG's own logs used to be written inside the web tree, which the web
+    # server serves with no session: FOGBase's daily logs in management/logs,
+    # the schema updater's fog_schema_update_error.log at the top, and the
+    # hook and event logs in lib/hooks and lib/events. They now go to
+    # $servicelogs/web. --oldcopy restores the old tree from the backup,
+    # old copies included, so they are deleted here. Each can carry bound
+    # values, credentials among them.
+    rm -rf "${webdirdest%/}/management/logs" >>$error_log 2>&1
+    rm -f "${webdirdest%/}/fog_schema_update_error.log" \
+        "${webdirdest%/}"/lib/hooks/*.log \
+        "${webdirdest%/}"/lib/events/*.log >>$error_log 2>&1
     chown -R ${apacheuser}:${apacheuser} "$webdirdest"
     chown -R ${SVC_user}:${apacheuser} "$webdirdest/service/ipxe"
     _openWebDownloads

@@ -6,7 +6,7 @@
 #
 # updateDB posted to the schema page with `curl -fsL`. On a failed deploy the
 # page answers 500 and writes each failed step to fog_schema_update_error.log
-# in the webroot. -f discarded the reply and -s hid curl's own error line, so
+# in the web log directory. -f discarded the reply and -s hid curl's own error line, so
 # the installer printed "Updating Database....Failed!", exited 22, and the
 # error-log tail showed whatever ran before -- the php-fpm status, in the
 # forum report that found this (topic 18259).
@@ -40,7 +40,9 @@ error_log="$WORK/error.log"
 webdirdest="$WORK/web/"
 mkdir -p "${webdirdest}commons"
 : > "${webdirdest}commons/schema.php"
-SCHEMA_ERR="${webdirdest}fog_schema_update_error.log"
+servicelogs="$WORK/log"
+mkdir -p "$servicelogs/web"
+SCHEMA_ERR="$servicelogs/web/fog_schema_update_error.log"
 # A line from an earlier run. It must not be reported as this run's error.
 echo "OLD: an error from a previous run" > "$SCHEMA_ERR"
 
