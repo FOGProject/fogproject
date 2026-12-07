@@ -16628,6 +16628,9 @@ msgstr "nie jest już aktywne, zatrzymywanie nadawcy"
 msgid "is no longer running"
 msgstr "już nie działa"
 
+msgid "is not a valid regular expression"
+msgstr ""
+
 msgid "is not a version in the release manifest"
 msgstr "nie jest wersją w manifeście wydań"
 
@@ -16682,6 +16685,9 @@ msgstr "wylogowanie"
 
 msgid "macOS"
 msgstr "macOS"
+
+msgid "matches no password. It is a regular expression, not a list of allowed characters. The default (?=.*){4,} accepts any password"
+msgstr ""
 
 msgid "min"
 msgid_plural "mins"
@@ -17175,6 +17181,9 @@ msgstr "logowanie użytkownika nie powiodło się"
 
 msgid "user successfully logged in"
 msgstr "użytkownik zalogował się pomyślnie"
+
+msgid "uses syntax that the browser reads differently, such as \\A, \\z, \\p, [[:alpha:]] or (?i)"
+msgstr ""
 
 msgid "value is not in the required range"
 msgstr "wartość poza wymaganym zakresem"

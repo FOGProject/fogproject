@@ -116,6 +116,66 @@
     );
   }
 
+  // FOG_USER_VALIDPASSCHARS is the regular expression the User page tests
+  // every password against, in JavaScript. A pattern that does not compile
+  // here, or matches none of these probes, blocks every local password
+  // change (#2513). The server runs the same check in PCRE, which reads a
+  // few constructs differently ([[:alpha:]], \A), so this one runs in the
+  // dialect that the User page uses. The probes are the list
+  // UserManagement::passwordPatternProbes() builds; keep the two in step.
+  function passwordPatternProbes() {
+    var classes = [
+        'abcdefghijklmnopqrstuvwxyz',
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+        '0123456789',
+        '!@#$%^&*()-_=+[]{};:\'",.<>/?\\|`~ '
+      ],
+      probes = [];
+    for (var mask = 1; mask < 16; mask++) {
+      var set = classes.filter(function(c, bit) { return mask & (1 << bit); });
+      for (var first = 0; first < set.length; first++) {
+        var order = set.slice(first).concat(set.slice(0, first)),
+          probe = '';
+        for (var i = 0; probe.length < 128; i++) {
+          for (var c = 0; c < order.length; c++) {
+            probe += order[c].charAt(i % order[c].length);
+          }
+        }
+        for (var len = 1; len <= 128; len++) {
+          probes.push(probe.substring(0, len));
+        }
+      }
+    }
+    return probes;
+  }
+  function passwordPatternError(pattern) {
+    var regex;
+    if (pattern === '') {
+      return null;
+    }
+    try {
+      regex = new RegExp(pattern);
+    } catch (err) {
+      return 'This is not a valid regular expression.';
+    }
+    // UserManagement::PASSWORD_PATTERN_PCRE_ONLY: \A, \z, \p and the like
+    // are plain letters here, and [[:alpha:]] is a set of characters, so
+    // the pattern asks for something other than it says.
+    if (/(?:^|[^\\])(?:\\\\)*\\[AaCeEFgGhHiIjJkKlLmMNoOpPqQRTUVXyYzZ]|\[\[:/.test(pattern)) {
+      return 'This uses syntax that the browser reads differently, such as '
+        + '\\A, \\z, \\p or [[:alpha:]].';
+    }
+    var probes = passwordPatternProbes();
+    for (var p = 0; p < probes.length; p++) {
+      if (regex.test(probes[p])) {
+        return null;
+      }
+    }
+    return 'No password matches this pattern. It is a regular expression, '
+      + 'not a list of allowed characters. The default (?=.*){4,} accepts '
+      + 'any password.';
+  }
+
   function saveCheckbox(el, val) {
     var opts = {};
     opts[$(el).attr('name')] = val;
@@ -180,6 +240,13 @@
         e.preventDefault();
         var el = this,
           opts = new FormData();
+        if (el.id === 'FOG_USER_VALIDPASSCHARS') {
+          var patternError = passwordPatternError(el.value);
+          if (patternError) {
+            $.notify('FOG_USER_VALIDPASSCHARS not saved', patternError, 'error');
+            return;
+          }
+        }
         opts.append(el.name, el.files ? el.files[0] : el.value);
         $.apiCall(method, saveAction, opts, function(err) {
           if (err) {
