@@ -122,7 +122,7 @@
   // change (#2513). The server runs the same check in PCRE, which reads a
   // few constructs differently ([[:alpha:]], \A), so this one runs in the
   // dialect that the User page uses. The probes are the list
-  // UserManagement::passwordPatternProbes() builds; keep the two in step.
+  // PasswordPolicy::patternProbes() builds; keep the two in step.
   function passwordPatternProbes() {
     var classes = [
         'abcdefghijklmnopqrstuvwxyz',
@@ -158,7 +158,7 @@
     } catch (err) {
       return 'This is not a valid regular expression.';
     }
-    // UserManagement::PASSWORD_PATTERN_PCRE_ONLY: \A, \z, \p and the like
+    // PasswordPolicy::PCRE_ONLY: \A, \z, \p and the like
     // are plain letters here, and [[:alpha:]] is a set of characters, so
     // the pattern asks for something other than it says.
     if (/(?:^|[^\\])(?:\\\\)*\\[AaCeEFgGhHiIjJkKlLmMNoOpPqQRTUVXyYzZ]|\[\[:/.test(pattern)) {

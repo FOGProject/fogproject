@@ -34,6 +34,7 @@ use FOG\Managers\PowerManagementManager;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\PasswordPolicy;
 
 /**
  * Presents many defaults for the pages and is
@@ -5960,6 +5961,15 @@ abstract class FOGPage extends FOGBase
                             // password is hashed. Blank is left for the
                             // backstop below. See User::isStoredHash().
                             $pw = (string)$rowVals[$lc];
+                            // A typed password meets the password rules
+                            // (#2514); a bad one fails this row only. A
+                            // hash is what the account already had.
+                            if ('' !== $pw && !User::isStoredHash($pw)) {
+                                $policyError = PasswordPolicy::error($pw);
+                                if (null !== $policyError) {
+                                    throw new \Exception($policyError);
+                                }
+                            }
                             if ('' !== $pw) {
                                 $Item->set(
                                     $field,

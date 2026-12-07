@@ -11,7 +11,7 @@
  *
  * WHAT IS PINNED, and the failure each one catches:
  *
- *  1. passwordPatternError() (PHP) refuses the reported value, a value that
+ *  1. PasswordPolicy::patternError() (PHP) refuses the reported value, a value that
  *     does not compile, and a pattern anchored so nothing matches.
  *  2. It accepts the default, an empty value, and real policies. A false
  *     refusal would stop an administrator from saving a working policy, so
@@ -22,7 +22,7 @@
  *     PHP accepts, builds the same probe list, and agrees with PHP on every
  *     escaped letter. Both refuse PCRE syntax the browser reads differently
  *     ([[:alnum:]], \A, \p{L}, (?i)). Without node this part prints SKIP.
- *  4. settingsPost() calls passwordPatternError() for the setting and throws
+ *  4. settingsPost() calls PasswordPolicy::patternError() for the setting and throws
  *     its message, and the settings page calls its check before it posts.
  *     Source checks: settingsPost() needs a session, CSRF and a JSON exit.
  *  5. The User page validator compiles the pattern inside a try, so a value
@@ -37,7 +37,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('password-pattern-setting');
 
-use FOG\Pages\UserManagement;
+use FOG\Util\PasswordPolicy;
 
 $t = new FogChecks();
 
@@ -71,6 +71,15 @@ $refuse['a POSIX class'] = '^[[:alnum:]]{8,}$';
 $refuse['a Unicode property'] = '^\p{L}+$';
 $refuse['an inline flag'] = '(?i)^[a-z]{8,}$';
 $refuse['the \A anchor'] = '\A.{8,}\z';
+// PCRE compiles these; JavaScript refuses to (#2514 review).
+$refuse['a possessive quantifier'] = 'a++';
+$refuse['an atomic group'] = '(?>a)';
+$refuse['a comment group'] = '(?#x)a';
+$refuse['a quoted group name'] = "(?'n'a).{4,}";
+$refuse['a PCRE verb'] = '(*SKIP).{4,}';
+$refuse['a PCRE option'] = '(*UTF).{4,}';
+// "*+" inside a class is two characters, not a quantifier.
+$accept['a class holding * and +'] = '^[A-Za-z0-9!@#*+]{8,}$';
 $refuse['an escaped letter after an escaped backslash'] = '\\\\\A';
 // An escaped backslash before a letter is a real backslash: accepted.
 $accept['an escaped backslash before a letter'] = '\\\\A|.';
@@ -81,20 +90,20 @@ $accept['an escaped backslash before a letter'] = '\\\\A|.';
 foreach ($refuse as $what => $pattern) {
     $t->check(
         "PHP refuses $what",
-        null !== UserManagement::passwordPatternError($pattern)
+        null !== PasswordPolicy::patternError($pattern)
     );
 }
 $t->check(
     'the PHP refusal names the regular expression and the default',
     false !== strpos(
-        (string)UserManagement::passwordPatternError($refuse['the reported character list']),
+        (string)PasswordPolicy::patternError($refuse['the reported character list']),
         '(?=.*){4,}'
     )
 );
 foreach ($accept as $what => $pattern) {
     $t->check(
         "PHP accepts $what",
-        null === UserManagement::passwordPatternError($pattern)
+        null === PasswordPolicy::patternError($pattern)
     );
 }
 
@@ -160,7 +169,7 @@ if ('' === $node) {
     }
     $phpLetters = [];
     foreach ($letterPatterns as $pattern) {
-        $phpLetters[] = null === UserManagement::passwordPatternError($pattern);
+        $phpLetters[] = null === PasswordPolicy::patternError($pattern);
     }
     $t->check(
         'PHP and JavaScript agree on every escaped letter',
@@ -168,7 +177,7 @@ if ('' === $node) {
     );
     $t->check(
         'JavaScript builds the same probes as PHP',
-        is_array($out) && $out['probes'] === UserManagement::passwordPatternProbes()
+        is_array($out) && $out['probes'] === PasswordPolicy::patternProbes()
     );
 }
 
@@ -183,8 +192,8 @@ $case = strpos($cfg, "case 'FOG_USER_VALIDPASSCHARS':");
 $next = false === $case ? false : strpos($cfg, 'case ', $case + 5);
 $caseBody = false === $case ? '' : substr($cfg, $case, (false === $next ? strlen($cfg) : $next) - $case);
 $t->check(
-    'settingsPost() checks FOG_USER_VALIDPASSCHARS with passwordPatternError()',
-    false !== strpos($caseBody, 'UserManagement::passwordPatternError(')
+    'settingsPost() checks FOG_USER_VALIDPASSCHARS with PasswordPolicy::patternError()',
+    false !== strpos($caseBody, 'PasswordPolicy::patternError(')
     && false !== strpos($caseBody, 'throw new \Exception(')
 );
 $t->check(
