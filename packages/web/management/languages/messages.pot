@@ -15051,6 +15051,10 @@ msgstr ""
 msgid "Waiting for bandwidth on this node: budget %1$d Mbit/s, demand %2$d Mbit/s, used %3$d Mbit/s"
 msgstr ""
 
+#, php-format
+msgid "Waiting for bandwidth on this node: budget %d Mbit/s, demand %d Mbit/s, used %d Mbit/s. There are %d before me on this node. Got in line at %s."
+msgstr ""
+
 msgid "Waiting for confirmation"
 msgstr ""
 
