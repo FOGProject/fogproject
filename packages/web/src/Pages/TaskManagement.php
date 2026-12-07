@@ -2167,7 +2167,7 @@ class TaskManagement extends FOGPage
         ) {
             // The boot token's hash is a credential-equivalent: it must
             // never reach a task grid's JSON (forum 18086).
-            if ('tokenHash' === $common) {
+            if ('tokenHash' === $common || 'readTokenHash' === $common) {
                 unset($real);
                 continue;
             }

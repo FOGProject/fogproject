@@ -223,6 +223,16 @@ $check(
     && 'mac' === $taskModel->key($macKey)
 );
 
+// The per-task read token of service/content.php (ADR 0046). Only
+// service/hostinfo.php sets its hash: a REST create that could write it would
+// name a token that content.php accepts.
+$readKey = 'readTokenHash';
+$check(
+    'task.readTokenHash is a real Task key, and it is server-owned',
+    'readTokenHash' === $taskModel->key($readKey)
+    && in_array('readTokenHash', $task, true)
+);
+
 $check(
     'the host client-protocol token set is not server-owned; choosing a '
     . "host's sec_tok is impersonating that host",

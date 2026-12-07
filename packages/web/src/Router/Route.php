@@ -545,6 +545,8 @@ class Route extends FOGBase
         // reader, server-side, so no API reader needs it.
         'task' => [
             'tokenHash',
+            // The per-task read token's hash for service/content.php.
+            'readTokenHash',
         ],
         'storagenode' => [
             'pass',
@@ -642,6 +644,9 @@ class Route extends FOGBase
             // tokenHash could mint a hostless task that FOS then finds;
             // mac names the machine that task belongs to.
             'tokenHash',
+            // Only service/hostinfo.php sets it. A REST caller choosing it
+            // could name a token hash that service/content.php accepts.
+            'readTokenHash',
             'mac',
         ],
         'host' => [

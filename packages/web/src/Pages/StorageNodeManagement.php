@@ -856,6 +856,13 @@ class StorageNodeManagement extends FOGPage
             $this->obj->get('isEnabled');
         $isMaster = isset($_POST['isMaster']) ?:
             $this->obj->get('isMaster');
+        $serveHttps = isset($_POST['serveHttps']) ?:
+            $this->obj->get('serveHttps');
+        if ($serveHttps) {
+            $serveHttps = ' checked';
+        } else {
+            $serveHttps = '';
+        }
         if ($isgren) {
             $isgren = ' checked';
         } else {
@@ -1051,6 +1058,23 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $isgren
+            ),
+            self::makeLabel(
+                $labelClass,
+                'serveHttps',
+                _('Serve images over HTTPS')
+            ) => self::makeInput(
+                'storagenodeservehttps-input',
+                'serveHttps',
+                '',
+                'checkbox',
+                'serveHttps',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $serveHttps
             ),
             self::makeLabel(
                 $labelClass,
@@ -1434,6 +1458,7 @@ class StorageNodeManagement extends FOGPage
         $isen = (int)isset($_POST['isEnabled']);
         $isgren = (int)isset($_POST['isGraphEnabled']);
         $isMaster = (int)isset($_POST['isMaster']);
+        $serveHttps = (int)isset($_POST['serveHttps']);
         $graphcolor = trim(
             (string)filter_input(INPUT_POST, 'graphcolor')
         );
@@ -1498,6 +1523,7 @@ class StorageNodeManagement extends FOGPage
             ->set('helloInterval', $helloInterval)
             ->set('interface', $interface)
             ->set('isGraphEnabled', $isgren)
+            ->set('serveHttps', $serveHttps)
             ->set('isEnabled', $isen)
             ->set('user', $user)
             ->set('pass', $pass)
