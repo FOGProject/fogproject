@@ -515,20 +515,16 @@
     var days = $('.graph-days.active').prop('rel') || 30;
     var timer;
     var last = null;
-    // One color per job kind (#2371), from the AdminLTE palette the rest of
-    // the dashboard uses. Deploy keeps the blue the old single line had.
-    var KIND_COLORS = {
-      deploy: '#3c8dbc',
-      capture: '#00a65a',
-      multicast: '#f39c12',
-      other: '#999999'
-    };
+    // One color per job kind (#2371). The map lives in fog.overview.js,
+    // which loads on every signed-in page before this file, so the Overview
+    // imaging chart reads the same colors (#2503).
+    var kindColors = $.fogOverview.IMAGING_KIND_COLORS;
 
     // Server shape: [{key, label, data: [['Y-m-d', count], ...]}, ...], one
     // entry per kind, every kind over the same days.
     function datasets(arr) {
       return (arr || []).map(function (s) {
-        var col = KIND_COLORS[s.key] || KIND_COLORS.other;
+        var col = kindColors[s.key] || kindColors.other;
         if (s.key === 'total') {
           // 'total' is the series DashboardPage::get30day() adds.
           // The day's total (#2382): a line over the bars, in its own stack
