@@ -100,6 +100,10 @@ msgstr "%1$s \"%2$s\" (ID %3$s) a été supprimé"
 msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr "%1$s \"%2$s\" (ID %3$s) a été enregistré"
 
+#, fuzzy, php-format
+msgid "%1$s (%2$d hosts)"
+msgstr "%1$s : %2$s"
+
 #, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr "%1$s (ID %2$s) n'a pas pu être supprimé"
@@ -2509,6 +2513,14 @@ msgstr "Les filtres visibles pour l'appelant."
 msgid "Change what the request asks for (optional)"
 msgstr "Modifier le contenu de la requête (facultatif)"
 
+#, fuzzy
+msgid "Changed"
+msgstr "Canal"
+
+#, fuzzy, php-format
+msgid "Changed in the last %d days"
+msgstr "Déploiements d'images sur les derniers"
+
 msgid "Changing a retention window requires the audit manage permission"
 msgstr "La modification d'une période de rétention nécessite l'autorisation de gestion des audits."
 
@@ -2948,6 +2960,10 @@ msgstr "Confirmer"
 #, fuzzy
 msgid "Conflict"
 msgstr "Confirmer"
+
+#, fuzzy
+msgid "Connection history"
+msgstr "Historique des exécutions"
 
 msgid "Converged"
 msgstr "Convergé"
@@ -3430,6 +3446,10 @@ msgstr ""
 
 msgid "DHCP range start (IPv4)"
 msgstr ""
+
+#, fuzzy
+msgid "DHCP scope"
+msgstr "Périmètres d'autorisation (scopes)"
 
 msgid "DHCPv4"
 msgstr ""
@@ -5039,6 +5059,10 @@ msgstr "Taille du fichier"
 msgid "Filter"
 msgstr "Filtre"
 
+#, fuzzy
+msgid "Filters"
+msgstr "Filtre"
+
 msgid "Finding any images associated"
 msgstr "Recherche d'images associées"
 
@@ -5064,6 +5088,10 @@ msgstr ""
 
 msgid "First row is a header"
 msgstr "La première ligne est un en-tête"
+
+#, fuzzy
+msgid "First seen"
+msgstr "Première apparition"
 
 msgid "Flatpak and Snap cannot hold an exact version. Choose any version or latest."
 msgstr "Flatpak et Snap ne peuvent pas garantir une version précise. Choisissez une version quelconque ou la plus récente."
@@ -8127,6 +8155,10 @@ msgstr "Interface réseau"
 msgid "Network Settings"
 msgstr "Interface réseau"
 
+#, fuzzy
+msgid "Network Topology"
+msgstr "Imprimante réseau"
+
 msgid "Network interface name."
 msgstr "Nom de l'interface réseau."
 
@@ -9118,6 +9150,10 @@ msgstr "En ligne"
 
 msgid "Old key must be a string"
 msgstr "L'ancienne clé doit être une chaîne de caractères"
+
+#, php-format
+msgid "Older than %d days"
+msgstr ""
 
 msgid "Omitted from list responses; returned only on a single GET by id."
 msgstr "Omis dans les réponses de la liste ; renvoyé uniquement lors d'une seule requête GET par identifiant."
@@ -15359,6 +15395,14 @@ msgstr "Autorisation inconnue"
 msgid "Unknown power action"
 msgstr "Action d'alimentation inconnue"
 
+#, fuzzy
+msgid "Unknown switch"
+msgstr "Erreur inconnue de téléchargement a eu lieu. Code de retour: "
+
+#, fuzzy, php-format
+msgid "Unknown switch (%d hosts)"
+msgstr "Erreur inconnue de téléchargement a eu lieu. Code de retour: "
+
 msgid "Unknown upload error occurred"
 msgstr "Une erreur de téléversement inconnue s'est produite."
 
@@ -16154,6 +16198,10 @@ msgstr "Vous n'êtes pas autorisé à exporter la base de données."
 
 #, fuzzy
 msgid "You do not have permission to export the network profile."
+msgstr "Vous n'êtes pas autorisé à exporter la base de données."
+
+#, fuzzy
+msgid "You do not have permission to export the network topology."
 msgstr "Vous n'êtes pas autorisé à exporter la base de données."
 
 msgid "You do not have permission to impersonate users."
@@ -18483,10 +18531,6 @@ msgstr "{node}"
 #, fuzzy
 #~ msgid "Unable to set user filter."
 #~ msgstr "Impossible d'ouvrir le fichier pour la lecture"
-
-#, fuzzy
-#~ msgid "Unknown status."
-#~ msgstr "Erreur inconnue de téléchargement a eu lieu. Code de retour: "
 
 #, fuzzy
 #~ msgid "Update Master Node"

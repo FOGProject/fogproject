@@ -207,7 +207,7 @@ foreach (['src/Base/FOGPage.php', 'src/Hooks/SubMenuData.php'] as $file) {
     $t->check(
         "$file lists DHCP Scopes after Reservations, then VLANs, DNS Names and Settings",
         1 === preg_match(
-            "/'netreservations' => _\('Reservations'\),\s*'netscopes' => _\('DHCP Scopes'\),\s*'netrelay' => _\('Routing and Relay'\),\s*'netpxe' => _\('PXE Health'\),\s*'netvlans' => _\('VLANs'\),\s*'netdns' => _\('DNS Names'\),\s*'netdnsrecords' => _\('DNS Records'\),\s*'netsettings' => _\('Settings'\)/",
+            "/'netreservations' => _\('Reservations'\),\s*'netscopes' => _\('DHCP Scopes'\),\s*'nettopology' => _\('Network Topology'\),\s*'netrelay' => _\('Routing and Relay'\),\s*'netpxe' => _\('PXE Health'\),\s*'netvlans' => _\('VLANs'\),\s*'netdns' => _\('DNS Names'\),\s*'netdnsrecords' => _\('DNS Records'\),\s*'netsettings' => _\('Settings'\)/",
             $src($file)
         )
     );

@@ -103,6 +103,10 @@ msgstr ""
 msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s (%2$d hosts)"
+msgstr "打印机已经存在"
+
 #, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr ""
@@ -2750,6 +2754,14 @@ msgstr "私钥不可读"
 msgid "Change what the request asks for (optional)"
 msgstr ""
 
+#, fuzzy
+msgid "Changed"
+msgstr "保存更改"
+
+#, fuzzy, php-format
+msgid "Changed in the last %d days"
+msgstr "成像在过去30天"
+
 msgid "Changing a retention window requires the audit manage permission"
 msgstr ""
 
@@ -3214,6 +3226,10 @@ msgstr "任务无效"
 #, fuzzy
 msgid "Conflict"
 msgstr "任务无效"
+
+#, fuzzy
+msgid "Connection history"
+msgstr "登录历史记录"
 
 msgid "Converged"
 msgstr ""
@@ -3759,6 +3775,10 @@ msgstr ""
 
 msgid "DHCP range start (IPv4)"
 msgstr ""
+
+#, fuzzy
+msgid "DHCP scope"
+msgstr "删除所选"
 
 msgid "DHCPv4"
 msgstr ""
@@ -5541,6 +5561,10 @@ msgid "Filter"
 msgstr "文件"
 
 #, fuzzy
+msgid "Filters"
+msgstr "文件"
+
+#, fuzzy
 msgid "Finding any images associated"
 msgstr "没有snapins相关"
 
@@ -5567,6 +5591,10 @@ msgstr ""
 
 msgid "First row is a header"
 msgstr ""
+
+#, fuzzy
+msgid "First seen"
+msgstr "主机创建"
 
 msgid "Flatpak and Snap cannot hold an exact version. Choose any version or latest."
 msgstr ""
@@ -9042,6 +9070,10 @@ msgid "Network Settings"
 msgstr "网络打印机"
 
 #, fuzzy
+msgid "Network Topology"
+msgstr "网络打印机"
+
+#, fuzzy
 msgid "Network interface name."
 msgstr "网络打印机"
 
@@ -10107,6 +10139,10 @@ msgstr "平主机"
 #, fuzzy
 msgid "Old key must be a string"
 msgstr "事件必须是字符串"
+
+#, php-format
+msgid "Older than %d days"
+msgstr ""
 
 msgid "Omitted from list responses; returned only on a single GET by id."
 msgstr ""
@@ -16880,6 +16916,14 @@ msgid "Unknown power action"
 msgstr "发生未知上传错误。返回代码："
 
 #, fuzzy
+msgid "Unknown switch"
+msgstr "发生未知上传错误。返回代码："
+
+#, fuzzy, php-format
+msgid "Unknown switch (%d hosts)"
+msgstr "发生未知上传错误。返回代码："
+
+#, fuzzy
 msgid "Unknown upload error occurred"
 msgstr "发生未知上传错误。返回代码："
 
@@ -17760,6 +17804,10 @@ msgstr "没有连接到数据库"
 
 #, fuzzy
 msgid "You do not have permission to export the network profile."
+msgstr "没有连接到数据库"
+
+#, fuzzy
+msgid "You do not have permission to export the network topology."
 msgstr "没有连接到数据库"
 
 #, fuzzy
@@ -20152,10 +20200,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Unable to set user filter."
 #~ msgstr "无法打开文件进行读取"
-
-#, fuzzy
-#~ msgid "Unknown status."
-#~ msgstr "发生未知上传错误。返回代码："
 
 #, fuzzy
 #~ msgid "Update Master Node"

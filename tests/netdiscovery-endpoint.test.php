@@ -53,19 +53,23 @@ class NetDiscoveryFakePdo extends FogFakePdo
 {
     /** @var array hostNetworkNeighbor rows, keyed by column name */
     public $rows = [];
+    /** @var array hostNetworkConnection rows, keyed by column name */
+    public $history = [];
 
     public function prepare($sql)
     {
         $this->log[] = $sql;
-        if (false === strpos($sql, '`hostNetworkNeighbor`')) {
+        $isHistory = false !== strpos($sql, '`hostNetworkConnection`');
+        if (!$isHistory && false === strpos($sql, '`hostNetworkNeighbor`')) {
             return parent::prepare($sql);
         }
-        $rows = $this->rows;
-        if (preg_match('/`hnnHostID` = (\d+)/', $sql, $m)) {
+        $rows = $isHistory ? $this->history : $this->rows;
+        $hostColumn = $isHistory ? 'hncHostID' : 'hnnHostID';
+        if (preg_match('/`' . $hostColumn . '` = (\d+)/', $sql, $m)) {
             $rows = array_filter(
                 $rows,
-                function ($r) use ($m) {
-                    return (int)$r['hnnHostID'] === (int)$m[1];
+                function ($r) use ($m, $hostColumn) {
+                    return (int)$r[$hostColumn] === (int)$m[1];
                 }
             );
         }
@@ -195,17 +199,67 @@ function netDiscoveryFixture()
         ])),
         // Another host's row, which host 12's tab must never show.
         $row(6, 13, ['hnnSysName' => 'OTHER HOST SWITCH']),
+        // A neighbor that sent only Autoneg: heard, with no name and no
+        // chassis id.
+        $row(7, 12, array_merge($none, [
+            'hnnInterface' => 'eth5',
+            'hnnAutoneg' => '0',
+        ])),
+    ];
+}
+
+/**
+ * Connection history rows for getNetworkConnectionHistory(), keyed by
+ * column name: host 12's, and one of host 13.
+ *
+ * @return array
+ */
+function netHistoryFixture()
+{
+    $row = function ($id, $host, array $over = []) {
+        return array_merge(
+            [
+                'hncID' => $id,
+                'hncHostID' => $host,
+                'hncInterface' => 'eth0',
+                'hncMAC' => '52:54:00:24:77:01',
+                'hncHeard' => '1',
+                'hncChassisID' => '00:11:22:33:44:55',
+                'hncSysName' => 'SW-C0936',
+                'hncPortID' => 'Gi1/0/1',
+                'hncPortDescr' => '',
+                'hncPVID' => '30',
+                'hncVLANs' => '',
+                'hncSpeed' => '1000',
+                'hncFirstSeen' => '2026-12-01 09:00:00',
+                'hncLastSeen' => '2026-12-02 09:00:00',
+            ],
+            $over
+        );
+    };
+    $blank = ['hncChassisID' => '', 'hncSysName' => '', 'hncPortID' => ''];
+    return [
+        $row(1, 12),
+        // No LLDP heard.
+        $row(2, 12, array_merge($blank, ['hncHeard' => '0'])),
+        // Heard, with only a chassis id.
+        $row(3, 12, ['hncSysName' => '', 'hncChassisID' => 'aa:bb:cc:00:00:01']),
+        // Heard, with no name and no chassis id.
+        $row(4, 12, $blank),
+        $row(5, 13, ['hncSysName' => 'OTHER HOST SWITCH']),
     ];
 }
 
 // ---------------------------------------------------------------------------
 // Child mode: run getNetworkDiscovery() for one host and print its JSON.
 // ---------------------------------------------------------------------------
-if ('child' === ($argv[1] ?? '')) {
+// 'history' runs getNetworkConnectionHistory() the same way.
+if (in_array($argv[1] ?? '', ['child', 'history'], true)) {
     FogTestHarness::boot('netdiscovery-child');
     $db = FogTestHarness::fakeDb();
     $pdo = new NetDiscoveryFakePdo();
     $pdo->rows = netDiscoveryFixture();
+    $pdo->history = netHistoryFixture();
     $db->pdo = $pdo;
     stream_wrapper_unregister('php');
     stream_wrapper_register('php', 'NetDiscoveryInputWrapper');
@@ -232,7 +286,11 @@ if ('child' === ($argv[1] ?? '')) {
     $prop = $ref->getProperty('obj');
     $prop->setAccessible(true);
     $prop->setValue($page, $host);
-    $page->getNetworkDiscovery();
+    if ('history' === $argv[1]) {
+        $page->getNetworkConnectionHistory();
+    } else {
+        $page->getNetworkDiscovery();
+    }
     exit(0);
 }
 
@@ -864,13 +922,15 @@ $t->check(
  *
  * @param int    $hostID  the loaded host
  * @param string $request the posted DataTables body
+ * @param string $mode    child for getNetworkDiscovery(), history for
+ *                        getNetworkConnectionHistory()
  *
  * @return array|null the decoded JSON
  */
-function runNetDiscovery($hostID, $request)
+function runNetDiscovery($hostID, $request, $mode = 'child')
 {
     $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__)
-        . ' child ' . (int)$hostID . ' ' . escapeshellarg($request)
+        . ' ' . escapeshellarg($mode) . ' ' . (int)$hostID . ' ' . escapeshellarg($request)
         . ' 2>/dev/null';
     $out = (string)shell_exec($cmd);
     $at = strpos($out, '{');
@@ -889,8 +949,8 @@ foreach ($resp['data'] ?? [] as $r) {
 $t->check(
     'the feed returns host 12 rows only, and none of another host',
     is_array($resp)
-        && [1, 2, 3, 4, 5] === array_keys($byId)
-        && 5 === ($resp['recordsFiltered'] ?? null)
+        && [1, 2, 3, 4, 5, 7] === array_keys($byId)
+        && 6 === ($resp['recordsFiltered'] ?? null)
         && false === strpos(json_encode($resp['data']), 'OTHER HOST SWITCH')
 );
 $want = [
@@ -929,9 +989,37 @@ $t->check(
         && '' === ($byId[5]['vlan'] ?? null)
 );
 $t->check(
-    'a neighbor that sent only a chassis id is a neighbor, not No LLDP heard',
-    '' === ($byId[5]['sysName'] ?? null)
+    'a neighbor that sent only a chassis id is a neighbor; Switch shows the chassis id',
+    'aa:bb:cc:00:00:01' === ($byId[5]['sysName'] ?? null)
         && 'aa:bb:cc:00:00:01' === ($byId[5]['chassisID'] ?? null)
+);
+$t->check(
+    'a heard neighbor with no name and no chassis id shows Unknown switch',
+    'Unknown switch' === ($byId[7]['sysName'] ?? null)
+);
+
+// The connection history grid takes the same Switch label.
+$hist = runNetDiscovery(12, http_build_query([
+    'draw' => 1,
+    'start' => 0,
+    'length' => 10,
+]), 'history');
+$histById = [];
+foreach ($hist['data'] ?? [] as $r) {
+    $histById[$r['id']] = $r;
+}
+$t->check(
+    'the history feed returns host 12 rows only',
+    is_array($hist)
+        && [1, 2, 3, 4] === array_keys($histById)
+        && false === strpos(json_encode($hist['data']), 'OTHER HOST SWITCH')
+);
+$t->check(
+    'history Switch: the name, No LLDP heard, the chassis id, Unknown switch',
+    'SW-C0936' === ($histById[1]['switch'] ?? null)
+        && 'No LLDP heard' === ($histById[2]['switch'] ?? null)
+        && 'aa:bb:cc:00:00:01' === ($histById[3]['switch'] ?? null)
+        && 'Unknown switch' === ($histById[4]['switch'] ?? null)
 );
 
 $t->finish();

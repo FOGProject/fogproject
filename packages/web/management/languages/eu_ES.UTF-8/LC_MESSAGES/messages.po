@@ -98,6 +98,10 @@ msgstr ""
 msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s (%2$d hosts)"
+msgstr "Dieser Host ist bereits vorhanden."
+
 #, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr ""
@@ -2750,6 +2754,14 @@ msgstr "Private Schlüssel nicht lesbar"
 msgid "Change what the request asks for (optional)"
 msgstr ""
 
+#, fuzzy
+msgid "Changed"
+msgstr "Änderungen speichern?"
+
+#, fuzzy, php-format
+msgid "Changed in the last %d days"
+msgstr "Imaging in den letzten 30 Tagen"
+
 msgid "Changing a retention window requires the audit manage permission"
 msgstr ""
 
@@ -3214,6 +3226,10 @@ msgstr "Bestätige Task"
 #, fuzzy
 msgid "Conflict"
 msgstr "Bestätige Task"
+
+#, fuzzy
+msgid "Connection history"
+msgstr "Login-Verlauf"
 
 msgid "Converged"
 msgstr ""
@@ -3759,6 +3775,10 @@ msgstr ""
 
 msgid "DHCP range start (IPv4)"
 msgstr ""
+
+#, fuzzy
+msgid "DHCP scope"
+msgstr "Ausgewählte löschen"
 
 msgid "DHCPv4"
 msgstr ""
@@ -5542,6 +5562,10 @@ msgid "Filter"
 msgstr "Filter"
 
 #, fuzzy
+msgid "Filters"
+msgstr "Filter"
+
+#, fuzzy
 msgid "Finding any images associated"
 msgstr "Suche nach zugeordneten Images"
 
@@ -5568,6 +5592,10 @@ msgstr ""
 
 msgid "First row is a header"
 msgstr ""
+
+#, fuzzy
+msgid "First seen"
+msgstr "Zuletzt hochgeladen"
 
 msgid "Flatpak and Snap cannot hold an exact version. Choose any version or latest."
 msgstr ""
@@ -9048,6 +9076,10 @@ msgid "Network Settings"
 msgstr "Netzwerk-Installer"
 
 #, fuzzy
+msgid "Network Topology"
+msgstr "Netzwerk-Drucker"
+
+#, fuzzy
 msgid "Network interface name."
 msgstr "Netzwerk-Installer"
 
@@ -10116,6 +10148,10 @@ msgstr "Hosts anpingen"
 #, fuzzy
 msgid "Old key must be a string"
 msgstr "Alter Schlüsselname muss eine Zeichenfolge sein."
+
+#, php-format
+msgid "Older than %d days"
+msgstr ""
 
 msgid "Omitted from list responses; returned only on a single GET by id."
 msgstr ""
@@ -16896,6 +16932,14 @@ msgid "Unknown power action"
 msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
 
 #, fuzzy
+msgid "Unknown switch"
+msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
+
+#, fuzzy, php-format
+msgid "Unknown switch (%d hosts)"
+msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
+
+#, fuzzy
 msgid "Unknown upload error occurred"
 msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
 
@@ -17776,6 +17820,10 @@ msgstr "Keine Verbindung zur Datenbank"
 
 #, fuzzy
 msgid "You do not have permission to export the network profile."
+msgstr "Keine Verbindung zur Datenbank"
+
+#, fuzzy
+msgid "You do not have permission to export the network topology."
 msgstr "Keine Verbindung zur Datenbank"
 
 #, fuzzy
@@ -20251,10 +20299,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Unable to set user filter."
 #~ msgstr "Datei kann zum Lesen nicht geöffnet werden"
-
-#, fuzzy
-#~ msgid "Unknown status."
-#~ msgstr "Ein unbekannter Upload-Fehler ist aufgetreten"
 
 #, fuzzy
 #~ msgid "Update Master Node"

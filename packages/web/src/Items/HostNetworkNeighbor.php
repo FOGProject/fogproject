@@ -330,6 +330,33 @@ class HostNetworkNeighbor extends FOGController
         return sprintf('%s (%s)', $pvid, $vlans);
     }
     /**
+     * Show the switch of a row: "No LLDP heard" when it heard nothing, else
+     * the switch name, else the chassis ID, else "Unknown switch" for a
+     * neighbor that sent neither (for example only Autoneg).
+     *
+     * Takes a row keyed by common name. A history row carries its stored
+     * `heard` flag; any other row is tested with hasNeighbor().
+     *
+     * @param array $row the row
+     *
+     * @return string
+     */
+    public static function switchLabel(array $row): string
+    {
+        $heard = array_key_exists('heard', $row)
+            ? 0 !== (int)$row['heard']
+            : self::hasNeighbor($row);
+        if (!$heard) {
+            return _('No LLDP heard');
+        }
+        foreach (['sysName', 'chassisID'] as $field) {
+            if ('' !== (string)($row[$field] ?? '')) {
+                return (string)$row[$field];
+            }
+        }
+        return _('Unknown switch');
+    }
+    /**
      * The neighbor fields of one row, cleaned. An empty neighbor gives the
      * empty fields of an interface that heard no LLDP.
      *

@@ -138,10 +138,10 @@ foreach (['src/Base/FOGPage.php' => $fogpage, 'src/Hooks/SubMenuData.php' => $su
     ];
     $results[] = [
         (bool)preg_match(
-            "#'netservices'\s*=>\s*_\('Services'\),\s*'netleases'\s*=>\s*_\('DHCP Leases'\),\s*'netreservations'\s*=>\s*_\('Reservations'\),\s*'netscopes'\s*=>\s*_\('DHCP Scopes'\),\s*'netrelay'\s*=>\s*_\('Routing and Relay'\),\s*'netpxe'\s*=>\s*_\('PXE Health'\),\s*'netvlans'\s*=>\s*_\('VLANs'\),\s*'netdns'\s*=>\s*_\('DNS Names'\),\s*'netdnsrecords'\s*=>\s*_\('DNS Records'\),\s*'netsettings'\s*=>\s*_\('Settings'\)#",
+            "#'netservices'\s*=>\s*_\('Services'\),\s*'netleases'\s*=>\s*_\('DHCP Leases'\),\s*'netreservations'\s*=>\s*_\('Reservations'\),\s*'netscopes'\s*=>\s*_\('DHCP Scopes'\),\s*'nettopology'\s*=>\s*_\('Network Topology'\),\s*'netrelay'\s*=>\s*_\('Routing and Relay'\),\s*'netpxe'\s*=>\s*_\('PXE Health'\),\s*'netvlans'\s*=>\s*_\('VLANs'\),\s*'netdns'\s*=>\s*_\('DNS Names'\),\s*'netdnsrecords'\s*=>\s*_\('DNS Records'\),\s*'netsettings'\s*=>\s*_\('Settings'\)#",
             $network
         ),
-        "$file: the Network sub-menu lists Services, DHCP Leases, Reservations, DHCP Scopes, Routing and Relay, VLANs, DNS Names and Settings",
+        "$file: the Network sub-menu lists Services, DHCP Leases, Reservations, DHCP Scopes, Network Topology, Routing and Relay, VLANs, DNS Names and Settings",
     ];
 }
 

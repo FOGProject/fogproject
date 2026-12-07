@@ -252,7 +252,7 @@ foreach (['src/Base/FOGPage.php', 'src/Hooks/SubMenuData.php'] as $file) {
     $t->check(
         "D: $file lists VLANs in the network menu",
         1 === preg_match(
-            "/case 'network':.*?'netscopes' => _\('DHCP Scopes'\),\s*'netrelay' => _\('Routing and Relay'\),\s*'netpxe' => _\('PXE Health'\),\s*'netvlans' => _\('VLANs'\),/s",
+            "/case 'network':.*?'netscopes' => _\('DHCP Scopes'\),\s*'nettopology' => _\('Network Topology'\),\s*'netrelay' => _\('Routing and Relay'\),\s*'netpxe' => _\('PXE Health'\),\s*'netvlans' => _\('VLANs'\),/s",
             $src($file)
         )
     );
