@@ -66,6 +66,9 @@ const EXCLUDE = [
     'packages/web/lib/router/altorouter.class.php',
     'packages/web/lib/router/altotransformer.class.php',
     'packages/web/commons/init.php',
+    // A standalone child script the replicator runs as the storage account,
+    // without FOG's autoloader. Its tests require it by path.
+    'packages/service/FOGSyncReplicator/imagepull.php',
 ];
 
 $args = array_slice($argv, 1);

@@ -3104,6 +3104,10 @@ msgid "Could not record the granted targets"
 msgstr "権限を付与した対象を記録できませんでした"
 
 #, fuzzy, php-format
+msgid "Could not record the pin of this master: %s"
+msgstr "権限を付与した対象を記録できませんでした"
+
+#, fuzzy, php-format
 msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "権限を付与した対象を記録できませんでした"
 
@@ -6078,6 +6082,18 @@ msgid "Image"
 msgstr "イメージ"
 
 #, php-format
+msgid "Image %1$s: %2$s pulls over HTTPS, no FTP push"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: pull failed: %2$s"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: pulled over HTTPS, %2$d fetched, %3$d kept"
+msgstr ""
+
+#, php-format
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr "イメージ %s（セッション %s）が存在しないか無効なため、スキップします"
 
@@ -6099,6 +6115,14 @@ msgstr ""
 
 #, php-format
 msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s: no longer eligible, pull stopped"
+msgstr ""
+
+#, php-format
+msgid "Image %s: pull paused, continues next cycle"
 msgstr ""
 
 msgid "Image Associated"
@@ -6230,6 +6254,14 @@ msgstr "イメージは保護されています"
 
 msgid "Image is protected and cannot be deleted"
 msgstr "イメージは保護されているため削除できません"
+
+#, php-format
+msgid "Image pull helper stopped: %s"
+msgstr ""
+
+#, php-format
+msgid "Image pull sweep on %1$s stopped: %2$s"
+msgstr ""
 
 #, fuzzy
 msgid "Image replication is turned off."
@@ -8987,6 +9019,10 @@ msgstr ""
 msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the storage account is root."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Not syncing %1$s %2$s: the image pull helper is not installed."
+msgstr "%3$s 上の %2$s の %1$s: %4$s"
+
 msgid "Not syncing Image"
 msgstr "イメージを同期していません"
 
@@ -9600,6 +9636,10 @@ msgstr "権限"
 msgid "Persistent file"
 msgstr "永続ファイル"
 
+#, fuzzy, php-format
+msgid "Pin of %s updated"
+msgstr "プラグインを更新しました！"
+
 msgid "Ping Hosts"
 msgstr "ホストに Ping を実行"
 
@@ -10142,6 +10182,10 @@ msgstr ""
 
 msgid "Publisher"
 msgstr "発行元"
+
+#, fuzzy
+msgid "Pull images over HTTPS"
+msgstr "HTTPS 経由のネットワークブートを強制"
 
 msgid "Pushbullet Accounts"
 msgstr "Pushbullet アカウント"
@@ -13607,9 +13651,24 @@ msgstr "ファイルまたはパスにアクセスできません"
 msgid "The image path .chunks is reserved for the chunk index"
 msgstr ""
 
+msgid "The image path .fog-pull is reserved for image replication"
+msgstr ""
+
+#, fuzzy
+msgid "The image path cannot be used"
+msgstr "ファイルまたはパスにアクセスできません"
+
 #, fuzzy
 msgid "The image path is not valid."
 msgstr "イメージが有効ではありません"
+
+#, fuzzy
+msgid "The image pull helper could not be started"
+msgstr "アーカイブを読み取れませんでした。"
+
+#, php-format
+msgid "The image pull pass stopped: %s"
+msgstr ""
 
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
@@ -13720,6 +13779,10 @@ msgid "The manifest calls this plugin '%s' but the directory is '%s'. They must 
 msgstr "マニフェストではプラグイン名が「%s」ですが、ディレクトリ名は「%s」です。両者を一致させる必要があります。"
 
 #, fuzzy
+msgid "The manifest cannot be read"
+msgstr "ファイルを読み取れません"
+
+#, fuzzy
 msgid "The manifest does not match the versionData hash"
 msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
 
@@ -13729,6 +13792,14 @@ msgstr ""
 #, fuzzy
 msgid "The manifest lists no installer"
 msgstr "リリースマニフェストを読み取れません"
+
+#, fuzzy
+msgid "The manifest names a path that is not safe"
+msgstr "サイズまたはハッシュ値がマニフェストと一致しません"
+
+#, fuzzy, php-format
+msgid "The manifest request failed: %s"
+msgstr "インポートに失敗しました！"
 
 msgid "The manual enrollment steps below are unaffected."
 msgstr "以下の手動登録手順には影響しません。"
@@ -14025,6 +14096,10 @@ msgstr ""
 
 #, fuzzy, php-format
 msgid "The request failed: %s"
+msgstr "インポートに失敗しました！"
+
+#, fuzzy, php-format
+msgid "The request for %1$s failed: %2$s"
 msgstr "インポートに失敗しました！"
 
 #, fuzzy

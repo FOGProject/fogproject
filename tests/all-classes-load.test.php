@@ -218,7 +218,11 @@ function _declaredClasses()
                 // constants.stub.php, which PHPStan loads as a bootstrap
                 // file and which declares no class at all -- FOG's own
                 // autoloader has nothing to find there and is not meant to.
-                && 0 !== strpos($f, 'build/');
+                && 0 !== strpos($f, 'build/')
+                // A standalone child script: the replicator runs it as the
+                // storage account, without FOG's autoloader, so its class is
+                // never an autoload target.
+                && 'packages/service/FOGSyncReplicator/imagepull.php' !== $f;
         }
     );
 

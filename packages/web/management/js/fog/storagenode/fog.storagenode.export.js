@@ -22,6 +22,7 @@
         {data: 'sshport', visible: false},
         {data: 'ftpport', visible: false},
         {data: 'imagingBudget', visible: false},
-        {data: 'serveHttps', visible: false}
+        {data: 'serveHttps', visible: false},
+        {data: 'pullHttps', visible: false}
     ]);
 })(jQuery);

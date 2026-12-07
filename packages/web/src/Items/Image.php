@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 use FOG\Managers\HostManager;
 use FOG\Router\Route;
+use FOG\Service\ImagePull;
 use FOG\Util\ImageChunker;
 use FOG\Util\SyncPathRules;
 
@@ -275,6 +276,15 @@ class Image extends FOGController
             if (ImageChunker::CHUNK_DIR === explode('/', trim($path, '/'))[0]) {
                 throw new \InvalidArgumentException(
                     _('The image path .chunks is reserved for the chunk index'),
+                    400
+                );
+            }
+            // <ftppath>/.fog-pull holds the temporary files of an HTTPS
+            // pull (ADR 0046, step 2). An image there would have its files
+            // removed by the pull's own clean-up.
+            if (ImagePull::PULL_DIR === explode('/', trim($path, '/'))[0]) {
+                throw new \InvalidArgumentException(
+                    _('The image path .fog-pull is reserved for image replication'),
                     400
                 );
             }

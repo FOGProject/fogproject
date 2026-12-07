@@ -42,12 +42,23 @@ define('FOG_MACHINE_REQUEST', true);
 
 try {
     require '../commons/base.inc.php';
+    // A storage node that pulls an image of its group sends no Bearer token,
+    // but nodeid and the X-FOG-Node-* headers (ADR 0046, step 2). handle()
+    // reads no server variable itself.
     $answer = ContentEndpoint::handle(
         Route::bearerCredential(),
         [
             'op' => filter_input(INPUT_GET, 'op'),
             'imageid' => filter_input(INPUT_GET, 'imageid'),
+            'nodeid' => filter_input(INPUT_GET, 'nodeid'),
             'path' => filter_input(INPUT_GET, 'path'),
+        ],
+        [],
+        [
+            'id' => filter_input(INPUT_SERVER, 'HTTP_X_FOG_NODE_ID'),
+            'time' => filter_input(INPUT_SERVER, 'HTTP_X_FOG_NODE_TIME'),
+            'mac' => filter_input(INPUT_SERVER, 'HTTP_X_FOG_NODE_MAC'),
+            'addr' => filter_input(INPUT_SERVER, 'REMOTE_ADDR'),
         ]
     );
 } catch (\Throwable $e) {

@@ -185,6 +185,19 @@ first non-image caller.
 writes to `dev/` over NFS and moves the result with SFTP. Multicast still
 reads the master's local disk. Each one needs its own design.
 
+**Trust chain (step 2).** The node checks the master's certificate against a
+pin stored in the FOG database. The master writes its own pin there each
+replication cycle. The node trusts it because it already trusts the database.
+The node reads that database with the storage account. Register the master by
+IP address. A master registered by host name stores no pin, and its nodes stay
+on FTP. The master knows the node by the method of `nodecert.php`. The first
+part is an HMAC keyed with `FOG_STORAGENODE_MYSQLPASS`. The second part is the
+source address, which must match the named node's registered address. So the
+node must also be registered by IP address. `nodecert.php` signs the
+certificate type and the CSR, with no time. `content.php` signs the request
+and adds a time to the MAC. So a captured request replays for 300 seconds at
+most. A node reads only the images it pulls from its own group's master.
+
 ## Consequences
 
 - A deploy checks every byte against the manifest. NFS never did this.

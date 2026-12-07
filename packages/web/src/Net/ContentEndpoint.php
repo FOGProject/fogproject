@@ -14,6 +14,7 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 
 /**
@@ -61,12 +62,28 @@ class ContentEndpoint extends FOGBase
      */
     const TOKEN_PATTERN = '/^[0-9a-f]{64}$/';
     /**
+     * The shape of an id in the query or a header: 1 to 10 digits.
+     *
+     * @var string
+     */
+    const ID_PATTERN = '/^[0-9]{1,10}$/';
+    /**
+     * The most seconds the X-FOG-Node-Time of a node request may be off.
+     *
+     * @var int
+     */
+    const MAX_SKEW = 300;
+    /**
      * Answer one request.
      *
      * @param string|null $token the Bearer token of the request, as
      *                           Route::bearerCredential() parses it
-     * @param array       $query the query string values
-     * @param array       $io    seams: rows, isLocal, liveStates
+     * @param array       $query the query string values: op, imageid, path,
+     *                           and nodeid for a node request
+     * @param array       $io    seams: rows, isLocal, liveStates, secret,
+     *                           now, pulls
+     * @param array       $peer  a node request's id, time and mac (the
+     *                           X-FOG-Node-* headers) and addr (REMOTE_ADDR)
      *
      * @return array status, type and body. A 200 file answer has an empty
      *               body: ContentSender has emitted its headers.
@@ -74,9 +91,20 @@ class ContentEndpoint extends FOGBase
     public static function handle(
         ?string $token,
         array $query,
-        array $io = []
+        array $io = [],
+        array $peer = []
     ): array {
         $io += self::defaultIo();
+        // A request with no Bearer token and a node header is a node's
+        // HTTPS pull (ADR 0046, step 2). A Bearer request keeps the task
+        // path exactly.
+        if (null === $token
+            && (null !== ($peer['id'] ?? null)
+            || null !== ($peer['time'] ?? null)
+            || null !== ($peer['mac'] ?? null))
+        ) {
+            return self::_nodeRequest($query, $io, $peer);
+        }
         $task = self::_task((string)$token, $io);
         if (null === $task) {
             return self::_text(401, 'unauthorized');
@@ -98,7 +126,7 @@ class ContentEndpoint extends FOGBase
             return self::_text(404, 'not found');
         }
         $imageID = (string)($query['imageid'] ?? '');
-        if (1 !== preg_match('/^[0-9]{1,10}$/', $imageID)
+        if (1 !== preg_match(self::ID_PATTERN, $imageID)
             || (int)$imageID !== (int)$task['taskImageID']
         ) {
             return self::_text(403, 'forbidden');
@@ -120,8 +148,175 @@ class ContentEndpoint extends FOGBase
             $generation,
             (string)($query['path'] ?? ''),
             (string)$image['imagePath'],
-            (int)$task['taskID'],
+            sprintf('task %d', (int)$task['taskID']),
             $io
+        );
+    }
+    /**
+     * Answer one node request: a storage node pulls an image of its group
+     * from the group's master (ADR 0046, step 2).
+     *
+     * The credential follows nodecert.php: an HMAC keyed with
+     * FOG_STORAGENODE_MYSQLPASS, and a source address that must be the named
+     * node's registered address. nodecert.php signs "type\ncsr" and carries
+     * no time. This endpoint signs the request (op, imageid, nodeid, path,
+     * node id) and adds the time to the MAC, which limits replay to
+     * MAX_SKEW seconds (see nodeMac()). The order of the answers, first
+     * match wins:
+     *
+     *  - 503 no FOG_STORAGENODE_MYSQLPASS;
+     *  - 401 a node header is missing, the time is more than MAX_SKEW
+     *    seconds off, or the MAC does not match;
+     *  - 403 the node record is missing or disabled, its address is not an
+     *    IP literal, or it is not the source address; or nodeid is not the
+     *    master of the node's group;
+     *  - 503 the nodeid record is not this machine, or the web server has no
+     *    send path for its image path;
+     *  - 404 an unknown operation;
+     *  - 403 an image id that is not a number;
+     *  - 404 no such image;
+     *  - 403 the node does not pull this image (StorageNode::pullEligible());
+     *  - then the task path's rules: the manifest of the current generation,
+     *    or a file it names.
+     *
+     * @param array $query the query string values: op, imageid, nodeid, path
+     * @param array $io    the seams
+     * @param array $peer  id, time, mac (the X-FOG-Node-* headers) and addr
+     *                     (REMOTE_ADDR)
+     *
+     * @return array
+     */
+    private static function _nodeRequest(array $query, array $io, array $peer): array
+    {
+        $secret = (string)$io['secret']();
+        if ('' === $secret) {
+            return self::_text(503, 'unavailable');
+        }
+        $id = (string)($peer['id'] ?? '');
+        $time = (string)($peer['time'] ?? '');
+        $mac = (string)($peer['mac'] ?? '');
+        if ('' === $id || '' === $mac
+            || 1 !== preg_match('/^[0-9]{1,12}$/', $time)
+            || abs((int)$io['now']() - (int)$time) > self::MAX_SKEW
+        ) {
+            return self::_text(401, 'unauthorized');
+        }
+        $op = (string)($query['op'] ?? '');
+        $imageID = (string)($query['imageid'] ?? '');
+        $nodeID = (string)($query['nodeid'] ?? '');
+        $path = (string)($query['path'] ?? '');
+        $expect = self::nodeMac($secret, $op, $imageID, $nodeID, $path, $id, $time);
+        if (!hash_equals($expect, $mac)) {
+            return self::_text(401, 'unauthorized');
+        }
+        // Who is calling: the registered address of the named record must
+        // be the source address. No DNS lookup.
+        $requester = 1 === preg_match(self::ID_PATTERN, $id)
+            ? ($io['rows'](
+                'SELECT `ngmID`, `ngmIsEnabled`, `ngmHostname`, `ngmGroupID` '
+                . 'FROM `nfsGroupMembers` WHERE `ngmID` = :id',
+                [':id' => (int)$id]
+            )[0] ?? null)
+            : null;
+        $registered = null === $requester ? '' : trim((string)$requester['ngmHostname']);
+        $source = (string)($peer['addr'] ?? '');
+        if (null === $requester || 1 !== (int)$requester['ngmIsEnabled']) {
+            return self::_text(403, 'forbidden');
+        }
+        // A record registered by host name never matches: there is no DNS
+        // lookup. The fault line tells the operator why its pull fails.
+        if (!filter_var($registered, FILTER_VALIDATE_IP)) {
+            self::logFault(
+                sprintf(
+                    'FOG content: node %d is registered by host name, not by IP address, so it cannot pull',
+                    (int)$id
+                )
+            );
+            return self::_text(403, 'forbidden');
+        }
+        if (!filter_var($source, FILTER_VALIDATE_IP)
+            || inet_pton($registered) !== inet_pton($source)
+        ) {
+            return self::_text(403, 'forbidden');
+        }
+        $master = StorageNode::groupMasterRow((int)$requester['ngmGroupID'], $io['rows']);
+        if (null === $master
+            || 1 !== preg_match(self::ID_PATTERN, $nodeID)
+            || (int)$nodeID !== (int)$master['ngmID']
+        ) {
+            return self::_text(403, 'forbidden');
+        }
+        $node = $io['rows'](
+            'SELECT `ngmHostname`, `ngmRootPath` FROM `nfsGroupMembers` '
+            . 'WHERE `ngmID` = :id',
+            [':id' => (int)$nodeID]
+        )[0] ?? null;
+        if (null === $node
+            || !$io['isLocal'](trim((string)$node['ngmHostname']))
+            || !ContentSender::available()
+            || rtrim((string)$node['ngmRootPath'], '/') !== ContentSender::root()
+        ) {
+            return self::_text(503, 'unavailable');
+        }
+        if (!in_array($op, ['manifest', 'file'], true)) {
+            return self::_text(404, 'not found');
+        }
+        if (1 !== preg_match(self::ID_PATTERN, $imageID)) {
+            return self::_text(403, 'forbidden');
+        }
+        $image = $io['rows'](
+            'SELECT `imagePath`, `imageGeneration` FROM `images` '
+            . 'WHERE `imageID` = :id',
+            [':id' => (int)$imageID]
+        )[0] ?? null;
+        if (null === $image) {
+            return self::_text(404, 'not found');
+        }
+        if (!$io['pulls']((int)$id, (int)$imageID)) {
+            return self::_text(403, 'forbidden');
+        }
+        $generation = (int)$image['imageGeneration'];
+        if ('manifest' === $op) {
+            return self::_manifest((int)$imageID, $generation, $io);
+        }
+        return self::_file(
+            (int)$imageID,
+            $generation,
+            $path,
+            (string)$image['imagePath'],
+            sprintf('node %d', (int)$id),
+            $io
+        );
+    }
+    /**
+     * The X-FOG-Node-Mac of a node request. The node signs with it and the
+     * endpoint checks it. Each field is the text as the endpoint reads it;
+     * the path is '' for a manifest.
+     *
+     * @param string $secret  FOG_STORAGENODE_MYSQLPASS
+     * @param string $op      manifest or file
+     * @param string $imageID the image id
+     * @param string $nodeID  the master's record id (the nodeid parameter)
+     * @param string $path    the file path, URL-decoded
+     * @param string $id      the requesting node's record id
+     * @param string $time    Unix seconds
+     *
+     * @return string the hex HMAC-SHA256
+     */
+    public static function nodeMac(
+        string $secret,
+        string $op,
+        string $imageID,
+        string $nodeID,
+        string $path,
+        string $id,
+        string $time
+    ): string {
+        return hash_hmac(
+            'sha256',
+            "content\n" . $op . "\n" . $imageID . "\n" . $nodeID . "\n"
+            . $path . "\n" . $id . "\n" . $time,
+            $secret
         );
     }
     /**
@@ -139,6 +334,21 @@ class ContentEndpoint extends FOGBase
             },
             'liveStates' => function (): array {
                 return TaskState::getLiveStates();
+            },
+            // A node request (ADR 0046, step 2): the shared secret, the
+            // clock, and whether the node pulls the image.
+            'secret' => function (): string {
+                return (string)FOGBase::getSetting('FOG_STORAGENODE_MYSQLPASS');
+            },
+            'now' => function (): int {
+                return time();
+            },
+            'pulls' => function (int $nodeID, int $imageID): bool {
+                return StorageNode::pullEligible(
+                    $nodeID,
+                    $imageID,
+                    [ContentToken::class, 'rows']
+                );
             },
         ];
     }
@@ -268,7 +478,7 @@ class ContentEndpoint extends FOGBase
      * @param int    $generation the image's current generation
      * @param string $path       the requested path
      * @param string $imagePath  the image's folder under the store
-     * @param int    $taskID     the task, for the log
+     * @param string $who        "task <id>" or "node <id>", for the log
      * @param array  $io         the seams
      *
      * @return array
@@ -278,7 +488,7 @@ class ContentEndpoint extends FOGBase
         int $generation,
         string $path,
         string $imagePath,
-        int $taskID,
+        string $who,
         array $io
     ): array {
         // The manifest is the index, so a path outside it is refused below.
@@ -313,7 +523,7 @@ class ContentEndpoint extends FOGBase
         // The lines go to the fault log, not PHP's error log: under php-fpm
         // that one is the pool's own file, which an operator does not read.
         // No line names the path, the store or the token.
-        $refused = sprintf('FOG content: could not send a file of task %d', $taskID);
+        $refused = sprintf('FOG content: could not send a file of %s', $who);
         if ('' === $folder || in_array('..', explode('/', $folder), true)) {
             self::logFault($refused);
             return self::_text(500, 'server error');
@@ -324,9 +534,9 @@ class ContentEndpoint extends FOGBase
         if (!file_exists($abs)) {
             self::logFault(
                 sprintf(
-                    'FOG content: task %d asked for a file its manifest names, '
+                    'FOG content: %s asked for a file its manifest names, '
                     . 'but the store does not hold it',
-                    $taskID
+                    $who
                 )
             );
             return self::_text(404, 'not found');
