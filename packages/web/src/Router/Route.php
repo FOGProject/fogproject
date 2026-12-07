@@ -11399,8 +11399,10 @@ class Route extends FOGBase
                 $error,
                 ConstraintViolation::label($classVars['databaseTable'])
             );
+            // The raw fallback goes into the response body, so without
+            // PDODB's debug tail and the bound values it prints.
             throw new \Exception(
-                $explained ?? $error,
+                $explained ?? self::stripQueryDebug($error),
                 ConstraintViolation::isRefusal($error)
                     ? HTTPResponseCodes::HTTP_CONFLICT
                     : 0

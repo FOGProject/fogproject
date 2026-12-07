@@ -1540,13 +1540,7 @@ abstract class FOGBase
              * operator actually needs is the part before the tail: the
              * driver, the SQLSTATE and the message.
              */
-            $raw = (string) $message;
-            foreach (array("\nSQL: ", "\nParams: ", "\nErrorInfo: ", "\nDebug: ") as $marker) {
-                $tail = strpos($raw, $marker);
-                if (false !== $tail) {
-                    $raw = substr($raw, 0, $tail);
-                }
-            }
+            $raw = self::stripQueryDebug((string) $message);
             // One line per fault, so `tail -f` on this file is readable and
             // a multi-line message cannot be mistaken for several faults.
             $flat = preg_replace('#\s+#', ' ', $raw);
@@ -1580,6 +1574,36 @@ abstract class FOGBase
         } finally {
             $inFault = false;
         }
+    }
+    /**
+     * A PDODB error message without its debug tail.
+     *
+     * PDODB::query() appends "\nSQL: ...\nParams: ...\nErrorInfo: ...
+     * \nDebug: ..." to every error it records, and the Params and Debug
+     * sections print each BOUND VALUE of the failed statement: a user's
+     * password hash, a host's security token, a storage node's password.
+     * Everything from the first of those markers on is dropped; the driver,
+     * the SQLSTATE and the server's message before it are kept.
+     *
+     * One helper for every place that text can land -- the fault log, a
+     * History row, a response body -- so the list of markers cannot drift
+     * between them. A message with no marker comes back unchanged.
+     *
+     * @param string $message the error text, possibly PDODB's
+     *
+     * @return string
+     */
+    public static function stripQueryDebug($message)
+    {
+        $raw = (string) $message;
+        foreach (array("\nSQL: ", "\nParams: ", "\nErrorInfo: ", "\nDebug: ") as $marker) {
+            $tail = strpos($raw, $marker);
+            if (false !== $tail) {
+                $raw = substr($raw, 0, $tail);
+            }
+        }
+
+        return $raw;
     }
     /**
      * The fault log's path, or '' if there is nowhere to write.

@@ -60,7 +60,9 @@ class GroupPowerManagementManager extends FOGManagerController
             throw new \RuntimeException(
                 sprintf(
                     'Group power-management read failed: %s',
-                    (string)$res->error
+                    // Without PDODB's debug tail: TaskScheduler writes this
+                    // message to its service log through outall().
+                    self::stripQueryDebug((string)$res->error)
                 )
             );
         }

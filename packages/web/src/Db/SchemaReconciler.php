@@ -891,7 +891,9 @@ class SchemaReconciler extends FOGBase
             if (in_array(self::$DB->errorCode, self::$_skiperrs)) {
                 continue;
             }
-            $errors[] = sprintf('%s: %s', self::$DB->error, $sql);
+            // The schema updater writes these to its error log in the web
+            // tree; PDODB's debug tail would add the statement's dump.
+            $errors[] = sprintf('%s: %s', self::stripQueryDebug(self::$DB->error), $sql);
         }
         if (count($applied ?: [])) {
             // Worth logging: this is structure the normal indexed migrations
@@ -1768,7 +1770,10 @@ class SchemaReconciler extends FOGBase
         foreach (self::planSweep($map, $have, $nullable, $group) as $sql) {
             $res = self::$DB->query($sql);
             if (false !== $res->error) {
-                return self::$DB->error;
+                // Run as a schema step, this string goes to the updater's
+                // error log in the web tree; PDODB's debug tail would carry
+                // the statement's bound values with it.
+                return self::stripQueryDebug(self::$DB->error);
             }
             $rows = (int)self::$DB->affectedRows();
             $total += $rows;

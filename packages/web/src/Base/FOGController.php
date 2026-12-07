@@ -646,8 +646,10 @@ abstract class FOGController extends FOGBase
         if ('' !== (string)$error) {
             // The exception's own message. Not translated here either, and
             // frequently not translatable at all -- it is usually the
-            // database server's text.
-            $msg .= sprintf(' Error: %s', $error);
+            // database server's text. Without PDODB's debug tail, which
+            // prints the failed statement's bound values -- a password hash
+            // or a token -- into a row anyone with History can read.
+            $msg .= sprintf(' Error: %s', self::stripQueryDebug($error));
         }
 
         return $msg;

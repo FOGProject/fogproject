@@ -1131,7 +1131,10 @@ class Schema extends FOGController
                 );
                 $res = self::$DB->query($sql);
                 if (false !== $res->error) {
-                    return $res->error;
+                    // The updater writes this to its error log in the web
+                    // tree; without PDODB's debug tail, which prints the
+                    // statement's bound values.
+                    return self::stripQueryDebug($res->error);
                 }
                 $row = $res->fetch(\PDO::FETCH_ASSOC)->get();
                 // Unreadable count is not "absent" -- inserting on a failed
@@ -1162,7 +1165,8 @@ class Schema extends FOGController
                 );
                 $res = self::$DB->query($sql);
                 if (false !== $res->error) {
-                    return $res->error;
+                    // Same as the probe above.
+                    return self::stripQueryDebug($res->error);
                 }
                 ++$inserted;
             }
