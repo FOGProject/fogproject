@@ -9492,11 +9492,17 @@ _warnSshPasswordAuth() {
     sshd=$(PATH="$PATH:${sshdSearchDirs:-/usr/sbin:/usr/local/sbin:/sbin}" command -v sshd 2>/dev/null)
     [[ -n $sshd ]] || return 0
     # One sshd -T call; all three settings come from it.
+    #
+    # Each awk reads to the end and keeps the first match, rather than
+    # calling exit. An early exit closes the pipe while echo is still
+    # writing, and where SIGPIPE is ignored (a GitHub runner, a systemd unit)
+    # bash then prints "echo: write error: Broken pipe" -- noise in an
+    # install that this function promises to keep silent.
     cfg=$("$sshd" -T -C "user=${user},host=localhost,addr=${addr}" 2>/dev/null)
-    pa=$(echo "$cfg" | awk 'tolower($1) == "passwordauthentication" {print tolower($2); exit}')
+    pa=$(echo "$cfg" | awk '!f && tolower($1) == "passwordauthentication" {print tolower($2); f = 1}')
     [[ $pa == no ]] || return 0
-    pk=$(echo "$cfg" | awk 'tolower($1) == "pubkeyauthentication" {print tolower($2); exit}')
-    akf=$(echo "$cfg" | awk 'tolower($1) == "authorizedkeysfile" {$1 = ""; sub(/^ /, ""); print; exit}')
+    pk=$(echo "$cfg" | awk '!f && tolower($1) == "pubkeyauthentication" {print tolower($2); f = 1}')
+    akf=$(echo "$cfg" | awk '!f && tolower($1) == "authorizedkeysfile" {$1 = ""; sub(/^ /, ""); print; f = 1}')
     # Since GH-2058 FOGSSH tries FOG's key first, so a user with the key
     # needs no password login. The flag is set by _authorizeFogSshKey, which
     # both the master and a node go through. The key helps only if sshd reads
