@@ -24,6 +24,12 @@ require_once __DIR__ . '/lib/replicate-items-harness.php';
 
 FogTestHarness::boot('replicate-items-run-as-account');
 
+// The refusal names the account it looked up (forum 18350). A name that is
+// not fogproject proves the line reads the constant, not a literal.
+if (!defined('STORAGE_FTP_USERNAME')) {
+    define('STORAGE_FTP_USERNAME', 'fogstore');
+}
+
 ReplicateItemsHarness::load(
     "    public \$_link;\n"
     . "    public \$cwd = '';\n"
@@ -169,8 +175,8 @@ foreach ($items as $kind => $item) {
         [] === \FOGTest\Svc::$FOGFTP->deleted
     );
     $t->check(
-        "$kind: no account logs one line that names the cause",
-        1 === count(preg_grep('/cannot run as the storage account, because the storage account does not exist/', $out))
+        "$kind: no account logs one line that names the cause and the account",
+        1 === count(preg_grep('/cannot run as the storage account, because the storage account "' . preg_quote((string)STORAGE_FTP_USERNAME, '/') . '" does not exist/', $out))
     );
 
     // An account that is root: refused with its own line.

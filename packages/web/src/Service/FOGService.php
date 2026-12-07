@@ -912,16 +912,22 @@ abstract class FOGService extends FOGBase
         $runAs = self::_runAsAccount();
         $setpriv = self::_setprivPath();
         $runAsFormat = '';
+        // The account name goes into the refusal, so a report from the
+        // field shows which name the lookup failed on (forum 18350).
+        $runAsName = addcslashes(
+            defined('STORAGE_FTP_USERNAME') ? (string)STORAGE_FTP_USERNAME : '',
+            "\0..\37\177"
+        );
         if (!$runAs) {
-            $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account does not exist on this server.');
+            $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account "%3$s" does not exist on this server.');
         } elseif (0 === $runAs['uid'] || 0 === $runAs['gid']) {
             $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account is root.');
         } elseif (!$setpriv) {
             $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the setpriv command is not installed.');
         }
         if ('' !== $runAsFormat) {
-            self::outall(' * ' . sprintf($runAsFormat, $objType, $shownName));
-            $recordTargets('refused', sprintf($runAsFormat, $objType, $shownName));
+            self::outall(' * ' . sprintf($runAsFormat, $objType, $shownName, $runAsName));
+            $recordTargets('refused', sprintf($runAsFormat, $objType, $shownName, $runAsName));
             return;
         }
         // The key of the once-only "no trusted source" row (#2429, ADR 0021):

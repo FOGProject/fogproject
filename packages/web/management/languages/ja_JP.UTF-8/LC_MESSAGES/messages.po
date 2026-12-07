@@ -8930,7 +8930,7 @@ msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the set
 msgstr ""
 
 #, php-format
-msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the storage account does not exist on this server."
+msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the storage account \"%3$s\" does not exist on this server."
 msgstr ""
 
 #, php-format
