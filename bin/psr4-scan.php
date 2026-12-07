@@ -144,6 +144,11 @@ const TABLE = [
     // no RULES ancestry rule places it. Service: the image verification
     // service is its only caller.
     'VerifySlots' => 'Service',
+    // The replicator's side of an HTTPS image pull (#2497), and the master's
+    // write of its own TLS pin. Static, no parent, so no RULES ancestry rule
+    // places them. Service: the replicator is their only caller.
+    'ImagePull' => 'Service',
+    'MasterPin' => 'Service',
     // The read and request side of image integrity (#2429). Static, and it
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.
