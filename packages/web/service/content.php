@@ -55,7 +55,7 @@ try {
         ]
     );
 } catch (\Throwable $e) {
-    $line = 'FOG: content request failed: ' . get_class($e);
+    $line = 'FOG: content request failed: ' . $e->getMessage();
     if (class_exists(FOGBase::class, false)) {
         FOGBase::logFault($line);
     } else {

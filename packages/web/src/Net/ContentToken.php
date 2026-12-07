@@ -42,7 +42,7 @@ use FOG\Boot\FosTlsPin;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
-class ContentToken
+class ContentToken extends FOGBase
 {
     /**
      * The three variable names, in the order they are sent.
@@ -106,14 +106,14 @@ class ContentToken
     {
         return [
             'rows' => function (string $sql, array $binds): array {
-                $rows = FOGBase::$DB->query($sql, [], $binds)
+                $rows = self::$DB->query($sql, [], $binds)
                     ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
                     ->get();
                 // PDODB answers no rows with false.
                 return is_array($rows) ? $rows : [];
             },
             'exec' => function (string $sql, array $binds): bool {
-                return false !== FOGBase::$DB->query($sql, [], $binds);
+                return false !== self::$DB->query($sql, [], $binds);
             },
             'isLocal' => function (string $host): bool {
                 $ip = filter_var($host, FILTER_VALIDATE_IP)

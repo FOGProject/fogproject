@@ -10,7 +10,7 @@
  * column's collation), a temp image store, and a header sink. It checks:
  *
  *  - 401: no header, a header of the wrong shape, a token in the query string
- *    only, a wrong token, and a task that is completed or cancelled;
+ *    only, a wrong token, and a task that is completed or canceled;
  *  - 503: the task's node record is not this machine (another record on the
  *    same address does not help), the web server has no send path, or its
  *    root is not the node's image path;
@@ -57,7 +57,7 @@ register_shutdown_function(function () use ($store) {
 // Two live tasks and a finished one. Tasks 1 and 2 are on node 5; task 1
 // reads image 10 and task 2 reads image 20.
 $tokens = [];
-foreach (['one', 'two', 'done', 'cancelled', 'remote'] as $name) {
+foreach (['one', 'two', 'done', 'canceled', 'remote'] as $name) {
     $tokens[$name] = bin2hex(random_bytes(32));
 }
 $tables = [
@@ -65,7 +65,7 @@ $tables = [
         ['taskID' => 1, 'taskImageID' => 10, 'taskNFSMemberID' => 5, 'taskStateID' => 3, 'taskReadTokenHash' => hash('sha256', $tokens['one'])],
         ['taskID' => 2, 'taskImageID' => 20, 'taskNFSMemberID' => 5, 'taskStateID' => 1, 'taskReadTokenHash' => hash('sha256', $tokens['two'])],
         ['taskID' => 3, 'taskImageID' => 10, 'taskNFSMemberID' => 5, 'taskStateID' => 4, 'taskReadTokenHash' => hash('sha256', $tokens['done'])],
-        ['taskID' => 4, 'taskImageID' => 10, 'taskNFSMemberID' => 5, 'taskStateID' => 5, 'taskReadTokenHash' => hash('sha256', $tokens['cancelled'])],
+        ['taskID' => 4, 'taskImageID' => 10, 'taskNFSMemberID' => 5, 'taskStateID' => 5, 'taskReadTokenHash' => hash('sha256', $tokens['canceled'])],
         // On a record that is not this machine, though node 5 shares its address.
         ['taskID' => 5, 'taskImageID' => 10, 'taskNFSMemberID' => 6, 'taskStateID' => 3, 'taskReadTokenHash' => hash('sha256', $tokens['remote'])],
     ],
@@ -164,7 +164,7 @@ foreach ([
     'an upper-case token' => 'Bearer ' . strtoupper($tokens['one']),
     'a wrong token' => 'Bearer ' . str_repeat('0', 64),
     'a token of a completed task' => $bearer('done'),
-    'a token of a cancelled task' => $bearer('cancelled'),
+    'a token of a canceled task' => $bearer('canceled'),
 ] as $label => $auth) {
     foreach (['manifest', 'file'] as $op) {
         $r = $ask($auth, ['op' => $op, 'imageid' => '10', 'path' => 'd1.img']);

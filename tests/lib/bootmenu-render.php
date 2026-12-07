@@ -24,6 +24,10 @@ require_once __DIR__ . '/stub-buckets.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Exception/DeployRefused.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImageIntegrity.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DeployPolicy.php';
+// service/hostinfo.php's merge block calls ContentToken::forTask() (ADR 0046).
+// A task here has no node with serveHttps set, so no query or write runs. It
+// extends the stub FOGBase, so it loads after stub-buckets.php too.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ContentToken.php';
 
 use FOG\Base\FOGBase;
 use FOG\Router\Route;
