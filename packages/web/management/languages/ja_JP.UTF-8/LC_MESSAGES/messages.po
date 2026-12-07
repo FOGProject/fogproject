@@ -53,6 +53,11 @@ msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
 #, php-format
+msgid "%1$d file could not be hashed. It is unreadable, or it changed in the last %2$d seconds. If the image was just captured or replicated, wait %2$d seconds and verify again."
+msgid_plural "%1$d files could not be hashed. They are unreadable, or they changed in the last %2$d seconds. If the image was just captured or replicated, wait %2$d seconds and verify again."
+msgstr[0] ""
+
+#, php-format
 msgid "%1$d file not yet confirmed by a full hash on %2$s"
 msgid_plural "%1$d files not yet confirmed by a full hash on %2$s"
 msgstr[0] ""
@@ -203,11 +208,6 @@ msgstr[0] "残り %d 日"
 #, php-format
 msgid "%d decided, %d not: %s"
 msgstr "判定済み %d 件、未判定 %d 件: %s"
-
-#, php-format
-msgid "%d file could not be hashed. It is unreadable or still being written."
-msgid_plural "%d files could not be hashed. They are unreadable or still being written."
-msgstr[0] ""
 
 #, php-format
 msgid "%d host images much more slowly than the others, or has a failing disk. A multicast session moves at the speed of its slowest host."
