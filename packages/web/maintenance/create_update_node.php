@@ -47,6 +47,9 @@ if (!isset($_POST['fogverified'])) {
     exit;
 }
 
+// Initialized here: registerNewNode() takes an array, and a POST whose
+// fields are all null would otherwise leave it undefined.
+$stripped = [];
 foreach ((array)$_POST as $key => &$val) {
     if (!isset($val)) {
         continue;
