@@ -5831,6 +5831,16 @@ installPackages() {
             # pdo_sqlite and zip for the WinGet installer cache; see the
             # redhat arm above for why this is not only in the distro list.
             FOG_packages="${FOG_packages} php${php_apk}-pdo_sqlite php${php_apk}-zip"
+            # tokenizer for Schema::sectionHashes(). Here and not only in
+            # lib/alpine/config.sh, for the same reason: an upgrade reuses the
+            # saved FOG_packages, so an existing server never sees that list.
+            # Both are added only when missing: a fresh list already has them.
+            [[ " ${FOG_packages} " == *" php${php_apk}-tokenizer "* ]] \
+                || FOG_packages="${FOG_packages} php${php_apk}-tokenizer"
+            # coreutils for `readlink -m`, which BusyBox lacks. Here too, so
+            # an upgrade from a saved list without it gets it.
+            [[ " ${FOG_packages} " == *" coreutils "* ]] \
+                || FOG_packages="${FOG_packages} coreutils"
             sed -i '/\/v3\.15\/community$/s/^#[[:space:]]*//' /etc/apk/repositories
             ;;
         4)
@@ -6141,8 +6151,10 @@ checkPhpRequirements() {
     # Arch ships these extensions disabled and configureHttpd enables them
     # later in this run, so a check here would report a false gap there.
     [[ ${FOG_os_id} -eq 4 ]] && return 0
+    # tokenizer: Schema::sectionHashes() calls token_get_all(); Alpine splits
+    # the extension out, and the schema deploy died with HTTP 500 without it.
+    local exts="curl ftp gettext json mbstring openssl pdo_mysql tokenizer"
     # The services also fork and signal, which FPM never does.
-    local exts="curl ftp gettext json mbstring openssl pdo_mysql"
     checkPhpExtensions "PHP CLI" "$phpbin" $exts pcntl posix
     checkPhpExtensions "PHP-FPM" "$found" $exts
 }

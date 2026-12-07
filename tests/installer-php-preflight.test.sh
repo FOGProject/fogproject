@@ -79,7 +79,7 @@ echo "PHP $FAKE_FPM.0 (fpm-fcgi) (built: Jan  1 2026 00:00:00)"
 STUB
 chmod +x "$stubs/php" "$stubs/php-fpm"
 
-allmods="curl ftp gettext json mbstring openssl pdo_mysql pcntl posix"
+allmods="curl ftp gettext json mbstring openssl pdo_mysql tokenizer pcntl posix"
 
 # Runs the check in a subshell from bin/, as the installer does. Prints the
 # output, then "rc=<status>".
@@ -117,9 +117,15 @@ check "--skip-php-check continues past a failed check (got: $out)" \
 
 out=$(FAKE_CLI=8.9 FAKE_FPM=8.9 FAKE_MODS="$allmods" FAKE_FPM_MODS="curl json" skipPhpCheck="" run)
 check "a missing FPM extension warns but does not stop (got: $out)" \
-    "$([[ $out == *"rc=0" && $out == *"Missing: ftp gettext mbstring openssl pdo_mysql"* ]]; echo $?)"
+    "$([[ $out == *"rc=0" && $out == *"Missing: ftp gettext mbstring openssl pdo_mysql tokenizer"* ]]; echo $?)"
 
-out=$(FAKE_CLI=8.9 FAKE_FPM=8.9 FAKE_MODS="curl ftp gettext json mbstring openssl pdo_mysql" FAKE_FPM_MODS="$allmods" skipPhpCheck="" run)
+# Alpine splits tokenizer out; without it the schema deploy answers HTTP 500.
+tokmods="curl ftp gettext json mbstring openssl pdo_mysql pcntl posix"
+out=$(FAKE_CLI=8.9 FAKE_FPM=8.9 FAKE_MODS="$tokmods" FAKE_FPM_MODS="$tokmods" skipPhpCheck="" run)
+check "a missing tokenizer is reported for CLI and FPM (got: $out)" \
+    "$([[ $out == *"rc=0" && $out == *"PHP CLI extensions Missing: tokenizer"* && $out == *"PHP-FPM extensions Missing: tokenizer"* ]]; echo $?)"
+
+out=$(FAKE_CLI=8.9 FAKE_FPM=8.9 FAKE_MODS="curl ftp gettext json mbstring openssl pdo_mysql tokenizer" FAKE_FPM_MODS="$allmods" skipPhpCheck="" run)
 check "the CLI alone is checked for pcntl and posix (got: $out)" \
     "$([[ $out == *"rc=0" && $out == *"PHP CLI extensions Missing: pcntl posix"* && $out == *"PHP-FPM extensions OK"* ]]; echo $?)"
 
