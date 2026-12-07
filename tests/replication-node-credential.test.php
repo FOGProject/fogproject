@@ -242,6 +242,9 @@ class Svc
         return ['uid' => 4242, 'gid' => 4343, 'name' => 'fakeacct', 'dir' => '/home/fakeacct'];
     }
     protected static function _setprivPath() { return '/usr/bin/setpriv'; }
+    // The account above is valid, so there is no refusal. The refusal lines
+    // are tested in tests/replicate-items-run-as-account.test.php.
+    public static function runAsRefusal($r, $s, $t, $n) { return ''; }
     // The Failed-source guard (#2429) is tested in
     // tests/replicator-failed-source.test.php.
     protected static function _sourceFailed($t, $o, $n) { return false; }

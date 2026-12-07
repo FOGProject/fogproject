@@ -777,6 +777,9 @@ abstract class FOGService extends FOGBase
      * @param bool   $master           master->master or master->nodes
      * @param bool   $deleteTargetOnlyFiles delete a file that exists only on
      *                                      the target; false keeps it (#2322).
+     * @param array  $pullNodeIDs      the target nodes that pull this image
+     *                                 over HTTPS, so get no FTP push (ADR
+     *                                 0046, step 2).
      *
      * @return void
      */
@@ -785,7 +788,8 @@ abstract class FOGService extends FOGBase
         $myStorageNodeID,
         $Obj,
         $master = false,
-        $deleteTargetOnlyFiles = true
+        $deleteTargetOnlyFiles = true,
+        array $pullNodeIDs = []
     ) {
         $unique = function ($item) {
             return array_keys(array_flip(array_filter($item)));
@@ -911,23 +915,10 @@ abstract class FOGService extends FOGBase
         // cycle and never send its replacement. Never fall back to root.
         $runAs = self::_runAsAccount();
         $setpriv = self::_setprivPath();
-        $runAsFormat = '';
-        // The account name goes into the refusal, so a report from the
-        // field shows which name the lookup failed on (forum 18350).
-        $runAsName = addcslashes(
-            defined('STORAGE_FTP_USERNAME') ? (string)STORAGE_FTP_USERNAME : '',
-            "\0..\37\177"
-        );
-        if (!$runAs) {
-            $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account "%3$s" does not exist on this server.');
-        } elseif (0 === $runAs['uid'] || 0 === $runAs['gid']) {
-            $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account is root.');
-        } elseif (!$setpriv) {
-            $runAsFormat = _('Not syncing %1$s %2$s: cannot run as the storage account, because the setpriv command is not installed.');
-        }
-        if ('' !== $runAsFormat) {
-            self::outall(' * ' . sprintf($runAsFormat, $objType, $shownName, $runAsName));
-            $recordTargets('refused', sprintf($runAsFormat, $objType, $shownName, $runAsName));
+        $refusal = self::runAsRefusal($runAs, $setpriv, $objType, $shownName);
+        if ('' !== $refusal) {
+            self::outall(' * ' . $refusal);
+            $recordTargets('refused', $refusal);
             return;
         }
         // The key of the once-only "no trusted source" row (#2429, ADR 0021):
@@ -1175,6 +1166,19 @@ abstract class FOGService extends FOGBase
         $myAddItem = false;
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
+                continue;
+            }
+            // The node pulls this image over HTTPS (ADR 0046, step 2). No
+            // FTP push, and no fallback to one: a failed pull shows on the
+            // node's own verification row.
+            if (in_array((int)$StorageNode->id, $pullNodeIDs, true)) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('Image %1$s: %2$s pulls over HTTPS, no FTP push'),
+                        $shownName,
+                        addcslashes((string)$StorageNode->name, "\0..\37\177")
+                    )
+                );
                 continue;
             }
             // Take the FTP credential off the LIST row, before the re-fetch
@@ -2154,6 +2158,136 @@ abstract class FOGService extends FOGBase
             $recordState($StorageNode->id, 'copying');
             unset($StorageNode);
         }
+    }
+    /**
+     * Writes the live pin of this machine's web key to each master record it
+     * serves (ADR 0046, step 2). See MasterPin. A failure is logged and never
+     * ends the cycle.
+     *
+     * @param array $StorageNodes The master records checkIfNodeMaster() found.
+     *
+     * @return void
+     */
+    protected function pinOwnMasters(array $StorageNodes)
+    {
+        try {
+            // MasterPin::defaultIo() logs through FOGService::outall().
+            MasterPin::refresh($StorageNodes);
+        } catch (\Throwable $e) {
+            static::outall(
+                ' * ' . sprintf(
+                    _('Could not record the pin of this master: %s'),
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+        }
+    }
+    /**
+     * The nodes of a group that pull an image over HTTPS (ADR 0046, step 2).
+     * The group-to-node pass pushes nothing to them over FTP.
+     *
+     * @param int    $groupID The storage group.
+     * @param object $Obj     The item of the pass.
+     *
+     * @return array node ids; empty for an item that is not an image
+     */
+    protected function pullingNodeIDs($groupID, $Obj)
+    {
+        if ('Image' !== self::shortName($Obj)) {
+            return [];
+        }
+        $ids = [];
+        foreach ((array)Route::getIds(
+            'storagenode',
+            [
+                'storagegroupID' => $groupID,
+                'isEnabled' => 1,
+                'pullHttps' => 1
+            ]
+        ) as $id) {
+            if ((new StorageNode($id))->pullsImageOverHttps($Obj)) {
+                $ids[] = (int)$id;
+            }
+        }
+        return $ids;
+    }
+    /**
+     * The image pull pass of this machine (ADR 0046, step 2): every record
+     * here that is not a master and has pullHttps = 1 pulls its group's
+     * eligible images over HTTPS. It obeys SYNCREPLICATORIMAGESENABLED like
+     * the image push; a missing row is on. The writer runs as the storage
+     * account through setpriv, as the lftp push does (#2366).
+     *
+     * @return void
+     */
+    protected function imagePullPass()
+    {
+        $kindOn = self::getSetting('SYNCREPLICATORIMAGESENABLED');
+        if (null !== $kindOn && (int)$kindOn < 1) {
+            return;
+        }
+        try {
+            $nodes = ImagePull::localPullNodes();
+            if (!$nodes) {
+                return;
+            }
+            $runAs = static::_runAsAccount();
+            // The installed imagepull.php, beside the daemon's own script.
+            $self = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
+            $script = false === $self ? '' : dirname($self) . '/imagepull.php';
+            $script = '' !== $script && !is_link($script) && is_file($script)
+                ? $script
+                : null;
+            (new ImagePull(
+                $runAs,
+                static::_setprivPath(),
+                $runAs ? static::_runAsEnv($runAs) : [],
+                $script,
+                function ($line) {
+                    static::outall($line);
+                }
+            ))->run($nodes);
+        } catch (\Throwable $e) {
+            // A failed pull pass must not end the daemon child.
+            static::outall(
+                ' * ' . sprintf(
+                    _('The image pull pass stopped: %s'),
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+        }
+    }
+    /**
+     * The refusal line when a transfer cannot run as the storage account
+     * (#2366): no account, an account that is root, or no setpriv. The
+     * replicator's push and the image pull (ADR 0046, step 2) both use it.
+     *
+     * The account name goes into the line, so a report from the field shows
+     * which name the lookup failed on (forum 18350).
+     *
+     * @param array|null  $runAs     _runAsAccount()
+     * @param string|null $setpriv   _setprivPath()
+     * @param string      $objType   Image, Snapin or SyncPath
+     * @param string      $shownName The item name, escaped
+     *
+     * @return string the line; '' when the transfer may run
+     */
+    public static function runAsRefusal($runAs, $setpriv, $objType, $shownName)
+    {
+        if (!$runAs) {
+            $format = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account "%3$s" does not exist on this server.');
+        } elseif (0 === (int)$runAs['uid'] || 0 === (int)$runAs['gid']) {
+            $format = _('Not syncing %1$s %2$s: cannot run as the storage account, because the storage account is root.');
+        } elseif (!$setpriv) {
+            $format = _('Not syncing %1$s %2$s: cannot run as the storage account, because the setpriv command is not installed.');
+        } else {
+            return '';
+        }
+        $name = addcslashes(
+            defined('STORAGE_FTP_USERNAME') ? (string)STORAGE_FTP_USERNAME : '',
+            "\0..\37\177"
+        );
+        return sprintf($format, $objType, $shownName, $name);
     }
     /**
      * Looks up the account the replication lftp runs as (#2366).

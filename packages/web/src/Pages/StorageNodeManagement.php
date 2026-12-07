@@ -864,6 +864,14 @@ class StorageNodeManagement extends FOGPage
         } else {
             $serveHttps = '';
         }
+        // POST only, like serveHttps.
+        $pullHttps = null !== filter_input(INPUT_POST, 'pullHttps') ?:
+            $this->obj->get('pullHttps');
+        if ($pullHttps) {
+            $pullHttps = ' checked';
+        } else {
+            $pullHttps = '';
+        }
         if ($isgren) {
             $isgren = ' checked';
         } else {
@@ -1076,6 +1084,23 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $serveHttps
+            ),
+            self::makeLabel(
+                $labelClass,
+                'pullHttps',
+                _('Pull images over HTTPS')
+            ) => self::makeInput(
+                'storagenodepullhttps-input',
+                'pullHttps',
+                '',
+                'checkbox',
+                'pullHttps',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $pullHttps
             ),
             // Shown so an admin can see whether the node can be offered
             // HTTPS at all. Disabled, so the browser never posts it: only
@@ -1484,6 +1509,7 @@ class StorageNodeManagement extends FOGPage
         $isgren = (int)isset($_POST['isGraphEnabled']);
         $isMaster = (int)isset($_POST['isMaster']);
         $serveHttps = (int)(null !== filter_input(INPUT_POST, 'serveHttps'));
+        $pullHttps = (int)(null !== filter_input(INPUT_POST, 'pullHttps'));
         $graphcolor = trim(
             (string)filter_input(INPUT_POST, 'graphcolor')
         );
@@ -1549,6 +1575,7 @@ class StorageNodeManagement extends FOGPage
             ->set('interface', $interface)
             ->set('isGraphEnabled', $isgren)
             ->set('serveHttps', $serveHttps)
+            ->set('pullHttps', $pullHttps)
             ->set('isEnabled', $isen)
             ->set('user', $user)
             ->set('pass', $pass)

@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
 use FOG\Router\Route;
 use FOG\Util\FOGLogPaths;
@@ -119,7 +120,10 @@ class StorageNode extends FOGController
         // form curl --pinnedpubkey takes. Written by service/nodecert.php.
         'tlsPin' => 'ngmTlsPin',
         // 1 serves images over HTTPS from this node (ADR 0046).
-        'serveHttps' => 'ngmServeHttps'
+        'serveHttps' => 'ngmServeHttps',
+        // 1 pulls the group's verified images from its master over HTTPS
+        // instead of taking the FTP push (ADR 0046, step 2).
+        'pullHttps' => 'ngmPullHttps'
     ];
     /**
      * The required fields.
@@ -791,5 +795,127 @@ class StorageNode extends FOGController
             }
         }
         return 0;
+    }
+    /**
+     * Whether this node pulls an image from its master over HTTPS (ADR 0046,
+     * step 2).
+     *
+     * The master skips the FTP push of the image to this node when this is
+     * true, the node's own replicator pulls it, and service/content.php
+     * serves it to this node. All three ask pullEligible(), so they cannot
+     * disagree. The facts are read from the database on each call, so a
+     * long-lived caller sees a switch turned off at once.
+     *
+     * @param Image $image The image.
+     *
+     * @return bool
+     */
+    public function pullsImageOverHttps(Image $image): bool
+    {
+        return self::pullEligible(
+            (int)$this->get('id'),
+            (int)$image->get('id'),
+            [ContentToken::class, 'rows']
+        );
+    }
+    /**
+     * The eligibility rule of an HTTPS pull. True when all hold:
+     *
+     *  - the node is enabled, is not a master, has pullHttps = 1, and its
+     *    ip is an IP address, not a host name;
+     *  - its group's master (groupMasterRow()) is enabled, has
+     *    serveHttps = 1 and a non-empty tlsPin;
+     *  - the image is enabled, toReplicate = 1, and associated with the
+     *    node's group;
+     *  - imageVerifications has a row for the master, the image and the
+     *    image's current generation with ivState = 'verified'.
+     *
+     * @param int      $nodeID  The receiving node.
+     * @param int      $imageID The image.
+     * @param callable $rows    fn(string $sql, array $binds): array, as
+     *                          ContentToken::rows().
+     *
+     * @return bool
+     */
+    public static function pullEligible(
+        int $nodeID,
+        int $imageID,
+        callable $rows
+    ): bool {
+        $node = $rows(
+            'SELECT `ngmIsEnabled`, `ngmIsMasterNode`, `ngmPullHttps`, '
+            . '`ngmGroupID`, `ngmHostname` FROM `nfsGroupMembers` '
+            . 'WHERE `ngmID` = :id',
+            [':id' => $nodeID]
+        )[0] ?? null;
+        // A node registered by host name: the master refuses its every
+        // request (ContentEndpoint::_nodeRequest() matches an IP literal),
+        // so it keeps the FTP push instead of pulling nothing.
+        if (null === $node
+            || 1 !== (int)$node['ngmIsEnabled']
+            || 1 === (int)$node['ngmIsMasterNode']
+            || 1 !== (int)$node['ngmPullHttps']
+            || !filter_var(trim((string)$node['ngmHostname']), FILTER_VALIDATE_IP)
+        ) {
+            return false;
+        }
+        $groupID = (int)$node['ngmGroupID'];
+        $master = self::groupMasterRow($groupID, $rows);
+        if (null === $master
+            || 1 !== (int)$master['ngmServeHttps']
+            || '' === trim((string)$master['ngmTlsPin'])
+        ) {
+            return false;
+        }
+        $image = $rows(
+            'SELECT `imageEnabled`, `imageReplicate`, `imageGeneration` '
+            . 'FROM `images` WHERE `imageID` = :id',
+            [':id' => $imageID]
+        )[0] ?? null;
+        if (null === $image
+            || 1 !== (int)$image['imageEnabled']
+            || 1 !== (int)$image['imageReplicate']
+        ) {
+            return false;
+        }
+        $assoc = $rows(
+            'SELECT `igaID` FROM `imageGroupAssoc` '
+            . 'WHERE `igaImageID` = :image AND `igaStorageGroupID` = :group',
+            [':image' => $imageID, ':group' => $groupID]
+        );
+        if (count($assoc) < 1) {
+            return false;
+        }
+        $verified = $rows(
+            'SELECT `ivID` FROM `imageVerifications` '
+            . 'WHERE `ivImageID` = :image AND `ivNodeID` = :node '
+            . 'AND `ivGeneration` = :gen AND `ivState` = \'verified\'',
+            [
+                ':image' => $imageID,
+                ':node' => (int)$master['ngmID'],
+                ':gen' => (int)$image['imageGeneration'],
+            ]
+        );
+        return count($verified) > 0;
+    }
+    /**
+     * The master of a storage group: its enabled master record with the
+     * lowest id. A group normally has one.
+     *
+     * @param int      $groupID The storage group.
+     * @param callable $rows    fn(string $sql, array $binds): array.
+     *
+     * @return array|null ngmID, ngmHostname, ngmWebroot, ngmServeHttps and
+     *                    ngmTlsPin; null when the group has no enabled master
+     */
+    public static function groupMasterRow(int $groupID, callable $rows): ?array
+    {
+        return $rows(
+            'SELECT `ngmID`, `ngmHostname`, `ngmWebroot`, `ngmServeHttps`, '
+            . '`ngmTlsPin` FROM `nfsGroupMembers` '
+            . 'WHERE `ngmGroupID` = :group AND `ngmIsMasterNode` = \'1\' '
+            . 'AND `ngmIsEnabled` = \'1\' ORDER BY `ngmID` LIMIT 1',
+            [':group' => $groupID]
+        )[0] ?? null;
     }
 }

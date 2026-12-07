@@ -1334,9 +1334,27 @@ $t->check(
         return (new FOG\Items\Image(5))->set('path', '.chunks/legacy');
     })
 );
-foreach (['win10/.chunks', 'chunks', '.chunksx'] as $path) {
+// .fog-pull holds a storage node's temp files of an HTTPS pull (ADR 0046,
+// step 2), so it is reserved the same way.
+$pullReserved = 'The image path .fog-pull is reserved for image replication';
+foreach (['.fog-pull', '.fog-pull/x', '/.fog-pull/x', '.fog-pull/'] as $path) {
     $t->check(
-        "Image::save() takes $path: only a first folder named .chunks is reserved",
+        "Image::save() refuses a new image at $path",
+        $pullReserved === $save(function () use ($path) {
+            return (new FOG\Items\Image())->set('name', 'New image')->set('path', $path)
+                ->set('imageTypeID', 1)->set('osID', 9);
+        })
+    );
+}
+$t->check(
+    'Image::save() refuses a stored image moved to .fog-pull',
+    $pullReserved === $save(function () {
+        return (new FOG\Items\Image(5))->set('path', '.fog-pull/legacy');
+    })
+);
+foreach (['win10/.chunks', 'chunks', '.chunksx', 'win10/.fog-pull', 'fog-pull', '.fog-pullx'] as $path) {
+    $t->check(
+        "Image::save() takes $path: only a first folder named .chunks or .fog-pull is reserved",
         'wrote' === $save(function () use ($path) {
             return (new FOG\Items\Image())->set('name', 'New image')->set('path', $path)
                 ->set('imageTypeID', 1)->set('osID', 9);

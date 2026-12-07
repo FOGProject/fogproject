@@ -8117,7 +8117,12 @@ _requestNodeCert() {
     # on ${DB_password} -- a secret only a genuine node of this master holds -- and
     # what comes back is a certificate chain the caller validates on its own
     # terms. See registerStorageNode for the full reasoning.
-    resp=$(curl -sS --noproxy '*' -k -X POST \
+    # nodecert.php finds the node by the source address, so send from the
+    # address this node registered (${NET_fog_server_ip}), not the one the
+    # kernel picks on a node with more than one address.
+    local bind=()
+    [[ -n ${NET_fog_server_ip} ]] && bind=(--interface "${NET_fog_server_ip}")
+    resp=$(curl -sS --noproxy '*' -k "${bind[@]}" -X POST \
         -d "type=${type}" \
         -d "hmac=${mac}" \
         --data-urlencode "csr=${b64}" \

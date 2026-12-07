@@ -15160,3 +15160,13 @@ $this->schema[] = [
     . "`k`.`hnnChassisID`,`k`.`hnnPortID`) `f` "
     . "ON `f`.`firstID` = `n`.`hnnID`",
 ];
+
+// 537
+$this->schema[] = [
+    // Replication over HTTPS (ADR 0046, step 2). The per-node switch that
+    // makes this node pull its group's verified images from its master's
+    // service/content.php instead of taking the FTP push. Off by default, so
+    // an upgrade keeps the FTP push.
+    "ALTER TABLE `nfsGroupMembers` "
+    . "ADD COLUMN `ngmPullHttps` tinyint(1) NOT NULL DEFAULT 0",
+];

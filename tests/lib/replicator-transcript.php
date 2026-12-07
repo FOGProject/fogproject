@@ -368,6 +368,40 @@ abstract class FOGService
         );
     }
     /**
+     * The master's own pin (ADR 0046, step 2), tested in
+     * tests/master-self-pin.test.php. Writes nothing here, so the
+     * transcript is the one from before the change.
+     *
+     * @param array $nodes The master records.
+     *
+     * @return void
+     */
+    protected function pinOwnMasters(array $nodes)
+    {
+    }
+    /**
+     * The image pull pass (ADR 0046, step 2), tested in
+     * tests/image-pull-https.test.php. No node pulls here.
+     *
+     * @return void
+     */
+    protected function imagePullPass()
+    {
+    }
+    /**
+     * The nodes that pull an image over HTTPS: none here, so every pass is
+     * the FTP push it was (tests/pulls-image-over-https.test.php).
+     *
+     * @param int    $groupID The group.
+     * @param object $item    The item.
+     *
+     * @return array
+     */
+    protected function pullingNodeIDs($groupID, $item)
+    {
+        return [];
+    }
+    /**
      * Ends the pass.
      *
      * @return void

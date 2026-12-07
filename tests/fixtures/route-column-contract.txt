@@ -694,10 +694,11 @@ storagenode	26	ngmFtpPort	ftpport	-	-
 storagenode	27	ngmImagingBudget	imagingBudget	-	-
 storagenode	28	ngmTlsPin	tlsPin	-	-
 storagenode	29	ngmServeHttps	serveHttps	-	-
-storagenode	30	ngID	storagegroupID	-	-
-storagenode	31	ngName	storagegroupName	-	-
-storagenode	32	ngmID	clientload	f	storagenode
-storagenode	33	ngmID	location_url	f	storagenode
+storagenode	30	ngmPullHttps	pullHttps	-	-
+storagenode	31	ngID	storagegroupID	-	-
+storagenode	32	ngName	storagegroupName	-	-
+storagenode	33	ngmID	clientload	f	storagenode
+storagenode	34	ngmID	location_url	f	storagenode
 syncpath	0	spID	id	-	-
 syncpath	1	spID	DT_RowId	f	-
 syncpath	2	spName	name	-	-

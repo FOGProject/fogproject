@@ -245,58 +245,23 @@ abstract class FOGReplicator extends FOGService
             if (self::$_repOn < 1) {
                 throw new \Exception($this->_d('msg', 'disabled'));
             }
-            $StorageNodes = $this->checkIfNodeMaster();
-            // The Storage Sync overview shows when the last cycle of each
-            // master node started and ended (schema 533). The end is written
-            // in a finally, so a pass that throws still records it.
-            $this->_stampCycle($StorageNodes, 'ngmSyncCycleStart');
+            // A machine that masters no node still runs the image pull pass
+            // below (ADR 0046, step 2); "not the master" is logged after it.
+            $notMaster = null;
+            $StorageNodes = [];
             try {
-                // One pass per descriptor, in order. The finally resets the
-                // current descriptor so the next read is service-level again.
-                // The first pass's exception is logged here so it does not
-                // end the cycle for the pass after it.
-                foreach ($this->descriptors() as $desc) {
-                    // A kind switch turns one pass off and leaves the item
-                    // flags alone. A missing row (null) is on, so an install
-                    // that has no row yet keeps copying. getSetting()
-                    // re-reads on the daemon's settings TTL, like the service
-                    // switch above.
-                    if (!empty($desc['enabledSetting'])) {
-                        $kindOn = self::getSetting($desc['enabledSetting']);
-                        if (null !== $kindOn && (int) $kindOn < 1) {
-                            self::outall(
-                                sprintf(
-                                    ' * %s',
-                                    $desc['msg']['kindOff']
-                                )
-                            );
-                            continue;
-                        }
-                    }
-                    $this->_current = $desc;
-                    $this->transferLogPath = empty($desc['transferLog']) ?
-                        '' :
-                        dirname(static::$log) . DS . $desc['transferLog'];
-                    try {
-                        foreach ($StorageNodes as $StorageNode) {
-                            $this->_replicateGroup($StorageNode);
-                        }
-                    } catch (\Throwable $e) {
-                        // A failed pass must not starve the next one, and a
-                        // TypeError is an Error, not an Exception.
-                        self::outall(
-                            sprintf(
-                                ' * %s',
-                                $e->getMessage()
-                            )
-                        );
-                    } finally {
-                        $this->_current = null;
-                        $this->transferLogPath = '';
-                    }
-                }
-            } finally {
-                $this->_stampCycle($StorageNodes, 'ngmSyncCycleEnd');
+                $StorageNodes = $this->checkIfNodeMaster();
+            } catch (\Exception $e) {
+                $notMaster = $e;
+            }
+            if (null === $notMaster) {
+                $this->_pushCycle($StorageNodes);
+            }
+            // Last in the cycle, in the foreground, after every push of the
+            // cycle has started. The next cycle starts only after it ends.
+            $this->imagePullPass();
+            if (null !== $notMaster) {
+                throw $notMaster;
             }
         } catch (\Exception $e) {
             self::outall(
@@ -305,6 +270,71 @@ abstract class FOGReplicator extends FOGService
                     $e->getMessage()
                 )
             );
+        }
+    }
+    /**
+     * The push half of a cycle, over every group this node masters.
+     *
+     * @param array $StorageNodes The master records of this machine.
+     *
+     * @return void
+     */
+    private function _pushCycle(array $StorageNodes)
+    {
+        // A node checks this master's certificate against the master
+        // record's tlsPin when it pulls over HTTPS (ADR 0046, step 2).
+        $this->pinOwnMasters($StorageNodes);
+        // The Storage Sync overview shows when the last cycle of each
+        // master node started and ended (schema 533). The end is written
+        // in a finally, so a pass that throws still records it.
+        $this->_stampCycle($StorageNodes, 'ngmSyncCycleStart');
+        try {
+            // One pass per descriptor, in order. The finally resets the
+            // current descriptor so the next read is service-level again.
+            // The first pass's exception is logged here so it does not
+            // end the cycle for the pass after it.
+            foreach ($this->descriptors() as $desc) {
+                // A kind switch turns one pass off and leaves the item
+                // flags alone. A missing row (null) is on, so an install
+                // that has no row yet keeps copying. getSetting()
+                // re-reads on the daemon's settings TTL, like the service
+                // switch above.
+                if (!empty($desc['enabledSetting'])) {
+                    $kindOn = self::getSetting($desc['enabledSetting']);
+                    if (null !== $kindOn && (int) $kindOn < 1) {
+                        self::outall(
+                            sprintf(
+                                ' * %s',
+                                $desc['msg']['kindOff']
+                            )
+                        );
+                        continue;
+                    }
+                }
+                $this->_current = $desc;
+                $this->transferLogPath = empty($desc['transferLog']) ?
+                    '' :
+                    dirname(static::$log) . DS . $desc['transferLog'];
+                try {
+                    foreach ($StorageNodes as $StorageNode) {
+                        $this->_replicateGroup($StorageNode);
+                    }
+                } catch (\Throwable $e) {
+                    // A failed pass must not starve the next one, and a
+                    // TypeError is an Error, not an Exception.
+                    self::outall(
+                        sprintf(
+                            ' * %s',
+                            $e->getMessage()
+                        )
+                    );
+                } finally {
+                    $this->_current = null;
+                    $this->transferLogPath = '';
+                }
+            }
+        } finally {
+            $this->_stampCycle($StorageNodes, 'ngmSyncCycleEnd');
         }
     }
     /**
@@ -481,7 +511,10 @@ abstract class FOGReplicator extends FOGService
                 $myStorageNodeID,
                 $Obj,
                 false,
-                $this->_deleteTargetOnlyFiles($Obj)
+                $this->_deleteTargetOnlyFiles($Obj),
+                // A node that pulls the image over HTTPS gets no FTP push
+                // (ADR 0046, step 2).
+                $this->pullingNodeIDs($myStorageGroupID, $Obj)
             );
         }
     }
