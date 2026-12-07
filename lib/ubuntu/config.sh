@@ -95,11 +95,9 @@ if [[ -z $webdirdest ]]; then
     # is a managed key in .fogsettings, so it never reaches this branch.
 fi
 [[ -z $webredirect ]] && webredirect="${WEB_docroot}/index.php"
-if [[ ${WEB_server_engine} == apache2 ]]; then
-    [[ -z $apacheuser ]] && apacheuser="www-data"
-else
-    [[ -z $apacheuser ]] && apacheuser="nginx"
-fi
+# The Debian and Ubuntu nginx packages run as www-data, same as apache2. There is
+# no "nginx" user on this family, so www-data is right for both engines.
+[[ -z $apacheuser ]] && apacheuser="www-data"
 [[ -z $apachelogdir ]] && apachelogdir="/var/log/${WEB_server_engine}"
 [[ -z $apacheerrlog ]] && apacheerrlog="$apachelogdir/error.log"
 [[ -z $apacheacclog ]] && apacheacclog="$apachelogdir/access.log"

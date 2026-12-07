@@ -281,6 +281,30 @@ newsum=$(sum "$ROOT/.fogCA.pem")
     && ok "unmigrated, reinstall: a new root is minted, not the old one" \
     || bad "unmigrated, reinstall: the old root came back or none was minted"
 
+# --- 7b. the nginx site link the installer made (Debian/Ubuntu) --------------
+# _enableNginxSite links sites-available/001-fog.conf into sites-enabled/.
+# Uninstall removes the vhost, so it must remove that link too, and only that
+# link. --dry-run lists it.
+a2dissite() { :; }
+newserver nginxsite
+etcconf="$T/etc/nginx/sites-available/001-fog.conf"
+mkdir -p "$T/etc/nginx/sites-available" "$T/etc/nginx/sites-enabled"
+echo "# fog vhost" > "$etcconf"
+echo "# admin vhost" > "$T/etc/nginx/sites-available/admin.conf"
+ln -s "$etcconf" "$T/etc/nginx/sites-enabled/001-fog.conf"
+ln -s "$T/etc/nginx/sites-available/admin.conf" "$T/etc/nginx/sites-enabled/admin.conf"
+uninstalldryrun=1
+( uninstallFOG ) > "$WORK/nginxdry.out" 2>&1
+uninstalldryrun=0
+grep -q "etc/nginx/sites-enabled/001-fog.conf" "$WORK/nginxdry.out" \
+    && ok "nginx site: --dry-run lists the sites-enabled link" \
+    || bad "nginx site: --dry-run does not list the sites-enabled link"
+there "$T/etc/nginx/sites-enabled/001-fog.conf" "nginx site: --dry-run removes nothing"
+( uninstallFOG ) > "$WORK/nginxsite.out" 2>&1
+gone "$etcconf" "nginx site: the vhost is removed"
+gone "$T/etc/nginx/sites-enabled/001-fog.conf" "nginx site: the sites-enabled link is removed, no dangling link"
+there "$T/etc/nginx/sites-enabled/admin.conf" "nginx site: another site's link is kept"
+
 # --- 8. the sandbox held ----------------------------------------------------
 if [[ -s $WORK/refused.log ]]; then
     ok "the rm wrapper refused the system paths ($(wc -l < "$WORK/refused.log") calls)"

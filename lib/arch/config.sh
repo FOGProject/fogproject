@@ -69,7 +69,9 @@ if [[ ${WEB_server_engine} == "httpd" || ${WEB_server_engine} == "apache" ]]; th
     [[ -z $etcconf ]] && etcconf="/etc/httpd/conf/extra/fog.conf"
 else
     # This is all just a guess, will most likely need a ton of refinement
-    [[ -z $apacheuser ]] && apacheuser="nginx"
+    # Arch's nginx package has no nginx user: nginx.conf runs as "http" (checked
+    # in an archlinux container), the same user as Arch's Apache.
+    [[ -z $apacheuser ]] && apacheuser="http"
     [[ -z $apachelogdir ]] && apachelogdir="/var/log/${WEB_server_engine}"
     [[ -z $httpdconf ]] && httpdconf="/etc/${WEB_server_engine}/conf/httpd.conf"
     [[ -z $etcconf ]] && etcconf="/etc/${WEB_server_engine}/conf/extra/fog.conf"

@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Guards _unshadowApacheSite(): a regular file at sites-enabled/001-fog.conf
+# Guards _unshadowVhostSite(): a regular file at sites-enabled/001-fog.conf
 # must not keep hiding the vhost the installer writes to sites-available/.
 #
 #   tests/apache-shadowed-site.test.sh
@@ -40,7 +40,7 @@ fresh() {
 echo "== a regular file in sites-enabled is moved aside =="
 fresh
 echo "RewriteRule (.*) https://%{HTTP_HOST}/\$1 [R,L]" > "$ENABLED"
-out="$(_unshadowApacheSite "$AVAIL" 1234 2>&1)"
+out="$(_unshadowVhostSite "$AVAIL" 1234 2>&1)"
 [[ ! -e $ENABLED ]] && ok "A: the stale file is gone from sites-enabled" \
     || bad "A: the stale file is still in sites-enabled"
 grep -q "HTTP_HOST" "$AVAIL.shadowed.1234" 2>/dev/null && ok "B: its content is kept beside the managed vhost" \
@@ -53,28 +53,30 @@ grep -q "managed vhost" "$AVAIL" && ok "D: the managed vhost is untouched" \
 echo "== a link is left alone =="
 fresh
 ln -s ../sites-available/001-fog.conf "$ENABLED"
-out="$(_unshadowApacheSite "$AVAIL" 1234 2>&1)"
+out="$(_unshadowVhostSite "$AVAIL" 1234 2>&1)"
 [[ -L $ENABLED ]] && ok "E: the link is still there" || bad "E: the link was removed"
 [[ -z $out && ! -e $AVAIL.shadowed.1234 ]] && ok "F: nothing is moved or printed" \
     || bad "F: a link was treated as stale (got '$out')"
 
 echo "== nothing enabled =="
 fresh
-_unshadowApacheSite "$AVAIL" 1234 >/dev/null 2>&1; rc=$?
+_unshadowVhostSite "$AVAIL" 1234 >/dev/null 2>&1; rc=$?
 [[ $rc -eq 0 && ! -e $ENABLED ]] && ok "G: no site enabled is not an error" \
     || bad "G: rc=$rc"
 
 echo "== a vhost outside sites-available is not a Debian layout =="
 mkdir -p "$WORK/httpd/conf.d"
 echo "# rhel" > "$WORK/httpd/conf.d/fog.conf"
-_unshadowApacheSite "$WORK/httpd/conf.d/fog.conf" 1234 >/dev/null 2>&1
+_unshadowVhostSite "$WORK/httpd/conf.d/fog.conf" 1234 >/dev/null 2>&1
 [[ -f $WORK/httpd/conf.d/fog.conf && ! -e $WORK/httpd/conf.d/fog.conf.shadowed.1234 ]] \
     && ok "H: a conf.d vhost is left alone" || bad "H: a conf.d vhost was moved"
 
 echo "== the installer calls it before a2dissite =="
 # Anchored on the call line, so a comment naming the function cannot satisfy it.
-callLine="$(grep -n '^[[:space:]]*_unshadowApacheSite "\$etcconf" "\$timestamp"$' "$FUNCS" | head -1 | cut -d: -f1)"
-disLine="$(grep -n '^[[:space:]]*a2dissite 001-fog ' "$FUNCS" | head -1 | cut -d: -f1)"
+callLine="$(grep -n '^[[:space:]]*_unshadowVhostSite "\$etcconf" "\$timestamp"$' "$FUNCS" | head -1 | cut -d: -f1)"
+# The nginx branch has an a2dissite 001-fog of its own, earlier in the file, so
+# take the first one after the call.
+disLine="$(grep -n '^[[:space:]]*a2dissite 001-fog ' "$FUNCS" | cut -d: -f1 | awk -v c="$callLine" '$1 > c { print; exit }')"
 [[ -n $callLine && -n $disLine && $callLine -lt $disLine ]] \
     && ok "I: the call precedes the first a2dissite 001-fog" \
     || bad "I: call line '$callLine', a2dissite line '$disLine'"
