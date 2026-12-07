@@ -3246,9 +3246,6 @@ msgstr ""
 msgid "Cron Schedule"
 msgstr ""
 
-msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
-msgstr ""
-
 msgid "Currency"
 msgstr ""
 
@@ -4378,12 +4375,6 @@ msgid "FOG Agent protocol features"
 msgstr ""
 
 msgid "FOG Client"
-msgstr ""
-
-msgid "FOG Client Installers"
-msgstr ""
-
-msgid "FOG Client Wiki"
 msgstr ""
 
 msgid "FOG Client domain password"
@@ -6269,6 +6260,15 @@ msgstr ""
 msgid "Install selected"
 msgstr ""
 
+msgid "Install the FOG Agent"
+msgstr ""
+
+msgid "Install the FOG Agent above on new hosts. Use the legacy client only for hosts that still need it during a migration. New features are added to the agent only."
+msgstr ""
+
+msgid "Install the legacy FOG Client"
+msgstr ""
+
 msgid "Install the signed certificate"
 msgstr ""
 
@@ -6905,6 +6905,9 @@ msgid "Left out %d hosts that already have a task: %s"
 msgstr ""
 
 msgid "Legacy BIOS (no Secure Boot)"
+msgstr ""
+
+msgid "Legacy FOG Client Installers"
 msgstr ""
 
 #, php-format
@@ -7692,7 +7695,7 @@ msgstr ""
 msgid "NOTE"
 msgstr ""
 
-msgid "NOTE: Forums are the most command fastest method of getting help with any aspect of FOG."
+msgid "NOTE: The forums are the fastest way to get help with any part of FOG."
 msgstr ""
 
 msgid "NTP servers for DHCP clients (IPv4, separated by commas, up to 4)"
@@ -12955,7 +12958,7 @@ msgstr ""
 msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""
 
-msgid "The installers for the fog client"
+msgid "The installers for the legacy FOG Client"
 msgstr ""
 
 msgid "The issuer URL is too long"

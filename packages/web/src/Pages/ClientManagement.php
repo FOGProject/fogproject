@@ -80,7 +80,10 @@ class ClientManagement extends FOGPage
         $server = \Initiator::e(
             sprintf('%s://%s/%s', self::$httpproto, $ip, self::webrootPath())
         );
-        echo '<div class="row">';
+        // gy-3: a BS5 row has no vertical gutter and a standalone .card no
+        // bottom margin, so the full-width agent card sat flush on the two
+        // below it. Same fix as the dashboard's row.
+        echo '<div class="row gy-3">';
         // 1.6 hosts are meant to run the FOG Agent, so it comes first. The
         // examples carry this server's address; the fingerprint and token
         // stay placeholders, since this page is reachable signed out.
@@ -158,13 +161,13 @@ class ClientManagement extends FOGPage
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
-        echo _('FOG Client Installers');
+        echo _('Legacy FOG Client Installers');
         echo '</h4>';
         echo '<div class="card-tools float-end">';
         echo self::$FOGCollapseBox;
         echo '</div>';
         echo '<p class="form-text">';
-        echo _('The installers for the fog client');
+        echo _('The installers for the legacy FOG Client');
         echo '<br/>';
         echo _('Client Version');
         echo ': ';
@@ -172,9 +175,12 @@ class ClientManagement extends FOGPage
         echo '</p>';
         echo '</div>';
         echo '<div class="card-body">';
+        // 1.6 recommends the agent; the legacy client stays downloadable
+        // for hosts that are mid-migration.
         echo _(
-            'Cross platform, more secure, faster, and much easier on the server. '
-            . 'Espeically when your organization has many hosts'
+            'Install the FOG Agent above on new hosts. Use the legacy client'
+            . ' only for hosts that still need it during a migration.'
+            . ' New features are added to the agent only.'
         );
         echo '<br/><br/>';
         echo '<a href="'
@@ -188,9 +194,6 @@ class ClientManagement extends FOGPage
             . $url
             . '?smartinstaller">'
             . _('Smart Installer')
-            . ' ('
-            . _('recommended')
-            . ')'
             . '</a>';
         echo '</div>';
         echo '</div>';
@@ -214,12 +217,19 @@ class ClientManagement extends FOGPage
         echo _('Use the links below if you need assistance.');
         echo '<br/>';
         echo _(
-            'NOTE: Forums are the most command fastest method of '
-            . 'getting help with any aspect of FOG.'
+            'NOTE: The forums are the fastest way to get help with any'
+            . ' part of FOG.'
         );
         echo '<br/><br/><br/>';
-        echo '<a href="https://wiki.fogproject.org/wiki/index.php?title=FOG_client">'
-            . _('FOG Client Wiki')
+        // The old wiki page answers 404; the docs site replaced it.
+        echo '<a href="https://docs.fogproject.org/en/latest/installation/client/install-fog-agent/"'
+            . ' target="_blank" rel="noopener noreferrer">'
+            . _('Install the FOG Agent')
+            . '</a>';
+        echo '<br/>';
+        echo '<a href="https://docs.fogproject.org/en/latest/installation/client/install-fog-client/"'
+            . ' target="_blank" rel="noopener noreferrer">'
+            . _('Install the legacy FOG Client')
             . '</a>';
         echo '<br/>';
         echo '<a href="https://forums.fogproject.org">'

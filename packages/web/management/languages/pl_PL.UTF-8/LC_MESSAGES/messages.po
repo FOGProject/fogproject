@@ -3345,9 +3345,6 @@ msgstr "Wpis crona"
 msgid "Cron Schedule"
 msgstr "Harmonogram cron"
 
-msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
-msgstr "Wieloplatformowe, bezpieczniejsze, szybsze i znacznie mniej obciążające serwer — szczególnie przy dużej liczbie komputerów"
-
 msgid "Currency"
 msgstr "Waluta"
 
@@ -4537,12 +4534,6 @@ msgstr "Funkcje protokołu agenta FOG"
 
 msgid "FOG Client"
 msgstr "Klient FOG"
-
-msgid "FOG Client Installers"
-msgstr "Instalatory klienta FOG"
-
-msgid "FOG Client Wiki"
-msgstr "Wiki klienta FOG"
 
 msgid "FOG Client domain password"
 msgstr "Hasło domenowe klienta FOG"
@@ -6490,6 +6481,17 @@ msgstr "Preferencje instalacji"
 msgid "Install selected"
 msgstr "Zainstaluj wybrane"
 
+#, fuzzy
+msgid "Install the FOG Agent"
+msgstr "Pobierz agenta FOG"
+
+msgid "Install the FOG Agent above on new hosts. Use the legacy client only for hosts that still need it during a migration. New features are added to the agent only."
+msgstr ""
+
+#, fuzzy
+msgid "Install the legacy FOG Client"
+msgstr "i klient FOG."
+
 msgid "Install the signed certificate"
 msgstr "Zainstaluj podpisany certyfikat"
 
@@ -7144,6 +7146,10 @@ msgstr "Pominięto komputery, które mają już zadanie (liczba: %d): %s"
 
 msgid "Legacy BIOS (no Secure Boot)"
 msgstr "Starszy BIOS (bez Secure Boot)"
+
+#, fuzzy
+msgid "Legacy FOG Client Installers"
+msgstr "Instalatory klienta FOG"
 
 #, php-format
 msgid "Less than %s is free on the disk that holds %s, so caching stops here"
@@ -7944,7 +7950,8 @@ msgstr "N oznacza pełny serwer, S — węzeł magazynu."
 msgid "NOTE"
 msgstr "UWAGA"
 
-msgid "NOTE: Forums are the most command fastest method of getting help with any aspect of FOG."
+#, fuzzy
+msgid "NOTE: The forums are the fastest way to get help with any part of FOG."
 msgstr "UWAGA: Forum to najszybszy sposób uzyskania pomocy dotyczącej FOG."
 
 msgid "NTP servers for DHCP clients (IPv4, separated by commas, up to 4)"
@@ -13461,7 +13468,8 @@ msgstr ""
 msgid "The installer has not recorded this name. Run the installer again."
 msgstr ""
 
-msgid "The installers for the fog client"
+#, fuzzy
+msgid "The installers for the legacy FOG Client"
 msgstr "Instalatory klienta FOG"
 
 msgid "The issuer URL is too long"
@@ -17273,6 +17281,9 @@ msgstr "{node}"
 #~ msgid "Could not find a Storage Node is"
 #~ msgstr "Nie udało się znaleźć węzła magazynu"
 
+#~ msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
+#~ msgstr "Wieloplatformowe, bezpieczniejsze, szybsze i znacznie mniej obciążające serwer — szczególnie przy dużej liczbie komputerów"
+
 #~ msgid "Day of month value is not valid"
 #~ msgstr "Wartość dnia miesiąca jest nieprawidłowa"
 
@@ -17296,6 +17307,9 @@ msgstr "{node}"
 
 #~ msgid "Export Configuration"
 #~ msgstr "Eksportuj konfigurację"
+
+#~ msgid "FOG Client Wiki"
+#~ msgstr "Wiki klienta FOG"
 
 #~ msgid "FOG General Help"
 #~ msgstr "Ogólna pomoc FOG"
