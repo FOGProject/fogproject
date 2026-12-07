@@ -831,7 +831,11 @@ abstract class BootMenuBase extends FOGBase
     public static function stripContentArgs($args)
     {
         return (string)preg_replace(
-            '#(?<![^\s])fogcontent(?:url|pin|token)=(?:"[^"]*"|\'[^\']*\'|\S*)#i',
+            // A name may start the string or follow whitespace, and Linux
+            // strips a double quote around the whole token, so the quoted
+            // form "name=value with spaces" goes to its closing quote.
+            '#(?<![^\s])(?:"fogcontent(?:url|pin|token)=[^"]*"?'
+            . '|fogcontent(?:url|pin|token)=(?:"[^"]*"|\'[^\']*\'|\S*))#i',
             '',
             (string)$args
         );

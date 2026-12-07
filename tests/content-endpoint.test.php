@@ -148,21 +148,39 @@ $_SERVER['FOG_SEND_ROOT'] = $store;
 /**
  * One request: the answer, and the headers the send emitted.
  */
-$ask = function (string $auth, array $q, array $over = []) use ($io, &$lines) {
+$ask = function (?string $auth, array $q, array $over = []) use ($io, &$lines) {
     $lines = [];
     return ContentEndpoint::handle($auth, $q, $over + $io);
 };
 $bearer = function ($name) use ($tokens) {
-    return 'Bearer ' . $tokens[$name];
+    return $tokens[$name];
 };
+
+// The header is parsed by the API's Route::bearerCredential(): the scheme is
+// case-insensitive (RFC 7235), a header of another scheme gives no token.
+unset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
+foreach (['Bearer', 'bearer', 'BEARER'] as $scheme) {
+    $_SERVER['HTTP_AUTHORIZATION'] = $scheme . ' ' . $tokens['one'];
+    $r = $ask(\FOG\Router\Route::bearerCredential(), ['op' => 'manifest', 'imageid' => '10']);
+    $t->check("the scheme '$scheme' is accepted", 200 === $r['status']);
+}
+$_SERVER['HTTP_AUTHORIZATION'] = 'Basic ' . $tokens['one'];
+$t->check('another scheme gives no token', null === \FOG\Router\Route::bearerCredential());
+unset($_SERVER['HTTP_AUTHORIZATION']);
+$_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'Bearer ' . $tokens['one'];
+$t->check(
+    'the Apache redirect spelling is read',
+    $tokens['one'] === \FOG\Router\Route::bearerCredential()
+);
+unset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
 
 // 401.
 foreach ([
-    'no header' => '',
-    'the wrong scheme' => 'Basic ' . $tokens['one'],
-    'a short token' => 'Bearer ' . substr($tokens['one'], 0, 63),
-    'an upper-case token' => 'Bearer ' . strtoupper($tokens['one']),
-    'a wrong token' => 'Bearer ' . str_repeat('0', 64),
+    'no header' => null,
+    'an empty token' => '',
+    'a short token' => substr($tokens['one'], 0, 63),
+    'an upper-case token' => strtoupper($tokens['one']),
+    'a wrong token' => str_repeat('0', 64),
     'a token of a completed task' => $bearer('done'),
     'a token of a canceled task' => $bearer('canceled'),
 ] as $label => $auth) {
@@ -172,7 +190,7 @@ foreach ([
     }
 }
 // The token in the query string is not a credential.
-$r = $ask('', ['op' => 'manifest', 'imageid' => '10', 'token' => $tokens['one']]);
+$r = $ask(null, ['op' => 'manifest', 'imageid' => '10', 'token' => $tokens['one']]);
 $t->check('401: a token in the query string is ignored', 401 === $r['status']);
 
 // 503.
@@ -263,7 +281,7 @@ foreach ([
     $ask($bearer('one'), ['op' => 'file', 'imageid' => '10', 'path' => 'gone.img']),
     $ask($bearer('one'), ['op' => 'file', 'imageid' => '10', 'path' => 'nope.img']),
     $ask($bearer('one'), ['op' => 'file', 'imageid' => '20', 'path' => 'nope.img']),
-    $ask('Bearer ' . $tokens['one'] . '0', ['op' => 'manifest', 'imageid' => '10']),
+    $ask($tokens['one'] . '0', ['op' => 'manifest', 'imageid' => '10']),
 ] as $r) {
     $bodies[] = $r['body'];
 }
@@ -280,8 +298,9 @@ $t->check(
 // The script itself.
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/content.php');
 $t->check(
-    'content.php reads the Authorization header and never a token parameter',
-    false !== strpos($src, "\$_SERVER['HTTP_AUTHORIZATION']")
+    'content.php reads the token with Route::bearerCredential() and never a parameter',
+    false !== strpos($src, 'Route::bearerCredential()')
+    && false === strpos($src, 'HTTP_AUTHORIZATION')
     && 1 !== preg_match("/INPUT_(GET|POST),\s*'token'/", $src)
     && false === strpos($src, '$_GET')
     && false === strpos($src, '$_REQUEST')

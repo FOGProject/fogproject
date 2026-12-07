@@ -12,6 +12,8 @@
  */
 namespace FOG\Net;
 
+use FOG\Base\FOGBase;
+use FOG\Boot\FosTlsPin;
 use FOG\Items\TaskState;
 
 /**
@@ -47,31 +49,32 @@ use FOG\Items\TaskState;
  * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
  * @link     https://fogproject.org
  */
-class ContentEndpoint
+class ContentEndpoint extends FOGBase
 {
     /**
-     * The shape of the header: Bearer, then 64 lowercase hex characters.
+     * The shape of the token: 64 lowercase hex characters.
      *
      * @var string
      */
-    const TOKEN_PATTERN = '/^Bearer ([0-9a-f]{64})$/';
+    const TOKEN_PATTERN = '/^[0-9a-f]{64}$/';
     /**
      * Answer one request.
      *
-     * @param string $authorization the Authorization header, or ''
-     * @param array  $query         the query string values
-     * @param array  $io            seams: rows, isLocal, liveStates
+     * @param string|null $token the Bearer token of the request, as
+     *                           Route::bearerCredential() parses it
+     * @param array       $query the query string values
+     * @param array       $io    seams: rows, isLocal, liveStates
      *
      * @return array status, type and body. A 200 file answer has an empty
      *               body: ContentSender has emitted its headers.
      */
     public static function handle(
-        string $authorization,
+        ?string $token,
         array $query,
         array $io = []
     ): array {
         $io += self::defaultIo();
-        $task = self::_task($authorization, $io);
+        $task = self::_task((string)$token, $io);
         if (null === $task) {
             return self::_text(401, 'unauthorized');
         }
@@ -126,10 +129,17 @@ class ContentEndpoint
      */
     public static function defaultIo(): array
     {
-        $io = ContentToken::defaultIo();
         return [
-            'rows' => $io['rows'],
-            'isLocal' => $io['isLocal'],
+            'rows' => function (string $sql, array $binds): array {
+                $rows = self::$DB->query($sql, [], $binds)
+                    ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+                    ->get();
+                // PDODB answers no rows with false.
+                return is_array($rows) ? $rows : [];
+            },
+            'isLocal' => function (string $host): bool {
+                return FosTlsPin::isLocalHost($host);
+            },
             'liveStates' => function (): array {
                 return TaskState::getLiveStates();
             },
@@ -138,17 +148,17 @@ class ContentEndpoint
     /**
      * The live task that holds this token, or null.
      *
-     * @param string $authorization the Authorization header
-     * @param array  $io            the seams
+     * @param string $token the Bearer token
+     * @param array  $io    the seams
      *
      * @return array|null taskID, taskImageID and taskNFSMemberID
      */
-    private static function _task(string $authorization, array $io): ?array
+    private static function _task(string $token, array $io): ?array
     {
-        if (1 !== preg_match(self::TOKEN_PATTERN, trim($authorization), $m)) {
+        if (1 !== preg_match(self::TOKEN_PATTERN, $token)) {
             return null;
         }
-        $hash = hash('sha256', $m[1]);
+        $hash = hash('sha256', $token);
         $states = array_values(array_unique(array_map('intval', $io['liveStates']())));
         if (count($states) < 1) {
             return null;
@@ -167,6 +177,8 @@ class ContentEndpoint
             $binds
         );
         foreach ($rows as $row) {
+            // The SQL match can fold case or trailing space (collation), so
+            // this guards against that folding, not against timing.
             if (hash_equals((string)$row['taskReadTokenHash'], $hash)) {
                 return $row;
             }

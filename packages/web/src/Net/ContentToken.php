@@ -54,13 +54,6 @@ class ContentToken extends FOGBase
      */
     const NAMES = ['fogcontenturl', 'fogcontentpin', 'fogcontenttoken'];
     /**
-     * The shape of a pin: the base64 of a SHA-256, as curl --pinnedpubkey
-     * takes it.
-     *
-     * @var string
-     */
-    const PIN_PATTERN = '#^[A-Za-z0-9+/]{43}=$#';
-    /**
      * The variables for one task, with the token's hash saved.
      *
      * @param object      $Task        the task: get(), set()
@@ -86,6 +79,8 @@ class ContentToken extends FOGBase
             self::_store($Task, '', $io);
             return $none;
         }
+        // A new hostinfo call replaces the token; FOS must call hostinfo.php
+        // once per boot.
         $token = bin2hex(random_bytes(32));
         if (!self::_store($Task, hash('sha256', $token), $io)) {
             self::_store($Task, '', $io);
@@ -116,10 +111,7 @@ class ContentToken extends FOGBase
                 return false !== self::$DB->query($sql, [], $binds);
             },
             'isLocal' => function (string $host): bool {
-                $ip = filter_var($host, FILTER_VALIDATE_IP)
-                    ? $host
-                    : gethostbyname($host);
-                return FosTlsPin::isLocalAddress($ip);
+                return FosTlsPin::isLocalHost($host);
             },
             'livePin' => function (string $url): string {
                 return FosTlsPin::localPin($url);
@@ -186,7 +178,7 @@ class ContentToken extends FOGBase
         $pin = $io['isLocal']($ip)
             ? (string)$io['livePin']($url)
             : (string)$StorageNode->get('tlsPin');
-        if (1 !== preg_match(self::PIN_PATTERN, $pin)) {
+        if (!FosTlsPin::isPin($pin)) {
             return null;
         }
         return ['url' => $url, 'pin' => $pin];

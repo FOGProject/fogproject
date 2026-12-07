@@ -123,9 +123,11 @@ $scenarios = [
     // neither the kernel line nor in the reply.
     'content-args' => parityScenario(
         ['kernelArgs' => 'type=down fogcontentpin=fromtype'] + PARITY_DEPLOY,
-        ['kernelArgs' => 'fogcontenturl=x keep=1 fogcontenttoken="a b"'],
+        // The quoted forms: Linux strips the quote, so init would get the
+        // variable. The first token starts the string.
+        ['kernelArgs' => '"fogcontenturl=https://q/x" fogcontenturl=x keep=1 fogcontenttoken="a b" "fogcontentpin=a b" ok=1'],
         [],
-        ['settings' => ['FOG_KERNEL_ARGS' => 'fogcontenttoken=y fogcontenturl=z quiet']]
+        ['settings' => ['FOG_KERNEL_ARGS' => '"fogcontenttoken=y" fogcontenttoken=y fogcontenturl=z quiet']]
     ),
     // A PXE task boot: the boot menu's hook and overflow chose node 3 and
     // recorded it. The reply keeps it, though the hook picks node 2.

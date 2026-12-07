@@ -629,6 +629,13 @@ class Route extends FOGBase
         'image' => [
             'generation',
         ],
+        // The pin FOS checks a node's web certificate against (ADR 0046).
+        // Only service/nodecert.php sets it, from the key it certified, so a
+        // caller choosing it, over the API or by CSV import, could name a key
+        // that FOS then trusts as the node's.
+        'storagenode' => [
+            'tlsPin',
+        ],
         'task' => [
             'pct',
             'bpm',
@@ -2406,12 +2413,15 @@ class Route extends FOGBase
      * internal rewrite. That plumbing is why Bearer needs no new webserver
      * config: it rides the header basic auth already had to recover by hand.
      *
+     * Public because service/content.php (ADR 0046) reads its own token with
+     * the same parse: the scheme is case-insensitive (RFC 7235).
+     *
      * @return string|null The decoded token, or null when no Bearer
      *                     credential was presented at all. An empty string
      *                     means one was presented and was malformed, which
      *                     is a failed attempt rather than an absent one.
      */
-    private static function _bearerCredential()
+    public static function bearerCredential()
     {
         $keys = [
             'HTTP_AUTHORIZATION',
@@ -2471,7 +2481,7 @@ class Route extends FOGBase
      */
     private static function _testBearer()
     {
-        $token = self::_bearerCredential();
+        $token = self::bearerCredential();
         if (null === $token) {
             return false;
         }

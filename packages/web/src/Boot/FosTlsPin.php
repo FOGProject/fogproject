@@ -119,6 +119,41 @@ class FosTlsPin
     }
 
     /**
+     * The shape of a pin: the base64 of a SHA-256, as curl --pinnedpubkey
+     * takes it.
+     *
+     * @var string
+     */
+    const PIN_PATTERN = '#^[A-Za-z0-9+/]{43}=$#';
+
+    /**
+     * Whether a value has the shape of a pin.
+     *
+     * @param mixed $pin the value to test
+     *
+     * @return bool
+     */
+    public static function isPin($pin)
+    {
+        return is_string($pin) && 1 === preg_match(self::PIN_PATTERN, $pin);
+    }
+
+    /**
+     * Whether a host name or address belongs to this machine.
+     *
+     * @param string $host an address, or a name that resolves to one
+     *
+     * @return bool
+     */
+    public static function isLocalHost($host)
+    {
+        $ip = filter_var($host, FILTER_VALIDATE_IP)
+            ? $host
+            : gethostbyname((string)$host);
+        return self::isLocalAddress($ip);
+    }
+
+    /**
      * Whether an address belongs to this machine.
      *
      * Binding a listener succeeds only on an address the kernel owns, so the
@@ -191,6 +226,32 @@ class FosTlsPin
             return '';
         }
         return self::_pinOfPem($details['key']);
+    }
+
+    /**
+     * Save the pin of a certificate request to storage node records.
+     *
+     * Several records can share one machine, and the machine serves one web
+     * certificate, so every record at the requester's address gets the pin.
+     * A request whose key gives no pin of the right shape saves nothing.
+     *
+     * @param array  $nodes storage node records: set(), save()
+     * @param string $csr   the PEM certificate request
+     *
+     * @return int how many records were saved
+     */
+    public static function saveForNodes(array $nodes, $csr)
+    {
+        $pin = self::pinOfCsr($csr);
+        if (!self::isPin($pin)) {
+            return 0;
+        }
+        $saved = 0;
+        foreach ($nodes as $node) {
+            $node->set('tlsPin', $pin)->save();
+            $saved++;
+        }
+        return $saved;
     }
 
     /**

@@ -105,11 +105,12 @@ $check(
 // The write, as text.
 $src = (string)file_get_contents($root . '/packages/web/service/nodecert.php');
 $issued = strpos($src, "'FOG nodecert: issued a %s certificate");
-$write = strpos($src, 'FosTlsPin::pinOfCsr(');
+$write = strpos($src, 'FosTlsPin::saveForNodes(');
 $check(
-    'nodecert.php saves the CSR pin to the node tlsPin',
+    'nodecert.php saves the CSR pin to every record at the requester address',
     false !== $write
-        && 1 === preg_match("/->set\('tlsPin',[^;]*\)\s*->save\(\)/s", $src)
+        && 1 === preg_match('/\$allNodeIds\s*=\s*\$nodeIds;\s*\n\$node = /', $src)
+        && 1 === preg_match('/saveForNodes\(.*?\$allNodeIds.*?\$csr\s*\)/s', $src)
 );
 $check(
     'the pin is saved only after the certificate was issued',
@@ -117,7 +118,49 @@ $check(
 );
 $check(
     'the pin is saved only for a web certificate',
-    1 === preg_match("/'web'\s*===\s*\\\$type[^{]*\{[^}]*pinOfCsr/s", $src)
+    1 === preg_match("/'web'\s*===\s*\\\$type[^{]*\{[^}]*saveForNodes/s", $src)
+);
+
+// Two records at one machine: both get the pin. A record that is not passed
+// is not touched, and a request with no usable key saves nothing.
+class NodePinFakeRecord
+{
+    public $f = [];
+    public $saves = 0;
+
+    public function set($k, $v)
+    {
+        $this->f[$k] = $v;
+        return $this;
+    }
+
+    public function save()
+    {
+        $this->saves++;
+        return $this;
+    }
+}
+list($csr, $want) = $make('two', $cases['rsa']);
+$a = new NodePinFakeRecord();
+$b = new NodePinFakeRecord();
+$other = new NodePinFakeRecord();
+$n = \FOG\Boot\FosTlsPin::saveForNodes([$a, $b], $csr);
+$check(
+    'two records at one address both get the pin',
+    2 === $n && $want === ($a->f['tlsPin'] ?? '') && $want === ($b->f['tlsPin'] ?? '')
+        && 1 === $a->saves && 1 === $b->saves
+);
+$check('a record at another address is not touched', [] === $other->f && 0 === $other->saves);
+$c = new NodePinFakeRecord();
+$check(
+    'a request with no usable key saves nothing',
+    0 === \FOG\Boot\FosTlsPin::saveForNodes([$c], 'not a request') && 0 === $c->saves
+);
+$check(
+    'a pin has the shape of a base64 SHA-256',
+    \FOG\Boot\FosTlsPin::isPin($want)
+        && !\FOG\Boot\FosTlsPin::isPin('')
+        && !\FOG\Boot\FosTlsPin::isPin(substr($want, 1))
 );
 
 echo $failures ? "FAIL ($failures)\n" : "PASS\n";

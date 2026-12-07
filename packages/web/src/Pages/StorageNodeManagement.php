@@ -856,7 +856,7 @@ class StorageNodeManagement extends FOGPage
             $this->obj->get('isEnabled');
         $isMaster = isset($_POST['isMaster']) ?:
             $this->obj->get('isMaster');
-        $serveHttps = isset($_POST['serveHttps']) ?:
+        $serveHttps = self::hasRequestParam('serveHttps') ?:
             $this->obj->get('serveHttps');
         if ($serveHttps) {
             $serveHttps = ' checked';
@@ -1458,7 +1458,7 @@ class StorageNodeManagement extends FOGPage
         $isen = (int)isset($_POST['isEnabled']);
         $isgren = (int)isset($_POST['isGraphEnabled']);
         $isMaster = (int)isset($_POST['isMaster']);
-        $serveHttps = (int)isset($_POST['serveHttps']);
+        $serveHttps = (int)self::hasRequestParam('serveHttps');
         $graphcolor = trim(
             (string)filter_input(INPUT_POST, 'graphcolor')
         );

@@ -121,6 +121,8 @@ if (!hash_equals($expect, (string) $mac)) {
 // Route::getIds is the same lookup FOGBase::certDecrypt() uses to find the
 // communication key, rather than a second way of asking the same question.
 $nodeIds = Route::getIds('storagenode', ['ip' => $remoteIP], 'id');
+// Every record at this address, kept for the pin below.
+$allNodeIds = $nodeIds;
 $node = count($nodeIds) > 0 ? new StorageNode(array_shift($nodeIds)) : null;
 if (!$node || !$node->isValid()) {
     nodecertRespond(
@@ -282,12 +284,24 @@ error_log(
 // ADR 0046: FOS pins this node's web certificate key, so the master records
 // the pin of the key it just certified. The CSR's key is the key the issued
 // certificate carries. A code-signing certificate is never served over TLS,
-// so only a web certificate sets it.
+// so only a web certificate sets it. Several records can share this machine
+// and it serves one web certificate, so every record at its address (the
+// match that authenticated it above) gets the pin.
 if ('web' === $type) {
-    $pin = FosTlsPin::pinOfCsr($csr);
-    if ('' !== $pin) {
-        $node->set('tlsPin', $pin)->save();
-    }
+    FosTlsPin::saveForNodes(
+        array_filter(
+            array_map(
+                function ($id) {
+                    return new StorageNode($id);
+                },
+                $allNodeIds
+            ),
+            function ($record) {
+                return $record->isValid();
+            }
+        ),
+        $csr
+    );
 }
 
 $root = BASEPATH . 'management' . DS . 'other' . DS . 'ca.cert.pem';

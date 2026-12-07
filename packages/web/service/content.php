@@ -13,6 +13,7 @@
 
 use FOG\Base\FOGBase;
 use FOG\Net\ContentEndpoint;
+use FOG\Router\Route;
 
 /**
  * FOS reads the manifest and the files of its task's image (ADR 0046).
@@ -41,13 +42,8 @@ define('FOG_MACHINE_REQUEST', true);
 
 try {
     require '../commons/base.inc.php';
-    $authorization = (string)(
-        $_SERVER['HTTP_AUTHORIZATION']
-        ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
-        ?? ''
-    );
     $answer = ContentEndpoint::handle(
-        $authorization,
+        Route::bearerCredential(),
         [
             'op' => filter_input(INPUT_GET, 'op'),
             'imageid' => filter_input(INPUT_GET, 'imageid'),
