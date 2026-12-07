@@ -289,6 +289,43 @@ has "$OUT" "does not carry alias1.test.local" "and the text names the missing na
 hasnt "$OUT" "Applied" "and never says Applied"
 is "$(snapshot)" "$snap" "and every file is put back"
 
+echo "== a leading-dot base permits names beneath it, not the bare domain =="
+# OpenSSL reads ".test.local" as "anything under test.local", and the bare
+# domain is outside it. The matcher used to build "..test.local" and refuse
+# every name.
+# The installer only writes bare domains, and always also permits the server's
+# own parent domain, so a leading-dot base comes from an imported CA. It is made
+# here by re-issuing the test Web CA certificate, same key, under the test root
+# with a nameConstraints of ".test.local", "fogserver" and "fog-server" (the
+# server's own short names, which every leaf carries).
+dotCA() {
+    local cacert cakey rootpem rootkey
+    cacert="$(fs PKI_web_ca_cert)"
+    cakey="$(fs PKI_web_ca_key)"
+    rootpem="$(fs PKI_root_ca_cert)"
+    rootkey="$(fs PKI_root_ca_key)"
+    openssl req -new -key "$cakey" -subj "/CN=dot Web CA" -out "$WORK/dot.csr" >/dev/null 2>&1
+    printf '[v3_int]\nbasicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nnameConstraints=critical,permitted;DNS:.test.local,permitted;DNS:fogserver,permitted;DNS:fog-server\n' > "$WORK/dot.cnf"
+    openssl x509 -req -in "$WORK/dot.csr" -CA "$rootpem" -CAkey "$rootkey" \
+        -set_serial 77 -sha256 -days 5 -extensions v3_int -extfile "$WORK/dot.cnf" \
+        -out "$WORK/dot.pem" >/dev/null 2>&1 || { bad "could not re-issue the Web CA"; return 1; }
+    cp "$WORK/dot.pem" "$cacert"
+    local chain
+    chain="$(fs PKI_web_trust_chain)"
+    [[ -n $chain && -e $chain ]] && cat "$WORK/dot.pem" "$rootpem" > "$chain"
+    return 0
+}
+makeTree "NET_extra_server_names='alias1.test.local'"
+writeVhost
+dotCA
+runApply
+is "$RC" "0" "a name beneath a leading-dot base is applied (output: ${OUT})"
+makeTree "NET_extra_server_names='test.local'"
+writeVhost
+dotCA
+runApply
+is "$RC" "5" "the bare domain is refused under a leading-dot base (output: ${OUT})"
+
 echo "== the refusal text does not glob either =="
 # The loader skips a `*` line, so the value reaches the refusal branch only
 # through the environment. The script runs from $fogprogramdir/utils; files

@@ -279,6 +279,50 @@ done < "$sanin"
 # those constraints, and a node's CN is whatever the endpoint put there.
 [[ $n_dns -gt 0 ]] || die "at least one DNS name is required"
 
+# Refuse a DNS name the CA does not permit BEFORE signing. The web user cannot
+# read the CA certificate, so the endpoint cannot make this check; without it
+# the only signal is the verify failure below, which names no name and leaves
+# the endpoint nothing to act on. The rule is the one lib/common/apply-names.sh
+# applies: a name is inside a base when it equals the base or ends in
+# ".<base>", so "lab.test" never permits "evillab.test". A CA with no DNS base
+# limits no name, so nothing is checked then. Exit 5 and two fixed lines on
+# stdout are what service/nodecert.php reads to fall back to another name.
+#
+# Two base forms follow OpenSSL's own rule: a base with a leading dot
+# (".lab.test") permits names beneath it and not the bare domain, and an EMPTY
+# base permits every name, so nothing is checked then.
+IFS=',' read -ra entries <<< "$sanlist"
+bases=()
+openbase=0
+while read -r base; do
+    [[ -z $base ]] && openbase=1
+    bases+=("$base")
+done < <(openssl x509 -noout -text -in "$cacert" 2>/dev/null \
+    | awk '/Permitted:/ {p=1; next} /Excluded:/ {p=0} /^ *X509v3|^ *Signature/ {p=0} p && /DNS:/ {sub(/^ *DNS:/, ""); print tolower($0)}')
+if [[ ${#bases[@]} -gt 0 && $openbase -eq 0 ]]; then
+    refused=()
+    for e in "${entries[@]}"; do
+        [[ $e == DNS.* ]] || continue
+        dnsname="${e#*:}"
+        lowername="${dnsname,,}"
+        inside=0
+        for base in "${bases[@]}"; do
+            if [[ $base == .* ]]; then
+                [[ $lowername == *"$base" ]] && inside=1
+            elif [[ $lowername == "$base" || $lowername == *".$base" ]]; then
+                inside=1
+            fi
+            [[ $inside -eq 1 ]] && break
+        done
+        [[ $inside -eq 0 ]] && refused+=("$dnsname")
+    done
+    if [[ ${#refused[@]} -gt 0 ]]; then
+        echo "refused: the CA does not permit DNS name(s): ${refused[*]}"
+        echo "permitted: ${bases[*]}"
+        exit 5
+    fi
+fi
+
 tmpext="${work}/ext.cnf"
 {
     echo "[ v3_node ]"
@@ -289,7 +333,6 @@ tmpext="${work}/ext.cnf"
     echo "[ alt ]"
     # Re-emitted from the validated pieces rather than passed through, so the
     # bytes openssl reads are ones this script constructed.
-    IFS=',' read -ra entries <<< "$sanlist"
     for e in "${entries[@]}"; do
         echo "${e%%:*} = ${e#*:}"
     done

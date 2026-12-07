@@ -119,22 +119,30 @@ fi
 # installer can make a CA for another domain. It names no installer flag, since
 # a flag does not fix a name outside the CA. A CA with no DNS base limits no
 # name, and a failed verify is then reported as what it is (below).
+#
+# Two base forms follow OpenSSL's own rule: a base with a leading dot
+# (".example.com") permits names beneath it and not the bare domain, and an
+# EMPTY base permits every name, so nothing is checked then.
 bases=()
+openbase=0
 while read -r base; do
-    [[ -n $base ]] && bases+=("$base")
+    [[ -z $base ]] && openbase=1
+    bases+=("$base")
 done < <(openssl x509 -noout -text -in "${PKI_web_ca_cert}" 2>/dev/null \
     | awk '/Permitted:/ {p=1; next} /Excluded:/ {p=0} /^ *X509v3|^ *Signature/ {p=0} p && /DNS:/ {sub(/^ *DNS:/, ""); print tolower($0)}')
 refused=()
 # read -ra, not an unquoted expansion: a value of `*` must not glob.
 read -ra added <<< "${NET_extra_server_names}"
-if [[ ${#bases[@]} -gt 0 ]]; then
+if [[ ${#bases[@]} -gt 0 && $openbase -eq 0 ]]; then
     for n in "${added[@]}"; do
         inside=0
         for base in "${bases[@]}"; do
-            if [[ $n == "$base" || $n == *".$base" ]]; then
+            if [[ $base == .* ]]; then
+                [[ $n == *"$base" ]] && inside=1
+            elif [[ $n == "$base" || $n == *".$base" ]]; then
                 inside=1
-                break
             fi
+            [[ $inside -eq 1 ]] && break
         done
         [[ $inside -eq 0 ]] && refused+=("$n")
     done
