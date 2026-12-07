@@ -1,0 +1,80 @@
+<?php
+/**
+ * FOS reads the manifest and the files of its task's image over HTTPS.
+ *
+ * PHP version 7.4+
+ *
+ * @category Content
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+use FOG\Base\FOGBase;
+use FOG\Net\ContentEndpoint;
+
+/**
+ * FOS reads the manifest and the files of its task's image (ADR 0046).
+ *
+ * GET ?op=manifest&imageid=N answers the manifest JSON. GET
+ * ?op=file&imageid=N&path=P answers the file: PHP checks the caller and the
+ * path, then the web server sends the bytes (ContentSender). The credential is
+ * the header `Authorization: Bearer <token>`, the token that hostinfo.php sent
+ * in fogcontenttoken. A query string would put it in the access log.
+ *
+ * Thin on purpose: ContentEndpoint::handle() decides everything, so a test
+ * drives every status code without a web server.
+ *
+ * @category Content
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+/*
+ * A machine entry point: the caller is FOS, which holds no user. Its
+ * credential is the per-task read token that ContentEndpoint checks. Declared
+ * per file -- see Authorization::_hasNoPrincipal().
+ */
+define('FOG_MACHINE_REQUEST', true);
+
+try {
+    require '../commons/base.inc.php';
+    $authorization = (string)(
+        $_SERVER['HTTP_AUTHORIZATION']
+        ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
+        ?? ''
+    );
+    $answer = ContentEndpoint::handle(
+        $authorization,
+        [
+            'op' => filter_input(INPUT_GET, 'op'),
+            'imageid' => filter_input(INPUT_GET, 'imageid'),
+            'path' => filter_input(INPUT_GET, 'path'),
+        ]
+    );
+} catch (\Throwable $e) {
+    $line = 'FOG: content request failed: ' . get_class($e);
+    if (class_exists(FOGBase::class, false)) {
+        FOGBase::logFault($line);
+    } else {
+        error_log($line);
+    }
+    $answer = [
+        'status' => 500,
+        'type' => 'text/plain',
+        'body' => 'server error',
+    ];
+}
+
+http_response_code($answer['status']);
+if (401 === $answer['status']) {
+    header('WWW-Authenticate: Bearer');
+}
+// A file answer has no body: ContentSender sent its own headers, and the
+// web server substitutes the file.
+if ('' !== $answer['type']) {
+    header('Content-Type: ' . $answer['type']);
+    echo $answer['body'];
+}
