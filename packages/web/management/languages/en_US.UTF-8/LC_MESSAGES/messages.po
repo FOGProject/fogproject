@@ -103,6 +103,10 @@ msgstr ""
 msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s (%2$d hosts)"
+msgstr "Printer already exists"
+
 #, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr ""
@@ -2750,6 +2754,14 @@ msgstr "Private key not readable"
 msgid "Change what the request asks for (optional)"
 msgstr ""
 
+#, fuzzy
+msgid "Changed"
+msgstr "Save Changes"
+
+#, fuzzy, php-format
+msgid "Changed in the last %d days"
+msgstr "Imaging Over the last 30 days"
+
 msgid "Changing a retention window requires the audit manage permission"
 msgstr ""
 
@@ -3213,6 +3225,10 @@ msgstr "Invalid task"
 #, fuzzy
 msgid "Conflict"
 msgstr "Invalid task"
+
+#, fuzzy
+msgid "Connection history"
+msgstr "Login History"
 
 msgid "Converged"
 msgstr ""
@@ -3759,6 +3775,10 @@ msgstr ""
 
 msgid "DHCP range start (IPv4)"
 msgstr ""
+
+#, fuzzy
+msgid "DHCP scope"
+msgstr "Delete Selected"
 
 msgid "DHCPv4"
 msgstr ""
@@ -5541,6 +5561,10 @@ msgid "Filter"
 msgstr "File"
 
 #, fuzzy
+msgid "Filters"
+msgstr "File"
+
+#, fuzzy
 msgid "Finding any images associated"
 msgstr "No snapins associated"
 
@@ -5567,6 +5591,10 @@ msgstr ""
 
 msgid "First row is a header"
 msgstr ""
+
+#, fuzzy
+msgid "First seen"
+msgstr "Host Created"
 
 msgid "Flatpak and Snap cannot hold an exact version. Choose any version or latest."
 msgstr ""
@@ -9055,6 +9083,10 @@ msgid "Network Settings"
 msgstr "Network Printer"
 
 #, fuzzy
+msgid "Network Topology"
+msgstr "Network Printer"
+
+#, fuzzy
 msgid "Network interface name."
 msgstr "Network Printer"
 
@@ -10120,6 +10152,10 @@ msgstr "Ping Hosts"
 #, fuzzy
 msgid "Old key must be a string"
 msgstr "Event must be a string"
+
+#, php-format
+msgid "Older than %d days"
+msgstr ""
 
 msgid "Omitted from list responses; returned only on a single GET by id."
 msgstr ""
@@ -16891,6 +16927,14 @@ msgid "Unknown power action"
 msgstr "Unknown upload error occurred.  Return code: "
 
 #, fuzzy
+msgid "Unknown switch"
+msgstr "Unknown upload error occurred.  Return code: "
+
+#, fuzzy, php-format
+msgid "Unknown switch (%d hosts)"
+msgstr "Unknown upload error occurred.  Return code: "
+
+#, fuzzy
 msgid "Unknown upload error occurred"
 msgstr "Unknown upload error occurred.  Return code: "
 
@@ -17771,6 +17815,10 @@ msgstr "No connection to the database"
 
 #, fuzzy
 msgid "You do not have permission to export the network profile."
+msgstr "No connection to the database"
+
+#, fuzzy
+msgid "You do not have permission to export the network topology."
 msgstr "No connection to the database"
 
 #, fuzzy
@@ -20159,10 +20207,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Unable to set user filter."
 #~ msgstr "Unable to open file for reading"
-
-#, fuzzy
-#~ msgid "Unknown status."
-#~ msgstr "Unknown upload error occurred.  Return code: "
 
 #, fuzzy
 #~ msgid "Update Master Node"

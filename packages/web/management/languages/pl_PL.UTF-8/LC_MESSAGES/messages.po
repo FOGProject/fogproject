@@ -95,6 +95,10 @@ msgstr "Usunięto %1$s „%2$s” (ID %3$s)"
 msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr "Zapisano %1$s „%2$s” (ID %3$s)"
 
+#, fuzzy, php-format
+msgid "%1$s (%2$d hosts)"
+msgstr "%1$s: %2$s"
+
 #, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr "Nie udało się usunąć %1$s (ID %2$s)"
@@ -2490,6 +2494,14 @@ msgstr "Filtry widoczne dla wywołującego."
 msgid "Change what the request asks for (optional)"
 msgstr "Zmień przedmiot żądania (opcjonalnie)"
 
+#, fuzzy
+msgid "Changed"
+msgstr "Kanał"
+
+#, fuzzy, php-format
+msgid "Changed in the last %d days"
+msgstr "Obrazowanie w ciągu ostatnich"
+
 msgid "Changing a retention window requires the audit manage permission"
 msgstr "Zmiana okresu przechowywania wymaga uprawnienia do zarządzania audytem"
 
@@ -2927,6 +2939,10 @@ msgstr "Potwierdź"
 #, fuzzy
 msgid "Conflict"
 msgstr "Potwierdź"
+
+#, fuzzy
+msgid "Connection history"
+msgstr "Historia uruchomień"
 
 msgid "Converged"
 msgstr "Zsynchronizowano"
@@ -3409,6 +3425,10 @@ msgstr ""
 
 msgid "DHCP range start (IPv4)"
 msgstr ""
+
+#, fuzzy
+msgid "DHCP scope"
+msgstr "Zakres"
 
 msgid "DHCPv4"
 msgstr ""
@@ -5012,6 +5032,10 @@ msgstr "Rozmiar pliku"
 msgid "Filter"
 msgstr "Filtr"
 
+#, fuzzy
+msgid "Filters"
+msgstr "Filtr"
+
 msgid "Finding any images associated"
 msgstr "Wyszukiwanie powiązanych obrazów"
 
@@ -5037,6 +5061,10 @@ msgstr ""
 
 msgid "First row is a header"
 msgstr "Pierwszy wiersz jest nagłówkiem"
+
+#, fuzzy
+msgid "First seen"
+msgstr "Pierwszy raz widziano"
 
 msgid "Flatpak and Snap cannot hold an exact version. Choose any version or latest."
 msgstr "Flatpak i Snap nie obsługują ustawienia dokładnej wersji. Wybierz dowolną albo najnowszą wersję."
@@ -8086,6 +8114,10 @@ msgstr "Interfejs sieciowy"
 msgid "Network Settings"
 msgstr "Interfejs sieciowy"
 
+#, fuzzy
+msgid "Network Topology"
+msgstr "Drukarka sieciowa"
+
 msgid "Network interface name."
 msgstr "Nazwa interfejsu sieciowego."
 
@@ -9063,6 +9095,10 @@ msgstr "Dostępny"
 
 msgid "Old key must be a string"
 msgstr "Stary klucz musi być łańcuchem znaków"
+
+#, php-format
+msgid "Older than %d days"
+msgstr ""
 
 msgid "Omitted from list responses; returned only on a single GET by id."
 msgstr "Pominięte w odpowiedziach listy; zwracane tylko przy pojedynczym GET według ID."
@@ -15257,6 +15293,14 @@ msgstr "Nieznane uprawnienie"
 msgid "Unknown power action"
 msgstr "Nieznane działanie zasilania"
 
+#, fuzzy
+msgid "Unknown switch"
+msgstr "Nieznane"
+
+#, php-format
+msgid "Unknown switch (%d hosts)"
+msgstr ""
+
 msgid "Unknown upload error occurred"
 msgstr "Wystąpił nieznany błąd przesyłania"
 
@@ -16048,6 +16092,10 @@ msgstr "Nie masz uprawnienia do eksportu bazy danych."
 
 #, fuzzy
 msgid "You do not have permission to export the network profile."
+msgstr "Nie masz uprawnienia do eksportu bazy danych."
+
+#, fuzzy
+msgid "You do not have permission to export the network topology."
 msgstr "Nie masz uprawnienia do eksportu bazy danych."
 
 msgid "You do not have permission to impersonate users."

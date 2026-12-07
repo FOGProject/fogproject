@@ -103,6 +103,10 @@ msgstr ""
 msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s (%2$d hosts)"
+msgstr "Impressora já existe"
+
 #, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr ""
@@ -2750,6 +2754,14 @@ msgstr "chave privada não pode ser lido"
 msgid "Change what the request asks for (optional)"
 msgstr ""
 
+#, fuzzy
+msgid "Changed"
+msgstr "Salvar alterações"
+
+#, fuzzy, php-format
+msgid "Changed in the last %d days"
+msgstr "Imagem Ao longo dos últimos 30 dias"
+
 msgid "Changing a retention window requires the audit manage permission"
 msgstr ""
 
@@ -3214,6 +3226,10 @@ msgstr "tarefa inválido"
 #, fuzzy
 msgid "Conflict"
 msgstr "tarefa inválido"
+
+#, fuzzy
+msgid "Connection history"
+msgstr "História de login"
 
 msgid "Converged"
 msgstr ""
@@ -3759,6 +3775,10 @@ msgstr ""
 
 msgid "DHCP range start (IPv4)"
 msgstr ""
+
+#, fuzzy
+msgid "DHCP scope"
+msgstr "Delete Selected"
 
 msgid "DHCPv4"
 msgstr ""
@@ -5541,6 +5561,10 @@ msgid "Filter"
 msgstr "Arquivo"
 
 #, fuzzy
+msgid "Filters"
+msgstr "Arquivo"
+
+#, fuzzy
 msgid "Finding any images associated"
 msgstr "Não snapins associado"
 
@@ -5567,6 +5591,10 @@ msgstr ""
 
 msgid "First row is a header"
 msgstr ""
+
+#, fuzzy
+msgid "First seen"
+msgstr "host criado"
 
 msgid "Flatpak and Snap cannot hold an exact version. Choose any version or latest."
 msgstr ""
@@ -9042,6 +9070,10 @@ msgid "Network Settings"
 msgstr "impressora de rede"
 
 #, fuzzy
+msgid "Network Topology"
+msgstr "impressora de rede"
+
+#, fuzzy
 msgid "Network interface name."
 msgstr "impressora de rede"
 
@@ -10107,6 +10139,10 @@ msgstr "Hosts Ping"
 #, fuzzy
 msgid "Old key must be a string"
 msgstr "Evento deve ser uma string"
+
+#, php-format
+msgid "Older than %d days"
+msgstr ""
 
 msgid "Omitted from list responses; returned only on a single GET by id."
 msgstr ""
@@ -16880,6 +16916,14 @@ msgid "Unknown power action"
 msgstr "Ocorreu um erro de upload desconhecido. Código de retorno: "
 
 #, fuzzy
+msgid "Unknown switch"
+msgstr "Ocorreu um erro de upload desconhecido. Código de retorno: "
+
+#, fuzzy, php-format
+msgid "Unknown switch (%d hosts)"
+msgstr "Ocorreu um erro de upload desconhecido. Código de retorno: "
+
+#, fuzzy
 msgid "Unknown upload error occurred"
 msgstr "Ocorreu um erro de upload desconhecido. Código de retorno: "
 
@@ -17760,6 +17804,10 @@ msgstr "Sem conexão com o banco de dados"
 
 #, fuzzy
 msgid "You do not have permission to export the network profile."
+msgstr "Sem conexão com o banco de dados"
+
+#, fuzzy
+msgid "You do not have permission to export the network topology."
 msgstr "Sem conexão com o banco de dados"
 
 #, fuzzy
@@ -20152,10 +20200,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Unable to set user filter."
 #~ msgstr "Não é possível abrir arquivo para leitura"
-
-#, fuzzy
-#~ msgid "Unknown status."
-#~ msgstr "Ocorreu um erro de upload desconhecido. Código de retorno: "
 
 #, fuzzy
 #~ msgid "Update Master Node"

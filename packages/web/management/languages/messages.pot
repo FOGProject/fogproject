@@ -78,6 +78,10 @@ msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr ""
 
 #, php-format
+msgid "%1$s (%2$d hosts)"
+msgstr ""
+
+#, php-format
 msgid "%1$s (ID %2$s) failed to delete"
 msgstr ""
 
@@ -2425,6 +2429,13 @@ msgstr ""
 msgid "Change what the request asks for (optional)"
 msgstr ""
 
+msgid "Changed"
+msgstr ""
+
+#, php-format
+msgid "Changed in the last %d days"
+msgstr ""
+
 msgid "Changing a retention window requires the audit manage permission"
 msgstr ""
 
@@ -2834,6 +2845,9 @@ msgid "Confirmed by"
 msgstr ""
 
 msgid "Conflict"
+msgstr ""
+
+msgid "Connection history"
 msgstr ""
 
 msgid "Converged"
@@ -3304,6 +3318,9 @@ msgid "DHCP range end (IPv4)"
 msgstr ""
 
 msgid "DHCP range start (IPv4)"
+msgstr ""
+
+msgid "DHCP scope"
 msgstr ""
 
 msgid "DHCPv4"
@@ -4839,6 +4856,9 @@ msgstr ""
 msgid "Filter"
 msgstr ""
 
+msgid "Filters"
+msgstr ""
+
 msgid "Finding any images associated"
 msgstr ""
 
@@ -4862,6 +4882,9 @@ msgid "First definition, line %d"
 msgstr ""
 
 msgid "First row is a header"
+msgstr ""
+
+msgid "First seen"
 msgstr ""
 
 msgid "Flatpak and Snap cannot hold an exact version. Choose any version or latest."
@@ -7818,6 +7841,9 @@ msgstr ""
 msgid "Network Settings"
 msgstr ""
 
+msgid "Network Topology"
+msgstr ""
+
 msgid "Network interface name."
 msgstr ""
 
@@ -8734,6 +8760,10 @@ msgid "Offline Hosts"
 msgstr ""
 
 msgid "Old key must be a string"
+msgstr ""
+
+#, php-format
+msgid "Older than %d days"
 msgstr ""
 
 msgid "Omitted from list responses; returned only on a single GET by id."
@@ -14644,6 +14674,13 @@ msgstr ""
 msgid "Unknown power action"
 msgstr ""
 
+msgid "Unknown switch"
+msgstr ""
+
+#, php-format
+msgid "Unknown switch (%d hosts)"
+msgstr ""
+
 msgid "Unknown upload error occurred"
 msgstr ""
 
@@ -15416,6 +15453,9 @@ msgid "You do not have permission to export the database."
 msgstr ""
 
 msgid "You do not have permission to export the network profile."
+msgstr ""
+
+msgid "You do not have permission to export the network topology."
 msgstr ""
 
 msgid "You do not have permission to impersonate users."
