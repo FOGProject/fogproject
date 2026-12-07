@@ -88,7 +88,9 @@ if ! git -C "$REPO" rev-parse --verify -q "$FROM_REF^{commit}" >/dev/null; then
 fi
 echo "upgrade from 1.5: $FROM_REF ($(git -C "$REPO" rev-parse --short "$FROM_REF")) -> this tree"
 
-mkdir -p "$WORK/src15" "$WORK/var/log"
+# var/log/web is what the installer creates: the 1.6 updater writes
+# fog_schema_update_error.log there, outside the web tree.
+mkdir -p "$WORK/src15" "$WORK/var/log/web"
 git -C "$REPO" archive "$FROM_REF" packages/web lib/common/functions.sh | tar -x -C "$WORK/src15" \
     || fail "could not extract $FROM_REF"
 cp -r "$REPO/packages/web" "$WORK/web16" || fail "could not copy this tree"
@@ -157,8 +159,8 @@ printf 'FROM docker.io/library/php:7.4-apache\nRUN docker-php-ext-install pdo_my
     > "$WORK/image/Containerfile"
 "$CT" build -q -t "$IMAGE" -f "$WORK/image/Containerfile" "$WORK/image" >/dev/null \
     || fail "could not build the web server image"
-# Apache runs as www-data, and the 1.6 updater writes its error log into the
-# tree and its own log under FOG_BASE_DIR.
+# Apache runs as www-data, and the 1.5 updater writes its error log into the
+# tree, while the 1.6 one writes its logs under FOG_BASE_DIR.
 chmod -R a+rwX "$WORK"
 
 # Serve $1 at /fog/ and POST the schema deploy, the way the installer does.
@@ -221,9 +223,10 @@ code=$(deploy "$web16" "$WORK/deploy16.log")
 got=$(version)
 # The updater writes this log as the web server's user with mode 0200, so it
 # is read back through the container.
+schemaerr="$WORK/var/log/web/fog_schema_update_error.log"
 errlog() {
-    "$CT" run --rm -v "$web16:/fog:Z" "$IMAGE" \
-        sh -c 'cat /fog/fog_schema_update_error.log 2>/dev/null' | sed 's/^/        /' | tail -40
+    "$CT" run --rm -v "$WORK/var:$WORK/var:Z" "$IMAGE" \
+        sh -c 'cat "$1" 2>/dev/null' sh "$schemaerr" | sed 's/^/        /' | tail -40
 }
 if [[ $code != 2* ]]; then
     sed 's/^/        /' "$WORK/deploy16.log.body" 2>/dev/null | tail -20
@@ -231,7 +234,7 @@ if [[ $code != 2* ]]; then
     errlog
     fail "the upgrade answered HTTP $code and left schema ${got:-none}"
 fi
-if [[ -e $web16/fog_schema_update_error.log ]]; then
+if [[ -e $schemaerr ]]; then
     errlog
     fail "the upgrade answered HTTP $code but wrote fog_schema_update_error.log"
 fi

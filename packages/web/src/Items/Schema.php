@@ -1131,8 +1131,8 @@ class Schema extends FOGController
                 );
                 $res = self::$DB->query($sql);
                 if (false !== $res->error) {
-                    // The updater writes this to its error log in the web
-                    // tree; without PDODB's debug tail, which prints the
+                    // The updater writes this to its error log; without
+                    // PDODB's debug tail, which prints the
                     // statement's bound values.
                     return self::stripQueryDebug($res->error);
                 }
