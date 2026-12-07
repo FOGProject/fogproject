@@ -6219,6 +6219,14 @@ class FOGConfigurationPage extends FOGPage
                             );
                         }
                         break;
+                    case 'FOG_USER_VALIDPASSCHARS':
+                        // Refused rather than stored: a pattern no password
+                        // matches blocks every local password change (#2513).
+                        $error = UserManagement::passwordPatternError($set ?? '');
+                        if (null !== $error) {
+                            throw new \Exception($name . ' ' . $error);
+                        }
+                        break;
                     case 'FOG_MEMORY_LIMIT':
                         if ($set < 128) {
                             throw new \Exception(

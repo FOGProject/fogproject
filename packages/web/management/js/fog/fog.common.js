@@ -6822,10 +6822,21 @@ $.fn.validateForm = function(input) {
         regexID = $(e).attr('id'),
         helpMsg = $(e).attr('requirements'),
         localstr = $(e).val(),
-        regex = new RegExp(beRegexTo);
+        regex;
       if (!regexID) break regexCheck;
       if (!$('#'+regexID).length) {
         $.debugLog('Missing target ' + regexID + ' for ' + e);
+        break regexCheck;
+      }
+      // The pattern can come from a setting (FOG_USER_VALIDPASSCHARS). One
+      // that PHP accepts can still be invalid here (a++ is possessive in
+      // PCRE). A throw would abort the whole validator with no message, so
+      // name the cause on the field instead (#2513).
+      try {
+        regex = new RegExp(beRegexTo);
+      } catch (err) {
+        isValid = false;
+        invalidReason = 'The pattern for this field is not valid. Check the setting in FOG Settings.';
         break regexCheck;
       }
       if (!regex.test(localstr)) {
