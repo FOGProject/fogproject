@@ -239,6 +239,8 @@ class HostNetworkNeighborManager extends FOGManagerController
      * HostNetworkNeighbor::NEIGHBOR_FIELDS is '' or NULL and each integer
      * column IS NULL. An integer 0 is heard, as in hasNeighbor(). An integer
      * column is never compared with '': in MySQL 0 = '' is true.
+     * network-topology.test.php checks that these columns stay the
+     * NEIGHBOR_FIELDS columns.
      *
      * @param string $table the backticked table or alias of the row
      *
@@ -555,8 +557,7 @@ class HostNetworkNeighborManager extends FOGManagerController
                 $switches[] = [
                     'value' => self::SWITCH_UNKNOWN,
                     'label' => sprintf(
-                        _('%1$s (%2$d hosts)'),
-                        _('Unknown switch'),
+                        _('Unknown switch (%d hosts)'),
                         (int)$r['hosts']
                     )
                 ];

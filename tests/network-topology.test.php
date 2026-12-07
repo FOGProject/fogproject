@@ -339,6 +339,25 @@ $filter = function (array $filters, $search = '') use ($scope, $rowQ, $countQ) {
     return [$row[0], $row[1], $count[0], $count[1]];
 };
 $notHeard = HostNetworkNeighborManager::notHeardSql('`hostNetworkNeighbor`');
+// notHeardSql() lists the columns by hand. It must name exactly the
+// columns of HostNetworkNeighbor::NEIGHBOR_FIELDS, or the SQL heard rule
+// and hasNeighbor() drift apart when a field is added.
+$nnColumns = (new \ReflectionClass(HostNetworkNeighbor::class))
+    ->getDefaultProperties()['databaseFields'];
+$wantColumns = array_map(
+    function ($field) use ($nnColumns) {
+        return $nnColumns[$field];
+    },
+    HostNetworkNeighbor::NEIGHBOR_FIELDS
+);
+preg_match_all('/`(hnn[A-Za-z]+)`/', $notHeard, $m);
+$gotColumns = array_values(array_unique($m[1]));
+sort($wantColumns);
+sort($gotColumns);
+$t->check(
+    'notHeardSql names exactly the NEIGHBOR_FIELDS columns',
+    $wantColumns === $gotColumns
+);
 // A bound date is N days before FOG's own now (FOGBase::niceDate(), in the
 // FOG time zone), within two minutes.
 $daysAgo = function ($days, $bound) {
