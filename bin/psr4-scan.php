@@ -211,6 +211,12 @@ const TABLE = [
     // static, no parent, so no RULES ancestry rule can place it. Net: it
     // speaks HTTP, beside FOGURLRequests.
     'ContentSender' => 'Net',
+    // The per-task read token and the decisions of service/content.php (ADR
+    // 0046): they serve image files over HTTPS, beside ContentSender, and
+    // ContentToken extends FOGBase for its database handle, which no RULES
+    // ancestry rule places. Net.
+    'ContentToken' => 'Net',
+    'ContentEndpoint' => 'Net',
     // The DNS Names validator and CA-constraint reader (#2313): static, no
     // parent, so no RULES ancestry rule can place it. Net, beside
     // NetworkServices, which reads its list rule.

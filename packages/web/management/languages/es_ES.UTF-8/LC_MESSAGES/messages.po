@@ -9793,6 +9793,9 @@ msgstr ""
 msgid "None of the selected hosts can be retried."
 msgstr "Anfitriones en tareas"
 
+msgid "None yet. The node gets one when it requests its web certificate."
+msgstr ""
+
 #, fuzzy
 msgid "Normal Snapin"
 msgstr "snapin"
@@ -12650,6 +12653,10 @@ msgid "Serial Number"
 msgstr ""
 
 #, fuzzy
+msgid "Serve images over HTTPS"
+msgstr "Reiniciar"
+
+#, fuzzy
 msgid "Server"
 msgstr "Maestro servicio"
 
@@ -14105,6 +14112,9 @@ msgid "TFTP root directory"
 msgstr "Directorio"
 
 msgid "TFTP service (UDP 69)"
+msgstr ""
+
+msgid "TLS Pin"
 msgstr ""
 
 msgid "TTL"

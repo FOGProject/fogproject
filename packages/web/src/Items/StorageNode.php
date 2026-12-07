@@ -114,7 +114,12 @@ class StorageNode extends FOGController
         'sshport' => 'ngmSshPort',
         'ftpport' => 'ngmFtpPort',
         // Mbit/s. 0 uses the link speed the node reports (#2471).
-        'imagingBudget' => 'ngmImagingBudget'
+        'imagingBudget' => 'ngmImagingBudget',
+        // The base64 sha256 of the node's web certificate public key, the
+        // form curl --pinnedpubkey takes. Written by service/nodecert.php.
+        'tlsPin' => 'ngmTlsPin',
+        // 1 serves images over HTTPS from this node (ADR 0046).
+        'serveHttps' => 'ngmServeHttps'
     ];
     /**
      * The required fields.

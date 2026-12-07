@@ -1099,10 +1099,10 @@ class IpxeBootMenu extends BootMenuBase
             $this->_web,
             FosTlsPin::arg($this->_web),
             $kernelDebug ? ' debug' : ' ',
-            $kernelArgs ? sprintf(' %s', $kernelArgs) : '',
+            $kernelArgs ? sprintf(' %s', self::stripContentArgs($kernelArgs)) : '',
             (
                 self::$Host->isValid() && self::$Host->get('kernelArgs') ?
-                sprintf(' %s', self::$Host->get('kernelArgs')) :
+                sprintf(' %s', self::stripContentArgs(self::$Host->get('kernelArgs'))) :
                 ''
             ),
             $this->_storage,

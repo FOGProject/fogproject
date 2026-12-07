@@ -856,6 +856,14 @@ class StorageNodeManagement extends FOGPage
             $this->obj->get('isEnabled');
         $isMaster = isset($_POST['isMaster']) ?:
             $this->obj->get('isMaster');
+        // POST only, like the checkboxes above: a link must not pre-check it.
+        $serveHttps = null !== filter_input(INPUT_POST, 'serveHttps') ?:
+            $this->obj->get('serveHttps');
+        if ($serveHttps) {
+            $serveHttps = ' checked';
+        } else {
+            $serveHttps = '';
+        }
         if ($isgren) {
             $isgren = ' checked';
         } else {
@@ -1051,6 +1059,47 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $isgren
+            ),
+            self::makeLabel(
+                $labelClass,
+                'serveHttps',
+                _('Serve images over HTTPS')
+            ) => self::makeInput(
+                'storagenodeservehttps-input',
+                'serveHttps',
+                '',
+                'checkbox',
+                'serveHttps',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $serveHttps
+            ),
+            // Shown so an admin can see whether the node can be offered
+            // HTTPS at all. Disabled, so the browser never posts it: only
+            // service/nodecert.php writes the pin.
+            self::makeLabel(
+                $labelClass,
+                'tlsPin',
+                _('TLS Pin')
+            ) => self::makeInput(
+                'form-control font-monospace storagenodetlspin-input',
+                'tlsPin',
+                // makeInput() does not escape the placeholder, and a
+                // translation may hold a quote.
+                \Initiator::e(_('None yet. The node gets one when it requests its web certificate.')),
+                'text',
+                'tlsPin',
+                (string)$this->obj->get('tlsPin'),
+                false,
+                false,
+                -1,
+                -1,
+                '',
+                false,
+                true
             ),
             self::makeLabel(
                 $labelClass,
@@ -1434,6 +1483,7 @@ class StorageNodeManagement extends FOGPage
         $isen = (int)isset($_POST['isEnabled']);
         $isgren = (int)isset($_POST['isGraphEnabled']);
         $isMaster = (int)isset($_POST['isMaster']);
+        $serveHttps = (int)(null !== filter_input(INPUT_POST, 'serveHttps'));
         $graphcolor = trim(
             (string)filter_input(INPUT_POST, 'graphcolor')
         );
@@ -1498,6 +1548,7 @@ class StorageNodeManagement extends FOGPage
             ->set('helloInterval', $helloInterval)
             ->set('interface', $interface)
             ->set('isGraphEnabled', $isgren)
+            ->set('serveHttps', $serveHttps)
             ->set('isEnabled', $isen)
             ->set('user', $user)
             ->set('pass', $pass)

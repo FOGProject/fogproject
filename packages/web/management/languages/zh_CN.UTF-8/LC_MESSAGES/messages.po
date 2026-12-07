@@ -9718,6 +9718,9 @@ msgstr ""
 msgid "None of the selected hosts can be retried."
 msgstr "在任务主机"
 
+msgid "None yet. The node gets one when it requests its web certificate."
+msgstr ""
+
 #, fuzzy
 msgid "Normal Snapin"
 msgstr "无效的管理单元"
@@ -12565,6 +12568,10 @@ msgid "Serial Number"
 msgstr "序列号"
 
 #, fuzzy
+msgid "Serve images over HTTPS"
+msgstr "重启"
+
+#, fuzzy
 msgid "Server"
 msgstr "服务"
 
@@ -14007,6 +14014,9 @@ msgid "TFTP root directory"
 msgstr "目录"
 
 msgid "TFTP service (UDP 69)"
+msgstr ""
+
+msgid "TLS Pin"
 msgstr ""
 
 msgid "TTL"

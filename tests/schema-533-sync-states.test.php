@@ -119,7 +119,7 @@ $t->check(
         && 'datetime DEFAULT NULL' === $manifest['tables']['nfsGroupMembers']['columns']['ngmSyncCycleEnd']
         && false !== strpos(
             $manifest['tables']['nfsGroupMembers']['create'],
-            '`ngmImagingBudget` int(11) NOT NULL DEFAULT 0, `ngmSyncCycleStart` datetime DEFAULT NULL, `ngmSyncCycleEnd` datetime DEFAULT NULL, PRIMARY KEY'
+            '`ngmImagingBudget` int(11) NOT NULL DEFAULT 0, `ngmSyncCycleStart` datetime DEFAULT NULL, `ngmSyncCycleEnd` datetime DEFAULT NULL, `ngmTlsPin`'
         )
 );
 

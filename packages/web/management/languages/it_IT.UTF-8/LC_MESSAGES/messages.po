@@ -9548,6 +9548,9 @@ msgstr ""
 msgid "None of the selected hosts can be retried."
 msgstr "Nessun host disponibile per task"
 
+msgid "None yet. The node gets one when it requests its web certificate."
+msgstr ""
+
 msgid "Normal Snapin"
 msgstr "Snapin normale"
 
@@ -12359,6 +12362,10 @@ msgid "Serial Number"
 msgstr "Numero di serie"
 
 #, fuzzy
+msgid "Serve images over HTTPS"
+msgstr "Riavvio"
+
+#, fuzzy
 msgid "Server"
 msgstr "Servizio"
 
@@ -13761,6 +13768,9 @@ msgid "TFTP root directory"
 msgstr "directory"
 
 msgid "TFTP service (UDP 69)"
+msgstr ""
+
+msgid "TLS Pin"
 msgstr ""
 
 msgid "TTL"

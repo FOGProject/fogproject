@@ -274,10 +274,10 @@ class UbootBootMenu extends BootMenuBase
             $web,
             FosTlsPin::arg($web),
             $kernelDebug ? ' debug ' : ' ',
-            $kernelArgs ? sprintf(' %s', $kernelArgs) : '',
+            $kernelArgs ? sprintf(' %s', self::stripContentArgs($kernelArgs)) : '',
             (
                 self::$Host->isValid() && self::$Host->get('kernelArgs') ?
-                sprintf(' %s', self::$Host->get('kernelArgs')) :
+                sprintf(' %s', self::stripContentArgs(self::$Host->get('kernelArgs'))) :
                 ''
             ),
             $this->_storage

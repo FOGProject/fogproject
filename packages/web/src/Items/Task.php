@@ -74,6 +74,10 @@ class Task extends TaskType
         // sha256 of the single-use boot token. Server-owned: only
         // BootToken sets it, and it never leaves the server.
         'tokenHash' => 'taskTokenHash',
+        // sha256 of the per-task read token for service/content.php (ADR
+        // 0046). Server-owned: only service/hostinfo.php sets it. It is not
+        // tokenHash, because a non-empty tokenHash marks a hostless task.
+        'readTokenHash' => 'taskReadTokenHash',
         // The multicast session the task was created for (#2259). Written
         // wherever a multicastSessionsAssoc row is, and never cleared on
         // cancel or complete: the assoc row is deleted then, and this is

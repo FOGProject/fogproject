@@ -95,20 +95,20 @@ foreach (['uAPIToken', "'token'", 'getUserByToken', 'APIToken::class'] as $gone)
 // ---------------------------------------------------------------------------
 $credBody = '';
 if (preg_match(
-    '/private static function _bearerCredential\(\)\s*\{(.*?)\n    \}/s',
+    '/public static function bearerCredential\(\)\s*\{(.*?)\n    \}/s',
     $routeSrc,
     $m
 )) {
     $credBody = $m[1];
 }
-$t->check('_bearerCredential() exists', '' !== $credBody);
+$t->check('bearerCredential() exists', '' !== $credBody);
 $t->check(
-    '_bearerCredential() does not base64-decode',
+    'bearerCredential() does not base64-decode',
     false === strpos($credBody, 'base64_decode')
 );
 
 // Behavioral, not just textual: drive the real function through $_SERVER.
-$cred = new \ReflectionMethod('FOG\\Router\\Route', '_bearerCredential');
+$cred = new \ReflectionMethod('FOG\\Router\\Route', 'bearerCredential');
 $cred->setAccessible(true);
 
 $sample = 'fog_' . str_repeat('ab', 64);
@@ -132,7 +132,7 @@ foreach ($cases as $i => $case) {
     $got = $cred->invoke(null);
     $t->check(
         sprintf(
-            '_bearerCredential(%s) === %s',
+            'bearerCredential(%s) === %s',
             var_export($header, true),
             var_export($want, true)
         ),

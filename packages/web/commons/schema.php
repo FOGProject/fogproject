@@ -15048,3 +15048,23 @@ $this->schema[] = [
     . "waits in line. A capture and a forced task do not wait. (Default 0)',"
     . "'0','Multicast Settings')",
 ];
+
+// 535
+$this->schema[] = [
+    // Content over HTTPS (ADR 0046, step 1). The sha256 of the per-task read
+    // token that service/content.php accepts. It is NOT taskTokenHash: a
+    // non-empty taskTokenHash marks a hostless task (Task::_hasHostOrToken()).
+    // Only the hash is stored, so a database read does not yield a usable
+    // token. '' means the task has no read token.
+    "ALTER TABLE `tasks` "
+    . "ADD COLUMN `taskReadTokenHash` char(64) NOT NULL DEFAULT ''",
+    // The base64 sha256 of the node's web certificate public key, the form
+    // curl --pinnedpubkey takes. '' means no pin is known, and the node is
+    // never offered HTTPS from this column.
+    "ALTER TABLE `nfsGroupMembers` "
+    . "ADD COLUMN `ngmTlsPin` varchar(64) NOT NULL DEFAULT ''",
+    // The per-node switch for serving images over HTTPS. Off by default, so
+    // an upgrade keeps the old transport (ADR 0046).
+    "ALTER TABLE `nfsGroupMembers` "
+    . "ADD COLUMN `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 0",
+];
