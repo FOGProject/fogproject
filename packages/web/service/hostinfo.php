@@ -469,12 +469,15 @@ try {
     // (ADR 0046, fos ADR-0023). Last, as debugsshkeys is, and always sent,
     // empty unless every condition holds: no listener and no kernel argument
     // decides them. The token goes only in this reply, never on the kernel
-    // line. Minting it saves the hash of the task.
+    // line. Minting it saves the hash of the task. FOS asks with content=1
+    // only where it keeps the three out of the environment, so an older FOS
+    // or a USB boot gets them empty.
     foreach (ContentToken::forTask(
         $Task,
         $TaskType,
         $Image,
-        $StorageNode ?? null
+        $StorageNode ?? null,
+        '1' === (string)FOGCore::requestParam('content', '')
     ) as $key => $val) {
         $repFields[$key] = $val;
     }

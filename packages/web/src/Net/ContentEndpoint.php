@@ -130,13 +130,7 @@ class ContentEndpoint extends FOGBase
     public static function defaultIo(): array
     {
         return [
-            'rows' => function (string $sql, array $binds): array {
-                $rows = self::$DB->query($sql, [], $binds)
-                    ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-                    ->get();
-                // PDODB answers no rows with false.
-                return is_array($rows) ? $rows : [];
-            },
+            'rows' => [ContentToken::class, 'rows'],
             'isLocal' => function (string $host): bool {
                 return FosTlsPin::isLocalHost($host);
             },

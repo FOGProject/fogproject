@@ -151,7 +151,7 @@ $run = function (array $o = []) use ($pin, $livePin) {
             return $o['live'] ?? $livePin;
         },
     ];
-    $values = ContentToken::forTask($task, $type, $image, $node, $io);
+    $values = ContentToken::forTask($task, $type, $image, $node, $o['asked'] ?? true, $io);
     return [$values, $writes, $task, $binds];
 };
 
@@ -236,6 +236,7 @@ $t->check(
         new ContentTokenFakeType(),
         new ContentTokenFakeModel(['id' => 3]),
         null,
+        true,
         $io
     )
 );
@@ -248,6 +249,15 @@ $t->check(
 );
 list($v, $w) = $run(['node' => ['serveHttps' => 0]]);
 $t->check('a failure with no stored hash writes nothing', [] === $w);
+
+// A FOS that did not send content=1 (an older FOS, a USB boot, a
+// registration) gets nothing, even when every condition holds, and an
+// earlier boot's hash is cleared.
+list($v, $w, $task) = $run(['asked' => false, 'task' => ['readTokenHash' => str_repeat('a', 64)]]);
+$t->check(
+    'no content=1: the three are empty and the stored hash is cleared',
+    $empty === $v && [[':hash' => '', ':id' => 99]] === $w && '' === $task->get('readTokenHash')
+);
 
 // The pin: live on this machine, stored elsewhere.
 list($v) = $run(['local' => true]);
@@ -286,7 +296,13 @@ $t->check(
 $t->check(
     'hostinfo.php gives it the node the reply names',
     false !== strpos($src, '$StorageNode ?? null')
-    && 1 === preg_match('/ContentToken::forTask\(\s*\$Task,\s*\$TaskType,\s*\$Image,\s*\$StorageNode \?\? null/', $src)
+    && 1 === preg_match('/ContentToken::forTask\(\s*\$Task,\s*\$TaskType,\s*\$Image,\s*\$StorageNode \?\? null,/', $src)
+);
+// The opt-in is read from the request: a FOS that does not send content=1
+// gets the three empty.
+$t->check(
+    'hostinfo.php passes content=1 from the request as the ask',
+    false !== strpos($src, "'1' === (string)FOGCore::requestParam('content', '')")
 );
 
 $t->finish();

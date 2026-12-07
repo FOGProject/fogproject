@@ -33,6 +33,16 @@ $menus = [
 $forms = [
     'plain' => 'fogcontenturl=https://x fogcontentpin=p fogcontenttoken=t',
     'quoted' => '"fogcontenturl=https://x" "fogcontentpin=p q" "fogcontenttoken=t"',
+    // Linux ends a token only at unquoted whitespace, so a name joined to a
+    // closing quote is the same token, and a stray quote swallows what
+    // follows it up to the next quote.
+    'joined' => '"fogcontenturl=a"fogcontenturl=evil fogcontentpin="a"fogcontentpin=b'
+        . ' fogcontenttoken=a"b c"',
+    // FOS's shell loop splits on whitespace and eval drops quotes from a
+    // name, so these become the variables too.
+    'shell' => '"fogcontenturl"=x fogcontent\'\'pin=y foo="a fogcontenttoken=z"',
+    // eval also honors +=, an empty expansion inside the name, and ; or &&.
+    'eval' => 'fogcontenturl+=x fogcontent${x}pin=y a;fogcontenttoken=z b&&fogcontenturl=w',
 ];
 $sources = [
     'FOG_KERNEL_ARGS' => function ($args) {
@@ -72,6 +82,18 @@ foreach ($menus as $menu => list($classFile, $linePattern)) {
             );
         }
     }
+}
+
+// The strip matches ContentToken::PREFIX, so every name hostinfo.php sends
+// must start with it, or a new name would reach the kernel line. Read from
+// the source, since ContentToken needs the FOG runtime to load.
+$tokenSrc = (string)file_get_contents($root . '/packages/web/src/Net/ContentToken.php');
+preg_match("/const PREFIX = '([^']+)';/", $tokenSrc, $prefix);
+preg_match('/const NAMES = \[([^\]]*)\];/', $tokenSrc, $names);
+preg_match_all("/'([^']+)'/", $names[1] ?? '', $each);
+$t->check('ContentToken declares PREFIX and NAMES', !empty($prefix[1]) && !empty($each[1]));
+foreach ($each[1] as $name) {
+    $t->check("$name starts with ContentToken::PREFIX", 0 === strpos($name, $prefix[1] ?? "\0"));
 }
 
 $t->finish();

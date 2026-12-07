@@ -8059,9 +8059,13 @@ abstract class FOGPage extends FOGBase
             // because the other server-owned fields already ship in their
             // classes' export columns (a host's lastping, lastcheckin and
             // sbstate among them), and leaving them out would change those
-            // exports.
-            if ('Image' === $this->childClass
-                && in_array($common, Route::serverOwnedFields('image'), true)
+            // exports. A storage node's tlsPin is left out too (ADR 0046):
+            // import refuses it, and the column is new, so no export changes.
+            // childClass is ucfirst($node), so the storage node page's is
+            // "Storagenode"; compare in lower case.
+            $owner = strtolower($this->childClass);
+            if (in_array($owner, ['image', 'storagenode'], true)
+                && in_array($common, Route::serverOwnedFields($owner), true)
             ) {
                 continue;
             }

@@ -47,12 +47,19 @@ class ContentToken extends FOGBase
     /**
      * The three variable names, in the order they are sent.
      *
-     * BootMenuBase::stripContentArgs() removes the same names from a kernel
-     * line.
+     * Each starts with PREFIX. BootMenuBase::stripContentArgs() drops every
+     * kernel token that holds PREFIX, and tests/bootmenu-strips-content-args
+     * checks that each name here starts with it.
      *
      * @var string[]
      */
     const NAMES = ['fogcontenturl', 'fogcontentpin', 'fogcontenttoken'];
+    /**
+     * The prefix every name in NAMES carries.
+     *
+     * @var string
+     */
+    const PREFIX = 'fogcontent';
     /**
      * The variables for one task, with the token's hash saved.
      *
@@ -60,6 +67,7 @@ class ContentToken extends FOGBase
      * @param object      $TaskType    the task type: isDeploy(), isMulticast()
      * @param object      $Image       the task's image: get()
      * @param object|null $StorageNode the node hostinfo.php chose: get()
+     * @param bool        $asked       whether FOS asked for them (content=1)
      * @param array       $io          seams: rows, exec, isLocal, livePin
      *
      * @return array fogcontenturl, fogcontentpin and fogcontenttoken; all
@@ -70,11 +78,17 @@ class ContentToken extends FOGBase
         $TaskType,
         $Image,
         $StorageNode,
+        bool $asked,
         array $io = []
     ): array {
         $io += self::defaultIo();
         $none = array_fill_keys(self::NAMES, '');
-        $offer = self::_offer($Task, $TaskType, $Image, $StorageNode, $io);
+        // Only a FOS that reads the three safely asks for them. An older FOS,
+        // a USB boot or a registration exports every reply value to every
+        // script, so it gets no token, and none is minted for it.
+        $offer = $asked
+            ? self::_offer($Task, $TaskType, $Image, $StorageNode, $io)
+            : null;
         if (null === $offer) {
             self::_store($Task, '', $io);
             return $none;
@@ -100,13 +114,7 @@ class ContentToken extends FOGBase
     public static function defaultIo(): array
     {
         return [
-            'rows' => function (string $sql, array $binds): array {
-                $rows = self::$DB->query($sql, [], $binds)
-                    ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-                    ->get();
-                // PDODB answers no rows with false.
-                return is_array($rows) ? $rows : [];
-            },
+            'rows' => [self::class, 'rows'],
             'exec' => function (string $sql, array $binds): bool {
                 return false !== self::$DB->query($sql, [], $binds);
             },
@@ -117,6 +125,23 @@ class ContentToken extends FOGBase
                 return FosTlsPin::localPin($url);
             },
         ];
+    }
+    /**
+     * The rows a bound query returns, for the default `rows` seam here and in
+     * ContentEndpoint.
+     *
+     * @param string $sql   the query
+     * @param array  $binds its named binds
+     *
+     * @return array the rows, empty when there are none
+     */
+    public static function rows(string $sql, array $binds): array
+    {
+        $rows = self::$DB->query($sql, [], $binds)
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+            ->get();
+        // PDODB answers no rows with false.
+        return is_array($rows) ? $rows : [];
     }
     /**
      * The URL and the pin to send, or null when a condition fails.

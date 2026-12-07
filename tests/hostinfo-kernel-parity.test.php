@@ -125,7 +125,10 @@ $scenarios = [
         ['kernelArgs' => 'type=down fogcontentpin=fromtype'] + PARITY_DEPLOY,
         // The quoted forms: Linux strips the quote, so init would get the
         // variable. The first token starts the string.
-        ['kernelArgs' => '"fogcontenturl=https://q/x" fogcontenturl=x keep=1 fogcontenttoken="a b" "fogcontentpin=a b" ok=1'],
+        // A name joined to a closing quote is one Linux token with it.
+        ['kernelArgs' => '"fogcontenturl=https://q/x" fogcontenturl=x keep=1 fogcontenttoken="a b" "fogcontentpin=a b" ok=1'
+            . ' "fogcontenturl=a"fogcontenturl=evil fogcontentpin=a"b c" also=1'
+            . ' "fogcontenturl"=x fogcontent\'\'token=y fogcontenturl+=v a;fogcontentpin=w'],
         [],
         ['settings' => ['FOG_KERNEL_ARGS' => '"fogcontenttoken=y" fogcontenttoken=y fogcontenturl=z quiet']]
     ),

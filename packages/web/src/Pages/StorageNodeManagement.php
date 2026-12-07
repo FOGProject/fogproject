@@ -856,7 +856,8 @@ class StorageNodeManagement extends FOGPage
             $this->obj->get('isEnabled');
         $isMaster = isset($_POST['isMaster']) ?:
             $this->obj->get('isMaster');
-        $serveHttps = self::hasRequestParam('serveHttps') ?:
+        // POST only, like the checkboxes above: a link must not pre-check it.
+        $serveHttps = null !== filter_input(INPUT_POST, 'serveHttps') ?:
             $this->obj->get('serveHttps');
         if ($serveHttps) {
             $serveHttps = ' checked';
@@ -1458,7 +1459,7 @@ class StorageNodeManagement extends FOGPage
         $isen = (int)isset($_POST['isEnabled']);
         $isgren = (int)isset($_POST['isGraphEnabled']);
         $isMaster = (int)isset($_POST['isMaster']);
-        $serveHttps = (int)self::hasRequestParam('serveHttps');
+        $serveHttps = (int)(null !== filter_input(INPUT_POST, 'serveHttps'));
         $graphcolor = trim(
             (string)filter_input(INPUT_POST, 'graphcolor')
         );
