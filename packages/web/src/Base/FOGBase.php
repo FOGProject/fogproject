@@ -1284,13 +1284,16 @@ abstract class FOGBase
             self::shortName(__CLASS__),
             $data
         );
-        if (self::$mySchema >= FOG_SCHEMA && self::getSetting($setting) > 0) {
-            $log_filename = BASEPATH . 'management/logs';
-            if (!is_dir($log_filename)) {
-                self::_createLogDir($log_filename);
-            }
-            $log_file_data = $log_filename
-                . '/' . $prefix . '_'
+        // webLogDir(), not the web tree: anything under the web tree is
+        // served, and these lines can carry bound values. The directory is
+        // the installer's, so a missing or unwritable one skips the file
+        // rather than creating one here.
+        if (self::$mySchema >= FOG_SCHEMA
+            && self::getSetting($setting) > 0
+            && '' !== ($log_dir = self::webLogDir())
+        ) {
+            $log_file_data = $log_dir
+                . DS . $prefix . '_'
                 . $date->format('d-m-Y')
                 . '.log';
             // Whoever creates the day's file owns it, and file_put_contents
@@ -1311,64 +1314,55 @@ abstract class FOGBase
         printf('<div class="debug %s">%s</div>', $cssClass, $string);
     }
     /**
-     * Creates the web tree's log directory so every FOG process can write it.
+     * The subdirectory of FOG's log directory for the web tree's own logs.
      *
-     * BASEPATH/management/logs is shared by two sets of writers that do not
-     * share a uid. The web UI runs as the web user; so do FOGPluginRunner and
-     * FOGRetentionRunner. The other ten daemons run as ROOT and boot this same
-     * web tree -- packages/service/etc/config.php points WEBROOT at it and
-     * service_lib.php requires commons/base.inc.php -- so a FOGBase::info()
-     * from any of them lands here too.
+     * The daily error/debug/info logs, the hook and event logs, and the
+     * schema updater's error log. Outside the web tree on purpose: the web
+     * server serves any file under BASEPATH, with no session, and these logs
+     * can carry bound values.
      *
-     * The directory is not shipped in the repo and installfog.sh's
-     * configureHttpd() rm -rf's the web tree, so it is recreated from scratch
-     * after every deploy by whichever process logs first. That is a race, and
-     * root usually wins it: ten of the twelve daemons start at boot.
+     * Deliberately NOT in FOGLogPaths::FOG_SUBDIRS. Those directories are
+     * offered by the Log Viewer, and these logs are not for every account.
      *
-     * Two things make root winning fatal rather than merely untidy:
+     * Both tiers write here: the web user, and root for the daemons that boot
+     * this web tree. The installer creates it for the web user, mode 2750, so
+     * a file a root daemon creates carries the web group; the writers widen
+     * the file mode to 0664 to match.
      *
-     *   - mkdir()'s mode argument is masked by the process umask (0022 under
-     *     systemd), so mkdir(0777) actually lands 0755. chmod() is NOT masked,
-     *     which is why the mode is asserted separately here instead of being
-     *     passed to mkdir and assumed.
-     *   - the group would otherwise be root's, so widening the mode alone
-     *     would not help the web user either. BASEPATH's own group is the one
-     *     installfog.sh chowns the web tree to, which makes it the right
-     *     answer without this class having to know the distro's web user.
-     *
-     * Get it wrong and every non-root writer is denied for the life of the
-     * install, once per log line, with nothing to explain it but a PHP warning
-     * -- one box produced half a million of them in a day.
-     *
-     * setgid so that files created in here by a root daemon inherit the web
-     * group rather than root's; _writeLogLine() widens the file mode to match.
-     *
-     * Failures are deliberately swallowed. mkdir() warns "File exists" when it
-     * loses the race, and PHP's stat cache makes a long-lived daemon lose it
-     * repeatedly against a directory it created itself. The write that follows
-     * still warns if it genuinely cannot proceed, so no real failure is hidden.
-     *
-     * Only ever called for a directory that does not exist yet, because
-     * repairing one from here is not possible: a non-root process cannot
-     * chmod or chgrp a directory root owns, and root's own is_writable() is
-     * true whatever the mode says, so the process that could repair it never
-     * detects that it needs to. An install left in the old state is fixed by
-     * configureHttpd(), which is where the web tree's permissions belong.
-     *
-     * @param string $dir the directory to create
-     *
-     * @return void
+     * @var string
      */
-    private static function _createLogDir($dir)
+    const WEB_LOG_SUBDIR = 'web';
+    /**
+     * The web tree's log directory, when it can be written.
+     *
+     * @return string the directory, or '' when it is missing or not writable
+     */
+    protected static function webLogDir()
     {
-        if (!@mkdir($dir, 0777, true) && !is_dir($dir)) {
-            return;
+        return self::_writableLogSubdir(self::WEB_LOG_SUBDIR);
+    }
+    /**
+     * A subdirectory of FOG_LOG_DIR, when it exists and can be written.
+     *
+     * Never created here. The installer creates each one, for the web user
+     * and with the right SELinux label: httpd_t may read /opt/fog but not
+     * write it, so an unlabeled mkdir would swallow every write.
+     *
+     * @param string $sub the subdirectory name
+     *
+     * @return string the directory, or '' when it is not usable
+     */
+    private static function _writableLogSubdir($sub)
+    {
+        if (!defined('FOG_LOG_DIR')) {
+            return '';
         }
-        $gid = @filegroup(BASEPATH);
-        if ($gid !== false) {
-            @chgrp($dir, $gid);
+        $dir = rtrim(FOG_LOG_DIR, DS) . DS . $sub;
+        if (!is_dir($dir) || !is_writable($dir)) {
+            return '';
         }
-        @chmod($dir, 02775);
+
+        return $dir;
     }
     /**
      * Prints error.
@@ -1603,11 +1597,8 @@ abstract class FOGBase
      */
     private static function _faultLogPath()
     {
-        if (!defined('FOG_LOG_DIR')) {
-            return '';
-        }
-        $dir = rtrim(FOG_LOG_DIR, DS) . DS . self::FAULT_LOG_SUBDIR;
-        if (!is_dir($dir) || !is_writable($dir)) {
+        $dir = self::_writableLogSubdir(self::FAULT_LOG_SUBDIR);
+        if ('' === $dir) {
             return '';
         }
 

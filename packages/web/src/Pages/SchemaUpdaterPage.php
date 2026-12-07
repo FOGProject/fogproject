@@ -116,6 +116,51 @@ class SchemaUpdaterPage extends FOGPage
         ];
     }
     /**
+     * The update error log: in FOG's web log directory, not the web tree.
+     *
+     * Anything under the web tree is served, with no session, and a failed
+     * step's line carries the statement and its values. The installer reads
+     * this file back after a failed deploy (updateDB in functions.sh).
+     *
+     * @return string the path, or '' when the directory is not usable
+     */
+    private static function _errorLogFile()
+    {
+        $dir = self::webLogDir();
+        if ('' === $dir) {
+            return '';
+        }
+
+        return $dir . DS . 'fog_schema_update_error.log';
+    }
+    /**
+     * Append one message to the update error log, when it is usable.
+     *
+     * @param string $message the message, newline included
+     *
+     * @return void
+     */
+    private static function _updateLog($message)
+    {
+        $file = self::_errorLogFile();
+        if ('' !== $file) {
+            error_log($message, 3, $file);
+        }
+    }
+    /**
+     * Makes the update error log write-only: nobody reads it back without
+     * root.
+     *
+     * @return void
+     */
+    private static function _lockErrorLog()
+    {
+        $file = self::_errorLogFile();
+        if ('' !== $file && file_exists($file)) {
+            chmod($file, 0200);
+        }
+    }
+    /**
      * Write each warning to the update error log and to the PHP error log.
      *
      * @param array $warnings The lines from Schema::stepWarnings().
@@ -125,13 +170,11 @@ class SchemaUpdaterPage extends FOGPage
     private static function _logStepWarnings(array $warnings)
     {
         foreach ($warnings as $line) {
-            error_log($line . "\n", 3, BASEPATH . 'fog_schema_update_error.log');
+            self::_updateLog($line . "\n");
             error_log($line);
         }
         // Same as indexPost(): nobody reads the file back without root.
-        if (file_exists(BASEPATH . 'fog_schema_update_error.log')) {
-            chmod(BASEPATH . 'fog_schema_update_error.log', 0200);
-        }
+        self::_lockErrorLog();
     }
     /**
      * Store step hashes. A failure is logged and never fails the update.
@@ -478,32 +521,26 @@ class SchemaUpdaterPage extends FOGPage
                                 _('Function'),
                                 print_r($update, 1)
                             );
-                            error_log(
+                            self::_updateLog(
                                 sprintf(
                                     "%s: %s\n",
                                     _('Update ID'),
                                     $version + 1
-                                ),
-                                3,
-                                BASEPATH . 'fog_schema_update_error.log'
+                                )
                             );
-                            error_log(
+                            self::_updateLog(
                                 sprintf(
                                     "%s: %s\n",
                                     _('Function Error'),
                                     $result
-                                ),
-                                3,
-                                BASEPATH . 'fog_schema_update_error.log'
+                                )
                             );
-                            error_log(
+                            self::_updateLog(
                                 sprintf(
                                     "%s: %s\n",
                                     _('Function'),
                                     print_r($update, 1)
-                                ),
-                                3,
-                                BASEPATH . 'fog_schema_update_error.log'
+                                )
                             );
                             unset($update);
                             break 2;
@@ -548,41 +585,33 @@ class SchemaUpdaterPage extends FOGPage
                             $update
                         );
 
-                        error_log(
+                        self::_updateLog(
                             sprintf(
                                 "%s: %s\n",
                                 _('Update ID'),
                                 $version + 1
-                            ),
-                            3,
-                            BASEPATH . 'fog_schema_update_error.log'
+                            )
                         );
-                        error_log(
+                        self::_updateLog(
                             sprintf(
                                 "%s: %s\n",
                                 _('Database Error'),
                                 self::$DB->error
-                            ),
-                            3,
-                            BASEPATH . 'fog_schema_update_error.log'
+                            )
                         );
-                        error_log(
+                        self::_updateLog(
                             sprintf(
                                 "%s: %s\n",
                                 _('Variable contains'),
                                 print_r($this->schema[$version], 1)
-                            ),
-                            3,
-                            BASEPATH . 'fog_schema_update_error.log'
+                            )
                         );
-                        error_log(
+                        self::_updateLog(
                             sprintf(
                                 "%s: %s\n",
                                 _('Database SQL'),
                                 $update
-                            ),
-                            3,
-                            BASEPATH . 'fog_schema_update_error.log'
+                            )
                         );
                         unset($update);
                         break 2;
@@ -619,14 +648,12 @@ class SchemaUpdaterPage extends FOGPage
                     $reconcile
                 );
                 // Both destinations on purpose. The file keeps this next to
-                // the updater's other failures, but it sits in the web root
-                // and is chmod'd to 0200 when the run finishes, so nobody
+                // the updater's other failures, but it is chmod'd to 0200
+                // when the run finishes, so nobody
                 // can read it back without root. Mirroring to the PHP error
                 // log is what makes the failure actually diagnosable.
-                error_log(
-                    sprintf("%s: %s\n", _('Schema reconcile'), $reconcile),
-                    3,
-                    BASEPATH . 'fog_schema_update_error.log'
+                self::_updateLog(
+                    sprintf("%s: %s\n", _('Schema reconcile'), $reconcile)
                 );
                 error_log(
                     sprintf('%s: %s', _('Schema reconcile'), $reconcile)
@@ -653,10 +680,8 @@ class SchemaUpdaterPage extends FOGPage
             $seeded = Schema::seedRequiredRows();
             if (is_string($seeded)) {
                 $errors[] = sprintf("%s: %s\n", _('Schema row seed'), $seeded);
-                error_log(
-                    sprintf("%s: %s\n", _('Schema row seed'), $seeded),
-                    3,
-                    BASEPATH . 'fog_schema_update_error.log'
+                self::_updateLog(
+                    sprintf("%s: %s\n", _('Schema row seed'), $seeded)
                 );
                 error_log(sprintf('%s: %s', _('Schema row seed'), $seeded));
                 $seeded = 0;
@@ -712,16 +737,10 @@ class SchemaUpdaterPage extends FOGPage
             );
             if ($serverFault) {
                 $fatal = implode("\n", $errors);
-                error_log(
-                    $fatal,
-                    3,
-                    BASEPATH . 'fog_schema_update_error.log'
-                );
+                self::_updateLog($fatal);
             };
         }
-        if (file_exists(BASEPATH . 'fog_schema_update_error.log')) {
-            chmod(BASEPATH . 'fog_schema_update_error.log', 0200);
-        }
+        self::_lockErrorLog();
         $this->jsonSend($code, $msg);
     }
     /**
