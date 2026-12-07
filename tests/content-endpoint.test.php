@@ -16,8 +16,12 @@
  *    root is not the node's image path;
  *  - 403: another image's id, for both operations;
  *  - 404: an unknown operation, a path the manifest does not name (`../`
- *    forms, another case, a prefix), no manifest for the image;
- *  - 500: the file the manifest names is missing from the store;
+ *    forms, another case, a prefix), no manifest for the image, a file the
+ *    manifest names that is missing from the store (one fault line);
+ *  - 500: a file the manifest names that exists, but that the send refuses
+ *    (a directory; one fault line);
+ *  - the endpoint logs to the fault log, never error_log(), and its header
+ *    says a 503 fails the task (fos#252), not "use NFS";
  *  - 200: the manifest JSON of the current generation only, and a file send
  *    that names the file under the store;
  *  - no error body holds the token, a path or the store;
@@ -85,6 +89,9 @@ $tables = [
         ['imfImageID' => 10, 'imfGeneration' => 4, 'imfPath' => 'gone.img', 'imfSize' => 1, 'imfSha256' => str_repeat('d', 64)],
         // A manifest path that is a traversal, to prove the send path refuses it.
         ['imfImageID' => 10, 'imfGeneration' => 4, 'imfPath' => '../secret.txt', 'imfSize' => 1, 'imfSha256' => str_repeat('e', 64)],
+        // A manifest path that is a directory in the store: it exists, and
+        // the send refuses it.
+        ['imfImageID' => 10, 'imfGeneration' => 4, 'imfPath' => 'sub', 'imfSize' => 0, 'imfSha256' => str_repeat('f', 64)],
     ],
 ];
 
@@ -137,6 +144,18 @@ $io = [
         return [0, 1, 2, 3];
     },
 ];
+
+// The fault log. logFault() never creates its directory (the installer
+// does), so the test does.
+$faultDir = FOG_LOG_DIR . '/faults';
+@mkdir($faultDir, 0700, true);
+$faultLog = $faultDir . '/faults-service.log';
+$faultLines = function () use ($faultLog): array {
+    clearstatcache();
+    return is_file($faultLog)
+        ? file($faultLog, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES)
+        : [];
+};
 
 $lines = [];
 ContentSender::setHeaderSink(function ($line) use (&$lines) {
@@ -252,10 +271,11 @@ $t->check(
     200 === $r['status']
     && 'application/json' === $r['type']
     && 4 === ($json['generation'] ?? null)
-    && ['../secret.txt', 'd1.img', 'gone.img', 'sub/p.img']
+    && ['../secret.txt', 'd1.img', 'gone.img', 'sub', 'sub/p.img']
         === array_column($json['files'] ?? [], 'path')
-    && [1, 4, 1, 2] === array_column($json['files'], 'size')
-    && str_repeat('b', 64) === $json['files'][3]['sha256']
+    && [1, 4, 1, 0, 2] === array_column($json['files'], 'size')
+    && str_repeat('f', 64) === $json['files'][3]['sha256']
+    && str_repeat('b', 64) === $json['files'][4]['sha256']
 );
 
 // 200: a file.
@@ -269,9 +289,37 @@ $t->check(
 $r = $ask($bearer('two'), ['op' => 'file', 'imageid' => '20', 'path' => 'x']);
 $t->check('404: another task reads its own image, and only by manifest', 404 === $r['status']);
 
-// 500.
+// 404: a file the manifest names is missing from the store. FOS then
+// reports a missing file, not a web-server fault.
+$before = $faultLines();
 $r = $ask($bearer('one'), ['op' => 'file', 'imageid' => '10', 'path' => 'gone.img']);
-$t->check('500: a file the manifest names is missing from the store', 500 === $r['status'] && [] === $lines);
+$after = $faultLines();
+$t->check(
+    '404: a file the manifest names is missing from the store',
+    404 === $r['status'] && 'not found' === $r['body'] && [] === $lines
+);
+$last = (string)end($after);
+$t->check(
+    'the missing file writes one fault line that names the task, not the path',
+    count($after) === count($before) + 1
+    && false !== strpos($last, 'task 1')
+    && false !== strpos($last, 'the store does not hold it')
+    && false === strpos($last, 'gone.img')
+);
+
+// 500: the file exists, but the send refuses it (a directory).
+$before = $faultLines();
+$r = $ask($bearer('one'), ['op' => 'file', 'imageid' => '10', 'path' => 'sub']);
+$after = $faultLines();
+$t->check(
+    '500: a manifest path the send refuses',
+    500 === $r['status'] && 'server error' === $r['body'] && [] === $lines
+);
+$t->check(
+    'the refused send writes one fault line',
+    count($after) === count($before) + 1
+    && false !== strpos((string)end($after), 'could not send a file of task 1')
+);
 $r = $ask($bearer('one'), ['op' => 'file', 'imageid' => '10', 'path' => '../secret.txt']);
 $t->check('404: a manifest row that leaves the image is still refused', 404 === $r['status'] && [] === $lines);
 
@@ -304,6 +352,18 @@ $t->check(
     && 1 !== preg_match("/INPUT_(GET|POST),\s*'token'/", $src)
     && false === strpos($src, '$_GET')
     && false === strpos($src, '$_REQUEST')
+);
+$endpoint = (string)file_get_contents(
+    dirname(__DIR__) . '/packages/web/src/Net/ContentEndpoint.php'
+);
+$t->check(
+    'ContentEndpoint.php logs through logFault(), never error_log()',
+    false === strpos($endpoint, 'error_log(')
+);
+$t->check(
+    'the ContentEndpoint docblock says a 503 fails the task (fos#252), not "use NFS"',
+    false === strpos($endpoint, '"use NFS"')
+    && false !== strpos($endpoint, 'fos#252')
 );
 $t->check(
     'content.php declares itself a machine entry point',
