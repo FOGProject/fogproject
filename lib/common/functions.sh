@@ -2905,6 +2905,38 @@ getAllNetworkInterfaces() {
     fi
     echo -n $interfaces
 }
+# mod_xsendfile, the Apache half of the send path (ADR 0046, #2504). Called
+# by installPackages and listPackages on every run, not only from the lists in
+# lib/*/config.sh: an upgrade reuses the FOG_packages its .fogsettings
+# recorded, so an existing server never sees the distro list. Only for Apache,
+# because on Red Hat the package pulls in httpd; an nginx install drops any
+# copy an earlier Apache install recorded. Arch and Alpine get none: their
+# repositories have no package, and those installs keep the old transport.
+# A name the repositories lack is skipped by installPackages as "(Does not
+# exist)", and a failed install is listed there. Neither stops the install.
+_addSendFilePackage() {
+    local pkg=""
+    case ${FOG_os_id} in
+        1)
+            # Mageia names it apache-mod_xsendfile; Fedora, and RHEL by EPEL,
+            # which installPackages sets up, name it mod_xsendfile.
+            case $linuxReleaseName_lower in
+                *mageia*) pkg="apache-mod_xsendfile" ;;
+                *) pkg="mod_xsendfile" ;;
+            esac
+            ;;
+        2)
+            pkg="libapache2-mod-xsendfile"
+            ;;
+    esac
+    [[ -n $pkg ]] || return 0
+    local x kept=""
+    for x in ${FOG_packages}; do
+        [[ $x == "$pkg" ]] || kept="${kept} ${x}"
+    done
+    [[ ${WEB_server_engine} != nginx ]] && kept="${kept} ${pkg}"
+    FOG_packages=$(echo ${kept})
+}
 listPackages() {
     if [[ $listPackages != 1 ]]; then
         return
@@ -3061,6 +3093,7 @@ listPackages() {
             fi
             ;;
     esac
+    _addSendFilePackage
     FOG_packages=$(echo ${FOG_packages[@]} | tr ' ' '\n' | sort -u | tr '\n' ' ')
     echo ${FOG_packages};
     exit 0;
@@ -5794,6 +5827,7 @@ installPackages() {
             ;;
     esac
     errorStat $?
+    _addSendFilePackage
     dots "Preparing Package Manager"
     $packmanUpdate >>$error_log 2>&1
     if [[ ${FOG_os_id} -eq 2 ]]; then
@@ -11980,8 +12014,47 @@ emitNginxPhpBody() {
     # else, and Agent\Principal treats empty as "no certificate".
     echo "    fastcgi_param SSL_CLIENT_VERIFY \$ssl_client_verify;" >> "$1"
     echo "    fastcgi_param SSL_CLIENT_CERT \$ssl_client_escaped_cert;" >> "$1"
+    # The send path (ADR 0046, #2504): FOG\Net\ContentSender reads these and
+    # answers with X-Accel-Redirect into the internal location that
+    # emitNginxSendLocation writes, so nginx sends the file, not PHP.
+    if [[ -n $(_sendRoot) ]]; then
+        echo "    fastcgi_param FOG_SEND_HEADER X-Accel-Redirect;" >> "$1"
+        echo "    fastcgi_param FOG_SEND_ROOT $(_sendRoot);" >> "$1"
+    fi
     echo "    fastcgi_buffers 16 16k;" >> "$1"
     echo "    fastcgi_buffer_size 32k;" >> "$1"
+}
+# The image store the web server may send from, with no trailing slash. Empty
+# when no store is set, or when it is "/": then no send path is written and
+# ContentSender::send() refuses, rather than the whole filesystem becoming
+# sendable.
+_sendRoot() {
+    echo "${STORAGE_image_share_path%/}"
+}
+# The nginx target of an X-Accel-Redirect from ContentSender. `internal` means
+# no client can request this URL; only a redirect from PHP reaches it. `^~`
+# stops the regex locations, so the php handler never applies here. Every
+# server block gets it, because an internal redirect stays in the server
+# block that ran PHP.
+emitNginxSendLocation() {
+    [[ -n $(_sendRoot) ]] || return 0
+    echo "    location ^~ /fog-internal-images/ {" >> "$1"
+    echo "        internal;" >> "$1"
+    echo "        alias $(_sendRoot)/;" >> "$1"
+    echo "    }" >> "$1"
+}
+# The Apache half of the send path. mod_proxy_fcgi passes SetEnv values to
+# PHP in $_SERVER. The guard keeps Apache starting when mod_xsendfile is
+# missing: PHP then sees no FOG_SEND_HEADER, and ContentSender::send()
+# refuses. XSendFilePath is the only tree mod_xsendfile will send from.
+emitApacheSendFile() {
+    [[ -n $(_sendRoot) ]] || return 0
+    echo "    <IfModule xsendfile_module>" >> "$1"
+    echo "        XSendFile On" >> "$1"
+    echo "        XSendFilePath $(_sendRoot)" >> "$1"
+    echo "        SetEnv FOG_SEND_HEADER X-Sendfile" >> "$1"
+    echo "        SetEnv FOG_SEND_ROOT $(_sendRoot)" >> "$1"
+    echo "    </IfModule>" >> "$1"
 }
 # --- Additive PKI: two intermediates under the existing FOG Server CA -------
 #
@@ -15932,6 +16005,7 @@ createSSLCA() {
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
                         echo "    error_page 500 502 503 504 /50x.html;" >> "$etcconf"
+                        emitNginxSendLocation "$etcconf"
                         # The WinGet installer cache; see the redirect arm below for
                         # why it is served this way. Emitted here too so the alias
                         # exists whichever way :80 is configured. `^~` stops nginx
@@ -16057,6 +16131,7 @@ createSSLCA() {
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
                         echo "    error_page 500 502 503 504 /50x.html;" >> "$etcconf"
+                        emitNginxSendLocation "$etcconf"
                         # See the first server block -- installer-only, same-machine only.
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
                         echo "        allow 127.0.0.1;" >> "$etcconf"
@@ -16161,6 +16236,8 @@ createSSLCA() {
                         echo "        alias ${fogprogramdir}/softwarecache/;" >> "$etcconf"
                         echo "        autoindex off;" >> "$etcconf"
                         echo "    }" >> "$etcconf"
+                        # PHP still runs here for the netboot paths above.
+                        emitNginxSendLocation "$etcconf"
                         # The redirect is a `location`, NOT a server-level
                         # `return`. nginx runs a server-level return in the
                         # server rewrite phase, which is BEFORE location
@@ -16266,6 +16343,7 @@ createSSLCA() {
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
                         echo "    error_page 500 502 503 504 /50x.html;" >> "$etcconf"
+                        emitNginxSendLocation "$etcconf"
                         # See the first server block -- installer-only, same-machine only.
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
                         echo "        allow 127.0.0.1;" >> "$etcconf"
@@ -16373,6 +16451,7 @@ createSSLCA() {
                     # directive stops Apache from starting at all; SetEnvIf
                     # works on every 2.4 and is a no-op under mod_php.
                     echo "    SetEnvIf Authorization \"(.+)\" HTTP_AUTHORIZATION=\$1" >> "$etcconf"
+                    emitApacheSendFile "$etcconf"
                     echo "    KeepAlive Off" >> "$etcconf"
                     echo "    ServerName $vhostname" >> "$etcconf"
                     [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
@@ -16473,6 +16552,7 @@ createSSLCA() {
                         echo "    </FilesMatch>" >> "$etcconf"
                         # Keeps API basic auth working; see the :80 vhost.
                         echo "    SetEnvIf Authorization \"(.+)\" HTTP_AUTHORIZATION=\$1" >> "$etcconf"
+                        emitApacheSendFile "$etcconf"
                         echo "    ServerName $vhostname" >> "$etcconf"
                         [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
                         # See the :80 vhost -- installer-only, same-machine only.
@@ -16625,6 +16705,7 @@ createSSLCA() {
                         echo "    </FilesMatch>" >> "$etcconf"
                         # Keeps API basic auth working; see the :80 vhost.
                         echo "    SetEnvIf Authorization \"(.+)\" HTTP_AUTHORIZATION=\$1" >> "$etcconf"
+                        emitApacheSendFile "$etcconf"
                         echo "    ServerName $vhostname" >> "$etcconf"
                         [[ -n $vhostaliases ]] && echo "    ServerAlias${vhostaliases}" >> "$etcconf"
                         # See the :80 vhost -- installer-only, same-machine only.
@@ -16723,6 +16804,10 @@ createSSLCA() {
                         a2enmod rewrite >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         a2enmod expires deflate filter >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         a2enmod ssl >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                        # The send path (#2504). Fails, into the log, when
+                        # libapache2-mod-xsendfile did not install; the
+                        # vhost's IfModule guard keeps Apache starting.
+                        a2enmod xsendfile >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         a2ensite "001-fog" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         a2dissite "000-default" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                     fi
