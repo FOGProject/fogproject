@@ -130,7 +130,7 @@ $scenarios = [
             . ' "fogcontenturl=a"fogcontenturl=evil fogcontentpin=a"b c" also=1'
             . ' "fogcontenturl"=x fogcontent\'\'token=y fogcontenturl+=v a;fogcontentpin=w'],
         [],
-        ['settings' => ['FOG_KERNEL_ARGS' => '"fogcontenttoken=y" fogcontenttoken=y fogcontenturl=z quiet']]
+        ['settings' => ['FOG_KERNEL_ARGS' => '"fogcontenttoken=y" fogcontenttoken=y fogcontenturl=z fogcontentmanifest=m quiet']]
     ),
     // A PXE task boot: the boot menu's hook and overflow chose node 3 and
     // recorded it. The reply keeps it, though the hook picks node 2.
@@ -294,10 +294,11 @@ $t->check(
     false !== strpos($contentKernel, 'keep=1') && false !== strpos($contentKernel, 'quiet')
 );
 $t->check(
-    'content: the reply sends all three names, empty, whatever the arguments say',
+    'content: the reply sends all four names, empty, whatever the arguments say',
     '' === ($f['fogcontenturl'] ?? 'x')
     && '' === ($f['fogcontentpin'] ?? 'x')
     && '' === ($f['fogcontenttoken'] ?? 'x')
+    && '' === ($f['fogcontentmanifest'] ?? 'x')
 );
 $t->check(
     'content: a neighboring argument still reaches the reply',
@@ -308,10 +309,11 @@ foreach ($results as $name => $pair) {
         continue;
     }
     $t->check(
-        "$name: the reply always carries the three content names",
+        "$name: the reply always carries the four content names",
         array_key_exists('fogcontenturl', $pair[1])
         && array_key_exists('fogcontentpin', $pair[1])
         && array_key_exists('fogcontenttoken', $pair[1])
+        && array_key_exists('fogcontentmanifest', $pair[1])
     );
 }
 

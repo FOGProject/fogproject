@@ -190,6 +190,46 @@ class ContentEndpoint extends FOGBase
      */
     private static function _manifest(int $imageID, int $generation, array $io): array
     {
+        $json = self::_encodeManifest($imageID, $generation, $io);
+        if (null === $json) {
+            return self::_text(404, 'not found');
+        }
+        if (false === $json) {
+            error_log('FOG content: a manifest could not be encoded');
+            return self::_text(500, 'server error');
+        }
+        return ['status' => 200, 'type' => 'application/json', 'body' => $json];
+    }
+    /**
+     * The exact manifest body this endpoint serves for op=manifest.
+     *
+     * One source: handle() serves it, and ContentToken::forTask() hashes it
+     * into fogcontentmanifest, so FOS can check the body it fetches from a
+     * node against the value the trusted hostinfo.php reply carries.
+     *
+     * @param int   $imageID    the image
+     * @param int   $generation the generation to list
+     * @param array $io         the seams: rows
+     *
+     * @return string|null the JSON, or null for no rows or an encode failure
+     */
+    public static function manifestBody(int $imageID, int $generation, array $io): ?string
+    {
+        $json = self::_encodeManifest($imageID, $generation, $io);
+        return is_string($json) ? $json : null;
+    }
+    /**
+     * The manifest JSON: a string, null for no rows, false for an encode
+     * failure.
+     *
+     * @param int   $imageID    the image
+     * @param int   $generation the generation to list
+     * @param array $io         the seams: rows
+     *
+     * @return string|false|null
+     */
+    private static function _encodeManifest(int $imageID, int $generation, array $io)
+    {
         $rows = $io['rows'](
             'SELECT `imfPath`, `imfSize`, `imfSha256` '
             . 'FROM `imageManifestFiles` '
@@ -198,7 +238,7 @@ class ContentEndpoint extends FOGBase
             [':image' => $imageID, ':gen' => $generation]
         );
         if (count($rows) < 1) {
-            return self::_text(404, 'not found');
+            return null;
         }
         $files = [];
         foreach ($rows as $row) {
@@ -208,15 +248,10 @@ class ContentEndpoint extends FOGBase
                 'sha256' => (string)$row['imfSha256'],
             ];
         }
-        $json = json_encode(
+        return json_encode(
             ['generation' => $generation, 'files' => $files],
             JSON_UNESCAPED_SLASHES
         );
-        if (false === $json) {
-            error_log('FOG content: a manifest could not be encoded');
-            return self::_text(500, 'server error');
-        }
-        return ['status' => 200, 'type' => 'application/json', 'body' => $json];
     }
     /**
      * One file the manifest names.

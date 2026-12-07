@@ -31,8 +31,8 @@ $menus = [
     'uboot' => [$root . '/packages/web/src/Boot/UbootBootMenu.php', '/^\s*append .*$/m'],
 ];
 $forms = [
-    'plain' => 'fogcontenturl=https://x fogcontentpin=p fogcontenttoken=t',
-    'quoted' => '"fogcontenturl=https://x" "fogcontentpin=p q" "fogcontenttoken=t"',
+    'plain' => 'fogcontenturl=https://x fogcontentpin=p fogcontenttoken=t fogcontentmanifest=m',
+    'quoted' => '"fogcontenturl=https://x" "fogcontentpin=p q" "fogcontenttoken=t" "fogcontentmanifest=m n"',
     // Linux ends a token only at unquoted whitespace, so a name joined to a
     // closing quote is the same token, and a stray quote swallows what
     // follows it up to the next quote.

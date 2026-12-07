@@ -470,7 +470,7 @@ try {
     // empty unless every condition holds: no listener and no kernel argument
     // decides them. The token goes only in this reply, never on the kernel
     // line. Minting it saves the hash of the task. FOS asks with content=1
-    // only where it keeps the three out of the environment, so an older FOS
+    // only where it keeps the four out of the environment, so an older FOS
     // or a USB boot gets them empty.
     foreach (ContentToken::forTask(
         $Task,

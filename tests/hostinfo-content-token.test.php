@@ -3,7 +3,8 @@
  * service/hostinfo.php mints the per-task read token only when every
  * condition holds (ADR 0046).
  *
- * The three variables fogcontenturl, fogcontentpin and fogcontenttoken carry
+ * The four variables fogcontenturl, fogcontentpin, fogcontenttoken and
+ * fogcontentmanifest carry
  * a bearer credential to FOS, so a token must exist only for a deploy task on
  * a node that serves HTTPS, has a pin, and holds a verified copy of the
  * image's current generation. This drives the real FOG\Net\ContentToken with
@@ -33,6 +34,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('hostinfo-content-token');
 FogTestHarness::fakeDb();
 
+use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 
 $t = new FogChecks();
@@ -121,10 +123,17 @@ $run = function (array $o = []) use ($pin, $livePin) {
     $rows = $o['rows'] ?? [
         ['ivID' => 1, 'ivImageID' => 3, 'ivNodeID' => 7, 'ivGeneration' => 4, 'ivState' => 'verified'],
     ];
+    $manifest = $o['manifest'] ?? [
+        ['imfPath' => 'd1p1.img', 'imfSize' => '10', 'imfSha256' => str_repeat('b', 64)],
+        ['imfPath' => 'sub/d1p2.img', 'imfSize' => '20', 'imfSha256' => str_repeat('c', 64)],
+    ];
     $writes = [];
     $binds = [];
     $io = [
-        'rows' => function ($sql, $b) use ($rows, &$binds) {
+        'rows' => function ($sql, $b) use ($rows, $manifest, &$binds) {
+            if (false !== strpos($sql, 'imageManifestFiles')) {
+                return ($b[':image'] === 3 && $b[':gen'] === 4) ? $manifest : [];
+            }
             $binds = $b;
             // The SQL filters on state in the text, and on the other three
             // by the bound values. The fake does the same.
@@ -155,7 +164,7 @@ $run = function (array $o = []) use ($pin, $livePin) {
     return [$values, $writes, $task, $binds];
 };
 
-$empty = ['fogcontenturl' => '', 'fogcontentpin' => '', 'fogcontenttoken' => ''];
+$empty = ['fogcontenturl' => '', 'fogcontentpin' => '', 'fogcontenttoken' => '', 'fogcontentmanifest' => ''];
 
 // The good case.
 list($v, $w, $task, $binds) = $run();
@@ -179,6 +188,20 @@ $t->check(
     [':image' => 3, ':node' => 7, ':gen' => 4] === $binds
 );
 list($v2) = $run();
+// fogcontentmanifest is the sha256 of the body content.php serves.
+$served = ContentEndpoint::manifestBody(3, 4, [
+    'rows' => function ($sql, $b) {
+        return [
+            ['imfPath' => 'd1p1.img', 'imfSize' => '10', 'imfSha256' => str_repeat('b', 64)],
+            ['imfPath' => 'sub/d1p2.img', 'imfSize' => '20', 'imfSha256' => str_repeat('c', 64)],
+        ];
+    },
+]);
+$t->check(
+    'fogcontentmanifest is the sha256 of the manifest body',
+    1 === preg_match('/^[0-9a-f]{64}$/', $v['fogcontentmanifest'])
+    && hash('sha256', (string)$served) === $v['fogcontentmanifest']
+);
 $t->check('each call mints a new token', $v['fogcontenttoken'] !== $v2['fogcontenttoken']);
 
 // Fails closed.
@@ -206,6 +229,7 @@ $closed = [
     ]],
     'a task with no image' => ['image' => ['id' => 0]],
     'a failed hash write' => ['exec' => false],
+    'a verified image with no manifest rows' => ['manifest' => []],
 ];
 foreach ($closed as $label => $o) {
     list($v, $w, $o_task) = $run($o);

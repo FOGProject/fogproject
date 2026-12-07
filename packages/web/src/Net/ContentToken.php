@@ -45,7 +45,7 @@ use FOG\Boot\FosTlsPin;
 class ContentToken extends FOGBase
 {
     /**
-     * The three variable names, in the order they are sent.
+     * The four variable names, in the order they are sent.
      *
      * Each starts with PREFIX. BootMenuBase::stripContentArgs() drops every
      * kernel token that holds PREFIX, and tests/bootmenu-strips-content-args
@@ -53,7 +53,12 @@ class ContentToken extends FOGBase
      *
      * @var string[]
      */
-    const NAMES = ['fogcontenturl', 'fogcontentpin', 'fogcontenttoken'];
+    const NAMES = [
+        'fogcontenturl',
+        'fogcontentpin',
+        'fogcontenttoken',
+        'fogcontentmanifest',
+    ];
     /**
      * The prefix every name in NAMES carries.
      *
@@ -70,8 +75,10 @@ class ContentToken extends FOGBase
      * @param bool        $asked       whether FOS asked for them (content=1)
      * @param array       $io          seams: rows, exec, isLocal, livePin
      *
-     * @return array fogcontenturl, fogcontentpin and fogcontenttoken; all
-     *               three are '' when a condition fails
+     * @return array fogcontenturl, fogcontentpin, fogcontenttoken and
+     *               fogcontentmanifest (the sha256 of the manifest body that
+     *               content.php serves); all four are '' when a condition
+     *               fails
      */
     public static function forTask(
         $Task,
@@ -89,7 +96,17 @@ class ContentToken extends FOGBase
         $offer = $asked
             ? self::_offer($Task, $TaskType, $Image, $StorageNode, $io)
             : null;
-        if (null === $offer) {
+        // The manifest body, of the generation that was checked as verified.
+        // Its sha256 goes in the trusted reply, so a node cannot serve a
+        // manifest with other files or hashes. No manifest, no offer.
+        $body = null === $offer
+            ? null
+            : ContentEndpoint::manifestBody(
+                $offer['imageID'],
+                $offer['generation'],
+                $io
+            );
+        if (null === $offer || null === $body) {
             self::_store($Task, '', $io);
             return $none;
         }
@@ -104,6 +121,7 @@ class ContentToken extends FOGBase
             'fogcontenturl' => $offer['url'],
             'fogcontentpin' => $offer['pin'],
             'fogcontenttoken' => $token,
+            'fogcontentmanifest' => hash('sha256', $body),
         ];
     }
     /**
@@ -152,7 +170,8 @@ class ContentToken extends FOGBase
      * @param object|null $StorageNode the node
      * @param array       $io          the seams
      *
-     * @return array|null url and pin
+     * @return array|null url, pin, and the image and generation that were
+     *                    checked as verified
      */
     private static function _offer(
         $Task,
@@ -206,7 +225,12 @@ class ContentToken extends FOGBase
         if (!FosTlsPin::isPin($pin)) {
             return null;
         }
-        return ['url' => $url, 'pin' => $pin];
+        return [
+            'url' => $url,
+            'pin' => $pin,
+            'imageID' => $imageID,
+            'generation' => (int)$Image->get('generation'),
+        ];
     }
     /**
      * The content URL of a node.
