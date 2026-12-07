@@ -118,10 +118,10 @@ $scenarios = [
         'hookMutations' => ['HOST_INFO_EXPOSE' => ['repFields' => ['shutdown' => '0', 'chkdsk' => '9']]],
     ]),
     // ADR 0046: fogcontenturl, fogcontentpin, fogcontenttoken and
-    // fogcontentmanifest reach FOS
-    // only in the reply, and only from ContentToken. A value for one in the
-    // task type's arguments, FOG_KERNEL_ARGS or the host's arguments is on
-    // neither the kernel line nor in the reply.
+    // fogcontentmanifest reach FOS only in the reply, and only from
+    // ContentToken. A value for one in the task type's arguments,
+    // FOG_KERNEL_ARGS or the host's arguments is on neither the kernel line
+    // nor in the reply.
     'content-args' => parityScenario(
         ['kernelArgs' => 'type=down fogcontentpin=fromtype'] + PARITY_DEPLOY,
         // The quoted forms: Linux strips the quote, so init would get the

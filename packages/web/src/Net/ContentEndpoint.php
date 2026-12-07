@@ -215,9 +215,6 @@ class ContentEndpoint extends FOGBase
     public static function manifestBody(int $imageID, int $generation, array $io): ?string
     {
         $json = self::_encodeManifest($imageID, $generation, $io);
-        if (false === $json) {
-            error_log('FOG content: a manifest could not be encoded');
-        }
         return is_string($json) ? $json : null;
     }
     /**
@@ -250,10 +247,16 @@ class ContentEndpoint extends FOGBase
                 'sha256' => (string)$row['imfSha256'],
             ];
         }
-        return json_encode(
+        $json = json_encode(
             ['generation' => $generation, 'files' => $files],
             JSON_UNESCAPED_SLASHES
         );
+        // Logged here, so both callers (op=manifest and the token path)
+        // record the failure once.
+        if (false === $json) {
+            error_log('FOG content: a manifest could not be encoded');
+        }
+        return $json;
     }
     /**
      * One file the manifest names.

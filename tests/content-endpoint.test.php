@@ -310,5 +310,19 @@ $t->check(
     1 === preg_match("/define\(\s*'FOG_MACHINE_REQUEST'\s*,\s*true\s*\)/", $src)
 );
 
+// hostinfo.php hashes the manifest and content.php serves it in two separate
+// queries. imfPath is case-insensitive and not unique, so without a unique
+// tie-break two paths that compare equal could come back in either order and
+// the two bodies would differ. Capture the SQL the real builder sends.
+$manifestSql = '';
+ContentEndpoint::manifestBody(7, 1, ['rows' => function (string $sql, array $binds) use (&$manifestSql): array {
+    $manifestSql = $sql;
+    return [];
+}]);
+$t->check(
+    'the manifest query orders by imfPath, then the unique imfID',
+    1 === preg_match('/ORDER BY `imfPath`, `imfID`\s*$/', $manifestSql)
+);
+
 ContentSender::setHeaderSink(null);
 $t->finish();

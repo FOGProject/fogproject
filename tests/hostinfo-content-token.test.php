@@ -6,8 +6,8 @@
  * The four variables fogcontenturl, fogcontentpin, fogcontenttoken and
  * fogcontentmanifest carry a bearer credential to FOS, so a token must exist
  * only for a deploy task on a node that serves HTTPS, has a pin, and holds a
- * verified copy of the image's current generation. This drives the real FOG\Net\ContentToken with
- * a fake database (an array of imageVerifications rows that the fake filters
+ * verified copy of the image's current generation. This drives the real
+ * FOG\Net\ContentToken with a fake database (an array of imageVerifications rows that the fake filters
  * by the bound values, and a log of the UPDATE statements). It checks that:
  *
  *  - every condition fails closed: the four values are empty, and the task
