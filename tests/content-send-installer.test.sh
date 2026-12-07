@@ -184,6 +184,10 @@ echo "== packages: the real listPackages() =="
 list() {
     (
         cd "$REPO/bin" || exit 1
+        # lib/redhat/config.sh exits when it finds no dnf or yum, and the CI
+        # runner is Ubuntu. A no-op dnf on PATH lets the Red Hat cases run
+        # anywhere; listPackages only reads the lists, it never calls it.
+        PATH="$WORK/fakebin:$PATH"
         listPackages=1
         error_log="$WORK/list.err"
         fogprogramdir="$WORK/opt"
@@ -194,6 +198,9 @@ list() {
         listPackages 2>/dev/null
     )
 }
+mkdir -p "$WORK/fakebin"
+printf '#!/bin/sh\nexit 0\n' > "$WORK/fakebin/dnf"
+chmod +x "$WORK/fakebin/dnf"
 saved() {  # saved <os id> <engine> <packages>
     printf "FOG_os_id='%s'\nWEB_server_engine='%s'\nFOG_packages='%s'\n" "$1" "$2" "$3" > "$WORK/fogsettings"
     echo "$WORK/fogsettings"
