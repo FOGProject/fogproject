@@ -3351,6 +3351,10 @@ msgid "Could not record the granted targets"
 msgstr "Impossibile leggere il file tmp."
 
 #, fuzzy, php-format
+msgid "Could not record the pin of this master: %s"
+msgstr "Impossibile leggere il file tmp."
+
+#, fuzzy, php-format
 msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "Impossibile leggere il file tmp."
 
@@ -6620,6 +6624,18 @@ msgid "Image"
 msgstr "Immagine"
 
 #, php-format
+msgid "Image %1$s: %2$s pulls over HTTPS, no FTP push"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: pull failed: %2$s"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: pulled over HTTPS, %2$d fetched, %3$d kept"
+msgstr ""
+
+#, php-format
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr ""
 
@@ -6641,6 +6657,14 @@ msgstr ""
 
 #, php-format
 msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s: no longer eligible, pull stopped"
+msgstr ""
+
+#, php-format
+msgid "Image %s: pull paused, continues next cycle"
 msgstr ""
 
 #, fuzzy
@@ -6792,6 +6816,14 @@ msgstr "Protetta"
 
 msgid "Image is protected and cannot be deleted"
 msgstr "L'immagine è protetta e non può essere cancellato"
+
+#, php-format
+msgid "Image pull helper stopped: %s"
+msgstr ""
+
+#, php-format
+msgid "Image pull sweep on %1$s stopped: %2$s"
+msgstr ""
 
 #, fuzzy
 msgid "Image replication is turned off."
@@ -9781,6 +9813,10 @@ msgstr ""
 msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the storage account is root."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Not syncing %1$s %2$s: the image pull helper is not installed."
+msgstr "Non sincronizzazione gli Snapin"
+
 msgid "Not syncing Image"
 msgstr "Non sincronizzare l'immagine"
 
@@ -10439,6 +10475,10 @@ msgstr "Versione"
 msgid "Persistent file"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Pin of %s updated"
+msgstr "Nome Plugin"
+
 msgid "Ping Hosts"
 msgstr "Host ping"
 
@@ -11054,6 +11094,10 @@ msgstr ""
 
 msgid "Publisher"
 msgstr ""
+
+#, fuzzy
+msgid "Pull images over HTTPS"
+msgstr "Riavvio"
 
 msgid "Pushbullet Accounts"
 msgstr "Pushbullet Conti"
@@ -14784,9 +14828,24 @@ msgstr "Impossibile raggiungere il file o il percorso"
 msgid "The image path .chunks is reserved for the chunk index"
 msgstr ""
 
+msgid "The image path .fog-pull is reserved for image replication"
+msgstr ""
+
+#, fuzzy
+msgid "The image path cannot be used"
+msgstr "Impossibile raggiungere il file o il percorso"
+
 #, fuzzy
 msgid "The image path is not valid."
 msgstr "L'immagine non è abilitato"
+
+#, fuzzy
+msgid "The image pull helper could not be started"
+msgstr "Impossibile leggere il file temporaneo"
+
+#, php-format
+msgid "The image pull pass stopped: %s"
+msgstr ""
 
 msgid "The image storage group assigned is not valid"
 msgstr "Il gruppo di archiviazione immagine assegnato non è valido"
@@ -14898,6 +14957,10 @@ msgid "The manifest calls this plugin '%s' but the directory is '%s'. They must 
 msgstr ""
 
 #, fuzzy
+msgid "The manifest cannot be read"
+msgstr "Impossibile raggiungere il file o il percorso"
+
+#, fuzzy
 msgid "The manifest does not match the versionData hash"
 msgstr "Metodo non esiste"
 
@@ -14907,6 +14970,14 @@ msgstr ""
 #, fuzzy
 msgid "The manifest lists no installer"
 msgstr "chiave privata non leggibile"
+
+#, fuzzy
+msgid "The manifest names a path that is not safe"
+msgstr "Metodo non esiste"
+
+#, fuzzy, php-format
+msgid "The manifest request failed: %s"
+msgstr "immagine aggiornata"
 
 msgid "The manual enrollment steps below are unaffected."
 msgstr ""
@@ -15210,6 +15281,10 @@ msgstr ""
 
 #, fuzzy, php-format
 msgid "The request failed: %s"
+msgstr "immagine aggiornata"
+
+#, fuzzy, php-format
+msgid "The request for %1$s failed: %2$s"
 msgstr "immagine aggiornata"
 
 #, fuzzy

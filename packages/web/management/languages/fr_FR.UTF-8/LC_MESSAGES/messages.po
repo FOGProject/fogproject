@@ -3114,6 +3114,10 @@ msgid "Could not record the granted targets"
 msgstr "Impossible d'enregistrer les cibles autorisées"
 
 #, fuzzy, php-format
+msgid "Could not record the pin of this master: %s"
+msgstr "Impossible d'enregistrer les cibles autorisées"
+
+#, fuzzy, php-format
 msgid "Could not record the sync state of node %1$d: %2$s"
 msgstr "Impossible d'enregistrer les cibles autorisées"
 
@@ -6082,6 +6086,18 @@ msgid "Image"
 msgstr "Image"
 
 #, php-format
+msgid "Image %1$s: %2$s pulls over HTTPS, no FTP push"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: pull failed: %2$s"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: pulled over HTTPS, %2$d fetched, %3$d kept"
+msgstr ""
+
+#, php-format
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr "L'image %s pour la session %s est manquante ou invalide ; passage à l'étape suivante"
 
@@ -6103,6 +6119,14 @@ msgstr ""
 
 #, php-format
 msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)"
+msgstr ""
+
+#, php-format
+msgid "Image %s: no longer eligible, pull stopped"
+msgstr ""
+
+#, php-format
+msgid "Image %s: pull paused, continues next cycle"
 msgstr ""
 
 msgid "Image Associated"
@@ -6234,6 +6258,14 @@ msgstr "L'image est protégée"
 
 msgid "Image is protected and cannot be deleted"
 msgstr "L'image est protégée et ne peut pas être supprimée."
+
+#, php-format
+msgid "Image pull helper stopped: %s"
+msgstr ""
+
+#, php-format
+msgid "Image pull sweep on %1$s stopped: %2$s"
+msgstr ""
 
 #, fuzzy
 msgid "Image replication is turned off."
@@ -8981,6 +9013,10 @@ msgstr ""
 msgid "Not syncing %1$s %2$s: cannot run as the storage account, because the storage account is root."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Not syncing %1$s %2$s: the image pull helper is not installed."
+msgstr "%1$s de %2$s sur %3$s : %4$s"
+
 msgid "Not syncing Image"
 msgstr "Image non synchronisée"
 
@@ -9594,6 +9630,10 @@ msgstr "Autorisations"
 msgid "Persistent file"
 msgstr "Fichier persistant"
 
+#, fuzzy, php-format
+msgid "Pin of %s updated"
+msgstr "Plugins mis à jour !"
+
 msgid "Ping Hosts"
 msgstr "Tester la connectivité des hôtes (ping)"
 
@@ -10135,6 +10175,10 @@ msgstr "Public et en lecture seule. Via la connexion au serveur HTTPS existante,
 
 msgid "Publisher"
 msgstr "Éditeur"
+
+#, fuzzy
+msgid "Pull images over HTTPS"
+msgstr "Forcer le démarrage réseau via HTTPS"
 
 msgid "Pushbullet Accounts"
 msgstr "Comptes Pushbullet"
@@ -13593,9 +13637,24 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 msgid "The image path .chunks is reserved for the chunk index"
 msgstr ""
 
+msgid "The image path .fog-pull is reserved for image replication"
+msgstr ""
+
+#, fuzzy
+msgid "The image path cannot be used"
+msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
+
 #, fuzzy
 msgid "The image path is not valid."
 msgstr "L'image n'est pas activée."
+
+#, fuzzy
+msgid "The image pull helper could not be started"
+msgstr "L’approbation n’a pas pu être enregistrée."
+
+#, php-format
+msgid "The image pull pass stopped: %s"
+msgstr ""
 
 msgid "The image storage group assigned is not valid"
 msgstr "Le groupe de stockage attribué à l’image n’est pas valide."
@@ -13706,6 +13765,10 @@ msgid "The manifest calls this plugin '%s' but the directory is '%s'. They must 
 msgstr "Le fichier manifeste désigne ce plugin par « %s », mais le répertoire est « %s ». Ils doivent correspondre."
 
 #, fuzzy
+msgid "The manifest cannot be read"
+msgstr "Le fichier est illisible."
+
+#, fuzzy
 msgid "The manifest does not match the versionData hash"
 msgstr "La taille ou le hachage ne correspond pas au manifeste"
 
@@ -13715,6 +13778,14 @@ msgstr ""
 #, fuzzy
 msgid "The manifest lists no installer"
 msgstr "Le manifeste de la version est illisible"
+
+#, fuzzy
+msgid "The manifest names a path that is not safe"
+msgstr "La taille ou le hachage ne correspond pas au manifeste"
+
+#, fuzzy, php-format
+msgid "The manifest request failed: %s"
+msgstr "L'importation a échoué !"
 
 msgid "The manual enrollment steps below are unaffected."
 msgstr "Les étapes d'inscription manuelle ci-dessous restent inchangées."
@@ -14010,6 +14081,10 @@ msgstr "La requête déclare la cible de jonction de répertoire v1 de manière 
 
 #, fuzzy, php-format
 msgid "The request failed: %s"
+msgstr "L'importation a échoué !"
+
+#, fuzzy, php-format
+msgid "The request for %1$s failed: %2$s"
 msgstr "L'importation a échoué !"
 
 #, fuzzy
