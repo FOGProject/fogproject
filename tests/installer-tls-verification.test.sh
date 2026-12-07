@@ -35,7 +35,7 @@
 #
 # So this file does not say "never -k". It says: exactly the five Group C calls
 # -- registerStorageNode() makes two of them -- plus updateStorageNodeAddress()
-# (forum 18327, see the count below), and no others. The count is pinned deliberately -- a NEW unverified
+# (forum 18327) and chooseStorageGroup() (see the count below), and no others. The count is pinned deliberately -- a NEW unverified
 # call cannot be added without also editing this number, which is a visible act
 # in the diff rather than a silent inheritance.
 #
@@ -141,10 +141,16 @@ fi
 # so the certificate it would verify against was issued for the OLD address
 # and cannot vouch for the new one. Like nodePass, it carries the node's own
 # address and NIC, and the endpoint answers only a same-machine request.
-if [[ $found -eq 7 ]]; then
-    ok "exactly 7 unverified calls remain (Group C node bootstrap + the liveness retry + the address move)"
+#
+# 8, not 7: chooseStorageGroup() is the fourth create_update_node.php call
+# (listGroups). It runs on a fresh node just before registerStorageNode, so
+# there is no anchor yet for the same reason. It sends no secret, it reads
+# only group ids and names, and the master checks the group a node later
+# asks for, so a forged list can only pick an existing group.
+if [[ $found -eq 8 ]]; then
+    ok "exactly 8 unverified calls remain (Group C node bootstrap + the liveness retry + the address move + the group list)"
 else
-    bad "expected exactly 7 unverified calls, found $found -- if this is deliberate, say why here"
+    bad "expected exactly 8 unverified calls, found $found -- if this is deliberate, say why here"
 fi
 
 # And each of the four must actually be the one it claims to be, not four
@@ -153,10 +159,10 @@ fi
 for ep in check_node_exists.php create_update_node.php nodecert.php nodesshkey.php; do
     n=$( { unverified "$FUNCS"; } | grep -c -- "$ep")
     case "$ep:$n" in
-        create_update_node.php:3|check_node_exists.php:1|nodecert.php:1|nodesshkey.php:1)
+        create_update_node.php:4|check_node_exists.php:1|nodecert.php:1|nodesshkey.php:1)
             ok "$ep: $n unverified call(s), as expected" ;;
         *)
-            bad "$ep: $n unverified call(s), expected 1 (3 for create_update_node.php)" ;;
+            bad "$ep: $n unverified call(s), expected 1 (4 for create_update_node.php)" ;;
     esac
 done
 

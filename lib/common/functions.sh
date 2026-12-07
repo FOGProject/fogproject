@@ -1142,6 +1142,88 @@ _reportNodePostFailure() {
     echo " * Fix the cause and re-run this installer, or set it by hand under"
     echo "   Storage Management in the web UI."
 }
+# Prints the storage groups in a listGroups reply from create_update_node.php,
+# one per line as "<id><TAB><name>", lowest id first.
+#
+# The reply is one group per line as "<id> <base64 name>". Prints nothing for
+# a reply that is not that list: markup is something else answering in the
+# endpoint's place, and a create_update_node.php older than listGroups answers
+# it with an empty 200. Control characters are dropped from each name, because
+# the name is printed in the question.
+_parseStorageGroupList() {
+    local body="$1" id b64 name
+    [[ $body == *'<'* ]] && return 0
+    while read -r id b64 _; do
+        [[ $id =~ ^[0-9]+$ ]] || continue
+        id=$((10#$id))
+        [[ $id -ge 1 ]] || continue
+        name=$(printf '%s' "$b64" | base64 -d 2>/dev/null | tr -d '[:cntrl:]')
+        printf '%s\t%s\n' "$id" "$name"
+    done <<< "$body" | sort -n -u -t $'\t' -k1,1
+}
+# Decides which storage group registerStorageNode asks the master for, in
+# ${nodeGroupID}. Empty means "ask for none", and the master then uses its
+# lowest group: the only behavior before this question existed.
+#
+# Runs before writeUpdateFile, so an answer is saved as ${STORAGE_group_id}
+# and answers the question on a later run and under -y.
+#
+#   * no list (an older endpoint, an interception, no answer): no question;
+#   * ${STORAGE_group_id} set: used when the master has that group, else a
+#     warning and the lowest group;
+#   * one group, or -y with no saved answer: no question, the lowest group;
+#   * otherwise: the question, with the lowest group as the default.
+#
+# A node the master already has keeps its group: registerStorageNode finds it
+# and posts nothing, so an answer here changes nothing for it.
+#
+# -k on purpose -- see registerStorageNode. This runs at the same point of a
+# fresh node install, before any anchor exists. It sends no secret, and the
+# master checks the group it is later asked for.
+chooseStorageGroup() {
+    [[ -z ${WEB_root} ]] && WEB_root="/fog/"   # see registerStorageNode, GH-529
+    local body status groups lowest id name answer
+    nodeGroupID=""
+    body=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "listGroups" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
+    status=${body##*$'\n'}
+    body=${body%$'\n'*}
+    [[ $status == 2* ]] || body=""
+    groups=$(_parseStorageGroupList "$body")
+    if [[ -z $groups ]]; then
+        echo "chooseStorageGroup: no storage group list (HTTP ${status}); the master uses its lowest group" >>$error_log
+        return 0
+    fi
+    lowest=$(awk -F'\t' 'NR == 1 {print $1}' <<< "$groups")
+    if [[ -n ${STORAGE_group_id} ]]; then
+        if [[ ${STORAGE_group_id} =~ ^[0-9]+$ ]] \
+            && grep "^$((10#${STORAGE_group_id}))"$'\t' <<< "$groups" >/dev/null; then
+            nodeGroupID=$((10#${STORAGE_group_id}))
+        else
+            echo " * Warning: storage group ${STORAGE_group_id} (STORAGE_group_id in .fogsettings) is not on the master; this node joins the lowest group, ${lowest}."
+        fi
+        return 0
+    fi
+    [[ $(wc -l <<< "$groups") -gt 1 ]] || return 0
+    [[ -n $autoaccept ]] && return 0
+    echo
+    echo " * The master has more than one storage group:"
+    while IFS=$'\t' read -r id name; do
+        echo "     ${id}) ${name}"
+    done <<< "$groups"
+    while :; do
+        echo -n " * Which storage group should this node join? [${lowest}] "
+        # An empty read, or none at all (end of input), takes the default.
+        read answer
+        [[ -z $answer ]] && answer=$lowest
+        if [[ $answer =~ ^[0-9]+$ ]] \
+            && grep "^$((10#$answer))"$'\t' <<< "$groups" >/dev/null; then
+            break
+        fi
+        echo "   Enter one of the ids listed above."
+    done
+    STORAGE_group_id=$((10#$answer))
+    nodeGroupID=${STORAGE_group_id}
+}
 registerStorageNode() {
     # GH-529: this defaulted to "/" while installfog.sh defaults to "/fog/", so
     # the two disagreed about where the app lives whenever webroot arrived
@@ -1198,7 +1280,13 @@ registerStorageNode() {
         # the VALUES now come from ${PKI_client_cert_dir}, ${NET_interface} and
         # ${WEB_root}. Renaming the field names to match the settings would make
         # the master silently drop them.
-        regbody=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "newNode" -d "name=$(echo -n $nodeRegName|base64)" -d "path=$(echo -n ${STORAGE_image_share_path}|base64)" -d "ftppath=$(echo -n ${STORAGE_image_share_path}|base64)" -d "snapinpath=$(echo -n $snapindir|base64)" -d "sslpath=$(echo -n ${PKI_client_cert_dir}|base64)" -d "ip=$(echo -n ${NET_fog_server_ip}|base64)" -d "maxClients=$(echo -n $maxClients|base64)" -d "user=$(echo -n ${SVC_user}|base64)" --data-urlencode "pass=$(echo -n ${SVC_password}|base64)" -d "interface=$(echo -n ${NET_interface}|base64)" -d "bandwidth=1" -d "webroot=$(echo -n ${WEB_root}|base64)" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
+        #
+        # storagegroupID only when chooseStorageGroup set one. Without it the
+        # master uses its lowest group, and so does a master that does not
+        # know the field.
+        local groupArg=()
+        [[ -n ${nodeGroupID} ]] && groupArg=(-d "storagegroupID=$(echo -n ${nodeGroupID}|base64)")
+        regbody=$(curl -s --noproxy '*' -k -w '\n%{http_code}' -X POST -d "newNode" "${groupArg[@]}" -d "name=$(echo -n $nodeRegName|base64)" -d "path=$(echo -n ${STORAGE_image_share_path}|base64)" -d "ftppath=$(echo -n ${STORAGE_image_share_path}|base64)" -d "snapinpath=$(echo -n $snapindir|base64)" -d "sslpath=$(echo -n ${PKI_client_cert_dir}|base64)" -d "ip=$(echo -n ${NET_fog_server_ip}|base64)" -d "maxClients=$(echo -n $maxClients|base64)" -d "user=$(echo -n ${SVC_user}|base64)" --data-urlencode "pass=$(echo -n ${SVC_password}|base64)" -d "interface=$(echo -n ${NET_interface}|base64)" -d "bandwidth=1" -d "webroot=$(echo -n ${WEB_root}|base64)" -d "fogverified" ${WEB_url_proto}://${NET_fog_server_ip}${WEB_root}maintenance/create_update_node.php)
         regstatus=${regbody##*$'\n'}
         regbody=${regbody%$'\n'*}
         # A failed registration sets _nodeRegisterFailed, so the credential
@@ -11284,6 +11372,12 @@ writeUpdateFile() {
 
         # --- STORAGE_: image storage and its NFS export
         STORAGE_image_share_path STORAGE_rebuild_nfs_exports
+        # The storage group a new storage node asks to join: the answer to
+        # chooseStorageGroup's question. A genuine preference with no flag: it
+        # answers that question under -y and on a later run. Empty means the
+        # master's lowest group. The master keeps a registered node's group,
+        # so changing it later moves nothing.
+        STORAGE_group_id
 
         # --- SVC_: FOG's system account and host services
         #

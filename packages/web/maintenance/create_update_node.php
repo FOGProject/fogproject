@@ -188,13 +188,15 @@ function moveNodeAddress($oldip, $ip, $interface, $serverAddr)
  * refuses a group that does not exist. The save failed, nothing checked it,
  * and the installer read the empty 200 as a registered node.
  *
- * The installer sends no group, so the node gets the lowest storage group id:
- * the same fallback the Storage Management create and edit paths use when no
- * group is posted (StorageNodeManagement). On a fresh install that is the
- * 'default' group the schema seeds. An administrator moves it from there.
+ * The installer may send the group the administrator chose (storagegroupID,
+ * from the listGroups read below). A group that does not exist, or no group at
+ * all, gets the lowest storage group id: the same fallback the Storage
+ * Management create and edit paths use when no group is posted
+ * (StorageNodeManagement). On a fresh install that is the 'default' group the
+ * schema seeds. An administrator moves it from there.
  *
  * An address already registered is not an error: the installer checks first,
- * and a re-run has nothing to add.
+ * and a re-run has nothing to add. Its group is not changed.
  *
  * @param array $stripped The decoded POST fields.
  *
@@ -207,9 +209,15 @@ function registerNewNode(array $stripped)
     if ((new StorageNodeManager())->exists($ip, '', 'ip')) {
         return [200, ''];
     }
-    $groupID = FOGCore::minId(Route::getIds('storagegroup', false));
+    $groupIDs = array_map('intval', (array) Route::getIds('storagegroup', false));
+    $groupID = FOGCore::minId($groupIDs);
     if ($groupID < 1) {
         return [409, 'refused: no storage group exists to put this node in'];
+    }
+    // Digits only: (int) would read "3abc" as group 3.
+    $asked = (string) ($stripped['storagegroupID'] ?? '');
+    if (ctype_digit($asked) && in_array((int) $asked, $groupIDs, true)) {
+        $groupID = (int) $asked;
     }
     $saved = (new StorageNode())
         ->set('name', nodeRegistrationName($stripped['name'] ?? '', $ip))
@@ -233,6 +241,36 @@ function registerNewNode(array $stripped)
         return [500, 'failed: the master did not save the new node record'];
     }
     return [200, ''];
+}
+
+/**
+ * Lists the storage groups a new node can join, for the installer's question.
+ *
+ * Only the id and the name of each group, lowest id first, one group per line
+ * as "<id> <base64 name>". The name is base64 so that no character in it can
+ * break the line format or read to the installer as markup ('<'). One space
+ * and one newline survive sanitizeOutput(), which collapses runs of
+ * whitespace.
+ *
+ * The same getIds() read registerNewNode() takes its fallback from, so the
+ * first line is the group a node gets when it asks for none.
+ *
+ * @return array{0: int, 1: string} HTTP status, and the list ('' when the
+ *                                  master has no storage group).
+ */
+function listStorageGroups()
+{
+    $lines = [];
+    foreach ((array) Route::getIds('storagegroup', false, ['id', 'name']) as $row) {
+        $row = (array) $row;
+        $id = (int) ($row['id'] ?? 0);
+        if ($id < 1) {
+            continue;
+        }
+        $lines[$id] = $id . ' ' . base64_encode((string) ($row['name'] ?? ''));
+    }
+    ksort($lines);
+    return [200, implode("\n", $lines)];
 }
 
 /**
@@ -284,10 +322,14 @@ if (isset($_POST['newNode'])) {
         $stripped['interface'] ?? '',
         (string)($_SERVER['SERVER_ADDR'] ?? '')
     );
+} elseif (isset($_POST['listGroups'])) {
+    // Behind the same two gates as the writes above, and no wider.
+    $result = listStorageGroups();
 }
 if (null !== $result) {
-    // Silent on success: the installer reads any '<' in the body as
-    // something else answering in this file's place.
+    // Silent on success, except the group list, which carries no '<': the
+    // installer reads any '<' in the body as something else answering in
+    // this file's place.
     [$status, $reason] = $result;
     http_response_code($status);
     echo $reason;
