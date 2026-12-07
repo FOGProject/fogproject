@@ -647,6 +647,9 @@ msgstr ""
 msgid "A FOG username and password."
 msgstr ""
 
+msgid "A FOG_USER_VALIDPASSCHARS value that no password can match, or that does not compile, is refused."
+msgstr ""
+
 msgid "A LDAP setup already exists with this name!"
 msgstr ""
 
@@ -846,6 +849,9 @@ msgid "A page of results."
 msgstr ""
 
 msgid "A password is set."
+msgstr ""
+
+msgid "A password that is shorter than FOG_USER_MINPASSLENGTH, or that does not match FOG_USER_VALIDPASSCHARS, is refused."
 msgstr ""
 
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
@@ -4511,6 +4517,18 @@ msgid "FOG uses certificates for three unrelated jobs: the web server, the encry
 msgstr ""
 
 msgid "FOG will refuse these deploy tasks. Assign an image built for the same architecture, or capture one."
+msgstr ""
+
+msgid "FOG_USER_VALIDPASSCHARS is not a valid regular expression."
+msgstr ""
+
+msgid "FOG_USER_VALIDPASSCHARS matches no password. It is a regular expression, not a list of allowed characters. The default (?=.*){4,} accepts any password."
+msgstr ""
+
+msgid "FOG_USER_VALIDPASSCHARS uses syntax that the browser cannot compile, such as a++ or (?>...)."
+msgstr ""
+
+msgid "FOG_USER_VALIDPASSCHARS uses syntax that the browser reads differently, such as \\A, \\z, \\p, [[:alpha:]] or (?i)."
 msgstr ""
 
 msgid "FOS Init"
@@ -9029,6 +9047,13 @@ msgid "Passphrase, if the PKCS#12 file or the key has one"
 msgstr ""
 
 msgid "Password"
+msgstr ""
+
+msgid "Password does not meet the requirements."
+msgstr ""
+
+#, php-format
+msgid "Password must be at least %d characters."
 msgstr ""
 
 msgid "Password reset requires a user account"
@@ -15985,9 +16010,6 @@ msgstr ""
 msgid "is no longer running"
 msgstr ""
 
-msgid "is not a valid regular expression"
-msgstr ""
-
 msgid "is not a version in the release manifest"
 msgstr ""
 
@@ -16041,9 +16063,6 @@ msgid "logout"
 msgstr ""
 
 msgid "macOS"
-msgstr ""
-
-msgid "matches no password. It is a regular expression, not a list of allowed characters. The default (?=.*){4,} accepts any password"
 msgstr ""
 
 msgid "min"
@@ -16529,9 +16548,6 @@ msgid "user failed to login"
 msgstr ""
 
 msgid "user successfully logged in"
-msgstr ""
-
-msgid "uses syntax that the browser reads differently, such as \\A, \\z, \\p, [[:alpha:]] or (?i)"
 msgstr ""
 
 msgid "value is not in the required range"

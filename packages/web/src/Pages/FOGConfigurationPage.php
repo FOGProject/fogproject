@@ -40,6 +40,7 @@ use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\Mailer;
+use FOG\Util\PasswordPolicy;
 
 /**
  * The FOG Configuration Page display.
@@ -6222,9 +6223,9 @@ class FOGConfigurationPage extends FOGPage
                     case 'FOG_USER_VALIDPASSCHARS':
                         // Refused rather than stored: a pattern no password
                         // matches blocks every local password change (#2513).
-                        $error = UserManagement::passwordPatternError($set ?? '');
+                        $error = PasswordPolicy::patternError((string)($set ?? ''));
                         if (null !== $error) {
-                            throw new \Exception($name . ' ' . $error);
+                            throw new \Exception($error);
                         }
                         break;
                     case 'FOG_MEMORY_LIMIT':

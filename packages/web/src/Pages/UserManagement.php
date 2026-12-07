@@ -21,6 +21,7 @@ use FOG\Items\User;
 use FOG\Managers\APITokenManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\PasswordPolicy;
 
 /**
  * User management page.
@@ -50,124 +51,6 @@ class UserManagement extends FOGPage
      * @var string
      */
     const USERNAME_REGEX = '(?=^.{3,50}$)^(?!.*[_\s\-\.]{2,})[A-Za-z\d][\w\s\-\.@]*[A-Za-z\d]$';
-    /**
-     * PCRE syntax that the browser reads differently.
-     *
-     * - A backslash before a letter that JavaScript gives no meaning (\A, \z,
-     *   \p, \h, \C, \F, \k). PCRE reads an anchor or a class, or refuses it. JavaScript, with no flags,
-     *   reads the plain letter, so "\A.{8,}\z" asks for a password that
-     *   starts with "A" and ends with "z". An escaped backslash ("\\A") is
-     *   skipped.
-     * - A POSIX class ("[[:alpha:]]"). JavaScript reads a set of characters.
-     * - An inline flag group ("(?i)"). JavaScript refuses to compile it.
-     *
-     * fog.about.settings.js carries the same rule.
-     *
-     * @var string
-     */
-    const PASSWORD_PATTERN_PCRE_ONLY = '/(?<!\\\\)(?:\\\\\\\\)*\\\\[AaCeEFgGhHiIjJkKlLmMNoOpPqQRTUVXyYzZ]|\\[\\[:|\\(\\?[a-zA-Z-]+\\)/';
-    /**
-     * Why a FOG_USER_VALIDPASSCHARS value cannot be used, or null if it can.
-     *
-     * The forms render the value into beRegexTo, and the browser tests every
-     * password against it. The name reads like a list of characters, and a
-     * list typed there is a pattern that no password matches (forum 18349,
-     * #2513). Every local password change then fails with "Does not meet the
-     * requirements." So FOG Settings refuses a value that does not compile,
-     * or that matches none of the probe passwords from
-     * passwordPatternProbes(). An empty value matches every password, so it
-     * is allowed.
-     *
-     * This runs PCRE. The browser runs JavaScript, and a few constructs
-     * differ ([[:alpha:]], \A, \p{L}). fog.about.settings.js therefore runs
-     * the same check in JavaScript before it posts. This one is the check
-     * for a post that does not come from that page.
-     *
-     * @param string $pattern The value posted for the setting.
-     *
-     * @return string|null
-     */
-    public static function passwordPatternError($pattern)
-    {
-        $pattern = (string)$pattern;
-        if ('' === $pattern) {
-            return null;
-        }
-        if (preg_match(self::PASSWORD_PATTERN_PCRE_ONLY, $pattern)) {
-            return _('uses syntax that the browser reads differently, such as \A, \z, \p, [[:alpha:]] or (?i)');
-        }
-        // JavaScript writes a code point as \uXXXX, which PCRE does not
-        // know. \x{XXXX} under the u flag is the same character, so a valid
-        // range such as [\u00C0-\u017F] is not refused. 0x01 is the
-        // delimiter: the pattern is a bare JavaScript source with no
-        // delimiters, so any printable delimiter could appear inside it.
-        $regex = "\x01"
-            . preg_replace(
-                '/(?<!\\\\)((?:\\\\\\\\)*)\\\\u([0-9A-Fa-f]{4})/',
-                '$1\\x{$2}',
-                $pattern
-            )
-            . "\x01u";
-        if (false === @preg_match($regex, '')) {
-            return _('is not a valid regular expression');
-        }
-        foreach (self::passwordPatternProbes() as $probe) {
-            if (1 === @preg_match($regex, $probe)) {
-                return null;
-            }
-        }
-        return _('matches no password. It is a regular expression, not a list of allowed characters. The default (?=.*){4,} accepts any password');
-    }
-    /**
-     * The probe passwords passwordPatternError() tests a pattern against.
-     *
-     * The classes are lowercase, uppercase, digits, and the printable ASCII
-     * symbols. The symbols run from the most used (!@#$%^&*) to the space,
-     * last, so a policy that allows only common symbols, or no whitespace,
-     * still finds a probe. A probe takes the characters of a set of
-     * classes in turn ("a0b1c2" for lowercase and digits). Every set of
-     * classes is used, each class of the set takes a turn as the first
-     * character, and each probe is cut at every length from 1 to 128. So
-     * "digits only", "starts with an uppercase letter" and "at least 80
-     * characters" all find a probe. fog.about.settings.js builds the same
-     * list; keep the two in step.
-     *
-     * @return string[]
-     */
-    public static function passwordPatternProbes()
-    {
-        $classes = [
-            range('a', 'z'),
-            range('A', 'Z'),
-            range('0', '9'),
-            str_split('!@#$%^&*()-_=+[]{};:\'",.<>/?\\|`~ '),
-        ];
-        $probes = [];
-        for ($mask = 1; $mask < 16; $mask++) {
-            $set = [];
-            foreach ($classes as $bit => $class) {
-                if ($mask & (1 << $bit)) {
-                    $set[] = $class;
-                }
-            }
-            foreach (array_keys($set) as $first) {
-                $order = array_merge(
-                    array_slice($set, $first),
-                    array_slice($set, 0, $first)
-                );
-                $probe = '';
-                for ($i = 0; strlen($probe) < 128; $i++) {
-                    foreach ($order as $class) {
-                        $probe .= $class[$i % count($class)];
-                    }
-                }
-                for ($len = 1; $len <= 128; $len++) {
-                    $probes[] = substr($probe, 0, $len);
-                }
-            }
-        }
-        return $probes;
-    }
     /**
      * Initializes the user class.
      *
@@ -281,12 +164,12 @@ class UserManagement extends FOGPage
                 '',
                 true,
                 false,
-                (int)self::getSetting('FOG_USER_MINPASSLENGTH'),
+                (int)self::getSetting(PasswordPolicy::MIN_LENGTH),
                 -1,
                 'beRegexTo="'
-                . self::getSetting('FOG_USER_VALIDPASSCHARS')
+                . self::getSetting(PasswordPolicy::PATTERN)
                 . '" requirements="'
-                . _(self::getSetting('FOG_USER_VALIDPASSHELPMSG'))
+                . _(self::getSetting(PasswordPolicy::HELP))
                 . '"'
             )
             . '</div>',
@@ -464,7 +347,11 @@ class UserManagement extends FOGPage
          * later decides the service account should be interactive after all.
          * 256 bits of CSPRNG output cannot be typed back in.
          */
-        if ($apionly && '' === $password) {
+        // A generated password is not held to the rules (#2514): nobody
+        // chose it, and a pattern that requires an uppercase letter would
+        // refuse hex.
+        $generated = $apionly && '' === $password;
+        if ($generated) {
             $password = bin2hex(random_bytes(32));
         }
 
@@ -472,6 +359,10 @@ class UserManagement extends FOGPage
         try {
             if (!preg_match($userPat, $user)) {
                 throw new \Exception($userErr);
+            }
+            $policyError = $generated ? null : PasswordPolicy::error($password);
+            if (null !== $policyError) {
+                throw new \Exception($policyError);
             }
             $exists = (new UserManager())
                 ->exists($user);
@@ -828,12 +719,12 @@ class UserManagement extends FOGPage
                 '',
                 true,
                 false,
-                (int)self::getSetting('FOG_USER_MINPASSLENGTH'),
+                (int)self::getSetting(PasswordPolicy::MIN_LENGTH),
                 -1,
                 'beRegexTo="'
-                . self::getSetting('FOG_USER_VALIDPASSCHARS')
+                . self::getSetting(PasswordPolicy::PATTERN)
                 . '" requirements="'
-                . _(self::getSetting('FOG_USER_VALIDPASSHELPMSG'))
+                . _(self::getSetting(PasswordPolicy::HELP))
                 . '"'
             )
             . '</div>',
@@ -932,6 +823,11 @@ class UserManagement extends FOGPage
         $password = trim(
             (string)filter_input(INPUT_POST, 'password')
         );
+        // The browser checks the rules too, but a direct post skips it.
+        $policyError = PasswordPolicy::error($password);
+        if (null !== $policyError) {
+            throw new \Exception($policyError);
+        }
         $this->obj
             ->set('password', $password);
     }

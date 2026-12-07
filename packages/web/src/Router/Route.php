@@ -60,6 +60,7 @@ use FOG\Net\Ping;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\PasswordPolicy;
 
 class Route extends FOGBase
 {
@@ -6915,6 +6916,9 @@ class Route extends FOGBase
     {
         // Before any field is set (#2295).
         self::_assertEditReferences($class, $classname, $classVars, $vars);
+        // Here, not in edit(), so the bulk edit (_joiningUpdate()) is
+        // checked too (#2514).
+        self::_assertUserPassword($classname, $vars);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
         if ('snapin' === $classname && isset($vars->rerunLimit)) {
@@ -7674,6 +7678,30 @@ class Route extends FOGBase
         }
     }
     /**
+     * Refuses a user password that breaks the password rules (#2514).
+     *
+     * FOG_USER_MINPASSLENGTH and FOG_USER_VALIDPASSCHARS were checked only by
+     * the browser, so the API set any password. Runs before any field is
+     * set: from create(), and from _applyEditFields(), which both edit() and
+     * the bulk edit use. A body that does not name a password changes none,
+     * so it is not checked.
+     *
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertUserPassword($classname, $vars)
+    {
+        if ('user' !== $classname || !isset($vars->password)) {
+            return;
+        }
+        $error = PasswordPolicy::error((string)$vars->password);
+        if (null !== $error) {
+            self::setErrorMessage($error, HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
+    }
+    /**
      * Copies the request body onto a new object, field by field.
      *
      * Deliberately NOT shared with _applyEditFields(); see the note there
@@ -7875,6 +7903,7 @@ class Route extends FOGBase
             $vars = self::_requestObject();
 
             self::_assertCreateName($classname, $vars);
+            self::_assertUserPassword($classname, $vars);
             self::_applyCreateFields($class, $classname, $classVars, $vars);
             self::_assertTaskTypeOf($class, $classname);
             self::_assertScheduledMulticastOneGroup($class, $classname);

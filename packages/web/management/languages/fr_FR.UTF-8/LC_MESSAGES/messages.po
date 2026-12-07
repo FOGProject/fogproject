@@ -670,6 +670,9 @@ msgstr ""
 msgid "A FOG username and password."
 msgstr "Un nom d'utilisateur et un mot de passe FOG."
 
+msgid "A FOG_USER_VALIDPASSCHARS value that no password can match, or that does not compile, is refused."
+msgstr ""
+
 msgid "A LDAP setup already exists with this name!"
 msgstr "Une configuration LDAP existe déjà sous ce nom !"
 
@@ -878,6 +881,9 @@ msgstr "Une page de résultats."
 #, fuzzy
 msgid "A password is set."
 msgstr "mais le mot de passe de liaison n'est pas défini"
+
+msgid "A password that is shorter than FOG_USER_MINPASSLENGTH, or that does not match FOG_USER_VALIDPASSCHARS, is refused."
+msgstr ""
 
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
@@ -4699,6 +4705,18 @@ msgstr "FOG utilise des certificats pour trois fonctions distinctes : le serveu
 
 msgid "FOG will refuse these deploy tasks. Assign an image built for the same architecture, or capture one."
 msgstr "FOG refusera ces tâches de déploiement. Attribuez une image conçue pour la même architecture ou capturez-en une."
+
+msgid "FOG_USER_VALIDPASSCHARS is not a valid regular expression."
+msgstr ""
+
+msgid "FOG_USER_VALIDPASSCHARS matches no password. It is a regular expression, not a list of allowed characters. The default (?=.*){4,} accepts any password."
+msgstr ""
+
+msgid "FOG_USER_VALIDPASSCHARS uses syntax that the browser cannot compile, such as a++ or (?>...)."
+msgstr ""
+
+msgid "FOG_USER_VALIDPASSCHARS uses syntax that the browser reads differently, such as \\A, \\z, \\p, [[:alpha:]] or (?i)."
+msgstr ""
 
 msgid "FOS Init"
 msgstr "Initialisation FOS"
@@ -9428,6 +9446,14 @@ msgstr "Phrase secrète, si le fichier PKCS#12 ou la clé en possède une"
 
 msgid "Password"
 msgstr "Mot de passe"
+
+#, fuzzy
+msgid "Password does not meet the requirements."
+msgstr "La réinitialisation du mot de passe nécessite un compte utilisateur."
+
+#, fuzzy, php-format
+msgid "Password must be at least %d characters."
+msgstr "Il doit comporter entre 3 et 50 caractères."
 
 msgid "Password reset requires a user account"
 msgstr "La réinitialisation du mot de passe nécessite un compte utilisateur."
@@ -16740,9 +16766,6 @@ msgstr "n'est plus actif, ce qui interrompt son envoi."
 msgid "is no longer running"
 msgstr "n'est plus en service"
 
-msgid "is not a valid regular expression"
-msgstr ""
-
 msgid "is not a version in the release manifest"
 msgstr "n'est pas une version dans le manifeste de publication"
 
@@ -16796,9 +16819,6 @@ msgid "logout"
 msgstr "déconnexion"
 
 msgid "macOS"
-msgstr ""
-
-msgid "matches no password. It is a regular expression, not a list of allowed characters. The default (?=.*){4,} accepts any password"
 msgstr ""
 
 msgid "min"
@@ -17301,9 +17321,6 @@ msgstr "l'utilisateur n'a pas réussi à se connecter"
 
 msgid "user successfully logged in"
 msgstr "l'utilisateur s'est connecté avec succès"
-
-msgid "uses syntax that the browser reads differently, such as \\A, \\z, \\p, [[:alpha:]] or (?i)"
-msgstr ""
 
 msgid "value is not in the required range"
 msgstr "La valeur ne se situe pas dans la plage requise"
