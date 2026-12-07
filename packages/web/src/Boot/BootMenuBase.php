@@ -821,12 +821,11 @@ abstract class BootMenuBase extends FOGBase
      *
      * fogcontenturl, fogcontentpin, fogcontenttoken and fogcontentmanifest
      * reach FOS only in the service/hostinfo.php reply (ADR 0046, fos
-     * ADR-0023). Every kernel
-     * token in FOG_KERNEL_ARGS, the host's kernel arguments or the task
-     * type's arguments that holds "fogcontent", once every character but a
-     * letter or digit is removed, is dropped whole. That also drops a token
-     * that only mentions the prefix, such as url=http://h/fogcontent/x; no
-     * real kernel argument does.
+     * ADR-0023). Every kernel token in FOG_KERNEL_ARGS, the host's kernel
+     * arguments or the task type's arguments that holds "fogcontent", once
+     * every character but a letter or digit is removed, is dropped whole.
+     * That also drops a token that only mentions the prefix, such as
+     * url=http://h/fogcontent/x; no real kernel argument does.
      *
      * @param mixed $args a kernel argument string
      *
