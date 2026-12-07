@@ -3094,6 +3094,13 @@ listPackages() {
             ;;
     esac
     _addSendFilePackage
+    # Same wget mapping installPackages applies.
+    if [[ " ${FOG_packages} " == *" wget "* ]]; then
+        local wgetpkg
+        wgetpkg=$(_wgetPackage)
+        FOG_packages=" ${FOG_packages} "
+        FOG_packages="${FOG_packages// wget / ${wgetpkg} }"
+    fi
     FOG_packages=$(echo ${FOG_packages[@]} | tr ' ' '\n' | sort -u | tr '\n' ' ')
     echo ${FOG_packages};
     exit 0;
@@ -5484,6 +5491,13 @@ pkgFirstAvailable() {
     done
     return 1
 }
+# The package that provides the wget command. Fedora 44 dropped "wget" and
+# ships wget2-wget; everywhere else "wget" wins. Falls back to "wget" so a
+# repository with neither still reports the usual "Does not exist".
+# Used by installPackages and listPackages.
+_wgetPackage() {
+    pkgFirstAvailable "wget" "wget2-wget" || echo "wget"
+}
 pkgFirstInstalled() {
     local p
     for p in "$@"; do
@@ -5895,6 +5909,9 @@ installPackages() {
                 available_sqlserver=$(pkgFirstAvailable $sqlserverlist)
                 [[ -n $installed_sqlserver ]] && x=$installed_sqlserver || x=$available_sqlserver
                 [[ $x == mariadb-server ]] && queueMariadbCompat mariadb-server-compat
+                ;;
+            wget)
+                x=$(_wgetPackage)
                 ;;
             php-json)
                 altpkg=$(pkgFirstAvailable php-json php-common)
@@ -12023,6 +12040,9 @@ emitNginxPhpBody() {
     fi
     echo "    fastcgi_buffers 16 16k;" >> "$1"
     echo "    fastcgi_buffer_size 32k;" >> "$1"
+    # nginx cuts a FastCGI reply at 60 s by default, and the schema POST runs
+    # longer. Matches Apache's Timeout/ProxyTimeout 600.
+    echo "    fastcgi_read_timeout 600;" >> "$1"
 }
 # The image store the web server may send from, with no trailing slash. Empty
 # when no store is set, or when it is "/": then no send path is written and
@@ -15276,18 +15296,60 @@ dropShadowingVhosts() {
 # not load, so the admin's content is kept. The ".shadowed" infix keeps it
 # apart from the "<file>.<timestamp>" backups that beginManagedVhost() reads.
 # a2ensite then creates the link.
-_unshadowApacheSite() {
-    local avail="$1" stamp="$2"
-    [[ $avail == */sites-available/* ]] || return 0
-    local enabled="${avail%/sites-available/*}/sites-enabled/${avail##*/}"
+#
+# The nginx branch uses it too, with "nginx" as the third argument.
+_unshadowVhostSite() {
+    local avail="$1" stamp="$2" engine="${3:-Apache}"
+    local enabled
+    enabled=$(_enabledVhostPath "$avail") || return 0
     [[ -f $enabled && ! -L $enabled ]] || return 0
     local kept="${avail}.shadowed.${stamp}"
     if ! mv -f "$enabled" "$kept"; then
-        echo "  Could not move ${enabled}. Apache will not load the FOG vhost until it is removed."
+        echo "  Could not move ${enabled}. ${engine} will not load the FOG vhost until it is removed."
         return 1
     fi
     echo "  Moved ${enabled} to ${kept}."
-    echo "  It was a regular file, not a link. Apache did not load the FOG vhost."
+    echo "  It was a regular file, not a link. ${engine} did not load the FOG vhost."
+}
+# The sites-enabled/ path for a vhost in sites-available/. Fails when the vhost
+# is not in a Debian-style sites-available/ directory. Used by the install and
+# uninstall paths, for Apache and for nginx.
+_enabledVhostPath() {
+    [[ $1 == */sites-available/* ]] || return 1
+    echo "${1%/sites-available/*}/sites-enabled/${1##*/}"
+}
+# Prints the sites-enabled/ link for the vhost $1 when it is a link to that
+# vhost. Prints nothing for a regular file, a link to something else, or no
+# link: those are not FOG's to remove.
+_fogVhostLink() {
+    local enabled
+    enabled=$(_enabledVhostPath "$1") || return 0
+    [[ -L $enabled && $(readlink -f "$enabled") == "$(readlink -f "$1")" ]] && echo "$enabled"
+    return 0
+}
+# Removes the sites-enabled/ link for the vhost $1 (see _fogVhostLink).
+_dropFogVhostLink() {
+    local link
+    link=$(_fogVhostLink "$1")
+    [[ -z $link ]] || rm -f "$link" >>"${error_log:-/dev/null}" 2>&1
+}
+# Enables the nginx vhost $1 on Debian/Ubuntu, which load only sites-enabled/.
+# The nginx twin of a2ensite 001-fog and a2dissite 000-default. $2 is the
+# timestamp for a moved-aside regular file. Does nothing outside sites-available/.
+_enableNginxSite() {
+    local avail="$1" stamp="$2" enabled defaultsite
+    enabled=$(_enabledVhostPath "$avail") || return 0
+    _unshadowVhostSite "$avail" "$stamp" nginx || return 1
+    ln -sf "$avail" "$enabled" >>"${error_log:-/dev/null}" 2>&1 || return 1
+    # The stock default site has no PHP handler and is default_server, so it
+    # served PHP source. Only the distro's own link is removed.
+    defaultsite="$(dirname "$enabled")/default"
+    [[ -L $defaultsite ]] || return 0
+    if [[ $(readlink -f "$defaultsite") == "$(readlink -f "$(dirname "$avail")")/default" ]]; then
+        rm -f "$defaultsite" >>"${error_log:-/dev/null}" 2>&1
+    else
+        echo "  Kept ${defaultsite}: it is not a link to the distro default site."
+    fi
 }
 # Redirects the vhost generation that follows into a scratch file, so the ~260
 # existing `>> "$etcconf"` lines below need no edit at all: they keep writing
@@ -16004,7 +16066,10 @@ createSSLCA() {
                         echo "    gzip_min_length 1024;" >> "$etcconf"
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
-                        echo "    error_page 500 502 503 504 /50x.html;" >> "$etcconf"
+                        # No error_page /50x.html and no location for it, here or in
+                        # the other server blocks: no distro ships
+                        # /var/lib/nginx/html/50x.html, so error_page turned a 504
+                        # into a 404 and hid the real status from the installer.
                         emitNginxSendLocation "$etcconf"
                         # The WinGet installer cache; see the redirect arm below for
                         # why it is served this way. Emitted here too so the alias
@@ -16037,9 +16102,6 @@ createSSLCA() {
                         emitNginxPhpBody "$etcconf"
                         echo "    }" >> "$etcconf"
                         echo "    include ${phploc};" >> "$etcconf"
-                        echo "    location = /50x.html {" >> "$etcconf"
-                        echo "        root /var/lib/nginx/html;" >> "$etcconf"
-                        echo "    }" >> "$etcconf"
                         echo "    location ~* ^${webrootre}management/(?!other/).+\.(css|js|png|jpg|gif|svg|ico|woff2?|ttf|eot)\$ {" >> "$etcconf"
                         echo "        expires 30d;" >> "$etcconf"
                         echo "        try_files \$uri =404;" >> "$etcconf"
@@ -16130,7 +16192,6 @@ createSSLCA() {
                         echo "    gzip_min_length 1024;" >> "$etcconf"
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
-                        echo "    error_page 500 502 503 504 /50x.html;" >> "$etcconf"
                         emitNginxSendLocation "$etcconf"
                         # See the first server block -- installer-only, same-machine only.
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
@@ -16143,9 +16204,6 @@ createSSLCA() {
                         emitNginxPhpBody "$etcconf"
                         echo "    }" >> "$etcconf"
                         echo "    include ${phploc};" >> "$etcconf"
-                        echo "    location = /50x.html {" >> "$etcconf"
-                        echo "        root /var/lib/nginx/html;" >> "$etcconf"
-                        echo "    }" >> "$etcconf"
                         echo "    location ~* ^${webrootre}management/(?!other/).+\.(css|js|png|jpg|gif|svg|ico|woff2?|ttf|eot)\$ {" >> "$etcconf"
                         echo "        expires 30d;" >> "$etcconf"
                         echo "        try_files \$uri =404;" >> "$etcconf"
@@ -16342,7 +16400,6 @@ createSSLCA() {
                         echo "    gzip_min_length 1024;" >> "$etcconf"
                         echo "    gzip_comp_level 5;" >> "$etcconf"
                         echo "    gzip_vary on;" >> "$etcconf"
-                        echo "    error_page 500 502 503 504 /50x.html;" >> "$etcconf"
                         emitNginxSendLocation "$etcconf"
                         # See the first server block -- installer-only, same-machine only.
                         echo "    location ~ ^${webrootre}maintenance/ {" >> "$etcconf"
@@ -16355,9 +16412,6 @@ createSSLCA() {
                         emitNginxPhpBody "$etcconf"
                         echo "    }" >> "$etcconf"
                         echo "    include ${phploc};" >> "$etcconf"
-                        echo "    location = /50x.html {" >> "$etcconf"
-                        echo "        root /var/lib/nginx/html;" >> "$etcconf"
-                        echo "    }" >> "$etcconf"
                         echo "    location ~* ^${webrootre}management/(?!other/).+\.(css|js|png|jpg|gif|svg|ico|woff2?|ttf|eot)\$ {" >> "$etcconf"
                         echo "        expires 30d;" >> "$etcconf"
                         echo "        try_files \$uri =404;" >> "$etcconf"
@@ -16388,6 +16442,21 @@ createSSLCA() {
                     # Splice BEFORE nginx -t: that tests the real file on disk,
                     # so it has to be the spliced result, not the scratch copy.
                     endManagedVhost
+                    # Debian/Ubuntu only read sites-enabled/, so the vhost in
+                    # sites-available/ does nothing until it is linked. Drop
+                    # the stock default site too (see _enableNginxSite). This is
+                    # the nginx twin of a2ensite 001-fog and a2dissite
+                    # 000-default in the Apache branch.
+                    _enableNginxSite "$etcconf" "$timestamp"
+                    # A switch from Apache: disable FOG's own Apache site, so
+                    # no FOG Apache site stays enabled (the twin of the
+                    # _dropFogVhostLink call in the Apache branch). Nothing
+                    # else of Apache's is touched, and neither service is
+                    # stopped or disabled here. _fogTestApacheSite is a
+                    # test-only override of the path; nothing else sets it.
+                    if [[ ${FOG_os_id} -eq 2 && -e ${_fogTestApacheSite:-/etc/apache2/sites-enabled/001-fog.conf} ]] && command -v a2dissite >/dev/null 2>&1; then
+                        a2dissite 001-fog >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                    fi
                     echo "Done"
                     dots "Testing nginx configuration"
                     # Capture nginx's own status: errorStat used to read $?
@@ -16416,9 +16485,13 @@ createSSLCA() {
                 *)
                     if [[ ${FOG_os_id} -eq 2 ]]; then
                         # Before a2dissite: neither a2* tool touches a real file.
-                        _unshadowApacheSite "$etcconf" "$timestamp"
+                        _unshadowVhostSite "$etcconf" "$timestamp"
                         a2dissite 001-fog >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         a2ensite 000-default >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                        # A switch from nginx: drop FOG's own nginx site link,
+                        # so no FOG nginx site stays enabled. The nginx service
+                        # is not touched here.
+                        _dropFogVhostLink /etc/nginx/sites-available/001-fog.conf
                     fi
                     # GH-650: ${NET_fog_server_ip} is one address per line (see the
                     # `ip -4 addr show` in lib/common/input.sh), so a NIC

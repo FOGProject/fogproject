@@ -134,6 +134,13 @@ for redirect in no yes; do
         "nginx/$redirect: every PHP location passes FOG_SEND_ROOT"
     is "$(count "$PHPLOC" 'fastcgi_param FOG_SEND_HEADER X-Accel-Redirect;')" "1" \
         "nginx/$redirect: the shared php.loc passes FOG_SEND_HEADER"
+    # nginx cuts a FastCGI reply at 60 s, and the schema POST runs longer.
+    is "$(count "$php" 'fastcgi_read_timeout 600;')" "$passes" \
+        "nginx/$redirect: every PHP location waits up to 600 s for PHP"
+    # No distro ships /var/lib/nginx/html/50x.html, so error_page turned a
+    # 504 into a 404 and hid the real status.
+    is "$(count "$RENDERED" 'error_page')" "0" "nginx/$redirect: no error_page (it hid a 504 as a 404)"
+    is "$(count "$RENDERED" '50x')" "0" "nginx/$redirect: no 50x.html reference"
 done
 
 echo "== nginx, the store path is normalized =="

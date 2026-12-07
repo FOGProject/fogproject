@@ -341,7 +341,10 @@ uninstallFOG() {
     # config. Deleting that would leave nginx with no server block at all, so
     # anything not named for FOG gets restored instead of removed.
     case $(basename "$etcconf" 2>/dev/null) in
-        fog.conf|001-fog.conf) _ifPresent "$etcconf" ;;
+        fog.conf|001-fog.conf)
+            _ifPresent "$etcconf"
+            _ifPresent "$(_fogVhostLink "$etcconf")"
+            ;;
     esac
     [[ -n $tftpdirdst && -d $tftpdirdst ]] && echo "     contents of $tftpdirdst (PXE binaries and boot menus)"
     echo
@@ -501,6 +504,9 @@ uninstallFOG() {
         fog.conf|001-fog.conf)
             rm -f "$etcconf" >>$error_log 2>&1 || st=1
             [[ ${FOG_os_id} -eq 2 ]] && a2dissite 001-fog >>$error_log 2>&1
+            # nginx has no a2dissite: drop the sites-enabled link the
+            # installer made (a2dissite already removed Apache's).
+            _dropFogVhostLink "$etcconf" || st=1
             ;;
     esac
     if [[ -n $tftpdirdst && -d $tftpdirdst ]]; then

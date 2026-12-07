@@ -207,13 +207,16 @@ fi
 
 # wget's defaults are worse than curl's: no connect timeout at all, and
 # --tries=20, so an unreachable host costs twenty full SYN retry cycles.
+# Any line with "wget " counts, so every call shape (timeout wget, `wget`,
+# VAR=x wget) is caught. The one exclusion is named, as with curl above: the
+# FOG_packages lines map the wget package name and make no request.
 unboundedwget=0
 while IFS= read -r line; do
     [[ -n $line ]] || continue
     printf '%s\n' "$line" | grep -q -- '--connect-timeout' && continue
     unboundedwget=$((unboundedwget + 1))
     printf '        unbounded: %s\n' "$(printf '%s' "$line" | sed 's/^ *//;s/  */ /g' | cut -c1-100)"
-done < <(joined "$FUNCS" | grep 'wget ')
+done < <(joined "$FUNCS" | grep 'wget ' | grep -v 'FOG_packages')
 
 if [[ $unboundedwget -eq 0 ]]; then
     ok "no wget in $FUNCS lacks --connect-timeout"
