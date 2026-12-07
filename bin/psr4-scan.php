@@ -415,6 +415,10 @@ const TABLE = [
     // Util for the same reason: the FOG Settings page, Setting::save() and
     // service/hostinfo.php all use it, and none of them owns it (#2193).
     'DebugSshKeys' => 'Util',
+    // Util for the same reason: UserManagement, FOGConfigurationPage, Route,
+    // Setting::save() and the import all check passwords through it, and
+    // none of them owns it (#2514).
+    'PasswordPolicy' => 'Util',
     // Util for the same reason: the post-download editor page and its tests
     // use them, and none owns them (#2322). StorageScripts reads and writes
     // the scripts on the source node over SFTP; ShellScriptCheck runs bash -n.
