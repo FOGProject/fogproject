@@ -29,6 +29,7 @@ use FOG\Managers\HostManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
+use FOG\Service\MulticastManager;
 use FOG\Util\DeployPolicy;
 use FOG\Util\Mailer;
 
@@ -380,6 +381,9 @@ class TaskQueue extends TaskingElement
                         );
                         throw new \Exception($msg);
                     }
+                    // A slot is free. The node's bandwidth budget may still
+                    // hold the deploy (#2506).
+                    $this->_holdForBudget($MyLineTime);
                 }
                 $this->Task
                     ->set('storagenodeID', $this->StorageNode->get('id'));
@@ -489,6 +493,120 @@ class TaskQueue extends TaskingElement
             return;
         }
         DeployPolicy::assertNodeVerified($this->Image, $this->StorageNode);
+    }
+    /**
+     * Holds a unicast deploy until its node's bandwidth budget has room
+     * (#2506).
+     *
+     * Only with FOG_UNICAST_BUDGET_ADMISSION on, and only for a deploy: a
+     * capture writes to the node in the other direction of the link. A
+     * forced task never gets here: checkIn() handles it in its own branch,
+     * which skips the slot queue and so the budget too.
+     *
+     * The rule is MulticastManager::admit(), unchanged. The demand is this
+     * host's unicast rate. The running demands are the unicast deploys that
+     * run on the node, the multicast sessions it sends, and the deploys in
+     * line before this one, so a small later host cannot take the room an
+     * earlier, held host waits for. The setting and the host's own rate are
+     * read first: off, or no history, starts the host with nothing else
+     * read. Nothing running and nothing in front starts it before the
+     * budget, the one read that may reach the node, is read. A 0 budget is
+     * unknown, and the host starts.
+     *
+     * @param \DateTime $MyLineTime When the host got in line.
+     *
+     * @throws \Exception The waiting message, which FOS shows before it polls
+     *                    again.
+     *
+     * @return void
+     */
+    private function _holdForBudget($MyLineTime): void
+    {
+        // The setting first, so with it off nothing else is read.
+        if ((int)self::getSetting('FOG_UNICAST_BUDGET_ADMISSION') < 1
+            || !$this->Task->isDeploy()
+        ) {
+            return;
+        }
+        $hostID = (int)$this->Task->get('hostID');
+        $demand = (float)($this->_unicastRates([$hostID])[$hostID] ?? 0);
+        if ($demand <= 0) {
+            return;
+        }
+        $runningHosts = $this->StorageNode->runningDeployHostIDs();
+        $sessions = $this->_sessionDemands((int)$this->StorageNode->get('id'));
+        $inFront = $this->Task->getInFrontOfHostTasks();
+        // A capture in line takes a place in the queue, but no bandwidth in
+        // this direction.
+        $frontHosts = [];
+        foreach ($inFront as $entry) {
+            if ($entry['deploy']) {
+                $frontHosts[] = $entry['hostID'];
+            }
+        }
+        $rates = [] === $runningHosts && [] === $frontHosts
+            ? []
+            : $this->_unicastRates(array_merge($runningHosts, $frontHosts));
+        $rateOf = function ($id) use ($rates) {
+            return (float)($rates[$id] ?? 0);
+        };
+        $used = array_merge(array_map($rateOf, $runningHosts), $sessions);
+        $runningDemands = array_merge($used, array_map($rateOf, $frontHosts));
+        if ([] === $runningDemands) {
+            return;
+        }
+        $budget = $this->StorageNode->imagingBudgetMbps(
+            (string)$this->StorageNode->get('interface')
+        );
+        if (MulticastManager::admit($budget, $demand, $runningDemands, false)) {
+            return;
+        }
+        throw new \Exception(
+            sprintf(
+                _('Waiting for bandwidth on this node: budget %d Mbit/s, demand %d Mbit/s, used %d Mbit/s. There are %d before me on this node. Got in line at %s.'),
+                $budget,
+                (int)round($demand),
+                (int)round(array_sum($used)),
+                count($inFront),
+                $MyLineTime->format('Y-m-d H:i:s')
+            )
+        );
+    }
+    /**
+     * The unicast rate of each host, in Mbit/s (#2506).
+     *
+     * A seam over HostImagingRate::unicastRatesMbps(), so a test can stub
+     * the rate read.
+     *
+     * @param array $hostIDs The hosts.
+     *
+     * @return array host id => Mbit/s; a host with no history is absent.
+     */
+    protected function _unicastRates(array $hostIDs): array
+    {
+        return HostImagingRate::unicastRatesMbps($hostIDs);
+    }
+    /**
+     * The rate of each multicast session a node sends now, in Mbit/s
+     * (#2506).
+     *
+     * A seam over MulticastManager::runningDemands(), with the states its
+     * own caller passes: queued, checked in and in progress.
+     *
+     * @param int $nodeID The node id.
+     *
+     * @return array<float> One rate per running session.
+     */
+    protected function _sessionDemands(int $nodeID): array
+    {
+        return MulticastManager::runningDemands(
+            $nodeID,
+            0,
+            self::fastmerge(
+                self::getQueuedStates(),
+                (array)self::getProgressState()
+            )
+        );
     }
     /**
      * Handles the email sending.

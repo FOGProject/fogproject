@@ -331,7 +331,30 @@ class Task extends TaskType
      */
     public function getInFrontOfHostCount()
     {
-        $count = 0;
+        // One loop for the count and the list, so the two cannot drift.
+        return count($this->getInFrontOfHostTasks());
+    }
+    /**
+     * The tasks in line in front of this one on its node (#2506).
+     *
+     * The checked-in tasks of every type in FOG_USED_TASKS, captures
+     * included, on this task's group and node, whose scheduled start is
+     * before this one's (task id breaks a tie). A task whose check-in has
+     * expired is requeued to the back and left out.
+     *
+     * @return array<int, array{hostID: int, deploy: bool}> One entry per
+     *               task: hostID (0 when the task has no host) and deploy
+     *               (true for a unicast deploy type; a capture and
+     *               MULTICAST are false).
+     */
+    public function getInFrontOfHostTasks(): array
+    {
+        $inFront = [];
+        // The unicast deploy types, as StorageNode::runningDeployHostIDs().
+        $deployTypes = array_diff(
+            (array)$this->isDeploy(true),
+            [TaskType::MULTICAST]
+        );
         $myTaskID = (int) $this->get('id');
         $myStStart = self::niceDate($this->get('scheduledStartTime'));
         // My scheduled start validity, if not valid, set to now
@@ -371,11 +394,18 @@ class Task extends TaskType
             if ($stStart < $myStStart // Their scheduled start is before mine, they are ahead of me
                 || ($stStart == $myStStart && $tid < $myTaskID) // Break ties with taskID if scheduled start times are the same
             ) {
-                ++$count;
+                $inFront[] = [
+                    'hostID' => (int)($Task->hostID ?? 0),
+                    'deploy' => in_array(
+                        (int)($Task->typeID ?? 0),
+                        $deployTypes,
+                        true
+                    )
+                ];
             }
         }
 
-        return $count;
+        return $inFront;
     }
     /**
      * Removes this task from its multicast session(s).

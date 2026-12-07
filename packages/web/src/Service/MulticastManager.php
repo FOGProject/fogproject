@@ -359,15 +359,16 @@ class MulticastManager extends FOGService
      * Reads the database, not the known-task list, so a session that another
      * master sends from the same node counts. sendernode is written only
      * when a sender starts and cleared when it exits, so a session that
-     * waits never counts.
+     * waits never counts. Public for TaskQueue::checkIn(), which counts the
+     * sessions against a unicast deploy's budget (#2506).
      *
      * @param int   $nodeID    The node id.
-     * @param int   $sessionID The new session, left out.
+     * @param int   $sessionID The new session, left out; 0 leaves none out.
      * @param array $states    The task states that count.
      *
      * @return array<float> One rate per running session, in Mbit/s.
      */
-    private static function _runningDemands($nodeID, $sessionID, array $states)
+    public static function runningDemands($nodeID, $sessionID, array $states)
     {
         $sessionIDs = (array)Route::getIds(
             'multicastsession',
@@ -768,7 +769,7 @@ class MulticastManager extends FOGService
                                     (array)$curTask->getTaskIDs(),
                                     $queuedStates
                                 );
-                                $running = self::_runningDemands(
+                                $running = self::runningDemands(
                                     $nodeID,
                                     $curTask->getID(),
                                     $queuedStates

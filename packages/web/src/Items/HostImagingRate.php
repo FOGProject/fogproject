@@ -336,6 +336,30 @@ class HostImagingRate extends FOGBase
         return [] === $rates ? 0.0 : (float)min($rates);
     }
     /**
+     * The rate each host runs a unicast deploy at, in Mbit/s (#2506).
+     *
+     * The host's unicast median, converted to Mbit/s as predictedRateMbps()
+     * converts it, with no efficiency factor: the factors scale a host to a
+     * multicast session, and a unicast deploy runs at the host's own rate.
+     * TaskQueue::checkIn() compares the sum with a node's bandwidth budget.
+     *
+     * Reads hostImagingRates in one query. Writes nothing. A read that fails
+     * (a missing table included) counts as no history.
+     *
+     * @param array $hostIDs The hosts.
+     *
+     * @return array<int, float> host id => Mbit/s. A host with no history,
+     *                           and a host id of 0, is not in it.
+     */
+    public static function unicastRatesMbps(array $hostIDs): array
+    {
+        $out = [];
+        foreach (self::_hostRates(self::_ids($hostIDs)) as $hostID => $known) {
+            $out[(int)$hostID] = (float)($known['median'] * 8 / 60 / 1e6);
+        }
+        return $out;
+    }
+    /**
      * Which hosts of one multicast session to put in a session of their own
      * (#2391, #2469).
      *

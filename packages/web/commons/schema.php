@@ -15029,3 +15029,22 @@ $this->schema[] = [
         return true;
     },
 ];
+
+// 534
+$this->schema[] = [
+    // A checked-in unicast deploy waits until the node's bandwidth budget has
+    // room (#2506), as a new multicast session does with
+    // FOG_MULTICAST_BUDGET_ADMISSION (step 530). Off by default, so an
+    // upgrade changes nothing. INSERT IGNORE keeps an administrator's value
+    // if the step runs again. The description holds no apostrophe: the SQL
+    // is a single-quoted literal.
+    "INSERT IGNORE INTO `globalSettings` "
+    . "(`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+    . "VALUES "
+    . "('FOG_UNICAST_BUDGET_ADMISSION','When set to 1, a unicast deploy "
+    . "that has a free slot starts only when the deploys and multicast "
+    . "sessions that run on its storage node, and the hosts in line before "
+    . "it, leave room for it in the node bandwidth budget. Otherwise it "
+    . "waits in line. A capture and a forced task do not wait. (Default 0)',"
+    . "'0','Multicast Settings')",
+];
