@@ -1844,6 +1844,10 @@ while [[ -z $blGo ]]; do
                     # the port set matches what was actually installed, and
                     # before writeUpdateFile so the chosen action persists.
                     configureFirewall
+                    # A node that will register asks which storage group it
+                    # joins. Before writeUpdateFile, which saves the answer as
+                    # STORAGE_group_id. An upgrade does not register.
+                    [[ $bluseralreadyexists == 1 ]] || chooseStorageGroup
                     # Immediately before writeUpdateFile, which is what persists it.
                     # Everything destructive is behind this point, so a failure
                     # earlier leaves the previous commit recorded -- which is the
