@@ -430,13 +430,16 @@ class ImageVerify extends FOGService
                 // read some is done with them (serveImage() demotes it).
                 'read' => count($actual),
                 'failures' => [],
+                // hashFor() gives null for an unreadable file and for a young
+                // one, so the message names both and says how to retry.
                 'message' => sprintf(
                     ngettext(
-                        '%d file could not be hashed. It is unreadable or still being written.',
-                        '%d files could not be hashed. They are unreadable or still being written.',
+                        '%1$d file could not be hashed. It is unreadable, or it changed in the last %2$d seconds. If the image was just captured or replicated, wait %2$d seconds and verify again.',
+                        '%1$d files could not be hashed. They are unreadable, or they changed in the last %2$d seconds. If the image was just captured or replicated, wait %2$d seconds and verify again.',
                         $unhashed
                     ),
-                    $unhashed
+                    $unhashed,
+                    FileHashCache::YOUNG_SECONDS
                 )
             ];
         }

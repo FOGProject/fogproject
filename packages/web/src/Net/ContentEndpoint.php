@@ -26,12 +26,15 @@ use FOG\Items\TaskState;
  *
  *  - 401 no token, a wrong token, or a task that is not live;
  *  - 503 the task's node record is not this machine, or the web server has no
- *    send path, or its send root is not the node's image path. FOS reads 503
- *    on the manifest as "use NFS";
+ *    send path, or its send root is not the node's image path. FOS fails
+ *    closed (fos#252): a 503 fails the task like any other node-side
+ *    failure. Only four empty content values from hostinfo mean NFS;
  *  - 403 an image id that is not the task's;
- *  - 404 an unknown operation, no manifest, or a path the manifest does not
- *    name, `../` forms included;
- *  - 500 the web server could not be handed the file (logged);
+ *  - 404 an unknown operation, no manifest, a path the manifest does not
+ *    name, `../` forms included, or a file the manifest names that is
+ *    missing from the store;
+ *  - 500 the file exists, but the web server could not be handed it. The
+ *    line goes to the fault log;
  *  - 200 the manifest JSON, or the headers that make the web server send the
  *    file (ContentSender).
  *
@@ -254,7 +257,7 @@ class ContentEndpoint extends FOGBase
         // Logged here, so both callers (op=manifest and the token path)
         // record the failure once.
         if (false === $json) {
-            error_log('FOG content: a manifest could not be encoded');
+            self::logFault('FOG content: a manifest could not be encoded');
         }
         return $json;
     }
@@ -307,15 +310,31 @@ class ContentEndpoint extends FOGBase
             return self::_text(404, 'not found');
         }
         $folder = trim($imagePath, '/');
-        if ('' === $folder
-            || in_array('..', explode('/', $folder), true)
-            || !ContentSender::send(
-                rtrim(ContentSender::root(), '/') . '/' . $folder . '/' . $path
-            )
-        ) {
-            error_log(
-                sprintf('FOG content: could not send a file of task %d', $taskID)
+        // The lines go to the fault log, not PHP's error log: under php-fpm
+        // that one is the pool's own file, which an operator does not read.
+        // No line names the path, the store or the token.
+        $refused = sprintf('FOG content: could not send a file of task %d', $taskID);
+        if ('' === $folder || in_array('..', explode('/', $folder), true)) {
+            self::logFault($refused);
+            return self::_text(500, 'server error');
+        }
+        $abs = rtrim(ContentSender::root(), '/') . '/' . $folder . '/' . $path;
+        // A missing file is a 404, so FOS reports a missing file and not a
+        // web-server fault. file_exists() is false for a dangling symlink too.
+        if (!file_exists($abs)) {
+            self::logFault(
+                sprintf(
+                    'FOG content: task %d asked for a file its manifest names, '
+                    . 'but the store does not hold it',
+                    $taskID
+                )
             );
+            return self::_text(404, 'not found');
+        }
+        // The file is there, so a refusal is the web server's (a directory,
+        // an unreadable file, a symlink that leaves the store).
+        if (!ContentSender::send($abs)) {
+            self::logFault($refused);
             return self::_text(500, 'server error');
         }
         return ['status' => 200, 'type' => '', 'body' => ''];

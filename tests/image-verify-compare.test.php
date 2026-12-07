@@ -275,6 +275,7 @@ $t->check(
     'a file younger than 60 seconds makes the pass unavailable, not failed, and records nothing',
     'unavailable' === $r['state'] && 0 === $mf->replaced
         && 1 === preg_match('/^1 file could not be hashed/', $r['message'])
+        && false !== strpos($r['message'], 'wait 60 seconds and verify again')
 );
 unlink($folder . '/young.img');
 
