@@ -662,6 +662,35 @@ class StorageNode extends FOGController
         return $countTasks + count((array)$mine);
     }
     /**
+     * The host of each unicast deploy that runs on this node now (#2506).
+     *
+     * One host id per in-progress task that records this node and has a
+     * deploy type. MULTICAST is left out: a session counts once, by its own
+     * rate, through MulticastManager::runningDemands(). A task with no host
+     * gives 0. No dedupe: each task is one transfer.
+     *
+     * @return array<int>
+     */
+    public function runningDeployHostIDs(): array
+    {
+        // TaskType::DEPLOYTASKS is the list TaskType::isDeploy(true) returns.
+        $types = array_values(
+            array_diff(TaskType::DEPLOYTASKS, [TaskType::MULTICAST])
+        );
+        return array_map(
+            'intval',
+            (array)Route::getIds(
+                'task',
+                [
+                    'stateID' => self::getProgressState(),
+                    'storagenodeID' => $this->get('id'),
+                    'typeID' => $types
+                ],
+                'hostID'
+            )
+        );
+    }
+    /**
      * The imaging bandwidth budget of this node, in Mbit/s (#2471).
      *
      * The admin's Imaging Bandwidth Budget when it is above 0. Else the link

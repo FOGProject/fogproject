@@ -5273,6 +5273,8 @@ class FOGConfigurationPage extends FOGPage
             'MULTICASTGLOBALENABLED' => true,
             // Bandwidth admission (schema 530): a 1/0 flag, so a checkbox.
             'FOG_MULTICAST_BUDGET_ADMISSION' => true,
+            // Unicast bandwidth admission (schema 534): a 1/0 flag too.
+            'FOG_UNICAST_BUDGET_ADMISSION' => true,
             'SCHEDULERGLOBALENABLED' => true,
             'FILEDELETEQUEUEGLOBALENABLED' => true,
             'PINGHOSTGLOBALENABLED' => true,
