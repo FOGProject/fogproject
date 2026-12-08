@@ -393,7 +393,7 @@ $t->check(
 foreach (['bootpinlistPost', 'bootpinrevokePost'] as $post) {
     $body = methodBody($confSrc, $post);
     $t->check("$post checks auth and CSRF", false !== strpos($body, 'self::checkAuthAndCSRF();'));
-    $t->check("$post checks task.task", false !== strpos($body, "Authorization::can('task.task')"));
+    $t->check("$post checks task.task", false !== strpos($body, "Authorization::refuses('task.task')"));
 }
 $t->check(
     'bootpinrevoke() is the base anchor and refuses a GET',

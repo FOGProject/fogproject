@@ -8175,7 +8175,7 @@ class HostManagement extends FOGPage
         // for group.create would be asking for the wider right to do the
         // narrower thing -- which is the mistake this split was written to
         // undo.
-        if (count($groups_new) && !Authorization::can('group.create')) {
+        if (count($groups_new) && Authorization::refuses('group.create')) {
             $this->jsonSend(
                 HTTPResponseCodes::HTTP_FORBIDDEN,
                 json_encode(

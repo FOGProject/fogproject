@@ -97,8 +97,8 @@ $t->check(
 );
 $t->check(
     'the loader checks settings.edit and group.view, and refuses with 403',
-    false !== strpos($group, "Authorization::can('settings.edit')")
-    && false !== strpos($group, "Authorization::can('group.view')")
+    false !== strpos($group, "Authorization::refuses('settings.edit')")
+    && false !== strpos($group, "Authorization::refuses('group.view')")
     && false !== strpos($group, 'HTTP_FORBIDDEN')
 );
 $t->check(
@@ -141,11 +141,11 @@ $reads = [
 foreach ($reads as $read) {
     $t->check(
         "settings.edit precedes the read $read, in both actions",
-        $before($group, "Authorization::can('settings.edit')", $read)
+        $before($group, "Authorization::refuses('settings.edit')", $read)
     );
     $t->check(
         "group.view precedes the read $read, in both actions",
-        $before($group, "Authorization::can('group.view')", $read)
+        $before($group, "Authorization::refuses('group.view')", $read)
     );
 }
 $t->check(
@@ -171,7 +171,7 @@ $t->check(
 $t->check('the POST checks authorization and CSRF first', 1 === preg_match('/^\s*self::checkAuthAndCSRF\(\);/', $post));
 $t->check(
     'the dispatch comes after the settings.edit gate of the POST',
-    $before($post, "Authorization::can('settings.edit')", '$this->_reservationGroup(')
+    $before($post, "Authorization::refuses('settings.edit')",'$this->_reservationGroup(')
 );
 $t->check(
     'the dispatch comes before the single-row actions',

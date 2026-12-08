@@ -145,7 +145,7 @@ $results[] = exportCheck(
     'the UI export branch checks system.export before dumping',
     1 === preg_match(
         "#isset\\(\\\$_POST\\['toExport'\\]\\).*?"
-        . "Authorization::can\\('system\\.export'\\).*?"
+        . "Authorization::refuses\\('system\\.export'\\).*?"
         . "Mysqldump#s",
         $src
     ),

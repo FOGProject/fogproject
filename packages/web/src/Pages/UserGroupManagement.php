@@ -615,7 +615,7 @@ class UserGroupManagement extends FOGPage
      */
     public function usergroupSiteGrantPost()
     {
-        if (!Authorization::can('site.edit')) {
+        if (Authorization::refuses('site.edit')) {
             throw new \Exception(
                 _('You do not have permission to change site grants.')
             );
