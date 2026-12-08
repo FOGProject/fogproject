@@ -22,7 +22,7 @@ use FOG\Util\ScriptTree;
  *
  * service/fosscripts.php is a thin caller of handle(). FOS fetches the
  * post-init tree and the post-download tree of its storage group over HTTPS
- * on every boot. It checks each file's size and sha256 against the listing.
+ * (plain HTTP on an HTTP netboot) on every boot. It checks each file's size and sha256 against the listing.
  * The endpoint takes no credential: a taskless boot has no task, so no token
  * can cover every boot. Integrity comes from TLS to the FOG server.
  *

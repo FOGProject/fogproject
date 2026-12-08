@@ -1,6 +1,7 @@
 <?php
 /**
- * FOS reads the scripts it runs as root from the FOG server over HTTPS.
+ * FOS reads the scripts it runs as root from the FOG server over HTTPS
+ * (plain HTTP on an HTTP netboot).
  *
  * PHP version 7.4+
  *
