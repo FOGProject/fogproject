@@ -162,11 +162,12 @@ check('the conflict check is inside the instant branch', strpos($deploy, "\$sche
 $task = (string)substr($route, (int)strpos($route, 'public static function task('));
 $task = (string)substr($task, 0, (int)strpos($task, 'private static function _assertCreateName') ?: 6000);
 check('the route replaces only for a group', 1 === preg_match('/\$class instanceof Group\s+&& \'replace\' === \(\$task->conflicts \?\? \'\'\)/', $task), $fails, $checks);
-check('the route replace needs task.task', 1 === preg_match('/\'replace\' === \$task->conflicts\s+&& !Authorization::can\(\'task\.task\'\)\s+\) \{\s+self::_sendCaught\(\s+new \\\\Exception\(\s+_\(\'[^\']+\'\),\s+HTTPResponseCodes::HTTP_FORBIDDEN/', $task), $fails, $checks);
+// assertPermission() throws the 403 and writes the DENIED row (#2559).
+check('the route replace needs task.task', 1 === preg_match('/if \(\'replace\' === \$task->conflicts\) \{\s+try \{\s+Authorization::assertPermission\(\s+\'task\.task\',\s+_\(\'[^\']+\'\)\s+\);\s+\} catch \(\\\\Exception \$e\) \{\s+self::_sendCaught\(\$e\);\s+return;/', $task), $fails, $checks);
 check('the route replace collects only the cancelable ids', 1 === preg_match('/\$replaceTaskIDs = Group::replaceableTaskIDs\(\s+\$class->getTaskConflicts\(\(array\)\$TaskType->initIDs\)\s+\);/', $task), $fails, $checks);
 check('the route passes the ids in and cancels nothing itself', 1 === preg_match('/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;[^}]*\}\s*\$class->createImagePackage\(\.\.\.\$packageArgs\);/', $task) && false === strpos($task, '->cancel('), $fails, $checks);
 $indiv = (int)strpos($task, "Route::indiv('tasktype'");
-check('the route checks outside the try, before the task type is read', $indiv > 0 && (int)strpos($task, "Authorization::can('task.task')") < $indiv && (int)strpos($task, 'HTTP_BAD_REQUEST') < $indiv && (int)strpos($task, 'try {', (int)strpos($task, 'HTTP_FORBIDDEN')) > $indiv, $fails, $checks);
+check('the route checks outside the try, before the task type is read', $indiv > 0 && (int)strpos($task, "Authorization::assertPermission(") < $indiv && (int)strpos($task, 'HTTP_BAD_REQUEST') < $indiv && (int)strpos($task, 'try {', (int)strpos($task, 'Authorization::assertPermission(')) > $indiv, $fails, $checks);
 check('the route refuses an unknown conflicts value with 400', 1 === preg_match('/!in_array\(\$task->conflicts, \[\'exclude\', \'replace\'\], true\)\) \{\s+self::_sendCaught\(\s+new \\\\Exception\(\s+_\(\'[^\']+\'\),\s+HTTPResponseCodes::HTTP_BAD_REQUEST/', $task), $fails, $checks);
 check('the route never answers 409 for this', false === strpos($task, 'HTTP_CONFLICT'), $fails, $checks);
 check('the task body documents conflicts', 1 === preg_match("/'conflicts' => \[\s+'type' => 'string',\s+'enum' => \['exclude', 'replace'\]/", $openapi), $fails, $checks);

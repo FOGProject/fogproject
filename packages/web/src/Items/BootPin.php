@@ -620,12 +620,11 @@ class BootPin extends FOGController
     {
         // Before any lookup, so a bad lifetime never reaches the database.
         $minutes = self::lifetimeMinutes($minutes);
-        if (!Authorization::can('task.task')) {
-            throw new \Exception(
-                _('You do not have permission to request a PIN.'),
-                HTTPResponseCodes::HTTP_FORBIDDEN
-            );
-        }
+        // The refusal writes a DENIED audit row (#2559).
+        Authorization::assertPermission(
+            'task.task',
+            _('You do not have permission to request a PIN.')
+        );
         // An image this caller cannot see (site scope) is not one they can
         // open a PIN for.
         if (!self::imageInScope((int)$imageID)) {
@@ -689,12 +688,11 @@ class BootPin extends FOGController
     {
         // Before any lookup, so a bad lifetime never reaches the database.
         $minutes = self::lifetimeMinutes($minutes);
-        if (!Authorization::can('task.task')) {
-            throw new \Exception(
-                _('You do not have permission to request a PIN.'),
-                HTTPResponseCodes::HTTP_FORBIDDEN
-            );
-        }
+        // The refusal writes a DENIED audit row (#2559).
+        Authorization::assertPermission(
+            'task.task',
+            _('You do not have permission to request a PIN.')
+        );
         // A session this caller cannot see (site scope) is not one they can
         // open a PIN for. The one place for it: the UI and the REST route
         // both come through here.

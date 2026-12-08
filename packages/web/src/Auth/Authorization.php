@@ -1137,6 +1137,47 @@ class Authorization extends FOGBase
             && in_array("{$node}.*", $perms, true);
     }
     /**
+     * Refuse the request unless the current user holds a permission.
+     *
+     * For a check inside a handler, after the route gate has passed: "may
+     * this user also do X". Those used to be can(), then a throw, and wrote
+     * no audit row, so an administrator could not see in the audit log that
+     * somebody tried (#2559). The refusal is recorded through _auditGate(),
+     * the same writer the route gates use, with the type `access.inline`.
+     * An allowed check writes nothing: the route gate already recorded the
+     * request.
+     *
+     * Throws with code 403, which Route::_sendCaught() sends as is and the
+     * page handlers report as the error, the same as assertTaskType().
+     *
+     * @param string $perm    the permission ('host.delete')
+     * @param string $message the refusal the user reads; '' for the
+     *                        generic one
+     *
+     * @throws \Exception when the user does not hold the permission
+     *
+     * @return void
+     */
+    public static function assertPermission($perm, $message = '')
+    {
+        if (self::can($perm)) {
+            return;
+        }
+        $node = strstr((string)$perm, '.', true);
+        self::_auditGate(
+            $perm,
+            Audit::DENIED,
+            'inline',
+            false !== $node ? $node : (string)$perm
+        );
+        throw new \Exception(
+            '' !== (string)$message
+                ? (string)$message
+                : _('You do not have permission to perform this action.'),
+            HTTPResponseCodes::HTTP_FORBIDDEN
+        );
+    }
+    /**
      * Resolve a management page request to a required permission.
      *
      * Resolution order: node-independent sub override; exempt node ->
@@ -1374,7 +1415,8 @@ class Authorization extends FOGBase
      *
      * @param string $perm    the resolved permission, or null
      * @param string $outcome Audit::ALLOWED or Audit::DENIED
-     * @param string $surface 'page' or 'api'
+     * @param string $surface 'page', 'api', 'task' (assertTaskType()) or
+     *                        'inline' (assertPermission())
      * @param string $subject the node or class the request addressed
      * @param int    $id      the object id, when the route carries one
      *
