@@ -1,0 +1,482 @@
+<?php
+/**
+ * Update firmware first needs the deploy permission AND tasktype.30, on every
+ * path that can set it (#2457, phase 4).
+ *
+ * THE RISK. A deploy task that flashes firmware first changes the device, as a
+ * Firmware Update task does. A role that holds tasktype.1 only must not start
+ * one by ticking a box, or by writing `firmwareFirst` on a task row. The gate
+ * is `Authorization::assertTaskType(TaskType::FIRMWARE_UPDATE)`.
+ *
+ * WHAT THIS DRIVES, with a user that holds tasktype.1 and not tasktype.30:
+ *
+ *  - REST, the real Route::create('task'), Route::edit('task', id) and
+ *    Route::_joiningUpdate('task'), each in its own php-cgi child because the
+ *    body comes from php://input. `firmwareFirst: "1"` is refused with the
+ *    tasktype.30 message and no task row is written. The same body from a user
+ *    that holds tasktype.30 is allowed, so the refusal is the gate and not
+ *    something else. `firmwareFirst: "1"` on a type other than Deploy is
+ *    refused with a 400 for any user. An edit that changes a flagged task into
+ *    a type the gate does not cover is refused too.
+ *  - CSV import: `task` is not an import class, so no CSV can create a task.
+ *  - The three page handlers, HostManagement::deployPost() and
+ *    deployMultiPost() and GroupManagement::deployPost(), each run for real in
+ *    a CLI child with `firmwarefirst` posted: refused with 403, and the fake
+ *    database logged no INSERT or UPDATE. The same post from a user with
+ *    tasktype.30 is not refused by the gate.
+ *  - A scheduled post with `firmwarefirst` is refused.
+ *
+ * DB-free. Needs php-cgi for the REST cases.
+ *
+ * Usage: php tests/firmware-first-access.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Items\TaskType;
+use FOG\Items\User;
+use FOG\Router\Route;
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+// A role that may start a deploy and nothing else, and one that may also
+// start a Firmware Update task.
+const FFA_DEPLOY_ONLY = 5;
+const FFA_DEPLOY_AND_FIRMWARE = 6;
+
+/**
+ * Boots the harness as a user, with the task types and the grants.
+ *
+ * @param int $userID the user id
+ *
+ * @return object the fake database
+ */
+function ffaBoot($userID)
+{
+    FogTestHarness::boot('firmware-first-access-child');
+    $db = FogTestHarness::fakeDb();
+    FogTestHarness::setStatic(
+        'FOGBase',
+        'reqmethod',
+        (string)($_SERVER['REQUEST_METHOD'] ?? 'POST')
+    );
+    $user = (new User())->set('id', $userID)->set('name', 'probe');
+    foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $user);
+    }
+    FogTestHarness::setStatic('Authorization', '_taskTypes', [
+        1 => 'Deploy',
+        2 => 'Capture',
+        TaskType::FIRMWARE_UPDATE => 'Firmware Update',
+        TaskType::DBX_UPDATE => 'Secure Boot dbx Update',
+    ]);
+    FogTestHarness::setStatic('Authorization', '_registry', null);
+    FogTestHarness::setStatic('Authorization', '_permCache', [
+        FFA_DEPLOY_ONLY => ['task.*', 'host.*', 'group.*', 'tasktype.1', 'tasktype.2'],
+        FFA_DEPLOY_AND_FIRMWARE => [
+            'task.*', 'host.*', 'group.*', 'tasktype.1', 'tasktype.2', 'tasktype.30'
+        ],
+    ]);
+    return $db;
+}
+
+/**
+ * The writes to a task table the fake database logged. A refusal writes
+ * audit and hook rows of its own, and those are not a task.
+ *
+ * @param object $db the fake database
+ *
+ * @return array
+ */
+function ffaWrites($db)
+{
+    $wrote = [];
+    foreach ($db->log as $sql) {
+        if (preg_match('/^\s*(INSERT INTO|UPDATE|REPLACE INTO)\s+`(tasks|scheduledTasks)`/i', $sql)) {
+            $wrote[] = preg_replace('/\s+/', ' ', substr($sql, 0, 160));
+        }
+    }
+    return $wrote;
+}
+
+/**
+ * Child: one REST case, `<verb>:<user>`.
+ *
+ * @param string $case the case
+ *
+ * @return void
+ */
+function ffaRestChild($case)
+{
+    list($verb, $userID) = explode(':', $case);
+    $db = ffaBoot((int)$userID);
+    $db->pdo->rowCount = 1;
+    $db->pdo->countValue = 0;
+    // Every column of tasks, so a load leaves no field undefined.
+    $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
+    $taskRow = [];
+    foreach ($manifest['tables']['tasks']['columns'] as $column => $type) {
+        $taskRow[$column] = '';
+    }
+    $taskRow['taskID'] = 7;
+    $taskRow['taskHostID'] = 12;
+    $taskRow['taskStateID'] = 1;
+    $taskRow['taskTypeID'] = 1;
+    $taskRow['taskFirmwareFirst'] = '0';
+    $db->responder = function ($sql, $params) use ($taskRow) {
+        if (false !== strpos($sql, 'FROM `tasks`')
+            && false !== strpos($sql, ':id')
+        ) {
+            return $taskRow;
+        }
+        return null;
+    };
+    try {
+        Route::asValue(
+            function () use ($verb) {
+                if ('create' === $verb) {
+                    Route::create('task');
+                } elseif ('edit' === $verb) {
+                    Route::edit('task', 7);
+                } else {
+                    $body = json_decode((string)file_get_contents('php://input'));
+                    $vars = FogTestHarness::callStatic('Route', '_classVars', ['Task']);
+                    FogTestHarness::callStatic(
+                        'Route',
+                        '_joiningUpdate',
+                        ['task', $vars, $body]
+                    );
+                }
+            }
+        );
+        echo 'ALLOWED ' . implode(' ;; ', ffaWrites($db)) . "\n";
+    } catch (\Throwable $e) {
+        echo 'REFUSED ' . str_replace("\n", ' ', $e->getMessage())
+            . ' ' . str_replace("\n", ' ', (string)Route::getData())
+            . ' WRITES ' . count(ffaWrites($db)) . "\n";
+    }
+}
+
+/**
+ * Child: one page handler, `<handler>:<user>:<extra>`.
+ *
+ * Runs in the CLI. The handler ends with exit, so a shutdown function prints
+ * the marker: the response, the status and the writes.
+ *
+ * @param string $case the case
+ *
+ * @return void
+ */
+function ffaPageChild($case)
+{
+    $parts = explode(':', $case);
+    $handler = $parts[0];
+    $userID = (int)$parts[1];
+    $db = ffaBoot($userID);
+    // The CSRF token the post carries as `_csrf`.
+    $_SESSION[\FOG\Auth\CSRF::SESSION_KEY] = 'ffa-token';
+    $GLOBALS['type'] = 1;
+    $GLOBALS['node'] = 'host';
+    $GLOBALS['sub'] = 'deploy';
+    $GLOBALS['id'] = 12;
+    $db->pdo->rowCount = 1;
+    $db->pdo->countValue = 0;
+    // The Deploy task type, as the handlers read it: the id, then the row.
+    $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
+    $typeRow = [];
+    foreach ($manifest['tables']['taskTypes']['columns'] as $column => $type) {
+        $typeRow[$column] = '';
+    }
+    $typeRow = array_merge($typeRow, [
+        'ttID' => 1, 'ttName' => 'Deploy', 'ttIcon' => 'arrow-down',
+        'ttType' => 'fog', 'ttIsAdvanced' => '0', 'ttIsAccess' => 'both',
+    ]);
+    $db->responder = function ($sql, $params) use ($typeRow) {
+        if (false !== strpos($sql, 'SELECT `ttID` FROM `taskTypes`')) {
+            return [['ttID' => 1]];
+        }
+        if (false !== strpos($sql, 'FROM `taskTypes`')
+            && false !== strpos($sql, ':id')
+        ) {
+            return $typeRow;
+        }
+        if (false !== strpos($sql, 'SELECT `hostID` FROM `hosts`')) {
+            return [['hostID' => 12]];
+        }
+        if (false !== strpos($sql, 'FROM `groupMembers`')) {
+            return [['gmHostID' => 12]];
+        }
+        return null;
+    };
+    $db->pdo->rowFactory = function ($columns, $n) {
+        if (in_array('ttID', $columns, true)) {
+            return [
+                'ttID' => 1, 'ttName' => 'Deploy', 'ttDescription' => '',
+                'ttIcon' => '', 'ttKernel' => '', 'ttKernelArgs' => '',
+                'ttType' => 'fog', 'ttIsAdvanced' => '0', 'ttIsAccess' => 'both',
+            ];
+        }
+        return FogFakePdo::defaultRow($columns, $n);
+    };
+    ob_start();
+    register_shutdown_function(function () use ($db) {
+        $out = (string)ob_get_clean();
+        $json = json_decode($out, true);
+        echo 'MARKER ' . json_encode([
+            'code' => http_response_code(),
+            'error' => is_array($json) ? ($json['error'] ?? '') : $out,
+            'msg' => is_array($json) ? ($json['msg'] ?? '') : '',
+            'writes' => ffaWrites($db),
+        ]) . "\n";
+    });
+    if ('host' === $handler || 'hostmulti' === $handler) {
+        $page = (new \ReflectionClass(\FOG\Pages\HostManagement::class))
+            ->newInstanceWithoutConstructor();
+        $obj = (new \FOG\Items\Host())->set('id', 12)->set('name', 'lab-12');
+        $obj->set('pending', 0);
+        $p = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'obj');
+        $p->setAccessible(true);
+        $p->setValue($page, $obj);
+        if ('hostmulti' === $handler) {
+            $page->deployMultiPost();
+        } else {
+            $page->deployPost();
+        }
+        return;
+    }
+    $page = (new \ReflectionClass(\FOG\Pages\GroupManagement::class))
+        ->newInstanceWithoutConstructor();
+    $obj = (new \FOG\Items\Group())->set('id', 3)->set('name', 'g');
+    $p = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'obj');
+    $p->setAccessible(true);
+    $p->setValue($page, $obj);
+    $page->deployPost();
+}
+
+// A child runs under php-cgi, which fills php://input and the POST filter.
+if (isset($_GET['rest'])) {
+    ffaRestChild((string)$_GET['rest']);
+    exit(0);
+}
+if (isset($_GET['page'])) {
+    ffaPageChild((string)$_GET['page']);
+    exit(0);
+}
+
+/**
+ * Runs one case under php-cgi.
+ *
+ * @param string $kind   rest or page
+ * @param string $case   the case
+ * @param string $raw    the raw request body
+ * @param string $type   the Content-Type
+ * @param string $method the request method
+ *
+ * @return string the marker line
+ */
+function ffaCgi($kind, $case, $raw, $type, $method)
+{
+    $env = [
+        'REDIRECT_STATUS' => '200',
+        'SCRIPT_FILENAME' => __FILE__,
+        'REQUEST_METHOD' => $method,
+        'CONTENT_TYPE' => $type,
+        'CONTENT_LENGTH' => (string)strlen($raw),
+        'QUERY_STRING' => $kind . '=' . rawurlencode($case),
+        'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
+    ];
+    $pipes = [];
+    $proc = proc_open(
+        ['php-cgi', '-q'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        $env
+    );
+    if (!is_resource($proc)) {
+        return 'SPAWN FAILED';
+    }
+    fwrite($pipes[0], $raw);
+    fclose($pipes[0]);
+    $out = (string)stream_get_contents($pipes[1]);
+    $err = (string)stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($proc);
+    foreach (preg_split('/\r?\n/', $out) as $line) {
+        if (preg_match('/^(REFUSED|ALLOWED|MARKER)/', trim($line))) {
+            return trim($line);
+        }
+    }
+    return 'NO MARKER: ' . trim(str_replace("\n", ' | ', $out . ' ' . $err));
+}
+
+/**
+ * Runs one REST case, with the body on php://input.
+ *
+ * @param string $case   `<verb>:<user>`
+ * @param array  $body   the request body
+ * @param string $method the request method
+ *
+ * @return string the marker line
+ */
+function ffaRest($case, array $body, $method = 'PUT')
+{
+    return ffaCgi('rest', $case, (string)json_encode($body), 'application/json', $method);
+}
+
+/**
+ * Runs one page handler with a form post.
+ *
+ * @param string $case  `<handler>:<user>`
+ * @param array  $post  the form fields
+ *
+ * @return array code, error, msg, writes
+ */
+function ffaPage($case, array $post)
+{
+    $line = ffaCgi(
+        'page',
+        $case,
+        http_build_query($post + ['_csrf' => 'ffa-token']),
+        'application/x-www-form-urlencoded',
+        'POST'
+    );
+    if (0 === strpos($line, 'MARKER ')) {
+        return (array)json_decode(substr($line, 7), true);
+    }
+    return ['error' => $line, 'code' => 0, 'writes' => null, 'msg' => ''];
+}
+
+$parentDb = ffaBoot(FFA_DEPLOY_ONLY);
+$t = new FogChecks();
+
+$noPermission = 'You do not have permission to start Firmware Update tasks.';
+$flagged = ['hostID' => 12, 'stateID' => 1, 'typeID' => 1, 'firmwareFirst' => '1'];
+
+// ---- REST -----------------------------------------------------------------
+if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('the REST cases did not run');
+    echo "SKIP: no php-cgi binary; the REST cases cannot be driven\n";
+} else {
+    $u = FFA_DEPLOY_ONLY;
+    $f = FFA_DEPLOY_AND_FIRMWARE;
+
+    // create
+    $line = ffaRest("create:$u", $flagged, 'POST');
+    $t->check("REST create: tasktype.1 only, firmwareFirst 1: refused by the gate and no write ($line)",
+        0 === strpos($line, 'REFUSED') && false !== strpos($line, $noPermission) && false !== strpos($line, 'WRITES 0'));
+    $line = ffaRest("create:$f", $flagged, 'POST');
+    $t->check("REST create: with tasktype.30 the same body is not refused by the gate ($line)",
+        false === strpos($line, $noPermission));
+    $line = ffaRest("create:$u", array_merge($flagged, ['firmwareFirst' => '0']), 'POST');
+    $t->check("REST create: tasktype.1 only, firmwareFirst 0: not refused by the gate ($line)",
+        false === strpos($line, $noPermission));
+    $line = ffaRest("create:$f", array_merge($flagged, ['typeID' => 2]), 'POST');
+    $t->check("REST create: firmwareFirst 1 on a Capture is refused with a 400 even with tasktype.30 ($line)",
+        0 === strpos($line, 'REFUSED') && false !== strpos($line, 'firmwareFirst applies only to a Deploy task'));
+
+    // update
+    $line = ffaRest("edit:$u", ['firmwareFirst' => '1'], 'PUT');
+    $t->check("REST update: tasktype.1 only, firmwareFirst 1: refused by the gate and no write ($line)",
+        0 === strpos($line, 'REFUSED') && false !== strpos($line, $noPermission) && false !== strpos($line, 'WRITES 0'));
+    $line = ffaRest("edit:$f", ['firmwareFirst' => '1'], 'PUT');
+    $t->check("REST update: with tasktype.30 the same body is not refused by the gate ($line)",
+        false === strpos($line, $noPermission));
+    $line = ffaRest("edit:$f", ['typeID' => 2, 'firmwareFirst' => '1'], 'PUT');
+    $t->check("REST update: firmwareFirst 1 with the type changed to Capture is refused ($line)",
+        0 === strpos($line, 'REFUSED') && false !== strpos($line, 'firmwareFirst applies only to a Deploy task'));
+
+    // /join
+    $line = ffaRest("join:$u", ['ids' => [7], 'firmwareFirst' => '1'], 'PUT');
+    $t->check("REST /join: tasktype.1 only, firmwareFirst 1: refused by the gate and no write ($line)",
+        0 === strpos($line, 'REFUSED') && false !== strpos($line, $noPermission) && false !== strpos($line, 'WRITES 0'));
+    $line = ffaRest("join:$f", ['ids' => [7], 'firmwareFirst' => '1'], 'PUT');
+    $t->check("REST /join: with tasktype.30 the same body is not refused by the gate ($line)",
+        false === strpos($line, $noPermission));
+}
+
+// ---- CSV import -----------------------------------------------------------
+$t->check(
+    'CSV import: task is not an import class, so no CSV can create a task row',
+    null === Route::importExportPage('task', 'import')
+);
+
+// ---- The page handlers ----------------------------------------------------
+$noWrites = function ($r) {
+    return [] === ($r['writes'] ?? null);
+};
+foreach (['host' => 'HostManagement::deployPost',
+          'hostmulti' => 'HostManagement::deployMultiPost',
+          'group' => 'GroupManagement::deployPost'] as $handler => $label) {
+    $post = ['firmwarefirst' => '1', 'hosts' => [12]];
+    $r = ffaPage("$handler:" . FFA_DEPLOY_ONLY, $post);
+    $t->check(
+        "$label: tasktype.1 only, firmwarefirst posted: refused 403, no write ("
+        . json_encode($r) . ')',
+        403 === ($r['code'] ?? 0)
+            && false !== strpos((string)($r['error'] ?? ''), $noPermission)
+            && $noWrites($r)
+    );
+    $r = ffaPage("$handler:" . FFA_DEPLOY_AND_FIRMWARE, $post);
+    $t->check(
+        "$label: with tasktype.30 the post is not refused by the gate ("
+        . json_encode($r) . ')',
+        false === strpos((string)($r['error'] ?? ''), $noPermission)
+            && 403 !== ($r['code'] ?? 0)
+    );
+}
+
+// ---- The checkbox ----------------------------------------------------------
+// taskingOptionFields() builds the options of the host, multi-host and group
+// forms. It renders for a tasktype.30 holder on a Deploy and for nobody else.
+$manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
+$parentDb->responder = function ($sql, $params) use ($manifest) {
+    if (false !== strpos($sql, 'FROM `taskTypes`') && false !== strpos($sql, ':id')) {
+        $row = [];
+        foreach ($manifest['tables']['taskTypes']['columns'] as $column => $type) {
+            $row[$column] = '';
+        }
+        $id = (int)reset($params);
+        return array_merge($row, [
+            'ttID' => $id, 'ttName' => 'type ' . $id, 'ttIcon' => 'arrow-down',
+            'ttType' => 'fog', 'ttIsAdvanced' => '0', 'ttIsAccess' => 'both',
+        ]);
+    }
+    return null;
+};
+$page = (new \ReflectionClass(\FOG\Pages\GroupManagement::class))->newInstanceWithoutConstructor();
+$options = new \ReflectionMethod(\FOG\Pages\GroupManagement::class, 'taskingOptionFields');
+$options->setAccessible(true);
+$renders = function ($userID, $type) use ($page, $options) {
+    foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', (new User())->set('id', $userID)->set('name', 'probe'));
+    }
+    $fields = (array)$options->invoke($page, $type, 'col-sm-3 col-form-label');
+    return false !== strpos(implode('', array_keys($fields)) . implode('', $fields), 'name="firmwarefirst"');
+};
+$t->check('checkbox: a tasktype.30 holder sees it on a Deploy', $renders(FFA_DEPLOY_AND_FIRMWARE, TaskType::DEPLOY));
+$t->check('checkbox: a user without tasktype.30 does not see it on a Deploy', !$renders(FFA_DEPLOY_ONLY, TaskType::DEPLOY));
+$t->check('checkbox: not on a Capture, even for a tasktype.30 holder', !$renders(FFA_DEPLOY_AND_FIRMWARE, TaskType::CAPTURE));
+$t->check('checkbox: not on a multicast deploy, even for a tasktype.30 holder', !$renders(FFA_DEPLOY_AND_FIRMWARE, TaskType::MULTICAST));
+$t->check('checkbox: not on a Firmware Update task', !$renders(FFA_DEPLOY_AND_FIRMWARE, TaskType::FIRMWARE_UPDATE));
+
+// ---- A scheduled post -----------------------------------------------------
+foreach (['host' => 'HostManagement::deployPost', 'group' => 'GroupManagement::deployPost'] as $handler => $label) {
+    $r = ffaPage(
+        "$handler:" . FFA_DEPLOY_AND_FIRMWARE,
+        [
+            'firmwarefirst' => '1',
+            'image' => 1,
+            'scheduleType' => 'single',
+            'scheduleSingleTime' => '2099-01-01 00:00:00',
+        ]
+    );
+    $t->check(
+        "$label: a scheduled post with firmwarefirst is refused ("
+        . json_encode($r) . ')',
+        false !== strpos((string)($r['error'] ?? ''), 'Updating firmware first needs an instant task')
+            && $noWrites($r)
+    );
+}
+
+$t->finish();

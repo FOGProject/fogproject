@@ -1024,6 +1024,8 @@
             $('.hideFromDebug').removeClass('d-none');
           });
           $('input[name="scheduleType"]').on('change', function(e) {
+            // A scheduled task cannot carry Update firmware first.
+            $('#firmwarefirst', $(hostDeployForm)).prop('disabled', this.value !== 'instant');
             switch (this.value) {
               case 'instant':
                 $('.delayedinput,.croninput').addClass('d-none');

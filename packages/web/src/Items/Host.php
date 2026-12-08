@@ -1555,6 +1555,11 @@ class Host extends FOGController
      *                                (#2419). Refused for anything but a
      *                                unicast Deploy of an image that is not
      *                                a multiple-disk (mpa) image.
+     * @param bool   $firmwareFirst   a unicast Deploy (type 1) installs the
+     *                                approved firmware updates before it
+     *                                images (#2457). Stored '0' for every
+     *                                other type. The caller checks the
+     *                                tasktype.30 permission.
      *
      * @return string
      */
@@ -1577,7 +1582,8 @@ class Host extends FOGController
         $family = NodeAddress::FAMILY_AUTO,
         $imageID = 0,
         $taskImageID = 0,
-        $diskSelect = false
+        $diskSelect = false,
+        $firmwareFirst = false
     ) {
         // Only a unicast Deploy takes a picked image: a capture writes INTO
         // the host's image, and a multicast session carries its own.
@@ -1956,6 +1962,13 @@ class Host extends FOGController
                 );
                 // #2419: the boot line carries diskselect=1 for this task.
                 $Task->set('diskselect', $diskSelect ? 1 : 0);
+                // #2457: only a type 1 Deploy keeps the flag.
+                $Task->set(
+                    'firmwareFirst',
+                    ($firmwareFirst && TaskType::DEPLOY == $TaskType->id)
+                        ? 1
+                        : 0
+                );
                 if (!$Task->save()) {
                     $serverFault = true;
                     throw new \Exception(_('Failed to create task'));

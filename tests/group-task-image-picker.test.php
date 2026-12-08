@@ -41,7 +41,8 @@ if (!preg_match(
     '#\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0\s*'
     . '(,\s*array \$replaceTaskIDs = \[\],\s*&\$leftOutHostIDs = null'
     . '(,\s*\$splitByStorageGroup = false'
-    . '(,\s*\$speedSplit = \'keep\',\s*array \$slowHostIDs = \[\])?)?\s*)?\) \{#',
+    . '(,\s*\$speedSplit = \'keep\',\s*array \$slowHostIDs = \[\]'
+    . '(,\s*\$firmwareFirst = false)?)?)?\s*)?\) \{#',
     $group
 )) {
     $fails[] = 'Group::createImagePackage() has no trailing $imageID = 0 '

@@ -47,6 +47,7 @@ use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskState;
+use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Items\UserTracking;
 use FOG\Managers\BootPinManager;
@@ -7211,6 +7212,10 @@ class Route extends FOGBase
      * without this a role could schedule a Deploy and then edit its type
      * into a wipe. Other classes pass through.
      *
+     * A task row that sets firmwareFirst to '1' (#2457) also needs the
+     * Firmware Update permission, tasktype.30, and must be a Deploy: the
+     * flag on any other type is refused with 400, as a bad field value is.
+     *
      * @param object $class     the entity being written
      * @param string $classname the lowercased class name
      *
@@ -7229,6 +7234,21 @@ class Route extends FOGBase
             $classname,
             (int)$class->get('id')
         );
+        if ('task' === $classname
+            && '1' === (string)$class->get('firmwareFirst')
+        ) {
+            if (TaskType::DEPLOY !== (int)$class->get('typeID')) {
+                self::setErrorMessage(
+                    _('firmwareFirst applies only to a Deploy task'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            Authorization::assertTaskType(
+                TaskType::FIRMWARE_UPDATE,
+                $classname,
+                (int)$class->get('id')
+            );
+        }
     }
     /**
      * Refuse an active scheduled group multicast whose hosts use two or more

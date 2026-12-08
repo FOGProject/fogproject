@@ -1701,6 +1701,36 @@ trait FOGPageRender
                 );
             }
         }
+        // Update firmware first (#2457, phase 4): a unicast Deploy only, for
+        // a user who may also start a Firmware Update task. Not offered for
+        // multicast. The scheduling radios disable it: a scheduled task has
+        // no place to store it.
+        if (TaskType::DEPLOY == $type
+            && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)
+        ) {
+            $fields = self::fastmerge(
+                $fields,
+                [
+                    self::makeLabel(
+                        $labelClass,
+                        'firmwarefirst',
+                        _('Update firmware first')
+                    ) => self::makeInput(
+                        '',
+                        'firmwarefirst',
+                        '',
+                        'checkbox',
+                        'firmwarefirst',
+                        '',
+                        false,
+                        false,
+                        -1,
+                        -1,
+                        ''
+                    )
+                ]
+            );
+        }
         if (TaskType::WAKE_UP != $type) {
             $wolchecked = self::getSetting(
                 'FOG_TASKING_ADV_WOL_ENABLED'

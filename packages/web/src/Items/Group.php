@@ -1480,6 +1480,11 @@ class Group extends FOGController
      *                                with 'apply' only. Each must be a host
      *                                of the deploy. 'auto' ignores it and
      *                                uses the hosts the rule marks slow.
+     * @param bool   $firmwareFirst   a unicast Deploy (type 1) installs the
+     *                                approved firmware updates before it
+     *                                images (#2457). Stored '0' for every
+     *                                other type. The caller checks the
+     *                                tasktype.30 permission.
      *
      * @throws \FOG\Exception\MulticastSplitRequired When the hosts span
      *                                storage groups and the split is not
@@ -1515,7 +1520,8 @@ class Group extends FOGController
         &$leftOutHostIDs = null,
         $splitByStorageGroup = false,
         $speedSplit = 'keep',
-        array $slowHostIDs = []
+        array $slowHostIDs = [],
+        $firmwareFirst = false
     ) {
         if (!in_array($speedSplit, ['ask', 'keep', 'apply', 'auto'], true)) {
             throw new \Exception(_('Invalid choice for the slow hosts'));
@@ -1850,8 +1856,13 @@ class Group extends FOGController
                     'shutdown',
                     'isDebug',
                     'passreset',
-                    'NFSLastMemberID'
+                    'NFSLastMemberID',
+                    'firmwareFirst'
                 ];
+                // #2457: only a type 1 Deploy keeps the flag.
+                $fwFirst = ($firmwareFirst && TaskType::DEPLOY == $TaskType->id)
+                    ? 1
+                    : 0;
                 $batchTask = [];
                 for ($i = 0; $i < $hostCount; ++$i) {
                     $batchTask[] = [
@@ -1872,7 +1883,8 @@ class Group extends FOGController
                         $shutdown,
                         $debug,
                         $passreset,
-                        $StorageNode->get('id')
+                        $StorageNode->get('id'),
+                        $fwFirst
                     ];
                 }
                 if (count($batchTask ?: []) > 0) {

@@ -227,7 +227,7 @@ function taskRows(array $inserts)
  * Task host 1 through Host::createImagePackage(). Returns the exception
  * message, or '' when the call went through.
  */
-function taskHost($tasktype, $diskSelect, $taskImageID = 0)
+function taskHost($tasktype, $diskSelect, $taskImageID = 0, $firmwareFirst = false)
 {
     global $inserts, $updates;
     $inserts = [];
@@ -253,7 +253,8 @@ function taskHost($tasktype, $diskSelect, $taskImageID = 0)
             0,
             0,
             $taskImageID,
-            $diskSelect
+            $diskSelect,
+            $firmwareFirst
         );
     } catch (\Exception $e) {
         $error = $e->getMessage();
@@ -317,6 +318,34 @@ $GLOBALS['hostImageMpa'] = false;
 $error = taskHost($deploy, true, 8);
 check('deploy of a picked mpa image with disk select is refused (got: ' . $error . ')', $multiDisk === $error, $fails, $checks);
 check('the refused picked deploy writes no task row', 0 === count(taskRows($inserts)) && 0 === count($updates), $fails, $checks);
+
+// 7. Update firmware first (#2457, phase 4): a ticked Deploy stores 1, and
+// every other case stores 0. The permission is the caller's check.
+$error = taskHost($deploy, false, 0, true);
+$rows = taskRows($inserts);
+check('deploy with firmware first throws nothing (got: ' . $error . ')', '' === $error, $fails, $checks);
+check(
+    'the task row holds taskFirmwareFirst 1',
+    1 === count($rows) && '1' === (string)($rows[0]['taskFirmwareFirst'] ?? 'missing'),
+    $fails,
+    $checks
+);
+$error = taskHost($deploy, false);
+$rows = taskRows($inserts);
+check(
+    'a deploy without firmware first holds taskFirmwareFirst 0',
+    '' === $error && 1 === count($rows) && '0' === (string)($rows[0]['taskFirmwareFirst'] ?? 'missing'),
+    $fails,
+    $checks
+);
+$error = taskHost($capture, false, 0, true);
+$rows = taskRows($inserts);
+check(
+    'a capture asked for firmware first holds taskFirmwareFirst 0 (got: ' . $error . ')',
+    '' === $error && 1 === count($rows) && '0' === (string)($rows[0]['taskFirmwareFirst'] ?? 'missing'),
+    $fails,
+    $checks
+);
 
 $GLOBALS['reported'] = true;
 if ($fails) {
