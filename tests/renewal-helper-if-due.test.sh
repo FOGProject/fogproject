@@ -41,10 +41,11 @@ if [[ ${FOG_RENEW_TEST_INNER:-0} -ne 1 ]]; then
             || { echo "SKIP: unprivileged user namespaces are unavailable"; exit 0; }
         exec unshare -rm env FOG_RENEW_TEST_INNER=1 bash "${BASH_SOURCE[0]}" "$@"
     fi
+    # Root without unshare would mount over the host's real /opt.
+    command -v unshare >/dev/null 2>&1 \
+        || { echo "SKIP: root without unshare(1); will not mount over the host /opt"; exit 0; }
     export FOG_RENEW_TEST_INNER=1
-    if command -v unshare >/dev/null 2>&1; then
-        exec unshare -m bash "${BASH_SOURCE[0]}" "$@"
-    fi
+    exec unshare -m bash "${BASH_SOURCE[0]}" "$@"
 fi
 
 mount -t tmpfs none /opt >/dev/null 2>&1 \
@@ -203,7 +204,8 @@ bash "$HELPER" --zone web >/dev/null 2>&1; rc=$?
 
 # --- (2) a storage node is never re-signed here --------------------------------
 mkleaf 10
-settings apache2 "" S
+# DB_host is empty, so no request can leave this test.
+settings apache2 "" S "DB_host=''"
 before="$(serial)"; : > "$SCLOG"
 # A node with --if-due asks the master (tests/node-cert-renewal-job.test.sh).
 # Here it is never re-signed with the node's own CA, whatever happens.

@@ -25,10 +25,9 @@ bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
-# The function text: it opens "_requestNodeCert() {" and closes on a bare
-# brace in column one.
-awk '/^_requestNodeCert\(\) \{/ { inside = 1 } inside { print } inside && /^\}/ { exit }' \
-    "$FUNCS" > "$work/fn.sh"
+# The library defines _requestNodeCert and its _nodeCertHmac helper, and
+# nothing else, so the whole file is sourced.
+cp "$FUNCS" "$work/fn.sh"
 grep -q '^_requestNodeCert() {' "$work/fn.sh" || { echo "_requestNodeCert not found in $FUNCS"; exit 1; }
 
 # run <NET_fog_server_ip> -- one call; prints the curl argv, one per line.

@@ -232,12 +232,18 @@ _renewNodeWeb() {
     local cert="${PKI_web_vhost_cert:-${pkiroot}/web/leaf/.webLeaf.pem}"
     local chain="${pkiroot}/web/ca/.nodeChain.pem"
     local due="" ip="${NET_fog_server_ip:-}"
+    # The master finds this node by the address it registered. With no address
+    # every run would mint a new keypair and be refused, so do not ask.
+    if [[ -z $ip ]]; then
+        echo "Cannot renew: NET_fog_server_ip is not set in ${CONF}, so the master cannot tell which node is asking." >&2
+        return 1
+    fi
     if [[ ! -f $cert ]]; then
         due="there is no web certificate at ${cert}"
     elif [[ ! -f $chain ]] || ! openssl verify -no_check_time -CAfile "$chain" "$cert" >/dev/null 2>&1; then
         due="the web certificate is not one the master issued"
-    elif [[ -z $ip ]] || ! openssl x509 -in "$cert" -noout -checkip "$ip" 2>/dev/null | grep -q ' does match'; then
-        due="the web certificate does not name this node's address (${ip:-unset})"
+    elif ! openssl x509 -in "$cert" -noout -checkip "$ip" 2>/dev/null | grep -q ' does match'; then
+        due="the web certificate does not name this node's address (${ip})"
     elif ! openssl x509 -in "$cert" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
         due="the web certificate expires within 30 days"
     fi
@@ -259,15 +265,24 @@ _renewNodeWeb() {
     st=$?
     if [[ $st -ne 0 ]]; then
         end="$(openssl x509 -in "$cert" -noout -enddate 2>/dev/null)"
-        echo "Could not renew: ${due}, and the master did not issue a new certificate." >&2
+        echo "Could not renew: ${due}." >&2
         [[ -n $out ]] && echo "$out" >&2
         [[ -s $error_log ]] && tail -n 5 "$error_log" >&2
-        echo "Keeping the current certificate (${end:-none}); nothing was changed." >&2
+        echo "Current certificate: ${end:-none}. See above for whether any file changed." >&2
         rm -f "$error_log"
         return 1
     fi
     rm -f "$error_log"
     echo "New web certificate issued by the master: $(openssl x509 -in "$cert" -noout -enddate 2>/dev/null)"
+    # nginx serves .webFullChain.pem and Apache .webChain.pem, both built from
+    # the OLD leaf. Rebuild them before the reload, from the master's chain, or
+    # nginx keeps serving the old certificate and its next restart fails with
+    # "key values mismatch". The master's chain is also the trust path here.
+    PKI_web_trust_chain="$chain"
+    if ! _rebuildWebChain "$cert" "$key" "$chain"; then
+        echo "Not reloading the web server: the chain files still hold the old certificate." >&2
+        return 1
+    fi
     _reloadWeb
 }
 
@@ -284,15 +299,8 @@ _reissueWeb() {
     # trust. Re-signing it here, with the node's own local CA, would produce a
     # certificate nobody trusts. FOG_install_type is the installer's record
     # (N master, S storage node), and _installNodeWebCert tests the same value.
-    if [[ ${FOG_install_type:-} == [Ss] ]]; then
-        if [[ $ifdue -eq 1 ]]; then
-            _renewNodeWeb
-            return $?
-        fi
-        echo "Refusing: this is a storage node, and the master issues its web certificate." >&2
-        echo "Re-run the installer on this node to request a new one." >&2
-        return 1
-    fi
+    # The outside-FOG test below runs first, on a node too: a leaf an admin
+    # manages is not the master's to replace.
     local zonedir target why=""
     zonedir="$(readlink -f "${pkiroot}/web" 2>/dev/null)"
     target="$(readlink -f "$cert" 2>/dev/null)"
@@ -311,6 +319,15 @@ _reissueWeb() {
         echo "Refusing: this web certificate is managed outside FOG." >&2
         echo "  ${why}" >&2
         echo "Renew it through whatever issues it (an ACME client, your CA)." >&2
+        return 1
+    fi
+    if [[ ${FOG_install_type:-} == [Ss] ]]; then
+        if [[ $ifdue -eq 1 ]]; then
+            _renewNodeWeb
+            return $?
+        fi
+        echo "Refusing: this is a storage node, and the master issues its web certificate." >&2
+        echo "Re-run the installer on this node to request a new one." >&2
         return 1
     fi
     if [[ $ifdue -eq 1 ]]; then

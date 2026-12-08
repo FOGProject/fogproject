@@ -45,10 +45,11 @@ if [[ ${FOG_RENEW_TEST_INNER:-0} -ne 1 ]]; then
             || { echo "SKIP: unprivileged user namespaces are unavailable"; exit 0; }
         exec unshare -rm env FOG_RENEW_TEST_INNER=1 bash "${BASH_SOURCE[0]}" "$@"
     fi
+    # Root without unshare would mount over the host's real /opt.
+    command -v unshare >/dev/null 2>&1 \
+        || { echo "SKIP: root without unshare(1); will not mount over the host /opt"; exit 0; }
     export FOG_RENEW_TEST_INNER=1
-    if command -v unshare >/dev/null 2>&1; then
-        exec unshare -m bash "${BASH_SOURCE[0]}" "$@"
-    fi
+    exec unshare -m bash "${BASH_SOURCE[0]}" "$@"
 fi
 
 mount -t tmpfs none /opt >/dev/null 2>&1 \
@@ -95,6 +96,8 @@ mkleaf() {
     openssl req -new -key "$KEY" -subj "/CN=node" -out "$WORK/cur.csr" >/dev/null 2>&1
     sign "$WORK/cur.csr" "$1" "${2:-$NODEIP}" "$CERT"
     chmod 0600 "$KEY"; chmod 0644 "$CERT"
+    # What nginx serves, built from this (soon old) leaf.
+    cat "$CERT" > "$LEAFDIR/.webFullChain.pem"
 }
 
 # The stub curl. It plays nodecert.php: it recomputes the HMAC from
@@ -106,18 +109,23 @@ mkleaf() {
 cat > "$WORK/bin/curl" <<'EOF'
 #!/bin/bash
 echo x >> "$STUB_LOG"
-type=""; hmac=""; csr=""; url=""; iface=""
+echo "curl $*" >> "$STUB_ARGV"
+type=""; hmac=""; csr=""; url=""; iface=""; body=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        -d) case "$2" in type=*) type="${2#type=}" ;; hmac=*) hmac="${2#hmac=}" ;; esac; shift 2 ;;
-        --data-urlencode) csr="${2#csr=}"; shift 2 ;;
+        --data-binary) body="${2#@}"; shift 2 ;;
         --interface) iface="$2"; shift 2 ;;
         --noproxy|-X) shift 2 ;;
         -*) shift ;;
         *) url="$1"; shift ;;
     esac
 done
-want="$(printf '%s\n%s' "$type" "$csr" | openssl dgst -sha256 -hmac "$STUB_PW" -hex | awk '{print $NF}')"
+# The POST body: type=..&hmac=..&csr=<percent-encoded>. Decode as PHP would.
+cp "$body" "$STUB_BODY"
+IFS='&' read -r f1 f2 f3 < "$body"
+type="${f1#type=}"; hmac="${f2#hmac=}"
+csr="$(printf '%b' "$(printf '%s' "${f3#csr=}" | sed 's/%/\\x/g')")"
+want="$(printf '%s\n%s' "$type" "$csr" | K="$STUB_PW" "$REALPHP" -r 'echo hash_hmac("sha256", stream_get_contents(STDIN), getenv("K"));')"
 if [[ $hmac != "$want" ]]; then echo '{"error":"bad signature"}'; exit 0; fi
 [[ $url == */service/nodecert.php ]] || { echo '{"error":"wrong url"}'; exit 0; }
 [[ $iface == "$STUB_IP" ]] || { echo '{"error":"wrong source address"}'; exit 0; }
@@ -139,9 +147,22 @@ rm -rf "$d"
 EOF
 SCLOG="$WORK/systemctl.log"
 printf '#!/bin/sh\necho "$*" >> "%s"\n' "$SCLOG" > "$WORK/bin/systemctl"
-chmod +x "$WORK/bin/curl" "$WORK/bin/systemctl"
+REALPHP="$(command -v php)"; REALOPENSSL="$(command -v openssl)"; REALMV="$(command -v mv)"
+[[ -n $REALPHP ]] || { echo "SKIP: php is not installed"; exit 0; }
+# php and openssl wrappers that record every argv, so a test can assert that a
+# secret was never on a command line. mv fails on request, for one target.
+printf '#!/bin/sh\necho "php $*" >> "$STUB_ARGV"\nexec "%s" "$@"\n' "$REALPHP" > "$WORK/bin/php"
+printf '#!/bin/sh\necho "openssl $*" >> "$STUB_ARGV"\nexec "%s" "$@"\n' "$REALOPENSSL" > "$WORK/bin/openssl"
+cat > "$WORK/bin/mv" <<EOF
+#!/bin/sh
+for last; do :; done
+if [ -n "\$STUB_FAIL_MV" ] && [ "\$last" = "\$STUB_FAIL_MV" ]; then echo "mv: stubbed failure" >&2; exit 1; fi
+exec "$REALMV" "\$@"
+EOF
+chmod +x "$WORK/bin/curl" "$WORK/bin/systemctl" "$WORK/bin/php" "$WORK/bin/openssl" "$WORK/bin/mv"
 export PATH="$WORK/bin:$PATH"
 export STUB_LOG="$WORK/curl.log" STUB_PW="$TESTPW" STUB_IP="$NODEIP" STUB_CA="$WORK/ca" STUB_MODE=ok
+export STUB_ARGV="$WORK/argv.log" STUB_BODY="$WORK/lastbody" STUB_FAIL_MV="" REALPHP
 
 # settings [install type]
 settings() {
@@ -154,9 +175,10 @@ WEB_url_proto='https'
 NET_fog_server_ip='$NODEIP'
 PKI_root_dir='$PKI'
 PKI_web_vhost_key='$KEY'
-PKI_web_vhost_cert='$CERT'
+PKI_web_vhost_cert='${2:-$CERT}'
 WEB_server_engine='nginx'
 FOG_os_id='2'
+${3:-}
 EOF
 }
 serial() { openssl x509 -in "$CERT" -noout -serial 2>/dev/null; }
@@ -200,6 +222,11 @@ check "$(mode "$CHAIN")" "644" "(b) the chain keeps mode 0644"
 clean && ok "(b) no temporary file stays" || bad "(b) a temporary file stays: $(ls -A "$LEAFDIR" "$CADIR")"
 check "$(cat "$SCLOG")" "reload nginx" "(b) nginx is reloaded"
 [[ $out == *"notAfter="* ]] && ok "(b) the new end date is printed" || bad "(b) no end date printed (got: $out)"
+# nginx serves .webFullChain.pem, built from the OLD leaf until it is rebuilt.
+check "$(openssl x509 -in "$LEAFDIR/.webFullChain.pem" -noout -serial 2>/dev/null)" "$(serial)" \
+    "(b) nginx: .webFullChain.pem starts with the new leaf"
+check "$(openssl x509 -in "$LEAFDIR/.webFullChain.pem" -noout -pubkey 2>/dev/null | openssl sha256)" \
+    "$(openssl pkey -in "$KEY" -pubout 2>/dev/null | openssl sha256)" "(b) nginx: .webFullChain.pem leaf matches the new key"
 
 # The same job, run again, finds nothing due.
 reset
@@ -255,6 +282,88 @@ bash "$H" --zone web >/dev/null 2>&1; rc=$?
 check "$rc" "1" "(d) node without --if-due: exits 1"
 check "$(calls)" "0" "(d) node without --if-due: no request"
 check "$(snapshot)" "$snap" "(d) node without --if-due: files unchanged"
+
+# --- (f) a leaf managed outside FOG is skipped, on a node too -------------------
+mkdir -p "$FOGDIR/customizations/pki"
+mkleaf 10
+cp "$CERT" "$FOGDIR/customizations/pki/acme.pem"
+settings S "$FOGDIR/customizations/pki/acme.pem"; reset
+extbefore="$(openssl sha256 < "$FOGDIR/customizations/pki/acme.pem")"
+out="$(bash "$H" --zone web --if-due 2>&1)"; rc=$?
+check "$rc" "0" "(f) node, leaf outside the zone: exits 0"
+check "$(calls)" "0" "(f) node, leaf outside the zone: no request"
+check "$(openssl sha256 < "$FOGDIR/customizations/pki/acme.pem")" "$extbefore" "(f) node, leaf outside the zone: file untouched"
+[[ $out == *"managed outside FOG"* ]] && ok "(f) node, leaf outside the zone: says so" || bad "(f) node, leaf outside the zone: wrong output (got: $out)"
+mkleaf 10; settings S "" "PKI_web_cert_publicly_trusted='yes'"; reset
+before="$(serial)"
+bash "$H" --zone web --if-due >/dev/null 2>&1; rc=$?
+check "$rc" "0" "(f) node, publicly trusted: exits 0"
+check "$(calls)" "0" "(f) node, publicly trusted: no request"
+check "$(serial)" "$before" "(f) node, publicly trusted: leaf untouched"
+settings S
+
+# --- (g) no secret in any argv --------------------------------------------------
+mkleaf 10; reset; : > "$STUB_ARGV"
+bash "$H" --zone web --if-due >/dev/null 2>&1
+hm="$(sed 's/^.*&hmac=\([0-9a-f]*\)&.*$/\1/' "$STUB_BODY")"
+[[ ${#hm} -eq 64 ]] && ok "(g) the request carried a 64-digit HMAC in its body" || bad "(g) no HMAC in the body (got: $hm)"
+[[ -s $STUB_ARGV ]] && ok "(g) argv was recorded" || bad "(g) no argv was recorded"
+grep -qF -- "$TESTPW" "$STUB_ARGV" && bad "(g) the DB password is in an argv" || ok "(g) the DB password is in no argv"
+grep -qF -- "$hm" "$STUB_ARGV" && bad "(g) the HMAC is in an argv" || ok "(g) the HMAC is in no argv"
+grep -qE -- '-hmac|hmac=' "$STUB_ARGV" && bad "(g) an argv carries -hmac or hmac=" || ok "(g) no argv carries -hmac or hmac="
+csrenc="$(sed 's/^.*&csr=//' "$STUB_BODY")"
+[[ ${#csrenc} -gt 100 ]] || bad "(g) the CSR was not found in the body"
+grep -qF -- "${csrenc:0:40}" "$STUB_ARGV" && bad "(g) the CSR is in an argv" || ok "(g) the CSR is in no argv"
+grep -q -- '--data-binary @' "$STUB_ARGV" && ok "(g) curl posts the body from a file" || bad "(g) curl does not post from a file"
+# The HMAC equals the openssl digest the endpoint's own recipe gives.
+(
+    . "$LIB"
+    DB_password="$TESTPW"
+    want="$(printf '%s\n%s' web 'Zm9vL2Jhcis9' | "$REALOPENSSL" dgst -sha256 -hmac "$TESTPW" -hex | awk '{print $NF}')"
+    [[ $(_nodeCertHmac web 'Zm9vL2Jhcis9') == "$want" ]]
+) && ok "(g) the php HMAC equals the openssl digest" || bad "(g) the php HMAC differs from the openssl digest"
+
+# --- (h) no NET_fog_server_ip: no request ---------------------------------------
+mkleaf 10; reset
+settings S "" "NET_fog_server_ip=''"
+snap="$(snapshot)"
+out="$(bash "$H" --zone web --if-due 2>&1)"; rc=$?
+check "$rc" "1" "(h) no NET_fog_server_ip: exits 1"
+check "$(calls)" "0" "(h) no NET_fog_server_ip: no request"
+[[ $out == *NET_fog_server_ip* ]] && ok "(h) no NET_fog_server_ip: the message names the setting" || bad "(h) message does not name the setting (got: $out)"
+settings S
+
+# --- (i) a failed move puts every file back -------------------------------------
+mkleaf 10; reset
+snap="$(snapshot)"
+out="$(STUB_FAIL_MV="$CERT" bash "$H" --zone web --if-due 2>&1)"; rc=$?
+[[ $rc -ne 0 ]] && ok "(i) leaf move fails: exits non-zero" || bad "(i) leaf move fails: exited 0"
+check "$(snapshot)" "$snap" "(i) leaf move fails: key, leaf and chain are the originals"
+clean && ok "(i) leaf move fails: no copy or temp file stays" || bad "(i) a file stays: $(ls -A "$LEAFDIR" "$CADIR")"
+[[ $out == *"were put back"* ]] && ok "(i) leaf move fails: the message says the originals were put back" || bad "(i) message (got: $out)"
+[[ ! -s $SCLOG ]] && ok "(i) leaf move fails: no reload" || bad "(i) reloaded"
+# The key moves before the leaf. A failure on the key leaves the chain moved.
+mkleaf 10; reset
+snap="$(snapshot)"
+STUB_FAIL_MV="$KEY" bash "$H" --zone web --if-due >/dev/null 2>&1
+check "$(snapshot)" "$snap" "(i) key move fails: key, leaf and chain are the originals"
+
+# --- (j) a symlinked key and leaf stay symlinks ---------------------------------
+mkdir -p "$PKI/web/real"
+mkleaf 10
+mv "$KEY" "$PKI/web/real/node.key"; mv "$CERT" "$PKI/web/real/node.pem"
+ln -s "$PKI/web/real/node.key" "$KEY"; ln -s "$PKI/web/real/node.pem" "$CERT"
+chmod 0640 "$PKI/web/real/node.key"
+oldkey="$(openssl sha256 < "$PKI/web/real/node.key")"; reset
+bash "$H" --zone web --if-due >/dev/null 2>&1; rc=$?
+check "$rc" "0" "(j) symlinked key and leaf: exits 0"
+[[ -L $KEY && -L $CERT ]] && ok "(j) the key and leaf are still symlinks" || bad "(j) a symlink was replaced by a file"
+check "$(readlink "$KEY")" "$PKI/web/real/node.key" "(j) the key link still points at its target"
+check "$(readlink "$CERT")" "$PKI/web/real/node.pem" "(j) the leaf link still points at its target"
+[[ $(openssl sha256 < "$PKI/web/real/node.key") != "$oldkey" ]] && ok "(j) the target key holds the new key" || bad "(j) the target key is unchanged"
+keymatches && ok "(j) the target key matches the target leaf" || bad "(j) key and leaf do not match"
+check "$(mode "$PKI/web/real/node.key")" "640" "(j) the target key keeps its own mode"
+rm -f "$KEY" "$CERT"; rm -rf "$PKI/web/real"
 
 # --- (e) the installer ----------------------------------------------------------
 error_log="$WORK/error.log"; : > "$error_log"

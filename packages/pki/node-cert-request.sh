@@ -29,6 +29,18 @@
 # and may set error_log. The password is read from the caller's environment at
 # the moment of the request. This file stores and copies nothing.
 
+# The request's HMAC-SHA256 as lowercase hex, over "<type>\n<base64 CSR>", keyed
+# on DB_password. $1 type, $2 the base64 CSR. The password never appears in a
+# command line (openssl dgst -hmac would put it in argv, readable by every local
+# user): it goes in the environment of this one php child, and the message goes
+# in on stdin. The PHP CLI is on every FOG node, and nodecert.php computes the
+# same value with hash_hmac. printf, not echo: echo would add a newline and the
+# two sides would disagree by one byte.
+_nodeCertHmac() {
+    printf '%s\n%s' "$1" "$2" \
+        | K="${DB_password}" php -r 'echo hash_hmac("sha256", stream_get_contents(STDIN), getenv("K"));'
+}
+
 # Ask the master for a certificate, as a storage node.
 #
 # Returns non-zero on any failure, and every installer caller treats that as
@@ -56,6 +68,7 @@ _requestNodeCert() {
     [[ ${DB_host} == localhost || ${DB_host} == 127.0.0.1 ]] && return 1
     command -v curl >/dev/null 2>&1 || return 1
     command -v jq >/dev/null 2>&1 || return 1
+    command -v php >/dev/null 2>&1 || return 1
 
     tmpdir=$(mktemp -d) || return 1
     csr="${tmpdir}/node.csr"
@@ -78,9 +91,21 @@ _requestNodeCert() {
     # nothing after it. printf, not echo, because echo appends a newline and
     # the two sides would then disagree by one byte and every request would be
     # rejected as a bad signature.
-    mac=$(printf '%s\n%s' "$type" "$b64" \
-        | openssl dgst -sha256 -hmac "${DB_password}" -hex 2>>"$errlog" \
-        | awk '{print $NF}')
+    mac=$(_nodeCertHmac "$type" "$b64" 2>>"$errlog")
+    if [[ -z $mac ]]; then
+        rm -rf "$tmpdir" >>"$errlog" 2>&1
+        return 1
+    fi
+    # The POST body goes in a 0600 file (inside the 0700 tmpdir), so neither the
+    # HMAC nor the CSR is in curl's argv, where any local user could read it.
+    # The same fields and the same encoding curl's own -d and --data-urlencode
+    # produce: type and hmac as they are, the CSR percent-encoded.
+    local body="${tmpdir}/body" b64enc
+    b64enc=$(printf '%s' "$b64" | jq -sRr '@uri' 2>>"$errlog")
+    printf 'type=%s&hmac=%s&csr=%s' "$type" "$mac" "$b64enc" > "$body" 2>>"$errlog" || {
+        rm -rf "$tmpdir" >>"$errlog" 2>&1
+        return 1
+    }
     # -k on purpose. This is the node<->master bootstrap: a node that has
     # never been issued a certificate has no anchor for the master either. The
     # control on this request is not TLS but the HMAC computed just above, keyed
@@ -92,10 +117,8 @@ _requestNodeCert() {
     # kernel picks on a node with more than one address.
     local bind=()
     [[ -n ${NET_fog_server_ip:-} ]] && bind=(--interface "${NET_fog_server_ip}")
-    resp=$(curl -sS --noproxy '*' -k "${bind[@]}" -X POST \
-        -d "type=${type}" \
-        -d "hmac=${mac}" \
-        --data-urlencode "csr=${b64}" \
+    resp=$(curl -sS --noproxy '*' -k ${bind[@]+"${bind[@]}"} -X POST \
+        --data-binary "@${body}" \
         "${WEB_url_proto:-http}://${DB_host}${WEB_root:-/fog/}service/nodecert.php" 2>>"$errlog")
 
     if [[ -z $resp ]] || ! echo "$resp" | jq -e '.leaf' >/dev/null 2>&1; then
@@ -109,12 +132,19 @@ _requestNodeCert() {
         return 1
     fi
 
+    # A destination may be a symlink (an admin's own layout). Resolve it and
+    # stage beside the REAL file, so the move replaces that file and the link
+    # stays a link.
+    local rkey rpem rchain
+    rkey=$(readlink -f "$keyout" 2>/dev/null); [[ -n $rkey ]] || rkey="$keyout"
+    rpem=$(readlink -f "$pemout" 2>/dev/null); [[ -n $rpem ]] || rpem="$pemout"
+    rchain=$(readlink -f "$chainout" 2>/dev/null); [[ -n $rchain ]] || rchain="$chainout"
     # Stage all three beside their destinations. mktemp makes each 0600; the
     # final modes are set before the move.
     local newkey newpem newchain
-    newkey=$(mktemp "$(dirname "$keyout")/.$(basename "$keyout").XXXXXX" 2>>"$errlog") || st=1
-    newpem=$(mktemp "$(dirname "$pemout")/.$(basename "$pemout").XXXXXX" 2>>"$errlog") || st=1
-    newchain=$(mktemp "$(dirname "$chainout")/.$(basename "$chainout").XXXXXX" 2>>"$errlog") || st=1
+    newkey=$(mktemp "$(dirname "$rkey")/.$(basename "$rkey").XXXXXX" 2>>"$errlog") || st=1
+    newpem=$(mktemp "$(dirname "$rpem")/.$(basename "$rpem").XXXXXX" 2>>"$errlog") || st=1
+    newchain=$(mktemp "$(dirname "$rchain")/.$(basename "$rchain").XXXXXX" 2>>"$errlog") || st=1
     if [[ $st -eq 0 ]]; then
         echo "$resp" | jq -r '.leaf'  > "$newpem" 2>>"$errlog" || st=1
         echo "$resp" | jq -r '.chain' > "$newchain" 2>>"$errlog" || st=1
@@ -125,26 +155,75 @@ _requestNodeCert() {
     # openssl cannot read; and a leaf that is not for this key must never
     # replace a pair that works. Compare the public keys.
     if [[ $st -eq 0 ]]; then
+        local keypub
+        keypub=$(openssl pkey -in "$newkey" -pubout 2>>"$errlog")
         openssl x509 -in "$newpem" -noout >>"$errlog" 2>&1 || st=1
         openssl x509 -in "$newchain" -noout >>"$errlog" 2>&1 || st=1
-        [[ $(openssl x509 -in "$newpem" -noout -pubkey 2>>"$errlog") \
-            == "$(openssl pkey -in "$newkey" -pubout 2>>"$errlog")" ]] || st=1
+        [[ $(openssl x509 -in "$newpem" -noout -pubkey 2>>"$errlog") == "$keypub" ]] || st=1
         # An empty pair of keys would compare equal, so require one to exist.
-        [[ -n $(openssl pkey -in "$newkey" -pubout 2>>"$errlog") ]] || st=1
+        [[ -n $keypub ]] || st=1
     fi
     if [[ $st -ne 0 ]]; then
         rm -f "$newkey" "$newpem" "$newchain" >>"$errlog" 2>&1
         return 1
     fi
-    chmod 0600 "$newkey" >>"$errlog" 2>&1 || st=1
-    chmod 0644 "$newpem" "$newchain" >>"$errlog" 2>&1 || st=1
     # Chain first, then the key, then the leaf, so the window in which a key
-    # and certificate disagree is as short as it can be.
-    if [[ $st -eq 0 ]]; then
-        mv -f "$newchain" "$chainout" >>"$errlog" 2>&1 || st=1
-        mv -f "$newkey" "$keyout" >>"$errlog" 2>&1 || st=1
-        mv -f "$newpem" "$pemout" >>"$errlog" 2>&1 || st=1
+    # and certificate disagree is as short as it can be. Index order matches.
+    local -a tgt=("$rchain" "$rkey" "$rpem") nw=("$newchain" "$newkey" "$newpem")
+    local -a bk=("" "" "") dm=(0644 0600 0644)
+    local i
+    for i in 0 1 2; do
+        # The new file takes the owner and mode of the one it replaces; the
+        # default is for a first install, or a chmod without --reference
+        # (busybox).
+        if [[ -e ${tgt[i]} ]]; then
+            chown --reference="${tgt[i]}" "${nw[i]}" >>"$errlog" 2>&1
+            chmod --reference="${tgt[i]}" "${nw[i]}" >>"$errlog" 2>&1 || chmod "${dm[i]}" "${nw[i]}" >>"$errlog" 2>&1 || st=1
+        else
+            chmod "${dm[i]}" "${nw[i]}" >>"$errlog" 2>&1 || st=1
+        fi
+        # A copy of what is there now, beside it (0600, from mktemp), so a
+        # failed move can put every file back.
+        if [[ -f ${tgt[i]} ]]; then
+            bk[i]=$(mktemp "$(dirname "${tgt[i]}")/.$(basename "${tgt[i]}").bak.XXXXXX" 2>>"$errlog") || st=1
+            [[ -n ${bk[i]} ]] && { cat "${tgt[i]}" > "${bk[i]}" 2>>"$errlog" || st=1; }
+        fi
+    done
+    if [[ $st -ne 0 ]]; then
+        rm -f "$newkey" "$newpem" "$newchain" "${bk[@]}" >>"$errlog" 2>&1
+        return 1
     fi
-    rm -f "$newkey" "$newpem" "$newchain" >>"$errlog" 2>&1
-    [[ $st -eq 0 ]]
+    local failed="" fi_=0
+    for i in 0 1 2; do
+        if ! mv -f "${nw[i]}" "${tgt[i]}" >>"$errlog" 2>&1; then
+            failed="${tgt[i]}"
+            fi_=$i
+            break
+        fi
+    done
+    if [[ -n $failed ]]; then
+        local rst=0
+        for i in 0 1 2; do
+            if [[ -n ${bk[i]} ]]; then
+                # Written in place, so the owner and mode of the file stay.
+                cat "${bk[i]}" > "${tgt[i]}" 2>>"$errlog" || rst=1
+            elif [[ $i -lt $fi_ ]]; then
+                # Moved into place, and there was nothing before it.
+                rm -f "${tgt[i]}" >>"$errlog" 2>&1
+            fi
+        done
+        rm -f "$newkey" "$newpem" "$newchain" >>"$errlog" 2>&1
+        if [[ $rst -eq 0 ]]; then
+            rm -f "${bk[@]}" >>"$errlog" 2>&1
+            echo " * Could not replace ${failed}; the original key, leaf and chain were put back."
+        else
+            echo " * Could not replace ${failed}, and putting the originals back FAILED. The key and leaf may not match."
+            echo " * Copies of the originals are beside each file, named .<file>.bak.*"
+        fi
+        return 1
+    fi
+    rm -f "${bk[@]}" >>"$errlog" 2>&1
+    # Restore the SELinux context where there is one; a failure changes nothing.
+    command -v restorecon >/dev/null 2>&1 && restorecon "${tgt[@]}" >>"$errlog" 2>&1
+    return 0
 }
