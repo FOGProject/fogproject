@@ -311,10 +311,14 @@ $t->check(
 );
 
 $t->check('the lifetime constant was read from FOGCore', TTL > 0);
-FOGCore::$DB->row['time'] = time() - (TTL - 1);
+// Ten seconds inside, not one: the clock keeps running while run() starts
+// its child, and on a loaded CI runner one second can pass before the code
+// reads time(), which made the lock look expired (merge queue, PR #2615).
+// The past side below stays at one second, since time only moves forward.
+FOGCore::$DB->row['time'] = time() - (TTL - 10);
 $reply = run($block);
 $t->check(
-    'a lock one second inside the lifetime is still refused',
+    'a lock ten seconds inside the lifetime is still refused',
     false !== strpos($reply, 'in use')
 );
 
