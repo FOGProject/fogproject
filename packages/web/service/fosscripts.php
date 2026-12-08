@@ -22,7 +22,8 @@ use FOG\Net\FosScriptsEndpoint;
  * ?op=script&tree=T&group=G&path=P answers the file. The scripts live in the
  * script store on the FOG server, never on a share. The endpoint takes no
  * credential: a taskless boot has no task to hold a token, and FOS checks
- * the size and sha256 of each file against the listing over TLS.
+ * the size and sha256 of each file against the listing over TLS (on an
+ * HTTP netboot, over the network that boot already trusts).
  *
  * Thin on purpose: FosScriptsEndpoint::handle() decides everything, so a
  * test drives every status code without a web server.

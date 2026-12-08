@@ -21,10 +21,12 @@ use FOG\Util\ScriptTree;
  * Serves the scripts FOS runs as root from the script store.
  *
  * service/fosscripts.php is a thin caller of handle(). FOS fetches the
- * post-init tree and the post-download tree of its storage group over HTTPS
- * (plain HTTP on an HTTP netboot) on every boot. It checks each file's size and sha256 against the listing.
+ * post-init tree and the post-download tree of its storage group on every
+ * boot. It checks each file's size and sha256 against the listing.
  * The endpoint takes no credential: a taskless boot has no task, so no token
- * can cover every boot. Integrity comes from TLS to the FOG server.
+ * can cover every boot. Integrity comes from TLS to the FOG server. On an
+ * HTTP netboot there is no TLS: integrity then rests on the network, which
+ * that boot already trusts for its kernel and init.
  *
  * The answers:
  *
