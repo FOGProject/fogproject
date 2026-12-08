@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\PasswordPolicy;
 
 /**
@@ -88,6 +89,22 @@ class Setting extends FOGController
                 if (null !== $error) {
                     // 400, like DebugSshKeys: the caller sent a bad value.
                     throw new \InvalidArgumentException($error, 400);
+                }
+            }
+        }
+        // The firmware approval mode (#2457, phase 3): FOG Settings checks
+        // it, and so does this, the writer for the REST create and edit
+        // routes. A value other than off or required is refused, so the API
+        // cannot store one. FirmwareApproval reads any other stored value as
+        // required.
+        if (FirmwareApproval::SETTING === trim((string)$this->get('name'))) {
+            $value = trim((string)$this->get('value'));
+            if (null === $stored || $value !== (string)$stored->get('value')) {
+                if (!FirmwareApproval::isValidMode($value)) {
+                    throw new \InvalidArgumentException(
+                        FirmwareApproval::SETTING . ' ' . _('must be off or required'),
+                        400
+                    );
                 }
             }
         }

@@ -601,6 +601,11 @@ abstract class FOGPage extends FOGBase
                 _('Software'),
                 'fas fa-box-open'
             ],
+            // Firmware release approval (#2457, phase 3).
+            'firmware' => [
+                _('Firmware'),
+                'fas fa-microchip'
+            ],
             // Beside Hosts and Groups, which it names and registers.
             'regprofile' => [
                 _('Registration Profiles'),

@@ -17,6 +17,7 @@ use FOG\Boot\BootMenuBase;
 use FOG\Items\MulticastSession;
 use FOG\Net\ContentToken;
 use FOG\Net\ReportToken;
+use FOG\Util\FirmwareApproval;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\DeployPolicy;
@@ -491,6 +492,12 @@ try {
         $Task,
         '1' === (string)FOGCore::requestParam('report', '')
     );
+    // The firmware approval mode and the decision list (#2457, phase 3).
+    // Last, as debugsshkeys is, and always sent, empty unless the task is a
+    // Firmware Update task: no listener and no kernel argument decides them.
+    foreach (FirmwareApproval::hostinfoFields($Task) as $key => $val) {
+        $repFields[$key] = $val;
+    }
     foreach ((array)$repFields as $key => $val) {
         printf(
             "[[ -z $%s ]] && export %s=%s\n",

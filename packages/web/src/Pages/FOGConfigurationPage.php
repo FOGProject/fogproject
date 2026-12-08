@@ -5722,6 +5722,20 @@ class FOGConfigurationPage extends FOGPage
                     $vals
                 );
                 break;
+            case 'FOG_FIRMWARE_APPROVAL':
+                // FirmwareApproval::mode() reads any other saved value as
+                // required (#2457).
+                $vals = [
+                    _('Off') => 'off',
+                    _('Required') => 'required'
+                ];
+                $input = self::_selectInput(
+                    $row['settingID'],
+                    $row['settingKey'],
+                    $row['settingValue'],
+                    $vals
+                );
+                break;
             case 'FOG_MULTICAST_DUPLEX':
                 $vals = [
                     'HALF_DUPLEX' => '--half-duplex',
@@ -6244,6 +6258,14 @@ class FOGConfigurationPage extends FOGPage
                         if (!in_array($set ?? '', \FOG\Agent\Update::MODES, true)) {
                             throw new \Exception(
                                 $name . ' ' . _('must be off, pinned or latest')
+                            );
+                        }
+                        break;
+                    case 'FOG_FIRMWARE_APPROVAL':
+                        // $set is unset when the key came as a file upload.
+                        if (!\FOG\Util\FirmwareApproval::isValidMode($set ?? '')) {
+                            throw new \Exception(
+                                $name . ' ' . _('must be off or required')
                             );
                         }
                         break;

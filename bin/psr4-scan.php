@@ -158,6 +158,10 @@ const TABLE = [
     // so no RULES ancestry rule places it. Util for the same reason as
     // ImageIntegrity, whose rows it reads.
     'DeployPolicy' => 'Util',
+    // Firmware release approval (#2457, phase 3). Static, and it extends
+    // FOGBase only for the database handle and the settings, so no RULES
+    // ancestry rule places it. Util, beside DeployPolicy.
+    'FirmwareApproval' => 'Util',
     // The chunk index of a storage node (#2487). It extends nothing, so no
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.

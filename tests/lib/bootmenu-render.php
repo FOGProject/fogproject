@@ -31,6 +31,9 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ContentToken.php';
 // And ReportToken::forTask() (#2549). With report=1 its UPDATE goes to the
 // harness database, whose query() answers, so the token is minted.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ReportToken.php';
+// And FirmwareApproval::hostinfoFields() (#2457, phase 3). It reads the
+// decision rows through the harness database below.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Util/FirmwareApproval.php';
 
 use FOG\Base\FOGBase;
 use FOG\Router\Route;
@@ -297,6 +300,8 @@ $verifyDbProp = new \ReflectionProperty(FOGBase::class, 'DB');
 $verifyDbProp->setAccessible(true);
 $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 \FOG\VerifyDb::$verified = (array)($scenario['verifiedNodes'] ?? []);
+// The firmwareDecision rows of a scenario (#2457, phase 3).
+\FOG\VerifyDb::$firmwareRows = (array)($scenario['firmwareRows'] ?? []);
 /*
  * The scopes with their explicit site nodes, the storage nodes with their
  * addresses, the load of each node, and the node ids each storage group
@@ -588,6 +593,7 @@ register_shutdown_function(
                 . "use FOG\\Router\\Route;\n"
                 . "use FOG\\Util\\DebugSshKeys;\n"
                 . "use FOG\\Util\\DeployPolicy;\n"
+                . "use FOG\\Util\\FirmwareApproval;\n"
                 . $initBlock
                 . substr($source, $from, $to - $from)
             );
