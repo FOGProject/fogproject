@@ -25,6 +25,12 @@
 #   E  --restore-db, dump matching the checkout -> safety dump, stop, drop,
 #                             restore, in that order
 #   F  --checkout at the recorded commit -> nothing to do, exit 0
+#   G  --checkout to a commit git cannot read -> says git could not read it,
+#                             not "not a 1.6 commit" (GH-2563)
+#   H  HEAD git cannot read -> --checkout and --restore-db refuse, nothing moved
+#   I  --restore-db, the checked-out commit cannot be read -> says so, nothing
+#                             invoked
+#   J  --checkout to a commit with no 1.6 System.php -> points at revertfog.sh
 #
 # Root: the script refuses to run as anyone else, so this uses `unshare -r`.
 # If unprivileged user namespaces are unavailable the test SKIPS.
@@ -135,11 +141,11 @@ mkdump "$DUMPS/fog_sql_4650_20260902_120000.sql" 415
 run() {
     : > "$LOG"
     out=$(cd "$REPO/bin" && unshare -r env \
-        PATH="$STUB:$PATH" \
+        PATH="${GITSTUB:+$GITSTUB:}$STUB:$PATH" \
         STUBLOG="$LOG" \
         FAKE_LIVE_SCHEMA="${LIVE:-415}" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' \
-        fogprogramdir="$PROG" \
+        fogprogramdir="${PROGDIR:-$PROG}" \
         systemctl=yes \
         bash ./revertupdate.sh "$@" 2>&1)
     rc=$?
@@ -209,6 +215,79 @@ run --checkout --yes
 check "$rc" "0" "exits 0"
 has "$out" "already at" "and says so"
 hasnt "$calls" "DROP TABLE" "nothing dropped"
+
+# The cases below each need their own install: its own .fogsettings naming
+# its own checkout and recorded commit, so the main checkout stays as C left it.
+mkprog() { # <dir> <git path> <recorded commit>
+    mkdir -p "$1"
+    sed "s|^FOG_program_dir=.*|FOG_program_dir='$1'|; s|^FOG_git_path=.*|FOG_git_path='$2'|; s|^FOG_last_good_commit=.*|FOG_last_good_commit='$3'|" \
+        "$PROG/.fogsettings" > "$1/.fogsettings"
+}
+
+echo "== G: --checkout to a commit git cannot read names the read, not 1.5 =="
+# GH-2563: a refused git read (ownership, a locked owner account) emptied the
+# schema and was reported as "not a 1.6 commit". A recorded commit missing
+# from the checkout fails the same read.
+mkprog "$WORK/fog-g" "$GITREPO" "$(printf 'f%.0s' {1..40})"
+PROGDIR="$WORK/fog-g" run --checkout --yes
+check "$rc" "1" "exits non-zero"
+has "$out" "git could not read ffffffffffff" "says git could not read the commit"
+has "$out" "locked or expired" "and names the likely cause"
+hasnt "$out" "is not a 1.6 commit" "and does not call it a 1.5 commit"
+check "$(git -C "$GITREPO" rev-parse HEAD)" "$OLD" "HEAD did not move"
+
+echo "== H: HEAD that git cannot read refuses --checkout and --restore-db =="
+# GH-2563: both steps decide from HEAD. A failed rev-parse HEAD must stop them,
+# not leave an empty HEAD to be compared against. A branch with no commits
+# fails that read the same way a refused read does.
+cp -a "$GITREPO" "$WORK/checkout-h"
+git -C "$WORK/checkout-h" symbolic-ref HEAD refs/heads/nope
+mkprog "$WORK/fog-h" "$WORK/checkout-h" "$OLD"
+PROGDIR="$WORK/fog-h" run --checkout --yes
+check "$rc" "1" "--checkout exits non-zero"
+has "$out" "Could not read the checked-out commit" "--checkout says HEAD could not be read"
+check "$(git -C "$WORK/checkout-h" symbolic-ref HEAD)" "refs/heads/nope" "--checkout did not move HEAD"
+hasnt "$calls" "DROP TABLE" "--checkout dropped nothing"
+PROGDIR="$WORK/fog-h" run --restore-db "$DUMPS/fog_sql_4600_20260901_120000.sql" --yes
+check "$rc" "1" "--restore-db exits non-zero"
+has "$out" "Could not read the checked-out commit" "--restore-db says HEAD could not be read"
+check "$(git -C "$WORK/checkout-h" symbolic-ref HEAD)" "refs/heads/nope" "--restore-db did not move HEAD"
+hasnt "$calls" "mysqldump" "--restore-db took no safety dump"
+hasnt "$calls" "DROP TABLE" "--restore-db dropped nothing"
+
+echo "== I: --restore-db when git cannot read the checked-out commit's schema =="
+# HEAD reads, but the commit read behind the schema is refused. A git on the
+# PATH ahead of the real one refuses cat-file, as runuser refusing a locked
+# owner account would refuse every read after the first.
+realgit=$(command -v git)
+mkdir -p "$WORK/gitstub"
+cat > "$WORK/gitstub/git" <<EOF
+#!/bin/bash
+for a in "\$@"; do [[ \$a == cat-file ]] && exit 128; done
+exec "$realgit" "\$@"
+EOF
+chmod +x "$WORK/gitstub/git"
+GITSTUB="$WORK/gitstub" run --restore-db "$DUMPS/fog_sql_4600_20260901_120000.sql" --yes
+check "$rc" "1" "exits non-zero"
+has "$out" "git could not read ${OLD:0:12}" "says git could not read the commit"
+hasnt "$out" "no 1.6 System.php" "and does not call it a 1.5 commit"
+hasnt "$calls" "mysqldump" "took no safety dump"
+hasnt "$calls" "DROP TABLE" "dropped nothing"
+
+echo "== J: --checkout to a commit with no 1.6 System.php points at revertfog.sh =="
+cp -a "$GITREPO" "$WORK/checkout-j"
+git -C "$WORK/checkout-j" checkout -q working-1.6
+git -C "$WORK/checkout-j" rm -q packages/web/src/Base/System.php
+git -C "$WORK/checkout-j" commit -q -m "no System.php"
+V15=$(git -C "$WORK/checkout-j" rev-parse HEAD)
+git -C "$WORK/checkout-j" checkout -q --detach "$OLD"
+mkprog "$WORK/fog-j" "$WORK/checkout-j" "$V15"
+PROGDIR="$WORK/fog-j" run --checkout --yes
+check "$rc" "1" "exits non-zero"
+has "$out" "is not a 1.6 commit" "says it is not a 1.6 commit"
+has "$out" "revertfog.sh" "and names revertfog.sh"
+hasnt "$out" "git could not read" "and does not call it unreadable"
+check "$(git -C "$WORK/checkout-j" rev-parse HEAD)" "$OLD" "HEAD did not move"
 
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

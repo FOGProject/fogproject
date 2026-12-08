@@ -101,17 +101,14 @@ fi
 # See .githooks/lib/write-version-file.sh for why the version is generated
 # rather than tracked (GH-1513).
 #
-# The installer runs as root, often on a clone another user owns. With no
-# SUDO_UID (su -, a root login) git refuses that clone as "dubious ownership",
-# so every git read below failed and the generator wrote nothing (GH-2563).
-# safe.directory is passed for this one repository, on the installer's own git
-# calls only. It adds no trust: the installer already runs this repository's
-# code as root. GIT_CONFIG_* reaches every git call in the generator and in
-# fog-version.sh, and git reads it as command-line config.
-fogRepoDir="$(cd .. && pwd -P)"
+# The generator and the branch read below go through asRepoOwner and repoGit
+# (GH-2563, lib/common/repoowner.sh). functions.sh is the one file that loads
+# repoowner.sh, so it is sourced here, ahead of them. Its top level defines
+# functions and a few defaults, and reads neither $version nor $error_log.
+. ../lib/common/functions.sh
+fogRepoDir="$(cd .. && pwd)"
 if [[ -x ../.githooks/lib/write-version-file.sh ]]; then
-    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$fogRepoDir" \
-        sh ../.githooks/lib/write-version-file.sh >/dev/null 2>&1 || true
+    asRepoOwner "$fogRepoDir" sh ../.githooks/lib/write-version-file.sh >/dev/null 2>&1 || true
 fi
 
 # The generated file first, then the tracked fallback. Both carry the version
@@ -133,7 +130,7 @@ fi
 # their version. An explicit --fos-channel release still wins (downloadfiles()).
 unreleasedCheckout=0
 if [[ -e ../.git && ! -f ../packages/web/commons/version.php ]]; then
-    sourceBranch="$(git -c safe.directory="$fogRepoDir" -C .. branch --show-current 2>/dev/null)"
+    sourceBranch="$(repoGit "$fogRepoDir" branch --show-current 2>/dev/null)"
     [[ -n $sourceBranch && $sourceBranch != master ]] && unreleasedCheckout=1
 fi
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
@@ -143,7 +140,6 @@ backupconfig=""
 # Set only by _authorizeFogSshKey in this run; an exported value from the
 # caller's environment must not silence _warnSshPasswordAuth.
 fogSshKeyAuthorized=""
-. ../lib/common/functions.sh
 . ../lib/common/uninstall.sh
 # Prints only. The caller picks the exit status, so an error path's own
 # `exit N` runs.

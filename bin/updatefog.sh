@@ -285,7 +285,7 @@ else
             # The remote refused the question, so nothing is known about what
             # is published. Seen as root on a checkout with an SSH origin: root
             # holds no key for it. Saying "none published" there is wrong.
-            rcremote=$(git -C "${FOG_git_path}" remote get-url origin 2>/dev/null)
+            rcremote=$(repoGit "${FOG_git_path}" remote get-url origin 2>/dev/null)
             echo " * Could not ask ${rcremote:-the remote} which branch the ${FOG_update_channel} channel tracks."
             echo " | git ls-remote failed: no network, or this user cannot authenticate"
             echo " | to it. An SSH remote needs a key or an agent that root can use."

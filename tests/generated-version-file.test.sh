@@ -82,8 +82,11 @@ else
         gfile="$fx/packages/web/commons/version.php"
     fi
     if [ ! -f "$gfile" ]; then
-        [ "$shallow" = "yes" ] || bad "the generator wrote nothing in a git checkout."
-        [ "$shallow" = "yes" ] && bad "the generator wrote nothing in a non-shallow fixture."
+        if [ "$shallow" = "yes" ]; then
+            bad "the generator wrote nothing in a non-shallow fixture."
+        else
+            bad "the generator wrote nothing in a git checkout."
+        fi
     else
         got=$(awk -F\' /"define\('FOG_VERSION'[,](.*)"/'{print $4}' "$gfile" | tr -d '[[:space:]]')
         [ -n "$got" ] || bad "the generated file carries no FOG_VERSION the installer's awk can read."

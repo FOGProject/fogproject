@@ -16,6 +16,12 @@
 #   You should have received a copy of the GNU General Public License
 #   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
+# repoGit/asRepoOwner: the installer's git reads on the FOG checkout run as the
+# checkout's owner (GH-2563). This is the one place that loads repoowner.sh.
+# The -r guard keeps a copy of this file outside lib/common loadable.
+_fogRepoOwnerLib="$(dirname "${BASH_SOURCE[0]}")/repoowner.sh"
+[[ -r $_fogRepoOwnerLib ]] && . "$_fogRepoOwnerLib"
+unset _fogRepoOwnerLib
 dots() {
     local pad=$(printf "%0.1s" "."{1..60})
     printf " * %s%*.*s" "$1" 0 $((60-${#1})) "$pad"
@@ -200,7 +206,7 @@ newestBranch() {
     # network either, so a transfer under 1000 B/s for 15 s is abandoned.
     # `local -x` exports these to git only for the life of this function.
     if [[ -z $remote ]]; then
-        remote=$(git -C "${FOG_git_path}" remote get-url origin 2>/dev/null)
+        remote=$(repoGit "${FOG_git_path}" remote get-url origin 2>/dev/null)
         [[ -n $remote ]] || remote="${FOG_git_remote:-https://github.com/FOGProject/fogproject.git}"
     else
         local -x GIT_ALLOW_PROTOCOL=https GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=15
@@ -264,7 +270,9 @@ branchToChannel() {
 # offerRevert stays quiet, which is correct for a tree that cannot be reset.
 markInstallCommit() {
     local head
-    head=$(git -C "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
+    # As the checkout's owner: under su - root cannot read a clone it does not
+    # own, and FOG_last_good_commit was never recorded (GH-2563).
+    head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
     [[ -n $head ]] && FOG_last_good_commit="$head"
     return 0
 }
@@ -304,7 +312,7 @@ offerRevert() {
         "${fogprogramdir}/.fogsettings" 2>/dev/null | tr -d "\"' " | tail -n1)
     [[ -n $recorded ]] || return 0
 
-    head=$(git -C "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
+    head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
     [[ -z $head || $head == $recorded ]] && return 0
     echo
     # --detach, not `reset --hard`. The case this exists for is an update that

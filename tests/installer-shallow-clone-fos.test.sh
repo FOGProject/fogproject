@@ -16,8 +16,9 @@
 #
 # The installer also runs as root on a clone another user owns. With no
 # SUDO_UID git refuses that clone as "dubious ownership", and every git read
-# failed. GIT_TEST_ASSUME_DIFFERENT_OWNER=1 is git's own switch for that check,
-# so the cases below reproduce it without root.
+# failed. The installer now runs those reads as the owner (repoowner.sh).
+# GIT_TEST_ASSUME_DIFFERENT_OWNER=1 is git's own switch for the check, so the
+# cases below reproduce it without root.
 #
 # Builds a throwaway repo (master tagged 1.6.1, dev-branch two commits ahead)
 # and clones it each way. Each clone then runs the real chain: installfog.sh's
@@ -65,9 +66,13 @@ sel="$(awk '/^downloadfiles\(\) \{/ { in_fn = 1 }
 
 # Runs the chain in a tree's bin/, as installfog.sh does, with BOOT_fos_channel
 # set to $2, and prints "<version> <unreleasedCheckout> <fosRelease>".
+# installfog.sh gets repoGit and asRepoOwner from functions.sh, sourced just
+# above the generator block. The fixture has no lib/, so this repository's
+# repoowner.sh is sourced instead.
 chain() {
     (
         cd "$1/bin" || exit 1
+        . "$repo/lib/common/repoowner.sh"
         version=""
         BOOT_fos_channel="${2:-}"
         eval "$generate"
@@ -147,12 +152,29 @@ expect "shallow dev-branch clone, --fos-channel latest" \
 clone full-dev offline --branch dev-branch
 expect "full dev-branch clone" "$(chain "$tmp/full-dev")" "1.6.1.2 0 releases/latest"
 
-# 4. The installer as root on a clone another user owns.
+# 4. The installer as root on a clone another user owns. id -u and stat are
+# stubbed to root and "alice". The runuser stub stands for running as alice:
+# git then sees its own owner, so it drops git's different-owner switch.
+as_root_on_alices_clone() {
+    (
+        # su -, not sudo: under sudo git already accepts the clone.
+        unset SUDO_UID
+        id() { [[ $1 == -u ]] && echo 0 || builtin command id "$@"; }
+        stat() { echo alice; }
+        runuser() {
+            [[ $1 == -u && $2 == alice && $3 == -- ]] || return 99
+            shift 3
+            env -u GIT_TEST_ASSUME_DIFFERENT_OWNER "$@"
+        }
+        export GIT_TEST_ASSUME_DIFFERENT_OWNER=1
+        chain "$@"
+    )
+}
 rm -f "$tmp/full-dev/packages/web/commons/version.php"
 expect "full dev-branch clone owned by another user" \
-    "$(GIT_TEST_ASSUME_DIFFERENT_OWNER=1 chain "$tmp/full-dev")" "1.6.1.2 0 releases/latest"
+    "$(as_root_on_alices_clone "$tmp/full-dev")" "1.6.1.2 0 releases/latest"
 expect "shallow dev-branch clone owned by another user" \
-    "$(GIT_TEST_ASSUME_DIFFERENT_OWNER=1 chain "$tmp/shallow-dev-offline")" "1.6.1 1 releases/latest"
+    "$(as_root_on_alices_clone "$tmp/shallow-dev-offline")" "1.6.1 1 releases/latest"
 
 # 5. Release trees keep the FOS release of their tag: a shallow clone of
 # master (the release pin), a shallow clone of the release tag (detached HEAD),
