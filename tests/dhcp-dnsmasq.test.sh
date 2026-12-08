@@ -489,6 +489,32 @@ for osid in 1 2; do
            done ;;
     esac
 done
+
+echo "== SysV: a failed switch restarts the old engine (#2575) =="
+# Kea runs. fog-dnsmasq is the new engine and never comes up. The set of
+# running services is a file, because configureDHCP runs in a subshell below.
+RUNF="$WORK/sysv-running"
+service() {
+    echo "service $*" >> "$SYSLOG"
+    case $2 in
+        stop) sed -i "/^$1\$/d" "$RUNF" ;;
+        start) [[ $1 == "$dnsmasqservice" ]] && return 1; echo "$1" >> "$RUNF" ;;
+        status) grep -qx "$1" "$RUNF" ;;
+    esac
+}
+chkconfig() { echo "chkconfig $*" >> "$SYSLOG"; }
+configureDnsmasqDHCP() { return 0; }
+FOG_os_id=1; DHCP_engine=dnsmasq; DHCP_enabled=yes; DHCP_proxy=""
+DHCP_service_name=$dnsmasqservice
+echo "$keaservice" > "$RUNF"; : > "$SYSLOG"
+msg=$(configureDHCP 2>&1)
+log=$(cat "$SYSLOG")
+stopline=$(grep -n "^service $keaservice stop" "$SYSLOG" | head -n1 | cut -d: -f1)
+backline=$(grep -n "^service $keaservice start" "$SYSLOG" | head -n1 | cut -d: -f1)
+[[ -n $stopline && -n $backline && $stopline -lt $backline ]] && ok "SysV: Kea is stopped, then started again" \
+    || bad "SysV: Kea was not started again after the failed switch (stop '$stopline', start '$backline')"
+has "$log" "chkconfig -- $keaservice on" "SysV: ...and enabled again"
+has "$msg" "$dnsmasqservice did not start, so the switch was undone" "SysV: the installer says so"
 systemctl=yes; FOG_os_id=""
 unset -f service chkconfig sysv-rc-conf
 
